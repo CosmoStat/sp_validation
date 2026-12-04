@@ -5,7 +5,7 @@
 # the CosmologyValidation constructor and its diagnostic methods need; the
 # remaining top-level keys (fiducial, covariance, cosebis, pixel_mask,
 # glass_mocks, tools, versions) satisfy the parse-time lookups of the shared
-# workflow module this paper composes — they mirror papers/non_tomographic/bmodes/config and
+# workflow module this suite composes — they mirror papers/non_tomographic/bmodes/config and
 # are not exercised by the cosmo_val rules themselves.
 
 # Catalog versions to validate. Comparison runs overlay the leakage-corrected

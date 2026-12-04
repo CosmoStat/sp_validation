@@ -48,7 +48,7 @@ include: "rules/masks.smk"
 include: "rules/glass_mock.smk"
 
 # CosmologyValidation diagnostic suite (cosmo_val.py), decomposed rule-by-rule.
-# Only active when the config carries a `cosmo_val` block (papers/non_tomographic/cosmo_val);
+# Only active when the config carries a `cosmo_val` block (cosmo_val/Snakefile);
 # guarded so paper configs without it (e.g. bmodes) don't trip on the lookups.
 if "cosmo_val" in config:
     include: "rules/cosmo_val.smk"

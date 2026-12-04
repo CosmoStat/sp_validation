@@ -193,7 +193,7 @@ papers/non_tomographic/catalog/plots/*.pdf
 .tldrignore
 
 # SLURM run logs from cosmo_val validation runs
-papers/non_tomographic/cosmo_val/logs/
+cosmo_val/logs/
 
 # Ignore scratch notebooks
 scratch/*/*.ipynb

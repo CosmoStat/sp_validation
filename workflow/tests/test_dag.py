@@ -312,7 +312,7 @@ def test_a_job_needs_no_launch_cache(toy, tmp_path):
     assert (tmp_path / "env.txt").read_text() == ""
 
 
-def _real_dry_run(paper, targets):
+def _real_dry_run(rundir, targets):
     env = {k: v for k, v in os.environ.items() if k != "SNAKEMAKE_PROFILE"}
     env.update(PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1")
     return subprocess.run(
@@ -325,7 +325,7 @@ def _real_dry_run(paper, targets):
             str(REPO / "workflow" / "profiles" / "candide"),
             *targets,
         ],
-        cwd=REPO / "papers" / "non_tomographic" / paper,
+        cwd=REPO / rundir,
         env=env,
         text=True,
         stdout=subprocess.PIPE,
@@ -338,16 +338,16 @@ def _real_dry_run(paper, targets):
 @pytest.mark.candide
 @on_candide
 @pytest.mark.parametrize(
-    "paper, targets",
+    "rundir, targets",
     [
         ("cosmo_val", ["assemble_sacc_all"]),
-        ("bmodes", ["paper"]),
+        ("papers/non_tomographic/bmodes", ["paper"]),
     ],
     ids=["cosmo_val", "bmodes"],
 )
-def test_papers_resolve_on_candide(paper, targets):
+def test_papers_resolve_on_candide(rundir, targets):
     """The real paper DAGs resolve against the real catalogues and your image."""
-    result = _real_dry_run(paper, targets)
+    result = _real_dry_run(rundir, targets)
     assert result.returncode == 0, result.stdout
 
 

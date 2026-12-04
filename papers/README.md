@@ -31,7 +31,6 @@ papers/
     bmodes/             B-modes (Paper III)
     catalog/            v1.4 catalogue paper
     consistency/        internal consistency
-    cosmo_val/          catalogue cosmology-validation suite
     harmonic/           harmonic-space cosmic shear
     realspace/          configuration-space cosmic shear
   tomographic/          the 5000 deg² tomographic analysis

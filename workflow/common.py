@@ -436,7 +436,7 @@ def get_shear_catalog(wildcards):
 # ---------------------------------------------------------------------------
 # The diagnostics in `sp_validation.cosmo_val.CosmologyValidation` share one
 # in-memory `cv` object across methods, linked by lazy properties. The
-# Snakemake decomposition (workflow/rules/cosmo_val.smk + papers/non_tomographic/cosmo_val)
+# Snakemake decomposition (workflow/rules/cosmo_val.smk + cosmo_val/Snakefile)
 # turns each diagnostic into a rule keyed on the real data products it writes
 # under COSMO_VAL. Where a method only emits a figure (no data product), the
 # rule declares a sentinel under CV_SENTINELS so the DAG stays trackable.

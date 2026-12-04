@@ -8,13 +8,9 @@ import yaml
 from conftest import REPO, parse_jobs
 
 
-@pytest.mark.parametrize("paper", ["bmodes", "cosmo_val"])
-def test_paper_glass_suite(paper):
-    config = yaml.safe_load(
-        (
-            REPO / "papers" / "non_tomographic" / paper / "config" / "config.yaml"
-        ).read_text()
-    )
+@pytest.mark.parametrize("rundir", ["papers/non_tomographic/bmodes", "cosmo_val"])
+def test_paper_glass_suite(rundir):
+    config = yaml.safe_load((REPO / rundir / "config" / "config.yaml").read_text())
     assert config["glass_mocks"]["data_dir"] == (
         "/n09data/guerrini/glass_mock_v1.4.6.3_v2/results"
     )

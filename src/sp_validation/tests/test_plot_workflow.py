@@ -44,12 +44,10 @@ def test_cached_plot_dag_has_no_compute_jobs(tmp_path, monkeypatch, pseudo_cl):
     cosmology = tmp_path / "results/cosmology/planck18.json"
     cosmology.parent.mkdir(parents=True)
     shutil.copy(
-        ROOT / "papers/non_tomographic/cosmo_val/results/cosmology/planck18.json",
+        ROOT / "cosmo_val/results/cosmology/planck18.json",
         cosmology,
     )
-    config = yaml.safe_load(
-        (ROOT / "papers/non_tomographic/cosmo_val/config/config.yaml").read_text()
-    )
+    config = yaml.safe_load((ROOT / "cosmo_val/config/config.yaml").read_text())
     config["versions"] = [
         "SP_v1.4.6.3"
     ]  # Public fixture entry; no real input is opened.

@@ -47,18 +47,13 @@ MOVE_MAP: tuple[tuple[str, str], ...] = (
     ("sp_validation.glass_mock", "sp_validation.mocks.glass"),
     ("sp_validation/glass_mock.py", "sp_validation/mocks/glass.py"),
     # The v1.4 papers moved under ``papers/non_tomographic/`` when
-    # ``papers/tomographic/`` started.
+    # ``papers/tomographic/`` started. The cosmo_val run directory is no paper:
+    # it serves both analyses from the top-level ``cosmo_val/``.
     *(
         (f"papers/{paper}", f"papers/non_tomographic/{paper}")
-        for paper in (
-            "bmodes",
-            "catalog",
-            "consistency",
-            "cosmo_val",
-            "harmonic",
-            "realspace",
-        )
+        for paper in ("bmodes", "catalog", "consistency", "harmonic", "realspace")
     ),
+    ("papers/cosmo_val", "cosmo_val"),
 )
 EXCLUDED_DIRS = {
     ".git",

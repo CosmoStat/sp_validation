@@ -17,3 +17,16 @@ What does *not* belong here:
 - **Cosmology inference** (CosmoSIS / CosmoCov) is its sibling, `cosmo_inference/`.
 - **The orchestrated, multi-run analysis** lives in `workflow/`, which wraps
   these diagnostics as Snakemake rules and writes products to `results/`.
+
+## The Snakemake suite
+
+`Snakefile` composes the generic rules in `workflow/rules/cosmo_val.smk` into
+the full validation suite. Run it from this directory:
+
+```
+snakemake cosmo_val_all
+```
+
+`config/config.yaml` validates the v1.4 catalogues (non-tomographic). The suite
+is not tied to one analysis: point it at another catalogue, such as the
+tomographic one, with its own config, `snakemake --configfile <config>`.
