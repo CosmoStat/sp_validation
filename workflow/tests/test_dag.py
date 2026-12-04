@@ -325,7 +325,7 @@ def _real_dry_run(paper, targets):
             str(REPO / "workflow" / "profiles" / "candide"),
             *targets,
         ],
-        cwd=REPO / "papers" / paper,
+        cwd=REPO / "papers" / "non_tomographic" / paper,
         env=env,
         text=True,
         stdout=subprocess.PIPE,

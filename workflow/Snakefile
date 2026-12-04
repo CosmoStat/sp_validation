@@ -6,7 +6,7 @@
 #         config: config
 #     use rule * from analysis
 # or run standalone with --configfile pointing at a paper config
-# (e.g. papers/bmodes/config/config.yaml).
+# (e.g. papers/non_tomographic/bmodes/config/config.yaml).
 
 envvars:
     "PYTHONUNBUFFERED",
@@ -48,7 +48,7 @@ include: "rules/masks.smk"
 include: "rules/glass_mock.smk"
 
 # CosmologyValidation diagnostic suite (cosmo_val.py), decomposed rule-by-rule.
-# Only active when the config carries a `cosmo_val` block (papers/cosmo_val);
+# Only active when the config carries a `cosmo_val` block (papers/non_tomographic/cosmo_val);
 # guarded so paper configs without it (e.g. bmodes) don't trip on the lookups.
 if "cosmo_val" in config:
     include: "rules/cosmo_val.smk"

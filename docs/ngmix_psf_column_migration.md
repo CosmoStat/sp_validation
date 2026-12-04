@@ -153,7 +153,7 @@ removed; star/galaxy classification uses the size-based path.
 
 `T = 2σ²` is the only stored size. Anything needing σ / FWHM / r50 calls
 `cs_util.size` (`T_to_fwhm`, `T_to_r50`, …) — never inline `SIGMA ** 2` or
-`sqrt(T)`. The pre-migration `papers/catalog/2025_12_*` hand-rolled
+`sqrt(T)`. The pre-migration `papers/non_tomographic/catalog/2025_12_*` hand-rolled
 `T = SIGMA_*_HSM ** 2` (a factor-of-2 error even then, since `SIGMA_*_HSM` never
 truly held σ) now reads `HSM_T_*` directly.
 
@@ -180,8 +180,8 @@ dropping the argument here is what keeps the container green once #27 lands.)
   `src/sp_validation/mocks/glass.py`.
 - **Scripts** — `scripts/calibration/{extract_info,params,calibrate_comprehensive_cat}.py`,
   `scripts/apply_alpha_snr_size_bin.py`, `scripts/examples/demo_*.py`.
-- **Papers** — `papers/catalog/2025_12_*`, `papers/catalog/{hist_mag,2025_09_19_alpha_leakage_correction}.py`,
-  `papers/harmonic/2025_09_11_psf_leakage_cell.py`.
+- **Papers** — `papers/non_tomographic/catalog/2025_12_*`, `papers/non_tomographic/catalog/{hist_mag,2025_09_19_alpha_leakage_correction}.py`,
+  `papers/non_tomographic/harmonic/2025_09_11_psf_leakage_cell.py`.
 - **Notebooks** — `cosmo_inference/notebooks/cfis_analysis.ipynb`
   (`E1/E2_PSF_HSM` → `HSM_G1/G2_PSF`); a sweep of all tracked notebooks found no
   other old tokens.

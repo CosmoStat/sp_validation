@@ -124,7 +124,10 @@ def test_pseudo_cl_to_sacc_window_and_rows(tmp_path):
 
 def _paper_pseudo_cl_reader():
     # A paper script, not a package module: load it by path.
-    path = Path(__file__).resolve().parents[3] / "papers/bmodes/scripts/pseudo_cl_io.py"
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "papers/non_tomographic/bmodes/scripts/pseudo_cl_io.py"
+    )
     spec = importlib.util.spec_from_file_location("pseudo_cl_io", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

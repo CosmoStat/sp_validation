@@ -10,7 +10,7 @@ parse with the standard library and Snakemake alone -- the condition a host
 Snakemake is in. The ``candide`` tests need candide itself; CI deselects them.
 
 The ``toy`` fixture is a disposable checkout: copies of ``workflow/`` and
-``papers/cosmo_val/``, this checkout's ``src/`` symlinked in, a blinded and an
+``papers/non_tomographic/cosmo_val/``, this checkout's ``src/`` symlinked in, a blinded and an
 undeclared catalogue, stand-ins for the OneCovariance covariances (their
 inputs live on candide), and both output roots in tmp. The host never opens a
 blind, so there is no blind record.
@@ -179,9 +179,8 @@ def toy(tmp_path_factory):
     root = tmp_path_factory.mktemp("toy")
     skip = shutil.ignore_patterns(".snakemake", "__pycache__", "tests")
     shutil.copytree(REPO / "workflow", root / "workflow", ignore=skip)
-    shutil.copytree(
-        REPO / "papers" / "cosmo_val", root / "papers" / "cosmo_val", ignore=skip
-    )
+    paper = Path("papers") / "non_tomographic" / "cosmo_val"
+    shutil.copytree(REPO / paper, root / paper, ignore=skip)
     (root / "src").symlink_to(REPO / "src")
     (root / "config").mkdir()
     shutil.copy(REPO / "config" / "data_roots.yaml", root / "config")
@@ -192,7 +191,7 @@ def toy(tmp_path_factory):
         yaml.safe_dump(_cat_config(root / "data"))
     )
 
-    rundir = root / "papers" / "cosmo_val"
+    rundir = root / "papers" / "non_tomographic" / "cosmo_val"
     config_path = rundir / "config" / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
     config["versions"] = list(VERSIONS)

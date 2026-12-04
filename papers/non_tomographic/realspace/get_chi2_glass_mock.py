@@ -465,4 +465,4 @@ ax2.text(
 
 ax2.set_xlabel(r"$\chi^2 (\xi_\pm)$")
 ax2.set_ylabel("Density")
-fig.savefig("./../../results/chi2_glass_mocks_p_value_xi_tau.pdf")
+fig.savefig("./../../../results/chi2_glass_mocks_p_value_xi_tau.pdf")

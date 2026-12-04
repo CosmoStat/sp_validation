@@ -64,7 +64,7 @@ plt.axvline(x=int(ndata / 2), color="white", linewidth=1.0)
 plt.axhline(y=int(ndata / 2), color="white", linewidth=1.0)
 
 plt.savefig(
-    f"./../../results/covmat_masked_unmasked_ratio_{catalog_ver}_{blind}.pdf",
+    f"./../../../results/covmat_masked_unmasked_ratio_{catalog_ver}_{blind}.pdf",
     bbox_inches="tight",
 )
 
@@ -78,5 +78,5 @@ plt.xlabel(r"$\theta$ (arcmin)")
 plt.ylabel("Cov masked / Cov unmasked")
 plt.legend(fontsize=20)
 plt.savefig(
-    "./../../results/covmat_masked_unmasked_ratio_diag.pdf", bbox_inches="tight"
+    "./../../../results/covmat_masked_unmasked_ratio_diag.pdf", bbox_inches="tight"
 )

@@ -31,7 +31,7 @@ if ipython is not None:
 import chain_postprocessing as cp
 
 plt.style.use(
-    "/home/guerrini/sp_validation/papers/harmonic/matplotlib_config/paper.mplstyle"
+    "/home/guerrini/sp_validation/papers/non_tomographic/harmonic/matplotlib_config/paper.mplstyle"
 )
 
 plt.rcParams["text.usetex"] = True
@@ -139,7 +139,7 @@ for i, root in enumerate(root_to_plot):
 
 # %%
 # Plot hyperparameter
-os.chdir("/home/guerrini/sp_validation/papers/harmonic/")
+os.chdir("/home/guerrini/sp_validation/papers/non_tomographic/harmonic/")
 loc_legend = "lower center"
 bbox_to_anchor = (0.685, 0.69)
 

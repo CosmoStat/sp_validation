@@ -101,4 +101,4 @@ fig.tight_layout()
 cbar_ax = fig.add_axes([0.99, 0.15, 0.02, 0.7])
 cbar = fig.colorbar(pcm, cax=cbar_ax)
 
-fig.savefig("./../../results/theta_k_xip_xim_{ver}_{blind}.pdf", bbox_inches="tight")
+fig.savefig("./../../../results/theta_k_xip_xim_{ver}_{blind}.pdf", bbox_inches="tight")

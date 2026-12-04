@@ -406,7 +406,7 @@ plt.legend(fontsize=12)
 
 plt.xlabel(r"$\Delta S_8$")
 plt.savefig(
-    "./../../results/S8_comparison_harmonic_vs_configuration.pdf",
+    "./../../../results/S8_comparison_harmonic_vs_configuration.pdf",
     bbox_inches="tight",
 )
 
@@ -453,6 +453,6 @@ g.set_axis_labels(
 # Optional styling tweaks
 g.ax_joint.tick_params(labelsize=12)
 plt.savefig(
-    "./../../results/S8_vs_OmegaM_configuration_space_mocks.pdf",
+    "./../../../results/S8_vs_OmegaM_configuration_space_mocks.pdf",
     bbox_inches="tight",
 )
