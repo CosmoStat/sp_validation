@@ -40,7 +40,7 @@ src/sp_validation/    library code (incl. glass_mock core)
 cosmo_val/            validation: code + config        (promoted from notebooks/)
 cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
 workflow/             ALL analysis — modular Snakemake, multi-person → results/
-papers/               final-figure assembly only (PDF, colour, layout)
+papers/               final-figure assembly only (PDF, colour, layout), by series
 scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
 scratch/              per-person — ad hoc work + personal workflows (tracked)
 results/              analysis products + diagnostic plots (contents gitignored, dir kept)
@@ -51,7 +51,7 @@ The dividing line is the **inputs to a paper figure**. Everything up to that
 point is *analysis* and lives in `workflow/`: generic, reusable, modular
 Snakemake, organized for several people, producing both products and diagnostic
 plots into a single top-level `results/`. The figure itself is *presentation*
-and lives in `papers/<paper>/`: final-figure assembly only — PDF, colour, layout
+and lives in `papers/<series>/<paper>/`: final-figure assembly only — PDF, colour, layout
 — tied to one paper, and free to never touch Snakemake. `scratch/<person>/` is
 personal and ad hoc, tracked because sharing scratch is useful. `cosmo_val/` and
 `cosmo_inference/` are the side-by-side code+config homes for the validation and

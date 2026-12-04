@@ -546,4 +546,4 @@ plt.gca().invert_yaxis()
 plt.tight_layout()
 
 # #Save pdf
-plt.savefig("./../../results/S8_whisker_plot.pdf", bbox_inches="tight")
+plt.savefig("./../../../results/S8_whisker_plot.pdf", bbox_inches="tight")

@@ -177,7 +177,7 @@ config/glass_mock/test_data/results
 
 # Regenerable catalog-paper plots: the paper TeX lives in the separate docs/
 # repo, so these are script/notebook outputs, not LaTeX-tracked figures.
-papers/catalog/plots/*.pdf
+papers/non_tomographic/catalog/plots/*.pdf
 
 # felt fiber store: canonical copy lives in ~/loom (git-synced privately);
 # .felt here is a machine-local symlink into it. Never track it in this repo.
@@ -193,7 +193,7 @@ papers/catalog/plots/*.pdf
 .tldrignore
 
 # SLURM run logs from cosmo_val validation runs
-papers/cosmo_val/logs/
+cosmo_val/logs/
 
 # Ignore scratch notebooks
 scratch/*/*.ipynb

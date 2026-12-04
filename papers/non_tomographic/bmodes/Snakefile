@@ -1,5 +1,5 @@
 # UNIONS B-modes paper (Paper III): figures, PTE tables and LaTeX macros,
-# composed over the generic compute workflow at ../../workflow/.
+# composed over the generic compute workflow at ../../../workflow/.
 
 configfile: "config/config.yaml"
 
@@ -13,7 +13,7 @@ import sys
 # run directory reaches this Snakefile through a symlink and Snakemake
 # normalizes `..` lexically when resolving includes.
 WORKFLOW_DIR = os.path.normpath(
-    os.path.join(os.path.realpath(str(workflow.basedir)), "../../workflow")
+    os.path.join(os.path.realpath(str(workflow.basedir)), "../../../workflow")
 )
 
 # Shared helpers from the generic workflow. Snakemake's `module` imports

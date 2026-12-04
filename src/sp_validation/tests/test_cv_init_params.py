@@ -44,9 +44,7 @@ def _defaulted_keywords():
 
 
 def test_every_default_is_forwarded_or_exempt():
-    config = yaml.safe_load(
-        (REPO / "papers" / "cosmo_val" / "config" / "config.yaml").read_text()
-    )
+    config = yaml.safe_load((REPO / "cosmo_val" / "config" / "config.yaml").read_text())
     forwarded = set(_load_common().cv_init_params(config))
     unaccounted = _defaulted_keywords() - forwarded - set(EXEMPT)
     assert not unaccounted, (
