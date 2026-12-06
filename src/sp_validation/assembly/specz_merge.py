@@ -28,10 +28,10 @@ on each of them. It is the data of the collection's ``specz`` extension, joined
 to the shapes on ``OBJECT_ID``; pixels without a spectrum have no file.
 """
 
-from concurrent.futures import ProcessPoolExecutor
 import json
-from pathlib import Path
 import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import fitsio
 import lsdb

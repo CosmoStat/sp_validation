@@ -26,8 +26,8 @@ counts of pairs beyond ``SANITY_RADIUS_ARCSEC`` expose a tile whose IDs disagree
 """
 
 import json
-from pathlib import Path
 import time
+from pathlib import Path
 
 import lsdb
 import numpy as np
@@ -180,9 +180,7 @@ def _tile_counts(shapes, catalogue):
                 entry["n_shape"] += int(rows.sum())
                 matched = st == MATCHED
                 entry["n_matched"] += int(matched.sum())
-                entry["n_far"] += int(
-                    (sep[rows][matched] > SANITY_RADIUS_ARCSEC).sum()
-                )
+                entry["n_far"] += int((sep[rows][matched] > SANITY_RADIUS_ARCSEC).sum())
                 entry["has_tile"] = entry["has_tile"] or bool(np.any(st != NO_TILE))
     return totals
 
@@ -203,8 +201,7 @@ def _write_provenance(output, shapes, catalogue, extract, index):
                     (index[t]["sources"]["ext"] or {}).get("size") for t in tiles
                 ],
                 finalmask_mtime=[
-                    (index[t]["sources"]["finalmask"] or {}).get("mtime")
-                    for t in tiles
+                    (index[t]["sources"]["finalmask"] or {}).get("mtime") for t in tiles
                 ],
             )
         ),

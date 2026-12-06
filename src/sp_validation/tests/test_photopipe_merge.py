@@ -33,7 +33,11 @@ def write_extract(directory):
 
 
 def write_shapes(collection, *, swap_ra=False):
-    ra = np.array([10.0, 10.01, 10.0, 10.0]) if swap_ra else np.array([10.01, 10.0, 10.01, 10.0])
+    ra = (
+        np.array([10.0, 10.01, 10.0, 10.0])
+        if swap_ra
+        else np.array([10.01, 10.0, 10.01, 10.0])
+    )
     frame = pd.DataFrame(
         dict(
             OBJECT_ID=np.array([24237000002, 24237000001, 24237000009, 300250000001]),
@@ -93,7 +97,9 @@ def test_merge_joins_on_id_and_marks_no_match(tmp_path):
     assert by_id["PHOTOPIPE_MAG_AUTO"].iloc[:2].tolist() == [21.0, 20.0]
     assert "TILE_ID" not in merged.column_names
 
-    counts = pq.read_table(collection / "photopipe" / "match_by_tile.parquet").to_pylist()
+    counts = pq.read_table(
+        collection / "photopipe" / "match_by_tile.parquet"
+    ).to_pylist()
     assert sorted((c["tile"], c["n_matched"]) for c in counts) == [
         ("024.237", 2),
         ("300.250", 0),
@@ -110,6 +116,8 @@ def test_merge_counts_pairs_whose_positions_disagree(tmp_path):
 
     build = pm.merge(collection, extract)
 
-    counts = pq.read_table(collection / "photopipe" / "match_by_tile.parquet").to_pylist()
+    counts = pq.read_table(
+        collection / "photopipe" / "match_by_tile.parquet"
+    ).to_pylist()
     assert [c["n_far"] for c in counts if c["tile"] == "024.237"] == [2]
     assert build["n_far"] == 2

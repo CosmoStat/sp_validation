@@ -9,7 +9,6 @@ galaxies, weights, response and calibrated shapes.
 import hashlib
 import json
 import shutil
-from pathlib import Path
 
 import lsdb
 import numpy as np
@@ -25,6 +24,7 @@ from numpy.lib.recfunctions import append_fields
 from sp_validation import io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
+from sp_validation.hats import write_hats
 from sp_validation.sample import compare, pipeline, snapshot
 from sp_validation.survey import effective_survey_stats
 
@@ -174,13 +174,13 @@ def build(root, data):
     (snap / "MANIFEST.json").write_text(json.dumps(manifest))
     sha = hashlib.sha256((snap / "MANIFEST.json").read_bytes()).hexdigest()
     frame = pd.DataFrame({name: data[name] for name in data.dtype.names})
-    lsdb.from_dataframe(
-        frame, ra_column="XWIN_WORLD", dec_column="YWIN_WORLD", partition_rows=1500
-    ).write_catalog(root / "shapes", progress_bar=False)
-    primary = io.hats_catalogue_dir(root / "shapes")
-    for name in ("hats.properties", "properties"):
-        with open(f"{primary}/{name}", "a") as handle:
-            handle.write(f"source_manifest_sha256={sha}\n")
+    write_hats(
+        lsdb.from_dataframe(
+            frame, ra_column="XWIN_WORLD", dec_column="YWIN_WORLD", partition_rows=1500
+        ),
+        root / "shapes",
+        properties={"source_manifest_sha256": sha},
+    )
     recipe = root / "recipe.yaml"
     recipe.write_text(
         yaml.safe_dump(
@@ -301,12 +301,12 @@ def test_run_refuses_a_stale_catalogue_or_an_existing_sample(built):
     moved["tiles"][TILES[0]]["objects"] += 1
     moved["tiles"][TILES[1]]["objects"] -= 1
     shapes_copy = root / "shapes-moved"
-    shutil.copytree(root / "shapes", shapes_copy)
     sha = hashlib.sha256(json.dumps(moved).encode()).hexdigest()
-    primary = io.hats_catalogue_dir(shapes_copy)
-    for name in ("hats.properties", "properties"):
-        path = Path(primary) / name
-        path.write_text(path.read_text().replace(built["sha"], sha))
+    write_hats(
+        lsdb.open_catalog(root / "shapes", columns="all"),
+        shapes_copy,
+        properties={"source_manifest_sha256": sha},
+    )
     config = config | dict(catalogue=str(shapes_copy))
     with pytest.raises(ValueError, match="2 tiles hold other rows"):
         rerun("moved", moved)

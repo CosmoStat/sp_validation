@@ -18,8 +18,8 @@ carry the snapshot record and ``code_commit`` in ``hats.properties``.
 
 import argparse
 import json
-from pathlib import Path
 import tempfile
+from pathlib import Path
 
 import lsdb
 import numpy as np
@@ -229,7 +229,9 @@ def build(
                 overwrite=overwrite,
             )
 
-            written_ids = io.read_catalogue(stars_target, columns=[OBJECT_ID])[OBJECT_ID]
+            written_ids = io.read_catalogue(stars_target, columns=[OBJECT_ID])[
+                OBJECT_ID
+            ]
             n_stars = len(written_ids)
             valid = np.isfinite(written_ids)
             n_matched = int(valid.sum())
@@ -274,10 +276,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("stars", help="ShapePipe star catalogue (HDF5 or HATS)")
     parser.add_argument(
-        "shapes", help="Shapes or comprehensive HATS catalogue/collection with OBJECT_ID"
+        "shapes",
+        help="Shapes or comprehensive HATS catalogue/collection with OBJECT_ID",
     )
-    parser.add_argument("output", help="Release root directory (writes catalogs/stars, catalogs/psf)")
-    parser.add_argument("--snapshot", help="ShapePipe snapshot directory (MANIFEST.json)")
+    parser.add_argument(
+        "output", help="Release root directory (writes catalogs/stars, catalogs/psf)"
+    )
+    parser.add_argument(
+        "--snapshot", help="ShapePipe snapshot directory (MANIFEST.json)"
+    )
     parser.add_argument("--radius-arcsec", type=float, default=MATCH_RADIUS_ARCSEC)
     parser.add_argument("--order", type=int, default=DEFAULT_ORDER)
     parser.add_argument("--workers", type=int, default=1)

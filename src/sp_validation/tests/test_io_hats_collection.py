@@ -32,8 +32,12 @@ def _sparse_frame(primary):
         dict(
             OBJECT_ID=pd.Series(ids[rows], dtype=pd.ArrowDtype(pa.int64())),
             Z_SPEC=pd.Series(ids[rows] / N, dtype=pd.ArrowDtype(pa.float64())),
-            N_SPEC=pd.Series((ids[rows] % 4).astype(np.int16), dtype=pd.ArrowDtype(pa.int16())),
-            SURVEY=pd.Series([f"s{i}" for i in ids[rows]], dtype=pd.ArrowDtype(pa.string())),
+            N_SPEC=pd.Series(
+                (ids[rows] % 4).astype(np.int16), dtype=pd.ArrowDtype(pa.int16())
+            ),
+            SURVEY=pd.Series(
+                [f"s{i}" for i in ids[rows]], dtype=pd.ArrowDtype(pa.string())
+            ),
         )
     )
     out.index = primary.index[rows]
@@ -47,7 +51,9 @@ def _extension_frame(primary):
     out = pd.DataFrame(
         dict(
             OBJECT_ID=primary["OBJECT_ID"].to_numpy(),
-            Z_B=pd.Series(pa.array(ids / N, mask=~matched), dtype=pd.ArrowDtype(pa.float64())),
+            Z_B=pd.Series(
+                pa.array(ids / N, mask=~matched), dtype=pd.ArrowDtype(pa.float64())
+            ),
             FLAG=pd.Series(
                 pa.array((ids % 7).astype(np.int16), mask=~matched),
                 dtype=pd.ArrowDtype(pa.int16()),
@@ -99,9 +105,7 @@ def collection(tmp_path_factory):
         frame, ra_column="RA", dec_column="Dec", partition_rows=300
     ).write_catalog(root / "coll", catalog_name="shapes", progress_bar=False)
     path = root / "coll"
-    _write_extension(
-        path, "photo", _extension_frame, ["Z_B", "FLAG", "STATUS", "NAME"]
-    )
+    _write_extension(path, "photo", _extension_frame, ["Z_B", "FLAG", "STATUS", "NAME"])
     # The sparse extension has no file for the first pixel.
     _write_extension(
         path,

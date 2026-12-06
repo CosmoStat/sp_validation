@@ -152,8 +152,12 @@ def test_build_writes_stars_with_object_id_and_psf_via_lsdb(tmp_path):
     assert len(psf_arr) == 28
     expected_psf = shape_df.iloc[22:50].set_index(OBJECT_ID)
     order = psf_arr[OBJECT_ID]
-    npt.assert_allclose(psf_arr["e1"], expected_psf.loc[order, "NGMIX_G1_PSF_ORIG_NOSHEAR"])
-    npt.assert_allclose(psf_arr["e2"], expected_psf.loc[order, "NGMIX_G2_PSF_ORIG_NOSHEAR"])
+    npt.assert_allclose(
+        psf_arr["e1"], expected_psf.loc[order, "NGMIX_G1_PSF_ORIG_NOSHEAR"]
+    )
+    npt.assert_allclose(
+        psf_arr["e2"], expected_psf.loc[order, "NGMIX_G2_PSF_ORIG_NOSHEAR"]
+    )
 
     # Also accepts an existing HATS star catalogue as input.
     out2 = tmp_path / "release2"
