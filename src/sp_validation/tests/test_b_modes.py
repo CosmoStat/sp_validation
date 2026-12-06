@@ -658,9 +658,25 @@ def test_cosebis_scan_propagates_the_supplied_covariance(monkeypatch):
     inds = np.concatenate([np.arange(2, 8), np.arange(2, 8) + nbins])
     npt.assert_array_equal(seen["cov_cut"], cov_xipm[np.ix_(inds, inds)])
     assert seen["n_theta"] == 6
-    npt.assert_allclose(result["hartlap_factor"], (100 - 2 * nmodes - 2) / 99)
+    npt.assert_allclose(result["hartlap_factor"], (100 - nmodes - 2) / 99)
     # χ² carries the Hartlap factor: modes are 1, cov is the identity.
     npt.assert_allclose(result["chi2_E"], nmodes * result["hartlap_factor"])
+
+
+def test_cosebis_hartlap_unbiases_marginal_block_chi2():
+    """Marginal Hartlap (N - nmodes - 2)/(N - 1) unbiases E[chi2_B] == nmodes."""
+    rng = np.random.default_rng(42)
+    n_real, nmodes, n_trials = 50, 8, 4000
+    h_marginal = b_modes.hartlap_factor(n_real, nmodes)
+    npt.assert_allclose(h_marginal, (n_real - nmodes - 2) / (n_real - 1))
+    chi2_vals = np.empty(n_trials)
+    for t in range(n_trials):
+        # Sample covariance of a joint 2*nmodes Gaussian vector; invert only the B block.
+        samples = rng.standard_normal((n_real, 2 * nmodes))
+        cov_b = np.cov(samples[:, nmodes:], rowvar=False, ddof=1)
+        b_vec = rng.standard_normal(nmodes)
+        chi2_vals[t] = h_marginal * (b_vec @ np.linalg.solve(cov_b, b_vec))
+    npt.assert_allclose(np.mean(chi2_vals), nmodes, rtol=0.04)
 
 
 def test_cosebis_scan_theory_covariance_skips_hartlap(monkeypatch):

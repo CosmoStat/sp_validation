@@ -548,16 +548,11 @@ sns.histplot(
     alpha=0.3,
 )
 
-# Compute the p-value
-
-# 1. Get in which bin the delta_S8_analysis falls
-bin_index = np.digitize(delta_S8_analysis, bin_edges)
-
-# 2. Compute the p-value as the integral of the histogram from that bin to the tails
+# Compute the empirical tail p-value directly from the mock samples
 if delta_S8_analysis < 0:
-    p_value = np.sum(counts[:bin_index]) * (bin_edges[1] - bin_edges[0])
+    p_value = np.mean(delta_S8 <= delta_S8_analysis)
 else:
-    p_value = np.sum(counts[bin_index:]) * (bin_edges[1] - bin_edges[0])
+    p_value = np.mean(delta_S8 >= delta_S8_analysis)
 
 print(f"P-value for delta S8 = {delta_S8_analysis}: {p_value}")
 

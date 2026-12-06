@@ -494,7 +494,7 @@ def cosebis_scan_from_xi(
     if scale_cuts is None:
         scale_cuts = [(left_edges[0], right_edges[-1])]
     nbins = len(theta)
-    hartlap_factor = 1 if npatch is None else (npatch - 2 * nmodes - 2) / (npatch - 1)
+    hartlap = hartlap_factor(npatch, nmodes)
 
     all_results = {}
 
@@ -527,7 +527,7 @@ def cosebis_scan_from_xi(
         )
         cov_E, cov_B = cov_cosebis[:nmodes, :nmodes], cov_cosebis[nmodes:, nmodes:]
         chi2_E, chi2_B = [
-            hartlap_factor * (modes @ np.linalg.solve(cov, modes))
+            hartlap * (modes @ np.linalg.solve(cov, modes))
             for modes, cov in [(En, cov_E), (Bn, cov_B)]
         ]
 
@@ -535,7 +535,7 @@ def cosebis_scan_from_xi(
             "En": En,
             "Bn": Bn,
             "cov": cov_cosebis,
-            "hartlap_factor": hartlap_factor,
+            "hartlap_factor": hartlap,
             "chi2_E": chi2_E,
             "chi2_B": chi2_B,
             "pte_B": 1 - stats.chi2.cdf(chi2_B, nmodes),
