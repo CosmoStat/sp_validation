@@ -282,7 +282,10 @@ class CatalogCharacterizationMixin:
                 tomo_bin_ids, tomo_bin_pairs = ["all"], [("all", "all")]
 
             with self.results[ver].temporarily_read_data():
-                e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
+                e1, e2 = self._calibrated_g(
+                    ver, self.results[ver].dat_shear, tomography=tomography
+                )
+                w = self._read_shear_cols(ver, "w_col")
                 for tomo_bin_id in tomo_bin_ids:
                     if tomo_bin_id == "all":
                         self._ellipticity_dispersion[ver][f"tomo_bin_{tomo_bin_id}"] = (

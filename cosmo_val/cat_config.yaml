@@ -1,11 +1,13 @@
 # One entry per catalogue. `blind:` is `none` (public) or the name of the blind
 # its signal is concealed under (sp_validation.blinding).
-# shear.response names the response record (relative to subdir) of a catalogue
-# calibrated on disk: its e1, e2 are read as they are, each row already
-# calibrated with the response of the sample it belongs to, and its weight
-# column is w_<weights> of the record, so the entry declares no w_col. A
-# catalogue with no record declares w_col and a scalar shear.R (or DES's R11,
-# R22 columns), with which cosmo_val calibrates it as one sample.
+# A calibrated HATS catalogue carries its calibration record in its header
+# (`hats.properties`, `calibration` property; or a sibling `response.json` for
+# the v2.0.0 layout): `io.open_catalogue(path).record` exposes it, the weight
+# column is `w_<weights>` so the entry declares no `w_col`, `e1`/`e2` on disk
+# carry the whole sample's R, and each tomographic bin is recalibrated with its
+# own R and c at measurement. A catalogue with no record declares `w_col` and a
+# scalar `shear.R` (or DES's `R11`, `R22` columns), with which cosmo_val
+# calibrates it as one sample.
 # cov_th.sigma_e is the per-component dispersion. DES and SP_axel_v0.0
 # preserve their former OneCovariance inputs; their original convention is unknown.
 DES:
