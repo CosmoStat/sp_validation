@@ -135,12 +135,29 @@ def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
             for p in ("tau", "vartau")
         },
     }
+    # Provenance keys that legitimately differ across pipeline parts (e.g.
+    # npatch=100 for xi vs npatch=1 for pseudo_cl, or sp_validation_version)
+    # are allowed and keep parts[0]'s value; disjoint tracers are preserved.
     rt = sw.rho_tau_to_sacc(
-        {0: _nz(0)}, {"catalogue_version": "A", "npatch": 1}, rho, [(0, tau)]
+        {0: _nz(0)},
+        {"catalogue_version": "A", "npatch": 100, "sp_validation_version": "0.9"},
+        rho,
+        [(0, tau)],
     )
-    assembled = sw.assemble_analysis_sacc([xi, rt])
+    xi_with_ver = sw.xi_to_sacc(
+        {0: _nz(0)},
+        {"catalogue_version": "A", "npatch": 1, "sp_validation_version": "1.0"},
+        theta,
+        np.ones(4) * 1e-5,
+        np.ones(4) * 1e-6,
+        grid="reporting",
+        covariance=np.eye(8),
+    )
+    assembled = sw.assemble_analysis_sacc([xi_with_ver, rt])
     assert "source_0" in assembled.tracers
     assert "psf_stars" in assembled.tracers
+    assert assembled.metadata["npatch"] == 1
+    assert assembled.metadata["sp_validation_version"] == "1.0"
 
 
 def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
@@ -179,14 +196,11 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
             def _output_path_pseudo_cl_cov(self, *args, **kwargs):
                 return str(tmp_path / "cov.fits")
 
+        from cs_util.cosmo import PLANCK18, get_cosmo
+
         monkeypatch.setattr(mod, "CosmologyValidation", _FakeCV)
         cosmo = {
-            "Omega_m": 0.31,
-            "Omega_b": 0.049,
-            "h": 0.68,
-            "sigma_8": 0.81,
-            "n_s": 0.96,
-            "mnu": 0.06,
+            **PLANCK18,
             "extra_params": {"camb": {"halofit_version": "mead2020_feedback"}},
         }
         fn = getattr(mod, fn_name)
@@ -210,13 +224,19 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
         )
         assert seen["ell_step"] is None
         assert seen["n_ell_bins"] == 32
-        assert seen["cosmo_params"]["sig8"] == 0.81
-        assert seen["cosmo_params"]["ns"] == 0.96
-        assert seen["cosmo_params"]["mnu"] == 0.06
+        assert seen["cosmo_params"]["sig8"] == PLANCK18["sigma_8"]
+        assert seen["cosmo_params"]["ns"] == PLANCK18["n_s"]
+        assert seen["cosmo_params"]["mnu"] == PLANCK18["m_nu"]
+        assert "A_s" not in seen["cosmo_params"]
+        assert "Omega_v" not in seen["cosmo_params"]
+        assert "m_nu" not in seen["cosmo_params"]
         assert (
             seen["cosmo_params"]["extra_params"]["camb"]["halofit_version"]
             == "mead2020_feedback"
         )
+        # Verify the filtered kwargs actually instantiate get_cosmo without TypeError
+        c = get_cosmo(**seen["cosmo_params"])
+        assert c is not None
 
 
 def test_glass_cache_keys_change_with_mask_content_and_cosmology(tmp_path, monkeypatch):

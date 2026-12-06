@@ -361,7 +361,9 @@ def assemble_analysis_sacc(parts):
         The analysis Sacc with a ``BlockDiagonalCovariance`` covering every point.
     """
     parts = list(parts)
-    metadata, tracers, _ = sio.validate_compatible_saccs(parts)
+    metadata, tracers, _ = sio.validate_compatible_saccs(
+        parts, ignore_metadata_keys=("npatch", "sp_validation_version")
+    )
     s = sacc.Sacc()
     s.tracers.update(tracers)
     s.metadata.update(metadata)

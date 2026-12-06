@@ -103,10 +103,20 @@ def generate_pseudo_cl_cov(
     print(f"{'=' * 60}\n")
 
     # Remap config cosmology param aliases to get_cosmo() expected names
-    # while preserving mnu, matter_power_spectrum, extra_params, etc.
+    # while preserving mnu, matter_power_spectrum, extra_params, etc. and
+    # dropping keys get_cosmo() does not accept (e.g. A_s, Omega_v from PLANCK18).
     if cosmo_params:
-        aliases = {"sigma_8": "sig8", "n_s": "ns"}
-        cosmo_params = {aliases.get(k, k): v for k, v in cosmo_params.items()}
+        import inspect
+
+        from cs_util.cosmo import get_cosmo
+
+        aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
+        accepted = set(inspect.signature(get_cosmo).parameters)
+        cosmo_params = {
+            aliases.get(k, k): v
+            for k, v in cosmo_params.items()
+            if aliases.get(k, k) in accepted
+        }
 
     # Build CV kwargs based on binning mode
     cv_kwargs = dict(

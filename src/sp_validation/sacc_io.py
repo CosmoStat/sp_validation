@@ -816,23 +816,28 @@ def extract(s, data_type=None, tracers=None, **tag_filters):
     return sub
 
 
-def validate_compatible_saccs(saccs):
+def validate_compatible_saccs(saccs, ignore_metadata_keys=()):
     """Validate metadata and shared tracers across Sacc parts.
 
     Returns ``(metadata, tracers, same_tracers)`` where ``metadata`` and
     ``tracers`` are the validated unions across all inputs and ``same_tracers``
     lists tracer names appearing in more than one input. Raises ``ValueError``
-    if any metadata key or shared tracer differs across inputs.
+    if any non-ignored metadata key or shared tracer differs across inputs.
+    For keys in ``ignore_metadata_keys``, the first part's value is kept.
     """
     saccs = list(saccs)
+    ignored = set(ignore_metadata_keys)
     metadata = {}
     for s in saccs:
         for key, value in s.metadata.items():
-            if key in metadata and metadata[key] != value:
-                raise ValueError(
-                    f"conflicting metadata across merge inputs: {key!r} is "
-                    f"{metadata[key]!r} in one input and {value!r} in another"
-                )
+            if key in metadata:
+                if key in ignored:
+                    continue
+                if metadata[key] != value:
+                    raise ValueError(
+                        f"conflicting metadata across merge inputs: {key!r} is "
+                        f"{metadata[key]!r} in one input and {value!r} in another"
+                    )
             metadata[key] = value
     tracers = {}
     seen, shared = set(), set()  # tracers appearing in more than one input
