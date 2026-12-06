@@ -357,7 +357,7 @@ XI_KEYS = ("min_sep", "max_sep", "nbins", "npatch")
 def xi_grids(config, fiducial):
     """The named ξ± grids of a workflow, canonicalised.
 
-    Workflows carrying no cosmo_val block (e.g. papers/bmodes) fall back to
+    Workflows carrying no cosmo_val block (e.g. papers/non_tomographic/bmodes) fall back to
     ``fiducial``. Values are coerced here — separations to float, counts to int
     — so the tag the table stamps into a filename is the one the measurement
     writes: the separations pass through float() on the way to TreeCorr, so a
@@ -436,7 +436,7 @@ def get_shear_catalog(wildcards):
 # ---------------------------------------------------------------------------
 # The diagnostics in `sp_validation.cosmo_val.CosmologyValidation` share one
 # in-memory `cv` object across methods, linked by lazy properties. The
-# Snakemake decomposition (workflow/rules/cosmo_val.smk + papers/cosmo_val)
+# Snakemake decomposition (workflow/rules/cosmo_val.smk + cosmo_val/Snakefile)
 # turns each diagnostic into a rule keyed on the real data products it writes
 # under COSMO_VAL. Where a method only emits a figure (no data product), the
 # rule declares a sentinel under CV_SENTINELS so the DAG stays trackable.
