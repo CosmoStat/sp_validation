@@ -175,7 +175,6 @@ def assert_decision_pins(config=None):
     tagged_paths = (
         root / "src/sp_validation/catalogue_match.py",
         root / "config/calibration/mask_v2.0.yaml",
-        root / "scripts/calibration/extract_info.py",
     )
     for path in tagged_paths:
         assert path.read_text().count(tag) == 1

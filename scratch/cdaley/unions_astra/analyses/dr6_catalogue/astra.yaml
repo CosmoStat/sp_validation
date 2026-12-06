@@ -64,9 +64,7 @@ narrative:
   outputs: |
     The [calibrated_sample](#outputs.calibrated_sample) with its
     [response](#outputs.response) and [footprint](#outputs.footprint), the
-    [catalogue_match_audit](#outputs.catalogue_match_audit) table, the
-    [selected_catalogue](#outputs.selected_catalogue) with its
-    [response_record](#outputs.response_record), and the
+    [catalogue_match_audit](#outputs.catalogue_match_audit) table, and the
     [image_sim_shear_bias](#outputs.image_sim_shear_bias).
 
 inputs:
@@ -691,42 +689,9 @@ outputs:
     inputs: [v2_catalogue, tile_manifests]
     decisions: [catalogue_match_tile_selection]
     description: >-
-      catalogue_match_audit.csv from scripts/calibration/extract_info.py when
-      catalogue_match_manifests is set: per-tile catalogue rows, join counts
-      and warnings, distinguishing a missing manifest, missing match metadata
-      and a measured empty external catalogue.
-  - id: selected_catalogue
-    type: data
-    label: "Selected, metacalibrated DR6 shear catalogue"
-    inputs: [v2_catalogue]
-    decisions:
-      - catalogue_match_tile_selection
-      - response_estimator
-      - galaxy_weights
-      - weight_table
-      - additive_bias
-    description: >-
-      Output of scripts/calibration/calibrate_comprehensive_cat.py under
-      mask_v2.0.yaml, including its N_EPOCH >= 2 cut: weight column w_des and
-      calibrated e1, e2.
-  - id: response_record
-    type: data
-    label: "Response record, sums and weight table of the catalogue"
-    inputs: [v2_catalogue]
-    decisions:
-      - response_estimator
-      - galaxy_weights
-      - weight_table
-      - calibration_uncertainties
-      - additive_bias
-      - sample_calibration
-    description: >-
-      Written beside the selected catalogue by
-      calibrate_comprehensive_cat.py: the response record (_response.json:
-      R, R_shear, R_selection, R_joint, c_e, c_g and their tile-jackknife
-      covariance, and the weight scheme it was measured with),
-      the per-tile sums (_sums.npz) and the DES weight table
-      (_des_weights.fits).
+      catalogue_match_audit.csv from sp_validation.catalogue_match: per-tile
+      catalogue rows, join counts and warnings, distinguishing a missing
+      manifest, missing match metadata and a measured empty external catalogue.
   - id: image_sim_shear_bias
     type: table
     label: "Image-simulation multiplicative and additive bias"

@@ -361,3 +361,27 @@ def test_compare_pairs_rows_and_finds_a_changed_shape(built, tmp_path):
     pq.write_table(table, files[-1])
     result = compare.compare(changed, target)
     assert result["largest_difference"]["w_des"] == np.inf and not result["agree"]
+
+
+def test_accumulate_catalogue_reads_chunked_hdf5_and_matches_in_memory(built, tmp_path):
+    """``pipeline.accumulate_catalogue`` reads a tile-chunked HDF5 catalogue
+    (as ShapePipe image simulations write) directly into ``response.Sums``,
+    matching the in-memory calibration and reading the data weight table from
+    a calibrated HATS catalogue's header."""
+    import h5py
+
+    data = built["data"]
+    hdf5 = tmp_path / "final_cat_sim.hdf5"
+    with h5py.File(hdf5, "w") as handle:
+        grp = handle.create_group("patches").create_group("sim")
+        for tile in TILES:
+            grp.create_dataset(tile, data=data[data["TILE_ID"] == float(tile)])
+        handle.attrs["n_tiles"] = len(TILES)
+
+    sums = pipeline.accumulate_catalogue(hdf5, SELECTION)
+    table = response.read_table(built["root"] / "release/catalogs/calibrated")
+    est = response.estimate(sums, table)
+    cal, _ = in_memory(data)
+    for key in ("total", "shear", "selection", "c_e"):
+        npt.assert_allclose(est[key], cal["result"][key], rtol=1e-10, atol=1e-14)
+    assert est["counts"] == cal["result"]["counts"]
