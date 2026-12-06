@@ -176,6 +176,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
@@ -416,6 +417,14 @@ order), <code class="docutils literal notranslate"><span class="pre">npatch</spa
 <dt class="sig sig-object py" id="sp_validation.b_modes.covariance_label">
 <span class="sig-name descname"><span class="pre">covariance_label</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">npatch</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/b_modes.html#covariance_label"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.b_modes.covariance_label" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.b_modes.covariance_label'">¶</a></dt>
 <dd><p>How a pure-E/B covariance was made, from its <code class="docutils literal notranslate"><span class="pre">npatch</span></code> record.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.b_modes._nroots_maxsteps">
+<span class="sig-name descname"><span class="pre">_nroots_maxsteps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">maxsteps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">200</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/b_modes.html#_nroots_maxsteps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.b_modes._nroots_maxsteps" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.b_modes._nroots_maxsteps'">¶</a></dt>
+<dd><p>Raise <code class="docutils literal notranslate"><span class="pre">sympy.nroots</span></code>’s default <code class="docutils literal notranslate"><span class="pre">maxsteps</span></code> inside COSEBIs calls.</p>
+<p><code class="docutils literal notranslate"><span class="pre">cosmo_numba</span></code> invokes <code class="docutils literal notranslate"><span class="pre">sympy.nroots(poly,</span> <span class="pre">n=precision)</span></code> without passing
+<code class="docutils literal notranslate"><span class="pre">maxsteps</span></code>; sympy’s default of 50 fails to converge on high-order COSEBIs
+polynomials (modes 10+ on wide theta ranges).</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.b_modes.cosebis_operator">
@@ -691,6 +700,7 @@ summary consumers). All scanned cuts are always retained.</p></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.pure_eb_operator'" class="reference internal" href="#sp_validation.b_modes.pure_eb_operator"><code class="docutils literal notranslate"><span class="pre">pure_eb_operator()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.calculate_pure_eb_correlation'" class="reference internal" href="#sp_validation.b_modes.calculate_pure_eb_correlation"><code class="docutils literal notranslate"><span class="pre">calculate_pure_eb_correlation()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.covariance_label'" class="reference internal" href="#sp_validation.b_modes.covariance_label"><code class="docutils literal notranslate"><span class="pre">covariance_label()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.b_modes._nroots_maxsteps'" class="reference internal" href="#sp_validation.b_modes._nroots_maxsteps"><code class="docutils literal notranslate"><span class="pre">_nroots_maxsteps()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.cosebis_operator'" class="reference internal" href="#sp_validation.b_modes.cosebis_operator"><code class="docutils literal notranslate"><span class="pre">cosebis_operator()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.calculate_cosebis'" class="reference internal" href="#sp_validation.b_modes.calculate_cosebis"><code class="docutils literal notranslate"><span class="pre">calculate_cosebis()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.b_modes.cosebis_scan_from_xi'" class="reference internal" href="#sp_validation.b_modes.cosebis_scan_from_xi"><code class="docutils literal notranslate"><span class="pre">cosebis_scan_from_xi()</span></code></a></li>

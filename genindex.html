@@ -208,6 +208,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
@@ -386,6 +387,8 @@
 </li>
       <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._extract_psf_partition">_extract_psf_partition() (in module sp_validation.assembly.stars)</a>
 </li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._extract_survey">_extract_survey() (in module sp_validation.survey_record)</a>
+</li>
       <li><a href="sp_validation.rho_tau.html#sp_validation.rho_tau._extract_xip">_extract_xip() (in module sp_validation.rho_tau)</a>
 </li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky._far_side">_far_side() (in module sp_validation.dashboard.sky)</a>
@@ -413,6 +416,8 @@
       <li><a href="sp_validation.dashboard.scale_cuts.html#sp_validation.dashboard.scale_cuts._fmt_angle">_fmt_angle() (in module sp_validation.dashboard.scale_cuts)</a>
 </li>
       <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._frame_to_structured">_frame_to_structured() (in module sp_validation.sample.pipeline)</a>
+</li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._from_file">_from_file() (in module sp_validation.survey_record)</a>
 </li>
       <li><a href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential._gamma_panels">_gamma_panels() (in module sp_validation.dashboard.tangential)</a>
 </li>
@@ -445,6 +450,8 @@
       <li><a href="sp_validation.dashboard.cosebis_grid.html#sp_validation.dashboard.cosebis_grid._grid">_grid() (in module sp_validation.dashboard.cosebis_grid)</a>
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._grid_groups">_grid_groups() (in module sp_validation.sacc_io)</a>
+</li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._hats_dir">_hats_dir() (in module sp_validation.survey_record)</a>
 </li>
       <li><a href="sp_validation.io.html#sp_validation.io._hats_files">_hats_files() (in module sp_validation.io)</a>
 </li>
@@ -522,6 +529,8 @@
 </li>
       <li><a href="sp_validation.blinding.html#sp_validation.blinding._name">_name() (in module sp_validation.blinding)</a>
 </li>
+      <li><a href="sp_validation.b_modes.html#sp_validation.b_modes._nroots_maxsteps">_nroots_maxsteps() (in module sp_validation.b_modes)</a>
+</li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._nz_hdu">_nz_hdu() (in module sp_validation.sacc_io)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin._objectwise_leakage_bin">_objectwise_leakage_bin() (PSFSystematicsMixin method)</a>
@@ -561,7 +570,11 @@
       <li><a href="sp_validation.dashboard.psf.html#sp_validation.dashboard.psf._power_of_ten">_power_of_ten() (in module sp_validation.dashboard.psf)</a>
 </li>
       <li><a href="sp_validation.io.html#sp_validation.io._properties">_properties() (in module sp_validation.io)</a>
+
+      <ul style="list-style-type:none">
+        <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._properties">(in module sp_validation.survey_record)</a>
 </li>
+      </ul></li>
       <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._provenance_properties">_provenance_properties() (in module sp_validation.assembly.stars)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue">_pseudo_cl_catalogue() (PseudoClMixin method)</a>
@@ -626,7 +639,11 @@
 </li>
       <li><a href="sp_validation.blinding.html#sp_validation.blinding._shear_file">_shear_file() (in module sp_validation.blinding)</a>
 </li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._shear_path">_shear_path() (in module sp_validation.survey_record)</a>
+</li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue">_ShearCatalogue (class in sp_validation.cosmo_val.pseudo_cl)</a>
+</li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record._sibling">_sibling() (in module sp_validation.survey_record)</a>
 </li>
       <li><a href="sp_validation.nz.modes.html#sp_validation.nz.modes._source_tracers">_source_tracers() (in module sp_validation.nz.modes)</a>
 </li>
@@ -1981,6 +1998,8 @@
 </li>
         <li><a href="sp_validation.survey.html#module-sp_validation.survey">sp_validation.survey</a>
 </li>
+        <li><a href="sp_validation.survey_record.html#module-sp_validation.survey_record">sp_validation.survey_record</a>
+</li>
         <li><a href="sp_validation.tables.html#module-sp_validation.tables">sp_validation.tables</a>
 </li>
         <li><a href="sp_validation.version.html#module-sp_validation.version">sp_validation.version</a>
@@ -2392,6 +2411,8 @@
       <li><a href="sp_validation.dashboard.correlations.html#sp_validation.dashboard.correlations.read_stars">read_stars() (in module sp_validation.dashboard.correlations)</a>
 </li>
       <li><a href="sp_validation.tables.html#sp_validation.tables.read_structured">read_structured() (in module sp_validation.tables)</a>
+</li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record.read_survey">read_survey() (in module sp_validation.survey_record)</a>
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response.read_table">read_table() (in module sp_validation.response)</a>
 </li>
@@ -2805,8 +2826,6 @@
         <li><a href="sp_validation.cosmo_val.sacc_writers.html#module-sp_validation.cosmo_val.sacc_writers">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li>
     sp_validation.dashboard
 
@@ -2814,6 +2833,8 @@
         <li><a href="sp_validation.dashboard.html#module-sp_validation.dashboard">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li>
     sp_validation.dashboard.correlations
 
@@ -3151,6 +3172,13 @@
 </li>
       </ul></li>
       <li>
+    sp_validation.survey_record
+
+      <ul style="list-style-type:none">
+        <li><a href="sp_validation.survey_record.html#module-sp_validation.survey_record">module</a>
+</li>
+      </ul></li>
+      <li>
     sp_validation.tables
 
       <ul style="list-style-type:none">
@@ -3185,6 +3213,8 @@
       <li><a href="sp_validation.dashboard.weights.html#sp_validation.dashboard.weights.summary">summary() (in module sp_validation.dashboard.weights)</a>
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response.Sums">Sums (class in sp_validation.response)</a>
+</li>
+      <li><a href="sp_validation.survey_record.html#sp_validation.survey_record.survey_source">survey_source() (in module sp_validation.survey_record)</a>
 </li>
   </ul></td>
   </tr>

@@ -208,6 +208,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.statistics.html">sp_validation.statistics</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey.html">sp_validation.survey</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.tables.html">sp_validation.tables</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.version.html">sp_validation.version</a></li>
 </ul>
@@ -752,8 +753,8 @@
 </span><span id="line-457">            <span class="k">else</span><span class="p">:</span>
 </span><span id="line-458">                <span class="n">params_in</span><span class="p">[</span><span class="s2">"dndz_path"</span><span class="p">]</span> <span class="o">=</span> <span class="n">shear_cfg</span><span class="p">[</span><span class="s2">"redshift_path"</span><span class="p">]</span>
 </span><span id="line-459">        <span class="k">elif</span> <span class="s2">"nz"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">cc</span><span class="p">:</span>
-</span><span id="line-460">            <span class="n">params_in</span><span class="p">[</span><span class="s2">"dndz_path"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cc</span><span class="p">[</span><span class="s2">"nz"</span><span class="p">][</span><span class="s2">"dndz"</span><span class="p">][</span><span class="s2">"path"</span><span class="p">]</span><span class="o">.</span><span class="n">format</span><span class="p">(</span>
-</span><span id="line-461">                <span class="n">pipeline</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cc</span><span class="p">[</span><span class="n">ver</span><span class="p">][</span><span class="s2">"pipeline"</span><span class="p">]</span>
+</span><span id="line-460">            <span class="n">params_in</span><span class="p">[</span><span class="s2">"dndz_path"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cc</span><span class="p">[</span><span class="s2">"nz"</span><span class="p">][</span><span class="s2">"dndz"</span><span class="p">][</span><span class="s2">"path"</span><span class="p">]</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
+</span><span id="line-461">                <span class="s2">"</span><span class="si">{pipeline}</span><span class="s2">"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cc</span><span class="p">[</span><span class="n">ver</span><span class="p">][</span><span class="s2">"pipeline"</span><span class="p">])</span>
 </span><span id="line-462">            <span class="p">)</span>
 </span><span id="line-463">        <span class="k">else</span><span class="p">:</span>
 </span><span id="line-464">            <span class="k">raise</span> <span class="ne">KeyError</span><span class="p">(</span>
