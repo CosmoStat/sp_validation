@@ -36,7 +36,7 @@ import chain_postprocessing as cp
 import utils
 
 plt.style.use(
-    "/home/guerrini/sp_validation/papers/harmonic/matplotlib_config/paper.mplstyle"
+    "/home/guerrini/sp_validation/papers/non_tomographic/harmonic/matplotlib_config/paper.mplstyle"
 )
 
 plt.rcParams["text.usetex"] = True

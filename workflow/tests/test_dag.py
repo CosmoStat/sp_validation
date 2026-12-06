@@ -312,7 +312,7 @@ def test_a_job_needs_no_launch_cache(toy, tmp_path):
     assert (tmp_path / "env.txt").read_text() == ""
 
 
-def _real_dry_run(paper, targets):
+def _real_dry_run(rundir, targets):
     env = {k: v for k, v in os.environ.items() if k != "SNAKEMAKE_PROFILE"}
     env.update(PYTHONUNBUFFERED="1", PYTHONNOUSERSITE="1")
     return subprocess.run(
@@ -325,7 +325,7 @@ def _real_dry_run(paper, targets):
             str(REPO / "workflow" / "profiles" / "candide"),
             *targets,
         ],
-        cwd=REPO / "papers" / paper,
+        cwd=REPO / rundir,
         env=env,
         text=True,
         stdout=subprocess.PIPE,
@@ -338,16 +338,16 @@ def _real_dry_run(paper, targets):
 @pytest.mark.candide
 @on_candide
 @pytest.mark.parametrize(
-    "paper, targets",
+    "rundir, targets",
     [
         ("cosmo_val", ["assemble_sacc_all"]),
-        ("bmodes", ["paper"]),
+        ("papers/non_tomographic/bmodes", ["paper"]),
     ],
     ids=["cosmo_val", "bmodes"],
 )
-def test_papers_resolve_on_candide(paper, targets):
+def test_papers_resolve_on_candide(rundir, targets):
     """The real paper DAGs resolve against the real catalogues and your image."""
-    result = _real_dry_run(paper, targets)
+    result = _real_dry_run(rundir, targets)
     assert result.returncode == 0, result.stdout
 
 
@@ -384,3 +384,43 @@ def test_the_assemble_stage_builds_the_recipes_collection(toy, tmp_path):
     (job,) = [j for j in parse_jobs(result.stdout) if j.rule == "collection"]
     assert job.output == [str(inputs["collection"] / "collection.properties")]
     assert str(inputs["photopipe_extract"] / "COMPLETE") in job.input
+
+
+def test_the_bin_responses_follow_the_sample_and_its_bins(toy, tmp_path):
+    """The bin rule reads the built sample's header and the n(z) stage's
+    products, and writes the bin records into the same header (no sidecar
+    output)."""
+    out = tmp_path / "release"
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "MANIFEST.json").touch()
+    (toy.root / "config" / "selection.yaml").touch()
+    recipe = tmp_path / "recipe.yaml"
+    recipe.write_text(
+        yaml.safe_dump(
+            dict(snapshot=str(snap), selection="config/selection.yaml", output=str(out))
+        )
+    )
+    inputs = [
+        out / "catalogs" / "calibrated" / "hats.properties",
+        out / "nz" / "tom_bin.parquet",
+        out / "provenance" / "nz_som_model.npz",
+        out / "provenance" / "nz_calibration_arrays.npz",
+        out / "provenance" / "nz_recipe.yaml",
+    ]
+    for path in inputs:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    result = toy.snakemake(
+        "-n",
+        "bin_responses",
+        "-s",
+        str(toy.root / "workflow" / "calibrate" / "Snakefile"),
+        config=[f"calibrate={{recipe: {recipe}}}"],
+        cwd=toy.root,
+    )
+    assert result.returncode == 0, result.stdout
+    (job,) = [j for j in parse_jobs(result.stdout) if j.rule == "bin_responses"]
+    assert job.output == []
+    assert set(map(str, inputs)) <= set(job.input), job.input

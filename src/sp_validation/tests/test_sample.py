@@ -159,8 +159,12 @@ def test_overlap_neighbours_come_from_the_tile_set():
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     """A snapshot, its shapes as HATS, a recipe, and the sample built from it."""
-    root = tmp_path_factory.mktemp("sample")
-    data = shapes()
+    return build(tmp_path_factory.mktemp("sample"), shapes())
+
+
+def build(root, data):
+    """Write a snapshot of ``data``, its shapes as HATS (``root/shapes``) and a
+    recipe under ``root``, and build the sample into ``root/release``."""
     snap = root / "snap"
     snap.mkdir()
     counts = {t: int((data["TILE_ID"] == float(t)).sum()) for t in TILES}
@@ -197,8 +201,21 @@ def test_run_writes_the_in_memory_sample_as_hats(built):
     release = built["root"] / "release"
     target = release / "catalogs" / "calibrated"
     assert is_valid_catalog(target, strict=True)
+    for unwanted in (
+        release / "catalogs/response.json",
+        release / "catalogs/des_weights.fits",
+        release / "catalogs/response_sums.npz",
+        release / "catalogs/survey.json",
+        release / "catalogs/config_mask.yaml",
+        release / "provenance",
+    ):
+        assert not unwanted.exists(), unwanted
+
     with io.Catalogue(target) as catalogue:
         assert len(catalogue.chunks) > 1
+        assert catalogue.record is not None
+        assert catalogue.whole.record == catalogue.record
+        assert catalogue.whole[:5].record == catalogue.record
         out = catalogue.read()
     assert out.dtype.names == pipeline.COLUMNS
     cal, expected = in_memory(built["data"])
@@ -209,20 +226,25 @@ def test_run_writes_the_in_memory_sample_as_hats(built):
     npt.assert_allclose(out["e2"][order], expected["e"][1], atol=1e-12)
     npt.assert_array_equal(out["TILE_KEY"], np.rint(out["TILE_ID"] * 1000))
 
-    written = json.loads((release / "catalogs/response.json").read_text())
+    written = io.open_catalogue(target).record
+    lsdb_cat = lsdb.open_catalog(target)
+    from_lsdb = json.loads(
+        lsdb_cat.hc_structure.catalog_info.model_extra[io.CALIBRATION_PROPERTY]
+    )
+    assert from_lsdb == written
     npt.assert_allclose(written["R"], cal["result"]["total"], rtol=1e-10)
     assert written["selected_rows"] == len(out) == built["result"]["selected_rows"]
     assert written["raw_rows"] == N
-    table = response.read_table(release / "catalogs/des_weights.fits")
+    table = response.read_table(target)
     npt.assert_allclose(table.w, cal["table"].w, rtol=1e-12)
     assert table.min_count == 3
-    # The saved sums, grouped by tile, give the response and its jackknife.
-    sums = response.Sums.load(release / "catalogs/response_sums.npz")
-    npt.assert_array_equal(sums.labels, pipeline.tile_key(TILES))
-    npt.assert_allclose(response.estimate(sums, table)["total"], written["R"])
+    sums = response.Sums.gather(
+        [pipeline.select(built["data"], SELECTION, TILES)["sums"]],
+        pipeline.tile_key(TILES),
+    )
     _, _, covariance = response.jackknife(sums, response.refit(3))
-    npt.assert_allclose(written["covariance"], covariance, rtol=1e-10)
-    survey = json.loads((release / "catalogs/survey.json").read_text())
+    npt.assert_allclose(written["covariance"], covariance, rtol=1e-10, atol=1e-16)
+    survey = written["survey"]
     assert survey["rows"] == len(out) and survey["area_deg2"] > 0
     stats = effective_survey_stats(
         expected["e"][0], expected["e"][1], expected["w"], survey["area_deg2"]
@@ -231,25 +253,21 @@ def test_run_writes_the_in_memory_sample_as_hats(built):
         assert survey["samples"]["all"][name] == pytest.approx(value, rel=1e-10)
     assert np.ptp(expected["w"]) > 0  # the weights matter to these statistics
     assert out["NUMBER"].dtype == built["data"]["NUMBER"].dtype
-    flow = json.loads(
-        (release / "provenance/calibrated_tile_accounting.json").read_text()
+    assert written["snapshot"] == dict(
+        name="snap", tiles=len(TILES), manifest_sha256=built["sha"]
     )
-    assert flow["totals"]["catalogue"] == N
-    assert flow["totals"][pipeline._METACAL_STAGE] == len(out)
-    assert (release / "provenance/calibrated_recipe.yaml").read_bytes() == built[
-        "recipe"
-    ].read_bytes()
+    assert written["selection"]["metacal"] == SELECTION["metacal"]
 
 
 def test_sample_records_its_snapshot_and_an_entry_is_checked_against_it(built):
     target = built["root"] / "release/catalogs/calibrated"
     record = dict(name="snap", tiles=len(TILES), manifest_sha256=built["sha"])
     assert snapshot.recorded(target) == record
-    io.validate_calibrated_entry(dict(path=target, snapshot=record))
-    io.validate_calibrated_entry(dict(path=target))  # nothing expected, no check
+    snapshot.check(dict(path=target, snapshot=record))
+    snapshot.check(dict(path=target))  # nothing expected, no check
     for wrong in (dict(tiles=3), dict(manifest_sha256="0" * 64), dict(name="other")):
         with pytest.raises(ValueError, match="was built from snapshot"):
-            io.validate_calibrated_entry(dict(path=target, snapshot=record | wrong))
+            snapshot.check(dict(path=target, snapshot=record | wrong))
     # A catalogue that records no snapshot fails an entry that expects one.
     with pytest.raises(ValueError, match="was built from snapshot None"):
         snapshot.check(dict(path=built["root"] / "shapes", snapshot=record))

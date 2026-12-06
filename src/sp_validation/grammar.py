@@ -337,7 +337,7 @@ class V2View:
     ``column_map``. Column names are case-sensitive, unlike a FITS_rec's.
     """
 
-    def __init__(self, bases, rows=None, dtype=None, column_map=None):
+    def __init__(self, bases, rows=None, dtype=None, column_map=None, record=None):
         self._bases = tuple(tables.as_table(base) for base in bases)
         n_rows = {len(base) for base in self._bases}
         if len(n_rows) != 1:
@@ -354,6 +354,7 @@ class V2View:
         self._column_map = column_map
         self._names, self._derived = _resolve(tuple(self._owner), column_map)
         self._dtype = dtype
+        self.record = record
         self.row_major = any(base.row_major for base in self._bases)
         self.concurrent = all(base.concurrent for base in self._bases)
 
@@ -413,9 +414,18 @@ class V2View:
                 tables.ArrayTable(tables.read_structured(base, rows=rows))
                 for base in self._bases
             ]
-            return V2View(bases, dtype=self._dtype, column_map=self._column_map)
+            return V2View(
+                bases,
+                dtype=self._dtype,
+                column_map=self._column_map,
+                record=self.record,
+            )
         return V2View(
-            self._bases, rows=rows, dtype=self._dtype, column_map=self._column_map
+            self._bases,
+            rows=rows,
+            dtype=self._dtype,
+            column_map=self._column_map,
+            record=self.record,
         )
 
     def __array__(self, dtype=None, copy=None):

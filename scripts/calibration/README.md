@@ -9,9 +9,10 @@ selection a redshift distribution. Run them in order. See
 
 | Step | Script | Does |
 |------|--------|------|
-| 1 | `calibrate_sample.py` | The calibrated shear sample from a snapshot's shapes: selection, weights, metacalibration, HATS catalogue ([below](#the-calibrated-sample-v2)). |
-| 2 | `calibrate_nz.py` | SOM direct calibration: the tomographic n(z) file, each row's `TOM_BIN_ID` and n(z) realisations. |
+| 1 | `calibrate_sample.py` | The calibrated shear sample from a snapshot's shapes: selection, weights, metacalibration, HATS catalogue with embedded calibration header ([below](#the-calibrated-sample-v2)). |
+| 2 | `calibrate_nz.py` | The tomographic bins and their n(z) ([below](#redshift-distribution-step-5)). |
 | 2b | `clustering_nz.py` | Check of step 2: clustering redshifts of the gold bins against DESI DR1 ([below](#clustering-redshifts)). |
+| 3 | `bin_responses.py` | The response of each tomographic bin, attached to `catalogs/calibrated/` ([below](#the-response-of-each-bin)). |
 
 `compare_samples.py` compares two samples object by object.
 
@@ -95,23 +96,18 @@ gives the DES weight table, the response `R = R_shear + R_selection` and the
 additive bias `c_e` of the whole sample, and their delete-one-tile jackknife;
 then writes each pixel with `w_des` and `e = R⁻¹(g − c_e)`. The products, laid out as a release:
 
-- `catalogs/calibrated/`: HATS catalogue of `RA`, `Dec`, `e1`, `e2`, `w_des`,
-  `e1_PSF`, `e2_PSF`, `SIZE_RATIO`, `SNR`, `N_EPOCH`, `TILE_KEY`, `TILE_ID`,
-  `NUMBER` and `OBJECT_ID`, the DR6 object ID that joins it to the collection.
-  It has no `TOM_BIN_ID`: the n(z) step assigns bins, by `OBJECT_ID`.
-- `catalogs/response.json`, `catalogs/des_weights.fits`: the response and its
-  parts, `c_e`, the branch populations and their jackknife covariance
-  (`response.record`); the weight table (`response.read_table` reads it).
-- `catalogs/response_sums.npz`: the sums, grouped by `TILE_KEY`
-  (`response.Sums.load` reads them). The response, `c_e` and jackknife of
-  any table on the same cells (unit weights, a refitted or reweighted table,
-  a restricted S/N range) follow from them without the catalogue.
-- `catalogs/survey.json`, `masks/footprint-nside4096-ring.fits`: area, n_eff
-  and σ_e over the occupied pixels, and those pixels.
-- `catalogs/config_mask.yaml`, `provenance/calibrated_recipe.yaml`: the
-  selection config and the recipe, byte for byte.
-- `provenance/calibrated_tile_accounting.json`: rows of every snapshot tile
-  after each cut, and for each tile without galaxies the cut that empties it.
+- `catalogs/calibrated/`: self-contained HATS catalogue of `RA`, `Dec`,
+  whole-sample calibrated `e1`, `e2`, `w_des`, `e1_PSF`, `e2_PSF`,
+  `SIZE_RATIO`, `SNR`, `N_EPOCH`, `TILE_KEY`, `TILE_ID`, `NUMBER` and
+  `OBJECT_ID`. Its HATS header (`hats.properties`, `calibration` property)
+  stores the full calibration record: weight scheme, `R` and its shear and
+  selection parts, `c_e`, `c_g`, branch populations, delete-one-tile jackknife
+  covariance, the 20 × 20 weight table (`response.read_table`), selection cuts,
+  survey area / `n_eff` / `σ_e`, snapshot identity, code commit and build
+  timestamp. Open it with `sp_validation.io.open_catalogue(path).record`, or
+  directly through LSDB via
+  `json.loads(lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"])`.
+- `masks/footprint-nside4096-ring.fits`: occupied HEALPix pixels at `footprint_nside`.
 
 **The snapshot is checked twice.** The build stops unless the shapes name the
 manifest's SHA-256 as their source and hold exactly the manifest's object
@@ -126,7 +122,58 @@ Outside the workflow, the same build is
 inside the container, and the comparison
 `python scripts/calibration/compare_samples.py <new> <reference> --output comparison.json --workers N`.
 
-## Redshift distribution
+## The response of each bin
+
+A tomographic bin has its own response: the sample's estimator on the bin's
+rows, with the sample's cuts, cells and weight table held fixed
+(`docs/source/response_calibration.md`). `sp_validation.sample.bins`
+measures them after the n(z) stage has put its bins in the release, as the
+rule `bin_responses`:
+
+```bash
+snakemake --profile workflow/profiles/default -s workflow/calibrate/Snakefile -j 96 \
+    -d /path/to/a/working/directory \
+    --apptainer-args "--cleanenv --bind /home,/project,/scratch" \
+    bin_responses
+```
+
+or, inside the container,
+`python scripts/calibration/bin_responses.py config/calibration/sample/v2.yaml --workers 96`
+(`--output DIRECTORY` for a sample built elsewhere). It reads the sample's
+`catalogs/calibrated/` header (`calibration` property, including its weight
+table) and the n(z) stage's `nz/tom_bin.parquet` and
+`provenance/nz_som_model.npz`, `nz_calibration_arrays.npz` and
+`nz_recipe.yaml`. One pass over the shapes takes about 3 minutes on 96 cores
+and 40 GiB plus 2.5 GiB per core.
+
+The selection response needs the rows a sheared metacal branch selects and
+the no-shear branch does not, which have no `TOM_BIN_ID`. So every
+preselected row gets its bin from its PhotoPipe photometry with the n(z)
+stage's saved model, as that stage assigns it (a row without an object ID has
+no photometry and is in no bin), and keeps that bin on every branch. The rows
+are reduced to sums per (tile, bin) and cell, and the run stops unless
+
+- every galaxy of `nz/tom_bin.parquet` with an object ID is selected with
+  its `TOM_BIN_ID`, and the selected galaxies it does not name by ID are as
+  many as its rows without one (those rows are in its bin 0, as the n(z)
+  stage joins photometry by ID), and
+- the sums of all bins (bin 0 included) reproduce the whole sample's `R`,
+  `c_e` and branch counts recorded in `catalogs/calibrated/`'s header.
+
+Each bin's `R`, its shear and selection parts, `c_e`, the branch populations
+and their delete-one-tile jackknife covariance (`response.record`) go into
+`catalogs/calibrated/`'s `calibration` header property under `bins`:
+`{"column": "TOM_BIN_ID", "records": {"1": {...}, ..., "4": {...}}}`. The run
+attaches `TOM_BIN_ID` from `nz/tom_bin.parquet` to every pixel of
+`catalogs/calibrated/` without modifying `e1` or `e2`; `e1`, `e2` on disk stay
+calibrated with the whole sample's `R` and `c_e`, and `cosmo_val` applies each
+bin's `R` and `c` at measurement. The response of the bin assignment itself is
+not included: the photometry has no sheared versions.
+
+Rerun it whenever the bins, the cuts or the weights change: after every n(z)
+run, and after every rebuild of the sample.
+
+## Redshift distribution (step 5)
 
 The n(z) file is this stage's output. A `cosmo_val/cat_config.yaml` entry
 names it in `shear.redshift_path` and its bin column in `tomo_bin_col`;

@@ -235,8 +235,9 @@ def check_invalid(dd, key, val, stats_file, name=None, verbose=False):
     for i in range(len(key)):
         w = dd[key[i]] == val[i]
         n_inv_psf = len(np.where(w)[0])
-        msg = "Invalid {} found for {}/{} = {:.1g}% objects".format(
-            name[i], n_inv_psf, n_all, n_inv_psf / n_all
+        msg = (
+            f"Invalid {name[i]} found for {n_inv_psf}/{n_all}"
+            f" = {n_inv_psf / n_all:.3%} objects"
         )
         io.print_stats(msg, stats_file, verbose=verbose)
 

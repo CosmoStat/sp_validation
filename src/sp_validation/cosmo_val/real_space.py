@@ -174,12 +174,14 @@ class RealSpaceMixin:
         """Positions, calibrated shears, weights and bin labels of a version.
 
         All arrays come from the same rows of the version's shear catalogue, as
-        read by ``self.results[ver]``. The bin labels are ``None`` unless
-        ``compute_tomography``.
+        read by ``self.results[ver]``. The shear is that of each sample measured
+        (:meth:`_calibrated_g`): the whole catalogue, or with
+        ``compute_tomography`` each tomographic bin. The bin labels are ``None``
+        unless ``compute_tomography``.
         """
         with self.results[ver].temporarily_read_data():
             dat = self.results[ver].dat_shear
-            g1, g2 = self._calibrated_g(ver)
+            g1, g2 = self._calibrated_g(ver, dat, compute_tomography)
             return {
                 "ra": np.asarray(dat["RA"]),
                 "dec": np.asarray(dat["Dec"]),

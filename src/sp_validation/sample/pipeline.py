@@ -17,30 +17,24 @@ passes over the catalogue's HEALPix pixels, in parallel:
 The pixels of the output are those of the input, so no row is ever moved
 between files and the catalogue is never held in memory.
 
-Products, under the output directory, laid out as a release:
+Products, under the output directory:
 
-- ``catalogs/calibrated/``: the HATS catalogue (:data:`COLUMNS`), its
-  properties recording the snapshot (:mod:`.snapshot`);
-- ``catalogs/response.json``: ``R`` and its shear and selection parts, the
-  additive bias, the branch populations, their jackknife covariance
-  (``response.record``) and the row counts;
-- ``catalogs/des_weights.fits``: the weight table (``response.write_table``,
-  read by ``response.read_table``);
-- ``catalogs/response_sums.npz``: the sums themselves, grouped by
-  ``TILE_KEY`` (``response.Sums.save``), from which any table's response,
-  additive bias and jackknife follow without the catalogue;
-- ``catalogs/survey.json`` and ``masks/footprint-nside<N>-ring.fits``: area,
-  n_eff and σ_e, and the occupied pixels they are taken over;
-- ``catalogs/config_mask.yaml`` and ``provenance/calibrated_recipe.yaml``: the
-  selection config and the recipe, byte for byte;
-- ``provenance/calibrated_tile_accounting.json``: rows of every snapshot tile
-  after each cut.
+- ``catalogs/calibrated/``: the HATS catalogue (:data:`COLUMNS`), carrying in
+  its header (``hats.properties``) both the snapshot (:mod:`.snapshot`) and
+  the one ``calibration`` record (``R`` and its parts, ``c``, tile-jackknife
+  covariance, weight scheme, the 20 × 20 weight table, selection cuts, survey
+  statistics and built-from provenance). Once the n(z) stage has assigned the
+  tomographic bins, :mod:`.bins` adds each bin's record under ``bins`` in that
+  same header while keeping whole-sample ``e1``, ``e2`` on disk;
+- ``masks/footprint-nside<N>-ring.fits``: the occupied-pixel footprint mask.
 """
 
 import argparse
 import json
 import shutil
+import subprocess
 from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 import healpy as hp
@@ -133,6 +127,17 @@ def with_derived(data, tiles):
     return columns
 
 
+def preselect(data, selection, tiles):
+    """Return ``data``'s columns with the derived ones (:func:`with_derived`),
+    and the rows kept before the catalogue cuts of ``selection`` and after
+    each in turn."""
+    columns = with_derived(data, tiles)
+    kept = [np.ones(len(data), dtype=bool)]
+    for cut in masks.get_masks_from_config(selection, columns)[0]:
+        kept.append(kept[-1] & np.asarray(cut._mask, dtype=bool))
+    return columns, kept
+
+
 def select(data, selection, tiles):
     """Select the galaxies of ``data`` and reduce them to sums and staged rows.
 
@@ -167,12 +172,9 @@ def select(data, selection, tiles):
     def per_tile(index):
         return np.bincount(index, minlength=len(keys))
 
-    columns = with_derived(data, tiles)
-    keep = np.ones(len(data), dtype=bool)
-    flow = [per_tile(tile)]
-    for cut in masks.get_masks_from_config(selection, columns)[0]:
-        keep &= np.asarray(cut._mask, dtype=bool)
-        flow.append(per_tile(tile[keep]))
+    columns, kept = preselect(data, selection, tiles)
+    flow = [per_tile(tile[keep]) for keep in kept]
+    keep = kept[-1]
 
     metacal = selection["metacal"]
     cuts = response.Cuts.from_config(metacal)
@@ -186,7 +188,7 @@ def select(data, selection, tiles):
         step=metacal.get("step", 0.01),
     )
     ns = response.branch_columns(data, "ns")
-    keep &= response.select(ns, cuts)
+    keep = keep & response.select(ns, cuts)
     flow.append(per_tile(tile[keep]))
     names = ("RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER")
     rows = {name: columns[name][keep] for name in names}
@@ -335,12 +337,47 @@ def accounting(flow, stages, tiles):
     )
 
 
-def _dump(path, value):
-    def plain(x):
-        return x.tolist() if isinstance(x, np.ndarray) else x.item()
+def _plain(x):
+    return x.tolist() if isinstance(x, np.ndarray) else x.item()
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=1, default=plain) + "\n")
+
+def _code_commit():
+    try:
+        return subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
+def _selection_summary(selection):
+    """Selection cuts without plot labels (which carry raw LaTeX backslashes
+    that HATS Java-properties readers unescape)."""
+    return {
+        "dat": [
+            {k: v for k, v in cut.items() if k != "label"}
+            for cut in masks.catalogue_cuts(selection)
+        ],
+        "metacal": selection["metacal"],
+    }
+
+
+def write_calibration(target, record):
+    """Write ``record`` into the ``calibration`` property of the HATS
+    catalogue ``target`` (``hats.properties`` and ``properties``)."""
+    blob = json.dumps(record, separators=(",", ":"), default=_plain)
+    if "\\" in blob:
+        raise ValueError(
+            "calibration JSON contains a backslash, which HATS properties unescape"
+        )
+    directory = io.hats_catalogue_dir(target) or Path(target)
+    props = TableProperties.read_from_dir(directory)
+    data = props.model_dump(by_alias=True, exclude_none=True)
+    data[io.CALIBRATION_PROPERTY] = blob
+    TableProperties(**data).to_properties_file(directory)
 
 
 def run(recipe, output=None, *, workers=1):
@@ -359,7 +396,7 @@ def run(recipe, output=None, *, workers=1):
     output = Path(output or config["output"])
     catalogs = output / "catalogs"
     target = catalogs / "calibrated"
-    if target.exists():
+    if (target / "hats.properties").exists() or (target / "dataset").exists():
         raise FileExistsError(f"{target} exists; a sample is built in a new place")
     selection_file = ROOT / config["selection"]
     selection = yaml.safe_load(selection_file.read_text())
@@ -409,30 +446,26 @@ def run(recipe, output=None, *, workers=1):
     if sum(written) != selected:
         raise ValueError(f"wrote {sum(written)} rows, selected {selected}")
     kept = [pixel for pixel, rows in zip(pixels, written) if rows]
-    write_hats_metadata(target, kept, snapshot.record(snap))
+    snap_record = snapshot.record(snap)
+    write_hats_metadata(target, kept, snap_record)
 
-    stages = ["catalogue"]
-    stages += [cut["label"] for cut in masks.catalogue_cuts(selection)]
-    stages += [_METACAL_STAGE]
     _, _, covariance = response.jackknife(sums, response.refit(min_count))
+    nside = config["footprint_nside"]
+    footprint = output / "masks" / f"footprint-nside{nside}-ring.fits"
+    survey_stats = survey(target, nside, footprint)
     result = dict(
-        response.record(estimate, covariance),
+        response.record(estimate, "des", covariance),
         raw_rows=int(flow[0].sum()),
         preselection=int(flow[-2].sum()),
         selected_rows=selected,
+        weight_table=response.table_to_dict(table),
+        selection=_selection_summary(selection),
+        survey=survey_stats,
+        snapshot=snap_record,
+        code_commit=_code_commit(),
+        built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
-    _dump(catalogs / "response.json", result)
-    response.write_table(catalogs / "des_weights.fits", table)
-    sums.save(catalogs / "response_sums.npz")
-    nside = config["footprint_nside"]
-    footprint = output / "masks" / f"footprint-nside{nside}-ring.fits"
-    _dump(catalogs / "survey.json", survey(target, nside, footprint))
-    _dump(
-        output / "provenance" / "calibrated_tile_accounting.json",
-        accounting(flow, stages, tiles),
-    )
-    shutil.copyfile(selection_file, catalogs / "config_mask.yaml")
-    shutil.copyfile(recipe, output / "provenance" / "calibrated_recipe.yaml")
+    write_calibration(target, result)
     return result
 
 

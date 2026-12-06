@@ -13,7 +13,7 @@ from scipy import stats
 
 # Shared constants
 # Resolve the paper style relative to this module (.resolve() follows the
-# papers/bmodes/scripts symlink to the real workflow/scripts location, so both
+# papers/non_tomographic/bmodes/scripts symlink to the real workflow/scripts location, so both
 # import paths land on workflow/matplotlib_config/); survives project moves.
 PAPER_MPLSTYLE = str(
     Path(__file__).resolve().parent.parent / "matplotlib_config" / "paper.mplstyle"

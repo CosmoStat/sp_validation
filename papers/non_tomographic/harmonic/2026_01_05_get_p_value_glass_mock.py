@@ -328,7 +328,7 @@ print(f"Chi2 for the fiducial: {chi2_fiducial}")
 
 # %%
 # Make the plot
-output_fig_path = "/home/guerrini/sp_validation/papers/harmonic/plots/"
+output_fig_path = "/home/guerrini/sp_validation/papers/non_tomographic/harmonic/plots/"
 counts, bin_edges = np.histogram(chi2_glass_mocks, bins=25, density=True)
 
 sns.histplot(

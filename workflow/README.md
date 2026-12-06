@@ -17,7 +17,7 @@ What belongs here:
 What does *not* belong here:
 
 - **Final-figure assembly** (PDF, colour, layout for one paper) lives in
-  `papers/<paper>/`.
+  `papers/<series>/<paper>/`.
 - **One-off, exploratory work** lives in `scratch/<you>/`; promote it here only
   once it is generic and worth sharing.
 
@@ -122,17 +122,16 @@ of it: expect to edit the default profile's `--bind` list for your machine.
 
 Set `glass_mocks.data_dir` in the paper config to the suite's `results` directory.
 Both paper configs use `/n09data/guerrini/glass_mock_v1.4.6.3_v2/results`, the suite supplying Paper II's 350 mocks.
-Catalogue measurements and mock covariance read this key.
+Catalogue measurements, mock covariance, and inference preparation all read this key.
 Generated mock products carry the parent directory's suite name (`glass_mock_v1.4.6.3_v2`) in their output paths, so suites don't share products.
-`seed_range` selects the covariance seeds.
-Inference consumes named SACC inputs under `inference.runs`; see [`cosmo_inference/README.md`](../cosmo_inference/README.md).
+`glass_mocks.version` labels the inference product version within a suite; `seed_range` selects the covariance and inference seeds.
 The fine-grid measurement aggregators use the first 100 mocks.
 Sampled tau statistics depend on the real catalogue, not the mock suite, and retain their catalogue-derived inputs and output paths.
 
 ```bash
 snakemake -n --profile workflow/profiles/default -s workflow/Snakefile \
-    covariance_glass_mock glass_mock_all_xi \
-    --configfile papers/bmodes/config/config.yaml
+    covariance_glass_mock glass_mock_all_xi inference_glass_mocks \
+    --configfile papers/non_tomographic/bmodes/config/config.yaml
 ```
 
 ### Catalogue-painted GLASS mocks
@@ -230,31 +229,6 @@ COSMO_VAL=$PWD/cosmo_val snakemake --profile workflow/profiles/default -s workfl
   gamma2, `-1` for UNIONS, matching cosmo_val's `pol_factor: -1`.
 - **Spectra cache.** The lognormal solve is checked against its request to
   1e-4 and cached by cosmology, shells, n(z), lmax and GLASS version.
-
-#### Geometry-only pair counts for paired mocks
-
-The default measures weighted pair counts independently for each catalogue.
-A paired mock run can share this non-cosmological geometry calculation after
-verifying **all** selected positions and weights are identical, for example by
-hashing every RA, Dec and weight value in row order (and every bin ID for tomography).
-Declare the reference explicitly in the run config:
-
-```yaml
-covariance:
-  shape_noise: pair_counts
-  pair_counts_reference:
-    GLASS1_blinded: GLASS1_clean
-    GLASS1_psfleak: GLASS1_clean
-    GLASS1_addB: GLASS1_clean
-```
-
-Each consumer depends directly on the clean entry's pair-count table on the same
-angular grid; the workflow does not copy tables into another producer's outputs.
-The reference must be a configured run version and cannot chain through another
-reference.
-This option does not share shear vectors, rho/tau, fitted coefficients or
-harmonic covariances, and it does not authorize sharing between different
-positions, weights or selections.
 
 ### Which `sp_validation` a rule imports: the launched checkout
 

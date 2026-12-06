@@ -17,18 +17,21 @@ import pytest
 # directory prefix ``glass_mock/`` only as a leading path component, which is
 # too coarse to encode as a substring here without false positives.
 MOVE_MAP: tuple[tuple[str, str], ...] = (
-    ("cosmo_inference/notebooks/2D_bmodes_paper_workflow", "papers/bmodes"),
+    (
+        "cosmo_inference/notebooks/2D_bmodes_paper_workflow",
+        "papers/non_tomographic/bmodes",
+    ),
     ("rules/glass_mock_validation.smk", "workflow/rules/glass_mock.smk"),
-    ("notebooks/cosmo_val/catalog_paper_plot", "papers/catalog"),
+    ("notebooks/cosmo_val/catalog_paper_plot", "papers/non_tomographic/catalog"),
     (
         "cosmo_inference/notebooks/2D_harmonic_space_cosmic_shear_plots",
-        "papers/harmonic",
+        "papers/non_tomographic/harmonic",
     ),
     ("notebooks/cosmo_val", "cosmo_val"),
     ("notebooks/params.py", "scripts/calibration/params.py"),
     (
         "cosmo_inference/notebooks/2D_cosmic_shear_consistency",
-        "papers/consistency",
+        "papers/non_tomographic/consistency",
     ),
     ("sp_validation.info", "sp_validation.version (__version__); __name__ dropped"),
     ("sp_validation/util.py", "sp_validation/format.py"),
@@ -43,6 +46,14 @@ MOVE_MAP: tuple[tuple[str, str], ...] = (
     ("sp_validation.cat import", "sp_validation.catalog import"),
     ("sp_validation.glass_mock", "sp_validation.mocks.glass"),
     ("sp_validation/glass_mock.py", "sp_validation/mocks/glass.py"),
+    # The v1.4 papers moved under ``papers/non_tomographic/`` when
+    # ``papers/tomographic/`` started. The cosmo_val run directory is no paper:
+    # it serves both analyses from the top-level ``cosmo_val/``.
+    *(
+        (f"papers/{paper}", f"papers/non_tomographic/{paper}")
+        for paper in ("bmodes", "catalog", "consistency", "harmonic", "realspace")
+    ),
+    ("papers/cosmo_val", "cosmo_val"),
 )
 EXCLUDED_DIRS = {
     ".git",
