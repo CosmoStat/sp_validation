@@ -1,8 +1,11 @@
 import json
 
+import lsdb
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
+from hats.io.validation import is_valid_catalog
 
 from sp_validation.assembly import photopipe_merge as pm
 
@@ -29,88 +32,84 @@ def write_extract(directory):
     (directory / "ra=024.json").write_text(json.dumps(dict(tiles={"024.237": record})))
 
 
-def write_shapes(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(
-        pa.table(
-            dict(
-                _healpix_29=np.arange(4),
-                OBJECT_ID=np.array(
-                    [24237000002, 24237000001, 24237000009, 300250000001]
-                ),
-                XWIN_WORLD=np.array([10.01, 10.0, 10.01, 10.0]),
-                YWIN_WORLD=np.array([20.0, 20.0 + 0.2 / 3600, 20.0, 20.0]),
-                TILE_ID=np.array([24.237, 24.237, 24.237, 300.25]),
-                NUMBER=np.array([2, 1, 9, 1], np.int32),
-                MAG_AUTO=np.full(4, 19.0, np.float32),
-            )
-        ),
-        path,
+def write_shapes(collection, *, swap_ra=False):
+    ra = np.array([10.0, 10.01, 10.0, 10.0]) if swap_ra else np.array([10.01, 10.0, 10.01, 10.0])
+    frame = pd.DataFrame(
+        dict(
+            OBJECT_ID=np.array([24237000002, 24237000001, 24237000009, 300250000001]),
+            XWIN_WORLD=ra,
+            YWIN_WORLD=np.array([20.0, 20.0 + 0.2 / 3600, 20.0, 20.0]),
+            TILE_ID=np.array([24.237, 24.237, 24.237, 300.25]),
+            NUMBER=np.array([2, 1, 9, 1], np.int32),
+            MAG_AUTO=np.full(4, 19.0, np.float32),
+        )
+    )
+    lsdb.from_dataframe(
+        frame, ra_column="XWIN_WORLD", dec_column="YWIN_WORLD"
+    ).write_catalog(
+        collection / "shapes",
+        catalog_name="shapes",
+        as_collection=False,
+        progress_bar=False,
     )
 
 
-def test_merge_pixel_joins_on_id_and_marks_no_match(tmp_path):
-    write_extract(tmp_path)
-    shape_path = tmp_path / "shapes.parquet"
-    write_shapes(shape_path)
-    index = pm.load_extract(tmp_path)
-    output = tmp_path / "out" / "pixel.parquet"
-    counts, _ = pm.merge_pixel(shape_path, output, index, pm._photopipe_schema(index))
-    merged = pq.read_table(output)
+def test_merge_joins_on_id_and_marks_no_match(tmp_path):
+    extract = tmp_path / "extract"
+    extract.mkdir()
+    write_extract(extract)
+    collection = tmp_path / "coll"
+    write_shapes(collection)
 
-    assert merged.column_names[:6] == [
-        "_healpix_29",
+    build = pm.merge(collection, extract)
+
+    catalogue = collection / "photopipe" / "photopipe"
+    assert is_valid_catalog(catalogue, strict=True)
+    merged = pq.read_table(catalogue / "dataset")
+    assert merged.column_names[:5] == [
         "OBJECT_ID",
         "XWIN_WORLD",
         "YWIN_WORLD",
         "PHOTOPIPE_STATUS",
         "MATCH_SEP_ARCSEC",
     ]
-    assert merged["_healpix_29"].to_pylist() == [0, 1, 2, 3]
-    assert merged["OBJECT_ID"].to_pylist() == [
-        24237000002,
-        24237000001,
-        24237000009,
-        300250000001,
-    ]
-    assert merged["PHOTOPIPE_STATUS"].to_pylist() == [
+    assert "_healpix_29" in merged.column_names
+    by_id = merged.to_pandas().set_index("OBJECT_ID")
+    order = [24237000002, 24237000001, 24237000009, 300250000001]
+    by_id = by_id.loc[order]
+    assert by_id["PHOTOPIPE_STATUS"].tolist() == [
         pm.MATCHED,
         pm.MATCHED,
         pm.NO_COUNTERPART,
         pm.NO_TILE,
     ]
-    assert merged["PHOTOPIPE_SEQNR"].to_pylist() == [2, 1, None, None]
-    assert merged["MAG_GAAP_r"].to_pylist() == [22.0, 21.0, None, None]
-    assert merged["MATCH_SEP_ARCSEC"].to_pylist()[2:] == [None, None]
-    assert abs(merged["MATCH_SEP_ARCSEC"][1].as_py() - 0.2) < 1e-3
-    assert merged["ALPHA_J2000"].to_pylist() == [10.01, 10.0, None, None]
-    assert merged["PHOTOPIPE_MAG_AUTO"].to_pylist() == [21.0, 20.0, None, None]
+    assert by_id["PHOTOPIPE_SEQNR"].iloc[:2].tolist() == [2, 1]
+    assert by_id["PHOTOPIPE_SEQNR"].iloc[2:].isna().all()
+    assert by_id["MAG_GAAP_r"].iloc[:2].tolist() == [22.0, 21.0]
+    assert by_id["MAG_GAAP_r"].iloc[2:].isna().all()
+    assert by_id["MATCH_SEP_ARCSEC"].iloc[2:].isna().all()
+    assert abs(by_id["MATCH_SEP_ARCSEC"].iloc[1] - 0.2) < 1e-3
+    assert by_id["ALPHA_J2000"].iloc[:2].tolist() == [10.01, 10.0]
+    assert by_id["PHOTOPIPE_MAG_AUTO"].iloc[:2].tolist() == [21.0, 20.0]
     assert "TILE_ID" not in merged.column_names
-    group = pq.ParquetFile(output).metadata.row_group(0)
-    encodings = {
-        group.column(i).path_in_schema: group.column(i).encodings
-        for i in range(group.num_columns)
-    }
-    assert "DELTA_BINARY_PACKED" in encodings["_healpix_29"]
-    assert "DELTA_BINARY_PACKED" in encodings["OBJECT_ID"]
-    assert "BYTE_STREAM_SPLIT" in encodings["MAG_GAAP_r"]
-    assert "RLE_DICTIONARY" in encodings["PHOTOPIPE_STATUS"]
+
+    counts = pq.read_table(collection / "photopipe" / "match_by_tile.parquet").to_pylist()
     assert sorted((c["tile"], c["n_matched"]) for c in counts) == [
         ("024.237", 2),
         ("300.250", 0),
     ]
+    assert build["n_shape"] == 4 and build["n_matched"] == 2 and build["n_far"] == 0
 
 
-def test_merge_pixel_counts_pairs_whose_positions_disagree(tmp_path):
-    write_extract(tmp_path)
-    shape_path = tmp_path / "shapes.parquet"
-    write_shapes(shape_path)
-    table = pq.read_table(shape_path).drop_columns("XWIN_WORLD")
-    table = table.append_column(
-        "XWIN_WORLD", pa.array(np.array([10.0, 10.01, 10.0, 10.0]))
-    )
-    pq.write_table(table, shape_path)
-    index = pm.load_extract(tmp_path)
-    output = tmp_path / "out" / "pixel.parquet"
-    counts, _ = pm.merge_pixel(shape_path, output, index, pm._photopipe_schema(index))
+def test_merge_counts_pairs_whose_positions_disagree(tmp_path):
+    extract = tmp_path / "extract"
+    extract.mkdir()
+    write_extract(extract)
+    collection = tmp_path / "coll"
+    write_shapes(collection, swap_ra=True)
+
+    build = pm.merge(collection, extract)
+
+    counts = pq.read_table(collection / "photopipe" / "match_by_tile.parquet").to_pylist()
     assert [c["n_far"] for c in counts if c["tile"] == "024.237"] == [2]
+    assert build["n_far"] == 2

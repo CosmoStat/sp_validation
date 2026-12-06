@@ -3,9 +3,9 @@
 The inputs are the collection's shapes, ``COLLECTION/shapes``
 (``sp_validation.assembly.object_id``), and the column extract written by
 ``scripts/assembly/extract_photopipe.py``. The output,
-``COLLECTION/photopipe/photopipe``, is a HATS catalogue with one row for each
-shape row, holding ``_healpix_29``, ``OBJECT_ID``, the shape coordinates and
-every PhotoPipe column, with its provenance beside it in
+``COLLECTION/photopipe/photopipe``, is a HATS catalogue written by LSDB with
+one row for each shape row, holding ``_healpix_29``, ``OBJECT_ID``, the shape
+coordinates and every PhotoPipe column, with its provenance beside it in
 ``COLLECTION/photopipe``. It is the data of the collection's ``photopipe``
 extension, joined to the shapes on ``OBJECT_ID``; a PhotoPipe rerun replaces
 it and leaves the shapes alone. Each pixel file holds the rows of the shape
@@ -26,20 +26,19 @@ counts of pairs beyond ``SANITY_RADIUS_ARCSEC`` expose a tile whose IDs disagree
 """
 
 import json
-import shutil
-import subprocess
-import time
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+import time
 
+import lsdb
 import numpy as np
+import pandas as pd
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from hats.catalog import TableProperties
 
+from sp_validation import io
 from sp_validation.assembly.object_id import NAME as SHAPES
 from sp_validation.assembly.object_id import OBJECT_ID
+from sp_validation.hats import code_commit, dask_client, write_hats
 
 SANITY_RADIUS_ARCSEC = 0.8
 MATCHED, NO_COUNTERPART, NO_TILE = 0, 1, 2
@@ -47,10 +46,7 @@ NAME = "photopipe"
 PREFIX = "PHOTOPIPE_"
 #: The shape columns the extension carries: the keys, in hats-import's order.
 KEYS = ["_healpix_29", OBJECT_ID, "XWIN_WORLD", "YWIN_WORLD"]
-SHAPE_COLUMNS = [*KEYS, "TILE_ID", "NUMBER"]
-#: A float column with at most this fraction of distinct values is stored as a
-#: dictionary (magnitude sentinels, gridded redshifts), any other as split bytes.
-DICTIONARY_FRACTION = 0.01
+SHAPE_COLUMNS = [*KEYS[1:], "TILE_ID", "NUMBER"]
 
 
 def tile_name(tile_id):
@@ -79,48 +75,50 @@ def _separation_arcsec(ra, dec, other_ra, other_dec):
     return np.hypot(delta_ra * np.cos(np.radians(dec)), dec - other_dec) * 3600
 
 
-def _encodings(table):
-    """Return the ``pq.write_table`` encodings of a pixel table: delta for the
-    integer keys, split bytes for float columns with many distinct values, a
-    dictionary for everything else."""
-    dictionary, encoding = [], {}
-    for field in table.schema:
-        if field.name in ("_healpix_29", OBJECT_ID):
-            encoding[field.name] = "DELTA_BINARY_PACKED"
-        elif pa.types.is_floating(field.type) and (
-            pc.count_distinct(table[field.name]).as_py()
-            > DICTIONARY_FRACTION * table.num_rows
-        ):
-            encoding[field.name] = "BYTE_STREAM_SPLIT"
-        else:
-            dictionary.append(field.name)
-    return dict(use_dictionary=dictionary, column_encoding=encoding)
+def _target_name(name, shape_names):
+    if name == "SeqNr":
+        return PREFIX + "SEQNR"
+    if name in shape_names:
+        return PREFIX + name
+    return name
 
 
-def merge_pixel(shape_path, output_path, index, schema):
-    """Write the matched table of one pixel and return per-tile match counts."""
-    shapes = pq.read_table(shape_path, columns=SHAPE_COLUMNS)
-    shape_names = pq.read_schema(shape_path).names
-    ra = shapes["XWIN_WORLD"].to_numpy()
-    dec = shapes["YWIN_WORLD"].to_numpy()
-    tile_ids, tile_of_row = np.unique(shapes["TILE_ID"].to_numpy(), return_inverse=True)
+def _output_meta(shape_meta, schema, shape_names):
+    cols = {name: shape_meta[name].iloc[:0] for name in KEYS[1:]}
+    cols["PHOTOPIPE_STATUS"] = pd.Series([], dtype=pd.ArrowDtype(pa.int8()))
+    cols["MATCH_SEP_ARCSEC"] = pd.Series([], dtype=pd.ArrowDtype(pa.float32()))
+    for field in schema:
+        target = _target_name(field.name, shape_names)
+        cols[target] = pd.Series([], dtype=pd.ArrowDtype(field.type))
+    frame = pd.DataFrame(cols)
+    frame.index = shape_meta.index[:0]
+    return frame
+
+
+def merge_frame(frame, index, schema, shape_names):
+    """Return one pixel's PhotoPipe-joined DataFrame, preserving row order."""
+    if not len(frame):
+        return _output_meta(frame, schema, shape_names)
+    ra = frame["XWIN_WORLD"].to_numpy(dtype=np.float64)
+    dec = frame["YWIN_WORLD"].to_numpy(dtype=np.float64)
+    tile_ids, tile_of_row = np.unique(
+        frame["TILE_ID"].to_numpy(dtype=np.float64), return_inverse=True
+    )
+    all_numbers = frame["NUMBER"].to_numpy()
 
     status = np.full(len(ra), NO_TILE, np.int8)
     separation = np.full(len(ra), np.nan, np.float32)
     photo_row = np.zeros(len(ra), np.int64)
-    pieces, offset, counts = [], 0, []
+    pieces, offset = [], 0
     for code, tile_id in enumerate(tile_ids):
         tile = tile_name(tile_id)
         rows = np.flatnonzero(tile_of_row == code)
         record = index.get(tile)
         if record is None or record["row_group"] is None:
-            counts.append(
-                dict(tile=tile, n_shape=len(rows), n_matched=0, n_far=0, has_tile=False)
-            )
             continue
         photo = pq.ParquetFile(record["shard"]).read_row_group(record["row_group"])
         ids = photo["SeqNr"].to_numpy()
-        numbers = shapes["NUMBER"].to_numpy()[rows]
+        numbers = all_numbers[rows]
         position = np.minimum(np.searchsorted(ids, numbers), len(ids) - 1)
         matched = ids[position] == numbers
         pairs = position[matched]
@@ -135,69 +133,61 @@ def merge_pixel(shape_path, output_path, index, schema):
         photo_row[rows[matched]] = pairs + offset
         pieces.append(photo)
         offset += photo.num_rows
-        counts.append(
-            dict(
-                tile=tile,
-                n_shape=len(rows),
-                n_matched=int(matched.sum()),
-                n_far=int((distance > SANITY_RADIUS_ARCSEC).sum()),
-                has_tile=True,
-            )
-        )
 
     photo = pa.concat_tables(pieces) if pieces else schema.empty_table()
     taken = photo.take(pa.array(photo_row, mask=status != MATCHED))
-    table = shapes.select(KEYS)
-    table = table.append_column("PHOTOPIPE_STATUS", pa.array(status))
-    table = table.append_column(
-        "MATCH_SEP_ARCSEC", pa.array(separation, mask=status != MATCHED)
+    out = frame[KEYS[1:]].copy()
+    out["PHOTOPIPE_STATUS"] = pd.Series(
+        pa.array(status), index=out.index, dtype=pd.ArrowDtype(pa.int8())
     )
-    for name in taken.column_names:
-        if name == "SeqNr":
-            target = PREFIX + "SEQNR"
-        elif name in shape_names:
-            target = PREFIX + name
-        else:
-            target = name
-        table = table.append_column(target, taken[name])
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output_path.with_suffix(".tmp")
-    pq.write_table(
-        table,
-        temporary,
-        compression="zstd",
-        compression_level=3,
-        row_group_size=100_000,
-        **_encodings(table),
+    out["MATCH_SEP_ARCSEC"] = pd.Series(
+        pa.array(separation, mask=status != MATCHED),
+        index=out.index,
+        dtype=pd.ArrowDtype(pa.float32()),
     )
-    temporary.replace(output_path)
-    return counts, table.schema
+    for field in taken.schema:
+        target = _target_name(field.name, shape_names)
+        out[target] = pd.Series(
+            taken[field.name].combine_chunks(),
+            index=out.index,
+            dtype=pd.ArrowDtype(field.type),
+        )
+    return out
 
 
-def _write_hats_metadata(shapes, catalogue, schema, nrows):
-    for path in [shapes / "partition_info.csv", *shapes.glob("*.fits")]:
-        shutil.copy(path, catalogue / path.name)
-    pq.write_metadata(schema, catalogue / "dataset" / "_common_metadata")
-    properties = TableProperties.read_from_dir(shapes)
-    if nrows != properties.total_rows:
-        raise ValueError(f"merged {nrows} rows, shape catalogue has a different count")
-    properties.copy_and_update(
-        catalog_name=NAME,
-        default_columns=None,
-        **TableProperties.new_provenance_dict(
-            catalogue, builder="sp_validation.assembly.photopipe_merge"
-        ),
-    ).to_properties_file(catalogue)
+def _tile_counts(shapes, catalogue):
+    """Aggregate per-tile match counts from the written PhotoPipe catalogue."""
+    totals = {}
+    with io.Catalogue(shapes) as sh, io.Catalogue(catalogue) as pp:
+        for pixel in sh.chunks:
+            tile_id = sh.chunks[pixel]["TILE_ID"]
+            status = pp.chunks[pixel]["PHOTOPIPE_STATUS"]
+            sep = pp.chunks[pixel]["MATCH_SEP_ARCSEC"]
+            ids, inverse = np.unique(tile_id, return_inverse=True)
+            for code, tid in enumerate(ids):
+                rows = inverse == code
+                st = status[rows]
+                tile = tile_name(tid)
+                entry = totals.setdefault(
+                    tile,
+                    dict(
+                        n_shape=0,
+                        n_matched=0,
+                        n_far=0,
+                        has_tile=bool(np.any(st != NO_TILE)),
+                    ),
+                )
+                entry["n_shape"] += int(rows.sum())
+                matched = st == MATCHED
+                entry["n_matched"] += int(matched.sum())
+                entry["n_far"] += int(
+                    (sep[rows][matched] > SANITY_RADIUS_ARCSEC).sum()
+                )
+                entry["has_tile"] = entry["has_tile"] or bool(np.any(st != NO_TILE))
+    return totals
 
 
-def _commit():
-    root = Path(__file__).parent
-    return subprocess.run(
-        ["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True
-    ).stdout.strip()
-
-
-def _write_provenance(output, shapes, extract, index, counts):
+def _write_provenance(output, shapes, catalogue, extract, index):
     tiles = sorted(index)
     pq.write_table(
         pa.table(
@@ -213,22 +203,14 @@ def _write_provenance(output, shapes, extract, index, counts):
                     (index[t]["sources"]["ext"] or {}).get("size") for t in tiles
                 ],
                 finalmask_mtime=[
-                    (index[t]["sources"]["finalmask"] or {}).get("mtime") for t in tiles
+                    (index[t]["sources"]["finalmask"] or {}).get("mtime")
+                    for t in tiles
                 ],
             )
         ),
         output / "photopipe_sources.parquet",
     )
-    totals = {}
-    for pixel_counts in counts:
-        for entry in pixel_counts:
-            total = totals.setdefault(
-                entry["tile"],
-                dict(n_shape=0, n_matched=0, n_far=0, has_tile=entry["has_tile"]),
-            )
-            total["n_shape"] += entry["n_shape"]
-            total["n_matched"] += entry["n_matched"]
-            total["n_far"] += entry["n_far"]
+    totals = _tile_counts(shapes, catalogue)
     tiles = sorted(totals)
     pq.write_table(
         pa.table(
@@ -246,7 +228,7 @@ def _write_provenance(output, shapes, extract, index, counts):
     n_matched = sum(t["n_matched"] for t in totals.values())
     build = dict(
         built_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        code_commit=_commit(),
+        code_commit=code_commit(),
         shapes=str(shapes),
         extract=str(extract),
         join="(TILE_ID, NUMBER) = (tile, SeqNr)",
@@ -261,10 +243,6 @@ def _write_provenance(output, shapes, extract, index, counts):
     return build
 
 
-def _merge_worker(arguments):
-    return merge_pixel(*arguments)
-
-
 def merge(collection, extract, workers=1):
     """Write ``COLLECTION/photopipe``: the catalogue ``photopipe`` and its provenance."""
     shapes = Path(collection) / SHAPES
@@ -272,18 +250,24 @@ def merge(collection, extract, workers=1):
     catalogue = output / NAME
     index = load_extract(extract)
     schema = _photopipe_schema(index)
-    paths = sorted((shapes / "dataset").glob("Norder=*/Dir=*/Npix=*.parquet"))
-    jobs = [
-        (path, catalogue / path.relative_to(shapes), index, schema) for path in paths
-    ]
-    with ProcessPoolExecutor(workers) as pool:
-        results = []
-        for done, result in enumerate(pool.map(_merge_worker, jobs), 1):
-            results.append(result)
-            if done % 100 == 0:
-                print(f"photopipe: {done}/{len(jobs)} pixels", flush=True)
-    counts = [r[0] for r in results]
-    build = _write_provenance(output, shapes, extract, index, counts)
-    _write_hats_metadata(shapes, catalogue, results[0][1], build["n_shape"])
+    shape_names = set(lsdb.open_catalog(shapes, columns="all").all_columns)
+    catalog = lsdb.open_catalog(shapes, columns=SHAPE_COLUMNS)
+    meta = _output_meta(catalog.meta, schema, shape_names)
+    with dask_client(workers) as client:
+        ref = client.scatter(index, broadcast=True) if client is not None else index
+        write_hats(
+            catalog.map_partitions(
+                merge_frame,
+                index=ref,
+                schema=schema,
+                shape_names=shape_names,
+                meta=meta,
+            ),
+            catalogue,
+            name=NAME,
+            builder="sp_validation.assembly.photopipe_merge",
+            overwrite=True,
+        )
+    build = _write_provenance(output, shapes, catalogue, extract, index)
     print(json.dumps(build, indent=2))
     return build

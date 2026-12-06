@@ -259,3 +259,69 @@ shears computed by hand should match those in the base catalogue:
 print(e_cal[:, 0:3])
 print(data["e1"][0:3], data["e2"][0:3])
 ```
+
+## 3. v2 HATS catalogues and PhotoPipe colours
+
+ShapePipe v2 catalogues are [HATS](https://hats.readthedocs.io) directories
+partitioned on HEALPix order 5 and keyed by the DR6 integer `OBJECT_ID`
+(`10**6 * tile_key + NUMBER`). Every derived catalogue (`catalogs/calibrated`,
+`catalogs/stars`, `catalogs/psf`) is written through LSDB on the same pixels as
+the v2 collection (`shapes` + `photopipe` + `specz`).
+
+### Joining PhotoPipe colours to galaxies and stars
+
+Because `catalogs/calibrated` and `catalogs/stars` both carry `OBJECT_ID` (for
+stars, assigned once at assembly by a 0.5″ cross-match to the stacked DR6
+objects; null where unmatched), attaching PhotoPipe GAaP photometry uses the
+same `OBJECT_ID` join for galaxies (one-to-one) and stars (many single-exposure
+detections per DR6 object):
+
+```python
+import lsdb
+
+phot = lsdb.open_catalog(
+    "run1-snap3-collection/photopipe/photopipe",
+    columns=[
+        "OBJECT_ID",
+        "PHOTOPIPE_STATUS",
+        "MAG_GAAP_u",
+        "MAG_GAAP_g",
+        "MAG_GAAP_r",
+        "MAG_GAAP_i",
+        "MAG_GAAP_z",
+    ],
+)
+
+# Galaxies (one row per DR6 object)
+gal = lsdb.open_catalog(
+    "v2.0.0/catalogs/calibrated",
+    columns=["RA", "Dec", "e1", "e2", "w_des", "OBJECT_ID"],
+)
+gal_phot = gal.join(
+    phot,
+    left_on="OBJECT_ID",
+    right_on="OBJECT_ID",
+    how="left",
+    suffixes=("", "_phot"),
+    suffix_method="overlapping_columns",
+)
+
+# Stars (many single-exposure rows per DR6 object; unmatched rows have null OBJECT_ID)
+stars = lsdb.open_catalog(
+    "v2.0.0/catalogs/stars",
+    columns=["RA", "DEC", "EXPOSURE", "HSM_G1_PSF", "HSM_G2_PSF", "OBJECT_ID"],
+)
+stars_phot = stars.join(
+    phot,
+    left_on="OBJECT_ID",
+    right_on="OBJECT_ID",
+    how="left",
+    suffixes=("", "_phot"),
+    suffix_method="overlapping_columns",
+)
+```
+
+For bulk column reads into NumPy inside validation pipelines, use
+{func}`sp_validation.io.read_catalogue` (pyarrow); use `lsdb` for spatial
+queries, cross-matches, remote VOSpace reads, and writing derived HATS
+catalogues.

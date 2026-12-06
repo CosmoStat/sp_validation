@@ -111,3 +111,72 @@ the pixels holding those IDs (open it with `OBJECT_ID` among the columns).
 `lsdb.read_hats` on an extension's properties file raises
 `NotImplementedError`; `photopipe/` and `specz/` also open with
 `lsdb.open_catalog` as catalogues of their own.
+
+## Star and PSF catalogues (`build_stars.py`)
+
+Single-exposure star detections (ShapePipe's `full_starcat_latest.hdf5`, or a
+HATS star catalogue) carry no DR6 `OBJECT_ID`, which belongs to stacked-tile
+detections. `build_stars.py` (`sp_validation.assembly.stars.build`) cross-matches
+each star row once to the collection's shapes catalogue within 0.5″ through LSDB
+and writes both release catalogues with the same LSDB HATS writer
+(`sp_validation.hats.write_hats`):
+
+```bash
+python scripts/assembly/build_stars.py \
+    /path/to/run1-snap3/full_starcat_latest.hdf5 \
+    /path/to/run1-snap3-collection \
+    /path/to/v2.0.0 \
+    --snapshot /path/to/run1-snap3 \
+    --workers 32
+```
+
+- `catalogs/stars/`: all star columns plus `EXPOSURE` and `OBJECT_ID` (nullable
+  int64, null where no DR6 object lies within 0.5″).
+- `catalogs/psf/`: unique matched DR6 objects passing the PSF star quality and
+  structural-mask cuts (`RA`, `Dec`, `e1`, `e2`, `OBJECT_ID`).
+
+Both catalogues record `snapshot_name`, `snapshot_tiles`,
+`snapshot_manifest_sha256` and `code_commit` in `hats.properties`.
+
+### Joining PhotoPipe colours for galaxies and stars
+
+Once both `catalogs/calibrated/` and `catalogs/stars/` carry `OBJECT_ID` on the
+same order-5 pixels as the collection's PhotoPipe extension, colours reach
+galaxies (1-to-1) and stars (many star rows per object) with the same ID join:
+
+```python
+import lsdb
+
+phot = lsdb.open_catalog(
+    "run1-snap3-collection/photopipe/photopipe",
+    columns=["OBJECT_ID", "PHOTOPIPE_STATUS", "MAG_GAAP_g", "MAG_GAAP_r", "MAG_GAAP_i"],
+)
+
+# Calibrated galaxies + PhotoPipe colours (one-to-one on OBJECT_ID)
+gal = lsdb.open_catalog(
+    "v2.0.0/catalogs/calibrated",
+    columns=["RA", "Dec", "e1", "e2", "w_des", "OBJECT_ID"],
+)
+gal_with_colours = gal.join(
+    phot,
+    left_on="OBJECT_ID",
+    right_on="OBJECT_ID",
+    how="left",
+    suffixes=("", "_phot"),
+    suffix_method="overlapping_columns",
+)
+
+# Single-exposure stars + PhotoPipe colours (many star rows to one OBJECT_ID)
+stars = lsdb.open_catalog(
+    "v2.0.0/catalogs/stars",
+    columns=["RA", "DEC", "EXPOSURE", "HSM_G1_PSF", "HSM_G2_PSF", "OBJECT_ID"],
+)
+stars_with_colours = stars.join(
+    phot,
+    left_on="OBJECT_ID",
+    right_on="OBJECT_ID",
+    how="left",
+    suffixes=("", "_phot"),
+    suffix_method="overlapping_columns",
+)
+```
