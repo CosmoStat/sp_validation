@@ -18,33 +18,31 @@ photometry or redshifts, and is left out. Rows whose object is not a shape row
 have no place in the collection. A spectrum is found in the compilation by its
 exact position; one the compilation does not list has no survey or confidence.
 
-The output, ``COLLECTION/specz/specz``, is a HATS catalogue on the shapes' pixels with
-one row for each shape object that has a spectrum, in the shapes' row order:
-``_healpix_29``, ``OBJECT_ID``, the shape coordinates, ``Z_SPEC``,
-``Z_SPEC_ERR``, ``Z_SPEC_CONFIDENCE`` (``wspec``), ``Z_SPEC_SURVEY`` (``ref``),
-and the spectrum's position ``Z_SPEC_RA``, ``Z_SPEC_DEC``, which identifies it:
-a spectrum matched to several objects is on each of them. It is the data of the
-collection's ``specz`` extension, joined to the shapes on ``OBJECT_ID``;
-pixels without a spectrum have no file.
+The output, ``COLLECTION/specz/specz``, is a HATS catalogue written by LSDB on
+the shapes' pixels with one row for each shape object that has a spectrum, in
+the shapes' row order: ``_healpix_29``, ``OBJECT_ID``, the shape coordinates,
+``Z_SPEC``, ``Z_SPEC_ERR``, ``Z_SPEC_CONFIDENCE`` (``wspec``),
+``Z_SPEC_SURVEY`` (``ref``), and the spectrum's position ``Z_SPEC_RA``,
+``Z_SPEC_DEC``, which identifies it: a spectrum matched to several objects is
+on each of them. It is the data of the collection's ``specz`` extension, joined
+to the shapes on ``OBJECT_ID``; pixels without a spectrum have no file.
 """
 
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor
-from multiprocessing import get_context
 from pathlib import Path
 
 import fitsio
+import lsdb
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
-from hats.catalog import PartitionInfo, TableProperties
-from hats.io.parquet_metadata import write_parquet_metadata
-from hats.io.paths import get_healpix_from_path
 
+from sp_validation import io
 from sp_validation.assembly.photopipe_merge import KEYS
 from sp_validation.assembly.photopipe_merge import NAME as PHOTOPIPE
+from sp_validation.hats import dask_client, write_hats
 
 NAME = "specz"
 #: Columns of the matched table that identify the object and give the spectrum.
@@ -59,7 +57,15 @@ MATCH_COLUMNS = [
     "z_spec_spec",
     "z_spec_err_spec",
 ]
-PHOTO_COLUMNS = [*KEYS, "PHOTOPIPE_SEQNR", "ALPHA_J2000", "DELTA_J2000"]
+PHOTO_COLUMNS = [*KEYS[1:], "PHOTOPIPE_SEQNR", "ALPHA_J2000", "DELTA_J2000"]
+SPECZ_COLUMNS = dict(
+    Z_SPEC="z_spec_spec",
+    Z_SPEC_ERR="z_spec_err_spec",
+    Z_SPEC_CONFIDENCE="confidence",
+    Z_SPEC_SURVEY="survey",
+    Z_SPEC_RA="ALPHA_J2000_spec",
+    Z_SPEC_DEC="DELTA_J2000_spec",
+)
 
 
 def _read_compilation_file(path):
@@ -108,17 +114,23 @@ def read_spectra(matches, compilation, workers=1):
     return spectra, int((~single).sum())
 
 
+def _to_float(series):
+    if hasattr(series, "to_numpy"):
+        return series.to_numpy(dtype=np.float64, na_value=np.nan)
+    return np.asarray(series, dtype=np.float64)
+
+
 def match_pixel(photo, spectra):
     """Return (photo rows, spectrum rows) of the spectra whose object is in ``photo``.
 
-    ``photo`` holds one PhotoPipe pixel file's ``PHOTOPIPE_SEQNR``,
-    ``ALPHA_J2000`` and ``DELTA_J2000``; ``spectra`` is ``read_spectra``'s
-    table. An object matches when its DR6 number and position are those of the
-    spectrum's row exactly.
+    ``photo`` holds one PhotoPipe pixel's ``PHOTOPIPE_SEQNR``, ``ALPHA_J2000``
+    and ``DELTA_J2000`` (pyarrow Table or pandas DataFrame); ``spectra`` is
+    ``read_spectra``'s table. An object matches when its DR6 number and
+    position are those of the spectrum's row exactly.
     """
-    ra = photo["ALPHA_J2000"].to_numpy(zero_copy_only=False)
-    dec = photo["DELTA_J2000"].to_numpy(zero_copy_only=False)
-    number = photo["PHOTOPIPE_SEQNR"].to_numpy(zero_copy_only=False)
+    ra = _to_float(photo["ALPHA_J2000"])
+    dec = _to_float(photo["DELTA_J2000"])
+    number = _to_float(photo["PHOTOPIPE_SEQNR"])
     spectrum_ra = spectra["ALPHA_J2000"].to_numpy()
     start = np.searchsorted(spectrum_ra, ra, side="left")
     stop = np.searchsorted(spectrum_ra, ra, side="right")
@@ -137,37 +149,36 @@ def match_pixel(photo, spectra):
     return rows[order].astype(np.int64), others[order].astype(np.int64)
 
 
-_SPECTRA = {}
-
-
-def merge_pixel(photo_path, output_path):
-    """Write one pixel's spec-z rows; return its pixel, their count and spectrum rows."""
-    spectra = _SPECTRA["table"]
-    photo = pq.read_table(photo_path, columns=PHOTO_COLUMNS)
-    rows, matched = match_pixel(photo, spectra)
-    if not len(rows):
-        return None
-    table = photo.select(KEYS).take(rows)
-    columns = dict(
-        Z_SPEC="z_spec_spec",
-        Z_SPEC_ERR="z_spec_err_spec",
-        Z_SPEC_CONFIDENCE="confidence",
-        Z_SPEC_SURVEY="survey",
-        Z_SPEC_RA="ALPHA_J2000_spec",
-        Z_SPEC_DEC="DELTA_J2000_spec",
+def _specz_meta(photo_meta):
+    cols = {name: photo_meta[name].iloc[:0] for name in KEYS[1:]}
+    cols.update(
+        Z_SPEC=pd.Series([], dtype=pd.ArrowDtype(pa.float64())),
+        Z_SPEC_ERR=pd.Series([], dtype=pd.ArrowDtype(pa.float64())),
+        Z_SPEC_CONFIDENCE=pd.Series([], dtype=pd.ArrowDtype(pa.float32())),
+        Z_SPEC_SURVEY=pd.Series([], dtype=pd.ArrowDtype(pa.string())),
+        Z_SPEC_RA=pd.Series([], dtype=pd.ArrowDtype(pa.float64())),
+        Z_SPEC_DEC=pd.Series([], dtype=pd.ArrowDtype(pa.float64())),
     )
-    for name, source in columns.items():
+    frame = pd.DataFrame(cols)
+    frame.index = photo_meta.index[:0]
+    return frame
+
+
+def _merge_partition(frame, spectra):
+    rows, matched = match_pixel(frame, spectra)
+    if not len(rows):
+        return _specz_meta(frame)
+    out = frame[KEYS[1:]].iloc[rows].copy()
+    for name, source in SPECZ_COLUMNS.items():
         values = spectra[source].to_numpy()[matched]
         if name == "Z_SPEC_CONFIDENCE":
-            values = values.astype(np.float32)
-        table = table.append_column(name, pa.array(values))
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, output_path, compression="zstd", compression_level=3)
-    return get_healpix_from_path(str(output_path)), len(rows), matched
-
-
-def _merge_worker(arguments):
-    return merge_pixel(*arguments)
+            arr = pa.array(values.astype(np.float32), type=pa.float32())
+        elif name == "Z_SPEC_SURVEY":
+            arr = pa.array(values.tolist(), type=pa.string())
+        else:
+            arr = pa.array(values, type=pa.float64())
+        out[name] = pd.Series(arr, index=out.index, dtype=pd.ArrowDtype(arr.type))
+    return out
 
 
 def merge(collection, matches, compilation, workers=1):
@@ -179,19 +190,27 @@ def merge(collection, matches, compilation, workers=1):
     output = Path(collection) / NAME
     catalogue = output / NAME
     spectra, n_merged = read_spectra(matches, compilation, workers)
-    _SPECTRA["table"] = spectra
-    paths = sorted((photopipe / "dataset").glob("Norder=*/Dir=*/Npix=*.parquet"))
-    jobs = [(path, catalogue / path.relative_to(photopipe)) for path in paths]
-    with ProcessPoolExecutor(workers, mp_context=get_context("fork")) as pool:
-        written = [r for r in pool.map(_merge_worker, jobs, chunksize=4) if r]
-    _SPECTRA.clear()
+    catalog = lsdb.open_catalog(photopipe, columns=PHOTO_COLUMNS)
+    meta = _specz_meta(catalog.meta)
+    with dask_client(workers) as client:
+        ref = client.scatter(spectra, broadcast=True) if client is not None else spectra
+        write_hats(
+            catalog.map_partitions(_merge_partition, spectra=ref, meta=meta),
+            catalogue,
+            name=NAME,
+            builder="sp_validation.assembly.specz_merge",
+            overwrite=True,
+        )
 
-    PartitionInfo.from_healpix([pixel for pixel, _, _ in written]).write_to_file(
-        catalogue / "partition_info.csv"
+    with io.Catalogue(catalogue) as written:
+        n_pixels = len(written.chunks)
+        summary = written.read(columns=["Z_SPEC_RA", "Z_SPEC_DEC", "Z_SPEC_SURVEY"])
+    surveys = pd.Series(summary["Z_SPEC_SURVEY"]).fillna("(not in the compilation)")
+    n_spectra = len(
+        pd.DataFrame(
+            {"ra": summary["Z_SPEC_RA"], "dec": summary["Z_SPEC_DEC"]}
+        ).drop_duplicates()
     )
-    rows = write_parquet_metadata(catalogue)
-    used = np.concatenate([m for _, _, m in written])
-    surveys = spectra["survey"].iloc[used].fillna("(not in the compilation)")
     build = dict(
         built_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         matches=str(matches),
@@ -200,29 +219,11 @@ def merge(collection, matches, compilation, workers=1):
         join="(PHOTOPIPE_SEQNR, ALPHA_J2000, DELTA_J2000) = (Pair_0_spec, ALPHA_J2000, DELTA_J2000)",
         n_matches=len(spectra) + n_merged,
         n_merged=n_merged,
-        n_rows=rows,
-        n_spectra=len(
-            spectra.iloc[used][
-                ["ALPHA_J2000_spec", "DELTA_J2000_spec"]
-            ].drop_duplicates()
-        ),
-        n_pixels=len(written),
+        n_rows=len(summary),
+        n_spectra=n_spectra,
+        n_pixels=n_pixels,
         rows_by_survey=surveys.value_counts().to_dict(),
     )
     (output / "BUILD.json").write_text(json.dumps(build, indent=2) + "\n")
-    coordinates = TableProperties.read_from_dir(photopipe)
-    TableProperties(
-        catalog_name=NAME,
-        catalog_type="object",
-        total_rows=rows,
-        ra_column=coordinates.ra_column,
-        dec_column=coordinates.dec_column,
-        healpix_column=coordinates.healpix_column,
-        healpix_order=coordinates.healpix_order,
-        hats_max_rows=max(n for _, n, _ in written),
-        **TableProperties.new_provenance_dict(
-            catalogue, builder="sp_validation.assembly.specz_merge"
-        ),
-    ).to_properties_file(catalogue)
     print(json.dumps(build, indent=2))
     return build

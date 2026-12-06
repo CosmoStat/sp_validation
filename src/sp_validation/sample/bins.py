@@ -25,28 +25,30 @@ hold:
 Each bin's response, additive bias and delete-one-tile jackknife covariance
 (``response.record``) go into ``catalogs/calibrated``'s ``calibration`` header
 property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
-"2": ...}}``, and ``TOM_BIN_ID`` is attached to each row of the catalogue.
-The catalogue's ``e1``, ``e2`` on disk stay calibrated with the whole sample's
-``R`` and ``c_e``, and ``cosmo_val`` applies each bin's ``R`` and ``c`` at
-measurement.
+"2": ...}}``, and ``TOM_BIN_ID`` is attached to each row of the catalogue
+through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
+``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
+``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
 """
 
 import argparse
-import os
+import shutil
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
+import lsdb
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
-from hats.io import write_parquet_metadata
 
 from .. import io, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
+from ..hats import dask_client, write_hats
 from ..nz import calibration as nz
 from ..nz.inputs import MAGS
 from . import pipeline, snapshot
@@ -190,56 +192,83 @@ def check_whole_sample(per_bin, table, record):
         )
 
 
-def _start_attach(ids_path, bins_path):
-    _state.update(
-        ids=np.load(ids_path, mmap_mode="r"),
-        bins=np.load(bins_path, mmap_mode="r"),
-    )
-
-
-def _attach_pixel(path):
-    """Add or update ``TOM_BIN_ID`` in one pixel file without changing ``e1``, ``e2``."""
-    table = pq.read_table(path)
-    if OBJECT_ID in table.column_names:
-        ids = np.asarray(table[OBJECT_ID].fill_null(-1))
-    else:
-        ids = object_id(
-            table["TILE_ID"].to_numpy(zero_copy_only=False),
-            table["NUMBER"].to_numpy(),
+def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
+    """Add or update ``TOM_BIN_ID`` in one partition without changing ``e1``, ``e2``."""
+    out = frame.copy()
+    if not len(out):
+        out[COLUMN] = pd.Series(
+            [], index=out.index, dtype=pd.ArrowDtype(bin_arrow_type)
         )
-        ids = np.asarray(ids.fill_null(-1))
-    at = np.minimum(np.searchsorted(_state["ids"], ids), len(_state["ids"]) - 1)
-    named = (ids >= 0) & (_state["ids"][at] == ids)
-    tom = np.where(named, _state["bins"][at], 0).astype(_state["bins"].dtype)
-    if COLUMN in table.column_names:
-        table = table.drop_columns(COLUMN)
-    table = table.append_column(COLUMN, pa.array(tom))
-    tmp = path.with_suffix(".parquet.tmp")
-    pq.write_table(
-        table, tmp, compression="zstd", compression_level=3, row_group_size=100_000
+        return out
+    ids_sorted, bins_sorted = (
+        np.load(ids_path, mmap_mode="r"),
+        np.load(bins_path, mmap_mode="r"),
     )
-    os.replace(tmp, path)
+    if OBJECT_ID in out.columns:
+        ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
+    else:
+        ids = np.asarray(
+            object_id(
+                out["TILE_ID"].to_numpy(dtype=np.float64), out["NUMBER"].to_numpy()
+            ).fill_null(-1)
+        )
+    at = np.minimum(np.searchsorted(ids_sorted, ids), len(ids_sorted) - 1)
+    tom = np.where((ids >= 0) & (ids_sorted[at] == ids), bins_sorted[at], 0).astype(
+        bins_sorted.dtype
+    )
+    out[COLUMN] = pd.Series(
+        pa.array(tom, type=bin_arrow_type),
+        index=out.index,
+        dtype=pd.ArrowDtype(bin_arrow_type),
+    )
+    return out
 
 
-def attach_bins(release, workers):
-    """Attach ``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` to every pixel of
-    ``catalogs/calibrated`` without altering ``e1`` or ``e2``."""
-    target = release / "catalogs/calibrated"
-    table = pq.read_table(release / NZ["bins"], columns=[OBJECT_ID, COLUMN])
+def attach_bins(release, workers, *, record=None):
+    """Attach ``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` to ``catalogs/calibrated`` via LSDB."""
+    target = Path(release) / "catalogs" / "calibrated"
+    table = pq.read_table(Path(release) / NZ["bins"], columns=[OBJECT_ID, COLUMN])
     table = table.filter(table[OBJECT_ID].is_valid())
     ids = np.asarray(table[OBJECT_ID])
     order = np.argsort(ids)
-    files = sorted((target / "dataset").rglob("*.parquet"))
+    bin_arrow_type = table.schema.field(COLUMN).type
+    catalog = lsdb.open_catalog(target, columns="all")
+    meta = catalog.meta.copy()
+    meta[COLUMN] = pd.Series([], index=meta.index, dtype=pd.ArrowDtype(bin_arrow_type))
+    props = (
+        {io.CALIBRATION_PROPERTY: pipeline.calibration_property(record)}
+        if record is not None
+        else None
+    )
+
     with tempfile.TemporaryDirectory(dir=target.parent) as tmpdir:
-        ids_path = Path(tmpdir) / "ids.npy"
-        bins_path = Path(tmpdir) / "bins.npy"
-        np.save(ids_path, ids[order])
-        np.save(bins_path, np.asarray(table[COLUMN])[order])
-        with ProcessPoolExecutor(
-            workers, initializer=_start_attach, initargs=(ids_path, bins_path)
-        ) as pool:
-            list(pool.map(_attach_pixel, files))
-    write_parquet_metadata(target)
+        tmp = Path(tmpdir)
+        np.save(tmp / "ids.npy", ids[order])
+        np.save(tmp / "bins.npy", np.asarray(table[COLUMN])[order])
+        staged = tmp / "calibrated"
+        with dask_client(workers):
+            write_hats(
+                catalog.map_partitions(
+                    _attach_partition,
+                    ids_path=tmp / "ids.npy",
+                    bins_path=tmp / "bins.npy",
+                    bin_arrow_type=bin_arrow_type,
+                    meta=meta,
+                ),
+                staged,
+                name="calibrated",
+                builder="sp_validation.sample",
+                properties=props,
+                overwrite=True,
+            )
+        backup = tmp / "previous"
+        target.rename(backup)
+        try:
+            staged.rename(target)
+        except BaseException:
+            backup.rename(target)
+            raise
+        shutil.rmtree(backup)
 
 
 def run(recipe, output=None, *, workers=1):
@@ -300,8 +329,7 @@ def run(recipe, output=None, *, workers=1):
             response.estimate(per_bin[b], table), scheme, covariance
         )
     entry = dict(column=COLUMN, records=records)
-    attach_bins(release, workers)
-    pipeline.write_calibration(target, record | dict(bins=entry))
+    attach_bins(release, workers, record=record | dict(bins=entry))
     return entry
 
 

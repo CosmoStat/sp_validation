@@ -50,6 +50,7 @@ NOT_COLUMNS = {
     # DR6 photometry and spec-z match columns, outside the ShapePipe schema
     "ALPHA_J2000",
     "DELTA_J2000",
+    "MATCH_SEP_ARCSEC",
     "N_0",
     "N_1",
     "PHOTOPIPE_SEQNR",
