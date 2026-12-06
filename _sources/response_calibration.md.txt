@@ -116,8 +116,12 @@ labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estima
 
 `scripts/calibration/calibrate_comprehensive_cat.py` calls it grouped by `TILE_ID` and writes the cut catalogue (weight column `w_<scheme>`, calibrated `e1`, `e2`), and beside it the response record (`_response.json`, `response.record`), the sums (`_sums.npz`) and, for DES, the table (`_des_weights.fits`).
 
-A response record names the weight scheme its response was measured with (`weights`: `des` or `iv`), and the catalogue it describes carries that weight as `w_<weights>`.
-A `cosmo_val/cat_config.yaml` entry that names its record (`shear.response`) declares no `w_col`: cosmo_val takes the weight column from the record, so the statistic weight is the one the response was measured with.
+A calibration record names the weight scheme its response was measured with (`weights`: `des` or `iv`), and the catalogue carries that weight as `w_<weights>`.
+Opening a calibrated HATS catalogue through `sp_validation.io.open_catalogue(path)` exposes the record on `cat.record` (and LSDB exposes the raw JSON string at `lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]`); `cosmo_val/cat_config.yaml` declares neither a record path nor `w_col`, taking both from the catalogue itself.
+
+The calibrated v2 sample (`sp_validation.sample.pipeline`, `scripts/calibration/README.md`) is the same calibration on a catalogue read one HEALPix pixel at a time: each pixel accumulates over the tiles it holds, `Sums.gather` adds them into every tile of the snapshot, and the build embeds the resulting record — response, additive bias, covariance, the 20 × 20 weight table (`response.read_table`), selection cuts, survey statistics and snapshot provenance — directly in `catalogs/calibrated/hats.properties`.
+Once the n(z) stage has assigned the tomographic bins, `sp_validation.sample.bins` measures each bin's response as a subsample's ([below](#measuring-a-variant)), in one pass grouped by (tile, bin), attaches `TOM_BIN_ID` to the catalogue without modifying `e1` or `e2`, and writes each bin's `response.record` into the catalogue's `calibration` header property under `bins` (`{"column": "TOM_BIN_ID", "records": {"1": ..., "2": ..., ...}}`).
+It stops unless every selected galaxy the n(z) stage names by object ID has its released `TOM_BIN_ID` and the sums of all bins reproduce the whole sample's calibration record.
 
 ## Image-simulation m and c
 
@@ -179,4 +183,17 @@ labels, deleted, covariance = response.jackknife(sums_bin, table)
 
 The preselection holds the subsample's membership fixed across the five metacal branches: the result includes the response of the metacal cuts and of the weights within the subsample, not the response of whatever assigned the subsample (photometric redshifts, magnitudes measured on the unsheared image).
 
-A sample whose S/N and size mix differs from the whole sample's has another response, so a statistic of a subsample is calibrated with the subsample's own R and additive bias.
+## Response per sample
+
+The response belongs to a sample, not a galaxy: it is the derivative of that sample's weighted mean shear.
+A shear statistic of a sample is calibrated with that sample's own R_total and its own additive bias.
+The v2.0.0 tomographic bins have responses 0.855, 0.859, 0.832 and 0.776 against 0.787 for the whole sample, so the whole sample's R applied to bins 1–3 overestimates their shear by 6–9%.
+
+The calibrated catalogue stores whole-sample calibrated `e1`, `e2` on disk (`e = R⁻¹ (g − c_e)`), and stores each tomographic bin's response record in its `calibration` header property under `bins` (`{"column": "TOM_BIN_ID", "records": {"1": {...}, "2": {...}, ...}}`, each in the layout of {func}`~sp_validation.response.record`).
+At measurement, `cosmo_val` reads `cat.record` directly from the catalogue and recalibrates each tomographic bin k with `response.recalibrate`:
+
+    g_k = R_k⁻¹ R_all e − c_k,
+
+with `c_k` the weighted mean of `R_k⁻¹ R_all e` over the bin.
+Non-tomographic statistics use the whole-sample shear directly (with its weighted mean subtracted).
+An entry without a calibration record is calibrated as one sample when it is read: `(e − c)/R` with its scalar `shear.R` (or DES's mean `R11`, `R22`) and its weighted mean shape `c`.

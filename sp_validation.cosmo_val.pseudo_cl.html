@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -229,9 +236,22 @@ must remain unchanged.</p>
 <dd><p>The ELL/EE/EB/BE/BB view of a sealed part, whose BE is EB.</p>
 </dd></dl>
 <dl class="py class">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl._ShearCatalogue">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">_ShearCatalogue</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalog</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/pseudo_cl.html#_ShearCatalogue"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue'">¶</a></dt>
+<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<p>Override shear columns without modifying the source catalogue.</p>
+</dd></dl>
+<dl class="py class">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl.PseudoClMixin">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">PseudoClMixin</span></span><a class="reference internal" href="_modules/sp_validation/cosmo_val/pseudo_cl.html#PseudoClMixin"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin'">¶</a></dt>
 <dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<dl class="py method">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue">
+<span class="sig-name descname"><span class="pre">_pseudo_cl_catalogue</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomography</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/pseudo_cl.html#PseudoClMixin._pseudo_cl_catalogue"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue'">¶</a></dt>
+<dd><p>Read the catalogue with the same calibrated shear used for ξ±: the
+whole catalogue’s, or with <code class="docutils literal notranslate"><span class="pre">tomography</span></code> each bin’s own
+(<code class="xref py py-meth docutils literal notranslate"><span class="pre">_calibrated_g()</span></code>).</p>
+</dd></dl>
 <dl class="py property">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">pseudo_cls</span></span><a class="headerlink" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls'">¶</a></dt>
@@ -505,7 +525,9 @@ modest (e.g. +/-0.25) to avoid washing out to white or black.</p></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._apply_pixel_window_to_fiducial_cl'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._apply_pixel_window_to_fiducial_cl"><code class="docutils literal notranslate"><span class="pre">_apply_pixel_window_to_fiducial_cl()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_spectrum'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_spectrum"><code class="docutils literal notranslate"><span class="pre">plot_pseudo_cl_spectrum()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._spectra'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._spectra"><code class="docutils literal notranslate"><span class="pre">_spectra()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue"><code class="docutils literal notranslate"><span class="pre">_ShearCatalogue</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin</span></code></a><ul>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin._pseudo_cl_catalogue()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin.pseudo_cls</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls_onecov'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.pseudo_cls_onecov"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin.pseudo_cls_onecov</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.calculate_pseudo_cl'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin.calculate_pseudo_cl"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin.calculate_pseudo_cl()</span></code></a></li>

@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -206,7 +213,7 @@ papers, and so that several people can run it side by side without colliding.</p
 </span><span id="line-2">cosmo_val/            validation: code + config        (promoted from notebooks/)
 </span><span id="line-3">cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
 </span><span id="line-4">workflow/             ALL analysis — modular Snakemake, multi-person → results/
-</span><span id="line-5">papers/               final-figure assembly only (PDF, colour, layout)
+</span><span id="line-5">papers/               final-figure assembly only (PDF, colour, layout), by series
 </span><span id="line-6">scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
 </span><span id="line-7">scratch/              per-person — ad hoc work + personal workflows (tracked)
 </span><span id="line-8">results/              analysis products + diagnostic plots (contents gitignored, dir kept)
@@ -222,7 +229,7 @@ papers, and so that several people can run it side by side without colliding.</p
 reusable, modular Snakemake rules, organized for several people, producing both
 the data products and the diagnostic plots that vet them.
 All of it lands in a single top-level <code class="docutils literal notranslate"><span class="pre">results/</span></code>.</p>
-<p>The figure itself is <em>presentation</em>. It lives in <code class="docutils literal notranslate"><span class="pre">papers/&lt;paper&gt;/</span></code>:
+<p>The figure itself is <em>presentation</em>. It lives in <code class="docutils literal notranslate"><span class="pre">papers/&lt;series&gt;/&lt;paper&gt;/</span></code>:
 final-figure assembly only — PDF, colour, layout — tied to one manuscript, and
 free to never touch Snakemake at all.
 A paper directory reads finished products out of <code class="docutils literal notranslate"><span class="pre">results/</span></code> and emits
@@ -238,7 +245,9 @@ homes for the two later stages: validation diagnostics (rho/tau statistics,
 E-/B-mode decomposition, PSF-leakage tests) and CosmoSIS / CosmoCov inference.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">workflow/</span></code> — the shared analysis: all of it, as Snakemake rules and their
 scripts.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">papers/</span></code> — final-figure assembly, one directory per paper.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">papers/</span></code> — final-figure assembly, one directory per paper, grouped by
+series: <code class="docutils literal notranslate"><span class="pre">non_tomographic/</span></code> for the v1.4 papers, <code class="docutils literal notranslate"><span class="pre">tomographic/</span></code> for the
+5000 deg² catalogue and the 3×2pt analysis.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">scripts/</span></code> — real reduction and runner scripts (catalogue builders, masking,
 glass-mock runners) run from the command line rather than imported.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">scratch/&lt;person&gt;/</span></code> — personal, ad hoc work and custom workflows. Tracked on

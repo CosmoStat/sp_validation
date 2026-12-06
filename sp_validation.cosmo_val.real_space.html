@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -264,8 +271,10 @@ shaped like a TreeCorr <code class="docutils literal notranslate"><span class="p
 <span class="sig-name descname"><span class="pre">_shear_columns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">compute_tomography</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/real_space.html#RealSpaceMixin._shear_columns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.real_space.RealSpaceMixin._shear_columns" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.real_space.RealSpaceMixin._shear_columns'">¶</a></dt>
 <dd><p>Positions, calibrated shears, weights and bin labels of a version.</p>
 <p>All arrays come from the same rows of the version’s shear catalogue, as
-read by <code class="docutils literal notranslate"><span class="pre">self.results[ver]</span></code>. The bin labels are <code class="docutils literal notranslate"><span class="pre">None</span></code> unless
-<code class="docutils literal notranslate"><span class="pre">compute_tomography</span></code>.</p>
+read by <code class="docutils literal notranslate"><span class="pre">self.results[ver]</span></code>. The shear is that of each sample measured
+(<code class="xref py py-meth docutils literal notranslate"><span class="pre">_calibrated_g()</span></code>): the whole catalogue, or with
+<code class="docutils literal notranslate"><span class="pre">compute_tomography</span></code> each tomographic bin. The bin labels are <code class="docutils literal notranslate"><span class="pre">None</span></code>
+unless <code class="docutils literal notranslate"><span class="pre">compute_tomography</span></code>.</p>
 </dd></dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.real_space.RealSpaceMixin._patch_centers">

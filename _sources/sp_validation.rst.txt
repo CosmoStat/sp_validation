@@ -18,6 +18,7 @@ Subpackages
    sp_validation.dashboard
    sp_validation.mocks
    sp_validation.nz
+   sp_validation.sample
 
 Submodules
 ----------

@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -450,6 +457,20 @@ Parameters as for <code class="docutils literal notranslate"><span class="pre">C
 (holding <code class="docutils literal notranslate"><span class="pre">collection.properties</span></code>, as <code class="docutils literal notranslate"><span class="pre">lsdb</span></code> writes by default), whose
 primary catalogue is returned.</p>
 </dd></dl>
+<dl class="py data">
+<dt class="sig sig-object py" id="sp_validation.io.CALIBRATION_PROPERTY">
+<span class="sig-name descname"><span class="pre">CALIBRATION_PROPERTY</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'calibration'</span></span><a class="headerlink" href="#sp_validation.io.CALIBRATION_PROPERTY" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.io.CALIBRATION_PROPERTY'">¶</a></dt>
+<dd><p>HATS property holding the catalogue’s calibration record (JSON string).</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.io.read_record">
+<span class="sig-name descname"><span class="pre">read_record</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/io.html#read_record"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.io.read_record" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.io.read_record'">¶</a></dt>
+<dd><p>Return the calibration record carried by the catalogue at <code class="docutils literal notranslate"><span class="pre">path</span></code>,
+or <code class="docutils literal notranslate"><span class="pre">None</span></code> if it carries none.</p>
+<p>For a HATS catalogue, reads the <code class="docutils literal notranslate"><span class="pre">calibration</span></code> JSON property in
+<code class="docutils literal notranslate"><span class="pre">hats.properties</span></code>; if absent (or for a non-HATS file), falls back to a
+sibling <code class="docutils literal notranslate"><span class="pre">response.json</span></code> beside <code class="docutils literal notranslate"><span class="pre">path</span></code> (the v2.0.0 release layout).</p>
+</dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.io.is_hats">
 <span class="sig-name descname"><span class="pre">is_hats</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/io.html#is_hats"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.io.is_hats" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.io.is_hats'">¶</a></dt>
@@ -610,6 +631,8 @@ catalogue truncated by an interrupted merge job or file transfer.</p>
 <li><a :data-current="activeSection === '#sp_validation.io.open_entry'" class="reference internal" href="#sp_validation.io.open_entry"><code class="docutils literal notranslate"><span class="pre">open_entry()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io._properties'" class="reference internal" href="#sp_validation.io._properties"><code class="docutils literal notranslate"><span class="pre">_properties()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io.hats_catalogue_dir'" class="reference internal" href="#sp_validation.io.hats_catalogue_dir"><code class="docutils literal notranslate"><span class="pre">hats_catalogue_dir()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.io.CALIBRATION_PROPERTY'" class="reference internal" href="#sp_validation.io.CALIBRATION_PROPERTY"><code class="docutils literal notranslate"><span class="pre">CALIBRATION_PROPERTY</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.io.read_record'" class="reference internal" href="#sp_validation.io.read_record"><code class="docutils literal notranslate"><span class="pre">read_record()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io.is_hats'" class="reference internal" href="#sp_validation.io.is_hats"><code class="docutils literal notranslate"><span class="pre">is_hats()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io._fits_parts'" class="reference internal" href="#sp_validation.io._fits_parts"><code class="docutils literal notranslate"><span class="pre">_fits_parts()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io._hats_parts'" class="reference internal" href="#sp_validation.io._hats_parts"><code class="docutils literal notranslate"><span class="pre">_hats_parts()</span></code></a></li>

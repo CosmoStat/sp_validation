@@ -1,0 +1,7 @@
+sp\_validation.sample.pipeline
+------------------------------
+
+.. automodule:: sp_validation.sample.pipeline
+   :members:
+   :show-inheritance:
+   :undoc-members:

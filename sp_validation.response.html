@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -426,6 +433,16 @@ moments; a cell under <code class="docutils literal notranslate"><span class="pr
 whichever sums are being estimated (every deletion refits it).</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.response.table_to_dict">
+<span class="sig-name descname"><span class="pre">table_to_dict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">table</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#table_to_dict"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.table_to_dict" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.table_to_dict'">¶</a></dt>
+<dd><p>Return <code class="docutils literal notranslate"><span class="pre">table</span></code> as a JSON-serialisable dict (the catalogue header form).</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.response.table_from_dict">
+<span class="sig-name descname"><span class="pre">table_from_dict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#table_from_dict"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.table_from_dict" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.table_from_dict'">¶</a></dt>
+<dd><p>Return a <a class="reference internal" href="#sp_validation.response.Table" title="sp_validation.response.Table"><code class="xref py py-class docutils literal notranslate"><span class="pre">Table</span></code></a> from a <a class="reference internal" href="#sp_validation.response.table_to_dict" title="sp_validation.response.table_to_dict"><code class="xref py py-func docutils literal notranslate"><span class="pre">table_to_dict()</span></code></a> dict.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.response.write_table">
 <span class="sig-name descname"><span class="pre">write_table</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#write_table"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.write_table" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.write_table'">¶</a></dt>
 <dd><p>Write <code class="docutils literal notranslate"><span class="pre">table</span></code> as the DES weight product <a class="reference internal" href="#sp_validation.response.read_table" title="sp_validation.response.read_table"><code class="xref py py-func docutils literal notranslate"><span class="pre">read_table()</span></code></a> reads.</p>
@@ -433,8 +450,8 @@ whichever sums are being estimated (every deletion refits it).</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.response.read_table">
 <span class="sig-name descname"><span class="pre">read_table</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#read_table"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.read_table" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.read_table'">¶</a></dt>
-<dd><p>Read a DES weight table from a FITS product with <code class="docutils literal notranslate"><span class="pre">W_DES</span></code>, <code class="docutils literal notranslate"><span class="pre">W_COUNT</span></code>
-and <code class="docutils literal notranslate"><span class="pre">W_EDGES</span></code> extensions, whose header declares its coordinates.</p>
+<dd><p>Read a DES weight table from a calibrated HATS catalogue’s header or
+from a FITS product with <code class="docutils literal notranslate"><span class="pre">W_DES</span></code>, <code class="docutils literal notranslate"><span class="pre">W_COUNT</span></code> and <code class="docutils literal notranslate"><span class="pre">W_EDGES</span></code> extensions.</p>
 </dd></dl>
 <dl class="py class">
 <dt class="sig sig-object py" id="sp_validation.response.Sums">
@@ -646,6 +663,36 @@ Calibrated shear is <code class="docutils literal notranslate"><span class="pre"
 no-shear mean of the selected sample, unless <code class="docutils literal notranslate"><span class="pre">additive</span></code> is false.</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.response.sample_response">
+<span class="sig-name descname"><span class="pre">sample_response</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">column</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#sample_response"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.sample_response" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.sample_response'">¶</a></dt>
+<dd><p>Return the 2 × 2 response matrix of a sample from a calibration record.</p>
+<p>Without <code class="docutils literal notranslate"><span class="pre">column</span></code>, returns the whole sample’s <code class="docutils literal notranslate"><span class="pre">R</span></code>; with <code class="docutils literal notranslate"><span class="pre">column</span></code> and
+<code class="docutils literal notranslate"><span class="pre">value</span></code> (e.g. <code class="docutils literal notranslate"><span class="pre">"TOM_BIN_ID"</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code>), returns that bin’s <code class="docutils literal notranslate"><span class="pre">R</span></code> from
+<code class="docutils literal notranslate"><span class="pre">record["bins"]</span></code>, failing if the record holds none.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.response.recalibrate">
+<span class="sig-name descname"><span class="pre">recalibrate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">e</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#recalibrate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.recalibrate" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.recalibrate'">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">response^-1</span> <span class="pre">applied</span> <span class="pre">e</span></code>: shapes <code class="docutils literal notranslate"><span class="pre">e</span></code> (2, n) that carry the 2 × 2
+response <code class="docutils literal notranslate"><span class="pre">applied</span></code> (none: raw shapes) calibrated with <code class="docutils literal notranslate"><span class="pre">response</span></code>
+instead, before any additive correction.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.response.calibrated_shear">
+<span class="sig-name descname"><span class="pre">calibrated_shear</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">e</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">applied</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#calibrated_shear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.calibrated_shear" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.calibrated_shear'">¶</a></dt>
+<dd><p>Calibrated shear of one sample: <code class="docutils literal notranslate"><span class="pre">response^-1</span> <span class="pre">applied</span> <span class="pre">e</span></code> minus its
+weighted mean.</p>
+<p><code class="docutils literal notranslate"><span class="pre">e</span></code> (2, n) are the sample’s shapes and <code class="docutils literal notranslate"><span class="pre">w</span></code> their weights; the shapes
+carry the 2 × 2 response <code class="docutils literal notranslate"><span class="pre">applied</span></code> (none: raw shapes), and <code class="docutils literal notranslate"><span class="pre">response</span></code>
+is the sample’s own (<a class="reference internal" href="#sp_validation.response.sample_response" title="sp_validation.response.sample_response"><code class="xref py py-func docutils literal notranslate"><span class="pre">sample_response()</span></code></a>). A released catalogue’s
+<code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> carry the whole sample’s <code class="docutils literal notranslate"><span class="pre">R</span></code>, so the shear of one of its
+tomographic bins is <code class="docutils literal notranslate"><span class="pre">calibrated_shear(e,</span> <span class="pre">w,</span> <span class="pre">sample_response(record,</span>
+<span class="pre">"TOM_BIN_ID",</span> <span class="pre">k),</span> <span class="pre">record["R"])</span></code>.</p>
+<p>@sc [decision:dr6_catalogue.sample_calibration] per-sample-at-measurement
+Each sample measured is calibrated with its own response and additive
+bias.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.response.calibrate_catalogue">
 <span class="sig-name descname"><span class="pre">calibrate_catalogue</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metacal</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">preselection</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">groups</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/response.html#calibrate_catalogue"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.response.calibrate_catalogue" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.response.calibrate_catalogue'">¶</a></dt>
 <dd><p>Calibrate catalogue rows under a <code class="docutils literal notranslate"><span class="pre">metacal</span></code> config block.</p>
@@ -724,6 +771,8 @@ positions <code class="docutils literal notranslate"><span class="pre">index</sp
 <li><a :data-current="activeSection === '#sp_validation.response.pool'" class="reference internal" href="#sp_validation.response.pool"><code class="docutils literal notranslate"><span class="pre">pool()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.fit_table'" class="reference internal" href="#sp_validation.response.fit_table"><code class="docutils literal notranslate"><span class="pre">fit_table()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.refit'" class="reference internal" href="#sp_validation.response.refit"><code class="docutils literal notranslate"><span class="pre">refit()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.response.table_to_dict'" class="reference internal" href="#sp_validation.response.table_to_dict"><code class="docutils literal notranslate"><span class="pre">table_to_dict()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.response.table_from_dict'" class="reference internal" href="#sp_validation.response.table_from_dict"><code class="docutils literal notranslate"><span class="pre">table_from_dict()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.write_table'" class="reference internal" href="#sp_validation.response.write_table"><code class="docutils literal notranslate"><span class="pre">write_table()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.read_table'" class="reference internal" href="#sp_validation.response.read_table"><code class="docutils literal notranslate"><span class="pre">read_table()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.Sums'" class="reference internal" href="#sp_validation.response.Sums"><code class="docutils literal notranslate"><span class="pre">Sums</span></code></a><ul>
@@ -753,6 +802,9 @@ positions <code class="docutils literal notranslate"><span class="pre">index</sp
 <li><a :data-current="activeSection === '#sp_validation.response.shear_bias_jackknife'" class="reference internal" href="#sp_validation.response.shear_bias_jackknife"><code class="docutils literal notranslate"><span class="pre">shear_bias_jackknife()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.weights'" class="reference internal" href="#sp_validation.response.weights"><code class="docutils literal notranslate"><span class="pre">weights()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.calibrate'" class="reference internal" href="#sp_validation.response.calibrate"><code class="docutils literal notranslate"><span class="pre">calibrate()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.response.sample_response'" class="reference internal" href="#sp_validation.response.sample_response"><code class="docutils literal notranslate"><span class="pre">sample_response()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.response.recalibrate'" class="reference internal" href="#sp_validation.response.recalibrate"><code class="docutils literal notranslate"><span class="pre">recalibrate()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.response.calibrated_shear'" class="reference internal" href="#sp_validation.response.calibrated_shear"><code class="docutils literal notranslate"><span class="pre">calibrated_shear()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.response.calibrate_catalogue'" class="reference internal" href="#sp_validation.response.calibrate_catalogue"><code class="docutils literal notranslate"><span class="pre">calibrate_catalogue()</span></code></a></li>
 </ul>
 </div>

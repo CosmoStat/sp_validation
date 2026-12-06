@@ -1,0 +1,7 @@
+sp\_validation.sample.bins
+--------------------------
+
+.. automodule:: sp_validation.sample.bins
+   :members:
+   :show-inheritance:
+   :undoc-members:

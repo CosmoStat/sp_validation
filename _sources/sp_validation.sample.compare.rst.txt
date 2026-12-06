@@ -1,0 +1,7 @@
+sp\_validation.sample.compare
+-----------------------------
+
+.. automodule:: sp_validation.sample.compare
+   :members:
+   :show-inheritance:
+   :undoc-members:

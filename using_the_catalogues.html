@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -258,9 +265,16 @@ LensFit catalogue);</p></li>
 <p>Selections that do <em>not</em> correlate with galaxy properties — spatial sub-areas,
 regions around clusters, and so on — are fine. If you need property-dependent
 cuts, recalibrate using the extended catalogue (Section 2).</p>
-<p><code class="docutils literal notranslate"><span class="pre">catalogs/response.json</span></code> records the response and additive bias of the sample
-and names the weight they were measured with (<code class="docutils literal notranslate"><span class="pre">weights</span></code>; the weight column is
-<code class="docutils literal notranslate"><span class="pre">w_&lt;weights&gt;</span></code>).</p>
+<p>Tomographic bins are property-dependent samples, and each has its own response.
+In v2.0.0+, the catalogue carries whole-sample calibrated <code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> on disk,
+while its HATS header (<code class="docutils literal notranslate"><span class="pre">calibration</span></code> property, exposed on <code class="docutils literal notranslate"><span class="pre">cat.record</span></code> by
+<code class="docutils literal notranslate"><span class="pre">sp_validation.io.open_catalogue</span></code> and on
+<code class="docutils literal notranslate"><span class="pre">lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]</span></code>)
+stores the whole-sample response <code class="docutils literal notranslate"><span class="pre">R</span></code>, the weight scheme (<code class="docutils literal notranslate"><span class="pre">weights</span></code>; weight
+column <code class="docutils literal notranslate"><span class="pre">w_&lt;weights&gt;</span></code>), the 20 × 20 weight table, and each tomographic bin’s
+response under <code class="docutils literal notranslate"><span class="pre">bins.records["k"]</span></code>. Recalibrate each tomographic bin at
+measurement with <code class="docutils literal notranslate"><span class="pre">sp_validation.response.recalibrate</span></code> (as <code class="docutils literal notranslate"><span class="pre">cosmo_val</span></code> does;
+see <a class="reference internal" href="response_calibration.html#response-per-sample"><span class="std std-ref">Response per sample</span></a>).</p>
 <section id="open-the-file-and-inspect-it">
 <h3>Open the file and inspect it<a class="headerlink" href="#open-the-file-and-inspect-it" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#open-the-file-and-inspect-it'">¶</a></h3>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">cat_base</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">year</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">version</span><span class="si">}</span><span class="s2">.fits"</span>

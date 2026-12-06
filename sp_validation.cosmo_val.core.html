@@ -145,6 +145,13 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
@@ -485,19 +492,33 @@ column name via <code class="docutils literal notranslate"><span class="pre">sel
 <code class="docutils literal notranslate"><span class="pre">self.results[ver].temporarily_read_data()</span></code> context, since it touches
 <code class="docutils literal notranslate"><span class="pre">dat_shear</span></code> directly.</p>
 <p>Returns one array per key (a bare array, not a 1-tuple, when a single
-key is requested).</p>
+key is requested). A column name <code class="docutils literal notranslate"><span class="pre">one</span></code> gives unit values, e.g.
+<code class="docutils literal notranslate"><span class="pre">w_col:</span> <span class="pre">one</span></code> for unweighted statistics.</p>
 </dd></dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g">
-<span class="sig-name descname"><span class="pre">_calibrated_g</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/core.html#CosmologyValidation._calibrated_g"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g'">¶</a></dt>
-<dd><p>Calibrated shear components <code class="docutils literal notranslate"><span class="pre">(g1,</span> <span class="pre">g2)</span></code> for a catalog version.</p>
-<p>A catalogue with a response record (<code class="docutils literal notranslate"><span class="pre">shear.response</span></code>) is calibrated
-on disk, and its <code class="docutils literal notranslate"><span class="pre">e1_col</span></code>, <code class="docutils literal notranslate"><span class="pre">e2_col</span></code> are returned as they are. Any
-other is calibrated here as one sample, <code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">=</span> <span class="pre">(e</span> <span class="pre">−</span> <span class="pre">c)</span> <span class="pre">/</span> <span class="pre">R</span></code>, with <code class="docutils literal notranslate"><span class="pre">c</span></code>
-its weighted mean shape (<code class="xref py py-meth docutils literal notranslate"><span class="pre">calculate_additive_bias()</span></code>) and <code class="docutils literal notranslate"><span class="pre">R</span></code> the
-mean of per-object <code class="docutils literal notranslate"><span class="pre">R11</span></code>/<code class="docutils literal notranslate"><span class="pre">R22</span></code> columns (DES) or the scalar <code class="docutils literal notranslate"><span class="pre">R</span></code>.</p>
-<p>Must be called inside a <code class="docutils literal notranslate"><span class="pre">self.results[ver].temporarily_read_data()</span></code>
-context, since it reads <code class="docutils literal notranslate"><span class="pre">dat_shear</span></code> columns.</p>
+<span class="sig-name descname"><span class="pre">_calibrated_g</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalog</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomography</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/core.html#CosmologyValidation._calibrated_g"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g'">¶</a></dt>
+<dd><p>Calibrated shear <code class="docutils literal notranslate"><span class="pre">(g1,</span> <span class="pre">g2)</span></code> of every row of <code class="docutils literal notranslate"><span class="pre">catalog</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">catalog</span></code> maps the entry’s column names to arrays: rows of the
+version’s shear catalogue (carrying <code class="docutils literal notranslate"><span class="pre">catalog.record</span></code> when the
+catalogue embeds a calibration record). Each sample measured is
+calibrated with its own response and additive bias
+(<a class="reference internal" href="sp_validation.response.html#sp_validation.response.calibrated_shear" title="sp_validation.response.calibrated_shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.calibrated_shear()</span></code></a>). Without
+<code class="docutils literal notranslate"><span class="pre">tomography</span></code> the sample is every row of <code class="docutils literal notranslate"><span class="pre">catalog</span></code>; with it, each
+tomographic bin (<code class="docutils literal notranslate"><span class="pre">tomo_bin_col</span></code> equal to k &gt; 0) is a sample, and a
+row in no bin has NaN shear.</p>
+</dd></dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.core.CosmologyValidation._responses">
+<span class="sig-name descname"><span class="pre">_responses</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalog</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomo_bin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'all'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">slice(None,</span> <span class="pre">None,</span> <span class="pre">None)</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/core.html#CosmologyValidation._responses"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.core.CosmologyValidation._responses" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.core.CosmologyValidation._responses'">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(response,</span> <span class="pre">applied)</span></code> of one sample: its own 2 × 2 response, and
+the one the catalogue’s <code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> already carry.</p>
+<p>A catalogue with an embedded calibration record (<code class="docutils literal notranslate"><span class="pre">catalog.record</span></code>)
+takes both from it: <code class="docutils literal notranslate"><span class="pre">applied</span></code> is the whole sample’s <code class="docutils literal notranslate"><span class="pre">R</span></code>,
+<code class="docutils literal notranslate"><span class="pre">response</span></code> that of the sample (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.sample_response" title="sp_validation.response.sample_response"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.sample_response()</span></code></a>).
+An entry with per-object <code class="docutils literal notranslate"><span class="pre">R11</span></code>, <code class="docutils literal notranslate"><span class="pre">R22</span></code> columns takes their mean over
+the sample’s <code class="docutils literal notranslate"><span class="pre">rows</span></code> of <code class="docutils literal notranslate"><span class="pre">catalog</span></code>; any other its scalar <code class="docutils literal notranslate"><span class="pre">R</span></code>. Their
+<code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> carry no response.</p>
 </dd></dl>
 <dl class="py property">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.core.CosmologyValidation.colors">
@@ -621,6 +642,7 @@ Example: {version1: {‘ids’: tomo_bin_ids1, ‘pairs’: tomo_bin_pairs1}, �
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation._binning'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation._binning"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation._binning()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation._read_shear_cols'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation._read_shear_cols"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation._read_shear_cols()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation._calibrated_g()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation._responses'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation._responses"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation._responses()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation.colors'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation.colors"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation.colors</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation.summarize_bmodes'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation.summarize_bmodes"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation.summarize_bmodes()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.core.CosmologyValidation._get_tomo_bins'" class="reference internal" href="#sp_validation.cosmo_val.core.CosmologyValidation._get_tomo_bins"><code class="docutils literal notranslate"><span class="pre">CosmologyValidation._get_tomo_bins()</span></code></a></li>

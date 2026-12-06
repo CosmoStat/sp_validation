@@ -62,9 +62,16 @@ Selections that do *not* correlate with galaxy properties — spatial sub-areas,
 regions around clusters, and so on — are fine. If you need property-dependent
 cuts, recalibrate using the extended catalogue (Section 2).
 
-`catalogs/response.json` records the response and additive bias of the sample
-and names the weight they were measured with (`weights`; the weight column is
-`w_<weights>`).
+Tomographic bins are property-dependent samples, and each has its own response.
+In v2.0.0+, the catalogue carries whole-sample calibrated `e1`, `e2` on disk,
+while its HATS header (`calibration` property, exposed on `cat.record` by
+`sp_validation.io.open_catalogue` and on
+`lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]`)
+stores the whole-sample response `R`, the weight scheme (`weights`; weight
+column `w_<weights>`), the 20 × 20 weight table, and each tomographic bin's
+response under `bins.records["k"]`. Recalibrate each tomographic bin at
+measurement with `sp_validation.response.recalibrate` (as `cosmo_val` does;
+see [Response per sample](response_calibration.md#response-per-sample)).
 
 ### Open the file and inspect it
 
