@@ -84,11 +84,7 @@ snakemake --profile workflow/profiles/candide -s workflow/Snakefile \
 ```
 
 ### Configuration
-Main configuration in `scripts/calibration/params.py` with parameters:
-- `campaign`: Campaign name (the ShapePipe tile list); names the input products
-- `data_dir`: Input data directory
-- `galaxy_cat_path`: Galaxy catalogue path (.fits/.hdf5)
-- `star_cat_path`: Star catalogue path (.hdf5, or a v1 .fits)
+Sample builds are driven by YAML recipes under `config/calibration/sample/` (e.g. `v2.yaml`) and selection configs under `config/calibration/` (e.g. `mask_v2.0.yaml`). Validation runs use `cosmo_val/cat_config.yaml` and `config/data_roots.yaml`.
 
 ### Key Dependencies
 - astropy, numpy, scipy for core calculations

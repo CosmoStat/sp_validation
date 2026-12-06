@@ -229,7 +229,7 @@ def accumulate_catalogue(path, selection):
             tiles = chunk_keys
         except ValueError:
             tiles = sorted(
-                {f"{float(t):.3f}" for t in np.unique(catalogue.whole["TILE_ID"])}
+                {f"{float(t):07.3f}" for t in np.unique(catalogue.whole["TILE_ID"])}
             )
         parts = []
         for chunk in catalogue.chunks.values():

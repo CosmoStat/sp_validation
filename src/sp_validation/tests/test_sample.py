@@ -385,3 +385,9 @@ def test_accumulate_catalogue_reads_chunked_hdf5_and_matches_in_memory(built, tm
     for key in ("total", "shear", "selection", "c_e"):
         npt.assert_allclose(est[key], cal["result"][key], rtol=1e-10, atol=1e-14)
     assert est["counts"] == cal["result"]["counts"]
+
+    # Non-tile chunk keys (e.g. HATS pixels) and nix < 100 tiles zero-pad cleanly.
+    hats_sums = pipeline.accumulate_catalogue(built["root"] / "shapes", SELECTION)
+    hats_est = response.estimate(hats_sums, table)
+    npt.assert_allclose(hats_est["total"], cal["result"]["total"], rtol=1e-10)
+    assert hats_est["counts"] == cal["result"]["counts"]

@@ -56,15 +56,13 @@ wherever its roots resolve. A root's directories share one relative layout.
 - **ShapePipe v1 keeps its own photometry join.** `fill_photoz_bands.py`
   joins v1 by row order against the `_SP_ugriz` PhotoPipe files, which ran on
   v1 detections. v2's join (`scripts/assembly/`) is exact on Stephen's IDs.
-- **Top-level `scripts/` mixes stages.** Assembly (`merge_psf_cat.py`,
-  `combine_hp_masks.py`, `apply_hsp_masks.py`, `fill_photoz_bands.py`),
+- **Top-level `scripts/` mixes stages.** Assembly (`combine_hp_masks.py`,
+  `apply_hsp_masks.py`, `fill_photoz_bands.py`),
   calibration (`apply_alpha*.py`, `get_nz_txt_files_from_fits.py`) and one-off
   diagnostics sit side by side. Moving them into `scripts/assembly/` and `scripts/calibration/` is
   mechanical; only the v2 collection lives in `scripts/assembly/` so far.
-- **`catalog_builders.py` holds both assemble (`JointCat`, `ApplyHspMasks`)
-  and calibrate (`CalibrateCat`) classes.**
 - **The v2 collection, the v2 calibrated sample (`workflow/rules/calibrate.smk`),
-  validate and infer are workflow rules.** The v1 assembly and calibrate run
-  as ordered scripts, apart from the image-sim bias.
+  image simulations (`workflow/rules/image_sims.smk`), validate and infer are
+  workflow rules.**
 - **Most catalogue entries carry candide paths.** Only `SP_v2.0` is written
   with roots; the others move as their data land on a reachable machine.
