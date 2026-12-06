@@ -313,10 +313,23 @@ def test_galaxies_the_release_holds_without_an_id_are_not_compared(release, tmp_
 
 def test_sums_that_are_not_the_releases_fail(release, tmp_path):
     def perturb(path):
+        import lsdb
+
+        from sp_validation.hats import write_hats
+
         target = path / "catalogs/calibrated"
         rec = io.read_record(target)
         rec["R"][0][0] += 0.05
-        pipeline.write_calibration(target, rec)
+        staged = path / "catalogs/calibrated.perturbed"
+        write_hats(
+            lsdb.open_catalog(target, columns="all"),
+            staged,
+            name="calibrated",
+            properties={io.CALIBRATION_PROPERTY: pipeline.calibration_property(rec)},
+            overwrite=True,
+        )
+        shutil.rmtree(target)
+        staged.rename(target)
 
     with pytest.raises(ValueError, match="do not reproduce"):
         mutated(release, tmp_path, perturb)

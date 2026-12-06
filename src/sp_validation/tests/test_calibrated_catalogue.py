@@ -13,7 +13,8 @@ import yaml
 
 from sp_validation import io, response
 from sp_validation.cosmo_val.core import CosmologyValidation
-from sp_validation.sample.pipeline import write_calibration
+from sp_validation.hats import write_hats
+from sp_validation.sample.pipeline import calibration_property
 from sp_validation.tests.test_response import metacal_block, synthetic
 
 
@@ -53,11 +54,12 @@ def test_header_record_names_the_weight_and_exposes_record_on_catalogue(tmp_path
             w_iv=cal["w"],
         )
     )
-    lsdb.from_dataframe(frame, ra_column="RA", dec_column="Dec").write_catalog(
-        target, progress_bar=False
-    )
     rec = response.record(cal["result"], "iv")
-    write_calibration(target, rec)
+    write_hats(
+        lsdb.from_dataframe(frame, ra_column="RA", dec_column="Dec"),
+        target,
+        properties={io.CALIBRATION_PROPERTY: calibration_property(rec)},
+    )
 
     cfg = _make_config(tmp_path, tmp_path / "catalogs", "calibrated")
     cv = CosmologyValidation(
@@ -142,10 +144,11 @@ def test_additive_bias_uses_record_covariance_and_falls_back_to_patches(tmp_path
             w_iv=cal["w"],
         )
     )
-    lsdb.from_dataframe(frame, ra_column="RA", dec_column="Dec").write_catalog(
-        target, progress_bar=False
+    write_hats(
+        lsdb.from_dataframe(frame, ra_column="RA", dec_column="Dec"),
+        target,
+        properties={io.CALIBRATION_PROPERTY: calibration_property(rec)},
     )
-    write_calibration(target, rec)
 
     cfg = _make_config(tmp_path, tmp_path / "catalogs", "calibrated")
     cv = CosmologyValidation(
