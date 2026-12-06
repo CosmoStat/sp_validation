@@ -715,6 +715,8 @@ def additive_bias(e, w, groups=None):
         _, group = np.unique(groups, return_inverse=True)
         sw = np.bincount(group, weights=w)
         swe = np.array([np.bincount(group, weights=w * x) for x in e])
+        has_data = sw > 0
+        sw, swe = sw[has_data], swe[:, has_data]
         deleted = ((swe.sum(1)[:, None] - swe) / (sw.sum() - sw)).T
         out["covariance"] = _covariance(deleted)
         out["jackknife"] = np.sqrt(np.diag(out["covariance"]))

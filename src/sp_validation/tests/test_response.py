@@ -580,6 +580,14 @@ def test_additive_bias_of_rows_is_the_estimate_of_sums():
     # Unit weights: sigma_e / sqrt(n).
     flat = response.additive_bias(e, np.ones(len(w)))
     np.testing.assert_allclose(flat["shape_noise"], e.std(axis=1) / np.sqrt(len(w)))
+    # Zero-weight groups do not dilute the jackknife error.
+    tiles = data["TILE_ID"][cal["index"]]
+    padded = response.additive_bias(
+        np.concatenate([e, np.zeros((2, 3))], axis=1),
+        np.concatenate([w, np.zeros(3)]),
+        groups=np.concatenate([tiles, np.full(3, "empty")]),
+    )
+    np.testing.assert_allclose(padded["jackknife"], rows["jackknife"], rtol=1e-12)
 
 
 def test_table_value_from_rows():
