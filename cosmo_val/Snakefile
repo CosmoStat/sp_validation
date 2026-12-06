@@ -1,5 +1,5 @@
 # UNIONS catalogue cosmology-validation suite — composes the generic compute
-# workflow at ../../workflow/ and exposes the CosmologyValidation diagnostics
+# workflow at ../workflow/ and exposes the CosmologyValidation diagnostics
 # (cosmo_val.py) as a linked Snakemake DAG.
 #
 # This supersedes the linear cosmo_val/run_cosmo_val.py driver: every
@@ -18,7 +18,7 @@ import sys
 # run directory reaches this Snakefile through a symlink and Snakemake
 # normalizes `..` lexically when resolving includes.
 WORKFLOW_DIR = os.path.normpath(
-    os.path.join(os.path.realpath(str(workflow.basedir)), "../../workflow")
+    os.path.join(os.path.realpath(str(workflow.basedir)), "../workflow")
 )
 
 # Shared helpers from the generic workflow. Snakemake's `module` imports rules,
@@ -37,7 +37,7 @@ wildcard_constraints:
     **WILDCARD_CONSTRAINTS
 
 # Compute rules from the generic workflow, imported as a module. The cosmo_val
-# rules activate because this paper's config carries a `cosmo_val` block.
+# rules activate because this run's config carries a `cosmo_val` block.
 module analysis:
     snakefile: os.path.join(WORKFLOW_DIR, "Snakefile")
     config: config

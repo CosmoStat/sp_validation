@@ -85,7 +85,7 @@ def test_unnamed_binning_is_a_reporting_measurement():
 
 
 def test_workflow_without_cosmo_val_falls_back_to_fiducial():
-    """papers/bmodes carries no cosmo_val block; its grids come from FIDUCIAL."""
+    """papers/non_tomographic/bmodes carries no cosmo_val block; its grids come from FIDUCIAL."""
     grids = common.xi_grids({}, FIDUCIAL)
     assert grids["reporting"]["npatch"] == 1
     assert grids["integration"]["min_sep"] == 0.5

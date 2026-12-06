@@ -82,7 +82,9 @@ for i, root in enumerate(roots):
     )
     fig.colorbar(im, ax=ax)
 
-    plt.savefig(f"./../../results/cov_matrix_{root}.png", bbox_inches="tight", dpi=300)
+    plt.savefig(
+        f"./../../../results/cov_matrix_{root}.png", bbox_inches="tight", dpi=300
+    )
 
 
 # Create dummy rho and tau stat handler.
@@ -160,4 +162,4 @@ g.triangle_plot(
     legend_loc="upper right",
 )
 
-plt.savefig("./../../results/psf_leakage_params.png", bbox_inches="tight", dpi=300)
+plt.savefig("./../../../results/psf_leakage_params.png", bbox_inches="tight", dpi=300)
