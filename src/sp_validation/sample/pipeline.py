@@ -201,6 +201,54 @@ def select(data, selection, tiles):
     return dict(flow=np.array(flow), sums=sums, rows=rows)
 
 
+def accumulate_catalogue(path, selection):
+    """Accumulate per-tile :class:`~sp_validation.response.Sums` directly from
+    a raw ShapePipe catalogue (such as an image-simulation ``final_cat_*.hdf5``
+    or a HATS collection) under ``selection``.
+    """
+    metacal = selection["metacal"]
+    scheme = metacal.get("weight_scheme", "des")
+    cuts = response.Cuts.from_config(metacal)
+    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
+    sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
+    columns = source_columns(selection)
+    if sigma_e is not None:
+        columns = sorted(
+            set(columns)
+            | {
+                f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
+                for b in response.BRANCHES
+                for i in (1, 2)
+            }
+        )
+    with io.Catalogue(path) as catalogue:
+        chunk_keys = sorted(catalogue.chunks)
+        try:
+            for k in chunk_keys:
+                float(k)
+            tiles = chunk_keys
+        except ValueError:
+            tiles = sorted(
+                {f"{float(t):07.3f}" for t in np.unique(catalogue.whole["TILE_ID"])}
+            )
+        parts = []
+        for chunk in catalogue.chunks.values():
+            data = chunk.to_structured(columns)
+            keep = preselect(data, selection, tiles)[1][-1]
+            parts.append(
+                response.accumulate(
+                    data,
+                    cuts,
+                    edges,
+                    preselection=keep,
+                    groups=tile_key(data["TILE_ID"]),
+                    sigma_e=sigma_e,
+                    step=metacal.get("step", 0.01),
+                )
+            )
+    return response.Sums.gather(parts, tile_key(tiles))
+
+
 def calibrate(rows, table, estimate):
     """Return the catalogue columns of staged ``rows``.
 

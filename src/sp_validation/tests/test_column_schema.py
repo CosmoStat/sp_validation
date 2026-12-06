@@ -27,9 +27,6 @@ READING_CODE = [
     path
     for path in (ROOT / "src" / "sp_validation").rglob("*.py")
     if "tests" not in path.parts and path.name != "grammar.py"
-] + [
-    ROOT / "scripts" / "calibration" / "extract_info.py",
-    ROOT / "scripts" / "calibration" / "calibrate_comprehensive_cat.py",
 ]
 
 #: Column-shaped keys that index something other than a catalogue.
@@ -71,7 +68,6 @@ NOT_COLUMNS = {
     "Z",
     # FITS header keywords
     "EXTNAME",
-    "TTYPE{}",
     # Gaia magnitude-bin keys of the position-shear product
     "G{}",
     # pseudo-Cl, COSEBIs and SACC products

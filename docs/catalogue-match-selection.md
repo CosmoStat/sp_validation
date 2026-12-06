@@ -42,8 +42,7 @@ Nominal rejected tile area is 0.25 deg² per tile; this is not masked survey are
 
 ## Audit
 
-Set `catalogue_match_manifests` in the calibration parameters to an explicit list of published `tile_make_cat.json` paths belonging to the input catalogue.
-The extraction script writes `catalogue_match_audit.csv` with per-tile row counts, join counts and warnings.
+Call `sp_validation.catalogue_match.write_catalogue_match_audit(tile_ids, manifest_paths, audit_path)` with an explicit list of published `tile_make_cat.json` paths belonging to the input catalogue to write `catalogue_match_audit.csv` with per-tile row counts, join counts and warnings.
 Include zero-row manifests explicitly; a catalogue cannot supply those tile IDs.
 Conflicting metadata for the same tile raises an error, so the caller must resolve publication versions before auditing.
 Missing metadata is reported without rejecting its objects.
