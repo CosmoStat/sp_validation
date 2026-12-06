@@ -1,6 +1,6 @@
 # sp_validation
 
-Validation of weak-lensing catalogues (galaxy and star shapes and other parameters) produced by [ShapePipe](https://github.com/CosmoStat/shapepipe).
+Validation of weak-lensing catalogues (galaxy and star shapes and other parameters) produced by [ShapePipe](https://github.com/CosmoStat/shapepipe). ShapePipe v1 analyses run from the [`v1-final`](https://github.com/CosmoStat/sp_validation/tree/v1-final) tag (and v1.X PhotoPipe/photo-z joining from branch [`photoz`](https://github.com/CosmoStat/sp_validation/tree/2e1ee40cd8c31e66cad312749ca48e35ee5bdba6) at `2e1ee40cd`); `develop` targets ShapePipe v2.
 
 [![docs](https://img.shields.io/badge/docs-sphinx-blue)](https://cosmostat.github.io/sp_validation/)
 [![CI](https://github.com/CosmoStat/sp_validation/actions/workflows/deploy-image.yml/badge.svg)](https://github.com/CosmoStat/sp_validation/actions/workflows/deploy-image.yml)

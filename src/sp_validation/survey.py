@@ -8,7 +8,6 @@
 """
 
 import os
-from collections import Counter
 
 import healpy as hp
 import numpy as np
@@ -138,49 +137,6 @@ def missing_tiles(
         n_missing = -1
 
     return n_found, n_missing
-
-
-def write_tile_id_gal_counts(detection_IDs, galaxy_IDs, shape_IDs, fname):
-    """Write Tile ID Galaxy Counts.
-
-    Write number of galaxies per tile ID to file.
-
-    Parameters
-    ----------
-    detection_IDs : list
-        input tile ID for each detected object
-    galaxy_IDs : list
-        input tile ID for each selected galaxy
-    shape_IDs : list
-        input tile ID for each galaxy with measured shape
-    fname : str
-        output file name
-
-    """
-    # Create Counter objects of input ID lists, to get number of objects
-    # on each tile that are detected / selected as galaxy / for which
-    # a shape is measured
-    detection_counts = Counter(detection_IDs)
-    galaxy_counts = Counter(galaxy_IDs)
-    shape_counts = Counter(shape_IDs)
-
-    with open(fname, "w") as f:
-        # Loop over tile IDs of detected objects
-        for tile_id in detection_counts:
-            # Write tile ID in CFIS tile format (`ABC.XYZ`)
-            print(f"{tile_id:007.3f}", end=" ", file=f)
-
-            # Loop over counters
-            for x in detection_counts, galaxy_counts, shape_counts:
-                # Get number of objects in corresponding counter
-                if tile_id in x:
-                    num = x[tile_id]
-                else:
-                    num = 0
-
-                # Write number to file
-                print(num, end=" ", file=f)
-            print(file=f)
 
 
 def area_from_coords(ra, dec, nside):

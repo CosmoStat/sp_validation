@@ -7,7 +7,7 @@ does not yet match.
 
 | Stage | Does | Code | Hands on |
 |---|---|---|---|
-| **Assemble** | Joins ShapePipe outputs, star catalogues, structural masks and PhotoPipe photometry into the v2 HATS collection | `scripts/assembly/`, `sp_validation.assembly`, `config/assembly/`, `workflow/rules/assemble.smk`; `catalog_builders.ApplyHspMasks` | v2 HATS collection (shapes, PhotoPipe and spec-z extensions and `OBJECT_ID` index), star catalogue |
+| **Assemble** | Joins ShapePipe outputs, star catalogues, and PhotoPipe photometry into the v2 HATS collection | `scripts/assembly/`, `sp_validation.assembly`, `config/assembly/`, `workflow/rules/assemble.smk` | v2 HATS collection (shapes, PhotoPipe and spec-z extensions and `OBJECT_ID` index), star catalogue |
 | **Calibrate** | Selection, metacal response and weights, multiplicative bias from image sims, and the redshift distribution | `workflow/rules/calibrate.smk`, `sample/` (`pipeline.py`, `bins.py`, `compare.py`, `snapshot.py`), `config/calibration/sample/`, `scripts/calibration/{calibrate_sample,bin_responses,calibrate_nz,compare_samples}.py`, `response.py`, `nz/{inputs,calibration,pipeline,ensemble}.py`, `config/calibration/` (`mask_*.yaml`, `nz/*.yaml`), `workflow/rules/image_sims.smk` | a `cosmo_val/cat_config.yaml` entry: self-contained HATS shear catalogue with header calibration record, PSF and star catalogues, footprint mask, n(z) file and bin column, blind |
 | **Validate** | Two-point statistics, PSF systematics, B-mode and other nulls, covariance, all blinded | `src/sp_validation/cosmo_val/`, `cosmo_val/`, `workflow/rules/{cosmo_val,twopoint,covariance,masks}.smk`, `blinding.py`, `sacc_io.py` | `{version}.sacc`: concealed data vector, covariance and n(z) tracers; null-test verdicts |
 | **Infer** | Likelihood, priors, sampler | `cosmo_inference/`, `workflow/rules/inference.smk` | chains |
@@ -53,16 +53,6 @@ wherever its roots resolve. A root's directories share one relative layout.
 
 ## Where the code does not match yet
 
-- **ShapePipe v1 keeps its own photometry join.** `fill_photoz_bands.py`
-  joins v1 by row order against the `_SP_ugriz` PhotoPipe files, which ran on
-  v1 detections. v2's join (`scripts/assembly/`) is exact on Stephen's IDs.
-- **Top-level `scripts/` mixes stages.** Assembly (`combine_hp_masks.py`,
-  `apply_hsp_masks.py`, `fill_photoz_bands.py`),
-  calibration (`apply_alpha*.py`, `get_nz_txt_files_from_fits.py`) and one-off
-  diagnostics sit side by side. Moving them into `scripts/assembly/` and `scripts/calibration/` is
-  mechanical; only the v2 collection lives in `scripts/assembly/` so far.
-- **The v2 collection, the v2 calibrated sample (`workflow/rules/calibrate.smk`),
-  image simulations (`workflow/rules/image_sims.smk`), validate and infer are
-  workflow rules.**
-- **Most catalogue entries carry candide paths.** Only `SP_v2.0` is written
-  with roots; the others move as their data land on a reachable machine.
+- **ShapePipe v1 lives on the `v1-final` tag.** All v2 stages (collection,
+  calibrated sample, image simulations, validate and infer) are workflow rules,
+  and all catalogue entries name data roots in `config/data_roots.yaml`.

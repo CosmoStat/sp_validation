@@ -244,7 +244,10 @@ class CosmologyValidation(
 
         if template:
             try:
-                return template.format(**format_context)
+                escaped = re.sub(
+                    r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", r"${{\1}}", template
+                )
+                return escaped.format(**format_context)
             except KeyError as error:
                 raise KeyError(
                     f"Missing placeholder '{error.args[0]}' in path_template for "
@@ -405,9 +408,12 @@ class CosmologyValidation(
             subdir = Path(cc[ver]["subdir"])
             for section in cc[ver].values():
                 if isinstance(section, dict) and "path" in section:
-                    path = Path(section["path"])
+                    raw_path = str(section["path"])
+                    path = Path(raw_path)
                     section["path"] = (
-                        str(path) if path.is_absolute() else str(subdir / path)
+                        raw_path
+                        if path.is_absolute() or raw_path.startswith(("${", "vos:"))
+                        else str(subdir / path)
                     )
             # A psf block's mask config is a config file, not data: relative
             # to the catalogue config, not to subdir.
@@ -431,8 +437,10 @@ class CosmologyValidation(
                     if record and "weights" in record:
                         shear["w_col"] = f"w_{record['weights']}"
 
-        resolve_paths_for_version("nz")
-        processed = {"nz"}
+        processed = set()
+        if "nz" in cc:
+            resolve_paths_for_version("nz")
+            processed.add("nz")
         final_versions = []
         leak_suffix = "_leak_corr"
 
