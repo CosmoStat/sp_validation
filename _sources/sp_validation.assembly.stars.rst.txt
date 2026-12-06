@@ -1,0 +1,7 @@
+sp\_validation.assembly.stars
+-----------------------------
+
+.. automodule:: sp_validation.assembly.stars
+   :members:
+   :show-inheritance:
+   :undoc-members:

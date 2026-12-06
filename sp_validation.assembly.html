@@ -94,6 +94,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -224,25 +226,21 @@ and <code class="docutils literal notranslate"><span class="pre">specz_merge</sp
 </li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.object_id"><code class="docutils literal notranslate"><span class="pre">object_id()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._encodings"><code class="docutils literal notranslate"><span class="pre">_encodings()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.add_to_pixel"><code class="docutils literal notranslate"><span class="pre">add_to_pixel()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_to_pixel"><code class="docutils literal notranslate"><span class="pre">_add_to_pixel()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_object_id"><code class="docutils literal notranslate"><span class="pre">_add_object_id()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.write_shapes"><code class="docutils literal notranslate"><span class="pre">write_shapes()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.KEYS"><code class="docutils literal notranslate"><span class="pre">KEYS</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION"><code class="docutils literal notranslate"><span class="pre">DICTIONARY_FRACTION</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.tile_name"><code class="docutils literal notranslate"><span class="pre">tile_name()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.load_extract"><code class="docutils literal notranslate"><span class="pre">load_extract()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._photopipe_schema"><code class="docutils literal notranslate"><span class="pre">_photopipe_schema()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._separation_arcsec"><code class="docutils literal notranslate"><span class="pre">_separation_arcsec()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._encodings"><code class="docutils literal notranslate"><span class="pre">_encodings()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.merge_pixel"><code class="docutils literal notranslate"><span class="pre">merge_pixel()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._write_hats_metadata"><code class="docutils literal notranslate"><span class="pre">_write_hats_metadata()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._commit"><code class="docutils literal notranslate"><span class="pre">_commit()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._target_name"><code class="docutils literal notranslate"><span class="pre">_target_name()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._output_meta"><code class="docutils literal notranslate"><span class="pre">_output_meta()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.merge_frame"><code class="docutils literal notranslate"><span class="pre">merge_frame()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._tile_counts"><code class="docutils literal notranslate"><span class="pre">_tile_counts()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._write_provenance"><code class="docutils literal notranslate"><span class="pre">_write_provenance()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._merge_worker"><code class="docutils literal notranslate"><span class="pre">_merge_worker()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.merge"><code class="docutils literal notranslate"><span class="pre">merge()</span></code></a></li>
 </ul>
 </li>
@@ -250,10 +248,24 @@ and <code class="docutils literal notranslate"><span class="pre">specz_merge</sp
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.MATCH_COLUMNS"><code class="docutils literal notranslate"><span class="pre">MATCH_COLUMNS</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._read_compilation_file"><code class="docutils literal notranslate"><span class="pre">_read_compilation_file()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.read_spectra"><code class="docutils literal notranslate"><span class="pre">read_spectra()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._to_float"><code class="docutils literal notranslate"><span class="pre">_to_float()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.match_pixel"><code class="docutils literal notranslate"><span class="pre">match_pixel()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.merge_pixel"><code class="docutils literal notranslate"><span class="pre">merge_pixel()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._merge_worker"><code class="docutils literal notranslate"><span class="pre">_merge_worker()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._specz_meta"><code class="docutils literal notranslate"><span class="pre">_specz_meta()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._merge_partition"><code class="docutils literal notranslate"><span class="pre">_merge_partition()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.merge"><code class="docutils literal notranslate"><span class="pre">merge()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.MATCH_RADIUS_ARCSEC"><code class="docutils literal notranslate"><span class="pre">MATCH_RADIUS_ARCSEC</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.DEFAULT_ORDER"><code class="docutils literal notranslate"><span class="pre">DEFAULT_ORDER</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.PSF_MASK_COLUMNS"><code class="docutils literal notranslate"><span class="pre">PSF_MASK_COLUMNS</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._open_stars"><code class="docutils literal notranslate"><span class="pre">_open_stars()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._select_star_columns"><code class="docutils literal notranslate"><span class="pre">_select_star_columns()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._empty_psf_frame"><code class="docutils literal notranslate"><span class="pre">_empty_psf_frame()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._extract_psf_partition"><code class="docutils literal notranslate"><span class="pre">_extract_psf_partition()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._provenance_properties"><code class="docutils literal notranslate"><span class="pre">_provenance_properties()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.build"><code class="docutils literal notranslate"><span class="pre">build()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
 </ul>

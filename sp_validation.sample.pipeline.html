@@ -94,6 +94,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -209,41 +211,21 @@
 <div id="content" role="main">
 <section id="module-sp_validation.sample.pipeline">
 <span id="sp-validation-sample-pipeline"></span><h1>sp_validation.sample.pipeline<a class="headerlink" href="#module-sp_validation.sample.pipeline" title="Link to this heading">¶</a></h1>
-<p>Build a calibrated shear sample from a recipe.</p>
+<p>Build a calibrated shear sample from a recipe through LSDB.</p>
 <p>A recipe (<code class="docutils literal notranslate"><span class="pre">config/calibration/sample/</span></code>) names the snapshot, its shape
 catalogue, the selection config and the output directory. <code class="docutils literal notranslate"><span class="pre">run</span></code> makes two
-passes over the catalogue’s HEALPix pixels, in parallel:</p>
+LSDB passes over the shape catalogue’s HEALPix pixels:</p>
 <ol class="arabic simple">
-<li><p><a class="reference internal" href="#sp_validation.sample.pipeline.measure" title="sp_validation.sample.pipeline.measure"><code class="xref py py-func docutils literal notranslate"><span class="pre">measure()</span></code></a> selects each pixel’s galaxies and reduces them to
-per-(tile, cell) sums (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.accumulate" title="sp_validation.response.accumulate"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.accumulate()</span></code></a>) and a
-per-tile cut flow, staging the selected rows. The sums of all pixels give
-the DES weight table (<code class="docutils literal notranslate"><span class="pre">fit_table</span></code>), the response <code class="docutils literal notranslate"><span class="pre">R</span></code> and the additive
-bias <code class="docutils literal notranslate"><span class="pre">c_e</span></code> of the whole sample (<code class="docutils literal notranslate"><span class="pre">estimate</span></code>), and their delete-one-tile
-jackknife covariance, with the table refitted per deletion.</p></li>
-<li><p><a class="reference internal" href="#sp_validation.sample.pipeline.write" title="sp_validation.sample.pipeline.write"><code class="xref py py-func docutils literal notranslate"><span class="pre">write()</span></code></a> gives each staged row its weight and calibrated ellipticity
-<code class="docutils literal notranslate"><span class="pre">R⁻¹</span> <span class="pre">(g</span> <span class="pre">−</span> <span class="pre">c_e)</span></code> (<code class="docutils literal notranslate"><span class="pre">response.calibrate</span></code>) and writes its pixel of the HATS
-catalogue.</p></li>
+<li><p>Select each pixel’s galaxies and accumulate per-(tile, cell) sums
+(<a class="reference internal" href="sp_validation.response.html#sp_validation.response.accumulate" title="sp_validation.response.accumulate"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.accumulate()</span></code></a>), cut flow, per-cell second
+moments and occupied footprint pixels. Fit the DES weight table, response
+<code class="docutils literal notranslate"><span class="pre">R</span></code>, additive bias <code class="docutils literal notranslate"><span class="pre">c_e</span></code>, delete-one-tile jackknife covariance and
+exact survey statistics.</p></li>
+<li><p>Calibrate each pixel’s selected galaxies (<code class="docutils literal notranslate"><span class="pre">R⁻¹</span> <span class="pre">(g</span> <span class="pre">−</span> <span class="pre">c_e)</span></code> and <code class="docutils literal notranslate"><span class="pre">w_des</span></code>)
+and write <code class="docutils literal notranslate"><span class="pre">catalogs/calibrated/</span></code> via <a class="reference internal" href="sp_validation.hats.html#sp_validation.hats.write_hats" title="sp_validation.hats.write_hats"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.hats.write_hats()</span></code></a>,
+carrying the snapshot (<a class="reference internal" href="sp_validation.sample.snapshot.html#module-sp_validation.sample.snapshot" title="sp_validation.sample.snapshot"><code class="xref py py-mod docutils literal notranslate"><span class="pre">snapshot</span></code></a>) and <code class="docutils literal notranslate"><span class="pre">calibration</span></code> record in
+<code class="docutils literal notranslate"><span class="pre">hats.properties</span></code>, alongside <code class="docutils literal notranslate"><span class="pre">masks/footprint-nside&lt;N&gt;-ring.fits</span></code>.</p></li>
 </ol>
-<p>The pixels of the output are those of the input, so no row is ever moved
-between files and the catalogue is never held in memory.</p>
-<p>Products, under the output directory:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">catalogs/calibrated/</span></code>: the HATS catalogue (<a class="reference internal" href="#sp_validation.sample.pipeline.COLUMNS" title="sp_validation.sample.pipeline.COLUMNS"><code class="xref py py-data docutils literal notranslate"><span class="pre">COLUMNS</span></code></a>), carrying in
-its header (<code class="docutils literal notranslate"><span class="pre">hats.properties</span></code>) both the snapshot (<a class="reference internal" href="sp_validation.sample.snapshot.html#module-sp_validation.sample.snapshot" title="sp_validation.sample.snapshot"><code class="xref py py-mod docutils literal notranslate"><span class="pre">snapshot</span></code></a>) and
-the one <code class="docutils literal notranslate"><span class="pre">calibration</span></code> record (<code class="docutils literal notranslate"><span class="pre">R</span></code> and its parts, <code class="docutils literal notranslate"><span class="pre">c</span></code>, tile-jackknife
-covariance, weight scheme, the 20 × 20 weight table, selection cuts, survey
-statistics and built-from provenance). Once the n(z) stage has assigned the
-tomographic bins, <a class="reference internal" href="sp_validation.sample.bins.html#module-sp_validation.sample.bins" title="sp_validation.sample.bins"><code class="xref py py-mod docutils literal notranslate"><span class="pre">bins</span></code></a> adds each bin’s record under <code class="docutils literal notranslate"><span class="pre">bins</span></code> in that
-same header while keeping whole-sample <code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> on disk;</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">masks/footprint-nside&lt;N&gt;-ring.fits</span></code>: the occupied-pixel footprint mask.</p></li>
-</ul>
-<dl class="py data">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.COLUMNS">
-<span class="sig-name descname"><span class="pre">COLUMNS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('RA',</span> <span class="pre">'Dec',</span> <span class="pre">'e1',</span> <span class="pre">'e2',</span> <span class="pre">'w_des',</span> <span class="pre">'e1_PSF',</span> <span class="pre">'e2_PSF',</span> <span class="pre">'SIZE_RATIO',</span> <span class="pre">'SNR',</span> <span class="pre">'N_EPOCH',</span> <span class="pre">'TILE_KEY',</span> <span class="pre">'TILE_ID',</span> <span class="pre">'NUMBER',</span> <span class="pre">'OBJECT_ID',</span> <span class="pre">'_healpix_29')</span></span><a class="headerlink" href="#sp_validation.sample.pipeline.COLUMNS" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.COLUMNS'">¶</a></dt>
-<dd><p>The catalogue’s columns. <code class="docutils literal notranslate"><span class="pre">e1</span></code>, <code class="docutils literal notranslate"><span class="pre">e2</span></code> are calibrated, <code class="docutils literal notranslate"><span class="pre">w_des</span></code> is the
-shear weight, <code class="docutils literal notranslate"><span class="pre">e1_PSF</span></code>, <code class="docutils literal notranslate"><span class="pre">e2_PSF</span></code> the PSF ellipticity at the galaxy,
-<code class="docutils literal notranslate"><span class="pre">TILE_KEY</span></code> the tile as an integer (194248 for tile 194.248).</p>
-</dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.tile_key">
 <span class="sig-name descname"><span class="pre">tile_key</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tile_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#tile_key"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.tile_key" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.tile_key'">¶</a></dt>
@@ -251,16 +233,13 @@ shear weight, <code class="docutils literal notranslate"><span class="pre">e1_PS
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.source_columns">
-<span class="sig-name descname"><span class="pre">source_columns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">selection</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#source_columns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.source_columns" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.source_columns'">¶</a></dt>
+<span class="sig-name descname"><span class="pre">source_columns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">metacal_only_noshear</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#source_columns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.source_columns" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.source_columns'">¶</a></dt>
 <dd><p>Return the catalogue columns the build of <code class="docutils literal notranslate"><span class="pre">selection</span></code> reads.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.with_derived">
 <span class="sig-name descname"><span class="pre">with_derived</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#with_derived"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.with_derived" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.with_derived'">¶</a></dt>
-<dd><p>Return <code class="docutils literal notranslate"><span class="pre">data</span></code>’s columns with those the selection and the sample derive.</p>
-<p>These are the comprehensive catalogue’s (<code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span>
-<span class="pre">extract_info.py</span></code>): <code class="docutils literal notranslate"><span class="pre">RA</span></code>, <code class="docutils literal notranslate"><span class="pre">Dec</span></code>, <code class="docutils literal notranslate"><span class="pre">mag</span></code>, <code class="docutils literal notranslate"><span class="pre">e1_PSF</span></code>, <code class="docutils literal notranslate"><span class="pre">e2_PSF</span></code>, and
-<code class="docutils literal notranslate"><span class="pre">overlap</span></code>, True for an object kept by the tile-overlap cut.</p>
+<dd><p>Return <code class="docutils literal notranslate"><span class="pre">data</span></code>’s columns with <code class="docutils literal notranslate"><span class="pre">RA</span></code>, <code class="docutils literal notranslate"><span class="pre">Dec</span></code>, <code class="docutils literal notranslate"><span class="pre">mag</span></code>, <code class="docutils literal notranslate"><span class="pre">e*_PSF</span></code>, and <code class="docutils literal notranslate"><span class="pre">overlap</span></code>.</p>
 <p>@sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
 A tile’s neighbours are looked up among <code class="docutils literal notranslate"><span class="pre">tiles</span></code>, every tile of the
 snapshot, never among the tiles of the rows in hand.</p>
@@ -268,36 +247,20 @@ snapshot, never among the tiles of the rows in hand.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.preselect">
 <span class="sig-name descname"><span class="pre">preselect</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#preselect"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.preselect" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.preselect'">¶</a></dt>
-<dd><p>Return <code class="docutils literal notranslate"><span class="pre">data</span></code>’s columns with the derived ones (<a class="reference internal" href="#sp_validation.sample.pipeline.with_derived" title="sp_validation.sample.pipeline.with_derived"><code class="xref py py-func docutils literal notranslate"><span class="pre">with_derived()</span></code></a>),
-and the rows kept before the catalogue cuts of <code class="docutils literal notranslate"><span class="pre">selection</span></code> and after
-each in turn.</p>
+<dd><p>Return derived columns and cumulative boolean masks after each selection cut.</p>
 </dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._selected_rows">
+<span class="sig-name descname"><span class="pre">_selected_rows</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keep</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_selected_rows"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._selected_rows" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._selected_rows'">¶</a></dt>
+<dd></dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.select">
 <span class="sig-name descname"><span class="pre">select</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#select"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.select" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.select'">¶</a></dt>
-<dd><p>Select the galaxies of <code class="docutils literal notranslate"><span class="pre">data</span></code> and reduce them to sums and staged rows.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>data</strong> (<a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><em>numpy.ndarray</em></a>) – rows of the shape catalogue, with <a class="reference internal" href="#sp_validation.sample.pipeline.source_columns" title="sp_validation.sample.pipeline.source_columns"><code class="xref py py-func docutils literal notranslate"><span class="pre">source_columns()</span></code></a></p></li>
-<li><p><strong>selection</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – selection config: the <code class="docutils literal notranslate"><span class="pre">dat</span></code> cuts and the <code class="docutils literal notranslate"><span class="pre">metacal</span></code> block</p></li>
-<li><p><strong>tiles</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – every tile ID of the snapshot, sorted</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><ul class="simple">
-<li><p><em>dict</em> – <code class="docutils literal notranslate"><span class="pre">flow</span></code> (stage, tile), the rows of each tile left after each cut;
-<code class="docutils literal notranslate"><span class="pre">sums</span></code>, the <a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums" title="sp_validation.response.Sums"><code class="xref py py-class docutils literal notranslate"><span class="pre">Sums</span></code></a> of the rows, over
-the <code class="docutils literal notranslate"><span class="pre">TILE_KEY</span></code> of the tiles they hold; and <code class="docutils literal notranslate"><span class="pre">rows</span></code>, the selected
-galaxies with their uncalibrated shapes <code class="docutils literal notranslate"><span class="pre">g1</span></code>, <code class="docutils literal notranslate"><span class="pre">g2</span></code></p></li>
-<li><p><strong>@sc [decision</strong> (<em>dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks</em>)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">sums</span></code> of disjoint sets of rows add to those of their union</p></li>
-<li><p>(<code class="docutils literal notranslate"><span class="pre">Sums.gather</span></code>), so the sample’s one table, response and additive bias</p></li>
-<li><p><em>do not depend on how the catalogue is cut into pixels.</em></p></li>
-</ul>
-</p>
-</dd>
-</dl>
+<dd><p>Select galaxies of <code class="docutils literal notranslate"><span class="pre">data</span></code> and reduce them to cut flow, sums and selected rows.</p>
+<p>@sc [decision:dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks
+<code class="docutils literal notranslate"><span class="pre">sums</span></code> of disjoint sets of rows add to those of their union
+(<code class="docutils literal notranslate"><span class="pre">Sums.gather</span></code>), so the sample’s one table, response and additive bias
+do not depend on how the catalogue is cut into pixels.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.accumulate_catalogue">
@@ -309,76 +272,55 @@ or a HATS collection) under <code class="docutils literal notranslate"><span cla
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.calibrate">
 <span class="sig-name descname"><span class="pre">calibrate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">estimate</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#calibrate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.calibrate" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.calibrate'">¶</a></dt>
-<dd><p>Return the catalogue columns of staged <code class="docutils literal notranslate"><span class="pre">rows</span></code>.</p>
+<dd><p>Return the catalogue columns of selected <code class="docutils literal notranslate"><span class="pre">rows</span></code>.</p>
 <p>@sc [decision:dr6_catalogue.additive_bias,decision:dr6_catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
 <code class="docutils literal notranslate"><span class="pre">(e1,</span> <span class="pre">e2)</span> <span class="pre">=</span> <span class="pre">R⁻¹</span> <span class="pre">(g</span> <span class="pre">−</span> <span class="pre">c_e)</span></code> with the sample’s one <code class="docutils literal notranslate"><span class="pre">R</span></code> and <code class="docutils literal notranslate"><span class="pre">c_e</span></code>, and
 <code class="docutils literal notranslate"><span class="pre">w_des</span></code> is the sample’s table at the galaxy’s own S/N and size.</p>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline._start">
-<span class="sig-name descname"><span class="pre">_start</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalogue</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">staging</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_start"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._start" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._start'">¶</a></dt>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._frame_to_structured">
+<span class="sig-name descname"><span class="pre">_frame_to_structured</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_frame_to_structured"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._frame_to_structured" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._frame_to_structured'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline._staged">
-<span class="sig-name descname"><span class="pre">_staged</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pixel</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_staged"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._staged" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._staged'">¶</a></dt>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._empty_frame">
+<span class="sig-name descname"><span class="pre">_empty_frame</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_empty_frame"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._empty_frame" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._empty_frame'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.measure">
-<span class="sig-name descname"><span class="pre">measure</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pixel</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#measure"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.measure" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.measure'">¶</a></dt>
-<dd><p>Pass 1 of one pixel: stage its selected rows and return its sums.</p>
-</dd></dl>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._measure_partition">
+<span class="sig-name descname"><span class="pre">_measure_partition</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">edges</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_measure_partition"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._measure_partition" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._measure_partition'">¶</a></dt>
+<dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.write">
-<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">job</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#write"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.write" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.write'">¶</a></dt>
-<dd><p>Pass 2 of one pixel: write its file of the catalogue, return its rows.</p>
-</dd></dl>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._calibrate_partition">
+<span class="sig-name descname"><span class="pre">_calibrate_partition</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">estimate</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_calibrate_partition"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._calibrate_partition" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._calibrate_partition'">¶</a></dt>
+<dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.write_hats_metadata">
-<span class="sig-name descname"><span class="pre">write_hats_metadata</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pixels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#write_hats_metadata"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.write_hats_metadata" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.write_hats_metadata'">¶</a></dt>
-<dd><p>Make the pixel files under <code class="docutils literal notranslate"><span class="pre">target</span></code> a HATS catalogue recording the
-snapshot <code class="docutils literal notranslate"><span class="pre">record</span></code>. <code class="docutils literal notranslate"><span class="pre">pixels</span></code> are the chunk names of the files written.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.survey">
-<span class="sig-name descname"><span class="pre">survey</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#survey"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.survey" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.survey'">¶</a></dt>
-<dd><p>Write the footprint of the catalogue <code class="docutils literal notranslate"><span class="pre">target</span></code> and return its survey
-statistics: the pixels of <code class="docutils literal notranslate"><span class="pre">nside</span></code> holding a galaxy, and the area, n_eff
-and σ_e (per component) over them.</p>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline._survey_from_moments">
+<span class="sig-name descname"><span class="pre">_survey_from_moments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moments</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">occupied</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">estimate</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_survey_from_moments"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._survey_from_moments" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._survey_from_moments'">¶</a></dt>
+<dd><p>Write the occupied-pixel footprint and return exact survey statistics.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.accounting">
 <span class="sig-name descname"><span class="pre">accounting</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">flow</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stages</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#accounting"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.accounting" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.accounting'">¶</a></dt>
-<dd><p>Return the tile accounting of a cut <code class="docutils literal notranslate"><span class="pre">flow</span></code> (stage, tile): the rows of
-every tile after each of <code class="docutils literal notranslate"><span class="pre">stages</span></code>, and for each tile left without a
-galaxy the first cut that empties it.</p>
+<dd><p>Return per-tile cut-flow accounting and first emptying cut counts.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline._plain">
 <span class="sig-name descname"><span class="pre">_plain</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">x</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_plain"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._plain" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._plain'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline._code_commit">
-<span class="sig-name descname"><span class="pre">_code_commit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_code_commit"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._code_commit" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._code_commit'">¶</a></dt>
-<dd></dd></dl>
-<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline._selection_summary">
 <span class="sig-name descname"><span class="pre">_selection_summary</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">selection</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#_selection_summary"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline._selection_summary" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline._selection_summary'">¶</a></dt>
-<dd><p>Selection cuts without plot labels (which carry raw LaTeX backslashes
-that HATS Java-properties readers unescape).</p>
+<dd><p>Selection cuts without plot labels (whose LaTeX backslashes HATS properties unescape).</p>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.sample.pipeline.write_calibration">
-<span class="sig-name descname"><span class="pre">write_calibration</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#write_calibration"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.write_calibration" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.write_calibration'">¶</a></dt>
-<dd><p>Write <code class="docutils literal notranslate"><span class="pre">record</span></code> into the <code class="docutils literal notranslate"><span class="pre">calibration</span></code> property of the HATS
-catalogue <code class="docutils literal notranslate"><span class="pre">target</span></code> (<code class="docutils literal notranslate"><span class="pre">hats.properties</span></code> and <code class="docutils literal notranslate"><span class="pre">properties</span></code>).</p>
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline.calibration_property">
+<span class="sig-name descname"><span class="pre">calibration_property</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#calibration_property"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.calibration_property" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.calibration_property'">¶</a></dt>
+<dd><p>Encode <code class="docutils literal notranslate"><span class="pre">record</span></code> as a single-line JSON string safe for <code class="docutils literal notranslate"><span class="pre">hats.properties</span></code>.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.run">
 <span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">recipe</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#run"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.run" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.run'">¶</a></dt>
-<dd><p>Build the sample of the recipe file <code class="docutils literal notranslate"><span class="pre">recipe</span></code>.</p>
-<p>Products go under the recipe’s <code class="docutils literal notranslate"><span class="pre">output</span></code> directory, or under <code class="docutils literal notranslate"><span class="pre">output</span></code>.
-The catalogue is never overwritten: a directory already holding one is
-refused.</p>
+<dd><p>Build the calibrated sample of <code class="docutils literal notranslate"><span class="pre">recipe</span></code> under <code class="docutils literal notranslate"><span class="pre">output</span></code> (refusing overwrite).</p>
 <p>@sc [decision:dr6_catalogue.snapshot_record] sample-is-the-whole-snapshot
 The catalogue read is the snapshot’s: it declares the manifest’s SHA-256
 as its source, and holds exactly the manifest’s object count of every
@@ -409,25 +351,23 @@ tile. The sample then records that snapshot.</p>
 </div></div><aside class="hidden text-sm xl:block" id="right-sidebar">
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.COLUMNS'" class="reference internal" href="#sp_validation.sample.pipeline.COLUMNS"><code class="docutils literal notranslate"><span class="pre">COLUMNS</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.tile_key'" class="reference internal" href="#sp_validation.sample.pipeline.tile_key"><code class="docutils literal notranslate"><span class="pre">tile_key()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.source_columns'" class="reference internal" href="#sp_validation.sample.pipeline.source_columns"><code class="docutils literal notranslate"><span class="pre">source_columns()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.with_derived'" class="reference internal" href="#sp_validation.sample.pipeline.with_derived"><code class="docutils literal notranslate"><span class="pre">with_derived()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.preselect'" class="reference internal" href="#sp_validation.sample.pipeline.preselect"><code class="docutils literal notranslate"><span class="pre">preselect()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._selected_rows'" class="reference internal" href="#sp_validation.sample.pipeline._selected_rows"><code class="docutils literal notranslate"><span class="pre">_selected_rows()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.select'" class="reference internal" href="#sp_validation.sample.pipeline.select"><code class="docutils literal notranslate"><span class="pre">select()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.accumulate_catalogue'" class="reference internal" href="#sp_validation.sample.pipeline.accumulate_catalogue"><code class="docutils literal notranslate"><span class="pre">accumulate_catalogue()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.calibrate'" class="reference internal" href="#sp_validation.sample.pipeline.calibrate"><code class="docutils literal notranslate"><span class="pre">calibrate()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._start'" class="reference internal" href="#sp_validation.sample.pipeline._start"><code class="docutils literal notranslate"><span class="pre">_start()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._staged'" class="reference internal" href="#sp_validation.sample.pipeline._staged"><code class="docutils literal notranslate"><span class="pre">_staged()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.measure'" class="reference internal" href="#sp_validation.sample.pipeline.measure"><code class="docutils literal notranslate"><span class="pre">measure()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.write'" class="reference internal" href="#sp_validation.sample.pipeline.write"><code class="docutils literal notranslate"><span class="pre">write()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.write_hats_metadata'" class="reference internal" href="#sp_validation.sample.pipeline.write_hats_metadata"><code class="docutils literal notranslate"><span class="pre">write_hats_metadata()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.survey'" class="reference internal" href="#sp_validation.sample.pipeline.survey"><code class="docutils literal notranslate"><span class="pre">survey()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._frame_to_structured'" class="reference internal" href="#sp_validation.sample.pipeline._frame_to_structured"><code class="docutils literal notranslate"><span class="pre">_frame_to_structured()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._empty_frame'" class="reference internal" href="#sp_validation.sample.pipeline._empty_frame"><code class="docutils literal notranslate"><span class="pre">_empty_frame()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._measure_partition'" class="reference internal" href="#sp_validation.sample.pipeline._measure_partition"><code class="docutils literal notranslate"><span class="pre">_measure_partition()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._calibrate_partition'" class="reference internal" href="#sp_validation.sample.pipeline._calibrate_partition"><code class="docutils literal notranslate"><span class="pre">_calibrate_partition()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._survey_from_moments'" class="reference internal" href="#sp_validation.sample.pipeline._survey_from_moments"><code class="docutils literal notranslate"><span class="pre">_survey_from_moments()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.accounting'" class="reference internal" href="#sp_validation.sample.pipeline.accounting"><code class="docutils literal notranslate"><span class="pre">accounting()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline._plain'" class="reference internal" href="#sp_validation.sample.pipeline._plain"><code class="docutils literal notranslate"><span class="pre">_plain()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline._code_commit'" class="reference internal" href="#sp_validation.sample.pipeline._code_commit"><code class="docutils literal notranslate"><span class="pre">_code_commit()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline._selection_summary'" class="reference internal" href="#sp_validation.sample.pipeline._selection_summary"><code class="docutils literal notranslate"><span class="pre">_selection_summary()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.write_calibration'" class="reference internal" href="#sp_validation.sample.pipeline.write_calibration"><code class="docutils literal notranslate"><span class="pre">write_calibration()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.calibration_property'" class="reference internal" href="#sp_validation.sample.pipeline.calibration_property"><code class="docutils literal notranslate"><span class="pre">calibration_property()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.run'" class="reference internal" href="#sp_validation.sample.pipeline.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.main'" class="reference internal" href="#sp_validation.sample.pipeline.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>

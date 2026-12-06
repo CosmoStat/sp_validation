@@ -94,6 +94,7 @@
 <li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -215,7 +217,8 @@
 one int64, <code class="docutils literal notranslate"><span class="pre">10**6</span> <span class="pre">*</span> <span class="pre">194248</span> <span class="pre">+</span> <span class="pre">NUMBER</span></code>, so a HATS index can be built on it. Rows
 with no DR6 number (<code class="docutils literal notranslate"><span class="pre">NUMBER</span></code> &lt; 0) have a null <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">write_shapes</span></code> writes the shape catalogue into the collection as
-<code class="docutils literal notranslate"><span class="pre">COLLECTION/shapes</span></code>, each pixel file with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> after <code class="docutils literal notranslate"><span class="pre">NUMBER</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">COLLECTION/shapes</span></code> through LSDB, each pixel file with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> after
+<code class="docutils literal notranslate"><span class="pre">NUMBER</span></code>.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.object_id.object_id">
 <span class="sig-name descname"><span class="pre">object_id</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tile_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">number</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#object_id"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id.object_id" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id.object_id'">¶</a></dt>
@@ -224,28 +227,17 @@ with no DR6 number (<code class="docutils literal notranslate"><span class="pre"
 tile such as 24.237, stored as 24.236999…, gives 24237.</p>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.object_id._encodings">
-<span class="sig-name descname"><span class="pre">_encodings</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">file</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#_encodings"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id._encodings" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id._encodings'">¶</a></dt>
-<dd><p>Return the <code class="docutils literal notranslate"><span class="pre">ParquetWriter</span></code> arguments that reproduce the column encodings
-of <code class="docutils literal notranslate"><span class="pre">file</span></code>, with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> encoded as <code class="docutils literal notranslate"><span class="pre">_healpix_29</span></code> is.</p>
+<dt class="sig sig-object py" id="sp_validation.assembly.object_id._add_object_id">
+<span class="sig-name descname"><span class="pre">_add_object_id</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#_add_object_id"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id._add_object_id" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id._add_object_id'">¶</a></dt>
+<dd><p>Insert <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> after <code class="docutils literal notranslate"><span class="pre">NUMBER</span></code> in one partition DataFrame.</p>
 </dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.object_id.add_to_pixel">
-<span class="sig-name descname"><span class="pre">add_to_pixel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#add_to_pixel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id.add_to_pixel" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id.add_to_pixel'">¶</a></dt>
-<dd><p>Rewrite one pixel file with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>, keeping its rows, row groups,
-column encodings and schema metadata.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.object_id._add_to_pixel">
-<span class="sig-name descname"><span class="pre">_add_to_pixel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">arguments</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#_add_to_pixel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id._add_to_pixel" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id._add_to_pixel'">¶</a></dt>
-<dd></dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.object_id.write_shapes">
 <span class="sig-name descname"><span class="pre">write_shapes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">collection</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/object_id.html#write_shapes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.object_id.write_shapes" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.object_id.write_shapes'">¶</a></dt>
 <dd><p>Write the shape HATS catalogue <code class="docutils literal notranslate"><span class="pre">source</span></code> as <code class="docutils literal notranslate"><span class="pre">COLLECTION/shapes</span></code>.</p>
 <p>Each pixel file gains <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> and keeps its rows in order. The
-partitioning, sky maps and properties are those of <code class="docutils literal notranslate"><span class="pre">source</span></code>, named
-<code class="docutils literal notranslate"><span class="pre">shapes</span></code>, with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> among the default columns, which <code class="docutils literal notranslate"><span class="pre">lsdb</span></code>’s
+partitioning, sky maps and properties are written by LSDB as <code class="docutils literal notranslate"><span class="pre">shapes</span></code>,
+with <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> among the default columns, which <code class="docutils literal notranslate"><span class="pre">lsdb</span></code>’s
 <code class="docutils literal notranslate"><span class="pre">id_search</span></code> needs.</p>
 </dd></dl>
 </section>
@@ -270,9 +262,7 @@ partitioning, sky maps and properties are those of <code class="docutils literal
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.assembly.object_id.object_id'" class="reference internal" href="#sp_validation.assembly.object_id.object_id"><code class="docutils literal notranslate"><span class="pre">object_id()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.object_id._encodings'" class="reference internal" href="#sp_validation.assembly.object_id._encodings"><code class="docutils literal notranslate"><span class="pre">_encodings()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.object_id.add_to_pixel'" class="reference internal" href="#sp_validation.assembly.object_id.add_to_pixel"><code class="docutils literal notranslate"><span class="pre">add_to_pixel()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.object_id._add_to_pixel'" class="reference internal" href="#sp_validation.assembly.object_id._add_to_pixel"><code class="docutils literal notranslate"><span class="pre">_add_to_pixel()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.object_id._add_object_id'" class="reference internal" href="#sp_validation.assembly.object_id._add_object_id"><code class="docutils literal notranslate"><span class="pre">_add_object_id()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.object_id.write_shapes'" class="reference internal" href="#sp_validation.assembly.object_id.write_shapes"><code class="docutils literal notranslate"><span class="pre">write_shapes()</span></code></a></li>
 </ul>
 </div>

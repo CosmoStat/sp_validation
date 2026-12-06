@@ -126,6 +126,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val</a><ul>
@@ -196,6 +197,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -264,9 +266,9 @@
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._add_grouped_legend">_add_grouped_legend() (PseudoClMixin method)</a>
 </li>
-      <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._add_theta_series">_add_theta_series() (in module sp_validation.sacc_io)</a>
+      <li><a href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_object_id">_add_object_id() (in module sp_validation.assembly.object_id)</a>
 </li>
-      <li><a href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_to_pixel">_add_to_pixel() (in module sp_validation.assembly.object_id)</a>
+      <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._add_theta_series">_add_theta_series() (in module sp_validation.sacc_io)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin._alpha_summaries">_alpha_summaries() (PSFSystematicsMixin static method)</a>
 </li>
@@ -284,7 +286,7 @@
       </ul></li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky._aspect">_aspect() (in module sp_validation.dashboard.sky)</a>
 </li>
-      <li><a href="sp_validation.sample.bins.html#sp_validation.sample.bins._attach_pixel">_attach_pixel() (in module sp_validation.sample.bins)</a>
+      <li><a href="sp_validation.sample.bins.html#sp_validation.sample.bins._attach_partition">_attach_partition() (in module sp_validation.sample.bins)</a>
 </li>
       <li><a href="sp_validation.grammar.html#sp_validation.grammar.V2View._base_rows">_base_rows() (V2View method)</a>
 </li>
@@ -307,6 +309,8 @@
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._build_covmat">_build_covmat() (in module sp_validation.sacc_io)</a>
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._build_rho_tau">_build_rho_tau() (in module sp_validation.sacc_io)</a>
+</li>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._calibrate_partition">_calibrate_partition() (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation._calibrated_g">_calibrated_g() (CosmologyValidation method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation._calibrated_g">[1]</a>
 </li>
@@ -332,8 +336,6 @@
 </li>
       <li><a href="sp_validation.dashboard.data_vectors.html#sp_validation.dashboard.data_vectors._cl_shade">_cl_shade() (in module sp_validation.dashboard.data_vectors)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._code_commit">_code_commit() (in module sp_validation.sample.pipeline)</a>
-</li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky._colorbar">_colorbar() (in module sp_validation.dashboard.sky)</a>
 </li>
       <li><a href="sp_validation.galaxy.html#sp_validation.galaxy._column_names">_column_names() (in module sp_validation.galaxy)</a>
@@ -346,8 +348,6 @@
         <li><a href="sp_validation.sample.compare.html#sp_validation.sample.compare._columns">(in module sp_validation.sample.compare)</a>
 </li>
       </ul></li>
-      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._commit">_commit() (in module sp_validation.assembly.photopipe_merge)</a>
-</li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin._compute_scale_dependent_xi_psf_sys">_compute_scale_dependent_xi_psf_sys() (PSFSystematicsMixin method)</a>
 </li>
       <li><a href="sp_validation.rho_tau.html#sp_validation.rho_tau._compute_stats_with_patches">_compute_stats_with_patches() (in module sp_validation.rho_tau)</a>
@@ -378,12 +378,12 @@
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response._empty">_empty() (in module sp_validation.response)</a>
 </li>
-      <li><a href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._encodings">_encodings() (in module sp_validation.assembly.object_id)</a>
-
-      <ul style="list-style-type:none">
-        <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._encodings">(in module sp_validation.assembly.photopipe_merge)</a>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._empty_frame">_empty_frame() (in module sp_validation.sample.pipeline)</a>
 </li>
-      </ul></li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._empty_psf_frame">_empty_psf_frame() (in module sp_validation.assembly.stars)</a>
+</li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._extract_psf_partition">_extract_psf_partition() (in module sp_validation.assembly.stars)</a>
+</li>
       <li><a href="sp_validation.rho_tau.html#sp_validation.rho_tau._extract_xip">_extract_xip() (in module sp_validation.rho_tau)</a>
 </li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky._far_side">_far_side() (in module sp_validation.dashboard.sky)</a>
@@ -409,6 +409,8 @@
       <li><a href="sp_validation.b_modes.html#sp_validation.b_modes._fixed_quadrature_operator">_fixed_quadrature_operator() (in module sp_validation.b_modes)</a>
 </li>
       <li><a href="sp_validation.dashboard.scale_cuts.html#sp_validation.dashboard.scale_cuts._fmt_angle">_fmt_angle() (in module sp_validation.dashboard.scale_cuts)</a>
+</li>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._frame_to_structured">_frame_to_structured() (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential._gamma_panels">_gamma_panels() (in module sp_validation.dashboard.tangential)</a>
 </li>
@@ -462,12 +464,12 @@
 </li>
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core._LeakageScale">_LeakageScale (class in sp_validation.cosmo_val.core)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.dashboard.data_vectors.html#sp_validation.dashboard.data_vectors._legend">_legend() (in module sp_validation.dashboard.data_vectors)</a>
 </li>
       <li><a href="sp_validation.blinding.html#sp_validation.blinding._lensing">_lensing() (in module sp_validation.blinding)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin._load_alpha_leakage">_load_alpha_leakage() (PSFSystematicsMixin method)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._load_onecovariance_cov">_load_onecovariance_cov() (PseudoClMixin method)</a>
@@ -498,6 +500,8 @@
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._mean_optional">_mean_optional() (in module sp_validation.sacc_io)</a>
 </li>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._measure_partition">_measure_partition() (in module sp_validation.sample.pipeline)</a>
+</li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._measure_pseudo_cl_catalog">_measure_pseudo_cl_catalog() (PseudoClMixin method)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._measure_pseudo_cl_map">_measure_pseudo_cl_map() (PseudoClMixin method)</a>
@@ -506,12 +510,8 @@
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._merge_iNKA_covariance">_merge_iNKA_covariance() (PseudoClMixin method)</a>
 </li>
-      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._merge_worker">_merge_worker() (in module sp_validation.assembly.photopipe_merge)</a>
-
-      <ul style="list-style-type:none">
-        <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._merge_worker">(in module sp_validation.assembly.specz_merge)</a>
+      <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._merge_partition">_merge_partition() (in module sp_validation.assembly.specz_merge)</a>
 </li>
-      </ul></li>
       <li><a href="sp_validation.statistics.html#sp_validation.statistics._min_pte">_min_pte() (in module sp_validation.statistics)</a>
 </li>
       <li><a href="sp_validation.dashboard.cosebis_grid.html#sp_validation.dashboard.cosebis_grid._modes">_modes() (in module sp_validation.dashboard.cosebis_grid)</a>
@@ -527,6 +527,10 @@
       <li><a href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential._offsets">_offsets() (in module sp_validation.dashboard.tangential)</a>
 </li>
       <li><a href="sp_validation.dashboard.products.html#sp_validation.dashboard.products._one">_one() (in module sp_validation.dashboard.products)</a>
+</li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._open_stars">_open_stars() (in module sp_validation.assembly.stars)</a>
+</li>
+      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._output_meta">_output_meta() (in module sp_validation.assembly.photopipe_merge)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation._output_path">_output_path() (CosmologyValidation method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation._output_path">[1]</a>
 </li>
@@ -555,6 +559,8 @@
       <li><a href="sp_validation.dashboard.psf.html#sp_validation.dashboard.psf._power_of_ten">_power_of_ten() (in module sp_validation.dashboard.psf)</a>
 </li>
       <li><a href="sp_validation.io.html#sp_validation.io._properties">_properties() (in module sp_validation.io)</a>
+</li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._provenance_properties">_provenance_properties() (in module sp_validation.assembly.stars)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin._pseudo_cl_catalogue">_pseudo_cl_catalogue() (PseudoClMixin method)</a>
 </li>
@@ -600,6 +606,10 @@
 </li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin._scale_dependent_xi_psf_sys_x_y_plot_function">_scale_dependent_xi_psf_sys_x_y_plot_function() (PSFSystematicsMixin method)</a>
 </li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars._select_star_columns">_select_star_columns() (in module sp_validation.assembly.stars)</a>
+</li>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._selected_rows">_selected_rows() (in module sp_validation.sample.pipeline)</a>
+</li>
       <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._selection_summary">_selection_summary() (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._separation_arcsec">_separation_arcsec() (in module sp_validation.assembly.photopipe_merge)</a>
@@ -620,27 +630,31 @@
 </li>
       <li><a href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl._spectra">_spectra() (in module sp_validation.cosmo_val.pseudo_cl)</a>
 </li>
-      <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation._split_seed_variant">_split_seed_variant() (CosmologyValidation static method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation._split_seed_variant">[1]</a>
+      <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._specz_meta">_specz_meta() (in module sp_validation.assembly.specz_merge)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._staged">_staged() (in module sp_validation.sample.pipeline)</a>
+      <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation._split_seed_variant">_split_seed_variant() (CosmologyValidation static method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation._split_seed_variant">[1]</a>
 </li>
       <li><a href="sp_validation.sample.bins.html#sp_validation.sample.bins._start">_start() (in module sp_validation.sample.bins)</a>
 
       <ul style="list-style-type:none">
         <li><a href="sp_validation.sample.compare.html#sp_validation.sample.compare._start">(in module sp_validation.sample.compare)</a>
 </li>
-        <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._start">(in module sp_validation.sample.pipeline)</a>
-</li>
       </ul></li>
-      <li><a href="sp_validation.sample.bins.html#sp_validation.sample.bins._start_attach">_start_attach() (in module sp_validation.sample.bins)</a>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._survey_from_moments">_survey_from_moments() (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response._table">_table() (in module sp_validation.response)</a>
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._tag">_tag() (in module sp_validation.sacc_io)</a>
 </li>
+      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._target_name">_target_name() (in module sp_validation.assembly.photopipe_merge)</a>
+</li>
       <li><a href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential._theta_panel">_theta_panel() (in module sp_validation.dashboard.tangential)</a>
 </li>
       <li><a href="sp_validation.dashboard.scale_cuts.html#sp_validation.dashboard.scale_cuts._tick_subset">_tick_subset() (in module sp_validation.dashboard.scale_cuts)</a>
+</li>
+      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._tile_counts">_tile_counts() (in module sp_validation.assembly.photopipe_merge)</a>
+</li>
+      <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge._to_float">_to_float() (in module sp_validation.assembly.specz_merge)</a>
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io._twopoint_hdu">_twopoint_hdu() (in module sp_validation.sacc_io)</a>
 </li>
@@ -655,8 +669,6 @@
       <li><a href="sp_validation.tables.html#sp_validation.tables.ParquetFile._window">_window() (ParquetFile method)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation._write_catalog_config">_write_catalog_config() (CosmologyValidation method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation._write_catalog_config">[1]</a>
-</li>
-      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._write_hats_metadata">_write_hats_metadata() (in module sp_validation.assembly.photopipe_merge)</a>
 </li>
       <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge._write_provenance">_write_provenance() (in module sp_validation.assembly.photopipe_merge)</a>
 </li>
@@ -701,8 +713,6 @@
 </li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_tau">add_tau() (in module sp_validation.sacc_io)</a>
 </li>
-      <li><a href="sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.add_to_pixel">add_to_pixel() (in module sp_validation.assembly.object_id)</a>
-</li>
       <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_xi">add_xi() (in module sp_validation.sacc_io)</a>
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response.additive_bias">additive_bias() (in module sp_validation.response)</a>
@@ -711,10 +721,10 @@
 </li>
       <li><a href="sp_validation.dashboard.psf.html#sp_validation.dashboard.psf.alpha_estimates">alpha_estimates() (in module sp_validation.dashboard.psf)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential.alpha_mag">alpha_mag() (in module sp_validation.dashboard.tangential)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.dashboard.correlations.html#sp_validation.dashboard.correlations.alpha_measurement">alpha_measurement() (in module sp_validation.dashboard.correlations)</a>
 </li>
       <li><a href="sp_validation.catalog_builders.html#sp_validation.catalog_builders.Mask.apply">apply() (Mask method)</a>, <a href="sp_validation.masks.html#sp_validation.masks.Mask.apply">[1]</a>
@@ -778,10 +788,10 @@
 </li>
       <li><a href="sp_validation.blinding.html#sp_validation.blinding.Blind">Blind (class in sp_validation.blinding)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation.blind">blind() (CosmologyValidation method)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation.blind">[1]</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
       <li><a href="sp_validation.blinding.html#sp_validation.blinding.blind_of">blind_of() (in module sp_validation.blinding)</a>
 </li>
       <li><a href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.blind_stamp">blind_stamp() (in module sp_validation.dashboard.style)</a>
@@ -795,6 +805,8 @@
       <li><a href="sp_validation.assembly.hats_collection.html#sp_validation.assembly.hats_collection.build">build() (in module sp_validation.assembly.hats_collection)</a>
 
       <ul style="list-style-type:none">
+        <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.build">(in module sp_validation.assembly.stars)</a>
+</li>
         <li><a href="sp_validation.dashboard.selection_hist.html#sp_validation.dashboard.selection_hist.build">(in module sp_validation.dashboard.selection_hist)</a>
 </li>
       </ul></li>
@@ -885,6 +897,8 @@
 </li>
       <li><a href="sp_validation.io.html#sp_validation.io.CALIBRATION_PROPERTY">CALIBRATION_PROPERTY (in module sp_validation.io)</a>
 </li>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.calibration_property">calibration_property() (in module sp_validation.sample.pipeline)</a>
+</li>
       <li><a href="sp_validation.nz.ensemble.html#sp_validation.nz.ensemble.calibrator_weights">calibrator_weights() (in module sp_validation.nz.ensemble)</a>
 </li>
       <li><a href="sp_validation.nz.inputs.html#sp_validation.nz.inputs.calibrators">calibrators() (in module sp_validation.nz.inputs)</a>
@@ -947,10 +961,10 @@
 </li>
       <li><a href="sp_validation.dashboard.scale_cuts.html#sp_validation.dashboard.scale_cuts.cl_pte_matrix">cl_pte_matrix() (in module sp_validation.dashboard.scale_cuts)</a>
 </li>
-      <li><a href="sp_validation.galaxy.html#sp_validation.galaxy.classification_galaxy_base">classification_galaxy_base() (in module sp_validation.galaxy)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
+      <li><a href="sp_validation.galaxy.html#sp_validation.galaxy.classification_galaxy_base">classification_galaxy_base() (in module sp_validation.galaxy)</a>
+</li>
       <li><a href="sp_validation.galaxy.html#sp_validation.galaxy.classification_galaxy_ngmix">classification_galaxy_ngmix() (in module sp_validation.galaxy)</a>
 </li>
       <li><a href="sp_validation.galaxy.html#sp_validation.galaxy.classification_galaxy_overlap_ra_dec">classification_galaxy_overlap_ra_dec() (in module sp_validation.galaxy)</a>
@@ -967,6 +981,8 @@
 </li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky.coarsen">coarsen() (in module sp_validation.dashboard.sky)</a>
 </li>
+      <li><a href="sp_validation.hats.html#sp_validation.hats.code_commit">code_commit() (in module sp_validation.hats)</a>
+</li>
       <li><a href="sp_validation.dashboard.render.html#sp_validation.dashboard.render.coefficient_draw_caption">coefficient_draw_caption() (in module sp_validation.dashboard.render)</a>
 </li>
       <li><a href="sp_validation.dashboard.psf.html#sp_validation.dashboard.psf.coefficient_draws">coefficient_draws() (in module sp_validation.dashboard.psf)</a>
@@ -978,8 +994,6 @@
       <li><a href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core.CosmologyValidation.colors">colors (CosmologyValidation property)</a>, <a href="sp_validation.cosmo_val.html#sp_validation.cosmo_val.CosmologyValidation.colors">[1]</a>
 </li>
       <li><a href="sp_validation.grammar.html#sp_validation.grammar.column_names">column_names() (in module sp_validation.grammar)</a>
-</li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.COLUMNS">COLUMNS (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.sample.compare.html#sp_validation.sample.compare.compare">compare() (in module sp_validation.sample.compare)</a>
 </li>
@@ -1102,6 +1116,8 @@
   <h2 id="D">D</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
+      <li><a href="sp_validation.hats.html#sp_validation.hats.dask_client">dask_client() (in module sp_validation.hats)</a>
+</li>
       <li><a href="sp_validation.dashboard.sky.html#sp_validation.dashboard.sky.Zenithal.dec0">dec0 (Zenithal attribute)</a>
 </li>
       <li><a href="sp_validation.dashboard.products.html#sp_validation.dashboard.products.declared_blind">declared_blind() (in module sp_validation.dashboard.products)</a>
@@ -1112,21 +1128,21 @@
 </li>
       <li><a href="sp_validation.galaxy.html#sp_validation.galaxy.DEFAULT_MASK_COLUMNS">DEFAULT_MASK_COLUMNS (in module sp_validation.galaxy)</a>
 </li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.DEFAULT_ORDER">DEFAULT_ORDER (in module sp_validation.assembly.stars)</a>
+</li>
       <li><a href="sp_validation.response.html#sp_validation.response.Sums.deletions">deletions() (Sums method)</a>
 </li>
       <li><a href="sp_validation.nz.ensemble.html#sp_validation.nz.ensemble.density_covariance">density_covariance() (in module sp_validation.nz.ensemble)</a>
 </li>
       <li><a href="sp_validation.nz.calibration.html#sp_validation.nz.calibration.deposit">deposit() (in module sp_validation.nz.calibration)</a>
 </li>
-      <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io.derived_stamp">derived_stamp() (in module sp_validation.sacc_io)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
+      <li><a href="sp_validation.sacc_io.html#sp_validation.sacc_io.derived_stamp">derived_stamp() (in module sp_validation.sacc_io)</a>
+</li>
       <li><a href="sp_validation.grammar.html#sp_validation.grammar.detect_generation">detect_generation() (in module sp_validation.grammar)</a>
 </li>
       <li><a href="sp_validation.nz.calibration.html#sp_validation.nz.calibration.detected">detected() (in module sp_validation.nz.calibration)</a>
-</li>
-      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION">DICTIONARY_FRACTION (in module sp_validation.assembly.photopipe_merge)</a>
 </li>
       <li><a href="sp_validation.nz.ensemble.html#sp_validation.nz.ensemble.DIRECTIONS">DIRECTIONS (in module sp_validation.nz.ensemble)</a>
 </li>
@@ -1681,9 +1697,11 @@
   <h2 id="M">M</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
-      <li><a href="sp_validation.blinding.html#sp_validation.blinding.main">main() (in module sp_validation.blinding)</a>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.main">main() (in module sp_validation.assembly.stars)</a>
 
       <ul style="list-style-type:none">
+        <li><a href="sp_validation.blinding.html#sp_validation.blinding.main">(in module sp_validation.blinding)</a>
+</li>
         <li><a href="sp_validation.container.html#sp_validation.container.main">(in module sp_validation.container)</a>
 </li>
         <li><a href="sp_validation.dashboard.correlations.html#sp_validation.dashboard.correlations.main">(in module sp_validation.dashboard.correlations)</a>
@@ -1749,6 +1767,8 @@
 </li>
       <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.match_pixel">match_pixel() (in module sp_validation.assembly.specz_merge)</a>
 </li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.MATCH_RADIUS_ARCSEC">MATCH_RADIUS_ARCSEC (in module sp_validation.assembly.stars)</a>
+</li>
       <li><a href="sp_validation.nz.inputs.html#sp_validation.nz.inputs.match_report">match_report() (in module sp_validation.nz.inputs)</a>
 </li>
       <li><a href="sp_validation.catalog.html#sp_validation.catalog.match_stars2">match_stars2() (in module sp_validation.catalog)</a>
@@ -1767,8 +1787,6 @@
 
       <ul style="list-style-type:none">
         <li><a href="sp_validation.sample.bins.html#sp_validation.sample.bins.measure">(in module sp_validation.sample.bins)</a>
-</li>
-        <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.measure">(in module sp_validation.sample.pipeline)</a>
 </li>
       </ul></li>
       <li><a href="sp_validation.correlation.html#sp_validation.correlation.measure_with_patches">measure_with_patches() (in module sp_validation.correlation)</a>
@@ -1791,12 +1809,8 @@
       </ul></li>
       <li><a href="sp_validation.dashboard.correlations.html#sp_validation.dashboard.correlations.merge_detections">merge_detections() (in module sp_validation.dashboard.correlations)</a>
 </li>
-      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.merge_pixel">merge_pixel() (in module sp_validation.assembly.photopipe_merge)</a>
-
-      <ul style="list-style-type:none">
-        <li><a href="sp_validation.assembly.specz_merge.html#sp_validation.assembly.specz_merge.merge_pixel">(in module sp_validation.assembly.specz_merge)</a>
+      <li><a href="sp_validation.assembly.photopipe_merge.html#sp_validation.assembly.photopipe_merge.merge_frame">merge_frame() (in module sp_validation.assembly.photopipe_merge)</a>
 </li>
-      </ul></li>
       <li><a href="sp_validation.format.html#sp_validation.format.millify">millify() (in module sp_validation.format)</a>
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response.Table.min_count">min_count (Table attribute)</a>
@@ -1824,6 +1838,8 @@
         <li><a href="sp_validation.assembly.photopipe_merge.html#module-sp_validation.assembly.photopipe_merge">sp_validation.assembly.photopipe_merge</a>
 </li>
         <li><a href="sp_validation.assembly.specz_merge.html#module-sp_validation.assembly.specz_merge">sp_validation.assembly.specz_merge</a>
+</li>
+        <li><a href="sp_validation.assembly.stars.html#module-sp_validation.assembly.stars">sp_validation.assembly.stars</a>
 </li>
         <li><a href="sp_validation.b_modes.html#module-sp_validation.b_modes">sp_validation.b_modes</a>
 </li>
@@ -1912,6 +1928,8 @@
         <li><a href="sp_validation.galaxy.html#module-sp_validation.galaxy">sp_validation.galaxy</a>
 </li>
         <li><a href="sp_validation.grammar.html#module-sp_validation.grammar">sp_validation.grammar</a>
+</li>
+        <li><a href="sp_validation.hats.html#module-sp_validation.hats">sp_validation.hats</a>
 </li>
         <li><a href="sp_validation.io.html#module-sp_validation.io">sp_validation.io</a>
 </li>
@@ -2264,6 +2282,8 @@
       <li><a href="sp_validation.dashboard.products.html#sp_validation.dashboard.products.RunProducts.psf_fit">psf_fit (RunProducts property)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin.psf_fitter">psf_fitter (PSFSystematicsMixin property)</a>
+</li>
+      <li><a href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.PSF_MASK_COLUMNS">PSF_MASK_COLUMNS (in module sp_validation.assembly.stars)</a>
 </li>
       <li><a href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin">PSFSystematicsMixin (class in sp_validation.cosmo_val.psf_systematics)</a>
 </li>
@@ -2637,6 +2657,13 @@
 </li>
       </ul></li>
       <li>
+    sp_validation.assembly.stars
+
+      <ul style="list-style-type:none">
+        <li><a href="sp_validation.assembly.stars.html#module-sp_validation.assembly.stars">module</a>
+</li>
+      </ul></li>
+      <li>
     sp_validation.b_modes
 
       <ul style="list-style-type:none">
@@ -2947,6 +2974,13 @@
 </li>
       </ul></li>
       <li>
+    sp_validation.hats
+
+      <ul style="list-style-type:none">
+        <li><a href="sp_validation.hats.html#module-sp_validation.hats">module</a>
+</li>
+      </ul></li>
+      <li>
     sp_validation.io
 
       <ul style="list-style-type:none">
@@ -3150,8 +3184,6 @@
 </li>
       <li><a href="sp_validation.response.html#sp_validation.response.Sums">Sums (class in sp_validation.response)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.survey">survey() (in module sp_validation.sample.pipeline)</a>
-</li>
   </ul></td>
   </tr>
       </table>
@@ -3290,19 +3322,15 @@
 </li>
       <li><a href="sp_validation.statistics.html#sp_validation.statistics.wilson_interval">wilson_interval() (in module sp_validation.statistics)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.with_derived">with_derived() (in module sp_validation.sample.pipeline)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul style="margin-left:0;list-style-type:none">
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.write">write() (in module sp_validation.sample.pipeline)</a>
+      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.with_derived">with_derived() (in module sp_validation.sample.pipeline)</a>
 </li>
       <li><a href="sp_validation.io.html#sp_validation.io.write_binned_quantity">write_binned_quantity() (in module sp_validation.io)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.write_calibration">write_calibration() (in module sp_validation.sample.pipeline)</a>
-</li>
       <li><a href="sp_validation.catalogue_match.html#sp_validation.catalogue_match.write_catalogue_match_audit">write_catalogue_match_audit() (in module sp_validation.catalogue_match)</a>
 </li>
-      <li><a href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.write_hats_metadata">write_hats_metadata() (in module sp_validation.sample.pipeline)</a>
+      <li><a href="sp_validation.hats.html#sp_validation.hats.write_hats">write_hats() (in module sp_validation.hats)</a>
 </li>
       <li><a href="sp_validation.correlation.html#sp_validation.correlation.write_measurement_metadata">write_measurement_metadata() (in module sp_validation.correlation)</a>
 </li>

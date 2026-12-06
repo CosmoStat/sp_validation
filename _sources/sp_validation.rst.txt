@@ -38,6 +38,7 @@ Submodules
    sp_validation.format
    sp_validation.galaxy
    sp_validation.grammar
+   sp_validation.hats
    sp_validation.io
    sp_validation.masks
    sp_validation.plot_style

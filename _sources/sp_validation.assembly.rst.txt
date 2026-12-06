@@ -17,3 +17,4 @@ Submodules
    sp_validation.assembly.object_id
    sp_validation.assembly.photopipe_merge
    sp_validation.assembly.specz_merge
+   sp_validation.assembly.stars

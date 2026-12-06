@@ -126,6 +126,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.cosmo_val.html">sp_validation.cosmo_val</a><ul>
@@ -196,6 +197,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -265,132 +267,80 @@
 </span><span id="line-6"><span class="sd">with no DR6 number (``NUMBER`` &lt; 0) have a null ``OBJECT_ID``.</span>
 </span><span id="line-7">
 </span><span id="line-8"><span class="sd">``write_shapes`` writes the shape catalogue into the collection as</span>
-</span><span id="line-9"><span class="sd">``COLLECTION/shapes``, each pixel file with ``OBJECT_ID`` after ``NUMBER``.</span>
-</span><span id="line-10"><span class="sd">"""</span>
-</span><span id="line-11">
-</span><span id="line-12"><span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
-</span><span id="line-13"><span class="kn">from</span><span class="w"> </span><span class="nn">concurrent.futures</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProcessPoolExecutor</span>
-</span><span id="line-14"><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-</span><span id="line-15">
+</span><span id="line-9"><span class="sd">``COLLECTION/shapes`` through LSDB, each pixel file with ``OBJECT_ID`` after</span>
+</span><span id="line-10"><span class="sd">``NUMBER``.</span>
+</span><span id="line-11"><span class="sd">"""</span>
+</span><span id="line-12">
+</span><span id="line-13"><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+</span><span id="line-14">
+</span><span id="line-15"><span class="kn">import</span><span class="w"> </span><span class="nn">lsdb</span>
 </span><span id="line-16"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-17"><span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pa</span>
-</span><span id="line-18"><span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.parquet</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pq</span>
-</span><span id="line-19"><span class="kn">from</span><span class="w"> </span><span class="nn">hats.catalog</span><span class="w"> </span><span class="kn">import</span> <span class="n">TableProperties</span>
-</span><span id="line-20"><span class="kn">from</span><span class="w"> </span><span class="nn">hats.io.parquet_metadata</span><span class="w"> </span><span class="kn">import</span> <span class="n">write_parquet_metadata</span>
-</span><span id="line-21"><span class="kn">from</span><span class="w"> </span><span class="nn">hats.pixel_math.spatial_index</span><span class="w"> </span><span class="kn">import</span> <span class="n">SPATIAL_INDEX_COLUMN</span>
-</span><span id="line-22">
-</span><span id="line-23"><span class="n">NAME</span> <span class="o">=</span> <span class="s2">"shapes"</span>
-</span><span id="line-24"><span class="n">OBJECT_ID</span> <span class="o">=</span> <span class="s2">"OBJECT_ID"</span>
-</span><span id="line-25"><span class="n">NUMBER_LIMIT</span> <span class="o">=</span> <span class="mi">10</span><span class="o">**</span><span class="mi">6</span>
+</span><span id="line-17"><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+</span><span id="line-18"><span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pa</span>
+</span><span id="line-19">
+</span><span id="line-20"><span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.hats</span><span class="w"> </span><span class="kn">import</span> <span class="n">dask_client</span><span class="p">,</span> <span class="n">write_hats</span>
+</span><span id="line-21">
+</span><span id="line-22"><span class="n">NAME</span> <span class="o">=</span> <span class="s2">"shapes"</span>
+</span><span id="line-23"><span class="n">OBJECT_ID</span> <span class="o">=</span> <span class="s2">"OBJECT_ID"</span>
+</span><span id="line-24"><span class="n">NUMBER_LIMIT</span> <span class="o">=</span> <span class="mi">10</span><span class="o">**</span><span class="mi">6</span>
+</span><span id="line-25">
 </span><span id="line-26">
-</span><span id="line-27">
 <div class="viewcode-block" id="object_id">
 <a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.object_id">[docs]</a>
-</span><span id="line-28"><span class="k">def</span><span class="w"> </span><span class="nf">object_id</span><span class="p">(</span><span class="n">tile_id</span><span class="p">,</span> <span class="n">number</span><span class="p">):</span>
-</span><span id="line-29"><span class="w">    </span><span class="sd">"""Return the ``OBJECT_ID`` array of ``TILE_ID`` and ``NUMBER`` arrays.</span>
-</span><span id="line-30">
-</span><span id="line-31"><span class="sd">    The tile is ``TILE_ID`` times 1000 rounded to the nearest integer, so a</span>
-</span><span id="line-32"><span class="sd">    tile such as 24.237, stored as 24.236999..., gives 24237.</span>
-</span><span id="line-33"><span class="sd">    """</span>
-</span><span id="line-34">    <span class="n">tile</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">rint</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">tile_id</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
-</span><span id="line-35">    <span class="n">number</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
-</span><span id="line-36">    <span class="k">if</span> <span class="n">number</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="n">number</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">NUMBER_LIMIT</span><span class="p">:</span>
-</span><span id="line-37">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-38">            <span class="sa">f</span><span class="s2">"NUMBER reaches </span><span class="si">{</span><span class="n">number</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">, OBJECT_ID holds &lt; </span><span class="si">{</span><span class="n">NUMBER_LIMIT</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="line-39">        <span class="p">)</span>
-</span><span id="line-40">    <span class="k">return</span> <span class="n">pa</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">tile</span> <span class="o">*</span> <span class="n">NUMBER_LIMIT</span> <span class="o">+</span> <span class="n">number</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">number</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span></div>
+</span><span id="line-27"><span class="k">def</span><span class="w"> </span><span class="nf">object_id</span><span class="p">(</span><span class="n">tile_id</span><span class="p">,</span> <span class="n">number</span><span class="p">):</span>
+</span><span id="line-28"><span class="w">    </span><span class="sd">"""Return the ``OBJECT_ID`` array of ``TILE_ID`` and ``NUMBER`` arrays.</span>
+</span><span id="line-29">
+</span><span id="line-30"><span class="sd">    The tile is ``TILE_ID`` times 1000 rounded to the nearest integer, so a</span>
+</span><span id="line-31"><span class="sd">    tile such as 24.237, stored as 24.236999..., gives 24237.</span>
+</span><span id="line-32"><span class="sd">    """</span>
+</span><span id="line-33">    <span class="n">tile</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">rint</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">tile_id</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+</span><span id="line-34">    <span class="n">number</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">number</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+</span><span id="line-35">    <span class="k">if</span> <span class="n">number</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="n">number</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">NUMBER_LIMIT</span><span class="p">:</span>
+</span><span id="line-36">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-37">            <span class="sa">f</span><span class="s2">"NUMBER reaches </span><span class="si">{</span><span class="n">number</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">, OBJECT_ID holds &lt; </span><span class="si">{</span><span class="n">NUMBER_LIMIT</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="line-38">        <span class="p">)</span>
+</span><span id="line-39">    <span class="k">return</span> <span class="n">pa</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">tile</span> <span class="o">*</span> <span class="n">NUMBER_LIMIT</span> <span class="o">+</span> <span class="n">number</span><span class="p">,</span> <span class="n">mask</span><span class="o">=</span><span class="n">number</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span></div>
 
+</span><span id="line-40">
 </span><span id="line-41">
-</span><span id="line-42">
-<div class="viewcode-block" id="_encodings">
-<a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._encodings">[docs]</a>
-</span><span id="line-43"><span class="k">def</span><span class="w"> </span><span class="nf">_encodings</span><span class="p">(</span><span class="n">file</span><span class="p">):</span>
-</span><span id="line-44"><span class="w">    </span><span class="sd">"""Return the ``ParquetWriter`` arguments that reproduce the column encodings</span>
-</span><span id="line-45"><span class="sd">    of ``file``, with ``OBJECT_ID`` encoded as ``_healpix_29`` is."""</span>
-</span><span id="line-46">    <span class="n">group</span> <span class="o">=</span> <span class="n">file</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">row_group</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-</span><span id="line-47">    <span class="n">dictionary</span><span class="p">,</span> <span class="n">encoding</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">{}</span>
-</span><span id="line-48">    <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">column</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">group</span><span class="o">.</span><span class="n">num_columns</span><span class="p">)):</span>
-</span><span id="line-49">        <span class="k">if</span> <span class="s2">"RLE_DICTIONARY"</span> <span class="ow">in</span> <span class="n">column</span><span class="o">.</span><span class="n">encodings</span><span class="p">:</span>
-</span><span id="line-50">            <span class="n">dictionary</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">column</span><span class="o">.</span><span class="n">path_in_schema</span><span class="p">)</span>
-</span><span id="line-51">        <span class="k">else</span><span class="p">:</span>
-</span><span id="line-52">            <span class="c1"># RLE alone is the levels' encoding, unless the data use it too</span>
-</span><span id="line-53">            <span class="n">data</span> <span class="o">=</span> <span class="p">[</span><span class="n">e</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">column</span><span class="o">.</span><span class="n">encodings</span> <span class="k">if</span> <span class="n">e</span> <span class="o">!=</span> <span class="s2">"RLE"</span><span class="p">]</span> <span class="ow">or</span> <span class="p">[</span><span class="s2">"RLE"</span><span class="p">]</span>
-</span><span id="line-54">            <span class="n">encoding</span><span class="p">[</span><span class="n">column</span><span class="o">.</span><span class="n">path_in_schema</span><span class="p">]</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-</span><span id="line-55">    <span class="k">if</span> <span class="n">SPATIAL_INDEX_COLUMN</span> <span class="ow">in</span> <span class="n">dictionary</span><span class="p">:</span>
-</span><span id="line-56">        <span class="n">dictionary</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">OBJECT_ID</span><span class="p">)</span>
-</span><span id="line-57">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-58">        <span class="n">encoding</span><span class="p">[</span><span class="n">OBJECT_ID</span><span class="p">]</span> <span class="o">=</span> <span class="n">encoding</span><span class="p">[</span><span class="n">SPATIAL_INDEX_COLUMN</span><span class="p">]</span>
-</span><span id="line-59">    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">use_dictionary</span><span class="o">=</span><span class="n">dictionary</span><span class="p">,</span> <span class="n">column_encoding</span><span class="o">=</span><span class="n">encoding</span><span class="p">)</span></div>
+<div class="viewcode-block" id="_add_object_id">
+<a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_object_id">[docs]</a>
+</span><span id="line-42"><span class="k">def</span><span class="w"> </span><span class="nf">_add_object_id</span><span class="p">(</span><span class="n">frame</span><span class="p">):</span>
+</span><span id="line-43"><span class="w">    </span><span class="sd">"""Insert ``OBJECT_ID`` after ``NUMBER`` in one partition DataFrame."""</span>
+</span><span id="line-44">    <span class="n">ids</span> <span class="o">=</span> <span class="n">object_id</span><span class="p">(</span><span class="n">frame</span><span class="p">[</span><span class="s2">"TILE_ID"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"NUMBER"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">())</span>
+</span><span id="line-45">    <span class="n">out</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+</span><span id="line-46">    <span class="n">out</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span>
+</span><span id="line-47">        <span class="n">out</span><span class="o">.</span><span class="n">columns</span><span class="o">.</span><span class="n">get_loc</span><span class="p">(</span><span class="s2">"NUMBER"</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+</span><span id="line-48">        <span class="n">OBJECT_ID</span><span class="p">,</span>
+</span><span id="line-49">        <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">ids</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">out</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">ArrowDtype</span><span class="p">(</span><span class="n">pa</span><span class="o">.</span><span class="n">int64</span><span class="p">())),</span>
+</span><span id="line-50">    <span class="p">)</span>
+</span><span id="line-51">    <span class="k">return</span> <span class="n">out</span></div>
 
-</span><span id="line-60">
-</span><span id="line-61">
-<div class="viewcode-block" id="add_to_pixel">
-<a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.add_to_pixel">[docs]</a>
-</span><span id="line-62"><span class="k">def</span><span class="w"> </span><span class="nf">add_to_pixel</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">output</span><span class="p">):</span>
-</span><span id="line-63"><span class="w">    </span><span class="sd">"""Rewrite one pixel file with ``OBJECT_ID``, keeping its rows, row groups,</span>
-</span><span id="line-64"><span class="sd">    column encodings and schema metadata."""</span>
-</span><span id="line-65">    <span class="n">file</span> <span class="o">=</span> <span class="n">pq</span><span class="o">.</span><span class="n">ParquetFile</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
-</span><span id="line-66">    <span class="n">output</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="line-67">    <span class="n">temporary</span> <span class="o">=</span> <span class="n">output</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">".tmp"</span><span class="p">)</span>
-</span><span id="line-68">    <span class="n">writer</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="line-69">    <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">file</span><span class="o">.</span><span class="n">num_row_groups</span><span class="p">):</span>
-</span><span id="line-70">        <span class="n">table</span> <span class="o">=</span> <span class="n">file</span><span class="o">.</span><span class="n">read_row_group</span><span class="p">(</span><span class="n">group</span><span class="p">)</span>
-</span><span id="line-71">        <span class="n">ids</span> <span class="o">=</span> <span class="n">object_id</span><span class="p">(</span><span class="n">table</span><span class="p">[</span><span class="s2">"TILE_ID"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(),</span> <span class="n">table</span><span class="p">[</span><span class="s2">"NUMBER"</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">())</span>
-</span><span id="line-72">        <span class="n">table</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">add_column</span><span class="p">(</span>
-</span><span id="line-73">            <span class="n">table</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">get_field_index</span><span class="p">(</span><span class="s2">"NUMBER"</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">OBJECT_ID</span><span class="p">,</span> <span class="n">ids</span>
-</span><span id="line-74">        <span class="p">)</span>
-</span><span id="line-75">        <span class="k">if</span> <span class="n">writer</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="line-76">            <span class="n">writer</span> <span class="o">=</span> <span class="n">pq</span><span class="o">.</span><span class="n">ParquetWriter</span><span class="p">(</span>
-</span><span id="line-77">                <span class="n">temporary</span><span class="p">,</span>
-</span><span id="line-78">                <span class="n">table</span><span class="o">.</span><span class="n">schema</span><span class="p">,</span>
-</span><span id="line-79">                <span class="n">compression</span><span class="o">=</span><span class="s2">"zstd"</span><span class="p">,</span>
-</span><span id="line-80">                <span class="n">compression_level</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
-</span><span id="line-81">                <span class="o">**</span><span class="n">_encodings</span><span class="p">(</span><span class="n">file</span><span class="p">),</span>
-</span><span id="line-82">            <span class="p">)</span>
-</span><span id="line-83">        <span class="n">writer</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">row_group_size</span><span class="o">=</span><span class="n">table</span><span class="o">.</span><span class="n">num_rows</span><span class="p">)</span>
-</span><span id="line-84">    <span class="n">writer</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-</span><span id="line-85">    <span class="n">temporary</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">output</span><span class="p">)</span></div>
-
-</span><span id="line-86">
-</span><span id="line-87">
-<div class="viewcode-block" id="_add_to_pixel">
-<a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id._add_to_pixel">[docs]</a>
-</span><span id="line-88"><span class="k">def</span><span class="w"> </span><span class="nf">_add_to_pixel</span><span class="p">(</span><span class="n">arguments</span><span class="p">):</span>
-</span><span id="line-89">    <span class="n">add_to_pixel</span><span class="p">(</span><span class="o">*</span><span class="n">arguments</span><span class="p">)</span></div>
-
-</span><span id="line-90">
-</span><span id="line-91">
+</span><span id="line-52">
+</span><span id="line-53">
 <div class="viewcode-block" id="write_shapes">
 <a class="viewcode-back" href="../../../sp_validation.assembly.object_id.html#sp_validation.assembly.object_id.write_shapes">[docs]</a>
-</span><span id="line-92"><span class="k">def</span><span class="w"> </span><span class="nf">write_shapes</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
-</span><span id="line-93"><span class="w">    </span><span class="sd">"""Write the shape HATS catalogue ``source`` as ``COLLECTION/shapes``.</span>
-</span><span id="line-94">
-</span><span id="line-95"><span class="sd">    Each pixel file gains ``OBJECT_ID`` and keeps its rows in order. The</span>
-</span><span id="line-96"><span class="sd">    partitioning, sky maps and properties are those of ``source``, named</span>
-</span><span id="line-97"><span class="sd">    ``shapes``, with ``OBJECT_ID`` among the default columns, which ``lsdb``'s</span>
-</span><span id="line-98"><span class="sd">    ``id_search`` needs.</span>
-</span><span id="line-99"><span class="sd">    """</span>
-</span><span id="line-100">    <span class="n">source</span><span class="p">,</span> <span class="n">output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">source</span><span class="p">),</span> <span class="n">Path</span><span class="p">(</span><span class="n">collection</span><span class="p">)</span> <span class="o">/</span> <span class="n">NAME</span>
-</span><span id="line-101">    <span class="n">paths</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">((</span><span class="n">source</span> <span class="o">/</span> <span class="s2">"dataset"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"Norder=*/Dir=*/Npix=*.parquet"</span><span class="p">))</span>
-</span><span id="line-102">    <span class="n">jobs</span> <span class="o">=</span> <span class="p">[(</span><span class="n">path</span><span class="p">,</span> <span class="n">output</span> <span class="o">/</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">source</span><span class="p">))</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">paths</span><span class="p">]</span>
-</span><span id="line-103">    <span class="k">with</span> <span class="n">ProcessPoolExecutor</span><span class="p">(</span><span class="n">workers</span><span class="p">)</span> <span class="k">as</span> <span class="n">pool</span><span class="p">:</span>
-</span><span id="line-104">        <span class="k">for</span> <span class="n">done</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">_add_to_pixel</span><span class="p">,</span> <span class="n">jobs</span><span class="p">),</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-105">            <span class="k">if</span> <span class="n">done</span> <span class="o">%</span> <span class="mi">100</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-</span><span id="line-106">                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"shapes: </span><span class="si">{</span><span class="n">done</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">jobs</span><span class="p">)</span><span class="si">}</span><span class="s2"> pixels"</span><span class="p">,</span> <span class="n">flush</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="line-107">
-</span><span id="line-108">    <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="p">[</span><span class="n">source</span> <span class="o">/</span> <span class="s2">"partition_info.csv"</span><span class="p">,</span> <span class="o">*</span><span class="n">source</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.fits"</span><span class="p">)]:</span>
-</span><span id="line-109">        <span class="n">shutil</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">output</span> <span class="o">/</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-</span><span id="line-110">    <span class="n">properties</span> <span class="o">=</span> <span class="n">TableProperties</span><span class="o">.</span><span class="n">read_from_dir</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
-</span><span id="line-111">    <span class="n">rows</span> <span class="o">=</span> <span class="n">write_parquet_metadata</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="n">create_metadata</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="line-112">    <span class="k">if</span> <span class="n">rows</span> <span class="o">!=</span> <span class="n">properties</span><span class="o">.</span><span class="n">total_rows</span><span class="p">:</span>
-</span><span id="line-113">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"wrote </span><span class="si">{</span><span class="n">rows</span><span class="si">}</span><span class="s2"> rows, </span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2"> has </span><span class="si">{</span><span class="n">properties</span><span class="o">.</span><span class="n">total_rows</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-</span><span id="line-114">    <span class="n">properties</span><span class="o">.</span><span class="n">copy_and_update</span><span class="p">(</span>
-</span><span id="line-115">        <span class="n">catalog_name</span><span class="o">=</span><span class="n">NAME</span><span class="p">,</span>
-</span><span id="line-116">        <span class="n">default_columns</span><span class="o">=</span><span class="p">[</span><span class="o">*</span><span class="p">(</span><span class="n">properties</span><span class="o">.</span><span class="n">default_columns</span> <span class="ow">or</span> <span class="p">[]),</span> <span class="n">OBJECT_ID</span><span class="p">],</span>
-</span><span id="line-117">        <span class="o">**</span><span class="n">TableProperties</span><span class="o">.</span><span class="n">new_provenance_dict</span><span class="p">(</span>
-</span><span id="line-118">            <span class="n">output</span><span class="p">,</span> <span class="n">builder</span><span class="o">=</span><span class="s2">"sp_validation.assembly.object_id"</span>
-</span><span id="line-119">        <span class="p">),</span>
-</span><span id="line-120">    <span class="p">)</span><span class="o">.</span><span class="n">to_properties_file</span><span class="p">(</span><span class="n">output</span><span class="p">)</span></div>
+</span><span id="line-54"><span class="k">def</span><span class="w"> </span><span class="nf">write_shapes</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+</span><span id="line-55"><span class="w">    </span><span class="sd">"""Write the shape HATS catalogue ``source`` as ``COLLECTION/shapes``.</span>
+</span><span id="line-56">
+</span><span id="line-57"><span class="sd">    Each pixel file gains ``OBJECT_ID`` and keeps its rows in order. The</span>
+</span><span id="line-58"><span class="sd">    partitioning, sky maps and properties are written by LSDB as ``shapes``,</span>
+</span><span id="line-59"><span class="sd">    with ``OBJECT_ID`` among the default columns, which ``lsdb``'s</span>
+</span><span id="line-60"><span class="sd">    ``id_search`` needs.</span>
+</span><span id="line-61"><span class="sd">    """</span>
+</span><span id="line-62">    <span class="n">source</span><span class="p">,</span> <span class="n">output</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">source</span><span class="p">),</span> <span class="n">Path</span><span class="p">(</span><span class="n">collection</span><span class="p">)</span> <span class="o">/</span> <span class="n">NAME</span>
+</span><span id="line-63">    <span class="n">catalog</span> <span class="o">=</span> <span class="n">lsdb</span><span class="o">.</span><span class="n">open_catalog</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"all"</span><span class="p">)</span>
+</span><span id="line-64">    <span class="n">defaults</span> <span class="o">=</span> <span class="p">[</span><span class="o">*</span><span class="p">(</span><span class="n">catalog</span><span class="o">.</span><span class="n">hc_structure</span><span class="o">.</span><span class="n">catalog_info</span><span class="o">.</span><span class="n">default_columns</span> <span class="ow">or</span> <span class="p">[]),</span> <span class="n">OBJECT_ID</span><span class="p">]</span>
+</span><span id="line-65">    <span class="n">meta</span> <span class="o">=</span> <span class="n">_add_object_id</span><span class="p">(</span><span class="n">catalog</span><span class="o">.</span><span class="n">meta</span><span class="p">)</span>
+</span><span id="line-66">    <span class="k">with</span> <span class="n">dask_client</span><span class="p">(</span><span class="n">workers</span><span class="p">):</span>
+</span><span id="line-67">        <span class="n">write_hats</span><span class="p">(</span>
+</span><span id="line-68">            <span class="n">catalog</span><span class="o">.</span><span class="n">map_partitions</span><span class="p">(</span><span class="n">_add_object_id</span><span class="p">,</span> <span class="n">meta</span><span class="o">=</span><span class="n">meta</span><span class="p">),</span>
+</span><span id="line-69">            <span class="n">output</span><span class="p">,</span>
+</span><span id="line-70">            <span class="n">name</span><span class="o">=</span><span class="n">NAME</span><span class="p">,</span>
+</span><span id="line-71">            <span class="n">builder</span><span class="o">=</span><span class="s2">"sp_validation.assembly.object_id"</span><span class="p">,</span>
+</span><span id="line-72">            <span class="n">default_columns</span><span class="o">=</span><span class="n">defaults</span><span class="p">,</span>
+</span><span id="line-73">            <span class="n">overwrite</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-74">        <span class="p">)</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">

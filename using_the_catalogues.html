@@ -94,6 +94,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -449,6 +451,72 @@ shears computed by hand should match those in the base catalogue:</p>
 </div>
 </section>
 </section>
+<section id="v2-hats-catalogues-and-photopipe-colours">
+<h2>3. v2 HATS catalogues and PhotoPipe colours<a class="headerlink" href="#v2-hats-catalogues-and-photopipe-colours" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#v2-hats-catalogues-and-photopipe-colours'">¶</a></h2>
+<p>ShapePipe v2 catalogues are <a class="reference external" href="https://hats.readthedocs.io">HATS</a> directories
+partitioned on HEALPix order 5 and keyed by the DR6 integer <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>
+(<code class="docutils literal notranslate"><span class="pre">10**6</span> <span class="pre">*</span> <span class="pre">tile_key</span> <span class="pre">+</span> <span class="pre">NUMBER</span></code>). Every derived catalogue (<code class="docutils literal notranslate"><span class="pre">catalogs/calibrated</span></code>,
+<code class="docutils literal notranslate"><span class="pre">catalogs/stars</span></code>, <code class="docutils literal notranslate"><span class="pre">catalogs/psf</span></code>) is written through LSDB on the same pixels as
+the v2 collection (<code class="docutils literal notranslate"><span class="pre">shapes</span></code> + <code class="docutils literal notranslate"><span class="pre">photopipe</span></code> + <code class="docutils literal notranslate"><span class="pre">specz</span></code>).</p>
+<section id="joining-photopipe-colours-to-galaxies-and-stars">
+<h3>Joining PhotoPipe colours to galaxies and stars<a class="headerlink" href="#joining-photopipe-colours-to-galaxies-and-stars" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#joining-photopipe-colours-to-galaxies-and-stars'">¶</a></h3>
+<p>Because <code class="docutils literal notranslate"><span class="pre">catalogs/calibrated</span></code> and <code class="docutils literal notranslate"><span class="pre">catalogs/stars</span></code> both carry <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> (for
+stars, assigned once at assembly by a 0.5″ cross-match to the stacked DR6
+objects; null where unmatched, including the ~4×10⁻⁶ of detections whose
+nearest object lies across an order-5 pixel border because <code class="docutils literal notranslate"><span class="pre">shapes</span></code> has no
+margin cache), attaching PhotoPipe GAaP photometry uses the
+same <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> join for galaxies (one-to-one) and stars (many single-exposure
+detections per DR6 object):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="kn">import</span><span class="w"> </span><span class="nn">lsdb</span>
+</span><span id="line-2">
+</span><span id="line-3"><span class="n">phot</span> <span class="o">=</span> <span class="n">lsdb</span><span class="o">.</span><span class="n">open_catalog</span><span class="p">(</span>
+</span><span id="line-4">    <span class="s2">"run1-snap3-collection/photopipe/photopipe"</span><span class="p">,</span>
+</span><span id="line-5">    <span class="n">columns</span><span class="o">=</span><span class="p">[</span>
+</span><span id="line-6">        <span class="s2">"OBJECT_ID"</span><span class="p">,</span>
+</span><span id="line-7">        <span class="s2">"PHOTOPIPE_STATUS"</span><span class="p">,</span>
+</span><span id="line-8">        <span class="s2">"MAG_GAAP_u"</span><span class="p">,</span>
+</span><span id="line-9">        <span class="s2">"MAG_GAAP_g"</span><span class="p">,</span>
+</span><span id="line-10">        <span class="s2">"MAG_GAAP_r"</span><span class="p">,</span>
+</span><span id="line-11">        <span class="s2">"MAG_GAAP_i"</span><span class="p">,</span>
+</span><span id="line-12">        <span class="s2">"MAG_GAAP_z"</span><span class="p">,</span>
+</span><span id="line-13">    <span class="p">],</span>
+</span><span id="line-14"><span class="p">)</span>
+</span><span id="line-15">
+</span><span id="line-16"><span class="c1"># Galaxies (one row per DR6 object)</span>
+</span><span id="line-17"><span class="n">gal</span> <span class="o">=</span> <span class="n">lsdb</span><span class="o">.</span><span class="n">open_catalog</span><span class="p">(</span>
+</span><span id="line-18">    <span class="s2">"v2.0.0/catalogs/calibrated"</span><span class="p">,</span>
+</span><span id="line-19">    <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"RA"</span><span class="p">,</span> <span class="s2">"Dec"</span><span class="p">,</span> <span class="s2">"e1"</span><span class="p">,</span> <span class="s2">"e2"</span><span class="p">,</span> <span class="s2">"w_des"</span><span class="p">,</span> <span class="s2">"OBJECT_ID"</span><span class="p">],</span>
+</span><span id="line-20"><span class="p">)</span>
+</span><span id="line-21"><span class="n">gal_phot</span> <span class="o">=</span> <span class="n">gal</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+</span><span id="line-22">    <span class="n">phot</span><span class="p">,</span>
+</span><span id="line-23">    <span class="n">left_on</span><span class="o">=</span><span class="s2">"OBJECT_ID"</span><span class="p">,</span>
+</span><span id="line-24">    <span class="n">right_on</span><span class="o">=</span><span class="s2">"OBJECT_ID"</span><span class="p">,</span>
+</span><span id="line-25">    <span class="n">how</span><span class="o">=</span><span class="s2">"left"</span><span class="p">,</span>
+</span><span id="line-26">    <span class="n">suffixes</span><span class="o">=</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="s2">"_phot"</span><span class="p">),</span>
+</span><span id="line-27">    <span class="n">suffix_method</span><span class="o">=</span><span class="s2">"overlapping_columns"</span><span class="p">,</span>
+</span><span id="line-28"><span class="p">)</span>
+</span><span id="line-29">
+</span><span id="line-30"><span class="c1"># Stars (many single-exposure rows per DR6 object; unmatched rows have null OBJECT_ID)</span>
+</span><span id="line-31"><span class="n">stars</span> <span class="o">=</span> <span class="n">lsdb</span><span class="o">.</span><span class="n">open_catalog</span><span class="p">(</span>
+</span><span id="line-32">    <span class="s2">"v2.0.0/catalogs/stars"</span><span class="p">,</span>
+</span><span id="line-33">    <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"RA"</span><span class="p">,</span> <span class="s2">"DEC"</span><span class="p">,</span> <span class="s2">"EXPOSURE"</span><span class="p">,</span> <span class="s2">"HSM_G1_PSF"</span><span class="p">,</span> <span class="s2">"HSM_G2_PSF"</span><span class="p">,</span> <span class="s2">"OBJECT_ID"</span><span class="p">],</span>
+</span><span id="line-34"><span class="p">)</span>
+</span><span id="line-35"><span class="n">stars_phot</span> <span class="o">=</span> <span class="n">stars</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+</span><span id="line-36">    <span class="n">phot</span><span class="p">,</span>
+</span><span id="line-37">    <span class="n">left_on</span><span class="o">=</span><span class="s2">"OBJECT_ID"</span><span class="p">,</span>
+</span><span id="line-38">    <span class="n">right_on</span><span class="o">=</span><span class="s2">"OBJECT_ID"</span><span class="p">,</span>
+</span><span id="line-39">    <span class="n">how</span><span class="o">=</span><span class="s2">"left"</span><span class="p">,</span>
+</span><span id="line-40">    <span class="n">suffixes</span><span class="o">=</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="s2">"_phot"</span><span class="p">),</span>
+</span><span id="line-41">    <span class="n">suffix_method</span><span class="o">=</span><span class="s2">"overlapping_columns"</span><span class="p">,</span>
+</span><span id="line-42"><span class="p">)</span>
+</span></code></pre></div>
+</div>
+<p>For bulk column reads into NumPy inside validation pipelines, use
+<a class="reference internal" href="sp_validation.io.html#sp_validation.io.read_catalogue" title="sp_validation.io.read_catalogue"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.io.read_catalogue()</span></code></a> (pyarrow); use <code class="docutils literal notranslate"><span class="pre">lsdb</span></code> for spatial
+queries, cross-matches, remote VOSpace reads, and writing derived HATS
+catalogues.</p>
+</section>
+</section>
 </section>
 </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
 <div class="mr-auto">
@@ -481,6 +549,10 @@ shears computed by hand should match those in the base catalogue:</p>
 <li><a :data-current="activeSection === '#step-1-select-the-sub-sample'" class="reference internal" href="#step-1-select-the-sub-sample">Step 1 — Select the (sub-)sample</a></li>
 <li><a :data-current="activeSection === '#step-2-compute-the-biases'" class="reference internal" href="#step-2-compute-the-biases">Step 2 — Compute the biases</a></li>
 <li><a :data-current="activeSection === '#step-3-apply-the-calibration'" class="reference internal" href="#step-3-apply-the-calibration">Step 3 — Apply the calibration</a></li>
+</ul>
+</li>
+<li><a :data-current="activeSection === '#v2-hats-catalogues-and-photopipe-colours'" class="reference internal" href="#v2-hats-catalogues-and-photopipe-colours">3. v2 HATS catalogues and PhotoPipe colours</a><ul>
+<li><a :data-current="activeSection === '#joining-photopipe-colours-to-galaxies-and-stars'" class="reference internal" href="#joining-photopipe-colours-to-galaxies-and-stars">Joining PhotoPipe colours to galaxies and stars</a></li>
 </ul>
 </li>
 </ul>

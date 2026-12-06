@@ -28,7 +28,7 @@
 <link href="_static/theme.css?v=009055c6" rel="stylesheet" type="text/css"/>
 <link href="search.html" rel="search" title="Search"/>
 <link href="genindex.html" rel="index" title="Index"/>
-<link href="sp_validation.cosmo_val.html" rel="next" title="sp_validation.cosmo_val"/>
+<link href="sp_validation.assembly.stars.html" rel="next" title="sp_validation.assembly.stars"/>
 <link href="sp_validation.assembly.photopipe_merge.html" rel="prev" title="sp_validation.assembly.photopipe_merge"/>
 </head>
 <body :class="{ 'overflow-hidden': showSidebar }" @scroll.window="showScrollTop = pageYOffset &gt; 100" class="min-h-screen font-sans antialiased bg-background text-foreground" x-data="{ showSidebar: false, showScrollTop: false }">
@@ -94,6 +94,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -226,14 +228,14 @@ gives its <code class="docutils literal notranslate"><span class="pre">OBJECT_ID
 photometry or redshifts, and is left out. Rows whose object is not a shape row
 have no place in the collection. A spectrum is found in the compilation by its
 exact position; one the compilation does not list has no survey or confidence.</p>
-<p>The output, <code class="docutils literal notranslate"><span class="pre">COLLECTION/specz/specz</span></code>, is a HATS catalogue on the shapes’ pixels with
-one row for each shape object that has a spectrum, in the shapes’ row order:
-<code class="docutils literal notranslate"><span class="pre">_healpix_29</span></code>, <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>, the shape coordinates, <code class="docutils literal notranslate"><span class="pre">Z_SPEC</span></code>,
-<code class="docutils literal notranslate"><span class="pre">Z_SPEC_ERR</span></code>, <code class="docutils literal notranslate"><span class="pre">Z_SPEC_CONFIDENCE</span></code> (<code class="docutils literal notranslate"><span class="pre">wspec</span></code>), <code class="docutils literal notranslate"><span class="pre">Z_SPEC_SURVEY</span></code> (<code class="docutils literal notranslate"><span class="pre">ref</span></code>),
-and the spectrum’s position <code class="docutils literal notranslate"><span class="pre">Z_SPEC_RA</span></code>, <code class="docutils literal notranslate"><span class="pre">Z_SPEC_DEC</span></code>, which identifies it:
-a spectrum matched to several objects is on each of them. It is the data of the
-collection’s <code class="docutils literal notranslate"><span class="pre">specz</span></code> extension, joined to the shapes on <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>;
-pixels without a spectrum have no file.</p>
+<p>The output, <code class="docutils literal notranslate"><span class="pre">COLLECTION/specz/specz</span></code>, is a HATS catalogue written by LSDB on
+the shapes’ pixels with one row for each shape object that has a spectrum, in
+the shapes’ row order: <code class="docutils literal notranslate"><span class="pre">_healpix_29</span></code>, <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>, the shape coordinates,
+<code class="docutils literal notranslate"><span class="pre">Z_SPEC</span></code>, <code class="docutils literal notranslate"><span class="pre">Z_SPEC_ERR</span></code>, <code class="docutils literal notranslate"><span class="pre">Z_SPEC_CONFIDENCE</span></code> (<code class="docutils literal notranslate"><span class="pre">wspec</span></code>),
+<code class="docutils literal notranslate"><span class="pre">Z_SPEC_SURVEY</span></code> (<code class="docutils literal notranslate"><span class="pre">ref</span></code>), and the spectrum’s position <code class="docutils literal notranslate"><span class="pre">Z_SPEC_RA</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Z_SPEC_DEC</span></code>, which identifies it: a spectrum matched to several objects is
+on each of them. It is the data of the collection’s <code class="docutils literal notranslate"><span class="pre">specz</span></code> extension, joined
+to the shapes on <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>; pixels without a spectrum have no file.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="sp_validation.assembly.specz_merge.MATCH_COLUMNS">
 <span class="sig-name descname"><span class="pre">MATCH_COLUMNS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">['Pair_0_spec',</span> <span class="pre">'ALPHA_J2000',</span> <span class="pre">'DELTA_J2000',</span> <span class="pre">'N_0',</span> <span class="pre">'N_1',</span> <span class="pre">'ALPHA_J2000_spec',</span> <span class="pre">'DELTA_J2000_spec',</span> <span class="pre">'z_spec_spec',</span> <span class="pre">'z_spec_err_spec']</span></span><a class="headerlink" href="#sp_validation.assembly.specz_merge.MATCH_COLUMNS" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge.MATCH_COLUMNS'">¶</a></dt>
@@ -254,22 +256,25 @@ confidence (null where it does not list it). Rows are sorted by object
 right ascension, for <code class="docutils literal notranslate"><span class="pre">match_pixel</span></code>.</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.assembly.specz_merge._to_float">
+<span class="sig-name descname"><span class="pre">_to_float</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">series</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#_to_float"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge._to_float" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge._to_float'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.specz_merge.match_pixel">
 <span class="sig-name descname"><span class="pre">match_pixel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">photo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">spectra</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#match_pixel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge.match_pixel" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge.match_pixel'">¶</a></dt>
 <dd><p>Return (photo rows, spectrum rows) of the spectra whose object is in <code class="docutils literal notranslate"><span class="pre">photo</span></code>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">photo</span></code> holds one PhotoPipe pixel file’s <code class="docutils literal notranslate"><span class="pre">PHOTOPIPE_SEQNR</span></code>,
-<code class="docutils literal notranslate"><span class="pre">ALPHA_J2000</span></code> and <code class="docutils literal notranslate"><span class="pre">DELTA_J2000</span></code>; <code class="docutils literal notranslate"><span class="pre">spectra</span></code> is <code class="docutils literal notranslate"><span class="pre">read_spectra</span></code>’s
-table. An object matches when its DR6 number and position are those of the
-spectrum’s row exactly.</p>
+<p><code class="docutils literal notranslate"><span class="pre">photo</span></code> holds one PhotoPipe pixel’s <code class="docutils literal notranslate"><span class="pre">PHOTOPIPE_SEQNR</span></code>, <code class="docutils literal notranslate"><span class="pre">ALPHA_J2000</span></code>
+and <code class="docutils literal notranslate"><span class="pre">DELTA_J2000</span></code> (pyarrow Table or pandas DataFrame); <code class="docutils literal notranslate"><span class="pre">spectra</span></code> is
+<code class="docutils literal notranslate"><span class="pre">read_spectra</span></code>’s table. An object matches when its DR6 number and
+position are those of the spectrum’s row exactly.</p>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.specz_merge.merge_pixel">
-<span class="sig-name descname"><span class="pre">merge_pixel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">photo_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#merge_pixel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge.merge_pixel" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge.merge_pixel'">¶</a></dt>
-<dd><p>Write one pixel’s spec-z rows; return its pixel, their count and spectrum rows.</p>
-</dd></dl>
+<dt class="sig sig-object py" id="sp_validation.assembly.specz_merge._specz_meta">
+<span class="sig-name descname"><span class="pre">_specz_meta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">photo_meta</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#_specz_meta"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge._specz_meta" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge._specz_meta'">¶</a></dt>
+<dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.specz_merge._merge_worker">
-<span class="sig-name descname"><span class="pre">_merge_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">arguments</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#_merge_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge._merge_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge._merge_worker'">¶</a></dt>
+<dt class="sig sig-object py" id="sp_validation.assembly.specz_merge._merge_partition">
+<span class="sig-name descname"><span class="pre">_merge_partition</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">spectra</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/specz_merge.html#_merge_partition"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.specz_merge._merge_partition" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.specz_merge._merge_partition'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.specz_merge.merge">
@@ -288,8 +293,8 @@ spectrum’s row exactly.</p>
       </a>
 </div>
 <div class="ml-auto">
-<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.cosmo_val.html">
-        sp_validation.cosmo_val
+<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.assembly.stars.html">
+        sp_validation.assembly.stars
         <svg class="ml-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
 <polyline points="9 18 15 12 9 6"></polyline>
 </svg>
@@ -301,9 +306,10 @@ spectrum’s row exactly.</p>
 <li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge.MATCH_COLUMNS'" class="reference internal" href="#sp_validation.assembly.specz_merge.MATCH_COLUMNS"><code class="docutils literal notranslate"><span class="pre">MATCH_COLUMNS</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge._read_compilation_file'" class="reference internal" href="#sp_validation.assembly.specz_merge._read_compilation_file"><code class="docutils literal notranslate"><span class="pre">_read_compilation_file()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge.read_spectra'" class="reference internal" href="#sp_validation.assembly.specz_merge.read_spectra"><code class="docutils literal notranslate"><span class="pre">read_spectra()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge._to_float'" class="reference internal" href="#sp_validation.assembly.specz_merge._to_float"><code class="docutils literal notranslate"><span class="pre">_to_float()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge.match_pixel'" class="reference internal" href="#sp_validation.assembly.specz_merge.match_pixel"><code class="docutils literal notranslate"><span class="pre">match_pixel()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge.merge_pixel'" class="reference internal" href="#sp_validation.assembly.specz_merge.merge_pixel"><code class="docutils literal notranslate"><span class="pre">merge_pixel()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge._merge_worker'" class="reference internal" href="#sp_validation.assembly.specz_merge._merge_worker"><code class="docutils literal notranslate"><span class="pre">_merge_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge._specz_meta'" class="reference internal" href="#sp_validation.assembly.specz_merge._specz_meta"><code class="docutils literal notranslate"><span class="pre">_specz_meta()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge._merge_partition'" class="reference internal" href="#sp_validation.assembly.specz_merge._merge_partition"><code class="docutils literal notranslate"><span class="pre">_merge_partition()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.specz_merge.merge'" class="reference internal" href="#sp_validation.assembly.specz_merge.merge"><code class="docutils literal notranslate"><span class="pre">merge()</span></code></a></li>
 </ul>
 </div>

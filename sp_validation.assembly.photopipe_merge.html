@@ -94,6 +94,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
 <li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.assembly.photopipe_merge</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -164,6 +165,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
@@ -213,9 +215,9 @@
 <p>The inputs are the collection’s shapes, <code class="docutils literal notranslate"><span class="pre">COLLECTION/shapes</span></code>
 (<code class="docutils literal notranslate"><span class="pre">sp_validation.assembly.object_id</span></code>), and the column extract written by
 <code class="docutils literal notranslate"><span class="pre">scripts/assembly/extract_photopipe.py</span></code>. The output,
-<code class="docutils literal notranslate"><span class="pre">COLLECTION/photopipe/photopipe</span></code>, is a HATS catalogue with one row for each
-shape row, holding <code class="docutils literal notranslate"><span class="pre">_healpix_29</span></code>, <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>, the shape coordinates and
-every PhotoPipe column, with its provenance beside it in
+<code class="docutils literal notranslate"><span class="pre">COLLECTION/photopipe/photopipe</span></code>, is a HATS catalogue written by LSDB with
+one row for each shape row, holding <code class="docutils literal notranslate"><span class="pre">_healpix_29</span></code>, <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>, the shape
+coordinates and every PhotoPipe column, with its provenance beside it in
 <code class="docutils literal notranslate"><span class="pre">COLLECTION/photopipe</span></code>. It is the data of the collection’s <code class="docutils literal notranslate"><span class="pre">photopipe</span></code>
 extension, joined to the shapes on <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code>; a PhotoPipe rerun replaces
 it and leaves the shapes alone. Each pixel file holds the rows of the shape
@@ -241,12 +243,6 @@ counts of pairs beyond <code class="docutils literal notranslate"><span class="p
 </dd>
 </dl>
 </dd></dl>
-<dl class="py data">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION">
-<span class="sig-name descname"><span class="pre">DICTIONARY_FRACTION</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.01</span></span><a class="headerlink" href="#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION'">¶</a></dt>
-<dd><p>A float column with at most this fraction of distinct values is stored as a
-dictionary (magnitude sentinels, gridded redshifts), any other as split bytes.</p>
-</dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge.tile_name">
 <span class="sig-name descname"><span class="pre">tile_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tile_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#tile_name"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge.tile_name" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge.tile_name'">¶</a></dt>
@@ -266,32 +262,26 @@ dictionary (magnitude sentinels, gridded redshifts), any other as split bytes.</
 <span class="sig-name descname"><span class="pre">_separation_arcsec</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">other_ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">other_dec</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_separation_arcsec"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._separation_arcsec" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._separation_arcsec'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._encodings">
-<span class="sig-name descname"><span class="pre">_encodings</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">table</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_encodings"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._encodings" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._encodings'">¶</a></dt>
-<dd><p>Return the <code class="docutils literal notranslate"><span class="pre">pq.write_table</span></code> encodings of a pixel table: delta for the
-integer keys, split bytes for float columns with many distinct values, a
-dictionary for everything else.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge.merge_pixel">
-<span class="sig-name descname"><span class="pre">merge_pixel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shape_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#merge_pixel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge.merge_pixel" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge.merge_pixel'">¶</a></dt>
-<dd><p>Write the matched table of one pixel and return per-tile match counts.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._write_hats_metadata">
-<span class="sig-name descname"><span class="pre">_write_hats_metadata</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shapes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogue</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nrows</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_write_hats_metadata"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._write_hats_metadata" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._write_hats_metadata'">¶</a></dt>
+<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._target_name">
+<span class="sig-name descname"><span class="pre">_target_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape_names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_target_name"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._target_name" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._target_name'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._commit">
-<span class="sig-name descname"><span class="pre">_commit</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_commit"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._commit" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._commit'">¶</a></dt>
+<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._output_meta">
+<span class="sig-name descname"><span class="pre">_output_meta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shape_meta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape_names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_output_meta"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._output_meta" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._output_meta'">¶</a></dt>
 <dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge.merge_frame">
+<span class="sig-name descname"><span class="pre">merge_frame</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">frame</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape_names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#merge_frame"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge.merge_frame" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge.merge_frame'">¶</a></dt>
+<dd><p>Return one pixel’s PhotoPipe-joined DataFrame, preserving row order.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._tile_counts">
+<span class="sig-name descname"><span class="pre">_tile_counts</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shapes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogue</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_tile_counts"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._tile_counts" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._tile_counts'">¶</a></dt>
+<dd><p>Aggregate per-tile match counts from the written PhotoPipe catalogue.</p>
+</dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._write_provenance">
-<span class="sig-name descname"><span class="pre">_write_provenance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shapes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extract</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">counts</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_write_provenance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._write_provenance" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._write_provenance'">¶</a></dt>
-<dd></dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge._merge_worker">
-<span class="sig-name descname"><span class="pre">_merge_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">arguments</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_merge_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._merge_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._merge_worker'">¶</a></dt>
+<span class="sig-name descname"><span class="pre">_write_provenance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shapes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogue</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extract</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">index</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/assembly/photopipe_merge.html#_write_provenance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.assembly.photopipe_merge._write_provenance" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.assembly.photopipe_merge._write_provenance'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.assembly.photopipe_merge.merge">
@@ -320,17 +310,15 @@ dictionary for everything else.</p>
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.KEYS'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.KEYS"><code class="docutils literal notranslate"><span class="pre">KEYS</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.DICTIONARY_FRACTION"><code class="docutils literal notranslate"><span class="pre">DICTIONARY_FRACTION</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.tile_name'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.tile_name"><code class="docutils literal notranslate"><span class="pre">tile_name()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.load_extract'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.load_extract"><code class="docutils literal notranslate"><span class="pre">load_extract()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._photopipe_schema'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._photopipe_schema"><code class="docutils literal notranslate"><span class="pre">_photopipe_schema()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._separation_arcsec'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._separation_arcsec"><code class="docutils literal notranslate"><span class="pre">_separation_arcsec()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._encodings'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._encodings"><code class="docutils literal notranslate"><span class="pre">_encodings()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.merge_pixel'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.merge_pixel"><code class="docutils literal notranslate"><span class="pre">merge_pixel()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._write_hats_metadata'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._write_hats_metadata"><code class="docutils literal notranslate"><span class="pre">_write_hats_metadata()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._commit'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._commit"><code class="docutils literal notranslate"><span class="pre">_commit()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._target_name'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._target_name"><code class="docutils literal notranslate"><span class="pre">_target_name()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._output_meta'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._output_meta"><code class="docutils literal notranslate"><span class="pre">_output_meta()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.merge_frame'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.merge_frame"><code class="docutils literal notranslate"><span class="pre">merge_frame()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._tile_counts'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._tile_counts"><code class="docutils literal notranslate"><span class="pre">_tile_counts()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._write_provenance'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._write_provenance"><code class="docutils literal notranslate"><span class="pre">_write_provenance()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge._merge_worker'" class="reference internal" href="#sp_validation.assembly.photopipe_merge._merge_worker"><code class="docutils literal notranslate"><span class="pre">_merge_worker()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.assembly.photopipe_merge.merge'" class="reference internal" href="#sp_validation.assembly.photopipe_merge.merge"><code class="docutils literal notranslate"><span class="pre">merge()</span></code></a></li>
 </ul>
 </div>

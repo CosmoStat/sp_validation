@@ -1,0 +1,7 @@
+sp\_validation.hats
+-------------------
+
+.. automodule:: sp_validation.hats
+   :members:
+   :show-inheritance:
+   :undoc-members:
