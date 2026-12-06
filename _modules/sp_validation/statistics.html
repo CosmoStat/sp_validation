@@ -591,77 +591,82 @@
 </span><span id="line-302"><span class="sd">        Returns</span>
 </span><span id="line-303"><span class="sd">        -------</span>
 </span><span id="line-304"><span class="sd">        tuple</span>
-</span><span id="line-305"><span class="sd">            ``(p, interval)``: the fraction of mocks whose minimum PTE is at</span>
-</span><span id="line-306"><span class="sd">            most the data's, and its Wilson interval at ``level``.</span>
-</span><span id="line-307"><span class="sd">        """</span>
-</span><span id="line-308">        <span class="n">data_min</span> <span class="o">=</span> <span class="n">_min_pte</span><span class="p">(</span><span class="n">data_ptes</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">two_sided</span><span class="p">)</span>
-</span><span id="line-309">        <span class="n">count</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mock_min_pte</span> <span class="o">&lt;=</span> <span class="n">data_min</span><span class="p">))</span>
-</span><span id="line-310">        <span class="k">return</span> <span class="n">count</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mocks</span><span class="p">,</span> <span class="n">wilson_interval</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mocks</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">level</span><span class="p">)</span></div>
+</span><span id="line-305"><span class="sd">            ``(p, interval)``: the finite-sample empirical p-value</span>
+</span><span id="line-306"><span class="sd">            ``(count + 1) / (n_mocks + 1)`` where ``count`` is the number of</span>
+</span><span id="line-307"><span class="sd">            mocks whose minimum PTE is at most the data's, and its Wilson</span>
+</span><span id="line-308"><span class="sd">            interval at ``level``.</span>
+</span><span id="line-309"><span class="sd">        """</span>
+</span><span id="line-310">        <span class="n">data_min</span> <span class="o">=</span> <span class="n">_min_pte</span><span class="p">(</span><span class="n">data_ptes</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">two_sided</span><span class="p">)</span>
+</span><span id="line-311">        <span class="n">count</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mock_min_pte</span> <span class="o">&lt;=</span> <span class="n">data_min</span><span class="p">))</span>
+</span><span id="line-312">        <span class="k">return</span> <span class="p">(</span>
+</span><span id="line-313">            <span class="p">(</span><span class="n">count</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_mocks</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+</span><span id="line-314">            <span class="n">wilson_interval</span><span class="p">(</span><span class="n">count</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mocks</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">level</span><span class="p">),</span>
+</span><span id="line-315">        <span class="p">)</span></div>
 </div>
 
-</span><span id="line-311">
-</span><span id="line-312">
+</span><span id="line-316">
+</span><span id="line-317">
 <div class="viewcode-block" id="calibrate_min_pte">
 <a class="viewcode-back" href="../../sp_validation.statistics.html#sp_validation.statistics.calibrate_min_pte">[docs]</a>
-</span><span id="line-313"><span class="k">def</span><span class="w"> </span><span class="nf">calibrate_min_pte</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span> <span class="n">two_sided</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="mf">0.68</span><span class="p">):</span>
-</span><span id="line-314"><span class="w">    </span><span class="sd">"""Calibrate a global threshold on the minimum PTE across statistics.</span>
-</span><span id="line-315">
-</span><span id="line-316"><span class="sd">    Testing many correlated statistics at a fixed per-test level inflates the</span>
-</span><span id="line-317"><span class="sd">    false-positive rate by an unknown amount. Taking the minimum PTE across</span>
-</span><span id="line-318"><span class="sd">    statistics for each noise-only mock and reading off its ``alpha``-quantile</span>
-</span><span id="line-319"><span class="sd">    gives a threshold with exactly that global rate, whatever the correlations</span>
-</span><span id="line-320"><span class="sd">    between statistics and whatever miscalibration of the individual PTEs.</span>
-</span><span id="line-321">
-</span><span id="line-322"><span class="sd">    Parameters</span>
-</span><span id="line-323"><span class="sd">    ----------</span>
-</span><span id="line-324"><span class="sd">    mock_ptes : array_like</span>
-</span><span id="line-325"><span class="sd">        PTEs of noise-only realisations, shape ``(n_mocks, n_stats)``; the</span>
-</span><span id="line-326"><span class="sd">        columns can be any statistics, redshift-bin pairs or scale cuts.</span>
-</span><span id="line-327"><span class="sd">    alpha : float, optional</span>
-</span><span id="line-328"><span class="sd">        Global false-positive rate; default is ``0.05``.</span>
-</span><span id="line-329"><span class="sd">    two_sided : bool, optional</span>
-</span><span id="line-330"><span class="sd">        If ``True``, test each PTE ``p`` as ``2 min(p, 1 - p)`` so that</span>
-</span><span id="line-331"><span class="sd">        anomalously small statistics also fail; default is ``False``.</span>
-</span><span id="line-332"><span class="sd">    level : float, optional</span>
-</span><span id="line-333"><span class="sd">        Confidence level of the reported intervals; default is ``0.68``.</span>
-</span><span id="line-334">
-</span><span id="line-335"><span class="sd">    Returns</span>
-</span><span id="line-336"><span class="sd">    -------</span>
-</span><span id="line-337"><span class="sd">    MinPTECalibration</span>
-</span><span id="line-338"><span class="sd">        The threshold, its interval, the effective number of independent</span>
-</span><span id="line-339"><span class="sd">        tests, and :meth:`MinPTECalibration.global_pte` for the data.</span>
-</span><span id="line-340">
-</span><span id="line-341"><span class="sd">    Notes</span>
-</span><span id="line-342"><span class="sd">    -----</span>
-</span><span id="line-343"><span class="sd">    The interval on the threshold uses order statistics: the number of mocks</span>
-</span><span id="line-344"><span class="sd">    below the true ``alpha``-quantile is ``Binomial(n_mocks, alpha)``, and the</span>
-</span><span id="line-345"><span class="sd">    ``(1 -/+ level) / 2`` quantiles of that count index the mocks bracketing it.</span>
-</span><span id="line-346"><span class="sd">    """</span>
-</span><span id="line-347">    <span class="n">mock_ptes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-348">    <span class="k">if</span> <span class="n">mock_ptes</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
-</span><span id="line-349">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"mock_ptes must have shape (n_mocks, n_stats)"</span><span class="p">)</span>
-</span><span id="line-350">    <span class="k">if</span> <span class="ow">not</span> <span class="mf">0.0</span> <span class="o">&lt;</span> <span class="n">alpha</span> <span class="o">&lt;</span> <span class="mf">1.0</span><span class="p">:</span>
-</span><span id="line-351">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"alpha must lie in (0, 1)"</span><span class="p">)</span>
-</span><span id="line-352">
-</span><span id="line-353">    <span class="n">minima</span> <span class="o">=</span> <span class="n">_min_pte</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">two_sided</span><span class="p">)</span>
-</span><span id="line-354">    <span class="n">n</span> <span class="o">=</span> <span class="n">minima</span><span class="o">.</span><span class="n">size</span>
-</span><span id="line-355">    <span class="n">ordered</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">minima</span><span class="p">)</span>
-</span><span id="line-356">    <span class="n">tail</span> <span class="o">=</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">level</span><span class="p">)</span> <span class="o">/</span> <span class="mf">2.0</span>
-</span><span id="line-357">    <span class="n">lower</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">binom</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="n">tail</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">alpha</span><span class="p">),</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span>
-</span><span id="line-358">    <span class="n">upper</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">binom</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">tail</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">alpha</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span>
-</span><span id="line-359">    <span class="n">threshold</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">minima</span><span class="p">,</span> <span class="n">alpha</span><span class="p">))</span>
-</span><span id="line-360">    <span class="n">interval</span> <span class="o">=</span> <span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">ordered</span><span class="p">[</span><span class="n">lower</span><span class="p">]),</span> <span class="nb">float</span><span class="p">(</span><span class="n">ordered</span><span class="p">[</span><span class="n">upper</span><span class="p">]))</span>
-</span><span id="line-361">    <span class="n">k_eff</span> <span class="o">=</span> <span class="n">effective_number_of_tests</span><span class="p">([</span><span class="n">threshold</span><span class="p">,</span> <span class="o">*</span><span class="n">interval</span><span class="p">],</span> <span class="n">alpha</span><span class="p">)</span>
-</span><span id="line-362">    <span class="k">return</span> <span class="n">MinPTECalibration</span><span class="p">(</span>
-</span><span id="line-363">        <span class="n">alpha</span><span class="o">=</span><span class="n">alpha</span><span class="p">,</span>
-</span><span id="line-364">        <span class="n">two_sided</span><span class="o">=</span><span class="n">two_sided</span><span class="p">,</span>
-</span><span id="line-365">        <span class="n">mock_min_pte</span><span class="o">=</span><span class="n">minima</span><span class="p">,</span>
-</span><span id="line-366">        <span class="n">threshold</span><span class="o">=</span><span class="n">threshold</span><span class="p">,</span>
-</span><span id="line-367">        <span class="n">threshold_interval</span><span class="o">=</span><span class="n">interval</span><span class="p">,</span>
-</span><span id="line-368">        <span class="n">k_eff</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
-</span><span id="line-369">        <span class="n">k_eff_interval</span><span class="o">=</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">2</span><span class="p">]),</span> <span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">1</span><span class="p">])),</span>
-</span><span id="line-370">        <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">,</span>
-</span><span id="line-371">    <span class="p">)</span></div>
+</span><span id="line-318"><span class="k">def</span><span class="w"> </span><span class="nf">calibrate_min_pte</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.05</span><span class="p">,</span> <span class="n">two_sided</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="mf">0.68</span><span class="p">):</span>
+</span><span id="line-319"><span class="w">    </span><span class="sd">"""Calibrate a global threshold on the minimum PTE across statistics.</span>
+</span><span id="line-320">
+</span><span id="line-321"><span class="sd">    Testing many correlated statistics at a fixed per-test level inflates the</span>
+</span><span id="line-322"><span class="sd">    false-positive rate by an unknown amount. Taking the minimum PTE across</span>
+</span><span id="line-323"><span class="sd">    statistics for each noise-only mock and reading off its ``alpha``-quantile</span>
+</span><span id="line-324"><span class="sd">    gives a threshold with exactly that global rate, whatever the correlations</span>
+</span><span id="line-325"><span class="sd">    between statistics and whatever miscalibration of the individual PTEs.</span>
+</span><span id="line-326">
+</span><span id="line-327"><span class="sd">    Parameters</span>
+</span><span id="line-328"><span class="sd">    ----------</span>
+</span><span id="line-329"><span class="sd">    mock_ptes : array_like</span>
+</span><span id="line-330"><span class="sd">        PTEs of noise-only realisations, shape ``(n_mocks, n_stats)``; the</span>
+</span><span id="line-331"><span class="sd">        columns can be any statistics, redshift-bin pairs or scale cuts.</span>
+</span><span id="line-332"><span class="sd">    alpha : float, optional</span>
+</span><span id="line-333"><span class="sd">        Global false-positive rate; default is ``0.05``.</span>
+</span><span id="line-334"><span class="sd">    two_sided : bool, optional</span>
+</span><span id="line-335"><span class="sd">        If ``True``, test each PTE ``p`` as ``2 min(p, 1 - p)`` so that</span>
+</span><span id="line-336"><span class="sd">        anomalously small statistics also fail; default is ``False``.</span>
+</span><span id="line-337"><span class="sd">    level : float, optional</span>
+</span><span id="line-338"><span class="sd">        Confidence level of the reported intervals; default is ``0.68``.</span>
+</span><span id="line-339">
+</span><span id="line-340"><span class="sd">    Returns</span>
+</span><span id="line-341"><span class="sd">    -------</span>
+</span><span id="line-342"><span class="sd">    MinPTECalibration</span>
+</span><span id="line-343"><span class="sd">        The threshold, its interval, the effective number of independent</span>
+</span><span id="line-344"><span class="sd">        tests, and :meth:`MinPTECalibration.global_pte` for the data.</span>
+</span><span id="line-345">
+</span><span id="line-346"><span class="sd">    Notes</span>
+</span><span id="line-347"><span class="sd">    -----</span>
+</span><span id="line-348"><span class="sd">    The interval on the threshold uses order statistics: the number of mocks</span>
+</span><span id="line-349"><span class="sd">    below the true ``alpha``-quantile is ``Binomial(n_mocks, alpha)``, and the</span>
+</span><span id="line-350"><span class="sd">    ``(1 -/+ level) / 2`` quantiles of that count index the mocks bracketing it.</span>
+</span><span id="line-351"><span class="sd">    """</span>
+</span><span id="line-352">    <span class="n">mock_ptes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-353">    <span class="k">if</span> <span class="n">mock_ptes</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+</span><span id="line-354">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"mock_ptes must have shape (n_mocks, n_stats)"</span><span class="p">)</span>
+</span><span id="line-355">    <span class="k">if</span> <span class="ow">not</span> <span class="mf">0.0</span> <span class="o">&lt;</span> <span class="n">alpha</span> <span class="o">&lt;</span> <span class="mf">1.0</span><span class="p">:</span>
+</span><span id="line-356">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"alpha must lie in (0, 1)"</span><span class="p">)</span>
+</span><span id="line-357">
+</span><span id="line-358">    <span class="n">minima</span> <span class="o">=</span> <span class="n">_min_pte</span><span class="p">(</span><span class="n">mock_ptes</span><span class="p">,</span> <span class="n">two_sided</span><span class="p">)</span>
+</span><span id="line-359">    <span class="n">n</span> <span class="o">=</span> <span class="n">minima</span><span class="o">.</span><span class="n">size</span>
+</span><span id="line-360">    <span class="n">ordered</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">minima</span><span class="p">)</span>
+</span><span id="line-361">    <span class="n">tail</span> <span class="o">=</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">level</span><span class="p">)</span> <span class="o">/</span> <span class="mf">2.0</span>
+</span><span id="line-362">    <span class="n">lower</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">binom</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="n">tail</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">alpha</span><span class="p">),</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span>
+</span><span id="line-363">    <span class="n">upper</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">stats</span><span class="o">.</span><span class="n">binom</span><span class="o">.</span><span class="n">ppf</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">tail</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">alpha</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span>
+</span><span id="line-364">    <span class="n">threshold</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">minima</span><span class="p">,</span> <span class="n">alpha</span><span class="p">))</span>
+</span><span id="line-365">    <span class="n">interval</span> <span class="o">=</span> <span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">ordered</span><span class="p">[</span><span class="n">lower</span><span class="p">]),</span> <span class="nb">float</span><span class="p">(</span><span class="n">ordered</span><span class="p">[</span><span class="n">upper</span><span class="p">]))</span>
+</span><span id="line-366">    <span class="n">k_eff</span> <span class="o">=</span> <span class="n">effective_number_of_tests</span><span class="p">([</span><span class="n">threshold</span><span class="p">,</span> <span class="o">*</span><span class="n">interval</span><span class="p">],</span> <span class="n">alpha</span><span class="p">)</span>
+</span><span id="line-367">    <span class="k">return</span> <span class="n">MinPTECalibration</span><span class="p">(</span>
+</span><span id="line-368">        <span class="n">alpha</span><span class="o">=</span><span class="n">alpha</span><span class="p">,</span>
+</span><span id="line-369">        <span class="n">two_sided</span><span class="o">=</span><span class="n">two_sided</span><span class="p">,</span>
+</span><span id="line-370">        <span class="n">mock_min_pte</span><span class="o">=</span><span class="n">minima</span><span class="p">,</span>
+</span><span id="line-371">        <span class="n">threshold</span><span class="o">=</span><span class="n">threshold</span><span class="p">,</span>
+</span><span id="line-372">        <span class="n">threshold_interval</span><span class="o">=</span><span class="n">interval</span><span class="p">,</span>
+</span><span id="line-373">        <span class="n">k_eff</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+</span><span id="line-374">        <span class="n">k_eff_interval</span><span class="o">=</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">2</span><span class="p">]),</span> <span class="nb">float</span><span class="p">(</span><span class="n">k_eff</span><span class="p">[</span><span class="mi">1</span><span class="p">])),</span>
+</span><span id="line-375">        <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">,</span>
+</span><span id="line-376">    <span class="p">)</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">

@@ -469,8 +469,10 @@ PTE falls below it fails the global null test at level <code class="docutils lit
 <dd class="field-odd"><p><strong>data_ptes</strong> (<em>array_like</em>) – The data’s PTE for each statistic, ordered as the mock columns.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(p,</span> <span class="pre">interval)</span></code>: the fraction of mocks whose minimum PTE is at
-most the data’s, and its Wilson interval at <code class="docutils literal notranslate"><span class="pre">level</span></code>.</p>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(p,</span> <span class="pre">interval)</span></code>: the finite-sample empirical p-value
+<code class="docutils literal notranslate"><span class="pre">(count</span> <span class="pre">+</span> <span class="pre">1)</span> <span class="pre">/</span> <span class="pre">(n_mocks</span> <span class="pre">+</span> <span class="pre">1)</span></code> where <code class="docutils literal notranslate"><span class="pre">count</span></code> is the number of
+mocks whose minimum PTE is at most the data’s, and its Wilson
+interval at <code class="docutils literal notranslate"><span class="pre">level</span></code>.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)">tuple</a></p>
