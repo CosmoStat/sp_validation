@@ -223,8 +223,8 @@ does not yet match.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><strong>Assemble</strong></p></td>
-<td><p>Joins ShapePipe outputs, star catalogues, structural masks and PhotoPipe photometry into the v2 HATS collection</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code>, <code class="docutils literal notranslate"><span class="pre">sp_validation.assembly</span></code>, <code class="docutils literal notranslate"><span class="pre">config/assembly/</span></code>, <code class="docutils literal notranslate"><span class="pre">workflow/rules/assemble.smk</span></code>; <code class="docutils literal notranslate"><span class="pre">catalog_builders.ApplyHspMasks</span></code></p></td>
+<td><p>Joins ShapePipe outputs, star catalogues, and PhotoPipe photometry into the v2 HATS collection</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code>, <code class="docutils literal notranslate"><span class="pre">sp_validation.assembly</span></code>, <code class="docutils literal notranslate"><span class="pre">config/assembly/</span></code>, <code class="docutils literal notranslate"><span class="pre">workflow/rules/assemble.smk</span></code></p></td>
 <td><p>v2 HATS collection (shapes, PhotoPipe and spec-z extensions and <code class="docutils literal notranslate"><span class="pre">OBJECT_ID</span></code> index), star catalogue</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>Calibrate</strong></p></td>
@@ -285,19 +285,9 @@ wherever its roots resolve. A root’s directories share one relative layout.</p
 <section id="where-the-code-does-not-match-yet">
 <h2>Where the code does not match yet<a class="headerlink" href="#where-the-code-does-not-match-yet" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#where-the-code-does-not-match-yet'">¶</a></h2>
 <ul class="simple">
-<li><p><strong>ShapePipe v1 keeps its own photometry join.</strong> <code class="docutils literal notranslate"><span class="pre">fill_photoz_bands.py</span></code>
-joins v1 by row order against the <code class="docutils literal notranslate"><span class="pre">_SP_ugriz</span></code> PhotoPipe files, which ran on
-v1 detections. v2’s join (<code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code>) is exact on Stephen’s IDs.</p></li>
-<li><p><strong>Top-level <code class="docutils literal notranslate"><span class="pre">scripts/</span></code> mixes stages.</strong> Assembly (<code class="docutils literal notranslate"><span class="pre">combine_hp_masks.py</span></code>,
-<code class="docutils literal notranslate"><span class="pre">apply_hsp_masks.py</span></code>, <code class="docutils literal notranslate"><span class="pre">fill_photoz_bands.py</span></code>),
-calibration (<code class="docutils literal notranslate"><span class="pre">apply_alpha*.py</span></code>, <code class="docutils literal notranslate"><span class="pre">get_nz_txt_files_from_fits.py</span></code>) and one-off
-diagnostics sit side by side. Moving them into <code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code> and <code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span></code> is
-mechanical; only the v2 collection lives in <code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code> so far.</p></li>
-<li><p><strong>The v2 collection, the v2 calibrated sample (<code class="docutils literal notranslate"><span class="pre">workflow/rules/calibrate.smk</span></code>),
-image simulations (<code class="docutils literal notranslate"><span class="pre">workflow/rules/image_sims.smk</span></code>), validate and infer are
-workflow rules.</strong></p></li>
-<li><p><strong>Most catalogue entries carry candide paths.</strong> Only <code class="docutils literal notranslate"><span class="pre">SP_v2.0</span></code> is written
-with roots; the others move as their data land on a reachable machine.</p></li>
+<li><p><strong>ShapePipe v1 lives on the <code class="docutils literal notranslate"><span class="pre">v1-final</span></code> tag.</strong> All v2 stages (collection,
+calibrated sample, image simulations, validate and infer) are workflow rules,
+and all catalogue entries name data roots in <code class="docutils literal notranslate"><span class="pre">config/data_roots.yaml</span></code>.</p></li>
 </ul>
 </section>
 </section>

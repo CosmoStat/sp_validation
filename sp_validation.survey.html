@@ -270,22 +270,6 @@ of the actual observed area.</p>
 </dl>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.survey.write_tile_id_gal_counts">
-<span class="sig-name descname"><span class="pre">write_tile_id_gal_counts</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">detection_IDs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">galaxy_IDs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape_IDs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fname</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/survey.html#write_tile_id_gal_counts"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.survey.write_tile_id_gal_counts" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.survey.write_tile_id_gal_counts'">¶</a></dt>
-<dd><p>Write Tile ID Galaxy Counts.</p>
-<p>Write number of galaxies per tile ID to file.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>detection_IDs</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – input tile ID for each detected object</p></li>
-<li><p><strong>galaxy_IDs</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – input tile ID for each selected galaxy</p></li>
-<li><p><strong>shape_IDs</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – input tile ID for each galaxy with measured shape</p></li>
-<li><p><strong>fname</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – output file name</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.survey.area_from_coords">
 <span class="sig-name descname"><span class="pre">area_from_coords</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/survey.html#area_from_coords"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.survey.area_from_coords" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.survey.area_from_coords'">¶</a></dt>
 <dd><p>Survey area from galaxy coordinates via HEALPix pixel counting.</p>
@@ -399,7 +383,6 @@ weighted by <code class="docutils literal notranslate"><span class="pre">w²</sp
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.survey.get_area'" class="reference internal" href="#sp_validation.survey.get_area"><code class="docutils literal notranslate"><span class="pre">get_area()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.missing_tiles'" class="reference internal" href="#sp_validation.survey.missing_tiles"><code class="docutils literal notranslate"><span class="pre">missing_tiles()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.survey.write_tile_id_gal_counts'" class="reference internal" href="#sp_validation.survey.write_tile_id_gal_counts"><code class="docutils literal notranslate"><span class="pre">write_tile_id_gal_counts()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.area_from_coords'" class="reference internal" href="#sp_validation.survey.area_from_coords"><code class="docutils literal notranslate"><span class="pre">area_from_coords()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.n_eff_density'" class="reference internal" href="#sp_validation.survey.n_eff_density"><code class="docutils literal notranslate"><span class="pre">n_eff_density()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.ellipticity_dispersion'" class="reference internal" href="#sp_validation.survey.ellipticity_dispersion"><code class="docutils literal notranslate"><span class="pre">ellipticity_dispersion()</span></code></a></li>
