@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -325,7 +325,44 @@ the whole sample lacks on part of the sky; otherwise the entry’s mask.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias">
 <span class="sig-name descname"><span class="pre">calculate_additive_bias</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/catalog_characterization.html#CatalogCharacterizationMixin.calculate_additive_bias"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias'">¶</a></dt>
-<dd></dd></dl>
+<dd><p>The weighted mean <code class="docutils literal notranslate"><span class="pre">(c1,</span> <span class="pre">c2)</span></code> of each version’s <code class="docutils literal notranslate"><span class="pre">e1_col</span></code>,
+<code class="docutils literal notranslate"><span class="pre">e2_col</span></code> (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.additive_bias" title="sp_validation.response.additive_bias"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.additive_bias()</span></code></a>).</p>
+</dd></dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors">
+<span class="sig-name descname"><span class="pre">calculate_additive_bias_errors</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/catalog_characterization.html#CatalogCharacterizationMixin.calculate_additive_bias_errors"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors'">¶</a></dt>
+<dd><p>Shape-noise and jackknife errors of the additive bias.</p>
+<p>The jackknife deletes one patch at a time; patches are the seeded
+k-means patches of the 2PCF (<code class="docutils literal notranslate"><span class="pre">_patch_centers</span></code>), so it includes
+spatially correlated contributions such as cosmic shear and PSF
+residuals (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.additive_bias" title="sp_validation.response.additive_bias"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.additive_bias()</span></code></a>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>npatch</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Number of jackknife patches; default <code class="docutils literal notranslate"><span class="pre">self.npatch</span></code>. With
+<code class="docutils literal notranslate"><span class="pre">npatch</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code> only the shape-noise errors are computed.</p>
+</dd>
+</dl>
+</dd></dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias">
+<span class="sig-name descname"><span class="pre">print_additive_bias</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out_base</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'c_non_tomographic'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">labels</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/catalog_characterization.html#CatalogCharacterizationMixin.print_additive_bias"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias'">¶</a></dt>
+<dd><p>Write the additive bias with its errors to text and LaTeX tables.</p>
+<p>The text table <code class="docutils literal notranslate"><span class="pre">&lt;out_base&gt;.txt</span></code> lists c with shape-noise (sn) and
+jackknife (jk) errors; the LaTeX table <code class="docutils literal notranslate"><span class="pre">&lt;out_base&gt;.tex</span></code> lists c in
+units of 1e-4 with jackknife errors (shape-noise errors without
+jackknife). LaTeX rows are labelled by <code class="docutils literal notranslate"><span class="pre">labels</span></code>, else the config’s
+<code class="docutils literal notranslate"><span class="pre">label</span></code>, else the version name.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>npatch</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Number of jackknife patches; see
+<a class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors" title="sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors"><code class="xref py py-meth docutils literal notranslate"><span class="pre">calculate_additive_bias_errors()</span></code></a>.</p></li>
+<li><p><strong>out_base</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Output file name base in the output directory.</p></li>
+<li><p><strong>labels</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – LaTeX row label per version.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
 <dl class="py property">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">c1</span></span><a class="headerlink" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1'">¶</a></dt>
@@ -377,6 +414,8 @@ the whole sample lacks on part of the sky; otherwise the entry’s mask.</p>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_weights'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_weights"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.plot_weights()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_separation'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_separation"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.plot_separation()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.calculate_additive_bias()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.calculate_additive_bias_errors()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.print_additive_bias()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.c1</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c2'" class="reference internal" href="#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c2"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.c2</span></code></a></li>
 </ul>
@@ -389,7 +428,7 @@ the whole sample lacks on part of the sky; otherwise the entry’s mask.</p>
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

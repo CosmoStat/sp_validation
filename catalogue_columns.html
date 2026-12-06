@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -309,12 +309,6 @@ detection and overrides any rule for the same canonical name.</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_MCAL_TYPES_FAIL</span></code></p></td>
 <td><p>Number of metacal types whose fit failed.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_NOSHEAR</span></code></p></td>
-<td><p>Error on g1 of the unsheared fit; inverse-variance weight.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_NOSHEAR</span></code></p></td>
-<td><p>Error on g2 of the unsheared fit; inverse-variance weight.</p></td>
-</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_PSF_ORIG_NOSHEAR</span></code></p></td>
 <td><p>g1 of the original PSF; -10 = no PSF fit.</p></td>
 </tr>
@@ -329,6 +323,12 @@ detection and overrides any rule for the same canonical name.</p>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_NOSHEAR</span></code></p></td>
 <td><p>Ellipticity g2, unsheared image.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_NOSHEAR</span></code></p></td>
+<td><p>Error on g1, unsheared image; inverse-variance weight.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_NOSHEAR</span></code></p></td>
+<td><p>Error on g2, unsheared image; inverse-variance weight.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_T_NOSHEAR</span></code></p></td>
 <td><p>Galaxy size T = 2 sigma^2, unsheared image.</p></td>
@@ -354,6 +354,12 @@ detection and overrides any rule for the same canonical name.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_1P</span></code></p></td>
 <td><p>Ellipticity g2, image sheared by +h along g1.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_1P</span></code></p></td>
+<td><p>Error on g1, image sheared by +h along g1; inverse-variance weight.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_1P</span></code></p></td>
+<td><p>Error on g2, image sheared by +h along g1; inverse-variance weight.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_T_1P</span></code></p></td>
 <td><p>Galaxy size T = 2 sigma^2, image sheared by +h along g1.</p></td>
 </tr>
@@ -377,6 +383,12 @@ detection and overrides any rule for the same canonical name.</p>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_1M</span></code></p></td>
 <td><p>Ellipticity g2, image sheared by -h along g1.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_1M</span></code></p></td>
+<td><p>Error on g1, image sheared by -h along g1; inverse-variance weight.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_1M</span></code></p></td>
+<td><p>Error on g2, image sheared by -h along g1; inverse-variance weight.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_T_1M</span></code></p></td>
 <td><p>Galaxy size T = 2 sigma^2, image sheared by -h along g1.</p></td>
@@ -402,6 +414,12 @@ detection and overrides any rule for the same canonical name.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_2P</span></code></p></td>
 <td><p>Ellipticity g2, image sheared by +h along g2.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_2P</span></code></p></td>
+<td><p>Error on g1, image sheared by +h along g2; inverse-variance weight.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_2P</span></code></p></td>
+<td><p>Error on g2, image sheared by +h along g2; inverse-variance weight.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_T_2P</span></code></p></td>
 <td><p>Galaxy size T = 2 sigma^2, image sheared by +h along g2.</p></td>
 </tr>
@@ -425,6 +443,12 @@ detection and overrides any rule for the same canonical name.</p>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_2M</span></code></p></td>
 <td><p>Ellipticity g2, image sheared by -h along g2.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G1_ERR_2M</span></code></p></td>
+<td><p>Error on g1, image sheared by -h along g2; inverse-variance weight.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_G2_ERR_2M</span></code></p></td>
+<td><p>Error on g2, image sheared by -h along g2; inverse-variance weight.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NGMIX_T_2M</span></code></p></td>
 <td><p>Galaxy size T = 2 sigma^2, image sheared by -h along g2.</p></td>
@@ -469,16 +493,13 @@ detection and overrides any rule for the same canonical name.</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">FLUX_RADIUS</span></code></p></td>
 <td><p>SExtractor half-light radius [pixel].</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">w_iv</span></code></p></td>
-<td><p>Inverse-variance shape weight.</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">e1_PSF</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">e1_PSF</span></code></p></td>
 <td><p>PSF ellipticity e1 at the galaxy position.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">e2_PSF</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">e2_PSF</span></code></p></td>
 <td><p>PSF ellipticity e2 at the galaxy position.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fwhm_PSF</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fwhm_PSF</span></code></p></td>
 <td><p>PSF FWHM at the galaxy position.</p></td>
 </tr>
 </tbody>
@@ -596,7 +617,7 @@ detection and overrides any rule for the same canonical name.</p>
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

@@ -37,12 +37,12 @@ Submodules
    sp_validation.format
    sp_validation.galaxy
    sp_validation.grammar
-   sp_validation.image_sims
    sp_validation.io
    sp_validation.masks
    sp_validation.plot_style
    sp_validation.plots
    sp_validation.pseudo_cl
+   sp_validation.response
    sp_validation.rho_tau
    sp_validation.sacc_io
    sp_validation.statistics

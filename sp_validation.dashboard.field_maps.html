@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -214,7 +214,7 @@ densities are ratios of these sums, so a renderer can coarsen the grid
 by summing children before dividing. Only occupied pixels are stored.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">weight_cells_&lt;version&gt;.npz</span></code></dt><dd><p>The galaxy weight on the SNR x size-ratio grid it is built on
-(<a class="reference internal" href="sp_validation.calibration.html#sp_validation.calibration.get_w_des" title="sp_validation.calibration.get_w_des"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.calibration.get_w_des()</span></code></a>): per-cell counts and the
+(the DES table cells of <a class="reference internal" href="sp_validation.response.html#module-sp_validation.response" title="sp_validation.response"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.response</span></code></a>): per-cell counts and the
 weight range within each cell, the grid edges, and the distinct weight
 values with their multiplicities. Also contains response histograms,
 equal-count leakage-cell regression sums and binned additive-bias sums.
@@ -234,13 +234,6 @@ inputs; only sufficient statistics are saved.</p>
 <dt class="sig sig-object py" id="sp_validation.dashboard.field_maps.weight_grid_edges">
 <span class="sig-name descname"><span class="pre">weight_grid_edges</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n_bins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">snr_range</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">size_ratio_range</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/field_maps.html#weight_grid_edges"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.field_maps.weight_grid_edges" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.field_maps.weight_grid_edges'">¶</a></dt>
 <dd><p>Log-spaced SNR and size-ratio edges of the weight grid.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.dashboard.field_maps.weight_cell_index">
-<span class="sig-name descname"><span class="pre">weight_cell_index</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">values</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">edges</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/field_maps.html#weight_cell_index"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.field_maps.weight_cell_index" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.field_maps.weight_cell_index'">¶</a></dt>
-<dd><p>Cell index of each value, matching <code class="docutils literal notranslate"><span class="pre">calibration.cut_to_bins</span></code>.</p>
-<p>Bins are right-closed, <code class="docutils literal notranslate"><span class="pre">(edge[i],</span> <span class="pre">edge[i+1]]</span></code>; a value outside the
-edges belongs to the last cell, as <code class="docutils literal notranslate"><span class="pre">cut_to_bins</span></code> assigns it.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.dashboard.field_maps._accumulate">
@@ -287,7 +280,6 @@ edges belongs to the last cell, as <code class="docutils literal notranslate"><s
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.field_maps.weight_grid_edges'" class="reference internal" href="#sp_validation.dashboard.field_maps.weight_grid_edges"><code class="docutils literal notranslate"><span class="pre">weight_grid_edges()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.dashboard.field_maps.weight_cell_index'" class="reference internal" href="#sp_validation.dashboard.field_maps.weight_cell_index"><code class="docutils literal notranslate"><span class="pre">weight_cell_index()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.field_maps._accumulate'" class="reference internal" href="#sp_validation.dashboard.field_maps._accumulate"><code class="docutils literal notranslate"><span class="pre">_accumulate()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.field_maps.leakage_cells'" class="reference internal" href="#sp_validation.dashboard.field_maps.leakage_cells"><code class="docutils literal notranslate"><span class="pre">leakage_cells()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.field_maps.galaxy_products'" class="reference internal" href="#sp_validation.dashboard.field_maps.galaxy_products"><code class="docutils literal notranslate"><span class="pre">galaxy_products()</span></code></a></li>
@@ -301,7 +293,7 @@ edges belongs to the last cell, as <code class="docutils literal notranslate"><s
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

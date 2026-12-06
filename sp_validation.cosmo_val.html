@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -455,10 +455,11 @@ key is requested).</p>
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.CosmologyValidation._calibrated_g">
 <span class="sig-name descname"><span class="pre">_calibrated_g</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ver</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/core.html#CosmologyValidation._calibrated_g"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.CosmologyValidation._calibrated_g" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.CosmologyValidation._calibrated_g'">¶</a></dt>
 <dd><p>Calibrated shear components <code class="docutils literal notranslate"><span class="pre">(g1,</span> <span class="pre">g2)</span></code> for a catalog version.</p>
-<p>Applies additive-bias subtraction and the multiplicative response:
-<code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">=</span> <span class="pre">(e</span> <span class="pre">−</span> <span class="pre">c)</span> <span class="pre">/</span> <span class="pre">R</span></code>. For DES the response is the catalog-averaged
-per-component <code class="docutils literal notranslate"><span class="pre">R11</span></code>/<code class="docutils literal notranslate"><span class="pre">R22</span></code> (column names in the config); for every
-other version it is the scalar <code class="docutils literal notranslate"><span class="pre">R</span></code> from the config.</p>
+<p>A catalogue with a response record (<code class="docutils literal notranslate"><span class="pre">shear.response</span></code>) is calibrated
+on disk, and its <code class="docutils literal notranslate"><span class="pre">e1_col</span></code>, <code class="docutils literal notranslate"><span class="pre">e2_col</span></code> are returned as they are. Any
+other is calibrated here as one sample, <code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">=</span> <span class="pre">(e</span> <span class="pre">−</span> <span class="pre">c)</span> <span class="pre">/</span> <span class="pre">R</span></code>, with <code class="docutils literal notranslate"><span class="pre">c</span></code>
+its weighted mean shape (<code class="xref py py-meth docutils literal notranslate"><span class="pre">calculate_additive_bias()</span></code>) and <code class="docutils literal notranslate"><span class="pre">R</span></code> the
+mean of per-object <code class="docutils literal notranslate"><span class="pre">R11</span></code>/<code class="docutils literal notranslate"><span class="pre">R22</span></code> columns (DES) or the scalar <code class="docutils literal notranslate"><span class="pre">R</span></code>.</p>
 <p>Must be called inside a <code class="docutils literal notranslate"><span class="pre">self.results[ver].temporarily_read_data()</span></code>
 context, since it reads <code class="docutils literal notranslate"><span class="pre">dat_shear</span></code> columns.</p>
 </dd></dl>
@@ -549,6 +550,8 @@ Example: {version1: {‘ids’: tomo_bin_ids1, ‘pairs’: tomo_bin_pairs1}, �
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_weights"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.plot_weights()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.plot_separation"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.plot_separation()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.calculate_additive_bias()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.calculate_additive_bias_errors"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.calculate_additive_bias_errors()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.print_additive_bias"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.print_additive_bias()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c1"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.c1</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin.c2"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin.c2</span></code></a></li>
 </ul>
@@ -831,7 +834,7 @@ Example: {version1: {‘ids’: tomo_bin_ids1, ‘pairs’: tomo_bin_pairs1}, �
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

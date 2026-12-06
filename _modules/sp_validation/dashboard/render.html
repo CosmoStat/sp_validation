@@ -189,12 +189,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -395,10 +395,10 @@
 </span><span id="line-125">        <span class="s2">"psf_alpha_mag"</span><span class="p">,</span>
 </span><span id="line-126">        <span class="s2">"leakage"</span><span class="p">,</span>
 </span><span id="line-127">        <span class="s2">"Scale-dependent leakage α(θ) = τ₀/ρ₀ for all galaxies and in galaxy-magnitude "</span>
-</span><span id="line-128">        <span class="s2">"tertiles (calibrated e₁, e₂ rescaled to each bin's shear response plus the "</span>
-</span><span id="line-129">        <span class="s2">"global selection response, w_des; jackknife errors). The selection "</span>
-</span><span id="line-130">        <span class="s2">"response is larger for the faint bin, so its |α| is likely underestimated "</span>
-</span><span id="line-131">        <span class="s2">"by ~10–20%. The paper's DES-Y3 comparison is omitted."</span><span class="p">,</span>
+</span><span id="line-128">        <span class="s2">"tertiles (calibrated e₁, e₂ with the catalogue's one response, w_des; "</span>
+</span><span id="line-129">        <span class="s2">"jackknife errors). A bin whose own response differs from the "</span>
+</span><span id="line-130">        <span class="s2">"catalogue's scales its α by their ratio. The paper's DES-Y3 comparison "</span>
+</span><span id="line-131">        <span class="s2">"is omitted."</span><span class="p">,</span>
 </span><span id="line-132">        <span class="s2">"full"</span><span class="p">,</span>
 </span><span id="line-133">    <span class="p">),</span>
 </span><span id="line-134">    <span class="p">(</span>
@@ -946,7 +946,7 @@
       </div><footer class="py-6 border-t border-border md:py-0">
     <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
       <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-        <p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini&nbsp;Last updated: 03 Dec, 2026.&nbsp;Built with <a class="font-medium underline underline-offset-4"
+        <p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini&nbsp;Last updated: 06 Dec, 2026.&nbsp;Built with <a class="font-medium underline underline-offset-4"
     href="https://www.sphinx-doc.org"
     rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>

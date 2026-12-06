@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -220,7 +220,7 @@ does not yet match.</p>
 </tr>
 <tr class="row-odd"><td><p><strong>Calibrate</strong></p></td>
 <td><p>Selection, metacal response and weights, PSF-leakage correction, multiplicative bias from image sims, and the redshift distribution</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span></code> steps 4–5; <code class="docutils literal notranslate"><span class="pre">calibration.py</span></code>, <code class="docutils literal notranslate"><span class="pre">catalog_builders.CalibrateCat</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/inputs.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/calibration.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/pipeline.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/ensemble.py</span></code>; <code class="docutils literal notranslate"><span class="pre">config/calibration/</span></code> (<code class="docutils literal notranslate"><span class="pre">mask_*.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/*.yaml</span></code>); <code class="docutils literal notranslate"><span class="pre">scripts/apply_alpha*.py</span></code>; <code class="docutils literal notranslate"><span class="pre">image_sims.py</span></code>, <code class="docutils literal notranslate"><span class="pre">workflow/rules/image_sims.smk</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span></code> steps 4–5; <code class="docutils literal notranslate"><span class="pre">response.py</span></code>, <code class="docutils literal notranslate"><span class="pre">calibration.py</span></code> (PSF leakage), <code class="docutils literal notranslate"><span class="pre">catalog_builders.CalibrateCat</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/inputs.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/calibration.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/pipeline.py</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/ensemble.py</span></code>; <code class="docutils literal notranslate"><span class="pre">config/calibration/</span></code> (<code class="docutils literal notranslate"><span class="pre">mask_*.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/*.yaml</span></code>); <code class="docutils literal notranslate"><span class="pre">scripts/apply_alpha*.py</span></code>; <code class="docutils literal notranslate"><span class="pre">workflow/rules/image_sims.smk</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">cosmo_val/cat_config.yaml</span></code> entry: shear catalogue, PSF and star catalogues, footprint mask, n(z) file and bin column, blind</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Validate</strong></p></td>
@@ -281,9 +281,8 @@ joins v1 by row order against the <code class="docutils literal notranslate"><sp
 v1 detections. v2’s join (<code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code>) is exact on Stephen’s IDs.</p></li>
 <li><p><strong>Top-level <code class="docutils literal notranslate"><span class="pre">scripts/</span></code> mixes stages.</strong> Assembly (<code class="docutils literal notranslate"><span class="pre">merge_psf_cat.py</span></code>,
 <code class="docutils literal notranslate"><span class="pre">combine_hp_masks.py</span></code>, <code class="docutils literal notranslate"><span class="pre">apply_hsp_masks.py</span></code>, <code class="docutils literal notranslate"><span class="pre">fill_photoz_bands.py</span></code>),
-calibration (<code class="docutils literal notranslate"><span class="pre">apply_alpha*.py</span></code>, <code class="docutils literal notranslate"><span class="pre">compute_m_bias_image_sims.py</span></code>,
-<code class="docutils literal notranslate"><span class="pre">get_nz_txt_files_from_fits.py</span></code>) and one-off diagnostics sit side by side.
-Moving them into <code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code> and <code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span></code> is
+calibration (<code class="docutils literal notranslate"><span class="pre">apply_alpha*.py</span></code>, <code class="docutils literal notranslate"><span class="pre">get_nz_txt_files_from_fits.py</span></code>) and one-off
+diagnostics sit side by side. Moving them into <code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code> and <code class="docutils literal notranslate"><span class="pre">scripts/calibration/</span></code> is
 mechanical; only the v2 collection lives in <code class="docutils literal notranslate"><span class="pre">scripts/assembly/</span></code> so far.</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">catalog_builders.py</span></code> holds both assemble (<code class="docutils literal notranslate"><span class="pre">JointCat</span></code>, <code class="docutils literal notranslate"><span class="pre">ApplyHspMasks</span></code>)
 and calibrate (<code class="docutils literal notranslate"><span class="pre">CalibrateCat</span></code>) classes.</strong></p></li>
@@ -326,7 +325,7 @@ with roots; the others move as their data land on a reachable machine.</p></li>
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

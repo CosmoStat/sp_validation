@@ -157,12 +157,12 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -235,15 +235,15 @@ must be <em>calibrated before use</em> (and may be cut beforehand).</p></li>
 </span><span id="line-3"><span class="kn">from</span><span class="w"> </span><span class="nn">astropy.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">fits</span>
 </span><span id="line-4"><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pylab</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 </span><span id="line-5">
-</span><span id="line-6"><span class="n">plt</span><span class="o">.</span><span class="n">rcParams</span><span class="p">[</span><span class="s1">'font.size'</span><span class="p">]</span> <span class="o">=</span> <span class="mi">20</span>
+</span><span id="line-6"><span class="n">plt</span><span class="o">.</span><span class="n">rcParams</span><span class="p">[</span><span class="s2">"font.size"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">20</span>
 </span><span id="line-7">
 </span><span id="line-8"><span class="c1"># Optional: to compute the example shear–shear correlation functions</span>
 </span><span id="line-9"><span class="kn">import</span><span class="w"> </span><span class="nn">treecorr</span>
 </span><span id="line-10">
 </span><span id="line-11"><span class="c1"># Catalogue name base and version</span>
-</span><span id="line-12"><span class="n">cat_base</span> <span class="o">=</span> <span class="s1">'unions_shapepipe'</span>
+</span><span id="line-12"><span class="n">cat_base</span> <span class="o">=</span> <span class="s2">"unions_shapepipe"</span>
 </span><span id="line-13"><span class="n">year</span> <span class="o">=</span> <span class="mi">2022</span>
-</span><span id="line-14"><span class="n">version</span> <span class="o">=</span> <span class="s1">'v1.0'</span>
+</span><span id="line-14"><span class="n">version</span> <span class="o">=</span> <span class="s2">"v1.0"</span>
 </span></code></pre></div>
 </div>
 <section id="base-calibrated-catalogue">
@@ -258,25 +258,28 @@ LensFit catalogue);</p></li>
 <p>Selections that do <em>not</em> correlate with galaxy properties — spatial sub-areas,
 regions around clusters, and so on — are fine. If you need property-dependent
 cuts, recalibrate using the extended catalogue (Section 2).</p>
+<p><code class="docutils literal notranslate"><span class="pre">catalogs/response.json</span></code> records the response and additive bias of the sample
+and names the weight they were measured with (<code class="docutils literal notranslate"><span class="pre">weights</span></code>; the weight column is
+<code class="docutils literal notranslate"><span class="pre">w_&lt;weights&gt;</span></code>).</p>
 <section id="open-the-file-and-inspect-it">
 <h3>Open the file and inspect it<a class="headerlink" href="#open-the-file-and-inspect-it" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#open-the-file-and-inspect-it'">¶</a></h3>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">cat_base</span><span class="si">}</span><span class="s1">_</span><span class="si">{</span><span class="n">year</span><span class="si">}</span><span class="s1">_</span><span class="si">{</span><span class="n">version</span><span class="si">}</span><span class="s1">.fits'</span>
-</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Opening base catalogue </span><span class="si">{</span><span class="n">cat_name</span><span class="si">}</span><span class="s1">...'</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">cat_base</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">year</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">version</span><span class="si">}</span><span class="s2">.fits"</span>
+</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Opening base catalogue </span><span class="si">{</span><span class="n">cat_name</span><span class="si">}</span><span class="s2">..."</span><span class="p">)</span>
 </span><span id="line-3"><span class="n">hdu_list</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">cat_name</span><span class="p">)</span>
 </span><span id="line-4"><span class="n">data</span> <span class="o">=</span> <span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">data</span>
 </span><span id="line-5">
-</span><span id="line-6"><span class="n">data</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">names</span>   <span class="c1"># column names</span>
-</span><span id="line-7"><span class="nb">len</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>          <span class="c1"># number of objects</span>
-</span><span id="line-8"><span class="n">hdu_list</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">header</span> <span class="c1"># primary header (global calibration quantities)</span>
-</span><span id="line-9"><span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span> <span class="c1"># table header (column units)</span>
+</span><span id="line-6"><span class="n">data</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">names</span>  <span class="c1"># column names</span>
+</span><span id="line-7"><span class="nb">len</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>  <span class="c1"># number of objects</span>
+</span><span id="line-8"><span class="n">hdu_list</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">header</span>  <span class="c1"># primary header (global calibration quantities)</span>
+</span><span id="line-9"><span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span>  <span class="c1"># table header (column units)</span>
 </span></code></pre></div>
 </div>
 </section>
 <section id="example-1-magnitude-distribution">
 <h3>Example 1: magnitude distribution<a class="headerlink" href="#example-1-magnitude-distribution" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#example-1-magnitude-distribution'">¶</a></h3>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">plt</span><span class="o">.</span><span class="n">hist</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s1">'mag'</span><span class="p">],</span> <span class="n">bins</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="nb">range</span><span class="o">=</span><span class="p">(</span><span class="mi">19</span><span class="p">,</span> <span class="mi">26</span><span class="p">))</span>
-</span><span id="line-2"><span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s1">'$r$-band magnitude'</span><span class="p">)</span>
-</span><span id="line-3"><span class="n">_</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s1">'frequency'</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">plt</span><span class="o">.</span><span class="n">hist</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">"mag"</span><span class="p">],</span> <span class="n">bins</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="nb">range</span><span class="o">=</span><span class="p">(</span><span class="mi">19</span><span class="p">,</span> <span class="mi">26</span><span class="p">))</span>
+</span><span id="line-2"><span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"$r$-band magnitude"</span><span class="p">)</span>
+</span><span id="line-3"><span class="n">_</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"frequency"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 </section>
@@ -284,29 +287,29 @@ cuts, recalibrate using the extended catalogue (Section 2).</p>
 <h3>Example 2: shear–shear correlation function<a class="headerlink" href="#example-2-shearshear-correlation-function" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#example-2-shearshear-correlation-function'">¶</a></h3>
 <p>Build a TreeCorr configuration, taking the coordinate units straight from the
 FITS header so RA and Dec are interpreted correctly:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">coord_unit</span> <span class="o">=</span> <span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="s1">'TUNIT1'</span><span class="p">]</span>
-</span><span id="line-2"><span class="k">if</span> <span class="n">coord_unit</span> <span class="o">!=</span> <span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="s1">'TUNIT2'</span><span class="p">]:</span>
-</span><span id="line-3">    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Units for RA and Dec should be equal'</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">coord_unit</span> <span class="o">=</span> <span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="s2">"TUNIT1"</span><span class="p">]</span>
+</span><span id="line-2"><span class="k">if</span> <span class="n">coord_unit</span> <span class="o">!=</span> <span class="n">hdu_list</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="s2">"TUNIT2"</span><span class="p">]:</span>
+</span><span id="line-3">    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Units for RA and Dec should be equal"</span><span class="p">)</span>
 </span><span id="line-4">
-</span><span id="line-5"><span class="n">sep_unit</span> <span class="o">=</span> <span class="s1">'arcmin'</span>
+</span><span id="line-5"><span class="n">sep_unit</span> <span class="o">=</span> <span class="s2">"arcmin"</span>
 </span><span id="line-6"><span class="n">TreeCorrConfig</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="line-7">    <span class="s1">'ra_units'</span><span class="p">:</span> <span class="n">coord_unit</span><span class="p">,</span>
-</span><span id="line-8">    <span class="s1">'dec_units'</span><span class="p">:</span> <span class="n">coord_unit</span><span class="p">,</span>
-</span><span id="line-9">    <span class="s1">'min_sep'</span><span class="p">:</span> <span class="s1">'1'</span><span class="p">,</span>
-</span><span id="line-10">    <span class="s1">'max_sep'</span><span class="p">:</span> <span class="s1">'200'</span><span class="p">,</span>
-</span><span id="line-11">    <span class="s1">'sep_units'</span><span class="p">:</span> <span class="n">sep_unit</span><span class="p">,</span>
-</span><span id="line-12">    <span class="s1">'nbins'</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
+</span><span id="line-7">    <span class="s2">"ra_units"</span><span class="p">:</span> <span class="n">coord_unit</span><span class="p">,</span>
+</span><span id="line-8">    <span class="s2">"dec_units"</span><span class="p">:</span> <span class="n">coord_unit</span><span class="p">,</span>
+</span><span id="line-9">    <span class="s2">"min_sep"</span><span class="p">:</span> <span class="s2">"1"</span><span class="p">,</span>
+</span><span id="line-10">    <span class="s2">"max_sep"</span><span class="p">:</span> <span class="s2">"200"</span><span class="p">,</span>
+</span><span id="line-11">    <span class="s2">"sep_units"</span><span class="p">:</span> <span class="n">sep_unit</span><span class="p">,</span>
+</span><span id="line-12">    <span class="s2">"nbins"</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
 </span><span id="line-13"><span class="p">}</span>
 </span></code></pre></div>
 </div>
 <p>Create the catalogue and correlation objects, then process (this can take a few
 minutes):</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_gal</span> <span class="o">=</span> <span class="n">treecorr</span><span class="o">.</span><span class="n">Catalog</span><span class="p">(</span>
-</span><span id="line-2">    <span class="n">ra</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'RA'</span><span class="p">],</span>
-</span><span id="line-3">    <span class="n">dec</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'Dec'</span><span class="p">],</span>
-</span><span id="line-4">    <span class="n">g1</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'e1'</span><span class="p">],</span>
-</span><span id="line-5">    <span class="n">g2</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'e2'</span><span class="p">],</span>
-</span><span id="line-6">    <span class="n">w</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s1">'w'</span><span class="p">],</span>
+</span><span id="line-2">    <span class="n">ra</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s2">"RA"</span><span class="p">],</span>
+</span><span id="line-3">    <span class="n">dec</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s2">"Dec"</span><span class="p">],</span>
+</span><span id="line-4">    <span class="n">g1</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">],</span>
+</span><span id="line-5">    <span class="n">g2</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">],</span>
+</span><span id="line-6">    <span class="n">w</span><span class="o">=</span><span class="n">data</span><span class="p">[</span><span class="s2">"w"</span><span class="p">],</span>
 </span><span id="line-7">    <span class="n">ra_units</span><span class="o">=</span><span class="n">coord_unit</span><span class="p">,</span>
 </span><span id="line-8">    <span class="n">dec_units</span><span class="o">=</span><span class="n">coord_unit</span><span class="p">,</span>
 </span><span id="line-9"><span class="p">)</span>
@@ -315,40 +318,32 @@ minutes):</p>
 </span></code></pre></div>
 </div>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">plt</span><span class="o">.</span><span class="n">figure</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">14</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span>
-</span><span id="line-2"><span class="n">plt</span><span class="o">.</span><span class="n">errorbar</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">meanr</span><span class="p">,</span> <span class="n">gg</span><span class="o">.</span><span class="n">xip</span><span class="p">,</span> <span class="n">yerr</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">varxip</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="sa">r</span><span class="s1">'$\xi_+$'</span><span class="p">)</span>
-</span><span id="line-3"><span class="n">plt</span><span class="o">.</span><span class="n">errorbar</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">meanr</span><span class="p">,</span> <span class="n">gg</span><span class="o">.</span><span class="n">xim</span><span class="p">,</span> <span class="n">yerr</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">varxim</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="sa">r</span><span class="s1">'$\xi_-$'</span><span class="p">)</span>
+</span><span id="line-2"><span class="n">plt</span><span class="o">.</span><span class="n">errorbar</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">meanr</span><span class="p">,</span> <span class="n">gg</span><span class="o">.</span><span class="n">xip</span><span class="p">,</span> <span class="n">yerr</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">varxip</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="sa">r</span><span class="s2">"$\xi_+$"</span><span class="p">)</span>
+</span><span id="line-3"><span class="n">plt</span><span class="o">.</span><span class="n">errorbar</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">meanr</span><span class="p">,</span> <span class="n">gg</span><span class="o">.</span><span class="n">xim</span><span class="p">,</span> <span class="n">yerr</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">gg</span><span class="o">.</span><span class="n">varxim</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="sa">r</span><span class="s2">"$\xi_-$"</span><span class="p">)</span>
 </span><span id="line-4"><span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">()</span>
 </span><span id="line-5"><span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
-</span><span id="line-6"><span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="sa">rf</span><span class="s1">'$\theta$ [</span><span class="si">{</span><span class="n">sep_unit</span><span class="si">}</span><span class="s1">]'</span><span class="p">)</span>
-</span><span id="line-7"><span class="n">_</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="sa">r</span><span class="s1">'$\xi_\pm(\theta)$'</span><span class="p">)</span>
+</span><span id="line-6"><span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="sa">rf</span><span class="s2">"$\theta$ [</span><span class="si">{</span><span class="n">sep_unit</span><span class="si">}</span><span class="s2">]"</span><span class="p">)</span>
+</span><span id="line-7"><span class="n">_</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">"$\xi_\pm(\theta)$"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 </section>
 </section>
 <section id="extended-catalogue">
 <h2>2. Extended catalogue<a class="headerlink" href="#extended-catalogue" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#extended-catalogue'">¶</a></h2>
-<p>This catalogue must be <strong>calibrated before use</strong>. It carries the information
-needed for calibration with the method of <em>metacalibration</em>
-(<a class="reference external" href="https://arxiv.org/abs/1702.02600">arXiv:1702.02600</a>). Cuts may be applied
-<em>before</em> calibration.</p>
-<div class="admonition tip">
-<p class="admonition-title">Tip</p>
-<p>The <code class="docutils literal notranslate"><span class="pre">sp_validation</span></code> library performs every step below for you:
-<a class="reference internal" href="sp_validation.calibration.html#sp_validation.calibration.get_calibrated_m_c" title="sp_validation.calibration.get_calibrated_m_c"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.calibration.get_calibrated_m_c()</span></code></a> calibrates an in-memory
-catalogue for multiplicative and additive bias, and
-<a class="reference internal" href="sp_validation.calibration.html#sp_validation.calibration.get_calibrate_e_from_cat" title="sp_validation.calibration.get_calibrate_e_from_cat"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.calibration.get_calibrate_e_from_cat()</span></code></a> does the same from a
-catalogue on disk. The worked example here is kept for understanding what those
-functions compute.</p>
-</div>
+<p>This catalogue must be <strong>calibrated before use</strong>.
+A cut catalogue holding per-object R_g and one global selection response cannot recalibrate a changed sample or weight scheme: the selection response of the new population needs the five metacal branches.
+Calibrate from the parent five-branch comprehensive catalogue with <a class="reference internal" href="sp_validation.response.html#sp_validation.response.calibrate_catalogue" title="sp_validation.response.calibrate_catalogue"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.response.calibrate_catalogue()</span></code></a>, with the cuts of the new sample and <code class="docutils literal notranslate"><span class="pre">weight_scheme:</span> <span class="pre">des</span></code> (or <code class="docutils literal notranslate"><span class="pre">iv</span></code>).
+See <a class="reference internal" href="response_calibration.html"><span class="std std-doc">Response definitions</span></a>.
+The recipe below explains the released columns; its reuse of a global R_s after new cuts is not a valid new calibration.</p>
 <section id="open-the-file">
 <h3>Open the file<a class="headerlink" href="#open-the-file" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#open-the-file'">¶</a></h3>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_ext_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">cat_base</span><span class="si">}</span><span class="s1">_extended_</span><span class="si">{</span><span class="n">year</span><span class="si">}</span><span class="s1">_</span><span class="si">{</span><span class="n">version</span><span class="si">}</span><span class="s1">.fits'</span>
-</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Opening catalogue </span><span class="si">{</span><span class="n">cat_ext_name</span><span class="si">}</span><span class="s1">...'</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">cat_ext_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">cat_base</span><span class="si">}</span><span class="s2">_extended_</span><span class="si">{</span><span class="n">year</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">version</span><span class="si">}</span><span class="s2">.fits"</span>
+</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Opening catalogue </span><span class="si">{</span><span class="n">cat_ext_name</span><span class="si">}</span><span class="s2">..."</span><span class="p">)</span>
 </span><span id="line-3"><span class="n">hdu_list_ext</span> <span class="o">=</span> <span class="n">fits</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">cat_ext_name</span><span class="p">)</span>
 </span><span id="line-4"><span class="n">data_ext</span> <span class="o">=</span> <span class="n">hdu_list_ext</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">data</span>
 </span><span id="line-5">
 </span><span id="line-6"><span class="n">data_ext</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">names</span>  <span class="c1"># column names</span>
-</span><span id="line-7"><span class="nb">len</span><span class="p">(</span><span class="n">data_ext</span><span class="p">)</span>         <span class="c1"># number of objects</span>
+</span><span id="line-7"><span class="nb">len</span><span class="p">(</span><span class="n">data_ext</span><span class="p">)</span>  <span class="c1"># number of objects</span>
 </span></code></pre></div>
 </div>
 </section>
@@ -365,7 +360,7 @@ everything; uncomment a line to apply a real selection.</p>
 </span><span id="line-6"><span class="c1"># mask = data_ext['mag'] &lt; 23.5        # r-band magnitude cut</span>
 </span><span id="line-7">
 </span><span id="line-8"><span class="n">n_kept</span><span class="p">,</span> <span class="n">n_all</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">mask</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">data_ext</span><span class="p">)</span>
-</span><span id="line-9"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'Keeping </span><span class="si">{</span><span class="n">n_kept</span><span class="si">}</span><span class="s1">/</span><span class="si">{</span><span class="n">n_all</span><span class="si">}</span><span class="s1"> = </span><span class="si">{</span><span class="n">n_kept</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">n_all</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">100</span><span class="si">:</span><span class="s1">.1f</span><span class="si">}</span><span class="s1">% objects'</span><span class="p">)</span>
+</span><span id="line-9"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Keeping </span><span class="si">{</span><span class="n">n_kept</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">n_all</span><span class="si">}</span><span class="s2"> = </span><span class="si">{</span><span class="n">n_kept</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">n_all</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">100</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">% objects"</span><span class="p">)</span>
 </span><span id="line-10"><span class="n">data_ext_sub</span> <span class="o">=</span> <span class="n">data_ext</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
 </span></code></pre></div>
 </div>
@@ -378,11 +373,11 @@ weighted mean of the uncalibrated ellipticities (also stored in the FITS header
 for the full sample):</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">c</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
 </span><span id="line-2"><span class="k">for</span> <span class="n">comp</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-3">    <span class="n">c</span><span class="p">[</span><span class="n">comp</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="sa">f</span><span class="s1">'e</span><span class="si">{</span><span class="n">comp</span><span class="o">+</span><span class="mi">1</span><span class="si">}</span><span class="s1">_uncal'</span><span class="p">],</span> <span class="n">weights</span><span class="o">=</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="s1">'w'</span><span class="p">])</span>
+</span><span id="line-3">    <span class="n">c</span><span class="p">[</span><span class="n">comp</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="sa">f</span><span class="s2">"e</span><span class="si">{</span><span class="n">comp</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">_uncal"</span><span class="p">],</span> <span class="n">weights</span><span class="o">=</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="s2">"w"</span><span class="p">])</span>
 </span><span id="line-4">
-</span><span id="line-5"><span class="nb">print</span><span class="p">(</span><span class="s1">'Additive bias'</span><span class="p">)</span>
+</span><span id="line-5"><span class="nb">print</span><span class="p">(</span><span class="s2">"Additive bias"</span><span class="p">)</span>
 </span><span id="line-6"><span class="k">for</span> <span class="n">comp</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-7">    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s1">'c_</span><span class="si">{</span><span class="n">comp</span><span class="o">+</span><span class="mi">1</span><span class="si">}</span><span class="s1"> = </span><span class="si">{</span><span class="n">c</span><span class="p">[</span><span class="n">comp</span><span class="p">]</span><span class="si">:</span><span class="s1">.3g</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span>
+</span><span id="line-7">    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"c_</span><span class="si">{</span><span class="n">comp</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> = </span><span class="si">{</span><span class="n">c</span><span class="p">[</span><span class="n">comp</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <p><strong>Multiplicative bias.</strong> In metacalibration this is a 2×2 matrix
@@ -393,26 +388,28 @@ ensemble $R_g$ is computed <em>after</em> the sub-sample selection:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">R_g</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
 </span><span id="line-2"><span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
 </span><span id="line-3">    <span class="k">for</span> <span class="n">jdx</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-4">        <span class="n">R_g</span><span class="p">[</span><span class="n">idx</span><span class="p">,</span> <span class="n">jdx</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="sa">f</span><span class="s1">'R_g</span><span class="si">{</span><span class="n">idx</span><span class="o">+</span><span class="mi">1</span><span class="si">}{</span><span class="n">jdx</span><span class="o">+</span><span class="mi">1</span><span class="si">}</span><span class="s1">'</span><span class="p">])</span>
-</span><span id="line-5">
-</span><span id="line-6"><span class="nb">print</span><span class="p">(</span><span class="s1">'Shear response matrix R_g ='</span><span class="p">)</span>
-</span><span id="line-7"><span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">(</span><span class="n">R_g</span><span class="p">))</span>
+</span><span id="line-4">        <span class="n">R_g</span><span class="p">[</span><span class="n">idx</span><span class="p">,</span> <span class="n">jdx</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span>
+</span><span id="line-5">            <span class="n">data_ext_sub</span><span class="p">[</span><span class="sa">f</span><span class="s2">"R_g</span><span class="si">{</span><span class="n">idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}{</span><span class="n">jdx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">weights</span><span class="o">=</span><span class="n">data_ext_sub</span><span class="p">[</span><span class="s2">"w"</span><span class="p">]</span>
+</span><span id="line-6">        <span class="p">)</span>
+</span><span id="line-7">
+</span><span id="line-8"><span class="nb">print</span><span class="p">(</span><span class="s2">"Shear response matrix R_g ="</span><span class="p">)</span>
+</span><span id="line-9"><span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">(</span><span class="n">R_g</span><span class="p">))</span>
 </span></code></pre></div>
 </div>
 <p>The selection response was pre-computed for the <em>entire</em> sample and cannot be
-obtained per galaxy, so this catalogue version reuses the global
-$R_\mathrm{s}$ for sub-samples too. Since $|R_\mathrm{s}| &lt; |R_g|$ the resulting
-error is small.</p>
+obtained per galaxy.
+Do not reuse it for a new selection or weight identity: its small magnitude does not bound the error introduced by doing so.
+The following arithmetic is valid only for the original, unchanged population with matching calibration weights.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">R_s</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
 </span><span id="line-2"><span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
 </span><span id="line-3">    <span class="k">for</span> <span class="n">jdx</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-4">        <span class="n">R_s</span><span class="p">[</span><span class="n">idx</span><span class="p">][</span><span class="n">jdx</span><span class="p">]</span> <span class="o">=</span> <span class="n">hdu_list_ext</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="sa">f</span><span class="s1">'R_S</span><span class="si">{</span><span class="n">idx</span><span class="o">+</span><span class="mi">1</span><span class="si">}{</span><span class="n">jdx</span><span class="o">+</span><span class="mi">1</span><span class="si">}</span><span class="s1">'</span><span class="p">]</span>
+</span><span id="line-4">        <span class="n">R_s</span><span class="p">[</span><span class="n">idx</span><span class="p">][</span><span class="n">jdx</span><span class="p">]</span> <span class="o">=</span> <span class="n">hdu_list_ext</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">header</span><span class="p">[</span><span class="sa">f</span><span class="s2">"R_S</span><span class="si">{</span><span class="n">idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}{</span><span class="n">jdx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span>
 </span><span id="line-5">
-</span><span id="line-6"><span class="nb">print</span><span class="p">(</span><span class="s1">'Selection response matrix R_s ='</span><span class="p">)</span>
+</span><span id="line-6"><span class="nb">print</span><span class="p">(</span><span class="s2">"Selection response matrix R_s ="</span><span class="p">)</span>
 </span><span id="line-7"><span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">(</span><span class="n">R_s</span><span class="p">))</span>
 </span><span id="line-8">
 </span><span id="line-9"><span class="n">R</span> <span class="o">=</span> <span class="n">R_g</span> <span class="o">+</span> <span class="n">R_s</span>
-</span><span id="line-10"><span class="nb">print</span><span class="p">(</span><span class="s1">'Total response matrix R ='</span><span class="p">)</span>
+</span><span id="line-10"><span class="nb">print</span><span class="p">(</span><span class="s2">"Total response matrix R ="</span><span class="p">)</span>
 </span><span id="line-11"><span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">matrix</span><span class="p">(</span><span class="n">R</span><span class="p">))</span>
 </span></code></pre></div>
 </div>
@@ -421,17 +418,19 @@ error is small.</p>
 <h3>Step 3 — Apply the calibration<a class="headerlink" href="#step-3-apply-the-calibration" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#step-3-apply-the-calibration'">¶</a></h3>
 <p>The observed and true shear are related by $\gamma^\mathrm{obs} = R,\gamma + c$.
 Subtract the additive term and multiply by the inverse total response:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">e_uncal_minus_c</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span>
-</span><span id="line-2">    <span class="n">data_ext</span><span class="p">[</span><span class="s1">'e1_uncal'</span><span class="p">]</span> <span class="o">-</span> <span class="n">c</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
-</span><span id="line-3">    <span class="n">data_ext</span><span class="p">[</span><span class="s1">'e2_uncal'</span><span class="p">]</span> <span class="o">-</span> <span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
-</span><span id="line-4"><span class="p">])</span>
-</span><span id="line-5"><span class="n">e_cal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">R</span><span class="p">)</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">e_uncal_minus_c</span><span class="p">)</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="n">e_uncal_minus_c</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+</span><span id="line-2">    <span class="p">[</span>
+</span><span id="line-3">        <span class="n">data_ext</span><span class="p">[</span><span class="s2">"e1_uncal"</span><span class="p">]</span> <span class="o">-</span> <span class="n">c</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
+</span><span id="line-4">        <span class="n">data_ext</span><span class="p">[</span><span class="s2">"e2_uncal"</span><span class="p">]</span> <span class="o">-</span> <span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
+</span><span id="line-5">    <span class="p">]</span>
+</span><span id="line-6"><span class="p">)</span>
+</span><span id="line-7"><span class="n">e_cal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">R</span><span class="p">)</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">e_uncal_minus_c</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <p>As a cross-check (valid <em>only</em> when no cut was applied), the first calibrated
 shears computed by hand should match those in the base catalogue:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><code><span id="line-1"><span class="nb">print</span><span class="p">(</span><span class="n">e_cal</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
-</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s1">'e1'</span><span class="p">][</span><span class="mi">0</span><span class="p">:</span><span class="mi">3</span><span class="p">],</span> <span class="n">data</span><span class="p">[</span><span class="s1">'e2'</span><span class="p">][</span><span class="mi">0</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
+</span><span id="line-2"><span class="nb">print</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">][</span><span class="mi">0</span><span class="p">:</span><span class="mi">3</span><span class="p">],</span> <span class="n">data</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">][</span><span class="mi">0</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
 </span></code></pre></div>
 </div>
 </section>
@@ -478,7 +477,7 @@ shears computed by hand should match those in the base catalogue:</p>
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 03 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 06 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

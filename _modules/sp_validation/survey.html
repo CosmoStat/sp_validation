@@ -189,12 +189,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.grammar.html">sp_validation.grammar</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../../sp_validation.image_sims.html">sp_validation.image_sims</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.masks.html">sp_validation.masks</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../sp_validation.response.html">sp_validation.response</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.statistics.html">sp_validation.statistics</a></li>
@@ -536,75 +536,44 @@
 
 </span><span id="line-267">
 </span><span id="line-268">
-<div class="viewcode-block" id="additive_bias">
-<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.additive_bias">[docs]</a>
-</span><span id="line-269"><span class="k">def</span><span class="w"> </span><span class="nf">additive_bias</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">R</span><span class="p">):</span>
-</span><span id="line-270"><span class="w">    </span><span class="sd">"""Weighted additive-bias estimates ``(c1, c2)``.</span>
+<div class="viewcode-block" id="effective_survey_stats">
+<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.effective_survey_stats">[docs]</a>
+</span><span id="line-269"><span class="k">def</span><span class="w"> </span><span class="nf">effective_survey_stats</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
+</span><span id="line-270"><span class="w">    </span><span class="sd">"""Effective survey statistics for a shear catalogue.</span>
 </span><span id="line-271">
-</span><span id="line-272"><span class="sd">    Returns the weighted mean of the response-corrected ellipticities</span>
-</span><span id="line-273"><span class="sd">    ``⟨e1 / R⟩`` and ``⟨e2 / R⟩``, weighted by ``w``.</span>
+</span><span id="line-272"><span class="sd">    Bundles the area-dependent number density and per-component shape noise:</span>
+</span><span id="line-273"><span class="sd">    ``sigma_e = sqrt(Σ[w²(e1² + e2²)] / (2 Σw²))``.</span>
 </span><span id="line-274">
 </span><span id="line-275"><span class="sd">    Parameters</span>
 </span><span id="line-276"><span class="sd">    ----------</span>
 </span><span id="line-277"><span class="sd">    e1, e2 : array of float</span>
-</span><span id="line-278"><span class="sd">        Ellipticity components (before response correction).</span>
+</span><span id="line-278"><span class="sd">        Ellipticity components.</span>
 </span><span id="line-279"><span class="sd">    w : array of float</span>
 </span><span id="line-280"><span class="sd">        Per-galaxy weights.</span>
-</span><span id="line-281"><span class="sd">    R : float</span>
-</span><span id="line-282"><span class="sd">        Multiplicative shear response.</span>
+</span><span id="line-281"><span class="sd">    area_deg2 : float</span>
+</span><span id="line-282"><span class="sd">        Survey area in square degrees.</span>
 </span><span id="line-283">
 </span><span id="line-284"><span class="sd">    Returns</span>
 </span><span id="line-285"><span class="sd">    -------</span>
-</span><span id="line-286"><span class="sd">    tuple of float</span>
-</span><span id="line-287"><span class="sd">        ``(c1, c2)`` additive-bias estimates.</span>
+</span><span id="line-286"><span class="sd">    dict</span>
+</span><span id="line-287"><span class="sd">        Keys ``n_eff``, ``sigma_e``, ``sum_w``, ``sum_w2``.</span>
 </span><span id="line-288"><span class="sd">    """</span>
 </span><span id="line-289">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 </span><span id="line-290">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
 </span><span id="line-291">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-292">    <span class="n">c1</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e1</span> <span class="o">/</span> <span class="n">R</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="p">))</span>
-</span><span id="line-293">    <span class="n">c2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e2</span> <span class="o">/</span> <span class="n">R</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="p">))</span>
-</span><span id="line-294">    <span class="k">return</span> <span class="n">c1</span><span class="p">,</span> <span class="n">c2</span></div>
-
-</span><span id="line-295">
+</span><span id="line-292">
+</span><span id="line-293">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
+</span><span id="line-294">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+</span><span id="line-295">    <span class="n">sum_w2_e2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">)))</span>
 </span><span id="line-296">
-<div class="viewcode-block" id="effective_survey_stats">
-<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.effective_survey_stats">[docs]</a>
-</span><span id="line-297"><span class="k">def</span><span class="w"> </span><span class="nf">effective_survey_stats</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
-</span><span id="line-298"><span class="w">    </span><span class="sd">"""Effective survey statistics for a shear catalogue.</span>
-</span><span id="line-299">
-</span><span id="line-300"><span class="sd">    Bundles the area-dependent number density and per-component shape noise:</span>
-</span><span id="line-301"><span class="sd">    ``sigma_e = sqrt(Σ[w²(e1² + e2²)] / (2 Σw²))``.</span>
-</span><span id="line-302">
-</span><span id="line-303"><span class="sd">    Parameters</span>
-</span><span id="line-304"><span class="sd">    ----------</span>
-</span><span id="line-305"><span class="sd">    e1, e2 : array of float</span>
-</span><span id="line-306"><span class="sd">        Ellipticity components.</span>
-</span><span id="line-307"><span class="sd">    w : array of float</span>
-</span><span id="line-308"><span class="sd">        Per-galaxy weights.</span>
-</span><span id="line-309"><span class="sd">    area_deg2 : float</span>
-</span><span id="line-310"><span class="sd">        Survey area in square degrees.</span>
-</span><span id="line-311">
-</span><span id="line-312"><span class="sd">    Returns</span>
-</span><span id="line-313"><span class="sd">    -------</span>
-</span><span id="line-314"><span class="sd">    dict</span>
-</span><span id="line-315"><span class="sd">        Keys ``n_eff``, ``sigma_e``, ``sum_w``, ``sum_w2``.</span>
-</span><span id="line-316"><span class="sd">    """</span>
-</span><span id="line-317">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-318">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-319">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-320">
-</span><span id="line-321">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
-</span><span id="line-322">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
-</span><span id="line-323">    <span class="n">sum_w2_e2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">)))</span>
-</span><span id="line-324">
-</span><span id="line-325">    <span class="n">sigma_e</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">sum_w2_e2</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">))</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
-</span><span id="line-326">
-</span><span id="line-327">    <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-328">        <span class="s2">"n_eff"</span><span class="p">:</span> <span class="n">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">),</span>
-</span><span id="line-329">        <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">sigma_e</span><span class="p">,</span>
-</span><span id="line-330">        <span class="s2">"sum_w"</span><span class="p">:</span> <span class="n">sum_w</span><span class="p">,</span>
-</span><span id="line-331">        <span class="s2">"sum_w2"</span><span class="p">:</span> <span class="n">sum_w2</span><span class="p">,</span>
-</span><span id="line-332">    <span class="p">}</span></div>
+</span><span id="line-297">    <span class="n">sigma_e</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">sum_w2_e2</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">))</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
+</span><span id="line-298">
+</span><span id="line-299">    <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-300">        <span class="s2">"n_eff"</span><span class="p">:</span> <span class="n">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">),</span>
+</span><span id="line-301">        <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">sigma_e</span><span class="p">,</span>
+</span><span id="line-302">        <span class="s2">"sum_w"</span><span class="p">:</span> <span class="n">sum_w</span><span class="p">,</span>
+</span><span id="line-303">        <span class="s2">"sum_w2"</span><span class="p">:</span> <span class="n">sum_w2</span><span class="p">,</span>
+</span><span id="line-304">    <span class="p">}</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
@@ -614,7 +583,7 @@
       </div><footer class="py-6 border-t border-border md:py-0">
     <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
       <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-        <p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini&nbsp;Last updated: 03 Dec, 2026.&nbsp;Built with <a class="font-medium underline underline-offset-4"
+        <p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini&nbsp;Last updated: 06 Dec, 2026.&nbsp;Built with <a class="font-medium underline underline-offset-4"
     href="https://www.sphinx-doc.org"
     rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
