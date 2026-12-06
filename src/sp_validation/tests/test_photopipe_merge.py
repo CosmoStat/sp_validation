@@ -65,7 +65,7 @@ def test_merge_joins_on_id_and_marks_no_match(tmp_path):
     collection = tmp_path / "coll"
     write_shapes(collection)
 
-    build = pm.merge(collection, extract)
+    build = pm.merge(collection, extract, workers=2)
 
     catalogue = collection / "photopipe" / "photopipe"
     assert is_valid_catalog(catalogue, strict=True)
@@ -114,7 +114,7 @@ def test_merge_counts_pairs_whose_positions_disagree(tmp_path):
     collection = tmp_path / "coll"
     write_shapes(collection, swap_ra=True)
 
-    build = pm.merge(collection, extract)
+    build = pm.merge(collection, extract, workers=2)
 
     counts = pq.read_table(
         collection / "photopipe" / "match_by_tile.parquet"

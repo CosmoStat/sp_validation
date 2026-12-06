@@ -251,7 +251,9 @@ def merge(collection, extract, workers=1):
     catalog = lsdb.open_catalog(shapes, columns=SHAPE_COLUMNS)
     meta = _output_meta(catalog.meta, schema, shape_names)
     with dask_client(workers) as client:
-        ref = client.scatter(index, broadcast=True) if client is not None else index
+        ref = (
+            client.scatter([index], broadcast=True)[0] if client is not None else index
+        )
         write_hats(
             catalog.map_partitions(
                 merge_frame,
