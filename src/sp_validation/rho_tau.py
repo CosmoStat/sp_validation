@@ -219,6 +219,62 @@ def get_params_rho_tau(cat, calibrated=False):
     return params
 
 
+def fiducial_xi_pm(z, nz, cosmo=None, theta_arcmin=None):
+    """Blind-safe fiducial theory ``((theta, xi_plus), (theta, xi_minus))`` for ``CovTauTh``.
+
+    Evaluates Limber angular power spectra with ``pyccl`` and transforms them
+    to real-space ``xi_+`` and ``xi_-`` on ``theta_arcmin`` (default 200
+    log-spaced points spanning ``[0.01, 1000.0]`` arcmin, matching
+    ``CovTauTh``'s radial integration grid).
+    """
+    import pyccl as ccl
+    from cs_util.cosmo import get_cosmo
+
+    if cosmo is None:
+        cosmo = get_cosmo()
+    theta = (
+        np.geomspace(1e-2, 1e3, 200)
+        if theta_arcmin is None
+        else np.asarray(theta_arcmin, dtype=float)
+    )
+    ell = np.unique(np.concatenate([np.arange(2, 50), np.geomspace(50, 6e4, 200)]))
+    tracer = ccl.WeakLensingTracer(
+        cosmo, dndz=(np.asarray(z, dtype=float), np.asarray(nz, dtype=float))
+    )
+    cl = ccl.angular_cl(cosmo, tracer, tracer, ell)
+    theta_deg = theta / 60.0
+    xi_plus = ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG+")
+    xi_minus = ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG-")
+    return (theta, xi_plus), (theta, xi_minus)
+
+
+def _resolve_tau_cov_footprint(info, tomography=False):
+    """Resolve ``(footprint_mask, area)`` for ``CovTauTh`` from a catalogue entry."""
+    cov_th = info.get("cov_th") or {}
+    if tomography:
+        tomo = cov_th.get("tomo") or {}
+        tomo_mask = tomo.get("mask")
+        if tomo_mask and os.path.exists(tomo_mask):
+            return tomo_mask, None
+        if tomo.get("A") is not None:
+            return None, float(tomo["A"])
+    mask_path = info.get("mask")
+    if mask_path and os.path.exists(mask_path):
+        return mask_path, None
+    if cov_th.get("A") is not None:
+        return None, float(cov_th["A"])
+    return None, None
+
+
+def _load_whole_survey_nz(info):
+    """Load ``(z, dndz)`` from ``info['shear']['redshift_path']`` (summed over bins)."""
+    redshift_path = info.get("shear", {}).get("redshift_path")
+    if not redshift_path:
+        return None
+    table = np.loadtxt(redshift_path)
+    return table[:, 0], np.sum(table[:, 1:], axis=1)
+
+
 def get_rho_tau_w_cov(
     config,
     version,
@@ -266,6 +322,14 @@ def get_rho_tau_w_cov(
             mask_star=mask_star,
             mask_gal=mask_gal,
             shear=shear,
+            xi_plus=kwargs.get("xi_plus"),
+            xi_minus=kwargs.get("xi_minus"),
+            area=kwargs.get("area"),
+            footprint_mask=kwargs.get("footprint_mask"),
+            footprint_nest=kwargs.get("footprint_nest", False),
+            cosmo=kwargs.get("cosmo"),
+            nz=kwargs.get("nz"),
+            allow_galaxy_gg=kwargs.get("allow_galaxy_gg", False),
         )
         return rho_stat_handler, tau_stat_handler
     elif method == "jk":
@@ -435,15 +499,26 @@ def get_theory_cov(
     mask_star=None,
     mask_gal=None,
     shear=None,
+    *,
+    xi_plus=None,
+    xi_minus=None,
+    area=None,
+    footprint_mask=None,
+    footprint_nest=False,
+    cosmo=None,
+    nz=None,
+    allow_galaxy_gg=False,
 ):
     """
     Compute an analytical estimate of the covariance matrix of rho and tau-statistics.
 
-    ``CovTauTh`` takes the survey area and effective galaxy density from the
-    galaxy catalogue after ``mask_gal``. The masks select rows as in
-    ``get_rho_tau``.
+    Passes blind-safe fiducial-theory ``xi_plus``/``xi_minus`` (computed from
+    ``nz`` or ``config[version]["shear"]["redshift_path"]`` via
+    :func:`fiducial_xi_pm` unless supplied directly) and the survey footprint
+    mask or area to ``CovTauTh`` so galaxy-galaxy TreeCorr is never run on
+    blinded data. Pass ``allow_galaxy_gg=True`` explicitly to opt into
+    measuring ``xi_pm`` directly on unblinded or mock catalogues.
     """
-
     params = get_params_rho_tau(config[version], calibrated=shear is not None)
 
     info = config[version]
@@ -453,6 +528,37 @@ def get_theory_cov(
     if target_cov.exists():
         print(f"Skipping covariance computation, file {target_cov} already exists.")
         return
+
+    if (xi_plus is None) != (xi_minus is None):
+        raise ValueError("Pass both xi_plus and xi_minus, or neither.")
+
+    if xi_plus is None and not allow_galaxy_gg:
+        nz_pair = nz if nz is not None else _load_whole_survey_nz(info)
+        if nz_pair is None:
+            raise ValueError(
+                f"{version}: get_theory_cov requires fiducial xi_plus/xi_minus, "
+                "an n(z) via nz or shear.redshift_path, or explicit "
+                "allow_galaxy_gg=True for unblinded/mock catalogues."
+            )
+        xi_plus, xi_minus = fiducial_xi_pm(*nz_pair, cosmo=cosmo)
+
+    if area is None and footprint_mask is None:
+        footprint_mask, area = _resolve_tau_cov_footprint(info, tomography=False)
+
+    cov_kwargs = {
+        "mask_star": mask_star,
+        "mask_gal": mask_gal,
+    }
+    if xi_plus is not None:
+        cov_kwargs["xi_plus"] = xi_plus
+        cov_kwargs["xi_minus"] = xi_minus
+    elif allow_galaxy_gg:
+        cov_kwargs["allow_galaxy_gg"] = True
+    if area is not None:
+        cov_kwargs["area"] = area
+    elif footprint_mask is not None:
+        cov_kwargs["footprint_mask"] = footprint_mask
+        cov_kwargs["footprint_nest"] = footprint_nest
 
     print("Computing the covariance matrix for the version: ", version)
     start_time = time.time()
@@ -464,8 +570,7 @@ def get_theory_cov(
             hdu_psf=1,
             treecorr_config=treecorr_config,
             params=params,
-            mask_star=mask_star,
-            mask_gal=mask_gal,
+            **cov_kwargs,
         )
 
         elapsed = time.time() - start_time
