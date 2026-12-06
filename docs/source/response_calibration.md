@@ -104,11 +104,13 @@ from sp_validation import response
 
 with open("config/calibration/mask_v2.0.yaml") as f:
     metacal = yaml.safe_load(f)["metacal"]
-cal = response.calibrate_catalogue(rows, metacal, preselection=keep, groups=rows["TILE_ID"])
+cal = response.calibrate_catalogue(
+    rows, metacal, preselection=keep, groups=rows["TILE_ID"]
+)
 
 R, c_e = cal["result"]["total"], cal["result"]["c_e"]
 e1, e2 = cal["e"]  # calibrated shapes of the selected rows, rows[cal["index"]]
-w = cal["w"]       # their weights
+w = cal["w"]  # their weights
 labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estimate
 ```
 
