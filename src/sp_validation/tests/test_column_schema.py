@@ -45,11 +45,9 @@ NOT_COLUMNS = {
     "DEFAULT",
     "FITS_FILE",
     "SCRATCH",
-    # FITS header keywords and extensions of calibrated catalogues and tables
+    # FITS header keywords and extensions of DES weight tables
     "DESMERGE",
     "DESNMIN",
-    "MEANSUB",
-    "RAPPLIED",
     "WGHTSCH",
     "WSNRCOL",
     "WSIZDEF",

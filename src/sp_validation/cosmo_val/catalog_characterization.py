@@ -337,15 +337,8 @@ class CatalogCharacterizationMixin:
             bins = np.linspace(-1.1, 1.1, nbins + 1)
             for ver in self.versions:
                 self.print_magenta(ver)
-                R = self.cc[ver]["shear"]["R"]
                 with self.results[ver].temporarily_read_data():
-                    e1 = (
-                        self.results[ver].dat_shear[self.cc[ver]["shear"]["e1_col"]] / R
-                    )
-                    e2 = (
-                        self.results[ver].dat_shear[self.cc[ver]["shear"]["e2_col"]] / R
-                    )
-                    w = self.results[ver].dat_shear[self.cc[ver]["shear"]["w_col"]]
+                    e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
 
                     axs[0].hist(
                         e1,
@@ -413,6 +406,8 @@ class CatalogCharacterizationMixin:
             self.print_done("SP_matched_MP_v1.0 not in versions")
 
     def calculate_additive_bias(self):
+        """The weighted mean ``(c1, c2)`` of each version's ``e1_col``,
+        ``e2_col`` (:func:`sp_validation.response.additive_bias`)."""
         self.print_start("Calculating additive bias:")
         self._c1 = {}
         self._c2 = {}
@@ -420,8 +415,7 @@ class CatalogCharacterizationMixin:
             self.print_magenta(ver)
             with self.results[ver].temporarily_read_data():
                 e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
-                R1, R2 = self._component_responses(ver)
-                c = additive_bias(np.array([e1 / R1, e2 / R2]), w)["c"]
+                c = additive_bias([e1, e2], w)["c"]
                 self._c1[ver], self._c2[ver] = map(float, c)
         self.print_done("Finished additive bias calculation.")
 
@@ -446,7 +440,6 @@ class CatalogCharacterizationMixin:
             self.print_magenta(ver)
             with self.results[ver].temporarily_read_data():
                 e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
-                R1, R2 = self._component_responses(ver)
                 patch = None
                 if npatch > 1:
                     cols = {
@@ -461,7 +454,7 @@ class CatalogCharacterizationMixin:
                         dec_units=self.treecorr_config["dec_units"],
                         patch_centers=self._patch_centers(cols, npatch),
                     ).patch
-                c = additive_bias(np.array([e1 / R1, e2 / R2]), w, groups=patch)
+                c = additive_bias([e1, e2], w, groups=patch)
                 self._c_err[ver] = {
                     "sn": tuple(map(float, c["shape_noise"])),
                     "jk": tuple(map(float, c["jackknife"])) if npatch > 1 else None,

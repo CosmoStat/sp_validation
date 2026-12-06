@@ -62,6 +62,10 @@ Selections that do *not* correlate with galaxy properties — spatial sub-areas,
 regions around clusters, and so on — are fine. If you need property-dependent
 cuts, recalibrate using the extended catalogue (Section 2).
 
+`catalogs/response.json` records the response and additive bias of the sample
+and names the weight they were measured with (`weights`; the weight column is
+`w_<weights>`).
+
 ### Open the file and inspect it
 
 ```python

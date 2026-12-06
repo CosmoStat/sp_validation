@@ -671,7 +671,8 @@ outputs:
       Written beside the selected catalogue by
       calibrate_comprehensive_cat.py: the response record (_response.json:
       R, R_shear, R_selection, R_joint, c_e, c_g and their tile-jackknife
-      covariance), the per-tile sums (_sums.npz) and the DES weight table
+      covariance, and the weight scheme it was measured with),
+      the per-tile sums (_sums.npz) and the DES weight table
       (_des_weights.fits).
   - id: image_sim_shear_bias
     type: table
@@ -685,7 +686,7 @@ outputs:
       - simulation_weight_table
       - calibration_uncertainties
     description: >-
-      m_bias_results.yaml from scripts/compute_m_bias_image_sims.py: m1, c1,
+      m_bias_results.yaml from the im_mbias rule (workflow/rules/image_sims.smk): m1, c1,
       m2, c2 with their tile-jackknife covariance, for the weight table the
       run config names.
 

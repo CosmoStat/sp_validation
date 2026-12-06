@@ -1,17 +1,9 @@
 # %%
 # Calibrate comprehensive catalogue
-
-# %%
-from IPython import get_ipython
-
-# %%
-# enable autoreload for interactive sessions
-ipython = get_ipython()
-if ipython is not None:
-    ipython.run_line_magic("reload_ext", "autoreload")
-    ipython.run_line_magic("autoreload", "2")
-    ipython.run_line_magic("reload_ext", "log_cell_time")
-
+#
+# Reads config_mask.yaml from the working directory: the input catalogue
+# (params.input_path), the cuts, and the metacal block of
+# sp_validation.response.calibrate_catalogue.
 
 # %%
 import json
@@ -37,18 +29,8 @@ config = obj.read_config_set_params("config_mask.yaml")
 
 
 # %%
-obj._params
-
-# %%
 # Get data. Set load_into_memory to False for very large files
 dat = obj.read_cat(load_into_memory=False)
-
-# %%
-n_test = -1
-# n_test = 100000
-if n_test > 0:
-    print(f"MKDEBUG testing only first {n_test} objects")
-    dat = dat[:n_test]
 
 
 # ## Masking
@@ -130,11 +112,6 @@ e1_leak_corrected = cal["e"][0] - alpha_1 * cat_gal["e1_PSF"]
 e2_leak_corrected = cal["e"][1] - alpha_2 * cat_gal["e2_PSF"]
 
 # %%
-# Get some memory back
-for mask in masks:
-    del mask
-
-# %%
 # Additional quantities
 ra = np.asarray(dat["RA"])[index]
 dec = np.asarray(dat["Dec"])[index]
@@ -179,18 +156,11 @@ add_cols_data["e1_leak_corrected"] = e1_leak_corrected
 add_cols_data["e2_leak_corrected"] = e2_leak_corrected
 
 # %%
-# FITS header: the configuration, the masks, and the calibration contract
-# (weight scheme, response applied, additive bias subtracted).
+# FITS header: the configuration and the masks.
 header = fits.Header()
 obj.add_params_to_FITS_header(header, cm=cm)
 for my_mask in masks:
     my_mask.add_summary_to_FITS_header(header)
-header["WGHTSCH"] = (scheme, "weight scheme of the response and w column")
-header["RAPPLIED"] = (True, "e1, e2 carry the inverse response")
-header["MEANSUB"] = (
-    cm.get("additive_correction", True),
-    "e1, e2 have c_e subtracted",
-)
 
 # %%
 output_shape_cat_path = obj._params["input_path"].replace("comprehensive", "cut")
@@ -214,12 +184,12 @@ cat.write_shape_catalog(
 
 # %%
 # Products beside the catalogue: the response record (with its tile-jackknife
-# covariance), the per-tile sums the image-simulation m reads, and the DES
-# weight table.
+# covariance and the weights it was measured with, the catalogue's w_<scheme>),
+# the per-tile sums the image-simulation m reads, and the DES weight table.
 stem = output_shape_cat_path.removesuffix(".fits")
 covariance = cal["jackknife"][2] if "jackknife" in cal else None
 with open(f"{stem}_response.json", "w") as f:
-    json.dump(response.record(cal["result"], covariance), f, indent=2)
+    json.dump(response.record(cal["result"], scheme, covariance), f, indent=2)
 cal["sums"].save(f"{stem}_sums.npz")
 if scheme == "des":
     response.write_table(f"{stem}_des_weights.fits", cal["table"])

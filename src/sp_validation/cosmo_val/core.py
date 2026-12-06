@@ -1,6 +1,7 @@
 # %%
 import copy
 import itertools
+import json
 import os
 import re
 from pathlib import Path
@@ -433,6 +434,11 @@ class CosmologyValidation(
                     section["path"] = (
                         str(path) if path.is_absolute() else str(subdir / path)
                     )
+            # A shear block's response record sits beside its catalogue.
+            if "response" in cc[ver].get("shear", {}):
+                cc[ver]["shear"]["response"] = str(
+                    subdir / cc[ver]["shear"]["response"]
+                )
             # A psf block's mask config is a config file, not data: relative
             # to the catalogue config, not to subdir.
             psf = cc[ver].get("psf")
@@ -448,6 +454,12 @@ class CosmologyValidation(
             # stops the run here, before anything is measured.
             if isinstance(cc[ver].get("shear"), dict):
                 snapshot.check(cc[ver]["shear"])
+            # The weight a record's response was measured with is the
+            # catalogue's statistic weight.
+            if "response" in cc[ver].get("shear", {}):
+                with open(cc[ver]["shear"]["response"]) as f:
+                    weights = json.load(f)["weights"]
+                cc[ver]["shear"]["w_col"] = f"w_{weights}"
 
         resolve_paths_for_version("nz")
         processed = {"nz"}
@@ -703,57 +715,34 @@ class CosmologyValidation(
         ``dat_shear`` directly.
 
         Returns one array per key (a bare array, not a 1-tuple, when a single
-        key is requested). A column name ``one`` gives unit values, e.g.
-        ``w_col: one`` for unweighted statistics.
+        key is requested).
         """
-        dat = self.results[ver].dat_shear
         cols = tuple(
-            (
-                np.ones(len(dat))
-                if self.cc[ver]["shear"][key] == "one"
-                else dat[self.cc[ver]["shear"][key]]
-            )
-            for key in keys
+            self.results[ver].dat_shear[self.cc[ver]["shear"][key]] for key in keys
         )
         return cols[0] if len(cols) == 1 else cols
 
-    def _calibrated_g(self, ver, catalog=None):
+    def _calibrated_g(self, ver):
         """Calibrated shear components ``(g1, g2)`` for a catalog version.
 
-        Applies additive-bias subtraction and the multiplicative response:
-        ``g = e / R − c_g``. Stored c is in calibrated shear units. For DES the response is the catalog-averaged
-        per-component ``R11``/``R22`` (column names in the config); for every
-        other version it is the scalar ``R`` from the config.
+        A catalogue with a response record (``shear.response``) is calibrated
+        on disk, and its ``e1_col``, ``e2_col`` are returned as they are. Any
+        other is calibrated here as one sample, ``g = (e − c) / R``, with ``c``
+        its weighted mean shape (:meth:`calculate_additive_bias`) and ``R`` the
+        mean of per-object ``R11``/``R22`` columns (DES) or the scalar ``R``.
 
-        Without ``catalog``, call inside ``temporarily_read_data()``. With a
-        catalogue, calculate the same weighted mean directly from its full
-        population before any tomographic selection.
+        Must be called inside a ``self.results[ver].temporarily_read_data()``
+        context, since it reads ``dat_shear`` columns.
         """
-        if catalog is None:
-            e1, e2 = self._read_shear_cols(ver, "e1_col", "e2_col")
-            R1, R2 = self._component_responses(ver)
-            c1, c2 = self.c1[ver], self.c2[ver]
+        shear = self.cc[ver]["shear"]
+        e1, e2 = self._read_shear_cols(ver, "e1_col", "e2_col")
+        if "response" in shear:
+            return e1, e2
+        if "R11" in shear:
+            R1, R2 = (np.mean(self._read_shear_cols(ver, k)) for k in ("R11", "R22"))
         else:
-            shear = self.cc[ver]["shear"]
-            e1, e2 = catalog[shear["e1_col"]], catalog[shear["e2_col"]]
-            R1, R2 = self._component_responses(ver, catalog)
-            w = catalog[shear["w_col"]]
-            c1, c2 = additive_bias(np.array([e1 / R1, e2 / R2]), w)["c"]
-        return e1 / R1 - c1, e2 / R2 - c2
-
-    def _component_responses(self, ver, catalog=None):
-        """Resolve responses identically for mean-c production and subtraction.
-
-        Called within the catalogue's temporarily_read_data context.
-        """
-        if ver == "DES":
-            if catalog is None:
-                catalog = self.results[ver].dat_shear
-            R1 = np.average(catalog[self.cc[ver]["shear"]["R11"]])
-            R2 = np.average(catalog[self.cc[ver]["shear"]["R22"]])
-        else:
-            R1 = R2 = self.cc[ver]["shear"]["R"]
-        return R1, R2
+            R1 = R2 = shear["R"]
+        return (e1 - self.c1[ver]) / R1, (e2 - self.c2[ver]) / R2
 
     @property
     def colors(self):
