@@ -89,3 +89,38 @@ def test_vos_root_resolves_and_fetches_once(tmp_path, monkeypatch):
     (vault / "rel/nz/nz_tomo.txt").write_text("changed")
     assert Path(data_roots.local(config["nz"])).read_text() == "nz"
     assert data_roots.local("/a/local/path") == "/a/local/path"
+
+
+def test_leakage_scale_params_tolerate_unresolved_nz_root():
+    """Unresolved ``${candide_n17}`` in ``nz.dndz.path`` must not raise KeyError
+    when formatting ``{pipeline}`` on machines outside candide."""
+    from sp_validation.cosmo_val.psf_systematics import PSFSystematicsMixin
+
+    stub = types.SimpleNamespace(
+        cc={
+            "paths": {"output": "/tmp/out"},
+            "nz": {"dndz": {"path": "${candide_n17}/nz/dndz_{pipeline}_A.txt"}},
+            "SP_v2.0.0": {
+                "pipeline": "SP",
+                "shear": {
+                    "path": "/data/calibrated",
+                    "e1_col": "e1",
+                    "e2_col": "e2",
+                    "w_col": "w_des",
+                },
+                "star": {
+                    "path": "/data/psf",
+                    "ra_col": "RA",
+                    "dec_col": "Dec",
+                    "e1_col": "e1",
+                    "e2_col": "e2",
+                },
+            },
+        },
+        theta_min=1.0,
+        theta_max=250.0,
+        nbins=20,
+        npatch=100,
+    )
+    params = PSFSystematicsMixin.set_params_leakage_scale(stub, "SP_v2.0.0")
+    assert params["dndz_path"] == "${candide_n17}/nz/dndz_SP_A.txt"

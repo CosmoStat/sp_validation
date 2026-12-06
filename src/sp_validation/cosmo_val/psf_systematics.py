@@ -457,8 +457,8 @@ class PSFSystematicsMixin:
             else:
                 params_in["dndz_path"] = shear_cfg["redshift_path"]
         elif "nz" in self.cc:
-            params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].format(
-                pipeline=self.cc[ver]["pipeline"]
+            params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].replace(
+                "{pipeline}", str(self.cc[ver]["pipeline"])
             )
         else:
             raise KeyError(

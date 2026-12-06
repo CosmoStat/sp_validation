@@ -235,3 +235,14 @@ def test_rho_tau_reads_the_calibrated_shear(tmp_path):
     with _CatalogueLoader(cat, params, shear) as load:
         written = Table.read(load("shear"))
     np.testing.assert_array_equal([written["e1"], written["e2"]], shear)
+
+    # Pre-masking drops unbinned rows (which carry NaN shear in tomographic runs)
+    # before shear_psf_leakage centres the galaxy ellipticity.
+    shear_tomo = shear.copy()
+    shear_tomo[:, :2] = np.nan
+    mask_gal = np.array([False, False, True, True, True])
+    with _CatalogueLoader(cat, params, shear_tomo, mask_gal=mask_gal) as load:
+        sliced = Table.read(load("shear"))
+    assert len(sliced) == 3
+    np.testing.assert_array_equal([sliced["e1"], sliced["e2"]], shear[:, mask_gal])
+    assert np.all(np.isfinite(sliced["e1"])) and np.all(np.isfinite(sliced["e2"]))

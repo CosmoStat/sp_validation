@@ -63,6 +63,9 @@ _blinding = _load_checkout_module("blinding")
 # Named data roots in configs (``data_roots.load_yaml``); PyYAML comes with Snakemake.
 _data_roots = _load_checkout_module("data_roots")
 
+# Survey statistics (area, n_eff, sigma_e) from the catalogue tree or cov_th.
+_survey_record = _load_checkout_module("survey_record")
+
 # Every job inherits this launch's environment (the slurm executor submits with
 # --export=ALL), and the Snakemake each job step starts keeps its source cache
 # under XDG_CACHE_HOME, which a login shell may point at node-local storage.
@@ -213,7 +216,10 @@ def configure(workflow_config):
     DEFAULT_MASK_SUFFIX = (
         "_masked" if workflow_config["covariance"].get("default_masked", False) else ""
     )
-    with open(COSMOLOGY_PARAMS) as f:
+    cosmo_path = Path(COSMOLOGY_PARAMS)
+    if not cosmo_path.is_file():
+        cosmo_path = REPO_ROOT / "cosmo_val" / "results" / "cosmology" / "planck18.json"
+    with open(cosmo_path) as f:
         PLANCK18 = json.load(f)
     # A run catalogue that declares no blind stops the launch before any job.
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
@@ -337,6 +343,21 @@ def catalogue_name(version):
 def catalogue_entry(version):
     """The catalogue-config entry describing ``version``."""
     return CATALOG_CONFIG[catalogue_name(version)]
+
+
+def read_survey_params(version, tomo=False):
+    """Survey parameters ``{"A", "n_e", "sigma_e", "source"}`` of ``version``."""
+    return _survey_record.read_survey(
+        catalogue_entry(version),
+        tomo=tomo,
+        version=version,
+        local=_data_roots.local,
+    )
+
+
+def survey_params_source(version, tomo=False):
+    """Local file supplying ``version``'s survey numbers, or ``None`` if inline."""
+    return _survey_record.survey_source(catalogue_entry(version), tomo=tomo)
 
 
 def redshift_path(version):
