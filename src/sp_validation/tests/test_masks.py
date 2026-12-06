@@ -127,6 +127,57 @@ def test_not_equal_2bands_requires_col_name2():
         Mask("mag_z", "zband", kind="not_equal_2bands", value=-99)
 
 
+def test_covered_2bands_pairs_each_bit_with_its_own_band():
+    dat = np.array(
+        [
+            (False, True, 21.0, 20.0),
+            (False, True, -99.0, 20.0),
+            (True, False, 21.0, 20.0),
+            (True, True, 21.0, 20.0),
+            (False, False, -99.0, -99.0),
+        ],
+        dtype=[
+            ("MASK_256_z", "?"),
+            ("MASK_2048_z2", "?"),
+            ("mag_z", "f8"),
+            ("mag_z2", "f8"),
+        ],
+    )
+
+    my_mask = Mask(
+        "MASK_256_z",
+        "zband",
+        kind="covered_2bands",
+        value=-99,
+        col_name2="MASK_2048_z2",
+        mag_col="mag_z",
+        mag_col2="mag_z2",
+        dat=dat,
+    )
+
+    # row 0: z measured and covered                      -> keep
+    # row 1: z absent, z2 measured but not covered       -> drop
+    # row 2: z not covered, z2 measured and covered      -> keep
+    # row 3: neither band covered                        -> drop
+    # row 4: both covered but neither measured           -> drop
+    npt.assert_array_equal(my_mask._mask, [True, False, True, False, False])
+    my_mask.create_descr()
+    assert my_mask._descr == (
+        "mag_z!=-99 and MASK_256_z=False, or mag_z2!=-99 and MASK_2048_z2=False"
+    )
+
+
+def test_covered_2bands_requires_its_columns():
+    with pytest.raises(ValueError, match="mag_col"):
+        Mask(
+            "MASK_256_z",
+            "zband",
+            kind="covered_2bands",
+            value=-99,
+            col_name2="MASK_2048_z2",
+        )
+
+
 def test_not_equal_2bands_descr_names_both_columns():
     my_mask = Mask(
         "mag_z", "zband", kind="not_equal_2bands", value=-99, col_name2="mag_z2"

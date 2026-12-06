@@ -33,6 +33,20 @@ def test_config_preserves_covariance_inputs(version, old_sigma):
     assert sigma * np.sqrt(2) == pytest.approx(old_sigma)
 
 
+def test_v2_config_preserves_covariance_inputs():
+    config = yaml.safe_load((ROOT / "cosmo_val/cat_config.yaml").read_text())
+    entry = config["SP_v2.0.0"]
+    assert entry["cov_th"]["sigma_e_convention"] == "per_component"
+    source = (ROOT / "workflow/rules/covariance.smk").read_text()
+    function = source[source.index("def get_onecov_cat_params(") :]
+    function = function[: function.index("\n\ndef ")]
+    namespace = {"catalogue_entry": lambda _: entry}
+    exec(compile(ast.parse(function), "covariance.smk", "exec"), namespace)
+    sigma, density, _ = namespace["get_onecov_cat_params"]("SP_v2.0.0")
+    assert float(sigma) == pytest.approx(entry["cov_th"]["sigma_e"])
+    assert float(density) == pytest.approx(entry["cov_th"]["n_e"])
+
+
 def test_survey_stats_per_component():
     e1 = np.array([0.1, 0.4, -0.3])
     e2 = np.array([0.2, -0.1, 0.5])
