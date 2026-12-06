@@ -56,9 +56,10 @@ image_sims:
   # state it.  The injected |g| is separate -- parsed from basic_info.txt by
   # im_manifest, never set here.
   #
-  # mask_config: config/calibration/mask_v1.X.9_im_sim.yaml  # relative to the checkout
-  # weight_table: /path/to/data/des_weights.fits  # DES weight-table product of the
-  #                            # data (response.write_table); `self` weights each
+  # mask_config: config/calibration/mask_v2.0.yaml  # relative to the checkout
+  # weight_table: /path/to/catalogs/calibrated    # calibrated HATS catalogue
+  #                            # (reads weight_table from hats.properties) or a
+  #                            # DES weight-table FITS file; `self` weights each
   #                            # simulation with its own table (biased by
   #                            # -1/N_cell, diagnostic only); `unit` gives unit
   #                            # weights (IV weights when the mask config's

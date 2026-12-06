@@ -3,8 +3,9 @@
 The sp_validation-side half of the split described in
 ``UNIONS-WL/MultiBand_ImSim#1``: ShapePipe turns the simulated tiles into
 per-tile shape catalogues (``pipeline``, ``merge``), then sp_validation
-extracts, calibrates and measures the multiplicative/additive shear bias
-(``manifest``, ``extract``, ``calibrate``, ``m_bias``).
+calibrates directly from ``final_cat_{sim}.hdf5`` through
+``sp_validation.sample.pipeline`` and measures the multiplicative/additive
+shear bias (``manifest``, ``calibrate``, ``m_bias``).
 
 One image runs the whole chain: the sp_validation image is built ``FROM`` the
 ShapePipe image, so it carries both stacks.  Everything else is parameterised
@@ -123,10 +124,18 @@ TILE_IDS = list(IMSIM["tile_ids"])
 # --- calibration / m-bias knobs ------------------------------------------
 SHAPE = IMSIM["shape"]
 MASK_CONFIG = IMSIM["mask_config"]  # e.g. config/calibration/mask_v1.X.9_im_sim.yaml
-# The table the m-bias step weights every simulation with: a DES weight-table
-# product (path), ``self`` or ``unit``. A product is also the table the
-# calibration step weights each simulation's catalogue with.
+# The table the m-bias step weights every simulation with: a calibrated HATS
+# catalogue (reading its header's weight table), a DES weight-table FITS file,
+# ``self`` or ``unit``.
 WEIGHT_TABLE = IMSIM["weight_table"]
+
+
+def _weight_table_input():
+    if WEIGHT_TABLE in ("self", "unit"):
+        return []
+    if os.path.isdir(WEIGHT_TABLE):
+        return [os.path.join(WEIGHT_TABLE, "hats.properties")]
+    return [WEIGHT_TABLE]
 PARAMS_TEMPLATE = f"{SPV_REPO}/workflow/image_sims/params_im_sim.py"
 # ShapePipe cfis_image_sims config dir (per-tile/exposure configs + final_cat.param).
 CONFIG_DIR = IMSIM["config_dir"]
@@ -134,8 +143,6 @@ CONFIG_DIR = IMSIM["config_dir"]
 # Entry points, run from the two checkouts rather than the image's copies.
 CREATE_FINAL_CAT = f"{SHAPEPIPE_REPO}/scripts/python/create_final_cat.py"
 RUN_JOB = f"{SHAPEPIPE_REPO}/scripts/sh/run_job_sp_canfar_v2.0.bash"
-EXTRACT_INFO = f"{SPV_REPO}/scripts/calibration/extract_info.py"
-CALIBRATE = f"{SPV_REPO}/scripts/calibration/calibrate_comprehensive_cat.py"
 
 # --- in-command env prefix -------------------------------------------------
 # Snakemake wraps each rule's whole ``shell:`` string inside the container, so
@@ -192,18 +199,10 @@ rule im_merge_all:
         expand(f"{GRIDS_BASE}/{{sim}}/final_cat_{{sim}}.hdf5", sim=SIMS),
 
 
-rule im_extract_all:
-    input:
-        expand(
-            f"{GRIDS_BASE}/{{sim}}/shape_catalog_comprehensive_{SHAPE}.fits",
-            sim=SIMS,
-        ),
-
-
 rule im_calibrate_all:
     input:
         expand(
-            f"{GRIDS_BASE}/{{sim}}/shape_catalog_cut_{SHAPE}.fits", sim=SIMS
+            f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
         ),
 
 
@@ -264,7 +263,7 @@ rule im_init:
         # silently leaving stale params.py behind after a grammar change).
         template=PARAMS_TEMPLATE,
         mask_src=os.path.join(SPV_REPO, MASK_CONFIG),
-        table=[] if WEIGHT_TABLE in ("self", "unit") else [WEIGHT_TABLE],
+        table=_weight_table_input(),
     output:
         params=f"{GRIDS_BASE}/{{sim}}/params.py",
         mask=f"{GRIDS_BASE}/{{sim}}/config_mask.yaml",
@@ -277,8 +276,8 @@ rule im_init:
     run:
         with open(input.mask_src) as f:
             mask = yaml.safe_load(f)
-        if input.table:
-            mask["metacal"]["weight_table"] = input.table[0]
+        if WEIGHT_TABLE not in ("self", "unit"):
+            mask["metacal"]["weight_table"] = WEIGHT_TABLE
         os.makedirs(params.run_dir, exist_ok=True)
         with open(output.mask, "w") as f:
             yaml.safe_dump(mask, f)
@@ -349,46 +348,22 @@ rule im_merge:
         "-o n_tiles_final.txt -v"
 
 
-rule im_extract:
-    """Extract the comprehensive ngmix catalogue (sp_validation stage).
+rule im_calibrate:
+    """Accumulate per-tile metacalibration sums directly from final_cat_{sim}.hdf5.
 
-    ``extract_info.py`` reads ``params.py`` from cwd and the merged catalogue,
-    writing ``shape_catalog_comprehensive_{shape}``.
+    Reads ``final_cat_{sim}.hdf5`` and ``config_mask.yaml`` through
+    ``sp_validation.sample.pipeline.accumulate_catalogue`` and writes the
+    per-tile ``response.Sums`` archive consumed by ``im_mbias``.
     """
     input:
         cat=f"{GRIDS_BASE}/{{sim}}/final_cat_{{sim}}.hdf5",
-        params=f"{GRIDS_BASE}/{{sim}}/params.py",
-    output:
-        cat=f"{GRIDS_BASE}/{{sim}}/shape_catalog_comprehensive_{SHAPE}.fits",
-    params:
-        run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}",
-    container:
-        SIF
-    shell:
-        "cd {params.run_dir} && {_ENV_PREFIX} python {EXTRACT_INFO}"
-
-
-rule im_calibrate:
-    """Calibrate and cut the comprehensive catalogue (sp_validation stage).
-
-    ``calibrate_comprehensive_cat.py`` reads ``config_mask.yaml`` from cwd,
-    applies the metacal calibration and selection, and writes
-    ``shape_catalog_cut_{shape}.fits`` with its response record and per-tile
-    response sums (``_sums.npz``) beside it.
-    """
-    input:
-        cat=f"{GRIDS_BASE}/{{sim}}/shape_catalog_comprehensive_{SHAPE}.fits",
         mask=f"{GRIDS_BASE}/{{sim}}/config_mask.yaml",
     output:
-        cat=f"{GRIDS_BASE}/{{sim}}/shape_catalog_cut_{SHAPE}.fits",
-        sums=f"{GRIDS_BASE}/{{sim}}/shape_catalog_cut_{SHAPE}_sums.npz",
-    params:
-        run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}",
+        sums=f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz",
     container:
         SIF
-    shell:
-        "cd {params.run_dir} && "
-        "{_ENV_PREFIX} python {CALIBRATE}"
+    script:
+        "../scripts/im_calibrate.py"
 
 
 rule im_mbias:
@@ -401,14 +376,14 @@ rule im_mbias:
     input:
         manifest=MANIFEST,
         sums=expand(
-            f"{GRIDS_BASE}/{{sim}}/shape_catalog_cut_{SHAPE}_sums.npz", sim=SIMS
+            f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
         ),
-        table=[] if WEIGHT_TABLE in ("self", "unit") else [WEIGHT_TABLE],
+        table=_weight_table_input(),
     output:
         results=f"{GRIDS_BASE}/results/m_bias_results.yaml",
     params:
         sums={
-            base: f"{GRIDS_BASE}/{sim}/shape_catalog_cut_{SHAPE}_sums.npz"
+            base: f"{GRIDS_BASE}/{sim}/response_sums_{SHAPE}.npz"
             for base, sim in zip(SIM_BASES, SIMS)
         },
         weight_table=WEIGHT_TABLE,

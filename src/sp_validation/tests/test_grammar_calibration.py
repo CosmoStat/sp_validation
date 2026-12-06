@@ -22,7 +22,6 @@ from astropy.io import fits
 from cs_util.size import T_to_sigma
 
 from sp_validation import galaxy, grammar, io, response
-from sp_validation.catalog_builders import CalibrateCat, JointCat
 from sp_validation.masks import Mask, get_masks_from_config
 
 N = 4000
@@ -101,7 +100,7 @@ def _structured(columns):
 
 @pytest.fixture
 def comprehensive(tmp_path):
-    """Read the v1 and v2 comprehensive files through ``CalibrateCat``."""
+    """Read the v1 and v2 comprehensive files through ``io.Catalogue``."""
     v1, ext, v2 = _twins()
     with h5py.File(tmp_path / "v1.hdf5", "w") as handle:
         handle.create_dataset("data", data=v1)
@@ -109,15 +108,14 @@ def comprehensive(tmp_path):
     with h5py.File(tmp_path / "v2.hdf5", "w") as handle:
         handle.create_dataset("data", data=v2)
 
-    tables, readers = {}, []
+    tables, catalogues = {}, []
     for label in ("v1", "v2"):
-        reader = CalibrateCat()
-        reader._params["input_path"] = str(tmp_path / f"{label}.hdf5")
-        tables[label] = reader.read_cat()
-        readers.append(reader)
+        cat = io.Catalogue(str(tmp_path / f"{label}.hdf5"))
+        tables[label] = cat.whole
+        catalogues.append(cat)
     yield tables
-    for reader in readers:
-        reader.close_cat()
+    for cat in catalogues:
+        cat.close()
 
 
 def test_v1_comprehensive_presents_the_v2_columns(comprehensive):
@@ -224,10 +222,10 @@ def test_foreign_names_with_a_column_map_calibrate_like_v2(tmp_path):
     with h5py.File(tmp_path / "foreign.hdf5", "w") as handle:
         handle.create_dataset("data", data=foreign)
 
-    reader = CalibrateCat()
-    reader._params["input_path"] = str(tmp_path / "foreign.hdf5")
-    reader._params["column_map"] = {"NGMIX_*": "MYFIT_*", **renames}
-    table = reader.read_cat(load_into_memory=True)
+    table = io.read_catalogue(
+        str(tmp_path / "foreign.hdf5"),
+        column_map={"NGMIX_*": "MYFIT_*", **renames},
+    )
     assert set(table.dtype.names) == set(v2.dtype.names)
 
     config = yaml.safe_load((CONFIG_DIR / "mask_v1.X.6.yaml").read_text())
@@ -240,9 +238,7 @@ def test_foreign_names_with_a_column_map_calibrate_like_v2(tmp_path):
 
 
 def test_load_into_memory_matches_the_view(comprehensive, tmp_path):
-    reader = CalibrateCat()
-    reader._params["input_path"] = str(tmp_path / "v1.hdf5")
-    loaded = reader.read_cat(load_into_memory=True)
+    loaded = io.read_catalogue(str(tmp_path / "v1.hdf5"))
     assert isinstance(loaded, np.ndarray)
     for name in loaded.dtype.names:
         np.testing.assert_array_equal(loaded[name], comprehensive["v1"][name])
@@ -274,13 +270,6 @@ def test_campaign_reader_presents_v1_tiles_in_v2(tmp_path):
     with io.Catalogue(str(tmp_path / "final_cat_CAMPAIGN.hdf5")) as catalogue:
         n_rows, dtype = len(catalogue), catalogue.dtype(wanted)
     assert n_rows == N and dtype.names == tuple(wanted)
-
-    merger = JointCat()
-    merger._params["verbose"] = False
-    merger._params["param_path"] = None
-    merged = merger.merge_catalogues([str(tmp_path / "final_cat_CAMPAIGN.hdf5")])
-    np.testing.assert_array_equal(merged["NGMIX_G2_ERR_1P"], v2["NGMIX_G2_ERR_1P"])
-    assert "NGMIX_ELL_1P_0" not in merged.dtype.names
 
 
 def test_star_reader_presents_v1_fits_in_v2(tmp_path):
