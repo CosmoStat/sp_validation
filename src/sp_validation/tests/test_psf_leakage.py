@@ -293,3 +293,118 @@ def test_rho_tau_fit_debiases_estimated_covariances(
     cv.get_samples = PSFSystematicsMixin.get_samples.__get__(cv)
     cv.get_samples("v", {"patch_number": 150}, "all")
     assert seen["apply_debias"] == expected
+
+
+def test_set_params_leakage_scale_uses_version_redshift_path(tmp_path):
+    """Per-version shear.redshift_path takes precedence over global nz.dndz.path (#315)."""
+    ver_nz = str(tmp_path / "nz_v1.4.6.3.txt")
+    tomo_nz = str(tmp_path / "nz_tomo.txt")
+    global_nz = str(tmp_path / "v1.0_dndz_{pipeline}_A.txt")
+
+    base_star = {
+        "path": str(tmp_path / "star.fits"),
+        "ra_col": "RA",
+        "dec_col": "Dec",
+        "e1_col": "e1",
+        "e2_col": "e2",
+    }
+    base_shear = {
+        "path": str(tmp_path / "shear.fits"),
+        "e1_col": "e1",
+        "e2_col": "e2",
+        "w_col": "w",
+    }
+
+    class _CV(PSFSystematicsMixin):
+        theta_min = 1.0
+        theta_max = 250.0
+        nbins = 20
+        cc = {
+            "paths": {"output": str(tmp_path / "out")},
+            "nz": {"dndz": {"path": global_nz}},
+            "v_single": {
+                "pipeline": "SP",
+                "shear": {**base_shear, "redshift_path": ver_nz},
+                "star": base_star,
+            },
+            "v_tomo": {
+                "pipeline": "SP",
+                "shear": {
+                    **base_shear,
+                    "redshift_path": tomo_nz,
+                    "tomo_bin_col": "TOM_BIN_ID",
+                },
+                "star": base_star,
+            },
+            "v_legacy": {
+                "pipeline": "SP",
+                "shear": dict(base_shear),
+                "star": base_star,
+            },
+        }
+
+    cv = _CV()
+    assert cv.set_params_leakage_scale("v_single")["dndz_path"] == ver_nz
+    assert (
+        cv.set_params_leakage_scale("v_tomo")["dndz_path"]
+        == f"{tmp_path / 'out'}/leakage_v_tomo/dndz_v_tomo_nontomo.txt"
+    )
+    assert cv.set_params_leakage_scale("v_legacy")["dndz_path"] == str(
+        tmp_path / "v1.0_dndz_SP_A.txt"
+    )
+
+    del cv.cc["nz"]
+    with pytest.raises(KeyError, match="neither shear.redshift_path nor global nz"):
+        cv.set_params_leakage_scale("v_legacy")
+
+
+def test_calculate_scale_dependent_leakage_materializes_tomo_nontomo_nz(tmp_path):
+    """Tomographic versions write their own summed 2-column n(z) before do_xi_sys."""
+    from contextlib import nullcontext
+
+    z = np.array([0.1, 0.5, 1.0])
+    nz_sum = np.array([0.2, 0.5, 0.3])
+    out_dir = tmp_path / "out"
+    expected_path = out_dir / "leakage_v_tomo" / "dndz_v_tomo_nontomo.txt"
+    seen_during_xi_sys = {}
+
+    class _FakeLeakage:
+        def __init__(self):
+            self._params = {"dndz_path": str(expected_path)}
+
+        def temporarily_read_data(self):
+            return nullcontext()
+
+        def compute_corr_gp_pp_alpha(self, output_base_path):
+            pass
+
+        def do_alpha(self, fast=True):
+            pass
+
+        def do_xi_sys(self):
+            data = np.loadtxt(self._params["dndz_path"])
+            seen_during_xi_sys["data"] = data
+
+    class _CV(PSFSystematicsMixin):
+        versions = ["v_tomo"]
+        cc = {
+            "paths": {"output": str(out_dir)},
+            "v_tomo": {"shear": {"tomo_bin_col": "TOM_BIN_ID"}},
+        }
+        results = {"v_tomo": _FakeLeakage()}
+
+        def _output_path(self, *parts):
+            return str(out_dir.joinpath(*parts))
+
+        def get_redshift(self, ver):
+            return z, nz_sum
+
+        def print_start(self, *args):
+            pass
+
+        print_done = print_magenta = print_green = print_start
+
+    _CV().calculate_scale_dependent_leakage()
+    assert expected_path.exists()
+    np.testing.assert_allclose(seen_during_xi_sys["data"][:, 0], z)
+    np.testing.assert_allclose(seen_during_xi_sys["data"][:, 1], nz_sum)
