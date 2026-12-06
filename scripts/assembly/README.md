@@ -131,9 +131,14 @@ python scripts/assembly/build_stars.py \
 ```
 
 - `catalogs/stars/`: all star columns plus `EXPOSURE` and `OBJECT_ID` (nullable
-  int64, null where no DR6 object lies within 0.5″).
+  int64, null where no DR6 object lies within 0.5″). Because the shapes
+  catalogue carries no margin cache, cross-matching stays within each order-5
+  HEALPix pixel (~46 of 11.2M detections across the full sky sit within 0.5″ of
+  a border and receive null `OBJECT_ID`).
 - `catalogs/psf/`: unique matched DR6 objects passing the PSF star quality and
-  structural-mask cuts (`RA`, `Dec`, `e1`, `e2`, `OBJECT_ID`).
+  structural-mask cuts (`RA`, `Dec`, `e1`, `e2`, `OBJECT_ID`). Whole-sky
+  matching avoids the cross-batch tile-overlap duplicates (~2.6%) produced by
+  per-campaign `extract_info.py` runs.
 
 Both catalogues record `snapshot_name`, `snapshot_tiles`,
 `snapshot_manifest_sha256` and `code_commit` in `hats.properties`.
@@ -142,7 +147,9 @@ Both catalogues record `snapshot_name`, `snapshot_tiles`,
 
 Once both `catalogs/calibrated/` and `catalogs/stars/` carry `OBJECT_ID` on the
 same order-5 pixels as the collection's PhotoPipe extension, colours reach
-galaxies (1-to-1) and stars (many star rows per object) with the same ID join:
+galaxies (1-to-1) and stars (many star rows per object) with the same ID join
+(matched stars share their order-5 pixel with their PhotoPipe row; the few
+unmatched detections — including pixel-border misses — stay null):
 
 ```python
 import lsdb

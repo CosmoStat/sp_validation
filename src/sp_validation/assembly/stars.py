@@ -283,7 +283,9 @@ def main(argv=None):
         "output", help="Release root directory (writes catalogs/stars, catalogs/psf)"
     )
     parser.add_argument(
-        "--snapshot", help="ShapePipe snapshot directory (MANIFEST.json)"
+        "--snapshot",
+        required=True,
+        help="ShapePipe snapshot directory (MANIFEST.json)",
     )
     parser.add_argument("--radius-arcsec", type=float, default=MATCH_RADIUS_ARCSEC)
     parser.add_argument("--order", type=int, default=DEFAULT_ORDER)

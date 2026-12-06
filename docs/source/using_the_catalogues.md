@@ -272,7 +272,9 @@ the v2 collection (`shapes` + `photopipe` + `specz`).
 
 Because `catalogs/calibrated` and `catalogs/stars` both carry `OBJECT_ID` (for
 stars, assigned once at assembly by a 0.5″ cross-match to the stacked DR6
-objects; null where unmatched), attaching PhotoPipe GAaP photometry uses the
+objects; null where unmatched, including the ~4×10⁻⁶ of detections whose
+nearest object lies across an order-5 pixel border because `shapes` has no
+margin cache), attaching PhotoPipe GAaP photometry uses the
 same `OBJECT_ID` join for galaxies (one-to-one) and stars (many single-exposure
 detections per DR6 object):
 
