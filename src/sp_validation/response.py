@@ -260,7 +260,7 @@ def write_table(path, table):
                 np.array([table.snr_edges, table.size_edges]), name="W_EDGES"
             ),
         ]
-    ).writeto(path)
+    ).writeto(path, overwrite=True)
 
 
 def read_table(path):

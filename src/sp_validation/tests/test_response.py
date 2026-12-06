@@ -339,6 +339,7 @@ def test_table_fit_and_product_roundtrip(tmp_path):
     assert table.count.sum() == estimate(sums, table)["counts"]["ns"]
     path = tmp_path / "table.fits"
     response.write_table(path, table)
+    response.write_table(path, table)
     read = response.read_table(path)
     for a, b in zip(read, table, strict=True):
         np.testing.assert_array_equal(a, b)
