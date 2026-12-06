@@ -85,8 +85,7 @@ def generate_pseudo_cl_cov(
     os.makedirs(output_dir, exist_ok=True)
 
     if binning == "linear":
-        ell_step = max(1, (2048 - 2) // nbins)
-        bin_str = f"nbins={nbins} (ell_step={ell_step})"
+        bin_str = f"nbins={nbins} (linear)"
     elif binning == "logspace":
         bin_str = f"nbins={nbins} (geomspace)"
     else:
@@ -103,15 +102,11 @@ def generate_pseudo_cl_cov(
         print("Cosmology: Planck 2018 defaults")
     print(f"{'=' * 60}\n")
 
-    # Remap config cosmology param names to get_cosmo() expected names
+    # Remap config cosmology param aliases to get_cosmo() expected names
+    # while preserving mnu, matter_power_spectrum, extra_params, etc.
     if cosmo_params:
-        cosmo_params = {
-            "Omega_m": cosmo_params.get("Omega_m"),
-            "Omega_b": cosmo_params.get("Omega_b"),
-            "h": cosmo_params.get("h"),
-            "sig8": cosmo_params.get("sigma_8"),
-            "ns": cosmo_params.get("n_s"),
-        }
+        aliases = {"sigma_8": "sig8", "n_s": "ns"}
+        cosmo_params = {aliases.get(k, k): v for k, v in cosmo_params.items()}
 
     # Build CV kwargs based on binning mode
     cv_kwargs = dict(
@@ -129,7 +124,8 @@ def generate_pseudo_cl_cov(
         nbins=20,
     )
     if binning == "linear":
-        cv_kwargs["ell_step"] = ell_step
+        cv_kwargs["ell_step"] = None
+        cv_kwargs["n_ell_bins"] = nbins
     else:
         cv_kwargs["n_ell_bins"] = nbins
         cv_kwargs["power"] = power

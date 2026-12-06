@@ -816,6 +816,48 @@ def extract(s, data_type=None, tracers=None, **tag_filters):
     return sub
 
 
+def validate_compatible_saccs(saccs):
+    """Validate metadata and shared tracers across Sacc parts.
+
+    Returns ``(metadata, tracers, same_tracers)`` where ``metadata`` and
+    ``tracers`` are the validated unions across all inputs and ``same_tracers``
+    lists tracer names appearing in more than one input. Raises ``ValueError``
+    if any metadata key or shared tracer differs across inputs.
+    """
+    saccs = list(saccs)
+    metadata = {}
+    for s in saccs:
+        for key, value in s.metadata.items():
+            if key in metadata and metadata[key] != value:
+                raise ValueError(
+                    f"conflicting metadata across merge inputs: {key!r} is "
+                    f"{metadata[key]!r} in one input and {value!r} in another"
+                )
+            metadata[key] = value
+    tracers = {}
+    seen, shared = set(), set()  # tracers appearing in more than one input
+    for s in saccs:
+        shared |= seen & set(s.tracers)
+        seen |= set(s.tracers)
+        for name, tracer in s.tracers.items():
+            tracers.setdefault(name, tracer)
+    same_tracers = sorted(shared)
+    # The library keeps the FIRST input's tracer on a name clash with no
+    # equality check — verify shared tracers really are the same object.
+    for name in same_tracers:
+        first, *rest = [s.tracers[name] for s in saccs if name in s.tracers]
+        for other in rest:
+            if type(other) is not type(first) or not all(
+                np.array_equal(getattr(first, a, None), getattr(other, a, None))
+                for a in ("z", "nz")
+            ):
+                raise ValueError(
+                    f"shared tracer {name!r} differs across merge inputs — "
+                    "the merged file would silently keep the first"
+                )
+    return metadata, tracers, same_tracers
+
+
 def merge(saccs):
     """Merge several per-statistic Sacc objects into one file's worth.
 
@@ -864,38 +906,12 @@ def merge(saccs):
         different bandpower windows.
     """
     saccs = list(saccs)
-    metadata = {}
-    for s in saccs:
-        for key, value in s.metadata.items():
-            if key in metadata and metadata[key] != value:
-                raise ValueError(
-                    f"conflicting metadata across merge inputs: {key!r} is "
-                    f"{metadata[key]!r} in one input and {value!r} in another"
-                )
-            metadata[key] = value
+    metadata, _, same_tracers = validate_compatible_saccs(saccs)
     # Strip metadata before concatenating (the library "resolves" clashing
     # keys by renaming them), then restore the validated union.
     stripped = [s.copy() for s in saccs]
     for s in stripped:
         s.metadata.clear()
-    seen, shared = set(), set()  # tracers appearing in more than one input
-    for s in saccs:
-        shared |= seen & set(s.tracers)
-        seen |= set(s.tracers)
-    same_tracers = sorted(shared)
-    # The library keeps the FIRST input's tracer on a name clash with no
-    # equality check — verify shared tracers really are the same object.
-    for name in same_tracers:
-        first, *rest = [s.tracers[name] for s in saccs if name in s.tracers]
-        for other in rest:
-            if type(other) is not type(first) or not all(
-                np.array_equal(getattr(first, a, None), getattr(other, a, None))
-                for a in ("z", "nz")
-            ):
-                raise ValueError(
-                    f"shared tracer {name!r} differs across merge inputs — "
-                    "the merged file would silently keep the first"
-                )
     merged = sacc.concatenate_data_sets(*stripped, same_tracers=same_tracers)
     for key, value in metadata.items():
         merged.metadata[key] = value

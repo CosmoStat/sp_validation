@@ -360,9 +360,11 @@ def assemble_analysis_sacc(parts):
     sacc.Sacc
         The analysis Sacc with a ``BlockDiagonalCovariance`` covering every point.
     """
+    parts = list(parts)
+    metadata, tracers, _ = sio.validate_compatible_saccs(parts)
     s = sacc.Sacc()
-    s.tracers.update(parts[0].tracers)
-    s.metadata.update(parts[0].metadata)
+    s.tracers.update(tracers)
+    s.metadata.update(metadata)
     blocks = []
     cursor = 0
     for part in parts:
