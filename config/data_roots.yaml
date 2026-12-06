@@ -35,3 +35,15 @@ unions_products:
   - /project/rrg-kyi/cdaley/unions/data/products                            # fir
   - /project/6001537/cdaley/unions/data/products                            # nibi
   - vos:cfis/cosmostat/sp-transfer/products                                  # anywhere else
+
+# Candide shared data disks and home directories (ShapePipe v1.x catalogues,
+# masks, n(z), and GLASS mocks). Resolved on candide; override with
+# SPV_ROOT_<NAME> if mirrored elsewhere.
+candide_n17:
+  - /n17data                                                                # candide
+
+candide_n09:
+  - /n09data                                                                # candide
+
+candide_guerrini:
+  - /home/guerrini                                                          # candide

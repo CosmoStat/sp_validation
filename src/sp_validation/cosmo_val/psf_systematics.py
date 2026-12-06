@@ -748,9 +748,19 @@ class PSFSystematicsMixin:
         # Set parameters
         params_in["input_path_shear"] = self.cc[ver]["shear"]["path"]
         params_in["input_path_PSF"] = self.cc[ver]["star"]["path"]
-        params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].format(
-            pipeline=self.cc[ver]["pipeline"]
-        )
+        if "nz" in self.cc:
+            params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].format(
+                pipeline=self.cc[ver]["pipeline"]
+            )
+        elif "tomo_bin_col" not in self.cc[ver]["shear"]:
+            params_in["dndz_path"] = self.cc[ver]["shear"]["redshift_path"]
+        else:
+            raise ValueError(
+                f"{ver}: scale-dependent leakage theory requires a single-bin "
+                "2-column n(z) file (via cat_config 'nz.dndz.path'), not "
+                f"tomographic shear.redshift_path "
+                f"({self.cc[ver]['shear']['redshift_path']})"
+            )
         params_in["output_dir"] = f"{self.cc['paths']['output']}/leakage_{ver}"
 
         # Note: for SP these are calibrated shear estimates
