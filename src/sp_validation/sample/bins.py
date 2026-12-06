@@ -1,12 +1,12 @@
 """The response of each tomographic bin of a calibrated sample.
 
-The sample's response (:mod:`.pipeline`) is that of all its galaxies. A
-tomographic bin has its own: the same estimator on the bin's rows, with the
-sample's cuts, cells and weight table held fixed
-(``docs/source/response_calibration.md``). The bins are the n(z) stage's
-(:mod:`sp_validation.nz`), which gives ``TOM_BIN_ID`` to the galaxies the
-sample selects. The selection response also needs the galaxies a sheared
-metacal branch selects and the no-shear branch does not, which have no
+The sample's response (:mod:`.pipeline`) is that of all its galaxies, carried
+by the catalogue's ``e1``, ``e2`` on disk. Each tomographic bin has its own:
+the same estimator on the bin's rows, with the sample's cuts, cells and weight
+table held fixed (``docs/source/response_calibration.md``). The bins are the
+n(z) stage's (:mod:`sp_validation.nz`), which gives ``TOM_BIN_ID`` to the
+galaxies the sample selects. The selection response also needs the galaxies a
+sheared metacal branch selects and the no-shear branch does not, which have no
 ``TOM_BIN_ID``. So :func:`run` gives every preselected row its bin from its
 photometry with the n(z) stage's saved model (:func:`tomographic_bins`), the
 bin held fixed across the branches, and reduces the rows to sums per
@@ -18,38 +18,22 @@ hold:
 - every galaxy of ``nz/tom_bin.parquet`` with an object ID is selected here
   with its ``TOM_BIN_ID``, and the galaxies selected here it does not name
   are as many as its rows without an ID (:func:`check_bins`);
-- the sums of the bins, bin 0 (no bin) included, are those of the whole
-  sample, ``catalogs/response_sums.npz``.
+- the sums of all bins (bin 0 included) reproduce the whole sample's
+  ``R``, ``c_e`` and branch counts recorded in ``catalogs/calibrated``'s
+  header (:func:`check_whole_sample`).
 
 Each bin's response, additive bias and delete-one-tile jackknife covariance
-(``response.record``) go into ``catalogs/response.json`` under ``bins``,
-``{"column": "TOM_BIN_ID", "records": {"0": ..., "1": ...}}``, bin 0 being
-the galaxies in no bin; the rest of the file, the whole sample's record, is
-kept as it is. ``provenance/bin_response_checks.json`` records what the checks
-compared.
-
-The run then rewrites the catalogue (:func:`recalibrate`): every row gets its
-``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` and the shear of its own bin,
-``e = R_k⁻¹ (g − c_e,k)``, where the sample build wrote ``R⁻¹ (g − c_e)`` with
-the whole sample's. A record with ``bins`` therefore says the catalogue's
-``e1``, ``e2`` carry each row's bin's ``R`` and ``c_e``; one without, the top
-level's. The rewrite is staged whole and then installed with its record
-(:func:`install`), so the record always describes the catalogue beside it.
-The whole sample's statistics in ``catalogs/survey.json`` (σ_e) are then
-taken again from the rewritten shear.
-
-The run reads, under the release directory, the sample's
-``catalogs/calibrated``, ``catalogs/response.json``, ``des_weights.fits`` and
-``response_sums.npz``, and the n(z) stage's ``nz/tom_bin.parquet`` and
-``provenance/nz_som_model.npz``, ``nz_calibration_arrays.npz`` and
-``nz_recipe.yaml``. It is rerun whenever the bins, the cuts or the weights
-change.
+(``response.record``) go into ``catalogs/calibrated``'s ``calibration`` header
+property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
+"2": ...}}``, and ``TOM_BIN_ID`` is attached to each row of the catalogue.
+The catalogue's ``e1``, ``e2`` on disk stay calibrated with the whole sample's
+``R`` and ``c_e``, and ``cosmo_val`` applies each bin's ``R`` and ``c`` at
+measurement.
 """
 
 import argparse
-import json
 import os
-import shutil
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -65,7 +49,6 @@ from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..nz import calibration as nz
 from ..nz.inputs import MAGS
-from ..survey import effective_survey_stats
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
@@ -193,129 +176,78 @@ def check_bins(ids, bins, release, width):
     )
 
 
-def check_sums(per_bin, release):
-    """Fail unless the sums of the bins add to the release's."""
-    saved = response.Sums.load(release / "catalogs/response_sums.npz")
-    whole = sum(per_bin)
-    if not (
-        np.array_equal(whole.labels, saved.labels)
-        and all(map(np.array_equal, whole.edges, saved.edges))
-        and all(
-            np.allclose(whole.arrays[k], v, rtol=1e-12, atol=1e-9)
-            for k, v in saved.arrays.items()
-        )
+def check_whole_sample(per_bin, table, record):
+    """Fail unless the sums of all bins reproduce the catalogue's whole-sample
+    branch counts, response ``R`` and additive bias ``c_e``."""
+    whole = response.estimate(sum(per_bin), table)
+    if (
+        whole["counts"] != record["branch_counts"]
+        or not np.allclose(whole["total"], record["R"], rtol=1e-10, atol=1e-12)
+        or not np.allclose(whole["c_e"], record["c_e"], rtol=1e-10, atol=1e-12)
     ):
-        raise ValueError("the bins' sums do not add to catalogs/response_sums.npz")
+        raise ValueError(
+            "the bins' sums do not reproduce the whole sample's calibration record"
+        )
 
 
-def applied(record, width):
-    """Return the response (``width``, 2, 2) and additive bias (``width``, 2)
-    the catalogue of ``record`` carries for a row of each bin: each bin's own
-    when the record holds ``bins``, else the whole sample's."""
-    if "bins" in record:
-        records = [record["bins"]["records"][str(b)] for b in range(width)]
-    else:
-        records = [record] * width
-    return (
-        np.array([r["R"] for r in records]),
-        np.array([r["c_e"] for r in records]),
+def _start_attach(ids_path, bins_path):
+    _state.update(
+        ids=np.load(ids_path, mmap_mode="r"),
+        bins=np.load(bins_path, mmap_mode="r"),
     )
 
 
-def _start_recalibrate(ids, bins, before, after):
-    _state.update(ids=np.load(ids, mmap_mode="r"), bins=np.load(bins, mmap_mode="r"))
-    _state.update(before=before, after=after)
-
-
-def recalibrate(job):
-    """Rewrite one pixel file of the catalogue to ``staged``: each row's
-    ``TOM_BIN_ID`` (0 for one ``nz/tom_bin.parquet`` does not name by object
-    ID), and ``e1``, ``e2`` calibrated
-    with its bin's response and additive bias in place of those the file
-    carries.
-
-    @sc [decision:dr6_catalogue.sample_calibration] each-row-its-bins-response
-    ``e = R_k⁻¹ (g − c_e,k)`` for a row of bin k, with ``g = R e + c_e``
-    recovered from the shear and the calibration the file carries.
-    """
-    path, staged = job
+def _attach_pixel(path):
+    """Add or update ``TOM_BIN_ID`` in one pixel file without changing ``e1``, ``e2``."""
     table = pq.read_table(path)
-    ids = object_id(
-        table["TILE_ID"].to_numpy(zero_copy_only=False), table["NUMBER"].to_numpy()
-    )
-    ids = np.asarray(ids.fill_null(-1))
+    if OBJECT_ID in table.column_names:
+        ids = np.asarray(table[OBJECT_ID].fill_null(-1))
+    else:
+        ids = object_id(
+            table["TILE_ID"].to_numpy(zero_copy_only=False),
+            table["NUMBER"].to_numpy(),
+        )
+        ids = np.asarray(ids.fill_null(-1))
     at = np.minimum(np.searchsorted(_state["ids"], ids), len(_state["ids"]) - 1)
-    named = _state["ids"][at] == ids
+    named = (ids >= 0) & (_state["ids"][at] == ids)
     tom = np.where(named, _state["bins"][at], 0).astype(_state["bins"].dtype)
-    old = np.asarray(table[COLUMN]) if COLUMN in table.column_names else tom
-    (R_old, c_old), (R_new, c_new) = _state["before"], _state["after"]
-    e = np.array([table["e1"].to_numpy(), table["e2"].to_numpy()])
-    g = np.einsum("nij,jn->in", R_old[old], e) + c_old[old].T
-    e = np.einsum("nij,jn->in", np.linalg.inv(R_new)[tom], g - c_new[tom].T)
-    for name, values in (("e1", e[0]), ("e2", e[1]), (COLUMN, tom)):
-        if name in table.column_names:
-            table = table.drop_columns(name)
-        table = table.append_column(name, pa.array(values))
-    staged.parent.mkdir(parents=True, exist_ok=True)
+    if COLUMN in table.column_names:
+        table = table.drop_columns(COLUMN)
+    table = table.append_column(COLUMN, pa.array(tom))
+    tmp = path.with_suffix(".parquet.tmp")
     pq.write_table(
-        table, staged, compression="zstd", compression_level=3, row_group_size=100_000
+        table, tmp, compression="zstd", compression_level=3, row_group_size=100_000
     )
-    return np.bincount(tom, minlength=len(R_new))
+    os.replace(tmp, path)
 
 
-def install(release):
-    """Install a staged rewrite of the catalogue of ``release``: every staged
-    file over the catalogue's, then the staged record over
-    ``catalogs/response.json``. The record is staged after every file, so a
-    staging directory holding one is a whole rewrite, and installing it again
-    after an interruption completes it."""
+def attach_bins(release, workers):
+    """Attach ``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` to every pixel of
+    ``catalogs/calibrated`` without altering ``e1`` or ``e2``."""
     target = release / "catalogs/calibrated"
-    staging = release / "catalogs/calibrated.staging"
-    for staged in sorted((staging / "dataset").rglob("*.parquet")):
-        os.replace(staged, target / staged.relative_to(staging))
-    write_parquet_metadata(target)
-    os.replace(staging / "response.json", release / "catalogs/response.json")
-    shutil.rmtree(staging)
-
-
-def recalibrate_catalogue(release, record, workers):
-    """Rewrite the catalogue of ``release`` from the calibration its
-    ``catalogs/response.json`` records to that of ``record``
-    (:func:`applied`), with the bins of its ``nz/tom_bin.parquet``, and make
-    ``record`` its record (:func:`install`). Returns the rows per bin."""
-    target = release / "catalogs/calibrated"
-    staging = release / "catalogs/calibrated.staging"
-    staging.mkdir()
-    width = len(record["bins"]["records"])
-    before = json.loads((release / "catalogs/response.json").read_text())
     table = pq.read_table(release / NZ["bins"], columns=[OBJECT_ID, COLUMN])
     table = table.filter(table[OBJECT_ID].is_valid())
     ids = np.asarray(table[OBJECT_ID])
     order = np.argsort(ids)
-    np.save(staging / "ids.npy", ids[order])
-    np.save(staging / "bins.npy", np.asarray(table[COLUMN])[order])
     files = sorted((target / "dataset").rglob("*.parquet"))
-    jobs = [(path, staging / path.relative_to(target)) for path in files]
-    start = (
-        staging / "ids.npy",
-        staging / "bins.npy",
-        applied(before, width),
-        applied(record, width),
-    )
-    with ProcessPoolExecutor(
-        workers, initializer=_start_recalibrate, initargs=start
-    ) as pool:
-        rows = sum(pool.map(recalibrate, jobs))
-    pipeline._dump(staging / "response.json", record)
-    install(release)
-    return rows
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmpdir:
+        ids_path = Path(tmpdir) / "ids.npy"
+        bins_path = Path(tmpdir) / "bins.npy"
+        np.save(ids_path, ids[order])
+        np.save(bins_path, np.asarray(table[COLUMN])[order])
+        with ProcessPoolExecutor(
+            workers, initializer=_start_attach, initargs=(ids_path, bins_path)
+        ) as pool:
+            list(pool.map(_attach_pixel, files))
+    write_parquet_metadata(target)
 
 
 def run(recipe, output=None, *, workers=1):
     """Measure the response of each bin of the sample of the recipe file
     ``recipe``, built under its ``output`` directory or under ``output``,
-    write it into the sample's ``catalogs/response.json`` and calibrate each
-    row of the catalogue with its bin's. Returns the ``bins`` entry.
+    attach ``TOM_BIN_ID`` to ``catalogs/calibrated``, and write each bin's
+    record into ``catalogs/calibrated``'s header under ``bins``. Returns the
+    ``bins`` entry.
 
     @sc [decision:dr6_catalogue.sample_wide_calibration] bins-on-the-sample-table
     Each bin's sums are those of the sample's rows in the bin, and its
@@ -324,15 +256,17 @@ def run(recipe, output=None, *, workers=1):
     """
     config = load_yaml(recipe)
     release = Path(output or config["output"])
-    staging = release / "catalogs/calibrated.staging"
-    if (staging / "response.json").exists():
-        install(release)  # a rewrite an earlier run staged and did not finish
-    shutil.rmtree(staging, ignore_errors=True)
+    target = release / "catalogs/calibrated"
+    record = io.read_record(target)
+    if record is None or "weight_table" not in record:
+        raise ValueError(
+            f"{target} carries no calibration record with weight_table in its header"
+        )
     selection = yaml.safe_load((pipeline.ROOT / config["selection"]).read_text())
     tiles = sorted(snapshot.read(config["snapshot"])["objects"])
     # The collection, so the shapes' rows come with their PhotoPipe extension.
     source = config["catalogue"]
-    table = response.read_table(release / "catalogs/des_weights.fits")
+    table = response.table_from_dict(record["weight_table"])
     model = dict(np.load(release / NZ["model"]))
     gold = np.load(release / NZ["arrays"])["gold"]
     offset = yaml.safe_load((release / NZ["recipe"]).read_text())["z2_offset"]
@@ -355,40 +289,19 @@ def run(recipe, output=None, *, workers=1):
 
         per_bin = split(response.Sums.gather(parts(), labels), width)
     ids, bins = np.concatenate(ids), np.concatenate(bins)
-    compared = check_bins(ids, bins, release, width)
-    check_sums(per_bin, release)
+    check_bins(ids, bins, release, width)
+    check_whole_sample(per_bin, table, record)
 
-    path = release / "catalogs/response.json"
-    whole = json.loads(path.read_text())
+    scheme = record["weights"]
     records = {}
-    for b in range(width):
+    for b in range(1, width):
         _, _, covariance = response.jackknife(per_bin[b], table)
         records[str(b)] = response.record(
-            response.estimate(per_bin[b], table), whole["weights"], covariance
+            response.estimate(per_bin[b], table), scheme, covariance
         )
     entry = dict(column=COLUMN, records=records)
-    written = recalibrate_catalogue(release, whole | dict(bins=entry), workers)
-    survey = json.loads((release / "catalogs/survey.json").read_text())
-    data = io.read_catalogue(
-        release / "catalogs/calibrated", columns=["e1", "e2", "w_des"]
-    )
-    stats = effective_survey_stats(
-        data["e1"], data["e2"], data["w_des"], survey["area_deg2"]
-    )
-    survey["samples"]["all"] = {name: float(value) for name, value in stats.items()}
-    pipeline._dump(release / "catalogs/survey.json", survey)
-    pipeline._dump(
-        release / "provenance/bin_response_checks.json",
-        dict(
-            selected_rows=len(ids),
-            without_object_id=int(np.count_nonzero(ids < 0)),
-            selected_per_bin=np.bincount(bins, minlength=width),
-            catalogue_rows_per_bin=written,
-            bins_match=NZ["bins"],
-            **compared,
-            sums_add_to="catalogs/response_sums.npz",
-        ),
-    )
+    attach_bins(release, workers)
+    pipeline.write_calibration(target, record | dict(bins=entry))
     return entry
 
 
@@ -401,5 +314,5 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
     entry = run(args.recipe, args.output, workers=args.workers)
-    for b, record in entry["records"].items():
-        print(f"{COLUMN} {b}: R diagonal {np.diag(record['R']).tolist()}")
+    for b, rec in entry["records"].items():
+        print(f"{COLUMN} {b}: R diagonal {np.diag(rec['R']).tolist()}")

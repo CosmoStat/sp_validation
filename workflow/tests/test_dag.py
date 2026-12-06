@@ -387,9 +387,9 @@ def test_the_assemble_stage_builds_the_recipes_collection(toy, tmp_path):
 
 
 def test_the_bin_responses_follow_the_sample_and_its_bins(toy, tmp_path):
-    """The bin rule reads the built sample and the n(z) stage's products, and
-    declares only its checks: never ``catalogs/response.json``, which holds the
-    whole sample's record and which it rewrites."""
+    """The bin rule reads the built sample's header and the n(z) stage's
+    products, and writes the bin records into the same header (no sidecar
+    output)."""
     out = tmp_path / "release"
     snap = tmp_path / "snap"
     snap.mkdir()
@@ -402,7 +402,7 @@ def test_the_bin_responses_follow_the_sample_and_its_bins(toy, tmp_path):
         )
     )
     inputs = [
-        out / "provenance" / "calibrated_recipe.yaml",
+        out / "catalogs" / "calibrated" / "hats.properties",
         out / "nz" / "tom_bin.parquet",
         out / "provenance" / "nz_som_model.npz",
         out / "provenance" / "nz_calibration_arrays.npz",
@@ -422,5 +422,5 @@ def test_the_bin_responses_follow_the_sample_and_its_bins(toy, tmp_path):
     )
     assert result.returncode == 0, result.stdout
     (job,) = [j for j in parse_jobs(result.stdout) if j.rule == "bin_responses"]
-    assert job.output == [str(out / "provenance" / "bin_response_checks.json")]
+    assert job.output == []
     assert set(map(str, inputs)) <= set(job.input), job.input

@@ -4,8 +4,6 @@ calibrate:
   recipe: config/calibration/sample/v2.yaml
   # Build somewhere other than the recipe's `output` (the release directory):
   # output: /path/to/a/new/directory
-  # A catalogue the sample should reproduce, compared object by object:
-  # reference: /path/to/catalogs/calibrated
 
 # The image every rule runs in; default as `spv-container` resolves it
 # (workflow/README.md). A path to a .sif overrides it.

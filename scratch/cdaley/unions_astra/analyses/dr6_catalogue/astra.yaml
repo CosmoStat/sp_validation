@@ -20,8 +20,9 @@ narrative:
     cuts tile overlaps against [every tile of the snapshot](#decisions.overlap_cut),
     applies the [selection](#decisions.selection_cuts), weights with
     [one table fitted on the whole sample](#decisions.sample_wide_calibration),
-    calibrates [each row with the response and additive bias of its own tomographic bin](#decisions.sample_calibration)
-    once the n(z) stage has assigned the bins, and applies
+    writes whole-sample calibrated shapes with each tomographic bin's response
+    in the catalogue header so consumers calibrate
+    [each sample at measurement](#decisions.sample_calibration), and applies
     [no object-wise leakage correction](#decisions.leakage_correction), as
     [a rule of the Snakemake workflow](#decisions.orchestrator). The
     survey area is that of the [occupied pixels](#decisions.footprint). The
@@ -38,9 +39,9 @@ narrative:
     [fitted on the unsheared branch](#decisions.weight_table); the
     [response](#decisions.response_estimator) is the derivative of the
     weighted mean shear it calibrates; the [additive bias](#decisions.additive_bias)
-    is subtracted once; [each row](#decisions.sample_calibration)
-    is calibrated in the release with the response and additive bias of its
-    own tomographic bin;
+    is subtracted once; [each tomographic bin](#decisions.sample_calibration)
+    is recalibrated at measurement using its response from the catalogue
+    header;
     [errors](#decisions.calibration_uncertainties) are
     tile jackknifes. Image simulations measure the residual multiplicative
     bias m with [the estimator applied to data](#decisions.simulation_shear_bias)
@@ -206,13 +207,12 @@ decisions:
       cell, the table, the response and their tile jackknife follow from
       per-(tile, cell) sums that add over chunks of the catalogue, so the
       build reads it one HEALPix pixel at a time and its result does not
-      depend on the pixelisation; the sums are kept as
-      catalogs/response_sums.npz. The build also measures R for each sample
-      the release ships: after the n(z) stage, each tomographic bin's R, c_e
-      and tile jackknife with the sample's table held fixed, bin membership
-      held fixed across the metacal branches (sp_validation.sample.bins,
-      catalogs/response.json under bins), and each row's shear is calibrated
-      with its bin's (decision sample_calibration).
+      depend on the pixelisation. The build also measures R for each
+      tomographic bin after the n(z) stage, with the sample's table held
+      fixed and bin membership held fixed across the metacal branches
+      (sp_validation.sample.bins, stored under bins in the catalogue's
+      calibration header property), and cosmo_val applies each bin's R and
+      c at measurement (decision sample_calibration).
       Values: none.
     default: one_for_the_sample
     options:
@@ -603,42 +603,35 @@ decisions:
           correlations between galaxies.
 
   sample_calibration:
-    label: "Each row calibrated with the response of its own sample, in the release"
+    label: "Whole-sample shear on disk, per-bin response applied at measurement"
     tags: [calibration]
     rationale: >-
       The response belongs to a sample, not a galaxy: it is the derivative of
       that sample's weighted mean shear. The v2.0.0 tomographic bins have
       responses 0.855, 0.859, 0.832 and 0.776 against 0.787 for the whole
       sample (measured on data), so the whole sample's response applied to
-      bins 1–3 overestimates their shear by 6–9%. Every row belongs to
-      exactly one sample by TOM_BIN_ID, bin 0 (rows in no bin) included, and
-      the release build writes the catalogue's one e1, e2 as R_k⁻¹(g − c_k)
-      with the response and additive bias of the row's own bin, measured with
-      the sample's weight table held fixed. The response record holds every
-      bin's response under bins, which means each row carries its bin's, and keeps the
-      whole sample's R as a reported number. Consumers read the columns:
-      cosmo_val applies no response and subtracts no mean. A statistic of the
-      whole catalogue so read is that of the union of separately calibrated
-      bins, not of the sample calibrated with its own R. Owner's decision,
-      15 November 2026.
+      bins 1–3 overestimates their shear by 6–9%. The catalogue's e1, e2 on
+      disk carry the whole sample's calibration R⁻¹(g − c_e), and each
+      tomographic bin's response and additive bias live under bins in the
+      catalogue's calibration header property. Every cosmo_val statistic
+      recalibrates each tomographic bin at measurement with its own R_k and
+      subtracts its weighted mean (response.recalibrate), while a
+      non-tomographic measurement uses the whole-sample shear directly.
       Values: none.
-    default: calibrate_in_release
+    default: per_sample_at_measurement
     options:
+      per_sample_at_measurement:
+        label: "Per-sample R and c applied at measurement"
+        description: >-
+          The catalogue carries whole-sample calibrated e1, e2 and embeds
+          each bin's response in its header; cosmo_val recalibrates each bin
+          at measurement with its own R_k and weighted mean.
       calibrate_in_release:
         label: "Per-bin calibrated columns in the release"
         description: >-
-          The release ships each galaxy's shear calibrated with its own bin's
-          response. A galaxy then carries one calibration, valid for its bin,
-          and the whole catalogue is the union of the calibrated bins rather
-          than a sample calibrated with its own response.
-      per_sample_at_measurement:
-        label: "Per-sample R and c applied by the consumer"
-        description: >-
-          The release ships shear calibrated with the whole sample's R, and
-          every statistic of a sample recalibrates it with that sample's
-          response from the record. Each consumer must then repeat the
-          calibration, and a reader that takes the columns as they are
-          measures a bin with the whole sample's response.
+          Overwrites e1, e2 per bin in the release catalogue; the whole
+          catalogue is then the union of separately calibrated bins rather
+          than one sample calibrated with its own response.
       whole_sample:
         label: "The whole sample's R for every sample"
         description: >-
@@ -656,39 +649,42 @@ outputs:
        additive_bias, sample_calibration, leakage_correction,
        catalogue_match_tile_selection, orchestrator]
     description: >-
-      catalogs/calibrated/: a HATS catalogue of RA, Dec, calibrated e1, e2,
-      w_des, e1_PSF, e2_PSF, SIZE_RATIO, SNR, N_EPOCH, TILE_KEY, TILE_ID,
-      NUMBER and OBJECT_ID, recording its snapshot in its properties. Once
-      the n(z) stage has written nz/tom_bin.parquet, the bins step adds
-      TOM_BIN_ID and replaces e1, e2, calibrated with the whole sample's
-      response, by those calibrated with each row's bin's.
+      catalogs/calibrated/: a self-contained HATS catalogue of RA, Dec,
+      whole-sample calibrated e1, e2, w_des, e1_PSF, e2_PSF, SIZE_RATIO, SNR,
+      N_EPOCH, TILE_KEY, TILE_ID, NUMBER and OBJECT_ID, recording both its
+      snapshot and its calibration record (whole-sample R, c_e, covariance,
+      20x20 weight table, selection cuts, survey stats and provenance) in its
+      HATS properties. Once the n(z) stage has written nz/tom_bin.parquet,
+      the bins step attaches TOM_BIN_ID and writes each bin's response record
+      under bins in that same header without altering e1, e2.
   - id: response
     type: data
-    label: "Response, additive bias and weight table"
+    label: "Response, additive bias and weight table (in catalogue header)"
     inputs: [snapshot_manifest, shapes]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts, sample_wide_calibration,
        response_estimator, galaxy_weights, weight_table,
        calibration_uncertainties, additive_bias, sample_calibration]
     description: >-
-      catalogs/response.json (the weight scheme, R and its shear and
-      selection parts, c_e, c_g, branch populations, delete-one-tile
-      jackknife covariance, and the same record for each tomographic bin
-      under bins, which means the catalogue carries each row's bin's),
-      catalogs/des_weights.fits (the table, read by response.read_table) and
-      catalogs/response_sums.npz (the per-tile, per-cell sums they follow
-      from, read by response.Sums.load).
+      Stored in the calibration property of catalogs/calibrated/hats.properties
+      (exposed on cat.record by sp_validation.io.open_catalogue and under
+      hc_structure.catalog_info.model_extra["calibration"] by lsdb.open_catalog):
+      weight scheme, R and its shear and selection parts, c_e, c_g, branch
+      populations, delete-one-tile jackknife covariance, the 20x20 weight
+      table (read by response.read_table), selection cuts, survey statistics,
+      built-from provenance and per-bin records under bins.
   - id: footprint
     type: data
-    label: "Footprint and survey statistics"
+    label: "Footprint mask"
     inputs: [snapshot_manifest, shapes]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts, sample_wide_calibration,
        galaxy_weights, weight_table,
        additive_bias, footprint]
     description: >-
-      masks/footprint-nside4096-ring.fits and catalogs/survey.json: occupied
-      pixels, area, n_eff and σ_e per component.
+      masks/footprint-nside4096-ring.fits: occupied HEALPix pixels; the
+      corresponding area, n_eff and σ_e live under survey in the catalogue's
+      calibration header.
   - id: catalogue_match_audit
     type: table
     label: "Per-tile catalogue-match audit"

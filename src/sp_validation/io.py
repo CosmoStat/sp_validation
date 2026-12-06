@@ -11,6 +11,7 @@
 
 """
 
+import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -224,6 +225,8 @@ class Catalogue:
         else:
             stacked = [ConcatTable(column) for column in zip(*parts.values())]
             self.whole = grammar.adapt(*stacked, column_map=column_map)
+        self.record = read_record(self.path)
+        self.whole.record = self.record
 
     def __enter__(self):
         return self
@@ -400,6 +403,30 @@ def hats_catalogue_dir(path):
     if os.path.isfile(collection):
         path = os.path.join(path, _properties(collection)["hats_primary_table_url"])
     return path if os.path.isfile(os.path.join(path, "hats.properties")) else None
+
+
+#: HATS property holding the catalogue's calibration record (JSON string).
+CALIBRATION_PROPERTY = "calibration"
+
+
+def read_record(path):
+    """Return the calibration record carried by the catalogue at ``path``,
+    or ``None`` if it carries none.
+
+    For a HATS catalogue, reads the ``calibration`` JSON property in
+    ``hats.properties``; if absent (or for a non-HATS file), falls back to a
+    sibling ``response.json`` beside ``path`` (the v2.0.0 release layout).
+    """
+    directory = hats_catalogue_dir(path)
+    if directory is not None:
+        properties = _properties(os.path.join(directory, "hats.properties"))
+        if CALIBRATION_PROPERTY in properties:
+            return json.loads(properties[CALIBRATION_PROPERTY])
+    sibling = os.path.join(os.path.dirname(os.path.abspath(path)), "response.json")
+    if os.path.isfile(sibling):
+        with open(sibling) as handle:
+            return json.load(handle)
+    return None
 
 
 def is_hats(path):

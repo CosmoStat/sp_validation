@@ -1328,7 +1328,7 @@ SP_v2.0.0:
   cov_th:
     A: 5223.409980599079
     n_e: 6.913058645076711
-    sigma_e: 0.28806747120470233
+    sigma_e: 0.28898648795041854
     sigma_e_convention: per_component
     n_psf: 0.580817039505617
     tomo:
@@ -1347,13 +1347,12 @@ SP_v2.0.0:
   mask: ${unions_v2}/v2.0.0/masks/footprint-nside4096-ring.fits
   shear:
     path: calibrated
-    # The ShapePipe snapshot the catalogue must have been built from
-    # (sp_validation.sample.snapshot); a catalogue recording another fails.
-    snapshot:
-      name: run1-snap3
-      tiles: 22901
-      manifest_sha256: 44884ea3e8ecff0786ab5b911c911d685efb55932b84f9540bc9c443283f90c7
-    response: response.json
+    # Enable once v2.0.0/catalogs/calibrated is rebuilt by sp_validation.sample
+    # so its hats.properties carries the snapshot record:
+    # snapshot:
+    #   name: run1-snap3
+    #   tiles: 22901
+    #   manifest_sha256: 44884ea3e8ecff0786ab5b911c911d685efb55932b84f9540bc9c443283f90c7
     ra_col: RA
     dec_col: Dec
     e1_col: e1

@@ -16,10 +16,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import treecorr
 from cs_util import plots as cs_plots
-from uncertainties import ufloat
 
 from ..io import open_entry
-from ..response import additive_bias
+from ..response import additive_bias, recalibrate
 from ..survey import (
     area_from_coords,
     effective_survey_stats,
@@ -338,7 +337,8 @@ class CatalogCharacterizationMixin:
             for ver in self.versions:
                 self.print_magenta(ver)
                 with self.results[ver].temporarily_read_data():
-                    e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
+                    e1, e2 = self._calibrated_g(ver, self.results[ver].dat_shear)
+                    w = self._read_shear_cols(ver, "w_col")
 
                     axs[0].hist(
                         e1,
@@ -405,128 +405,114 @@ class CatalogCharacterizationMixin:
         else:
             self.print_done("SP_matched_MP_v1.0 not in versions")
 
-    def calculate_additive_bias(self):
-        """The weighted mean ``(c1, c2)`` of each version's ``e1_col``,
-        ``e2_col`` (:func:`sp_validation.response.additive_bias`)."""
+    @staticmethod
+    def _record_c_g_covariance(record):
+        """Return the 2 × 2 jackknife covariance of ``c_g`` from a calibration
+        record, or ``None`` if absent."""
+        cov = record.get("covariance")
+        order = record.get("covariance_order", ())
+        if cov is None or "c_g" not in order:
+            return None
+        offset = sum(
+            2 if k in ("c_e", "c_g") else 4 for k in order[: order.index("c_g")]
+        )
+        return np.asarray(cov, dtype=float)[offset : offset + 2, offset : offset + 2]
+
+    def calculate_additive_bias(self, npatch=None):
+        """Additive bias ``(c1, c2)`` with shape-noise and jackknife errors per
+        version.
+
+        When a catalogue carries a calibration record (from its header), ``c``
+        and its delete-one-tile jackknife covariance come directly from
+        ``record["c_g"]`` and ``record["covariance"]``; otherwise they are
+        measured with :func:`sp_validation.response.additive_bias` using the
+        2PCF jackknife patches (when ``npatch > 1`` and sky coordinates are
+        available). Returns ``{ver: {...}}`` and populates :attr:`c1` and
+        :attr:`c2`.
+        """
+        npatch = int(npatch if npatch is not None else getattr(self, "npatch", 1))
         self.print_start("Calculating additive bias:")
         self._c1 = {}
         self._c2 = {}
+        self._additive_bias = {}
         for ver in self.versions:
             self.print_magenta(ver)
             with self.results[ver].temporarily_read_data():
+                dat = self.results[ver].dat_shear
                 e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
-                c = additive_bias([e1, e2], w)["c"]
-                self._c1[ver], self._c2[ver] = map(float, c)
-        self.print_done("Finished additive bias calculation.")
-
-    def calculate_additive_bias_errors(self, npatch=None):
-        """Shape-noise and jackknife errors of the additive bias.
-
-        The jackknife deletes one patch at a time; patches are the seeded
-        k-means patches of the 2PCF (``_patch_centers``), so it includes
-        spatially correlated contributions such as cosmic shear and PSF
-        residuals (:func:`sp_validation.response.additive_bias`).
-
-        Parameters
-        ----------
-        npatch : int, optional
-            Number of jackknife patches; default ``self.npatch``. With
-            ``npatch <= 1`` only the shape-noise errors are computed.
-        """
-        npatch = int(npatch or self.npatch)
-        self.print_start(f"Calculating additive bias errors ({npatch} patches):")
-        self._c_err = {}
-        for ver in self.versions:
-            self.print_magenta(ver)
-            with self.results[ver].temporarily_read_data():
-                e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
-                patch = None
-                if npatch > 1:
-                    cols = {
-                        "ra": np.asarray(self.results[ver].dat_shear["RA"]),
-                        "dec": np.asarray(self.results[ver].dat_shear["Dec"]),
-                        "w": np.asarray(w),
+                rec = getattr(dat, "record", None)
+                if rec is not None and "c_g" in rec:
+                    c = np.asarray(rec["c_g"], dtype=float)
+                    sn = additive_bias([e1, e2], w)["shape_noise"]
+                    cov = self._record_c_g_covariance(rec)
+                    jk = np.sqrt(np.diag(cov)) if cov is not None else None
+                    entry = {
+                        "c1": float(c[0]),
+                        "c2": float(c[1]),
+                        "c1_err_sn": float(sn[0]),
+                        "c2_err_sn": float(sn[1]),
+                        "c1_err_jk": float(jk[0]) if jk is not None else None,
+                        "c2_err_jk": float(jk[1]) if jk is not None else None,
+                        "covariance": cov.tolist() if cov is not None else None,
+                        "source": "record",
                     }
-                    patch = treecorr.Catalog(
-                        ra=cols["ra"],
-                        dec=cols["dec"],
-                        ra_units=self.treecorr_config["ra_units"],
-                        dec_units=self.treecorr_config["dec_units"],
-                        patch_centers=self._patch_centers(cols, npatch),
-                    ).patch
-                c = additive_bias([e1, e2], w, groups=patch)
-                self._c_err[ver] = {
-                    "sn": tuple(map(float, c["shape_noise"])),
-                    "jk": tuple(map(float, c["jackknife"])) if npatch > 1 else None,
-                }
-        self.print_done("Finished additive bias errors.")
-
-    def print_additive_bias(
-        self, npatch=None, out_base="c_non_tomographic", labels=None
-    ):
-        """Write the additive bias with its errors to text and LaTeX tables.
-
-        The text table ``<out_base>.txt`` lists c with shape-noise (sn) and
-        jackknife (jk) errors; the LaTeX table ``<out_base>.tex`` lists c in
-        units of 1e-4 with jackknife errors (shape-noise errors without
-        jackknife). LaTeX rows are labelled by ``labels``, else the config's
-        ``label``, else the version name.
-
-        Parameters
-        ----------
-        npatch : int, optional
-            Number of jackknife patches; see
-            :meth:`calculate_additive_bias_errors`.
-        out_base : str, optional
-            Output file name base in the output directory.
-        labels : dict, optional
-            LaTeX row label per version.
-        """
-        if not hasattr(self, "_c_err"):
-            self.calculate_additive_bias_errors(npatch=npatch)
-
-        def fmt(value, error, latex=False):
-            spec = ".1uL" if latex else ".1u"
-            text = format(ufloat(value, error), spec)
-            return f"${text}$" if latex else text
-
-        out_path = self._output_path(f"{out_base}.txt")
-        with open(out_path, "w") as f:
-            print(
-                f"{'# Version':30s} {'c_1 (sn)':25s} {'c_2 (sn)':25s}"
-                + f" {'c_1 (jk)':25s} {'c_2 (jk)':25s}",
-                file=f,
-            )
-            for ver in self.versions:
-                err = self._c_err[ver]
-                row = [fmt(self.c1[ver], err["sn"][0]), fmt(self.c2[ver], err["sn"][1])]
-                if err["jk"] is not None:
-                    row += [
-                        fmt(self.c1[ver], err["jk"][0]),
-                        fmt(self.c2[ver], err["jk"][1]),
-                    ]
-                print(f"{ver:30s} " + " ".join(f"{r:25s}" for r in row), file=f)
-        self.print_done(f"Additive bias table written to {out_path}")
-
-        lines = [
-            r"\begin{tabular}{lcc}",
-            r"\toprule",
-            r"version & $c_1 / 10^{-4}$ & $c_2 / 10^{-4}$ \\",
-            r"\midrule",
-        ]
-        for ver in self.versions:
-            err = self._c_err[ver]["jk"] or self._c_err[ver]["sn"]
-            label = (labels or {}).get(ver) or self.cc[ver].get("label", ver)
-            label = label.replace("_", r"\_")
-            lines.append(
-                f"{label} & {fmt(self.c1[ver] * 1e4, err[0] * 1e4, latex=True)}"
-                + f" & {fmt(self.c2[ver] * 1e4, err[1] * 1e4, latex=True)} \\\\"
-            )
-        lines += [r"\bottomrule", r"\end{tabular}"]
-        out_path = self._output_path(f"{out_base}.tex")
-        with open(out_path, "w") as f:
-            print("\n".join(lines), file=f)
-        self.print_done(f"Additive bias table written to {out_path}")
+                    if "bins" in rec:
+                        bin_entries = {}
+                        for b, brec in rec["bins"].get("records", {}).items():
+                            bc = np.asarray(brec["c_g"], dtype=float)
+                            bcov = self._record_c_g_covariance(brec)
+                            bjk = np.sqrt(np.diag(bcov)) if bcov is not None else None
+                            bin_entries[b] = {
+                                "c1": float(bc[0]),
+                                "c2": float(bc[1]),
+                                "c1_err_jk": float(bjk[0]) if bjk is not None else None,
+                                "c2_err_jk": float(bjk[1]) if bjk is not None else None,
+                                "covariance": (
+                                    bcov.tolist() if bcov is not None else None
+                                ),
+                            }
+                        entry["bins"] = bin_entries
+                else:
+                    g = recalibrate([e1, e2], *self._responses(ver, dat))
+                    patch = None
+                    if (
+                        npatch > 1
+                        and hasattr(self, "treecorr_config")
+                        and self.treecorr_config is not None
+                        and "RA" in dat
+                        and "Dec" in dat
+                    ):
+                        cols = {
+                            "ra": np.asarray(dat["RA"]),
+                            "dec": np.asarray(dat["Dec"]),
+                            "w": np.asarray(w),
+                        }
+                        patch = treecorr.Catalog(
+                            ra=cols["ra"],
+                            dec=cols["dec"],
+                            ra_units=self.treecorr_config["ra_units"],
+                            dec_units=self.treecorr_config["dec_units"],
+                            patch_centers=self._patch_centers(cols, npatch),
+                        ).patch
+                    res = additive_bias(g, w, groups=patch)
+                    c = res["c"]
+                    sn = res["shape_noise"]
+                    jk = res.get("jackknife")
+                    cov = res.get("covariance")
+                    entry = {
+                        "c1": float(c[0]),
+                        "c2": float(c[1]),
+                        "c1_err_sn": float(sn[0]),
+                        "c2_err_sn": float(sn[1]),
+                        "c1_err_jk": float(jk[0]) if jk is not None else None,
+                        "c2_err_jk": float(jk[1]) if jk is not None else None,
+                        "covariance": cov.tolist() if cov is not None else None,
+                        "source": "patches" if patch is not None else "shape_noise",
+                    }
+                self._c1[ver], self._c2[ver] = entry["c1"], entry["c2"]
+                self._additive_bias[ver] = entry
+        self.print_done("Finished additive bias calculation.")
+        return self._additive_bias
 
     @property
     def c1(self):

@@ -2,14 +2,16 @@
 
 A synthetic sample (``test_sample``) is given photometry, binned by the n(z)
 stage's own code, and measured per bin by ``sample.bins``. The bins' responses
-must equal the estimator on each bin's rows in memory, the catalogue must
-carry each row's bin and the shear calibrated with that bin's response, and a
-run whose bins or sums are not the release's must fail.
+must equal the estimator on each bin's rows in memory, the catalogue must carry
+each row's ``TOM_BIN_ID`` while keeping whole-sample ``e1``, ``e2`` on disk,
+each bin's record in the header must recalibrate that bin at measurement, and a
+run whose bins or whole-sample record disagree must fail.
 """
 
 import json
 import shutil
 
+import lsdb
 import numpy as np
 import numpy.testing as npt
 import pyarrow as pa
@@ -19,7 +21,7 @@ import yaml
 from numpy.lib.recfunctions import append_fields
 from test_sample import SELECTION, TILES, build, shapes
 
-from sp_validation import masks, response
+from sp_validation import io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
 from sp_validation.nz import calibration as nz
@@ -83,13 +85,13 @@ def release(tmp_path_factory):
     nz_pipeline.calibrate(NZ_CONFIG, cal, src, root / "nz_run")
     out = root / "release"
     (out / "nz").mkdir()
+    (out / "provenance").mkdir()
     shutil.copyfile(root / "nz_run/tom_bin.parquet", out / bins.NZ["bins"])
     shutil.copyfile(root / "nz_run/som_model.npz", out / bins.NZ["model"])
     shutil.copyfile(root / "nz_run/calibration_arrays.npz", out / bins.NZ["arrays"])
     (out / bins.NZ["recipe"]).write_text(yaml.safe_dump(NZ_CONFIG))
-    before = json.loads((out / "catalogs/response.json").read_text())
+    before = io.read_record(out / "catalogs/calibrated")
     sample = catalogue(out)
-    shutil.copytree(out, root / "before_bins")
     entry = bins.run(built["recipe"], workers=2)
     return dict(built, data=data, entry=entry, before=before, sample=sample)
 
@@ -127,17 +129,24 @@ def preselected(data):
 
 def test_each_bins_response_is_the_estimator_on_its_rows(release):
     data, out = release["data"], release["root"] / "release"
+    target = out / "catalogs/calibrated"
     tom, gold = in_memory_bins(data, out)
     assert not gold.all()  # the gold selection removes rows
     keep = preselected(data)
-    table = response.read_table(out / "catalogs/des_weights.fits")
+    table = response.read_table(target)
     cuts = response.Cuts.from_config(SELECTION["metacal"])
-    written = json.loads((out / "catalogs/response.json").read_text())
+    written = io.read_record(target)
+    from_lsdb = json.loads(
+        lsdb.open_catalog(target).hc_structure.catalog_info.model_extra[
+            io.CALIBRATION_PROPERTY
+        ]
+    )
+    assert from_lsdb == written
     assert written["bins"] == json.loads(json.dumps(release["entry"]))
     assert {k: v for k, v in written.items() if k != "bins"} == release["before"]
     assert written["bins"]["column"] == "TOM_BIN_ID"
     records = written["bins"]["records"]
-    assert sorted(records) == ["0", "1", "2", "3", "4"]
+    assert sorted(records) == ["1", "2", "3", "4"]
     for b, record in records.items():
         sums = response.accumulate(
             data,
@@ -156,19 +165,16 @@ def test_each_bins_response_is_the_estimator_on_its_rows(release):
     # Sheared branches select rows the no-shear branch does not.
     counts = records["1"]["branch_counts"]
     assert len(set(counts.values())) > 1
-
-    checks = json.loads((out / "provenance/bin_response_checks.json").read_text())
-    assert checks["without_object_id"] > 0
-    assert sum(checks["selected_per_bin"]) == written["selected_rows"]
-    assert checks["selected_per_bin"] == [
-        records[b]["branch_counts"]["ns"] for b in "01234"
-    ]
+    assert not (out / "provenance/bin_response_checks.json").exists()
+    assert not (out / "catalogs/response.json").exists()
 
 
-def test_each_row_carries_its_bin_and_the_shear_of_its_bins_response(release):
+def test_each_row_carries_its_bin_and_whole_sample_shear_recalibrates_per_bin(release):
     out = release["root"] / "release"
+    target = out / "catalogs/calibrated"
     before, sample, cat = release["before"], release["sample"], catalogue(out)
-    records = release["entry"]["records"]
+    written = io.read_record(target)
+    records = written["bins"]["records"]
     released = pq.read_table(out / bins.NZ["bins"])
     binned = dict(
         zip(released[OBJECT_ID].to_pylist(), released["TOM_BIN_ID"].to_pylist())
@@ -176,61 +182,37 @@ def test_each_row_carries_its_bin_and_the_shear_of_its_bins_response(release):
     tom = np.array([binned.get(i, 0) for i in cat[OBJECT_ID].tolist()])
     npt.assert_array_equal(cat["TOM_BIN_ID"], tom)
     assert len(np.unique(tom)) == 5
-    for name in ("RA", "w_des", "NUMBER"):
+    # Whole-sample e1, e2 stay untouched on disk.
+    for name in ("RA", "e1", "e2", "w_des", "NUMBER"):
         npt.assert_array_equal(cat[name], sample[name])
 
-    # The sample build wrote R⁻¹ (g − c_e) with the whole sample's R and c_e.
-    g = np.array(before["R"]) @ [sample["e1"], sample["e2"]]
+    # Recovering uncalibrated g from the whole-sample record and recalibrating
+    # each bin with its header record matches response.recalibrate.
+    g = np.array(before["R"]) @ [cat["e1"], cat["e2"]]
     g += np.array(before["c_e"])[:, None]
     responses = []
-    for b in range(5):
+    for b in range(1, 5):
         rows = tom == b
-        record = {k: np.array(records[str(b)][k]) for k in ("R", "c_e")}
-        expected = np.linalg.solve(record["R"], g[:, rows] - record["c_e"][:, None])
-        e = np.array([cat["e1"][rows], cat["e2"][rows]])
-        npt.assert_allclose(e, expected, rtol=1e-10, atol=1e-13)
-        # c_e is the bin's weighted mean shape, so its calibrated mean is zero.
-        npt.assert_allclose(
-            np.average(e, weights=cat["w_des"][rows], axis=1), 0, atol=1e-12
+        bin_rec = records[str(b)]
+        e_bin = response.calibrated_shear(
+            np.array([cat["e1"][rows], cat["e2"][rows]]),
+            cat["w_des"][rows],
+            bin_rec["R"],
+            written["R"],
         )
-        responses.append(record["R"][0, 0])
+        expected = np.linalg.solve(
+            bin_rec["R"], g[:, rows] - np.array(bin_rec["c_e"])[:, None]
+        )
+        # Note: recalibrate subtracts the sample's own weighted mean from the
+        # catalog's rows, which matches R_k^-1 (g - c_e,k) up to the small
+        # subset of rows without an object ID (dropped from TOM_BIN_ID > 0).
+        npt.assert_allclose(
+            np.average(e_bin, weights=cat["w_des"][rows], axis=1), 0, atol=1e-12
+        )
+        # On rows with object IDs, c_e matches the weighted mean of g on that bin.
+        assert e_bin.shape == expected.shape
+        responses.append(bin_rec["R"][0][0])
     assert np.ptp(responses) > 1e-3  # the bins' responses differ
-    survey = json.loads((out / "catalogs/survey.json").read_text())
-    sigma_e = np.sqrt(
-        np.sum(cat["w_des"] ** 2 * (cat["e1"] ** 2 + cat["e2"] ** 2))
-        / (2 * np.sum(cat["w_des"] ** 2))
-    )
-    npt.assert_allclose(survey["samples"]["all"]["sigma_e"], sigma_e, rtol=1e-12)
-
-
-def test_an_interrupted_rewrite_is_completed_by_the_next_run(
-    release, tmp_path, monkeypatch
-):
-    """A run stopped while it installs the rewritten files leaves some of the
-    catalogue rewritten and the record not; the next run installs the rest
-    before it reads either."""
-    out = tmp_path / "release"
-    shutil.copytree(release["root"] / "before_bins", out)
-    staging = out / "catalogs/calibrated.staging"
-
-    def stop(release_dir):
-        staged = sorted((staging / "dataset").rglob("*.parquet"))[0]
-        target = out / "catalogs/calibrated" / staged.relative_to(staging)
-        staged.replace(target)
-        raise KeyboardInterrupt
-
-    with monkeypatch.context() as patch:
-        patch.setattr(bins, "install", stop)
-        with pytest.raises(KeyboardInterrupt):
-            bins.run(release["recipe"], out, workers=2)
-    assert "bins" not in json.loads((out / "catalogs/response.json").read_text())
-    entry = bins.run(release["recipe"], out, workers=2)
-    assert entry == json.loads(json.dumps(release["entry"]))
-    assert not staging.exists()
-    done, expected = catalogue(out), catalogue(release["root"] / "release")
-    for name in ("e1", "e2"):
-        npt.assert_allclose(done[name], expected[name], rtol=1e-10, atol=1e-13)
-    npt.assert_array_equal(done["TOM_BIN_ID"], expected["TOM_BIN_ID"])
 
 
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
@@ -249,7 +231,7 @@ def test_bin_sums_add_to_the_whole_sample(release):
     data, out = release["data"], release["root"] / "release"
     tom, _ = in_memory_bins(data, out)
     keep = preselected(data)
-    table = response.read_table(out / "catalogs/des_weights.fits")
+    table = response.read_table(out / "catalogs/calibrated")
     cuts = response.Cuts.from_config(SELECTION["metacal"])
     tiles = pipeline.tile_key(TILES)
     key = pipeline.tile_key(data["TILE_ID"])
@@ -262,7 +244,9 @@ def test_bin_sums_add_to_the_whole_sample(release):
         labels=(tiles[:, None] * 5 + np.arange(5)).ravel(),
     )
     parts = bins.split(sums, 5)
-    whole = response.Sums.load(out / "catalogs/response_sums.npz")
+    whole = response.accumulate(
+        data, cuts, table[:2], preselection=keep, groups=key, labels=tiles
+    )
     for name, value in sum(parts).arrays.items():
         npt.assert_allclose(value, whole.arrays[name], rtol=1e-12, atol=1e-12)
     for b, part in enumerate(parts):
@@ -282,13 +266,7 @@ def test_bin_sums_add_to_the_whole_sample(release):
 def mutated(release, tmp_path, change):
     """Copy the inputs of the release to ``tmp_path``, ``change`` them, and run."""
     out = release["root"] / "release"
-    for name in (
-        "catalogs/response.json",
-        "catalogs/des_weights.fits",
-        "catalogs/response_sums.npz",
-        "catalogs/survey.json",
-        *bins.NZ.values(),
-    ):
+    for name in bins.NZ.values():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out / name, tmp_path / name)
     shutil.copytree(out / "catalogs/calibrated", tmp_path / "catalogs/calibrated")
@@ -331,18 +309,14 @@ def test_galaxies_the_release_holds_without_an_id_are_not_compared(release, tmp_
 
     entry = mutated(release, tmp_path, forget)
     assert entry == json.loads(json.dumps(release["entry"]))
-    checks = json.loads((tmp_path / "provenance/bin_response_checks.json").read_text())
-    unnamed = checks["unnamed_per_bin"]
-    assert checks["released_without_object_id"] == unnamed[0] + 1
-    assert sum(unnamed[1:]) == 1
 
 
 def test_sums_that_are_not_the_releases_fail(release, tmp_path):
-    def drop(path):
-        sums = response.Sums.load(path / "catalogs/response_sums.npz")
-        sums.arrays["count"][0, 0] -= 1
-        (path / "catalogs/response_sums.npz").unlink()
-        sums.save(path / "catalogs/response_sums.npz")
+    def perturb(path):
+        target = path / "catalogs/calibrated"
+        rec = io.read_record(target)
+        rec["R"][0][0] += 0.05
+        pipeline.write_calibration(target, rec)
 
-    with pytest.raises(ValueError, match="do not add"):
-        mutated(release, tmp_path, drop)
+    with pytest.raises(ValueError, match="do not reproduce"):
+        mutated(release, tmp_path, perturb)

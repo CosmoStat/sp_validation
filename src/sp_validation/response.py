@@ -243,6 +243,37 @@ def refit(min_count):
     return partial(fit_table, min_count=min_count)
 
 
+def table_to_dict(table):
+    """Return ``table`` as a JSON-serialisable dict (the catalogue header form)."""
+    return {
+        "weight_scheme": "des",
+        "snr_col": "FLUX/FLUX_ERR",
+        "size_def": "T/T_PSF_RECONV",
+        "min_count": int(table.min_count),
+        "snr_edges": np.asarray(table.snr_edges, dtype=float).tolist(),
+        "size_edges": np.asarray(table.size_edges, dtype=float).tolist(),
+        "w": np.asarray(table.w, dtype=float).tolist(),
+        "count": np.asarray(table.count, dtype=int).tolist(),
+    }
+
+
+def table_from_dict(data):
+    """Return a :class:`Table` from a :func:`table_to_dict` dict."""
+    if (
+        data.get("weight_scheme") != "des"
+        or data.get("snr_col") != "FLUX/FLUX_ERR"
+        or data.get("size_def") != "T/T_PSF_RECONV"
+    ):
+        raise ValueError("weight_table does not declare the DES table coordinates")
+    return Table(
+        np.array(data["snr_edges"], dtype=float),
+        np.array(data["size_edges"], dtype=float),
+        np.array(data["w"], dtype=float),
+        np.array(data["count"], dtype=int),
+        int(data["min_count"]),
+    )
+
+
 def write_table(path, table):
     """Write ``table`` as the DES weight product :func:`read_table` reads."""
     header = fits.Header()
@@ -264,8 +295,15 @@ def write_table(path, table):
 
 
 def read_table(path):
-    """Read a DES weight table from a FITS product with ``W_DES``, ``W_COUNT``
-    and ``W_EDGES`` extensions, whose header declares its coordinates."""
+    """Read a DES weight table from a calibrated HATS catalogue's header or
+    from a FITS product with ``W_DES``, ``W_COUNT`` and ``W_EDGES`` extensions."""
+    from . import io
+
+    if io.is_hats(path):
+        rec = io.read_record(path)
+        if not rec or "weight_table" not in rec:
+            raise ValueError(f"{path} carries no DES weight_table in its header")
+        return table_from_dict(rec["weight_table"])
     with fits.open(path) as hdus:
         header = hdus[0].header
         if (
@@ -761,6 +799,54 @@ def calibrate(g, result, additive=True):
     if additive:
         g = g - result["c_e"][:, None]
     return np.linalg.solve(result["total"], g)
+
+
+def sample_response(record, column=None, value=None):
+    """Return the 2 × 2 response matrix of a sample from a calibration record.
+
+    Without ``column``, returns the whole sample's ``R``; with ``column`` and
+    ``value`` (e.g. ``"TOM_BIN_ID"``, ``1``), returns that bin's ``R`` from
+    ``record["bins"]``, failing if the record holds none.
+    """
+    if column is None:
+        return np.array(record["R"])
+    bins = record.get("bins", {})
+    if bins.get("column") != column or str(value) not in bins.get("records", {}):
+        raise KeyError(
+            f"The response record holds no response for the sample {column} == "
+            f"{value}; that sample is calibrated with its own response, which the "
+            "release build writes under the record's 'bins'."
+        )
+    return np.array(bins["records"][str(value)]["R"])
+
+
+def recalibrate(e, response, applied=None):
+    """``response^-1 applied e``: shapes ``e`` (2, n) that carry the 2 × 2
+    response ``applied`` (none: raw shapes) calibrated with ``response``
+    instead, before any additive correction."""
+    g = np.asarray(e, dtype=float)
+    if applied is not None:
+        g = np.asarray(applied) @ g
+    return np.linalg.solve(response, g)
+
+
+def calibrated_shear(e, w, response, applied=None):
+    """Calibrated shear of one sample: ``response^-1 applied e`` minus its
+    weighted mean.
+
+    ``e`` (2, n) are the sample's shapes and ``w`` their weights; the shapes
+    carry the 2 × 2 response ``applied`` (none: raw shapes), and ``response``
+    is the sample's own (:func:`sample_response`). A released catalogue's
+    ``e1``, ``e2`` carry the whole sample's ``R``, so the shear of one of its
+    tomographic bins is ``calibrated_shear(e, w, sample_response(record,
+    "TOM_BIN_ID", k), record["R"])``.
+
+    @sc [decision:dr6_catalogue.sample_calibration] per-sample-at-measurement
+    Each sample measured is calibrated with its own response and additive
+    bias.
+    """
+    g = recalibrate(e, response, applied)
+    return g - additive_bias(g, w)["c"][:, None]
 
 
 # A catalogue held in memory
