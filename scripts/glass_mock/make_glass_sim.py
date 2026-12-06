@@ -121,7 +121,7 @@ class Sky:
         # Number label and random seed
         self.number = args.number
         self.n_sim = str(args.number).zfill(5)
-        self.rng = np.random.default_rng(self.config.seed)
+        self.rng = np.random.default_rng([self.config.seed, self.number])
 
         # Input paths
         self.path_mask = self.config.mask_path
@@ -337,7 +337,7 @@ class Sky:
                     catalogue["e2"] = -gal_she.imag
                     catalogue["w"] = np.ones_like(gal_lon)
                     catalogue["n1"] = noise_she.real
-                    catalogue["n2"] = noise_she.imag
+                    catalogue["n2"] = -noise_she.imag
                     catalogue["TOM_BIN_ID"] = b + 1
                     catalogue["TRUE_Z"] = gal_z
                     catalogue["PHOTO_Z"] = gal_phz
@@ -378,7 +378,7 @@ class Sky:
         results = camb.get_results(self.pars)
         cl_camb = results.get_source_cls_dict(lmax=lmax, raw_cl=True)
 
-        dic = {"ell": np.arange(lmax + 1) + 1}
+        dic = {"ell": np.arange(lmax + 1)}
         for key in cl_camb:
             if "P" not in key:
                 a, b = key.replace("W", "").replace("x", "-").split("-")
