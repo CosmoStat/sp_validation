@@ -368,110 +368,6 @@ within a threshold.</p>
 <p>…</p>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.catalog._logical_to_bool">
-<span class="sig-name descname"><span class="pre">_logical_to_bool</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">array</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/catalog.html#_logical_to_bool"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.catalog._logical_to_bool" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.catalog._logical_to_bool'">¶</a></dt>
-<dd><p>Decode FITS logical storage without changing already-boolean arrays.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.catalog.write_shape_catalog">
-<span class="sig-name descname"><span class="pre">write_shape_catalog</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mag</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">snr</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">g</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">g1_uncal</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">g2_uncal</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">R_g11</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">R_g22</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">R_g12</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">R_g21</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alpha_leakage</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_epsilon</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">w_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'iv'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">add_cols</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">add_cols_format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">add_header</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/catalog.html#write_shape_catalog"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.catalog.write_shape_catalog" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.catalog.write_shape_catalog'">¶</a></dt>
-<dd><p>Write Shape Catalog.</p>
-<p>Write catalogue with galaxy shapes = shear estimates.</p>
-<p>@sc [label:convention] metacal-flag-width
-The data and image-simulation parameter files supply FITS <code class="docutils literal notranslate"><span class="pre">J</span></code> (int32)
-for metacal bitmasks, so ngmix flag bits (including <code class="docutils literal notranslate"><span class="pre">ZERO_DOF</span></code> = 2**15,
-which overflows signed 16-bit <code class="docutils literal notranslate"><span class="pre">I</span></code>) survive FITS/HDF5 output; <code class="docutils literal notranslate"><span class="pre">JointCat</span></code>
-never narrows integers.
-The number of failed metacal types is a count in [0, 5], not a bitmask.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>output_path</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – output file path</p></li>
-<li><p><strong>ra</strong> (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums.arrays" title="sp_validation.response.Sums.arrays"><em>arrays</em></a><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>dec</strong> (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums.arrays" title="sp_validation.response.Sums.arrays"><em>arrays</em></a><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>w</strong> (<em>np.ndarray</em>) – inverse-variance weights</p></li>
-<li><p><strong>mag</strong> (<em>array</em><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – magnitude, signal-to-noise ratio</p></li>
-<li><p><strong>snr</strong> (<em>array</em><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – signal-to-noise ratio, default is <cite>None</cite></p></li>
-<li><p><strong>g</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – calibrated reduced shear estimate components, corrected for
-multiplicative and additive bias, g = R^-1 (g_uncal - c_e);
-expected type is arrays(2, ngal) of float;
-default is <code class="docutils literal notranslate"><span class="pre">None</span></code> (no calibrated shears written)</p></li>
-<li><p><strong>g1_uncal</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – uncalibrated shear estimates;
-expected types are arrays(ngal) of float
-default is <code class="docutils literal notranslate"><span class="pre">None</span></code> (no uncalibrated shears written)</p></li>
-<li><p><strong>g2_uncal</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – uncalibrated shear estimates;
-expected types are arrays(ngal) of float
-default is <code class="docutils literal notranslate"><span class="pre">None</span></code> (no uncalibrated shears written)</p></li>
-<li><p><strong>R_g11</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – <p>shear response matrix elements per galaxy;
-expected format is arrays(ngal) of float;</p>
-<blockquote>
-<div><p>default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p>
-</div></blockquote>
-</p></li>
-<li><p><strong>R_g22</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – <p>shear response matrix elements per galaxy;
-expected format is arrays(ngal) of float;</p>
-<blockquote>
-<div><p>default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p>
-</div></blockquote>
-</p></li>
-<li><p><strong>R_g12</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – <p>shear response matrix elements per galaxy;
-expected format is arrays(ngal) of float;</p>
-<blockquote>
-<div><p>default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p>
-</div></blockquote>
-</p></li>
-<li><p><strong>R_g21</strong> (<em>np.ndarray</em><em>, </em><em>optional</em>) – <p>shear response matrix elements per galaxy;
-expected format is arrays(ngal) of float;</p>
-<blockquote>
-<div><p>default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p>
-</div></blockquote>
-</p></li>
-<li><p><strong>alpha_leakage</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Mean scale-dependent PSF leakage, default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p></li>
-<li><p><strong>sigma_epsilon</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – shape noise, default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p></li>
-<li><p><strong>w_type</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – weight type, allowed are “iv” (default), “des”</p></li>
-<li><p><strong>add_cols</strong> (dict, optional, default is <code class="docutils literal notranslate"><span class="pre">None</span></code>) – data for n additional columns to add</p></li>
-<li><p><strong>add_cols_format</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – format for n additional columns to add, default is <code class="docutils literal notranslate"><span class="pre">None</span></code>, for which
-<code class="docutils literal notranslate"><span class="pre">float</span></code> format is used</p></li>
-<li><p><strong>add_header</strong> (<em>fits.header.Header</em><em>, </em><em>optional</em>) – additional header information; default is <code class="docutils literal notranslate"><span class="pre">None</span></code></p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.catalog.write_galaxy_cat">
-<span class="sig-name descname"><span class="pre">write_galaxy_cat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tile_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/catalog.html#write_galaxy_cat"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.catalog.write_galaxy_cat" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.catalog.write_galaxy_cat'">¶</a></dt>
-<dd><p>Write Galaxy Cat.</p>
-<p>Write catalogue with  position information only, no shapes. E.g.
-random object catalogue.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>output_path</strong> (<em>string</em>) – output file path</p></li>
-<li><p><strong>ra</strong> (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums.arrays" title="sp_validation.response.Sums.arrays"><em>arrays</em></a><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>dec</strong> (<a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums.arrays" title="sp_validation.response.Sums.arrays"><em>arrays</em></a><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>tile_id</strong> (<em>array</em><em>(</em><em>ngal</em><em>) of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – tile ID of objects</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.catalog.write_PSF_cat">
-<span class="sig-name descname"><span class="pre">write_PSF_cat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">e1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">e2</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/catalog.html#write_PSF_cat"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.catalog.write_PSF_cat" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.catalog.write_PSF_cat'">¶</a></dt>
-<dd><p>Write PSF Cat.</p>
-<p>Write PSF catalogue to file.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>output_path</strong> (<em>string</em>) – output file path</p></li>
-<li><p><strong>ra</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>dec</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – coordinates in deg</p></li>
-<li><p><strong>e1</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – first ellipticity  component</p></li>
-<li><p><strong>e2</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – second ellipticity  component</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.catalog.read_param_file">
 <span class="sig-name descname"><span class="pre">read_param_file</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/catalog.html#read_param_file"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.catalog.read_param_file" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.catalog.read_param_file'">¶</a></dt>
 <dd><p>Read Param File.
@@ -601,10 +497,6 @@ default is <code class="docutils literal notranslate"><span class="pre">None</sp
 <li><a :data-current="activeSection === '#sp_validation.catalog.match_subsample'" class="reference internal" href="#sp_validation.catalog.match_subsample"><code class="docutils literal notranslate"><span class="pre">match_subsample()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.catalog.match_catalogs_radec'" class="reference internal" href="#sp_validation.catalog.match_catalogs_radec"><code class="docutils literal notranslate"><span class="pre">match_catalogs_radec()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.catalog.match_stars2'" class="reference internal" href="#sp_validation.catalog.match_stars2"><code class="docutils literal notranslate"><span class="pre">match_stars2()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.catalog._logical_to_bool'" class="reference internal" href="#sp_validation.catalog._logical_to_bool"><code class="docutils literal notranslate"><span class="pre">_logical_to_bool()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.catalog.write_shape_catalog'" class="reference internal" href="#sp_validation.catalog.write_shape_catalog"><code class="docutils literal notranslate"><span class="pre">write_shape_catalog()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.catalog.write_galaxy_cat'" class="reference internal" href="#sp_validation.catalog.write_galaxy_cat"><code class="docutils literal notranslate"><span class="pre">write_galaxy_cat()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.catalog.write_PSF_cat'" class="reference internal" href="#sp_validation.catalog.write_PSF_cat"><code class="docutils literal notranslate"><span class="pre">write_PSF_cat()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.catalog.read_param_file'" class="reference internal" href="#sp_validation.catalog.read_param_file"><code class="docutils literal notranslate"><span class="pre">read_param_file()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.catalog.get_maked_col'" class="reference internal" href="#sp_validation.catalog.get_maked_col"><code class="docutils literal notranslate"><span class="pre">get_maked_col()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.catalog.get_col'" class="reference internal" href="#sp_validation.catalog.get_col"><code class="docutils literal notranslate"><span class="pre">get_col()</span></code></a></li>

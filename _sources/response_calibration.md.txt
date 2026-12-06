@@ -114,8 +114,6 @@ w = cal["w"]  # their weights
 labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estimate
 ```
 
-`scripts/calibration/calibrate_comprehensive_cat.py` calls it grouped by `TILE_ID` and writes the cut catalogue (weight column `w_<scheme>`, calibrated `e1`, `e2`), and beside it the response record (`_response.json`, `response.record`), the sums (`_sums.npz`) and, for DES, the table (`_des_weights.fits`).
-
 A calibration record names the weight scheme its response was measured with (`weights`: `des` or `iv`), and the catalogue carries that weight as `w_<weights>`.
 Opening a calibrated HATS catalogue through `sp_validation.io.open_catalogue(path)` exposes the record on `cat.record` (and LSDB exposes the raw JSON string at `lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]`); `cosmo_val/cat_config.yaml` declares neither a record path nor `w_col`, taking both from the catalogue itself.
 
@@ -138,7 +136,7 @@ Each mean uses the full selected population of its simulation with its own weigh
 
 The simulations take the data's selection and the data's DES table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.
-The image-sims workflow's `im_mbias` rule (`workflow/scripts/im_mbias.py`) reads the simulations' `_sums.npz` and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`); the workflow's `weight_table` key names the table (`self` and `unit` are diagnostics).
+The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's `final_cat_{sim}.hdf5` via `sp_validation.sample.pipeline.accumulate_catalogue`, and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, or `unit`.
 Residual m is a result, not a correction applied to catalogue shapes.
 
 ## Measuring a variant

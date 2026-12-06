@@ -300,6 +300,13 @@ galaxies with their uncalibrated shapes <code class="docutils literal notranslat
 </dl>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sample.pipeline.accumulate_catalogue">
+<span class="sig-name descname"><span class="pre">accumulate_catalogue</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#accumulate_catalogue"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.accumulate_catalogue" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.accumulate_catalogue'">¶</a></dt>
+<dd><p>Accumulate per-tile <a class="reference internal" href="sp_validation.response.html#sp_validation.response.Sums" title="sp_validation.response.Sums"><code class="xref py py-class docutils literal notranslate"><span class="pre">Sums</span></code></a> directly from
+a raw ShapePipe catalogue (such as an image-simulation <code class="docutils literal notranslate"><span class="pre">final_cat_*.hdf5</span></code>
+or a HATS collection) under <code class="docutils literal notranslate"><span class="pre">selection</span></code>.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sample.pipeline.calibrate">
 <span class="sig-name descname"><span class="pre">calibrate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">estimate</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/pipeline.html#calibrate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.pipeline.calibrate" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.pipeline.calibrate'">¶</a></dt>
 <dd><p>Return the catalogue columns of staged <code class="docutils literal notranslate"><span class="pre">rows</span></code>.</p>
@@ -408,6 +415,7 @@ tile. The sample then records that snapshot.</p>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.with_derived'" class="reference internal" href="#sp_validation.sample.pipeline.with_derived"><code class="docutils literal notranslate"><span class="pre">with_derived()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.preselect'" class="reference internal" href="#sp_validation.sample.pipeline.preselect"><code class="docutils literal notranslate"><span class="pre">preselect()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.select'" class="reference internal" href="#sp_validation.sample.pipeline.select"><code class="docutils literal notranslate"><span class="pre">select()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sample.pipeline.accumulate_catalogue'" class="reference internal" href="#sp_validation.sample.pipeline.accumulate_catalogue"><code class="docutils literal notranslate"><span class="pre">accumulate_catalogue()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline.calibrate'" class="reference internal" href="#sp_validation.sample.pipeline.calibrate"><code class="docutils literal notranslate"><span class="pre">calibrate()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline._start'" class="reference internal" href="#sp_validation.sample.pipeline._start"><code class="docutils literal notranslate"><span class="pre">_start()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sample.pipeline._staged'" class="reference internal" href="#sp_validation.sample.pipeline._staged"><code class="docutils literal notranslate"><span class="pre">_staged()</span></code></a></li>

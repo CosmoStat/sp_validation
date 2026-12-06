@@ -210,16 +210,18 @@
 <p>This page outlines a first run; each stage links to its full guide.
 It assumes <code class="docutils literal notranslate"><span class="pre">sp_validation</span></code> is installed (see <a class="reference internal" href="installation.html"><span class="doc">Installation</span></a>) and that you have a
 ShapePipe shear catalogue to validate.</p>
-<p>Validation proceeds in four stages.</p>
+<p>Validation proceeds in four stages (see <a class="reference internal" href="stages.html"><span class="doc">Stages</span></a>).</p>
 <ol class="arabic simple">
-<li><p><strong>Configure.</strong> Set the inputs for a run (catalogue paths, field name, optional masks)
-in <code class="docutils literal notranslate"><span class="pre">scripts/calibration/params.py</span></code>.</p></li>
-<li><p><strong>Shear validation.</strong> Extract shape information and run the basic diagnostics,
-producing the pre-calibration catalogues. See <a class="reference internal" href="run_validation.html"><span class="doc">Running shear validation</span></a>.</p></li>
-<li><p><strong>Post-processing.</strong> Mask, select, and calibrate into a science-ready shear catalogue.
-See <a class="reference internal" href="post_processing.html"><span class="doc">Post-processing</span></a>.</p></li>
-<li><p><strong>Cosmology inference.</strong> Measure the two-point correlation functions, then run the
-CosmoSIS / CosmoCov pipeline in <code class="docutils literal notranslate"><span class="pre">cosmo_inference/</span></code> to derive cosmological constraints.</p></li>
+<li><p><strong>Assemble.</strong> Build the v2 HATS collection from a ShapePipe snapshot and
+PhotoPipe photometry (<code class="docutils literal notranslate"><span class="pre">workflow/rules/assemble.smk</span></code>).</p></li>
+<li><p><strong>Calibrate.</strong> Select, weight, and metacalibrate the shear sample from a
+recipe (<code class="docutils literal notranslate"><span class="pre">config/calibration/sample/v2.yaml</span></code>), measure tomographic n(z)
+and per-bin responses, and check multiplicative bias on image simulations.
+See <a class="reference internal" href="post_processing.html"><span class="doc">Post-processing</span></a> and <a class="reference internal" href="response_calibration.html"><span class="doc">Response, weights and additive bias</span></a>.</p></li>
+<li><p><strong>Validate.</strong> Measure two-point statistics, PSF systematics, B-mode nulls,
+and covariances via <code class="docutils literal notranslate"><span class="pre">workflow/Snakefile</span></code> and <code class="docutils literal notranslate"><span class="pre">cosmo_val/cat_config.yaml</span></code>.</p></li>
+<li><p><strong>Infer.</strong> Run the CosmoSIS / CosmoCov pipeline in <code class="docutils literal notranslate"><span class="pre">cosmo_inference/</span></code> to
+derive cosmological constraints.</p></li>
 </ol>
 <p>The <strong>User Guide</strong> in the sidebar expands each stage, and the <strong>API Reference</strong> documents
 the library modules you call from your own scripts and notebooks.</p>

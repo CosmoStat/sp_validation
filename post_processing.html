@@ -209,48 +209,32 @@
 <h1>Post-processing<a class="headerlink" href="#post-processing" title="Link to this heading">¶</a></h1>
 <section id="science-ready-catalogue-production">
 <h2>Science-ready catalogue production<a class="headerlink" href="#science-ready-catalogue-production" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#science-ready-catalogue-production'">¶</a></h2>
-<p>Processing steps of <code class="docutils literal notranslate"><span class="pre">ShapePipe</span></code> output catalogues carried out by the <code class="docutils literal notranslate"><span class="pre">sp_validation</span></code> package to produce science-ready catalogues are:</p>
+<p><code class="docutils literal notranslate"><span class="pre">sp_validation.sample</span></code> builds the science-ready calibrated shear sample directly
+from a ShapePipe v2 HATS collection (<code class="docutils literal notranslate"><span class="pre">workflow/rules/assemble.smk</span></code>) in one
+Snakemake rule (<code class="docutils literal notranslate"><span class="pre">workflow/rules/calibrate.smk</span></code>), driven by a recipe such as
+<code class="docutils literal notranslate"><span class="pre">config/calibration/sample/v2.yaml</span></code> and a selection config such as
+<code class="docutils literal notranslate"><span class="pre">config/calibration/mask_v2.0.yaml</span></code>:</p>
 <ol class="arabic simple">
-<li><p>Extract relevant information from a final <code class="docutils literal notranslate"><span class="pre">ShapePipe</span></code> output catalogue per campaign; run basic diagnostic tests, create pre-calibration shear catalogues.</p></li>
-<li><p>Merge pre-calibration catalogues created in the previous step, e.g. processed as individual campaigns, into one or more joint catalogues;</p></li>
-<li><p>Apply external area and footprint masks. These are the “structural” and the coverage masks.</p></li>
-<li><p>Create calibrated galaxy shear catalogue. This step includes the tasks:<br/>
-a. Mask objects using flags and criteria in <code class="docutils literal notranslate"><span class="pre">ShapePipe</span></code> output catalogues and external (e.g. mask) files;<br/>
-b. Select a galaxy sample by applying selection criteria, e.g. on SNR or size;<br/>
-c. Calibrate the shear estimates with the <code class="docutils literal notranslate"><span class="pre">metacalibration</span></code> method, using the measured shapes and metacal information (sheared measurements) output by <code class="docutils literal notranslate"><span class="pre">ShapePipe</span></code>.</p></li>
+<li><p><strong>Calibrate the sample</strong> (<code class="docutils literal notranslate"><span class="pre">scripts/calibration/calibrate_sample.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">sp_validation.sample.pipeline</span></code>): cuts tile overlaps against the snapshot’s
+full tile set, applies the galaxy selection and metacalibration cuts, fits
+the DES weight table, measures whole-sample <code class="docutils literal notranslate"><span class="pre">R</span></code> and <code class="docutils literal notranslate"><span class="pre">c</span></code> with delete-one-tile
+jackknife covariance, and writes a self-contained HATS catalogue
+(<code class="docutils literal notranslate"><span class="pre">catalogs/calibrated/</span></code>) carrying the full calibration record in
+<code class="docutils literal notranslate"><span class="pre">hats.properties</span></code> plus <code class="docutils literal notranslate"><span class="pre">masks/footprint-nside4096-ring.fits</span></code>.</p></li>
+<li><p><strong>Calibrate tomographic n(z)</strong> (<code class="docutils literal notranslate"><span class="pre">scripts/calibration/calibrate_nz.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">sp_validation.nz.pipeline</span></code>): trains the SOM on DR6 photometry and writes
+<code class="docutils literal notranslate"><span class="pre">nz/nz_tomo.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/nz_nontomo.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">nz/tom_bin.parquet</span></code>, and realisations.</p></li>
+<li><p><strong>Measure per-bin responses</strong> (<code class="docutils literal notranslate"><span class="pre">scripts/calibration/bin_responses.py</span></code>,
+<code class="docutils literal notranslate"><span class="pre">sp_validation.sample.bins</span></code>): measures each tomographic bin’s <code class="docutils literal notranslate"><span class="pre">R</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code>, and
+jackknife covariance with the sample’s weight table held fixed, attaches
+<code class="docutils literal notranslate"><span class="pre">TOM_BIN_ID</span></code> to <code class="docutils literal notranslate"><span class="pre">catalogs/calibrated/</span></code> without modifying whole-sample
+<code class="docutils literal notranslate"><span class="pre">e1</span></code>/<code class="docutils literal notranslate"><span class="pre">e2</span></code>, and writes the per-bin records into the catalogue’s header.</p></li>
 </ol>
-<p>These steps are carried out as follows:</p>
-<section id="extract-information-run-basic-diagnostics-create-catalogues">
-<h3>1. Extract information, run basic diagnostics, create catalogues.<a class="headerlink" href="#extract-information-run-basic-diagnostics-create-catalogues" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#extract-information-run-basic-diagnostics-create-catalogues'">¶</a></h3>
-<p>This is performed (version &gt; v1.4.1, &lt; v2.0) with the python script <code class="docutils literal notranslate"><span class="pre">scripts/calibration/extract_info.py</span></code>.</p>
-<p>This script creates three shear catalogues in FITS format:</p>
-<ul class="simple">
-<li><p><em>Basic</em> catalogue containing
-positions, shapes (calibrated +  PSF-leakage corrected), weights (DES), magnitude, campaign ID. Masking and galaxy selection are applied.</p></li>
-<li><p><em>Extended</em> catalogue containing <strong>in addition</strong>
-uncalibrated shapes inverse-variance weights, shear response matrices, SNR, flux, size, PSF quantities. Masking and galaxy selection are applied.</p></li>
-<li><p><em>Comprehensive</em> catalogue containing <strong>in addition</strong>
-metacal information (measured sheared quantities), mask information (<code class="docutils literal notranslate"><span class="pre">shapepipe</span></code> pre-processing). Masking and galaxy selection is not applied.
-This catalogue does not contain calibrated shear estimates, since the calibration is carried out after applying masking and selection.<br/>
-This is the main output catalogue that will be processed further.</p></li>
-</ul>
-<p>This step is carried out per campaign. Parameters have to be set via the python configuration file <code class="docutils literal notranslate"><span class="pre">params.py</span></code> (template at <code class="docutils literal notranslate"><span class="pre">scripts/calibration/params.py</span></code>).</p>
-</section>
-<section id="merge-catalogues">
-<h3>2. Merge catalogues<a class="headerlink" href="#merge-catalogues" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#merge-catalogues'">¶</a></h3>
-<p>The per-campaign comprehensive catalogues extracted in the previous step are merged using the script <code class="docutils literal notranslate"><span class="pre">scripts/calibration/create_joint_comprehensive_cat.py</span></code>, which is a front-end
-of the <code class="docutils literal notranslate"><span class="pre">sp_validation</span></code> library class <code class="docutils literal notranslate"><span class="pre">catalog_builders:JointCat</span></code>.</p>
-</section>
-<section id="apply-external-masks">
-<h3>3. Apply external masks<a class="headerlink" href="#apply-external-masks" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#apply-external-masks'">¶</a></h3>
-<p>The structural and coverage masks are added with <code class="docutils literal notranslate"><span class="pre">scripts/calibration/demo_apply_hsp_masks.py</span></code> (built on the library file <code class="docutils literal notranslate"><span class="pre">run_calibrate_joint.py</span></code>).</p>
-</section>
-<section id="mask-select-and-calibrate">
-<h3>4. Mask, select, and calibrate<a class="headerlink" href="#mask-select-and-calibrate" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#mask-select-and-calibrate'">¶</a></h3>
-<p>The steps of masking, galaxy sample selection, and calibration are carried out jointly using the script
-<code class="docutils literal notranslate"><span class="pre">scripts/calibration/calibrate_comprehensive_cat.py</span></code>.</p>
-<p>Masking parameters have to be set via a configuration file <code class="docutils literal notranslate"><span class="pre">config_mask.yaml</span></code>. Examples can be found in <code class="docutils literal notranslate"><span class="pre">sp_validation/config/calibration</span></code>.</p>
-</section>
+<p>Image simulations run through the same calibration module
+(<code class="docutils literal notranslate"><span class="pre">sp_validation.sample.pipeline.accumulate_catalogue</span></code>, <code class="docutils literal notranslate"><span class="pre">workflow/rules/image_sims.smk</span></code>).
+See <code class="docutils literal notranslate"><span class="pre">scripts/calibration/README.md</span></code> and <a class="reference internal" href="response_calibration.html"><span class="std std-doc">Response calibration</span></a>
+for commands and definitions.</p>
 </section>
 </section>
 </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
@@ -273,13 +257,7 @@ of the <code class="docutils literal notranslate"><span class="pre">sp_validatio
 </div></div><aside class="hidden text-sm xl:block" id="right-sidebar">
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
-<li><a :data-current="activeSection === '#science-ready-catalogue-production'" class="reference internal" href="#science-ready-catalogue-production">Science-ready catalogue production</a><ul>
-<li><a :data-current="activeSection === '#extract-information-run-basic-diagnostics-create-catalogues'" class="reference internal" href="#extract-information-run-basic-diagnostics-create-catalogues">1. Extract information, run basic diagnostics, create catalogues.</a></li>
-<li><a :data-current="activeSection === '#merge-catalogues'" class="reference internal" href="#merge-catalogues">2. Merge catalogues</a></li>
-<li><a :data-current="activeSection === '#apply-external-masks'" class="reference internal" href="#apply-external-masks">3. Apply external masks</a></li>
-<li><a :data-current="activeSection === '#mask-select-and-calibrate'" class="reference internal" href="#mask-select-and-calibrate">4. Mask, select, and calibrate</a></li>
-</ul>
-</li>
+<li><a :data-current="activeSection === '#science-ready-catalogue-production'" class="reference internal" href="#science-ready-catalogue-production">Science-ready catalogue production</a></li>
 </ul>
 </div>
 </aside>

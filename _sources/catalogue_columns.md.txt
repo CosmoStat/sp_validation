@@ -137,8 +137,6 @@ Columns a comprehensive catalogue carries beyond the galaxy columns, as post-pro
 |---|---|
 | `Dec` | Declination [deg]. |
 | `mag` | Magnitude. |
-| `MAGERR_AUTO` | SExtractor magnitude error. |
-| `FLUX_RADIUS` | SExtractor half-light radius [pixel]. |
 | `e1_PSF` | PSF ellipticity e1 at the galaxy position. |
 | `e2_PSF` | PSF ellipticity e2 at the galaxy position. |
 | `fwhm_PSF` | PSF FWHM at the galaxy position. |
