@@ -755,3 +755,17 @@ def test_pure_eb_npz_carries_what_the_summary_reads(tmp_path):
         saved["pte_matrices_xip_B"], edges, (1.0, 100.0)
     )
     assert np.isfinite(pte)
+
+
+def test_cosebis_operator_converges_for_20_modes_and_restores_sympy():
+    """20-mode COSEBIs on the v2.0.0 integration grid converge without an
+    external sympy.nroots shim, and sympy.nroots is restored on exit."""
+    import sympy
+
+    before = sympy.nroots
+    left, right = b_modes.log_bin_edges(0.08, 300.0, 1000)
+    theta = np.sqrt(left * right)
+    op = b_modes.cosebis_operator(theta, left, right, (12.0, 83.0), nmodes=20)
+    assert op.shape == (40, 2000)
+    assert np.all(np.isfinite(op))
+    assert sympy.nroots is before

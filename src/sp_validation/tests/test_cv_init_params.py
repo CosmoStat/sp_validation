@@ -12,6 +12,7 @@ import inspect
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from sp_validation.cosmo_val import CosmologyValidation
@@ -43,12 +44,13 @@ def _defaulted_keywords():
     return {p.name for p in params if p.default is not inspect.Parameter.empty}
 
 
-def test_every_default_is_forwarded_or_exempt():
-    config = yaml.safe_load((REPO / "cosmo_val" / "config" / "config.yaml").read_text())
+@pytest.mark.parametrize("config_name", ["config.yaml", "v2.0.0.yaml"])
+def test_every_default_is_forwarded_or_exempt(config_name):
+    config = yaml.safe_load((REPO / "cosmo_val" / "config" / config_name).read_text())
     forwarded = set(_load_common().cv_init_params(config))
     unaccounted = _defaulted_keywords() - forwarded - set(EXEMPT)
     assert not unaccounted, (
-        f"CosmologyValidation defaults not forwarded by cv_init_params: "
+        f"CosmologyValidation defaults not forwarded by cv_init_params ({config_name}): "
         f"{sorted(unaccounted)}. Forward them from config['cosmo_val'] or add "
         f"them to EXEMPT with a reason."
     )

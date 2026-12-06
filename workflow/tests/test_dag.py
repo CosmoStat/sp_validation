@@ -102,6 +102,13 @@ def test_tomographic_assembly_resolves(toy, grids):
         assert f"{version}_xi_{integration}_tomo.sacc" in inputs
         assert any(name.endswith("_tomo.dat") for name in inputs)
 
+    named = toy.snakemake("-n", "assemble_sacc_tomo", config=[f'versions=["{version}"]'])
+    assert named.returncode == 0, named.stdout
+    (named_assembly,) = [
+        j for j in parse_jobs(named.stdout) if j.rule == "assemble_sacc"
+    ]
+    assert [Path(o).name for o in named_assembly.output] == [f"{version}_tomo.sacc"]
+
 
 def test_xi_leaves_a_measurement_only_as_a_part(toy, forced, grids):
     """No job reads or writes a ξ± text dump; the ξ± figures draw the parts."""

@@ -17,6 +17,7 @@ import numpy as np
 import treecorr
 from cs_util import plots as cs_plots
 
+from .. import survey_record
 from ..io import open_entry
 from ..response import additive_bias, recalibrate
 from ..survey import (
@@ -100,6 +101,8 @@ class CatalogCharacterizationMixin:
             area_deg2 = self._area_from_mask(mask_candidate)
         elif cov_th.get("A") is not None:
             area_deg2 = float(cov_th["A"])
+        elif survey_record.survey_source(self.cc[ver]) is not None:
+            area_deg2 = float(survey_record.read_survey(self.cc[ver])["A"])
         elif nside is not None:
             area_deg2 = self._area_from_catalog(shear_cfg, nside)
         else:
