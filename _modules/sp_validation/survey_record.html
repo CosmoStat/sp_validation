@@ -463,44 +463,42 @@
 </span><span id="line-178">    <span class="k">if</span> <span class="n">loaded</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="line-179">        <span class="k">if</span> <span class="n">tomo</span><span class="p">:</span>
 </span><span id="line-180">            <span class="n">full_area</span> <span class="o">=</span> <span class="n">loaded</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"full_area_deg2"</span><span class="p">)</span>
-</span><span id="line-181">            <span class="n">differs</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="line-182">                <span class="n">full_area</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">abs</span><span class="p">(</span><span class="n">loaded</span><span class="p">[</span><span class="s2">"A"</span><span class="p">]</span> <span class="o">-</span> <span class="n">full_area</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">1e-6</span>
-</span><span id="line-183">            <span class="p">)</span>
-</span><span id="line-184">            <span class="k">if</span> <span class="n">differs</span> <span class="ow">and</span> <span class="s2">"mask"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tomo_cfg</span><span class="p">:</span>
-</span><span id="line-185">                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-186">                    <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">cov_th.tomo sets A and mask together: the binned "</span>
-</span><span id="line-187">                    <span class="s2">"sample's area and the footprint it is measured on"</span>
-</span><span id="line-188">                <span class="p">)</span>
-</span><span id="line-189">        <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-190">            <span class="s2">"A"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"A"</span><span class="p">],</span>
-</span><span id="line-191">            <span class="s2">"n_e"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"n_e"</span><span class="p">],</span>
-</span><span id="line-192">            <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"sigma_e"</span><span class="p">],</span>
-</span><span id="line-193">            <span class="s2">"source"</span><span class="p">:</span> <span class="n">source</span><span class="p">,</span>
-</span><span id="line-194">        <span class="p">}</span>
-</span><span id="line-195">
-</span><span id="line-196">    <span class="k">if</span> <span class="n">tomo</span> <span class="ow">and</span> <span class="s2">"sigma_e"</span> <span class="ow">in</span> <span class="n">cov_th</span> <span class="ow">and</span> <span class="s2">"n_e"</span> <span class="ow">in</span> <span class="n">cov_th</span><span class="p">:</span>
-</span><span id="line-197">        <span class="k">if</span> <span class="s2">"tomo_bin_col"</span> <span class="ow">in</span> <span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"shear"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}):</span>
-</span><span id="line-198">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-199">                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">a tomographic covariance needs per-bin n_e and sigma_e "</span>
-</span><span id="line-200">                <span class="s2">"in cov_th.tomo (or survey_tomo.json)"</span>
-</span><span id="line-201">            <span class="p">)</span>
-</span><span id="line-202">        <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-203">            <span class="s2">"A"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">cov_th</span><span class="p">[</span><span class="s2">"A"</span><span class="p">]),</span>
-</span><span id="line-204">            <span class="s2">"n_e"</span><span class="p">:</span> <span class="n">cov_th</span><span class="p">[</span><span class="s2">"n_e"</span><span class="p">],</span>
-</span><span id="line-205">            <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">cov_th</span><span class="p">[</span><span class="s2">"sigma_e"</span><span class="p">],</span>
-</span><span id="line-206">            <span class="s2">"source"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="line-207">        <span class="p">}</span>
-</span><span id="line-208">
-</span><span id="line-209">    <span class="n">kind</span> <span class="o">=</span> <span class="s2">"survey_tomo.json"</span> <span class="k">if</span> <span class="n">tomo</span> <span class="k">else</span> <span class="s2">"survey.json"</span>
-</span><span id="line-210">    <span class="k">if</span> <span class="n">tomo</span> <span class="ow">and</span> <span class="s2">"tomo_bin_col"</span> <span class="ow">in</span> <span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"shear"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}):</span>
-</span><span id="line-211">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-212">            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">a tomographic covariance needs per-bin n_e and sigma_e "</span>
-</span><span id="line-213">            <span class="sa">f</span><span class="s2">"in cov_th.tomo or </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="line-214">        <span class="p">)</span>
-</span><span id="line-215">    <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
-</span><span id="line-216">        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">no inline cov_th values and no </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> or calibration header "</span>
-</span><span id="line-217">        <span class="s2">"found beside the shear catalogue"</span>
-</span><span id="line-218">    <span class="p">)</span></div>
+</span><span id="line-181">            <span class="n">differs</span> <span class="o">=</span> <span class="n">full_area</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">abs</span><span class="p">(</span><span class="n">loaded</span><span class="p">[</span><span class="s2">"A"</span><span class="p">]</span> <span class="o">-</span> <span class="n">full_area</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">1e-6</span>
+</span><span id="line-182">            <span class="k">if</span> <span class="n">differs</span> <span class="ow">and</span> <span class="s2">"mask"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tomo_cfg</span><span class="p">:</span>
+</span><span id="line-183">                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-184">                    <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">cov_th.tomo sets A and mask together: the binned "</span>
+</span><span id="line-185">                    <span class="s2">"sample's area and the footprint it is measured on"</span>
+</span><span id="line-186">                <span class="p">)</span>
+</span><span id="line-187">        <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-188">            <span class="s2">"A"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"A"</span><span class="p">],</span>
+</span><span id="line-189">            <span class="s2">"n_e"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"n_e"</span><span class="p">],</span>
+</span><span id="line-190">            <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">loaded</span><span class="p">[</span><span class="s2">"sigma_e"</span><span class="p">],</span>
+</span><span id="line-191">            <span class="s2">"source"</span><span class="p">:</span> <span class="n">source</span><span class="p">,</span>
+</span><span id="line-192">        <span class="p">}</span>
+</span><span id="line-193">
+</span><span id="line-194">    <span class="k">if</span> <span class="n">tomo</span> <span class="ow">and</span> <span class="s2">"sigma_e"</span> <span class="ow">in</span> <span class="n">cov_th</span> <span class="ow">and</span> <span class="s2">"n_e"</span> <span class="ow">in</span> <span class="n">cov_th</span><span class="p">:</span>
+</span><span id="line-195">        <span class="k">if</span> <span class="s2">"tomo_bin_col"</span> <span class="ow">in</span> <span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"shear"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}):</span>
+</span><span id="line-196">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-197">                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">a tomographic covariance needs per-bin n_e and sigma_e "</span>
+</span><span id="line-198">                <span class="s2">"in cov_th.tomo (or survey_tomo.json)"</span>
+</span><span id="line-199">            <span class="p">)</span>
+</span><span id="line-200">        <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-201">            <span class="s2">"A"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">cov_th</span><span class="p">[</span><span class="s2">"A"</span><span class="p">]),</span>
+</span><span id="line-202">            <span class="s2">"n_e"</span><span class="p">:</span> <span class="n">cov_th</span><span class="p">[</span><span class="s2">"n_e"</span><span class="p">],</span>
+</span><span id="line-203">            <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">cov_th</span><span class="p">[</span><span class="s2">"sigma_e"</span><span class="p">],</span>
+</span><span id="line-204">            <span class="s2">"source"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="line-205">        <span class="p">}</span>
+</span><span id="line-206">
+</span><span id="line-207">    <span class="n">kind</span> <span class="o">=</span> <span class="s2">"survey_tomo.json"</span> <span class="k">if</span> <span class="n">tomo</span> <span class="k">else</span> <span class="s2">"survey.json"</span>
+</span><span id="line-208">    <span class="k">if</span> <span class="n">tomo</span> <span class="ow">and</span> <span class="s2">"tomo_bin_col"</span> <span class="ow">in</span> <span class="p">(</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"shear"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}):</span>
+</span><span id="line-209">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-210">            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">a tomographic covariance needs per-bin n_e and sigma_e "</span>
+</span><span id="line-211">            <span class="sa">f</span><span class="s2">"in cov_th.tomo or </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="line-212">        <span class="p">)</span>
+</span><span id="line-213">    <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
+</span><span id="line-214">        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">no inline cov_th values and no </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> or calibration header "</span>
+</span><span id="line-215">        <span class="s2">"found beside the shear catalogue"</span>
+</span><span id="line-216">    <span class="p">)</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
