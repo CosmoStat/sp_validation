@@ -178,9 +178,7 @@ def read_survey(entry, tomo=False, *, version="", local=None):
     if loaded is not None:
         if tomo:
             full_area = loaded.get("full_area_deg2")
-            differs = (
-                full_area is not None and abs(loaded["A"] - full_area) > 1e-6
-            )
+            differs = full_area is not None and abs(loaded["A"] - full_area) > 1e-6
             if differs and "mask" not in tomo_cfg:
                 raise ValueError(
                     f"{prefix}cov_th.tomo sets A and mask together: the binned "
