@@ -689,6 +689,16 @@ integer bin indices. This differs deliberately from the <code class="docutils li
 </dl>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sacc_io.validate_compatible_saccs">
+<span class="sig-name descname"><span class="pre">validate_compatible_saccs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">saccs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ignore_metadata_keys</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#validate_compatible_saccs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.validate_compatible_saccs" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.validate_compatible_saccs'">¶</a></dt>
+<dd><p>Validate metadata and shared tracers across Sacc parts.</p>
+<p>Returns <code class="docutils literal notranslate"><span class="pre">(metadata,</span> <span class="pre">tracers,</span> <span class="pre">same_tracers)</span></code> where <code class="docutils literal notranslate"><span class="pre">metadata</span></code> and
+<code class="docutils literal notranslate"><span class="pre">tracers</span></code> are the validated unions across all inputs and <code class="docutils literal notranslate"><span class="pre">same_tracers</span></code>
+lists tracer names appearing in more than one input. Raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>
+if any non-ignored metadata key or shared tracer differs across inputs.
+For keys in <code class="docutils literal notranslate"><span class="pre">ignore_metadata_keys</span></code>, the first part’s value is kept.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sacc_io.merge">
 <span class="sig-name descname"><span class="pre">merge</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">saccs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#merge"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.merge" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.merge'">¶</a></dt>
 <dd><p>Merge several per-statistic Sacc objects into one file’s worth.</p>
@@ -1167,6 +1177,7 @@ Gaussian+non-Gaussian column (<code class="docutils literal notranslate"><span c
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._tag'" class="reference internal" href="#sp_validation.sacc_io._tag"><code class="docutils literal notranslate"><span class="pre">_tag()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._mean_optional'" class="reference internal" href="#sp_validation.sacc_io._mean_optional"><code class="docutils literal notranslate"><span class="pre">_mean_optional()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.extract'" class="reference internal" href="#sp_validation.sacc_io.extract"><code class="docutils literal notranslate"><span class="pre">extract()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sacc_io.validate_compatible_saccs'" class="reference internal" href="#sp_validation.sacc_io.validate_compatible_saccs"><code class="docutils literal notranslate"><span class="pre">validate_compatible_saccs()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.merge'" class="reference internal" href="#sp_validation.sacc_io.merge"><code class="docutils literal notranslate"><span class="pre">merge()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._grid_groups'" class="reference internal" href="#sp_validation.sacc_io._grid_groups"><code class="docutils literal notranslate"><span class="pre">_grid_groups()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._check_grid_consistency'" class="reference internal" href="#sp_validation.sacc_io._check_grid_consistency"><code class="docutils literal notranslate"><span class="pre">_check_grid_consistency()</span></code></a></li>
