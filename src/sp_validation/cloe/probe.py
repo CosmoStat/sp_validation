@@ -56,18 +56,33 @@ def parse_data(data, config_dir):
 def theory(probe, scale_cuts, s, sampled, fixed):
     """The :class:`~.vector.Theory` of SACC ``s`` under ``scale_cuts``, reading the
     ``sampled`` names and ``fixed`` values its tracers use."""
-    kept = cut(s, reference=probe["reference"], **scale_cuts)
+    reference = probe.get("reference")
+    sc = dict(scale_cuts)
+    if "statistic" in probe and "statistic" not in sc:
+        sc["statistic"] = probe["statistic"]
+    kept = cut(s, reference=reference, **sc)
     vector = Vector.from_sacc(
         kept,
         engine=probe["engine"],
-        ia_z_pivot=probe["ia_z_pivot"],
-        magnification=probe["magnification"],
+        ia_z_pivot=probe.get("ia_z_pivot", 0.62),
+        magnification=probe.get("magnification", False),
+        statistic=probe.get("statistic"),
+        xi_operator=probe.get("xi_operator", "hankel"),
+        xi_lmax=probe.get("xi_lmax", 25000),
+        cosebis_n_fine=probe.get("cosebis_n_fine", 1000),
+        cosebis_lmax=probe.get("cosebis_lmax", 25000),
+        psf=probe.get("psf", False),
     )
+    kw = {}
+    if reference is not None:
+        kw["correction_reference"] = reference
+    if "enforce_box" in probe:
+        kw["enforce_box"] = probe["enforce_box"]
     return Theory(
         vector,
         [n for n in sampled if reads(vector, n)],
         fixed={n: v for n, v in fixed.items() if reads(vector, n)},
-        correction_reference=probe["reference"],
+        **kw,
     )
 
 

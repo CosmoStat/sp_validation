@@ -279,3 +279,210 @@ def test_theory_noiseless_vector_and_s8_basis():
     grad = jax.grad(model.loglike)(theta + jnp.array([0.01, 0, 0, 0]))
     assert np.all(np.isfinite(np.asarray(grad))) and float(grad[0]) < 0
     npt.assert_allclose(float(model.derived(theta)[1]), 0.8, rtol=1e-4)
+
+
+# --------------------------------------------------------------------------- #
+# multi-statistic SACC: xi_pm, COSEBIs, and PSF leakage
+# --------------------------------------------------------------------------- #
+def _multi_stat_shear_sacc():
+    """A 2-bin cosmic-shear SACC holding reporting + integration xi_pm, pseudo-C_l,
+    COSEBIs E/B, and PSF rho/tau with a block-diagonal covariance."""
+    rng = np.random.default_rng(7)
+    z = np.arange(0.0, 2.51, 0.05)
+    nz = [
+        (z, np.exp(-((z - 0.5) ** 2) / 0.02)),
+        (z, np.exp(-((z - 0.9) ** 2) / 0.03)),
+    ]
+    s = sacc_io.new_sacc(nz)
+    edges = np.geomspace(1.0, 250.0, 11)
+    theta_nom = np.sqrt(edges[:-1] * edges[1:])
+    theta = theta_nom * 1.01
+    blocks = []
+
+    def _pd_cov(n, scale=1e-10):
+        a = rng.normal(size=(n, n))
+        return scale * (a @ a.T + n * np.eye(n))
+
+    xi_start = len(s.data)
+    for pair in [(0, 0), (0, 1), (1, 1)]:
+        sacc_io.add_xi(
+            s,
+            pair,
+            theta,
+            rng.normal(scale=1e-5, size=len(theta)),
+            rng.normal(scale=1e-5, size=len(theta)),
+            grid="reporting",
+            theta_nom=theta_nom,
+        )
+    blocks.append((range(xi_start, len(s.data)), _pd_cov(len(s.data) - xi_start)))
+
+    # Integration-grid xi_pm must be ignored when selecting grid="reporting".
+    int_start = len(s.data)
+    theta_int = np.geomspace(0.5, 300.0, 12)
+    sacc_io.add_xi(
+        s,
+        (0, 0),
+        theta_int,
+        np.zeros_like(theta_int),
+        np.zeros_like(theta_int),
+        grid="integration",
+    )
+    blocks.append((range(int_start, len(s.data)), _pd_cov(len(s.data) - int_start)))
+
+    cl_start = len(s.data)
+    ell = np.arange(51.0)
+    w = rng.uniform(size=(51, 4))
+    for pair in [(0, 0), (0, 1), (1, 1)]:
+        sacc_io.add_pseudo_cl(
+            s,
+            pair,
+            [10.0, 20.0, 30.0, 40.0],
+            rng.normal(scale=1e-8, size=4),
+            cl_bb=rng.normal(scale=1e-9, size=4),
+            window_ells=ell,
+            window_weights=w,
+        )
+    blocks.append((range(cl_start, len(s.data)), _pd_cov(len(s.data) - cl_start)))
+
+    cos_start = len(s.data)
+    for pair in [(0, 0), (0, 1), (1, 1)]:
+        sacc_io.add_cosebis(
+            s,
+            pair,
+            rng.normal(scale=1e-10, size=6),
+            (12.0, 83.0),
+            Bn=rng.normal(scale=1e-11, size=6),
+        )
+    blocks.append((range(cos_start, len(s.data)), _pd_cov(len(s.data) - cos_start)))
+
+    rho_start = len(s.data)
+    for k in (0, 1, 2):
+        sacc_io.add_rho(
+            s,
+            k,
+            theta,
+            np.full_like(theta, (k + 1) * 1e-6),
+            np.full_like(theta, (k + 1) * 2e-6),
+        )
+    blocks.append((range(rho_start, len(s.data)), _pd_cov(len(s.data) - rho_start)))
+
+    tau_start = len(s.data)
+    for b in (0, 1):
+        for k in (0, 2):
+            sacc_io.add_tau(
+                s,
+                (b, 0),
+                k,
+                theta,
+                rng.normal(scale=1e-6, size=len(theta)),
+                rng.normal(scale=1e-6, size=len(theta)),
+            )
+    blocks.append((range(tau_start, len(s.data)), _pd_cov(len(s.data) - tau_start)))
+
+    sacc_io.assemble_covariance(s, blocks)
+    return s
+
+
+def test_cut_and_vector_from_sacc_xi_cosebis_and_psf():
+    s = _multi_stat_shear_sacc()
+    with pytest.raises(ValueError, match="pass statistic="):
+        v.Vector.from_sacc(s)
+
+    # Real-space xi_pm with scale cut and drop_bins
+    kept_xi = v.cut(s, statistic="xi", theta=(10.0, 100.0), drop_bins=(1,))
+    assert {d.data_type for d in kept_xi.data} == {sacc_io.XI_PLUS, sacc_io.XI_MINUS}
+    assert all(d.tracers == ("source_0", "source_0") for d in kept_xi.data)
+    for kind in ("hankel", "points", "angular"):
+        vec = v.Vector.from_sacc(kept_xi, xi_operator=kind, xi_lmax=500)
+        assert vec.wl_bins == [0]
+        assert len(vec.data) == len(kept_xi.data)
+        npt.assert_allclose(vec.icov @ vec.cov, np.eye(len(vec.data)), atol=1e-9)
+
+    # COSEBIs cut
+    kept_cos = v.cut(s, statistic="cosebis", scale_cut=(12.0, 83.0), modes=(1, 4))
+    assert len(kept_cos.data) == 3 * 4
+    vec_cos = v.Vector.from_sacc(
+        kept_cos, cosebis_lmax=500, cosebis_n_fine=200, xi_operator="hankel"
+    )
+    assert len(vec_cos.data) == 12
+    assert vec_cos.wl_bins == [0, 1]
+
+    # PSF templates + tau joint vector
+    kept_psf = v.cut(s, statistic="xi", theta=(10.0, 100.0), include_psf=True)
+    vec_psf = v.Vector.from_sacc(kept_psf, statistic="xi", xi_lmax=500, psf=True)
+    assert vec_psf.psf is not None
+    assert v.reads(vec_psf, "psf_alpha") and v.reads(vec_psf, "psf_beta")
+    assert v.reads(vec_psf, "psf_alpha_0") and not v.reads(vec_psf, "psf_alpha_5")
+    # 3 pairs * 2 signs * kept theta + 2 bins * 2 tau_plus * 10 theta
+    n_xi = sum(
+        1 for d in kept_psf.data if d.data_type in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
+    )
+    n_tau = 2 * 2 * 10
+    assert len(vec_psf.data) == n_xi + n_tau
+    assert len(vec_psf.labels) == n_xi + n_tau
+
+
+@pytest.mark.slow
+def test_rung1_noiseless_readback_xi_cosebis_and_psf():
+    """Rung-1 defining property: noiseless read-back gives chi^2 = 0 and finite
+    gradients matching finite differences for xi_pm, COSEBIs, and xi_pm + PSF
+    (with xi_sys added after multiplicative shear bias m)."""
+    import jax
+    import jax.numpy as jnp
+
+    s = _multi_stat_shear_sacc()
+    fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+
+    # 1. xi_pm + PSF (shared alpha, beta) with nonzero m_0 verifying (1+m)^2 xi + xi_sys
+    kept_psf = v.cut(
+        s, statistic="xi", theta=(10.0, 100.0), drop_bins=(1,), include_psf=True
+    )
+    vec_psf = v.Vector.from_sacc(kept_psf, statistic="xi", xi_lmax=2000, psf=True)
+    names = ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta"]
+    model_psf = v.Theory(vec_psf, names, fixed=fixed)
+    theta0 = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.05, 1.2])
+    model_psf.fill(theta0)
+    assert float(model_psf.chi2(theta0)) == pytest.approx(0.0, abs=1e-6)
+
+    # Verify xi_sys is NOT multiplied by (1 + m_0)^2 and tau = alpha rho_0/2 + beta rho_2/1
+    theta_nopsf = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.0, 0.0])
+    diff_psf = np.asarray(model_psf.model(theta0) - model_psf.model(theta_nopsf))
+    n_xi = len(vec_psf.psf.xi_indices)
+    alpha, beta = 0.05, 1.2
+    expect_xi_sys = (
+        alpha**2 * vec_psf.psf.xi_rho0
+        + beta**2 * vec_psf.psf.xi_rho1
+        + 2 * alpha * beta * vec_psf.psf.xi_rho2
+    )
+    expect_tau = alpha * vec_psf.psf.tau_rho_alpha + beta * vec_psf.psf.tau_rho_beta
+    npt.assert_allclose(diff_psf[:n_xi], expect_xi_sys, rtol=1e-12)
+    npt.assert_allclose(diff_psf[n_xi:], expect_tau, rtol=1e-12)
+
+    # Gradient vs finite difference for psf_alpha
+    pt = theta0 + jnp.array([0.005, 0, 0, 0, 0, 0.01, -0.05])
+    grad = np.asarray(jax.grad(model_psf.loglike)(pt))
+    assert np.all(np.isfinite(grad))
+    eps = 1e-6
+    fd_alpha = (
+        float(model_psf.loglike(pt.at[5].add(eps)))
+        - float(model_psf.loglike(pt.at[5].add(-eps)))
+    ) / (2 * eps)
+    npt.assert_allclose(grad[5], fd_alpha, rtol=1e-4)
+
+    # 2. COSEBIs Rung-1 noiseless read-back
+    kept_cos = v.cut(s, statistic="cosebis", scale_cut=(12.0, 83.0), modes=(1, 4))
+    vec_cos = v.Vector.from_sacc(
+        kept_cos, cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel"
+    )
+    model_cos = v.Theory(vec_cos, ["S8", "omch2", "h", "A_IA"], fixed=fixed)
+    th_cos = jnp.array([0.8, 0.12, 0.68, 0.5])
+    model_cos.fill(th_cos)
+    assert float(model_cos.chi2(th_cos)) == pytest.approx(0.0, abs=1e-6)
+    g_cos = np.asarray(jax.grad(model_cos.loglike)(th_cos + jnp.array([0.01, 0, 0, 0])))
+    assert np.all(np.isfinite(g_cos)) and g_cos[0] < 0
+
+    # 3. S8-basis emulator-box guard rejects low-S8 / high-omch2 points (ln A_s < 1.61)
+    #    instead of evaluating a fake clamped likelihood plateau.
+    oob = jnp.array([0.20, 0.24, 0.65, 0.0])
+    assert not bool(model_cos.in_box(model_cos.cosmology(oob)))
+    assert float(model_cos.loglike(oob)) <= -1e299
