@@ -193,6 +193,8 @@ def test_matter_maps_are_seed_deterministic():
 
     assert len(first) == len(second) > 0
     for (d1, k1, g1a, g2a), (d2, k2, g1b, g2b) in zip(first, second):
+        assert np.isrealobj(g1a) and np.isrealobj(g2a)
+        assert g1a.shape == k1.shape and g2a.shape == k1.shape
         assert np.array_equal(d1, d2)
         assert np.array_equal(k1, k2)
         assert np.array_equal(g1a, g1b)
@@ -201,7 +203,9 @@ def test_matter_maps_are_seed_deterministic():
 
 # --- regression tests for #404 ----------------------------------------------
 
-MAKE_GLASS_SIM = Path(__file__).parents[3] / "scripts" / "glass_mock" / "make_glass_sim.py"
+MAKE_GLASS_SIM = (
+    Path(__file__).parents[3] / "scripts" / "glass_mock" / "make_glass_sim.py"
+)
 
 
 def _load_make_glass_sim(monkeypatch, glass_stub=None):
@@ -209,7 +213,9 @@ def _load_make_glass_sim(monkeypatch, glass_stub=None):
     if glass_stub is None:
         glass_stub = ModuleType("glass")
     monkeypatch.setitem(sys.modules, "glass", glass_stub)
-    spec = importlib.util.spec_from_file_location("_test_make_glass_sim", MAKE_GLASS_SIM)
+    spec = importlib.util.spec_from_file_location(
+        "_test_make_glass_sim", MAKE_GLASS_SIM
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -226,7 +232,9 @@ def test_ia_convergence_nla_amplitude():
     c1_cgs = (5e-14 * (u.Mpc**3) / u.solMass / cfg.h**2).cgs
     H0 = (100 * cfg.h * u.km / u.s / u.Mpc).to(u.s**-1)
     rho_crit = 3 * H0**2 / (8 * np.pi * const.G.cgs)
-    expected = -cfg.ia_bias * (c1_cgs * rho_crit).to_value(u.dimensionless_unscaled) * cfg.Om
+    expected = (
+        -cfg.ia_bias * (c1_cgs * rho_crit).to_value(u.dimensionless_unscaled) * cfg.Om
+    )
 
     assert np.isclose(kappa_ia[0], expected, rtol=1e-6)
     assert np.isclose(kappa_ia[0], -4.2971e-3, rtol=1e-3)
@@ -265,7 +273,17 @@ def test_make_glass_sim_seed_includes_mock_number(monkeypatch, tmp_path):
 
     def make_sky(number, seed=42):
         monkeypatch.setattr(
-            sys, "argv", ["make_glass_sim.py", "-c", str(cfg_file), "-s", str(seed), "-N", str(number)]
+            sys,
+            "argv",
+            [
+                "make_glass_sim.py",
+                "-c",
+                str(cfg_file),
+                "-s",
+                str(seed),
+                "-N",
+                str(number),
+            ],
         )
         return module.Sky()
 
@@ -284,7 +302,9 @@ def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
     lmax = 8
     raw_cl = np.arange(lmax + 1, dtype=float) * 1e-7
     fake_results = SimpleNamespace(
-        get_source_cls_dict=lambda lmax, raw_cl=True: {"W1xW1": np.arange(lmax + 1, dtype=float) * 1e-7}
+        get_source_cls_dict=lambda lmax, raw_cl=True: {
+            "W1xW1": np.arange(lmax + 1, dtype=float) * 1e-7
+        }
     )
     monkeypatch.setattr(module.camb, "get_results", lambda pars: fake_results)
     monkeypatch.setattr(
@@ -324,12 +344,18 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     glass_stub.discretized_cls = lambda cls, **kw: cls
     glass_stub.lognormal_fields = lambda shells: ["f0"]
     glass_stub.solve_gaussian_spectra = lambda fields, cls: cls
-    glass_stub.generate = lambda fields, gls, nside, **kw: [np.zeros(hp.nside2npix(nside))]
+    glass_stub.generate = lambda fields, gls, nside, **kw: [
+        np.zeros(hp.nside2npix(nside))
+    ]
     glass_stub.MultiPlaneConvergence = _FakeConvergence
     glass_stub.partition = lambda z, dndz, shells: [np.array([1.0])]
-    glass_stub.shear_from_convergence = lambda kappa: (np.zeros_like(kappa), np.zeros_like(kappa))
+    glass_stub.from_convergence = lambda kappa, *, shear=False, **kw: (
+        (np.zeros_like(kappa, dtype=complex),) if shear else ()
+    )
     glass_stub.points = SimpleNamespace(
-        positions_from_delta=lambda ngal, delta, bias, mask, rng=None: [(lons.copy(), lats.copy(), len(lons))]
+        positions_from_delta=lambda ngal, delta, bias, mask, rng=None: [
+            (lons.copy(), lats.copy(), len(lons))
+        ]
     )
     glass_stub.redshifts = lambda n, shell, rng=None: np.full(n, 0.3)
     glass_stub.gaussian_phz = lambda z, sigma, rng=None: z
@@ -384,7 +410,9 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
 
     sky.galaxies_simulation()
 
-    cat = fitsio.FITS(str(out_dir / f"toy_glass_sim_00001_{nside}.fits"))["SOURCE_CATALOGUE"].read()
+    cat = fitsio.FITS(str(out_dir / f"toy_glass_sim_00001_{nside}.fits"))[
+        "SOURCE_CATALOGUE"
+    ].read()
     assert np.allclose(cat["e1"], shears.real)
     assert np.allclose(cat["e2"], -shears.imag)
     assert np.allclose(cat["n1"], shears.real)
