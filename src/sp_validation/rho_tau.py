@@ -93,10 +93,11 @@ class _CatalogueLoader:
     ``e1_col``, ``e2_col``.
     """
 
-    def __init__(self, info, params, shear=None):
+    def __init__(self, info, params, shear=None, mask_gal=None):
         self._info = info
         self._params = params
         self._shear = shear
+        self._mask_gal = mask_gal
         self._cache = {}
         self._temporary_directory = None
 
@@ -161,10 +162,12 @@ class _CatalogueLoader:
                 entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
             ) as catalogue:
                 calibrated = block == "shear" and self._shear is not None
+                masked = block == "shear" and self._mask_gal is not None
                 if (
                     catalogue.hdu == 1
                     and not catalogue.table().renames
                     and not calibrated
+                    and not masked
                 ):
                     self._cache[block] = catalogue.path
                 else:
@@ -173,10 +176,15 @@ class _CatalogueLoader:
                             "use the catalogue loader inside a with block"
                         )
                     table = catalogue.read(columns=self._columns(block))
+                    if masked:
+                        table = table[self._mask_gal]
                     if calibrated:
                         table = Table(table, copy=False)
-                        table[self._params["e1_col"]] = self._shear[0]
-                        table[self._params["e2_col"]] = self._shear[1]
+                        g1, g2 = self._shear[0], self._shear[1]
+                        if masked:
+                            g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
+                        table[self._params["e1_col"]] = g1
+                        table[self._params["e2_col"]] = g2
                     output = Path(self._temporary_directory.name) / f"{block}.fits"
                     with fits.HDUList(
                         [fits.PrimaryHDU(), fits.BinTableHDU(data=table)]
@@ -433,7 +441,10 @@ def get_rho_tau(
         output=outdir, treecorr_config=treecorr_config, verbose=True
     )
 
-    with _CatalogueLoader(config[version], params, shear) as load:
+    # Pre-slice galaxy rows before handing the catalogue to shear_psf_leakage
+    # so per-bin centring runs on the selected bin alone (avoiding NaNs from
+    # unbinned rows and CosmoStat/shear_psf_leakage#52).
+    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
         rho_stats_exists = measurement_matches(rho_path, treecorr_config)
         cov_exists = True if not cov_rho else cov_rho_path.exists()
         need_compute = (not rho_stats_exists) or (not cov_exists) or force_run
@@ -478,7 +489,7 @@ def get_rho_tau(
 
             # Build the catalog of galaxies. PSF was computed above
             tau_stat_handler.build_cat_to_compute_tau(
-                load("shear"), cat_type="gal", catalog_id=version, mask=mask_gal
+                load("shear"), cat_type="gal", catalog_id=version, mask=None
             )
 
             _compute_stats_with_patches(tau_stat_handler, "tau", version, tau_path.name)
@@ -547,7 +558,7 @@ def get_theory_cov(
 
     cov_kwargs = {
         "mask_star": mask_star,
-        "mask_gal": mask_gal,
+        "mask_gal": None,
     }
     if xi_plus is not None:
         cov_kwargs["xi_plus"] = xi_plus
@@ -563,7 +574,7 @@ def get_theory_cov(
     print("Computing the covariance matrix for the version: ", version)
     start_time = time.time()
 
-    with _CatalogueLoader(info, params, shear) as load:
+    with _CatalogueLoader(info, params, shear, mask_gal=mask_gal) as load:
         cov_tau_th = CovTauTh(
             path_gal=load("shear"),
             path_psf=load("psf"),
@@ -689,7 +700,7 @@ def get_jackknife_cov(
         ]
 
     rho_means = tau_means = None
-    with _CatalogueLoader(config[version], params, shear) as load:
+    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
         for i in range(ncov):
             if not all(os.path.exists(chunk) for chunk in chunks(i)):
                 print(f"Computing rho-statistics for {version} (patch {i + 1}/{ncov})")
@@ -731,7 +742,7 @@ def get_jackknife_cov(
                     load("shear"),
                     cat_type="gal",
                     catalog_id=catalog_id(i),
-                    mask=mask_gal,
+                    mask=None,
                 )
 
                 # The PSF-only result is shared by every source bin.

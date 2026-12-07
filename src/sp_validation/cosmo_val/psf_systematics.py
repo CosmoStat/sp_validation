@@ -295,6 +295,14 @@ class PSFSystematicsMixin:
                     results.compute_corr_gp_pp_alpha(output_base_path=output_base_path)
 
                 results.do_alpha(fast=True)
+                if (
+                    "tomo_bin_col" in self.cc[ver]["shear"]
+                    and "dndz_path" not in self.cc[ver]["shear"]
+                ):
+                    z, dndz = self.get_redshift(ver)
+                    dndz_path = Path(results._params["dndz_path"])
+                    dndz_path.parent.mkdir(parents=True, exist_ok=True)
+                    np.savetxt(dndz_path, np.column_stack([z, dndz]), header="z dn_dz")
                 results.do_xi_sys()
 
         self.print_done("Finished scale-dependent leakage calculation.")
@@ -464,20 +472,24 @@ class PSFSystematicsMixin:
         # Set parameters
         params_in["input_path_shear"] = self.cc[ver]["shear"]["path"]
         params_in["input_path_PSF"] = self.cc[ver]["star"]["path"]
-        if "nz" in self.cc:
-            params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].format(
-                pipeline=self.cc[ver]["pipeline"]
+        shear_cfg = self.cc[ver]["shear"]
+        output_dir = f"{self.cc['paths']['output']}/leakage_{ver}"
+        if "dndz_path" in shear_cfg:
+            params_in["dndz_path"] = shear_cfg["dndz_path"]
+        elif "redshift_path" in shear_cfg:
+            if "tomo_bin_col" in shear_cfg:
+                params_in["dndz_path"] = f"{output_dir}/dndz_{ver}_nontomo.txt"
+            else:
+                params_in["dndz_path"] = shear_cfg["redshift_path"]
+        elif "nz" in self.cc:
+            params_in["dndz_path"] = self.cc["nz"]["dndz"]["path"].replace(
+                "{pipeline}", str(self.cc[ver]["pipeline"])
             )
-        elif "tomo_bin_col" not in self.cc[ver]["shear"]:
-            params_in["dndz_path"] = self.cc[ver]["shear"]["redshift_path"]
         else:
-            raise ValueError(
-                f"{ver}: scale-dependent leakage theory requires a single-bin "
-                "2-column n(z) file (via cat_config 'nz.dndz.path'), not "
-                f"tomographic shear.redshift_path "
-                f"({self.cc[ver]['shear']['redshift_path']})"
+            raise KeyError(
+                f"{ver}: neither shear.redshift_path nor global nz.dndz.path is configured"
             )
-        params_in["output_dir"] = f"{self.cc['paths']['output']}/leakage_{ver}"
+        params_in["output_dir"] = output_dir
 
         # Note: for SP these are calibrated shear estimates
         params_in["e1_col"] = self.cc[ver]["shear"]["e1_col"]

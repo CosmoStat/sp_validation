@@ -126,10 +126,6 @@ checkout*, not the image.
   the workflow rules request: ξ± with 100 jackknife patches over 128 GB, the
   analytic τ covariance (`CovTauTh`) over 187 GB, integration-grid pair counts
   about 121 GB. Size the allocation for these before launching.
-- OneCovariance writes `alms_lens.ascii` into its `mask_directory`, which
-  `workflow/rules/covariance.smk` sets to the footprint's own directory. Point
-  the footprint at a scratch directory of symlinks, never at a shared mask or
-  release directory.
 - A `_leak_corr` catalogue version is not automatically cleaner: check that it
   lowers the τ statistics it targets before adopting it as fiducial (on v2 the
   object-wise correction raises τ_0).

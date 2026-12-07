@@ -128,6 +128,16 @@ RUN bash -c 'set -eo pipefail; \
     make -C shear; \
     python -c "import ctypes; ctypes.CDLL(\"shear/cl_to_xi_nicaea/nicaea_interface.so\")"'
 
+# OneCovariance: real-space xi_pm covariance driver (covariance.py + onecov/).
+# pyproject.toml installs its compiled `levin` extension and Python deps into
+# /app/.venv; this clone places the driver itself at a fixed path in the image.
+ARG ONECOV_REPO=https://github.com/rreischke/OneCovariance.git
+ARG ONECOV_REF=c8755d6de43aadaa1cd4fe132ecf1c1d534e61f8
+ENV ONECOV_DIR=/opt/OneCovariance
+RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
+    git -C "$ONECOV_DIR" checkout --detach "$ONECOV_REF" && \
+    test -f "$ONECOV_DIR/covariance.py"
+
 # Install sp_validation itself (editable) into the same venv; deps are already
 # satisfied by the sync above.
 COPY . /sp_validation

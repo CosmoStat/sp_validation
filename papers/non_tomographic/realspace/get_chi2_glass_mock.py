@@ -345,7 +345,7 @@ for idx, root in enumerate(roots):
     tau_chi2 = np.dot(
         (tau_model - tau_data), np.dot(np.linalg.inv(cov_tau), (tau_model - tau_data))
     )
-    chi2_tot = xi_plus_chi2 + xi_minus_chi2 + tau_chi2
+    chi2_tot = xi_chi2 + tau_chi2
 
     xi_plus_chi2s = np.append(xi_plus_chi2s, xi_plus_chi2)
     xi_minus_chi2s = np.append(xi_minus_chi2s, xi_minus_chi2)
@@ -372,13 +372,8 @@ sns.histplot(
     alpha=0.3,
 )
 
-# Compute the p-value
-
-# 1. Get in which bin the chi2 of the fiducial falls
-bin_index = np.digitize(chi2_fiducial, bin_edges)
-
-# 2. Compute the p-value as the integral of the tail of the histogram
-p_value = np.sum(counts[bin_index:]) * np.diff(bin_edges)[0]
+# Compute the empirical p-value directly from the mock samples
+p_value = np.mean(chi2_tots >= chi2_fiducial)
 
 print(f"P-value: {p_value}")
 
@@ -427,13 +422,8 @@ sns.histplot(
     alpha=0.5,
 )
 
-# Compute the p-value
-
-# 1. Get in which bin the chi2 of the fiducial falls
-bin_index = np.digitize(chi2_fiducial, bin_edges)
-
-# 2. Compute the p-value as the integral of the tail of the histogram
-p_value = np.sum(counts[bin_index:]) * np.diff(bin_edges)[0]
+# Compute the empirical p-value directly from the mock samples
+p_value = np.mean(xi_chi2s >= chi2_fiducial)
 
 print(f"P-value: {p_value}")
 
