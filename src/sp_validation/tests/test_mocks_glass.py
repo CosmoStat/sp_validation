@@ -352,7 +352,6 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
 
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    np.save(out_dir / f"cls_{nside}_limber_False.npy", np.zeros((1, nside + 1)))
 
     sky = module.Sky.__new__(module.Sky)
     sky.config = GlassMockConfig(
@@ -365,6 +364,8 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
         output_path=str(out_dir),
         output_prefix="toy",
     )
+    key = module._cls_cache_key(sky.config, False)
+    np.save(out_dir / f"cls_{nside}_limber_False_{key}.npy", np.zeros((1, nside + 1)))
     sky.path = str(out_dir)
     sky.root = str(out_dir)
     sky.prefix = "toy"

@@ -372,10 +372,18 @@ class CosmologyValidation(
         )
 
         # Cosmology for theory predictions: caller-supplied params, else the
-        # get_cosmo() Planck 2018 defaults.
-        self.cosmo = (
-            get_cosmo(**cosmo_params) if cosmo_params is not None else get_cosmo()
-        )
+        # get_cosmo() Planck 2018 defaults. Route CAMB nonlinear extras through
+        # the CAMB backend (get_cosmo's default "halofit" ignores extra_params).
+        if cosmo_params is not None:
+            resolved_cosmo = dict(cosmo_params)
+            if (
+                "camb" in (resolved_cosmo.get("extra_params") or {})
+                and "matter_power_spectrum" not in resolved_cosmo
+            ):
+                resolved_cosmo["matter_power_spectrum"] = "camb"
+            self.cosmo = get_cosmo(**resolved_cosmo)
+        else:
+            self.cosmo = get_cosmo()
 
         self.treecorr_config = {
             "ra_units": "degrees",
