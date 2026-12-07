@@ -12,7 +12,7 @@ def get_footprint_path(version, tomo_suffix=""):
     photometry the whole sample does not). Otherwise the entry's ``mask``."""
     entry = catalogue_entry(version)
     tomo = entry.get("cov_th", {}).get("tomo", {}) if tomo_suffix else {}
-    return tomo.get("mask", entry["mask"])
+    return tomo["mask"] if "mask" in tomo else entry["mask"]
 
 
 # ---------------------------------------------------------------------------
@@ -24,34 +24,27 @@ def get_onecov_cat_params(version, tomo_suffix=""):
     """OneCovariance survey parameters (sigma_e, n_e, area) of ``version``'s
     catalogue entry, as comma-separated strings with one entry per bin.
 
-    A tomographic covariance reads ``cov_th.tomo`` (per-bin ``sigma_e`` and
-    ``n_e``, and the binned sample's area ``A`` if it differs from the whole
-    sample's) when the entry has one; a non-tomographic covariance reads the
-    whole-sample ``cov_th.sigma_e``, ``cov_th.n_e`` and ``cov_th.A``. Each
-    ``n_e`` must be computed on the area it is paired with. A tomographic covariance
-    of an entry that declares ``shear.tomo_bin_col`` refuses single
-    whole-sample values, which would stand in for every bin."""
+    Reads survey statistics through ``read_survey_params``: inline ``cov_th``
+    (or ``cov_th.tomo``) when present, otherwise from the catalogue's HATS
+    ``calibration`` header property or sibling ``survey.json`` /
+    ``survey_tomo.json``. A tomographic covariance of an entry that declares
+    ``shear.tomo_bin_col`` refuses single whole-sample values, which would
+    stand in for every bin."""
     entry = catalogue_entry(version)
-    cov_th = entry["cov_th"]
-    survey = cov_th.get("tomo", cov_th) if tomo_suffix else cov_th
-    if survey is not cov_th and ("A" in survey) != ("mask" in survey):
-        raise ValueError(
-            f"{version}: cov_th.tomo sets A and mask together: the binned "
-            "sample's area and the footprint it is measured on"
-        )
+    survey = read_survey_params(version, tomo=bool(tomo_suffix))
 
     def per_bin(value):
         values = value if isinstance(value, (list, tuple)) else str(value).split(",")
         return [repr(float(v)) for v in values]
 
-    # Both cov_th.sigma_e and OneCovariance use per-component dispersion.
+    # Both survey records / cov_th and OneCovariance use per-component dispersion.
     sigma_e, n_e = per_bin(survey["sigma_e"]), per_bin(survey["n_e"])
     if tomo_suffix and "tomo_bin_col" in entry["shear"] and len(n_e) == 1:
         raise ValueError(
             f"{version}: a tomographic covariance needs per-bin n_e and sigma_e "
             "in cov_th.tomo"
         )
-    return ", ".join(sigma_e), ", ".join(n_e), survey.get("A", cov_th["A"])
+    return ", ".join(sigma_e), ", ".join(n_e), survey["A"]
 
 
 def onecov_nz_path(version, tomo_suffix=""):
@@ -261,6 +254,11 @@ rule covariance_ini:
     input:
         nz_file=lambda w: onecov_nz_path(w.version, w.tomo_suffix),
         npair=lambda w: _pair_count_paths(w) if _pair_noise_enabled(w) else [],
+        survey=lambda w: (
+            [p]
+            if (p := survey_params_source(w.version, tomo=bool(w.tomo_suffix)))
+            else []
+        ),
         mask=lambda w: (
             [] if w.mask_suffix != "_masked"
             else [get_footprint_path(w.version, w.tomo_suffix)]
@@ -281,9 +279,16 @@ rule covariance_ini:
         sigma_e_param=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[0],
         n_e=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[1],
         area=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[2],
-        # OneCovariance takes directory and file separately.
+        # OneCovariance writes alms_lens.ascii into mask_directory, so symlink
+        # the footprint inside outdir/mask/ rather than pointing at the shared
+        # mask or release directory.
+        mask_src=lambda w: (
+            get_footprint_path(w.version, w.tomo_suffix)
+            if w.mask_suffix == "_masked"
+            else ""
+        ),
         mask_dir=lambda w: (
-            os.path.dirname(get_footprint_path(w.version, w.tomo_suffix))
+            os.path.join(covariance_dir(*_onecov_args(w)), "mask")
             if w.mask_suffix == "_masked"
             else ""
         ),
@@ -304,7 +309,11 @@ rule covariance_ini:
     threads: 1
     shell:
         """
-        mkdir -p {params.outdir}
+        mkdir -p {params.outdir:q}
+        if [ -n "{params.mask_src}" ]; then
+            mkdir -p "{params.mask_dir}"
+            ln -sf "{params.mask_src}" "{params.mask_dir}/{params.mask_file}"
+        fi
 
         cat > "{output}" << 'EOF'
 [covariance terms]
@@ -412,10 +421,11 @@ EOF
 
 
 rule covariance_run:
-    """Run OneCovariance on its generated .ini.
+    """Run OneCovariance on its generated .ini, in the workflow container.
 
-    `container: None` on purpose: OneCovariance runs from a host checkout under
-    environment-modules, set by tools.onecov_executable.
+    The container image carries OneCovariance at ``/opt/OneCovariance`` and its
+    dependencies; ``tools.onecov_executable`` overrides the checkout path when
+    needed.
     """
     input:
         rules.covariance_ini.output,
@@ -423,21 +433,13 @@ rule covariance_run:
         cov_output(".dat"),
     params:
         outdir=lambda w: covariance_dir(*_onecov_args(w)),
-        onecov=_onecov_tool("onecov_executable"),
+        onecov=_onecov_tool("onecov_executable", "/opt/OneCovariance/covariance.py"),
         python_executable=_onecov_tool("python_executable", "python"),
-    container:
-        None
     threads: ONECOV_THREADS
     shell:
         """
-        module unload gcc || true
-        module load gcc
-        module unload intelpython || true
-        module load intelpython/3-2024.1.0
-        module load openmpi
-
-        cd {params.outdir}
-        {params.python_executable} {params.onecov} {input}
+        cd {params.outdir:q}
+        {params.python_executable:q} {params.onecov:q} {input:q}
         """
 
 

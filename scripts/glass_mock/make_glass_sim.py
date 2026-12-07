@@ -1,17 +1,20 @@
 """Generate a GLASS mock source catalogue.
 
-Thin CLI wrapper around the generation core in ``sp_validation.glass_mock``:
+Thin CLI wrapper around the generation core in ``sp_validation.mocks.glass``:
 this script owns argument parsing, the mask downgrade, galaxy sampling, and FITS
 catalogue I/O. The reproducibility surface — the fixed cosmology, the
 ``sigma8``-rescaled CAMB power spectrum, and the lognormal matter / lensing-map
 generation — lives in the library and is pinned by
-``src/sp_validation/tests/test_glass_mock.py``.
+``src/sp_validation/tests/test_mocks_glass.py``.
 
 Run inside an image that has GLASS installed (the production sp_validation
 container does not yet ship GLASS).
 """
 
 import argparse
+import dataclasses
+import hashlib
+import json
 import os
 import time
 
@@ -24,7 +27,7 @@ import healpy as hp
 import numpy as np
 from tqdm import tqdm
 
-from sp_validation.glass_mock import (
+from sp_validation.mocks.glass import (
     Cosmology_from_camb,
     GlassMockConfig,
     build_camb_params,
@@ -36,6 +39,28 @@ from sp_validation.glass_mock import (
     validate_number_density,
     validate_shape_noise,
 )
+
+
+def _mask_cache_key(path_mask, nside):
+    """Short content-and-path digest keying the downgraded mask cache."""
+    h = hashlib.sha256()
+    h.update(str(nside).encode())
+    h.update(b"\0")
+    h.update(os.path.abspath(path_mask).encode())
+    h.update(b"\0")
+    with open(path_mask, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:12]
+
+
+def _cls_cache_key(config, limber):
+    """Short digest of cosmology, shell and limber settings keying the shell-Cl cache."""
+    cfg_dict = dataclasses.asdict(config)
+    cfg_dict.pop("seed", None)
+    payload = {"config": cfg_dict, "limber": bool(limber)}
+    raw = json.dumps(payload, sort_keys=True, default=str).encode()
+    return hashlib.sha256(raw).hexdigest()[:12]
 
 
 def get_parser():
@@ -121,7 +146,7 @@ class Sky:
         # Number label and random seed
         self.number = args.number
         self.n_sim = str(args.number).zfill(5)
-        self.rng = np.random.default_rng(self.config.seed)
+        self.rng = np.random.default_rng([self.config.seed, self.number])
 
         # Input paths
         self.path_mask = self.config.mask_path
@@ -171,11 +196,11 @@ class Sky:
 
     def read_mask(self):
         """Read the survey mask from the specified path."""
-        mask = hp.read_map(self.path_mask)
-        mask_file_name = f"{self.path}/mask_nside_{self.config.nside}.fits"
+        key = _mask_cache_key(self.path_mask, self.config.nside)
+        mask_file_name = f"{self.path}/mask_nside_{self.config.nside}_{key}.fits"
         if not os.path.isfile(mask_file_name):
             os.makedirs(self.path, exist_ok=True)
-            mask = downgrade_mask(mask, self.config.nside)
+            mask = downgrade_mask(hp.read_map(self.path_mask), self.config.nside)
             hp.write_map(mask_file_name, mask, overwrite=True)
         else:
             mask = hp.read_map(mask_file_name).astype(np.float64)
@@ -183,7 +208,8 @@ class Sky:
 
     def get_cl_matter_shells(self, shells):
         """Get the matter power spectrum for the simulation."""
-        cls_path = f"{self.root}/cls_{self.config.nside}_limber_{self.limber}.npy"
+        key = _cls_cache_key(self.config, self.limber)
+        cls_path = f"{self.root}/cls_{self.config.nside}_limber_{self.limber}_{key}.npy"
         try:
             cls = np.load(cls_path)
         except FileNotFoundError:
@@ -337,7 +363,7 @@ class Sky:
                     catalogue["e2"] = -gal_she.imag
                     catalogue["w"] = np.ones_like(gal_lon)
                     catalogue["n1"] = noise_she.real
-                    catalogue["n2"] = noise_she.imag
+                    catalogue["n2"] = -noise_she.imag
                     catalogue["TOM_BIN_ID"] = b + 1
                     catalogue["TRUE_Z"] = gal_z
                     catalogue["PHOTO_Z"] = gal_phz
@@ -378,7 +404,7 @@ class Sky:
         results = camb.get_results(self.pars)
         cl_camb = results.get_source_cls_dict(lmax=lmax, raw_cl=True)
 
-        dic = {"ell": np.arange(lmax + 1) + 1}
+        dic = {"ell": np.arange(lmax + 1)}
         for key in cl_camb:
             if "P" not in key:
                 a, b = key.replace("W", "").replace("x", "-").split("-")

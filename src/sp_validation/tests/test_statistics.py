@@ -12,6 +12,7 @@ numbers must turn this file red.
 
 import numpy as np
 import numpy.testing as npt
+import pytest
 from scipy import stats
 
 from sp_validation.statistics import (
@@ -310,18 +311,24 @@ def test_calibrate_min_pte_two_sided_independent():
 
 
 def test_min_pte_global_pte():
-    """Global p-value is the mock fraction with min PTE <= the data's."""
+    """Global p-value uses the finite-sample (count + 1) / (n_mocks + 1) estimator."""
     mock_ptes = np.array([[0.1, 0.9], [0.5, 0.2], [0.3, 0.7], [0.8, 0.6]])
     cal = calibrate_min_pte(mock_ptes, alpha=0.25)
-    # Mock minima: 0.1, 0.2, 0.3, 0.6.
+    # Mock minima: 0.1, 0.2, 0.3, 0.6 (n_mocks = 4).
     p, (lo, hi) = cal.global_pte([0.9, 0.2])
-    assert p == 0.5
-    assert lo < 0.5 < hi
-    assert cal.global_pte([0.05, 0.5])[0] == 0.0
+    assert p == pytest.approx(3 / 5)
+    assert lo < p < hi
+    assert cal.global_pte([0.05, 0.5])[0] == pytest.approx(1 / 5)
+
+    # Enumerate all N + 1 ranks under the null for N = 20 mocks: rejection rate <= alpha.
+    cal20 = calibrate_min_pte(np.linspace(0.05, 0.95, 20)[:, None], alpha=0.05)
+    ranks = np.linspace(0.0, 1.0, 21)
+    pvals = np.array([cal20.global_pte([r])[0] for r in ranks])
+    assert np.mean(pvals <= 0.05) <= 0.05
     assert cal.global_pte([0.99, 0.95])[0] == 1.0
     # Two-sided: a suspiciously good PTE of 0.99 counts like 0.02.
     two = calibrate_min_pte(mock_ptes, alpha=0.25, two_sided=True)
-    assert two.global_pte([0.99, 0.5])[0] == 0.0
+    assert two.global_pte([0.99, 0.5])[0] == pytest.approx(1 / 5)
 
 
 def test_global_pte_is_calibrated_under_the_null():

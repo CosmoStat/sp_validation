@@ -1,5 +1,6 @@
 """OneCovariance inputs for tomographic and whole-sample covariances."""
 
+import json
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -124,3 +125,81 @@ def test_unit_normalised_bins_refused(toy):
         )
     assert result.returncode != 0
     assert "weight the bins equally" in result.stdout
+
+
+def test_covariance_ini_reads_survey_json_and_isolates_mask_dir(toy):
+    """Without inline cov_th numbers, covariance_ini reads survey*.json beside
+    the catalogue, tracks it as an input, and symlinks the footprint inside
+    outdir/mask so OneCovariance never writes alms_lens.ascii into the release."""
+    nz = toy.root / "data" / "nz_SP_v0.1_A.txt"
+    cat_config = toy.root / "cosmo_val" / "cat_config.yaml"
+    survey_json = toy.root / "data" / "survey.json"
+    survey_tomo = toy.root / "data" / "survey_tomo.json"
+    mask_file = toy.root / "data" / "tomo_footprint.fits"
+    originals = {
+        p: p.read_text() if p.exists() else None
+        for p in (nz, cat_config, survey_json, survey_tomo, mask_file)
+    }
+    nz.write_text(NZ_ROWS)
+    mask_file.write_text("placeholder")
+    survey_json.write_text(
+        json.dumps(
+            {
+                "area_deg2": 5223.4,
+                "samples": {"all": {"n_eff": 6.91, "sigma_e": 0.289}},
+            }
+        )
+    )
+    survey_tomo.write_text(
+        json.dumps(
+            {
+                "area_deg2": 4582.2,
+                "full_area_deg2": 5223.4,
+                "samples": {
+                    "bin1": {"n_eff": 0.82, "sigma_e": 0.265},
+                    "bin2": {"n_eff": 0.87, "sigma_e": 0.262},
+                },
+            }
+        )
+    )
+    entries = yaml.safe_load(originals[cat_config])
+    entries[VERSIONS[0]]["cov_th"] = {"tomo": {"mask": str(mask_file)}}
+    entries[VERSIONS[0]]["shear"]["tomo_bin_col"] = "TOM_BIN_ID"
+    cat_config.write_text(yaml.safe_dump(entries))
+    try:
+        grid = toy.common.xi_grids(toy.config, toy.config["fiducial"])["integration"]
+        target = Path(
+            toy.common.covariance_path(
+                VERSIONS[0],
+                "g",
+                grid["min_sep"],
+                grid["max_sep"],
+                grid["nbins"],
+                "_masked",
+                "_tomo",
+                suffix=".ini",
+            )
+        )
+        result = toy.snakemake(
+            "-F",
+            str(target),
+            "--allowed-rules",
+            "covariance_ini",
+            config=['covariance={"shape_noise":"analytic"}'],
+        )
+        assert result.returncode == 0, result.stdout
+        text = target.read_text()
+        assert "ellipticity_dispersion = 0.265, 0.262\n" in text
+        assert "n_eff_lensing = 0.82, 0.87\n" in text
+        assert "survey_area_lensing_in_deg2 = 4582.2\n" in text
+        expected_mask_dir = target.parent / "mask"
+        assert f"mask_directory = {expected_mask_dir}\n" in text
+        assert f"mask_file_lensing = {mask_file.name}\n" in text
+        linked = expected_mask_dir / mask_file.name
+        assert linked.is_symlink() and linked.resolve() == mask_file.resolve()
+    finally:
+        for path, text in originals.items():
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_text(text)

@@ -10,7 +10,7 @@ parse with the standard library and Snakemake alone -- the condition a host
 Snakemake is in. The ``candide`` tests need candide itself; CI deselects them.
 
 The ``toy`` fixture is a disposable checkout: copies of ``workflow/`` and
-``papers/cosmo_val/``, this checkout's ``src/`` symlinked in, a blinded and an
+``cosmo_val/``, this checkout's ``src/`` symlinked in, a blinded and an
 undeclared catalogue, stand-ins for the OneCovariance covariances (their
 inputs live on candide), and both output roots in tmp. The host never opens a
 blind, so there is no blind record.
@@ -34,6 +34,8 @@ REPO = Path(__file__).resolve().parents[2]
 VERSIONS = ("SP_v0.1", "SP_v0.1_leak_corr")
 # Declares no blind.
 UNDECLARED = "SP_v0.5"
+# A mock with its seed left open (`shear.path_template`), under its own blind.
+SEEDED = "SP_v0.1_glass_painted"
 
 
 @dataclasses.dataclass
@@ -158,8 +160,13 @@ def _cat_config(data):
             **declaration,
         }
 
+    seeded = entry(SEEDED, blind="toy-mock")
+    seeded["subdir"] = "painted"
+    seeded["shear"]["path_template"] = "seed_{seed:05d}/calibrated_none.h5"
+    del seeded["shear"]["path"]
     return {
         VERSIONS[0]: entry(VERSIONS[0], blind="toy"),
+        SEEDED: seeded,
         UNDECLARED: entry(UNDECLARED),
         "paths": {"output": "./output"},
     }
@@ -168,20 +175,19 @@ def _cat_config(data):
 @pytest.fixture(scope="session")
 def toy(tmp_path_factory):
     root = tmp_path_factory.mktemp("toy")
-    skip = shutil.ignore_patterns(".snakemake", "__pycache__", "tests")
+    skip = shutil.ignore_patterns(".snakemake", "__pycache__", "tests", "output*")
     shutil.copytree(REPO / "workflow", root / "workflow", ignore=skip)
-    shutil.copytree(
-        REPO / "papers" / "cosmo_val", root / "papers" / "cosmo_val", ignore=skip
-    )
+    shutil.copytree(REPO / "cosmo_val", root / "cosmo_val", ignore=skip)
     (root / "src").symlink_to(REPO / "src")
+    (root / "config").mkdir()
+    shutil.copy(REPO / "config" / "data_roots.yaml", root / "config")
 
     (root / "data").mkdir()
-    (root / "cosmo_val").mkdir()
     (root / "cosmo_val" / "cat_config.yaml").write_text(
         yaml.safe_dump(_cat_config(root / "data"))
     )
 
-    rundir = root / "papers" / "cosmo_val"
+    rundir = root / "cosmo_val"
     config_path = rundir / "config" / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
     config["versions"] = list(VERSIONS)

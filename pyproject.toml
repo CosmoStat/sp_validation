@@ -116,6 +116,11 @@ environments = ["sys_platform == 'linux'"]
 
 [project.optional-dependencies]
 test = [
+    # Writes the HATS catalogues the reader tests read. The image ships it, so
+    # cross-matches and cone searches on HATS catalogues work there too.
+    "lsdb",
+    # Builds the v2 collection's OBJECT_ID index (scripts/assembly/).
+    "hats-import",
     "pytest",
     "pytest-cov",
     "ruff"
@@ -128,10 +133,10 @@ docs = [
     # 6.0.3 is a broken wheel on PyPI (dist-info only, no python module)
     "sphinxawesome-theme>=5.3,!=6.0.3"
 ]
-# GLASS mock generation (sp_validation.glass_mock). Kept optional: the core
+# GLASS mock generation (sp_validation.mocks.glass). Kept optional: the core
 # library and its import guard resolve without GLASS (the production container
 # ships it via the ``glass`` extra). glass reads its cosmology through the
-# Cosmology API (``comoving_distance``, ``H_over_H0``, ...); ``glass_mock``
+# Cosmology API (``comoving_distance``, ``H_over_H0``, ...); ``mocks.glass``
 # supplies it from CAMB via ``cosmology.compat.camb``. ``matter_cls`` lives in the
 # separate ``glass.ext.camb`` package (absent from glass core >=2024.2), so it is
 # pinned explicitly.
@@ -141,6 +146,8 @@ glass = [
     "cosmology.compat.camb==0.2.0",
     # fitsio: make_glass_sim.py writes the mock catalogue as FITS.
     "fitsio",
+    # ducc0: paint_catalogue evaluates the sky alm at each galaxy position.
+    "ducc0",
 ]
 # Cosmo-inference workflow runners (workflow/scripts/*). Kept optional: the core
 # library resolves without them, but the container installs this extra so the
@@ -216,8 +223,8 @@ ignore = [
 # be noise, not signal.
 [tool.ruff.lint.per-file-ignores]
 "workflow/scripts/*" = ["E402"]
-"papers/*/scripts/*" = ["E402", "F403", "F405"]
-"papers/*/*.py" = ["E402", "F403", "F405"]  # per-paper analysis scripts live at this level too
+"papers/*/*/scripts/*" = ["E402", "F403", "F405"]
+"papers/*/*/*.py" = ["E402", "F403", "F405"]  # per-paper analysis scripts live at this level too
 "scripts/*" = ["E402", "F403", "F405"]
 "scratch/*" = ["E402", "F403", "F405"]
 "cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)

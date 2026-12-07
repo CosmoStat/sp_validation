@@ -103,6 +103,19 @@ def test_distinct_blinds_and_determinism(tmp_path):
     np.testing.assert_array_equal(s.mean, np.zeros(len(s.mean)))
 
 
+def test_init_draws_into_a_named_registry(tmp_path, monkeypatch):
+    """``--registry`` draws a record a catalogue entry names by path."""
+    monkeypatch.chdir(tmp_path)
+    bd.main(["init", "mock", "--registry", "blinds"])
+    catalogues = {
+        "paths": {"blinds": "~/unused"},
+        "mock": {"blind": "blinds/mock.blind.json"},
+    }
+    blind = bd.entry_blind(catalogues, "mock")
+    assert blind.name == "mock"
+    assert blind.record()["envelope"] == bd.ENVELOPE
+
+
 def test_smokescreen_draw_stays_in_envelope(tmp_path):
     from smokescreen.datavector import concealing_factor
 
@@ -243,3 +256,18 @@ def test_entries_reading_one_file_declare_one_blind(tmp_path):
         bd.blind_of(catalogues, "TWIN")
     catalogues["TWIN"]["blind"] = "y3"
     assert bd.blind_of(catalogues, "TWIN") == "y3"
+
+
+def test_entry_reads_a_shipped_blind_record(tmp_path):
+    record = tmp_path / "release" / "blind" / "y3.blind.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{}")
+    catalogues = {
+        "paths": {"blinds": str(tmp_path / "registry")},
+        "Y3": {"blind": str(record), "subdir": "/d", "shear": {"path": "y3.fits"}},
+        "TWIN": {"blind": "y3", "subdir": "/d", "shear": {"path": "y3.fits"}},
+    }
+    assert bd.blind_of(catalogues, "Y3") == "y3"
+    assert bd.entry_blind(catalogues, "Y3") == bd.Blind("y3", record)
+    with pytest.raises(bd.BlindingError, match="cannot read blind y3"):
+        bd.entry_blind(catalogues, "TWIN")

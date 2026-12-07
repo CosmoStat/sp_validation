@@ -398,9 +398,10 @@ def _generate_ini_file(
     )
     modifications.append((r"^\[output\]", output_section))
 
+    template_dir = Path(args.template_dir).resolve()
     pipeline_section = (
-        f"[pipeline]\nvalues = cosmosis_config/templates/{values_file}\npriors = "
-        f"cosmosis_config/templates/{priors_file}"
+        f"[pipeline]\nvalues = {template_dir / values_file}\npriors = "
+        f"{template_dir / priors_file}"
     )
     modifications.append((r"^\[pipeline\]", pipeline_section))
 

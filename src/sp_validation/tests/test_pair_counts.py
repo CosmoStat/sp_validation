@@ -123,10 +123,11 @@ def test_hdf5_never_materialises_shapes(tmp_path, monkeypatch, layout, tomograph
         # Grammar may inspect zero-row slices to discover field dtypes.
         if isinstance(key, slice) and key.start == key.stop == 0:
             return original(dataset, key, *args, **kwargs)
-        # h5py field access recurses with a projected new_dtype and key ().
+        # h5py field projection (dataset.fields(names)[start:end]) passes new_dtype.
         projected = kwargs.get("new_dtype")
         if projected is not None:
             assert set(projected.names) <= allowed
+            reads.extend(projected.names)
             return original(dataset, key, *args, **kwargs)
         # Unprojected whole-dataset or shape-field reads remain forbidden.
         assert isinstance(key, str) and key in allowed, key

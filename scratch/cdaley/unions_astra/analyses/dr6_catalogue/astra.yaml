@@ -1,0 +1,742 @@
+version: "0.0.10"
+name: "DR6 calibrated shear sample (ShapePipe v2)"
+tags: [unions, weak-lensing, shear-catalogue, data-selection, calibration]
+
+authors:
+  - "Cail Daley"
+
+narrative:
+  summary: |
+    The calibrated shear sample of the DR6 ShapePipe v2 catalogue, and the
+    image-simulation test of its calibration: the recipe
+    `config/calibration/sample/v2.yaml`, run by
+    `scripts/calibration/calibrate_sample.py` (`sp_validation.sample`), selects
+    galaxies from a ShapePipe snapshot's shapes with
+    `config/calibration/mask_v2.0.yaml`, metacalibrates them, and writes the
+    catalogue cosmo_val measures. Papers II–IV consume the v1.4.6.3 catalogue,
+    so nothing here reaches their data vectors.
+  methods: |
+    The build reads a [whole snapshot and records it](#decisions.snapshot_record),
+    cuts tile overlaps against [every tile of the snapshot](#decisions.overlap_cut),
+    applies the [selection](#decisions.selection_cuts), weights with
+    [one table fitted on the whole sample](#decisions.sample_wide_calibration),
+    writes whole-sample calibrated shapes with each tomographic bin's response
+    in the catalogue header so consumers calibrate
+    [each sample at measurement](#decisions.sample_calibration), and applies
+    [no object-wise leakage correction](#decisions.leakage_correction), as
+    [a rule of the Snakemake workflow](#decisions.orchestrator). The
+    survey area is that of the [occupied pixels](#decisions.footprint). The
+    optional [catalogue-match audit](#outputs.catalogue_match_audit) tabulates
+    ShapePipe's external-catalogue join counts per tile; the
+    [paired-fraction tile selection](#decisions.catalogue_match_tile_selection)
+    keeps that fraction diagnostic-only.
+
+    Calibration is metacalibration, defined once in `sp_validation.response`
+    (`docs/source/response_calibration.md`). Each galaxy is measured on five
+    versions of its image, the metacal branches: unsheared, and sheared by
+    ±h (h = 0.01) along each shear component. Galaxies are weighted by
+    [a table in S/N and size evaluated on every branch](#decisions.galaxy_weights),
+    [fitted on the unsheared branch](#decisions.weight_table); the
+    [response](#decisions.response_estimator) is the derivative of the
+    weighted mean shear it calibrates; the [additive bias](#decisions.additive_bias)
+    is subtracted once; [each tomographic bin](#decisions.sample_calibration)
+    is recalibrated at measurement using its response from the catalogue
+    header;
+    [errors](#decisions.calibration_uncertainties) are
+    tile jackknifes. Image simulations measure the residual multiplicative
+    bias m with [the estimator applied to data](#decisions.simulation_shear_bias)
+    and [the data's weight table](#decisions.simulation_weight_table); a
+    [residual m](#findings.residual_image_sim_m) remains unexplained and is
+    not applied.
+
+    Sources of the numbers quoted here. Data: the v2.0.0 release sample
+    (191,016,178 galaxies), measured on 15 November 2026 with
+    `sp_validation.response`. Image simulations: the October 2026 runs on
+    Martin Kilbinger's four v2 simulation grids, archived on the repository
+    branch `archive/pr425-validation-ca09a18c` (`docs/validation/response/`);
+    m values are (m1, m2) × 10⁻³ combined over the four grids. Synthetic
+    tests: `src/sp_validation/tests/test_response.py`.
+  inputs: |
+    The snapshot's [manifest](#inputs.snapshot_manifest) and
+    [shapes](#inputs.shapes), the [v2_catalogue](#inputs.v2_catalogue), its
+    published [tile_manifests](#inputs.tile_manifests), and the
+    [image_sims](#inputs.image_sims).
+  outputs: |
+    The [calibrated_sample](#outputs.calibrated_sample) with its
+    [response](#outputs.response) and [footprint](#outputs.footprint), the
+    [catalogue_match_audit](#outputs.catalogue_match_audit) table, and the
+    [image_sim_shear_bias](#outputs.image_sim_shear_bias).
+
+inputs:
+  - id: snapshot_manifest
+    type: data
+    label: "ShapePipe snapshot manifest"
+    source: "${unions_v2}/run1-snap3/MANIFEST.json"
+    description: >-
+      ShapePipe's list of the snapshot's published tiles with the object
+      count of each; its SHA-256 identifies the snapshot.
+  - id: shapes
+    type: data
+    label: "v2 collection: the snapshot's shapes"
+    source: "${unions_v2}/run1-snap3-collection"
+    description: >-
+      Every object of the snapshot with every ShapePipe column (uncalibrated
+      ngmix and metacal branches, flags, mask bits), as the assemble stage
+      wrote it: a HATS catalogue whose properties name the manifest it was
+      built from.
+  - id: v2_catalogue
+    type: data
+    label: "ShapePipe v2 comprehensive catalogue (DR6)"
+    source: "unions_shapepipe_comprehensive_2025_v2.0.hdf5"
+    description: >-
+      The comprehensive ShapePipe v2 catalogue named by mask_v2.0.yaml's
+      input_path, before galaxy selection and metacalibration.
+  - id: tile_manifests
+    type: data
+    label: "Published ShapePipe tile manifests"
+    source: "tile_make_cat.json (one per published tile)"
+    description: >-
+      Per-tile manifests; those written by ShapePipe with external-catalogue
+      matching carry a catalogue_match block of join counts, the external
+      paired fraction and the warning budget.
+  - id: image_sims
+    type: data
+    label: "v2 image-simulation grids"
+    source: "Martin Kilbinger's four v2 simulation grids"
+    description: >-
+      ShapePipe v2 catalogues of image simulations in four grids, each with
+      a simulation at no input shear and simulations sheared by +g and -g
+      along each shear component; the simulated galaxies sit on a lattice at
+      least 7.85 arcsec apart.
+
+decisions:
+  snapshot_record:
+    label: "The sample is a whole snapshot, and says which"
+    tags: [data-selection]
+    rationale: >-
+      The build reads one snapshot: the shapes must name the manifest's
+      SHA-256 as their source and hold exactly the manifest's object count of
+      every tile, or the build stops. The catalogue then records the
+      snapshot's name, tile count and manifest SHA-256 in its HATS
+      properties, and a cat_config entry that names a snapshot is measured
+      only on a catalogue recording the same one. The first v2 sample was
+      built when 20,515 of run 1's 22,901 tiles were published; nothing
+      compared its tile set with the finished snapshot, and every product
+      derived from it inherited a 540 deg² gap, found by eye
+      (CosmoStat/sp_validation#480).
+      Values: sample.snapshot.PROPERTIES = {"name": "snapshot_name", "tiles": "snapshot_tiles", "manifest_sha256": "snapshot_manifest_sha256"}.
+    default: recorded_and_checked
+    options:
+      recorded_and_checked:
+        label: "Recorded in the catalogue, checked by validation"
+        description: "Build and validation both fail on a tile set other than the snapshot's."
+      unrecorded:
+        label: "No record"
+        description: >-
+          The previous state: a sample of a partial tile set is
+          indistinguishable from a complete one.
+
+  overlap_cut:
+    label: "Tile-overlap cut on the snapshot's tile set"
+    tags: [data-selection]
+    rationale: >-
+      Neighbouring tiles share a strip of sky, so an object there is
+      detected in both. Each object is kept only on its own tile's side of
+      the RA midpoint to each neighbour, and inside its tile's Dec range. A
+      tile's neighbours are looked up among every tile of the snapshot. Taken
+      among the tiles of the rows in hand, a batch or pixel of the catalogue
+      keeps both copies wherever the neighbour is in another batch; and a
+      sample cannot be extended by appending tiles, because their
+      neighbours' cuts change (297 tiles lost 39,781 galaxies when run 1
+      grew from 20,515 to 22,901 tiles).
+      Values: none.
+    default: snapshot_tiles
+    options:
+      snapshot_tiles:
+        label: "Neighbours among the snapshot's tiles"
+        description: "The cut is the same however the catalogue is chunked."
+      tiles_in_hand:
+        label: "Neighbours among the tiles being processed"
+        description: "Correct only when the whole catalogue is in memory at once."
+
+  selection_cuts:
+    label: "Galaxy selection"
+    tags: [data-selection]
+    rationale: >-
+      mask_v2.0.yaml: SExtractor FLAGS ≤ 2 ignoring bit 16 (incomplete
+      aperture data, which preferentially flags large galaxies and biases m
+      in image simulations); outside star bodies, manual masks, MaxiMask and
+      r-band gaps (mask bits 4, 8, 1024, 64; the star-halo bits 1 and 2 are
+      not cut); at least two epochs; 15 ≤ mag ≤ 30; ngmix fitted without a
+      moments failure and with a valid PSF ellipticity; then, per metacal
+      branch, 10 < S/N < 500 and 0.707 < T/T_PSF < 9 with the branch's fit
+      flag zero. The upper size bound 9 and the ignored bit were adopted in
+      CosmoStat/sp_validation#448.
+      Values: mask_v2.0.yaml#dat.FLAGS.value = 2;
+      mask_v2.0.yaml#dat.FLAGS.ignore_bits = 16;
+      mask_v2.0.yaml#dat.mag.value = [15, 30];
+      mask_v2.0.yaml#metacal.gal_snr_min = 10;
+      mask_v2.0.yaml#metacal.gal_snr_max = 500;
+      mask_v2.0.yaml#metacal.gal_rel_size_min = 0.707;
+      mask_v2.0.yaml#metacal.gal_rel_size_max = 9;
+      v2.yaml#selection = "config/calibration/mask_v2.0.yaml".
+    default: bound_9_bit_16_ignored
+    options:
+      bound_9_bit_16_ignored:
+        label: "T/T_PSF < 9, FLAGS ignoring bit 16"
+        description: "The v2.0.0 selection."
+      bound_3_strict_flags:
+        label: "T/T_PSF < 3, FLAGS ≤ 2 on every bit"
+        description: "The v1 selection: drops large galaxies and biases m in image simulations."
+      with_star_halos:
+        label: "Also cut star halos (bits 1 and 2)"
+        description: "Removes about 13% of the area; Paper III found the masking added B-modes in v1."
+
+  sample_wide_calibration:
+    label: "One weight table for the whole sample, held fixed for every bin"
+    tags: [calibration]
+    rationale: >-
+      The sample is weighted as one population: one weight table
+      (decision weight_table), fitted on every selected galaxy of the
+      snapshot, not per region or per tomographic bin. The whole sample's
+      response (decision response_estimator) and additive bias (decision
+      additive_bias) are measured with it and recorded.
+      Because a weight depends on a galaxy only through its (S/N, size)
+      cell, the table, the response and their tile jackknife follow from
+      per-(tile, cell) sums that add over chunks of the catalogue, so the
+      build reads it one HEALPix pixel at a time and its result does not
+      depend on the pixelisation. The build also measures R for each
+      tomographic bin after the n(z) stage, with the sample's table held
+      fixed and bin membership held fixed across the metacal branches
+      (sp_validation.sample.bins, stored under bins in the catalogue's
+      calibration header property), and cosmo_val applies each bin's R and
+      c at measurement (decision sample_calibration).
+      Values: none.
+    default: one_for_the_sample
+    options:
+      one_for_the_sample:
+        label: "One table for the sample"
+        description: "Every galaxy is weighted by the sample's table; the response of any subsample is measured with it."
+      refit_per_region:
+        label: "Table and response per region"
+        description: "Follows depth variations, at the cost of noisier tables and a response that differs across the footprint."
+      refit_per_tomographic_bin:
+        label: "Table per tomographic bin"
+        description: "A galaxy's weight would then depend on its bin, and the bins on the weights the n(z) stage reads."
+
+  response_estimator:
+    label: "Metacalibration response of the weighted mean"
+    tags: [calibration]
+    rationale: >-
+      Metacalibration measures each galaxy on five versions of its image, the
+      branches: unsheared, and sheared by ±h (h = 0.01) along each shear
+      component. The catalogue's shear estimate is a weighted mean
+      ⟨e⟩ = Σ w e / Σ w over a selection, and the 2 × 2 response R calibrates
+      it. R = R_shear + R_sel. R_shear is the weighted mean, over the
+      unsheared selection, of each galaxy's finite-difference response
+      (e⁺ − e⁻)/2h. R_sel is the finite difference of the weighted mean
+      unsheared ellipticity taken under each sheared branch's own selection
+      and weights, each branch mean divided by its own weight sum (separate
+      normalisation). Shear moves galaxies across the cuts and changes their
+      weights, so the weight sum differs between branches; with separate
+      normalisation R is the derivative of the weighted mean it calibrates,
+      including the term from the change of Σ w. On the v2.0.0 sample
+      (191,016,178 galaxies, measured on data on 15 November 2026) the
+      diagonal of R is 0.78576, 0.78795. Definitions are in
+      docs/source/response_calibration.md.
+      Values: none.
+    default: separate_normalisation
+    options:
+      separate_normalisation:
+        label: "R_shear + R_sel, each branch mean on its own weight sum"
+        description: "The derivative of the weighted mean applied to the catalogue."
+      joint:
+        label: "Joint estimator (diagnostic)"
+        description: >-
+          Each sheared branch's own ellipticity, under its own selection and
+          weights. Computed beside the chosen R as a diagnostic: on the
+          v2.0.0 sample its diagonal is 0.78598, 0.78820 against 0.78576,
+          0.78795 for the chosen estimator, agreeing to 0.03% (measured on
+          data).
+      common_denominator:
+        label: "One weight sum for both sheared branches"
+        description: >-
+          Divides both branch sums by a common denominator, which drops the
+          term from the change of the weight sum under shear.
+      ivw_shear_unweighted_selection:
+        label: "Inverse-variance R_shear with unweighted R_sel"
+        description: >-
+          The earlier sp_validation practice: R_shear weighted by inverse
+          variance, R_sel unweighted. Together they calibrate a mean other
+          than the weighted mean applied to the catalogue.
+
+  galaxy_weights:
+    label: "Galaxy weights from one table, evaluated on every branch"
+    tags: [calibration]
+    rationale: >-
+      Galaxies are weighted by a DES-Y3-style table W(S/N, size), with
+      S/N = FLUX/FLUX_ERR and size = T/T_PSF (T_PSF of the reconvolved PSF),
+      both from the ngmix fit. The
+      table is fitted once on the unsheared branch (decision weight_table)
+      and evaluated on every branch at that branch's own S/N and size (case d
+      of CosmoStat/sp_validation#425, Martin Kilbinger). A galaxy's weight
+      therefore changes under shear, and the response includes that change.
+      With unit weights instead, the v2.0.0 sample has R = 0.6889 ± 0.0003
+      (R_shear 0.6351, R_sel +0.0538), against R = 0.7869 ± 0.0002
+      (R_shear 0.7581, R_sel +0.0287) with the table (measured on data,
+      delete-one-tile jackknife errors over 22,901 tiles).
+      Values: mask_v2.0.yaml#metacal.weight_scheme = "des".
+    default: des_table_on_every_branch
+    options:
+      des_table_on_every_branch:
+        label: "DES table at each branch's own S/N and size"
+        description: "Case d: the response includes the change of the weights under shear."
+      inverse_variance:
+        label: "Inverse-variance weights from each branch's errors"
+        description: >-
+          1/(2σ_e² + σ_g1² + σ_g2²) with each branch's own measured
+          ellipticity errors. Supported by the library and tested on
+          synthetic catalogues; on the image simulations it gives
+          m = (−16.1 ± 4.1, −17.0 ± 4.7) × 10⁻³ (measured on image
+          simulations). It cannot run on the v2 catalogue, which does not
+          keep the sheared branches' error columns.
+      frozen_weights:
+        label: "Weights frozen at their unsheared values"
+        description: >-
+          Every branch takes each galaxy's unsheared weight, which removes
+          the weight response from R. For inverse-variance weights this
+          shifts m by +0.2 to +0.4 percentage points (measured on image
+          simulations).
+      unit:
+        label: "Unit weights"
+        description: >-
+          On the v2.0.0 sample R = 0.6889 ± 0.0003 against 0.7869 ± 0.0002
+          with the table (measured on data).
+
+  weight_table:
+    label: "The DES weight table"
+    tags: [calibration]
+    rationale: >-
+      In each (S/N, size) cell, W = (Σ r)² / (n Σ |e|²/2), from unweighted
+      moments of the n galaxies of the unsheared selection in the cell, with
+      r the mean of the two diagonal elements of the galaxy's response and e
+      its unsheared ellipticity. The table has 20 × 20 logarithmic cells
+      between the S/N and size cuts; the size coordinate is T/T_PSF without
+      the ellipticity correction. A cell with fewer than 3 training galaxies
+      takes the moments of the smallest square of cells centred on it that
+      holds 3. On the image-simulation grids, without this pooling one cell
+      with two galaxies inflated one grid's error on m2 fivefold (0.0512
+      against 0.0098); the errors are stable for minimum counts 3 to 10
+      (varying by at most 6.8%), and m moves by at most 0.21σ between no
+      minimum and 3 (measured on image simulations). On the public v1.4.6.3
+      catalogue the rule affects 3 objects.
+      Values: mask_v2.0.yaml#metacal.des_num_bins = 20;
+      response.calibrate_catalogue#des_min_count = 3.
+    default: pooled_min_3
+    options:
+      pooled_min_3:
+        label: "Cells with fewer than 3 galaxies pooled"
+        description: "Removes single-cell outliers in the error at negligible cost in m."
+      no_pooling:
+        label: "No pooling"
+        description: >-
+          Martin Kilbinger's reference implementation. A sparse cell can
+          carry an extreme weight: on one grid it inflated the error on m2
+          fivefold (measured on image simulations).
+      pooled_min_10:
+        label: "Minimum count 10"
+        description: "Moves m by up to 0.66σ for no gain in stability (measured on image simulations)."
+      pooled_min_100:
+        label: "Minimum count 100"
+        description: "Moves m by up to 0.86σ for no gain in stability (measured on image simulations)."
+
+  additive_bias:
+    label: "Additive bias subtracted once per calibrated sample"
+    tags: [calibration]
+    rationale: >-
+      c_e is the weighted mean of the unsheared, uncalibrated ellipticity
+      over a calibrated sample, and its calibrated shear is R⁻¹(e − c_e) with
+      that sample's R (each tomographic bin of the release, see
+      sample_calibration).
+      Constant-shear image simulations skip the subtraction, since their mean
+      ellipticity is the signal. The error of c_e is reported both as shape
+      noise, √(Σ w² (e − c_e)²)/Σ w, and as a delete-one-group jackknife,
+      which includes spatially correlated contributions (Martin Kilbinger,
+      CosmoStat/sp_validation#408). On the v2.0.0 sample
+      c_e = (0.18 ± 0.23, 1.09 ± 0.23) × 10⁻⁴ with tile-jackknife errors
+      (measured on data). Patches of the footprint scatter around it by
+      about 3 × 10⁻⁴, which validation measures; no spatially varying c is
+      removed.
+      Values: none.
+    default: global_mean
+    options:
+      global_mean:
+        label: "One c_e per calibrated sample"
+        description: "Each calibrated sample's weighted mean ellipticity is zero by construction."
+      not_subtracted:
+        label: "Leave c in the catalogue"
+        description: >-
+          Estimators must subtract it themselves. The setting for
+          constant-shear image simulations (additive_correction: false).
+
+  leakage_correction:
+    label: "No object-wise PSF-leakage correction"
+    tags: [calibration]
+    rationale: >-
+      [HARDCODED] The build has no leakage step: e1, e2 carry whatever PSF
+      leakage the shapes have, and e1_PSF, e2_PSF ride along so validation
+      can measure it (the ρ and τ statistics and the leakage α). The v1
+      catalogue applied a binned object-wise correction (the project's
+      leakage_correction decision); v2 measures the leakage first.
+      Values: none.
+    default: uncorrected
+    options:
+      uncorrected:
+        label: "Uncorrected, PSF ellipticity carried"
+        description: "Leakage is measured and modelled downstream."
+      object_wise:
+        label: "Binned object-wise correction"
+        description: "As v1: α(S/N, size) × e_PSF subtracted per galaxy."
+
+  footprint:
+    label: "Survey area from occupied pixels"
+    tags: [stats]
+    rationale: >-
+      The sample's footprint is the set of HEALPix pixels at nside 4096
+      (0.86′) holding at least one galaxy, and its area, n_eff and σ_e are
+      taken over those pixels. At 7 galaxies per arcmin² a pixel inside the
+      footprint is empty by chance about 0.6% of the time, so the area is
+      slightly underestimated and holes smaller than a pixel are not
+      resolved.
+      Values: v2.yaml#footprint_nside = 4096.
+    default: occupied_nside_4096
+    options:
+      occupied_nside_4096:
+        label: "Occupied pixels, nside 4096"
+        description: "Needs only the catalogue."
+      coverage_and_masks:
+        label: "ShapePipe coverage maps with the structural masks"
+        description: "The geometric footprint, independent of galaxy density."
+
+  orchestrator:
+    label: "The sample is built by a Snakemake rule"
+    tags: [infrastructure]
+    rationale: >-
+      The build is one library call, sp_validation.sample.pipeline.run, on a
+      recipe; a Snakemake rule (workflow/rules/calibrate.smk) declares its
+      products and runs it in the sp_validation image with the checkout's
+      src, as every validation rule runs. Lightcone (lc 0.5.1.dev32, 14 Nov
+      2026) was considered for this stage and not taken, for two reasons read
+      from its engine: an lc project is a git-annex dataset whose image lc
+      builds itself from a pinned base and the project's lock, so
+      sp_validation's clones would all need git-annex and the image could
+      not be built on Fir, where apptainer only runs images; and an lc
+      output is one file under the checkout's results/, where the catalogue
+      is a HATS directory of 1,847 files that cosmo_val and lsdb read in
+      place under the release directory. The build needs no scheduler
+      fan-out: it takes 3 minutes on 60 cores.
+      Values: none.
+    default: snakemake_rule
+    options:
+      snakemake_rule:
+        label: "Rule in sp_validation's Snakemake workflow"
+        description: "Runs in the image, writes the release layout directly."
+      lightcone:
+        label: "Lightcone project (astra.yaml recipes run with lc)"
+        description: >-
+          Per-output run records and staleness from the spec; needs a
+          single-file catalogue and a git-annex dataset.
+      script:
+        label: "Script run by hand"
+        description: "The previous state: run scripts outside the repository."
+
+  catalogue_match_tile_selection:
+    label: "External paired-fraction tile selection"
+    tags: [data-selection]
+    rationale: >-
+      No tile is removed on its external_paired_fraction; the audit reports
+      the fraction and ShapePipe's warnings without rejecting objects.
+      [HARDCODED] MIN_EXTERNAL_PAIRED_FRACTION is a module constant with no
+      config key. On 22,683 of the 22,901 run-1 tiles of the v2.0.0 release,
+      measured against its mask_v2.0.yaml selection (191,016,178 galaxies),
+      all 18 tiles below 0.98 pairing, including one empty tile, yield zero
+      selected galaxies, so a 0.98 cut would remove nothing; the lowest-pairing
+      tile that selects galaxies is at 0.981. The other 218 tiles (0.72% of
+      the selected galaxies) have no external count on Fir and are
+      unmeasured. The zero yield depends on the N_EPOCH >= 2 cut: of the
+      tiles below 0.98 only 207.238 retains objects past it (three
+      detections, lost at the fit cut), and a one-epoch selection would admit
+      a different population needing a new assessment. Stricter thresholds
+      remove galaxies with no measured improvement, and with no selected
+      galaxies below 0.98 there is no shear to test there, so the audit does
+      not establish that future low-pairing tiles are safe. Reassess if
+      N_EPOCH is relaxed, if any tile below 0.98 contributes a selected
+      galaxy (audit the selected catalogue's TILE_ID against nonzero
+      catalogue_rows), or on a coherent quality anomaly. Coverage and the
+      tile-level evidence are in docs/catalogue-match-selection.md.
+      Values: MIN_EXTERNAL_PAIRED_FRACTION = None; mask_v2.0.yaml#N_EPOCH = 2.
+    default: no_cut
+    options:
+      no_cut:
+        label: "No paired-fraction cut"
+        description: "The paired fraction is a diagnostic; no tile is removed on it."
+      cut_below_0_98:
+        label: "Reject tiles below 0.98"
+        description: >-
+          Removes the 18 measured tiles below 0.98, which contribute zero
+          selected galaxies under N_EPOCH >= 2: no change to the sample.
+      cut_below_0_99:
+        label: "Reject tiles below 0.99"
+        description: >-
+          Removes 198 tiles and 675,307 selected galaxies (0.354% of the
+          sample, 0.367% of its shear weight).
+      cut_below_0_995:
+        label: "Reject tiles below 0.995"
+        description: >-
+          Removes 3,072 tiles and 20,855,054 selected galaxies (10.92% of the
+          sample, 11.16% of its shear weight).
+      reject_warning_tiles:
+        label: "Reject tiles with a ShapePipe match warning"
+        description: >-
+          Warnings budget join discrepancies, not catalogue quality; the two
+          published warning tiles (058.220, 207.238) are sparse coverage edges
+          contributing zero selected galaxies.
+      mask_unmatched_positions:
+        label: "Mask positions of unmatched external objects"
+        description: >-
+          Unmatched external objects carry no shapes; their absence alone does
+          not justify masking retained neighbours.
+
+  simulation_shear_bias:
+    label: "Image-simulation multiplicative bias from full populations"
+    tags: [calibration, validation]
+    rationale: >-
+      For each shear component, the simulations sheared by +g and by −g are
+      each calibrated on their full selected population with their own
+      response and weights, giving mean shears ĝ⁺ and ĝ⁻, and
+      m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1, with g_in the input shear. This is the same
+      weighted mean that is applied to data, so m tests the calibration the
+      catalogue receives. Matching objects between the +g and −g simulations
+      with a symmetric pair weight cancels the change of the weight that the
+      response keeps, and keeps only objects selected in both: it gives
+      m = (−4, 0) × 10⁻³ where the full populations give
+      (−19.3 ± 4.0, −14.3 ± 4.7) × 10⁻³ with the same table (measured on
+      image simulations). Pair matching was dropped by agreement with Martin
+      Kilbinger on 26 October 2026.
+      Values: none.
+    default: full_populations
+    options:
+      full_populations:
+        label: "Each simulation on its full selection, own response"
+        description: "The estimator applied to data."
+      matched_pairs:
+        label: "Matched ±g objects with weight ½(w₊ + w₋)"
+        description: >-
+          Cancels the weight response and drops objects selected in only one
+          simulation; gives (−4, 0) × 10⁻³ against (−19.3 ± 4.0,
+          −14.3 ± 4.7) × 10⁻³ (measured on image simulations).
+      pair_mean_response:
+        label: "Both simulations calibrated with the mean of their responses"
+        description: >-
+          Axel Guinot's variant. Gives the same m to ≤ 1.4 × 10⁻³, within
+          1.2σ of the paired jackknife error (measured on image
+          simulations), so the choice between it and the per-simulation
+          response does not matter.
+
+  simulation_weight_table:
+    label: "Simulations weighted with the data's table"
+    tags: [calibration, validation]
+    rationale: >-
+      The simulations take the data's selection and the data's weight table
+      (decision weight_table), held fixed, so they are weighted as the data
+      are. A table fitted on the simulations' own shapes correlates the
+      weights with the measured shapes and suppresses the shear: for N
+      galaxies per cell it gives m = −1/N where an independent table gives 0
+      (shown on a synthetic test, test_response.py::
+      test_self_fitted_table_bias_is_inverse_cell_occupancy). On the grids, a
+      self-fitted table gives m = (−19.3 ± 4.0, −14.3 ± 4.7) × 10⁻³, the v2
+      data table (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³, and a table fitted on the
+      other three grids (−11.2 ± 3.3, −8.1 ± 3.9) × 10⁻³ (measured on image
+      simulations). The image-sims workflow requires the run config to name
+      the table (weight_table); self and unit are diagnostics.
+      Values: none.
+    default: data_table
+    options:
+      data_table:
+        label: "The v2 data's table, fixed"
+        description: "m = (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³ (measured on image simulations)."
+      self_fitted:
+        label: "Each simulation's own table"
+        description: >-
+          Biased by −1/N per cell (synthetic test); m = (−19.3 ± 4.0,
+          −14.3 ± 4.7) × 10⁻³ (measured on image simulations).
+      other_grids_table:
+        label: "A table fitted on the other three grids"
+        description: >-
+          Independent of the simulation it weights; m = (−11.2 ± 3.3,
+          −8.1 ± 3.9) × 10⁻³ (measured on image simulations).
+
+  calibration_uncertainties:
+    label: "Tile-jackknife errors with the response recomputed"
+    tags: [calibration, stats]
+    rationale: >-
+      Errors on R, c and m are delete-one-tile jackknifes: each tile is
+      removed from every metacal branch at once (and, for m, from every
+      simulation), and the response is recomputed for each deletion. A table
+      fitted on the catalogue itself is refitted for each deletion, so its
+      training noise enters the error; an independent table, such as the
+      data's table applied to simulations, stays fixed. On the v2.0.0 sample
+      the jackknife errors of R are 1.8 × 10⁻⁴ with the table fixed and
+      1.5 × 10⁻⁴ with it refitted (measured on data).
+      Values: none.
+    default: tile_jackknife
+    options:
+      tile_jackknife:
+        label: "Delete-one-tile jackknife, response recomputed"
+        description: "Includes the response's own uncertainty and spatially correlated noise."
+      object_bootstrap:
+        label: "Object bootstrap with the response held fixed"
+        description: >-
+          Leaves out the uncertainty of the response itself and spatial
+          correlations between galaxies.
+
+  sample_calibration:
+    label: "Whole-sample shear on disk, per-bin response applied at measurement"
+    tags: [calibration]
+    rationale: >-
+      The response belongs to a sample, not a galaxy: it is the derivative of
+      that sample's weighted mean shear. The v2.0.0 tomographic bins have
+      responses 0.855, 0.859, 0.832 and 0.776 against 0.787 for the whole
+      sample (measured on data), so the whole sample's response applied to
+      bins 1–3 overestimates their shear by 6–9%. The catalogue's e1, e2 on
+      disk carry the whole sample's calibration R⁻¹(g − c_e), and each
+      tomographic bin's response and additive bias live under bins in the
+      catalogue's calibration header property. Every cosmo_val statistic
+      recalibrates each tomographic bin at measurement with its own R_k and
+      subtracts its weighted mean (response.recalibrate), while a
+      non-tomographic measurement uses the whole-sample shear directly.
+      Values: none.
+    default: per_sample_at_measurement
+    options:
+      per_sample_at_measurement:
+        label: "Per-sample R and c applied at measurement"
+        description: >-
+          The catalogue carries whole-sample calibrated e1, e2 and embeds
+          each bin's response in its header; cosmo_val recalibrates each bin
+          at measurement with its own R_k and weighted mean.
+      calibrate_in_release:
+        label: "Per-bin calibrated columns in the release"
+        description: >-
+          Overwrites e1, e2 per bin in the release catalogue; the whole
+          catalogue is then the union of separately calibrated bins rather
+          than one sample calibrated with its own response.
+      whole_sample:
+        label: "The whole sample's R for every sample"
+        description: >-
+          Biases the shear of each bin by its response relative to the whole
+          sample's, 6–9% for bins 1–3 of v2.0.0.
+
+outputs:
+  - id: calibrated_sample
+    type: data
+    label: "Calibrated shear sample"
+    inputs: [snapshot_manifest, shapes]
+    decisions:
+      [snapshot_record, overlap_cut, selection_cuts, sample_wide_calibration,
+       response_estimator, galaxy_weights, weight_table,
+       additive_bias, sample_calibration, leakage_correction,
+       catalogue_match_tile_selection, orchestrator]
+    description: >-
+      catalogs/calibrated/: a self-contained HATS catalogue of RA, Dec,
+      whole-sample calibrated e1, e2, w_des, e1_PSF, e2_PSF, SIZE_RATIO, SNR,
+      N_EPOCH, TILE_KEY, TILE_ID, NUMBER and OBJECT_ID, recording both its
+      snapshot and its calibration record (whole-sample R, c_e, covariance,
+      20x20 weight table, selection cuts, survey stats and provenance) in its
+      HATS properties. Once the n(z) stage has written nz/tom_bin.parquet,
+      the bins step attaches TOM_BIN_ID and writes each bin's response record
+      under bins in that same header without altering e1, e2.
+  - id: response
+    type: data
+    label: "Response, additive bias and weight table (in catalogue header)"
+    inputs: [snapshot_manifest, shapes]
+    decisions:
+      [snapshot_record, overlap_cut, selection_cuts, sample_wide_calibration,
+       response_estimator, galaxy_weights, weight_table,
+       calibration_uncertainties, additive_bias, sample_calibration]
+    description: >-
+      Stored in the calibration property of catalogs/calibrated/hats.properties
+      (exposed on cat.record by sp_validation.io.open_catalogue and under
+      hc_structure.catalog_info.model_extra["calibration"] by lsdb.open_catalog):
+      weight scheme, R and its shear and selection parts, c_e, c_g, branch
+      populations, delete-one-tile jackknife covariance, the 20x20 weight
+      table (read by response.read_table), selection cuts, survey statistics,
+      built-from provenance and per-bin records under bins.
+  - id: footprint
+    type: data
+    label: "Footprint mask"
+    inputs: [snapshot_manifest, shapes]
+    decisions:
+      [snapshot_record, overlap_cut, selection_cuts, sample_wide_calibration,
+       galaxy_weights, weight_table,
+       additive_bias, footprint]
+    description: >-
+      masks/footprint-nside4096-ring.fits: occupied HEALPix pixels; the
+      corresponding area, n_eff and σ_e live under survey in the catalogue's
+      calibration header.
+  - id: catalogue_match_audit
+    type: table
+    label: "Per-tile catalogue-match audit"
+    inputs: [v2_catalogue, tile_manifests]
+    decisions: [catalogue_match_tile_selection]
+    description: >-
+      catalogue_match_audit.csv from sp_validation.catalogue_match: per-tile
+      catalogue rows, join counts and warnings, distinguishing a missing
+      manifest, missing match metadata and a measured empty external catalogue.
+  - id: image_sim_shear_bias
+    type: table
+    label: "Image-simulation multiplicative and additive bias"
+    inputs: [image_sims]
+    decisions:
+      - response_estimator
+      - galaxy_weights
+      - weight_table
+      - simulation_shear_bias
+      - simulation_weight_table
+      - calibration_uncertainties
+    description: >-
+      m_bias_results.yaml from the im_mbias rule (workflow/rules/image_sims.smk): m1, c1,
+      m2, c2 with their tile-jackknife covariance, for the weight table the
+      run config names.
+
+findings:
+  residual_image_sim_m:
+    id: residual_image_sim_m
+    label: "Unexplained residual m in image simulations"
+    claim: >-
+      With the chosen calibration and the v2 data's weight table, the image
+      simulations leave m = (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³, concentrated at
+      low S/N, whose cause is not identified; no value of m is adopted or
+      applied to the catalogue.
+    created_at: "2026-11-15T00:00:00"
+    derived: true
+    scope: >-
+      The four v2 image-simulation grids, October 2026 runs; m combined
+      over the grids.
+    tags: [calibration, validation, open]
+    notes: >-
+      The bias sits at low S/N: −18 ± 4 × 10⁻³ at S/N 10–20 in a rebuild from
+      the simulated image stamps, both components pooled. Ruled out as its
+      cause: blending (the simulated galaxies sit on a lattice at least
+      7.85 arcsec apart); the SExtractor FLAGS cut (changes m by +0.2 ± 0.7,
+      +0.4 ± 0.5 × 10⁻³); self-fitted weights (decision
+      simulation_weight_table); the choice between per-simulation and
+      pair-mean response (decision simulation_shear_bias); and the centroid
+      convention and CCD padding of the stamp rebuild. Idealising the
+      measurement inputs (true noise level, no background, true centroid, no
+      masking) removes +13 ± 6 × 10⁻³ of the faint-end bias, which is 2.3σ
+      and not decisive. All measured on image simulations.
+    evidence:
+      - id: e1
+        artifact: image_sim_shear_bias
+        snapshot: "archive/pr425-validation-ca09a18c:docs/validation/response/"
+        source_commit: "ca09a18c"

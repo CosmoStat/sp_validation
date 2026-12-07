@@ -275,6 +275,7 @@ class TestCosmologyValidation:
         path = cv.cc["SP_v1.4.6_glass_mock"]["shear"]["path"]
         assert "unions_glass_sim_00001_4096.fits" in path
         assert "glass_mock_v1.4.6" in path
+        assert not path.startswith("${candide_n17}")
 
     # ------------------------------------------------------------------
     # Synthetic-catalog integration ("glue") tests
