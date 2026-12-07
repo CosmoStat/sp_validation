@@ -38,7 +38,6 @@ outputs:
       their covariance: the jackknife of ρ over 100 patches and the τ
       covariance of tau_covariance. The ρ/τ block of the data vector.
     inputs:
-      - sp.cat_config
       - catalogue.calibrated_catalogue
       - redshifts.bin_responses
       - catalogue.star_catalogue
@@ -46,9 +45,9 @@ outputs:
     decisions: [tau_covariance, catalogue.leakage_correction]
     recipe:
       command: >-
-        python ../../workflow/scripts/run_rho_tau.py --ver SP_v2.0.0
-        --cat-config {inputs.sp.cat_config} --min-sep 1.0 --max-sep 250.0
-        --nbins 20 --npatch 100 --tomo
+        python ../../../../../workflow/scripts/run_rho_tau.py --ver SP_v2.0.0
+        --cat-config ../../../../../cosmo_val/cat_config.yaml
+        --min-sep 1.0 --max-sep 250.0 --nbins 20 --npatch 100 --tomo
         --cov-estimate-method {decisions.tau_covariance} --out {output}
       resources: { cpus: 48, memory: 64GB, time_limit: 6h }
 
@@ -68,7 +67,7 @@ outputs:
     decisions: [leakage_fit_method]
     recipe:
       command: >-
-        python ../../workflow/scripts/cv_rho_tau_fits.py
+        python ../../../../../workflow/scripts/cv_rho_tau_fits.py
         --rho-tau {inputs.rho_tau_part} --method {decisions.leakage_fit_method}
         --out {output}
       resources: { cpus: 1, memory: 16GB, time_limit: 2h }
@@ -82,14 +81,13 @@ outputs:
       bins of S/N and size ratio, and the scale-dependent α(θ) from ρ/τ:
       where in the sample the leakage sits.
     inputs:
-      - sp.cat_config
       - catalogue.calibrated_catalogue
       - rho_tau_part
     recipe:
       command: >-
-        python ../../workflow/scripts/cv_objectwise_leakage.py --ver SP_v2.0.0
-        --cat-config {inputs.sp.cat_config} --rho-tau {inputs.rho_tau_part}
-        --out {output}
+        python ../../../../../workflow/scripts/cv_objectwise_leakage.py --ver SP_v2.0.0
+        --cat-config ../../../../../cosmo_val/cat_config.yaml
+        --rho-tau {inputs.rho_tau_part} --out {output}
       resources: { cpus: 12, memory: 30GB, time_limit: 3h }
 
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch

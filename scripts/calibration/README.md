@@ -25,7 +25,7 @@ by `scripts/assembly/`), the selection config
 (`config/calibration/mask_v2.0.yaml`) and the release directory to write
 under, with data roots (`config/data_roots.yaml`). The choices and their
 alternatives are recorded as decisions in
-`scratch/cdaley/unions_astra/analyses/dr6_catalogue/astra.yaml`.
+`papers/tomographic/catalog/analyses/catalogue/astra.yaml`.
 
 To build it you need this checkout, `apptainer` and `snakemake` on the host
 (`uv tool install --python 3.12 snakemake`, or `uvx --python 3.12 snakemake`
@@ -158,7 +158,7 @@ has unit integral.
 The recipe for v2 is `config/calibration/nz/v2.yaml`: the inputs, every
 choice of the calibration, and the output directory, written with data roots
 (`config/data_roots.yaml`). The choices and their alternatives are recorded as
-decisions in `analyses/redshifts/astra.yaml`. Run inside
+decisions in `papers/tomographic/catalog/analyses/redshifts/astra.yaml`. Run inside
 the container on an allocation:
 
 ```bash

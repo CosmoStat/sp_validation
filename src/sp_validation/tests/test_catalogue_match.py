@@ -150,8 +150,9 @@ DECISION = "catalogue.catalogue_match_tile_selection"
 def record_pins(root):
     """Return the decision's ``Values:`` pins from the composed ASTRA record."""
     analysis_id, decision_id = DECISION.split(".")
-    project = yaml.safe_load((root / "astra.yaml").read_text())
-    analysis_root = root / project["analyses"][analysis_id]["path"]
+    project_root = root / "papers/tomographic/catalog"
+    project = yaml.safe_load((project_root / "astra.yaml").read_text())
+    analysis_root = project_root / project["analyses"][analysis_id]["path"]
     spec = yaml.safe_load((analysis_root / "astra.yaml").read_text())
     decision = spec["decisions"][decision_id]
     chosen = project["universes"]["v2_0_0"]["decisions"][DECISION]

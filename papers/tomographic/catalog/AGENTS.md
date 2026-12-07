@@ -13,6 +13,13 @@ Working rules for `papers/tomographic/catalog/`, the UNIONS tomographic weak-len
 - Cosmological two-point measurements on real survey data must go through the repository's blinding path (`sp_validation.blinding`, `sacc_io.save(..., blind=...)`).
 - Never print, paste, or commit a `.blind.json` file or unblind real-data signal.
 
+## ASTRA spec
+
+- `papers/tomographic/catalog/astra.yaml` is the ASTRA 0.1 project root for the shared tomographic shear catalogue and release.
+- It declares ShapePipe as a commit-pinned upstream (`analyses.shapepipe`), holds the shared fetches and universe `v2_0_0`, and organizes the upstream pipeline into five sub-analyses under `analyses/`: `catalogue`, `shear_calibration`, `redshifts`, `footprint`, and `psf_systematics`.
+- Downstream tomographic papers (e.g. `papers/tomographic/3x2pt/`) own their own `astra.yaml` roots and import this root as a boundary.
+- Validate spec edits with `astra validate --verify-evidence papers/tomographic/catalog/astra.yaml`, and verify `@sc [decision:...]` tags and `Values:` pins with `pytest src/sp_validation/tests/test_catalogue_match.py src/sp_validation/tests/test_nz_record.py src/sp_validation/tests/test_sample_record.py` inside the container.
+
 ## Conventions
 
 - Read the repository root `CLAUDE.md` / `AGENTS.md` for container execution (`spv-container`), `ruff` formatting, and ASTRA/Lightcone conventions.

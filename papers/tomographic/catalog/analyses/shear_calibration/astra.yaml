@@ -239,15 +239,16 @@ outputs:
       per component.
     inputs:
       [catalogue_1z2z, catalogue_1p2z, catalogue_1m2z, catalogue_1z2p,
-       catalogue_1z2m, catalogue.weight_table, sp.selection_v2]
+       catalogue_1z2m, catalogue.weight_table]
     decisions:
       [simulation_weight_table, simulation_shear_bias,
        catalogue.selection_cuts, catalogue.response_estimator,
        catalogue.galaxy_weights, catalogue.calibration_uncertainties]
     recipe:
       command: >-
-        python ../../scripts/compute_m_bias_image_sims.py -c m_bias_config.yaml -v
-        && cp results/m_bias_results.yaml {output}
+        python ../../../../../workflow/scripts/im_mbias.py
+        --weight-table {inputs.catalogue.weight_table}
+        --out {output}
       resources: { cpus: 8, memory: 64GB, time_limit: 2h }
 
 decisions:
@@ -322,11 +323,13 @@ decisions:
       held fixed, so they are weighted as the data are. A table fitted on the
       simulations' own shapes correlates the weights with the measured shapes
       and suppresses the shear: for N galaxies per cell it gives m = −1/N
-      where an independent table gives 0. On the four SKiLLS v2 grids
-      (October 2026), a self-fitted table gives m = (−19.3 ± 4.0,
-      −14.3 ± 4.7) × 10⁻³, the data's table (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³,
-      and a table fitted on the other three grids (−11.2 ± 3.3,
-      −8.1 ± 3.9) × 10⁻³.
+      where an independent table gives 0 (shown on a synthetic test,
+      test_response.py::test_self_fitted_table_bias_is_inverse_cell_occupancy).
+      On the four SKiLLS v2 grids (October 2026), a self-fitted table gives
+      m = (−19.3 ± 4.0, −14.3 ± 4.7) × 10⁻³, the data's table (−9.2 ± 3.2,
+      −8.9 ± 3.6) × 10⁻³, and a table fitted on the other three grids
+      (−11.2 ± 3.3, −8.1 ± 3.9) × 10⁻³.
+      Values: none.
     options:
       data_table:
         label: The data's table, fixed
@@ -348,6 +351,9 @@ decisions:
       weight that the response keeps and drops objects selected in only one:
       on the SKiLLS grids it gives m = (−4, 0) × 10⁻³ where the full
       populations give (−19.3 ± 4.0, −14.3 ± 4.7) × 10⁻³ with the same table.
+      Pair matching was dropped by agreement with Martin Kilbinger on
+      26 October 2026.
+      Values: none.
     options:
       full_populations:
         label: Each simulation on its full selection, own response
@@ -364,11 +370,22 @@ decisions:
       Metacalibration calibrates the sample's shear from the data; the image
       simulations test it. They leave a residual m of about −9 × 10⁻³ on the
       SKiLLS grids, concentrated at low S/N, whose cause is not identified,
-      so no m is applied to the catalogue; how m enters the likelihood is the
-      inference section's prior.
+      so no m is applied to the catalogue; how m enters the likelihood is set
+      by the downstream cosmology inference's prior.
     options:
       not_applied:
         label: Not applied to the catalogue
       divide_by_one_plus_m:
         label: Shear divided by 1 + m
         description: Applies the simulations' m to every galaxy.
+
+findings:
+  residual_image_sim_m:
+    claim: >-
+      With the chosen calibration and the v2 data's weight table, the four v2
+      image-simulation grids (October 2026 runs) leave an unexplained residual
+      m = (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³, concentrated at low S/N
+      (−18 ± 4 × 10⁻³ at S/N 10–20); no value of m is adopted or applied to
+      the catalogue.
+    evidence:
+      - artifact: shear_bias

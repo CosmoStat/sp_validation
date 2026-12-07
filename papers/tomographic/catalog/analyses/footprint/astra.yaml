@@ -7,8 +7,9 @@ description: >-
   The footprint of the calibrated sample and of its tomographic sample as
   HEALPix maps at nside 4096 (RING, 0.86′ pixels), the area, effective number
   density and shape noise of each sample over them, and the structural masks
-  the selection's mask bits come from. The covariance and mock sections take
-  their survey geometry and noise from here.
+  the selection's mask bits come from. Downstream analyses (mocks,
+  covariances, and two-point measurements) take their survey geometry and
+  noise from here.
 
 analyses:
   sp:
@@ -66,7 +67,7 @@ outputs:
     decisions: [footprint_definition, tomographic_footprint]
     recipe:
       command: >-
-        mkdir -p fp && python ../../workflow/scripts/footprint_masks.py
+        mkdir -p fp && python ../../../../../workflow/scripts/footprint_masks.py
         {inputs.redshifts.tomographic_sample}/catalogs/calibrated fp
         && mv fp/tomo.fits {output}
       resources: { cpus: 32, memory: 128GB, time_limit: 1h }
@@ -83,7 +84,7 @@ outputs:
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        mkdir -p stats && python ../../workflow/scripts/survey_stats.py
+        mkdir -p stats && python ../../../../../workflow/scripts/survey_stats.py
         {inputs.redshifts.tomographic_sample} stats && mv stats/survey.json {output}
       resources: { cpus: 32, memory: 128GB, time_limit: 1h }
 
@@ -98,7 +99,7 @@ outputs:
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        mkdir -p stats && python ../../workflow/scripts/survey_stats.py
+        mkdir -p stats && python ../../../../../workflow/scripts/survey_stats.py
         {inputs.redshifts.tomographic_sample} stats && mv stats/survey_tomo.json {output}
       resources: { cpus: 32, memory: 128GB, time_limit: 1h }
 
@@ -111,6 +112,7 @@ decisions:
       galaxies per arcmin² a pixel inside the survey is empty by chance about
       0.6% of the time, so the area is slightly underestimated, and holes
       smaller than a pixel are not resolved. It needs only the catalogue.
+      Values: v2.yaml#footprint_nside = 4096.
     options:
       occupied_nside_4096:
         label: Occupied pixels, nside 4096
@@ -143,21 +145,3 @@ decisions:
         description: >-
           Counts as survey area the tiles with no binned galaxy, which lowers
           every bin's n_eff.
-
-findings:
-  survey_area:
-    claim: >-
-      The v2.0.0 calibrated sample covers 5,223 deg² with n_eff = 6.91
-      arcmin⁻² and σ_e = 0.289 per component; its tomographic sample covers
-      4,582 deg² on 19,034 of the 22,200 tiles that hold a galaxy.
-    evidence:
-      - artifact: survey
-        quote: { exact: "\"area_deg2\": 5223.409980599079" }
-      - artifact: survey
-        quote: { exact: "\"n_eff\": 6.913058645076713" }
-      - artifact: survey
-        quote: { exact: "\"sigma_e\": 0.28898648795041854" }
-      - artifact: survey_tomo
-        quote: { exact: "\"area_deg2\": 4582.166071505111" }
-      - artifact: survey_tomo
-        quote: { exact: "\"tomographic\": 19034" }

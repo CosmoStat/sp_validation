@@ -18,11 +18,15 @@ SP Validation is a Python package for validating weak-lensing catalogues (galaxy
 **The repository holds the library and its workflows, not a PR's evidence.** Comparisons with someone else's code, reference outputs, validation figures and one-off analysis scripts go in the PR description (figures in a public gist), made by a few calls to the library; they are not committed as scripts, test data or tests. Tests are self-contained known-answer checks. Data is committed only as part of an official workflow.
 
 ## ASTRA and Lightcone first
-Build analysis stages (n(z) generation included) as ASTRA specs (`astra.yaml`)
-run with Lightcone (`lc`), and record analysis choices there as decisions,
+Each tomographic paper under `papers/tomographic/<paper>/` owns its own ASTRA
+0.1 root (`astra.yaml`); the shared catalogue and release root lives at
+`papers/tomographic/catalog/astra.yaml` (importing ShapePipe's spec as a pinned
+upstream boundary). Build analysis stages (n(z) generation included) as ASTRA
+specs run with Lightcone (`lc`), and record analysis choices there as decisions,
 using the `astra`/`lc` tools wherever they fit. Decision-record tests
-(`test_catalogue_match.py`, `test_nz_record.py`) verify `@sc [decision:...]`
-tags and `Values:` pins against root `astra.yaml` and its sub-analyses, so run
+(`test_catalogue_match.py`, `test_nz_record.py`, `test_sample_record.py`) verify
+`@sc [decision:...]` tags and `Values:` pins against
+`papers/tomographic/catalog/astra.yaml` and its sub-analyses, so run
 `pytest -m "not slow"` inside the container after editing or moving ASTRA specs.
 
 ## Development Commands

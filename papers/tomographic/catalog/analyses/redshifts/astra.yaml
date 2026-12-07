@@ -1,8 +1,8 @@
 # The redshifts section: tomographic bins, their n(z) by SOM direct
 # calibration, the n(z) realisations, and the response of each bin.
 #
-# config/calibration/nz/v2.yaml (sp.nz_v2) is the recipe sp_validation.nz
-# runs: it names the inputs and sets every value of the calibration, and its
+# config/calibration/nz/v2.yaml is the recipe sp_validation.nz runs: it names
+# the inputs and sets every value of the calibration, and its
 # `@sc [decision:redshifts.*]` tags name the decisions below. The script reads only
 # that file, so the decisions are attached to the outputs it makes.
 
@@ -39,7 +39,7 @@ outputs:
       recipe, byte for byte). The recipe names the sources (the released
       calibrated catalogue) and the collection by data-root path.
     inputs:
-      [sp.nz_v2, catalogue.calibrated_catalogue, catalogue.collection,
+      [catalogue.calibrated_catalogue, catalogue.collection,
        sp.photopipe_specz]
     decisions:
       [source_photometry_join, tomographic_bins, calibrator_set,
@@ -47,7 +47,8 @@ outputs:
        grid_step, ensemble_terms, sp.fiducial_cosmology]
     recipe:
       command: >-
-        python ../../scripts/calibration/calibrate_nz.py {inputs.sp.nz_v2}
+        python ../../../../../scripts/calibration/calibrate_nz.py
+        ../../../../../config/calibration/nz/v2.yaml
         --output {output} --workers 32
       resources: { cpus: 32, memory: 256GB, time_limit: 4h }
 
@@ -111,12 +112,15 @@ outputs:
     type: data
     format: dir
     description: >-
-      The calibrated sample with each row's TOM_BIN_ID, and catalogs/
-      response.json with each bin's record under bins: R, its shear and
-      selection parts, c_e and the delete-one-tile jackknife covariance,
-      measured with the sample's weight table held fixed and each galaxy's
-      bin held fixed across the metacal branches (bins come from the saved
-      SOM model, so galaxies that only a sheared branch selects get one too).
+      The calibrated sample with each row's TOM_BIN_ID attached through LSDB,
+      and each bin's response record (R, its shear and selection parts, c_e
+      and delete-one-tile jackknife covariance) written under bins in
+      catalogs/calibrated/hats.properties, measured with the sample's weight
+      table held fixed and each galaxy's bin held fixed across the metacal
+      branches (bins come from the saved SOM model, so galaxies that only a
+      sheared branch selects get one too). The catalogue's e1, e2 on disk
+      stay calibrated with the whole sample's R and c_e, and cosmo_val
+      recalibrates each bin at measurement (response.recalibrate).
       provenance/bin_response_checks.json records that the bins are those of
       tom_bin and that the bins' sums add to the sample's.
     inputs: [catalogue.calibrated_catalogue, nz_calibration]
@@ -129,8 +133,8 @@ outputs:
         && cp {inputs.nz_calibration}/som_model.npz {output}/provenance/nz_som_model.npz
         && cp {inputs.nz_calibration}/calibration_arrays.npz {output}/provenance/nz_calibration_arrays.npz
         && cp {inputs.nz_calibration}/recipe.yaml {output}/provenance/nz_recipe.yaml
-        && python ../../scripts/calibration/bin_responses.py
-        ../../config/calibration/sample/v2.yaml --output {output} --workers 64
+        && python ../../../../../scripts/calibration/bin_responses.py
+        ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 64
       resources: { cpus: 64, memory: 256GB, time_limit: 1h }
 
   bin_responses:
@@ -138,11 +142,15 @@ outputs:
     type: data
     format: json
     description: >-
-      catalogs/response.json of the tomographic sample: the whole sample's
-      record and, under bins, each bin's.
+      The calibration header property of catalogs/calibrated/hats.properties
+      on the tomographic sample: the whole sample's record and, under bins,
+      each tomographic bin's response record.
     inputs: [tomographic_sample]
     recipe:
-      command: cp {inputs.tomographic_sample}/catalogs/response.json {output}
+      command: >-
+        python -c "import json, sys; from sp_validation import io;
+        json.dump(io.open_catalogue(sys.argv[1]).record, open(sys.argv[2], 'w'), indent=2)"
+        {inputs.tomographic_sample}/catalogs/calibrated {output}
 
 decisions:
   source_photometry_join:
@@ -363,8 +371,10 @@ decisions:
       sample's weighted mean shear. The v2.0.0 bins have responses 0.854,
       0.858, 0.831 and 0.775 (R₁₁) against 0.786 for the whole sample, so the
       whole sample's R applied to bins 1–3 puts their shear high by 6–9%.
-      Every bin's record is kept with the sample's; the question is whether
-      the catalogue's e1, e2 carry it.
+      Every bin's record is stored under bins in the catalogue's calibration
+      header property; the question is whether the catalogue's e1, e2 on disk
+      carry it or cosmo_val applies it at measurement (response.recalibrate).
+      Values: none.
     options:
       per_sample_at_measurement:
         label: Catalogue keeps R_all; each bin's R applied when it is measured

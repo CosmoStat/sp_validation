@@ -18,22 +18,20 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
+RECORD = ROOT / "papers/tomographic/catalog"
 ANALYSIS = "redshifts"
 RECIPE = "config/calibration/nz/v2.yaml"
 TAG = re.compile(r"@sc \[([^\]]*)\][ \t]*([\w.-]*)")
 
 
 def read_record():
-    project = yaml.safe_load((ROOT / "astra.yaml").read_text())
-    path = ROOT / project["analyses"][ANALYSIS]["path"] / "astra.yaml"
+    project = yaml.safe_load((RECORD / "astra.yaml").read_text())
+    path = RECORD / project["analyses"][ANALYSIS]["path"] / "astra.yaml"
     spec = yaml.safe_load(path.read_text())
     universe = project["universes"]["v2_0_0"]["decisions"]
-    nz_decisions = [
-        d for d in spec["outputs"]["nz_calibration"]["decisions"] if "." not in d
-    ]
     return {
-        name: {**spec["decisions"][name], "chosen": universe[f"{ANALYSIS}.{name}"]}
-        for name in nz_decisions
+        name: {**decision, "chosen": universe[f"{ANALYSIS}.{name}"]}
+        for name, decision in spec["decisions"].items()
     }
 
 

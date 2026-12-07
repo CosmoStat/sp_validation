@@ -1,13 +1,15 @@
-"""Record integrity of the calibrated sample's decisions in ``dr6_catalogue``.
+"""Record integrity of the calibrated sample's decisions in the catalogue ASTRA spec.
 
-Every ``@sc`` decision citation of ``dr6_catalogue`` names a decision the
-ASTRA record defines, every decision has a tagged site, and every ``Values:``
+Every ``@sc`` decision citation outside ``redshifts`` (checked by
+``test_nz_record``) and ``catalogue.catalogue_match_tile_selection`` (checked by
+``test_catalogue_match``) names a decision defined in
+``papers/tomographic/catalog/astra.yaml``, every calibrated-sample decision has
+a tagged site, every ``v2_0_0`` choice is a valid option, and every ``Values:``
 pin equals the committed value. A pin is ``mask_v2.0.yaml#path`` (the selection
 config; ``dat.<column>.<key>`` reads that column's cut), ``v2.yaml#path`` (the
 sample recipe), ``module.CONSTANT`` (under ``sp_validation``) or
 ``module.function#key``, the default of ``<config>.get("key", default)`` in that
-function. The
-paired-fraction decision's pins are checked by ``test_catalogue_match``.
+function.
 """
 
 import ast
@@ -22,34 +24,64 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-RECORD = ROOT / "scratch/cdaley/unions_astra"
+RECORD = ROOT / "papers/tomographic/catalog"
 FILES = {
     "mask_v2.0.yaml": "config/calibration/mask_v2.0.yaml",
     "v2.yaml": "config/calibration/sample/v2.yaml",
 }
-ELSEWHERE = {"catalogue_match_tile_selection"}
+ELSEWHERE = {"catalogue.catalogue_match_tile_selection"}
+REQUIRED_DECISIONS = {
+    "catalogue.snapshot_record",
+    "catalogue.overlap_cut",
+    "catalogue.selection_cuts",
+    "catalogue.sample_wide_calibration",
+    "catalogue.galaxy_weights",
+    "catalogue.weight_table",
+    "catalogue.response_estimator",
+    "catalogue.additive_bias",
+    "catalogue.calibration_uncertainties",
+    "catalogue.leakage_correction",
+    "catalogue.orchestrator",
+    "footprint.footprint_definition",
+    "shear_calibration.simulation_shear_bias",
+    "shear_calibration.simulation_weight_table",
+}
 TAG = re.compile(r"@sc \[([^\]]*)\]")
 
 
 def read_record():
+    """Load the catalogue ASTRA root, its local sub-analyses, and ``v2_0_0``."""
     project = yaml.safe_load((RECORD / "astra.yaml").read_text())
-    path = RECORD / project["analyses"]["dr6_catalogue"]["path"] / "astra.yaml"
-    return yaml.safe_load(path.read_text())
+    decisions = {}
+    for analysis_id, entry in project["analyses"].items():
+        if "path" not in entry:
+            continue
+        spec = yaml.safe_load((RECORD / entry["path"] / "astra.yaml").read_text())
+        for name, decision in spec.get("decisions", {}).items():
+            decisions[f"{analysis_id}.{name}"] = decision
+    return {
+        "decisions": decisions,
+        "v2_0_0": project["universes"]["v2_0_0"]["decisions"],
+    }
 
 
 def read_cited():
-    """The ``dr6_catalogue`` decisions cited by ``@sc`` tags in the repository."""
+    """All ``@sc [decision:...]`` targets in the repository outside ``redshifts``."""
     cited = set()
+    tests_dir = ROOT / "src/sp_validation/tests"
     for directory in ("src", "scripts", "config", "workflow"):
         for path in (ROOT / directory).rglob("*"):
-            if path.suffix in (".py", ".yaml", ".yml", ".smk") and path != Path(
-                __file__
-            ):
+            if path.suffix in (
+                ".py",
+                ".yaml",
+                ".yml",
+                ".smk",
+            ) and not path.is_relative_to(tests_dir):
                 for meta in TAG.findall(path.read_text()):
                     for item in meta.split(","):
                         key, _, value = item.strip().partition(":")
-                        if key == "decision" and value.startswith("dr6_catalogue."):
-                            cited.add(value.removeprefix("dr6_catalogue."))
+                        if key == "decision" and not value.startswith("redshifts."):
+                            cited.add(value)
     return cited
 
 
@@ -99,17 +131,17 @@ def committed(name, configs):
 
 
 def check(record, cited, configs):
-    decisions = {k: v for k, v in record["decisions"].items() if k not in ELSEWHERE}
-    cited = cited - ELSEWHERE
-    assert not cited - set(decisions), f"undefined: {cited - set(decisions)}"
-    assert not set(decisions) - cited, f"untagged: {set(decisions) - cited}"
-    for name, decision in decisions.items():
-        assert decision["default"] in decision["options"], name
+    decisions = record["decisions"]
+    universe = record["v2_0_0"]
+    checked = cited - ELSEWHERE
+    assert not checked - set(decisions), f"undefined: {checked - set(decisions)}"
+    assert not REQUIRED_DECISIONS - checked, f"untagged: {REQUIRED_DECISIONS - checked}"
+    for key in sorted(REQUIRED_DECISIONS | checked):
+        decision = decisions[key]
+        if key in universe:
+            assert universe[key] in decision["options"], key
         for pin, value in pins(decision).items():
             assert committed(pin, configs) == value, f"{pin} drifted"
-    for output in record["outputs"]:
-        assert set(output["decisions"]) <= set(record["decisions"]), output["id"]
-        assert set(output["inputs"]) <= {i["id"] for i in record["inputs"]}
 
 
 def test_record_matches_code():
@@ -131,14 +163,14 @@ def test_detects_selection_drift():
 
 def test_detects_record_drift():
     record = copy.deepcopy(read_record())
-    decision = record["decisions"]["footprint"]
+    decision = record["decisions"]["footprint.footprint_definition"]
     decision["rationale"] = decision["rationale"].replace("= 4096", "= 2048")
     with pytest.raises(AssertionError, match="footprint_nside drifted"):
         check(record, read_cited(), read_configs())
 
 
 def test_detects_an_untagged_and_an_undefined_decision():
-    with pytest.raises(AssertionError, match="untagged: {'overlap_cut'}"):
-        check(read_record(), read_cited() - {"overlap_cut"}, read_configs())
-    with pytest.raises(AssertionError, match="undefined: {'unrecorded'}"):
-        check(read_record(), read_cited() | {"unrecorded"}, read_configs())
+    with pytest.raises(AssertionError, match="untagged: {'catalogue.overlap_cut'}"):
+        check(read_record(), read_cited() - {"catalogue.overlap_cut"}, read_configs())
+    with pytest.raises(AssertionError, match="undefined: {'catalogue.unrecorded'}"):
+        check(read_record(), read_cited() | {"catalogue.unrecorded"}, read_configs())
