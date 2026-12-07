@@ -2,45 +2,29 @@
 
 ## Science-ready catalogue production
 
-Processing steps of `ShapePipe` output catalogues carried out by the `sp_validation` package to produce science-ready catalogues are:
-1. Extract relevant information from a final `ShapePipe` output catalogue per campaign; run basic diagnostic tests, create pre-calibration shear catalogues.
-2. Merge pre-calibration catalogues created in the previous step, e.g. processed as individual campaigns, into one or more joint catalogues;
-3. Apply external area and footprint masks. These are the "structural" and the coverage masks.  
-4. Create calibrated galaxy shear catalogue. This step includes the tasks:  
-   a. Mask objects using flags and criteria in `ShapePipe` output catalogues and external (e.g. mask) files;  
-   b. Select a galaxy sample by applying selection criteria, e.g. on SNR or size;  
-   c. Calibrate the shear estimates with the `metacalibration` method, using the measured shapes and metacal information (sheared measurements) output by `ShapePipe`.
+`sp_validation.sample` builds the science-ready calibrated shear sample directly
+from a ShapePipe v2 HATS collection (`workflow/rules/assemble.smk`) in one
+Snakemake rule (`workflow/rules/calibrate.smk`), driven by a recipe such as
+`config/calibration/sample/v2.yaml` and a selection config such as
+`config/calibration/mask_v2.0.yaml`:
 
-These steps are carried out as follows:
+1. **Calibrate the sample** (`scripts/calibration/calibrate_sample.py`,
+   `sp_validation.sample.pipeline`): cuts tile overlaps against the snapshot's
+   full tile set, applies the galaxy selection and metacalibration cuts, fits
+   the DES weight table, measures whole-sample `R` and `c` with delete-one-tile
+   jackknife covariance, and writes a self-contained HATS catalogue
+   (`catalogs/calibrated/`) carrying the full calibration record in
+   `hats.properties` plus `masks/footprint-nside4096-ring.fits`.
+2. **Calibrate tomographic n(z)** (`scripts/calibration/calibrate_nz.py`,
+   `sp_validation.nz.pipeline`): trains the SOM on DR6 photometry and writes
+   `nz/nz_tomo.txt`, `nz/nz_nontomo.txt`, `nz/tom_bin.parquet`, and realisations.
+3. **Measure per-bin responses** (`scripts/calibration/bin_responses.py`,
+   `sp_validation.sample.bins`): measures each tomographic bin's `R`, `c`, and
+   jackknife covariance with the sample's weight table held fixed, attaches
+   `TOM_BIN_ID` to `catalogs/calibrated/` without modifying whole-sample
+   `e1`/`e2`, and writes the per-bin records into the catalogue's header.
 
-### 1. Extract information, run basic diagnostics, create catalogues.
-
-This is performed (version > v1.4.1, < v2.0) with the python script `scripts/calibration/extract_info.py`.
-
-This script creates three shear catalogues in FITS format:
-- _Basic_ catalogue containing
-  positions, shapes (calibrated +  PSF-leakage corrected), weights (DES), magnitude, campaign ID. Masking and galaxy selection are applied.  
-- _Extended_ catalogue containing **in addition**
-  uncalibrated shapes inverse-variance weights, shear response matrices, SNR, flux, size, PSF quantities. Masking and galaxy selection are applied.  
-- _Comprehensive_ catalogue containing **in addition**
-  metacal information (measured sheared quantities), mask information (`shapepipe` pre-processing). Masking and galaxy selection is not applied.
-  This catalogue does not contain calibrated shear estimates, since the calibration is carried out after applying masking and selection.  
-  This is the main output catalogue that will be processed further.
-
-This step is carried out per campaign. Parameters have to be set via the python configuration file `params.py` (template at `scripts/calibration/params.py`).
-
-### 2. Merge catalogues
-
-The per-campaign comprehensive catalogues extracted in the previous step are merged using the script `scripts/calibration/create_joint_comprehensive_cat.py`, which is a front-end
-of the `sp_validation` library class `catalog_builders:JointCat`.
-
-### 3. Apply external masks
-
-The structural and coverage masks are added with `scripts/calibration/demo_apply_hsp_masks.py` (built on the library file `run_calibrate_joint.py`).
-
-### 4. Mask, select, and calibrate
-
-The steps of masking, galaxy sample selection, and calibration are carried out jointly using the script
-`scripts/calibration/calibrate_comprehensive_cat.py`.
-
-Masking parameters have to be set via a configuration file `config_mask.yaml`. Examples can be found in `sp_validation/config/calibration`.
+Image simulations run through the same calibration module
+(`sp_validation.sample.pipeline.accumulate_catalogue`, `workflow/rules/image_sims.smk`).
+See `scripts/calibration/README.md` and [Response calibration](response_calibration.md)
+for commands and definitions.

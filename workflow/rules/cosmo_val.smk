@@ -645,6 +645,12 @@ rule assemble_sacc_all:
         [cv_analysis_sacc(v) for v in CV_VERSIONS],
 
 
+rule assemble_sacc_tomo:
+    """Assemble the tomographic analysis SACC file for every version."""
+    input:
+        [cv_analysis_sacc(v, "_tomo") for v in CV_VERSIONS],
+
+
 # ---------------------------------------------------------------------------
 # Aggregate target: the whole validation suite
 # ---------------------------------------------------------------------------

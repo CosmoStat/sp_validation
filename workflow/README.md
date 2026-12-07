@@ -17,7 +17,7 @@ What belongs here:
 What does *not* belong here:
 
 - **Final-figure assembly** (PDF, colour, layout for one paper) lives in
-  `papers/<paper>/`.
+  `papers/<series>/<paper>/`.
 - **One-off, exploratory work** lives in `scratch/<you>/`; promote it here only
   once it is generic and worth sharing.
 
@@ -131,7 +131,7 @@ Sampled tau statistics depend on the real catalogue, not the mock suite, and ret
 ```bash
 snakemake -n --profile workflow/profiles/default -s workflow/Snakefile \
     covariance_glass_mock glass_mock_all_xi inference_glass_mocks \
-    --configfile papers/bmodes/config/config.yaml
+    --configfile papers/non_tomographic/bmodes/config/config.yaml
 ```
 
 ### Catalogue-painted GLASS mocks
@@ -447,7 +447,7 @@ publishing a new image changes nothing until you pull again.
 `spv-container status` reads `org.opencontainers.image.revision` — the
 sp_validation commit the image was built from — and places it against your
 checkout's `HEAD`, naming which layer (sandbox or SIF) it read. The image-sims workflow records the same label in
-`m_bias_config.yaml` as `ghcr_revision`, so a result file says which image
+`m_bias_results.yaml` as `ghcr_revision`, so a result file says which image
 produced the number.
 
 #### Running an image other than your own

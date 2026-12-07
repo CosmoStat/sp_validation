@@ -60,8 +60,13 @@ def make_namaster_bin(
     ells = np.arange(lmin, lmax + 1)
 
     if binning == "linear":
-        bpws = (ells - lmin) // ell_step
-        bpws = np.minimum(bpws, bpws[-1])
+        if ell_step is None:
+            bins_ell = np.linspace(lmin, lmax + 1, n_ell_bins + 1)
+            bpws = np.digitize(ells.astype(float), bins_ell) - 1
+            bpws = np.clip(bpws, 0, n_ell_bins - 1)
+        else:
+            bpws = (ells - lmin) // ell_step
+            bpws = np.minimum(bpws, bpws[-1])
         b = nmt.NmtBin(ells=ells, bpws=bpws, lmax=b_lmax)
     elif binning == "logspace":
         # Start geomspace at ell_min_log (>= lmin) to avoid

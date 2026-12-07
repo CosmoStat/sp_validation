@@ -358,9 +358,9 @@ def ia_convergence(delta, shell, config):
     c1 = 5e-14 * (u.Mpc**3.0) / u.solMass
     c1_cgs = (c1 * (1.0 / config.h) ** 2.0).cgs
     H0 = (100 * config.h * u.km / u.s / u.Mpc).to(u.s**-1)
-    G = (const.G * u.m**3 / (u.kg * u.s**2)).cgs
+    G = const.G.cgs
     rho_crit = 3 * H0**2 / (8 * np.pi * G)
-    rho_c1 = (c1_cgs * rho_crit).value
+    rho_c1 = (c1_cgs * rho_crit).to_value(u.dimensionless_unscaled)
     prefactor = -A_ia * rho_c1 * Om0
     return prefactor / growth_factor(z_eff, Om0) * delta
 

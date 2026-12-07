@@ -1,23 +1,27 @@
 import fitsio
+import lsdb
 import numpy as np
+import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
+from sp_validation.hats import write_hats
 from sp_validation.nz import inputs
 
 MAGS = inputs.MAGS
 
 
 def _collection(root, object_ids, photoz, status, mags, specz=None):
-    """Write a one-pixel collection: shapes with OBJECT_ID, PhotoPipe beside,
-    and, given ``specz`` (columns of its rows), a sparse spec-z extension."""
-    properties = "hats_npix_suffix=.parquet\n"
+    """Write a one-pixel collection through LSDB: shapes with OBJECT_ID, PhotoPipe
+    beside, and, given ``specz`` (columns of its rows), a sparse spec-z extension."""
+    n = len(object_ids)
+    coords = dict(RA=np.full(n, 45.0), Dec=np.full(n, 45.0))
     tables = [
-        ("shapes", {"OBJECT_ID": object_ids}),
+        ("shapes", {**coords, "OBJECT_ID": object_ids}),
         (
             "photopipe/photopipe",
             {
+                **coords,
                 "OBJECT_ID": object_ids,
                 "PHOTOPIPE_STATUS": pa.array(status, pa.int8()),
                 "Z_B": photoz,
@@ -27,16 +31,20 @@ def _collection(root, object_ids, photoz, status, mags, specz=None):
     ]
     extensions = ["photopipe"]
     if specz is not None:
-        tables.append(("specz/specz", specz))
+        ns = len(specz["OBJECT_ID"])
+        tables.append(
+            (
+                "specz/specz",
+                {"RA": np.full(ns, 45.0), "Dec": np.full(ns, 45.0), **specz},
+            )
+        )
         extensions.append("specz")
     for name, table in tables:
-        directory = root / name
-        (directory / "dataset/Norder=0/Dir=0").mkdir(parents=True)
-        pq.write_table(
-            pa.table(table), directory / "dataset/Norder=0/Dir=0/Npix=0.parquet"
+        frame = pa.table(table).to_pandas(types_mapper=pd.ArrowDtype)
+        cat = lsdb.from_dataframe(
+            frame, ra_column="RA", dec_column="Dec", lowest_order=0, highest_order=0
         )
-        (directory / "hats.properties").write_text(properties)
-        (directory / "partition_info.csv").write_text("Norder,Npix\n0,0\n")
+        write_hats(cat, root / name, name=name.split("/")[-1], overwrite=True)
     listed = " ".join(f"{e} {e}.properties" for e in extensions)
     (root / "collection.properties").write_text(
         f"hats_primary_table_url=shapes\nall_extensions={listed}\n"

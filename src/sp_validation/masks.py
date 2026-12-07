@@ -194,12 +194,17 @@ class Mask:
     kind : str
         operation type; see :func:`apply_condition` for the allowed values,
         plus "not_equal_2bands", which keeps objects whose value differs
-        from ``value`` in ``col_name`` *or* ``col_name2`` (two-band OR)
+        from ``value`` in ``col_name`` *or* ``col_name2`` (two-band OR), and
+        "covered_2bands", which keeps objects that have one band both
+        measured and inside that band's footprint (see :meth:`apply`)
     value : float or list
         value(s) to be used in mask operation
     col_name2 : str, optional
-        name of second column; required for (and only used by) kind
-        "not_equal_2bands"
+        name of second column; required for kinds "not_equal_2bands" and
+        "covered_2bands"
+    mag_col, mag_col2 : str, optional
+        magnitude columns belonging to ``col_name`` and ``col_name2``;
+        required for (and only used by) kind "covered_2bands"
     dat : numpy.ndarray, optional
         input data, default is `None`; apply mask if given
     verbose : bool, optional
@@ -216,6 +221,8 @@ class Mask:
         kind=None,
         value=0,
         col_name2=None,
+        mag_col=None,
+        mag_col2=None,
         dat=None,
         verbose=False,
         ignore_bits=0,
@@ -227,7 +234,13 @@ class Mask:
         self._kind = kind
         if kind == "not_equal_2bands" and col_name2 is None:
             raise ValueError("kind 'not_equal_2bands' requires col_name2")
+        if kind == "covered_2bands" and None in (col_name2, mag_col, mag_col2):
+            raise ValueError(
+                "kind 'covered_2bands' requires col_name2, mag_col and mag_col2"
+            )
         self._col_name2 = col_name2
+        self._mag_col = mag_col
+        self._mag_col2 = mag_col2
         self._num_ok = None
         self._verbose = verbose
 
@@ -254,6 +267,17 @@ class Mask:
 
         return my_mask
 
+    def _band_measured_and_covered(self, dat, bit_col, mag_col):
+        """One band: magnitude present, and the footprint bit says covered.
+
+        The bit is set where the band has no imaging, so a covered position
+        has it ``False``.
+        """
+        measured = apply_condition(
+            dat[mag_col], "not_equal", self._value, self._ignore_bits
+        )
+        return measured & ~np.asarray(dat[bit_col], dtype=bool)
+
     def apply(self, dat):
         if self._kind == "not_equal_2bands":
             self._mask = apply_condition(
@@ -261,6 +285,13 @@ class Mask:
             ) | apply_condition(
                 dat[self._col_name2], "not_equal", self._value, self._ignore_bits
             )
+        elif self._kind == "covered_2bands":
+            # Each footprint bit is paired with its own band's magnitude so
+            # objects outside the overlap of the two surveys are kept whenever
+            # at least one band is both measured and covered.
+            self._mask = self._band_measured_and_covered(
+                dat, self._col_name, self._mag_col
+            ) | self._band_measured_and_covered(dat, self._col_name2, self._mag_col2)
         else:
             self._mask = apply_condition(
                 dat[self._col_name], self._kind, self._value, self._ignore_bits
@@ -335,6 +366,14 @@ class Mask:
                 file=f_out,
             )
 
+        if self._kind == "covered_2bands":
+            print(
+                f"({self._mag_col} != {self._value} and {name} = False)"
+                f" or ({self._mag_col2} != {self._value}"
+                f" and {self._col_name2} = False)",
+                file=f_out,
+            )
+
         if self._kind == "range":
             print(f"{self._value[0]} {sign} {name} {sign} {self._value[1]}", file=f_out)
 
@@ -354,8 +393,7 @@ class Mask:
 
         """
         sign = self.get_sign()
-        if sign is not None:
-            descr = f"{sign}{self._value}"
+        descr = f"{sign}{self._value}" if sign is not None else str(self._kind)
         if self._ignore_bits and sign is not None:
             descr = f"({self._col_name} & ~{self._ignore_bits}) {sign} {self._value}"
         if self._kind == "range":
@@ -365,6 +403,11 @@ class Mask:
             descr = f"{self._value[0]}<={name}<={self._value[1]}"
         if self._kind == "not_equal_2bands":
             descr = f"!={self._value} in {self._col_name} or {self._col_name2}"
+        if self._kind == "covered_2bands":
+            descr = (
+                f"{self._mag_col}!={self._value} and {self._col_name}=False, or "
+                f"{self._mag_col2}!={self._value} and {self._col_name2}=False"
+            )
         self._descr = descr
 
         # Create description for FITS header
