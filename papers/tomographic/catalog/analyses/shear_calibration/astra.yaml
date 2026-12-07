@@ -96,10 +96,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --output {output}
       resources: { cpus: 1, memory: 16GB }
 
@@ -121,10 +121,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --cores 48 --memory-mb 150000 --output {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -146,10 +146,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --cores 48 --memory-mb 150000 --output {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -171,10 +171,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --cores 48 --memory-mb 150000 --output {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -196,10 +196,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --cores 48 --memory-mb 150000 --output {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -221,10 +221,10 @@ outputs:
         magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
         noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
         shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["path"])' {inputs.swarp})"/bin/swarp
+        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
+        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
+        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
+        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
         --cores 48 --memory-mb 150000 --output {output}
       resources: { cpus: 48, memory: 160GB }
 

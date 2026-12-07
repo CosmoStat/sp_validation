@@ -151,7 +151,7 @@ outputs:
     recipe:
       command: >-
         python -c "import sys; from sp_validation import response;
-        response.write_table(response.read_table(sys.argv[1]), sys.argv[2])"
+        response.write_table(sys.argv[2], response.read_table(sys.argv[1]))"
         {inputs.calibrated_catalogue}/catalogs/calibrated {output}
 
   psf_catalogue:

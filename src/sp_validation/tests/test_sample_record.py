@@ -30,29 +30,19 @@ FILES = {
     "v2.yaml": "config/calibration/sample/v2.yaml",
 }
 ELSEWHERE = {"catalogue.catalogue_match_tile_selection"}
-REQUIRED_DECISIONS = {
-    "catalogue.snapshot_record",
-    "catalogue.overlap_cut",
-    "catalogue.selection_cuts",
-    "catalogue.sample_wide_calibration",
-    "catalogue.galaxy_weights",
-    "catalogue.weight_table",
-    "catalogue.response_estimator",
-    "catalogue.additive_bias",
-    "catalogue.calibration_uncertainties",
-    "catalogue.leakage_correction",
-    "catalogue.orchestrator",
+CROSS_SECTION_REQUIRED = {
     "footprint.footprint_definition",
     "shear_calibration.simulation_shear_bias",
     "shear_calibration.simulation_weight_table",
 }
+UNIVERSE_OPTIONAL_PREFIXES = ("shear_calibration.",)
 TAG = re.compile(r"@sc \[([^\]]*)\]")
 
 
 def read_record():
     """Load the catalogue ASTRA root, its local sub-analyses, and ``v2_0_0``."""
     project = yaml.safe_load((RECORD / "astra.yaml").read_text())
-    decisions = {}
+    decisions = dict(project.get("decisions", {}))
     for analysis_id, entry in project["analyses"].items():
         if "path" not in entry:
             continue
@@ -133,13 +123,20 @@ def committed(name, configs):
 def check(record, cited, configs):
     decisions = record["decisions"]
     universe = record["v2_0_0"]
+    catalogue_required = {
+        k for k in decisions if k.startswith("catalogue.")
+    } - ELSEWHERE
+    required = catalogue_required | CROSS_SECTION_REQUIRED
     checked = cited - ELSEWHERE
     assert not checked - set(decisions), f"undefined: {checked - set(decisions)}"
-    assert not REQUIRED_DECISIONS - checked, f"untagged: {REQUIRED_DECISIONS - checked}"
-    for key in sorted(REQUIRED_DECISIONS | checked):
+    assert not required - checked, f"untagged: {required - checked}"
+    for key, choice in universe.items():
+        assert key in decisions, f"v2_0_0 references unknown decision: {key}"
+        assert choice in decisions[key]["options"], key
+    for key in sorted(required | checked):
         decision = decisions[key]
-        if key in universe:
-            assert universe[key] in decision["options"], key
+        if not key.startswith(UNIVERSE_OPTIONAL_PREFIXES):
+            assert key in universe, f"missing from v2_0_0: {key}"
         for pin, value in pins(decision).items():
             assert committed(pin, configs) == value, f"{pin} drifted"
 

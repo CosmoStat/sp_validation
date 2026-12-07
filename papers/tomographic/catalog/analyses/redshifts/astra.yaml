@@ -120,9 +120,9 @@ outputs:
       branches (bins come from the saved SOM model, so galaxies that only a
       sheared branch selects get one too). The catalogue's e1, e2 on disk
       stay calibrated with the whole sample's R and c_e, and cosmo_val
-      recalibrates each bin at measurement (response.recalibrate).
-      provenance/bin_response_checks.json records that the bins are those of
-      tom_bin and that the bins' sums add to the sample's.
+      recalibrates each bin at measurement (response.recalibrate). The run
+      verifies that the bins match tom_bin and that their sums add to the
+      whole sample's, stopping on any mismatch.
     inputs: [catalogue.calibrated_catalogue, nz_calibration]
     decisions: [sample_calibration]
     recipe:

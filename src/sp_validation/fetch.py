@@ -49,7 +49,7 @@ def read_md5sums(path):
 
 
 def manifest(source, version, md5sums=None):
-    """The manifest of ``source``: its local path and every file's size and hash."""
+    """The manifest of ``source``: its source, version, and every file's size and hash."""
     root = Path(data_roots.local(data_roots.expand(source)))
     files = (
         sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else [root]
