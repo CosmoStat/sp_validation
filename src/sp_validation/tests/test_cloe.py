@@ -486,3 +486,29 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
     oob = jnp.array([0.20, 0.24, 0.65, 0.0])
     assert not bool(model_cos.in_box(model_cos.cosmology(oob)))
     assert float(model_cos.loglike(oob)) <= -1e299
+
+    # 4. probe.theory forwards statistic, psf -> include_psf, and grid cleanly
+    from sp_validation.cloe import probe as cloe_probe
+
+    model_probe = cloe_probe.theory(
+        {
+            "engine": "cosmopower_mead2020_feedback",
+            "statistic": "xi",
+            "psf": True,
+            "xi_operator": "hankel",
+            "xi_lmax": 2000,
+        },
+        {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
+        s,
+        ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta"],
+        fixed,
+    )
+    assert model_probe._psf is not None
+    assert model_probe._enforce_box is True
+    assert len(model_probe.data) == len(vec_psf.data)
+    npt.assert_allclose(
+        np.asarray(model_probe.model(theta0)),
+        np.asarray(model_psf.model(theta0)),
+        rtol=1e-12,
+    )
+    assert float(model_probe.loglike(jnp.array([0.20, 0.24, 0.65, 0.0, 0.0, 0.0, 0.0]))) <= -1e299

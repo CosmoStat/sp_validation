@@ -60,6 +60,8 @@ def theory(probe, scale_cuts, s, sampled, fixed):
     sc = dict(scale_cuts)
     if "statistic" in probe and "statistic" not in sc:
         sc["statistic"] = probe["statistic"]
+    if probe.get("psf") and "include_psf" not in sc:
+        sc["include_psf"] = True
     kept = cut(s, reference=reference, **sc)
     vector = Vector.from_sacc(
         kept,
@@ -67,6 +69,7 @@ def theory(probe, scale_cuts, s, sampled, fixed):
         ia_z_pivot=probe.get("ia_z_pivot", 0.62),
         magnification=probe.get("magnification", False),
         statistic=probe.get("statistic"),
+        grid=sc.get("grid", "reporting"),
         xi_operator=probe.get("xi_operator", "hankel"),
         xi_lmax=probe.get("xi_lmax", 25000),
         cosebis_n_fine=probe.get("cosebis_n_fine", 1000),
