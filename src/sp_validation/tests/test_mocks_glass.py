@@ -193,6 +193,8 @@ def test_matter_maps_are_seed_deterministic():
 
     assert len(first) == len(second) > 0
     for (d1, k1, g1a, g2a), (d2, k2, g1b, g2b) in zip(first, second):
+        assert np.isrealobj(g1a) and np.isrealobj(g2a)
+        assert g1a.shape == k1.shape and g2a.shape == k1.shape
         assert np.array_equal(d1, d2)
         assert np.array_equal(k1, k2)
         assert np.array_equal(g1a, g1b)
@@ -347,9 +349,8 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     ]
     glass_stub.MultiPlaneConvergence = _FakeConvergence
     glass_stub.partition = lambda z, dndz, shells: [np.array([1.0])]
-    glass_stub.shear_from_convergence = lambda kappa: (
-        np.zeros_like(kappa),
-        np.zeros_like(kappa),
+    glass_stub.from_convergence = lambda kappa, *, shear=False, **kw: (
+        (np.zeros_like(kappa, dtype=complex),) if shear else ()
     )
     glass_stub.points = SimpleNamespace(
         positions_from_delta=lambda ngal, delta, bias, mask, rng=None: [

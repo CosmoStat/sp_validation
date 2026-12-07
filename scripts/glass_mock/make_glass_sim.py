@@ -314,7 +314,8 @@ class Sky:
             kappa_i = convergence.kappa
             if config.ia_bias is not None:
                 kappa_i = kappa_i + ia_convergence(delta_i, shells[i], config)
-            gamm1_i, gamm2_i = glass.shear_from_convergence(kappa_i)
+            (gamma_i,) = glass.from_convergence(kappa_i, shear=True)
+            gamm1_i, gamm2_i = gamma_i.real, gamma_i.imag
 
             # Sample each tomographic bin against the same matter/convergence
             # realisation for this shell
