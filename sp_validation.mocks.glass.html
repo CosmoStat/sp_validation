@@ -413,9 +413,9 @@ shell’s source plane by <code class="docutils literal notranslate"><span class
 <dd><p>Yield <code class="docutils literal notranslate"><span class="pre">(delta,</span> <span class="pre">kappa,</span> <span class="pre">gamma1,</span> <span class="pre">gamma2)</span></code> HEALPix maps, shell by shell.</p>
 <p>This is the deterministic core of the mock at the map level: the Gaussian
 spectra solved from <code class="docutils literal notranslate"><span class="pre">cls</span></code> drive <code class="docutils literal notranslate"><span class="pre">generate_convergence</span></code>, and each
-shell’s shear comes from <code class="docutils literal notranslate"><span class="pre">shear_from_convergence</span></code>. For a fixed config +
-seed the emitted maps are bit-for-bit reproducible within a GLASS/NumPy
-version, which is what the self-consistency test asserts.</p>
+shell’s shear comes from <code class="docutils literal notranslate"><span class="pre">from_convergence(...,</span> <span class="pre">shear=True)</span></code>. For a fixed
+config + seed the emitted maps are bit-for-bit reproducible within a
+GLASS/NumPy version, which is what the self-consistency test asserts.</p>
 <p>The galaxy sampling that consumes these maps lives in the production script;
 keeping it out of this generator is what makes the map level testable.</p>
 </dd></dl>
