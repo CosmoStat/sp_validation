@@ -194,6 +194,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -342,7 +343,7 @@
 </span><span id="line-69"><span class="k">def</span><span class="w"> </span><span class="nf">check</span><span class="p">(</span><span class="n">entry</span><span class="p">):</span>
 </span><span id="line-70"><span class="w">    </span><span class="sd">"""Fail when a shear entry's catalogue was built from another snapshot.</span>
 </span><span id="line-71">
-</span><span id="line-72"><span class="sd">    @sc [decision:dr6_catalogue.snapshot_record] entry-snapshot-is-catalogue-snapshot</span>
+</span><span id="line-72"><span class="sd">    @sc [decision:catalogue.snapshot_record] entry-snapshot-is-catalogue-snapshot</span>
 </span><span id="line-73"><span class="sd">    An entry with a ``snapshot`` block (``name``, ``tiles``,</span>
 </span><span id="line-74"><span class="sd">    ``manifest_sha256``) is measured only on a catalogue recording exactly</span>
 </span><span id="line-75"><span class="sd">    that snapshot; an entry without one is not checked.</span>

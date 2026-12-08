@@ -194,6 +194,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -269,7 +270,7 @@
 </span><span id="line-7"><span class="sd">DR6 object ID. Calibrators are the objects of the same collection that its</span>
 </span><span id="line-8"><span class="sd">spec-z extension gives a spectrum from the recipe's surveys.</span>
 </span><span id="line-9">
-</span><span id="line-10"><span class="sd">@sc [decision:nz.photometry_as_delivered]</span>
+</span><span id="line-10"><span class="sd">@sc [decision:redshifts.photometry_as_delivered]</span>
 </span><span id="line-11"><span class="sd">"""</span>
 </span><span id="line-12">
 </span><span id="line-13"><span class="kn">from</span><span class="w"> </span><span class="nn">concurrent.futures</span><span class="w"> </span><span class="kn">import</span> <span class="n">ThreadPoolExecutor</span>
@@ -304,7 +305,7 @@
 </span><span id="line-40"><span class="sd">    from the compilation. Missing z is filled from z2 + ``offset``, as for</span>
 </span><span id="line-41"><span class="sd">    sources. Rows come in ``OBJECT_ID`` order.</span>
 </span><span id="line-42">
-</span><span id="line-43"><span class="sd">    @sc [decision:nz.calibrator_set]</span>
+</span><span id="line-43"><span class="sd">    @sc [decision:redshifts.calibrator_set]</span>
 </span><span id="line-44"><span class="sd">    """</span>
 </span><span id="line-45">    <span class="n">spectrum</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"Z_SPEC"</span><span class="p">,</span> <span class="s2">"Z_SPEC_SURVEY"</span><span class="p">,</span> <span class="s2">"Z_SPEC_RA"</span><span class="p">,</span> <span class="s2">"Z_SPEC_DEC"</span><span class="p">]</span>
 </span><span id="line-46">    <span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="n">OBJECT_ID</span><span class="p">,</span> <span class="o">*</span><span class="n">spectrum</span><span class="p">,</span> <span class="s2">"Z_B"</span><span class="p">,</span> <span class="o">*</span><span class="n">MAGS</span><span class="p">]</span>
@@ -358,7 +359,7 @@
 </span><span id="line-91"><span class="sd">    no PhotoPipe), ``NO_ID`` for a row with no DR6 number and ``UNMATCHED``</span>
 </span><span id="line-92"><span class="sd">    for an ID the collection lacks; both keep NaN photometry.</span>
 </span><span id="line-93">
-</span><span id="line-94"><span class="sd">    @sc [decision:nz.source_photometry_join]</span>
+</span><span id="line-94"><span class="sd">    @sc [decision:redshifts.source_photometry_join]</span>
 </span><span id="line-95"><span class="sd">    @sc [label:convention] sources-row-aligned</span>
 </span><span id="line-96"><span class="sd">    Every returned array is in the catalogue's row order, rows without</span>
 </span><span id="line-97"><span class="sd">    photometry included: ``tom_bin.parquet`` is written in this order, and row</span>

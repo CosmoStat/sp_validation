@@ -162,6 +162,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -227,13 +228,13 @@ The spectroscopic calibration sample’s fiducial Z_B is supplied as <code class
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.features">
 <span class="sig-name descname"><span class="pre">features</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">mag</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#features"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.features" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.features'">¶</a></dt>
 <dd><p>Return the ten ugriz colours and r magnitude, in the training order.</p>
-<p>@sc [decision:nz.som_map]</p>
+<p>@sc [decision:redshifts.som_map]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.train">
 <span class="sig-name descname"><span class="pre">train</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">mag</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">side</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">101</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">epochs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">42</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#train"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.train" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.train'">¶</a></dt>
 <dd><p>Train a planar batch SOM with PCA initialization and Gaussian smoothing.</p>
-<p>@sc [decision:nz.som_map]</p>
+<p>@sc [decision:redshifts.som_map]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.assign">
@@ -244,7 +245,7 @@ The spectroscopic calibration sample’s fiducial Z_B is supplied as <code class
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.group_cells">
 <span class="sig-name descname"><span class="pre">group_cells</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_groups</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2000</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#group_cells"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.group_cells" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.group_cells'">¶</a></dt>
 <dd><p>Ward-cluster map code vectors into zero-based calibration groups.</p>
-<p>@sc [decision:nz.som_map]</p>
+<p>@sc [decision:redshifts.som_map]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.z_magnitudes">
@@ -252,7 +253,7 @@ The spectroscopic calibration sample’s fiducial Z_B is supplied as <code class
 <dd><p>Return ugriz and z-channel IDs (0 missing, 1 canonical z, 2 mapped z2).</p>
 <p>Canonical z takes precedence; z2 + offset enters only when z is undetected.
 Five-column inputs contain canonical z only.</p>
-<p>@sc [decision:nz.z2_offset]</p>
+<p>@sc [decision:redshifts.z2_offset]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.quantile_edges">
@@ -262,7 +263,7 @@ Five-column inputs contain canonical z only.</p>
 <code class="docutils literal notranslate"><span class="pre">range</span></code> (lower edge included), before any gold selection. An interior
 edge is the BPZ value at which the weight below it is nearest to k/count,
 so it is one of the values BPZ takes.</p>
-<p>@sc [decision:nz.tomographic_bins]</p>
+<p>@sc [decision:redshifts.tomographic_bins]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.source_groups">
@@ -283,13 +284,13 @@ group weights compare different populations.</p>
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.gold_threshold">
 <span class="sig-name descname"><span class="pre">gold_threshold</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cal_z</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cal_photoz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">floor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nmad_factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#gold_threshold"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.gold_threshold" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.gold_threshold'">¶</a></dt>
 <dd><p>Compute max(floor, factor × NMAD) of unnormalized spec-z − BPZ.</p>
-<p>@sc [decision:nz.gold_selection]</p>
+<p>@sc [decision:redshifts.gold_selection]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.gold_mask">
 <span class="sig-name descname"><span class="pre">gold_mask</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source_weight</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">source_photoz_sum</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cal_count</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cal_z_sum</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#gold_mask"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.gold_mask" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.gold_mask'">¶</a></dt>
 <dd><p>Keep supported groups whose mean spec-z and source BPZ agree within QC.</p>
-<p>@sc [decision:nz.gold_selection]</p>
+<p>@sc [decision:redshifts.gold_selection]</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.tom_bin_ids">
@@ -304,7 +305,7 @@ IDs ≤ 0, and the GLASS mocks write <code class="docutils literal notranslate">
 <dt class="sig sig-object py" id="sp_validation.nz.calibration.deposit">
 <span class="sig-name descname"><span class="pre">deposit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">z</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weight</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">grid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/calibration.html#deposit"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.calibration.deposit" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.calibration.deposit'">¶</a></dt>
 <dd><p>Linearly deposit mass, conserving its zeroth and first trapezoid moments.</p>
-<p>@sc [decision:nz.grid_step]
+<p>@sc [decision:redshifts.grid_step]
 @sc [label:invariant] deposit-conserves-moments
 The trapezoid integrals of the deposited density over the grid equal the
 total weight and the weighted mean redshift exactly, on any grid, so the

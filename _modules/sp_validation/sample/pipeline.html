@@ -194,6 +194,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -373,7 +374,7 @@
 </span><span id="line-103"><span class="k">def</span><span class="w"> </span><span class="nf">with_derived</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">tiles</span><span class="p">):</span>
 </span><span id="line-104"><span class="w">    </span><span class="sd">"""Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.</span>
 </span><span id="line-105">
-</span><span id="line-106"><span class="sd">    @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles</span>
+</span><span id="line-106"><span class="sd">    @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles</span>
 </span><span id="line-107"><span class="sd">    A tile's neighbours are looked up among ``tiles``, every tile of the</span>
 </span><span id="line-108"><span class="sd">    snapshot, never among the tiles of the rows in hand.</span>
 </span><span id="line-109"><span class="sd">    """</span>
@@ -420,7 +421,7 @@
 </span><span id="line-141"><span class="k">def</span><span class="w"> </span><span class="nf">select</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">selection</span><span class="p">,</span> <span class="n">tiles</span><span class="p">):</span>
 </span><span id="line-142"><span class="w">    </span><span class="sd">"""Select galaxies of ``data`` and reduce them to cut flow, sums and selected rows.</span>
 </span><span id="line-143">
-</span><span id="line-144"><span class="sd">    @sc [decision:dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks</span>
+</span><span id="line-144"><span class="sd">    @sc [decision:catalogue.sample_wide_calibration] sample-sums-add-over-chunks</span>
 </span><span id="line-145"><span class="sd">    ``sums`` of disjoint sets of rows add to those of their union</span>
 </span><span id="line-146"><span class="sd">    (``Sums.gather``), so the sample's one table, response and additive bias</span>
 </span><span id="line-147"><span class="sd">    do not depend on how the catalogue is cut into pixels.</span>
@@ -504,7 +505,7 @@
 </span><span id="line-219"><span class="k">def</span><span class="w"> </span><span class="nf">calibrate</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">table</span><span class="p">,</span> <span class="n">estimate</span><span class="p">):</span>
 </span><span id="line-220"><span class="w">    </span><span class="sd">"""Return the catalogue columns of selected ``rows``.</span>
 </span><span id="line-221">
-</span><span id="line-222"><span class="sd">    @sc [decision:dr6_catalogue.additive_bias,decision:dr6_catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g</span>
+</span><span id="line-222"><span class="sd">    @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g</span>
 </span><span id="line-223"><span class="sd">    ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and</span>
 </span><span id="line-224"><span class="sd">    ``w_des`` is the sample's table at the galaxy's own S/N and size.</span>
 </span><span id="line-225"><span class="sd">    """</span>
@@ -705,7 +706,7 @@
 </span><span id="line-390"><span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">recipe</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
 </span><span id="line-391"><span class="w">    </span><span class="sd">"""Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).</span>
 </span><span id="line-392">
-</span><span id="line-393"><span class="sd">    @sc [decision:dr6_catalogue.snapshot_record] sample-is-the-whole-snapshot</span>
+</span><span id="line-393"><span class="sd">    @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot</span>
 </span><span id="line-394"><span class="sd">    The catalogue read is the snapshot's: it declares the manifest's SHA-256</span>
 </span><span id="line-395"><span class="sd">    as its source, and holds exactly the manifest's object count of every</span>
 </span><span id="line-396"><span class="sd">    tile. The sample then records that snapshot.</span>

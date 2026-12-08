@@ -162,6 +162,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -254,7 +255,7 @@ for a catalogue without one.</p>
 <dt class="sig sig-object py" id="sp_validation.sample.snapshot.check">
 <span class="sig-name descname"><span class="pre">check</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">entry</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sample/snapshot.html#check"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sample.snapshot.check" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sample.snapshot.check'">¶</a></dt>
 <dd><p>Fail when a shear entry’s catalogue was built from another snapshot.</p>
-<p>@sc [decision:dr6_catalogue.snapshot_record] entry-snapshot-is-catalogue-snapshot
+<p>@sc [decision:catalogue.snapshot_record] entry-snapshot-is-catalogue-snapshot
 An entry with a <code class="docutils literal notranslate"><span class="pre">snapshot</span></code> block (<code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">tiles</span></code>,
 <code class="docutils literal notranslate"><span class="pre">manifest_sha256</span></code>) is measured only on a catalogue recording exactly
 that snapshot; an entry without one is not checked.</p>

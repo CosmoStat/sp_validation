@@ -194,6 +194,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -532,7 +533,7 @@
 </span><span id="line-226"><span class="sd">    The moments are unweighted, over no-shear-selected rows whose coordinates,</span>
 </span><span id="line-227"><span class="sd">    shapes and response are all finite; :func:`pool` gives ``W``.</span>
 </span><span id="line-228">
-</span><span id="line-229"><span class="sd">    @sc [decision:dr6_catalogue.weight_table] table-from-unweighted-no-shear-moments</span>
+</span><span id="line-229"><span class="sd">    @sc [decision:catalogue.weight_table] table-from-unweighted-no-shear-moments</span>
 </span><span id="line-230"><span class="sd">    ``W = (sum r)^2 / (n sum |e|^2/2)`` per cell from unweighted no-shear</span>
 </span><span id="line-231"><span class="sd">    moments; a cell under ``min_count`` takes its pooled window's moments.</span>
 </span><span id="line-232"><span class="sd">    """</span>
@@ -871,7 +872,7 @@
 </span><span id="line-520">
 </span><span id="line-521"><span class="sd">    Each branch's rows are its own :func:`select`.</span>
 </span><span id="line-522">
-</span><span id="line-523"><span class="sd">    @sc [decision:dr6_catalogue.galaxy_weights] weight-at-each-branch-own-cell</span>
+</span><span id="line-523"><span class="sd">    @sc [decision:catalogue.galaxy_weights] weight-at-each-branch-own-cell</span>
 </span><span id="line-524"><span class="sd">    Every branch's rows are binned in the cells of that branch's own S/N and</span>
 </span><span id="line-525"><span class="sd">    size, so a table weights each branch at its own coordinates.</span>
 </span><span id="line-526"><span class="sd">    """</span>
@@ -965,7 +966,7 @@
 </span><span id="line-608"><span class="sd">    ``joint``, ``c_e`` (raw no-shear mean), ``c_g = total^-1 c_e``, and per</span>
 </span><span id="line-609"><span class="sd">    branch the selected row ``counts`` and ``weight_sums``.</span>
 </span><span id="line-610">
-</span><span id="line-611"><span class="sd">    @sc [decision:dr6_catalogue.response_estimator] response-of-the-weighted-mean</span>
+</span><span id="line-611"><span class="sd">    @sc [decision:catalogue.response_estimator] response-of-the-weighted-mean</span>
 </span><span id="line-612"><span class="sd">    ``total = shear + selection``, every branch mean divided by its own branch's</span>
 </span><span id="line-613"><span class="sd">    weight sum, so ``total`` is the derivative of the weighted mean.</span>
 </span><span id="line-614"><span class="sd">    """</span>
@@ -1021,7 +1022,7 @@
 </span><span id="line-658"><span class="sd">    deleted :data:`ESTIMATES` stacked along a first axis, and their covariance</span>
 </span><span id="line-659"><span class="sd">    in :data:`ESTIMATES` order, matrices row-major (20 elements).</span>
 </span><span id="line-660">
-</span><span id="line-661"><span class="sd">    @sc [decision:dr6_catalogue.calibration_uncertainties] jackknife-recomputes-response</span>
+</span><span id="line-661"><span class="sd">    @sc [decision:catalogue.calibration_uncertainties] jackknife-recomputes-response</span>
 </span><span id="line-662"><span class="sd">    Each deletion removes the group from every branch and recomputes the</span>
 </span><span id="line-663"><span class="sd">    response; only a table rule is refitted.</span>
 </span><span id="line-664"><span class="sd">    """</span>
@@ -1109,10 +1110,10 @@
 </span><span id="line-737"><span class="sd">    ``c_j = (g_j^+ + g_j^-) / 2``. ``table`` is as in :func:`estimate`, used</span>
 </span><span id="line-738"><span class="sd">    by every simulation. Returns ``{m1, c1, m2, c2}`` for the given components.</span>
 </span><span id="line-739">
-</span><span id="line-740"><span class="sd">    @sc [decision:dr6_catalogue.simulation_shear_bias] m-from-full-populations</span>
+</span><span id="line-740"><span class="sd">    @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations</span>
 </span><span id="line-741"><span class="sd">    Each simulation's mean is over its whole selection with its own response</span>
 </span><span id="line-742"><span class="sd">    and weights; no objects are matched between simulations.</span>
-</span><span id="line-743"><span class="sd">    @sc [decision:dr6_catalogue.simulation_weight_table] one-table-for-every-simulation</span>
+</span><span id="line-743"><span class="sd">    @sc [decision:shear_calibration.simulation_weight_table] one-table-for-every-simulation</span>
 </span><span id="line-744"><span class="sd">    The one ``table`` weights every simulation of every pair.</span>
 </span><span id="line-745"><span class="sd">    """</span>
 </span><span id="line-746">    <span class="n">result</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1136,7 +1137,7 @@
 </span><span id="line-761"><span class="sd">    simulations share). Returns the labels, the deleted values of</span>
 </span><span id="line-762"><span class="sd">    :func:`shear_bias` keyed by name, and their covariance in that key order.</span>
 </span><span id="line-763">
-</span><span id="line-764"><span class="sd">    @sc [decision:dr6_catalogue.calibration_uncertainties] tile-deleted-from-every-simulation</span>
+</span><span id="line-764"><span class="sd">    @sc [decision:catalogue.calibration_uncertainties] tile-deleted-from-every-simulation</span>
 </span><span id="line-765"><span class="sd">    Each deletion removes the same group from every simulation at once.</span>
 </span><span id="line-766"><span class="sd">    """</span>
 </span><span id="line-767">    <span class="n">sims</span> <span class="o">=</span> <span class="p">[</span><span class="n">sums</span> <span class="k">for</span> <span class="n">pair</span> <span class="ow">in</span> <span class="n">pairs</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">for</span> <span class="n">sums</span> <span class="ow">in</span> <span class="n">pair</span><span class="p">]</span>
@@ -1174,7 +1175,7 @@
 </span><span id="line-793"><span class="sd">    ``total`` response and ``c_e`` of an :func:`estimate`; ``R^-1 g`` without</span>
 </span><span id="line-794"><span class="sd">    the ``additive`` correction (constant-shear simulations).</span>
 </span><span id="line-795">
-</span><span id="line-796"><span class="sd">    @sc [decision:dr6_catalogue.additive_bias] calibrated-shear-is-inverse-R-of-centred-e</span>
+</span><span id="line-796"><span class="sd">    @sc [decision:catalogue.additive_bias] calibrated-shear-is-inverse-R-of-centred-e</span>
 </span><span id="line-797"><span class="sd">    Calibrated shear is ``R_total^-1 (e - c_e)``, with ``c_e`` the weighted</span>
 </span><span id="line-798"><span class="sd">    no-shear mean of the selected sample, unless ``additive`` is false.</span>
 </span><span id="line-799"><span class="sd">    """</span>
@@ -1233,7 +1234,7 @@
 </span><span id="line-843"><span class="sd">    tomographic bins is ``calibrated_shear(e, w, sample_response(record,</span>
 </span><span id="line-844"><span class="sd">    "TOM_BIN_ID", k), record["R"])``.</span>
 </span><span id="line-845">
-</span><span id="line-846"><span class="sd">    @sc [decision:dr6_catalogue.sample_calibration] per-sample-at-measurement</span>
+</span><span id="line-846"><span class="sd">    @sc [decision:redshifts.sample_calibration] per-sample-at-measurement</span>
 </span><span id="line-847"><span class="sd">    Each sample measured is calibrated with its own response and additive</span>
 </span><span id="line-848"><span class="sd">    bias.</span>
 </span><span id="line-849"><span class="sd">    """</span>

@@ -194,6 +194,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.container.html">sp_validation.container</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.correlation.html">sp_validation.correlation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.fetch.html">sp_validation.fetch</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.format.html">sp_validation.format</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.galaxy.html">sp_validation.galaxy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.grammar.html">sp_validation.grammar</a></li>
@@ -643,7 +644,7 @@
 </span><span id="line-337"><span class="sd">    nonlinear in them, and the raw mean is returned so its offset can be</span>
 </span><span id="line-338"><span class="sd">    reported.</span>
 </span><span id="line-339">
-</span><span id="line-340"><span class="sd">    @sc [decision:nz.ensemble_terms]</span>
+</span><span id="line-340"><span class="sd">    @sc [decision:redshifts.ensemble_terms]</span>
 </span><span id="line-341"><span class="sd">    """</span>
 </span><span id="line-342">    <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">settings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"seed"</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
 </span><span id="line-343">    <span class="n">n_draw</span><span class="p">,</span> <span class="n">n_cal</span> <span class="o">=</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"draws"</span><span class="p">],</span> <span class="nb">len</span><span class="p">(</span><span class="n">cal</span><span class="o">.</span><span class="n">z</span><span class="p">)</span>
