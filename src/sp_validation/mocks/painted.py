@@ -312,8 +312,8 @@ def shear_alm(kappa_alm):
     """Shear E-mode alm of a convergence alm.
 
     The spherical spin factor ``-sqrt((l+2)(l-1)/(l(l+1)))``, as GLASS's
-    ``shear_from_convergence`` applies it. The shear maps and the painted
-    catalogue both derive from this function.
+    ``from_convergence(..., shear=True)`` applies it. The shear maps and the
+    painted catalogue both derive from this function.
     """
     import healpy as hp
 
