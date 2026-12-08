@@ -141,11 +141,7 @@ decisions:
     tags: [data-selection]
     rationale: >-
       Neighbouring tiles share a strip of sky, so an object there is
-      detected in both. A catalogue that carries ShapePipe's boolean PRIMARY
-      column (run 2) is cut on it: PRIMARY is fixed by each tile's own sky
-      cell, wraps across RA 0°/360°, and never changes when neighbouring
-      tiles are added or abandoned. A catalogue without it (run 1, v2.0.0)
-      is cut on RA and Dec: each object is kept only on its own tile's side of
+      detected in both. Each object is kept only on its own tile's side of
       the RA midpoint to each neighbour, and inside its tile's Dec range. A
       tile's neighbours are looked up among every tile of the snapshot. Taken
       among the tiles of the rows in hand, a batch or pixel of the catalogue

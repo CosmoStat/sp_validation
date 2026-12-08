@@ -104,14 +104,13 @@ def with_derived(data, tiles):
     """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
 
     @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
-    ``overlap`` is ShapePipe's ``PRIMARY`` flag where the catalogue carries
-    one (run 2), fixed by each tile's own sky cell. Otherwise it is cut here,
-    with a tile's neighbours looked up among ``tiles``, every tile of the
+    A tile's neighbours are looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
     columns = {name: data[name] for name in data.dtype.names}
     columns.update({name: data[source] for name, source in _SOURCE.items()})
     if PRIMARY in data.dtype.names:
+        # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
     else:
         columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
