@@ -101,15 +101,17 @@ _state = {}
 
 
 def _start(catalogue, selection, tiles, edges, model, gold, offset):
+    catalogue = io.Catalogue(catalogue)
     _state.update(
-        catalogue=io.Catalogue(catalogue),
+        catalogue=catalogue,
         selection=selection,
         tiles=tiles,
         edges=edges,
         model=model,
         gold=gold,
         offset=offset,
-        columns=pipeline.source_columns(selection) + ["Z_B", *MAGS],
+        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
+        + ["Z_B", *MAGS],
     )
 
 

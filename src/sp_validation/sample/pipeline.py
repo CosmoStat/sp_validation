@@ -66,6 +66,7 @@ _SOURCE = {
     "e1_PSF": "NGMIX_G1_PSF_ORIG_NOSHEAR",
     "e2_PSF": "NGMIX_G2_PSF_ORIG_NOSHEAR",
 }
+PRIMARY = "PRIMARY"
 _METACAL_STAGE = "metacal (S/N, size, flags)"
 _INT_DTYPES = {
     "N_EPOCH": "int16",
@@ -80,10 +81,16 @@ def tile_key(tile_id):
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
 
 
-def source_columns(selection, *, metacal_only_noshear=False):
-    """Return the catalogue columns the build of ``selection`` reads."""
+def source_columns(selection, available=(), *, metacal_only_noshear=False):
+    """Return the catalogue columns the build of ``selection`` reads.
+
+    ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
+    among them.
+    """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     names = [name for name in cuts if name != "overlap" and name not in _SOURCE]
+    if "overlap" in cuts and PRIMARY in available:
+        names.append(PRIMARY)
     metacal = (
         [f"NGMIX_{q}_NOSHEAR" for q in _METACAL_QUANTITIES]
         if metacal_only_noshear
@@ -97,12 +104,17 @@ def with_derived(data, tiles):
     """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
 
     @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
-    A tile's neighbours are looked up among ``tiles``, every tile of the
+    ``overlap`` is ShapePipe's ``PRIMARY`` flag where the catalogue carries
+    one (run 2), fixed by each tile's own sky cell. Otherwise it is cut here,
+    with a tile's neighbours looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
     columns = {name: data[name] for name in data.dtype.names}
     columns.update({name: data[source] for name, source in _SOURCE.items()})
-    columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+    if PRIMARY in data.dtype.names:
+        columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
+    else:
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
     return columns
 
 
@@ -167,17 +179,17 @@ def accumulate_catalogue(path, selection):
     cuts = response.Cuts.from_config(metacal)
     edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
     sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
-    columns = source_columns(selection)
-    if sigma_e is not None:
-        columns = sorted(
-            set(columns)
-            | {
-                f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
-                for b in response.BRANCHES
-                for i in (1, 2)
-            }
-        )
     with io.Catalogue(path) as catalogue:
+        columns = source_columns(selection, catalogue.whole.dtype.names)
+        if sigma_e is not None:
+            columns = sorted(
+                set(columns)
+                | {
+                    f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
+                    for b in response.BRANCHES
+                    for i in (1, 2)
+                }
+            )
         chunk_keys = sorted(catalogue.chunks)
         try:
             for k in chunk_keys:
@@ -407,9 +419,11 @@ def run(recipe, output=None, *, workers=1):
             f"{source} was not built from the manifest of {config['snapshot']}"
         )
 
+    with io.Catalogue(source) as catalogue:
+        available = catalogue.whole.dtype.names
     with dask_client(workers):
         results = (
-            lsdb.open_catalog(source, columns=source_columns(selection))
+            lsdb.open_catalog(source, columns=source_columns(selection, available))
             .map_partitions(
                 _measure_partition,
                 selection=selection,
@@ -462,7 +476,8 @@ def run(recipe, output=None, *, workers=1):
             io.CALIBRATION_PROPERTY: calibration_property(result),
         }
         calibrated = lsdb.open_catalog(
-            source, columns=source_columns(selection, metacal_only_noshear=True)
+            source,
+            columns=source_columns(selection, available, metacal_only_noshear=True),
         ).map_partitions(
             _calibrate_partition,
             selection=selection,
