@@ -280,7 +280,7 @@ def run(recipe, output=None, *, workers=1):
     record into ``catalogs/calibrated``'s header under ``bins``. Returns the
     ``bins`` entry.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] bins-on-the-sample-table
+    @sc [decision:catalogue.sample_wide_calibration] bins-on-the-sample-table
     Each bin's sums are those of the sample's rows in the bin, and its
     response, additive bias and jackknife are taken with the sample's weight
     table held fixed, the weights the catalogue carries.

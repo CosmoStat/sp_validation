@@ -103,7 +103,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
 def with_derived(data, tiles):
     """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
 
-    @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
+    @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
     A tile's neighbours are looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
@@ -141,7 +141,7 @@ def _selected_rows(columns, ns, keep):
 def select(data, selection, tiles):
     """Select galaxies of ``data`` and reduce them to cut flow, sums and selected rows.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks
+    @sc [decision:catalogue.sample_wide_calibration] sample-sums-add-over-chunks
     ``sums`` of disjoint sets of rows add to those of their union
     (``Sums.gather``), so the sample's one table, response and additive bias
     do not depend on how the catalogue is cut into pixels.
@@ -219,7 +219,7 @@ def accumulate_catalogue(path, selection):
 def calibrate(rows, table, estimate):
     """Return the catalogue columns of selected ``rows``.
 
-    @sc [decision:dr6_catalogue.additive_bias,decision:dr6_catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
+    @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
     ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and
     ``w_des`` is the sample's table at the galaxy's own S/N and size.
     """
@@ -390,7 +390,7 @@ def calibration_property(record):
 def run(recipe, output=None, *, workers=1):
     """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
 
-    @sc [decision:dr6_catalogue.snapshot_record] sample-is-the-whole-snapshot
+    @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
     The catalogue read is the snapshot's: it declares the manifest's SHA-256
     as its source, and holds exactly the manifest's object count of every
     tile. The sample then records that snapshot.

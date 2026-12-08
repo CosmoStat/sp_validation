@@ -1,0 +1,529 @@
+# Data vectors: the cosmic-shear two-point statistics of the release, their
+# covariances and B-mode null tests, and the validation figures drawn from
+# them. This is the cosmology-validation suite (workflow/rules/cosmo_val.smk,
+# sp_validation.cosmo_val) run on v2.0.0 with cosmo_val/config/v2.0.0.yaml.
+#
+# Every recipe builds its product with the shared Snakemake workflow through
+# ../../cosmo_val.sh, which runs on the host: Snakemake wraps each job in the
+# container itself. The products of one run directory share Snakemake's cache,
+# so the suite is computed once however many outputs are asked for.
+#
+# The suite's figures are of the full sample as one bin; the tomographic
+# statistics are in data_vector_tomo.
+
+spec_version: "0.1.0"
+label: Data vectors
+description: >-
+  The cosmic-shear data vectors of the v2.0.0 release and what vets them.
+  ξ± is measured on a reporting grid and on a fine integration grid; COSEBIs
+  and pure-E/B correlation functions are integrals of the fine-grid ξ±, and
+  pseudo-Cℓ are measured from the catalogue. Covariances are analytic
+  (OneCovariance for ξ±, NaMaster for pseudo-Cℓ). Every E-mode statistic is
+  concealed by the blind as it is saved; B-modes are not shifted and are the
+  null tests.
+tags: [cosmic-shear, data-vector, b-modes, validation]
+
+analyses:
+  sp:
+    path: ../../../../..
+  paper:
+    path: ../..
+  catalogue:
+    path: ../catalogue
+  redshifts:
+    path: ../redshifts
+  footprint:
+    path: ../footprint
+  psf_systematics:
+    path: ../psf_systematics
+
+outputs:
+  xi_tomo:
+    label: ξ± per bin pair, reporting grid (SACC part)
+    type: data
+    format: sacc
+    description: >-
+      ξ+ and ξ− of the ten bin pairs of the calibrated sample on the reporting grid, each bin with its own response, concealed as they are saved.
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
+    decisions: [reporting_grid, sp.blinding]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_xi_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
+        {output}
+      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+
+  xi_integration_tomo:
+    label: ξ± per bin pair, integration grid (SACC part)
+    type: data
+    format: sacc
+    description: >-
+      ξ± on the fine grid the COSEBIs and pure-E/B integrals are taken over, concealed as they are saved.
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
+    decisions: [integration_grid, sp.blinding]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_xi_minsep=0.08_maxsep=300.0_nbins=1000_npatch=1_tomo.sacc'
+        {output}
+      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+
+  pseudo_cl_tomo:
+    label: Pseudo-Cℓ per bin pair (SACC part)
+    type: data
+    format: sacc
+    description: >-
+      Cℓ_EE, Cℓ_BB and Cℓ_EB of the ten bin pairs. Cℓ_EE is concealed as it is saved; Cℓ_BB and Cℓ_EB take no shift.
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
+    decisions: [harmonic_estimator, harmonic_binning, sp.blinding]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/pseudo_cl_SP_v2.0.0_powspace_nbins=32_tomo.sacc'
+        {output}
+      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+
+  data_vector_tomo:
+    label: Blinded tomographic data vector SP_v2.0.0_tomo.sacc
+    type: data
+    format: sacc
+    description: >-
+      The assembled analysis file of the tomographic sample: ξ±, COSEBIs, pure-E/B and pseudo-Cℓ of every bin pair with the n(z), the ρ/τ block, the OneCovariance ξ± covariance and the NaMaster pseudo-Cℓ covariance. Assembly refuses a part whose blind is not the catalogue's.
+    inputs: [xi_tomo, xi_integration_tomo, pseudo_cl_tomo, psf_systematics.rho_tau_part, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_tomo.sacc'
+        {output}
+      resources: { cpus: 48, memory: 200GB, time_limit: 12h }
+
+  data_vector:
+    label: Blinded data vector of the full sample SP_v2.0.0.sacc
+    type: data
+    format: sacc
+    description: >-
+      The same file for the calibrated sample as one bin, with the sum of the four bins' n(z) as its redshift distribution. The figures below are drawn from its parts.
+    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, paper.blind]
+    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0.sacc'
+        {output}
+      resources: { cpus: 48, memory: 200GB, time_limit: 12h }
+
+  xi_figure:
+    label: ξ± of the full sample
+    type: figure
+    format: png
+    description: >-
+      ξ+ and ξ− on the reporting grid with their jackknife errors.
+    inputs: [data_vector]
+    decisions: [reporting_grid]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/xi_pm_tomography_False.png'
+        {output}
+
+  xi_theta_figure:
+    label: θ ξ± of the full sample
+    type: figure
+    format: png
+    description: >-
+      θξ+ and θξ− on the reporting grid.
+    inputs: [data_vector]
+    decisions: [reporting_grid]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/xi_pm_theta_tomography_False.png'
+        {output}
+
+  xi_sys_ratio_figure:
+    label: ξ_sys over ξ+
+    type: figure
+    format: png
+    description: >-
+      The additive PSF systematic ξ_sys from the ρ/τ fit as a fraction of ξ+.
+    inputs: [data_vector, catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/ratio_xi_sys_xi.png'
+        {output}
+
+  xi_covariance_figure:
+    label: ξ± correlation matrix, reporting grid
+    type: figure
+    format: pdf
+    description: >-
+      Correlation matrix of the OneCovariance ξ± covariance (Gaussian and non-Gaussian terms) on the reporting grid.
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
+    decisions: [reporting_grid, xi_covariance, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_inference/data/covariance/covariance_SP_v2.0.0_ng_minsep=1.0_maxsep=250.0_nbins=20_masked/covariance_SP_v2.0.0_ng_minsep=1.0_maxsep=250.0_nbins=20_masked_corr_plot.pdf'
+        {output}
+
+  xi_covariance_integration_figure:
+    label: ξ± correlation matrix, integration grid
+    type: figure
+    format: pdf
+    description: >-
+      Correlation matrix of the Gaussian OneCovariance ξ± covariance on the integration grid, which the B-mode statistics propagate.
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
+    decisions: [integration_grid, xi_covariance, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_inference/data/covariance/covariance_SP_v2.0.0_g_minsep=0.08_maxsep=300.0_nbins=1000_masked/covariance_SP_v2.0.0_g_minsep=0.08_maxsep=300.0_nbins=1000_masked_corr_plot.pdf'
+        {output}
+
+  cosebis_figure:
+    label: COSEBIs E and B modes
+    type: figure
+    format: png
+    description: >-
+      E_n and B_n of the first 20 modes at the fiducial scale cut, with the B-mode PTE.
+    inputs: [data_vector]
+    decisions: [integration_grid, cosebis_modes, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_cosebis_minsep=0.08_maxsep=300.0_nbins=1000_varmethod=analytic_nmodes=20_scalecut=12-83_cosebis.png'
+        {output}
+
+  cosebis_covariance_figure:
+    label: COSEBIs covariance
+    type: figure
+    format: png
+    description: >-
+      Correlation matrix of the COSEBIs, propagated from the integration-grid ξ± covariance.
+    inputs: [data_vector]
+    decisions: [integration_grid, cosebis_modes, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_cosebis_minsep=0.08_maxsep=300.0_nbins=1000_varmethod=analytic_nmodes=20_scalecut=12-83_covariance.png'
+        {output}
+
+  cosebis_scale_cut_ptes:
+    label: COSEBIs B-mode PTE against scale cut
+    type: figure
+    format: png
+    description: >-
+      B-mode PTE of the COSEBIs for each scale cut scanned.
+    inputs: [data_vector]
+    decisions: [integration_grid, cosebis_modes, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_cosebis_minsep=0.08_maxsep=300.0_nbins=1000_varmethod=analytic_nmodes=20_scalecut=12-83_scalecut_ptes.png'
+        {output}
+
+  pure_eb_figure:
+    label: Pure E/B correlation functions
+    type: figure
+    format: png
+    description: >-
+      ξ±^E, ξ±^B and the ambiguous mode on the reporting grid.
+    inputs: [data_vector]
+    decisions: [reporting_grid, integration_grid, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_eb_minsep=1.0_maxsep=250.0_nbins=20_minsepint=0.08_maxsepint=300.0_nbinsint=1000_npatch=100_varmethod=analytic_xis.png'
+        {output}
+
+  pure_eb_ptes:
+    label: Pure-B PTEs against scale cut
+    type: figure
+    format: png
+    description: >-
+      PTE of ξ±^B = 0 over the grid of lower and upper scale cuts.
+    inputs: [data_vector]
+    decisions: [reporting_grid, integration_grid, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_eb_minsep=1.0_maxsep=250.0_nbins=20_minsepint=0.08_maxsepint=300.0_nbinsint=1000_npatch=100_varmethod=analytic_ptes.png'
+        {output}
+
+  pure_eb_covariance_figure:
+    label: Pure E/B covariance
+    type: figure
+    format: png
+    description: >-
+      Correlation matrix of the pure-mode correlation functions.
+    inputs: [data_vector]
+    decisions: [reporting_grid, integration_grid, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_eb_minsep=1.0_maxsep=250.0_nbins=20_minsepint=0.08_maxsepint=300.0_nbinsint=1000_npatch=100_varmethod=analytic_covariance.png'
+        {output}
+
+  pure_eb_grid_check:
+    label: Integration against reporting grid
+    type: figure
+    format: png
+    description: >-
+      ξ± measured on the integration grid, rebinned, against ξ± on the reporting grid.
+    inputs: [data_vector]
+    decisions: [reporting_grid, integration_grid]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/SP_v2.0.0_eb_minsep=1.0_maxsep=250.0_nbins=20_minsepint=0.08_maxsepint=300.0_nbinsint=1000_npatch=100_varmethod=analytic_integration_vs_reporting.png'
+        {output}
+
+  cl_ee_figure:
+    label: Cℓ_EE
+    type: figure
+    format: png
+    description: >-
+      Pseudo-Cℓ E-mode band powers.
+    inputs: [data_vector]
+    decisions: [harmonic_estimator, harmonic_binning]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/cell_ee.png'
+        {output}
+
+  cl_bb_figure:
+    label: Cℓ_BB
+    type: figure
+    format: png
+    description: >-
+      Pseudo-Cℓ B-mode band powers with their Gaussian-covariance errors.
+    inputs: [data_vector]
+    decisions: [harmonic_estimator, harmonic_binning]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/cell_bb.png'
+        {output}
+
+  cl_eb_figure:
+    label: Cℓ_EB
+    type: figure
+    format: png
+    description: >-
+      Pseudo-Cℓ EB band powers with their Gaussian-covariance errors.
+    inputs: [data_vector]
+    decisions: [harmonic_estimator, harmonic_binning]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/cell_eb.png'
+        {output}
+
+  bmode_summary:
+    label: B-mode null-test summary
+    type: data
+    format: json
+    description: >-
+      χ² and PTE of every B-mode null test: COSEBIs B_n, pure ξ±^B, Cℓ_BB and Cℓ_EB.
+    inputs: [data_vector]
+    decisions: [reporting_grid, integration_grid, cosebis_modes, harmonic_binning, xi_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/bmode_summary.json'
+        {output}
+
+  additive_bias:
+    label: Additive bias of the sample
+    type: data
+    format: json
+    description: >-
+      The additive bias c subtracted at calibration, read from the calibrated catalogue's header record, for the sample and for each bin, with shape-noise and delete-one-tile errors.
+    inputs: [catalogue.calibrated_catalogue]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/additive_bias.json'
+        {output}
+
+  weights_figure:
+    label: Galaxy weight distribution
+    type: figure
+    format: png
+    description: >-
+      Histogram of the shear weights.
+    inputs: [catalogue.calibrated_catalogue]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/weight_hist.png'
+        {output}
+
+  footprint_figure:
+    label: Footprint, full sky
+    type: figure
+    format: png
+    description: >-
+      Galaxy density map of the calibrated sample.
+    inputs: [catalogue.calibrated_catalogue]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/footprint_SP_v2.0.0_fullsky.png'
+        {output}
+
+  rho_figure:
+    label: ρ statistics
+    type: figure
+    format: png
+    description: >-
+      ρ_0…ρ_5 of the PSF-model residuals on the reporting grid.
+    inputs: [catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/rho_tau_stats/rho_stats.png'
+        {output}
+
+  tau_figure:
+    label: τ statistics
+    type: figure
+    format: png
+    description: >-
+      τ_0, τ_2 and τ_5 of the full sample on the reporting grid.
+    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid, psf_systematics.tau_covariance]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/rho_tau_stats/tau_stats.png'
+        {output}
+
+  leakage_contours:
+    label: α, β, η posterior of the full sample
+    type: figure
+    format: png
+    description: >-
+      Contours of the PSF-leakage parameters from the τ fit.
+    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/rho_tau_stats/contours_tau_stat.png'
+        {output}
+
+  xi_sys_figure:
+    label: ξ_sys of the full sample
+    type: figure
+    format: png
+    description: >-
+      The additive PSF systematic ξ_sys±, mean and scatter over the fit's samples.
+    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/rho_tau_stats/xi_psf_sys_tomography_False_mean_and_std.png'
+        {output}
+
+  objectwise_leakage_figure:
+    label: Object-wise leakage coefficients
+    type: figure
+    format: png
+    description: >-
+      Regression of galaxy ellipticity on PSF ellipticity, per component.
+    inputs: [catalogue.calibrated_catalogue]
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh
+        'cosmo_val/leakage_coefficients.png'
+        {output}
+
+decisions:
+  reporting_grid:
+    label: Reporting grid of ξ±
+    rationale: >-
+      The angular bins ξ±, ρ and τ are reported on, and the jackknife patches
+      their empirical errors come from (cosmo_val/config/v2.0.0.yaml,
+      cosmo_val.theta_min, theta_max, nbins, npatch).
+    options:
+      log_20_bins_1_250:
+        label: 20 logarithmic bins, 1–250 arcmin, 100 patches
+
+  integration_grid:
+    label: Integration grid of ξ±
+    rationale: >-
+      COSEBIs and pure-E/B statistics are integrals of ξ± over θ, taken on a
+      grid much finer and wider than the reporting grid
+      (cosmo_val.integration).
+    options:
+      log_1000_bins_0p08_300:
+        label: 1000 logarithmic bins, 0.08–300 arcmin
+
+  xi_covariance:
+    label: Covariance of ξ±
+    rationale: >-
+      The covariance of the data vector's ξ± block, which the B-mode
+      statistics propagate through their linear operators
+      (workflow/rules/covariance.smk). The errors drawn on the ξ± figures
+      are the reporting part's jackknife.
+    options:
+      onecovariance_masked:
+        label: OneCovariance, analytic, with the footprint's mask
+        description: >-
+          Gaussian, non-Gaussian and super-sample terms on the reporting
+          grid; the Gaussian term alone on the integration grid.
+      jackknife:
+        label: Jackknife over the patches
+        description: >-
+          The estimate the reporting-grid ξ± part is born with, over its
+          100 patches (the integration-grid part, one patch, is born with a
+          shot-noise diagonal); assembly replaces it with the analytic
+          covariance.
+
+  cosebis_modes:
+    label: COSEBIs modes and fiducial scale cut
+    rationale: >-
+      The number of COSEBIs modes and the angular range of the fiducial
+      B-mode test; the other ranges of cosmo_val.cosebis.scale_cuts are
+      scanned for the PTE figure.
+    options:
+      modes_20_cut_12_83:
+        label: 20 modes, 12–83 arcmin
+
+  harmonic_estimator:
+    label: Pseudo-Cℓ estimator
+    rationale: >-
+      How the pseudo-Cℓ are measured. workflow/scripts/generate_pseudo_cl.py
+      fixes the catalogue-based estimator and workflow/rules/twopoint.smk
+      fixes nside 1024, which sets ℓmax = 2048.
+    options:
+      catalogue:
+        label: Catalogue-based
+        description: >-
+          Spectra from the galaxy positions, shears and weights directly
+          (NaMaster's catalogue fields), with no pixel window and no mask
+          map.
+      map:
+        label: Map-based
+        description: Spectra of pixelised shear maps.
+
+  harmonic_binning:
+    label: Multipole binning
+    rationale: >-
+      The band powers of the pseudo-Cℓ (harmonic.fiducial in
+      cosmo_val/config/v2.0.0.yaml; the exponent 0.5 is fixed in
+      workflow/rules/twopoint.smk).
+    options:
+      powspace_32:
+        label: 32 bins, uniform in ℓ^0.5
+      linear:
+        label: Linear in ℓ
+      logspace:
+        label: Logarithmic in ℓ
