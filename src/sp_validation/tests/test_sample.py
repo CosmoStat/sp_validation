@@ -93,12 +93,14 @@ def shapes(seed=3):
 
 def in_memory(data):
     """The definition: the selection and ``response.calibrate_catalogue`` on all
-    rows."""
+    rows, with ``overlap`` from ``PRIMARY`` where ``data`` carries it."""
+    overlap = (
+        data["PRIMARY"]
+        if "PRIMARY" in data.dtype.names
+        else classification_galaxy_overlap_ra_dec(data)
+    )
     comprehensive = append_fields(
-        data,
-        ["overlap", "mag"],
-        [classification_galaxy_overlap_ra_dec(data), data["MAG_AUTO"]],
-        usemask=False,
+        data, ["overlap", "mag"], [overlap, data["MAG_AUTO"]], usemask=False
     )
     keep = masks.catalogue_selection(SELECTION, comprehensive)
     cal = response.calibrate_catalogue(data, SELECTION["metacal"], preselection=keep)
@@ -154,6 +156,53 @@ def test_overlap_neighbours_come_from_the_tile_set():
     # Alone, the tile has no neighbour and keeps the objects it shares.
     assert alone.sum() > whole[one].sum()
     npt.assert_array_equal(listed, whole[one])
+
+
+def with_primary(data, seed=5):
+    """``data`` with a ``PRIMARY`` flag that disagrees with the RA/Dec overlap cut
+    on about a fifth of the rows."""
+    cut = classification_galaxy_overlap_ra_dec(data)
+    flip = np.random.default_rng(seed).uniform(size=len(data)) < 0.2
+    return append_fields(data, "PRIMARY", cut ^ flip, usemask=False)
+
+
+def test_primary_column_is_the_overlap_cut(monkeypatch):
+    data = with_primary(shapes())
+    # PRIMARY wraps across RA 0°/360°: rows either side of the dateline keep
+    # their flag, where the RA/Dec cut has no neighbour to compare against.
+    data["XWIN_WORLD"][:4] = [359.9, 359.99, 0.01, 0.1]
+    data["PRIMARY"][:4] = [True, False, True, False]
+    assert "PRIMARY" in pipeline.source_columns(SELECTION, data.dtype.names)
+    assert "PRIMARY" not in pipeline.source_columns(SELECTION, shapes().dtype.names)
+
+    def computed(*args, **kwargs):
+        raise AssertionError("the RA/Dec overlap cut ran on a PRIMARY catalogue")
+
+    monkeypatch.setattr(pipeline, "classification_galaxy_overlap_ra_dec", computed)
+    overlap = pipeline.with_derived(data, TILES)["overlap"]
+    assert overlap.dtype == bool
+    npt.assert_array_equal(overlap, data["PRIMARY"])
+
+
+def test_catalogue_without_primary_cuts_overlap_on_ra_dec():
+    data = shapes()
+    npt.assert_array_equal(
+        pipeline.with_derived(data, TILES)["overlap"],
+        classification_galaxy_overlap_ra_dec(data, tiles=TILES),
+    )
+
+
+def test_run_reads_primary_from_the_catalogue(tmp_path):
+    data = with_primary(shapes())
+    result = build(tmp_path, data)
+    target = tmp_path / "release" / "catalogs" / "calibrated"
+    with io.Catalogue(target) as catalogue:
+        out = catalogue.read()
+    _, expected = in_memory(data)
+    _, cut = in_memory(shapes())
+    assert len(expected["id"]) != len(cut["id"])  # PRIMARY changes the sample
+    npt.assert_array_equal(np.sort(out[OBJECT_ID]), expected["id"])
+    assert result["result"]["selected_rows"] == len(expected["id"])
 
 
 @pytest.fixture(scope="module")
