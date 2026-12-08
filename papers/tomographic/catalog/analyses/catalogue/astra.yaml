@@ -50,7 +50,7 @@ outputs:
   collection:
     label: The v2 HATS collection
     type: data
-    format: hats
+    format: json
     description: >-
       The shapes with the DR6 object ID (OBJECT_ID = 10⁶ × tile + NUMBER) as
       the primary catalogue, an OBJECT_ID index, and two extensions joined on
@@ -59,33 +59,36 @@ outputs:
       (sparse, 4,733,015 rows). The redshifts section takes the sources'
       photometry and the calibrators' spectra from it, so sources and
       calibrators share one photometry. config/assembly/v2.yaml names the
-      inputs and where the collection goes.
+      inputs and where the collection is built; the result is the manifest
+      of what was built there.
     inputs: [shapes, paper.photopipe_dr6, paper.photopipe_specz]
     recipe:
       command: >-
         python ../../../../../scripts/assembly/build_collection.py
-        ../../../../../config/assembly/v2.yaml --workers 60
+        ../../../../../config/assembly/v2.yaml --workers 60 &&
+        python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-collection'
+        --version run1-snap3 --out {output}
       resources: { cpus: 60, memory: 320GB, time_limit: 1h }
 
   comprehensive_catalogue:
     label: Comprehensive catalogue
     type: data
-    format: hats
+    format: json
     description: >-
       Every run-1 object (772,677,301) with every ShapePipe column
       (uncalibrated ngmix and metacal output, flags, mask bits) and every
       PhotoPipe DR6 column, joined on (TILE_ID, NUMBER) = (tile, SeqNr);
       PHOTOPIPE_STATUS is 0 for a joined row, 1 when the tile has no row with
       that ID, 2 when the tile has no PhotoPipe file. HATS at HEALPix order 5:
-      the release's catalogs/comprehensive/.
+      the release's catalogs/comprehensive/. It was joined with code outside
+      this repository (analyses/release-v2.0.0 on Fir), so it is fetched: the
+      result is the manifest of what arrived.
     inputs: [shapes, paper.photopipe_dr6]
     recipe:
       command: >-
-        python ../../../../../scripts/assembly/join_photopipe.py
-        '${{unions_data}}/photopipe-dr6-extract'
-        --shapes '${{unions_data}}/v2.x/run1-snap3-hats/catalogue'
-        --output {output} --workers 24
-      resources: { cpus: 32, memory: 500GB, time_limit: 8h }
+        python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/comprehensive'
+        --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
+      resources: { cpus: 1, memory: 4GB, time_limit: 8h }
 
   calibrated_catalogue:
     label: Calibrated shear sample

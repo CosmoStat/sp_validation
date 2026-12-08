@@ -17,7 +17,7 @@ Working rules for `papers/tomographic/3x2pt/`, the UNIONS tomographic 3×2pt ana
 ## ASTRA spec
 
 - `astra.yaml` here is the 3×2pt paper's analysis, declared by the repository's top-level `astra.yaml` as `cosmology_3x2pt`. Everything the paper turns into a plot or a number is an output of it, in sections ordered like the paper (data vector, mocks, covariance, validation, chains, figures).
-- It reads the release from the catalogue paper's analysis by address (`catalog.redshifts.nz_tomo`, `catalog.data_vectors.data_vector_tomo`). Universes are in the top-level file.
+- It has no outputs yet; they arrive with CosmoStat/sp_validation#502 and read the release from the catalogue paper's analysis by address (`catalog.redshifts.nz_tomo`, `catalog.data_vectors.data_vector_tomo`). Universes are in the top-level file.
 - Validate from the repository root (`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`).
 
 ## Conventions

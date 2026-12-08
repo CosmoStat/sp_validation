@@ -78,13 +78,15 @@ outputs:
       Rows, area, and n_eff, σ_e, Σw and Σw² of the whole sample and of each
       bin over the full footprint. Each sample's σ_e is that of its own
       calibrated shear as cosmo_val measures it (a bin's R_k⁻¹ R_all e minus
-      its weighted mean).
+      its weighted mean). The release's catalogs/survey.json, computed for
+      the release with code outside this repository (analyses/release-v2.0.0
+      on Fir) and copied from the release tree.
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        mkdir -p stats && python ../../../../../workflow/scripts/survey_stats.py
-        {inputs.redshifts.tomographic_sample} stats && mv stats/survey.json {output}
-      resources: { cpus: 32, memory: 128GB, time_limit: 1h }
+        cp "$(python -c 'from sp_validation import data_roots as r;
+        print(r.local(r.expand("${{unions_v2}}/v2.0.0/catalogs/survey.json")))')"
+        {output}
 
   survey_tomo:
     label: Survey statistics on the tomographic footprint
@@ -93,13 +95,14 @@ outputs:
     description: >-
       The tomographic footprint's area and tile count, and each bin's n_eff,
       σ_e, Σw and Σw² over it, with the ratio of analytic to measured
-      shape-noise variance at nside 256 on both footprints.
+      shape-noise variance at nside 256 on both footprints. The release's
+      catalogs/survey_tomo.json, copied from the release tree like survey.
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        mkdir -p stats && python ../../../../../workflow/scripts/survey_stats.py
-        {inputs.redshifts.tomographic_sample} stats && mv stats/survey_tomo.json {output}
-      resources: { cpus: 32, memory: 128GB, time_limit: 1h }
+        cp "$(python -c 'from sp_validation import data_roots as r;
+        print(r.local(r.expand("${{unions_v2}}/v2.0.0/catalogs/survey_tomo.json")))')"
+        {output}
 
 decisions:
   footprint_definition:

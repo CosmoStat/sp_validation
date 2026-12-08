@@ -111,9 +111,9 @@ outputs:
     description: >-
       The blind every cosmological statistic is shifted by as it is
       measured, t(hidden) − t(fiducial) (sp_validation.blinding). Nobody
-      opens it: the manifest holds its path and hash, and downstream recipes
-      that measure signal pass the path to sp_validation, which conceals
-      what it writes.
+      opens it: the manifest holds its path and hash. The workflow takes the
+      blind's name from the catalogue's entry in cosmo_val/cat_config.yaml,
+      and sp_validation conceals what it writes.
     decisions: [sp.blinding]
     recipe:
       command: >-

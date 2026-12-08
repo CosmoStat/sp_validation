@@ -21,7 +21,8 @@ What does *not* belong here:
   universes are in the top-level `astra.yaml`.
 - **Exploratory or one-off work** lives in `scratch/<you>/`.
 
-The `non_tomographic/` papers predate this layout and hold figure scripts only.
+The `non_tomographic/` papers predate this layout: they hold figure scripts
+and, for `bmodes/`, a Snakemake workflow of its own.
 
 ## Layout
 

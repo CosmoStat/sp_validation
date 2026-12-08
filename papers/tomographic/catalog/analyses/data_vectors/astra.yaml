@@ -44,7 +44,7 @@ outputs:
     format: sacc
     description: >-
       ξ+ and ξ− of the ten bin pairs of the calibrated sample on the reporting grid, each bin with its own response, concealed as they are saved.
-    inputs: [redshifts.tomographic_sample, paper.blind]
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
     decisions: [reporting_grid, sp.blinding]
     recipe:
       command: >-
@@ -59,7 +59,7 @@ outputs:
     format: sacc
     description: >-
       ξ± on the fine grid the COSEBIs and pure-E/B integrals are taken over, concealed as they are saved.
-    inputs: [redshifts.tomographic_sample, paper.blind]
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
     decisions: [integration_grid, sp.blinding]
     recipe:
       command: >-
@@ -74,7 +74,7 @@ outputs:
     format: sacc
     description: >-
       Cℓ_EE, Cℓ_BB and Cℓ_EB of the ten bin pairs. Cℓ_EE is concealed as it is saved; Cℓ_BB and Cℓ_EB take no shift.
-    inputs: [redshifts.tomographic_sample, footprint.footprint_tomo, paper.blind]
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
     decisions: [harmonic_estimator, harmonic_binning, sp.blinding]
     recipe:
       command: >-
@@ -89,8 +89,8 @@ outputs:
     format: sacc
     description: >-
       The assembled analysis file of the tomographic sample: ξ±, COSEBIs, pure-E/B and pseudo-Cℓ of every bin pair with the n(z), the ρ/τ block, the OneCovariance ξ± covariance and the NaMaster pseudo-Cℓ covariance. Assembly refuses a part whose blind is not the catalogue's.
-    inputs: [xi_tomo, xi_integration_tomo, pseudo_cl_tomo, psf_systematics.rho_tau_part, redshifts.nz_tomo, footprint.survey_tomo]
-    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, sp.blinding, sp.fiducial_cosmology]
+    inputs: [xi_tomo, xi_integration_tomo, pseudo_cl_tomo, psf_systematics.rho_tau_part, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -103,9 +103,9 @@ outputs:
     type: data
     format: sacc
     description: >-
-      The same file for the calibrated sample as one bin. The figures below are drawn from its parts.
-    inputs: [catalogue.calibrated_catalogue, redshifts.nz_nontomo, footprint.footprint, footprint.survey, paper.blind]
-    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, sp.blinding, sp.fiducial_cosmology]
+      The same file for the calibrated sample as one bin, with the sum of the four bins' n(z) as its redshift distribution. The figures below are drawn from its parts.
+    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, paper.blind]
+    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -147,8 +147,8 @@ outputs:
     format: png
     description: >-
       The additive PSF systematic ξ_sys from the ρ/τ fit as a fraction of ξ+.
-    inputs: [data_vector, psf_systematics.rho_tau_part]
-    decisions: [reporting_grid]
+    inputs: [data_vector, catalogue.star_catalogue, catalogue.psf_catalogue]
+    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -161,7 +161,7 @@ outputs:
     format: pdf
     description: >-
       Correlation matrix of the OneCovariance ξ± covariance (Gaussian and non-Gaussian terms) on the reporting grid.
-    inputs: [redshifts.nz_nontomo, footprint.footprint, footprint.survey]
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
     decisions: [reporting_grid, xi_covariance, sp.fiducial_cosmology]
     recipe:
       command: >-
@@ -175,7 +175,7 @@ outputs:
     format: pdf
     description: >-
       Correlation matrix of the Gaussian OneCovariance ξ± covariance on the integration grid, which the B-mode statistics propagate.
-    inputs: [redshifts.nz_nontomo, footprint.footprint, footprint.survey]
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
     decisions: [integration_grid, xi_covariance, sp.fiducial_cosmology]
     recipe:
       command: >-
@@ -300,7 +300,7 @@ outputs:
     type: figure
     format: png
     description: >-
-      Pseudo-Cℓ B-mode band powers with their PTE.
+      Pseudo-Cℓ B-mode band powers with their Gaussian-covariance errors.
     inputs: [data_vector]
     decisions: [harmonic_estimator, harmonic_binning]
     recipe:
@@ -314,7 +314,7 @@ outputs:
     type: figure
     format: png
     description: >-
-      Pseudo-Cℓ EB band powers with their PTE.
+      Pseudo-Cℓ EB band powers with their Gaussian-covariance errors.
     inputs: [data_vector]
     decisions: [harmonic_estimator, harmonic_binning]
     recipe:
@@ -342,7 +342,7 @@ outputs:
     type: data
     format: json
     description: >-
-      Weighted mean ellipticity ⟨e1⟩, ⟨e2⟩ of the calibrated sample with jackknife errors.
+      The additive bias c subtracted at calibration, read from the calibrated catalogue's header record, for the sample and for each bin, with shape-noise and delete-one-tile errors.
     inputs: [catalogue.calibrated_catalogue]
     recipe:
       command: >-
@@ -471,18 +471,21 @@ decisions:
     rationale: >-
       The covariance of the data vector's ξ± block, which the B-mode
       statistics propagate through their linear operators
-      (workflow/rules/covariance.smk, var_method for the plotted errors).
+      (workflow/rules/covariance.smk). The errors drawn on the ξ± figures
+      are the reporting part's jackknife.
     options:
       onecovariance_masked:
         label: OneCovariance, analytic, with the footprint's mask
         description: >-
-          Gaussian and non-Gaussian terms on the reporting grid; the Gaussian
-          term alone on the integration grid.
+          Gaussian, non-Gaussian and super-sample terms on the reporting
+          grid; the Gaussian term alone on the integration grid.
       jackknife:
         label: Jackknife over the patches
         description: >-
-          The estimate each ξ± part is born with; assembly replaces it with
-          the analytic covariance.
+          The estimate the reporting-grid ξ± part is born with, over its
+          100 patches (the integration-grid part, one patch, is born with a
+          shot-noise diagonal); assembly replaces it with the analytic
+          covariance.
 
   cosebis_modes:
     label: COSEBIs modes and fiducial scale cut
@@ -497,21 +500,26 @@ decisions:
   harmonic_estimator:
     label: Pseudo-Cℓ estimator
     rationale: >-
-      How the pseudo-Cℓ are measured (cosmo_val.cell_method,
-      noise_bias_method, nside).
+      How the pseudo-Cℓ are measured. workflow/scripts/generate_pseudo_cl.py
+      fixes the catalogue-based estimator and workflow/rules/twopoint.smk
+      fixes nside 1024, which sets ℓmax = 2048.
     options:
       catalogue:
-        label: Catalogue-based, analytic noise bias
+        label: Catalogue-based
         description: >-
-          Spectra from the galaxy positions and shears directly, with no
-          pixel window, on an NSIDE 1024 mask.
+          Spectra from the galaxy positions, shears and weights directly
+          (NaMaster's catalogue fields), with no pixel window and no mask
+          map.
       map:
         label: Map-based
         description: Spectra of pixelised shear maps.
 
   harmonic_binning:
     label: Multipole binning
-    rationale: The band powers of the pseudo-Cℓ (cosmo_val.binning, power, n_ell_bins).
+    rationale: >-
+      The band powers of the pseudo-Cℓ (harmonic.fiducial in
+      cosmo_val/config/v2.0.0.yaml; the exponent 0.5 is fixed in
+      workflow/rules/twopoint.smk).
     options:
       powspace_32:
         label: 32 bins, uniform in ℓ^0.5
