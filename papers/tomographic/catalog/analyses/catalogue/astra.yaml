@@ -1,7 +1,7 @@
 # The catalogue section: from ShapePipe's run-1 snapshot to the calibrated
 # shear sample, and the PSF and star catalogues beside it.
 #
-# Recipes run in this folder. A product given to the analysis (a sp.* fetch,
+# Recipes run in this folder. A product given to the analysis (a paper.* fetch,
 # or a HATS conversion made outside this repository) is read through its
 # manifest, and commands name it by its data-root path, which the scripts
 # resolve through sp_validation.data_roots.
@@ -25,7 +25,7 @@ description: >-
   the redshifts section.
 
 analyses:
-  sp:
+  paper:
     path: ../..
 
 outputs:
@@ -40,7 +40,7 @@ outputs:
       repository, and its BUILD.json names the snapshot manifest's SHA-256
       it was made from, so it is fetched: the result is the manifest of what
       arrived.
-    inputs: [sp.shapepipe_run1]
+    inputs: [paper.shapepipe_run1]
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-hats'
@@ -60,7 +60,7 @@ outputs:
       photometry and the calibrators' spectra from it, so sources and
       calibrators share one photometry. config/assembly/v2.yaml names the
       inputs and where the collection goes.
-    inputs: [shapes, sp.photopipe_dr6, sp.photopipe_specz]
+    inputs: [shapes, paper.photopipe_dr6, paper.photopipe_specz]
     recipe:
       command: >-
         python ../../../../../scripts/assembly/build_collection.py
@@ -78,7 +78,7 @@ outputs:
       PHOTOPIPE_STATUS is 0 for a joined row, 1 when the tile has no row with
       that ID, 2 when the tile has no PhotoPipe file. HATS at HEALPix order 5:
       the release's catalogs/comprehensive/.
-    inputs: [shapes, sp.photopipe_dr6]
+    inputs: [shapes, paper.photopipe_dr6]
     recipe:
       command: >-
         python ../../../../../scripts/assembly/join_photopipe.py
@@ -105,7 +105,7 @@ outputs:
       masks/footprint-nside4096-ring.fits. The recipe
       config/calibration/sample/v2.yaml names the snapshot, the collection
       and the selection config.
-    inputs: [sp.shapepipe_run1, collection]
+    inputs: [paper.shapepipe_run1, collection]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts,
        catalogue_match_tile_selection, sample_wide_calibration,
@@ -164,7 +164,7 @@ outputs:
       catalogs/psf/. It is extracted from the shape catalogue and converted
       to HATS outside this repository, so it is fetched and checked against
       the release's MD5SUMS.
-    inputs: [sp.shapepipe_run1]
+    inputs: [paper.shapepipe_run1]
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/psf'
@@ -181,7 +181,7 @@ outputs:
       HATS catalogue at order 5: the release's catalogs/stars/. Converted
       outside this repository, so it is fetched and checked against the
       release's MD5SUMS.
-    inputs: [sp.shapepipe_run1]
+    inputs: [paper.shapepipe_run1]
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/stars'
@@ -214,21 +214,32 @@ decisions:
           one.
 
   overlap_cut:
-    label: Tile-overlap cut on the snapshot's tile set
+    label: Tile-overlap cut
     rationale: >-
       Neighbouring tiles share a strip of sky, so an object there is detected
-      and measured in both, and ShapePipe keeps both rows. Each object is kept
-      only on its own tile's side of the RA midpoint to each neighbour and
-      inside its tile's Dec range. A tile's neighbours are looked up among
-      every tile of the snapshot, so the cut does not depend on how the
-      catalogue is chunked, and a sample cannot be grown by appending tiles:
-      297 tiles lost 39,781 galaxies when run 1 grew from 20,515 to 22,901
-      tiles, each to a new neighbour.
+      and measured in both, and ShapePipe keeps both rows. Where the catalogue
+      carries ShapePipe's boolean PRIMARY column, fixed by each tile's sky
+      cell (CosmoStat/shapepipe#1015), the sample build keeps the rows it
+      flags. Run 1 has no such column: each object is kept only on its own
+      tile's side of the RA midpoint to each neighbour and inside its tile's
+      Dec range. A tile's neighbours are looked up among every tile of the
+      snapshot, so the cut does not depend on how the catalogue is chunked,
+      and a sample cannot be grown by appending tiles: 297 tiles lost 39,781
+      galaxies when run 1 grew from 20,515 to 22,901 tiles, each to a new
+      neighbour.
       Values: none.
     options:
       snapshot_tiles:
         label: Neighbours among the snapshot's tiles
-        description: The same cut however the catalogue is chunked.
+        description: >-
+          The same cut however the catalogue is chunked. What the build does
+          on a catalogue without a PRIMARY column.
+      primary_column:
+        label: ShapePipe's PRIMARY column
+        description: >-
+          The overlap is resolved once, in ShapePipe, by a rule that depends
+          only on the tile's sky cell. What the build does on a catalogue
+          that has the column.
       tiles_in_hand:
         label: Neighbours among the tiles being processed
         description: >-

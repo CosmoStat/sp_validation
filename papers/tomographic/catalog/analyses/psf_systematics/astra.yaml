@@ -21,7 +21,7 @@ tags: [psf, systematics, rho-tau, leakage]
 
 analyses:
   sp:
-    path: ../..
+    path: ../../../../..
   catalogue:
     path: ../catalogue
   redshifts:
@@ -45,10 +45,9 @@ outputs:
     decisions: [tau_covariance, catalogue.leakage_correction]
     recipe:
       command: >-
-        python ../../../../../workflow/scripts/run_rho_tau.py --ver SP_v2.0.0
-        --cat-config ../../../../../cosmo_val/cat_config.yaml
-        --min-sep 1.0 --max-sep 250.0 --nbins 20 --npatch 100 --tomo
-        --cov-estimate-method {decisions.tau_covariance} --out {output}
+        bash ../../cosmo_val.sh
+        'cosmo_val/rho_tau_stats/rho_tau_SP_v2.0.0_tomo_bin_all_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
+        {output}
       resources: { cpus: 48, memory: 64GB, time_limit: 6h }
 
   leakage_fit:
@@ -85,14 +84,12 @@ outputs:
       - rho_tau_part
     recipe:
       command: >-
-        python ../../../../../workflow/scripts/cv_objectwise_leakage.py --ver SP_v2.0.0
-        --cat-config ../../../../../cosmo_val/cat_config.yaml
-        --rho-tau {inputs.rho_tau_part} --out {output}
+        bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
       resources: { cpus: 12, memory: 30GB, time_limit: 3h }
 
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
   # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's
-  # outputs by pin to its baseline_run1 universe (declared on sp as shapepipe).
+  # outputs by pin to its baseline_run1 universe (declared at the top of the repository as shapepipe).
   psf_residuals:
     label: PSF model residuals on reserve stars
     type: figure

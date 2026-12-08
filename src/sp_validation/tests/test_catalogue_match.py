@@ -155,7 +155,8 @@ def record_pins(root):
     analysis_root = project_root / project["analyses"][analysis_id]["path"]
     spec = yaml.safe_load((analysis_root / "astra.yaml").read_text())
     decision = spec["decisions"][decision_id]
-    chosen = project["universes"]["v2_0_0"]["decisions"][DECISION]
+    top = yaml.safe_load((root / "astra.yaml").read_text())
+    chosen = top["universes"]["v2_0_0"]["decisions"][f"catalog.{DECISION}"]
     assert chosen in decision["options"]
     rationale = decision["rationale"]
     assert rationale.count("Values:") == 1

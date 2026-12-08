@@ -23,6 +23,8 @@ description: >-
 
 analyses:
   sp:
+    path: ../../../../..
+  paper:
     path: ../..
   catalogue:
     path: ../catalogue
@@ -40,7 +42,7 @@ outputs:
       calibrated catalogue) and the collection by data-root path.
     inputs:
       [catalogue.calibrated_catalogue, catalogue.collection,
-       sp.photopipe_specz]
+       paper.photopipe_specz]
     decisions:
       [source_photometry_join, tomographic_bins, calibrator_set,
        photometry_as_delivered, z2_offset, som_map, gold_selection,

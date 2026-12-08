@@ -12,8 +12,6 @@ description: >-
   noise from here.
 
 analyses:
-  sp:
-    path: ../..
   catalogue:
     path: ../catalogue
   redshifts:

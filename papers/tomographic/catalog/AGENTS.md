@@ -4,7 +4,7 @@ Working rules for `papers/tomographic/catalog/`, the UNIONS tomographic weak-len
 
 ## Scope
 
-- Keep paper-specific figure scripts, tables, notebooks, and configuration here.
+- This directory holds the paper's analysis (`astra.yaml`) with its paper-specific figure scripts, tables, notebooks, and configuration.
 - Reusable catalogue assembly, response/weight calibration, redshift calibration, PSF-systematics, and validation code belongs in `src/sp_validation/` and shared workflows in `workflow/` or `cosmo_val/`; import from the package rather than duplicating logic here.
 - Do not commit heavy outputs or PR validation artifacts; figure evidence for PRs belongs in PR descriptions (with figures hosted in gists).
 
@@ -15,10 +15,10 @@ Working rules for `papers/tomographic/catalog/`, the UNIONS tomographic weak-len
 
 ## ASTRA spec
 
-- `papers/tomographic/catalog/astra.yaml` is the ASTRA 0.1 project root for the shared tomographic shear catalogue and release.
-- It declares ShapePipe as a commit-pinned upstream (`analyses.shapepipe`), holds the shared fetches and universe `v2_0_0`, and organizes the upstream pipeline into five sub-analyses under `analyses/`: `catalogue`, `shear_calibration`, `redshifts`, `footprint`, and `psf_systematics`.
-- Downstream tomographic papers (e.g. `papers/tomographic/3x2pt/`) own their own `astra.yaml` roots and import this root as a boundary.
-- Validate spec edits with `astra validate --verify-evidence papers/tomographic/catalog/astra.yaml` (`astra-tools 0.3.0rc4`), and verify `@sc [decision:...]` tags and `Values:` pins with `pytest src/sp_validation/tests/test_catalogue_match.py src/sp_validation/tests/test_nz_record.py src/sp_validation/tests/test_sample_record.py` inside the container.
+- `astra.yaml` here is the catalogue paper's analysis: everything from ShapePipe's run-1 catalogue to the release and its plots. The repository's top-level `astra.yaml` declares it as `catalog` and holds the ShapePipe pin, the shared decisions (fiducial cosmology, blinding) and the universes, which address this analysis's decisions as `catalog.<section>.<decision>`.
+- Six sections under `analyses/`, in data order: `catalogue`, `shear_calibration`, `redshifts`, `footprint`, `psf_systematics`, `data_vectors`. A section reads this file as `paper` and the top-level file as `sp`.
+- `data_vectors` holds the cosmic-shear data vectors and the cosmology-validation figures. Its recipes, and the ρ/τ recipes of `psf_systematics`, build their product with the shared Snakemake workflow through `cosmo_val.sh`, on the host.
+- Validate from the repository root (`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`), and check `@sc [decision:...]` tags and `Values:` pins with `pytest src/sp_validation/tests/test_catalogue_match.py src/sp_validation/tests/test_nz_record.py src/sp_validation/tests/test_sample_record.py` inside the container.
 
 ## Conventions
 

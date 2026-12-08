@@ -23,8 +23,6 @@ description: >-
   blending.
 
 analyses:
-  sp:
-    path: ../..
   catalogue:
     path: ../catalogue
 

@@ -28,9 +28,10 @@ def read_record():
     project = yaml.safe_load((RECORD / "astra.yaml").read_text())
     path = RECORD / project["analyses"][ANALYSIS]["path"] / "astra.yaml"
     spec = yaml.safe_load(path.read_text())
-    universe = project["universes"]["v2_0_0"]["decisions"]
+    top = yaml.safe_load((ROOT / "astra.yaml").read_text())
+    universe = top["universes"]["v2_0_0"]["decisions"]
     return {
-        name: {**decision, "chosen": universe[f"{ANALYSIS}.{name}"]}
+        name: {**decision, "chosen": universe[f"catalog.{ANALYSIS}.{name}"]}
         for name, decision in spec["decisions"].items()
     }
 

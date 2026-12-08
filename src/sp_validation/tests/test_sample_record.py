@@ -3,8 +3,8 @@
 Every ``@sc`` decision citation outside ``redshifts`` (checked by
 ``test_nz_record``) and ``catalogue.catalogue_match_tile_selection`` (checked by
 ``test_catalogue_match``) names a decision defined in
-``papers/tomographic/catalog/astra.yaml``, every calibrated-sample decision has
-a tagged site, every ``v2_0_0`` choice is a valid option, and every ``Values:``
+``papers/tomographic/catalog/``, every calibrated-sample decision has a tagged
+site, every ``v2_0_0`` choice (top-level ``astra.yaml``) is a valid option, and every ``Values:``
 pin equals the committed value. A pin is ``mask_v2.0.yaml#path`` (the selection
 config; ``dat.<column>.<key>`` reads that column's cut), ``v2.yaml#path`` (the
 sample recipe), ``module.CONSTANT`` (under ``sp_validation``) or
@@ -25,6 +25,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 RECORD = ROOT / "papers/tomographic/catalog"
+PREFIX = "catalog."
 FILES = {
     "mask_v2.0.yaml": "config/calibration/mask_v2.0.yaml",
     "v2.yaml": "config/calibration/sample/v2.yaml",
@@ -35,23 +36,32 @@ CROSS_SECTION_REQUIRED = {
     "shear_calibration.simulation_shear_bias",
     "shear_calibration.simulation_weight_table",
 }
-UNIVERSE_OPTIONAL_PREFIXES = ("shear_calibration.",)
 TAG = re.compile(r"@sc \[([^\]]*)\]")
 
 
 def read_record():
-    """Load the catalogue ASTRA root, its local sub-analyses, and ``v2_0_0``."""
+    """Load the catalogue analysis's decisions and its ``v2_0_0`` choices.
+
+    Universes are at the top of the repository and address the catalogue
+    analysis's decisions as ``catalog.<section>.<decision>``.
+    """
     project = yaml.safe_load((RECORD / "astra.yaml").read_text())
-    decisions = dict(project.get("decisions", {}))
+    decisions = {}
     for analysis_id, entry in project["analyses"].items():
-        if "path" not in entry:
+        if not entry["path"].startswith("analyses/"):
             continue
         spec = yaml.safe_load((RECORD / entry["path"] / "astra.yaml").read_text())
         for name, decision in spec.get("decisions", {}).items():
             decisions[f"{analysis_id}.{name}"] = decision
+    top = yaml.safe_load((ROOT / "astra.yaml").read_text())
+    universe = top["universes"]["v2_0_0"]["decisions"]
     return {
         "decisions": decisions,
-        "v2_0_0": project["universes"]["v2_0_0"]["decisions"],
+        "v2_0_0": {
+            key.removeprefix(PREFIX): choice
+            for key, choice in universe.items()
+            if key.startswith(PREFIX)
+        },
     }
 
 
@@ -135,8 +145,7 @@ def check(record, cited, configs):
         assert choice in decisions[key]["options"], key
     for key in sorted(required | checked):
         decision = decisions[key]
-        if not key.startswith(UNIVERSE_OPTIONAL_PREFIXES):
-            assert key in universe, f"missing from v2_0_0: {key}"
+        assert key in universe, f"missing from v2_0_0: {key}"
         for pin, value in pins(decision).items():
             assert committed(pin, configs) == value, f"{pin} drifted"
 
