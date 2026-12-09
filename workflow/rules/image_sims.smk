@@ -1,26 +1,23 @@
-"""Image-simulation orchestration: raw SKiLLS sim images -> shear m/c bias.
+"""End-to-end image-simulation orchestration: twin generation -> ShapePipe -> m(z).
 
-The sp_validation-side half of the split described in
-``UNIONS-WL/MultiBand_ImSim#1``: ShapePipe turns the simulated tiles into
-per-tile shape catalogues (``pipeline``, ``merge``), then sp_validation
-calibrates directly from ``final_cat_{sim}.hdf5`` through
-``sp_validation.sample.pipeline`` and measures the multiplicative/additive
-shear bias (``manifest``, ``calibrate``, ``m_bias``).
+Supports three seamless entry points from one schema under ``config["image_sims"]``:
 
-One image runs the whole chain: the sp_validation image is built ``FROM`` the
-ShapePipe image, so it carries both stacks.  Everything else is parameterised
-under ``config["image_sims"]`` -- the ShapePipe checkout, data roots, the PSF
-dictionary, the explicit ``tile_ids`` list and the sim/calibration knobs -- so
-a fresh user drives it from config alone.  Configuration is fail-fast: a schema
-check at load rejects an unknown key (typo) and a missing science key (see
-``workflow/image_sims/config.yaml`` for the operational/science split).
+1. **End-to-end (``generate:`` set):** runs ``unions-twin`` (``MultiBand_ImSim``
+   + ``swarp``, both baked into the ``sp_validation`` container) to generate
+   isolated (``grid``) or blended (``skills``) simulated tiles and exposures,
+   then drives ShapePipe via ``sp run``, calibrates, and measures ``m``/``c``.
+2. **Pre-built images (``generate: null``, ``catalogues: null``):** starts from
+   existing simulated tiles under ``input_sims_base`` and drives ShapePipe via
+   ``sp run`` -> calibrate -> ``im_mbias``.
+3. **Pre-merged catalogues (``catalogues:`` set):** skips ShapePipe and
+   calibrates directly from ShapePipe HDF5 (``final_cat_{sim}.hdf5``) or HATS
+   catalogue directories via :class:`sp_validation.io.Catalogue`.
 
-The five simulations per grid are the reference ``1z2z`` (no input shear) plus
-the ``+/-`` shear pairs ``1p2z``/``1m2z`` (g1) and ``1z2p``/``1z2m`` (g2). The
-calibration step leaves each simulation's per-tile response sums beside its
-cut catalogue; the m-bias step weights every simulation with one table
-(``weight_table``: a data DES-table product, ``self`` or ``unit``) and deletes
-each tile from all simulations at once for the covariance.
+When ``z_bin_edges`` is configured, ``im_calibrate`` matches detections to each
+branch's input ``truth.fits`` within ``z_match_radius_arcsec`` and accumulates
+per-true-redshift-bin :class:`sp_validation.response.Sums`, and ``im_mbias``
+writes per-bin ``m_i``, ``c_i``, and tile-jackknife covariances alongside the
+global result in ``m_bias_results.yaml``.
 """
 
 import os
@@ -30,40 +27,36 @@ import yaml
 IMSIM = config["image_sims"]
 
 # --- fail-fast schema check ----------------------------------------------
-# An unknown key under ``image_sims:`` is a hard error (typo protection); a
-# missing key is a hard error naming it.  Both fire at DAG parse, before compute.
-#
-# Science keys: required from the *run* config; no default here or in
-# config.yaml (only a commented template line).  These fix the estimator's
-# scientific behaviour, so they must be stated per run, never inherited.
 _SCIENCE_KEYS = {
     "weight_table",
     "des_min_count",
     "mask_config",
 }
-# Operational keys: default in the workflow config.yaml; the .smk reads them
-# bare (never ``.get`` with a literal), so config.yaml is their one home.
 _OPERATIONAL_KEYS = {
-    "sims_type",
-    "branches",
-    "shape",
-    "psf_model",
-    "n_smp",
-}
-# Structural keys: paths/identifiers the run must supply (no sensible default).
-_STRUCTURAL_KEYS = {
     "sif",
+    "layout",
+    "branches",
+    "tile_ids",
+    "generate",
+    "generate_threads",
+    "catalogues",
     "shapepipe_repo",
+    "sp_profile",
+    "sp_args",
+    "psf_model",
+    "psf_dict",
+    "shape",
+    "z_bin_edges",
+    "z_match",
+    "z_match_radius_arcsec",
+    "truth_catalogue",
+}
+_STRUCTURAL_KEYS = {
     "grids_base",
     "input_sims_base",
-    "psf_dict",
-    "config_dir",
     "num",
-    "tile_ids",
 }
-_ALLOWED_KEYS = (
-    _SCIENCE_KEYS | _OPERATIONAL_KEYS | _STRUCTURAL_KEYS
-)
+_ALLOWED_KEYS = _SCIENCE_KEYS | _OPERATIONAL_KEYS | _STRUCTURAL_KEYS
 
 _unknown = set(IMSIM) - _ALLOWED_KEYS
 if _unknown:
@@ -77,7 +70,7 @@ if _missing_science:
     raise ValueError(
         "image_sims: missing required science key(s) "
         f"{_missing_science} -- these have no default and must be set in the "
-        "run config (see the commented template in workflow/image_sims/config.yaml)"
+        "run config (see workflow/image_sims/config.yaml)"
     )
 _missing_structural = sorted(_STRUCTURAL_KEYS - set(IMSIM))
 if _missing_structural:
@@ -86,48 +79,77 @@ if _missing_structural:
         f"{_missing_structural} -- set them in the run config"
     )
 
-# --- container ------------------------------------------------------------
-# Every compute rule carries ``container: SIF`` rather than inheriting a
-# module-level default: these rules are also included from the top-level
-# workflow/Snakefile, whose module default is the cosmology image (no ShapePipe
-# stack).  Binds come from the driving profile's ``apptainer-args``.  A null
-# ``sif`` resolves to the workflow's one image (see workflow/image_sims/config.yaml).
+# --- container & repositories ---------------------------------------------
 SIF = common.resolve_container(IMSIM["sif"])
-
-# --- repositories (bound into the image; branch code overrides) -----------
-# sp_validation is the checkout that launched the workflow.
-SHAPEPIPE_REPO = IMSIM["shapepipe_repo"]
 SPV_REPO = str(common.REPO_ROOT)
 
-# --- data and run directories --------------------------------------------
-GRIDS_BASE = IMSIM["grids_base"]  # run/output root; one sub-dir per sim
-INPUT_SIMS_BASE = IMSIM["input_sims_base"]  # SKiLLS sim images
-PSF_DICT = IMSIM["psf_dict"]  # Herve's Full_psf_dict.pickle
-
-# --- simulation grid ------------------------------------------------------
-# SIM_BASES is the set of branches *this run requests* -- the reference plus the
-# four +/- sheared branches.  Their injected shear (amplitude, per-branch
-# (g1,g2), pairing) is NOT a literal here: it lives only in manifest.yaml, built
-# by im_manifest from each branch's basic_info.txt and read back by im_mbias.
-NUM = IMSIM["num"]
-SIMS_TYPE = IMSIM["sims_type"]
-_SUFFIX = f"_{SIMS_TYPE}_{NUM}" if SIMS_TYPE == "grid" else f"_{NUM}"
+# --- directories, layout, and branches ------------------------------------
+GRIDS_BASE = IMSIM["grids_base"]
+INPUT_SIMS_BASE = IMSIM["input_sims_base"]
+NUM = str(IMSIM["num"])
+LAYOUT = IMSIM["layout"]
+_SUFFIX = f"_{LAYOUT}_{NUM}" if LAYOUT and LAYOUT != "none" else f"_{NUM}"
 SIM_BASES = list(IMSIM["branches"])
 SIMS = [f"{base}{_SUFFIX}" for base in SIM_BASES]
 MANIFEST = f"{GRIDS_BASE}/manifest.yaml"
 BUILD_MANIFEST = f"{SPV_REPO}/workflow/scripts/im_build_manifest.py"
 
-# --- tiles ----------------------------------------------------------------
-# tile_ids is the one tile-input mechanism: an explicit list in the run config.
-TILE_IDS = list(IMSIM["tile_ids"])
+# --- mode switches --------------------------------------------------------
+GENERATE = IMSIM["generate"]
+GENERATE_THREADS = int(IMSIM["generate_threads"])
+CATALOGUES = IMSIM["catalogues"]
+SHAPEPIPE_REPO = IMSIM["shapepipe_repo"]
+SP_PROFILE = IMSIM["sp_profile"]
+SP_ARGS = IMSIM["sp_args"]
+PSF_MODEL = IMSIM["psf_model"]
+TILE_IDS = list(IMSIM["tile_ids"]) if IMSIM["tile_ids"] is not None else None
 
-# --- calibration / m-bias knobs ------------------------------------------
+PSF_DICT = IMSIM["psf_dict"]
+if PSF_DICT is None and GENERATE is not None:
+    _layout_tag = LAYOUT if LAYOUT and LAYOUT != "none" else "sim"
+    PSF_DICT = f"{INPUT_SIMS_BASE}/psf_dict_{_layout_tag}_{NUM}.pickle"
+
+if CATALOGUES is None:
+    if not SHAPEPIPE_REPO:
+        raise ValueError(
+            "image_sims: set 'shapepipe_repo' to run ShapePipe (`sp run`), "
+            "or set 'catalogues' to start from pre-merged HDF5/HATS catalogues"
+        )
+    if PSF_MODEL == "fake" and not PSF_DICT:
+        raise ValueError(
+            "image_sims: 'psf_dict' is required when running ShapePipe with "
+            "psf_model='fake' on pre-built images"
+        )
+
+if GENERATE is not None:
+    _gen_required = {
+        "campaign_dir",
+        "stars",
+        "skills",
+        "mag_column",
+        "mag_range",
+        "shear",
+        "seed",
+        "psf",
+    }
+    _missing_gen = sorted(_gen_required - set(GENERATE))
+    if _missing_gen:
+        raise ValueError(
+            f"image_sims.generate: missing required key(s) {_missing_gen}"
+        )
+
+# --- calibration & true-z binning ----------------------------------------
 SHAPE = IMSIM["shape"]
-MASK_CONFIG = IMSIM["mask_config"]  # e.g. config/calibration/mask_v1.X.9_im_sim.yaml
-# The table the m-bias step weights every simulation with: a calibrated HATS
-# catalogue (reading its header's weight table), a DES weight-table FITS file,
-# ``self`` or ``unit``.
+MASK_CONFIG = IMSIM["mask_config"]
 WEIGHT_TABLE = IMSIM["weight_table"]
+Z_BIN_EDGES = (
+    [float(e) for e in IMSIM["z_bin_edges"]]
+    if IMSIM["z_bin_edges"] is not None
+    else None
+)
+Z_MATCH = IMSIM["z_match"]
+Z_MATCH_RADIUS = float(IMSIM["z_match_radius_arcsec"])
+TRUTH_CATALOGUE = IMSIM["truth_catalogue"]
 
 
 def _weight_table_input():
@@ -136,92 +158,123 @@ def _weight_table_input():
     if os.path.isdir(WEIGHT_TABLE):
         return [os.path.join(WEIGHT_TABLE, "hats.properties")]
     return [WEIGHT_TABLE]
-PARAMS_TEMPLATE = f"{SPV_REPO}/workflow/image_sims/params_im_sim.py"
-# ShapePipe cfis_image_sims config dir (per-tile/exposure configs + final_cat.param).
-CONFIG_DIR = IMSIM["config_dir"]
 
-# Entry points, run from the two checkouts rather than the image's copies.
-CREATE_FINAL_CAT = f"{SHAPEPIPE_REPO}/scripts/python/create_final_cat.py"
-RUN_JOB = f"{SHAPEPIPE_REPO}/scripts/sh/run_job_sp_canfar_v2.0.bash"
 
-# --- in-command env prefix -------------------------------------------------
-# Snakemake wraps each rule's whole ``shell:`` string inside the container, so
-# these ``VAR=value`` tokens land inside it. Three settings:
-#
-#   * PYTHONPATH prepends both repos' ``src`` so Python resolves the worktree
-#     build ahead of the copies baked into the image -- the branch's code runs
-#     without an image rebuild.
-#   * PSF_DICT points the fake_psf module (PSF_DICT_PATH = $PSF_DICT, expanded
-#     via getexpanded) at this run's PSF dictionary.
-#   * OMP_NUM_THREADS=1 rides here rather than in the SLURM profile: the chain
-#     is MPI-free (Snakemake fans out one job per branch x tile; in-job
-#     parallelism is ShapePipe's own ``-N n_smp``), so the OpenMP/BLAS pool must
-#     be pinned to 1 to avoid oversubscription, and a profile can only set CLI
-#     flags, never the driver env the slurm executor's ``--export=ALL``
-#     propagates.
-_ENV_PREFIX = (
-    f"PYTHONPATH={SHAPEPIPE_REPO}/src:{SPV_REPO}/src "
-    f"PSF_DICT={PSF_DICT} OMP_NUM_THREADS=1 "
-)
+def _catalogue_path(sim):
+    if CATALOGUES:
+        return CATALOGUES.format(sim=sim)
+    return f"{GRIDS_BASE}/{sim}/sp_products/final_cat_{sim}.hdf5"
 
-JOB_MASK = sum([1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048])
+
+def _catalogue_input(wildcards):
+    path = _catalogue_path(wildcards.sim)
+    if os.path.isdir(path):
+        return os.path.join(path, "hats.properties")
+    return path
+
+
+def _truth_path(sim):
+    if TRUTH_CATALOGUE:
+        return TRUTH_CATALOGUE.format(sim=sim)
+    return f"{INPUT_SIMS_BASE}/{sim}/catalogues/input/truth.fits"
+
+
+def _truth_input(wildcards):
+    if Z_BIN_EDGES is None:
+        return []
+    return [_truth_path(wildcards.sim)]
+
+
+def _zbin_sums_path(sim):
+    return f"{GRIDS_BASE}/{sim}/zbins_response_sums_{SHAPE}.npz"
+
+
+_ENV_PREFIX = f"PYTHONPATH={SPV_REPO}/src OMP_NUM_THREADS=1 "
 
 
 wildcard_constraints:
     sim="|".join(SIMS),
-    tile="|".join(t.replace(".", r"\.") for t in TILE_IDS),
 
 
 # ==========================================================================
-# Convenience targets (run in order)
+# Convenience targets
 # ==========================================================================
+if GENERATE is not None:
+
+    rule im_generate_all:
+        input:
+            expand(f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS),
+
+
 rule im_manifest_only:
     input:
         MANIFEST,
 
 
-rule im_init_all:
-    input:
-        expand(f"{GRIDS_BASE}/{{sim}}/params.py", sim=SIMS),
+if CATALOGUES is None:
 
-
-rule im_pipeline_all:
-    input:
-        expand(
-            f"{GRIDS_BASE}/{{sim}}/logs/pipeline_{{tile}}.done",
-            sim=SIMS,
-            tile=TILE_IDS,
-        ),
-
-
-rule im_merge_all:
-    input:
-        expand(f"{GRIDS_BASE}/{{sim}}/final_cat_{{sim}}.hdf5", sim=SIMS),
+    rule im_shapepipe_all:
+        input:
+            expand(
+                f"{GRIDS_BASE}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
+                sim=SIMS,
+            ),
 
 
 rule im_calibrate_all:
     input:
-        expand(
-            f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
-        ),
+        expand(f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS),
 
 
 # ==========================================================================
 # Rules
 # ==========================================================================
-rule im_manifest:
-    """Build the campaign manifest at the head of the DAG.
+if GENERATE is not None:
 
-    Parses ``g_cosmic`` from every requested branch's ``basic_info.txt``,
-    cross-checks each against its ``1{X}2{Y}`` name and the (0,0) reference,
-    derives the single injected amplitude, and writes ``manifest.yaml`` into the
-    run root.  This is the one home for the injected-shear facts; im_mbias reads
-    the amplitude and branch map from here, nowhere else.  Pure sp_validation
-    stage (stdlib parse of basic_info; PyYAML to write).
-    """
+    localrules:
+        im_generate_config,
+
+    rule im_generate_config:
+        """Materialise the ``unions-twin`` YAML configuration for this run."""
+        output:
+            cfg=f"{GRIDS_BASE}/twin_config.yaml",
+        run:
+            twin_cfg = dict(GENERATE)
+            twin_cfg["layout"] = LAYOUT
+            twin_cfg["branches"] = SIM_BASES
+            twin_cfg["output_root"] = INPUT_SIMS_BASE
+            twin_cfg["sim_num"] = NUM
+            twin_cfg["psf_dict"] = PSF_DICT
+            if TILE_IDS is not None:
+                twin_cfg["tiles"] = TILE_IDS
+            os.makedirs(os.path.dirname(output.cfg), exist_ok=True)
+            with open(output.cfg, "w") as fh:
+                yaml.safe_dump(twin_cfg, fh, sort_keys=False)
+
+    rule im_generate:
+        """Generate simulated exposures, SWarp coadd tiles, truth.fits and psf_dict."""
+        input:
+            cfg=f"{GRIDS_BASE}/twin_config.yaml",
+        output:
+            basic_info=expand(
+                f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS
+            ),
+            tiles=expand(f"{INPUT_SIMS_BASE}/{{sim}}/tiles.txt", sim=SIMS),
+            truth=expand(
+                f"{INPUT_SIMS_BASE}/{{sim}}/catalogues/input/truth.fits",
+                sim=SIMS,
+            ),
+            psf_dict=PSF_DICT,
+        threads: GENERATE_THREADS
+        container:
+            SIF
+        shell:
+            "OMP_NUM_THREADS=1 unions-twin {input.cfg} -j {threads}"
+
+
+rule im_manifest:
+    """Build the campaign manifest from each branch's ``basic_info.txt``."""
     input:
-        # basic_info.txt for each requested branch, so editing a sim's record
-        # rebuilds the manifest (and re-validates) rather than reusing a stale one.
         basic_info=expand(
             f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS
         ),
@@ -230,136 +283,117 @@ rule im_manifest:
     params:
         branch_args=lambda wc: " ".join(f"--branch {b}" for b in SIM_BASES),
         input_sims_base=INPUT_SIMS_BASE,
-        sims_type=SIMS_TYPE,
+        layout=LAYOUT or "none",
         num=NUM,
     container:
         SIF
     shell:
         "{_ENV_PREFIX} python {BUILD_MANIFEST} "
         "--input-sims-base {params.input_sims_base} "
-        "--sims-type {params.sims_type} --num {params.num} "
+        "--layout {params.layout} --num {params.num} "
         "{params.branch_args} -o {output.manifest}"
 
 
-rule im_init:
-    """Stage per-sim run directory: params.py, mask config, ShapePipe configs,
-    and the raw SKiLLS image inputs.
+if CATALOGUES is None:
 
-    ``params_im_sim.py`` derives the field name from the directory basename, so
-    the same template serves every sim; ``config_mask.yaml`` (a copy of the
-    mask config naming the ``weight_table`` product, when one is configured)
-    and the ``cfis`` symlink are what the downstream calibration and merge
-    steps read from cwd.
+    localrules:
+        im_shapepipe_config,
+        im_shapepipe,
 
-    ``input_tiles``/``input_exp`` are top-level symlinks to the raw SKiLLS tile
-    and exposure images; ShapePipe's ``get_images_runner`` resolves them via
-    ``$SP_DIR/input_{tiles,exp}`` (``$SP_DIR`` is the run dir). ``run_job`` does
-    not stage these, so ``im_init`` must -- this is what makes ``im_pipeline``
-    runnable from raw images, not just from pre-staged intermediates.
-    """
-    input:
-        # Tracked so that editing the params template or mask config re-stages
-        # them into every run dir (a plain params: value would not retrigger,
-        # silently leaving stale params.py behind after a grammar change).
-        template=PARAMS_TEMPLATE,
-        mask_src=os.path.join(SPV_REPO, MASK_CONFIG),
-        table=_weight_table_input(),
-    output:
-        params=f"{GRIDS_BASE}/{{sim}}/params.py",
-        mask=f"{GRIDS_BASE}/{{sim}}/config_mask.yaml",
-    params:
-        config_dir=CONFIG_DIR,
-        run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}",
-        cfis=lambda wc: f"{GRIDS_BASE}/{wc.sim}/cfis",
-        sim_tiles=lambda wc: f"{INPUT_SIMS_BASE}/{wc.sim}/images/SP_tiles",
-        sim_exp=lambda wc: f"{INPUT_SIMS_BASE}/{wc.sim}/images/SP_exp",
-    run:
-        with open(input.mask_src) as f:
-            mask = yaml.safe_load(f)
-        if WEIGHT_TABLE not in ("self", "unit"):
-            mask["metacal"]["weight_table"] = WEIGHT_TABLE
-        os.makedirs(params.run_dir, exist_ok=True)
-        with open(output.mask, "w") as f:
-            yaml.safe_dump(mask, f)
-        # cfis / input_tiles / input_exp are stable read-only symlinks (used by
-        # get_images, merge, extract); created here but not tracked as outputs,
-        # which snakemake will not accept for a symlink/directory.
-        shell(
-            "cp {input.template} {output.params} && "
-            "ln -sfT {params.config_dir} {params.cfis} && "
-            "ln -sfT {params.sim_tiles} {params.run_dir}/input_tiles && "
-            "ln -sfT {params.sim_exp} {params.run_dir}/input_exp"
-        )
+    rule im_shapepipe_config:
+        """Write ShapePipe's ``sp run`` configuration for one shear branch."""
+        input:
+            basic_info=f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt",
+            tiles=(
+                f"{INPUT_SIMS_BASE}/{{sim}}/tiles.txt"
+                if TILE_IDS is None
+                else []
+            ),
+            psf_dict=PSF_DICT if PSF_MODEL == "fake" else [],
+        output:
+            sp_config=f"{GRIDS_BASE}/{{sim}}/sp_run.yaml",
+        params:
+            run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}/sp_run",
+            products_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}/sp_products",
+            sim_dir=lambda wc: f"{INPUT_SIMS_BASE}/{wc.sim}",
+            tile_list=lambda wc: (
+                f"{GRIDS_BASE}/{wc.sim}/tiles.txt"
+                if TILE_IDS is not None
+                else f"{INPUT_SIMS_BASE}/{wc.sim}/tiles.txt"
+            ),
+        run:
+            os.makedirs(os.path.dirname(output.sp_config), exist_ok=True)
+            if TILE_IDS is not None:
+                with open(params.tile_list, "w") as fh:
+                    fh.write("".join(f"{t}\n" for t in TILE_IDS))
+            sp_cfg = {
+                "run": wildcards.sim,
+                "input_type": "image_sims",
+                "machine": SP_PROFILE,
+                "psf_model": PSF_MODEL,
+                "tile_list": params.tile_list,
+                "retrieve": "symlink",
+                "inputs": {
+                    "tiles": f"{params.sim_dir}/images/SP_tiles",
+                    "exposures": f"{params.sim_dir}/images/SP_exp",
+                },
+                "container": SIF,
+                "outputs": {
+                    "run_dir": params.run_dir,
+                    "products_dir": params.products_dir,
+                    "index_db": f"{params.products_dir}/index/run_index.sqlite",
+                },
+            }
+            if PSF_MODEL == "fake":
+                sp_cfg["psf_dict"] = PSF_DICT
+            with open(output.sp_config, "w") as fh:
+                yaml.safe_dump(sp_cfg, fh, sort_keys=False)
 
+    rule im_shapepipe:
+        """Process one simulated branch through ShapePipe's ``sp run`` workflow.
 
-rule im_pipeline:
-    """Run ShapePipe on one simulated tile.
-
-    Delegates the module DAG to ShapePipe's own job runner; the sentinel log
-    marks tile completion for the merge step.  The compute-heavy stage.
-    """
-    input:
-        # params.py alone supplies the im_init -> im_pipeline edge.  The `cfis`
-        # symlink {RUN_JOB} also reads is an untracked side effect of the same
-        # im_init shell (snakemake will not track a symlink output), so it must
-        # not be declared here -- doing so asks the DAG for a file no rule
-        # produces and aborts on a fresh grids_base.
-        params=f"{GRIDS_BASE}/{{sim}}/params.py",
-    output:
-        done=touch(f"{GRIDS_BASE}/{{sim}}/logs/pipeline_{{tile}}.done"),
-    params:
-        run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}",
-        psf=IMSIM["psf_model"],
-        n_smp=IMSIM["n_smp"],
-    resources:
-        mem_mb=16000,
-        runtime=720,
-    container:
-        SIF
-    shell:
-        "cd {params.run_dir} && "
-        "{_ENV_PREFIX} bash {RUN_JOB} "
-        "-e {wildcards.tile} -t image_sims -j {JOB_MASK} "
-        "-p {params.psf} -N {params.n_smp}"
-
-
-rule im_merge:
-    """Merge per-tile ShapePipe catalogues into final_cat_{sim}.hdf5.
-
-    ``create_final_cat.py`` lives in the ShapePipe repo/image; run in image_sims
-    mode (``-I``) it walks the per-tile output under the run directory.
-    """
-    input:
-        tiles=expand(
-            f"{GRIDS_BASE}/{{{{sim}}}}/logs/pipeline_{{tile}}.done",
-            tile=TILE_IDS,
-        ),
-    output:
-        cat=f"{GRIDS_BASE}/{{sim}}/final_cat_{{sim}}.hdf5",
-    params:
-        run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}",
-    container:
-        SIF
-    shell:
-        "cd {params.run_dir} && "
-        "{_ENV_PREFIX} python {CREATE_FINAL_CAT} "
-        "-I -m final_cat_{wildcards.sim}.hdf5 -i .. "
-        "-p cfis/final_cat.param -P {wildcards.sim} "
-        "-o n_tiles_final.txt -v"
+        Runs host-side (no ``container:`` wrapper) because ``sp run`` launches
+        its own Apptainer-wrapped Snakemake DAG under ``SP_PROFILE``.
+        """
+        input:
+            sp_config=f"{GRIDS_BASE}/{{sim}}/sp_run.yaml",
+        output:
+            cat=f"{GRIDS_BASE}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
+        params:
+            sp_bin=f"{SHAPEPIPE_REPO}/workflow/bin/sp",
+            sp_profile=SP_PROFILE,
+            sp_args=SP_ARGS,
+            sif=SIF,
+        shell:
+            "SP_PROFILE={params.sp_profile} SP_CONTAINER={params.sif} "
+            "{params.sp_bin} run -c {input.sp_config} {params.sp_args}"
 
 
 rule im_calibrate:
-    """Accumulate per-tile metacalibration sums directly from final_cat_{sim}.hdf5.
+    """Accumulate global and optional per-true-z-bin metacalibration sums.
 
-    Reads ``final_cat_{sim}.hdf5`` and ``config_mask.yaml`` through
-    ``sp_validation.sample.pipeline.accumulate_catalogue`` and writes the
-    per-tile ``response.Sums`` archive consumed by ``im_mbias``.
+    Reads either ShapePipe's ``final_cat_{sim}.hdf5`` or a HATS catalogue
+    directory through :class:`sp_validation.io.Catalogue`.
     """
     input:
-        cat=f"{GRIDS_BASE}/{{sim}}/final_cat_{{sim}}.hdf5",
-        mask=f"{GRIDS_BASE}/{{sim}}/config_mask.yaml",
+        cat=_catalogue_input,
+        mask=os.path.join(SPV_REPO, MASK_CONFIG),
+        truth=_truth_input,
     output:
         sums=f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz",
+        zbins=(
+            f"{GRIDS_BASE}/{{sim}}/zbins_response_sums_{SHAPE}.npz"
+            if Z_BIN_EDGES is not None
+            else []
+        ),
+    params:
+        cat_path=lambda wc: _catalogue_path(wc.sim),
+        truth_path=lambda wc: (
+            _truth_path(wc.sim) if Z_BIN_EDGES is not None else None
+        ),
+        z_bin_edges=Z_BIN_EDGES,
+        z_match=Z_MATCH,
+        max_radius_arcsec=Z_MATCH_RADIUS,
     container:
         SIF
     script:
@@ -367,16 +401,16 @@ rule im_calibrate:
 
 
 rule im_mbias:
-    """Multiplicative/additive shear bias from the calibrated grids.
-
-    Produces the workflow's headline artifact, ``m_bias_results.yaml``: m and c
-    of each shear component, their tile-jackknife covariance, and the run's
-    provenance (manifest hash, both repositories' commits, the image).
-    """
+    """Global and optional per-true-z-bin multiplicative/additive shear bias."""
     input:
         manifest=MANIFEST,
         sums=expand(
             f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
+        ),
+        zbins=(
+            expand(_zbin_sums_path("{sim}"), sim=SIMS)
+            if Z_BIN_EDGES is not None
+            else []
         ),
         table=_weight_table_input(),
     output:
@@ -386,6 +420,14 @@ rule im_mbias:
             base: f"{GRIDS_BASE}/{sim}/response_sums_{SHAPE}.npz"
             for base, sim in zip(SIM_BASES, SIMS)
         },
+        zbin_sums=(
+            {
+                base: _zbin_sums_path(sim)
+                for base, sim in zip(SIM_BASES, SIMS)
+            }
+            if Z_BIN_EDGES is not None
+            else None
+        ),
         weight_table=WEIGHT_TABLE,
         des_min_count=IMSIM["des_min_count"],
         sif=SIF,

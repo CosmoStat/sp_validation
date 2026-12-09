@@ -1,67 +1,66 @@
 # Image-simulation m-bias workflow configuration.
 #
-# OPERATIONAL keys default here and nowhere else -- the .smk reads them bare, so
-# this file is their single home. PATH and SCIENCE keys have no default: they
-# appear below only as commented template lines, and each run states them in a
-# run config layered on top. A run config that omits one fails at DAG parse,
-# naming the key; an unknown key under `image_sims:` fails as a typo.
+# OPERATIONAL keys default here and nowhere else -- image_sims.smk reads them
+# bare, so this file is their single home. PATH and SCIENCE keys have no
+# default: they appear below as commented template lines, and each run states
+# them in a run config layered on top. Unknown keys under `image_sims:` fail at
+# DAG parse.
 
 image_sims:
 
   # --- container --------------------------------------------------------
-  # One image for the whole chain: the sp_validation image is built FROM the
-  # ShapePipe image, so it carries both stacks. CI builds it from the uv lock --
-  # an unlocked build drifts NumPy past numba's ceiling and the ngmix stage dies
-  # ("Numba needs NumPy 2.4 or less").
-  #
-  # `null` means the workflow's one image: your own .sif if you have pulled one
-  # with `spv-container pull`, else the registry tag for Snakemake to autopull
-  # (workflow/README.md).  Neither is repeated here.
-  # Override with a local .sif path, or with a branch tag
-  # (docker://ghcr.io/cosmostat/sp_validation:<sanitized-branch>) to run a
-  # branch's own CI image.
+  # One CI-built image runs image generation (`unions-twin` + `swarp`),
+  # ShapePipe, calibration, and m-bias. `null` resolves via spv-container
+  # (sandbox -> ~/.cache/sp_validation/sp_validation.sif -> GHCR tag).
   sif: null
 
   # --- paths (REQUIRED in the run config; no default) ------------------
-  # sp_validation is the checkout that launches the workflow; its src and the
-  # ShapePipe checkout's go on PYTHONPATH, so both branches' code wins over the
-  # image's copies. grids_base is the run/output root, one sub-directory per
-  # simulation; config_dir holds ShapePipe's cfis_image_sims configs
-  # (final_cat.param etc.).
-  #
-  # shapepipe_repo: /path/to/shapepipe
-  # grids_base: /path/to/run/grids
-  # input_sims_base: /path/to/skills_out        # SKiLLS simulation images
-  # psf_dict: /path/to/Full_psf_dict.pickle
-  # config_dir: /path/to/cfis_image_sims
+  # grids_base: /path/to/run/grids         # run/output root
+  # input_sims_base: /path/to/sims         # {branch}_{layout}_{num}/ dirs
+  # num: 1                                 # run tag (int or str, e.g. 2-blended)
 
-  # --- simulation grid --------------------------------------------------
-  sims_type: grid        # 'grid' -> *_grid_{num}; anything else -> *_{num}  [operational]
-  num: 1
-  # Branches this run requests: the unsheared reference plus the four +/-
-  # sheared branches.  Injected shear is NOT set here -- it is parsed from each
-  # branch's basic_info.txt by im_manifest.  [operational]
+  # --- simulation layout & branches -------------------------------------
+  layout: grid          # 'grid', 'skills', or 'none' (bare _{num} dirs)
   branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
-  # Tiles to process: an explicit list, the one tile-input mechanism.
-  tile_ids: ["233.293", "237.292", "238.292"]
+  tile_ids: null        # optional list of tiles (used by generate & sp run)
 
-  # --- calibration ------------------------------------------------------
-  shape: ngmix           # [operational]
-  psf_model: psfex       # [operational]
-  n_smp: -1              # [operational]
+  # --- optional end-to-end generation (`unions-twin`) -------------------
+  # Set `generate:` to a mapping with campaign_dir, stars, skills, mag_column,
+  # mag_range, shear, seed, psf (plus optional grid_spacing_arcsec,
+  # star_population, psf_stamp, swarp) to generate simulated tiles inside the
+  # workflow before running ShapePipe. Leave null to start from pre-built
+  # images under `input_sims_base`.
+  generate: null
+  generate_threads: 16
+
+  # --- ShapePipe (`sp run`) or pre-merged catalogues --------------------
+  # By default the workflow runs ShapePipe's `sp run` per branch using
+  # `shapepipe_repo` and `sp_profile`. To start from pre-merged catalogues
+  # (HDF5 `final_cat_{sim}.hdf5` or HATS catalogue directories), set
+  # `catalogues` with a `{sim}` placeholder (e.g.
+  # `/path/to/products/{sim}/final_cat_{sim}.hdf5` or
+  # `/path/to/products/{sim}/catalogs/shapes`).
+  catalogues: null
+  shapepipe_repo: null
+  sp_profile: fir
+  sp_args: ""
+  psf_model: fake       # 'fake' (reads psf_dict) or 'psfex' (fits stars)
+  psf_dict: null        # auto-derived when `generate:` is set; required for
+                        # pre-built sims when `psf_model: fake`
+
+  # --- calibration & optional per-true-z-bin m(z) -----------------------
+  shape: ngmix
+  # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null
+  # for global m only. When set, matches detections to truth.fits within
+  # `z_match_radius_arcsec` and measures constant-shear m_i per true-z bin.
+  z_bin_edges: null
+  z_match: brightest    # 'brightest', 'nearest', or 'flux_weighted'
+  z_match_radius_arcsec: 1.0
+  truth_catalogue: null # optional path (with `{sim}`); defaults to
+                        # {input_sims_base}/{sim}/catalogues/input/truth.fits
 
   # --- science knobs (REQUIRED in the run config; no default) -----------
-  # Copy these into your run config and set them.  There is deliberately no
-  # default: each fixes the estimator's scientific behaviour, so a run must
-  # state it.  The injected |g| is separate -- parsed from basic_info.txt by
-  # im_manifest, never set here.
-  #
-  # mask_config: config/calibration/mask_v2.0.yaml  # relative to the checkout
-  # weight_table: /path/to/catalogs/calibrated    # calibrated HATS catalogue
-  #                            # (reads weight_table from hats.properties) or a
-  #                            # DES weight-table FITS file; `self` weights each
-  #                            # simulation with its own table (biased by
-  #                            # -1/N_cell, diagnostic only); `unit` gives unit
-  #                            # weights (IV weights when the mask config's
-  #                            # weight_scheme is iv)
-  # des_min_count: 3           # pooling threshold of `self` tables
+  # mask_config: config/calibration/mask_v2.0_im_sim.yaml
+  # weight_table: /path/to/catalogs/calibrated  # calibrated HATS catalogue,
+  #                                             # DES FITS table, 'self', or 'unit'
+  # des_min_count: 3

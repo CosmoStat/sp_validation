@@ -1,14 +1,12 @@
 """Multiplicative and additive shear bias of the image simulations.
 
 For every shear component the manifest pairs a ``+g`` and a ``-g`` simulation;
-their per-tile response sums (left by the calibration step) give ``m`` and ``c``
+their per-tile response sums (left by ``im_calibrate``) give ``m`` and ``c``
 (``response.shear_bias``), and deleting each tile from every simulation at once
-gives their covariance (``response.shear_bias_jackknife``). ``weight_table``
-names the table every simulation is weighted with: a DES weight-table product,
-``self`` (each simulation's own table, refitted per deletion) or ``unit``.
-
-The results yaml carries its provenance: the manifest's hash, both repositories'
-branch and commit, and the image's revision.
+gives their covariance (``response.shear_bias_jackknife``). When per-true-z-bin
+sums are provided (``z_bin_edges`` configured), repeats the exact same
+estimator and tile jackknife per true-redshift bin under the shared
+``weight_table``.
 
 ``snakemake`` is the global Snakemake's ``script:`` directive injects.
 """
@@ -22,12 +20,15 @@ import numpy as np
 import yaml
 
 from sp_validation import response
+from sp_validation.image_sims import load_binned_sums
 
 params = snakemake.params  # noqa: F821
 
 
 def git(repo, *args):
     """A git fact of ``repo``, or ``None`` if it is not a checkout."""
+    if not repo:
+        return None
     try:
         return subprocess.run(
             ["git", "-C", repo, *args], capture_output=True, text=True, check=True
@@ -37,11 +38,7 @@ def git(repo, *args):
 
 
 def image_revision():
-    """``org.opencontainers.image.revision`` of the mounted image.
-
-    Apptainer names the mounted image in ``APPTAINER_CONTAINER``; its OCI
-    labels are scanned as plain bytes, chunk by chunk.
-    """
+    """``org.opencontainers.image.revision`` of the mounted image."""
     path = os.environ.get("APPTAINER_CONTAINER")
     if not path or not os.path.isfile(path):
         return None
@@ -58,10 +55,23 @@ def image_revision():
 
 
 def repository(repo):
+    if not repo:
+        return None
     return {
         "branch": git(repo, "rev-parse", "--abbrev-ref", "HEAD"),
         "commit": git(repo, "rev-parse", "HEAD"),
     }
+
+
+def _measure_pairs(pairs, g_in, table):
+    values = response.shear_bias(pairs, g_in, table)
+    tiles, _, covariance = response.shear_bias_jackknife(pairs, g_in, table)
+    errors = np.sqrt(np.diag(covariance))
+    out = {key: float(value) for key, value in values.items()}
+    out.update({f"{key}_err": float(e) for key, e in zip(values, errors, strict=True)})
+    out["mc_covariance"] = covariance.tolist()
+    out["covariance_order"] = list(values)
+    return out, tiles
 
 
 with open(snakemake.input.manifest, "rb") as fh:  # noqa: F821
@@ -84,15 +94,8 @@ else:
     table = response.read_table(choice)
 
 g_in = manifest["shear_amplitude"]
-values = response.shear_bias(pairs, g_in, table)
-tiles, _, covariance = response.shear_bias_jackknife(pairs, g_in, table)
-errors = np.sqrt(np.diag(covariance))
-
-results = {key: float(value) for key, value in values.items()}
-results.update({f"{key}_err": float(e) for key, e in zip(values, errors, strict=True)})
+results, tiles = _measure_pairs(pairs, g_in, table)
 results.update(
-    mc_covariance=covariance.tolist(),
-    covariance_order=list(values),
     jackknife_tiles=[str(t) for t in tiles],
     weight_table=choice,
     shear_amplitude=g_in,
@@ -104,9 +107,59 @@ results.update(
     },
 )
 
+if params.zbin_sums:
+    loaded = {
+        base: load_binned_sums(path) for base, path in params.zbin_sums.items()
+    }
+    ref_summary = next(iter(loaded.values()))[1]
+    edges = ref_summary["z_bin_edges"]
+    bins_out = []
+    for b in range(1, len(edges)):
+        bin_pairs = {
+            p["component"]: (
+                loaded[p["plus"]][0][b],
+                loaded[p["minus"]][0][b],
+            )
+            for p in manifest["pairs"]
+        }
+        entry, _ = _measure_pairs(bin_pairs, g_in, table)
+        entry["bin"] = b
+        entry["z_lo"] = float(edges[b - 1])
+        entry["z_hi"] = float(edges[b])
+        entry["branch_ns_counts"] = {
+            base: int(bin_sums[b].total().arrays["count"][0].sum())
+            for base, (bin_sums, _) in loaded.items()
+        }
+        bins_out.append(entry)
+    results["z_bins"] = {
+        "edges": [float(e) for e in edges],
+        "z_match": ref_summary["z_match"],
+        "max_radius_arcsec": float(ref_summary["max_radius_arcsec"]),
+        "match_summary": {
+            base: {
+                "match_fraction": summary["match_fraction"],
+                "blend_fraction": summary["blend_fraction"],
+                "n_matched": summary["n_matched"],
+            }
+            for base, (_, summary) in loaded.items()
+        },
+        "bins": bins_out,
+    }
+
 with open(snakemake.output.results, "w") as fh:  # noqa: F821
     yaml.safe_dump(results, fh, sort_keys=False)
 
 print(f"weights: {choice}; {len(tiles)} tiles; g_in = {g_in}")
-for key in values:
+for key in results["covariance_order"]:
     print(f"  {key} = {results[key]:+.5f} +- {results[key + '_err']:.5f}")
+if "z_bins" in results:
+    print(
+        f"per-true-z-bin ({results['z_bins']['z_match']}, "
+        f"r <= {results['z_bins']['max_radius_arcsec']}\"):"
+    )
+    for b in results["z_bins"]["bins"]:
+        print(
+            f"  bin {b['bin']} [{b['z_lo']:.2f}, {b['z_hi']:.2f}): "
+            f"m1 = {b['m1']:+.5f} +- {b['m1_err']:.5f}, "
+            f"m2 = {b['m2']:+.5f} +- {b['m2_err']:.5f}"
+        )

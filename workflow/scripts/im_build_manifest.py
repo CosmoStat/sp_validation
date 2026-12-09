@@ -106,14 +106,25 @@ def sign_code(branch):
     return _SIGN[branch[1]], _SIGN[branch[3]]
 
 
-def build_manifest(input_sims_base, sims_type, num, branches):
+def sim_suffix(layout, num):
+    """Return the branch directory suffix for ``layout`` and ``num``.
+
+    ``layout='grid', num='1'`` -> ``'_grid_1'``;
+    ``layout='skills', num='2-blended'`` -> ``'_skills_2-blended'``;
+    ``layout=None/'none'/'', num='1'`` -> ``'_1'``.
+    """
+    return f"_{layout}_{num}" if layout and layout != "none" else f"_{num}"
+
+
+def build_manifest(input_sims_base, layout, num, branches):
     """Parse + validate every requested branch, return the manifest dict.
 
     ``branches`` are bare sign codes (``1z2z``, ``1p2z``, ...); the on-disk
     directory name is ``{branch}{suffix}`` with ``suffix`` derived from
-    ``sims_type``/``num`` exactly as the workflow builds it.
+    ``layout``/``num`` exactly as the workflow builds it.
     """
-    suffix = f"_{sims_type}_{num}" if sims_type == "grid" else f"_{num}"
+    num = str(num)
+    suffix = sim_suffix(layout, num)
 
     parsed = {}  # branch -> (g1, g2) from basic_info.txt
     for branch in branches:
@@ -185,7 +196,7 @@ def build_manifest(input_sims_base, sims_type, num, branches):
 
     return {
         "input_sims_base": input_sims_base,
-        "sims_type": sims_type,
+        "layout": layout,
         "num": num,
         "shear_amplitude": shear_amplitude,
         "reference": reference,
@@ -207,9 +218,13 @@ def parse_args():
         help="root under which each branch dir holds basic_info.txt",
     )
     p.add_argument(
-        "--sims-type", required=True, help="'grid' -> _grid_{num} suffix, else _{num}"
+        "--layout",
+        "--sims-type",
+        dest="layout",
+        default="grid",
+        help="simulation layout ('grid', 'skills', or 'none' for bare _{num})",
     )
-    p.add_argument("--num", required=True, type=int, help="run number")
+    p.add_argument("--num", required=True, type=str, help="run tag (e.g. 1, 2-blended)")
     p.add_argument(
         "--branch",
         required=True,
@@ -224,7 +239,7 @@ def parse_args():
 def main():
     args = parse_args()
     manifest = build_manifest(
-        args.input_sims_base, args.sims_type, args.num, args.branches
+        args.input_sims_base, args.layout, args.num, args.branches
     )
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w") as fh:
