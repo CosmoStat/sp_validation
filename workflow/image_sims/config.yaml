@@ -22,16 +22,16 @@ image_sims:
   # num: 1                                 # run tag (int or str, e.g. 2-blended)
 
   # --- simulation layout & branches -------------------------------------
-  layout: grid          # 'grid', 'skills', or 'none' (bare _{num} dirs)
+  layout: skills        # 'skills' (blended, fiducial), 'grid' (isolated), or 'none'
   branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
   tile_ids: null        # optional subset of tiles (used by generate & sp run)
 
   # --- optional end-to-end generation (`unions-twin`) -------------------
-  # Set `generate:` to a mapping with campaign_dir, stars, skills, mag_column,
-  # mag_range, shear, seed, psf (plus optional grid_spacing_arcsec,
-  # star_population, psf_stamp, swarp) to generate simulated tiles inside the
-  # workflow before running ShapePipe. Leave null to start from pre-built
-  # images under `sims_dir`.
+  # Set `generate:` to a mapping with campaign_dir, skills, mag_column,
+  # mag_range, shear, seed, psf (with `model: psfex` + `psfex_models:` for real
+  # PSFEx, or `model: moffat` + `stars:` for Moffat diagnostics), plus optional
+  # grid_spacing_arcsec, star_population, psf_stamp (default 51), swarp.
+  # Leave null to start from pre-built images under `sims_dir`.
   generate: null
   generate_threads: 16
 
@@ -46,7 +46,7 @@ image_sims:
   sp_profile: candide   # ShapePipe SP_PROFILE ('candide' or 'nibi' on develop;
                         # 'fir' requires ShapePipe feat/fir-image-sims)
   sp_args: ""
-  psf_model: fake       # 'fake' (reads psf_dict) or 'psfex' (fits stars)
+  psf_model: psfex      # 'psfex' (fits stars, fiducial) or 'fake' (reads psf_dict)
   psf_dict: null        # auto-derived when `generate:` is set; required for
                         # pre-built sims when `psf_model: fake`
 

@@ -81,7 +81,6 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
         "psf_model": "psfex",
         "generate": {
             "campaign_dir": "${unions_data}/image-sims/fields/fir_b0269",
-            "stars": str(tmp_path / "stars"),
             "skills": str(tmp_path / "skills/*.feather"),
             "mag_column": "r_SDSS_apparent_corr",
             "mag_range": [15.0, 27.0],
@@ -199,7 +198,7 @@ def test_dag_premerged_catalogues_hdf5_and_hats(tmp_path, kind):
 
 @pytest.mark.parametrize(
     "example_name",
-    ["blended_psfex.yaml", "grid_moffat.yaml", "existing_blended_zbins.yaml"],
+    ["blended_psfex.yaml", "grid_psfex.yaml", "existing_blended_zbins.yaml"],
 )
 def test_example_configs_parse_cleanly(tmp_path, example_name):
     """Every committed starter config parses and builds a valid DAG."""
@@ -244,3 +243,31 @@ def test_dag_schema_rejects_unknown_and_missing_keys(tmp_path):
     proc = _dry_run(tmp_path, bad)
     assert proc.returncode != 0
     assert "bogus_key" in (proc.stdout + proc.stderr)
+
+    # psf.model='psfex' requires psfex_models (and does not require stars)
+    gen_base = {
+        "campaign_dir": str(tmp_path / "field"),
+        "skills": str(tmp_path / "skills/*.feather"),
+        "mag_column": "r_SDSS_apparent_corr",
+        "mag_range": [15.0, 27.0],
+        "shear": 0.025,
+        "seed": 1,
+    }
+    bad_psfex = {
+        **base,
+        "shapepipe_repo": str(tmp_path / "sp"),
+        "generate": {**gen_base, "psf": {"model": "psfex"}},
+    }
+    proc = _dry_run(tmp_path, bad_psfex)
+    assert proc.returncode != 0
+    assert "psfex_models" in (proc.stdout + proc.stderr)
+
+    # psf.model='moffat' requires stars
+    bad_moffat = {
+        **base,
+        "shapepipe_repo": str(tmp_path / "sp"),
+        "generate": {**gen_base, "psf": {"model": "moffat"}},
+    }
+    proc = _dry_run(tmp_path, bad_moffat)
+    assert proc.returncode != 0
+    assert "stars" in (proc.stdout + proc.stderr)

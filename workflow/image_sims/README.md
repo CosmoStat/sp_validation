@@ -24,10 +24,13 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
    - `examples/existing_blended_zbins.yaml` — measure global + per-true-`z`-bin
      `m(z)` on existing ShapePipe catalogues on disk (~1 min, no image-sim or
      ShapePipe compute).
-   - `examples/blended_psfex.yaml` — end-to-end blended SKiLLS + TRILEGAL stars
-     + real PSFEx (`vary: true`) → ShapePipe (`psf_model: psfex`) → `m(z)`.
-   - `examples/grid_moffat.yaml` — end-to-end isolated 10″ lattice + Moffat →
-     ShapePipe (`psf_model: fake`) → `m`.
+   - `examples/blended_psfex.yaml` — fiducial end-to-end blended SKiLLS +
+     TRILEGAL stars + spatially varying real PSFEx (`vary: true`) → ShapePipe
+     (`psf_model: psfex`) → `m(z)`.
+   - `examples/grid_psfex.yaml` — isolated 10″ lattice + real v2.0.0 PSFEx
+     stamps at CCD centre (`vary: false`) → ShapePipe (`psf_model: fake`) →
+     `m(z)`. (Isolated baselines use real PSFEx stamps rather than Moffat,
+     which shifts bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³`, 7.6σ.)
 
    Standard UNIONS v2 calibration settings (`mask_config`, `weight_table`,
    `des_min_count`) default in `workflow/image_sims/config.yaml`, and named
@@ -61,7 +64,7 @@ branch counts, and truth-match fractions.
 ## Three entry points, one schema
 
 - **End-to-end:** set `generate:` (see `examples/blended_psfex.yaml` and
-  `examples/grid_moffat.yaml`).
+  `examples/grid_psfex.yaml`).
 - **Pre-built simulated tiles:** omit `generate:` and `catalogues:`, point
   `sims_dir` at existing `{branch}_{layout}_{num}` directories (plus
   `psf_dict:` when `psf_model: fake`).

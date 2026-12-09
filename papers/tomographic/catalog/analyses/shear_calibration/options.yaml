@@ -1,40 +1,25 @@
-# The concrete settings of each option of the decisions in astra.yaml, keyed
-# decision -> option. sp_validation.image_sims.options merges the selected
-# options' settings; an option astra.yaml lists and this file does not is not
-# implemented.
+# Concrete workflow/image_sims/ settings corresponding to each decision option
+# in astra.yaml (see workflow/image_sims/examples/ for full runnable configs).
 
 field:
   fir_b0269: {seed: 1}
   interior_253_246: {seed: 2}
 
 galaxy_layout:
+  skills_positions: {layout: skills}
   lattice_10arcsec: {layout: grid, grid_spacing_arcsec: 10.0}
 
 magnitude_range:
+  r15p0_27p0: {mag_column: r_SDSS_apparent_corr, mag_range: [15.0, 27.0]}
   r18p5_26p0: {mag_column: r_SDSS_apparent_corr, mag_range: [18.5, 26.0]}
+  r18p5_27p5: {mag_column: r_SDSS_apparent_corr, mag_range: [18.5, 27.5]}
 
 psf_model:
-  moffat_ccd_stars: {psf_stamp: 51}
-
-noise_model:
-  gaussian_ccd_rms: {}
-
-shear_amplitude:
-  g0p025: {shear: 0.025}
+  psfex_stamps: {psf_model: psfex, psf: {model: psfex, vary: true}, psf_stamp: 51}
+  psfex_stamps_centre: {psf_model: fake, psf: {model: psfex, vary: false}, psf_stamp: 51}
+  moffat_ccd_stars: {psf_model: fake, psf: {model: moffat}, psf_stamp: 51}
 
 generator:
-  twin_c90c5b3:
+  unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: c90c5b3
-
-shapepipe:
-  v2_here:
-    shapepipe_repository: https://github.com/CosmoStat/shapepipe.git
-    shapepipe_commit: 7f68451e6198089793ba2fc867e45d3c5c39bf18
-    ngmix_chunks: 16
-
-selection:
-  v2: {}
-
-simulation_weights:
-  v2_table: {}
+    generator_commit: 86b127286d6877b8de9d807075155b94d6af6555

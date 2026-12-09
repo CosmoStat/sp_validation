@@ -134,7 +134,6 @@ if CATALOGUES is None:
 if GENERATE is not None:
     _gen_required = {
         "campaign_dir",
-        "stars",
         "skills",
         "mag_column",
         "mag_range",
@@ -146,6 +145,19 @@ if GENERATE is not None:
     if _missing_gen:
         raise ValueError(
             f"image_sims.generate: missing required key(s) {_missing_gen}"
+        )
+    _psf_cfg = GENERATE["psf"]
+    if not isinstance(_psf_cfg, dict) or _psf_cfg.get("model") not in ("psfex", "moffat"):
+        raise ValueError(
+            "image_sims.generate.psf: must be a mapping with model 'psfex' or 'moffat'"
+        )
+    if _psf_cfg["model"] == "psfex" and not _psf_cfg.get("psfex_models"):
+        raise ValueError(
+            "image_sims.generate.psf: 'psfex_models' is required when model='psfex'"
+        )
+    if _psf_cfg["model"] == "moffat" and not GENERATE.get("stars"):
+        raise ValueError(
+            "image_sims.generate: 'stars' is required when psf.model='moffat'"
         )
 
 # --- calibration & true-z binning ----------------------------------------
@@ -214,6 +226,7 @@ def _twin_config_dict():
     twin_cfg["output_root"] = SIMS_DIR
     twin_cfg["sim_num"] = NUM
     twin_cfg["psf_dict"] = PSF_DICT
+    twin_cfg.setdefault("psf_stamp", 51)
     if TILE_IDS is not None:
         twin_cfg["tiles"] = TILE_IDS
     return twin_cfg

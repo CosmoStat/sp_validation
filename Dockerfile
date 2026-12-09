@@ -145,7 +145,7 @@ RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
 # Installed with --no-deps into /app/.venv because galsim and shapepipe come from
 # the base image and the remaining Python deps live in uv.lock above.
 ARG IMSIM_REPO=https://github.com/UNIONS-WL/MultiBand_ImSim.git
-ARG IMSIM_REF=09f1a09aa0eef877edcd064d65b21fbde8bc5a77
+ARG IMSIM_REF=86b127286d6877b8de9d807075155b94d6af6555
 RUN uv pip install --no-deps "git+${IMSIM_REPO}@${IMSIM_REF}" && \
     unions-twin --help >/dev/null && \
     /app/.venv/bin/python -c "import unions.twin"

@@ -16,7 +16,6 @@ image_sims:
   psf_model: psfex            # fits PSFEx to simulated stars
   generate:
     campaign_dir: ${unions_data}/image-sims/fields/fir_b0269
-    stars: ${unions_v2}/v2.0.0/catalogs/stars/dataset
     skills: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
     mag_column: r_SDSS_apparent_corr
     mag_range: [15.0, 27.0]

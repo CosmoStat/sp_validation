@@ -25,7 +25,7 @@ Work with them like a patient colleague who knows the repo inside out:
 
 | What you want to change or inspect | File |
 |---|---|
-| Copy-and-edit starter run configs | `workflow/image_sims/examples/` (`existing_blended_zbins.yaml`, `blended_psfex.yaml`, `grid_moffat.yaml`) |
+| Copy-and-edit starter run configs | `workflow/image_sims/examples/` (`existing_blended_zbins.yaml`, `blended_psfex.yaml`, `grid_psfex.yaml`) |
 | Workflow defaults & full key reference | `workflow/image_sims/config.yaml` |
 | Standalone workflow entry point & rules | `workflow/image_sims/Snakefile`, `workflow/rules/image_sims.smk` |
 | Cluster data paths (`${unions_data}`, `${unions_v2}`, `${candide_n17}`) | `config/data_roots.yaml` (override any root with `SPV_ROOT_<NAME>`) |
@@ -43,7 +43,7 @@ Work with them like a patient colleague who knows the repo inside out:
 1. **Pre-merged catalogues (~1 min, no sim or ShapePipe compute):**
    Start from `workflow/image_sims/examples/existing_blended_zbins.yaml`. Sets `catalogues:` to either ShapePipe HDF5 (`final_cat_{sim}.hdf5`) or a HATS directory, skipping generation and ShapePipe completely.
 2. **End-to-end (generate → ShapePipe → calibrate → `m(z)`):**
-   Start from `workflow/image_sims/examples/blended_psfex.yaml` (blended SKiLLS + TRILEGAL stars + real PSFEx) or `workflow/image_sims/examples/grid_moffat.yaml` (isolated 10″ lattice + CCD-matched Moffat). Runs `unions-twin` + `swarp` inside the single CI-built container, then drives ShapePipe `sp run`, then calibrates.
+   Start from `workflow/image_sims/examples/blended_psfex.yaml` (fiducial blended SKiLLS + TRILEGAL stars + spatially varying real PSFEx) or `workflow/image_sims/examples/grid_psfex.yaml` (isolated 10″ lattice + real v2.0.0 PSFEx stamps at CCD centre). Runs `unions-twin` + `swarp` inside the single CI-built container, then drives ShapePipe `sp run`, then calibrates.
 3. **Pre-built simulated tiles (ShapePipe → calibrate → `m(z)`):**
    Omit both `generate:` and `catalogues:`, point `sims_dir:` at existing `{branch}_{layout}_{num}` directories (plus `psf_dict:` when `psf_model: fake`).
 
@@ -80,8 +80,8 @@ Useful partial targets: `im_generate_all`, `im_manifest_only`, `im_shapepipe_all
 - **Switch blended vs isolated grid:**
   Set `layout: skills` (realistic SKiLLS positions + optional `star_population:`) vs `layout: grid` (with `generate.grid_spacing_arcsec: 10.0`).
 - **Switch PSF model:**
-  - Real PSFEx (`vary: true` or `false`): set `psf_model: psfex` and `generate.psf: {model: psfex, psfex_models: /path/to/exp_psf, vary: true}`.
-  - Analytic CCD-matched Moffat: set `psf_model: fake` and `generate.psf: {model: moffat}`.
+  - Real PSFEx (`vary: true` + `psf_model: psfex` for fiducial blended runs; `vary: false` + `psf_model: fake` for isolated-grid baselines): set `generate.psf: {model: psfex, psfex_models: /path/to/exp_psf, vary: true|false}`. Does **not** need `generate.stars`.
+  - Analytic CCD-matched Moffat *(diagnostic only — do not use for science baselines)*: set `psf_model: fake`, `generate.stars: ${unions_v2}/v2.0.0/catalogs/stars/dataset`, and `generate.psf: {model: moffat}`. Relative to bare v2.0.0 PSFEx stamps, Moffat shifts bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³` (7.6σ).
 - **Change selection cuts:**
   Copy `config/calibration/mask_v2.0_im_sim.yaml`, edit the cut, and point `mask_config:` at your copy.
 - **Change galaxy weighting:**
@@ -105,6 +105,7 @@ Outputs under `{output_dir}/`:
 
 Keep these guardrails in mind when interpreting results:
 - **True-`z` vs photo-`z` scope:** Constant-shear `m_i` in true-redshift bins is a diagnostic of shear calibration vs true redshift. It does **not** include photo-`z` bin-assignment scatter or cross-redshift blending coupling (`n_γ(z)`), so never quote it as photo-`z`-binned tomographic `m`.
+- **Prefer real PSFEx over Moffat:** Both blended calibrations and isolated baselines should use real v2.0.0 PSFEx models (`psf.model: psfex`). Moffat stamps shift bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³` (7.6σ) relative to real PSFEx stamps and are kept only as an opt-in diagnostic.
 - **Keep the data weight table fixed:** Fitting the DES weight table on the simulations themselves (`weight_table: self`) correlates weights with measured shapes and biases `m` by `≈ −1/N` per cell.
 - **ShapePipe on Fir:** ShapePipe `develop` ships `profiles/{candide,nibi}`; running `sp_profile: fir` with `sp_args: "--in-allocation"` currently uses ShapePipe's `feat/fir-image-sims` branch until `profiles/fir` merges to `develop`.
 - **Cluster safety:** Never run multi-core Snakemake or `unions-twin` jobs on a login node; allocate compute resources first (`salloc` / `sbatch` on Fir/Nibi, or `--profile workflow/profiles/candide` on Candide).

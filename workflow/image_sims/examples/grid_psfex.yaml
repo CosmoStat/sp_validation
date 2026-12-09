@@ -1,0 +1,30 @@
+# End-to-end isolated 10" lattice + real v2.0.0 PSFEx stamps -> ShapePipe -> m.
+#
+# Isolated baseline without blending or PSF-modelling error: draws each CCD's
+# real v2.0.0 PSFEx model evaluated at the CCD centre (`vary: false`) and hands
+# the exact stamp to ShapePipe via `psf_dict` (`psf_model: fake`). Uses real
+# PSFEx rather than Moffat (Moffat shifts bright paired m1 by -1.45e-3, 7.6σ).
+# Copy this file, set `output_dir`, `sims_dir`, `num`, and `psf.psfex_models`
+# (plus `shapepipe_repo` or export SHAPEPIPE_REPO).
+
+image_sims:
+  output_dir: /scratch/myuser/imsim/run-grid-psfex
+  sims_dir: /scratch/myuser/imsim/sims
+  layout: grid
+  num: 1-psfex
+  sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop
+  psf_model: fake             # reads exact PSFEx stamp from psf_dict
+  generate:
+    campaign_dir: ${unions_data}/image-sims/fields/fir_b0269
+    skills: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 26.0]
+    grid_spacing_arcsec: 10.0
+    shear: 0.025
+    seed: 1
+    psf:
+      model: psfex
+      psfex_models: /scratch/cdaley/imsim/inputs/exp_psf
+      vary: false
+  z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
+  z_match: brightest

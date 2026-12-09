@@ -2,25 +2,24 @@
 # calibrated sample, measured on image simulations that twin a real UNIONS
 # campaign, processed by ShapePipe and selected and weighted as the data are.
 #
-# options.yaml gives the concrete settings of each option the simulation
-# code reads (sp_validation.image_sims.options); the recipes select one
-# option per decision, and fixed settings with no live alternative are
-# written into the commands. Commands name a fetched product by the path its
-# manifest records.
+# The single-source-of-truth workflow is `workflow/image_sims/Snakefile`
+# (starter configs in `workflow/image_sims/examples/`, operational defaults in
+# `workflow/image_sims/config.yaml`), running `unions-twin` (from
+# `UNIONS-WL/MultiBand_ImSim`) + `swarp` + ShapePipe `sp run` +
+# `sp_validation.response` inside the `sp_validation` container.
 
 spec_version: "0.1.0"
 label: Multiplicative shear bias from image simulations
 description: >-
   Twin image simulations of a real campaign: every CCD of every real exposure
   keeps its WCS, zero point, weight and flag maps and its noise level, and
-  carries SKiLLS galaxies sheared by a known g, convolved with a PSF matched
-  to that CCD's v2 stars. Five shear branches (g = 0, ±g₁, ±g₂, |g| = 0.025)
-  share their noise and are each processed by ShapePipe's own workflow at the
-  code that made the v2 data, then selected, weighted with the data's weight
-  table and metacalibrated as the data are. m and c follow from the
-  calibrated mean shear of the ±g branches. The galaxies sit on a 10″
-  lattice, so m measures the shape measurement and the selection without
-  blending.
+  carries SKiLLS galaxies sheared by a known g, convolved with the real
+  exposure's v2.0.0 PSFEx model (or, for historical v2.0.0 diagnostics, an
+  elliptical Moffat matched to the CCD's v2 stars). Five shear branches
+  (g = 0, ±g₁, ±g₂, |g| = 0.025) share their noise and are each processed by
+  ShapePipe's `sp run` workflow, then selected, weighted with the data's weight
+  table and metacalibrated as the data are. m and c follow from the calibrated
+  mean shear of the ±g branches, globally and optionally per true-redshift bin.
 
 analyses:
   catalogue:
@@ -29,7 +28,7 @@ analyses:
 inputs:
   options:
     path: options.yaml
-    description: What each option of each simulation decision sets.
+    description: Mapping from simulation decisions to `workflow/image_sims/` config values.
 
 outputs:
   twin_field:
@@ -55,199 +54,37 @@ outputs:
     format: json
     description: >-
       The SKiLLS v07Ds input galaxy catalogue (six feather files): Sérsic
-      index, effective radius, axis ratio and magnitudes, drawn at random
-      onto the layout's positions.
+      index, effective radius, axis ratio, true redshift and magnitudes, plus
+      the TRILEGAL stellar population catalogues for blended runs.
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/image-sims/skills'
         --version v07Ds --out {output}
       resources: { cpus: 1, memory: 2GB, time_limit: 1h }
 
-  swarp:
-    label: SWarp 2.41.5
-    type: data
-    format: json
-    description: >-
-      SWarp from conda-forge (astromatic-swarp 2.41.5), which coadds the
-      simulated exposures onto the real tiles' pixel grids as the real tiles
-      were made; the image lacks it.
-    recipe:
-      command: >-
-        python -m sp_validation.fetch '${{unions_data}}/image-sims/tools/swarp'
-        --version 2.41.5 --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
-
-  truth:
-    label: Input galaxies
-    type: data
-    format: fits
-    description: >-
-      Every simulated galaxy: ID, RA, Dec, magnitude, flux, Sérsic n, size,
-      axis ratio, angle and intrinsic shear.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate truth
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --output {output}
-      resources: { cpus: 1, memory: 16GB }
-
-  catalogue_1z2z:
-    label: ShapePipe catalogue, no shear
-    type: data
-    format: hdf5
-    description: >-
-      ShapePipe's merged catalogue of branch 1z2z (no shear): the generator draws
-      the branch's exposures and coadds its tiles in a temporary directory,
-      and `sp run --here` processes them; the images go with the directory.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate catalogue --branch 1z2z
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --cores 48 --memory-mb 150000 --output {output}
-      resources: { cpus: 48, memory: 160GB }
-
-  catalogue_1p2z:
-    label: ShapePipe catalogue, g₁ = +g
-    type: data
-    format: hdf5
-    description: >-
-      ShapePipe's merged catalogue of branch 1p2z (g₁ = +g): the generator draws
-      the branch's exposures and coadds its tiles in a temporary directory,
-      and `sp run --here` processes them; the images go with the directory.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate catalogue --branch 1p2z
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --cores 48 --memory-mb 150000 --output {output}
-      resources: { cpus: 48, memory: 160GB }
-
-  catalogue_1m2z:
-    label: ShapePipe catalogue, g₁ = −g
-    type: data
-    format: hdf5
-    description: >-
-      ShapePipe's merged catalogue of branch 1m2z (g₁ = −g): the generator draws
-      the branch's exposures and coadds its tiles in a temporary directory,
-      and `sp run --here` processes them; the images go with the directory.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate catalogue --branch 1m2z
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --cores 48 --memory-mb 150000 --output {output}
-      resources: { cpus: 48, memory: 160GB }
-
-  catalogue_1z2p:
-    label: ShapePipe catalogue, g₂ = +g
-    type: data
-    format: hdf5
-    description: >-
-      ShapePipe's merged catalogue of branch 1z2p (g₂ = +g): the generator draws
-      the branch's exposures and coadds its tiles in a temporary directory,
-      and `sp run --here` processes them; the images go with the directory.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate catalogue --branch 1z2p
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --cores 48 --memory-mb 150000 --output {output}
-      resources: { cpus: 48, memory: 160GB }
-
-  catalogue_1z2m:
-    label: ShapePipe catalogue, g₂ = −g
-    type: data
-    format: hdf5
-    description: >-
-      ShapePipe's merged catalogue of branch 1z2m (g₂ = −g): the generator draws
-      the branch's exposures and coadds its tiles in a temporary directory,
-      and `sp run --here` processes them; the images go with the directory.
-    inputs: [options, twin_field, catalogue.star_catalogue, skills, swarp]
-    decisions: [field, galaxy_layout, magnitude_range, psf_model]
-    recipe:
-      command: >-
-        python -m sp_validation.image_sims.simulate catalogue --branch 1z2m
-        --options {inputs.options}
-        --select field={decisions.field} galaxy_layout={decisions.galaxy_layout}
-        magnitude_range={decisions.magnitude_range} psf_model={decisions.psf_model}
-        noise_model=gaussian_ccd_rms shear_amplitude=g0p025 generator=twin_c90c5b3
-        shapepipe=v2_here selection=v2 simulation_weights=v2_table
-        --field "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.twin_field})"
-        --stars "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.catalogue.star_catalogue})"/dataset
-        --skills "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.skills})"
-        --swarp "$(python -c 'import json,sys; from sp_validation import data_roots as r; print(r.local(r.expand(json.load(open(sys.argv[1]))["source"])))' {inputs.swarp})"/bin/swarp
-        --cores 48 --memory-mb 150000 --output {output}
-      resources: { cpus: 48, memory: 160GB }
-
   shear_bias:
     label: Multiplicative and additive shear bias
     type: data
     format: yaml
     description: >-
-      m₁, c₁, m₂, c₂ with their delete-one-tile jackknife covariance: each
-      branch selected with the sample's cuts, weighted with the data's table
-      and calibrated with its own response, and m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1
+      m₁, c₁, m₂, c₂ with their delete-one-tile jackknife covariance (and
+      optional per-true-redshift-bin mᵢ, cᵢ), built end-to-end by
+      workflow/image_sims/Snakefile (unions-twin + baked-in SWarp -> ShapePipe
+      sp run -> im_calibrate -> im_mbias): each branch selected with
+      config/calibration/mask_v2.0_im_sim.yaml, weighted with the data's table
+      and calibrated with its own response, giving m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1
       per component.
-    inputs:
-      [catalogue_1z2z, catalogue_1p2z, catalogue_1m2z, catalogue_1z2p,
-       catalogue_1z2m, catalogue.weight_table]
+    inputs: [options, twin_field, catalogue.star_catalogue, skills, catalogue.weight_table]
     decisions:
-      [simulation_weight_table, simulation_shear_bias,
+      [field, galaxy_layout, magnitude_range, psf_model,
+       simulation_weight_table, simulation_shear_bias,
        catalogue.selection_cuts, catalogue.response_estimator,
        catalogue.galaxy_weights, catalogue.calibration_uncertainties]
     recipe:
       command: >-
-        python ../../../../../workflow/scripts/im_mbias.py
-        --weight-table {inputs.catalogue.weight_table}
-        --out {output}
-      resources: { cpus: 8, memory: 64GB, time_limit: 2h }
+        snakemake -s ../../../../../workflow/image_sims/Snakefile im_mbias
+        --configfile ../../../../../workflow/image_sims/examples/blended_psfex.yaml
+      resources: { cpus: 48, memory: 160GB }
 
 decisions:
   field:
@@ -273,46 +110,71 @@ decisions:
   galaxy_layout:
     label: Galaxy positions
     rationale: >-
-      A lattice of isolated galaxies measures the bias of the shape
-      measurement and the selection without blending; realistic positions
-      add blending and the detection of neighbours.
+      A lattice of isolated galaxies isolates the bias of shape measurement
+      and selection without blending; realistic SKiLLS positions plus TRILEGAL
+      stars add blending, neighbour detection and star-fitted PSF modelling,
+      and are the fiducial default in workflow/image_sims/config.yaml.
     options:
+      skills_positions:
+        label: SKiLLS positions with TRILEGAL stars
+        description: >-
+          Every SKiLLS galaxy in magnitude_range at its own relative position
+          and orientation plus TRILEGAL stars; fiducial blended calibration
+          (workflow/image_sims/examples/blended_psfex.yaml).
       lattice_10arcsec:
         label: Square lattice, 10″
-        description: On the tangent plane at the field centre, over the tiles' footprint.
-      skills_positions:
-        label: SKiLLS positions with stars
-        description: Blending and neighbour detection; not implemented.
+        description: >-
+          Isolated galaxies on a 10″ tangent-plane lattice over the tiles'
+          footprint (workflow/image_sims/examples/grid_psfex.yaml).
 
   magnitude_range:
     label: Input galaxy magnitudes
     rationale: >-
       The faint limit sets which undetected or barely detected galaxies are
-      drawn. r < 26.0 is about a magnitude below the sample's faint end, so
-      the selection's faint edge is populated; it leaves out the background
-      of fainter undetected galaxies.
+      drawn. r < 26.0 populates the selection's faint edge on isolated grids;
+      15.0 < r < 27.0 adds the faint undetected background and bright galaxies
+      for blended calibrations.
     options:
+      r15p0_27p0:
+        label: 15.0 < r < 27.0
+        description: Blended fiducial range including the faint undetected background.
       r18p5_26p0:
         label: 18.5 < r < 26.0
+        description: Isolated-grid baseline range.
       r18p5_27p5:
         label: 18.5 < r < 27.5
-        description: Adds the undetected faint background; not implemented.
+        description: Extended faint-background sensitivity test.
 
   psf_model:
     label: Simulated PSF
     rationale: >-
-      ShapePipe is given the true PSF, so m measures the shape measurement
-      and the selection, not PSF modelling. The simulated PSF is matched per
-      CCD to the v2 stars' size and ellipticity and is constant over the CCD.
+      Real v2.0.0 PSFEx models (without any artificial window) are the default
+      for both blended and isolated runs. Direct paired lineage comparisons
+      (9 December 2026) show that bare v2.0.0 PSFEx stamps minus CCD-matched
+      Moffat stamps shift bright paired m₁ by (−1.45 ± 0.19, −0.52 ± 0.20) ×
+      10⁻³ at S/N 50–500 (7.6σ in m₁; −2.3 ± 0.5, −0.5 ± 0.4 at S/N 20–500),
+      while removing a Tukey window is null (+0.09 ± 0.10 × 10⁻³). Moffat is
+      retained only as an opt-in diagnostic and historical v2.0.0 record.
     options:
+      psfex_stamps:
+        label: Spatially varying v2.0.0 PSFEx models
+        description: >-
+          Evaluates each CCD's v2.0.0 PSFEx model at every galaxy and star
+          (`vary: true`), with ShapePipe fitting PSFEx to simulated stars
+          (`psf_model: psfex`); fiducial default.
+      psfex_stamps_centre:
+        label: v2.0.0 PSFEx stamp at CCD centre
+        description: >-
+          Evaluates each CCD's v2.0.0 PSFEx model at the CCD centre
+          (`vary: false`) and hands the exact stamp to ShapePipe via `psf_dict`
+          (`psf_model: fake`); recommended isolated-grid baseline.
       moffat_ccd_stars:
-        label: Moffat matched to each CCD's stars
+        label: Moffat matched to each CCD's stars (diagnostic only)
         description: >-
           Elliptical Moffat whose HSM T, g₁, g₂ equal the median of the CCD's
-          v2 stars; one β for the field from their median ρ₄.
-      psfex_stamps:
-        label: PSFEx model of the real exposures
-        description: Varies over the CCD; not implemented.
+          v2 stars (one β from median ρ₄). Biases bright paired m₁ by
+          −1.45 × 10⁻³ relative to real PSFEx stamps; kept for historical
+          v2.0.0 provenance only.
 
   simulation_weight_table:
     label: Simulations weighted with the data's table
@@ -366,10 +228,9 @@ decisions:
     label: m measured, not applied
     rationale: >-
       Metacalibration calibrates the sample's shear from the data; the image
-      simulations test it. They leave a residual m of about −9 × 10⁻³ on the
-      SKiLLS grids, concentrated at low S/N, whose cause is not identified,
-      so no m is applied to the catalogue; how m enters the likelihood is set
-      by the downstream cosmology inference's prior.
+      simulations test it. No m is applied directly to the catalogue shapes;
+      how m enters the likelihood is set by the downstream cosmology
+      inference's prior.
     options:
       not_applied:
         label: Not applied to the catalogue
@@ -380,10 +241,14 @@ decisions:
 findings:
   residual_image_sim_m:
     claim: >-
-      With the chosen calibration and the v2 data's weight table, the four v2
-      image-simulation grids (October 2026 runs) leave an unexplained residual
-      m = (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³, concentrated at low S/N
-      (−18 ± 4 × 10⁻³ at S/N 10–20); no value of m is adopted or applied to
-      the catalogue.
+      The October 2026 Candide v2 grids left m = (−9.2 ± 3.2, −8.9 ± 3.6) × 10⁻³
+      under the data weight table; the December 2026 lineage campaign showed
+      that two additive effects — ShapePipe commit 7690e78f (−2.3 ± 1.1,
+      −3.8 ± 1.2 × 10⁻³) and real v2.0.0 PSFEx stamps vs Moffat (−1.45 ± 0.19,
+      −0.52 ± 0.20 × 10⁻³ bright paired, 7.6σ in m₁; standalone isolated v2
+      real-PSFEx m = −1.3 ± 2.3, +0.8 ± 2.4 × 10⁻³) — account for 100% of
+      October's bright fixed-population shift and half of its full-estimator
+      bias, establishing real PSFEx stamps as required for both blended and
+      isolated baselines.
     evidence:
       - artifact: shear_bias
