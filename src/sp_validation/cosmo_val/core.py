@@ -11,12 +11,16 @@ import yaml
 from cs_util.cosmo import get_cosmo
 from shear_psf_leakage import leakage, run_object, run_scale
 
+from sp_validation.data_roots import load_yaml, localise
+
 from .. import blinding, io
 from ..b_modes import (
     _get_pte_from_scale_cut,
     covariance_label,
     find_conservative_scale_cut_key,
 )
+from ..response import calibrated_shear, sample_response
+from ..sample import snapshot
 from ..statistics import chi2_and_pte
 from ..version import __version__
 from .catalog_characterization import CatalogCharacterizationMixin
@@ -123,7 +127,7 @@ class CosmologyValidation(
         Catalog version identifiers to analyze. Appending '_leak_corr' to a base
         version creates a virtual catalog using leakage-corrected ellipticity columns
         (e1_col_corrected/e2_col_corrected) from the base version configuration.
-    catalog_config : str, default './cat_config.yaml'
+    catalog_config : str, default the repository's ``cosmo_val/cat_config.yaml``
         Path to catalog configuration YAML defining survey metadata, file paths,
         and analysis settings for each version.
     output_dir : str, optional
@@ -240,7 +244,10 @@ class CosmologyValidation(
 
         if template:
             try:
-                return template.format(**format_context)
+                escaped = re.sub(
+                    r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", r"${{\1}}", template
+                )
+                return escaped.format(**format_context)
             except KeyError as error:
                 raise KeyError(
                     f"Missing placeholder '{error.args[0]}' in path_template for "
@@ -282,7 +289,7 @@ class CosmologyValidation(
     def __init__(
         self,
         versions,
-        catalog_config="./cat_config.yaml",
+        catalog_config=blinding.REPO_CAT_CONFIG,
         output_dir=None,
         rho_tau_method="lsq",
         cov_estimate_method="th",
@@ -365,10 +372,18 @@ class CosmologyValidation(
         )
 
         # Cosmology for theory predictions: caller-supplied params, else the
-        # get_cosmo() Planck 2018 defaults.
-        self.cosmo = (
-            get_cosmo(**cosmo_params) if cosmo_params is not None else get_cosmo()
-        )
+        # get_cosmo() Planck 2018 defaults. Route CAMB nonlinear extras through
+        # the CAMB backend (get_cosmo's default "halofit" ignores extra_params).
+        if cosmo_params is not None:
+            resolved_cosmo = dict(cosmo_params)
+            if (
+                "camb" in (resolved_cosmo.get("extra_params") or {})
+                and "matter_power_spectrum" not in resolved_cosmo
+            ):
+                resolved_cosmo["matter_power_spectrum"] = "camb"
+            self.cosmo = get_cosmo(**resolved_cosmo)
+        else:
+            self.cosmo = get_cosmo()
 
         self.treecorr_config = {
             "ra_units": "degrees",
@@ -391,8 +406,7 @@ class CosmologyValidation(
         self.treecorr_config = self._binning()
 
         self.catalog_config_path = Path(catalog_config)
-        with self.catalog_config_path.open("r") as file:
-            self.cc = cc = yaml.load(file, Loader=yaml.FullLoader)
+        self.cc = cc = load_yaml(self.catalog_config_path)
         # The config as written, before virtual versions and resolved paths:
         # what each catalogue's blind is checked against.
         self._config_as_read = copy.deepcopy(cc)
@@ -402,9 +416,12 @@ class CosmologyValidation(
             subdir = Path(cc[ver]["subdir"])
             for section in cc[ver].values():
                 if isinstance(section, dict) and "path" in section:
-                    path = Path(section["path"])
+                    raw_path = str(section["path"])
+                    path = Path(raw_path)
                     section["path"] = (
-                        str(path) if path.is_absolute() else str(subdir / path)
+                        raw_path
+                        if path.is_absolute() or raw_path.startswith(("${", "vos:"))
+                        else str(subdir / path)
                     )
             # A psf block's mask config is a config file, not data: relative
             # to the catalogue config, not to subdir.
@@ -413,9 +430,25 @@ class CosmologyValidation(
                 psf["mask_config"] = str(
                     self.catalog_config_path.parent / psf["mask_config"]
                 )
+            # Inputs on a vos: root are fetched now, those of this version only.
+            for key, value in cc[ver].items():
+                if key not in ("subdir", "blind"):
+                    cc[ver][key] = localise(value)
+            # A catalogue built from another snapshot than its entry names
+            # stops the run here, before anything is measured; and a catalogue
+            # whose header carries a calibration record names its weight column.
+            shear = cc[ver].get("shear")
+            if isinstance(shear, dict):
+                snapshot.check(shear)
+                if "w_col" not in shear and "path" in shear:
+                    record = io.read_record(shear["path"])
+                    if record and "weights" in record:
+                        shear["w_col"] = f"w_{record['weights']}"
 
-        resolve_paths_for_version("nz")
-        processed = {"nz"}
+        processed = set()
+        if "nz" in cc:
+            resolve_paths_for_version("nz")
+            processed.add("nz")
         final_versions = []
         leak_suffix = "_leak_corr"
 
@@ -616,7 +649,7 @@ class CosmologyValidation(
                 raise ValueError(f"no catalogue {version} in the catalogue config")
             entry = base
         catalogues = self._config_as_read
-        return blinding.open_blind(blinding.blind_of(catalogues, entry), catalogues)
+        return blinding.entry_blind(catalogues, entry)
 
     def basename(
         self,
@@ -668,31 +701,70 @@ class CosmologyValidation(
         ``dat_shear`` directly.
 
         Returns one array per key (a bare array, not a 1-tuple, when a single
-        key is requested).
+        key is requested). A column name ``one`` gives unit values, e.g.
+        ``w_col: one`` for unweighted statistics.
         """
+        dat = self.results[ver].dat_shear
         cols = tuple(
-            self.results[ver].dat_shear[self.cc[ver]["shear"][key]] for key in keys
+            (
+                np.ones(len(dat))
+                if self.cc[ver]["shear"][key] == "one"
+                else dat[self.cc[ver]["shear"][key]]
+            )
+            for key in keys
         )
         return cols[0] if len(cols) == 1 else cols
 
-    def _calibrated_g(self, ver):
-        """Calibrated shear components ``(g1, g2)`` for a catalog version.
+    def _calibrated_g(self, ver, catalog, tomography=False):
+        """Calibrated shear ``(g1, g2)`` of every row of ``catalog``.
 
-        Applies additive-bias subtraction and the multiplicative response:
-        ``g = (e − c) / R``. For DES the response is the catalog-averaged
-        per-component ``R11``/``R22`` (column names in the config); for every
-        other version it is the scalar ``R`` from the config.
-
-        Must be called inside a ``self.results[ver].temporarily_read_data()``
-        context, since it reads ``dat_shear`` columns.
+        ``catalog`` maps the entry's column names to arrays: rows of the
+        version's shear catalogue (carrying ``catalog.record`` when the
+        catalogue embeds a calibration record). Each sample measured is
+        calibrated with its own response and additive bias
+        (:func:`sp_validation.response.calibrated_shear`). Without
+        ``tomography`` the sample is every row of ``catalog``; with it, each
+        tomographic bin (``tomo_bin_col`` equal to k > 0) is a sample, and a
+        row in no bin has NaN shear.
         """
-        e1, e2 = self._read_shear_cols(ver, "e1_col", "e2_col")
-        if ver == "DES":
-            R1 = np.average(self.results[ver].dat_shear[self.cc[ver]["shear"]["R11"]])
-            R2 = np.average(self.results[ver].dat_shear[self.cc[ver]["shear"]["R22"]])
-        else:
-            R1 = R2 = self.cc[ver]["shear"]["R"]
-        return (e1 - self.c1[ver]) / R1, (e2 - self.c2[ver]) / R2
+        shear = self.cc[ver]["shear"]
+        e = np.array([catalog[shear["e1_col"]], catalog[shear["e2_col"]]], float)
+        w = (
+            np.ones(e.shape[1])
+            if shear["w_col"] == "one"
+            else np.asarray(catalog[shear["w_col"]])
+        )
+        if not tomography:
+            return calibrated_shear(e, w, *self._responses(ver, catalog))
+        tomo_bin = np.asarray(catalog[shear["tomo_bin_col"]])
+        g = np.full_like(e, np.nan)
+        for b in np.unique(tomo_bin[tomo_bin > 0]):
+            rows = tomo_bin == b
+            g[:, rows] = calibrated_shear(
+                e[:, rows], w[rows], *self._responses(ver, catalog, b, rows)
+            )
+        return g
+
+    def _responses(self, ver, catalog, tomo_bin="all", rows=slice(None)):
+        """``(response, applied)`` of one sample: its own 2 × 2 response, and
+        the one the catalogue's ``e1``, ``e2`` already carry.
+
+        A catalogue with an embedded calibration record (``catalog.record``)
+        takes both from it: ``applied`` is the whole sample's ``R``,
+        ``response`` that of the sample (:func:`sp_validation.response.sample_response`).
+        An entry with per-object ``R11``, ``R22`` columns takes their mean over
+        the sample's ``rows`` of ``catalog``; any other its scalar ``R``. Their
+        ``e1``, ``e2`` carry no response.
+        """
+        shear = self.cc[ver]["shear"]
+        record = getattr(catalog, "record", None)
+        if record is not None:
+            column = None if tomo_bin == "all" else shear["tomo_bin_col"]
+            return sample_response(record, column, tomo_bin), record["R"]
+        if "R11" in shear:
+            R = [np.mean(np.asarray(catalog[shear[k]])[rows]) for k in ("R11", "R22")]
+            return np.diag(R), None
+        return shear["R"] * np.eye(2), None
 
     @property
     def colors(self):

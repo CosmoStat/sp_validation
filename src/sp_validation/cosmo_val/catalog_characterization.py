@@ -14,11 +14,13 @@ from pathlib import Path
 import healpy as hp
 import matplotlib.pyplot as plt
 import numpy as np
+import treecorr
 from cs_util import plots as cs_plots
 
+from .. import survey_record
 from ..io import open_entry
+from ..response import additive_bias, recalibrate
 from ..survey import (
-    additive_bias,
     area_from_coords,
     effective_survey_stats,
     n_eff_density,
@@ -99,6 +101,8 @@ class CatalogCharacterizationMixin:
             area_deg2 = self._area_from_mask(mask_candidate)
         elif cov_th.get("A") is not None:
             area_deg2 = float(cov_th["A"])
+        elif survey_record.survey_source(self.cc[ver]) is not None:
+            area_deg2 = float(survey_record.read_survey(self.cc[ver])["A"])
         elif nside is not None:
             area_deg2 = self._area_from_catalog(shear_cfg, nside)
         else:
@@ -281,7 +285,10 @@ class CatalogCharacterizationMixin:
                 tomo_bin_ids, tomo_bin_pairs = ["all"], [("all", "all")]
 
             with self.results[ver].temporarily_read_data():
-                e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
+                e1, e2 = self._calibrated_g(
+                    ver, self.results[ver].dat_shear, tomography=tomography
+                )
+                w = self._read_shear_cols(ver, "w_col")
                 for tomo_bin_id in tomo_bin_ids:
                     if tomo_bin_id == "all":
                         self._ellipticity_dispersion[ver][f"tomo_bin_{tomo_bin_id}"] = (
@@ -335,15 +342,9 @@ class CatalogCharacterizationMixin:
             bins = np.linspace(-1.1, 1.1, nbins + 1)
             for ver in self.versions:
                 self.print_magenta(ver)
-                R = self.cc[ver]["shear"]["R"]
                 with self.results[ver].temporarily_read_data():
-                    e1 = (
-                        self.results[ver].dat_shear[self.cc[ver]["shear"]["e1_col"]] / R
-                    )
-                    e2 = (
-                        self.results[ver].dat_shear[self.cc[ver]["shear"]["e2_col"]] / R
-                    )
-                    w = self.results[ver].dat_shear[self.cc[ver]["shear"]["w_col"]]
+                    e1, e2 = self._calibrated_g(ver, self.results[ver].dat_shear)
+                    w = self._read_shear_cols(ver, "w_col")
 
                     axs[0].hist(
                         e1,
@@ -410,17 +411,114 @@ class CatalogCharacterizationMixin:
         else:
             self.print_done("SP_matched_MP_v1.0 not in versions")
 
-    def calculate_additive_bias(self):
+    @staticmethod
+    def _record_c_g_covariance(record):
+        """Return the 2 × 2 jackknife covariance of ``c_g`` from a calibration
+        record, or ``None`` if absent."""
+        cov = record.get("covariance")
+        order = record.get("covariance_order", ())
+        if cov is None or "c_g" not in order:
+            return None
+        offset = sum(
+            2 if k in ("c_e", "c_g") else 4 for k in order[: order.index("c_g")]
+        )
+        return np.asarray(cov, dtype=float)[offset : offset + 2, offset : offset + 2]
+
+    def calculate_additive_bias(self, npatch=None):
+        """Additive bias ``(c1, c2)`` with shape-noise and jackknife errors per
+        version.
+
+        When a catalogue carries a calibration record (from its header), ``c``
+        and its delete-one-tile jackknife covariance come directly from
+        ``record["c_g"]`` and ``record["covariance"]``; otherwise they are
+        measured with :func:`sp_validation.response.additive_bias` using the
+        2PCF jackknife patches (when ``npatch > 1`` and sky coordinates are
+        available). Returns ``{ver: {...}}`` and populates :attr:`c1` and
+        :attr:`c2`.
+        """
+        npatch = int(npatch if npatch is not None else getattr(self, "npatch", 1))
         self.print_start("Calculating additive bias:")
         self._c1 = {}
         self._c2 = {}
+        self._additive_bias = {}
         for ver in self.versions:
             self.print_magenta(ver)
-            R = self.cc[ver]["shear"]["R"]
             with self.results[ver].temporarily_read_data():
+                dat = self.results[ver].dat_shear
                 e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
-                self._c1[ver], self._c2[ver] = additive_bias(e1, e2, w, R)
+                rec = getattr(dat, "record", None)
+                if rec is not None and "c_g" in rec:
+                    c = np.asarray(rec["c_g"], dtype=float)
+                    sn = additive_bias([e1, e2], w)["shape_noise"]
+                    cov = self._record_c_g_covariance(rec)
+                    jk = np.sqrt(np.diag(cov)) if cov is not None else None
+                    entry = {
+                        "c1": float(c[0]),
+                        "c2": float(c[1]),
+                        "c1_err_sn": float(sn[0]),
+                        "c2_err_sn": float(sn[1]),
+                        "c1_err_jk": float(jk[0]) if jk is not None else None,
+                        "c2_err_jk": float(jk[1]) if jk is not None else None,
+                        "covariance": cov.tolist() if cov is not None else None,
+                        "source": "record",
+                    }
+                    if "bins" in rec:
+                        bin_entries = {}
+                        for b, brec in rec["bins"].get("records", {}).items():
+                            bc = np.asarray(brec["c_g"], dtype=float)
+                            bcov = self._record_c_g_covariance(brec)
+                            bjk = np.sqrt(np.diag(bcov)) if bcov is not None else None
+                            bin_entries[b] = {
+                                "c1": float(bc[0]),
+                                "c2": float(bc[1]),
+                                "c1_err_jk": float(bjk[0]) if bjk is not None else None,
+                                "c2_err_jk": float(bjk[1]) if bjk is not None else None,
+                                "covariance": (
+                                    bcov.tolist() if bcov is not None else None
+                                ),
+                            }
+                        entry["bins"] = bin_entries
+                else:
+                    g = recalibrate([e1, e2], *self._responses(ver, dat))
+                    patch = None
+                    if (
+                        npatch > 1
+                        and hasattr(self, "treecorr_config")
+                        and self.treecorr_config is not None
+                        and "RA" in dat
+                        and "Dec" in dat
+                    ):
+                        cols = {
+                            "ra": np.asarray(dat["RA"]),
+                            "dec": np.asarray(dat["Dec"]),
+                            "w": np.asarray(w),
+                        }
+                        patch = treecorr.Catalog(
+                            ra=cols["ra"],
+                            dec=cols["dec"],
+                            ra_units=self.treecorr_config["ra_units"],
+                            dec_units=self.treecorr_config["dec_units"],
+                            patch_centers=self._patch_centers(cols, npatch),
+                        ).patch
+                    res = additive_bias(g, w, groups=patch)
+                    c = res["c"]
+                    sn = res["shape_noise"]
+                    jk = res.get("jackknife")
+                    cov = res.get("covariance")
+                    entry = {
+                        "c1": float(c[0]),
+                        "c2": float(c[1]),
+                        "c1_err_sn": float(sn[0]),
+                        "c2_err_sn": float(sn[1]),
+                        "c1_err_jk": float(jk[0]) if jk is not None else None,
+                        "c2_err_jk": float(jk[1]) if jk is not None else None,
+                        "covariance": cov.tolist() if cov is not None else None,
+                        "source": "patches" if patch is not None else "shape_noise",
+                    }
+                self._c1[ver], self._c2[ver] = entry["c1"], entry["c2"]
+                self._additive_bias[ver] = entry
         self.print_done("Finished additive bias calculation.")
+        return self._additive_bias
 
     @property
     def c1(self):

@@ -10,11 +10,14 @@ papers, and so that several people can run it side by side without colliding.
    cosmo_val/            validation: code + config        (promoted from notebooks/)
    cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
    workflow/             ALL analysis — modular Snakemake, multi-person → results/
-   papers/               final-figure assembly only (PDF, colour, layout)
+   papers/               final-figure assembly only (PDF, colour, layout), by series
    scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
    scratch/              per-person — ad hoc work + personal workflows (tracked)
    results/              analysis products + diagnostic plots (contents gitignored, dir kept)
    docs/  tests/  config/
+
+The analysis runs in four stages, assemble, calibrate, validate and infer;
+:doc:`stages` maps them onto this tree.
 
 Analysis versus presentation
 -----------------------------
@@ -26,7 +29,7 @@ reusable, modular Snakemake rules, organized for several people, producing both
 the data products and the diagnostic plots that vet them.
 All of it lands in a single top-level ``results/``.
 
-The figure itself is *presentation*. It lives in ``papers/<paper>/``:
+The figure itself is *presentation*. It lives in ``papers/<series>/<paper>/``:
 final-figure assembly only — PDF, colour, layout — tied to one manuscript, and
 free to never touch Snakemake at all.
 A paper directory reads finished products out of ``results/`` and emits
@@ -42,7 +45,9 @@ Where each thing lives
   E-/B-mode decomposition, PSF-leakage tests) and CosmoSIS / CosmoCov inference.
 - ``workflow/`` — the shared analysis: all of it, as Snakemake rules and their
   scripts.
-- ``papers/`` — final-figure assembly, one directory per paper.
+- ``papers/`` — final-figure assembly, one directory per paper, grouped by
+  series: ``non_tomographic/`` for the v1.4 papers, ``tomographic/`` for the
+  5000 deg² catalogue and the 3×2pt analysis.
 - ``scripts/`` — real reduction and runner scripts (catalogue builders, masking,
   glass-mock runners) run from the command line rather than imported.
 - ``scratch/<person>/`` — personal, ad hoc work and custom workflows. Tracked on

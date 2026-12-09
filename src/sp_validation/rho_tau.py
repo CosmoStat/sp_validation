@@ -10,7 +10,7 @@ from astropy.table import Table
 from shear_psf_leakage.rho_tau_cov import CovTauTh
 from shear_psf_leakage.rho_tau_stat import RhoStat, TauStat
 
-from sp_validation import grammar, io
+from sp_validation import io
 from sp_validation.correlation import (
     measure_with_patches,
     measurement_matches,
@@ -88,12 +88,16 @@ class _CatalogueLoader:
     grammar or the entry's ``column_map``, passes through unchanged. Any other
     (another HDU, HDF5, a v1 or foreign naming convention) is read through
     ``io.Catalogue``, keeping only the configured columns, into a temporary
-    FITS file.
+    FITS file. ``shear``, when given, is the calibrated shear (2, n) of the
+    shear block's rows in :func:`io.open_entry` order, written in place of its
+    ``e1_col``, ``e2_col``.
     """
 
-    def __init__(self, info, params):
+    def __init__(self, info, params, shear=None, mask_gal=None):
         self._info = info
         self._params = params
+        self._shear = shear
+        self._mask_gal = mask_gal
         self._cache = {}
         self._temporary_directory = None
 
@@ -157,8 +161,13 @@ class _CatalogueLoader:
             with io.Catalogue(
                 entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
             ) as catalogue:
-                if catalogue.hdu == 1 and not isinstance(
-                    catalogue.table(), grammar.V2View
+                calibrated = block == "shear" and self._shear is not None
+                masked = block == "shear" and self._mask_gal is not None
+                if (
+                    catalogue.hdu == 1
+                    and not catalogue.table().renames
+                    and not calibrated
+                    and not masked
                 ):
                     self._cache[block] = catalogue.path
                 else:
@@ -167,6 +176,15 @@ class _CatalogueLoader:
                             "use the catalogue loader inside a with block"
                         )
                     table = catalogue.read(columns=self._columns(block))
+                    if masked:
+                        table = table[self._mask_gal]
+                    if calibrated:
+                        table = Table(table, copy=False)
+                        g1, g2 = self._shear[0], self._shear[1]
+                        if masked:
+                            g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
+                        table[self._params["e1_col"]] = g1
+                        table[self._params["e2_col"]] = g2
                     output = Path(self._temporary_directory.name) / f"{block}.fits"
                     with fits.HDUList(
                         [fits.PrimaryHDU(), fits.BinTableHDU(data=table)]
@@ -176,11 +194,12 @@ class _CatalogueLoader:
         return self._cache[block]
 
 
-def get_params_rho_tau(cat):
+def get_params_rho_tau(cat, calibrated=False):
     """Rho/tau parameters for one catalogue-config entry ``cat``.
 
     The jackknife patch count is the entry's ``patch_number``; a missing key
-    raises ``KeyError``.
+    raises ``KeyError``. ``calibrated``: the galaxy shear is handed over
+    calibrated, so no per-object response is applied to it.
     """
     params = {"patch_number": cat["patch_number"]}
     params["ra_PSF_col"] = cat["psf"]["ra_col"]
@@ -202,8 +221,8 @@ def get_params_rho_tau(cat):
     params["e1_col"] = cat["shear"]["e1_col"]
     params["e2_col"] = cat["shear"]["e2_col"]
     params["tomo_bin_col"] = cat["shear"].get("tomo_bin_col")
-    params["R11"] = cat["shear"].get("R11")
-    params["R22"] = cat["shear"].get("R22")
+    params["R11"] = None if calibrated else cat["shear"].get("R11")
+    params["R22"] = None if calibrated else cat["shear"].get("R22")
 
     return params
 
@@ -220,9 +239,14 @@ def get_rho_tau_w_cov(
     mask_gal=None,
     cov_rho=False,
     ncov=100,
+    shear=None,
     **kwargs,
 ):
-    """Compute rho/tau statistics and, if requested, their covariance."""
+    """Compute rho/tau statistics and, if requested, their covariance.
+
+    ``shear`` is the galaxies' calibrated shear, as :class:`_CatalogueLoader`
+    takes it.
+    """
     if method == "th":
         nbin_ang, nbin_rad = kwargs.get("nbin_ang", 100), kwargs.get("nbin_rad", 200)
         compute_minus = kwargs.get("compute_minus", True)
@@ -236,6 +260,7 @@ def get_rho_tau_w_cov(
             cov_rho=cov_rho,
             mask_star=mask_star,
             mask_gal=mask_gal,
+            shear=shear,
         )
         get_theory_cov(
             config,
@@ -248,6 +273,7 @@ def get_rho_tau_w_cov(
             compute_minus=compute_minus,
             mask_star=mask_star,
             mask_gal=mask_gal,
+            shear=shear,
         )
         return rho_stat_handler, tau_stat_handler
     elif method == "jk":
@@ -263,6 +289,7 @@ def get_rho_tau_w_cov(
             ncov=ncov,
             mask_star=mask_star,
             mask_gal=mask_gal,
+            shear=shear,
         )
     elif method == "sim":
         tau_cov_path = Path(outdir) / f"cov_tau_{base_tau}_th.npy"
@@ -280,6 +307,7 @@ def get_rho_tau_w_cov(
                 cov_rho=cov_rho,
                 mask_star=mask_star,
                 mask_gal=mask_gal,
+                shear=shear,
             )
         else:
             raise ValueError(
@@ -300,6 +328,7 @@ def get_rho_tau(
     mask_gal=None,
     cov_rho=False,
     force_run=False,
+    shear=None,
 ):
     """
     Compute rho and tau statistics for a given version of the catalogue.
@@ -328,9 +357,13 @@ def get_rho_tau(
         If True, compute the covariance of rho statistics.
     force_run : bool, optional
         If True, force the computation even if output files already exist.
+    shear : array-like, optional
+        Calibrated shear (2, n) of the ``shear`` entry's rows, in the order
+        ``io.open_entry`` reads them, used in place of its ``e1_col``,
+        ``e2_col`` and response. If None, those columns are used as they are.
     """
 
-    params = get_params_rho_tau(config[version])
+    params = get_params_rho_tau(config[version], calibrated=shear is not None)
 
     print("Compute Rho and Tau statistics for the version: ", version)
     start_time = time.time()
@@ -344,7 +377,10 @@ def get_rho_tau(
         output=outdir, treecorr_config=treecorr_config, verbose=True
     )
 
-    with _CatalogueLoader(config[version], params) as load:
+    # Pre-slice galaxy rows before handing the catalogue to shear_psf_leakage
+    # so per-bin centring runs on the selected bin alone (avoiding NaNs from
+    # unbinned rows and CosmoStat/shear_psf_leakage#52).
+    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
         rho_stats_exists = measurement_matches(rho_path, treecorr_config)
         cov_exists = True if not cov_rho else cov_rho_path.exists()
         need_compute = (not rho_stats_exists) or (not cov_exists) or force_run
@@ -389,7 +425,7 @@ def get_rho_tau(
 
             # Build the catalog of galaxies. PSF was computed above
             tau_stat_handler.build_cat_to_compute_tau(
-                load("shear"), cat_type="gal", catalog_id=version, mask=mask_gal
+                load("shear"), cat_type="gal", catalog_id=version, mask=None
             )
 
             _compute_stats_with_patches(tau_stat_handler, "tau", version, tau_path.name)
@@ -409,6 +445,7 @@ def get_theory_cov(
     compute_minus=True,
     mask_star=None,
     mask_gal=None,
+    shear=None,
 ):
     """
     Compute an analytical estimate of the covariance matrix of rho and tau-statistics.
@@ -418,7 +455,7 @@ def get_theory_cov(
     ``get_rho_tau``.
     """
 
-    params = get_params_rho_tau(config[version])
+    params = get_params_rho_tau(config[version], calibrated=shear is not None)
 
     info = config[version]
 
@@ -431,7 +468,7 @@ def get_theory_cov(
     print("Computing the covariance matrix for the version: ", version)
     start_time = time.time()
 
-    with _CatalogueLoader(info, params) as load:
+    with _CatalogueLoader(info, params, shear, mask_gal=mask_gal) as load:
         cov_tau_th = CovTauTh(
             path_gal=load("shear"),
             path_psf=load("psf"),
@@ -439,7 +476,7 @@ def get_theory_cov(
             treecorr_config=treecorr_config,
             params=params,
             mask_star=mask_star,
-            mask_gal=mask_gal,
+            mask_gal=None,
         )
 
         elapsed = time.time() - start_time
@@ -483,6 +520,7 @@ def get_jackknife_cov(
     mask_star=None,
     mask_gal=None,
     force_run=False,
+    shear=None,
 ):
     """
     Compute the covariance matrix of rho and tau-statistics using the jackknife method.
@@ -519,7 +557,7 @@ def get_jackknife_cov(
             tau_stat_handler.load_tau_stats(tau_path.name)
         return rho_stat_handler, tau_stat_handler
 
-    params = get_params_rho_tau(config[version])
+    params = get_params_rho_tau(config[version], calibrated=shear is not None)
     params["patch_number"] = npatch
 
     rho_stat_handler = RhoStat(
@@ -557,7 +595,7 @@ def get_jackknife_cov(
         ]
 
     rho_means = tau_means = None
-    with _CatalogueLoader(config[version], params) as load:
+    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
         for i in range(ncov):
             if not all(os.path.exists(chunk) for chunk in chunks(i)):
                 print(f"Computing rho-statistics for {version} (patch {i + 1}/{ncov})")
@@ -599,7 +637,7 @@ def get_jackknife_cov(
                     load("shear"),
                     cat_type="gal",
                     catalog_id=catalog_id(i),
-                    mask=mask_gal,
+                    mask=None,
                 )
 
                 # The PSF-only result is shared by every source bin.

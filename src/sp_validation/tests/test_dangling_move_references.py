@@ -9,27 +9,29 @@ import pytest
 # directories. Empty pre-reorg by design: the harness is the invariant.
 #
 # Entries here are *fully retired* paths: the old path string must no longer
-# appear anywhere. Extractions-in-place do NOT belong here. The GLASS-mock
-# generation core was lifted into the library at ``src/sp_validation/glass_mock.py``
-# and the top-level ``glass_mock/`` runner scripts moved to ``scripts/glass_mock/``.
+# appear anywhere. Extractions-in-place do NOT belong here. The top-level
+# ``glass_mock/`` runner scripts live in ``scripts/glass_mock/``.
 # The bare string ``glass_mock`` is still live across the workflow, config
 # (``glass_mocks:``), and data paths (``results/glass_mock``, mock filenames),
 # so registering it would be a false move; the retired path is the top-level
 # directory prefix ``glass_mock/`` only as a leading path component, which is
 # too coarse to encode as a substring here without false positives.
 MOVE_MAP: tuple[tuple[str, str], ...] = (
-    ("cosmo_inference/notebooks/2D_bmodes_paper_workflow", "papers/bmodes"),
+    (
+        "cosmo_inference/notebooks/2D_bmodes_paper_workflow",
+        "papers/non_tomographic/bmodes",
+    ),
     ("rules/glass_mock_validation.smk", "workflow/rules/glass_mock.smk"),
-    ("notebooks/cosmo_val/catalog_paper_plot", "papers/catalog"),
+    ("notebooks/cosmo_val/catalog_paper_plot", "papers/non_tomographic/catalog"),
     (
         "cosmo_inference/notebooks/2D_harmonic_space_cosmic_shear_plots",
-        "papers/harmonic",
+        "papers/non_tomographic/harmonic",
     ),
     ("notebooks/cosmo_val", "cosmo_val"),
     ("notebooks/params.py", "scripts/calibration/params.py"),
     (
         "cosmo_inference/notebooks/2D_cosmic_shear_consistency",
-        "papers/consistency",
+        "papers/non_tomographic/consistency",
     ),
     ("sp_validation.info", "sp_validation.version (__version__); __name__ dropped"),
     ("sp_validation/util.py", "sp_validation/format.py"),
@@ -42,6 +44,16 @@ MOVE_MAP: tuple[tuple[str, str], ...] = (
     # retired module — its next char is a space, never the ``a`` of ``catalog`` —
     # so it traps the dangling import without catching the new name.
     ("sp_validation.cat import", "sp_validation.catalog import"),
+    ("sp_validation.glass_mock", "sp_validation.mocks.glass"),
+    ("sp_validation/glass_mock.py", "sp_validation/mocks/glass.py"),
+    # The v1.4 papers moved under ``papers/non_tomographic/`` when
+    # ``papers/tomographic/`` started. The cosmo_val run directory is no paper:
+    # it serves both analyses from the top-level ``cosmo_val/``.
+    *(
+        (f"papers/{paper}", f"papers/non_tomographic/{paper}")
+        for paper in ("bmodes", "catalog", "consistency", "harmonic", "realspace")
+    ),
+    ("papers/cosmo_val", "cosmo_val"),
 )
 EXCLUDED_DIRS = {
     ".git",

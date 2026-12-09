@@ -9,7 +9,6 @@ import numpy as np
 import numpy.testing as npt
 
 from sp_validation import galaxy, io
-from sp_validation.catalog_builders import JointCat
 from sp_validation.masks import Mask
 
 #: Columns ShapePipe v2's ``MergeStarCatPSFEX`` writes into
@@ -428,110 +427,6 @@ class TestMaskCut(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
             npt.assert_array_equal(galaxy.mask_cut(dat), np.array([True, True]))
-
-
-class TestCampaignMerge(unittest.TestCase):
-    """Merge of several campaign catalogues into a joint catalogue."""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self._dir = Path(self._tmp.name)
-
-        self._paths = []
-        for name, layout, n_obj in (("W3", "nested", 3), ("SGC", "flat", 2)):
-            path = self._dir / f"final_cat_{name}.hdf5"
-            write_campaign(path, layout, {"000.000": make_galaxy_data(n_obj)})
-            self._paths.append(str(path))
-
-        self._obj = JointCat()
-        self._obj._params["verbose"] = False
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def test_campaign_name(self):
-        self.assertEqual(JointCat.campaign_name("/some/dir/final_cat_W3.hdf5"), "W3")
-
-    def test_merge(self):
-        dat = self._obj.merge_catalogues(self._paths)
-
-        self.assertEqual(len(dat), 5)
-        self.assertIn("campaign", dat.dtype.names)
-        npt.assert_array_equal(dat["campaign"], np.array([b"W3"] * 3 + [b"SGC"] * 2))
-        npt.assert_array_equal(dat["RA"][:3], np.arange(3))
-
-    def test_merge_promotes_column_widths(self):
-        """A wider string/int column in a later file is not truncated."""
-        dtype_narrow = np.dtype([("RA", "f8"), ("TILE_ID", "S7"), ("N", "i4")])
-        dtype_wide = np.dtype([("RA", "f8"), ("TILE_ID", "S12"), ("N", "i8")])
-
-        narrow = np.zeros(1, dtype=dtype_narrow)
-        narrow["TILE_ID"] = b"123.456"
-        narrow["N"] = 7
-        wide = np.zeros(1, dtype=dtype_wide)
-        wide["TILE_ID"] = b"999888.7776"
-        wide["N"] = 2**40
-
-        path_a = self._dir / "final_cat_AA.hdf5"
-        path_b = self._dir / "final_cat_BBBBBBBB.hdf5"
-        write_campaign(path_a, "flat", {"000.000": narrow})
-        write_campaign(path_b, "flat", {"000.000": wide})
-
-        for paths in ([path_a, path_b], [path_b, path_a]):
-            dat = self._obj.merge_catalogues([str(path) for path in paths])
-            by_campaign = {name: row for name, row in zip(dat["campaign"], dat)}
-            self.assertEqual(by_campaign[b"BBBBBBBB"]["TILE_ID"], b"999888.7776")
-            self.assertEqual(by_campaign[b"BBBBBBBB"]["N"], 2**40)
-            self.assertEqual(by_campaign[b"AA"]["TILE_ID"], b"123.456")
-
-    def test_merge_reduce_mem_keeps_integers(self):
-        """reduce_mem leaves integer columns at their input width."""
-        dat = np.zeros(3, dtype=[("RA", "f8"), ("N_EPOCH", "i4"), ("w", "f8")])
-        dat["N_EPOCH"] = [3, 200, 300000]
-        dat["w"] = [0.5, 1.0, 2.0]
-        path = self._dir / "final_cat_Y.hdf5"
-        write_campaign(path, "flat", {"000.000": dat})
-
-        self._obj._params["reduce_mem"] = True
-        out = self._obj.merge_catalogues([str(path)])
-
-        npt.assert_array_equal(out["N_EPOCH"], [3, 200, 300000])
-        self.assertEqual(out.dtype["N_EPOCH"], np.dtype("i4"))
-        self.assertEqual(out.dtype["RA"], np.dtype("f8"))  # RA keeps precision
-        self.assertEqual(out.dtype["w"], np.dtype("f4"))
-
-    def test_merge_reduce_mem_float_overflow_raises(self):
-        """A float64 value beyond float32 range is refused, not stored as inf."""
-        dat = np.zeros(2, dtype=[("RA", "f8"), ("w", "f8")])
-        dat["w"] = [1.0, 1e300]
-        path = self._dir / "final_cat_Z.hdf5"
-        write_campaign(path, "flat", {"000.000": dat})
-
-        self._obj._params["reduce_mem"] = True
-        with self.assertRaises(ValueError) as ctx:
-            self._obj.merge_catalogues([str(path)])
-        self.assertIn("'w'", str(ctx.exception))
-
-    def test_merge_rejects_multidimensional_column(self):
-        dat = np.zeros(2, dtype=[("RA", "f8"), ("XY", "f8", (2,))])
-        path = self._dir / "final_cat_M.hdf5"
-        write_campaign(path, "flat", {"000.000": dat})
-
-        with self.assertRaises(ValueError) as ctx:
-            self._obj.merge_catalogues([str(path)])
-        self.assertIn("multi-dimensional", str(ctx.exception))
-
-    def test_merge_incompatible_columns_raises(self):
-        other = self._dir / "final_cat_X.hdf5"
-        dat = np.zeros(2, dtype=[("RA", "f8")])
-        write_campaign(other, "flat", {"000.000": dat})
-
-        with self.assertRaises(ValueError):
-            self._obj.merge_catalogues(self._paths + [str(other)])
-
-    def test_no_input_raises(self):
-        with self.assertRaises(ValueError):
-            self._obj.get_input_paths()
 
 
 if __name__ == "__main__":

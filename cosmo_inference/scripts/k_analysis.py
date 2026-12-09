@@ -2,7 +2,6 @@ import sys
 from multiprocessing import Pool
 
 import astropy.constants as const
-import astropy.units as u
 import camb
 import numpy as np
 import scipy.integrate as integrate
@@ -152,8 +151,9 @@ def process_theta(theta, nz_file, output_root):
         C_ell_gg = integrate.simpson(gg_integrand, x=z_valid)
 
         if want_IA == True:
-            Dzs = pkz_lin_interp((z_valid, (ell + 0.5) / rzs)) / pkz_lin_interp(
-                (0, (ell + 0.5) / rzs)
+            Dzs = np.sqrt(
+                pkz_lin_interp((z_valid, (ell + 0.5) / rzs))
+                / pkz_lin_interp((0, (ell + 0.5) / rzs))
             )
             P_ia = -A_IA * c1 * Omega_m / Dzs
             W_ias = Hzs * som_nz_interp(z_valid) / c
@@ -164,7 +164,7 @@ def process_theta(theta, nz_file, output_root):
             C_ell_gI = integrate.simpson(gI_integrand, x=z_valid)
             C_ell_II = integrate.simpson(II_integrand, x=z_valid)
 
-            return C_ell_gg + C_ell_gI + C_ell_II
+            return C_ell_gg + 2 * C_ell_gI + C_ell_II
 
         return C_ell_gg
 
@@ -199,12 +199,12 @@ def process_theta(theta, nz_file, output_root):
 
     ###########################################################################################
 
-    c = const.c.to("km/s")
+    c = const.c.to("km/s").value
     H0 = PLANCK18["h"] * 100
     Omega_m = PLANCK18["Omega_m"]
 
     A_IA = 0.83
-    c1 = 5e-14 * (u.Mpc**3.0) / u.solMass
+    c1 = 5e-14 * 2.775e11
 
     zmin = 1e-5
     zmax = 4
@@ -222,7 +222,7 @@ def process_theta(theta, nz_file, output_root):
         ombh2=ombh2,
         omch2=omch2,
         mnu=PLANCK18["m_nu"],
-        As=PLANCK18["As"],
+        As=PLANCK18["A_s"],
         ns=PLANCK18["n_s"],
         halofit_version="mead2020_feedback",
         lmax=3000,

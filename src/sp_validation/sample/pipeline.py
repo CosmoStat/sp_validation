@@ -1,0 +1,511 @@
+"""Build a calibrated shear sample from a recipe through LSDB.
+
+A recipe (``config/calibration/sample/``) names the snapshot, its shape
+catalogue, the selection config and the output directory. ``run`` makes two
+LSDB passes over the shape catalogue's HEALPix pixels:
+
+1. Select each pixel's galaxies and accumulate per-(tile, cell) sums
+   (:func:`sp_validation.response.accumulate`), cut flow, per-cell second
+   moments and occupied footprint pixels. Fit the DES weight table, response
+   ``R``, additive bias ``c_e``, delete-one-tile jackknife covariance and
+   exact survey statistics.
+2. Calibrate each pixel's selected galaxies (``R⁻¹ (g − c_e)`` and ``w_des``)
+   and write ``catalogs/calibrated/`` via :func:`sp_validation.hats.write_hats`,
+   carrying the snapshot (:mod:`.snapshot`) and ``calibration`` record in
+   ``hats.properties``, alongside ``masks/footprint-nside<N>-ring.fits``.
+"""
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import healpy as hp
+import lsdb
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import yaml
+from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
+
+from .. import io, masks, response
+from ..assembly.object_id import OBJECT_ID, object_id
+from ..data_roots import load_yaml
+from ..galaxy import classification_galaxy_overlap_ra_dec
+from ..hats import ROOT, code_commit, dask_client, write_hats
+from . import snapshot
+
+COLUMNS = (
+    "RA",
+    "Dec",
+    "e1",
+    "e2",
+    "w_des",
+    "e1_PSF",
+    "e2_PSF",
+    "SIZE_RATIO",
+    "SNR",
+    "N_EPOCH",
+    "TILE_KEY",
+    "TILE_ID",
+    "NUMBER",
+    OBJECT_ID,
+    SPATIAL_INDEX_COLUMN,
+)
+
+_METACAL_QUANTITIES = ("FLAGS", "G1", "G2", "FLUX", "FLUX_ERR", "T", "T_PSF_RECONV")
+_METACAL = [
+    f"NGMIX_{q}_{response.SUFFIX[b]}"
+    for b in response.BRANCHES
+    for q in _METACAL_QUANTITIES
+]
+_SOURCE = {
+    "RA": "XWIN_WORLD",
+    "Dec": "YWIN_WORLD",
+    "mag": "MAG_AUTO",
+    "e1_PSF": "NGMIX_G1_PSF_ORIG_NOSHEAR",
+    "e2_PSF": "NGMIX_G2_PSF_ORIG_NOSHEAR",
+}
+PRIMARY = "PRIMARY"
+_METACAL_STAGE = "metacal (S/N, size, flags)"
+_INT_DTYPES = {
+    "N_EPOCH": "int16",
+    "TILE_KEY": "int32",
+    "NUMBER": "int32",
+    OBJECT_ID: "int64",
+}
+
+
+def tile_key(tile_id):
+    """Return tile IDs (strings ``"194.248"`` or floats) as integers, 194248."""
+    return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
+
+
+def source_columns(selection, available=(), *, metacal_only_noshear=False):
+    """Return the catalogue columns the build of ``selection`` reads.
+
+    ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
+    among them.
+    """
+    cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
+    names = [name for name in cuts if name != "overlap" and name not in _SOURCE]
+    if "overlap" in cuts and PRIMARY in available:
+        names.append(PRIMARY)
+    metacal = (
+        [f"NGMIX_{q}_NOSHEAR" for q in _METACAL_QUANTITIES]
+        if metacal_only_noshear
+        else _METACAL
+    )
+    names += ["TILE_ID", "NUMBER", "N_EPOCH", *_SOURCE.values(), *metacal]
+    return sorted(set(names))
+
+
+def with_derived(data, tiles):
+    """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
+
+    @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
+    A tile's neighbours are looked up among ``tiles``, every tile of the
+    snapshot, never among the tiles of the rows in hand.
+    """
+    columns = {name: data[name] for name in data.dtype.names}
+    columns.update({name: data[source] for name, source in _SOURCE.items()})
+    if PRIMARY in data.dtype.names:
+        # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
+        columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
+    else:
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+    return columns
+
+
+def preselect(data, selection, tiles):
+    """Return derived columns and cumulative boolean masks after each selection cut."""
+    columns = with_derived(data, tiles)
+    kept = [np.ones(len(data), dtype=bool)]
+    for cut in masks.get_masks_from_config(selection, columns)[0]:
+        kept.append(kept[-1] & np.asarray(cut._mask, dtype=bool))
+    return columns, kept
+
+
+def _selected_rows(columns, ns, keep):
+    names = ("RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER")
+    rows = {name: columns[name][keep] for name in names}
+    rows.update(
+        g1=ns["g1"][keep],
+        g2=ns["g2"][keep],
+        SNR=ns["snr"][keep],
+        SIZE_RATIO=ns["size"][keep],
+    )
+    return rows
+
+
+def select(data, selection, tiles):
+    """Select galaxies of ``data`` and reduce them to cut flow, sums and selected rows.
+
+    @sc [decision:catalogue.sample_wide_calibration] sample-sums-add-over-chunks
+    ``sums`` of disjoint sets of rows add to those of their union
+    (``Sums.gather``), so the sample's one table, response and additive bias
+    do not depend on how the catalogue is cut into pixels.
+    """
+    keys = tile_key(tiles)
+    key = tile_key(data["TILE_ID"])
+    tile = np.searchsorted(keys, key)
+    if np.any(keys[np.minimum(tile, len(keys) - 1)] != key):
+        raise ValueError("the catalogue holds a tile the snapshot does not list")
+
+    columns, kept = preselect(data, selection, tiles)
+    flow = [np.bincount(tile[keep], minlength=len(keys)) for keep in kept]
+    keep = kept[-1]
+
+    metacal = selection["metacal"]
+    cuts = response.Cuts.from_config(metacal)
+    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
+    sums = response.accumulate(
+        data, cuts, edges, preselection=keep, groups=key, step=metacal.get("step", 0.01)
+    )
+    ns = response.branch_columns(data, "ns")
+    keep = keep & response.select(ns, cuts)
+    flow.append(np.bincount(tile[keep], minlength=len(keys)))
+    return dict(flow=np.array(flow), sums=sums, rows=_selected_rows(columns, ns, keep))
+
+
+def accumulate_catalogue(path, selection):
+    """Accumulate per-tile :class:`~sp_validation.response.Sums` directly from
+    a raw ShapePipe catalogue (such as an image-simulation ``final_cat_*.hdf5``
+    or a HATS collection) under ``selection``.
+    """
+    metacal = selection["metacal"]
+    scheme = metacal.get("weight_scheme", "des")
+    cuts = response.Cuts.from_config(metacal)
+    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
+    sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
+    with io.Catalogue(path) as catalogue:
+        columns = source_columns(selection, catalogue.whole.dtype.names)
+        if sigma_e is not None:
+            columns = sorted(
+                set(columns)
+                | {
+                    f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
+                    for b in response.BRANCHES
+                    for i in (1, 2)
+                }
+            )
+        chunk_keys = sorted(catalogue.chunks)
+        try:
+            for k in chunk_keys:
+                float(k)
+            tiles = chunk_keys
+        except ValueError:
+            tiles = sorted(
+                {f"{float(t):07.3f}" for t in np.unique(catalogue.whole["TILE_ID"])}
+            )
+        parts = []
+        for chunk in catalogue.chunks.values():
+            data = chunk.to_structured(columns)
+            keep = preselect(data, selection, tiles)[1][-1]
+            parts.append(
+                response.accumulate(
+                    data,
+                    cuts,
+                    edges,
+                    preselection=keep,
+                    groups=tile_key(data["TILE_ID"]),
+                    sigma_e=sigma_e,
+                    step=metacal.get("step", 0.01),
+                )
+            )
+    return response.Sums.gather(parts, tile_key(tiles))
+
+
+def calibrate(rows, table, estimate):
+    """Return the catalogue columns of selected ``rows``.
+
+    @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
+    ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and
+    ``w_des`` is the sample's table at the galaxy's own S/N and size.
+    """
+    e1, e2 = response.calibrate(np.array([rows["g1"], rows["g2"]]), estimate)
+    healpix = compute_spatial_index(rows["RA"], rows["Dec"])
+    out = dict(
+        rows,
+        e1=e1,
+        e2=e2,
+        w_des=table.evaluate(rows["SNR"], rows["SIZE_RATIO"]),
+        N_EPOCH=np.asarray(rows["N_EPOCH"], dtype=np.int16),
+        TILE_KEY=tile_key(rows["TILE_ID"]).astype(np.int32),
+        **{
+            OBJECT_ID: object_id(rows["TILE_ID"], rows["NUMBER"]),
+            SPATIAL_INDEX_COLUMN: healpix,
+        },
+    )
+    order = np.argsort(healpix, kind="stable")
+    return pa.table({name: out[name] for name in COLUMNS}).take(order)
+
+
+def _frame_to_structured(frame):
+    arrays = {
+        c: frame[c].to_numpy(
+            na_value=np.nan if pd.api.types.is_float_dtype(frame[c].dtype) else False
+        )
+        if frame[c].isna().any()
+        else frame[c].to_numpy()
+        for c in frame.columns
+    }
+    out = np.empty(len(frame), dtype=[(c, a.dtype) for c, a in arrays.items()])
+    for c, a in arrays.items():
+        out[c] = a
+    return out
+
+
+def _empty_frame():
+    cols = {
+        c: pd.Series([], dtype=f"{_INT_DTYPES.get(c, 'double')}[pyarrow]")
+        for c in COLUMNS[:-1]
+    }
+    return pd.DataFrame(
+        cols, index=pd.Index([], dtype="int64[pyarrow]", name=SPATIAL_INDEX_COLUMN)
+    )
+
+
+def _measure_partition(frame, selection, tiles, edges, nside):
+    if not len(frame):
+        return pd.DataFrame({"res": pd.Series([], dtype=object)})
+    result = select(_frame_to_structured(frame), selection, tiles)
+    rows = result.pop("rows")
+    n_size = len(edges[1]) - 1
+    ncells = (len(edges[0]) - 1) * n_size
+    cell = response.cell_index(rows["SNR"], edges[0]) * n_size + response.cell_index(
+        rows["SIZE_RATIO"], edges[1]
+    )
+    g1, g2 = rows["g1"], rows["g2"]
+    result["moments"] = np.vstack(
+        [
+            np.bincount(cell, minlength=ncells).astype(np.float64),
+            *(
+                np.bincount(cell, v, minlength=ncells)
+                for v in (g1, g2, g1 * g1, g1 * g2, g2 * g2)
+            ),
+        ]
+    )
+    result["occupied"] = np.unique(
+        hp.ang2pix(nside, rows["RA"], rows["Dec"], lonlat=True)
+    )
+    return pd.DataFrame({"res": [result]})
+
+
+def _calibrate_partition(frame, selection, tiles, table, estimate):
+    if not len(frame):
+        return _empty_frame()
+    data = _frame_to_structured(frame)
+    columns, kept = preselect(data, selection, tiles)
+    ns = response.branch_columns(data, "ns")
+    keep = kept[-1] & response.select(
+        ns, response.Cuts.from_config(selection["metacal"])
+    )
+    if not np.any(keep):
+        return _empty_frame()
+    return (
+        calibrate(_selected_rows(columns, ns, keep), table, estimate)
+        .to_pandas(types_mapper=pd.ArrowDtype)
+        .set_index(SPATIAL_INDEX_COLUMN)
+    )
+
+
+def _survey_from_moments(moments, occupied, table, estimate, nside, footprint):
+    """Write the occupied-pixel footprint and return exact survey statistics."""
+    area = float(len(occupied) * hp.nside2pixarea(nside, degrees=True))
+    mask = np.zeros(hp.nside2npix(nside), dtype=np.uint8)
+    mask[occupied] = 1
+    footprint.parent.mkdir(parents=True, exist_ok=True)
+    hp.write_map(
+        footprint,
+        mask,
+        nest=False,
+        dtype=np.uint8,
+        extra_header=[("COORDSYS", "C"), ("MASKTYPE", "OCCUPIED")],
+    )
+    w = table.w.ravel()
+    n, s_g1, s_g2, s_g11, s_g12, s_g22 = moments
+    sum_w, sum_w2 = float(np.sum(w * n)), float(np.sum(w**2 * n))
+    c1, c2 = estimate["c_e"]
+    rinv = np.linalg.inv(estimate["total"])
+    m = rinv.T @ rinv
+    d11 = s_g11 - 2 * c1 * s_g1 + c1**2 * n
+    d12 = s_g12 - c1 * s_g2 - c2 * s_g1 + c1 * c2 * n
+    d22 = s_g22 - 2 * c2 * s_g2 + c2**2 * n
+    sum_w2_e2 = float(
+        np.sum(w**2 * (m[0, 0] * d11 + 2 * m[0, 1] * d12 + m[1, 1] * d22))
+    )
+    stats = dict(
+        n_eff=float(sum_w**2 / (area * 3600.0 * sum_w2)) if sum_w2 > 0 else 0.0,
+        sigma_e=float(np.sqrt(sum_w2_e2 / (2 * sum_w2))) if sum_w2 > 0 else 0.0,
+        sum_w=sum_w,
+        sum_w2=sum_w2,
+    )
+    return dict(
+        rows=int(round(n.sum())), area_deg2=area, nside=nside, samples={"all": stats}
+    )
+
+
+def accounting(flow, stages, tiles):
+    """Return per-tile cut-flow accounting and first emptying cut counts."""
+    emptied = {}
+    for column in flow.T[flow[-1] == 0].T.T:
+        stage = stages[int(np.argmax(column == 0))]
+        emptied[stage] = emptied.get(stage, 0) + 1
+    return dict(
+        tiles=len(tiles),
+        with_selected=int(np.count_nonzero(flow[-1])),
+        empty_by_first_emptying_cut=emptied,
+        totals={stage: int(total) for stage, total in zip(stages, flow.sum(axis=1))},
+        stages=stages,
+        rows={tile: column.tolist() for tile, column in zip(tiles, flow.T)},
+    )
+
+
+def _plain(x):
+    return x.tolist() if isinstance(x, np.ndarray) else x.item()
+
+
+def _selection_summary(selection):
+    """Selection cuts without plot labels (whose LaTeX backslashes HATS properties unescape)."""
+    return {
+        "dat": [
+            {k: v for k, v in cut.items() if k != "label"}
+            for cut in masks.catalogue_cuts(selection)
+        ],
+        "metacal": selection["metacal"],
+    }
+
+
+def calibration_property(record):
+    """Encode ``record`` as a single-line JSON string safe for ``hats.properties``."""
+    blob = json.dumps(record, separators=(",", ":"), default=_plain)
+    if "\\" in blob:
+        raise ValueError(
+            "calibration JSON contains a backslash, which HATS properties unescape"
+        )
+    return blob
+
+
+def run(recipe, output=None, *, workers=1):
+    """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
+
+    @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
+    The catalogue read is the snapshot's: it declares the manifest's SHA-256
+    as its source, and holds exactly the manifest's object count of every
+    tile. The sample then records that snapshot.
+    """
+    config = load_yaml(recipe)
+    output = Path(output or config["output"])
+    target = output / "catalogs" / "calibrated"
+    if (target / "hats.properties").exists() or (target / "dataset").exists():
+        raise FileExistsError(f"{target} exists; a sample is built in a new place")
+    selection = yaml.safe_load((ROOT / config["selection"]).read_text())
+    metacal = selection["metacal"]
+    edges = response.table_edges(
+        response.Cuts.from_config(metacal), metacal.get("des_num_bins", 20)
+    )
+    nside = config["footprint_nside"]
+
+    snap = snapshot.read(config["snapshot"])
+    tiles = sorted(snap["objects"])
+    source = io.hats_catalogue_dir(config["catalogue"])
+    if (
+        io._properties(Path(source) / "hats.properties").get("source_manifest_sha256")
+        != snap["manifest_sha256"]
+    ):
+        raise ValueError(
+            f"{source} was not built from the manifest of {config['snapshot']}"
+        )
+
+    with io.Catalogue(source) as catalogue:
+        available = catalogue.whole.dtype.names
+    with dask_client(workers):
+        results = (
+            lsdb.open_catalog(source, columns=source_columns(selection, available))
+            .map_partitions(
+                _measure_partition,
+                selection=selection,
+                tiles=tiles,
+                edges=edges,
+                nside=nside,
+                meta=pd.DataFrame({"res": pd.Series([], dtype=object)}),
+            )
+            .compute(progress_bar=False)["res"]
+        )
+        flow = sum(r["flow"] for r in results)
+        expected = np.array([snap["objects"][tile] for tile in tiles])
+        if not np.array_equal(flow[0], expected):
+            differ = [tile for tile, a, b in zip(tiles, flow[0], expected) if a != b]
+            raise ValueError(
+                f"{len(differ)} tiles hold other rows than the manifest: {differ[:5]}"
+            )
+
+        sums = response.Sums.gather((r["sums"] for r in results), tile_key(tiles))
+        min_count = metacal.get("des_min_count", 3)
+        table = response.fit_table(sums, min_count)
+        estimate = response.estimate(sums, table)
+        _, _, covariance = response.jackknife(sums, response.refit(min_count))
+
+        moments = sum(r["moments"] for r in results)
+        occupied = np.unique(np.concatenate([r["occupied"] for r in results]))
+        footprint = output / "masks" / f"footprint-nside{nside}-ring.fits"
+        snap_record = snapshot.record(snap)
+        commit = code_commit()
+        selected = estimate["counts"]["ns"]
+        result = dict(
+            response.record(estimate, "des", covariance),
+            raw_rows=int(flow[0].sum()),
+            preselection=int(flow[-2].sum()),
+            selected_rows=selected,
+            weight_table=response.table_to_dict(table),
+            selection=_selection_summary(selection),
+            survey=_survey_from_moments(
+                moments, occupied, table, estimate, nside, footprint
+            ),
+            snapshot=snap_record,
+            code_commit=commit,
+            built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+        properties = {
+            "ra_column": "RA",
+            "dec_column": "Dec",
+            **{snapshot.PROPERTIES[name]: value for name, value in snap_record.items()},
+            "code_commit": commit,
+            io.CALIBRATION_PROPERTY: calibration_property(result),
+        }
+        calibrated = lsdb.open_catalog(
+            source,
+            columns=source_columns(selection, available, metacal_only_noshear=True),
+        ).map_partitions(
+            _calibrate_partition,
+            selection=selection,
+            tiles=tiles,
+            table=table,
+            estimate=estimate,
+            meta=_empty_frame(),
+        )
+        write_hats(
+            calibrated,
+            target,
+            name="calibrated",
+            builder="sp_validation.sample",
+            properties=properties,
+        )
+
+    with io.Catalogue(target) as written:
+        if len(written) != selected:
+            raise ValueError(f"wrote {len(written)} rows, selected {selected}")
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("recipe", help="recipe file (config/calibration/sample/)")
+    parser.add_argument(
+        "--output", help="directory to write under (default: the recipe's)"
+    )
+    parser.add_argument("--workers", type=int, default=1)
+    args = parser.parse_args(argv)
+    result = run(args.recipe, args.output, workers=args.workers)
+    print(json.dumps({k: result[k] for k in ("selected_rows", "raw_rows")}))

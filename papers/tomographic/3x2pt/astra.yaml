@@ -1,0 +1,27 @@
+# The UNIONS tomographic 3x2pt analysis as an ASTRA 0.1 analysis.
+#
+# Everything this paper turns into a plot or a number is an output here, in
+# sections ordered like the paper: data vector, mocks, covariance, validation,
+# chains, figures. Its outputs read the release from the catalogue paper's
+# analysis by address (catalog.redshifts.nz_tomo,
+# catalog.data_vectors.data_vector_tomo) and import reusable code from
+# sp_validation. Its universes are at the top of the repository (astra.yaml),
+# which declares it as cosmology_3x2pt.
+#
+# It has no outputs yet: the likelihood, forecast and GLASS 3x2pt mocks
+# arrive with CosmoStat/sp_validation#502.
+
+spec_version: "0.1.0"
+label: UNIONS tomographic 3x2pt
+description: >-
+  Cosmic shear, galaxy-galaxy lensing and galaxy clustering of the UNIONS
+  tomographic sources, downstream of the catalogue and release analysis
+  (papers/tomographic/catalog), which makes the calibrated sample, n(z),
+  footprints and blinded shear data vector it starts from.
+tags: [unions, weak-lensing, 3x2pt]
+
+analyses:
+  sp:
+    path: ../../..
+  catalog:
+    path: ../catalog

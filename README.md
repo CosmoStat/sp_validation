@@ -1,6 +1,6 @@
 # sp_validation
 
-Validation of weak-lensing catalogues (galaxy and star shapes and other parameters) produced by [ShapePipe](https://github.com/CosmoStat/shapepipe).
+Validation of weak-lensing catalogues (galaxy and star shapes and other parameters) produced by [ShapePipe](https://github.com/CosmoStat/shapepipe). ShapePipe v1 analyses run from the [`v1-final`](https://github.com/CosmoStat/sp_validation/tree/v1-final) tag (and v1.X PhotoPipe/photo-z joining from branch [`photoz`](https://github.com/CosmoStat/sp_validation/tree/2e1ee40cd8c31e66cad312749ca48e35ee5bdba6) at `2e1ee40cd`); `develop` targets ShapePipe v2.
 
 [![docs](https://img.shields.io/badge/docs-sphinx-blue)](https://cosmostat.github.io/sp_validation/)
 [![CI](https://github.com/CosmoStat/sp_validation/actions/workflows/deploy-image.yml/badge.svg)](https://github.com/CosmoStat/sp_validation/actions/workflows/deploy-image.yml)
@@ -40,7 +40,7 @@ src/sp_validation/    library code (incl. glass_mock core)
 cosmo_val/            validation: code + config        (promoted from notebooks/)
 cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
 workflow/             ALL analysis — modular Snakemake, multi-person → results/
-papers/               final-figure assembly only (PDF, colour, layout)
+papers/               final-figure assembly only (PDF, colour, layout), by series
 scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
 scratch/              per-person — ad hoc work + personal workflows (tracked)
 results/              analysis products + diagnostic plots (contents gitignored, dir kept)
@@ -51,7 +51,7 @@ The dividing line is the **inputs to a paper figure**. Everything up to that
 point is *analysis* and lives in `workflow/`: generic, reusable, modular
 Snakemake, organized for several people, producing both products and diagnostic
 plots into a single top-level `results/`. The figure itself is *presentation*
-and lives in `papers/<paper>/`: final-figure assembly only — PDF, colour, layout
+and lives in `papers/<series>/<paper>/`: final-figure assembly only — PDF, colour, layout
 — tied to one paper, and free to never touch Snakemake. `scratch/<person>/` is
 personal and ad hoc, tracked because sharing scratch is useful. `cosmo_val/` and
 `cosmo_inference/` are the side-by-side code+config homes for the validation and
@@ -115,7 +115,22 @@ be processed further with post-processing scripts. See
 
 ## Cosmology validation
 
-TBD.
+In one command, set up the container and compute the blinded tomographic
+pseudo-Cℓ of the UNIONS v2.0.0 release:
+
+```bash
+apptainer pull sp_validation.sif docker://ghcr.io/cosmostat/sp_validation:develop
+apptainer exec sp_validation.sif python -c 'from sp_validation.cosmo_val import CosmologyValidation; CosmologyValidation(["SP_v2.0.0"], compute_tomography=True).calculate_pseudo_cl()'
+```
+
+The catalogue config's `SP_v2.0.0` entry describes the release: calibrated
+catalogue, n(z), masks and blind. Without a local copy, sp_validation fetches
+what the run reads from the CADC vault into `~/.cache/sp_validation/vos/`
+(about 15 GB, once), which needs membership of the CADC group `cfis-read` and a
+proxy certificate (`cadc-get-cert -u <user>` writes `~/.ssl/cadcproxy.pem`).
+Cℓ_EE is written concealed under the UNIONS blind; Cℓ_BB and Cℓ_EB are not
+blinded. The SACC lands in `output/`. All ten bin pairs take 3 min on 32 cores
+and 11 GB of memory, plus about 10 min for the first fetch from the vault.
 
 ## Cosmology inference
 

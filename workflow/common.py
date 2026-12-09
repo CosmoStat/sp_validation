@@ -60,6 +60,12 @@ resolve_image = _container.resolve_image
 # Each catalogue's declared blind (``blinding.blind_of``).
 _blinding = _load_checkout_module("blinding")
 
+# Named data roots in configs (``data_roots.load_yaml``); PyYAML comes with Snakemake.
+_data_roots = _load_checkout_module("data_roots")
+
+# Survey statistics (area, n_eff, sigma_e) from the catalogue tree or cov_th.
+_survey_record = _load_checkout_module("survey_record")
+
 # Every job inherits this launch's environment (the slurm executor submits with
 # --export=ALL), and the Snakemake each job step starts keeps its source cache
 # under XDG_CACHE_HOME, which a login shell may point at node-local storage.
@@ -95,7 +101,8 @@ COSMOLOGY_PARAMS = "results/cosmology/planck18.json"
 # Patterns must match all expected values; overly restrictive patterns cause
 # silent failures. Apply with: wildcard_constraints: **WILDCARD_CONSTRAINTS
 WILDCARD_CONSTRAINTS = {
-    "version": r"SP_v[\d.]+(_[ABC])?(_w_iv)?(_ecut\d+)?(_leak_corr)?",
+    "version": r"SP_v[\d.]+(_[ABC])?(_w_iv)?(_ecut\d+)?(_glass_[a-z]+)?(_seed\d+)?"
+    r"(_leak_corr)?",
     "nbins": r"\d+",
     # Without this, npatch greedily swallows a trailing {tomo_suffix}.
     "npatch": r"\d+",
@@ -197,16 +204,22 @@ def warn_if_image_stale():
 def configure(workflow_config):
     """Install config-derived values after Snakemake has loaded configfiles."""
     global CATALOG_CONFIG, DEFAULT_MASK_SUFFIX, FIDUCIAL, PLANCK18
-    from snakemake.common.configfile import load_configfile
 
     inject_checkout_pythonpath(workflow_config)
+    # Jobs run with --cleanenv; hand them the same root overrides the host used.
+    for name, value in list(os.environ.items()):
+        if name.startswith("SPV_ROOT_"):
+            os.environ[f"APPTAINERENV_{name}"] = value
     warn_if_image_stale()
-    CATALOG_CONFIG = load_configfile(CAT_CONFIG)
+    CATALOG_CONFIG = _data_roots.load_yaml(CAT_CONFIG)
     FIDUCIAL = workflow_config["fiducial"]
     DEFAULT_MASK_SUFFIX = (
         "_masked" if workflow_config["covariance"].get("default_masked", False) else ""
     )
-    with open(COSMOLOGY_PARAMS) as f:
+    cosmo_path = Path(COSMOLOGY_PARAMS)
+    if not cosmo_path.is_file():
+        cosmo_path = REPO_ROOT / "cosmo_val" / "results" / "cosmology" / "planck18.json"
+    with open(cosmo_path) as f:
         PLANCK18 = json.load(f)
     # A run catalogue that declares no blind stops the launch before any job.
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
@@ -332,6 +345,21 @@ def catalogue_entry(version):
     return CATALOG_CONFIG[catalogue_name(version)]
 
 
+def read_survey_params(version, tomo=False):
+    """Survey parameters ``{"A", "n_e", "sigma_e", "source"}`` of ``version``."""
+    return _survey_record.read_survey(
+        catalogue_entry(version),
+        tomo=tomo,
+        version=version,
+        local=_data_roots.local,
+    )
+
+
+def survey_params_source(version, tomo=False):
+    """Local file supplying ``version``'s survey numbers, or ``None`` if inline."""
+    return _survey_record.survey_source(catalogue_entry(version), tomo=tomo)
+
+
 def redshift_path(version):
     """The n(z) file of ``version``: its catalogue entry's ``shear.redshift_path``,
     as written (as ``CosmologyValidation.get_redshift`` reads it)."""
@@ -350,7 +378,7 @@ XI_KEYS = ("min_sep", "max_sep", "nbins", "npatch")
 def xi_grids(config, fiducial):
     """The named ξ± grids of a workflow, canonicalised.
 
-    Workflows carrying no cosmo_val block (e.g. papers/bmodes) fall back to
+    Workflows carrying no cosmo_val block (e.g. papers/non_tomographic/bmodes) fall back to
     ``fiducial``. Values are coerced here — separations to float, counts to int
     — so the tag the table stamps into a filename is the one the measurement
     writes: the separations pass through float() on the way to TreeCorr, so a
@@ -415,13 +443,13 @@ def pseudo_cl_tag(config):
 
 
 def get_shear_catalog(wildcards):
-    """Resolve shear catalog path from config for a given version."""
-    cat_config = CATALOG_CONFIG[wildcards.version.replace("_leak_corr", "")]
-    shear_path = cat_config["shear"]["path"]
-    if shear_path.startswith("/"):
-        return shear_path
-    subdir = cat_config.get("subdir", "")
-    return str(Path(subdir) / shear_path)
+    """The shear catalogue of ``wildcards.version``; a ``_seed<N>`` variant
+    fills its entry's ``shear.path_template``."""
+    entry = catalogue_entry(wildcards.version)
+    seed = re.search(r"_seed(\d+)", wildcards.version)
+    shear = entry["shear"]
+    path = shear["path_template"].format(seed=int(seed[1])) if seed else shear["path"]
+    return str(Path(entry.get("subdir", "")) / path)
 
 
 # ---------------------------------------------------------------------------
@@ -429,7 +457,7 @@ def get_shear_catalog(wildcards):
 # ---------------------------------------------------------------------------
 # The diagnostics in `sp_validation.cosmo_val.CosmologyValidation` share one
 # in-memory `cv` object across methods, linked by lazy properties. The
-# Snakemake decomposition (workflow/rules/cosmo_val.smk + papers/cosmo_val)
+# Snakemake decomposition (workflow/rules/cosmo_val.smk + cosmo_val/Snakefile)
 # turns each diagnostic into a rule keyed on the real data products it writes
 # under COSMO_VAL. Where a method only emits a figure (no data product), the
 # rule declares a sentinel under CV_SENTINELS so the DAG stays trackable.

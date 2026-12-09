@@ -14,8 +14,8 @@ ngmix review's ``test_scripts_import.py``:
    fails here immediately.
 
 2. **Standalone scripts** (``scripts/*.py``) are *not executed* — several do
-   real work at module level and one isn't even a valid module name
-   (``shear_calibration+leakage_correction_ellipticities.py``). Executing them
+   real work at module level, and a file name need not be a valid module
+   name. Executing them
    would conflate runtime failures (missing cluster data, argparse) with the
    thing we actually care about: does a move break an intra-repo import?
    Instead each script is parsed with :mod:`ast` (which also asserts it is
@@ -50,12 +50,14 @@ def _repo_root() -> Path:
 
 
 def _package_modules() -> list[str]:
-    """Every importable ``sp_validation`` submodule, excluding the test package."""
+    """Every importable ``sp_validation`` module, subpackages included, excluding tests."""
     names = []
-    for _finder, name, ispkg in pkgutil.iter_modules(sp_validation.__path__):
-        if ispkg or name == "tests":
+    for _finder, name, ispkg in pkgutil.walk_packages(
+        sp_validation.__path__, prefix="sp_validation."
+    ):
+        if ispkg or name.startswith("sp_validation.tests"):
             continue
-        names.append(f"sp_validation.{name}")
+        names.append(name)
     return sorted(names)
 
 

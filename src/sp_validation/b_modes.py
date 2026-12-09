@@ -6,6 +6,8 @@ Pure E/B modes (Schneider et al. 2022) as a fixed linear operator on the fine
 helpers shared by both.
 """
 
+import contextlib
+import functools
 import warnings
 
 import matplotlib.pyplot as plt
@@ -385,6 +387,29 @@ def covariance_label(npatch):
     return "analytic" if npatch is None else f"jackknife ({npatch} patches)"
 
 
+@contextlib.contextmanager
+def _nroots_maxsteps(maxsteps=200):
+    """Raise ``sympy.nroots``'s default ``maxsteps`` inside COSEBIs calls.
+
+    ``cosmo_numba`` invokes ``sympy.nroots(poly, n=precision)`` without passing
+    ``maxsteps``; sympy's default of 50 fails to converge on high-order COSEBIs
+    polynomials (modes 10+ on wide theta ranges).
+    """
+    import sympy
+
+    original = sympy.nroots
+
+    @functools.wraps(original)
+    def wrapped(f, n=15, maxsteps=maxsteps, cleanup=True):
+        return original(f, n=n, maxsteps=maxsteps, cleanup=cleanup)
+
+    sympy.nroots = wrapped
+    try:
+        yield
+    finally:
+        sympy.nroots = original
+
+
 def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     """COSEBIs map from full-grid ``[ξ+; ξ−]`` to ``[En; Bn]``.
 
@@ -398,13 +423,14 @@ def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     start, stop = bins_from_edges(left_edges, right_edges, *scale_cut)
     inds = np.arange(start, stop)
     cut = theta[inds]
-    kernel = COSEBIS(
-        theta_min=cut.min(), theta_max=cut.max(), N_max=nmodes, precision=120
-    )
-    rad = np.deg2rad(cut / 60)
-    weights = simpson(np.eye(len(cut)), x=rad, axis=1) * rad / 2
-    plus = kernel.get_Tp_log(cut) * weights
-    minus = kernel.get_Tm_log(cut) * weights
+    with _nroots_maxsteps():
+        kernel = COSEBIS(
+            theta_min=cut.min(), theta_max=cut.max(), N_max=nmodes, precision=120
+        )
+        rad = np.deg2rad(cut / 60)
+        weights = simpson(np.eye(len(cut)), x=rad, axis=1) * rad / 2
+        plus = kernel.get_Tp_log(cut) * weights
+        minus = kernel.get_Tm_log(cut) * weights
     operator = np.zeros((2 * nmodes, 2 * len(theta)))
     operator[:nmodes, inds] = plus
     operator[nmodes:, inds] = plus
@@ -494,7 +520,7 @@ def cosebis_scan_from_xi(
     if scale_cuts is None:
         scale_cuts = [(left_edges[0], right_edges[-1])]
     nbins = len(theta)
-    hartlap_factor = 1 if npatch is None else (npatch - 2 * nmodes - 2) / (npatch - 1)
+    hartlap = hartlap_factor(npatch, nmodes)
 
     all_results = {}
 
@@ -510,24 +536,26 @@ def cosebis_scan_from_xi(
         theta_cut, xip_cut, xim_cut = [arr[inds] for arr in [theta, xip, xim]]
 
         # Calculate COSEBIs E/B modes using actual theta range (per Axel's recommendation)
-        # Use precision=120 (vs default 80) to avoid sympy root convergence failures
-        # for high modes (11+). The error "try n < 80 or maxsteps > 50" requires higher precision.
-        cosebis = COSEBIS(
-            theta_min=np.min(theta_cut),
-            theta_max=np.max(theta_cut),
-            N_max=nmodes,
-            precision=120,
-        )
-        En, Bn = cosebis.cosebis_from_xipm(theta_cut, xip_cut, xim_cut, parallel=True)
+        # Use precision=120 and raised sympy.nroots maxsteps for high-mode convergence.
+        with _nroots_maxsteps():
+            cosebis = COSEBIS(
+                theta_min=np.min(theta_cut),
+                theta_max=np.max(theta_cut),
+                N_max=nmodes,
+                precision=120,
+            )
+            En, Bn = cosebis.cosebis_from_xipm(
+                theta_cut, xip_cut, xim_cut, parallel=True
+            )
 
-        # Extract covariance and transform to COSEBIs space
-        cov_inds = np.concatenate([inds, inds + nbins])
-        cov_cosebis = cosebis.cosebis_covariance_from_xipm_covariance(
-            theta_cut, cov_xipm[cov_inds[:, None], cov_inds]
-        )
+            # Extract covariance and transform to COSEBIs space
+            cov_inds = np.concatenate([inds, inds + nbins])
+            cov_cosebis = cosebis.cosebis_covariance_from_xipm_covariance(
+                theta_cut, cov_xipm[cov_inds[:, None], cov_inds]
+            )
         cov_E, cov_B = cov_cosebis[:nmodes, :nmodes], cov_cosebis[nmodes:, nmodes:]
         chi2_E, chi2_B = [
-            hartlap_factor * (modes @ np.linalg.solve(cov, modes))
+            hartlap * (modes @ np.linalg.solve(cov, modes))
             for modes, cov in [(En, cov_E), (Bn, cov_B)]
         ]
 
@@ -535,7 +563,7 @@ def cosebis_scan_from_xi(
             "En": En,
             "Bn": Bn,
             "cov": cov_cosebis,
-            "hartlap_factor": hartlap_factor,
+            "hartlap_factor": hartlap,
             "chi2_E": chi2_E,
             "chi2_B": chi2_B,
             "pte_B": 1 - stats.chi2.cdf(chi2_B, nmodes),
