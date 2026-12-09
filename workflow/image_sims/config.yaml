@@ -2,7 +2,7 @@
 #
 # All standard UNIONS v2 settings default here so a run config only states
 # where outputs/sims live and whatever science knobs it wants to vary.
-# Named roots (`${unions_data}`, `${unions_v2}`, `${candide_n17}`, ...) expand
+# Named roots (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`, ...) expand
 # automatically from `config/data_roots.yaml` (override with `SPV_ROOT_<NAME>`).
 # Unknown keys under `image_sims:` fail at DAG parse.
 #
@@ -53,7 +53,7 @@ image_sims:
   # --- calibration & optional per-true-z-bin m(z) -----------------------
   shape: ngmix
   mask_config: config/calibration/mask_v2.0_im_sim.yaml
-  weight_table: ${unions_v2}/v2.0.0/catalogs/calibrated  # HATS dir, FITS, 'self', or 'unit'
+  weight_table: ${unions_v2}/v2.0.0/catalogs/des_weights.fits  # DES weights FITS, calibrated HATS dir, 'self', or 'unit'
   des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
 
   # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null

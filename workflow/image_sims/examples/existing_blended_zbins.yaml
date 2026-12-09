@@ -1,8 +1,11 @@
-# Measure global + per-true-z-bin m(z) on existing blended ShapePipe catalogues.
+# Fir-only ~1 minute quickstart: measure global + per-true-z-bin m(z) on
+# existing blended ShapePipe catalogues.
 #
-# Skips image generation and ShapePipe; runs in ~1 minute. Copy this file, set
-# `output_dir`, and edit `z_bin_edges`, `z_match`, `mask_config`, or
-# `weight_table` to explore m(z) immediately.
+# `sims_dir` and `catalogues` below point to Cail's read-only Fir scratch run
+# (`skills_2-blended`), skipping image generation and ShapePipe. Copy this
+# file, set `output_dir`, and edit `z_bin_edges`, `z_match`, `mask_config`, or
+# `weight_table` to explore m(z) immediately on Fir. For portable end-to-end
+# runs on Fir or Nibi, use `blended_psfex.yaml` or `grid_psfex.yaml`.
 
 image_sims:
   output_dir: /scratch/myuser/imsim/measure-blended-zbins
@@ -11,6 +14,6 @@ image_sims:
   num: 2-blended
   catalogues: /scratch/cdaley/imsim/products/{sim}/final_cat_{sim}.hdf5
   # Existing truth.fits carries SKILLS_INDEX rather than Z_TRUE:
-  skills_catalogue: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
+  skills_catalogue: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest          # brightest | nearest | flux_weighted

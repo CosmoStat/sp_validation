@@ -28,7 +28,7 @@ Work with them like a patient colleague who knows the repo inside out:
 | Copy-and-edit starter run configs | `workflow/image_sims/examples/` (`existing_blended_zbins.yaml`, `blended_psfex.yaml`, `grid_psfex.yaml`) |
 | Workflow defaults & full key reference | `workflow/image_sims/config.yaml` |
 | Standalone workflow entry point & rules | `workflow/image_sims/Snakefile`, `workflow/rules/image_sims.smk` |
-| Cluster data paths (`${unions_data}`, `${unions_v2}`, `${candide_n17}`) | `config/data_roots.yaml` (override any root with `SPV_ROOT_<NAME>`) |
+| Cluster data paths (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`) | `config/data_roots.yaml` (override any root with `SPV_ROOT_<NAME>`) |
 | Cluster execution profiles | `workflow/profiles/{fir,nibi,candide,default}/config.yaml` |
 | Simulation galaxy selection cuts | `config/calibration/mask_v2.0_im_sim.yaml` |
 | Truth matching & per-true-`z`-bin accumulation | `src/sp_validation/image_sims/truth.py`, `src/sp_validation/sample/pipeline.py` |
@@ -80,14 +80,14 @@ Useful partial targets: `im_generate_all`, `im_manifest_only`, `im_shapepipe_all
 - **Switch blended vs isolated grid:**
   Set `layout: skills` (realistic SKiLLS positions + optional `star_population:`) vs `layout: grid` (with `generate.grid_spacing_arcsec: 10.0`).
 - **Switch PSF model:**
-  - Real PSFEx (`vary: true` + `psf_model: psfex` for fiducial blended runs; `vary: false` + `psf_model: fake` for isolated-grid baselines): set `generate.psf: {model: psfex, psfex_models: /path/to/exp_psf, vary: true|false}`. Does **not** need `generate.stars`.
+  - Real PSFEx (`vary: true` + `psf_model: psfex` for fiducial blended runs; `vary: false` + `psf_model: fake` for isolated-grid baselines): set `generate.psf: {model: psfex, psfex_models: ${unions_imsim}/exp_psf, vary: true|false}`. Does **not** need `generate.stars`.
   - Analytic CCD-matched Moffat *(diagnostic only — do not use for science baselines)*: set `psf_model: fake`, `generate.stars: ${unions_v2}/v2.0.0/catalogs/stars/dataset`, and `generate.psf: {model: moffat}`. Relative to bare v2.0.0 PSFEx stamps, Moffat shifts bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³` (7.6σ).
 - **Change selection cuts:**
   Copy `config/calibration/mask_v2.0_im_sim.yaml`, edit the cut, and point `mask_config:` at your copy.
 - **Change galaxy weighting:**
-  `weight_table` defaults to `${unions_v2}/v2.0.0/catalogs/calibrated` (the real v2 data weight table). You can also pass a DES weight-table FITS file, `unit` (unweighted), or `self` (diagnostic only — see traps below).
-- **Point at inputs in a different directory on your machine:**
-  Override any `config/data_roots.yaml` root via environment variable, e.g. `SPV_ROOT_UNIONS_DATA=/my/path` or `SPV_ROOT_UNIONS_V2=/my/path`, or put literal paths in your run YAML.
+  `weight_table` defaults to `${unions_v2}/v2.0.0/catalogs/des_weights.fits` (26 KB DES weights table, fetched automatically from VOSpace if not on local cluster storage). You can also pass a calibrated HATS directory, `unit` (unweighted), or `self` (diagnostic only — see traps below).
+- **Point at inputs in a different directory or twin a brand-new CFIS field:**
+  Shared roots (`${unions_imsim}`, `${unions_v2}`) resolve to local read-only cluster storage on Fir and Nibi (zero copy), and automatically fall back to CADC VOSpace via login-node `localrule`s (`~/.cache/sp_validation/vos/`, needs `~/.ssl/cadcproxy.pem`) on machines without local storage. Override any root with `SPV_ROOT_UNIONS_IMSIM=/my/path` or `SPV_ROOT_UNIONS_V2=/my/path`. To stage a brand-new CFIS field inside Snakemake, add `generate.stage: {tiles: ["253.246", ...]}` or `generate.stage: {seed: "253.246", n: 25, manifest: "/path/MANIFEST.json"}` alongside your local `generate.campaign_dir`.
 - **Change `generate:` settings on a new run:**
   Always bump `num:` (e.g. `2-blended` → `3-blended`) or clear the old run directories. `unions-twin` resumes by skipping existing exposure/tile FITS files on disk.
 - **Where code changes live (when config isn't enough):**

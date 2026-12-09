@@ -21,6 +21,7 @@ alongside the global result in ``m_bias_results.yaml``.
 """
 
 import os
+import shlex
 import shutil
 
 import yaml
@@ -159,10 +160,45 @@ if GENERATE is not None:
             "image_sims.generate: 'stars' is required when psf.model='moffat'"
         )
 
+# --- self-staging from CADC VOSpace (login-node localrules) ---------------
+# Shared cluster roots (Fir/Nibi) resolve to local directories, so _VOS_STAGE
+# stays empty and zero staging rules enter the DAG. When a root falls back to
+# `vos:` (Candide, fresh machine) or `generate.stage:` requests a new CFIS
+# field, login-node `localrule`s fetch inputs into `~/.cache/sp_validation/vos`
+# (or `campaign_dir`) so compute rules only ever receive local paths.
+_VOS_STAGE = {}  # uri -> (tag, sentinel_path)
+
+
+def _vos_cache_path(uri):
+    return str(common._data_roots.CACHE / uri.removeprefix("vos:").strip("/"))
+
+
+def _stage_vos(tag, value, *, is_dir=False, allow_glob=False):
+    """Map a local path or ``vos:`` URI to ``(local_value, sentinel_list)``."""
+    if not isinstance(value, str) or not value.startswith("vos:"):
+        return value, []
+    if allow_glob and any(ch in value for ch in "*?["):
+        parent_uri, pattern = value.rsplit("/", 1)
+        local_dir, sentinel = _stage_vos(tag, parent_uri, is_dir=True)
+        return f"{local_dir}/{pattern}", sentinel
+    target = _vos_cache_path(value)
+    sentinel = f"{target}.complete" if is_dir else target
+    _VOS_STAGE.setdefault(value, (tag, sentinel))
+    return target, [_VOS_STAGE[value][1]]
+
+
 # --- calibration & true-z binning ----------------------------------------
 SHAPE = IMSIM["shape"]
 MASK_CONFIG = IMSIM["mask_config"]
 WEIGHT_TABLE = IMSIM["weight_table"]
+if WEIGHT_TABLE not in ("self", "unit"):
+    _wt_is_dir = not bool(os.path.splitext(WEIGHT_TABLE)[1])
+    WEIGHT_TABLE, _WT_STAGE_INPUTS = _stage_vos(
+        "weight_table", WEIGHT_TABLE, is_dir=_wt_is_dir
+    )
+else:
+    _WT_STAGE_INPUTS = []
+
 Z_BIN_EDGES = (
     [float(e) for e in IMSIM["z_bin_edges"]]
     if IMSIM["z_bin_edges"] is not None
@@ -172,12 +208,84 @@ Z_BIN_IDS = list(range(1, len(Z_BIN_EDGES))) if Z_BIN_EDGES is not None else []
 Z_MATCH = IMSIM["z_match"]
 Z_MATCH_RADIUS = float(IMSIM["z_match_radius_arcsec"])
 TRUTH_CATALOGUE = IMSIM["truth_catalogue"]
+
+_GENERATE_LOCAL = None
+_GEN_STAGE_INPUTS = []
+_FIELD_STAGE = None  # (local_dir, cli_args) when im_stage_field is needed
+if GENERATE is not None:
+    _GENERATE_LOCAL = dict(GENERATE)
+    _stage_cfg = _GENERATE_LOCAL.pop("stage", None)
+    _GENERATE_LOCAL["skills"], _s = _stage_vos(
+        "skills", GENERATE["skills"], allow_glob=True
+    )
+    _GEN_STAGE_INPUTS.extend(_s)
+
+    _psf_local = dict(GENERATE["psf"])
+    if _psf_local["model"] == "psfex":
+        _psf_local["psfex_models"], _s = _stage_vos(
+            "psfex_models", _psf_local["psfex_models"], is_dir=True
+        )
+        _GEN_STAGE_INPUTS.extend(_s)
+    elif _psf_local["model"] == "moffat":
+        _GENERATE_LOCAL["stars"], _s = _stage_vos(
+            "stars", GENERATE["stars"], is_dir=True
+        )
+        _GEN_STAGE_INPUTS.extend(_s)
+    _GENERATE_LOCAL["psf"] = _psf_local
+
+    if GENERATE.get("star_population"):
+        _spop = dict(GENERATE["star_population"])
+        _spop["catalogue"], _s = _stage_vos(
+            "star_population", _spop["catalogue"], is_dir=False
+        )
+        _GEN_STAGE_INPUTS.extend(_s)
+        _GENERATE_LOCAL["star_population"] = _spop
+
+    _raw_campaign = GENERATE["campaign_dir"]
+    if _raw_campaign.startswith("vos:"):
+        _local_campaign = _vos_cache_path(_raw_campaign)
+        _GENERATE_LOCAL["campaign_dir"] = _local_campaign
+        _FIELD_STAGE = (
+            _local_campaign,
+            f"--tiles-uri {shlex.quote(_raw_campaign.rstrip('/') + '/tiles.txt')}",
+        )
+    elif _stage_cfg is not None:
+        if not isinstance(_stage_cfg, dict):
+            raise ValueError("image_sims.generate.stage: must be a mapping")
+        if "tiles" in _stage_cfg:
+            _tile_args = " ".join(shlex.quote(str(t)) for t in _stage_cfg["tiles"])
+            _FIELD_STAGE = (_raw_campaign, f"--tiles {_tile_args}")
+        elif "seed" in _stage_cfg:
+            if "n" not in _stage_cfg or "manifest" not in _stage_cfg:
+                raise ValueError(
+                    "image_sims.generate.stage: 'seed' requires 'n' and 'manifest'"
+                )
+            _FIELD_STAGE = (
+                _raw_campaign,
+                f"--seed {shlex.quote(str(_stage_cfg['seed']))} "
+                f"--n {int(_stage_cfg['n'])} "
+                f"--manifest {shlex.quote(str(_stage_cfg['manifest']))}",
+            )
+        else:
+            raise ValueError(
+                "image_sims.generate.stage: set 'tiles' or 'seed' + 'n' + 'manifest'"
+            )
+    if _FIELD_STAGE is not None:
+        _GEN_STAGE_INPUTS.append(f"{_FIELD_STAGE[0]}/READY.json")
+
+_SKILLS_STAGE_INPUTS = []
 SKILLS_CATALOGUE = IMSIM["skills_catalogue"] or (
-    GENERATE.get("skills") if GENERATE is not None else None
+    _GENERATE_LOCAL["skills"] if _GENERATE_LOCAL is not None else None
 )
+if Z_BIN_EDGES is not None and SKILLS_CATALOGUE:
+    SKILLS_CATALOGUE, _SKILLS_STAGE_INPUTS = _stage_vos(
+        "skills", SKILLS_CATALOGUE, allow_glob=True
+    )
 
 
 def _weight_table_input():
+    if _WT_STAGE_INPUTS:
+        return _WT_STAGE_INPUTS
     if WEIGHT_TABLE in ("self", "unit"):
         return []
     if os.path.isdir(WEIGHT_TABLE):
@@ -219,7 +327,7 @@ def _match_summary_path(sim):
 
 
 def _twin_config_dict():
-    twin_cfg = dict(GENERATE)
+    twin_cfg = dict(_GENERATE_LOCAL)
     twin_cfg["layout"] = LAYOUT
     twin_cfg["branches"] = SIM_BASES
     twin_cfg["output_root"] = SIMS_DIR
@@ -283,6 +391,38 @@ rule im_calibrate_all:
 # ==========================================================================
 # Rules
 # ==========================================================================
+for _vos_uri, (_vos_tag, _vos_sentinel) in _VOS_STAGE.items():
+
+    rule:
+        name: f"im_stage_vos_{_vos_tag}"
+        localrule: True
+        output:
+            _vos_sentinel,
+        params:
+            uri=lambda wc, u=_vos_uri: shlex.quote(u),
+        container:
+            SIF
+        shell:
+            'python -c "import sys; from sp_validation.data_roots import local; '
+            'local(sys.argv[1])" {params.uri}'
+
+
+if _FIELD_STAGE is not None:
+
+    rule im_stage_field:
+        """Stage a real CFIS field (tiles + exposures -> READY.json) on the login node."""
+        localrule: True
+        output:
+            ready=f"{_FIELD_STAGE[0]}/READY.json",
+        params:
+            field=lambda wc: shlex.quote(_FIELD_STAGE[0]),
+            args=lambda wc: _FIELD_STAGE[1],
+        container:
+            SIF
+        shell:
+            "python -m sp_validation.image_sims.stage fetch {params.field} {params.args}"
+
+
 if GENERATE is not None:
     _TWIN_YAML = _twin_config_yaml()
 
@@ -313,6 +453,7 @@ if GENERATE is not None:
         """
         input:
             cfg=f"{OUTPUT_DIR}/twin_config.yaml",
+            staged=_GEN_STAGE_INPUTS,
         output:
             basic_info=expand(
                 f"{SIMS_DIR}/{{sim}}/basic_info.txt", sim=SIMS
@@ -443,6 +584,7 @@ rule im_calibrate:
         cat=_catalogue_input,
         mask=os.path.join(SPV_REPO, MASK_CONFIG),
         truth=_truth_input,
+        skills=_SKILLS_STAGE_INPUTS,
     output:
         sums=f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz",
         zbins=(

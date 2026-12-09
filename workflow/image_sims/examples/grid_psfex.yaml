@@ -4,8 +4,9 @@
 # real v2.0.0 PSFEx model evaluated at the CCD centre (`vary: false`) and hands
 # the exact stamp to ShapePipe via `psf_dict` (`psf_model: fake`). Uses real
 # PSFEx rather than Moffat (Moffat shifts bright paired m1 by -1.45e-3, 7.6σ).
-# Copy this file, set `output_dir`, `sims_dir`, `num`, and `psf.psfex_models`
-# (plus `shapepipe_repo` or export SHAPEPIPE_REPO).
+# Copy this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo`
+# or export SHAPEPIPE_REPO). Shared inputs resolve via `${unions_imsim}` across
+# Fir and Nibi.
 
 image_sims:
   output_dir: /scratch/myuser/imsim/run-grid-psfex
@@ -15,8 +16,8 @@ image_sims:
   sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop
   psf_model: fake             # reads exact PSFEx stamp from psf_dict
   generate:
-    campaign_dir: ${unions_data}/image-sims/fields/fir_b0269
-    skills: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
+    campaign_dir: ${unions_imsim}/fields/fir_b0269
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
     mag_column: r_SDSS_apparent_corr
     mag_range: [18.5, 26.0]
     grid_spacing_arcsec: 10.0
@@ -24,7 +25,7 @@ image_sims:
     seed: 1
     psf:
       model: psfex
-      psfex_models: /scratch/cdaley/imsim/inputs/exp_psf
+      psfex_models: ${unions_imsim}/exp_psf
       vary: false
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

@@ -1,9 +1,10 @@
 # End-to-end blended SKiLLS + TRILEGAL stars + PSFEx -> ShapePipe -> m(z).
 #
-# Copy this file, set `output_dir`, `sims_dir`, `num`, and `psf.psfex_models`
-# (plus `shapepipe_repo` or export SHAPEPIPE_REPO), then dry-run with `-n`.
-# Standard UNIONS v2 calibration defaults (mask, weight table, des_min_count)
-# come from `workflow/image_sims/config.yaml`.
+# Copy this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo`
+# or export SHAPEPIPE_REPO), then dry-run with `-n`. Shared inputs resolve via
+# `config/data_roots.yaml` (`${unions_imsim}`, `${unions_v2}`) across Fir and
+# Nibi; standard UNIONS v2 calibration defaults live in
+# `workflow/image_sims/config.yaml`.
 
 image_sims:
   output_dir: /scratch/myuser/imsim/run-blended-psfex
@@ -15,18 +16,18 @@ image_sims:
                               # sp_profile: fir and sp_args: "--in-allocation"
   psf_model: psfex            # fits PSFEx to simulated stars
   generate:
-    campaign_dir: ${unions_data}/image-sims/fields/fir_b0269
-    skills: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
+    campaign_dir: ${unions_imsim}/fields/fir_b0269
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
     mag_column: r_SDSS_apparent_corr
     mag_range: [15.0, 27.0]
     shear: 0.025
     seed: 2
     psf:
       model: psfex
-      psfex_models: /scratch/cdaley/imsim/inputs/exp_psf
+      psfex_models: ${unions_imsim}/exp_psf
       vary: true
     star_population:
-      catalogue: ${unions_data}/image-sims/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
+      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
       mag_range: [17.5, 26.0]
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

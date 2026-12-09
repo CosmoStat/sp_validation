@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import h5py
@@ -364,6 +365,40 @@ def test_stage_nearest_and_exposures(tmp_path):
     hdr.add_history("input image 2605805p.fits")
     fits.PrimaryHDU(np.zeros((2, 2), dtype=np.float32), header=hdr).writeto(tile_fits)
     assert stage.exposures_of(tile_fits) == ["2605805", "2605806"]
+
+
+def test_stage_fetch_writes_ready_atomically_at_end(tmp_path, monkeypatch):
+    """Interrupted fetch leaves no READY.json; completed fetch writes it last."""
+    field = tmp_path / "field"
+    stage.prepare_tiles(field, tiles=["253.246"])
+
+    def fake_copy(source, dest, certfile, *, fail_on=None):
+        dest = Path(dest)
+        if fail_on and fail_on in str(dest):
+            raise RuntimeError("simulated transfer failure")
+        if dest.name.endswith(".r.fits"):
+            hdr = fits.Header()
+            hdr.add_history("input image 2605805p.fits")
+            fits.PrimaryHDU(np.zeros((2, 2), dtype=np.float32), header=hdr).writeto(
+                dest, overwrite=True
+            )
+        else:
+            dest.write_bytes(b"ok")
+
+    monkeypatch.setattr(
+        stage, "copy", lambda s, d, c: fake_copy(s, d, c, fail_on="2605805p.weight")
+    )
+    with pytest.raises(RuntimeError, match="simulated transfer failure"):
+        stage.fetch(field, "cert", streams=1)
+    assert not (field / "READY.json").exists()
+
+    monkeypatch.setattr(stage, "copy", fake_copy)
+    stage.fetch(field, "cert", streams=1)
+    assert (field / "READY.json").exists()
+    assert not (field / "READY.json.part").exists()
+    assert json.loads((field / "READY.json").read_text()) == {
+        "tiles": {"253.246": ["2605805"]}
+    }
 
 
 def test_load_truth_joins_skills_index_feather(tmp_path):

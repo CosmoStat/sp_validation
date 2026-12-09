@@ -80,7 +80,7 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
         "sp_profile": "fir",
         "psf_model": "psfex",
         "generate": {
-            "campaign_dir": "${unions_data}/image-sims/fields/fir_b0269",
+            "campaign_dir": "${unions_imsim}/fields/fir_b0269",
             # Unresolved ${candide_n17} on non-Candide hosts must not trip
             # Snakemake's wildcard parser in params strings.
             "skills": "${candide_n17}/skills/*.feather",
@@ -90,20 +90,21 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
             "seed": 2,
             "psf": {
                 "model": "psfex",
-                "psfex_models": str(tmp_path / "psf"),
+                "psfex_models": "${unions_imsim}/exp_psf",
                 "vary": True,
             },
         },
-        "weight_table": "unit",
+        # VOSpace weight_table URI must not be treated as a missing local input
+        "weight_table": "vos:cfis/weak_lensing/ShapePipe/v2.x/v2.0.0/catalogs/des_weights.fits",
         "z_bin_edges": [0.10, 0.38, 0.55, 0.75, 1.20],
     }
-    # Exercises SHAPEPIPE_REPO auto-discovery and SPV_ROOT_UNIONS_DATA expansion
+    # Exercises SHAPEPIPE_REPO auto-discovery and SPV_ROOT_UNIONS_IMSIM expansion
     proc = _dry_run(
         tmp_path,
         cfg,
         env_overrides={
             "SHAPEPIPE_REPO": str(tmp_path / "shapepipe"),
-            "SPV_ROOT_UNIONS_DATA": str(tmp_path / "unions_data"),
+            "SPV_ROOT_UNIONS_IMSIM": str(tmp_path / "unions_imsim"),
         },
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -209,7 +210,6 @@ def test_example_configs_parse_cleanly(tmp_path, example_name):
     sims = tmp_path / "sims"
     cfg["output_dir"] = str(tmp_path / "out")
     cfg["sims_dir"] = str(sims)
-    cfg["weight_table"] = "unit"
     if cfg.get("catalogues"):
         _touch_prebuilt_sims(sims, f"_{cfg['layout']}_{cfg['num']}", with_truth=True)
         prods = tmp_path / "products"
@@ -220,6 +220,8 @@ def test_example_configs_parse_cleanly(tmp_path, example_name):
             p.write_bytes(b"")
         cfg["catalogues"] = str(prods / "{sim}" / "final_cat_{sim}.hdf5")
 
+    # Test with the real default weight_table (${unions_v2}/v2.0.0/catalogs/des_weights.fits),
+    # which resolves locally on Fir/Nibi and to a vos: URI elsewhere (e.g. GitHub CI).
     proc = _dry_run(
         tmp_path,
         cfg,
@@ -273,3 +275,99 @@ def test_dag_schema_rejects_unknown_and_missing_keys(tmp_path):
     proc = _dry_run(tmp_path, bad_moffat)
     assert proc.returncode != 0
     assert "stars" in (proc.stdout + proc.stderr)
+
+
+def test_dag_self_staging_local_vs_vos_and_custom_field(tmp_path):
+    """Local roots skip staging rules; vos: and generate.stage wire login-node rules."""
+    local_root = tmp_path / "local_imsim"
+    (local_root / "fields" / "fir_b0269").mkdir(parents=True)
+    wt_file = tmp_path / "des_weights.fits"
+    wt_file.write_bytes(b"")
+
+    base_gen = {
+        "campaign_dir": "${unions_imsim}/fields/fir_b0269",
+        "skills": "${unions_imsim}/skills/skills_v07Ds_input_part*.feather",
+        "mag_column": "r_SDSS_apparent_corr",
+        "mag_range": [15.0, 27.0],
+        "shear": 0.025,
+        "seed": 2,
+        "psf": {
+            "model": "psfex",
+            "psfex_models": "${unions_imsim}/exp_psf",
+            "vary": True,
+        },
+        "star_population": {
+            "catalogue": "${unions_imsim}/skills/stars/trilegal.feather",
+            "mag_range": [17.5, 26.0],
+        },
+    }
+    cfg = {
+        "output_dir": str(tmp_path / "out_local"),
+        "sims_dir": str(tmp_path / "sims_local"),
+        "layout": "skills",
+        "num": "1-blended",
+        "psf_model": "psfex",
+        "generate": base_gen,
+        "weight_table": str(wt_file),
+        "z_bin_edges": [0.10, 0.50, 1.20],
+    }
+
+    # (a) Shared local root: zero staging rules enter the DAG
+    proc_local = _dry_run(
+        tmp_path,
+        cfg,
+        env_overrides={
+            "SHAPEPIPE_REPO": str(tmp_path / "shapepipe"),
+            "SPV_ROOT_UNIONS_IMSIM": str(local_root),
+        },
+    )
+    assert proc_local.returncode == 0, proc_local.stderr + proc_local.stdout
+    local_rules = [j.rule for j in parse_jobs(proc_local.stdout)]
+    assert not any(r.startswith("im_stage_") for r in local_rules)
+
+    # (b) VOSpace fallback: login-node localrules stage every vos: resource + field
+    vos_cfg = {
+        **cfg,
+        "output_dir": str(tmp_path / "out_vos"),
+        "sims_dir": str(tmp_path / "sims_vos"),
+        "weight_table": "vos:cfis/weak_lensing/ShapePipe/v2.x/v2.0.0/catalogs/des_weights.fits",
+    }
+    proc_vos = _dry_run(
+        tmp_path,
+        vos_cfg,
+        env_overrides={
+            "SHAPEPIPE_REPO": str(tmp_path / "shapepipe"),
+            "SPV_ROOT_UNIONS_IMSIM": "vos:cfis/weak_lensing/ShapePipe/image-sims",
+        },
+    )
+    assert proc_vos.returncode == 0, proc_vos.stderr + proc_vos.stdout
+    vos_rules = [j.rule for j in parse_jobs(proc_vos.stdout)]
+    assert "im_stage_field" in vos_rules
+    assert "im_stage_vos_skills" in vos_rules
+    assert "im_stage_vos_psfex_models" in vos_rules
+    assert "im_stage_vos_star_population" in vos_rules
+    assert "im_stage_vos_weight_table" in vos_rules
+
+    # (c) Custom local field with generate.stage: wires im_stage_field only
+    custom_cfg = {
+        **cfg,
+        "output_dir": str(tmp_path / "out_custom"),
+        "sims_dir": str(tmp_path / "sims_custom"),
+        "generate": {
+            **base_gen,
+            "campaign_dir": str(tmp_path / "new_field"),
+            "stage": {"tiles": ["253.246", "253.247"]},
+        },
+    }
+    proc_custom = _dry_run(
+        tmp_path,
+        custom_cfg,
+        env_overrides={
+            "SHAPEPIPE_REPO": str(tmp_path / "shapepipe"),
+            "SPV_ROOT_UNIONS_IMSIM": str(local_root),
+        },
+    )
+    assert proc_custom.returncode == 0, proc_custom.stderr + proc_custom.stdout
+    custom_rules = [j.rule for j in parse_jobs(proc_custom.stdout)]
+    assert "im_stage_field" in custom_rules
+    assert not any(r.startswith("im_stage_vos_") for r in custom_rules)

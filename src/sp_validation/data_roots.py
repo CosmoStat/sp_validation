@@ -30,6 +30,16 @@ CACHE = Path.home() / ".cache" / "sp_validation" / "vos"
 CERT = Path.home() / ".ssl" / "cadcproxy.pem"
 
 
+def _accessible_dir(path):
+    """True when ``path`` is an existing directory we can traverse and read.
+
+    Uses ``os.path.isdir`` rather than ``Path.is_dir`` so an unreadable parent
+    directory (``EACCES``) returns ``False`` instead of raising
+    ``PermissionError`` before later candidates can be tried.
+    """
+    return os.path.isdir(path) and os.access(path, os.R_OK | os.X_OK)
+
+
 @cache
 def roots(roots_file=ROOTS_FILE):
     """Root name -> its directory on this machine, for roots present here."""
@@ -38,7 +48,7 @@ def roots(roots_file=ROOTS_FILE):
     for name, candidates in declared.items():
         override = os.environ.get(f"SPV_ROOT_{name.upper()}")
         found = override or next(
-            (c for c in candidates if c.startswith(VOS) or Path(c).is_dir()), None
+            (c for c in candidates if c.startswith(VOS) or _accessible_dir(c)), None
         )
         if found:
             resolved[name] = found
@@ -79,10 +89,13 @@ def local(path):
     path = str(path)
     if not path.startswith(VOS):
         return path
+    target = CACHE / path.removeprefix(VOS).strip("/")
+    marker = target.with_name(target.name + ".complete")
+    if target.is_file() or marker.exists():
+        return str(target)
     import vos
 
     client = vos.Client(vospace_certfile=str(CERT))
-    target = CACHE / path.removeprefix(VOS).strip("/")
 
     def fetch(uri, dest):
         if not dest.exists():
@@ -94,7 +107,6 @@ def local(path):
     if not client.isdir(path):
         fetch(path, target)
         return str(target)
-    marker = target.with_name(target.name + ".complete")
     if not marker.exists():
         files, stack = [], [path]
         while stack:

@@ -44,7 +44,7 @@ outputs:
     decisions: [field]
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_data}}/image-sims/fields/{decisions.field}'
+        python -m sp_validation.fetch '${{unions_imsim}}/fields/{decisions.field}'
         --version {decisions.field} --out {output}
       resources: { cpus: 1, memory: 2GB, time_limit: 2h }
 
@@ -58,7 +58,7 @@ outputs:
       the TRILEGAL stellar population catalogues for blended runs.
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_data}}/image-sims/skills'
+        python -m sp_validation.fetch '${{unions_imsim}}/skills'
         --version v07Ds --out {output}
       resources: { cpus: 1, memory: 2GB, time_limit: 1h }
 

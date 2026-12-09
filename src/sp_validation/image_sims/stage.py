@@ -76,8 +76,41 @@ def exposures_of(tile_image):
     return sorted({re.search(r"(\d{7})p\.fits", str(h)).group(1) for h in history})
 
 
+def prepare_tiles(
+    field,
+    *,
+    tiles=None,
+    tiles_uri=None,
+    seed=None,
+    n=None,
+    manifest=None,
+    certfile=None,
+):
+    """Ensure ``field/tiles.txt`` exists from an explicit list, VOSpace URI, or seed."""
+    field = Path(field)
+    field.mkdir(parents=True, exist_ok=True)
+    tiles_file = field / "tiles.txt"
+    if tiles is not None:
+        tiles_file.write_text("".join(f"{t}\n" for t in tiles))
+    elif tiles_uri is not None:
+        copy(tiles_uri, tiles_file, certfile)
+    elif seed is not None:
+        if n is None or manifest is None:
+            raise ValueError("stage: --seed requires both --n and --manifest")
+        with open(manifest) as fh:
+            all_tiles = json.load(fh)["tiles"]
+        chosen = nearest(seed, n, all_tiles)
+        tiles_file.write_text("".join(f"{t}\n" for t in chosen))
+    return tiles_file
+
+
 def fetch(field, certfile, streams):
-    """Stage all tiles listed in ``field/tiles.txt`` and their exposures."""
+    """Stage all tiles listed in ``field/tiles.txt`` and their exposures.
+
+    Writes ``READY.json`` atomically only after every tile image, exposure, and
+    tile weight map has finished downloading, so an interrupted fetch never
+    leaves a false completion sentinel.
+    """
     field = Path(field)
     tiles = field.joinpath("tiles.txt").read_text().split()
     (field / "tiles").mkdir(exist_ok=True)
@@ -96,7 +129,6 @@ def fetch(field, certfile, streams):
     ready = {t: exposures_of(field / "tiles" / f"CFIS.{t}.r.fits") for t in tiles}
     exps = sorted({e for es in ready.values() for e in es})
     field.joinpath("exposures.txt").write_text("".join(f"{e}\n" for e in exps))
-    field.joinpath("READY.json").write_text(json.dumps({"tiles": ready}, indent=1))
     run(
         [
             (
@@ -116,6 +148,10 @@ def fetch(field, certfile, streams):
             for t in tiles
         ]
     )
+    ready_path = field / "READY.json"
+    ready_part = field / "READY.json.part"
+    ready_part.write_text(json.dumps({"tiles": ready}, indent=1))
+    ready_part.replace(ready_path)
     print(f"{len(tiles)} tiles, {len(exps)} exposures staged in {field}")
 
 
@@ -135,18 +171,31 @@ def main(argv=None):
     )
     get = sub.add_parser("fetch", help="stage the field's tiles and exposures")
     get.add_argument("field")
+    get.add_argument(
+        "--tiles", nargs="+", help="explicit tile IDs to write to tiles.txt"
+    )
+    get.add_argument("--tiles-uri", help="VOSpace URI of tiles.txt to fetch first")
+    get.add_argument("--seed", help="seed tile (XXX.YYY) for nearest selection")
+    get.add_argument("--n", type=int, help="number of nearest tiles (with --seed)")
+    get.add_argument("--manifest", help="v2 run manifest JSON (with --seed)")
     get.add_argument("--certfile", default=str(Path.home() / ".ssl" / "cadcproxy.pem"))
     get.add_argument("--streams", type=int, default=4)
     args = parser.parse_args(argv)
 
     if args.step == "nearest":
-        with open(args.manifest) as fh:
-            tiles = json.load(fh)["tiles"]
-        Path(args.field).mkdir(parents=True, exist_ok=True)
-        chosen = nearest(args.seed, args.n, tiles)
-        Path(args.field, "tiles.txt").write_text("".join(f"{t}\n" for t in chosen))
-        print(f"{len(chosen)} tiles around {args.seed} in {args.field}/tiles.txt")
+        prepare_tiles(args.field, seed=args.seed, n=args.n, manifest=args.manifest)
+        tiles = Path(args.field, "tiles.txt").read_text().split()
+        print(f"{len(tiles)} tiles around {args.seed} in {args.field}/tiles.txt")
     else:
+        prepare_tiles(
+            args.field,
+            tiles=args.tiles,
+            tiles_uri=args.tiles_uri,
+            seed=args.seed,
+            n=args.n,
+            manifest=args.manifest,
+            certfile=args.certfile,
+        )
         fetch(args.field, args.certfile, args.streams)
 
 

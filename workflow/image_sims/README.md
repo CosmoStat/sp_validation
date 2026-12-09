@@ -32,12 +32,15 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
      `m(z)`. (Isolated baselines use real PSFEx stamps rather than Moffat,
      which shifts bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³`, 7.6σ.)
 
-   Standard UNIONS v2 calibration settings (`mask_config`, `weight_table`,
+   Standard UNIONS v2 calibration settings (`mask_config`, `weight_table`
+   defaulting to `${unions_v2}/v2.0.0/catalogs/des_weights.fits`,
    `des_min_count`) default in `workflow/image_sims/config.yaml`, and named
-   data roots (`${unions_data}`, `${unions_v2}`, `${candide_n17}`, …) expand
-   automatically from `config/data_roots.yaml` (override with
-   `SPV_ROOT_<NAME>`). For ShapePipe runs, set `shapepipe_repo` in your YAML,
-   export `SHAPEPIPE_REPO`, or put `shapepipe/workflow/bin` on `PATH`.
+   data roots (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`, …) expand
+   automatically from `config/data_roots.yaml` across Fir and Nibi (override
+   with `SPV_ROOT_<NAME>`; `vos:` URIs cache once into
+   `~/.cache/sp_validation/vos/`). For ShapePipe runs, set `shapepipe_repo` in
+   your YAML, export `SHAPEPIPE_REPO`, or put `shapepipe/workflow/bin` on
+   `PATH`.
 
 3. **Dry-run, then execute** (put targets *before* `--configfile`; use
    `workflow/profiles/{fir,nibi,candide,default}`):
@@ -72,10 +75,35 @@ branch counts, and truth-match fractions.
   placeholder (e.g. `/path/to/products/{sim}/final_cat_{sim}.hdf5` or a HATS
   catalogue directory; see `examples/existing_blended_zbins.yaml`).
 
-## Staging a new CFIS field (optional, login node)
+## Staging inputs and new CFIS fields
 
-To twin a different patch of real DR6 tiles from CADC (needs
-`~/.ssl/cadcproxy.pem`):
+Input resolution is two-layer:
+
+1. **Shared cluster roots (zero copy):** On Fir and Nibi, `${unions_imsim}` and
+   `${unions_v2}` in `config/data_roots.yaml` resolve directly to shared
+   read-only storage (`fields/`, `skills/`, `exp_psf/`, `des_weights.fits`), so
+   zero staging rules enter the DAG.
+2. **Automatic login-node self-staging (CADC VOSpace):** On machines without a
+   local root (Candide, laptops, fresh clusters), `${unions_imsim}` and
+   `${unions_v2}` fall back to `vos:cfis/weak_lensing/ShapePipe/...`. Snakemake
+   stages any missing files once into `~/.cache/sp_validation/vos/` via
+   login-node `localrule`s (`im_stage_vos_*` and `im_stage_field`, using
+   `~/.ssl/cadcproxy.pem`) so compute jobs only ever read local files.
+
+To twin a brand-new patch of real DR6 tiles from CADC automatically inside the
+workflow, add a `stage:` block under `generate:` (either `tiles: [...]` or
+`seed:` + `n:` + `manifest:`):
+
+```yaml
+  generate:
+    campaign_dir: /scratch/$USER/field-253
+    stage:
+      seed: "253.246"
+      n: 25
+      manifest: /path/to/MANIFEST.json
+```
+
+Or stage manually from a login node with the CLI:
 
 ```bash
 python -m sp_validation.image_sims.stage nearest --seed 253.246 --n 25 \

@@ -19,7 +19,7 @@ import subprocess
 import numpy as np
 import yaml
 
-from sp_validation import response
+from sp_validation import data_roots, response
 
 params = snakemake.params  # noqa: F821
 
@@ -90,7 +90,7 @@ if choice == "self":
 elif choice == "unit":
     table = response.unit_table(next(iter(pairs.values()))[0].edges)
 else:
-    table = response.read_table(choice)
+    table = response.read_table(data_roots.local(choice))
 
 g_in = manifest["shear_amplitude"]
 results, tiles = _measure_pairs(pairs, g_in, table)
