@@ -59,6 +59,9 @@ image_sims:
   z_match_radius_arcsec: 1.0
   truth_catalogue: null # optional path (with `{sim}`); defaults to
                         # {input_sims_base}/{sim}/catalogues/input/truth.fits
+  skills_catalogue: null # optional glob to skills_v07Ds_input_part*.feather
+                         # when an existing truth.fits has SKILLS_INDEX instead
+                         # of Z_TRUE (defaults to generate.skills if set)
 
   # --- science knobs (REQUIRED in the run config; no default) -----------
   # mask_config: config/calibration/mask_v2.0_im_sim.yaml

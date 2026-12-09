@@ -366,6 +366,41 @@ def test_stage_nearest_and_exposures(tmp_path):
     assert stage.exposures_of(tile_fits) == ["2605805", "2605806"]
 
 
+def test_load_truth_joins_skills_index_feather(tmp_path):
+    """Existing truth.fits with SKILLS_INDEX (no Z_TRUE) joins zobs from feather."""
+    import pyarrow.feather as feather
+
+    feather_dir = tmp_path / "skills"
+    feather_dir.mkdir()
+    feather.write_feather(
+        pa.table({"index": [10, 20, 30], "zobs": [0.25, 0.65, 1.15]}),
+        feather_dir / "skills_part0.feather",
+    )
+    feather.write_feather(
+        pa.table({"index": [40, 50], "zobs": [0.45, 0.90]}),
+        feather_dir / "skills_part1.feather",
+    )
+
+    truth_path = tmp_path / "truth_legacy.fits"
+    Table(
+        {
+            "RA": [150.0, 150.1, 150.2],
+            "DEC": [20.0, 20.1, 20.2],
+            "SKILLS_INDEX": np.array([40, 10, 30], dtype=np.int64),
+            "MAG_R": [21.0, 22.0, 23.0],
+        }
+    ).write(truth_path, format="fits", overwrite=True)
+
+    with pytest.raises(ValueError, match="skills_catalogue"):
+        load_truth(truth_path)
+
+    _, _, z_true, flux = load_truth(
+        truth_path, skills_glob=str(feather_dir / "skills_part*.feather")
+    )
+    np.testing.assert_allclose(z_true, [0.45, 0.25, 1.15])
+    assert np.all(flux > 0)
+
+
 def test_im_build_manifest_string_num_and_layouts(tmp_path):
     mod = _load_manifest_script()
     branches = ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]

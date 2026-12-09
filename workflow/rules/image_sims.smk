@@ -51,6 +51,7 @@ _OPERATIONAL_KEYS = {
     "z_match",
     "z_match_radius_arcsec",
     "truth_catalogue",
+    "skills_catalogue",
 }
 _STRUCTURAL_KEYS = {
     "grids_base",
@@ -152,6 +153,9 @@ Z_BIN_IDS = list(range(1, len(Z_BIN_EDGES))) if Z_BIN_EDGES is not None else []
 Z_MATCH = IMSIM["z_match"]
 Z_MATCH_RADIUS = float(IMSIM["z_match_radius_arcsec"])
 TRUTH_CATALOGUE = IMSIM["truth_catalogue"]
+SKILLS_CATALOGUE = IMSIM["skills_catalogue"] or (
+    GENERATE.get("skills") if GENERATE is not None else None
+)
 
 
 def _weight_table_input():
@@ -467,6 +471,7 @@ rule im_calibrate:
         z_bin_edges=Z_BIN_EDGES,
         z_match=Z_MATCH,
         max_radius_arcsec=Z_MATCH_RADIUS,
+        skills_glob=SKILLS_CATALOGUE,
     container:
         SIF
     script:

@@ -58,26 +58,44 @@ image_sims:
   z_match: brightest          # brightest | nearest | flux_weighted
 ```
 
-### Start from pre-built simulated tiles or pre-merged catalogues (HDF5 or HATS)
+### Quick start: measure per-true-`z`-bin `m(z)` on existing products on disk
 
-- **Pre-built tiles:** omit `generate:` and set `input_sims_base:` (plus
-  `psf_dict:` when `psf_model: fake`).
-- **Pre-merged catalogues:** omit `generate:` and `shapepipe_repo:`, and set
-  `catalogues: /path/to/products/{sim}/final_cat_{sim}.hdf5` or a HATS
-  directory `/path/to/products/{sim}/catalogs/shapes`.
+If simulated tiles and merged ShapePipe catalogues (`final_cat_{sim}.hdf5` or
+HATS directories) are already on disk (e.g. `skills_2-blended` or `grid_2`),
+no generation or ShapePipe run is needed:
+
+```yaml
+image_sims:
+  grids_base: /scratch/$USER/imsim/measure-blended-zbins
+  input_sims_base: /scratch/$USER/imsim/sims
+  layout: skills
+  num: 2-blended
+  catalogues: /scratch/$USER/imsim/products/{sim}/final_cat_{sim}.hdf5
+  # Only needed when existing truth.fits carries SKILLS_INDEX instead of Z_TRUE:
+  skills_catalogue: /scratch/$USER/imsim/inputs/skills/galaxies/skills_v07Ds_input_part*.feather
+  mask_config: config/calibration/mask_v2.0_im_sim.yaml
+  weight_table: /project/rrg-kyi/cdaley/unions/data/v2.x/v2.0.0/catalogs/calibrated
+  des_min_count: 3
+  z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
+  z_match: brightest          # brightest | nearest | flux_weighted
+```
+
+- **Pre-built tiles only:** omit `generate:` and `catalogues:`, and set
+  `shapepipe_repo:` + `input_sims_base:` (plus `psf_dict:` when `psf_model: fake`).
+- **Cluster profiles:** `workflow/profiles/{fir,nibi,candide,default}`.
 
 ## 3. Run
 
 Always dry-run first with `-n` (put targets *before* `--configfile`):
 
 ```bash
-# On a Fir SLURM allocation:
+# On a Fir or Nibi SLURM allocation (or swap fir -> candide / default):
 snakemake --profile workflow/profiles/fir -s workflow/image_sims/Snakefile \
-    im_mbias -j 64 -n --configfile my_run.yaml
+    im_mbias -j 8 -n --configfile my_run.yaml
 
 # Remove -n to execute:
 snakemake --profile workflow/profiles/fir -s workflow/image_sims/Snakefile \
-    im_mbias -j 64 --configfile my_run.yaml
+    im_mbias -j 8 --configfile my_run.yaml
 ```
 
 The headline output is `{grids_base}/results/m_bias_results.yaml`, containing

@@ -25,6 +25,7 @@ global_sums, bin_sums, summary = accumulate_simulation(
     z_bin_edges=params.z_bin_edges,
     z_match=params.z_match,
     max_radius_arcsec=params.max_radius_arcsec,
+    skills_glob=params.skills_glob,
 )
 global_sums.save(snakemake.output.sums)  # noqa: F821
 if params.z_bin_edges is not None:

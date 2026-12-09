@@ -8,7 +8,10 @@ accumulation to :func:`sp_validation.sample.pipeline.accumulate_catalogue`.
 
 from __future__ import annotations
 
+import glob
+
 import numpy as np
+import pyarrow.feather as feather
 from astropy.io import fits
 from scipy.spatial import cKDTree
 
@@ -33,19 +36,73 @@ def _validate_bin_edges(bin_edges):
     return edges
 
 
-def load_truth(path, *, z_col="Z_TRUE", flux_col="FLUX_ZP30", mag_col="MAG_R"):
-    """Load truth ``(ra, dec, z_true, flux)`` arrays from a FITS truth table."""
+def _lookup_skills_z(skills_index, skills_glob, z_col="zobs"):
+    """Look up true redshifts for ``skills_index`` from SKiLLS feather parts."""
+    files = sorted(glob.glob(str(skills_glob)))
+    if not files:
+        raise FileNotFoundError(
+            f"skills_catalogue matched no files: {skills_glob!r}"
+        )
+    idx_parts, z_parts = [], []
+    for path in files:
+        tbl = feather.read_table(path, columns=["index", z_col])
+        idx_parts.append(tbl["index"].to_numpy(zero_copy_only=False))
+        z_parts.append(tbl[z_col].to_numpy(zero_copy_only=False))
+    all_idx = np.concatenate(idx_parts)
+    all_z = np.concatenate(z_parts).astype(float, copy=False)
+    order = np.argsort(all_idx)
+    sorted_idx = all_idx[order]
+    sorted_z = all_z[order]
+    pos = np.searchsorted(sorted_idx, skills_index)
+    valid = (pos < len(sorted_idx)) & (
+        sorted_idx[np.minimum(pos, len(sorted_idx) - 1)] == skills_index
+    )
+    if not np.all(valid):
+        missing = int(np.count_nonzero(~valid))
+        raise ValueError(
+            f"{missing} SKILLS_INDEX rows were not found in {skills_glob!r}"
+        )
+    return sorted_z[pos]
+
+
+def load_truth(
+    path,
+    *,
+    z_col="Z_TRUE",
+    flux_col="FLUX_ZP30",
+    mag_col="MAG_R",
+    skills_glob=None,
+    skills_z_col="zobs",
+):
+    """Load truth ``(ra, dec, z_true, flux)`` arrays from a FITS truth table.
+
+    Reads ``Z_TRUE`` directly when present; for existing truth tables on disk
+    that store ``SKILLS_INDEX`` instead, joins against ``skills_glob``
+    (``skills_v07Ds_input_part*.feather``) on ``index`` -> ``skills_z_col``.
+    """
     with fits.open(path) as hdus:
         table = next((h.data for h in hdus if h.data is not None), None)
         if table is None:
             raise ValueError(f"{path} contains no table HDU")
         names = set(table.columns.names)
-        for req in ("RA", "DEC", z_col):
+        for req in ("RA", "DEC"):
             if req not in names:
                 raise ValueError(f"{path} is missing required column {req!r}")
         ra = np.asarray(table["RA"], dtype=float)
         dec = np.asarray(table["DEC"], dtype=float)
-        z_true = np.asarray(table[z_col], dtype=float)
+        if z_col in names:
+            z_true = np.asarray(table[z_col], dtype=float)
+        elif "SKILLS_INDEX" in names and skills_glob:
+            z_true = _lookup_skills_z(
+                np.asarray(table["SKILLS_INDEX"], dtype=np.int64),
+                skills_glob,
+                z_col=skills_z_col,
+            )
+        else:
+            raise ValueError(
+                f"{path} is missing {z_col!r}; for truth tables carrying "
+                "SKILLS_INDEX, set skills_catalogue to the SKiLLS feather glob"
+            )
         if flux_col in names:
             flux = np.asarray(table[flux_col], dtype=float)
         elif mag_col in names:
@@ -159,6 +216,7 @@ def accumulate_simulation(
     z_bin_edges=None,
     z_match="brightest",
     max_radius_arcsec=1.0,
+    skills_glob=None,
 ):
     """Accumulate global and optional per-true-z-bin :class:`response.Sums`.
 
@@ -177,7 +235,9 @@ def accumulate_simulation(
     edges_z = _validate_bin_edges(z_bin_edges)
     n_bins = len(edges_z) - 1
 
-    truth_ra, truth_dec, truth_z, truth_flux = load_truth(truth_path)
+    truth_ra, truth_dec, truth_z, truth_flux = load_truth(
+        truth_path, skills_glob=skills_glob
+    )
     tree = cKDTree(_unit_xyz(truth_ra, truth_dec))
 
     counts = {
