@@ -1,12 +1,14 @@
 """Host-side Snakemake DAG dry-run tests for workflow/image_sims/Snakefile.
 
 Exercises all three entry points (end-to-end generation, pre-built images with
-ShapePipe ``sp run``, and pre-merged HDF5/HATS catalogues) plus per-true-z-bin
-wiring and fail-fast config validation.
+ShapePipe ``sp run``, and pre-merged HDF5/HATS catalogues), data-root expansion,
+``SHAPEPIPE_REPO`` auto-discovery, starter example configs, per-true-z-bin
+wiring, and fail-fast config validation.
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -15,14 +17,19 @@ import yaml
 from conftest import REPO, parse_jobs
 
 SNAKEFILE = REPO / "workflow" / "image_sims" / "Snakefile"
+EXAMPLES_DIR = REPO / "workflow" / "image_sims" / "examples"
 BRANCHES = ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
 
 
-def _dry_run(tmp_path, cfg, target="im_mbias", extra=()):
+def _dry_run(tmp_path, cfg, target="im_mbias", extra=(), env_overrides=None):
     cfg_path = tmp_path / "run.yaml"
     cfg_path.write_text(yaml.safe_dump({"image_sims": cfg}, sort_keys=False))
     workdir = tmp_path / "smk"
     workdir.mkdir(exist_ok=True)
+    env = os.environ.copy()
+    env.pop("SHAPEPIPE_REPO", None)
+    if env_overrides:
+        env.update(env_overrides)
     return subprocess.run(
         [
             sys.executable,
@@ -42,6 +49,7 @@ def _dry_run(tmp_path, cfg, target="im_mbias", extra=()):
             str(cfg_path),
         ],
         cwd=REPO,
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -63,17 +71,16 @@ def _touch_prebuilt_sims(base, suffix, with_truth=True):
 def test_dag_end_to_end_generate_with_zbins(tmp_path):
     """End-to-end mode schedules generate -> manifest -> shapepipe -> calibrate -> mbias."""
     sims = tmp_path / "sims"
-    grids = tmp_path / "grids"
+    out = tmp_path / "out"
     cfg = {
-        "grids_base": str(grids),
-        "input_sims_base": str(sims),
+        "output_dir": str(out),
+        "sims_dir": str(sims),
         "layout": "skills",
         "num": "2-blended",
-        "shapepipe_repo": str(tmp_path / "shapepipe"),
         "sp_profile": "fir",
         "psf_model": "psfex",
         "generate": {
-            "campaign_dir": str(tmp_path / "field"),
+            "campaign_dir": "${unions_data}/image-sims/fields/fir_b0269",
             "stars": str(tmp_path / "stars"),
             "skills": str(tmp_path / "skills/*.feather"),
             "mag_column": "r_SDSS_apparent_corr",
@@ -86,12 +93,18 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
                 "vary": True,
             },
         },
-        "mask_config": "config/calibration/mask_v2.0_im_sim.yaml",
         "weight_table": "unit",
-        "des_min_count": 3,
         "z_bin_edges": [0.10, 0.38, 0.55, 0.75, 1.20],
     }
-    proc = _dry_run(tmp_path, cfg)
+    # Exercises SHAPEPIPE_REPO auto-discovery and SPV_ROOT_UNIONS_DATA expansion
+    proc = _dry_run(
+        tmp_path,
+        cfg,
+        env_overrides={
+            "SHAPEPIPE_REPO": str(tmp_path / "shapepipe"),
+            "SPV_ROOT_UNIONS_DATA": str(tmp_path / "unions_data"),
+        },
+    )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     jobs = parse_jobs(proc.stdout)
     rules = [j.rule for j in jobs]
@@ -116,16 +129,14 @@ def test_dag_prebuilt_images_without_zbins(tmp_path):
     psf_dict.write_bytes(b"")
 
     cfg = {
-        "grids_base": str(tmp_path / "grids"),
-        "input_sims_base": str(sims),
+        "output_dir": str(tmp_path / "out"),
+        "sims_dir": str(sims),
         "layout": "grid",
         "num": 1,
         "shapepipe_repo": str(tmp_path / "shapepipe"),
         "psf_model": "fake",
         "psf_dict": str(psf_dict),
-        "mask_config": "config/calibration/mask_v2.0_im_sim.yaml",
         "weight_table": "self",
-        "des_min_count": 3,
     }
     proc = _dry_run(tmp_path, cfg)
     assert proc.returncode == 0, proc.stderr + proc.stdout
@@ -164,14 +175,12 @@ def test_dag_premerged_catalogues_hdf5_and_hats(tmp_path, kind):
         else str(prods / "{sim}" / "shapes")
     )
     cfg = {
-        "grids_base": str(tmp_path / "grids"),
-        "input_sims_base": str(sims),
+        "output_dir": str(tmp_path / "out"),
+        "sims_dir": str(sims),
         "layout": "skills",
         "num": "2-blended",
         "catalogues": cat_tpl,
-        "mask_config": "config/calibration/mask_v2.0_im_sim.yaml",
         "weight_table": "unit",
-        "des_min_count": 3,
         "z_bin_edges": [0.10, 0.50, 1.20],
     }
     proc = _dry_run(tmp_path, cfg)
@@ -188,14 +197,42 @@ def test_dag_premerged_catalogues_hdf5_and_hats(tmp_path, kind):
         assert any(i.endswith("hats.properties") for i in cal_job.input)
 
 
+@pytest.mark.parametrize(
+    "example_name",
+    ["blended_psfex.yaml", "grid_moffat.yaml", "existing_blended_zbins.yaml"],
+)
+def test_example_configs_parse_cleanly(tmp_path, example_name):
+    """Every committed starter config parses and builds a valid DAG."""
+    raw = yaml.safe_load((EXAMPLES_DIR / example_name).read_text())
+    cfg = dict(raw["image_sims"])
+    sims = tmp_path / "sims"
+    cfg["output_dir"] = str(tmp_path / "out")
+    cfg["sims_dir"] = str(sims)
+    cfg["weight_table"] = "unit"
+    if cfg.get("catalogues"):
+        _touch_prebuilt_sims(sims, f"_{cfg['layout']}_{cfg['num']}", with_truth=True)
+        prods = tmp_path / "products"
+        for b in BRANCHES:
+            sim = f"{b}_{cfg['layout']}_{cfg['num']}"
+            p = prods / sim / f"final_cat_{sim}.hdf5"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"")
+        cfg["catalogues"] = str(prods / "{sim}" / "final_cat_{sim}.hdf5")
+
+    proc = _dry_run(
+        tmp_path,
+        cfg,
+        env_overrides={"SHAPEPIPE_REPO": str(tmp_path / "shapepipe")},
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
 def test_dag_schema_rejects_unknown_and_missing_keys(tmp_path):
     base = {
-        "grids_base": str(tmp_path / "grids"),
-        "input_sims_base": str(tmp_path / "sims"),
+        "output_dir": str(tmp_path / "out"),
+        "sims_dir": str(tmp_path / "sims"),
         "num": 1,
-        "mask_config": "config/calibration/mask_v2.0_im_sim.yaml",
         "weight_table": "unit",
-        "des_min_count": 3,
     }
     # Missing both shapepipe_repo and catalogues
     proc = _dry_run(tmp_path, base)

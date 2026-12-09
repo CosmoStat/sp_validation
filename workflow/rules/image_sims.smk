@@ -22,18 +22,19 @@ alongside the global result in ``m_bias_results.yaml``.
 
 import hashlib
 import os
+import shutil
 
 import yaml
 
-IMSIM = config["image_sims"]
+IMSIM = common._data_roots.expand(config["image_sims"])
 
 # --- fail-fast schema check ----------------------------------------------
-_SCIENCE_KEYS = {
-    "weight_table",
-    "des_min_count",
-    "mask_config",
+_REQUIRED_KEYS = {
+    "output_dir",
+    "sims_dir",
+    "num",
 }
-_OPERATIONAL_KEYS = {
+_OPTIONAL_KEYS = {
     "sif",
     "layout",
     "branches",
@@ -47,18 +48,16 @@ _OPERATIONAL_KEYS = {
     "psf_model",
     "psf_dict",
     "shape",
+    "mask_config",
+    "weight_table",
+    "des_min_count",
     "z_bin_edges",
     "z_match",
     "z_match_radius_arcsec",
     "truth_catalogue",
     "skills_catalogue",
 }
-_STRUCTURAL_KEYS = {
-    "grids_base",
-    "input_sims_base",
-    "num",
-}
-_ALLOWED_KEYS = _SCIENCE_KEYS | _OPERATIONAL_KEYS | _STRUCTURAL_KEYS
+_ALLOWED_KEYS = _REQUIRED_KEYS | _OPTIONAL_KEYS
 
 _unknown = set(IMSIM) - _ALLOWED_KEYS
 if _unknown:
@@ -67,40 +66,48 @@ if _unknown:
         f"{sorted(_unknown)} -- check for a typo (allowed keys: "
         f"{sorted(_ALLOWED_KEYS)})"
     )
-_missing_science = sorted(_SCIENCE_KEYS - set(IMSIM))
-if _missing_science:
-    raise ValueError(
-        "image_sims: missing required science key(s) "
-        f"{_missing_science} -- these have no default and must be set in the "
-        "run config (see workflow/image_sims/config.yaml)"
-    )
-_missing_structural = sorted(_STRUCTURAL_KEYS - set(IMSIM))
-if _missing_structural:
+_missing = sorted(_REQUIRED_KEYS - set(IMSIM))
+if _missing:
     raise ValueError(
         "image_sims: missing required key(s) "
-        f"{_missing_structural} -- set them in the run config"
+        f"{_missing} -- set them in the run config "
+        "(see workflow/image_sims/examples/)"
     )
 
 # --- container & repositories ---------------------------------------------
 SIF = common.resolve_container(IMSIM["sif"])
 SPV_REPO = str(common.REPO_ROOT)
 
+
+def _discover_shapepipe_repo(configured):
+    if configured:
+        return configured
+    if env := os.environ.get("SHAPEPIPE_REPO"):
+        return env
+    if sp_bin := shutil.which("sp"):
+        # Expected layout: <repo>/workflow/bin/sp
+        candidate = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(sp_bin))))
+        if os.path.isfile(os.path.join(candidate, "workflow", "bin", "sp")):
+            return candidate
+    return None
+
+
 # --- directories, layout, and branches ------------------------------------
-GRIDS_BASE = IMSIM["grids_base"]
-INPUT_SIMS_BASE = IMSIM["input_sims_base"]
+OUTPUT_DIR = IMSIM["output_dir"]
+SIMS_DIR = IMSIM["sims_dir"]
 NUM = str(IMSIM["num"])
 LAYOUT = IMSIM["layout"]
 _SUFFIX = f"_{LAYOUT}_{NUM}" if LAYOUT and LAYOUT != "none" else f"_{NUM}"
 SIM_BASES = list(IMSIM["branches"])
 SIMS = [f"{base}{_SUFFIX}" for base in SIM_BASES]
-MANIFEST = f"{GRIDS_BASE}/manifest.yaml"
+MANIFEST = f"{OUTPUT_DIR}/manifest.yaml"
 BUILD_MANIFEST = f"{SPV_REPO}/workflow/scripts/im_build_manifest.py"
 
 # --- mode switches --------------------------------------------------------
 GENERATE = IMSIM["generate"]
 GENERATE_THREADS = int(IMSIM["generate_threads"])
 CATALOGUES = IMSIM["catalogues"]
-SHAPEPIPE_REPO = IMSIM["shapepipe_repo"]
+SHAPEPIPE_REPO = _discover_shapepipe_repo(IMSIM["shapepipe_repo"])
 SP_PROFILE = IMSIM["sp_profile"]
 SP_ARGS = IMSIM["sp_args"]
 PSF_MODEL = IMSIM["psf_model"]
@@ -109,13 +116,14 @@ TILE_IDS = list(IMSIM["tile_ids"]) if IMSIM["tile_ids"] is not None else None
 _LAYOUT_TAG = LAYOUT if LAYOUT and LAYOUT != "none" else "sim"
 PSF_DICT = IMSIM["psf_dict"]
 if PSF_DICT is None and GENERATE is not None:
-    PSF_DICT = f"{INPUT_SIMS_BASE}/psf_dict_{_LAYOUT_TAG}_{NUM}.pickle"
+    PSF_DICT = f"{SIMS_DIR}/psf_dict_{_LAYOUT_TAG}_{NUM}.pickle"
 
 if CATALOGUES is None:
     if not SHAPEPIPE_REPO:
         raise ValueError(
-            "image_sims: set 'shapepipe_repo' to run ShapePipe (`sp run`), "
-            "or set 'catalogues' to start from pre-merged HDF5/HATS catalogues"
+            "image_sims: set 'shapepipe_repo' (or export SHAPEPIPE_REPO / put "
+            "'sp' on PATH) to run ShapePipe, or set 'catalogues' to start from "
+            "pre-merged HDF5/HATS catalogues"
         )
     if PSF_MODEL == "fake" and not PSF_DICT:
         raise ValueError(
@@ -169,7 +177,7 @@ def _weight_table_input():
 def _catalogue_path(sim):
     if CATALOGUES:
         return CATALOGUES.format(sim=sim)
-    return f"{GRIDS_BASE}/{sim}/sp_products/final_cat_{sim}.hdf5"
+    return f"{OUTPUT_DIR}/{sim}/sp_products/final_cat_{sim}.hdf5"
 
 
 def _catalogue_input(wildcards):
@@ -182,7 +190,7 @@ def _catalogue_input(wildcards):
 def _truth_path(sim):
     if TRUTH_CATALOGUE:
         return TRUTH_CATALOGUE.format(sim=sim)
-    return f"{INPUT_SIMS_BASE}/{sim}/catalogues/input/truth.fits"
+    return f"{SIMS_DIR}/{sim}/catalogues/input/truth.fits"
 
 
 def _truth_input(wildcards):
@@ -192,18 +200,18 @@ def _truth_input(wildcards):
 
 
 def _zbin_sums_path(sim, bin_id):
-    return f"{GRIDS_BASE}/{sim}/response_sums_{SHAPE}_zbin{bin_id}.npz"
+    return f"{OUTPUT_DIR}/{sim}/response_sums_{SHAPE}_zbin{bin_id}.npz"
 
 
 def _match_summary_path(sim):
-    return f"{GRIDS_BASE}/{sim}/truth_match_{SHAPE}.yaml"
+    return f"{OUTPUT_DIR}/{sim}/truth_match_{SHAPE}.yaml"
 
 
 def _twin_config_dict():
     twin_cfg = dict(GENERATE)
     twin_cfg["layout"] = LAYOUT
     twin_cfg["branches"] = SIM_BASES
-    twin_cfg["output_root"] = INPUT_SIMS_BASE
+    twin_cfg["output_root"] = SIMS_DIR
     twin_cfg["sim_num"] = NUM
     twin_cfg["psf_dict"] = PSF_DICT
     if TILE_IDS is not None:
@@ -241,7 +249,7 @@ if GENERATE is not None:
 
     rule im_generate_all:
         input:
-            expand(f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS),
+            expand(f"{SIMS_DIR}/{{sim}}/basic_info.txt", sim=SIMS),
 
 
 rule im_manifest_only:
@@ -254,14 +262,14 @@ if CATALOGUES is None:
     rule im_shapepipe_all:
         input:
             expand(
-                f"{GRIDS_BASE}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
+                f"{OUTPUT_DIR}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
                 sim=SIMS,
             ),
 
 
 rule im_calibrate_all:
     input:
-        expand(f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS),
+        expand(f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS),
 
 
 # ==========================================================================
@@ -270,7 +278,7 @@ rule im_calibrate_all:
 if GENERATE is not None:
     _TWIN_YAML = _twin_config_yaml()
     _TWIN_SHA = _twin_config_sha256()
-    _SHARED_DIR = f"{INPUT_SIMS_BASE}/{LAYOUT}_{NUM}_shared"
+    _SHARED_DIR = f"{SIMS_DIR}/{LAYOUT}_{NUM}_shared"
 
     localrules:
         im_generate_config,
@@ -282,7 +290,7 @@ if GENERATE is not None:
         retriggers generation whenever any ``generate:`` knob changes.
         """
         output:
-            cfg=f"{GRIDS_BASE}/twin_config.yaml",
+            cfg=f"{OUTPUT_DIR}/twin_config.yaml",
         params:
             content=_TWIN_YAML,
         run:
@@ -298,14 +306,14 @@ if GENERATE is not None:
         a new ``basic_info.txt``.
         """
         input:
-            cfg=f"{GRIDS_BASE}/twin_config.yaml",
+            cfg=f"{OUTPUT_DIR}/twin_config.yaml",
         output:
             basic_info=expand(
-                f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS
+                f"{SIMS_DIR}/{{sim}}/basic_info.txt", sim=SIMS
             ),
-            tiles=expand(f"{INPUT_SIMS_BASE}/{{sim}}/tiles.txt", sim=SIMS),
+            tiles=expand(f"{SIMS_DIR}/{{sim}}/tiles.txt", sim=SIMS),
             truth=expand(
-                f"{INPUT_SIMS_BASE}/{{sim}}/catalogues/input/truth.fits",
+                f"{SIMS_DIR}/{{sim}}/catalogues/input/truth.fits",
                 sim=SIMS,
             ),
             psf_dict=PSF_DICT,
@@ -339,20 +347,20 @@ rule im_manifest:
     """Build the campaign manifest from each branch's ``basic_info.txt``."""
     input:
         basic_info=expand(
-            f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt", sim=SIMS
+            f"{SIMS_DIR}/{{sim}}/basic_info.txt", sim=SIMS
         ),
     output:
         manifest=MANIFEST,
     params:
         branch_args=lambda wc: " ".join(f"--branch {b}" for b in SIM_BASES),
-        input_sims_base=INPUT_SIMS_BASE,
+        sims_dir=SIMS_DIR,
         layout=LAYOUT or "none",
         num=NUM,
     container:
         SIF
     shell:
         "python {BUILD_MANIFEST} "
-        "--input-sims-base {params.input_sims_base} "
+        "--input-sims-base {params.sims_dir} "
         "--layout {params.layout} --num {params.num} "
         "{params.branch_args} -o {output.manifest}"
 
@@ -366,23 +374,23 @@ if CATALOGUES is None:
     rule im_shapepipe_config:
         """Write ShapePipe's ``sp run`` configuration for one shear branch."""
         input:
-            basic_info=f"{INPUT_SIMS_BASE}/{{sim}}/basic_info.txt",
+            basic_info=f"{SIMS_DIR}/{{sim}}/basic_info.txt",
             tiles=(
-                f"{INPUT_SIMS_BASE}/{{sim}}/tiles.txt"
+                f"{SIMS_DIR}/{{sim}}/tiles.txt"
                 if TILE_IDS is None
                 else []
             ),
             psf_dict=PSF_DICT if PSF_MODEL == "fake" else [],
         output:
-            sp_config=f"{GRIDS_BASE}/{{sim}}/sp_run.yaml",
+            sp_config=f"{OUTPUT_DIR}/{{sim}}/sp_run.yaml",
         params:
-            run_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}/sp_run",
-            products_dir=lambda wc: f"{GRIDS_BASE}/{wc.sim}/sp_products",
-            sim_dir=lambda wc: f"{INPUT_SIMS_BASE}/{wc.sim}",
+            run_dir=lambda wc: f"{OUTPUT_DIR}/{wc.sim}/sp_run",
+            products_dir=lambda wc: f"{OUTPUT_DIR}/{wc.sim}/sp_products",
+            sim_dir=lambda wc: f"{SIMS_DIR}/{wc.sim}",
             tile_list=lambda wc: (
-                f"{GRIDS_BASE}/{wc.sim}/tiles.txt"
+                f"{OUTPUT_DIR}/{wc.sim}/tiles.txt"
                 if TILE_IDS is not None
-                else f"{INPUT_SIMS_BASE}/{wc.sim}/tiles.txt"
+                else f"{SIMS_DIR}/{wc.sim}/tiles.txt"
             ),
             psf_model=PSF_MODEL,
             sp_profile=SP_PROFILE,
@@ -424,9 +432,9 @@ if CATALOGUES is None:
         shared allocation rather than oversubscribing cores and memory.
         """
         input:
-            sp_config=f"{GRIDS_BASE}/{{sim}}/sp_run.yaml",
+            sp_config=f"{OUTPUT_DIR}/{{sim}}/sp_run.yaml",
         output:
-            cat=f"{GRIDS_BASE}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
+            cat=f"{OUTPUT_DIR}/{{sim}}/sp_products/final_cat_{{sim}}.hdf5",
         params:
             sp_bin=f"{SHAPEPIPE_REPO}/workflow/bin/sp",
             sp_profile=SP_PROFILE,
@@ -449,17 +457,17 @@ rule im_calibrate:
         mask=os.path.join(SPV_REPO, MASK_CONFIG),
         truth=_truth_input,
     output:
-        sums=f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz",
+        sums=f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz",
         zbins=(
             [
-                f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}_zbin{b}.npz"
+                f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}_zbin{b}.npz"
                 for b in Z_BIN_IDS
             ]
             if Z_BIN_IDS
             else []
         ),
         match_summary=(
-            f"{GRIDS_BASE}/{{sim}}/truth_match_{SHAPE}.yaml"
+            f"{OUTPUT_DIR}/{{sim}}/truth_match_{SHAPE}.yaml"
             if Z_BIN_IDS
             else []
         ),
@@ -483,7 +491,7 @@ rule im_mbias:
     input:
         manifest=MANIFEST,
         sums=expand(
-            f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
+            f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
         ),
         zbins=(
             [
@@ -499,10 +507,10 @@ rule im_mbias:
         ),
         table=_weight_table_input(),
     output:
-        results=f"{GRIDS_BASE}/results/m_bias_results.yaml",
+        results=f"{OUTPUT_DIR}/results/m_bias_results.yaml",
     params:
         sums={
-            base: f"{GRIDS_BASE}/{sim}/response_sums_{SHAPE}.npz"
+            base: f"{OUTPUT_DIR}/{sim}/response_sums_{SHAPE}.npz"
             for base, sim in zip(SIM_BASES, SIMS)
         },
         zbin_sums=(

@@ -37,4 +37,4 @@ include: "../rules/image_sims.smk"
 
 rule all:
     input:
-        f"{GRIDS_BASE}/results/m_bias_results.yaml",
+        f"{OUTPUT_DIR}/results/m_bias_results.yaml",

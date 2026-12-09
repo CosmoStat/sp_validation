@@ -1,0 +1,24 @@
+# End-to-end isolated 10" lattice + CCD-matched Moffat -> ShapePipe -> m.
+#
+# Baseline without blending or PSF-modelling error (ShapePipe reads the exact
+# injected Moffat PSF from `psf_dict`). Copy this file, set `output_dir`,
+# `sims_dir`, and `num` (plus `shapepipe_repo` or export SHAPEPIPE_REPO).
+
+image_sims:
+  output_dir: /scratch/myuser/imsim/run-grid-moffat
+  sims_dir: /scratch/myuser/imsim/sims
+  layout: grid
+  num: 1-moffat
+  sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop
+  psf_model: fake             # reads psf_dict written by unions-twin
+  generate:
+    campaign_dir: ${unions_data}/image-sims/fields/fir_b0269
+    stars: ${unions_v2}/v2.0.0/catalogs/stars/dataset
+    skills: ${unions_data}/image-sims/skills/skills_v07Ds_input_part*.feather
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 26.0]
+    grid_spacing_arcsec: 10.0
+    shear: 0.025
+    seed: 1
+    psf:
+      model: moffat
