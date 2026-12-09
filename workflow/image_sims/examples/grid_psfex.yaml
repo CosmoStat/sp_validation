@@ -13,7 +13,9 @@ image_sims:
   sims_dir: /scratch/myuser/imsim/sims
   layout: grid
   num: 1-psfex
-  sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop
+  sp_profile: nibi            # 'nibi' or 'candide' on ShapePipe develop;
+                              # on Fir use ShapePipe feat/fir-image-sims with
+                              # sp_profile: fir and sp_args: "--in-allocation"
   psf_model: fake             # reads exact PSFEx stamp from psf_dict
   generate:
     campaign_dir: ${unions_imsim}/fields/fir_b0269

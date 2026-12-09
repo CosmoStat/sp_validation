@@ -11,7 +11,7 @@ image_sims:
   sims_dir: /scratch/myuser/imsim/sims
   layout: skills
   num: 1-blended
-  sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop;
+  sp_profile: nibi            # 'nibi' or 'candide' on ShapePipe develop;
                               # on Fir use ShapePipe feat/fir-image-sims with
                               # sp_profile: fir and sp_args: "--in-allocation"
   psf_model: psfex            # fits PSFEx to simulated stars

@@ -367,6 +367,38 @@ def test_stage_nearest_and_exposures(tmp_path):
     assert stage.exposures_of(tile_fits) == ["2605805", "2605806"]
 
 
+def test_stage_copy_uses_vos_client(tmp_path, monkeypatch):
+    """stage.copy fetches via vos.Client atomically and skips existing files."""
+    import sys
+    import types
+
+    calls = []
+
+    class FakeClient:
+        def __init__(self, vospace_certfile):
+            self.certfile = vospace_certfile
+
+        def copy(self, src, dst):
+            calls.append((self.certfile, src, dst))
+            Path(dst).write_bytes(b"payload")
+
+    fake_vos = types.ModuleType("vos")
+    fake_vos.Client = FakeClient
+    monkeypatch.setitem(sys.modules, "vos", fake_vos)
+
+    dest = tmp_path / "sub" / "tiles.txt"
+    stage.copy("vos:cfis/example/tiles.txt", dest, "/tmp/cert.pem")
+    assert dest.read_bytes() == b"payload"
+    assert len(calls) == 1
+    assert calls[0][0] == "/tmp/cert.pem"
+    assert calls[0][1] == "vos:cfis/example/tiles.txt"
+    assert calls[0][2].endswith(".part")
+
+    # Second call sees non-empty dest and skips transfer
+    stage.copy("vos:cfis/example/tiles.txt", dest, "/tmp/cert.pem")
+    assert len(calls) == 1
+
+
 def test_stage_fetch_writes_ready_atomically_at_end(tmp_path, monkeypatch):
     """Interrupted fetch leaves no READY.json; completed fetch writes it last."""
     field = tmp_path / "field"

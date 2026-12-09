@@ -43,7 +43,7 @@ image_sims:
   # HATS catalogue directory).
   catalogues: null
   shapepipe_repo: null
-  sp_profile: candide   # ShapePipe SP_PROFILE ('candide' or 'nibi' on develop;
+  sp_profile: nibi      # ShapePipe SP_PROFILE ('nibi' or 'candide' on develop;
                         # 'fir' requires ShapePipe feat/fir-image-sims)
   sp_args: ""
   psf_model: psfex      # 'psfex' (fits stars, fiducial) or 'fake' (reads psf_dict)

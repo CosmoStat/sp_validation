@@ -79,6 +79,11 @@ def load_yaml(path, roots_file=ROOTS_FILE):
     return expand(yaml.safe_load(Path(path).read_text()), roots_file)
 
 
+def cache_path(uri):
+    """Local cache path under :data:`CACHE` for a ``vos:`` URI."""
+    return CACHE / str(uri).removeprefix(VOS).strip("/")
+
+
 def local(path):
     """A local path for ``path``: itself, or for a ``vos:`` URI its cached copy.
 
@@ -89,7 +94,7 @@ def local(path):
     path = str(path)
     if not path.startswith(VOS):
         return path
-    target = CACHE / path.removeprefix(VOS).strip("/")
+    target = cache_path(path)
     marker = target.with_name(target.name + ".complete")
     if target.is_file() or marker.exists():
         return str(target)

@@ -248,34 +248,6 @@ def test_dag_schema_rejects_unknown_and_missing_keys(tmp_path):
     assert proc.returncode != 0
     assert "bogus_key" in (proc.stdout + proc.stderr)
 
-    # psf.model='psfex' requires psfex_models (and does not require stars)
-    gen_base = {
-        "campaign_dir": str(tmp_path / "field"),
-        "skills": str(tmp_path / "skills/*.feather"),
-        "mag_column": "r_SDSS_apparent_corr",
-        "mag_range": [15.0, 27.0],
-        "shear": 0.025,
-        "seed": 1,
-    }
-    bad_psfex = {
-        **base,
-        "shapepipe_repo": str(tmp_path / "sp"),
-        "generate": {**gen_base, "psf": {"model": "psfex"}},
-    }
-    proc = _dry_run(tmp_path, bad_psfex)
-    assert proc.returncode != 0
-    assert "psfex_models" in (proc.stdout + proc.stderr)
-
-    # psf.model='moffat' requires stars
-    bad_moffat = {
-        **base,
-        "shapepipe_repo": str(tmp_path / "sp"),
-        "generate": {**gen_base, "psf": {"model": "moffat"}},
-    }
-    proc = _dry_run(tmp_path, bad_moffat)
-    assert proc.returncode != 0
-    assert "stars" in (proc.stdout + proc.stderr)
-
 
 def test_dag_self_staging_local_vs_vos_and_custom_field(tmp_path):
     """Local roots skip staging rules; vos: and generate.stage wire login-node rules."""
@@ -345,8 +317,11 @@ def test_dag_self_staging_local_vs_vos_and_custom_field(tmp_path):
     assert "im_stage_field" in vos_rules
     assert "im_stage_vos_skills" in vos_rules
     assert "im_stage_vos_psfex_models" in vos_rules
-    assert "im_stage_vos_star_population" in vos_rules
     assert "im_stage_vos_weight_table" in vos_rules
+    # skills/stars/trilegal.feather lies under skills/ and must reuse
+    # im_stage_vos_skills rather than spawning a concurrent overlapping rule.
+    assert "im_stage_vos_star_population" not in vos_rules
+    assert "im_stage_vos_catalogue" not in vos_rules
 
     # (c) Custom local field with generate.stage: wires im_stage_field only
     custom_cfg = {

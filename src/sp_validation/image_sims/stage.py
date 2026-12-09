@@ -11,7 +11,8 @@ Produces the ``campaign_dir`` layout expected by ``unions-twin``
     READY.json                        tile -> exposures, from the HISTORY cards
 
 Run on a login node, where one CADC stream reaches ~55 MB/s; transfers from
-compute nodes collapse under load. ``vcp`` needs a CADC proxy certificate::
+compute nodes collapse under load. Needs a CADC proxy certificate
+(``~/.ssl/cadcproxy.pem``)::
 
     python -m sp_validation.image_sims.stage nearest --seed 253.246 --n 25 \\
         --manifest .../MANIFEST.json FIELD
@@ -21,7 +22,6 @@ compute nodes collapse under load. ``vcp`` needs a CADC proxy certificate::
 import argparse
 import json
 import re
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -60,12 +60,15 @@ def nearest(seed, n, tiles):
 
 
 def copy(source, dest, certfile):
-    """Copy ``source`` to ``dest`` via ``vcp`` unless it already exists."""
+    """Copy ``source`` to ``dest`` from CADC VOSpace unless it already exists."""
     dest = Path(dest)
     if dest.exists() and dest.stat().st_size:
         return
+    import vos
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    subprocess.run(["vcp", f"--certfile={certfile}", source, str(part)], check=True)
+    vos.Client(vospace_certfile=str(certfile)).copy(source, str(part))
     part.rename(dest)
     print(dest, flush=True)
 
