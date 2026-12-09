@@ -111,6 +111,21 @@ def test_resolve_tau_cov_footprint_priority(tmp_path):
         None,
     )
 
+    # Relative paths resolve against info["subdir"], matching catalog_characterization
+    rel_info = {
+        "subdir": str(tmp_path),
+        "mask": "full.fits",
+        "cov_th": {"tomo": {"mask": "tomo.fits"}},
+    }
+    assert rho_tau._resolve_tau_cov_footprint(rel_info, tomography=True) == (
+        str(tomo_mask),
+        None,
+    )
+    assert rho_tau._resolve_tau_cov_footprint(rel_info, tomography=False) == (
+        str(full_mask),
+        None,
+    )
+
     # Missing tomo mask falls back to tomo area before non-tomographic mask
     info["cov_th"]["tomo"]["mask"] = str(tmp_path / "missing.fits")
     assert rho_tau._resolve_tau_cov_footprint(info, tomography=True) == (None, 4500.0)
@@ -173,7 +188,7 @@ def test_get_theory_cov_passes_fiducial_xi_and_footprint(tmp_path):
     cov = np.load(out_path)
     assert cov.shape == (12, 12)
     assert np.all(np.isfinite(cov))
-    # Under shear_psf_leakage#60 (which supports allow_galaxy_gg), galaxy-galaxy
+    # Under shear_psf_leakage#60 (which supports use_data_xi_pm), galaxy-galaxy
     # TreeCorr must never run when fiducial theory xi_pm is supplied.
     if hasattr(CovTauTh, "get_area_from_mask"):
         assert seen_gal_gal == []
