@@ -22,8 +22,11 @@ RUN apt-get update -y --quiet --fix-missing && \
         libfftw3-dev \
         perl \
         curl \
-        ghostscript && \
-    rm -rf /var/lib/apt/lists/*
+        ghostscript \
+        swarp && \
+    rm -rf /var/lib/apt/lists/* && \
+    (command -v swarp >/dev/null || ln -sf "$(command -v SWarp)" /usr/local/bin/swarp) && \
+    swarp --version
 
 # TinyTeX pinned to a TeX Live year (frozen tlnet-final mirror); bump both once a year.
 # The packages serve matplotlib's usetex figures; sfmath gives them sans-serif
@@ -137,6 +140,15 @@ ENV ONECOV_DIR=/opt/OneCovariance
 RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
     git -C "$ONECOV_DIR" checkout --detach "$ONECOV_REF" && \
     test -f "$ONECOV_DIR/covariance.py"
+
+# UNIONS-WL/MultiBand_ImSim: UNIONS twin image-simulation generator (`unions-twin`).
+# Installed with --no-deps into /app/.venv because galsim and shapepipe come from
+# the base image and the remaining Python deps live in uv.lock above.
+ARG IMSIM_REPO=https://github.com/UNIONS-WL/MultiBand_ImSim.git
+ARG IMSIM_REF=09f1a09aa0eef877edcd064d65b21fbde8bc5a77
+RUN uv pip install --no-deps "git+${IMSIM_REPO}@${IMSIM_REF}" && \
+    unions-twin --help >/dev/null && \
+    /app/.venv/bin/python -c "import unions.twin"
 
 # Install sp_validation itself (editable) into the same venv; deps are already
 # satisfied by the sync above.
