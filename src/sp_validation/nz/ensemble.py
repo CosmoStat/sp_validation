@@ -373,8 +373,8 @@ def realisations(cal, settings, density=None, diagnostics=None):
     the clipped mass fraction per bin and, with the ``specz_selection`` term,
     the nominal and realised scatter of ⟨z⟩ from that term alone.
 
-    @sc [decision:nz.ensemble_terms]
-    @sc [decision:nz.nonnegative_draws]
+    @sc [decision:redshifts.ensemble_terms]
+    @sc [decision:redshifts.nonnegative_draws]
     """
     rng = np.random.default_rng(settings.get("seed", 0))
     n_draw, n_cal = settings["draws"], len(cal.z)

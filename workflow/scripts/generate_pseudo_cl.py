@@ -75,9 +75,7 @@ def generate_pseudo_cl(
     os.makedirs(output_dir, exist_ok=True)
 
     if binning == "linear":
-        # For linear binning, nbins determines ell_step such that we cover 2-2048
-        ell_step = max(1, (2048 - 2) // nbins)
-        bin_str = f"nbins={nbins} (ell_step={ell_step})"
+        bin_str = f"nbins={nbins} (linear)"
     elif binning == "logspace":
         bin_str = f"nbins={nbins} (geomspace)"
     else:
@@ -94,14 +92,20 @@ def generate_pseudo_cl(
         print("Cosmology: Planck 2018 defaults")
     print(f"{'=' * 60}\n")
 
-    # Remap config cosmology param names to get_cosmo() expected names
+    # Remap config cosmology param aliases to get_cosmo() expected names
+    # while preserving mnu, matter_power_spectrum, extra_params, etc. and
+    # dropping keys get_cosmo() does not accept (e.g. A_s, Omega_v from PLANCK18).
     if cosmo_params:
+        import inspect
+
+        from cs_util.cosmo import get_cosmo
+
+        aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
+        accepted = set(inspect.signature(get_cosmo).parameters)
         cosmo_params = {
-            "Omega_m": cosmo_params.get("Omega_m"),
-            "Omega_b": cosmo_params.get("Omega_b"),
-            "h": cosmo_params.get("h"),
-            "sig8": cosmo_params.get("sigma_8"),
-            "ns": cosmo_params.get("n_s"),
+            aliases.get(k, k): v
+            for k, v in cosmo_params.items()
+            if aliases.get(k, k) in accepted
         }
 
     # Build CV kwargs based on binning mode
@@ -120,7 +124,8 @@ def generate_pseudo_cl(
         nbins=20,
     )
     if binning == "linear":
-        cv_kwargs["ell_step"] = ell_step
+        cv_kwargs["ell_step"] = None
+        cv_kwargs["n_ell_bins"] = nbins
     else:
         cv_kwargs["n_ell_bins"] = nbins
         cv_kwargs["power"] = power

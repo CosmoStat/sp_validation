@@ -11,6 +11,7 @@
 
 """
 
+import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -27,6 +28,7 @@ from sp_validation.tables import (
     ConcatTable,
     JoinedFile,
     ParquetFile,
+    _deliver,
     as_table,
     group_dtype,
     parquet_dtype,
@@ -127,16 +129,6 @@ def print_ratio(msg, numerator, denominator, stats_file, verbose=False):
     )
 
 
-def write_binned_quantity(quantity, key, bin_edges, extra_key="quantity"):
-    shape = quantity.shape
-    nx, ny = shape[:2]
-
-    filename = f"{key}_binned.npz"
-
-    combined = {**bin_edges, extra_key: quantity}
-    np.savez(filename, **combined)
-
-
 def read_binned_quantity(filename):
     with np.load(filename) as data:
         return {key: data[key] for key in data.files}
@@ -168,6 +160,8 @@ class Catalogue:
     - HDF5 comprehensive catalogue: a root ``data`` dataset, joined
       column-wise with ``data_ext`` when present;
     - HDF5 single dataset at the root, of any name;
+    - HDF5 columnar table: a group of row-aligned, non-structured datasets
+      (one dataset per column), at the root or nested under a single group;
     - HDF5 group of per-unit row chunks (one dataset per tile or exposure,
       as ShapePipe writes campaign galaxy and star catalogues), found by
       ``find_dataset_group``, concatenated in dataset-name order, and
@@ -221,6 +215,8 @@ class Catalogue:
         else:
             stacked = [ConcatTable(column) for column in zip(*parts.values())]
             self.whole = grammar.adapt(*stacked, column_map=column_map)
+        self.record = read_record(self.path)
+        self.whole.record = self.record
 
     def __enter__(self):
         return self
@@ -399,6 +395,30 @@ def hats_catalogue_dir(path):
     return path if os.path.isfile(os.path.join(path, "hats.properties")) else None
 
 
+#: HATS property holding the catalogue's calibration record (JSON string).
+CALIBRATION_PROPERTY = "calibration"
+
+
+def read_record(path):
+    """Return the calibration record carried by the catalogue at ``path``,
+    or ``None`` if it carries none.
+
+    For a HATS catalogue, reads the ``calibration`` JSON property in
+    ``hats.properties``; if absent (or for a non-HATS file), falls back to a
+    sibling ``response.json`` beside ``path`` (the v2.0.0 release layout).
+    """
+    directory = hats_catalogue_dir(path)
+    if directory is not None:
+        properties = _properties(os.path.join(directory, "hats.properties"))
+        if CALIBRATION_PROPERTY in properties:
+            return json.loads(properties[CALIBRATION_PROPERTY])
+    sibling = os.path.join(os.path.dirname(os.path.abspath(path)), "response.json")
+    if os.path.isfile(sibling):
+        with open(sibling) as handle:
+            return json.load(handle)
+    return None
+
+
 def is_hats(path):
     """Return whether ``path`` is a HATS catalogue or collection directory."""
     return hats_catalogue_dir(path) is not None
@@ -508,13 +528,60 @@ def _first_table_hdu(hdus, path):
     raise ValueError(f"No table HDU in FITS file {path}")
 
 
+class _ColumnarTable:
+    """An HDF5 group holding one dataset per column, as a table
+    (``sp_validation.tables``).
+
+    A read touches only the span of rows it selects, never a whole input
+    column.
+    """
+
+    row_major = False
+    concurrent = False
+
+    def __init__(self, group):
+        self.group = group
+        lengths = {len(column) for column in group.values()}
+        if len(lengths) != 1:
+            raise ValueError(f"Column lengths differ in HDF5 group {group.name}")
+        self._length = lengths.pop()
+        self.dtype = np.dtype(
+            [
+                (name, np.dtype((column.dtype, column.shape[1:])))
+                for name, column in group.items()
+            ]
+        )
+
+    def __len__(self):
+        return self._length
+
+    def read(self, names, rows=None, out=None):
+        if rows is None:
+            span, pick = (0, self._length), None
+        elif isinstance(rows, range) and rows.step == 1:
+            span, pick = (rows.start, max(rows.start, rows.stop)), None
+        else:
+            rows = np.asarray(rows, dtype=np.intp)
+            span = (int(rows.min()), int(rows.max()) + 1) if len(rows) else (0, 0)
+            pick = rows - span[0]
+        columns = {}
+        for name in names:
+            column = self.group[name][span[0] : span[1]]
+            columns[name] = column if pick is None else column[pick]
+        return _deliver(columns, out)
+
+
 def _hdf5_parts(hdf5_file, path):
     """Return ({chunk name: tuple of row-aligned datasets}, chunked) of a file."""
     data = hdf5_file.get("data")
-    if isinstance(data, h5py.Dataset):
+    if isinstance(data, h5py.Dataset) and data.dtype.names is not None:
         parts = (data,) + ((hdf5_file["data_ext"],) if "data_ext" in hdf5_file else ())
         return {"data": parts}, False
     group = find_dataset_group(hdf5_file)
+    if group and all(
+        column.dtype.names is None and column.ndim >= 1 for column in group.values()
+    ):
+        return {"columns": (_ColumnarTable(group),)}, False
     check_n_units(hdf5_file, group, path)
     chunked = group.name != "/" or len(group) > 1
     return {key: (group[key],) for key in sorted(group)}, chunked

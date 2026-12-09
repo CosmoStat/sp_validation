@@ -8,7 +8,6 @@
 """
 
 import os
-from collections import Counter
 
 import healpy as hp
 import numpy as np
@@ -140,49 +139,6 @@ def missing_tiles(
     return n_found, n_missing
 
 
-def write_tile_id_gal_counts(detection_IDs, galaxy_IDs, shape_IDs, fname):
-    """Write Tile ID Galaxy Counts.
-
-    Write number of galaxies per tile ID to file.
-
-    Parameters
-    ----------
-    detection_IDs : list
-        input tile ID for each detected object
-    galaxy_IDs : list
-        input tile ID for each selected galaxy
-    shape_IDs : list
-        input tile ID for each galaxy with measured shape
-    fname : str
-        output file name
-
-    """
-    # Create Counter objects of input ID lists, to get number of objects
-    # on each tile that are detected / selected as galaxy / for which
-    # a shape is measured
-    detection_counts = Counter(detection_IDs)
-    galaxy_counts = Counter(galaxy_IDs)
-    shape_counts = Counter(shape_IDs)
-
-    with open(fname, "w") as f:
-        # Loop over tile IDs of detected objects
-        for tile_id in detection_counts:
-            # Write tile ID in CFIS tile format (`ABC.XYZ`)
-            print(f"{tile_id:007.3f}", end=" ", file=f)
-
-            # Loop over counters
-            for x in detection_counts, galaxy_counts, shape_counts:
-                # Get number of objects in corresponding counter
-                if tile_id in x:
-                    num = x[tile_id]
-                else:
-                    num = 0
-
-                # Write number to file
-                print(num, end=" ", file=f)
-            print(file=f)
-
-
 def area_from_coords(ra, dec, nside):
     """Survey area from galaxy coordinates via HEALPix pixel counting.
 
@@ -264,34 +220,6 @@ def ellipticity_dispersion(e1, e2, w):
             0.5 * (np.average(e1**2, weights=w**2) + np.average(e2**2, weights=w**2))
         )
     )
-
-
-def additive_bias(e1, e2, w, R):
-    """Weighted additive-bias estimates ``(c1, c2)``.
-
-    Returns the weighted mean of the response-corrected ellipticities
-    ``⟨e1 / R⟩`` and ``⟨e2 / R⟩``, weighted by ``w``.
-
-    Parameters
-    ----------
-    e1, e2 : array of float
-        Ellipticity components (before response correction).
-    w : array of float
-        Per-galaxy weights.
-    R : float
-        Multiplicative shear response.
-
-    Returns
-    -------
-    tuple of float
-        ``(c1, c2)`` additive-bias estimates.
-    """
-    e1 = np.asarray(e1, dtype=float)
-    e2 = np.asarray(e2, dtype=float)
-    w = np.asarray(w, dtype=float)
-    c1 = float(np.average(e1 / R, weights=w))
-    c2 = float(np.average(e2 / R, weights=w))
-    return c1, c2
 
 
 def effective_survey_stats(e1, e2, w, area_deg2):

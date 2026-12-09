@@ -27,21 +27,30 @@ READING_CODE = [
     path
     for path in (ROOT / "src" / "sp_validation").rglob("*.py")
     if "tests" not in path.parts and path.name != "grammar.py"
-] + [
-    ROOT / "scripts" / "calibration" / "extract_info.py",
-    ROOT / "scripts" / "calibration" / "calibrate_comprehensive_cat.py",
 ]
 
 #: Column-shaped keys that index something other than a catalogue.
 NOT_COLUMNS = {
+    # environment variables
+    "OMP_NUM_THREADS",
     # cat_config and other configuration keys
     "A",
     "R",
     "R11",
     "R22",
+    # FITS header keywords and extensions of DES weight tables
+    "DESMERGE",
+    "DESNMIN",
+    "WGHTSCH",
+    "WSNRCOL",
+    "WSIZDEF",
+    "W_DES",
+    "W_COUNT",
+    "W_EDGES",
     # DR6 photometry and spec-z match columns, outside the ShapePipe schema
     "ALPHA_J2000",
     "DELTA_J2000",
+    "MATCH_SEP_ARCSEC",
     "N_0",
     "N_1",
     "PHOTOPIPE_SEQNR",
@@ -56,11 +65,6 @@ NOT_COLUMNS = {
     "Z",
     # FITS header keywords
     "EXTNAME",
-    "R_S11",
-    "R_S12",
-    "R_S21",
-    "R_S22",
-    "TTYPE{}",
     # Gaia magnitude-bin keys of the position-shear product
     "G{}",
     # pseudo-Cl, COSEBIs and SACC products
@@ -78,10 +82,8 @@ NOT_COLUMNS = {
     "NAME_{}",
     "STRT_{}",
     # in-memory tables sp_validation builds itself
-    "C11",
-    "C22",
+    "SIZE_RATIO",
     "SNR",
-    "T",
     # NaMaster field/workspace dicts keyed by bin; cosmology parameter dicts
     "W{}",
     "H0",

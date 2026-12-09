@@ -170,7 +170,7 @@ def _config_files() -> list[Path]:
         check=True,
     ).stdout.splitlines()
     return [
-        root / "papers/bmodes/config/config.yaml",
+        root / "papers/non_tomographic/bmodes/config/config.yaml",
         root / "cosmo_val/cat_config.yaml",
         *sorted((root / "config/calibration").glob("*.yaml")),
         *(root / name for name in sorted(ini_files)),

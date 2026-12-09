@@ -1,65 +1,50 @@
 name: Lint
 
-# Lint gate for `develop` — warn locally, fix-and-account here.
+# Lint gate for `develop`: warn locally, fix and account here.
 #
-# The model (settled with Cail + Sacha, 2026-06-23/30; autofix added 2026-07-10):
-#   * Locally, ruff auto-applies safe fixes and only WARNS on the rest (see
-#     .pre-commit-config.yaml) — you commit freely.
-#   * Getting into `develop` is gated. This job runs the FULL ruff policy
+#   * Locally, ruff auto-applies safe fixes and only warns on the rest (see
+#     .pre-commit-config.yaml), so you commit freely.
+#   * Getting into `develop` is gated. This job runs the full ruff policy
 #     (`ruff check .` + `ruff format --check .`, region-aware per pyproject.toml).
 #     What happens next depends on the event:
 #
-#     - On a same-repo PR (head branch lives in THIS repo, not a fork) → the gate
-#       doesn't just report; it FIXES. If the first pass isn't clean it runs
-#       `ruff check --fix-only` + `ruff format`, commits the diff as the
-#       github-actions bot, and pushes it back to the PR branch. Then it re-runs
-#       ruff on the fixed tree IN THE SAME RUN and gates on THAT: if formatting +
-#       safe fixes cleaned everything → job GREEN, comment says autofix was
-#       pushed; if anything survives (unsafe/judgement lint — undefined names,
-#       unused vars) → job RED, comment lists ONLY the residual (the mechanical
-#       stuff is already fixed). Contributors mostly never touch ruff by hand.
+#     - Same-repo PR (head branch lives in this repo): if the first pass isn't
+#       clean, the gate runs `ruff check --fix-only` + `ruff format`, commits the
+#       diff as the github-actions bot, pushes it back to the PR branch, re-runs
+#       ruff on the fixed tree in the same run and gates on that. Clean → green,
+#       and a comment says autofix was pushed; anything left (unsafe/judgement
+#       lint such as undefined names) → red, and the comment lists only the
+#       residual.
 #
-#     - On a fork PR (read-only token, can't push to the fork's branch) → the old
-#       behaviour: run the checks, and on failure (1) fail RED so the check blocks
-#       the merge, (2) post/update a COMMENT on the PR with the full violation
-#       list. The comment turns green when ruff passes.
+#     - Fork PR: GitHub gives `pull_request` runs from forks a read-only token, so
+#       the gate cannot push or comment. It fails red, and the violations show as
+#       inline annotations on the diff (`--output-format=github`) and in the log.
 #
-#     - On a direct push to develop → there's no PR to comment on, so on failure
-#       it opens (or updates) ONE lint-debt issue for the committer, @-mentioning
-#       and assigning them. Auto-closes when their next push is clean. (No autofix
-#       here — pushing a bot commit onto develop would be its own event.)
+#     - Direct push to develop: on failure it opens (or updates) one lint-debt
+#       issue for the committer, @-mentioning and assigning them, and closes it
+#       when their next push is clean. No autofix here: a bot commit onto
+#       develop would be its own event.
 #
 #   * If ruff itself can't run (network, bad version), the job goes red but says
-#     nothing — that's infra, not the committer's lint debt.
+#     nothing: that's infra, not the committer's lint debt.
 #
-# Triggers: pushes to `develop` and PRs targeting `develop` only — other
-# branches stay quiet (too noisy otherwise). `workflow_dispatch` is for manual
-# testing of the gate itself.
+# Triggers: pushes to `develop` and PRs targeting `develop`; `workflow_dispatch`
+# is for manual testing of the gate itself.
 #
-# Why `pull_request_target` for PRs: commenting on (and pushing to) a PR needs a
-# write token, and PRs from forks (e.g. sachaguer/) get a read-only token under
-# the plain `pull_request` event. `pull_request_target` runs this workflow from
-# the BASE branch (so the workflow definition is trusted) with a write token,
-# while we check out the PR head ONLY to lint it. Two hardening measures make
-# running tooling over untrusted PR code safe here: ruff is a static analyzer (it
-# parses files, never imports/executes them), and `uvx --no-config` makes uv
-# ignore any `uv.toml`/`[tool.uv]` in the PR tree, so a malicious PR can't
-# redirect ruff's download to a trojaned index. The checkout also drops its git
-# credentials. (A PR can still edit `[tool.ruff]` to weaken its own policy, but
-# that's visible in the diff and reviewed like any other change.)
-#
-# Why the autofix push is safe under pull_request_target: we run ONLY ruff over
-# the untrusted tree (static, never executes PR code), and we push back ONLY the
-# diff ruff itself produced — no PR-authored script runs with our write token.
-# The push uses the workflow token explicitly (the checkout keeps
-# persist-credentials: false), and a GITHUB_TOKEN push does NOT trigger a new
-# workflow run — so no recursion, but also no fresh CI on the bot commit, which
-# is exactly why we re-lint and gate in THIS run rather than waiting for a rerun.
+# Safety. PRs run under `pull_request`, so the workflow definition comes from
+# the PR branch and the token is write-capable only for same-repo branches,
+# whose authors already have write access. Only ruff runs over the PR tree (a
+# static analyzer: it parses files, never imports or executes them), and
+# `uvx --no-config` ignores any `uv.toml`/`[tool.uv]` in the tree so a PR can't
+# redirect ruff's download. The checkout drops its git credentials; the autofix
+# push authenticates explicitly with the workflow token and pushes only ruff's
+# own diff. A GITHUB_TOKEN push triggers no new workflow run, which is why the
+# gate re-lints the fixed tree in this run.
 
 on:
   push:
     branches: [develop]
-  pull_request_target:
+  pull_request:
     branches: [develop]
   workflow_dispatch:
 
@@ -79,14 +64,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout (PR head on pull_request_target, else the pushed ref)
+      - name: Checkout (PR head on pull_request, else the pushed ref)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # Is this a PR whose head branch lives in THIS repo (not a fork)? Only then
       # can we push an autofix commit back to it with the workflow token.
@@ -94,7 +79,7 @@ jobs:
         id: mode
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "pull_request_target" ] && \
+          if [ "${{ github.event_name }}" = "pull_request" ] && \
              [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
             echo "autofix=true" >> "$GITHUB_OUTPUT"
           else
@@ -139,11 +124,9 @@ jobs:
       # ── Autofix (same-repo PRs only) ──────────────────────────────────────────
       # The first pass found something on a branch we can push to: apply ruff's
       # own fixes (safe lint fixes + formatting), commit the diff as the bot, and
-      # push it back. SAFE under pull_request_target: only ruff runs over the PR
-      # tree (static, never executes it), and only ruff's own diff is pushed — no
-      # PR-authored code touches our write token. Then re-lint the FIXED tree in
-      # this same run: a GITHUB_TOKEN push doesn't trigger a new workflow, so the
-      # residual pass/fail we compute here is what the gate reports.
+      # push it back. Then re-lint the FIXED tree in this same run: a GITHUB_TOKEN
+      # push doesn't trigger a new workflow, so the residual pass/fail computed
+      # here is what the gate reports.
       - name: Ruff autofix + push (same-repo PR)
         id: autofix
         if: >-
@@ -222,7 +205,11 @@ jobs:
 
       # Feedback is a side effect — never let it red a clean run.
       - name: Tell the author (PR comment) or record it (develop-push issue)
-        if: steps.ruff.outputs.tool_error == 'false'
+        # Fork PRs get a read-only token, so they skip this (annotations + red
+        # check already tell the author).
+        if: >-
+          steps.ruff.outputs.tool_error == 'false' &&
+          (github.event_name != 'pull_request' || steps.mode.outputs.autofix == 'true')
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
@@ -241,7 +228,7 @@ jobs:
             const report = passed ? '' : fs.readFileSync(process.env.REPORT_FILE, 'utf8');
 
             // ---- PR: speak on the PR itself (comment, auto-updating) ----------
-            if (context.eventName === 'pull_request_target') {
+            if (context.eventName === 'pull_request') {
               const pr = context.payload.pull_request;
               const author = pr.user.login;
               const MARKER = '<!-- ruff-lint-gate -->';

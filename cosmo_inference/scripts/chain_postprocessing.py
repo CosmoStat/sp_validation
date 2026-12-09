@@ -137,7 +137,7 @@ def write_samples_getdist_format(path_samples, path_gd, chain_type="polychord"):
         mask = np.isfinite(samples[:, 1])
         samples = samples[mask]
     else:
-        samples = np.column_stack((samples[:, -1], samples[:, -2], samples[:, 0:-4]))
+        samples = np.column_stack((samples[:, -1], -samples[:, -2], samples[:, 0:-4]))
     np.savetxt(path_gd, samples)
     return 0
 
@@ -353,12 +353,10 @@ def derive_parameter_S8(chain):
 
 def derive_parameter_Om(chain):
     """
-    Derives the Omega_m parameter from omch2 and h0 in a GetDist chain.
+    Derives the Omega_m parameter from omch2, ombh2 and h0 in a GetDist chain.
     """
-    omch2 = chain.getParams().omch2
-    h0 = chain.getParams().h0
-
-    omega_m = omch2 / (h0 / 100) ** 2
+    params = chain.getParams()
+    omega_m = (params.omch2 + params.ombh2) / params.h0**2
 
     chain.addDerived(omega_m, name="OMEGA_M", label=r"\Omega_{\rm m}")
 
