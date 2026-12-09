@@ -47,6 +47,7 @@ def generate_pseudo_cl_cov(
     nbins: int = 32,
     power: float = 0.5,
     compute_tomography: bool = False,
+    cv_params: dict | None = None,
 ):
     """Generate a pseudo-Cl covariance into ``output_dir``.
 
@@ -118,20 +119,21 @@ def generate_pseudo_cl_cov(
             if aliases.get(k, k) in accepted
         }
 
-    # Build CV kwargs based on binning mode
-    cv_kwargs = dict(
+    # Build CV kwargs from config defaults (if given) with explicit rule overrides.
+    cv_kwargs = dict(cv_params or {})
+    cv_kwargs.setdefault("cell_method", "catalog")
+    cv_kwargs.setdefault("nrandom_cell", 100)
+    cv_kwargs.setdefault("theta_min", 1.0)
+    cv_kwargs.setdefault("theta_max", 250.0)
+    cv_kwargs.setdefault("nbins", 20)
+    cv_kwargs.update(
         versions=[version],
         catalog_config=cat_config,
         output_dir=output_dir,
         binning=binning,
         nside=nside,
-        cell_method="catalog",
-        nrandom_cell=100,
         cosmo_params=cosmo_params,
         npatch=npatch,
-        theta_min=1.0,
-        theta_max=250.0,
-        nbins=20,
     )
     if binning == "linear":
         cv_kwargs["ell_step"] = None
@@ -181,6 +183,7 @@ def _from_snakemake(smk):
             nbins=int(p["nbins"]),
             power=float(p.get("power", 0.5)),
             compute_tomography=p.get("compute_tomography", False),
+            cv_params=p.get("cv_params"),
         )
         shutil.move(src_cov, output_cov)
         gc.collect()
