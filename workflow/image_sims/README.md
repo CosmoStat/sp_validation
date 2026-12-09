@@ -32,8 +32,9 @@ image_sims:
   layout: skills
   num: 2-blended
   shapepipe_repo: /path/to/shapepipe
-  sp_profile: fir
-  sp_args: "--in-allocation -j 64"
+  sp_profile: candide         # 'candide' or 'nibi' on ShapePipe develop;
+                              # on Fir, use ShapePipe's feat/fir-image-sims with
+                              # sp_profile: fir and sp_args: "--in-allocation"
   psf_model: psfex            # fits PSFEx to simulated stars (use 'fake' for Moffat/grid)
   generate:
     campaign_dir: /scratch/$USER/field-253
@@ -83,3 +84,8 @@ The headline output is `{grids_base}/results/m_bias_results.yaml`, containing
 global `m1, m2, c1, c2`, their tile-jackknife covariance, provenance, and
 (when `z_bin_edges` is set) a `z_bins:` section with per-true-`z`-bin `m_i`,
 `c_i`, jackknife covariances, branch counts, and truth-match fractions.
+
+> **Note on true-`z` bins:** Constant-shear `m_i` in true-redshift bins is a
+> diagnostic of shear calibration as a function of true redshift. It does not
+> include photo-`z` bin assignment scatter or cross-redshift blending coupling
+> (`n_\gamma(z)`), and should not be quoted as photo-`z`-binned tomographic `m`.

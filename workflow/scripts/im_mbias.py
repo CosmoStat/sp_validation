@@ -20,7 +20,6 @@ import numpy as np
 import yaml
 
 from sp_validation import response
-from sp_validation.image_sims import load_binned_sums
 
 params = snakemake.params  # noqa: F821
 
@@ -108,28 +107,34 @@ results.update(
 )
 
 if params.zbin_sums:
-    loaded = {
-        base: load_binned_sums(path) for base, path in params.zbin_sums.items()
-    }
-    ref_summary = next(iter(loaded.values()))[1]
+    summaries = {}
+    for base, path in params.match_summaries.items():
+        with open(path) as fh:
+            summaries[base] = yaml.safe_load(fh)
+    ref_summary = next(iter(summaries.values()))
     edges = ref_summary["z_bin_edges"]
     bins_out = []
     for b in range(1, len(edges)):
+        loaded_b = {
+            base: response.Sums.load(paths[b])
+            for base, paths in params.zbin_sums.items()
+        }
         bin_pairs = {
-            p["component"]: (
-                loaded[p["plus"]][0][b],
-                loaded[p["minus"]][0][b],
-            )
+            p["component"]: (loaded_b[p["plus"]], loaded_b[p["minus"]])
             for p in manifest["pairs"]
         }
-        entry, _ = _measure_pairs(bin_pairs, g_in, table)
+        branch_counts = {
+            base: int(sums_b.total().arrays["count"][0].sum())
+            for base, sums_b in loaded_b.items()
+        }
+        try:
+            entry, _ = _measure_pairs(bin_pairs, g_in, table)
+        except ValueError as exc:
+            entry = {"status": "skipped", "reason": str(exc)}
         entry["bin"] = b
         entry["z_lo"] = float(edges[b - 1])
         entry["z_hi"] = float(edges[b])
-        entry["branch_ns_counts"] = {
-            base: int(bin_sums[b].total().arrays["count"][0].sum())
-            for base, (bin_sums, _) in loaded.items()
-        }
+        entry["branch_ns_counts"] = branch_counts
         bins_out.append(entry)
     results["z_bins"] = {
         "edges": [float(e) for e in edges],
@@ -141,7 +146,7 @@ if params.zbin_sums:
                 "blend_fraction": summary["blend_fraction"],
                 "n_matched": summary["n_matched"],
             }
-            for base, (_, summary) in loaded.items()
+            for base, summary in summaries.items()
         },
         "bins": bins_out,
     }
@@ -158,8 +163,14 @@ if "z_bins" in results:
         f"r <= {results['z_bins']['max_radius_arcsec']}\"):"
     )
     for b in results["z_bins"]["bins"]:
-        print(
-            f"  bin {b['bin']} [{b['z_lo']:.2f}, {b['z_hi']:.2f}): "
-            f"m1 = {b['m1']:+.5f} +- {b['m1_err']:.5f}, "
-            f"m2 = {b['m2']:+.5f} +- {b['m2_err']:.5f}"
-        )
+        if b.get("status") == "skipped":
+            print(
+                f"  bin {b['bin']} [{b['z_lo']:.2f}, {b['z_hi']:.2f}): "
+                f"skipped ({b['reason']})"
+            )
+        else:
+            print(
+                f"  bin {b['bin']} [{b['z_lo']:.2f}, {b['z_hi']:.2f}): "
+                f"m1 = {b['m1']:+.5f} +- {b['m1_err']:.5f}, "
+                f"m2 = {b['m2']:+.5f} +- {b['m2_err']:.5f}"
+            )

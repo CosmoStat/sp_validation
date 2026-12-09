@@ -18,7 +18,7 @@ SNAKEFILE = REPO / "workflow" / "image_sims" / "Snakefile"
 BRANCHES = ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
 
 
-def _dry_run(tmp_path, cfg, target="im_mbias"):
+def _dry_run(tmp_path, cfg, target="im_mbias", extra=()):
     cfg_path = tmp_path / "run.yaml"
     cfg_path.write_text(yaml.safe_dump({"image_sims": cfg}, sort_keys=False))
     workdir = tmp_path / "smk"
@@ -33,8 +33,10 @@ def _dry_run(tmp_path, cfg, target="im_mbias"):
             "--directory",
             str(workdir),
             "-n",
+            "-p",
             "-j",
             "1",
+            *extra,
             target,
             "--configfile",
             str(cfg_path),
@@ -97,7 +99,9 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
     assert rules.count("im_calibrate") == 5
     assert "im_mbias" in rules
     cal_job = next(j for j in jobs if j.rule == "im_calibrate")
-    assert any("zbins_response_sums_ngmix.npz" in o for o in cal_job.output)
+    assert any("response_sums_ngmix_zbin1.npz" in o for o in cal_job.output)
+    assert any("response_sums_ngmix_zbin4.npz" in o for o in cal_job.output)
+    assert any("truth_match_ngmix.yaml" in o for o in cal_job.output)
 
 
 def test_dag_prebuilt_images_without_zbins(tmp_path):
@@ -128,7 +132,9 @@ def test_dag_prebuilt_images_without_zbins(tmp_path):
     assert rules.count("im_calibrate") == 5
     assert "im_mbias" in rules
     cal_job = next(j for j in jobs if j.rule == "im_calibrate")
-    assert not any("zbins_response_sums" in o for o in cal_job.output)
+    assert not any("_zbin" in o for o in cal_job.output)
+    # Default sif (registry URI) must not export SP_CONTAINER=docker://...
+    assert "SP_CONTAINER=docker://" not in proc.stdout
 
 
 @pytest.mark.parametrize("kind", ["hdf5", "hats"])

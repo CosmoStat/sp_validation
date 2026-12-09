@@ -14,12 +14,13 @@ Supports three seamless entry points from one schema under ``config["image_sims"
    catalogue directories via :class:`sp_validation.io.Catalogue`.
 
 When ``z_bin_edges`` is configured, ``im_calibrate`` matches detections to each
-branch's input ``truth.fits`` within ``z_match_radius_arcsec`` and accumulates
-per-true-redshift-bin :class:`sp_validation.response.Sums`, and ``im_mbias``
-writes per-bin ``m_i``, ``c_i``, and tile-jackknife covariances alongside the
-global result in ``m_bias_results.yaml``.
+branch's input ``truth.fits`` within ``z_match_radius_arcsec`` and writes one
+standard :class:`sp_validation.response.Sums` archive per true-redshift bin, and
+``im_mbias`` writes per-bin ``m_i``, ``c_i``, and tile-jackknife covariances
+alongside the global result in ``m_bias_results.yaml``.
 """
 
+import hashlib
 import os
 
 import yaml
@@ -104,10 +105,10 @@ SP_ARGS = IMSIM["sp_args"]
 PSF_MODEL = IMSIM["psf_model"]
 TILE_IDS = list(IMSIM["tile_ids"]) if IMSIM["tile_ids"] is not None else None
 
+_LAYOUT_TAG = LAYOUT if LAYOUT and LAYOUT != "none" else "sim"
 PSF_DICT = IMSIM["psf_dict"]
 if PSF_DICT is None and GENERATE is not None:
-    _layout_tag = LAYOUT if LAYOUT and LAYOUT != "none" else "sim"
-    PSF_DICT = f"{INPUT_SIMS_BASE}/psf_dict_{_layout_tag}_{NUM}.pickle"
+    PSF_DICT = f"{INPUT_SIMS_BASE}/psf_dict_{_LAYOUT_TAG}_{NUM}.pickle"
 
 if CATALOGUES is None:
     if not SHAPEPIPE_REPO:
@@ -147,6 +148,7 @@ Z_BIN_EDGES = (
     if IMSIM["z_bin_edges"] is not None
     else None
 )
+Z_BIN_IDS = list(range(1, len(Z_BIN_EDGES))) if Z_BIN_EDGES is not None else []
 Z_MATCH = IMSIM["z_match"]
 Z_MATCH_RADIUS = float(IMSIM["z_match_radius_arcsec"])
 TRUTH_CATALOGUE = IMSIM["truth_catalogue"]
@@ -185,11 +187,43 @@ def _truth_input(wildcards):
     return [_truth_path(wildcards.sim)]
 
 
-def _zbin_sums_path(sim):
-    return f"{GRIDS_BASE}/{sim}/zbins_response_sums_{SHAPE}.npz"
+def _zbin_sums_path(sim, bin_id):
+    return f"{GRIDS_BASE}/{sim}/response_sums_{SHAPE}_zbin{bin_id}.npz"
 
 
-_ENV_PREFIX = f"PYTHONPATH={SPV_REPO}/src OMP_NUM_THREADS=1 "
+def _match_summary_path(sim):
+    return f"{GRIDS_BASE}/{sim}/truth_match_{SHAPE}.yaml"
+
+
+def _twin_config_dict():
+    twin_cfg = dict(GENERATE)
+    twin_cfg["layout"] = LAYOUT
+    twin_cfg["branches"] = SIM_BASES
+    twin_cfg["output_root"] = INPUT_SIMS_BASE
+    twin_cfg["sim_num"] = NUM
+    twin_cfg["psf_dict"] = PSF_DICT
+    if TILE_IDS is not None:
+        twin_cfg["tiles"] = TILE_IDS
+    return twin_cfg
+
+
+def _twin_config_yaml():
+    return yaml.safe_dump(_twin_config_dict(), sort_keys=True)
+
+
+def _twin_config_sha256():
+    return hashlib.sha256(_twin_config_yaml().encode()).hexdigest()
+
+
+def _sp_container_env():
+    """Export SP_CONTAINER only for a local SIF/sandbox path.
+
+    ShapePipe's container.py requires SP_CONTAINER to exist on disk; registry
+    URIs (``docker://...``) are handled via sp_run.yaml's ``container:`` key.
+    """
+    if SIF.startswith("docker://"):
+        return ""
+    return f"SP_CONTAINER={SIF} "
 
 
 wildcard_constraints:
@@ -230,29 +264,35 @@ rule im_calibrate_all:
 # Rules
 # ==========================================================================
 if GENERATE is not None:
+    _TWIN_YAML = _twin_config_yaml()
+    _TWIN_SHA = _twin_config_sha256()
+    _SHARED_DIR = f"{INPUT_SIMS_BASE}/{LAYOUT}_{NUM}_shared"
 
     localrules:
         im_generate_config,
 
     rule im_generate_config:
-        """Materialise the ``unions-twin`` YAML configuration for this run."""
+        """Materialise the ``unions-twin`` YAML configuration for this run.
+
+        Carrying the serialized config in ``params:`` ensures Snakemake
+        retriggers generation whenever any ``generate:`` knob changes.
+        """
         output:
             cfg=f"{GRIDS_BASE}/twin_config.yaml",
+        params:
+            content=_TWIN_YAML,
         run:
-            twin_cfg = dict(GENERATE)
-            twin_cfg["layout"] = LAYOUT
-            twin_cfg["branches"] = SIM_BASES
-            twin_cfg["output_root"] = INPUT_SIMS_BASE
-            twin_cfg["sim_num"] = NUM
-            twin_cfg["psf_dict"] = PSF_DICT
-            if TILE_IDS is not None:
-                twin_cfg["tiles"] = TILE_IDS
             os.makedirs(os.path.dirname(output.cfg), exist_ok=True)
             with open(output.cfg, "w") as fh:
-                yaml.safe_dump(twin_cfg, fh, sort_keys=False)
+                fh.write(params.content)
 
     rule im_generate:
-        """Generate simulated exposures, SWarp coadd tiles, truth.fits and psf_dict."""
+        """Generate simulated exposures, SWarp coadd tiles, truth.fits and psf_dict.
+
+        Refuses to overwrite an existing ``{layout}_{num}_shared`` tree that
+        was built from a different config so stale images are never paired with
+        a new ``basic_info.txt``.
+        """
         input:
             cfg=f"{GRIDS_BASE}/twin_config.yaml",
         output:
@@ -265,10 +305,29 @@ if GENERATE is not None:
                 sim=SIMS,
             ),
             psf_dict=PSF_DICT,
+        params:
+            shared_dir=_SHARED_DIR,
+            cfg_sha=_TWIN_SHA,
         threads: GENERATE_THREADS
         container:
             SIF
         shell:
+            "set -euo pipefail; "
+            "stamp='{params.shared_dir}/twin_config.sha256'; "
+            "if [ -f \"$stamp\" ]; then "
+            "  prev=$(cat \"$stamp\"); "
+            "  if [ \"$prev\" != '{params.cfg_sha}' ]; then "
+            "    echo 'im_generate: {params.shared_dir} was built with a different "
+            "generate config; bump image_sims.num or remove the old output dir' >&2; "
+            "    exit 1; "
+            "  fi; "
+            "elif [ -f '{params.shared_dir}/truth.fits' ]; then "
+            "  echo 'im_generate: {params.shared_dir}/truth.fits exists without a "
+            "config stamp; bump image_sims.num or remove the old output dir' >&2; "
+            "  exit 1; "
+            "fi; "
+            "mkdir -p '{params.shared_dir}'; "
+            "printf '%s\\n' '{params.cfg_sha}' > \"$stamp\"; "
             "OMP_NUM_THREADS=1 unions-twin {input.cfg} -j {threads}"
 
 
@@ -288,7 +347,7 @@ rule im_manifest:
     container:
         SIF
     shell:
-        "{_ENV_PREFIX} python {BUILD_MANIFEST} "
+        "python {BUILD_MANIFEST} "
         "--input-sims-base {params.input_sims_base} "
         "--layout {params.layout} --num {params.num} "
         "{params.branch_args} -o {output.manifest}"
@@ -321,6 +380,9 @@ if CATALOGUES is None:
                 if TILE_IDS is not None
                 else f"{INPUT_SIMS_BASE}/{wc.sim}/tiles.txt"
             ),
+            psf_model=PSF_MODEL,
+            sp_profile=SP_PROFILE,
+            sif=SIF,
         run:
             os.makedirs(os.path.dirname(output.sp_config), exist_ok=True)
             if TILE_IDS is not None:
@@ -329,22 +391,22 @@ if CATALOGUES is None:
             sp_cfg = {
                 "run": wildcards.sim,
                 "input_type": "image_sims",
-                "machine": SP_PROFILE,
-                "psf_model": PSF_MODEL,
+                "machine": params.sp_profile,
+                "psf_model": params.psf_model,
                 "tile_list": params.tile_list,
                 "retrieve": "symlink",
                 "inputs": {
                     "tiles": f"{params.sim_dir}/images/SP_tiles",
                     "exposures": f"{params.sim_dir}/images/SP_exp",
                 },
-                "container": SIF,
+                "container": params.sif,
                 "outputs": {
                     "run_dir": params.run_dir,
                     "products_dir": params.products_dir,
                     "index_db": f"{params.products_dir}/index/run_index.sqlite",
                 },
             }
-            if PSF_MODEL == "fake":
+            if params.psf_model == "fake":
                 sp_cfg["psf_dict"] = PSF_DICT
             with open(output.sp_config, "w") as fh:
                 yaml.safe_dump(sp_cfg, fh, sort_keys=False)
@@ -353,7 +415,9 @@ if CATALOGUES is None:
         """Process one simulated branch through ShapePipe's ``sp run`` workflow.
 
         Runs host-side (no ``container:`` wrapper) because ``sp run`` launches
-        its own Apptainer-wrapped Snakemake DAG under ``SP_PROFILE``.
+        its own Apptainer-wrapped Snakemake DAG under ``SP_PROFILE``. Uses
+        ``threads: workflow.cores`` so branches run one at a time inside a
+        shared allocation rather than oversubscribing cores and memory.
         """
         input:
             sp_config=f"{GRIDS_BASE}/{{sim}}/sp_run.yaml",
@@ -363,9 +427,10 @@ if CATALOGUES is None:
             sp_bin=f"{SHAPEPIPE_REPO}/workflow/bin/sp",
             sp_profile=SP_PROFILE,
             sp_args=SP_ARGS,
-            sif=SIF,
+            sp_container_env=_sp_container_env(),
+        threads: workflow.cores
         shell:
-            "SP_PROFILE={params.sp_profile} SP_CONTAINER={params.sif} "
+            "SP_PROFILE={params.sp_profile} {params.sp_container_env}"
             "{params.sp_bin} run -c {input.sp_config} {params.sp_args}"
 
 
@@ -382,8 +447,16 @@ rule im_calibrate:
     output:
         sums=f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz",
         zbins=(
-            f"{GRIDS_BASE}/{{sim}}/zbins_response_sums_{SHAPE}.npz"
-            if Z_BIN_EDGES is not None
+            [
+                f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}_zbin{b}.npz"
+                for b in Z_BIN_IDS
+            ]
+            if Z_BIN_IDS
+            else []
+        ),
+        match_summary=(
+            f"{GRIDS_BASE}/{{sim}}/truth_match_{SHAPE}.yaml"
+            if Z_BIN_IDS
             else []
         ),
     params:
@@ -408,9 +481,16 @@ rule im_mbias:
             f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
         ),
         zbins=(
-            expand(_zbin_sums_path("{sim}"), sim=SIMS)
-            if Z_BIN_EDGES is not None
+            [
+                _zbin_sums_path(sim, b)
+                for sim in SIMS
+                for b in Z_BIN_IDS
+            ]
+            if Z_BIN_IDS
             else []
+        ),
+        match_summaries=(
+            [_match_summary_path(sim) for sim in SIMS] if Z_BIN_IDS else []
         ),
         table=_weight_table_input(),
     output:
@@ -422,10 +502,18 @@ rule im_mbias:
         },
         zbin_sums=(
             {
-                base: _zbin_sums_path(sim)
+                base: {b: _zbin_sums_path(sim, b) for b in Z_BIN_IDS}
                 for base, sim in zip(SIM_BASES, SIMS)
             }
-            if Z_BIN_EDGES is not None
+            if Z_BIN_IDS
+            else None
+        ),
+        match_summaries=(
+            {
+                base: _match_summary_path(sim)
+                for base, sim in zip(SIM_BASES, SIMS)
+            }
+            if Z_BIN_IDS
             else None
         ),
         weight_table=WEIGHT_TABLE,

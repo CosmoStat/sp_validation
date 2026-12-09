@@ -3,15 +3,15 @@
 Reads a ShapePipe HDF5 catalogue (``final_cat_{sim}.hdf5``) or a HATS catalogue
 directory together with the mask config, writes per-tile
 :class:`sp_validation.response.Sums` for the global sample, and when
-``z_bin_edges`` is set, matches detections to ``truth.fits`` and writes per-bin
-sums alongside it.
+``z_bin_edges`` is set, matches detections to ``truth.fits`` and writes one
+standard :class:`response.Sums` file per bin alongside a YAML match summary.
 
 ``snakemake`` is the global Snakemake's ``script:`` directive injects.
 """
 
 import yaml
 
-from sp_validation.image_sims import accumulate_simulation, save_binned_sums
+from sp_validation.image_sims import accumulate_simulation
 
 params = snakemake.params  # noqa: F821
 
@@ -28,4 +28,7 @@ global_sums, bin_sums, summary = accumulate_simulation(
 )
 global_sums.save(snakemake.output.sums)  # noqa: F821
 if params.z_bin_edges is not None:
-    save_binned_sums(snakemake.output.zbins, bin_sums, summary)  # noqa: F821
+    for b, out_path in zip(sorted(bin_sums), snakemake.output.zbins, strict=True):  # noqa: F821
+        bin_sums[b].save(out_path)
+    with open(snakemake.output.match_summary, "w") as fh:  # noqa: F821
+        yaml.safe_dump(summary, fh, sort_keys=False)

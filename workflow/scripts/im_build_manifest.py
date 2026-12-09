@@ -219,9 +219,7 @@ def parse_args():
     )
     p.add_argument(
         "--layout",
-        "--sims-type",
-        dest="layout",
-        default="grid",
+        required=True,
         help="simulation layout ('grid', 'skills', or 'none' for bare _{num})",
     )
     p.add_argument("--num", required=True, type=str, help="run tag (e.g. 1, 2-blended)")

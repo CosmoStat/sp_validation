@@ -42,7 +42,8 @@ image_sims:
   # `/path/to/products/{sim}/catalogs/shapes`).
   catalogues: null
   shapepipe_repo: null
-  sp_profile: fir
+  sp_profile: candide   # ShapePipe SP_PROFILE ('candide' or 'nibi' on develop;
+                        # 'fir' requires ShapePipe feat/fir-image-sims)
   sp_args: ""
   psf_model: fake       # 'fake' (reads psf_dict) or 'psfex' (fits stars)
   psf_dict: null        # auto-derived when `generate:` is set; required for

@@ -2,8 +2,7 @@
 #
 # Mirrors config/calibration/mask_v2.0.yaml on every cut that applies to
 # simulated tiles (dropping the survey-only sky masks MASK_4_Stars,
-# MASK_8_Manual, MASK_1024_Maximask and MASK_64_r) with additive_correction
-# disabled for constant-shear simulations.
+# MASK_8_Manual, MASK_1024_Maximask and MASK_64_r).
 
 params:
   input_path: shape_catalog_comprehensive_ngmix.fits
@@ -70,5 +69,3 @@ metacal:
   # @sc [decision:catalogue.galaxy_weights,decision:catalogue.weight_table]
   weight_scheme: des
   des_num_bins: 20
-  # Constant-shear simulations keep their mean shear.
-  additive_correction: False

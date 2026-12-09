@@ -21,10 +21,8 @@ from sp_validation.hats import write_hats
 from sp_validation.image_sims import (
     accumulate_simulation,
     assign_bins_true_z,
-    load_binned_sums,
     load_truth,
     match_truth,
-    save_binned_sums,
     stage,
 )
 
@@ -264,10 +262,11 @@ def test_accumulate_simulation_recovers_known_per_bin_m(tmp_path):
         assert summary["blend_fraction"] == pytest.approx(0.0)
         assert summary["bin_preselected"] == [160, 160]
 
-        npz_path = tmp_path / f"zbins_{branch}.npz"
-        save_binned_sums(npz_path, b_sums, summary)
-        reloaded, reloaded_summary = load_binned_sums(npz_path)
-        assert reloaded_summary == summary
+        reloaded = {}
+        for b, sums_b in b_sums.items():
+            npz_path = tmp_path / f"sums_{branch}_zbin{b}.npz"
+            sums_b.save(npz_path)
+            reloaded[b] = response.Sums.load(npz_path)
         bin_sums_by_branch[branch] = reloaded
 
         # Verify HATS input produces identical sums on one branch.
@@ -355,7 +354,6 @@ def test_mask_v2_im_sim_matches_data_cuts():
         "des_num_bins",
     ):
         assert sim_cfg["metacal"][key] == data_cfg["metacal"][key]
-    assert sim_cfg["metacal"]["additive_correction"] is False
 
 
 def test_stage_nearest_and_exposures(tmp_path):
