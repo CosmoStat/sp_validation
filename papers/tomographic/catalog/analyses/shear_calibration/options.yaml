@@ -22,4 +22,4 @@ psf_model:
 generator:
   unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: 86b127286d6877b8de9d807075155b94d6af6555
+    generator_commit: b9fa0ff13873d0e5395e37b1cc26b292307c9bb7
