@@ -305,7 +305,7 @@ if GENERATE is not None:
         output:
             cfg=f"{OUTPUT_DIR}/twin_config.yaml",
         params:
-            content=_TWIN_YAML,
+            content=lambda wc: _TWIN_YAML,
         run:
             os.makedirs(os.path.dirname(output.cfg), exist_ok=True)
             with open(output.cfg, "w") as fh:
@@ -492,7 +492,7 @@ rule im_calibrate:
         z_bin_edges=Z_BIN_EDGES,
         z_match=Z_MATCH,
         max_radius_arcsec=Z_MATCH_RADIUS,
-        skills_glob=SKILLS_CATALOGUE,
+        skills_glob=lambda wc: SKILLS_CATALOGUE,
     container:
         SIF
     script:
@@ -542,7 +542,7 @@ rule im_mbias:
             if Z_BIN_IDS
             else None
         ),
-        weight_table=WEIGHT_TABLE,
+        weight_table=lambda wc: WEIGHT_TABLE,
         des_min_count=IMSIM["des_min_count"],
         sif=SIF,
         shapepipe_repo=SHAPEPIPE_REPO,

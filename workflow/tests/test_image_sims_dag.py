@@ -81,7 +81,9 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
         "psf_model": "psfex",
         "generate": {
             "campaign_dir": "${unions_data}/image-sims/fields/fir_b0269",
-            "skills": str(tmp_path / "skills/*.feather"),
+            # Unresolved ${candide_n17} on non-Candide hosts must not trip
+            # Snakemake's wildcard parser in params strings.
+            "skills": "${candide_n17}/skills/*.feather",
             "mag_column": "r_SDSS_apparent_corr",
             "mag_range": [15.0, 27.0],
             "shear": 0.025,
