@@ -18,9 +18,30 @@ SP Validation is a Python package for validating weak-lensing catalogues (galaxy
 **The repository holds the library and its workflows, not a PR's evidence.** Comparisons with someone else's code, reference outputs, validation figures and one-off analysis scripts go in the PR description (figures in a public gist), made by a few calls to the library; they are not committed as scripts, test data or tests. Tests are self-contained known-answer checks. Data is committed only as part of an official workflow.
 
 ## ASTRA and Lightcone first
-Build analysis stages (n(z) generation included) as ASTRA specs (`astra.yaml`)
-run with Lightcone (`lc`), and record analysis choices there as decisions,
-using the `astra`/`lc` tools wherever they fit.
+Four ASTRA 0.1 specs describe the work, two repositories:
+
+- `astra.yaml` here, at the top: the pinned ShapePipe analysis, the decisions
+  shared code and config implement for every paper (fiducial cosmology,
+  blinding) and the universes. It makes no results.
+- `papers/tomographic/catalog/astra.yaml`: the catalogue paper's analysis, from
+  ShapePipe's run to the release and the cosmic-shear data vectors and plots.
+- `papers/tomographic/3x2pt/astra.yaml`: the 3×2pt paper's analysis.
+- ShapePipe's own `astra.yaml` (CosmoStat/shapepipe), declared in ours at a
+  commit.
+
+The rule: whatever turns into a product, a plot or a number is an output of a
+paper's analysis and lives in that paper's directory. A decision implemented
+by library code or shared config that no one paper owns goes in the top-level
+spec. Build analysis stages (n(z) generation included) as outputs with recipes
+run with Lightcone (`lc`), and record analysis choices as decisions, using the
+`astra`/`lc` tools wherever they fit.
+
+Validate from the repository root with
+`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`.
+Decision-record tests (`test_catalogue_match.py`, `test_nz_record.py`,
+`test_sample_record.py`) check `@sc [decision:...]` tags and `Values:` pins
+against the specs, so run `pytest -m "not slow"` inside the container after
+editing or moving them.
 
 ## Development Commands
 

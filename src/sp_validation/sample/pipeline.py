@@ -66,6 +66,7 @@ _SOURCE = {
     "e1_PSF": "NGMIX_G1_PSF_ORIG_NOSHEAR",
     "e2_PSF": "NGMIX_G2_PSF_ORIG_NOSHEAR",
 }
+PRIMARY = "PRIMARY"
 _METACAL_STAGE = "metacal (S/N, size, flags)"
 _INT_DTYPES = {
     "N_EPOCH": "int16",
@@ -80,10 +81,16 @@ def tile_key(tile_id):
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
 
 
-def source_columns(selection, *, metacal_only_noshear=False):
-    """Return the catalogue columns the build of ``selection`` reads."""
+def source_columns(selection, available=(), *, metacal_only_noshear=False):
+    """Return the catalogue columns the build of ``selection`` reads.
+
+    ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
+    among them.
+    """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     names = [name for name in cuts if name != "overlap" and name not in _SOURCE]
+    if "overlap" in cuts and PRIMARY in available:
+        names.append(PRIMARY)
     metacal = (
         [f"NGMIX_{q}_NOSHEAR" for q in _METACAL_QUANTITIES]
         if metacal_only_noshear
@@ -96,13 +103,17 @@ def source_columns(selection, *, metacal_only_noshear=False):
 def with_derived(data, tiles):
     """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
 
-    @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
+    @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
     A tile's neighbours are looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
     columns = {name: data[name] for name in data.dtype.names}
     columns.update({name: data[source] for name, source in _SOURCE.items()})
-    columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+    if PRIMARY in data.dtype.names:
+        # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
+        columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
+    else:
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
     return columns
 
 
@@ -130,7 +141,7 @@ def _selected_rows(columns, ns, keep):
 def select(data, selection, tiles):
     """Select galaxies of ``data`` and reduce them to cut flow, sums and selected rows.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks
+    @sc [decision:catalogue.sample_wide_calibration] sample-sums-add-over-chunks
     ``sums`` of disjoint sets of rows add to those of their union
     (``Sums.gather``), so the sample's one table, response and additive bias
     do not depend on how the catalogue is cut into pixels.
@@ -167,17 +178,17 @@ def accumulate_catalogue(path, selection):
     cuts = response.Cuts.from_config(metacal)
     edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
     sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
-    columns = source_columns(selection)
-    if sigma_e is not None:
-        columns = sorted(
-            set(columns)
-            | {
-                f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
-                for b in response.BRANCHES
-                for i in (1, 2)
-            }
-        )
     with io.Catalogue(path) as catalogue:
+        columns = source_columns(selection, catalogue.whole.dtype.names)
+        if sigma_e is not None:
+            columns = sorted(
+                set(columns)
+                | {
+                    f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
+                    for b in response.BRANCHES
+                    for i in (1, 2)
+                }
+            )
         chunk_keys = sorted(catalogue.chunks)
         try:
             for k in chunk_keys:
@@ -208,7 +219,7 @@ def accumulate_catalogue(path, selection):
 def calibrate(rows, table, estimate):
     """Return the catalogue columns of selected ``rows``.
 
-    @sc [decision:dr6_catalogue.additive_bias,decision:dr6_catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
+    @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
     ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and
     ``w_des`` is the sample's table at the galaxy's own S/N and size.
     """
@@ -379,7 +390,7 @@ def calibration_property(record):
 def run(recipe, output=None, *, workers=1):
     """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
 
-    @sc [decision:dr6_catalogue.snapshot_record] sample-is-the-whole-snapshot
+    @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
     The catalogue read is the snapshot's: it declares the manifest's SHA-256
     as its source, and holds exactly the manifest's object count of every
     tile. The sample then records that snapshot.
@@ -407,9 +418,11 @@ def run(recipe, output=None, *, workers=1):
             f"{source} was not built from the manifest of {config['snapshot']}"
         )
 
+    with io.Catalogue(source) as catalogue:
+        available = catalogue.whole.dtype.names
     with dask_client(workers):
         results = (
-            lsdb.open_catalog(source, columns=source_columns(selection))
+            lsdb.open_catalog(source, columns=source_columns(selection, available))
             .map_partitions(
                 _measure_partition,
                 selection=selection,
@@ -462,7 +475,8 @@ def run(recipe, output=None, *, workers=1):
             io.CALIBRATION_PROPERTY: calibration_property(result),
         }
         calibrated = lsdb.open_catalog(
-            source, columns=source_columns(selection, metacal_only_noshear=True)
+            source,
+            columns=source_columns(selection, available, metacal_only_noshear=True),
         ).map_partitions(
             _calibrate_partition,
             selection=selection,

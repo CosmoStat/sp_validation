@@ -25,7 +25,7 @@ _recipe = common._data_roots.load_yaml(CALIBRATE_RECIPE)
 CALIBRATE_OUT = CALIBRATE.get("output") or _recipe["output"]
 
 
-# @sc [decision:dr6_catalogue.orchestrator]
+# @sc [decision:catalogue.orchestrator]
 rule calibrated_sample:
     """Select, weight and calibrate the snapshot's galaxies; write the HATS
     catalogue with its calibration record in hats.properties and the footprint

@@ -101,15 +101,17 @@ _state = {}
 
 
 def _start(catalogue, selection, tiles, edges, model, gold, offset):
+    catalogue = io.Catalogue(catalogue)
     _state.update(
-        catalogue=io.Catalogue(catalogue),
+        catalogue=catalogue,
         selection=selection,
         tiles=tiles,
         edges=edges,
         model=model,
         gold=gold,
         offset=offset,
-        columns=pipeline.source_columns(selection) + ["Z_B", *MAGS],
+        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
+        + ["Z_B", *MAGS],
     )
 
 
@@ -278,7 +280,7 @@ def run(recipe, output=None, *, workers=1):
     record into ``catalogs/calibrated``'s header under ``bins``. Returns the
     ``bins`` entry.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] bins-on-the-sample-table
+    @sc [decision:catalogue.sample_wide_calibration] bins-on-the-sample-table
     Each bin's sums are those of the sample's rows in the bin, and its
     response, additive bias and jackknife are taken with the sample's weight
     table held fixed, the weights the catalogue carries.

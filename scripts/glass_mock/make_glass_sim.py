@@ -12,6 +12,9 @@ container does not yet ship GLASS).
 """
 
 import argparse
+import dataclasses
+import hashlib
+import json
 import os
 import time
 
@@ -36,6 +39,28 @@ from sp_validation.mocks.glass import (
     validate_number_density,
     validate_shape_noise,
 )
+
+
+def _mask_cache_key(path_mask, nside):
+    """Short content-and-path digest keying the downgraded mask cache."""
+    h = hashlib.sha256()
+    h.update(str(nside).encode())
+    h.update(b"\0")
+    h.update(os.path.abspath(path_mask).encode())
+    h.update(b"\0")
+    with open(path_mask, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:12]
+
+
+def _cls_cache_key(config, limber):
+    """Short digest of cosmology, shell and limber settings keying the shell-Cl cache."""
+    cfg_dict = dataclasses.asdict(config)
+    cfg_dict.pop("seed", None)
+    payload = {"config": cfg_dict, "limber": bool(limber)}
+    raw = json.dumps(payload, sort_keys=True, default=str).encode()
+    return hashlib.sha256(raw).hexdigest()[:12]
 
 
 def get_parser():
@@ -171,11 +196,11 @@ class Sky:
 
     def read_mask(self):
         """Read the survey mask from the specified path."""
-        mask = hp.read_map(self.path_mask)
-        mask_file_name = f"{self.path}/mask_nside_{self.config.nside}.fits"
+        key = _mask_cache_key(self.path_mask, self.config.nside)
+        mask_file_name = f"{self.path}/mask_nside_{self.config.nside}_{key}.fits"
         if not os.path.isfile(mask_file_name):
             os.makedirs(self.path, exist_ok=True)
-            mask = downgrade_mask(mask, self.config.nside)
+            mask = downgrade_mask(hp.read_map(self.path_mask), self.config.nside)
             hp.write_map(mask_file_name, mask, overwrite=True)
         else:
             mask = hp.read_map(mask_file_name).astype(np.float64)
@@ -183,7 +208,8 @@ class Sky:
 
     def get_cl_matter_shells(self, shells):
         """Get the matter power spectrum for the simulation."""
-        cls_path = f"{self.root}/cls_{self.config.nside}_limber_{self.limber}.npy"
+        key = _cls_cache_key(self.config, self.limber)
+        cls_path = f"{self.root}/cls_{self.config.nside}_limber_{self.limber}_{key}.npy"
         try:
             cls = np.load(cls_path)
         except FileNotFoundError:
@@ -288,7 +314,8 @@ class Sky:
             kappa_i = convergence.kappa
             if config.ia_bias is not None:
                 kappa_i = kappa_i + ia_convergence(delta_i, shells[i], config)
-            gamm1_i, gamm2_i = glass.shear_from_convergence(kappa_i)
+            (gamma_i,) = glass.from_convergence(kappa_i, shear=True)
+            gamm1_i, gamm2_i = gamma_i.real, gamma_i.imag
 
             # Sample each tomographic bin against the same matter/convergence
             # realisation for this shell
