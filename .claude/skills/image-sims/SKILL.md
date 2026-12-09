@@ -48,9 +48,9 @@ the PSF?"*, *"can I test a cut without regenerating?"*) directly:
 - **True-`z` vs photo-`z` scope:** constant-shear `m_i` in true-`z` bins is a
   true-redshift diagnostic only — never quote it as photo-`z` tomographic `m`
   (omits photo-`z` scatter and cross-`z` blending `n_γ(z)`).
-- **Prefer real PSFEx over Moffat:** Moffat stamps shift bright paired `m_1` by
-  `−1.45 ± 0.19 × 10⁻³` (7.6σ) vs bare v2.0.0 PSFEx; Moffat is diagnostic-only
-  and requires `generate.stars` (PSFEx does not).
+- **PSF model:** real exposure PSFEx models (`psf.psfex_models`, `vary: true`
+  for blended runs, `vary: false` + `psf_model: fake` for isolated-grid
+  baselines) are the sole PSF path.
 - **Keep the data weight table fixed:** `weight_table: self` correlates weights
   with measured shapes and biases `m` by `≈ −1/N` per cell; keep the default
   `des_weights.fits` table unless diagnosing that effect.

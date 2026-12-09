@@ -14,8 +14,7 @@ description: >-
   Twin image simulations of a real campaign: every CCD of every real exposure
   keeps its WCS, zero point, weight and flag maps and its noise level, and
   carries SKiLLS galaxies sheared by a known g, convolved with the real
-  exposure's v2.0.0 PSFEx model (or, for historical v2.0.0 diagnostics, an
-  elliptical Moffat matched to the CCD's v2 stars). Five shear branches
+  exposure's v2.0.0 PSFEx model. Five shear branches
   (g = 0, ±g₁, ±g₂, |g| = 0.025) share their noise and are each processed by
   ShapePipe's `sp run` workflow, then selected, weighted with the data's weight
   table and metacalibrated as the data are. m and c follow from the calibrated
@@ -148,13 +147,12 @@ decisions:
   psf_model:
     label: Simulated PSF
     rationale: >-
-      Real v2.0.0 PSFEx models (without any artificial window) are the default
-      for both blended and isolated runs. Direct paired lineage comparisons
-      (9 December 2026) show that bare v2.0.0 PSFEx stamps minus CCD-matched
-      Moffat stamps shift bright paired m₁ by (−1.45 ± 0.19, −0.52 ± 0.20) ×
-      10⁻³ at S/N 50–500 (7.6σ in m₁; −2.3 ± 0.5, −0.5 ± 0.4 at S/N 20–500),
-      while removing a Tukey window is null (+0.09 ± 0.10 × 10⁻³). Moffat is
-      retained only as an opt-in diagnostic and historical v2.0.0 record.
+      Every CCD uses the real exposure's v2.0.0 PSFEx model without any
+      artificial window (either evaluated per object with ShapePipe fitting
+      PSFEx to simulated stars, or evaluated at each CCD centre for isolated
+      baselines). Analytic CCD-matched Moffat models are retired because
+      paired comparisons show a (−1.45 ± 0.19, −0.52 ± 0.20) × 10⁻³ shift
+      at S/N 50–500 (7.6σ in m₁) relative to bare v2.0.0 PSFEx stamps.
     options:
       psfex_stamps:
         label: Spatially varying v2.0.0 PSFEx models
@@ -167,14 +165,7 @@ decisions:
         description: >-
           Evaluates each CCD's v2.0.0 PSFEx model at the CCD centre
           (`vary: false`) and hands the exact stamp to ShapePipe via `psf_dict`
-          (`psf_model: fake`); recommended isolated-grid baseline.
-      moffat_ccd_stars:
-        label: Moffat matched to each CCD's stars (diagnostic only)
-        description: >-
-          Elliptical Moffat whose HSM T, g₁, g₂ equal the median of the CCD's
-          v2 stars (one β from median ρ₄). Biases bright paired m₁ by
-          −1.45 × 10⁻³ relative to real PSFEx stamps; kept for historical
-          v2.0.0 provenance only.
+          (`psf_model: fake`); isolated-grid baseline.
 
   simulation_weight_table:
     label: Simulations weighted with the data's table

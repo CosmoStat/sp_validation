@@ -2,10 +2,9 @@
 #
 # Isolated baseline without blending or PSF-modelling error: draws each CCD's
 # real v2.0.0 PSFEx model evaluated at the CCD centre (`vary: false`) and hands
-# the exact stamp to ShapePipe via `psf_dict` (`psf_model: fake`). Uses real
-# PSFEx rather than Moffat (Moffat shifts bright paired m1 by -1.45e-3, 7.6σ).
-# Copy this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo`
-# or export SHAPEPIPE_REPO). Shared inputs resolve via `${unions_imsim}` across
+# the exact stamp to ShapePipe via `psf_dict` (`psf_model: fake`). Copy this
+# file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or
+# export SHAPEPIPE_REPO). Shared inputs resolve via `${unions_imsim}` across
 # Fir and Nibi.
 
 image_sims:

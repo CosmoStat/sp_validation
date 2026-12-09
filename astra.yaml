@@ -125,7 +125,7 @@ universes:
       catalog.shear_calibration.field: fir_b0269
       catalog.shear_calibration.galaxy_layout: lattice_10arcsec
       catalog.shear_calibration.magnitude_range: r18p5_26p0
-      catalog.shear_calibration.psf_model: moffat_ccd_stars
+      catalog.shear_calibration.psf_model: psfex_stamps_centre
       catalog.shear_calibration.simulation_weight_table: data_table
       catalog.shear_calibration.simulation_shear_bias: full_populations
       catalog.shear_calibration.multiplicative_bias_correction: not_applied

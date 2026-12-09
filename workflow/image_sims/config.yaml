@@ -28,10 +28,9 @@ image_sims:
 
   # --- optional end-to-end generation (`unions-twin`) -------------------
   # Set `generate:` to a mapping with campaign_dir, skills, mag_column,
-  # mag_range, shear, seed, psf (with `model: psfex` + `psfex_models:` for real
-  # PSFEx, or `model: moffat` + `stars:` for Moffat diagnostics), plus optional
-  # grid_spacing_arcsec, star_population, psf_stamp (default 51), swarp.
-  # Leave null to start from pre-built images under `sims_dir`.
+  # mag_range, shear, seed, psf (`model: psfex`, `psfex_models:`, `vary:`),
+  # plus optional grid_spacing_arcsec, star_population, psf_stamp (default 51),
+  # stage, swarp. Leave null to start from pre-built images under `sims_dir`.
   generate: null
   generate_threads: 16
 

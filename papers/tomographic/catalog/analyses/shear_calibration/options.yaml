@@ -17,9 +17,8 @@ magnitude_range:
 psf_model:
   psfex_stamps: {psf_model: psfex, psf: {model: psfex, vary: true}, psf_stamp: 51}
   psfex_stamps_centre: {psf_model: fake, psf: {model: psfex, vary: false}, psf_stamp: 51}
-  moffat_ccd_stars: {psf_model: fake, psf: {model: moffat}, psf_stamp: 51}
 
 generator:
   unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: b9fa0ff13873d0e5395e37b1cc26b292307c9bb7
+    generator_commit: 3c41d1483bbf045fddf9bb1e62574d1d09d0b3dc

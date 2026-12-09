@@ -18,8 +18,7 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
    - `blended_psfex.yaml` — fiducial blended SKiLLS + TRILEGAL stars + real
      PSFEx (`vary: true`) → ShapePipe (`psf_model: psfex`) → `m(z)`.
    - `grid_psfex.yaml` — isolated 10″ lattice + real v2.0.0 PSFEx at CCD centre
-     (`vary: false`) → ShapePipe (`psf_model: fake`) → `m(z)` (preferred over
-     Moffat, which shifts bright paired `m_1` by `−1.45 ± 0.19 × 10⁻³`, 7.6σ).
+     (`vary: false`) → ShapePipe (`psf_model: fake`) → `m(z)`.
    - `existing_blended_zbins.yaml` — Fir-only ~1 min run calibrating existing
      blended catalogues on disk (no generation or ShapePipe compute).
 3. **Dry-run, then run** (put target `im_mbias` *before* `--configfile`; use
