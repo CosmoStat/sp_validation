@@ -10,7 +10,8 @@ from sp_validation.cosmo_val import CosmologyValidation
 _unbuffer_streams()
 params = snakemake.params
 
-cv = CosmologyValidation(
+cv_kwargs = dict(params.get("cv_params", {}))
+cv_kwargs.update(
     versions=[params["ver"]],
     theta_min=float(params["min_sep"]),
     theta_max=float(params["max_sep"]),
@@ -21,5 +22,6 @@ cv = CosmologyValidation(
     output_dir=params["output_dir"],
     cov_estimate_method=params.get("cov_estimate_method", "th"),
 )
+cv = CosmologyValidation(**cv_kwargs)
 cv.calculate_rho_tau_stats(tomography=params.get("compute_tomography", False))
 verify_outputs(snakemake)
