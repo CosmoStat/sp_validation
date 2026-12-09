@@ -160,7 +160,7 @@ for key in results["covariance_order"]:
 if "z_bins" in results:
     print(
         f"per-true-z-bin ({results['z_bins']['z_match']}, "
-        f"r <= {results['z_bins']['max_radius_arcsec']}\"):"
+        f'r <= {results["z_bins"]["max_radius_arcsec"]}"):'
     )
     for b in results["z_bins"]["bins"]:
         if b.get("status") == "skipped":

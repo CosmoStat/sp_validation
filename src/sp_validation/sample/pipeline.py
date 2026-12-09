@@ -244,7 +244,8 @@ def accumulate_catalogue(path, selection, *, subsamples=None):
     if subsamples is None:
         return global_sums
     return global_sums, {
-        key: response.Sums.gather(sp, tile_keys) for key, sp in (sub_parts or {}).items()
+        key: response.Sums.gather(sp, tile_keys)
+        for key, sp in (sub_parts or {}).items()
     }
 
 

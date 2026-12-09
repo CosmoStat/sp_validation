@@ -80,7 +80,11 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
             "mag_range": [15.0, 27.0],
             "shear": 0.025,
             "seed": 2,
-            "psf": {"model": "psfex", "psfex_models": str(tmp_path / "psf"), "vary": True},
+            "psf": {
+                "model": "psfex",
+                "psfex_models": str(tmp_path / "psf"),
+                "vary": True,
+            },
         },
         "mask_config": "config/calibration/mask_v2.0_im_sim.yaml",
         "weight_table": "unit",

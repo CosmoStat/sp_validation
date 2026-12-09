@@ -244,9 +244,7 @@ def test_accumulate_simulation_recovers_known_per_bin_m(tmp_path):
         ("1z2m", (0.0, -g_in)),
     ):
         scale = np.where(true_bins == 1, 1.0 + m_true[1], 1.0 + m_true[2])
-        arr = _synthetic_branch_table(
-            ra, dec, tile_ids, (s1 * scale, s2 * scale)
-        )
+        arr = _synthetic_branch_table(ra, dec, tile_ids, (s1 * scale, s2 * scale))
         h5_path = tmp_path / f"final_cat_{branch}.hdf5"
         _write_hdf5_cat(h5_path, arr)
 
@@ -338,9 +336,7 @@ def test_mask_v2_im_sim_matches_data_cuts():
     sim_cfg = _selection()
 
     sky_mask_cols = {"MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"}
-    expected_dat = [
-        c for c in data_cfg["dat"] if c["col_name"] not in sky_mask_cols
-    ]
+    expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in sky_mask_cols]
     assert sim_cfg["dat"] == expected_dat
 
     for key in (

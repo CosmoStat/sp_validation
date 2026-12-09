@@ -135,9 +135,7 @@ def main(argv=None):
     )
     get = sub.add_parser("fetch", help="stage the field's tiles and exposures")
     get.add_argument("field")
-    get.add_argument(
-        "--certfile", default=str(Path.home() / ".ssl" / "cadcproxy.pem")
-    )
+    get.add_argument("--certfile", default=str(Path.home() / ".ssl" / "cadcproxy.pem"))
     get.add_argument("--streams", type=int, default=4)
     args = parser.parse_args(argv)
 
