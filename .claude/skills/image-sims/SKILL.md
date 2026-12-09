@@ -89,7 +89,7 @@ Useful partial targets: `im_generate_all`, `im_manifest_only`, `im_shapepipe_all
 - **Point at inputs in a different directory on your machine:**
   Override any `config/data_roots.yaml` root via environment variable, e.g. `SPV_ROOT_UNIONS_DATA=/my/path` or `SPV_ROOT_UNIONS_V2=/my/path`, or put literal paths in your run YAML.
 - **Change `generate:` settings on a new run:**
-  Always bump `num:` (e.g. `2-blended` → `3-blended`). `im_generate` writes a `twin_config.sha256` stamp in `{sims_dir}/{layout}_{num}_shared/` and refuses to mix a changed config with old images on disk.
+  Always bump `num:` (e.g. `2-blended` → `3-blended`) or clear the old run directories. `unions-twin` resumes by skipping existing exposure/tile FITS files on disk.
 - **Where code changes live (when config isn't enough):**
   - New truth-matching logic or new subsample definitions (e.g. binning by another column or photo-`z`): `src/sp_validation/image_sims/truth.py` passes a `subsamples(derived, keep)` callback into `sp_validation.sample.pipeline.accumulate_catalogue`.
   - New image-level physics (galaxy models, noise, PSF drawing, `z_slices` redshift-dependent shear): `UNIONS-WL/MultiBand_ImSim` (`unions/twin.py`), then bump `IMSIM_REF` in `Dockerfile`.

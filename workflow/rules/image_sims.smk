@@ -20,7 +20,6 @@ standard :class:`sp_validation.response.Sums` archive per true-redshift bin, and
 alongside the global result in ``m_bias_results.yaml``.
 """
 
-import hashlib
 import os
 import shutil
 
@@ -236,10 +235,6 @@ def _twin_config_yaml():
     return yaml.safe_dump(_twin_config_dict(), sort_keys=True)
 
 
-def _twin_config_sha256():
-    return hashlib.sha256(_twin_config_yaml().encode()).hexdigest()
-
-
 def _sp_container_env():
     """Export SP_CONTAINER only for a local SIF/sandbox path.
 
@@ -290,8 +285,6 @@ rule im_calibrate_all:
 # ==========================================================================
 if GENERATE is not None:
     _TWIN_YAML = _twin_config_yaml()
-    _TWIN_SHA = _twin_config_sha256()
-    _SHARED_DIR = f"{SIMS_DIR}/{LAYOUT}_{NUM}_shared"
 
     localrules:
         im_generate_config,
@@ -314,9 +307,9 @@ if GENERATE is not None:
     rule im_generate:
         """Generate simulated exposures, SWarp coadd tiles, truth.fits and psf_dict.
 
-        Refuses to overwrite an existing ``{layout}_{num}_shared`` tree that
-        was built from a different config so stale images are never paired with
-        a new ``basic_info.txt``.
+        ``unions-twin`` resumes by skipping existing exposure/tile FITS files,
+        so bump ``image_sims.num`` (or remove the old ``sims_dir`` outputs) when
+        changing ``generate:`` parameters.
         """
         input:
             cfg=f"{OUTPUT_DIR}/twin_config.yaml",
@@ -330,29 +323,10 @@ if GENERATE is not None:
                 sim=SIMS,
             ),
             psf_dict=PSF_DICT,
-        params:
-            shared_dir=_SHARED_DIR,
-            cfg_sha=_TWIN_SHA,
         threads: GENERATE_THREADS
         container:
             SIF
         shell:
-            "set -euo pipefail; "
-            "stamp='{params.shared_dir}/twin_config.sha256'; "
-            "if [ -f \"$stamp\" ]; then "
-            "  prev=$(cat \"$stamp\"); "
-            "  if [ \"$prev\" != '{params.cfg_sha}' ]; then "
-            "    echo 'im_generate: {params.shared_dir} was built with a different "
-            "generate config; bump image_sims.num or remove the old output dir' >&2; "
-            "    exit 1; "
-            "  fi; "
-            "elif [ -f '{params.shared_dir}/truth.fits' ]; then "
-            "  echo 'im_generate: {params.shared_dir}/truth.fits exists without a "
-            "config stamp; bump image_sims.num or remove the old output dir' >&2; "
-            "  exit 1; "
-            "fi; "
-            "mkdir -p '{params.shared_dir}'; "
-            "printf '%s\\n' '{params.cfg_sha}' > \"$stamp\"; "
             "OMP_NUM_THREADS=1 unions-twin {input.cfg} -j {threads}"
 
 
