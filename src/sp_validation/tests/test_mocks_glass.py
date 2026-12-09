@@ -27,7 +27,9 @@ genuine config change, which moves these numbers by parts in 10⁰–10⁻³.
 """
 
 import importlib.util
+import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -36,6 +38,7 @@ from sp_validation.mocks.glass import (
     GlassMockConfig,
     build_camb_params,
     camb_sigma8,
+    ia_convergence,
 )
 
 camb = pytest.importorskip("camb")
@@ -190,7 +193,228 @@ def test_matter_maps_are_seed_deterministic():
 
     assert len(first) == len(second) > 0
     for (d1, k1, g1a, g2a), (d2, k2, g1b, g2b) in zip(first, second):
+        assert np.isrealobj(g1a) and np.isrealobj(g2a)
+        assert g1a.shape == k1.shape and g2a.shape == k1.shape
         assert np.array_equal(d1, d2)
         assert np.array_equal(k1, k2)
         assert np.array_equal(g1a, g1b)
         assert np.array_equal(g2a, g2b)
+
+
+# --- regression tests for #404 ----------------------------------------------
+
+MAKE_GLASS_SIM = (
+    Path(__file__).parents[3] / "scripts" / "glass_mock" / "make_glass_sim.py"
+)
+
+
+def _load_make_glass_sim(monkeypatch, glass_stub=None):
+    """Import ``scripts/glass_mock/make_glass_sim.py`` with a stub ``glass`` module."""
+    if glass_stub is None:
+        glass_stub = ModuleType("glass")
+    monkeypatch.setitem(sys.modules, "glass", glass_stub)
+    spec = importlib.util.spec_from_file_location(
+        "_test_make_glass_sim", MAKE_GLASS_SIM
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_ia_convergence_nla_amplitude():
+    """NLA prefactor uses ``G = const.G.cgs`` so C1*rho_crit ~ 0.0139 (not 1.39e-5)."""
+    import astropy.constants as const
+    import astropy.units as u
+
+    cfg = GlassMockConfig(ia_bias=1.0)
+    kappa_ia = ia_convergence(np.array([1.0]), (0.0, 0.1, 0.0), cfg)
+
+    c1_cgs = (5e-14 * (u.Mpc**3) / u.solMass / cfg.h**2).cgs
+    H0 = (100 * cfg.h * u.km / u.s / u.Mpc).to(u.s**-1)
+    rho_crit = 3 * H0**2 / (8 * np.pi * const.G.cgs)
+    expected = (
+        -cfg.ia_bias * (c1_cgs * rho_crit).to_value(u.dimensionless_unscaled) * cfg.Om
+    )
+
+    assert np.isclose(kappa_ia[0], expected, rtol=1e-6)
+    assert np.isclose(kappa_ia[0], -4.2971e-3, rtol=1e-3)
+
+
+def test_make_glass_sim_seed_includes_mock_number(monkeypatch, tmp_path):
+    """Distinct ``-N`` mock numbers with the same ``-s`` draw distinct RNG streams."""
+    import yaml
+
+    nz_file = tmp_path / "nz.txt"
+    np.savetxt(nz_file, np.column_stack([np.linspace(0.0, 1.0, 5), np.ones(5)]))
+    cfg_file = tmp_path / "cfg.yaml"
+    cfg_file.write_text(
+        yaml.safe_dump(
+            {
+                "nside": 16,
+                "nbins": 1,
+                "nz_path": str(nz_file),
+                "mask_path": str(tmp_path / "mask.fits"),
+                "output_path": str(tmp_path / "out"),
+                "output_prefix": "mock",
+            }
+        )
+    )
+
+    module = _load_make_glass_sim(monkeypatch)
+    fake_pars = SimpleNamespace(
+        H0=67.66,
+        omch2=0.12,
+        ombh2=0.022,
+        omegam=0.31,
+        InitPower=SimpleNamespace(ns=0.9665, As=2.1e-9),
+    )
+    monkeypatch.setattr(module, "build_camb_params", lambda cfg: fake_pars)
+    monkeypatch.setattr(module, "camb_sigma8", lambda pars: 0.8102)
+
+    def make_sky(number, seed=42):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "make_glass_sim.py",
+                "-c",
+                str(cfg_file),
+                "-s",
+                str(seed),
+                "-N",
+                str(number),
+            ],
+        )
+        return module.Sky()
+
+    s1 = make_sky(1).rng.random(8)
+    s2 = make_sky(2).rng.random(8)
+    s1_repeat = make_sky(1).rng.random(8)
+
+    assert np.array_equal(s1, s1_repeat)
+    assert not np.array_equal(s1, s2)
+
+
+def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
+    """CAMB source C_ell dict labels 0-indexed spectra with ell = 0..lmax."""
+    module = _load_make_glass_sim(monkeypatch)
+
+    lmax = 8
+    raw_cl = np.arange(lmax + 1, dtype=float) * 1e-7
+    fake_results = SimpleNamespace(
+        get_source_cls_dict=lambda lmax, raw_cl=True: {
+            "W1xW1": np.arange(lmax + 1, dtype=float) * 1e-7
+        }
+    )
+    monkeypatch.setattr(module.camb, "get_results", lambda pars: fake_results)
+    monkeypatch.setattr(
+        module.camb.sources,
+        "SplinedSourceWindow",
+        lambda **kwargs: kwargs,
+    )
+
+    sky = module.Sky.__new__(module.Sky)
+    sky.config = GlassMockConfig(nside=lmax, nbins=1)
+    sky.z = np.linspace(0.0, 1.0, 5)
+    sky.bin_nz = [np.ones(5)]
+    sky.pars = SimpleNamespace()
+
+    dic = sky.get_camb_cls(sav=False)
+    assert np.array_equal(dic["ell"], np.arange(lmax + 1))
+    assert np.array_equal(dic["0-0"], raw_cl)
+
+
+def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
+    """Noise-only ``n2`` uses ``-Im(noise_she)``, matching ``e2 = -Im(gal_she)``."""
+    fitsio = pytest.importorskip("fitsio")
+    hp = pytest.importorskip("healpy")
+
+    shears = np.array([0.10 + 0.25j, -0.05 - 0.15j, 0.03 + 0.08j])
+    lons = np.array([10.0, 20.0, -5.0])
+    lats = np.array([30.0, 35.0, 40.0])
+
+    class _FakeConvergence:
+        def __init__(self, cosmo):
+            self.kappa = None
+
+        def add_window(self, delta, shell):
+            self.kappa = np.zeros_like(delta)
+
+    glass_stub = ModuleType("glass")
+    glass_stub.discretized_cls = lambda cls, **kw: cls
+    glass_stub.lognormal_fields = lambda shells: ["f0"]
+    glass_stub.solve_gaussian_spectra = lambda fields, cls: cls
+    glass_stub.generate = lambda fields, gls, nside, **kw: [
+        np.zeros(hp.nside2npix(nside))
+    ]
+    glass_stub.MultiPlaneConvergence = _FakeConvergence
+    glass_stub.partition = lambda z, dndz, shells: [np.array([1.0])]
+    glass_stub.from_convergence = lambda kappa, *, shear=False, **kw: (
+        (np.zeros_like(kappa, dtype=complex),) if shear else ()
+    )
+    glass_stub.points = SimpleNamespace(
+        positions_from_delta=lambda ngal, delta, bias, mask, rng=None: [
+            (lons.copy(), lats.copy(), len(lons))
+        ]
+    )
+    glass_stub.redshifts = lambda n, shell, rng=None: np.full(n, 0.3)
+    glass_stub.gaussian_phz = lambda z, sigma, rng=None: z
+    glass_stub.ellipticity_intnorm = lambda n, sigma, rng=None, xp=None: shears.copy()
+    glass_stub.galaxy_shear = lambda lon, lat, ellip, k, g1, g2: ellip.copy()
+    glass_stub.galaxies = SimpleNamespace(
+        galaxy_shear=lambda lon, lat, ellip, k, g1, g2: ellip.copy()
+    )
+
+    module = _load_make_glass_sim(monkeypatch, glass_stub=glass_stub)
+    monkeypatch.setattr(module, "build_shells", lambda cfg, pars: [(0.0, 0.5, 0.25)])
+    monkeypatch.setattr(module, "Cosmology_from_camb", lambda pars: SimpleNamespace())
+
+    nside = 16
+    mask_path = tmp_path / "mask.fits"
+    hp.write_map(str(mask_path), np.ones(hp.nside2npix(nside)), overwrite=True)
+    nz_path = tmp_path / "nz.txt"
+    z_grid = np.linspace(0.0, 1.0, 5)
+    np.savetxt(nz_path, np.column_stack([z_grid, np.ones_like(z_grid)]))
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    sky = module.Sky.__new__(module.Sky)
+    sky.config = GlassMockConfig(
+        nside=nside,
+        nbins=1,
+        zmax=1.0,
+        ia_bias=None,
+        mask_path=str(mask_path),
+        nz_path=str(nz_path),
+        output_path=str(out_dir),
+        output_prefix="toy",
+    )
+    key = module._cls_cache_key(sky.config, False)
+    np.save(out_dir / f"cls_{nside}_limber_False_{key}.npy", np.zeros((1, nside + 1)))
+    sky.path = str(out_dir)
+    sky.root = str(out_dir)
+    sky.prefix = "toy"
+    sky.path_mask = str(mask_path)
+    sky.path_nz = str(nz_path)
+    sky.n_sim = "00001"
+    sky.limber = False
+    sky.camb = False
+    sky.validation = False
+    sky.pars = SimpleNamespace()
+    sky.rng = np.random.default_rng([42, 1])
+    sky.z = None
+    sky.bin_nz = []
+    sky.ngal_per_bin = []
+    sky.camb_cls = None
+
+    sky.galaxies_simulation()
+
+    cat = fitsio.FITS(str(out_dir / f"toy_glass_sim_00001_{nside}.fits"))[
+        "SOURCE_CATALOGUE"
+    ].read()
+    assert np.allclose(cat["e1"], shears.real)
+    assert np.allclose(cat["e2"], -shears.imag)
+    assert np.allclose(cat["n1"], shears.real)
+    assert np.allclose(cat["n2"], -shears.imag)
+    assert np.allclose(cat["n2"], cat["e2"])

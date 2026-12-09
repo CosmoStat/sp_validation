@@ -18,9 +18,30 @@ SP Validation is a Python package for validating weak-lensing catalogues (galaxy
 **The repository holds the library and its workflows, not a PR's evidence.** Comparisons with someone else's code, reference outputs, validation figures and one-off analysis scripts go in the PR description (figures in a public gist), made by a few calls to the library; they are not committed as scripts, test data or tests. Tests are self-contained known-answer checks. Data is committed only as part of an official workflow.
 
 ## ASTRA and Lightcone first
-Build analysis stages (n(z) generation included) as ASTRA specs (`astra.yaml`)
-run with Lightcone (`lc`), and record analysis choices there as decisions,
-using the `astra`/`lc` tools wherever they fit.
+Four ASTRA 0.1 specs describe the work, two repositories:
+
+- `astra.yaml` here, at the top: the pinned ShapePipe analysis, the decisions
+  shared code and config implement for every paper (fiducial cosmology,
+  blinding) and the universes. It makes no results.
+- `papers/tomographic/catalog/astra.yaml`: the catalogue paper's analysis, from
+  ShapePipe's run to the release and the cosmic-shear data vectors and plots.
+- `papers/tomographic/3x2pt/astra.yaml`: the 3×2pt paper's analysis.
+- ShapePipe's own `astra.yaml` (CosmoStat/shapepipe), declared in ours at a
+  commit.
+
+The rule: whatever turns into a product, a plot or a number is an output of a
+paper's analysis and lives in that paper's directory. A decision implemented
+by library code or shared config that no one paper owns goes in the top-level
+spec. Build analysis stages (n(z) generation included) as outputs with recipes
+run with Lightcone (`lc`), and record analysis choices as decisions, using the
+`astra`/`lc` tools wherever they fit.
+
+Validate from the repository root with
+`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`.
+Decision-record tests (`test_catalogue_match.py`, `test_nz_record.py`,
+`test_sample_record.py`) check `@sc [decision:...]` tags and `Values:` pins
+against the specs, so run `pytest -m "not slow"` inside the container after
+editing or moving them.
 
 ## Development Commands
 
@@ -38,6 +59,10 @@ CI runs this same suite inside the freshly-built image before publishing it
 - Check code style: `ruff check`
 - Auto-fix issues: `ruff check --fix`
 - Line length limit: 88 characters
+- On a same-repo PR, the lint gate pushes ruff's fixes back to the branch with
+  `GITHUB_TOKEN`, which triggers no workflows: that commit has no image build or
+  test run, so read CI from its parent (`gh run list --branch <b>`), and pull
+  before pushing again.
 
 ### Installation
 The package is managed with `uv` (see `uv.lock`); the primary runtime environment
@@ -82,11 +107,7 @@ snakemake --profile workflow/profiles/candide -s workflow/Snakefile \
 ```
 
 ### Configuration
-Main configuration in `scripts/calibration/params.py` with parameters:
-- `campaign`: Campaign name (the ShapePipe tile list); names the input products
-- `data_dir`: Input data directory
-- `galaxy_cat_path`: Galaxy catalogue path (.fits/.hdf5)
-- `star_cat_path`: Star catalogue path (.hdf5, or a v1 .fits)
+Sample builds are driven by YAML recipes under `config/calibration/sample/` (e.g. `v2.yaml`) and selection configs under `config/calibration/` (e.g. `mask_v2.0.yaml`). Validation runs use `cosmo_val/cat_config.yaml` and `config/data_roots.yaml`.
 
 ### Key Dependencies
 - astropy, numpy, scipy for core calculations
@@ -122,6 +143,15 @@ elsewhere). The `sp_validation` a rule imports comes from the *launched
 checkout*, not the image.
 
 `workflow/README.md` is the full story — profiles, image resolution, refresh.
+
+## Traps
+- At v2 full area (~170M galaxies), several stages need far more memory than
+  the workflow rules request: ξ± with 100 jackknife patches over 128 GB, the
+  analytic τ covariance (`CovTauTh`) over 187 GB, integration-grid pair counts
+  about 121 GB. Size the allocation for these before launching.
+- A `_leak_corr` catalogue version is not automatically cleaner: check that it
+  lowers the τ statistics it targets before adopting it as fiducial (on v2 the
+  object-wise correction raises τ_0).
 
 ## Notebook Configuration
 - The CosmologyValidation class must be initialized in cosmo_val

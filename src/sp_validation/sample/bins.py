@@ -1,0 +1,348 @@
+"""The response of each tomographic bin of a calibrated sample.
+
+The sample's response (:mod:`.pipeline`) is that of all its galaxies, carried
+by the catalogue's ``e1``, ``e2`` on disk. Each tomographic bin has its own:
+the same estimator on the bin's rows, with the sample's cuts, cells and weight
+table held fixed (``docs/source/response_calibration.md``). The bins are the
+n(z) stage's (:mod:`sp_validation.nz`), which gives ``TOM_BIN_ID`` to the
+galaxies the sample selects. The selection response also needs the galaxies a
+sheared metacal branch selects and the no-shear branch does not, which have no
+``TOM_BIN_ID``. So :func:`run` gives every preselected row its bin from its
+photometry with the n(z) stage's saved model (:func:`tomographic_bins`), the
+bin held fixed across the branches, and reduces the rows to sums per
+(tile, bin) and cell in one pass over the shapes' HEALPix pixels.
+
+Two checks make the bins' sums the release's, and the run stops unless both
+hold:
+
+- every galaxy of ``nz/tom_bin.parquet`` with an object ID is selected here
+  with its ``TOM_BIN_ID``, and the galaxies selected here it does not name
+  are as many as its rows without an ID (:func:`check_bins`);
+- the sums of all bins (bin 0 included) reproduce the whole sample's
+  ``R``, ``c_e`` and branch counts recorded in ``catalogs/calibrated``'s
+  header (:func:`check_whole_sample`).
+
+Each bin's response, additive bias and delete-one-tile jackknife covariance
+(``response.record``) go into ``catalogs/calibrated``'s ``calibration`` header
+property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
+"2": ...}}``, and ``TOM_BIN_ID`` is attached to each row of the catalogue
+through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
+``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
+``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
+"""
+
+import argparse
+import shutil
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+
+import lsdb
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import yaml
+
+from .. import io, response
+from ..assembly.object_id import OBJECT_ID, object_id
+from ..data_roots import load_yaml
+from ..hats import dask_client, write_hats
+from ..nz import calibration as nz
+from ..nz.inputs import MAGS
+from . import pipeline, snapshot
+
+COLUMN = "TOM_BIN_ID"
+NZ = dict(
+    bins="nz/tom_bin.parquet",
+    model="provenance/nz_som_model.npz",
+    arrays="provenance/nz_calibration_arrays.npz",
+    recipe="provenance/nz_recipe.yaml",
+)
+
+
+def tomographic_bins(data, model, gold, offset):
+    """Return the ``TOM_BIN_ID`` of every row of ``data`` from its photometry.
+
+    The n(z) stage's assignment (:func:`.nz.calibration.source_groups`, the
+    map's groups, :func:`.nz.calibration.tom_bin_ids`) with its saved
+    ``model``, ``gold`` mask and z2 ``offset``. A row without a DR6 object ID
+    has no photometry, as in :func:`.nz.inputs.sources`, and is in no bin.
+    Every row counts as weighted, so a row's bin does not depend on the
+    metacal branch.
+    """
+    mag = np.column_stack([data[name] for name in MAGS]).astype(np.float32)
+    photoz = np.array(data["Z_B"], dtype=np.float64)
+    missing = object_id(data["TILE_ID"], data["NUMBER"]).is_null()
+    missing = missing.to_numpy(zero_copy_only=False)
+    mag[missing], photoz[missing] = np.nan, np.nan
+    prelim, cell, _ = nz.source_groups(
+        mag, photoz, np.ones(len(photoz)), model, offset=offset
+    )
+    group = np.where(cell >= 0, model["group_map"][np.maximum(cell, 0)], -1)
+    return nz.tom_bin_ids(prelim, group, gold)
+
+
+def split(sums, width):
+    """Return the sums of bins 0 to ``width - 1``, each grouped by tile, from
+    ``sums`` grouped by ``tile key * width + bin``."""
+    return [
+        replace(
+            sums,
+            arrays={k: v[..., b::width, :] for k, v in sums.arrays.items()},
+            labels=sums.labels[b::width] // width,
+        )
+        for b in range(width)
+    ]
+
+
+_state = {}
+
+
+def _start(catalogue, selection, tiles, edges, model, gold, offset):
+    catalogue = io.Catalogue(catalogue)
+    _state.update(
+        catalogue=catalogue,
+        selection=selection,
+        tiles=tiles,
+        edges=edges,
+        model=model,
+        gold=gold,
+        offset=offset,
+        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
+        + ["Z_B", *MAGS],
+    )
+
+
+def measure(pixel):
+    """One pixel: its sums per (tile, bin), and the object IDs (-1 for none)
+    and bins of the galaxies the sample selects."""
+    data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
+    keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
+    metacal = _state["selection"]["metacal"]
+    cuts = response.Cuts.from_config(metacal)
+    tom = tomographic_bins(data, _state["model"], _state["gold"], _state["offset"])
+    width = len(_state["gold"]) + 1
+    sums = response.accumulate(
+        data,
+        cuts,
+        _state["edges"],
+        preselection=keep,
+        groups=pipeline.tile_key(data["TILE_ID"]) * width + tom,
+        step=metacal.get("step", 0.01),
+    )
+    selected = keep & response.select(response.branch_columns(data, "ns"), cuts)
+    ids = object_id(data["TILE_ID"][selected], data["NUMBER"][selected])
+    return sums, np.asarray(ids.fill_null(-1)), tom[selected]
+
+
+def check_bins(ids, bins, release, width):
+    """Fail unless every galaxy of the release's ``tom_bin.parquet`` that has
+    an object ID is one of ``ids`` (-1 for none) with the same bin in ``bins``
+    (0 to ``width - 1``), and the galaxies here it does not name by ID are as
+    many as its rows without one. Returns what was compared, with the bins
+    here of the galaxies it does not name (``unnamed_per_bin``).
+
+    A row the release holds without an ID is not compared: the row has no
+    other key, and the n(z) stage, which joins photometry by ID, gave it bin 0.
+    """
+    table = pq.read_table(release / NZ["bins"], columns=[OBJECT_ID, COLUMN])
+    theirs = np.asarray(table[OBJECT_ID].fill_null(-1))
+    released = np.asarray(table[COLUMN])
+    order = np.argsort(ids)
+    at = order[np.minimum(np.searchsorted(ids, theirs, sorter=order), len(ids) - 1)]
+    named = theirs >= 0
+    found = named & (ids[at] == theirs)
+    here = np.ones(len(ids), dtype=bool)
+    here[at[found]] = False
+    moved = np.zeros((width, width), np.int64)
+    np.add.at(moved, (released[found], bins[at[found]]), 1)
+    differ = moved.sum() - np.trace(moved)
+    absent = np.count_nonzero(named & ~found)
+    if differ or absent or np.count_nonzero(here) != np.count_nonzero(~named):
+        pairs = ", ".join(
+            f"{n} from {a} to {b}"
+            for (a, b), n in np.ndenumerate(moved)
+            if n and a != b
+        )
+        raise ValueError(
+            f"{NZ['bins']} does not hold the sample's bins: {differ} galaxies have "
+            f"another bin here ({pairs or 'none'}), {absent} of its galaxies with "
+            f"an object ID are not selected here, and {np.count_nonzero(here)} "
+            f"selected here are not among its {np.count_nonzero(named)} with an "
+            f"ID, while it has {np.count_nonzero(~named)} without one"
+        )
+    return dict(
+        matched_by_object_id=int(np.count_nonzero(found)),
+        released_without_object_id=int(np.count_nonzero(~named)),
+        unnamed_per_bin=np.bincount(bins[here], minlength=width),
+    )
+
+
+def check_whole_sample(per_bin, table, record):
+    """Fail unless the sums of all bins reproduce the catalogue's whole-sample
+    branch counts, response ``R`` and additive bias ``c_e``."""
+    whole = response.estimate(sum(per_bin), table)
+    if (
+        whole["counts"] != record["branch_counts"]
+        or not np.allclose(whole["total"], record["R"], rtol=1e-10, atol=1e-12)
+        or not np.allclose(whole["c_e"], record["c_e"], rtol=1e-10, atol=1e-12)
+    ):
+        raise ValueError(
+            "the bins' sums do not reproduce the whole sample's calibration record"
+        )
+
+
+def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
+    """Add or update ``TOM_BIN_ID`` in one partition without changing ``e1``, ``e2``."""
+    out = frame.copy()
+    if not len(out):
+        out[COLUMN] = pd.Series(
+            [], index=out.index, dtype=pd.ArrowDtype(bin_arrow_type)
+        )
+        return out
+    ids_sorted, bins_sorted = (
+        np.load(ids_path, mmap_mode="r"),
+        np.load(bins_path, mmap_mode="r"),
+    )
+    if OBJECT_ID in out.columns:
+        ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
+    else:
+        ids = np.asarray(
+            object_id(
+                out["TILE_ID"].to_numpy(dtype=np.float64), out["NUMBER"].to_numpy()
+            ).fill_null(-1)
+        )
+    at = np.minimum(np.searchsorted(ids_sorted, ids), len(ids_sorted) - 1)
+    tom = np.where((ids >= 0) & (ids_sorted[at] == ids), bins_sorted[at], 0).astype(
+        bins_sorted.dtype
+    )
+    out[COLUMN] = pd.Series(
+        pa.array(tom, type=bin_arrow_type),
+        index=out.index,
+        dtype=pd.ArrowDtype(bin_arrow_type),
+    )
+    return out
+
+
+def attach_bins(release, workers, *, record=None):
+    """Attach ``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` to ``catalogs/calibrated`` via LSDB."""
+    target = Path(release) / "catalogs" / "calibrated"
+    table = pq.read_table(Path(release) / NZ["bins"], columns=[OBJECT_ID, COLUMN])
+    table = table.filter(table[OBJECT_ID].is_valid())
+    ids = np.asarray(table[OBJECT_ID])
+    order = np.argsort(ids)
+    bin_arrow_type = table.schema.field(COLUMN).type
+    catalog = lsdb.open_catalog(target, columns="all")
+    meta = catalog.meta.copy()
+    meta[COLUMN] = pd.Series([], index=meta.index, dtype=pd.ArrowDtype(bin_arrow_type))
+    props = (
+        {io.CALIBRATION_PROPERTY: pipeline.calibration_property(record)}
+        if record is not None
+        else None
+    )
+
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmpdir:
+        tmp = Path(tmpdir)
+        np.save(tmp / "ids.npy", ids[order])
+        np.save(tmp / "bins.npy", np.asarray(table[COLUMN])[order])
+        staged = tmp / "calibrated"
+        with dask_client(workers):
+            write_hats(
+                catalog.map_partitions(
+                    _attach_partition,
+                    ids_path=tmp / "ids.npy",
+                    bins_path=tmp / "bins.npy",
+                    bin_arrow_type=bin_arrow_type,
+                    meta=meta,
+                ),
+                staged,
+                name="calibrated",
+                builder="sp_validation.sample",
+                properties=props,
+                overwrite=True,
+            )
+        backup = tmp / "previous"
+        target.rename(backup)
+        try:
+            staged.rename(target)
+        except BaseException:
+            backup.rename(target)
+            raise
+        shutil.rmtree(backup)
+
+
+def run(recipe, output=None, *, workers=1):
+    """Measure the response of each bin of the sample of the recipe file
+    ``recipe``, built under its ``output`` directory or under ``output``,
+    attach ``TOM_BIN_ID`` to ``catalogs/calibrated``, and write each bin's
+    record into ``catalogs/calibrated``'s header under ``bins``. Returns the
+    ``bins`` entry.
+
+    @sc [decision:catalogue.sample_wide_calibration] bins-on-the-sample-table
+    Each bin's sums are those of the sample's rows in the bin, and its
+    response, additive bias and jackknife are taken with the sample's weight
+    table held fixed, the weights the catalogue carries.
+    """
+    config = load_yaml(recipe)
+    release = Path(output or config["output"])
+    target = release / "catalogs/calibrated"
+    record = io.read_record(target)
+    if record is None or "weight_table" not in record:
+        raise ValueError(
+            f"{target} carries no calibration record with weight_table in its header"
+        )
+    selection = yaml.safe_load((pipeline.ROOT / config["selection"]).read_text())
+    tiles = sorted(snapshot.read(config["snapshot"])["objects"])
+    # The collection, so the shapes' rows come with their PhotoPipe extension.
+    source = config["catalogue"]
+    table = response.table_from_dict(record["weight_table"])
+    model = dict(np.load(release / NZ["model"]))
+    gold = np.load(release / NZ["arrays"])["gold"]
+    offset = yaml.safe_load((release / NZ["recipe"]).read_text())["z2_offset"]
+    width = len(gold) + 1
+    labels = (pipeline.tile_key(tiles)[:, None] * width + np.arange(width)).ravel()
+
+    with io.Catalogue(source) as catalogue:
+        pixels = list(catalogue.chunks)
+    ids, bins = [], []
+    start = (source, selection, tiles, table[:2], model, gold, offset)
+    with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
+
+        def parts():
+            for done, (sums, i, b) in enumerate(pool.map(measure, pixels), 1):
+                ids.append(i)
+                bins.append(b)
+                if done % 100 == 0:
+                    print(f"measured {done}/{len(pixels)} pixels", flush=True)
+                yield sums
+
+        per_bin = split(response.Sums.gather(parts(), labels), width)
+    ids, bins = np.concatenate(ids), np.concatenate(bins)
+    check_bins(ids, bins, release, width)
+    check_whole_sample(per_bin, table, record)
+
+    scheme = record["weights"]
+    records = {}
+    for b in range(1, width):
+        _, _, covariance = response.jackknife(per_bin[b], table)
+        records[str(b)] = response.record(
+            response.estimate(per_bin[b], table), scheme, covariance
+        )
+    entry = dict(column=COLUMN, records=records)
+    attach_bins(release, workers, record=record | dict(bins=entry))
+    return entry
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("recipe", help="sample recipe (config/calibration/sample/)")
+    parser.add_argument(
+        "--output", help="the sample's directory (default: the recipe's output)"
+    )
+    parser.add_argument("--workers", type=int, default=1)
+    args = parser.parse_args(argv)
+    entry = run(args.recipe, args.output, workers=args.workers)
+    for b, rec in entry["records"].items():
+        print(f"{COLUMN} {b}: R diagonal {np.diag(rec['R']).tolist()}")

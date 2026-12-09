@@ -269,9 +269,9 @@ def generate_matter_maps(config: GlassMockConfig, pars, shells, cls):
 
     This is the deterministic core of the mock at the map level: the Gaussian
     spectra solved from ``cls`` drive ``generate_convergence``, and each
-    shell's shear comes from ``shear_from_convergence``. For a fixed config +
-    seed the emitted maps are bit-for-bit reproducible within a GLASS/NumPy
-    version, which is what the self-consistency test asserts.
+    shell's shear comes from ``from_convergence(..., shear=True)``. For a fixed
+    config + seed the emitted maps are bit-for-bit reproducible within a
+    GLASS/NumPy version, which is what the self-consistency test asserts.
 
     The galaxy sampling that consumes these maps lives in the production script;
     keeping it out of this generator is what makes the map level testable.
@@ -280,7 +280,8 @@ def generate_matter_maps(config: GlassMockConfig, pars, shells, cls):
 
     gls = glass.solve_gaussian_spectra(glass.lognormal_fields(shells), cls)
     for delta_i, kappa_i in generate_convergence(config, pars, shells, gls):
-        gamma1_i, gamma2_i = glass.shear_from_convergence(kappa_i)
+        (gamma_i,) = glass.from_convergence(kappa_i, shear=True)
+        gamma1_i, gamma2_i = gamma_i.real, gamma_i.imag
         yield delta_i, kappa_i, gamma1_i, gamma2_i
 
 
@@ -358,9 +359,9 @@ def ia_convergence(delta, shell, config):
     c1 = 5e-14 * (u.Mpc**3.0) / u.solMass
     c1_cgs = (c1 * (1.0 / config.h) ** 2.0).cgs
     H0 = (100 * config.h * u.km / u.s / u.Mpc).to(u.s**-1)
-    G = (const.G * u.m**3 / (u.kg * u.s**2)).cgs
+    G = const.G.cgs
     rho_crit = 3 * H0**2 / (8 * np.pi * G)
-    rho_c1 = (c1_cgs * rho_crit).value
+    rho_c1 = (c1_cgs * rho_crit).to_value(u.dimensionless_unscaled)
     prefactor = -A_ia * rho_c1 * Om0
     return prefactor / growth_factor(z_eff, Om0) * delta
 

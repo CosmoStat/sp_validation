@@ -1,7 +1,7 @@
 # Catalogue-match tile selection
 
-Decision `dr6_catalogue.catalogue_match_tile_selection` keeps the external paired fraction diagnostic-only and applies no tile cut.
-Its rationale, alternatives with their measured costs, and `Values` pins live in the [ASTRA record](../scratch/cdaley/unions_astra/analyses/dr6_catalogue/astra.yaml); this page holds the audit coverage and tile-level evidence behind it.
+Decision `catalogue.catalogue_match_tile_selection` keeps the external paired fraction diagnostic-only and applies no tile cut.
+Its rationale, alternatives with their measured costs, and `Values` pins live in the [ASTRA record](../papers/tomographic/catalog/analyses/catalogue/astra.yaml); this page holds the audit coverage and tile-level evidence behind it.
 The optional audit records published match counts, warnings and catalogue row counts without removing objects.
 Missing metadata remains distinct from a measured empty external catalogue.
 
@@ -42,8 +42,7 @@ Nominal rejected tile area is 0.25 deg² per tile; this is not masked survey are
 
 ## Audit
 
-Set `catalogue_match_manifests` in the calibration parameters to an explicit list of published `tile_make_cat.json` paths belonging to the input catalogue.
-The extraction script writes `catalogue_match_audit.csv` with per-tile row counts, join counts and warnings.
+Call `sp_validation.catalogue_match.write_catalogue_match_audit(tile_ids, manifest_paths, audit_path)` with an explicit list of published `tile_make_cat.json` paths belonging to the input catalogue to write `catalogue_match_audit.csv` with per-tile row counts, join counts and warnings.
 Include zero-row manifests explicitly; a catalogue cannot supply those tile IDs.
 Conflicting metadata for the same tile raises an error, so the caller must resolve publication versions before auditing.
 Missing metadata is reported without rejecting its objects.

@@ -79,6 +79,22 @@ rule xi_onecov:
         "../scripts/xi_onecov_sacc.py"
 
 
+def _producer_cv_params():
+    """Return cv_init_params(config) when the config carries a cosmo_val block.
+
+    Omits rule-owned overrides (versions, catalog_config, output_dir,
+    cosmo_params) so each rule keeps its own version wildcard, paths, and
+    cosmology param.
+    """
+    if "cosmo_val" not in config:
+        return {}
+    return {
+        k: v
+        for k, v in cv_init_params(config).items()
+        if k not in ("versions", "catalog_config", "output_dir", "cosmo_params")
+    }
+
+
 rule rho_tau_stats:
     output:
         rho_stats=str(COSMO_VAL / "rho_tau_stats/rho_stats_{version}_tomo_bin_all_minsep={min_sep}_maxsep={max_sep}_nbins={nbins}_npatch={npatch}.fits"),
@@ -98,6 +114,7 @@ rule rho_tau_stats:
         cat_config=CAT_CONFIG,
         output_dir=str(COSMO_VAL),
         b_target=config.get("cosmo_val", {}).get("b_target", 0.01),
+        cv_params=_producer_cv_params(),
         blind=lambda w: blind_of(w.version),
     resources:
         mem_mb=64000,
@@ -119,6 +136,8 @@ rule rho_tau_stats_tomo:
         cov_estimate_method=config.get("cosmo_val", {}).get("cov_estimate_method", "th"),
         min_sep="{min_sep}", max_sep="{max_sep}", nbins="{nbins}", npatch="{npatch}",
         cat_config=CAT_CONFIG, output_dir=str(COSMO_VAL),
+        b_target=config.get("cosmo_val", {}).get("b_target", 0.01),
+        cv_params=_producer_cv_params(),
         blind=lambda w: blind_of(w.version),
         compute_tomography=True,
     resources:
@@ -140,13 +159,14 @@ rule pseudo_cl:
     params:
         version="{version}",
         cat_config=CAT_CONFIG,
-        nside=1024,
+        nside=config.get("cosmo_val", {}).get("nside", 1024),
         npatch=1,
         cosmo_params=PLANCK18,
         binning="{binning}",
         nbins=lambda w: int(w.nbins),
-        power=0.5,
+        power=config.get("cosmo_val", {}).get("power", 0.5),
         compute_tomography=lambda w: w.tomo_suffix == "_tomo",
+        cv_params=_producer_cv_params(),
         blind=lambda w: blind_of(w.version),
     resources:
         mem_mb=32000,
@@ -163,13 +183,14 @@ rule pseudo_cl_cov:
     params:
         version="{version}",
         cat_config=CAT_CONFIG,
-        nside=1024,
+        nside=config.get("cosmo_val", {}).get("nside", 1024),
         npatch=1,
         cosmo_params=PLANCK18,
         binning="{binning}",
         nbins=lambda w: int(w.nbins),
-        power=0.5,
+        power=config.get("cosmo_val", {}).get("power", 0.5),
         compute_tomography=lambda w: w.tomo_suffix == "_tomo",
+        cv_params=_producer_cv_params(),
     resources:
         mem_mb=16000,
         runtime=180,

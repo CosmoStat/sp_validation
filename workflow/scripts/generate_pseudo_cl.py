@@ -38,6 +38,7 @@ def generate_pseudo_cl(
     nbins: int = None,
     power: float = 0.5,
     compute_tomography: bool = False,
+    cv_params: dict | None = None,
 ):
     """Generate a pseudo-Cl data vector, born as a SACC part at ``out_path``.
 
@@ -75,9 +76,7 @@ def generate_pseudo_cl(
     os.makedirs(output_dir, exist_ok=True)
 
     if binning == "linear":
-        # For linear binning, nbins determines ell_step such that we cover 2-2048
-        ell_step = max(1, (2048 - 2) // nbins)
-        bin_str = f"nbins={nbins} (ell_step={ell_step})"
+        bin_str = f"nbins={nbins} (linear)"
     elif binning == "logspace":
         bin_str = f"nbins={nbins} (geomspace)"
     else:
@@ -94,33 +93,41 @@ def generate_pseudo_cl(
         print("Cosmology: Planck 2018 defaults")
     print(f"{'=' * 60}\n")
 
-    # Remap config cosmology param names to get_cosmo() expected names
+    # Remap config cosmology param aliases to get_cosmo() expected names
+    # while preserving mnu, matter_power_spectrum, extra_params, etc. and
+    # dropping keys get_cosmo() does not accept (e.g. A_s, Omega_v from PLANCK18).
     if cosmo_params:
+        import inspect
+
+        from cs_util.cosmo import get_cosmo
+
+        aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
+        accepted = set(inspect.signature(get_cosmo).parameters)
         cosmo_params = {
-            "Omega_m": cosmo_params.get("Omega_m"),
-            "Omega_b": cosmo_params.get("Omega_b"),
-            "h": cosmo_params.get("h"),
-            "sig8": cosmo_params.get("sigma_8"),
-            "ns": cosmo_params.get("n_s"),
+            aliases.get(k, k): v
+            for k, v in cosmo_params.items()
+            if aliases.get(k, k) in accepted
         }
 
-    # Build CV kwargs based on binning mode
-    cv_kwargs = dict(
+    # Build CV kwargs from config defaults (if given) with explicit rule overrides.
+    cv_kwargs = dict(cv_params or {})
+    cv_kwargs.setdefault("cell_method", "catalog")
+    cv_kwargs.setdefault("nrandom_cell", 100)
+    cv_kwargs.setdefault("theta_min", 1.0)
+    cv_kwargs.setdefault("theta_max", 250.0)
+    cv_kwargs.setdefault("nbins", 20)
+    cv_kwargs.update(
         versions=[version],
         catalog_config=cat_config,
         output_dir=output_dir,
         binning=binning,
         nside=nside,
-        cell_method="catalog",
-        nrandom_cell=100,
         cosmo_params=cosmo_params,
         npatch=npatch,
-        theta_min=1.0,
-        theta_max=250.0,
-        nbins=20,
     )
     if binning == "linear":
-        cv_kwargs["ell_step"] = ell_step
+        cv_kwargs["ell_step"] = None
+        cv_kwargs["n_ell_bins"] = nbins
     else:
         cv_kwargs["n_ell_bins"] = nbins
         cv_kwargs["power"] = power
@@ -149,6 +156,7 @@ def _from_snakemake(smk):
         nbins=int(p["nbins"]),
         power=float(p.get("power", 0.5)),
         compute_tomography=p.get("compute_tomography", False),
+        cv_params=p.get("cv_params"),
     )
 
 

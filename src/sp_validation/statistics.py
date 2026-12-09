@@ -302,12 +302,17 @@ class MinPTECalibration:
         Returns
         -------
         tuple
-            ``(p, interval)``: the fraction of mocks whose minimum PTE is at
-            most the data's, and its Wilson interval at ``level``.
+            ``(p, interval)``: the finite-sample empirical p-value
+            ``(count + 1) / (n_mocks + 1)`` where ``count`` is the number of
+            mocks whose minimum PTE is at most the data's, and its Wilson
+            interval at ``level``.
         """
         data_min = _min_pte(data_ptes, self.two_sided)
         count = int(np.count_nonzero(self.mock_min_pte <= data_min))
-        return count / self.n_mocks, wilson_interval(count, self.n_mocks, self.level)
+        return (
+            (count + 1) / (self.n_mocks + 1),
+            wilson_interval(count + 1, self.n_mocks + 1, self.level),
+        )
 
 
 def calibrate_min_pte(mock_ptes, alpha=0.05, two_sided=False, level=0.68):
