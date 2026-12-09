@@ -40,9 +40,7 @@ def _lookup_skills_z(skills_index, skills_glob, z_col="zobs"):
     """Look up true redshifts for ``skills_index`` from SKiLLS feather parts."""
     files = sorted(glob.glob(str(skills_glob)))
     if not files:
-        raise FileNotFoundError(
-            f"skills_catalogue matched no files: {skills_glob!r}"
-        )
+        raise FileNotFoundError(f"skills_catalogue matched no files: {skills_glob!r}")
     idx_parts, z_parts = [], []
     for path in files:
         tbl = feather.read_table(path, columns=["index", z_col])
