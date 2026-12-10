@@ -21,7 +21,6 @@ as it is saved; Cℓ_BB and Cℓ_EB take no shift.
 
 import argparse
 import inspect
-import json
 import os
 import shutil
 import tempfile
@@ -33,22 +32,6 @@ import yaml
 from .. import astra_options, blinding, bundle, fetch
 from .core import CosmologyValidation
 from .xi import entry_from_products
-
-FIDUCIAL_COSMOLOGY = blinding.REPO_CAT_CONFIG.parent / "results/cosmology/planck18.json"
-
-
-def _get_cosmo_params(cosmo_params):
-    """``cosmo_params`` under the names ``cs_util.cosmo.get_cosmo`` takes, with
-    the keys it does not accept (A_s, Omega_v of PLANCK18) dropped."""
-    from cs_util.cosmo import get_cosmo
-
-    aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
-    accepted = set(inspect.signature(get_cosmo).parameters)
-    return {
-        aliases.get(k, k): v
-        for k, v in cosmo_params.items()
-        if aliases.get(k, k) in accepted
-    }
 
 
 def measure(
@@ -70,7 +53,8 @@ def measure(
     ``binning`` is ``linear``, ``logspace`` or ``powspace`` (uniform in
     ℓ^``power``) with ``nbins`` band powers. ``cv_params`` are further
     CosmologyValidation settings (estimator, noise debiasing, seeds); the
-    explicit arguments win over them. ``cosmo_params`` default to Planck 2018.
+    explicit arguments win over them. ``cosmo_params`` default to the analysis
+    cosmology (config/analysis_cosmology.json).
     ``compute_tomography`` measures every bin pair into the one part.
     """
     output_dir = os.path.dirname(out_path)
@@ -87,7 +71,7 @@ def measure(
         output_dir=output_dir,
         binning=binning,
         nside=nside,
-        cosmo_params=_get_cosmo_params(cosmo_params) if cosmo_params else None,
+        cosmo_params=cosmo_params,
         npatch=npatch,
         n_ell_bins=nbins,
     )
@@ -132,9 +116,6 @@ def main(argv=None):
     )
     parser.add_argument("--tomo", action="store_true", help="every bin pair")
     parser.add_argument(
-        "--cosmology", default=str(FIDUCIAL_COSMOLOGY), help="fiducial cosmology JSON"
-    )
-    parser.add_argument(
         "--cat-config", default=str(blinding.REPO_CAT_CONFIG), help="catalogue config"
     )
     parser.add_argument("--out", required=True, help="the SACC part to write")
@@ -144,8 +125,6 @@ def main(argv=None):
     suite = suite_settings(args.config, args.options, selected)
     accepted = set(inspect.signature(CosmologyValidation).parameters)
     cv_params = {k: v for k, v in suite.items() if k in accepted}
-    with open(args.cosmology) as fh:
-        cosmo_params = json.load(fh)
     with open(args.cat_config) as fh:
         cat_config = yaml.safe_load(fh)
     with ExitStack() as stack:
@@ -163,7 +142,6 @@ def main(argv=None):
             str(config_path),
             nside=int(suite["nside"]),
             npatch=1,
-            cosmo_params=cosmo_params,
             binning=suite["binning"],
             nbins=int(suite["n_ell_bins"]),
             power=float(suite["power"]),

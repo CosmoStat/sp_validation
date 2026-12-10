@@ -10,13 +10,8 @@
 # -c, --config: Path to the configuration file to generate the simulation (Required)
 
 # --- Cosmological parameters (CAMB) ---
-#h: 0.6766
-#Om: 0.30966
-#Ob: 0.04897
-#ns: 0.9665
-#sigma8: 0.8102
-#mnu: 0.06
-#log_T_AGN: 7.8
+# Default: config/analysis_cosmology.json. Any GlassMockConfig field set here
+# (h, Om, Ob, ns, sigma8, mnu, log_T_AGN) overrides it for this mock.
 #As_init: 2.1e-9 #seed As before sigma8 rescaling
 #kmax: 20.0
 

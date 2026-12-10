@@ -174,14 +174,6 @@ def test_run_rho_tau_forwards_cv_params(monkeypatch, tmp_path):
     assert captured["_tomography"] is False
 
 
-def test_v2_config_uses_ccl_hmcode_logt_agn_key():
-    """v2.0.0.yaml uses CCL's HMCode_logT_AGN spelling (not HMCode_log_T_AGN)."""
-    cfg = yaml.safe_load((REPO_ROOT / "cosmo_val/config/v2.0.0.yaml").read_text())
-    camb = cfg["cosmo_val"]["cosmo_params"]["extra_params"]["camb"]
-    assert "HMCode_logT_AGN" in camb
-    assert "HMCode_log_T_AGN" not in camb
-
-
 def test_v2_pseudo_cl_settings_come_from_the_universe():
     """Universe v2_0_0's harmonic options give v2.0.0's pseudo-Cl settings,
     which the workflow config no longer carries itself."""

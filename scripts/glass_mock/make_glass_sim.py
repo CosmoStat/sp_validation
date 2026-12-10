@@ -115,7 +115,7 @@ class Sky:
                     "Check that you downloaded the test redshift distribution from the repository."
                 )
 
-            self.config = GlassMockConfig.from_planck18(
+            self.config = GlassMockConfig(
                 nside=32,
                 seed=args.seed,
                 n_arcmin2=0.0824,

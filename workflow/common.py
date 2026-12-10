@@ -6,7 +6,6 @@ stdlib-only project modules it needs by file path.
 """
 
 import importlib.util
-import json
 import os
 import re
 import sys
@@ -69,6 +68,10 @@ _survey_record = _load_checkout_module("survey_record")
 # A universe's decisions as settings, through each section's options.yaml.
 _astra_options = _load_checkout_module("astra_options")
 
+# The analysis cosmology (config/analysis_cosmology.json) every theory call
+# reads, and its spelling for OneCovariance (``theory.onecovariance``).
+theory = _load_checkout_module("theory")
+
 # Every job inherits this launch's environment (the slurm executor submits with
 # --export=ALL), and the Snakemake each job step starts keeps its source cache
 # under XDG_CACHE_HOME, which a login shell may point at node-local storage.
@@ -94,12 +97,6 @@ COSMO_INFERENCE = _plain(
 # (CATALOG_CONFIG, loaded in configure) and every job read catalogues from.
 CAT_CONFIG = str(REPO_ROOT / "cosmo_val" / "cat_config.yaml")
 
-# Fiducial cosmology: Planck 2018 (astropy Planck18, Table 2 + BAO)
-# Source of truth: cs_util.cosmo.PLANCK18
-# Regenerate with: snakemake results/cosmology/planck18.json
-# Resolved relative to the run directory at configure() time.
-COSMOLOGY_PARAMS = "results/cosmology/planck18.json"
-
 # Wildcard constraints shared by every Snakefile that composes these rules.
 # Patterns must match all expected values; overly restrictive patterns cause
 # silent failures. Apply with: wildcard_constraints: **WILDCARD_CONSTRAINTS
@@ -124,7 +121,8 @@ WILDCARD_CONSTRAINTS = {
 FIDUCIAL = None
 DEFAULT_MASK_SUFFIX = ""
 CATALOG_CONFIG = None
-PLANCK18 = None
+# The analysis cosmology; configure() swaps in a run's `analysis_cosmology` file.
+COSMOLOGY = theory.load_analysis_cosmology()
 
 
 def inject_checkout_pythonpath(workflow_config):
@@ -206,7 +204,7 @@ def warn_if_image_stale():
 
 def configure(workflow_config):
     """Install config-derived values after Snakemake has loaded configfiles."""
-    global CATALOG_CONFIG, DEFAULT_MASK_SUFFIX, FIDUCIAL, PLANCK18
+    global CATALOG_CONFIG, COSMOLOGY, DEFAULT_MASK_SUFFIX, FIDUCIAL
 
     apply_astra(workflow_config)
     inject_checkout_pythonpath(workflow_config)
@@ -220,11 +218,11 @@ def configure(workflow_config):
     DEFAULT_MASK_SUFFIX = (
         "_masked" if workflow_config["covariance"].get("default_masked", False) else ""
     )
-    cosmo_path = Path(COSMOLOGY_PARAMS)
-    if not cosmo_path.is_file():
-        cosmo_path = REPO_ROOT / "cosmo_val" / "results" / "cosmology" / "planck18.json"
-    with open(cosmo_path) as f:
-        PLANCK18 = json.load(f)
+    # config/analysis_cosmology.json, or the file a run names as
+    # `analysis_cosmology` (a blinded best fit, say).
+    COSMOLOGY = theory.load_analysis_cosmology(
+        workflow_config.get("analysis_cosmology")
+    )
     # A run catalogue that declares no blind stops the launch before any job.
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
     for version in [*workflow_config.get("versions", []), *filter(None, fiducial)]:
@@ -562,7 +560,6 @@ CV_INIT_KEYS = (
     "nrandom_cell",
     "cell_seed",
     "path_onecovariance",
-    "cosmo_params",
 )
 
 
@@ -580,4 +577,5 @@ def cv_init_params(config):
         output_dir=str(COSMO_VAL),
         **{key: cv[key] for key in CV_INIT_KEYS},
         cell_method=cv.get("cell_method", "catalog"),
+        cosmo_params=COSMOLOGY.to_params(),
     )
