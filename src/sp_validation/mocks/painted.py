@@ -53,6 +53,7 @@ __all__ = [
     "projected_theory",
     "solve_shell_spectra",
     "check_gaussian_solve",
+    "positive_correlations",
     "prepare_lensing_spectra",
     "shear_alm",
     "read_sky",
@@ -216,6 +217,39 @@ def check_gaussian_solve(requested, achieved):
     return worst
 
 
+# Smallest eigenvalue allowed in the shells' Gaussian correlation matrix.
+CORRELATION_FLOOR = 0.01
+
+
+def positive_correlations(gaussian):
+    """Shell spectra whose correlation matrix is positive definite at every ell.
+
+    Thin nearby shells are strongly lognormal on small scales, and there their
+    Gaussianised neighbour correlations can exceed what any set of fields
+    allows. At each multipole where the smallest eigenvalue of the correlation
+    matrix is below ``CORRELATION_FLOOR``, every cross-spectrum is shrunk by
+    the one factor that raises it to the floor; auto-spectra never change.
+    Returns the spectra and that factor per multipole.
+    """
+    import glass
+
+    pairs = list(glass.enumerate_spectra(gaussian))
+    nshells = 1 + max(i for i, _, _ in pairs)
+    nell = max(len(cl) for _, _, cl in pairs)
+    matrix = np.zeros((nell, nshells, nshells))
+    for i, j, cl in pairs:
+        matrix[: len(cl), i, j] = matrix[: len(cl), j, i] = cl
+    scale = np.sqrt(np.einsum("lii->li", matrix))
+    scale[scale == 0] = 1
+    matrix /= scale[:, :, None] * scale[:, None, :]
+    smallest = np.ones(nell)
+    used = np.isclose(np.einsum("lii->l", matrix), nshells)
+    smallest[used] = np.linalg.eigvalsh(matrix[used])[:, 0]
+    factor = np.minimum(1, (1 - CORRELATION_FLOOR) / (1 - np.minimum(smallest, 0.999)))
+    shrunk = [cl if i == j else cl * factor[: len(cl)] for i, j, cl in pairs]
+    return shrunk, factor
+
+
 def prepare_lensing_spectra(config, cache_dir, workers=1):
     """Cache seed-independent matter/Gaussian spectra and source theory.
 
@@ -228,7 +262,8 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
     The spectra are unwindowed: the shells are sampled at pixel centres,
     never averaged over pixels, so the map's alm carries no pixel window.
     Every call checks the cached solve (``check_gaussian_solve``) and returns
-    its worst residual as ``spectra["solver_residual"]``.
+    its worst residual as ``spectra["solver_residual"]``;
+    ``cross_shrinkage`` is ``positive_correlations``'s factor per multipole.
     """
     import fcntl
     import hashlib
@@ -255,7 +290,7 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
             "limber",
         )
     }
-    physics.update(lmax=config.lmax, ncorr=3, glass=glass.__version__, schema=4)
+    physics.update(lmax=config.lmax, ncorr=3, glass=glass.__version__, schema=5)
     digest = hashlib.sha256(
         json.dumps(physics, sort_keys=True).encode() + nz_path.read_bytes()
     ).hexdigest()[:20]
@@ -294,9 +329,11 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
             gls, achieved, solver_info = solve_shell_spectra(
                 glass.lognormal_fields(shells), requested, workers=workers
             )
+            gls, shrinkage = positive_correlations(gls)
             arrays = {f"matter_{i}": c for i, c in enumerate(cls)}
             arrays.update({f"achieved_{i}": c for i, c in enumerate(achieved)})
             arrays["solver_info"] = solver_info
+            arrays["cross_shrinkage"] = shrinkage
             arrays.update({f"gaussian_{i}": c for i, c in enumerate(gls)})
             arrays.update(theory)
             arrays.update(weights=weights, transfer=transfer, nspectra=len(cls))

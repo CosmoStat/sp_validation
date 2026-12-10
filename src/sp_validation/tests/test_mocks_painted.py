@@ -569,3 +569,22 @@ def test_solver_check_passes_a_converged_solve_and_refuses_a_miss():
     missed[2][10] += 1e-3 * np.sqrt(achieved[0][10] * achieved[1][10])
     with pytest.raises(ValueError, match="misses"):
         check_gaussian_solve(requested, missed)
+
+
+def test_positive_correlations_shrinks_only_the_impossible_multipoles():
+    import glass
+
+    from sp_validation.mocks.painted import CORRELATION_FLOOR, positive_correlations
+
+    auto = np.array([0.0, 1.0, 2.0, 3.0])
+    neighbour = auto * np.array([0, 0.3, 0.3, 0.9])
+    # Three shells, neighbours correlated at 0.9 but next-neighbours not at all:
+    # impossible at the last multipole, where the smallest eigenvalue is < 0.
+    spectra = [auto, auto, neighbour, auto, neighbour, 0 * auto]
+    shrunk, factor = positive_correlations(spectra)
+    np.testing.assert_allclose(factor[:3], 1)
+    for (i, j, new), old in zip(glass.enumerate_spectra(shrunk), spectra, strict=True):
+        np.testing.assert_allclose(new, old if i == j else old * factor)
+    c = shrunk[2][3] / 3
+    smallest = np.linalg.eigvalsh([[1, c, 0], [c, 1, c], [0, c, 1]])[0]
+    np.testing.assert_allclose(smallest, CORRELATION_FLOOR)
