@@ -181,7 +181,7 @@ def produce(config_path, version, blind, output):
     # avoids OneCovariance/external survey masks and keeps this a small gate.
     covariance = output / "cov.txt"
     np.savetxt(covariance, np.eye(2 * INTEGRATION["nbins"]) * 1e-10)
-    pure = script(
+    script(
         "cv_pure_eb.py",
         params=dict(
             version=version,
@@ -205,7 +205,7 @@ def produce(config_path, version, blind, output):
             ),
         },
     )
-    cosebis = script(
+    script(
         "cv_cosebis.py",
         params=dict(
             version=version,
@@ -273,7 +273,9 @@ def produce(config_path, version, blind, output):
         ),
     )
     paths["tomo_rho_tau"] = next(output.rglob("rho_tau_*_tomo.sacc"))
-    return paths, pure["results"], cosebis["results"]
+    pure = b_modes.load_pure_eb_results(output / "pure.npz", blind=blind)
+    cosebis, _ = b_modes.load_cosebis_results(output / "cosebis.npz", blind=blind)
+    return paths, pure, cosebis
 
 
 def shift_for(part, blind):

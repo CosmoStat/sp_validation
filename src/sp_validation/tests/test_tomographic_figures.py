@@ -25,7 +25,14 @@ def data_vector():
     for pair in ((0, 0), (0, 1), (1, 1)):
         draw = lambda n: 1e-6 * rng.normal(size=n)  # noqa: E731
         sacc_io.add_xi(s, pair, theta, draw(20), draw(20), grid="reporting")
-        sacc_io.add_pseudo_cl(s, pair, ell, draw(8), draw(8), draw(8))
+        sacc_io.add_pseudo_cl(
+            s,
+            pair,
+            ell,
+            *(draw(8) for _ in range(3)),
+            window_ells=np.arange(2000),
+            window_weights=np.full((2000, 8), 1 / 2000),
+        )
         sacc_io.add_cosebis(s, pair, draw(5), (12, 83), Bn=draw(5))
         modes = {key: draw(20) for key in sacc_io.PURE_KEYS}
         sacc_io.add_pure_eb(s, pair, theta, **modes)
