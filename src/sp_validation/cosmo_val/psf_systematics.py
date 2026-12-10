@@ -23,6 +23,7 @@ from .. import blinding, sacc_io
 from ..io import open_entry
 from ..masks import catalogue_selection
 from ..rho_tau import (
+    _resolve_tau_cov_footprint,
     get_rho_tau_w_cov,
     get_samples,
 )
@@ -105,6 +106,18 @@ class PSFSystematicsMixin:
                 ver, open_entry(self.cc[ver]["shear"]), tomography
             )
 
+            th_nz = (
+                self.sacc_nz(ver, tomography=tomography)
+                if self.cov_estimate_method == "th"
+                else None
+            )
+            footprint_mask, area = (
+                _resolve_tau_cov_footprint(self.cc[ver], tomography=tomography)
+                if self.cov_estimate_method == "th"
+                else (None, None)
+            )
+            cosmo = getattr(self, "cosmo", None)
+
             tau_tables = []
             tau_covariances = []
             for index, tomo_bin_id in enumerate(sorted(tomo_bin_ids)):
@@ -114,6 +127,17 @@ class PSFSystematicsMixin:
 
                 # Get the selection for galaxies
                 mask_gal = self._get_galaxy_mask(ver, tomo_bin_id)
+
+                th_kwargs = (
+                    {
+                        "nz": th_nz[index],
+                        "cosmo": cosmo,
+                        "footprint_mask": footprint_mask,
+                        "area": area,
+                    }
+                    if self.cov_estimate_method == "th"
+                    else {}
+                )
 
                 # Compute rho and tau statistics
                 rho_stat_handler, tau_stat_handler = get_rho_tau_w_cov(
@@ -129,6 +153,7 @@ class PSFSystematicsMixin:
                     cov_rho=self.compute_cov_rho,
                     npatch=self.npatch,
                     shear=shear,
+                    **th_kwargs,
                 )
                 tau_tables.append((index, tau_stat_handler.tau_stats))
                 tau_covariances.append((index, base_tau))
