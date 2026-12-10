@@ -118,7 +118,8 @@ WILDCARD_CONSTRAINTS = {
 FIDUCIAL = None
 DEFAULT_MASK_SUFFIX = ""
 CATALOG_CONFIG = None
-COSMOLOGY = None
+# The analysis cosmology; configure() swaps in a run's `analysis_cosmology` file.
+COSMOLOGY = theory.load_analysis_cosmology()
 
 
 def inject_checkout_pythonpath(workflow_config):
@@ -215,7 +216,9 @@ def configure(workflow_config):
     )
     # config/analysis_cosmology.json, or the file a run names as
     # `analysis_cosmology` (a blinded best fit, say).
-    COSMOLOGY = theory.load_analysis_cosmology(workflow_config.get("analysis_cosmology"))
+    COSMOLOGY = theory.load_analysis_cosmology(
+        workflow_config.get("analysis_cosmology")
+    )
     # A run catalogue that declares no blind stops the launch before any job.
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
     for version in [*workflow_config.get("versions", []), *filter(None, fiducial)]:
