@@ -8,14 +8,21 @@ import numpy as np
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 
 from .data import DataVector
-from .theory import DERIVED, CloeTheory
+from .theory import DERIVED, CloeTheory, _is_conditional_parameter
 
 
 def reads(data_vector: DataVector, name: str) -> bool:
-    """Whether the theory of ``data_vector`` consumes parameter ``name``."""
+    """Whether the theory of ``data_vector`` consumes parameter ``name``.
+
+    Returns ``False`` only for known tracer/engine/IA/PSF parameters that do not
+    apply to ``data_vector``; unknown or misspelled names return ``True`` so
+    :class:`ParameterSpace` raises instead of silently dropping them.
+    """
     _, allowed_loga = CloeTheory.parameter_spec(data_vector, s8_basis=False)
     _, allowed_s8 = CloeTheory.parameter_spec(data_vector, s8_basis=True)
-    return name in (allowed_loga | allowed_s8)
+    if name in (allowed_loga | allowed_s8):
+        return True
+    return not _is_conditional_parameter(name)
 
 
 class ParameterSpace:

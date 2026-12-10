@@ -153,10 +153,9 @@ glass = [
 # The CLOE JAX likelihood (sp_validation.cloe): cloelib's traced theory (Cail's
 # fork, cmbx branch), the CosmoPower-JAX networks (fetched by checksum,
 # sp_validation.cloe.networks), and cloerun (CLOE's chain runner, Cail's fork with
-# external probes) driving nautilus. The forks are pinned at the commits of the
-# Euclid x SPT likelihood that cloe/theory vendors; cloelib runs on the camb >= 2
-# above (its camb extra pins 1.6.5, so it is not requested). interpax 0.3.16 is
-# the first to allow numpy 2.5.
+# external probes) driving nautilus. cloelib runs on the camb >= 2 above (its camb
+# extra pins 1.6.5, so it is not requested). interpax 0.3.16 is the first to allow
+# numpy 2.5.
 cloe = [
     "jax==0.12.1",
     "jaxlib==0.12.1",

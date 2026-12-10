@@ -56,7 +56,9 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         sc["statistic"] = probe["statistic"]
     if probe.get("psf") and "include_psf" not in sc:
         sc["include_psf"] = True
-    kept = cut(s, reference=reference, **sc)
+    if reference is not None and sc.get("statistic", "cl") == "cl":
+        sc.setdefault("reference", reference)
+    kept = cut(s, **sc)
     vector = DataVector.from_sacc(
         kept,
         engine=probe["engine"],

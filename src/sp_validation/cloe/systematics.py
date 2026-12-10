@@ -7,9 +7,10 @@ This module holds two families of systematic components:
   differentiation, followed by Akima regridding onto the Limber redshift grid.
 - :class:`AdditiveSystematic` and :class:`PsfLeakage`: composable data-vector
   systematics applied after the linear ``C_ell`` projection and multiplicative
-  shear bias. Adding a new additive systematic (e.g. a 3-parameter PSF model or
-  additive shear bias) means implementing one :class:`AdditiveSystematic`
-  without touching :mod:`.data`, :mod:`.theory`, or :mod:`.likelihood`.
+  shear bias. Any :class:`AdditiveSystematic` passed to
+  ``DataVector(..., systematics=(...))`` composes into :mod:`.theory` and
+  :mod:`.likelihood` without editing either module; ``DataVector.from_sacc``
+  wires :class:`PsfLeakage` via ``psf=True``.
 
 JAX is imported lazily inside the evaluation methods so SACC loading and
 template extraction stay JAX-free at import time.

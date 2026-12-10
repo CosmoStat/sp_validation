@@ -1,10 +1,11 @@
 """Data vectors, SACC loading, scale cuts, and the two-point statistic registry.
 
 Each supported statistic (``"cl"``, ``"xi"``, ``"cosebis"``) is registered in
-:data:`STATISTICS` with two self-contained hooks: ``select_rows`` (scale cuts)
-and ``build_blocks`` (linear operators from :mod:`.operators`). Adding a new
-two-point statistic means registering one :class:`StatisticSpec` here, without
-editing :mod:`.theory`, :mod:`.likelihood`, or :mod:`.probe`.
+:data:`STATISTICS` with three self-contained hooks: ``select_rows`` (scale
+cuts), ``build_blocks`` (linear operators for :meth:`DataVector.from_sacc`),
+and ``predict_sacc`` (projection from ``C_ell`` for :func:`~.theory.predict`).
+Adding a new two-point statistic means registering one :class:`StatisticSpec`
+here, without editing :mod:`.theory`, :mod:`.likelihood`, or :mod:`.probe`.
 
 Pure NumPy/SciPy at import time (no JAX).
 """
@@ -63,15 +64,37 @@ class Block:
     keep: np.ndarray | None = None
 
 
+def camb_background(cosmology: dict[str, float]):
+    """cloelib's CAMB background of a flat LCDM cosmology with one massive neutrino."""
+    from cloelib.cosmology.camb_cosmology import CAMBBackground
+
+    m_nu = float(cosmology["m_nu"])
+    return CAMBBackground(
+        H0=100 * cosmology["h"],
+        Omega_b0=cosmology["Omega_b"],
+        Omega_cdm0=cosmology["Omega_c"],
+        Omega_k0=0.0,
+        As=cosmology["A_s"],
+        ns=cosmology["n_s"],
+        mnu=m_nu,
+        w0=-1.0,
+        wa=0.0,
+        gamma_MG=0.545,
+        N_mnu=int(m_nu > 0),
+    )
+
+
 @dataclass(frozen=True)
 class StatisticSpec:
-    """Self-contained definition of one two-point statistic for :func:`cut` and
-    :meth:`DataVector.from_sacc`."""
+    """Self-contained definition of one two-point statistic for :func:`cut`,
+    :meth:`DataVector.from_sacc`, and :func:`~.theory.predict`."""
 
     name: str
     data_types: frozenset[str]
     select_rows: Callable
     build_blocks: Callable
+    prepare_predict: Callable
+    apply_predict: Callable
 
 
 # --------------------------------------------------------------------------- #
@@ -88,12 +111,9 @@ def _select_cl(
     lens_k_max=None,
     lens_source_pairs=None,
     reference=None,
-    **_,
 ):
     chi = {}
     if lens_k_max:
-        from .theory import camb_background
-
         background = camb_background(reference)
         for name, t in s.tracers.items():
             if name.startswith("lens_"):
@@ -144,6 +164,30 @@ def _build_cl_blocks(s, *, grid="reporting", **_):
     return blocks, index, {}
 
 
+def _prepare_cl_predict(s, rows, **_):
+    groups = {}
+    for i in rows:
+        dp = s.data[i]
+        pair = tuple(map(tracer_label, dp.tracers))
+        key = (dp.data_type, pair, id(dp.tags.get("window")))
+        groups.setdefault(key, []).append(i)
+    windows = {}
+    lmax = 0
+    for key, idx in groups.items():
+        w = s.get_bandpower_windows(idx)
+        windows[key] = w
+        lmax = max(lmax, int(w.values.max()))
+    return lmax, (groups, windows)
+
+
+def _apply_cl_predict(s, state, cl, pair_index, out, **_):
+    groups, windows = state
+    for key, idx in groups.items():
+        _, pair, _ = key
+        w = windows[key]
+        out[idx] = w.weight.T @ cl[pair_index[pair], w.values.astype(int)]
+
+
 def _select_xi(
     s,
     *,
@@ -153,7 +197,6 @@ def _select_xi(
     xi_plus=None,
     xi_minus=None,
     include_psf=False,
-    **_,
 ):
     bounds = {
         sacc_io.XI_PLUS: xi_plus if xi_plus is not None else theta,
@@ -209,7 +252,34 @@ def _build_xi_blocks(
     return blocks, index, {"xi_meta": xi_meta}
 
 
-def _select_cosebis(s, *, dropped, scale_cut=None, modes=None, **_):
+def _prepare_xi_predict(s, rows, *, xi_lmax=operators.DEFAULT_REALSPACE_LMAX, **_):
+    groups = {}
+    for i in rows:
+        dp = s.data[i]
+        pair = tuple(map(tracer_label, dp.tracers))
+        key = (dp.data_type, pair, dp.tags.get("grid"))
+        groups.setdefault(key, []).append(i)
+    return (int(xi_lmax) if groups else 0), groups
+
+
+def _apply_xi_predict(
+    s,
+    groups,
+    cl,
+    pair_index,
+    out,
+    *,
+    xi_operator="hankel",
+    xi_lmax=operators.DEFAULT_REALSPACE_LMAX,
+    **_,
+):
+    for (dt, pair, _), idx in groups.items():
+        pts = [s.data[i] for i in idx]
+        op = operators.xi_points(XI_STAT[dt], pts, int(xi_lmax), xi_operator)
+        out[idx] = op @ cl[pair_index[pair], : op.shape[1]]
+
+
+def _select_cosebis(s, *, dropped, scale_cut=None, modes=None):
     target_cut = (
         (float(scale_cut[0]), float(scale_cut[1])) if scale_cut is not None else None
     )
@@ -283,14 +353,68 @@ def _build_cosebis_blocks(
     return blocks, index, {}
 
 
+def _prepare_cosebis_predict(
+    s, rows, *, cosebis_lmax=operators.DEFAULT_REALSPACE_LMAX, **_
+):
+    groups = {}
+    for i in rows:
+        dp = s.data[i]
+        pair = tuple(map(tracer_label, dp.tracers))
+        key = (pair, float(dp.tags["theta_min"]), float(dp.tags["theta_max"]))
+        groups.setdefault(key, []).append(i)
+    return (int(cosebis_lmax) if groups else 0), groups
+
+
+def _apply_cosebis_predict(
+    s,
+    groups,
+    cl,
+    pair_index,
+    out,
+    *,
+    cosebis_n_fine=operators.DEFAULT_COSEBIS_NFINE,
+    cosebis_lmax=operators.DEFAULT_REALSPACE_LMAX,
+    xi_operator="hankel",
+    **_,
+):
+    for (pair, tmin, tmax), idx in groups.items():
+        modes = [int(s.data[i].tags["n"]) for i in idx]
+        full_op = operators.cosebis(
+            tmin,
+            tmax,
+            max(modes),
+            int(cosebis_lmax),
+            n_fine=cosebis_n_fine,
+            xi_operator=xi_operator,
+        )
+        op = full_op[[m - 1 for m in modes]]
+        out[idx] = op @ cl[pair_index[pair], : op.shape[1]]
+
+
 STATISTICS: dict[str, StatisticSpec] = {
-    "cl": StatisticSpec("cl", frozenset(FAMILY), _select_cl, _build_cl_blocks),
-    "xi": StatisticSpec("xi", frozenset(XI_STAT), _select_xi, _build_xi_blocks),
+    "cl": StatisticSpec(
+        "cl",
+        frozenset(FAMILY),
+        _select_cl,
+        _build_cl_blocks,
+        _prepare_cl_predict,
+        _apply_cl_predict,
+    ),
+    "xi": StatisticSpec(
+        "xi",
+        frozenset(XI_STAT),
+        _select_xi,
+        _build_xi_blocks,
+        _prepare_xi_predict,
+        _apply_xi_predict,
+    ),
     "cosebis": StatisticSpec(
         "cosebis",
         frozenset({sacc_io.COSEBI_EE}),
         _select_cosebis,
         _build_cosebis_blocks,
+        _prepare_cosebis_predict,
+        _apply_cosebis_predict,
     ),
 }
 

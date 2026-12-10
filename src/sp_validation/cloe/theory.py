@@ -27,10 +27,9 @@ from cloelib.cosmology.cosmopower_jax_traced import sigma8 as _cloelib_sigma8
 from cloelib.observables.photo import PositionsTracer, ShearTracer
 from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
 
-from .. import sacc_io
 from .. import theory as fiducial_theory
 from . import operators
-from .data import FAMILY, XI_STAT, ZERO_COSMO_TYPES, Block, DataVector, tracer_label
+from .data import STATISTICS, ZERO_COSMO_TYPES, Block, DataVector, tracer_label
 from .systematics import NzShiftModel
 
 jax.config.update("jax_enable_x64", True)
@@ -91,26 +90,6 @@ def default_correction_reference() -> dict[str, float]:
 #: Core cosmological parameters (with either ``logA`` or ``S8`` first).
 COSMOLOGY_BASE = ("omch2", "ombh2", "h", "n_s")
 DERIVED = ("sigma8", "S8", "Omega_m")
-
-
-def camb_background(cosmology: dict[str, float]):
-    """cloelib's CAMB background of a flat LCDM cosmology with one massive neutrino."""
-    from cloelib.cosmology.camb_cosmology import CAMBBackground
-
-    m_nu = float(cosmology["m_nu"])
-    return CAMBBackground(
-        H0=100 * cosmology["h"],
-        Omega_b0=cosmology["Omega_b"],
-        Omega_cdm0=cosmology["Omega_c"],
-        Omega_k0=0.0,
-        As=cosmology["A_s"],
-        ns=cosmology["n_s"],
-        mnu=m_nu,
-        w0=-1.0,
-        wa=0.0,
-        gamma_MG=0.545,
-        N_mnu=int(m_nu > 0),
-    )
 
 
 def nu_density_today(m_nu: float) -> float:
@@ -259,6 +238,7 @@ _COSMOLOGY_INPUT_KEYS = frozenset(
         "logT_AGN",
         "w0",
         "wa",
+        "z_pivot_IA",
     }
 )
 
@@ -549,15 +529,41 @@ class CloeTheory:
 # --------------------------------------------------------------------------- #
 # Pure-theory entry points: predict_cl and predict (full SACC)
 # --------------------------------------------------------------------------- #
+def _is_conditional_parameter(name: str) -> bool:
+    """Whether ``name`` is a valid tracer/engine/IA/PSF parameter that may be absent
+    for a given DataVector (as opposed to an unknown or misspelled key)."""
+    import re
+
+    if name in ("HMCode_logT_AGN", "A_IA", "eta_IA", "psf_alpha", "psf_beta"):
+        return True
+    return bool(
+        re.fullmatch(
+            r"(bias|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta)_(\d+)",
+            name,
+        )
+    )
+
+
 def _fixed_params_for(params: dict, data_vector: DataVector) -> dict[str, float]:
-    """Normalize ``params`` and retain only keys consumed by ``data_vector``."""
+    """Normalize ``params``, validate required and unknown keys, and retain keys
+    consumed by ``data_vector``."""
     _, nonlinear_model = ENGINES[data_vector.engine]
     out = normalize_cosmology(params, feedback=(nonlinear_model == "mead2020_feedback"))
     s8_basis = "S8" in out
-    _, allowed = CloeTheory.parameter_spec(data_vector, s8_basis=s8_basis)
+    required, allowed = CloeTheory.parameter_spec(data_vector, s8_basis=s8_basis)
+    unknown = []
     for k, val in params.items():
-        if k not in _COSMOLOGY_INPUT_KEYS and k in allowed:
+        if k in _COSMOLOGY_INPUT_KEYS:
+            continue
+        if k in allowed:
             out[k] = float(val)
+        elif not _is_conditional_parameter(k):
+            unknown.append(k)
+    if unknown:
+        raise ValueError(f"CloeTheory does not evaluate {sorted(unknown)}")
+    missing = sorted(n for n in required if n not in out)
+    if missing:
+        raise ValueError(f"{missing} neither sampled nor fixed")
     return out
 
 
@@ -568,17 +574,22 @@ def predict_cl(
     lmax: int,
     *,
     engine: str = "cosmopower_mead2020_feedback",
-    ia_z_pivot: float = 0.62,
+    ia_z_pivot: float | None = None,
     magnification: bool = False,
     enforce_box: bool = True,
     correction_reference: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
     """Compute ``(n_pair, lmax + 1)`` angular power spectra and derived parameters."""
+    pivot = (
+        float(params.get("z_pivot_IA", 0.62))
+        if ia_z_pivot is None
+        else float(ia_z_pivot)
+    )
     vec = DataVector(
         [Block("cl", pairs, np.ones((1, int(lmax) + 1)))],
         nz,
         engine=engine,
-        ia_z_pivot=ia_z_pivot,
+        ia_z_pivot=pivot,
         magnification=magnification,
     )
     fixed = _fixed_params_for(params, vec)
@@ -607,7 +618,7 @@ def predict(
     s,
     *,
     engine: str = "cosmopower_mead2020_feedback",
-    ia_z_pivot: float = 0.62,
+    ia_z_pivot: float | None = None,
     magnification: bool = False,
     xi_operator: str = "hankel",
     xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
@@ -618,43 +629,41 @@ def predict(
 ) -> np.ndarray:
     """Pure CLOE-JAX theory prediction for every row of SACC ``s``.
 
-    Returns a 1-D array shaped like ``s.mean`` in ``s.data`` order: harmonic
-    E-mode spectra, real-space ``xi_pm`` on every grid, and COSEBIs ``E_n`` for
-    every scale cut; exact zeros for B-modes and PSF ``rho``/``tau``.
+    Dispatches each registered statistic in :data:`~.data.STATISTICS` via its
+    ``prepare_predict`` and ``apply_predict`` hooks; B-modes and PSF ``rho``/``tau``
+    stay exact zero.
     """
     out = np.zeros(len(s.mean), dtype=float)
-    cl_groups, xi_groups, cos_groups = {}, {}, {}
-    unique_pairs = {}
-    lmax = 0
+    dtype_to_spec = {dt: spec for spec in STATISTICS.values() for dt in spec.data_types}
+    rows_by_stat: dict[str, list[int]] = {}
+    unique_pairs: dict[tuple[str, str], int] = {}
 
     for i, dp in enumerate(s.data):
         dt = dp.data_type
         if dt in ZERO_COSMO_TYPES:
             continue
-        pair = tuple(map(tracer_label, dp.tracers))
-        if dt in FAMILY:
-            key = (dt, pair, id(dp.tags.get("window")))
-            cl_groups.setdefault(key, []).append(i)
-        elif dt in XI_STAT:
-            key = (dt, pair, dp.tags.get("grid"))
-            xi_groups.setdefault(key, []).append(i)
-            lmax = max(lmax, int(xi_lmax))
-        elif dt == sacc_io.COSEBI_EE:
-            key = (pair, float(dp.tags["theta_min"]), float(dp.tags["theta_max"]))
-            cos_groups.setdefault(key, []).append(i)
-            lmax = max(lmax, int(cosebis_lmax))
-        else:
+        spec = dtype_to_spec.get(dt)
+        if spec is None:
             raise ValueError(f"cloe.predict has no theory for data type {dt!r}")
+        rows_by_stat.setdefault(spec.name, []).append(i)
+        pair = tuple(map(tracer_label, dp.tracers))
         unique_pairs.setdefault(pair, len(unique_pairs))
 
     if not unique_pairs:
         return out
 
-    cl_windows = {}
-    for key, rows in cl_groups.items():
-        w = s.get_bandpower_windows(rows)
-        cl_windows[key] = w
-        lmax = max(lmax, int(w.values.max()))
+    op_kw = dict(
+        xi_operator=xi_operator,
+        xi_lmax=xi_lmax,
+        cosebis_n_fine=cosebis_n_fine,
+        cosebis_lmax=cosebis_lmax,
+    )
+    lmax = 0
+    prepared = {}
+    for name, rows in rows_by_stat.items():
+        stat_lmax, state = STATISTICS[name].prepare_predict(s, rows, **op_kw)
+        lmax = max(lmax, stat_lmax)
+        prepared[name] = state
 
     nz = {
         tracer_label(n): (t.z, t.nz)
@@ -673,27 +682,7 @@ def predict(
         correction_reference=correction_reference,
     )
 
-    for key, rows in cl_groups.items():
-        _, pair, _ = key
-        w = cl_windows[key]
-        out[rows] = w.weight.T @ cl[unique_pairs[pair], w.values.astype(int)]
-
-    for (dt, pair, _), rows in xi_groups.items():
-        pts = [s.data[i] for i in rows]
-        op = operators.xi_points(XI_STAT[dt], pts, int(xi_lmax), xi_operator)
-        out[rows] = op @ cl[unique_pairs[pair], : op.shape[1]]
-
-    for (pair, tmin, tmax), rows in cos_groups.items():
-        modes = [int(s.data[i].tags["n"]) for i in rows]
-        full_op = operators.cosebis(
-            tmin,
-            tmax,
-            max(modes),
-            int(cosebis_lmax),
-            n_fine=cosebis_n_fine,
-            xi_operator=xi_operator,
-        )
-        op = full_op[[m - 1 for m in modes]]
-        out[rows] = op @ cl[unique_pairs[pair], : op.shape[1]]
+    for name, state in prepared.items():
+        STATISTICS[name].apply_predict(s, state, cl, unique_pairs, out, **op_kw)
 
     return out

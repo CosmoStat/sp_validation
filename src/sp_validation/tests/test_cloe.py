@@ -569,3 +569,61 @@ def test_custom_additive_systematic_extensibility():
     th0 = jnp.array([0.8, 0.12, 0.68, 0.0])
     th1 = jnp.array([0.8, 0.12, 0.68, 1e-4])
     npt.assert_allclose(np.asarray(mod.model(th1) - mod.model(th0)), 1e-4, rtol=1e-12)
+
+
+def test_cut_rejects_misspelled_and_mismatched_kwargs():
+    s = _multi_stat_shear_sacc()
+    with pytest.raises(TypeError):
+        cloe.cut(s, statistic="xi", xi_minu=(10.0, 100.0))
+    with pytest.raises(TypeError):
+        cloe.cut(s, statistic="cl", shaer=(20.0, 50.0))
+    with pytest.raises(TypeError):
+        cloe.cut(s, statistic="cosebis", theta=(10.0, 100.0))
+
+
+@pytest.mark.slow
+def test_validation_rejects_missing_required_and_misspelled_params():
+    """Missing required parameters and unknown/misspelled names raise loudly."""
+    s3, _ = three_by_two(["gg", "gl0", "ll01"])
+    fid = dict(
+        S8=0.82,
+        Omega_m=0.315,
+        Omega_b=0.049,
+        h=0.674,
+        n_s=0.965,
+        m_nu=0.06,
+        logT_AGN=7.8,
+        A_IA=0.5,
+        eta_IA=1.0,
+    )
+    # Missing required lens bias_0 raises instead of returning NaN
+    with pytest.raises(ValueError, match="bias_0"):
+        cloe.predict(fid, s3)
+    # Misspelled parameter in predict raises instead of being silently dropped
+    with pytest.raises(ValueError, match="A_ia"):
+        cloe.predict({**fid, "bias_0": 1.5, "A_ia": 0.5}, s3)
+    # z_pivot_IA from AnalysisCosmology.to_params() is accepted and respected
+    p_a = cloe.predict({**fid, "bias_0": 1.5, "z_pivot_IA": 0.62}, s3)
+    p_b = cloe.predict({**fid, "bias_0": 1.5, "z_pivot_IA": 1.20}, s3)
+    assert not np.allclose(p_a, p_b)
+
+    # Misspelled parameter in probe.build_model raises instead of being pruned away
+    from sp_validation.cloe import probe as cloe_probe
+
+    fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+    with pytest.raises(ValueError, match="A_ia"):
+        cloe_probe.build_model(
+            {"engine": "cosmopower_mead2020_feedback"},
+            {"families": ("LL",)},
+            s3,
+            ["S8", "omch2", "h", "A_ia"],
+            fixed,
+        )
+    with pytest.raises(ValueError, match="logT_AGN"):
+        cloe_probe.build_model(
+            {"engine": "cosmopower_mead2020_feedback"},
+            {"families": ("LL",)},
+            s3,
+            ["S8", "omch2", "h"],
+            {**fixed, "logT_AGN": 7.3},
+        )
