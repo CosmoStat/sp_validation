@@ -1115,7 +1115,7 @@ class PseudoClMixin:
 
         z, dndz = self.read_redshift_distribution(ver, is_tomography)
 
-        fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, self.cosmo)
+        fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, self.cosmo_params)
 
         # If non-tomographic, change the key to 'WallxWall'
         if not is_tomography:

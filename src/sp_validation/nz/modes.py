@@ -22,7 +22,7 @@ Only G is needed, so the Fisher matrix is never formed on the full (bin, z)
 grid: :func:`observable_metric` differentiates the theory along the columns of
 A, one finite difference per ensemble direction, and :func:`sacc_metric` does
 so for a SACC data vector with its own covariance and the pyccl theory of
-:func:`sp_validation.blinding.shear`. A precomputed Fisher matrix enters
+:func:`sp_validation.theory.shear`. A precomputed Fisher matrix enters
 through :func:`fisher_metric`.
 """
 
@@ -160,20 +160,20 @@ def observable_metric(theory, cov, step=0.1):
 
 
 def sacc_metric(s, params=None, step=0.1):
-    """Metric of a SACC data vector under :func:`sp_validation.blinding.shear`.
+    """Metric of a SACC data vector under :func:`sp_validation.theory.shear`.
 
     Uses every data point in ``s`` (cut it to the statistic and scales the
     analysis uses first) and its covariance. Tracers ``source_0`` … carry the
     n(z); the z grid of the realisations must be theirs.
     """
-    from .. import blinding
+    from .. import theory as sp_theory
 
-    params = blinding.fiducial() if params is None else params
+    params = sp_theory.load_analysis_cosmology().to_params() if params is None else params
     work = copy.deepcopy(s)
 
     def theory(nz):
         set_sacc_nz(work, nz)
-        return blinding.shear(params, work)
+        return sp_theory.shear(params, work)
 
     return observable_metric(theory, s.covariance.dense, step=step)
 
@@ -257,7 +257,7 @@ def main(argv=None):
 
     import sacc
 
-    from .. import blinding
+    from .. import theory
 
     p = argparse.ArgumentParser(prog="python -m sp_validation.nz.modes")
     p.add_argument("sacc", help="SACC with source tracers and a covariance")
@@ -278,6 +278,11 @@ def main(argv=None):
     p.add_argument("--threshold", type=float, default=0.01)
     p.add_argument("--n-modes", type=int)
     p.add_argument(
+        "--cosmology",
+        default=None,
+        help="path to analysis_cosmology.json (default: Planck 2018)",
+    )
+    p.add_argument(
         "--A-IA",
         type=float,
         required=True,
@@ -294,7 +299,7 @@ def main(argv=None):
         real = np.stack(
             [[np.interp(z, z_in, n, left=0, right=0) for n in r] for r in real]
         )
-    params = {**blinding.fiducial(), "A_IA": a.a_ia}
+    params = {**theory.load_analysis_cosmology(a.cosmology).to_params(), "A_IA": a.a_ia}
     modes = fit(
         z, real, sacc_metric(s, params), threshold=a.threshold, n_modes=a.n_modes
     )

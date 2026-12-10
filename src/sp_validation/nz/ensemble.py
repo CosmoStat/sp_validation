@@ -393,9 +393,9 @@ def run(directory, output, settings, cosmo=None):
     density = None
     if settings.get("density"):
         if cosmo is None:
-            from ..blinding import cosmology, fiducial
+            from .. import theory
 
-            cosmo = cosmology(fiducial())
+            cosmo = theory.cosmology(theory.load_analysis_cosmology())
         d = settings["density"]
         density = density_covariance(cal.grid, d["field"], d["bias"], cosmo)
     real, raw = realisations(cal, settings, density)
