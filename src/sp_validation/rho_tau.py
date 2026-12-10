@@ -256,41 +256,6 @@ def fiducial_xi_pm(z, nz, cosmo=None, theta_arcmin=None):
     return (theta, xi_plus), (theta, xi_minus)
 
 
-def _existing_mask_path(path, subdir=None):
-    """Return an existing path for ``path``, resolving relative paths against ``subdir``."""
-    if not path:
-        return None
-    candidate = str(path)
-    if subdir and not os.path.isabs(candidate):
-        candidate = str(Path(subdir) / candidate)
-    return candidate if os.path.exists(candidate) else None
-
-
-def _resolve_tau_cov_footprint(info, tomography=False):
-    """Resolve ``(footprint_mask, area)`` for ``CovTauTh`` from a catalogue entry.
-
-    Prefers an explicit HEALPix footprint mask (``cov_th.tomo.mask`` for
-    tomographic runs, else ``mask``, resolving relative paths against
-    ``info["subdir"]``) before falling back to an explicit area in deg^2
-    (``cov_th.tomo.A`` or ``cov_th.A``).
-    """
-    cov_th = info.get("cov_th") or {}
-    subdir = info.get("subdir")
-    if tomography:
-        tomo = cov_th.get("tomo") or {}
-        tomo_mask = _existing_mask_path(tomo.get("mask"), subdir)
-        if tomo_mask is not None:
-            return tomo_mask, None
-        if tomo.get("A") is not None:
-            return None, float(tomo["A"])
-    mask_path = _existing_mask_path(info.get("mask"), subdir)
-    if mask_path is not None:
-        return mask_path, None
-    if cov_th.get("A") is not None:
-        return None, float(cov_th["A"])
-    return None, None
-
-
 def _load_whole_survey_nz(info):
     """Load ``(z, dndz)`` from ``info['shear']['redshift_path']`` (summed over bins)."""
     redshift_path = info.get("shear", {}).get("redshift_path")
@@ -321,8 +286,6 @@ def get_rho_tau_w_cov(
     takes it.
     """
     if method == "th":
-        nbin_ang, nbin_rad = kwargs.get("nbin_ang"), kwargs.get("nbin_rad")
-        compute_minus = kwargs.get("compute_minus", True)
         rho_stat_handler, tau_stat_handler = get_rho_tau(
             config,
             version,
@@ -341,17 +304,11 @@ def get_rho_tau_w_cov(
             treecorr_config,
             outdir,
             base_tau,
-            nbin_ang=nbin_ang,
-            nbin_rad=nbin_rad,
-            compute_minus=compute_minus,
             mask_star=mask_star,
             mask_gal=mask_gal,
             shear=shear,
             xi_plus=kwargs.get("xi_plus"),
             xi_minus=kwargs.get("xi_minus"),
-            area=kwargs.get("area"),
-            footprint_mask=kwargs.get("footprint_mask"),
-            footprint_nest=kwargs.get("footprint_nest"),
             cosmo=kwargs.get("cosmo"),
             nz=kwargs.get("nz"),
             use_data_xi_pm=kwargs.get("use_data_xi_pm", False),
@@ -521,18 +478,12 @@ def get_theory_cov(
     treecorr_config,
     outdir,
     base,
-    nbin_ang=None,
-    nbin_rad=None,
-    compute_minus=True,
     mask_star=None,
     mask_gal=None,
     shear=None,
     *,
     xi_plus=None,
     xi_minus=None,
-    area=None,
-    footprint_mask=None,
-    footprint_nest=None,
     cosmo=None,
     nz=None,
     use_data_xi_pm=False,
@@ -542,11 +493,11 @@ def get_theory_cov(
 
     Passes blind-safe fiducial theory ``xi_plus``/``xi_minus`` (computed from
     ``nz`` or ``config[version]["shear"]["redshift_path"]`` via
-    :func:`fiducial_xi_pm` unless supplied directly) and the survey footprint
-    mask or area to ``CovTauTh`` so galaxy-galaxy shear correlations are never
-    measured on blinded data. Pass ``use_data_xi_pm=True`` explicitly to
-    measure ``xi_pm`` directly from the galaxy catalogue on unblinded or mock
-    data.
+    :func:`fiducial_xi_pm` unless supplied directly) to ``CovTauTh`` so
+    galaxy-galaxy shear correlations are never measured on blinded data. Pass
+    ``use_data_xi_pm=True`` explicitly to measure ``xi_pm`` directly from the
+    galaxy catalogue on unblinded or mock data. The survey geometry comes from
+    the star and galaxy densities of the catalogues.
     """
     params = get_params_rho_tau(config[version], calibrated=shear is not None)
 
@@ -571,31 +522,6 @@ def get_theory_cov(
             )
         xi_plus, xi_minus = fiducial_xi_pm(*nz_pair, cosmo=cosmo)
 
-    if area is None and footprint_mask is None:
-        footprint_mask, area = _resolve_tau_cov_footprint(info, tomography=False)
-
-    cov_kwargs = {
-        "mask_star": mask_star,
-        "mask_gal": None,
-    }
-    if xi_plus is not None:
-        cov_kwargs["xi_plus"] = xi_plus
-        cov_kwargs["xi_minus"] = xi_minus
-    elif use_data_xi_pm:
-        cov_kwargs["use_data_xi_pm"] = True
-    if area is not None:
-        cov_kwargs["area"] = area
-    elif footprint_mask is not None:
-        cov_kwargs["footprint_mask"] = footprint_mask
-        if footprint_nest is not None:
-            cov_kwargs["footprint_nest"] = footprint_nest
-
-    build_kwargs = {"compute_minus": compute_minus}
-    if nbin_ang is not None:
-        build_kwargs["nbin_ang"] = nbin_ang
-    if nbin_rad is not None:
-        build_kwargs["nbin_rad"] = nbin_rad
-
     print("Computing the covariance matrix for the version: ", version)
     start_time = time.time()
 
@@ -606,13 +532,16 @@ def get_theory_cov(
             hdu_psf=1,
             treecorr_config=treecorr_config,
             params=params,
-            **cov_kwargs,
+            mask_star=mask_star,
+            xi_plus=xi_plus,
+            xi_minus=xi_minus,
+            use_data_xi_pm=use_data_xi_pm,
         )
 
         elapsed = time.time() - start_time
         print(f"--- Rho/tau statistics for covariance computed in {elapsed:.2f}s ---")
 
-        cov = cov_tau_th.build_cov(**build_kwargs)
+        cov = cov_tau_th.build_cov()
         print(f"--- Covariance matrix assembled in {time.time() - start_time:.2f}s ---")
         target_cov.parent.mkdir(parents=True, exist_ok=True)
         np.save(target_cov, cov)

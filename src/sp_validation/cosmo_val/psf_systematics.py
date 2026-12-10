@@ -23,7 +23,6 @@ from .. import blinding, sacc_io
 from ..io import open_entry
 from ..masks import catalogue_selection
 from ..rho_tau import (
-    _resolve_tau_cov_footprint,
     get_rho_tau_w_cov,
     get_samples,
 )
@@ -111,11 +110,6 @@ class PSFSystematicsMixin:
                 if self.cov_estimate_method == "th"
                 else None
             )
-            footprint_mask, area = (
-                _resolve_tau_cov_footprint(self.cc[ver], tomography=tomography)
-                if self.cov_estimate_method == "th"
-                else (None, None)
-            )
             cosmo = getattr(self, "cosmo", None)
 
             tau_tables = []
@@ -132,8 +126,6 @@ class PSFSystematicsMixin:
                     {
                         "nz": th_nz[index],
                         "cosmo": cosmo,
-                        "footprint_mask": footprint_mask,
-                        "area": area,
                     }
                     if self.cov_estimate_method == "th"
                     else {}
