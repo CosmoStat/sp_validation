@@ -157,3 +157,15 @@ findings:
         quote: { exact: "\"pte\": 0.0025183236218070336" }
       - artifact: psf_systematics.leakage_fit#v2_0_0
         quote: { exact: "\"pte\": 0.021297311557925382" }
+
+decisions:
+  reporting_grid:
+    label: Reporting grid of ξ±
+    rationale: >-
+      The angular bins ξ±, ρ and τ are reported on, and the jackknife patches
+      their empirical errors come from (options.yaml). ρ and τ describe the
+      PSF's contribution to ξ±, so the data vectors and the PSF systematics
+      read the one grid.
+    options:
+      log_20_bins_1_250:
+        label: 20 logarithmic bins, 1–250 arcmin, 100 patches

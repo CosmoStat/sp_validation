@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import sp_validation
-from sp_validation.cosmo_val import CosmologyValidation
+from sp_validation.cosmo_val import CosmologyValidation, cl
 
 
 def _scripts():
@@ -95,7 +95,7 @@ def test_generate_pseudo_cl_cov_does_not_call_removed_methods():
 
     Existence is required before Python can produce any covariance.
     """
-    script = _scripts() / "generate_pseudo_cl_cov.py"
+    script = Path(cl.__file__)
     missing = [
         name
         for name, _, _ in _cv_method_calls(script)

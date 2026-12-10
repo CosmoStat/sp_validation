@@ -5,14 +5,16 @@
 # them from here, and a Lightcone recipe passes its decisions to the same
 # merge. An option astra.yaml lists and this file does not is not implemented.
 
-reporting_grid:
-  log_20_bins_1_250:
-    cosmo_val: {theta_min: 1.0, theta_max: 250.0, nbins: 20, npatch: 100}
-
 integration_grid:
   log_1000_bins_0p08_300:
     cosmo_val:
       integration: {min_sep: 0.08, max_sep: 300.0, nbins: 1000}
+
+cosebis_modes:
+  modes_20_cut_12_83:
+    cosmo_val:
+      fiducial_scale_cut: [12, 83]
+      cosebis: {nmodes: 20}
 
 harmonic_estimator:
   catalogue:
