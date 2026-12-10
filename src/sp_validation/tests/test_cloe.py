@@ -1,7 +1,5 @@
 """Known-answer checks of sp_validation.cloe: the operators, the SACC data vector,
-scale cuts, the coupled-bandpower covariance and the CLOE JAX theory."""
-
-import json
+scale cuts and the CLOE JAX theory."""
 
 import numpy as np
 import numpy.testing as npt
@@ -10,7 +8,6 @@ from scipy.special import eval_legendre
 
 from sp_validation import sacc_io
 from sp_validation.cloe import vector as v
-from sp_validation.cloe.survey import Survey
 
 
 # --------------------------------------------------------------------------- #
@@ -191,62 +188,6 @@ def test_cut_keeps_shear_range_lens_autos_and_pairs():
         reference=reference,
     )
     assert [d.get_tag("ell") for d in tight.data] == [25.0]
-
-
-# --------------------------------------------------------------------------- #
-# coupled bandpowers on the full sky
-# --------------------------------------------------------------------------- #
-@pytest.fixture
-def full_sky_survey(tmp_path):
-    z = np.linspace(0, 2, 41)
-    np.savetxt(tmp_path / "nz.txt", np.c_[z, np.exp(-((z - 0.7) ** 2) / 0.05)])
-    samples = {"bin1": {"n_eff": 2.0, "sigma_e_per_component": 0.3}}
-    (tmp_path / "survey.json").write_text(json.dumps({"samples": samples}))
-    return Survey(
-        dict(
-            nside=16,
-            lmax=47,
-            bands=dict(ell_min=4, ell_max=40, n=4),
-            z_grid=[0.01, 1.99, 0.01],
-            sources=dict(
-                nz=str(tmp_path / "nz.txt"), survey=str(tmp_path / "survey.json")
-            ),
-            lenses=dict(
-                count=1e6,
-                area_deg2=41253.0,
-                edges=[0.1, 0.3],
-                bias=[1.0],
-                fractions=[1.0],
-                mag_slope=0.4,
-                dndz_z0=0.2,
-                sigma_z=0.01,
-            ),
-        )
-    )
-
-
-def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
-    """On the full sky the window is the binning, and white noise N alone gives
-    Var(band) = sum_l w_l^2 2 N^2 / (2l + 1) for an auto (N^2 for counts x shear)."""
-    from sp_validation.cloe import covariance as cv
-
-    sv = full_sky_survey
-    npix = 12 * 16**2
-    masks = {"g": np.ones(npix), "l": np.ones(npix)}
-    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "couplings")
-    op = cv.operators(sv, masks, couplings)
-    for o in op:
-        npt.assert_allclose(o, sv.binning, rtol=1e-4, atol=1e-7)  # float32 couplings
-    cl = np.zeros((len(sv.pairs), sv["lmax"] + 1))
-    cov = cv.gaussian(sv, masks, cl, couplings, processes=1)
-    noise = cv.noise(sv, masks)
-    ell = np.arange(sv["lmax"] + 1)
-    nb = len(sv.binning)
-    for p, (a, b) in enumerate(sv.pairs):
-        block = cov[p * nb : (p + 1) * nb, p * nb : (p + 1) * nb]
-        factor = 2 if a == b else 1
-        expect = sv.binning**2 @ (factor * noise[a] * noise[b] / (2 * ell + 1))
-        npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
 
 
 # --------------------------------------------------------------------------- #

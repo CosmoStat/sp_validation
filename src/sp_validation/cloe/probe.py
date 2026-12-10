@@ -13,7 +13,7 @@ module is its external-probe contract (``cloerun._core.probes``) over a
       threads: 1                             # threads per likelihood process
       chunk: 1                               # points JAX evaluates at once
     data:
-      sacc: forecast.sacc                    # relative to the config's directory
+      sacc: data.sacc                        # relative to the config's directory
       expect_blind: none                     # the stamp the SACC must carry
     scale_cuts: {families: [GG, GL, LL], shear: [300, 1600], ...}   # vector.cut
     prune_parameters: true

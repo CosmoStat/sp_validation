@@ -6,12 +6,7 @@
   xi+-, gamma_t, w, COSEBIs), :class:`~.vector.Theory`, :func:`~.vector.predict`,
   :func:`~.vector.box_edge_fraction`, and scale cuts.
 - :mod:`.probe`: the likelihood of a SACC as a cloerun probe (nested sampling).
-- :mod:`.survey`, :mod:`.covariance`, :mod:`.forecast`: a harmonic 3x2pt survey,
-  its coupled-bandpower covariance, and the forecast steps
-  (``workflow/cloe/Snakefile``).
 - :mod:`.networks`: the CosmoPower-JAX networks, fetched by checksum.
-
-GLASS 3x2pt mocks of a survey are :mod:`sp_validation.mocks.glass_3x2pt`.
 """
 
 __all__ = ["Theory", "Vector", "box_edge_fraction", "cut", "predict"]
