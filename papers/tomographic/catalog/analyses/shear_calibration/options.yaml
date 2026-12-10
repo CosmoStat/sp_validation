@@ -14,9 +14,6 @@ galaxy_layout:
     layout: skills
     skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
     shear: 0.025
-    star_population:
-      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
-      mag_range: [17.5, 26.0]
   lattice_10arcsec:
     layout: grid
     skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
@@ -42,6 +39,9 @@ psf_model:
       psfex_models: ${unions_imsim}/exp_psf
       vary: true
     psf_stamp: 51
+    star_population:
+      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
+      mag_range: [17.5, 26.0]
   psfex_stamps_centre:
     psf_model: fake
     psf:

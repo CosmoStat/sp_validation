@@ -54,7 +54,7 @@ outputs:
     description: >-
       The SKiLLS v07Ds input galaxy catalogue (six feather files): Sérsic
       index, effective radius, axis ratio, true redshift and magnitudes, plus
-      the TRILEGAL stellar population catalogues for blended runs.
+      the TRILEGAL stellar population catalogues for star-fitted PSFEx runs.
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_imsim}}/skills'
@@ -115,20 +115,19 @@ decisions:
   galaxy_layout:
     label: Galaxy positions
     rationale: >-
-      A lattice of isolated galaxies isolates the bias of shape measurement
-      and selection without blending; realistic SKiLLS positions plus TRILEGAL
-      stars add blending, neighbour detection and star-fitted PSF modelling
-      (configured via `options.yaml` and selected by
-      `workflow/image_sims/examples/blended_psfex.yaml`).
+      Controls only how galaxies are placed, independent of stars and PSF
+      treatment (which are controlled by `psf_model`): a 10″ lattice isolates
+      shape measurement and selection without blending, while realistic SKiLLS
+      positions add galaxy–galaxy blending and neighbour detection. Comparing
+      the two at fixed `psf_model` isolates the blending term.
     options:
       skills_positions:
-        label: SKiLLS positions with TRILEGAL stars
+        label: Realistic SKiLLS positions (blended)
         description: >-
           Every SKiLLS galaxy in magnitude_range at its own relative position
-          and orientation plus TRILEGAL stars; fiducial blended calibration
-          (workflow/image_sims/examples/blended_psfex.yaml).
+          and orientation (workflow/image_sims/examples/blended_psfex.yaml).
       lattice_10arcsec:
-        label: Square lattice, 10″
+        label: Square lattice, 10″ (isolated)
         description: >-
           Isolated galaxies on a 10″ tangent-plane lattice over the tiles'
           footprint (workflow/image_sims/examples/grid_psfex.yaml).
@@ -152,29 +151,32 @@ decisions:
         description: Extended faint-background sensitivity test.
 
   psf_model:
-    label: Simulated PSF
+    label: Stars and PSF treatment
     rationale: >-
-      Every CCD uses the real exposure's v2.0.0 PSFEx model without any
-      artificial window (either evaluated per object with ShapePipe fitting
-      PSFEx to simulated stars, or evaluated at each CCD centre for isolated
-      baselines), interpolated with GalSim's ``Lanczos(15)`` kernel so
-      ``no_pixel`` stamp convolution agrees with analytic profiles to
+      Independent switch orthogonal to `galaxy_layout`, so both isolated-grid
+      and blended SKiLLS runs can use the exact same stars and PSF treatment
+      and comparing the two options at fixed `galaxy_layout` isolates the
+      PSF-fitting term. Every CCD uses the real exposure's v2.0.0 PSFEx model
+      without any artificial window, interpolated with GalSim's ``Lanczos(15)``
+      kernel so ``no_pixel`` stamp convolution agrees with analytic profiles to
       ``< 1e-4`` in metacalibration ``m`` (GalSim's default ``Quintic``
       interpolant introduced a ``(−1.74, −0.61) × 10⁻³`` spin-4 bias).
       Analytic CCD-matched Moffat models are retired.
     options:
       psfex_stamps:
-        label: Spatially varying v2.0.0 PSFEx models
+        label: TRILEGAL stars + spatially varying PSFEx fitted by ShapePipe
         description: >-
-          Evaluates each CCD's v2.0.0 PSFEx model at every galaxy and star
-          (`vary: true`), with ShapePipe fitting PSFEx to simulated stars
-          (`psf_model: psfex`); blended calibration default.
+          Draws TRILEGAL stars and evaluates each CCD's v2.0.0 PSFEx model at
+          every galaxy and star (`vary: true`), with ShapePipe fitting PSFEx
+          to the simulated stars (`psf_model: psfex`). Works identically with
+          either `skills_positions` or `lattice_10arcsec`.
       psfex_stamps_centre:
-        label: v2.0.0 PSFEx stamp at CCD centre
+        label: Exact CCD-centre PSFEx stamp (no stars, no PSF fitting)
         description: >-
           Evaluates each CCD's v2.0.0 PSFEx model at the CCD centre
-          (`vary: false`) and hands the exact stamp to ShapePipe via `psf_dict`
-          (`psf_model: fake`); isolated-grid baseline.
+          (`vary: false`, no stars) and hands the exact stamp to ShapePipe via
+          `psf_dict` (`psf_model: fake`). Works identically with either
+          `skills_positions` or `lattice_10arcsec`.
 
   simulation_weight_table:
     label: Simulations weighted with the data's table

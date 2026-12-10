@@ -426,3 +426,68 @@ def test_dag_astra_cli_decisions_match_lc_recipe(tmp_path):
     assert "im_mbias" in rules
     gen_job = next(j for j in jobs if j.rule == "im_generate")
     assert any("_skills_1/basic_info.txt" in o for o in gen_job.output)
+
+
+@pytest.mark.parametrize(
+    "layout_opt,psf_opt,want_stars,want_vary",
+    [
+        ("lattice_10arcsec", "psfex_stamps", True, True),
+        ("skills_positions", "psfex_stamps_centre", False, False),
+    ],
+)
+def test_dag_orthogonal_grid_and_blended_psf_stars_switch(
+    tmp_path, layout_opt, psf_opt, want_stars, want_vary
+):
+    """Both grid and skills layouts take the stars/PSF switch identically."""
+    out = tmp_path / f"out_{layout_opt}_{psf_opt}"
+    cfg = {
+        "output_dir": str(out),
+        "sims_dir": str(tmp_path / "sims"),
+        "num": "1-2x2",
+        "decisions": {
+            "field": "fir_b0269",
+            "galaxy_layout": layout_opt,
+            "psf_model": psf_opt,
+        },
+        "generate": True,
+        "weight_table": "unit",
+    }
+    # Materialise twin_config.yaml by running the localrule im_generate_config
+    cfg_path = tmp_path / f"run_{layout_opt}_{psf_opt}.yaml"
+    cfg_path.write_text(yaml.safe_dump({"image_sims": cfg}, sort_keys=False))
+    workdir = tmp_path / f"smk_{layout_opt}_{psf_opt}"
+    workdir.mkdir()
+    env = os.environ.copy()
+    env["SHAPEPIPE_REPO"] = str(tmp_path / "shapepipe")
+    env["SPV_ROOT_UNIONS_IMSIM"] = str(tmp_path / "imsim")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "snakemake",
+            "-s",
+            str(SNAKEFILE),
+            "--directory",
+            str(workdir),
+            "--cores",
+            "1",
+            "im_generate_config",
+            "--configfile",
+            str(cfg_path),
+        ],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    twin_cfg = yaml.safe_load((out / "twin_config.yaml").read_text())
+    assert ("star_population" in twin_cfg) is want_stars
+    assert twin_cfg["psf"]["vary"] is want_vary
+    if layout_opt == "lattice_10arcsec":
+        assert twin_cfg["layout"] == "grid"
+        assert twin_cfg["grid_spacing_arcsec"] == 10.0
+    else:
+        assert twin_cfg["layout"] == "skills"
+        assert "grid_spacing_arcsec" not in twin_cfg

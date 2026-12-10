@@ -1,8 +1,11 @@
-# End-to-end isolated 10" lattice + real v2.0.0 PSFEx stamps -> ShapePipe -> m.
+# End-to-end isolated 10" lattice + TRILEGAL stars + fitted PSFEx -> ShapePipe -> m(z).
 #
-# Uses the `v2_0_0` universe choices directly from `astra.yaml` +
-# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`
-# (`fir_b0269`, `lattice_10arcsec`, `r18p5_26p0`, `psfex_stamps_centre`). Copy
+# Differs from `blended_psfex.yaml` only in `galaxy_layout` (`lattice_10arcsec`
+# vs `skills_positions`); stars and PSF treatment are controlled independently by
+# `psf_model` (`psfex_stamps` for TRILEGAL stars + fitted PSFEx, or
+# `psfex_stamps_centre` for exact CCD-centre PSF with no stars). Science
+# settings resolve from `astra.yaml` +
+# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`. Copy
 # this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or
 # export SHAPEPIPE_REPO), then dry-run with `-n`.
 
@@ -13,7 +16,11 @@ image_sims:
   sp_profile: nibi            # 'nibi' or 'candide' on ShapePipe develop;
                               # on Fir use ShapePipe feat/fir-image-sims with
                               # sp_profile: fir and sp_args: "--in-allocation"
-  universe: v2_0_0
+  decisions:
+    field: fir_b0269
+    galaxy_layout: lattice_10arcsec
+    magnitude_range: r15p0_27p0
+    psf_model: psfex_stamps   # or psfex_stamps_centre (exact CCD-centre PSF, no stars)
   generate: true              # enable `unions-twin` using the resolved ASTRA options
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

@@ -18,10 +18,12 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
 2. **Copy a starter config from `workflow/image_sims/examples/`** and set
    `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or export
    `SHAPEPIPE_REPO` / put `sp` on `PATH` for ShapePipe runs):
-   - `blended_psfex.yaml` — fiducial blended SKiLLS + TRILEGAL stars + real
-     PSFEx (`vary: true`) → ShapePipe (`psf_model: psfex`) → `m(z)`.
-   - `grid_psfex.yaml` — isolated 10″ lattice + real v2.0.0 PSFEx at CCD centre
-     (`vary: false`) → ShapePipe (`psf_model: fake`) → `m(z)`.
+   - `blended_psfex.yaml` — realistic clustered/blended SKiLLS galaxy positions
+     + TRILEGAL stars + spatially varying PSFEx fitted by ShapePipe → `m(z)`.
+   - `grid_psfex.yaml` — isolated 10″ lattice with the exact same stars and
+     fitted PSFEx treatment (differs from `blended_psfex.yaml` only in
+     `galaxy_layout`; switch `decisions.psf_model` to `psfex_stamps_centre`
+     on either config for exact CCD-centre PSF without stars or PSF fitting).
    - `existing_blended_zbins.yaml` — Fir-only ~1 min run calibrating existing
      blended catalogues on disk (no generation or ShapePipe compute).
 3. **Dry-run, then run** (put target `im_mbias` *before* `--configfile`; use

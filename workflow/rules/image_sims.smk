@@ -57,9 +57,11 @@ if IMSIM["generate"] is not None:
     _gen_defaults = {k: v for k, v in _ASTRA_RESOLVED.items() if k not in _TOP_ASTRA_KEYS}
     if IMSIM["layout"] != "grid":
         _gen_defaults.pop("grid_spacing_arcsec", None)
-    if IMSIM["layout"] == "grid":
+    if IMSIM["psf_model"] == "fake":
         _gen_defaults.pop("star_population", None)
     IMSIM["generate"] = common._astra_options.deep_merge(_gen_defaults, IMSIM["generate"])
+    if IMSIM["generate"].get("star_population") is None:
+        IMSIM["generate"].pop("star_population", None)
 
 SIF = common.resolve_container(IMSIM["sif"])
 OUTPUT_DIR, SIMS_DIR, NUM = IMSIM["output_dir"], IMSIM["sims_dir"], str(IMSIM["num"])
