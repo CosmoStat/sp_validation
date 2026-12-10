@@ -160,7 +160,7 @@ glass = [
 cloe = [
     "jax==0.12.1",
     "jaxlib==0.12.1",
-    "cloelib[cosmopower-jax] @ git+https://github.com/cailmdaley/cloelib@eccb7263b47bf2e485e8315b9c9d4ee96ba8dc25",
+    "cloelib[cosmopower-jax] @ git+https://github.com/cailmdaley/cloelib@8e18608b5913576c82d9ff514a79e35bbd8e41b9",
     "cosmopower-jax==0.5.8",
     "interpax==0.3.16",
     "nautilus-sampler==1.0.6",

@@ -30,7 +30,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
-from cloelib.cosmology.cosmopower_jax_traced import density_tables
+from cloelib.cosmology.cosmopower_jax_traced import density_tables, sigma8
 from scipy.integrate import simpson
 from scipy.special import jv as bessel
 
@@ -640,10 +640,14 @@ class Theory(JaxVector):
             return c
         ref = {**c, "logA": jnp.asarray(self.REFERENCE_LOGA)}
         background = self._make_background(ref)
-        sigma = self._make_perturbations(background, ref).sigma8_0()
+        sigma = sigma8(
+            background,
+            ref["logT"] if self.feedback else None,
+            self.nonlinear_model,
+        )
         omega_m = background.Omega_m0
-        sigma8 = self._get(theta, "S8", np.nan) / jnp.sqrt(omega_m / 0.3)
-        return {**c, "logA": self.REFERENCE_LOGA + 2 * jnp.log(sigma8 / sigma)}
+        target = self._get(theta, "S8", np.nan) / jnp.sqrt(omega_m / 0.3)
+        return {**c, "logA": self.REFERENCE_LOGA + 2 * jnp.log(target / sigma)}
 
     def _psf_vectors(self, theta):
         shared_a = self._get(theta, "psf_alpha", 0.0)

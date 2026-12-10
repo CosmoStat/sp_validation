@@ -690,7 +690,7 @@ wheels = [
 [[package]]
 name = "cloelib"
 version = "0.11.2.dev20"
-source = { git = "https://github.com/cailmdaley/cloelib?rev=eccb7263b47bf2e485e8315b9c9d4ee96ba8dc25#eccb7263b47bf2e485e8315b9c9d4ee96ba8dc25" }
+source = { git = "https://github.com/cailmdaley/cloelib?rev=8e18608b5913576c82d9ff514a79e35bbd8e41b9#8e18608b5913576c82d9ff514a79e35bbd8e41b9" }
 dependencies = [
     { name = "cosmolib" },
     { name = "interpax" },
@@ -4925,7 +4925,7 @@ requires-dist = [
     { name = "astropy", specifier = ">=5.0" },
     { name = "camb", specifier = ">=2.0" },
     { name = "clmm" },
-    { name = "cloelib", extras = ["cosmopower-jax"], marker = "extra == 'cloe'", git = "https://github.com/cailmdaley/cloelib?rev=eccb7263b47bf2e485e8315b9c9d4ee96ba8dc25" },
+    { name = "cloelib", extras = ["cosmopower-jax"], marker = "extra == 'cloe'", git = "https://github.com/cailmdaley/cloelib?rev=8e18608b5913576c82d9ff514a79e35bbd8e41b9" },
     { name = "cloerun", marker = "extra == 'cloe'", git = "https://github.com/cailmdaley/cloerun?rev=726d9e2c2678c1f3716cbc45639cb8ad7e4f2526" },
     { name = "colorama" },
     { name = "cosmo-numba", git = "https://github.com/cailmdaley/cosmo-numba.git?rev=a64cb2ed13e595a16ad056a128ef24594b811504" },

@@ -463,6 +463,7 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
 def test_predict_multi_stat_sacc_and_box_edge_fraction():
     """cloe.predict evaluates xi_pm (all grids), pseudo-C_l, and COSEBIs in one pass,
     leaves B-modes and rho/tau at zero, matches Theory.model, and enforces LCDM/box."""
+    import jax
     import jax.numpy as jnp
 
     from sp_validation import cloe
@@ -519,7 +520,7 @@ def test_predict_multi_stat_sacc_and_box_edge_fraction():
         sub = v.cut(s, statistic=stat)
         vec = v.Vector.from_sacc(sub, statistic=stat, **extra)
         mod = v.Theory(vec, [], fixed=native)
-        expected = np.asarray(mod.model(jnp.zeros(0)))
+        expected = np.asarray(jax.jit(mod.model)(jnp.zeros(0)))
         sub_pred = cloe.predict(
             fid, sub, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200
         )
