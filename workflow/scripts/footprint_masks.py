@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import healpy as hp
 import numpy as np
 import pyarrow.parquet as pq
+from cs_util.cat import mask_area_deg2
 
 NSIDE = 4096
 
@@ -32,7 +33,7 @@ def write(path, pixels, sample):
     hp.write_map(
         path, m, dtype=np.uint8, overwrite=True, nest=False, extra_header=header
     )
-    area = m.sum() * hp.nside2pixarea(NSIDE, degrees=True)
+    area = mask_area_deg2(m)
     print(f"{path}: {int(m.sum())} pixels, {area:.1f} deg2")
 
 

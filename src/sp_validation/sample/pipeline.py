@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import yaml
+from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
 from .. import io, masks, response
@@ -312,9 +313,9 @@ def _calibrate_partition(frame, selection, tiles, table, estimate):
 
 def _survey_from_moments(moments, occupied, table, estimate, nside, footprint):
     """Write the occupied-pixel footprint and return exact survey statistics."""
-    area = float(len(occupied) * hp.nside2pixarea(nside, degrees=True))
     mask = np.zeros(hp.nside2npix(nside), dtype=np.uint8)
     mask[occupied] = 1
+    area = mask_area_deg2(mask)
     footprint.parent.mkdir(parents=True, exist_ok=True)
     hp.write_map(
         footprint,

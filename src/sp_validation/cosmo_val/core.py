@@ -306,7 +306,7 @@ class CosmologyValidation(
         ylim_alpha=[-0.005, 0.05],
         ylim_xi_sys_ratio=[-0.02, 0.5],
         nside=1024,
-        nside_mask=2**13,
+        nside_mask=2048,
         binning="powspace",
         power=1 / 2,
         n_ell_bins=32,

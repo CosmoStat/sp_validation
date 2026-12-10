@@ -29,7 +29,7 @@ cosmo_val:
   ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
   cell_method: catalog
-  nside_mask: 8192
+  nside_mask: 2048
   cov_estimate_method: th
   compute_cov_rho: true
   n_cov: 100
