@@ -295,6 +295,40 @@ def normalize_params(
     }
 
 
+def onecovariance(
+    params: AnalysisCosmology | Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """OneCovariance ``.ini`` values at ``params``, by section and key.
+
+    The ``[cosmo]``, ``[IA]`` and ``[powspec evaluation]`` entries a
+    OneCovariance run takes from the analysis cosmology; flat ΛCDM
+    (``omega_de = 1 - Omega_m``) on HMCode2020 with feedback.
+    """
+    p = normalize_params(params)
+    return {
+        "cosmo": {
+            "sigma8": p["S8"] / math.sqrt(p["Omega_m"] / 0.3),
+            "h": p["h"],
+            "omega_m": p["Omega_m"],
+            "omega_b": p["Omega_b"],
+            "omega_de": 1.0 - p["Omega_m"],
+            "w0": p["w0"],
+            "wa": p["wa"],
+            "ns": p["n_s"],
+            "m_nu": p["m_nu"],
+        },
+        "IA": {
+            "A_IA": p["A_IA"],
+            "eta_IA": p["eta_IA"],
+            "z_pivot_IA": p["z_pivot_IA"],
+        },
+        "powspec evaluation": {
+            "non_linear_model": "mead2020_feedback",
+            "HMCode_logT_AGN": p["logT_AGN"],
+        },
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Cosmology and weak-lensing predictions
 # --------------------------------------------------------------------------- #

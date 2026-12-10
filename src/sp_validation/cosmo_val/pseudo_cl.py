@@ -20,7 +20,7 @@ from matplotlib.colors import to_rgb
 
 import sp_validation.pseudo_cl as spv_pseudo_cl
 
-from .. import sacc_io
+from .. import sacc_io, theory
 from ..io import open_entry
 from ..rho_tau import get_params_rho_tau
 from ..statistics import cov_from_one_covariance
@@ -1206,7 +1206,7 @@ class PseudoClMixin:
         config["redshift"]["z_directory"] = redshift_distr_folder
         config["redshift"]["zlens_file"] = redshift_distr_base
 
-        self._update_onecov_cosmo_params(config, self.cosmo)
+        self._update_onecov_cosmo_params(config, self.cosmo_params)
 
         # Update output directory
         config["output settings"]["directory"] = out_dir
@@ -1215,46 +1215,11 @@ class PseudoClMixin:
         with open(config_path, "w") as f:
             config.write(f)
 
-    def _update_onecov_cosmo_params(self, config, cosmo):
-        """
-        Update the cosmological parameters in the OneCovariance configuration.
-
-        Parameters
-        ----------
-        config : configparser.ConfigParser
-            The configuration object to update.
-        cosmo
-            The cosmology object containing the parameters to set.
-        """
-        # Update cosmo params section
-        config["cosmo"]["h"] = str(cosmo["H0"] / 100.0)
-        config["cosmo"]["omega_m"] = str(cosmo["Omega_m"])
-        config["cosmo"]["omega_b"] = str(cosmo["Omega_b"])
-        config["cosmo"]["omega_de"] = str(cosmo["Omega_l"])
-        config["cosmo"]["sigma8"] = str(cosmo.sigma8())
-        config["cosmo"]["ns"] = str(cosmo["n_s"])
-        config["cosmo"]["w0"] = str(cosmo["w0"])
-        config["cosmo"]["wa"] = str(cosmo["wa"])
-        config["cosmo"]["neff"] = str(cosmo["Neff"])
-        config["cosmo"]["m_nu"] = str(
-            np.sum(
-                cosmo["m_nu"]
-            )  # cosmo["m_nu"] is an array of neutrino masses in eV. OneCovariance expects the sum of neutrino masses in eV.
-        )
-
-        # Update powspec evaluation section
-        cosmo_dict = cosmo.to_dict()
-
-        config["powspec evaluation"]["non_linear_model"] = str(
-            cosmo_dict.get("extra_parameters", {})
-            .get("camb", {})
-            .get("halofit_version", "mead2020_feedback")  # Default to mead2020 feedback
-        )  # TODO: check what would be the default if not provided as input to align with this
-        config["powspec evaluation"]["HMCode_logT_AGN"] = str(
-            cosmo_dict.get("extra_parameters", {})
-            .get("camb", {})
-            .get("HMCode_logT_AGN", 7.8)  # OneCovariance default
-        )
+    def _update_onecov_cosmo_params(self, config, params):
+        """Write the analysis cosmology ``params`` into a OneCovariance config."""
+        for section, values in theory.onecovariance(params).items():
+            for key, value in values.items():
+                config[section][key] = str(value)
 
     def _load_onecovariance_cov(self, out_dir, ver, tomography):
         self.print_cyan(f"Loading OneCovariance results from {out_dir}")

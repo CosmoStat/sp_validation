@@ -18,7 +18,7 @@ Options:
     -es, --ell_step: Step size for the linear binning (default: 10).
     -eb, --ell_bins: Number of bins for the power spectra (default: 32).
     -p, --power: Power for the powspace binning (default: 0.5).
-    -cc, --cosmo-config: Path to the cosmology configuration file (default: None, use Planck18 cosmology by default).
+    -cc, --cosmology: An analysis_cosmology.json (default: config/analysis_cosmology.json).
     -f, --force: Force overwrite of existing output files (default: False).
     -seb, --save-eb: Save the EB power spectrum (default: False).
     -sbb, --save-bb: Save the BB power spectrum (default: False).
@@ -133,8 +133,8 @@ def get_parser():
     )
     parser.add_argument(
         "-cc",
-        "--cosmo-config",
-        help="Path to the cosmology configuration file (default: None, use Planck18 cosmology by default)",
+        "--cosmology",
+        help="An analysis_cosmology.json (default: config/analysis_cosmology.json)",
         type=str,
         default=None,
     )
@@ -624,11 +624,7 @@ if __name__ == "__main__":
 
         print("Getting fiducial Cl...")
         # --- Get the cosmology object to compute the fiducial ---
-        if args.cosmo_config is None:
-            cosmo_params = {}
-        else:
-            with open(args.cosmo_config, "r") as f:
-                cosmo_params = yaml.safe_load(f)
+        cosmo_params = theory.load_analysis_cosmology(args.cosmology)
 
         cosmo, fiducial_cl = build_fiducial_cl(
             cosmo_params, redshift_path, lmax, tomography, tomo_bin_ids
