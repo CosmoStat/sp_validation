@@ -727,265 +727,262 @@
 </span><span id="line-422">
 </span><span id="line-423">
 </span><span id="line-424"><span class="k">def</span><span class="w"> </span><span class="nf">validate_number_density</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">mask</span><span class="p">,</span> <span class="n">tomo</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">w_col</span><span class="o">=</span><span class="s2">"w"</span><span class="p">):</span>
-</span><span id="line-425">    <span class="kn">import</span><span class="w"> </span><span class="nn">healpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">hp</span>
+</span><span id="line-425">    <span class="kn">from</span><span class="w"> </span><span class="nn">cs_util.cat</span><span class="w"> </span><span class="kn">import</span> <span class="n">mask_area_deg2</span>
 </span><span id="line-426">
 </span><span id="line-427">    <span class="c1"># First compute and print the non-tomographic shape noise</span>
 </span><span id="line-428">    <span class="n">w</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="n">w_col</span><span class="p">]</span>
-</span><span id="line-429">    <span class="n">nside</span> <span class="o">=</span> <span class="n">hp</span><span class="o">.</span><span class="n">npix2nside</span><span class="p">(</span><span class="n">mask</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-</span><span id="line-430">    <span class="n">area</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="line-431">        <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">mask</span><span class="p">)</span> <span class="o">*</span> <span class="n">hp</span><span class="o">.</span><span class="n">nside2pixarea</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">degrees</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="o">*</span> <span class="mi">60</span> <span class="o">*</span> <span class="mi">60</span>
-</span><span id="line-432">    <span class="p">)</span>  <span class="c1"># area in arcmin^2</span>
-</span><span id="line-433">    <span class="n">n_gal</span> <span class="o">=</span> <span class="n">number_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area</span><span class="p">)</span>
-</span><span id="line-434">    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Non-tomographic number density: </span><span class="si">{</span><span class="n">n_gal</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-</span><span id="line-435">
-</span><span id="line-436">    <span class="k">if</span> <span class="n">tomo</span><span class="p">:</span>
-</span><span id="line-437">        <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"TOM_BIN_ID"</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
-</span><span id="line-438">            <span class="n">w_bin</span> <span class="o">=</span> <span class="n">w</span><span class="p">[</span><span class="n">cat</span><span class="p">[</span><span class="s2">"TOM_BIN_ID"</span><span class="p">]</span> <span class="o">==</span> <span class="n">b</span><span class="p">]</span>
-</span><span id="line-439">            <span class="n">n_gal_bin</span> <span class="o">=</span> <span class="n">number_density</span><span class="p">(</span><span class="n">w_bin</span><span class="p">,</span> <span class="n">area</span><span class="p">)</span>
-</span><span id="line-440">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Tomographic number density (bin </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">): </span><span class="si">{</span><span class="n">n_gal_bin</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="line-429">    <span class="n">area</span> <span class="o">=</span> <span class="n">mask_area_deg2</span><span class="p">(</span><span class="n">mask</span><span class="p">)</span> <span class="o">*</span> <span class="mi">60</span> <span class="o">*</span> <span class="mi">60</span>  <span class="c1"># area in arcmin^2</span>
+</span><span id="line-430">    <span class="n">n_gal</span> <span class="o">=</span> <span class="n">number_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area</span><span class="p">)</span>
+</span><span id="line-431">    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Non-tomographic number density: </span><span class="si">{</span><span class="n">n_gal</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="line-432">
+</span><span id="line-433">    <span class="k">if</span> <span class="n">tomo</span><span class="p">:</span>
+</span><span id="line-434">        <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"TOM_BIN_ID"</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+</span><span id="line-435">            <span class="n">w_bin</span> <span class="o">=</span> <span class="n">w</span><span class="p">[</span><span class="n">cat</span><span class="p">[</span><span class="s2">"TOM_BIN_ID"</span><span class="p">]</span> <span class="o">==</span> <span class="n">b</span><span class="p">]</span>
+</span><span id="line-436">            <span class="n">n_gal_bin</span> <span class="o">=</span> <span class="n">number_density</span><span class="p">(</span><span class="n">w_bin</span><span class="p">,</span> <span class="n">area</span><span class="p">)</span>
+</span><span id="line-437">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Tomographic number density (bin </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">): </span><span class="si">{</span><span class="n">n_gal_bin</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="line-438">
+</span><span id="line-439">
+</span><span id="line-440"><span class="c1"># --- two-point statistics on mock catalogues --------------------------------</span>
 </span><span id="line-441">
-</span><span id="line-442">
-</span><span id="line-443"><span class="c1"># --- two-point statistics on mock catalogues --------------------------------</span>
-</span><span id="line-444">
-</span><span id="line-445"><span class="c1"># Configuration-space treecorr defaults for the GLASS-mock 2PCF.</span>
-</span><span id="line-446"><span class="n">TREECORR_CONFIG</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="line-447">    <span class="s2">"ra_units"</span><span class="p">:</span> <span class="s2">"degrees"</span><span class="p">,</span>
-</span><span id="line-448">    <span class="s2">"dec_units"</span><span class="p">:</span> <span class="s2">"degrees"</span><span class="p">,</span>
-</span><span id="line-449">    <span class="s2">"min_sep"</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">,</span>
-</span><span id="line-450">    <span class="s2">"max_sep"</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">,</span>
-</span><span id="line-451">    <span class="s2">"nbins"</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
-</span><span id="line-452">    <span class="s2">"sep_units"</span><span class="p">:</span> <span class="s2">"arcmin"</span><span class="p">,</span>
-</span><span id="line-453">    <span class="s2">"num_threads"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
-</span><span id="line-454"><span class="p">}</span>
-</span><span id="line-455">
+</span><span id="line-442"><span class="c1"># Configuration-space treecorr defaults for the GLASS-mock 2PCF.</span>
+</span><span id="line-443"><span class="n">TREECORR_CONFIG</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="line-444">    <span class="s2">"ra_units"</span><span class="p">:</span> <span class="s2">"degrees"</span><span class="p">,</span>
+</span><span id="line-445">    <span class="s2">"dec_units"</span><span class="p">:</span> <span class="s2">"degrees"</span><span class="p">,</span>
+</span><span id="line-446">    <span class="s2">"min_sep"</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">,</span>
+</span><span id="line-447">    <span class="s2">"max_sep"</span><span class="p">:</span> <span class="mf">250.0</span><span class="p">,</span>
+</span><span id="line-448">    <span class="s2">"nbins"</span><span class="p">:</span> <span class="mi">20</span><span class="p">,</span>
+</span><span id="line-449">    <span class="s2">"sep_units"</span><span class="p">:</span> <span class="s2">"arcmin"</span><span class="p">,</span>
+</span><span id="line-450">    <span class="s2">"num_threads"</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
+</span><span id="line-451"><span class="p">}</span>
+</span><span id="line-452">
+</span><span id="line-453">
+</span><span id="line-454"><span class="k">def</span><span class="w"> </span><span class="nf">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">):</span>
+</span><span id="line-455"><span class="w">    </span><span class="sd">"""Powspace NaMaster binning for the mock harmonic stats, via the primitive.</span>
 </span><span id="line-456">
-</span><span id="line-457"><span class="k">def</span><span class="w"> </span><span class="nf">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">):</span>
-</span><span id="line-458"><span class="w">    </span><span class="sd">"""Powspace NaMaster binning for the mock harmonic stats, via the primitive.</span>
-</span><span id="line-459">
-</span><span id="line-460"><span class="sd">    Returns ``(bin, ell_eff, lmax, b_lmax)`` — the 4-tuple the mock harmonic</span>
-</span><span id="line-461"><span class="sd">    helpers consume. The binning itself is the shared</span>
-</span><span id="line-462"><span class="sd">    ``pseudo_cl.make_namaster_bin`` powspace scheme (``power=0.5`` reproduces the</span>
-</span><span id="line-463"><span class="sd">    old square-root spacing exactly); ``lmax = 2 * nside`` / ``b_lmax = lmax - 1``</span>
-</span><span id="line-464"><span class="sd">    come from ``pseudo_cl.pseudo_cl_geometry``. Note the mock's ``lmin`` floor is</span>
-</span><span id="line-465"><span class="sd">    a call argument here, whereas the geometry helper fixes ``lmin = 8``; the two</span>
-</span><span id="line-466"><span class="sd">    coincide for the production default, and this wrapper keeps the override.</span>
-</span><span id="line-467"><span class="sd">    """</span>
-</span><span id="line-468">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_namaster_bin</span><span class="p">,</span> <span class="n">pseudo_cl_geometry</span>
-</span><span id="line-469">
-</span><span id="line-470">    <span class="n">_lmin</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">pseudo_cl_geometry</span><span class="p">(</span><span class="n">nside</span><span class="p">)</span>
-</span><span id="line-471">    <span class="n">b</span> <span class="o">=</span> <span class="n">make_namaster_bin</span><span class="p">(</span><span class="n">lmin</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span><span class="p">,</span> <span class="s2">"powspace"</span><span class="p">,</span> <span class="n">n_ell_bins</span><span class="o">=</span><span class="n">n_bins</span><span class="p">,</span> <span class="n">power</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
-</span><span id="line-472">    <span class="k">return</span> <span class="n">b</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">get_effective_ells</span><span class="p">(),</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span>
-</span><span id="line-473">
-</span><span id="line-474">
+</span><span id="line-457"><span class="sd">    Returns ``(bin, ell_eff, lmax, b_lmax)`` — the 4-tuple the mock harmonic</span>
+</span><span id="line-458"><span class="sd">    helpers consume. The binning itself is the shared</span>
+</span><span id="line-459"><span class="sd">    ``pseudo_cl.make_namaster_bin`` powspace scheme (``power=0.5`` reproduces the</span>
+</span><span id="line-460"><span class="sd">    old square-root spacing exactly); ``lmax = 2 * nside`` / ``b_lmax = lmax - 1``</span>
+</span><span id="line-461"><span class="sd">    come from ``pseudo_cl.pseudo_cl_geometry``. Note the mock's ``lmin`` floor is</span>
+</span><span id="line-462"><span class="sd">    a call argument here, whereas the geometry helper fixes ``lmin = 8``; the two</span>
+</span><span id="line-463"><span class="sd">    coincide for the production default, and this wrapper keeps the override.</span>
+</span><span id="line-464"><span class="sd">    """</span>
+</span><span id="line-465">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">make_namaster_bin</span><span class="p">,</span> <span class="n">pseudo_cl_geometry</span>
+</span><span id="line-466">
+</span><span id="line-467">    <span class="n">_lmin</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">pseudo_cl_geometry</span><span class="p">(</span><span class="n">nside</span><span class="p">)</span>
+</span><span id="line-468">    <span class="n">b</span> <span class="o">=</span> <span class="n">make_namaster_bin</span><span class="p">(</span><span class="n">lmin</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span><span class="p">,</span> <span class="s2">"powspace"</span><span class="p">,</span> <span class="n">n_ell_bins</span><span class="o">=</span><span class="n">n_bins</span><span class="p">,</span> <span class="n">power</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+</span><span id="line-469">    <span class="k">return</span> <span class="n">b</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">get_effective_ells</span><span class="p">(),</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span>
+</span><span id="line-470">
+</span><span id="line-471">
 <div class="viewcode-block" id="compute_two_point_xi">
 <a class="viewcode-back" href="../../../sp_validation.mocks.glass.html#sp_validation.mocks.glass.compute_two_point_xi">[docs]</a>
-</span><span id="line-475"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_xi</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-476"><span class="w">    </span><span class="sd">"""Configuration-space shear 2PCF (treecorr ``GGCorrelation``) for a mock."""</span>
-</span><span id="line-477">    <span class="kn">import</span><span class="w"> </span><span class="nn">treecorr</span>
-</span><span id="line-478">
-</span><span id="line-479">    <span class="n">treecorr_config</span> <span class="o">=</span> <span class="n">TREECORR_CONFIG</span> <span class="k">if</span> <span class="n">config</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">config</span>
-</span><span id="line-480">    <span class="n">treecorr_cat</span> <span class="o">=</span> <span class="n">treecorr</span><span class="o">.</span><span class="n">Catalog</span><span class="p">(</span>
-</span><span id="line-481">        <span class="n">ra</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">],</span>
-</span><span id="line-482">        <span class="n">dec</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">],</span>
-</span><span id="line-483">        <span class="n">g1</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">],</span>
-</span><span id="line-484">        <span class="n">g2</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">],</span>
-</span><span id="line-485">        <span class="n">ra_units</span><span class="o">=</span><span class="s2">"degrees"</span><span class="p">,</span>
-</span><span id="line-486">        <span class="n">dec_units</span><span class="o">=</span><span class="s2">"degrees"</span><span class="p">,</span>
-</span><span id="line-487">    <span class="p">)</span>
-</span><span id="line-488">    <span class="n">gg</span> <span class="o">=</span> <span class="n">treecorr</span><span class="o">.</span><span class="n">GGCorrelation</span><span class="p">(</span><span class="n">treecorr_config</span><span class="p">)</span>
-</span><span id="line-489">    <span class="n">gg</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">treecorr_cat</span><span class="p">)</span>
-</span><span id="line-490">    <span class="k">return</span> <span class="n">gg</span></div>
+</span><span id="line-472"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_xi</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-473"><span class="w">    </span><span class="sd">"""Configuration-space shear 2PCF (treecorr ``GGCorrelation``) for a mock."""</span>
+</span><span id="line-474">    <span class="kn">import</span><span class="w"> </span><span class="nn">treecorr</span>
+</span><span id="line-475">
+</span><span id="line-476">    <span class="n">treecorr_config</span> <span class="o">=</span> <span class="n">TREECORR_CONFIG</span> <span class="k">if</span> <span class="n">config</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">config</span>
+</span><span id="line-477">    <span class="n">treecorr_cat</span> <span class="o">=</span> <span class="n">treecorr</span><span class="o">.</span><span class="n">Catalog</span><span class="p">(</span>
+</span><span id="line-478">        <span class="n">ra</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">],</span>
+</span><span id="line-479">        <span class="n">dec</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">],</span>
+</span><span id="line-480">        <span class="n">g1</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">],</span>
+</span><span id="line-481">        <span class="n">g2</span><span class="o">=</span><span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">],</span>
+</span><span id="line-482">        <span class="n">ra_units</span><span class="o">=</span><span class="s2">"degrees"</span><span class="p">,</span>
+</span><span id="line-483">        <span class="n">dec_units</span><span class="o">=</span><span class="s2">"degrees"</span><span class="p">,</span>
+</span><span id="line-484">    <span class="p">)</span>
+</span><span id="line-485">    <span class="n">gg</span> <span class="o">=</span> <span class="n">treecorr</span><span class="o">.</span><span class="n">GGCorrelation</span><span class="p">(</span><span class="n">treecorr_config</span><span class="p">)</span>
+</span><span id="line-486">    <span class="n">gg</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">treecorr_cat</span><span class="p">)</span>
+</span><span id="line-487">    <span class="k">return</span> <span class="n">gg</span></div>
 
-</span><span id="line-491">
-</span><span id="line-492">
+</span><span id="line-488">
+</span><span id="line-489">
 <div class="viewcode-block" id="get_n_gal_map">
 <a class="viewcode-back" href="../../../sp_validation.mocks.glass.html#sp_validation.mocks.glass.get_n_gal_map">[docs]</a>
-</span><span id="line-493"><span class="k">def</span><span class="w"> </span><span class="nf">get_n_gal_map</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-494"><span class="w">    </span><span class="sd">"""Galaxy-count HEALPix map, shape ``(npix,)``.</span>
-</span><span id="line-495">
-</span><span id="line-496"><span class="sd">    The unweighted twin of the pseudo-Cl ``get_n_gal_map`` primitive: delegates</span>
-</span><span id="line-497"><span class="sd">    to it with ``weights=None`` (counts), reusing the ``get_pixels`` bookkeeping</span>
-</span><span id="line-498"><span class="sd">    when given. Imported lazily so this module keeps resolving in CAMB-only</span>
-</span><span id="line-499"><span class="sd">    environments without the harmonic stack.</span>
-</span><span id="line-500"><span class="sd">    """</span>
-</span><span id="line-501">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_n_gal_map</span> <span class="k">as</span> <span class="n">_get_n_gal_map</span>
-</span><span id="line-502">
-</span><span id="line-503">    <span class="k">return</span> <span class="n">_get_n_gal_map</span><span class="p">(</span>
-</span><span id="line-504">        <span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="n">idx_rep</span>
-</span><span id="line-505">    <span class="p">)</span></div>
+</span><span id="line-490"><span class="k">def</span><span class="w"> </span><span class="nf">get_n_gal_map</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-491"><span class="w">    </span><span class="sd">"""Galaxy-count HEALPix map, shape ``(npix,)``.</span>
+</span><span id="line-492">
+</span><span id="line-493"><span class="sd">    The unweighted twin of the pseudo-Cl ``get_n_gal_map`` primitive: delegates</span>
+</span><span id="line-494"><span class="sd">    to it with ``weights=None`` (counts), reusing the ``get_pixels`` bookkeeping</span>
+</span><span id="line-495"><span class="sd">    when given. Imported lazily so this module keeps resolving in CAMB-only</span>
+</span><span id="line-496"><span class="sd">    environments without the harmonic stack.</span>
+</span><span id="line-497"><span class="sd">    """</span>
+</span><span id="line-498">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_n_gal_map</span> <span class="k">as</span> <span class="n">_get_n_gal_map</span>
+</span><span id="line-499">
+</span><span id="line-500">    <span class="k">return</span> <span class="n">_get_n_gal_map</span><span class="p">(</span>
+</span><span id="line-501">        <span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="n">idx_rep</span>
+</span><span id="line-502">    <span class="p">)</span></div>
 
-</span><span id="line-506">
-</span><span id="line-507">
+</span><span id="line-503">
+</span><span id="line-504">
 <div class="viewcode-block" id="compute_two_point_cl">
 <a class="viewcode-back" href="../../../sp_validation.mocks.glass.html#sp_validation.mocks.glass.compute_two_point_cl">[docs]</a>
-</span><span id="line-508"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_cl</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
-</span><span id="line-509"><span class="w">    </span><span class="sd">"""Catalogue-based NaMaster pseudo-Cl for a mock shear field.</span>
-</span><span id="line-510">
-</span><span id="line-511"><span class="sd">    Returns ``(cl_coupled, cl_all)``, each with the ell axis prepended.</span>
-</span><span id="line-512">
-</span><span id="line-513"><span class="sd">    Deliberately keeps its own ``NmtFieldCatalog`` construction rather than</span>
-</span><span id="line-514"><span class="sd">    delegating to the ``pseudo_cl.get_pseudo_cls_catalog`` primitive: the mock</span>
-</span><span id="line-515"><span class="sd">    field is UNWEIGHTED (``weights = ones``, no per-object shear weight) and this</span>
-</span><span id="line-516"><span class="sd">    function returns the COUPLED pseudo-Cl alongside the decoupled one (both with</span>
-</span><span id="line-517"><span class="sd">    an ell axis prepended), which the primitive's ``(ell_eff, cl_all, wsp)``</span>
-</span><span id="line-518"><span class="sd">    contract does not expose. The shared piece — the powspace binning — is taken</span>
-</span><span id="line-519"><span class="sd">    from ``_mock_powspace_bin`` so the bandpower drift is gone.</span>
-</span><span id="line-520"><span class="sd">    """</span>
-</span><span id="line-521">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
-</span><span id="line-522">
-</span><span id="line-523">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
-</span><span id="line-524">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
-</span><span id="line-525">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
-</span><span id="line-526">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
-</span><span id="line-527">    <span class="k">del</span> <span class="n">cat</span>
-</span><span id="line-528">
-</span><span id="line-529">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
-</span><span id="line-530">
-</span><span id="line-531">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
-</span><span id="line-532">
-</span><span id="line-533">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
-</span><span id="line-534">    <span class="n">f_all</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
-</span><span id="line-535">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">],</span>
-</span><span id="line-536">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">e1</span><span class="p">),</span>
-</span><span id="line-537">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2</span><span class="p">],</span>
-</span><span id="line-538">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-539">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-540">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-</span><span id="line-541">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-542">    <span class="p">)</span>
-</span><span id="line-543">
-</span><span id="line-544">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
-</span><span id="line-545">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">)</span>
-</span><span id="line-546">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">cl_coupled</span><span class="p">)</span>
-</span><span id="line-547">
-</span><span id="line-548">    <span class="c1"># compute_coupled_cell runs over ell = 0..b_lmax, index = ell</span>
-</span><span id="line-549">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">lmax</span><span class="p">)[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span> <span class="n">cl_coupled</span><span class="p">])</span>
-</span><span id="line-550">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">cl_all</span><span class="p">])</span>
-</span><span id="line-551">    <span class="k">return</span> <span class="n">cl_coupled</span><span class="p">,</span> <span class="n">cl_all</span></div>
+</span><span id="line-505"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_cl</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
+</span><span id="line-506"><span class="w">    </span><span class="sd">"""Catalogue-based NaMaster pseudo-Cl for a mock shear field.</span>
+</span><span id="line-507">
+</span><span id="line-508"><span class="sd">    Returns ``(cl_coupled, cl_all)``, each with the ell axis prepended.</span>
+</span><span id="line-509">
+</span><span id="line-510"><span class="sd">    Deliberately keeps its own ``NmtFieldCatalog`` construction rather than</span>
+</span><span id="line-511"><span class="sd">    delegating to the ``pseudo_cl.get_pseudo_cls_catalog`` primitive: the mock</span>
+</span><span id="line-512"><span class="sd">    field is UNWEIGHTED (``weights = ones``, no per-object shear weight) and this</span>
+</span><span id="line-513"><span class="sd">    function returns the COUPLED pseudo-Cl alongside the decoupled one (both with</span>
+</span><span id="line-514"><span class="sd">    an ell axis prepended), which the primitive's ``(ell_eff, cl_all, wsp)``</span>
+</span><span id="line-515"><span class="sd">    contract does not expose. The shared piece — the powspace binning — is taken</span>
+</span><span id="line-516"><span class="sd">    from ``_mock_powspace_bin`` so the bandpower drift is gone.</span>
+</span><span id="line-517"><span class="sd">    """</span>
+</span><span id="line-518">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
+</span><span id="line-519">
+</span><span id="line-520">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
+</span><span id="line-521">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
+</span><span id="line-522">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
+</span><span id="line-523">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
+</span><span id="line-524">    <span class="k">del</span> <span class="n">cat</span>
+</span><span id="line-525">
+</span><span id="line-526">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
+</span><span id="line-527">
+</span><span id="line-528">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
+</span><span id="line-529">
+</span><span id="line-530">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+</span><span id="line-531">    <span class="n">f_all</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
+</span><span id="line-532">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">],</span>
+</span><span id="line-533">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">e1</span><span class="p">),</span>
+</span><span id="line-534">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2</span><span class="p">],</span>
+</span><span id="line-535">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-536">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-537">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+</span><span id="line-538">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-539">    <span class="p">)</span>
+</span><span id="line-540">
+</span><span id="line-541">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+</span><span id="line-542">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">)</span>
+</span><span id="line-543">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">cl_coupled</span><span class="p">)</span>
+</span><span id="line-544">
+</span><span id="line-545">    <span class="c1"># compute_coupled_cell runs over ell = 0..b_lmax, index = ell</span>
+</span><span id="line-546">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">lmax</span><span class="p">)[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span> <span class="n">cl_coupled</span><span class="p">])</span>
+</span><span id="line-547">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">cl_all</span><span class="p">])</span>
+</span><span id="line-548">    <span class="k">return</span> <span class="n">cl_coupled</span><span class="p">,</span> <span class="n">cl_all</span></div>
 
-</span><span id="line-552">
-</span><span id="line-553">
+</span><span id="line-549">
+</span><span id="line-550">
 <div class="viewcode-block" id="compute_two_point_cl_map">
 <a class="viewcode-back" href="../../../sp_validation.mocks.glass.html#sp_validation.mocks.glass.compute_two_point_cl_map">[docs]</a>
-</span><span id="line-554"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_cl_map</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
-</span><span id="line-555"><span class="w">    </span><span class="sd">"""Map-based NaMaster pseudo-Cl for a mock shear field.</span>
-</span><span id="line-556">
-</span><span id="line-557"><span class="sd">    Bins the galaxies onto a HEALPix shear map (count-weighted mean per pixel)</span>
-</span><span id="line-558"><span class="sd">    and runs the MCM on the resulting masked field. Returns</span>
-</span><span id="line-559"><span class="sd">    ``(cl_coupled, cl_all)`` with the ell axis prepended.</span>
-</span><span id="line-560">
-</span><span id="line-561"><span class="sd">    Deliberately keeps its own ``NmtField`` construction rather than delegating</span>
-</span><span id="line-562"><span class="sd">    to the ``pseudo_cl.get_pseudo_cls_map`` primitive: the mock shear map is</span>
-</span><span id="line-563"><span class="sd">    built from UNWEIGHTED galaxy counts (the mask is the count map and the</span>
-</span><span id="line-564"><span class="sd">    per-pixel mean divides by counts, not summed shear weights), and this</span>
-</span><span id="line-565"><span class="sd">    function returns the COUPLED pseudo-Cl alongside the decoupled one (both with</span>
-</span><span id="line-566"><span class="sd">    an ell axis prepended), which the primitive's ``(ell_eff, cl_all, wsp)``</span>
-</span><span id="line-567"><span class="sd">    contract does not expose. The shared pieces — the powspace binning and the</span>
-</span><span id="line-568"><span class="sd">    galaxy-count map — come from ``_mock_powspace_bin`` and ``get_n_gal_map``.</span>
-</span><span id="line-569"><span class="sd">    """</span>
-</span><span id="line-570">    <span class="kn">import</span><span class="w"> </span><span class="nn">healpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">hp</span>
-</span><span id="line-571">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
-</span><span id="line-572">
-</span><span id="line-573">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_pixels</span>
-</span><span id="line-574">
-</span><span id="line-575">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
-</span><span id="line-576">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
-</span><span id="line-577">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
-</span><span id="line-578">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
-</span><span id="line-579">    <span class="k">del</span> <span class="n">cat</span>
-</span><span id="line-580">
-</span><span id="line-581">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
-</span><span id="line-582">
-</span><span id="line-583">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
-</span><span id="line-584">
-</span><span id="line-585">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
-</span><span id="line-586">    <span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span> <span class="o">=</span> <span class="n">get_pixels</span><span class="p">(</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">nside</span><span class="p">)</span>
-</span><span id="line-587">    <span class="n">n_gal_map</span> <span class="o">=</span> <span class="n">get_n_gal_map</span><span class="p">(</span>
-</span><span id="line-588">        <span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="n">idx_rep</span>
-</span><span id="line-589">    <span class="p">)</span>
-</span><span id="line-590">    <span class="n">mask</span> <span class="o">=</span> <span class="n">n_gal_map</span> <span class="o">&gt;</span> <span class="mi">0</span>
-</span><span id="line-591">
-</span><span id="line-592">    <span class="n">shear_map_e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">hp</span><span class="o">.</span><span class="n">nside2npix</span><span class="p">(</span><span class="n">nside</span><span class="p">))</span>
-</span><span id="line-593">    <span class="n">shear_map_e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">hp</span><span class="o">.</span><span class="n">nside2npix</span><span class="p">(</span><span class="n">nside</span><span class="p">))</span>
-</span><span id="line-594">    <span class="n">shear_map_e1</span><span class="p">[</span><span class="n">unique_pix</span><span class="p">]</span> <span class="o">+=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">idx_rep</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">e1</span><span class="p">)</span>
-</span><span id="line-595">    <span class="n">shear_map_e2</span><span class="p">[</span><span class="n">unique_pix</span><span class="p">]</span> <span class="o">+=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">idx_rep</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">e2</span><span class="p">)</span>
-</span><span id="line-596">    <span class="n">shear_map_e1</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">/=</span> <span class="n">n_gal_map</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
-</span><span id="line-597">    <span class="n">shear_map_e2</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">/=</span> <span class="n">n_gal_map</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
-</span><span id="line-598">
-</span><span id="line-599">    <span class="n">f_all</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtField</span><span class="p">(</span>
-</span><span id="line-600">        <span class="n">mask</span><span class="o">=</span><span class="n">n_gal_map</span><span class="p">,</span>
-</span><span id="line-601">        <span class="n">maps</span><span class="o">=</span><span class="p">[</span><span class="n">shear_map_e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">shear_map_e2</span><span class="p">],</span>
-</span><span id="line-602">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-603">    <span class="p">)</span>
-</span><span id="line-604">
-</span><span id="line-605">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
-</span><span id="line-606">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">)</span>
-</span><span id="line-607">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">cl_coupled</span><span class="p">)</span>
-</span><span id="line-608">
-</span><span id="line-609">    <span class="c1"># compute_coupled_cell runs over ell = 0..b_lmax, index = ell</span>
-</span><span id="line-610">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">lmax</span><span class="p">)[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span> <span class="n">cl_coupled</span><span class="p">])</span>
-</span><span id="line-611">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">cl_all</span><span class="p">])</span>
-</span><span id="line-612">    <span class="k">return</span> <span class="n">cl_coupled</span><span class="p">,</span> <span class="n">cl_all</span></div>
+</span><span id="line-551"><span class="k">def</span><span class="w"> </span><span class="nf">compute_two_point_cl_map</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
+</span><span id="line-552"><span class="w">    </span><span class="sd">"""Map-based NaMaster pseudo-Cl for a mock shear field.</span>
+</span><span id="line-553">
+</span><span id="line-554"><span class="sd">    Bins the galaxies onto a HEALPix shear map (count-weighted mean per pixel)</span>
+</span><span id="line-555"><span class="sd">    and runs the MCM on the resulting masked field. Returns</span>
+</span><span id="line-556"><span class="sd">    ``(cl_coupled, cl_all)`` with the ell axis prepended.</span>
+</span><span id="line-557">
+</span><span id="line-558"><span class="sd">    Deliberately keeps its own ``NmtField`` construction rather than delegating</span>
+</span><span id="line-559"><span class="sd">    to the ``pseudo_cl.get_pseudo_cls_map`` primitive: the mock shear map is</span>
+</span><span id="line-560"><span class="sd">    built from UNWEIGHTED galaxy counts (the mask is the count map and the</span>
+</span><span id="line-561"><span class="sd">    per-pixel mean divides by counts, not summed shear weights), and this</span>
+</span><span id="line-562"><span class="sd">    function returns the COUPLED pseudo-Cl alongside the decoupled one (both with</span>
+</span><span id="line-563"><span class="sd">    an ell axis prepended), which the primitive's ``(ell_eff, cl_all, wsp)``</span>
+</span><span id="line-564"><span class="sd">    contract does not expose. The shared pieces — the powspace binning and the</span>
+</span><span id="line-565"><span class="sd">    galaxy-count map — come from ``_mock_powspace_bin`` and ``get_n_gal_map``.</span>
+</span><span id="line-566"><span class="sd">    """</span>
+</span><span id="line-567">    <span class="kn">import</span><span class="w"> </span><span class="nn">healpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">hp</span>
+</span><span id="line-568">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
+</span><span id="line-569">
+</span><span id="line-570">    <span class="kn">from</span><span class="w"> </span><span class="nn">sp_validation.pseudo_cl</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_pixels</span>
+</span><span id="line-571">
+</span><span id="line-572">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
+</span><span id="line-573">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
+</span><span id="line-574">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
+</span><span id="line-575">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
+</span><span id="line-576">    <span class="k">del</span> <span class="n">cat</span>
+</span><span id="line-577">
+</span><span id="line-578">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
+</span><span id="line-579">
+</span><span id="line-580">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
+</span><span id="line-581">
+</span><span id="line-582">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+</span><span id="line-583">    <span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span> <span class="o">=</span> <span class="n">get_pixels</span><span class="p">(</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">nside</span><span class="p">)</span>
+</span><span id="line-584">    <span class="n">n_gal_map</span> <span class="o">=</span> <span class="n">get_n_gal_map</span><span class="p">(</span>
+</span><span id="line-585">        <span class="n">nside</span><span class="p">,</span> <span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">unique_pix</span><span class="o">=</span><span class="n">unique_pix</span><span class="p">,</span> <span class="n">idx</span><span class="o">=</span><span class="n">idx</span><span class="p">,</span> <span class="n">idx_rep</span><span class="o">=</span><span class="n">idx_rep</span>
+</span><span id="line-586">    <span class="p">)</span>
+</span><span id="line-587">    <span class="n">mask</span> <span class="o">=</span> <span class="n">n_gal_map</span> <span class="o">&gt;</span> <span class="mi">0</span>
+</span><span id="line-588">
+</span><span id="line-589">    <span class="n">shear_map_e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">hp</span><span class="o">.</span><span class="n">nside2npix</span><span class="p">(</span><span class="n">nside</span><span class="p">))</span>
+</span><span id="line-590">    <span class="n">shear_map_e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">hp</span><span class="o">.</span><span class="n">nside2npix</span><span class="p">(</span><span class="n">nside</span><span class="p">))</span>
+</span><span id="line-591">    <span class="n">shear_map_e1</span><span class="p">[</span><span class="n">unique_pix</span><span class="p">]</span> <span class="o">+=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">idx_rep</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">e1</span><span class="p">)</span>
+</span><span id="line-592">    <span class="n">shear_map_e2</span><span class="p">[</span><span class="n">unique_pix</span><span class="p">]</span> <span class="o">+=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">idx_rep</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">e2</span><span class="p">)</span>
+</span><span id="line-593">    <span class="n">shear_map_e1</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">/=</span> <span class="n">n_gal_map</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
+</span><span id="line-594">    <span class="n">shear_map_e2</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">/=</span> <span class="n">n_gal_map</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
+</span><span id="line-595">
+</span><span id="line-596">    <span class="n">f_all</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtField</span><span class="p">(</span>
+</span><span id="line-597">        <span class="n">mask</span><span class="o">=</span><span class="n">n_gal_map</span><span class="p">,</span>
+</span><span id="line-598">        <span class="n">maps</span><span class="o">=</span><span class="p">[</span><span class="n">shear_map_e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">shear_map_e2</span><span class="p">],</span>
+</span><span id="line-599">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-600">    <span class="p">)</span>
+</span><span id="line-601">
+</span><span id="line-602">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+</span><span id="line-603">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_all</span><span class="p">,</span> <span class="n">f_all</span><span class="p">)</span>
+</span><span id="line-604">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">cl_coupled</span><span class="p">)</span>
+</span><span id="line-605">
+</span><span id="line-606">    <span class="c1"># compute_coupled_cell runs over ell = 0..b_lmax, index = ell</span>
+</span><span id="line-607">    <span class="n">cl_coupled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">lmax</span><span class="p">)[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span> <span class="n">cl_coupled</span><span class="p">])</span>
+</span><span id="line-608">    <span class="n">cl_all</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">cl_all</span><span class="p">])</span>
+</span><span id="line-609">    <span class="k">return</span> <span class="n">cl_coupled</span><span class="p">,</span> <span class="n">cl_all</span></div>
 
-</span><span id="line-613">
-</span><span id="line-614">
+</span><span id="line-610">
+</span><span id="line-611">
 <div class="viewcode-block" id="compute_leakage_harmony">
 <a class="viewcode-back" href="../../../sp_validation.mocks.glass.html#sp_validation.mocks.glass.compute_leakage_harmony">[docs]</a>
-</span><span id="line-615"><span class="k">def</span><span class="w"> </span><span class="nf">compute_leakage_harmony</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">cat_star</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
-</span><span id="line-616"><span class="w">    </span><span class="sd">"""Harmonic-space PSF-leakage rho_0 / tau_0 from galaxy + star catalogues.</span>
-</span><span id="line-617">
-</span><span id="line-618"><span class="sd">    Returns ``(rho_cl, tau_cl)``: the PSF-PSF (rho_0) and galaxy-PSF (tau_0)</span>
-</span><span id="line-619"><span class="sd">    decoupled pseudo-Cl, each with the effective-ell axis prepended.</span>
-</span><span id="line-620"><span class="sd">    """</span>
-</span><span id="line-621">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
-</span><span id="line-622">
-</span><span id="line-623">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
-</span><span id="line-624">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
-</span><span id="line-625">    <span class="n">e1_psf</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"HSM_G1_PSF"</span><span class="p">]</span>
-</span><span id="line-626">    <span class="n">e2_psf</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"HSM_G2_PSF"</span><span class="p">]</span>
-</span><span id="line-627">
-</span><span id="line-628">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
-</span><span id="line-629">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
-</span><span id="line-630">    <span class="n">ra_star</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"RA"</span><span class="p">]</span>
-</span><span id="line-631">    <span class="n">dec_star</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"DEC"</span><span class="p">]</span>
-</span><span id="line-632">    <span class="k">del</span> <span class="n">cat</span>
+</span><span id="line-612"><span class="k">def</span><span class="w"> </span><span class="nf">compute_leakage_harmony</span><span class="p">(</span><span class="n">cat</span><span class="p">,</span> <span class="n">cat_star</span><span class="p">,</span> <span class="n">nside</span><span class="o">=</span><span class="mi">1024</span><span class="p">,</span> <span class="n">lmin</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">n_bins</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
+</span><span id="line-613"><span class="w">    </span><span class="sd">"""Harmonic-space PSF-leakage rho_0 / tau_0 from galaxy + star catalogues.</span>
+</span><span id="line-614">
+</span><span id="line-615"><span class="sd">    Returns ``(rho_cl, tau_cl)``: the PSF-PSF (rho_0) and galaxy-PSF (tau_0)</span>
+</span><span id="line-616"><span class="sd">    decoupled pseudo-Cl, each with the effective-ell axis prepended.</span>
+</span><span id="line-617"><span class="sd">    """</span>
+</span><span id="line-618">    <span class="kn">import</span><span class="w"> </span><span class="nn">pymaster</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nmt</span>
+</span><span id="line-619">
+</span><span id="line-620">    <span class="n">e1</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e1"</span><span class="p">]</span>
+</span><span id="line-621">    <span class="n">e2</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"e2"</span><span class="p">]</span>
+</span><span id="line-622">    <span class="n">e1_psf</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"HSM_G1_PSF"</span><span class="p">]</span>
+</span><span id="line-623">    <span class="n">e2_psf</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"HSM_G2_PSF"</span><span class="p">]</span>
+</span><span id="line-624">
+</span><span id="line-625">    <span class="n">ra</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"ra"</span><span class="p">]</span>
+</span><span id="line-626">    <span class="n">dec</span> <span class="o">=</span> <span class="n">cat</span><span class="p">[</span><span class="s2">"dec"</span><span class="p">]</span>
+</span><span id="line-627">    <span class="n">ra_star</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"RA"</span><span class="p">]</span>
+</span><span id="line-628">    <span class="n">dec_star</span> <span class="o">=</span> <span class="n">cat_star</span><span class="p">[</span><span class="s2">"DEC"</span><span class="p">]</span>
+</span><span id="line-629">    <span class="k">del</span> <span class="n">cat</span>
+</span><span id="line-630">
+</span><span id="line-631">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
+</span><span id="line-632">    <span class="n">ra_star</span><span class="p">[</span><span class="n">ra_star</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
 </span><span id="line-633">
-</span><span id="line-634">    <span class="n">ra</span><span class="p">[</span><span class="n">ra</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
-</span><span id="line-635">    <span class="n">ra_star</span><span class="p">[</span><span class="n">ra_star</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">360</span>
-</span><span id="line-636">
-</span><span id="line-637">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">_lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
-</span><span id="line-638">
-</span><span id="line-639">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
-</span><span id="line-640">    <span class="n">f_psf</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
-</span><span id="line-641">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra_star</span><span class="p">,</span> <span class="n">dec_star</span><span class="p">],</span>
-</span><span id="line-642">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">ra_star</span><span class="p">),</span>
-</span><span id="line-643">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1_psf</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2_psf</span><span class="p">],</span>
-</span><span id="line-644">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-645">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-646">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-</span><span id="line-647">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-648">    <span class="p">)</span>
-</span><span id="line-649">    <span class="n">f_gal</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
-</span><span id="line-650">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">],</span>
-</span><span id="line-651">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">ra</span><span class="p">),</span>
-</span><span id="line-652">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2</span><span class="p">],</span>
-</span><span id="line-653">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-654">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
-</span><span id="line-655">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-</span><span id="line-656">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-657">    <span class="p">)</span>
-</span><span id="line-658">
-</span><span id="line-659">    <span class="c1"># rho_0: PSF-PSF</span>
-</span><span id="line-660">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_psf</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
-</span><span id="line-661">    <span class="n">rho_cl</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_psf</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">))</span>
-</span><span id="line-662">    <span class="n">rho_cl</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">rho_cl</span><span class="p">])</span>
-</span><span id="line-663">
-</span><span id="line-664">    <span class="c1"># tau_0: galaxy-PSF</span>
-</span><span id="line-665">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_gal</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
-</span><span id="line-666">    <span class="n">tau_cl</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_gal</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">))</span>
-</span><span id="line-667">    <span class="n">tau_cl</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">tau_cl</span><span class="p">])</span>
-</span><span id="line-668">
-</span><span id="line-669">    <span class="k">return</span> <span class="n">rho_cl</span><span class="p">,</span> <span class="n">tau_cl</span></div>
+</span><span id="line-634">    <span class="n">b</span><span class="p">,</span> <span class="n">ell_eff</span><span class="p">,</span> <span class="n">_lmax</span><span class="p">,</span> <span class="n">b_lmax</span> <span class="o">=</span> <span class="n">_mock_powspace_bin</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">lmin</span><span class="p">,</span> <span class="n">n_bins</span><span class="p">)</span>
+</span><span id="line-635">
+</span><span id="line-636">    <span class="n">factor</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+</span><span id="line-637">    <span class="n">f_psf</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
+</span><span id="line-638">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra_star</span><span class="p">,</span> <span class="n">dec_star</span><span class="p">],</span>
+</span><span id="line-639">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">ra_star</span><span class="p">),</span>
+</span><span id="line-640">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1_psf</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2_psf</span><span class="p">],</span>
+</span><span id="line-641">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-642">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-643">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+</span><span id="line-644">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-645">    <span class="p">)</span>
+</span><span id="line-646">    <span class="n">f_gal</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtFieldCatalog</span><span class="p">(</span>
+</span><span id="line-647">        <span class="n">positions</span><span class="o">=</span><span class="p">[</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">],</span>
+</span><span id="line-648">        <span class="n">weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">ra</span><span class="p">),</span>
+</span><span id="line-649">        <span class="n">field</span><span class="o">=</span><span class="p">[</span><span class="n">e1</span><span class="p">,</span> <span class="n">factor</span> <span class="o">*</span> <span class="n">e2</span><span class="p">],</span>
+</span><span id="line-650">        <span class="n">lmax</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-651">        <span class="n">lmax_mask</span><span class="o">=</span><span class="n">b_lmax</span><span class="p">,</span>
+</span><span id="line-652">        <span class="n">spin</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+</span><span id="line-653">        <span class="n">lonlat</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-654">    <span class="p">)</span>
+</span><span id="line-655">
+</span><span id="line-656">    <span class="c1"># rho_0: PSF-PSF</span>
+</span><span id="line-657">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_psf</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+</span><span id="line-658">    <span class="n">rho_cl</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_psf</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">))</span>
+</span><span id="line-659">    <span class="n">rho_cl</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">rho_cl</span><span class="p">])</span>
+</span><span id="line-660">
+</span><span id="line-661">    <span class="c1"># tau_0: galaxy-PSF</span>
+</span><span id="line-662">    <span class="n">wsp</span> <span class="o">=</span> <span class="n">nmt</span><span class="o">.</span><span class="n">NmtWorkspace</span><span class="o">.</span><span class="n">from_fields</span><span class="p">(</span><span class="n">f_gal</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+</span><span id="line-663">    <span class="n">tau_cl</span> <span class="o">=</span> <span class="n">wsp</span><span class="o">.</span><span class="n">decouple_cell</span><span class="p">(</span><span class="n">nmt</span><span class="o">.</span><span class="n">compute_coupled_cell</span><span class="p">(</span><span class="n">f_gal</span><span class="p">,</span> <span class="n">f_psf</span><span class="p">))</span>
+</span><span id="line-664">    <span class="n">tau_cl</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">ell_eff</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">tau_cl</span><span class="p">])</span>
+</span><span id="line-665">
+</span><span id="line-666">    <span class="k">return</span> <span class="n">rho_cl</span><span class="p">,</span> <span class="n">tau_cl</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">

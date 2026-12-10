@@ -272,29 +272,6 @@ of the actual observed area.</p>
 </dl>
 </dd></dl>
 <dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.survey.area_from_coords">
-<span class="sig-name descname"><span class="pre">area_from_coords</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/survey.html#area_from_coords"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.survey.area_from_coords" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.survey.area_from_coords'">¶</a></dt>
-<dd><p>Survey area from galaxy coordinates via HEALPix pixel counting.</p>
-<p>Bins the galaxy positions onto a HEALPix grid at resolution <code class="docutils literal notranslate"><span class="pre">nside</span></code> and
-sums the area of every occupied pixel. This ignores partial-pixel coverage
-and so overestimates the true observed area, but needs no external mask.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>ra</strong> (<em>array</em><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Right-ascension coordinates in degrees.</p></li>
-<li><p><strong>dec</strong> (<em>array</em><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Declination coordinates in degrees.</p></li>
-<li><p><strong>nside</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – HEALPix resolution parameter.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Area in square degrees.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)">float</a></p>
-</dd>
-</dl>
-</dd></dl>
-<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.survey.n_eff_density">
 <span class="sig-name descname"><span class="pre">n_eff_density</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">w</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">area_deg2</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/survey.html#n_eff_density"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.survey.n_eff_density" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.survey.n_eff_density'">¶</a></dt>
 <dd><p>Effective galaxy number density per square arcminute.</p>
@@ -385,7 +362,6 @@ weighted by <code class="docutils literal notranslate"><span class="pre">w²</sp
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.survey.get_area'" class="reference internal" href="#sp_validation.survey.get_area"><code class="docutils literal notranslate"><span class="pre">get_area()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.missing_tiles'" class="reference internal" href="#sp_validation.survey.missing_tiles"><code class="docutils literal notranslate"><span class="pre">missing_tiles()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.survey.area_from_coords'" class="reference internal" href="#sp_validation.survey.area_from_coords"><code class="docutils literal notranslate"><span class="pre">area_from_coords()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.n_eff_density'" class="reference internal" href="#sp_validation.survey.n_eff_density"><code class="docutils literal notranslate"><span class="pre">n_eff_density()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.ellipticity_dispersion'" class="reference internal" href="#sp_validation.survey.ellipticity_dispersion"><code class="docutils literal notranslate"><span class="pre">ellipticity_dispersion()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.survey.effective_survey_stats'" class="reference internal" href="#sp_validation.survey.effective_survey_stats"><code class="docutils literal notranslate"><span class="pre">effective_survey_stats()</span></code></a></li>

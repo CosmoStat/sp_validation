@@ -272,272 +272,240 @@
 </span><span id="line-9">
 </span><span id="line-10"><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 </span><span id="line-11">
-</span><span id="line-12"><span class="kn">import</span><span class="w"> </span><span class="nn">healpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">hp</span>
-</span><span id="line-13"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-12"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-13">
 </span><span id="line-14">
-</span><span id="line-15">
 <div class="viewcode-block" id="get_area">
 <a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.get_area">[docs]</a>
-</span><span id="line-16"><span class="k">def</span><span class="w"> </span><span class="nf">get_area</span><span class="p">(</span><span class="n">dd</span><span class="p">,</span> <span class="n">area_tile</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-</span><span id="line-17"><span class="w">    </span><span class="sd">"""Get area.</span>
-</span><span id="line-18">
-</span><span id="line-19"><span class="sd">    Return total survey area. This ignores masking as well as</span>
-</span><span id="line-20"><span class="sd">    overlaps between tiles, and provides therefore an overestimation.</span>
-</span><span id="line-21"><span class="sd">    of the actual observed area.</span>
-</span><span id="line-22">
-</span><span id="line-23"><span class="sd">    Parameters</span>
-</span><span id="line-24"><span class="sd">    ----------</span>
-</span><span id="line-25"><span class="sd">    dd : numpy.ndarray</span>
-</span><span id="line-26"><span class="sd">        galaxy catalog</span>
-</span><span id="line-27"><span class="sd">    area_tile : float</span>
-</span><span id="line-28"><span class="sd">        area per tile in square degree</span>
-</span><span id="line-29"><span class="sd">    verbose : bool, optional</span>
-</span><span id="line-30"><span class="sd">        verbose output if `True`, default is `False`</span>
-</span><span id="line-31">
-</span><span id="line-32"><span class="sd">    Returns</span>
-</span><span id="line-33"><span class="sd">    -------</span>
-</span><span id="line-34"><span class="sd">    float</span>
-</span><span id="line-35"><span class="sd">        area in square degrees</span>
-</span><span id="line-36"><span class="sd">    float</span>
-</span><span id="line-37"><span class="sd">        area in square arc minutes</span>
-</span><span id="line-38"><span class="sd">    list of float</span>
-</span><span id="line-39"><span class="sd">        tile IDs</span>
-</span><span id="line-40">
-</span><span id="line-41"><span class="sd">    """</span>
-</span><span id="line-42">    <span class="k">if</span> <span class="s2">"TILE_ID"</span> <span class="ow">in</span> <span class="n">dd</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">names</span><span class="p">:</span>
-</span><span id="line-43">        <span class="c1"># Get unique tile IDs</span>
-</span><span id="line-44">        <span class="n">tile_IDs</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">dd</span><span class="p">[</span><span class="s2">"TILE_ID"</span><span class="p">])</span>
-</span><span id="line-45">        <span class="n">n_tile</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile_IDs</span><span class="p">)</span>
-</span><span id="line-46">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-47">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Number of tiles found in galaxy catalogue = </span><span class="si">{</span><span class="n">n_tile</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-</span><span id="line-48">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-49">        <span class="c1"># Set to dummy values</span>
-</span><span id="line-50">        <span class="n">tile_IDs</span> <span class="o">=</span> <span class="kc">None</span>
-</span><span id="line-51">        <span class="n">n_tile</span> <span class="o">=</span> <span class="mi">1</span>
-</span><span id="line-52">
-</span><span id="line-53">    <span class="c1"># Compute area</span>
-</span><span id="line-54">    <span class="n">area_deg2</span> <span class="o">=</span> <span class="n">n_tile</span> <span class="o">*</span> <span class="n">area_tile</span>
-</span><span id="line-55">    <span class="n">area_amin2</span> <span class="o">=</span> <span class="n">area_deg2</span> <span class="o">*</span> <span class="mi">3600</span>
-</span><span id="line-56">
-</span><span id="line-57">    <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-58">        <span class="nb">print</span><span class="p">(</span><span class="s2">"Area [deg^2] = </span><span class="si">{}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">area_deg2</span><span class="p">))</span>
-</span><span id="line-59">
-</span><span id="line-60">    <span class="k">return</span> <span class="n">area_deg2</span><span class="p">,</span> <span class="n">area_amin2</span><span class="p">,</span> <span class="n">tile_IDs</span></div>
+</span><span id="line-15"><span class="k">def</span><span class="w"> </span><span class="nf">get_area</span><span class="p">(</span><span class="n">dd</span><span class="p">,</span> <span class="n">area_tile</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+</span><span id="line-16"><span class="w">    </span><span class="sd">"""Get area.</span>
+</span><span id="line-17">
+</span><span id="line-18"><span class="sd">    Return total survey area. This ignores masking as well as</span>
+</span><span id="line-19"><span class="sd">    overlaps between tiles, and provides therefore an overestimation.</span>
+</span><span id="line-20"><span class="sd">    of the actual observed area.</span>
+</span><span id="line-21">
+</span><span id="line-22"><span class="sd">    Parameters</span>
+</span><span id="line-23"><span class="sd">    ----------</span>
+</span><span id="line-24"><span class="sd">    dd : numpy.ndarray</span>
+</span><span id="line-25"><span class="sd">        galaxy catalog</span>
+</span><span id="line-26"><span class="sd">    area_tile : float</span>
+</span><span id="line-27"><span class="sd">        area per tile in square degree</span>
+</span><span id="line-28"><span class="sd">    verbose : bool, optional</span>
+</span><span id="line-29"><span class="sd">        verbose output if `True`, default is `False`</span>
+</span><span id="line-30">
+</span><span id="line-31"><span class="sd">    Returns</span>
+</span><span id="line-32"><span class="sd">    -------</span>
+</span><span id="line-33"><span class="sd">    float</span>
+</span><span id="line-34"><span class="sd">        area in square degrees</span>
+</span><span id="line-35"><span class="sd">    float</span>
+</span><span id="line-36"><span class="sd">        area in square arc minutes</span>
+</span><span id="line-37"><span class="sd">    list of float</span>
+</span><span id="line-38"><span class="sd">        tile IDs</span>
+</span><span id="line-39">
+</span><span id="line-40"><span class="sd">    """</span>
+</span><span id="line-41">    <span class="k">if</span> <span class="s2">"TILE_ID"</span> <span class="ow">in</span> <span class="n">dd</span><span class="o">.</span><span class="n">dtype</span><span class="o">.</span><span class="n">names</span><span class="p">:</span>
+</span><span id="line-42">        <span class="c1"># Get unique tile IDs</span>
+</span><span id="line-43">        <span class="n">tile_IDs</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">dd</span><span class="p">[</span><span class="s2">"TILE_ID"</span><span class="p">])</span>
+</span><span id="line-44">        <span class="n">n_tile</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile_IDs</span><span class="p">)</span>
+</span><span id="line-45">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-46">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Number of tiles found in galaxy catalogue = </span><span class="si">{</span><span class="n">n_tile</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</span><span id="line-47">    <span class="k">else</span><span class="p">:</span>
+</span><span id="line-48">        <span class="c1"># Set to dummy values</span>
+</span><span id="line-49">        <span class="n">tile_IDs</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="line-50">        <span class="n">n_tile</span> <span class="o">=</span> <span class="mi">1</span>
+</span><span id="line-51">
+</span><span id="line-52">    <span class="c1"># Compute area</span>
+</span><span id="line-53">    <span class="n">area_deg2</span> <span class="o">=</span> <span class="n">n_tile</span> <span class="o">*</span> <span class="n">area_tile</span>
+</span><span id="line-54">    <span class="n">area_amin2</span> <span class="o">=</span> <span class="n">area_deg2</span> <span class="o">*</span> <span class="mi">3600</span>
+</span><span id="line-55">
+</span><span id="line-56">    <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-57">        <span class="nb">print</span><span class="p">(</span><span class="s2">"Area [deg^2] = </span><span class="si">{}</span><span class="s2">"</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">area_deg2</span><span class="p">))</span>
+</span><span id="line-58">
+</span><span id="line-59">    <span class="k">return</span> <span class="n">area_deg2</span><span class="p">,</span> <span class="n">area_amin2</span><span class="p">,</span> <span class="n">tile_IDs</span></div>
 
+</span><span id="line-60">
 </span><span id="line-61">
-</span><span id="line-62">
 <div class="viewcode-block" id="missing_tiles">
 <a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.missing_tiles">[docs]</a>
-</span><span id="line-63"><span class="k">def</span><span class="w"> </span><span class="nf">missing_tiles</span><span class="p">(</span>
-</span><span id="line-64">    <span class="n">tile_IDs</span><span class="p">,</span>
-</span><span id="line-65">    <span class="n">path_tile_ID</span><span class="p">,</span>
-</span><span id="line-66">    <span class="n">path_found_ID</span><span class="p">,</span>
-</span><span id="line-67">    <span class="n">path_missing_ID</span><span class="p">,</span>
-</span><span id="line-68">    <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-</span><span id="line-69"><span class="p">):</span>
-</span><span id="line-70"><span class="w">    </span><span class="sd">"""Missing tiles.</span>
-</span><span id="line-71">
-</span><span id="line-72"><span class="sd">    Compute completeness, and identify missing tiles.</span>
-</span><span id="line-73">
-</span><span id="line-74"><span class="sd">    Parameters</span>
-</span><span id="line-75"><span class="sd">    ----------</span>
-</span><span id="line-76"><span class="sd">    tile_IDs : list of string</span>
-</span><span id="line-77"><span class="sd">        input tile IDs in catalogue</span>
-</span><span id="line-78"><span class="sd">    path_tile_ID : string</span>
-</span><span id="line-79"><span class="sd">        input tile ID path to match</span>
-</span><span id="line-80"><span class="sd">    path_found_ID : string</span>
-</span><span id="line-81"><span class="sd">        output found tile ID path</span>
-</span><span id="line-82"><span class="sd">    path_missing_ID : string</span>
-</span><span id="line-83"><span class="sd">        output missing tile ID path</span>
-</span><span id="line-84"><span class="sd">    verbose : bool</span>
-</span><span id="line-85"><span class="sd">        verbose output if True</span>
-</span><span id="line-86">
-</span><span id="line-87"><span class="sd">    Returns</span>
-</span><span id="line-88"><span class="sd">    -------</span>
-</span><span id="line-89"><span class="sd">    int</span>
-</span><span id="line-90"><span class="sd">        number of tiles found, -1 if ID file path not found</span>
-</span><span id="line-91"><span class="sd">    int</span>
-</span><span id="line-92"><span class="sd">        number of tiles missing, -1 if ID file path not found</span>
-</span><span id="line-93"><span class="sd">    """</span>
-</span><span id="line-94">    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">path_tile_ID</span><span class="p">):</span>
-</span><span id="line-95">        <span class="c1"># Loop over input tile ID file</span>
-</span><span id="line-96">        <span class="n">found_IDs</span> <span class="o">=</span> <span class="p">[]</span>
-</span><span id="line-97">        <span class="n">missing_IDs</span> <span class="o">=</span> <span class="p">[]</span>
-</span><span id="line-98">        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_tile_ID</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_in</span><span class="p">:</span>
-</span><span id="line-99">            <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f_in</span><span class="p">:</span>
-</span><span id="line-100">                <span class="n">ID</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">rstrip</span><span class="p">()</span>
-</span><span id="line-101">
-</span><span id="line-102">                <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tile_IDs</span><span class="p">:</span>
-</span><span id="line-103">                    <span class="c1"># Add ID to missing if not in input ID file</span>
-</span><span id="line-104">                    <span class="n">missing_IDs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span>
-</span><span id="line-105">                <span class="k">else</span><span class="p">:</span>
-</span><span id="line-106">                    <span class="c1"># Add ID to found if not in input ID file</span>
-</span><span id="line-107">                    <span class="n">found_IDs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span>
-</span><span id="line-108">
-</span><span id="line-109">        <span class="n">n_found</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">found_IDs</span><span class="p">)</span>
-</span><span id="line-110">        <span class="n">n_missing</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">missing_IDs</span><span class="p">)</span>
-</span><span id="line-111">
-</span><span id="line-112">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-113">            <span class="n">n_tile</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile_IDs</span><span class="p">)</span>
-</span><span id="line-114">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n_missing</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">n_tile</span><span class="si">}</span><span class="s2"> = </span><span class="si">{</span><span class="n">n_missing</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">n_tile</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2">"</span> <span class="o">+</span> <span class="s2">" tiles missing"</span><span class="p">)</span>
-</span><span id="line-115">
-</span><span id="line-116">        <span class="c1"># Create output files with found and missing IDs</span>
-</span><span id="line-117">        <span class="k">if</span> <span class="n">n_found</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-</span><span id="line-118">            <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-119">                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Creating file '</span><span class="si">{</span><span class="n">path_found_ID</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
-</span><span id="line-120">            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_found_ID</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_out</span><span class="p">:</span>
-</span><span id="line-121">                <span class="k">for</span> <span class="n">ID</span> <span class="ow">in</span> <span class="n">found_IDs</span><span class="p">:</span>
-</span><span id="line-122">                    <span class="nb">print</span><span class="p">(</span><span class="n">ID</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">f_out</span><span class="p">)</span>
-</span><span id="line-123">
-</span><span id="line-124">        <span class="k">if</span> <span class="n">n_missing</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-</span><span id="line-125">            <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-126">                <span class="nb">print</span><span class="p">(</span><span class="s2">"Creating file '</span><span class="si">{path_missing_ID}</span><span class="s2">'"</span><span class="p">)</span>
-</span><span id="line-127">            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_missing_ID</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_out</span><span class="p">:</span>
-</span><span id="line-128">                <span class="k">for</span> <span class="n">ID</span> <span class="ow">in</span> <span class="n">missing_IDs</span><span class="p">:</span>
-</span><span id="line-129">                    <span class="nb">print</span><span class="p">(</span><span class="n">ID</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">f_out</span><span class="p">)</span>
-</span><span id="line-130">
-</span><span id="line-131">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-132">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
-</span><span id="line-133">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Tile ID file '</span><span class="si">{</span><span class="n">path_tile_ID</span><span class="si">}</span><span class="s2">' not found"</span><span class="p">)</span>
-</span><span id="line-134">
-</span><span id="line-135">        <span class="c1"># Set to dummy values</span>
-</span><span id="line-136">        <span class="n">n_found</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
-</span><span id="line-137">        <span class="n">n_missing</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
-</span><span id="line-138">
-</span><span id="line-139">    <span class="k">return</span> <span class="n">n_found</span><span class="p">,</span> <span class="n">n_missing</span></div>
+</span><span id="line-62"><span class="k">def</span><span class="w"> </span><span class="nf">missing_tiles</span><span class="p">(</span>
+</span><span id="line-63">    <span class="n">tile_IDs</span><span class="p">,</span>
+</span><span id="line-64">    <span class="n">path_tile_ID</span><span class="p">,</span>
+</span><span id="line-65">    <span class="n">path_found_ID</span><span class="p">,</span>
+</span><span id="line-66">    <span class="n">path_missing_ID</span><span class="p">,</span>
+</span><span id="line-67">    <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+</span><span id="line-68"><span class="p">):</span>
+</span><span id="line-69"><span class="w">    </span><span class="sd">"""Missing tiles.</span>
+</span><span id="line-70">
+</span><span id="line-71"><span class="sd">    Compute completeness, and identify missing tiles.</span>
+</span><span id="line-72">
+</span><span id="line-73"><span class="sd">    Parameters</span>
+</span><span id="line-74"><span class="sd">    ----------</span>
+</span><span id="line-75"><span class="sd">    tile_IDs : list of string</span>
+</span><span id="line-76"><span class="sd">        input tile IDs in catalogue</span>
+</span><span id="line-77"><span class="sd">    path_tile_ID : string</span>
+</span><span id="line-78"><span class="sd">        input tile ID path to match</span>
+</span><span id="line-79"><span class="sd">    path_found_ID : string</span>
+</span><span id="line-80"><span class="sd">        output found tile ID path</span>
+</span><span id="line-81"><span class="sd">    path_missing_ID : string</span>
+</span><span id="line-82"><span class="sd">        output missing tile ID path</span>
+</span><span id="line-83"><span class="sd">    verbose : bool</span>
+</span><span id="line-84"><span class="sd">        verbose output if True</span>
+</span><span id="line-85">
+</span><span id="line-86"><span class="sd">    Returns</span>
+</span><span id="line-87"><span class="sd">    -------</span>
+</span><span id="line-88"><span class="sd">    int</span>
+</span><span id="line-89"><span class="sd">        number of tiles found, -1 if ID file path not found</span>
+</span><span id="line-90"><span class="sd">    int</span>
+</span><span id="line-91"><span class="sd">        number of tiles missing, -1 if ID file path not found</span>
+</span><span id="line-92"><span class="sd">    """</span>
+</span><span id="line-93">    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">path_tile_ID</span><span class="p">):</span>
+</span><span id="line-94">        <span class="c1"># Loop over input tile ID file</span>
+</span><span id="line-95">        <span class="n">found_IDs</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="line-96">        <span class="n">missing_IDs</span> <span class="o">=</span> <span class="p">[]</span>
+</span><span id="line-97">        <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_tile_ID</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_in</span><span class="p">:</span>
+</span><span id="line-98">            <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f_in</span><span class="p">:</span>
+</span><span id="line-99">                <span class="n">ID</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">rstrip</span><span class="p">()</span>
+</span><span id="line-100">
+</span><span id="line-101">                <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tile_IDs</span><span class="p">:</span>
+</span><span id="line-102">                    <span class="c1"># Add ID to missing if not in input ID file</span>
+</span><span id="line-103">                    <span class="n">missing_IDs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span>
+</span><span id="line-104">                <span class="k">else</span><span class="p">:</span>
+</span><span id="line-105">                    <span class="c1"># Add ID to found if not in input ID file</span>
+</span><span id="line-106">                    <span class="n">found_IDs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ID</span><span class="p">)</span>
+</span><span id="line-107">
+</span><span id="line-108">        <span class="n">n_found</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">found_IDs</span><span class="p">)</span>
+</span><span id="line-109">        <span class="n">n_missing</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">missing_IDs</span><span class="p">)</span>
+</span><span id="line-110">
+</span><span id="line-111">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-112">            <span class="n">n_tile</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tile_IDs</span><span class="p">)</span>
+</span><span id="line-113">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">n_missing</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">n_tile</span><span class="si">}</span><span class="s2"> = </span><span class="si">{</span><span class="n">n_missing</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">n_tile</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2">"</span> <span class="o">+</span> <span class="s2">" tiles missing"</span><span class="p">)</span>
+</span><span id="line-114">
+</span><span id="line-115">        <span class="c1"># Create output files with found and missing IDs</span>
+</span><span id="line-116">        <span class="k">if</span> <span class="n">n_found</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+</span><span id="line-117">            <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-118">                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Creating file '</span><span class="si">{</span><span class="n">path_found_ID</span><span class="si">}</span><span class="s2">'"</span><span class="p">)</span>
+</span><span id="line-119">            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_found_ID</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_out</span><span class="p">:</span>
+</span><span id="line-120">                <span class="k">for</span> <span class="n">ID</span> <span class="ow">in</span> <span class="n">found_IDs</span><span class="p">:</span>
+</span><span id="line-121">                    <span class="nb">print</span><span class="p">(</span><span class="n">ID</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">f_out</span><span class="p">)</span>
+</span><span id="line-122">
+</span><span id="line-123">        <span class="k">if</span> <span class="n">n_missing</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+</span><span id="line-124">            <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-125">                <span class="nb">print</span><span class="p">(</span><span class="s2">"Creating file '</span><span class="si">{path_missing_ID}</span><span class="s2">'"</span><span class="p">)</span>
+</span><span id="line-126">            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path_missing_ID</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f_out</span><span class="p">:</span>
+</span><span id="line-127">                <span class="k">for</span> <span class="n">ID</span> <span class="ow">in</span> <span class="n">missing_IDs</span><span class="p">:</span>
+</span><span id="line-128">                    <span class="nb">print</span><span class="p">(</span><span class="n">ID</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">f_out</span><span class="p">)</span>
+</span><span id="line-129">
+</span><span id="line-130">    <span class="k">else</span><span class="p">:</span>
+</span><span id="line-131">        <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+</span><span id="line-132">            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Tile ID file '</span><span class="si">{</span><span class="n">path_tile_ID</span><span class="si">}</span><span class="s2">' not found"</span><span class="p">)</span>
+</span><span id="line-133">
+</span><span id="line-134">        <span class="c1"># Set to dummy values</span>
+</span><span id="line-135">        <span class="n">n_found</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+</span><span id="line-136">        <span class="n">n_missing</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
+</span><span id="line-137">
+</span><span id="line-138">    <span class="k">return</span> <span class="n">n_found</span><span class="p">,</span> <span class="n">n_missing</span></div>
 
+</span><span id="line-139">
 </span><span id="line-140">
-</span><span id="line-141">
-<div class="viewcode-block" id="area_from_coords">
-<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.area_from_coords">[docs]</a>
-</span><span id="line-142"><span class="k">def</span><span class="w"> </span><span class="nf">area_from_coords</span><span class="p">(</span><span class="n">ra</span><span class="p">,</span> <span class="n">dec</span><span class="p">,</span> <span class="n">nside</span><span class="p">):</span>
-</span><span id="line-143"><span class="w">    </span><span class="sd">"""Survey area from galaxy coordinates via HEALPix pixel counting.</span>
-</span><span id="line-144">
-</span><span id="line-145"><span class="sd">    Bins the galaxy positions onto a HEALPix grid at resolution ``nside`` and</span>
-</span><span id="line-146"><span class="sd">    sums the area of every occupied pixel. This ignores partial-pixel coverage</span>
-</span><span id="line-147"><span class="sd">    and so overestimates the true observed area, but needs no external mask.</span>
-</span><span id="line-148">
-</span><span id="line-149"><span class="sd">    Parameters</span>
-</span><span id="line-150"><span class="sd">    ----------</span>
-</span><span id="line-151"><span class="sd">    ra : array of float</span>
-</span><span id="line-152"><span class="sd">        Right-ascension coordinates in degrees.</span>
-</span><span id="line-153"><span class="sd">    dec : array of float</span>
-</span><span id="line-154"><span class="sd">        Declination coordinates in degrees.</span>
-</span><span id="line-155"><span class="sd">    nside : int</span>
-</span><span id="line-156"><span class="sd">        HEALPix resolution parameter.</span>
-</span><span id="line-157">
-</span><span id="line-158"><span class="sd">    Returns</span>
-</span><span id="line-159"><span class="sd">    -------</span>
-</span><span id="line-160"><span class="sd">    float</span>
-</span><span id="line-161"><span class="sd">        Area in square degrees.</span>
-</span><span id="line-162"><span class="sd">    """</span>
-</span><span id="line-163">    <span class="n">theta</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="mf">90.0</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">dec</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">))</span>
-</span><span id="line-164">    <span class="n">phi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ra</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">))</span>
-</span><span id="line-165">    <span class="n">pix</span> <span class="o">=</span> <span class="n">hp</span><span class="o">.</span><span class="n">ang2pix</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">theta</span><span class="p">,</span> <span class="n">phi</span><span class="p">,</span> <span class="n">lonlat</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="line-166">    <span class="n">unique_pix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">pix</span><span class="p">)</span>
-</span><span id="line-167">    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">unique_pix</span><span class="o">.</span><span class="n">size</span> <span class="o">*</span> <span class="n">hp</span><span class="o">.</span><span class="n">nside2pixarea</span><span class="p">(</span><span class="n">nside</span><span class="p">,</span> <span class="n">degrees</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span></div>
-
-</span><span id="line-168">
-</span><span id="line-169">
 <div class="viewcode-block" id="n_eff_density">
 <a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.n_eff_density">[docs]</a>
-</span><span id="line-170"><span class="k">def</span><span class="w"> </span><span class="nf">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
-</span><span id="line-171"><span class="w">    </span><span class="sd">"""Effective galaxy number density per square arcminute.</span>
-</span><span id="line-172">
-</span><span id="line-173"><span class="sd">    Uses the weighted definition ``n_eff = (Σw)² / (A · Σw²)`` where ``A`` is the</span>
-</span><span id="line-174"><span class="sd">    survey area in square arcminutes (``area_deg2 · 3600``). Returns ``0.0`` when</span>
-</span><span id="line-175"><span class="sd">    ``Σw² == 0`` to avoid division by zero.</span>
-</span><span id="line-176">
-</span><span id="line-177"><span class="sd">    Parameters</span>
-</span><span id="line-178"><span class="sd">    ----------</span>
-</span><span id="line-179"><span class="sd">    w : array of float</span>
-</span><span id="line-180"><span class="sd">        Per-galaxy weights.</span>
-</span><span id="line-181"><span class="sd">    area_deg2 : float</span>
-</span><span id="line-182"><span class="sd">        Survey area in square degrees.</span>
-</span><span id="line-183">
-</span><span id="line-184"><span class="sd">    Returns</span>
-</span><span id="line-185"><span class="sd">    -------</span>
-</span><span id="line-186"><span class="sd">    float</span>
-</span><span id="line-187"><span class="sd">        Effective number density in galaxies per square arcminute.</span>
-</span><span id="line-188"><span class="sd">    """</span>
-</span><span id="line-189">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-190">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
-</span><span id="line-191">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
-</span><span id="line-192">    <span class="n">area_arcmin2</span> <span class="o">=</span> <span class="n">area_deg2</span> <span class="o">*</span> <span class="mf">3600.0</span>
-</span><span id="line-193">    <span class="k">return</span> <span class="p">(</span><span class="n">sum_w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">area_arcmin2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">)</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span></div>
+</span><span id="line-141"><span class="k">def</span><span class="w"> </span><span class="nf">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
+</span><span id="line-142"><span class="w">    </span><span class="sd">"""Effective galaxy number density per square arcminute.</span>
+</span><span id="line-143">
+</span><span id="line-144"><span class="sd">    Uses the weighted definition ``n_eff = (Σw)² / (A · Σw²)`` where ``A`` is the</span>
+</span><span id="line-145"><span class="sd">    survey area in square arcminutes (``area_deg2 · 3600``). Returns ``0.0`` when</span>
+</span><span id="line-146"><span class="sd">    ``Σw² == 0`` to avoid division by zero.</span>
+</span><span id="line-147">
+</span><span id="line-148"><span class="sd">    Parameters</span>
+</span><span id="line-149"><span class="sd">    ----------</span>
+</span><span id="line-150"><span class="sd">    w : array of float</span>
+</span><span id="line-151"><span class="sd">        Per-galaxy weights.</span>
+</span><span id="line-152"><span class="sd">    area_deg2 : float</span>
+</span><span id="line-153"><span class="sd">        Survey area in square degrees.</span>
+</span><span id="line-154">
+</span><span id="line-155"><span class="sd">    Returns</span>
+</span><span id="line-156"><span class="sd">    -------</span>
+</span><span id="line-157"><span class="sd">    float</span>
+</span><span id="line-158"><span class="sd">        Effective number density in galaxies per square arcminute.</span>
+</span><span id="line-159"><span class="sd">    """</span>
+</span><span id="line-160">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-161">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
+</span><span id="line-162">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+</span><span id="line-163">    <span class="n">area_arcmin2</span> <span class="o">=</span> <span class="n">area_deg2</span> <span class="o">*</span> <span class="mf">3600.0</span>
+</span><span id="line-164">    <span class="k">return</span> <span class="p">(</span><span class="n">sum_w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">area_arcmin2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">)</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span></div>
+
+</span><span id="line-165">
+</span><span id="line-166">
+<div class="viewcode-block" id="ellipticity_dispersion">
+<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.ellipticity_dispersion">[docs]</a>
+</span><span id="line-167"><span class="k">def</span><span class="w"> </span><span class="nf">ellipticity_dispersion</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">):</span>
+</span><span id="line-168"><span class="w">    </span><span class="sd">"""Per-component weighted ellipticity dispersion.</span>
+</span><span id="line-169">
+</span><span id="line-170"><span class="sd">    Computes ``sqrt(0.5 · (⟨e1²⟩ + ⟨e2²⟩))`` where each component average is</span>
+</span><span id="line-171"><span class="sd">    weighted by ``w²``. This is the same per-component RMS convention as</span>
+</span><span id="line-172"><span class="sd">    :func:`effective_survey_stats`.</span>
+</span><span id="line-173">
+</span><span id="line-174"><span class="sd">    Parameters</span>
+</span><span id="line-175"><span class="sd">    ----------</span>
+</span><span id="line-176"><span class="sd">    e1, e2 : array of float</span>
+</span><span id="line-177"><span class="sd">        Ellipticity components.</span>
+</span><span id="line-178"><span class="sd">    w : array of float</span>
+</span><span id="line-179"><span class="sd">        Per-galaxy weights.</span>
+</span><span id="line-180">
+</span><span id="line-181"><span class="sd">    Returns</span>
+</span><span id="line-182"><span class="sd">    -------</span>
+</span><span id="line-183"><span class="sd">    float</span>
+</span><span id="line-184"><span class="sd">        Per-component ellipticity dispersion.</span>
+</span><span id="line-185"><span class="sd">    """</span>
+</span><span id="line-186">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-187">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-188">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-189">    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span>
+</span><span id="line-190">        <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span>
+</span><span id="line-191">            <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+</span><span id="line-192">        <span class="p">)</span>
+</span><span id="line-193">    <span class="p">)</span></div>
 
 </span><span id="line-194">
 </span><span id="line-195">
-<div class="viewcode-block" id="ellipticity_dispersion">
-<a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.ellipticity_dispersion">[docs]</a>
-</span><span id="line-196"><span class="k">def</span><span class="w"> </span><span class="nf">ellipticity_dispersion</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">):</span>
-</span><span id="line-197"><span class="w">    </span><span class="sd">"""Per-component weighted ellipticity dispersion.</span>
-</span><span id="line-198">
-</span><span id="line-199"><span class="sd">    Computes ``sqrt(0.5 · (⟨e1²⟩ + ⟨e2²⟩))`` where each component average is</span>
-</span><span id="line-200"><span class="sd">    weighted by ``w²``. This is the same per-component RMS convention as</span>
-</span><span id="line-201"><span class="sd">    :func:`effective_survey_stats`.</span>
-</span><span id="line-202">
-</span><span id="line-203"><span class="sd">    Parameters</span>
-</span><span id="line-204"><span class="sd">    ----------</span>
-</span><span id="line-205"><span class="sd">    e1, e2 : array of float</span>
-</span><span id="line-206"><span class="sd">        Ellipticity components.</span>
-</span><span id="line-207"><span class="sd">    w : array of float</span>
-</span><span id="line-208"><span class="sd">        Per-galaxy weights.</span>
-</span><span id="line-209">
-</span><span id="line-210"><span class="sd">    Returns</span>
-</span><span id="line-211"><span class="sd">    -------</span>
-</span><span id="line-212"><span class="sd">    float</span>
-</span><span id="line-213"><span class="sd">        Per-component ellipticity dispersion.</span>
-</span><span id="line-214"><span class="sd">    """</span>
-</span><span id="line-215">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-216">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-217">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-218">    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span>
-</span><span id="line-219">        <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span>
-</span><span id="line-220">            <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">average</span><span class="p">(</span><span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
-</span><span id="line-221">        <span class="p">)</span>
-</span><span id="line-222">    <span class="p">)</span></div>
-
-</span><span id="line-223">
-</span><span id="line-224">
 <div class="viewcode-block" id="effective_survey_stats">
 <a class="viewcode-back" href="../../sp_validation.survey.html#sp_validation.survey.effective_survey_stats">[docs]</a>
-</span><span id="line-225"><span class="k">def</span><span class="w"> </span><span class="nf">effective_survey_stats</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
-</span><span id="line-226"><span class="w">    </span><span class="sd">"""Effective survey statistics for a shear catalogue.</span>
-</span><span id="line-227">
-</span><span id="line-228"><span class="sd">    Bundles the area-dependent number density and per-component shape noise:</span>
-</span><span id="line-229"><span class="sd">    ``sigma_e = sqrt(Σ[w²(e1² + e2²)] / (2 Σw²))``.</span>
-</span><span id="line-230">
-</span><span id="line-231"><span class="sd">    Parameters</span>
-</span><span id="line-232"><span class="sd">    ----------</span>
-</span><span id="line-233"><span class="sd">    e1, e2 : array of float</span>
-</span><span id="line-234"><span class="sd">        Ellipticity components.</span>
-</span><span id="line-235"><span class="sd">    w : array of float</span>
-</span><span id="line-236"><span class="sd">        Per-galaxy weights.</span>
-</span><span id="line-237"><span class="sd">    area_deg2 : float</span>
-</span><span id="line-238"><span class="sd">        Survey area in square degrees.</span>
-</span><span id="line-239">
-</span><span id="line-240"><span class="sd">    Returns</span>
-</span><span id="line-241"><span class="sd">    -------</span>
-</span><span id="line-242"><span class="sd">    dict</span>
-</span><span id="line-243"><span class="sd">        Keys ``n_eff``, ``sigma_e``, ``sum_w``, ``sum_w2``.</span>
-</span><span id="line-244"><span class="sd">    """</span>
-</span><span id="line-245">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-246">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-247">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-248">
-</span><span id="line-249">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
-</span><span id="line-250">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
-</span><span id="line-251">    <span class="n">sum_w2_e2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">)))</span>
-</span><span id="line-252">
-</span><span id="line-253">    <span class="n">sigma_e</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">sum_w2_e2</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">))</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
-</span><span id="line-254">
-</span><span id="line-255">    <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-256">        <span class="s2">"n_eff"</span><span class="p">:</span> <span class="n">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">),</span>
-</span><span id="line-257">        <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">sigma_e</span><span class="p">,</span>
-</span><span id="line-258">        <span class="s2">"sum_w"</span><span class="p">:</span> <span class="n">sum_w</span><span class="p">,</span>
-</span><span id="line-259">        <span class="s2">"sum_w2"</span><span class="p">:</span> <span class="n">sum_w2</span><span class="p">,</span>
-</span><span id="line-260">    <span class="p">}</span></div>
+</span><span id="line-196"><span class="k">def</span><span class="w"> </span><span class="nf">effective_survey_stats</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">e2</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">):</span>
+</span><span id="line-197"><span class="w">    </span><span class="sd">"""Effective survey statistics for a shear catalogue.</span>
+</span><span id="line-198">
+</span><span id="line-199"><span class="sd">    Bundles the area-dependent number density and per-component shape noise:</span>
+</span><span id="line-200"><span class="sd">    ``sigma_e = sqrt(Σ[w²(e1² + e2²)] / (2 Σw²))``.</span>
+</span><span id="line-201">
+</span><span id="line-202"><span class="sd">    Parameters</span>
+</span><span id="line-203"><span class="sd">    ----------</span>
+</span><span id="line-204"><span class="sd">    e1, e2 : array of float</span>
+</span><span id="line-205"><span class="sd">        Ellipticity components.</span>
+</span><span id="line-206"><span class="sd">    w : array of float</span>
+</span><span id="line-207"><span class="sd">        Per-galaxy weights.</span>
+</span><span id="line-208"><span class="sd">    area_deg2 : float</span>
+</span><span id="line-209"><span class="sd">        Survey area in square degrees.</span>
+</span><span id="line-210">
+</span><span id="line-211"><span class="sd">    Returns</span>
+</span><span id="line-212"><span class="sd">    -------</span>
+</span><span id="line-213"><span class="sd">    dict</span>
+</span><span id="line-214"><span class="sd">        Keys ``n_eff``, ``sigma_e``, ``sum_w``, ``sum_w2``.</span>
+</span><span id="line-215"><span class="sd">    """</span>
+</span><span id="line-216">    <span class="n">e1</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-217">    <span class="n">e2</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">e2</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-218">    <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-219">
+</span><span id="line-220">    <span class="n">sum_w</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="p">))</span>
+</span><span id="line-221">    <span class="n">sum_w2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+</span><span id="line-222">    <span class="n">sum_w2_e2</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">w</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">e1</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">e2</span><span class="o">**</span><span class="mi">2</span><span class="p">)))</span>
+</span><span id="line-223">
+</span><span id="line-224">    <span class="n">sigma_e</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">sum_w2_e2</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">sum_w2</span><span class="p">))</span> <span class="k">if</span> <span class="n">sum_w2</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mf">0.0</span>
+</span><span id="line-225">
+</span><span id="line-226">    <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-227">        <span class="s2">"n_eff"</span><span class="p">:</span> <span class="n">n_eff_density</span><span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">area_deg2</span><span class="p">),</span>
+</span><span id="line-228">        <span class="s2">"sigma_e"</span><span class="p">:</span> <span class="n">sigma_e</span><span class="p">,</span>
+</span><span id="line-229">        <span class="s2">"sum_w"</span><span class="p">:</span> <span class="n">sum_w</span><span class="p">,</span>
+</span><span id="line-230">        <span class="s2">"sum_w2"</span><span class="p">:</span> <span class="n">sum_w2</span><span class="p">,</span>
+</span><span id="line-231">    <span class="p">}</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
