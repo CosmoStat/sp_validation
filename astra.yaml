@@ -120,6 +120,7 @@ universes:
     decisions:
       fiducial_cosmology: planck18_mixed_feedback
       blinding: theory_shift
+      catalog.reporting_grid: log_20_bins_1_250
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
       catalog.catalogue.selection_cuts: bound_9_bit_16_ignored
@@ -156,7 +157,6 @@ universes:
       catalog.footprint.tomographic_footprint: binned_tiles
       catalog.psf_systematics.tau_covariance: th
       catalog.psf_systematics.leakage_fit_method: lsq
-      catalog.data_vectors.reporting_grid: log_20_bins_1_250
       catalog.data_vectors.integration_grid: log_1000_bins_0p08_300
       catalog.data_vectors.xi_covariance: onecovariance_masked
       catalog.data_vectors.cosebis_modes: modes_20_cut_12_83

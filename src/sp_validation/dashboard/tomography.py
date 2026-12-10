@@ -13,10 +13,19 @@ PSF functions (:func:`sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid`,
 their style hooks; this module adds bands, headers and legends on the axes they
 return.
 
+Every figure is drawn from a file, so both runners draw it the same way:
+
+    python -m sp_validation.dashboard.tomography xi <data vector .sacc> \\
+        [--ptes <bmode_ptes .json>] --out xi.png
+
 Two-point inputs are SACC objects as :func:`sp_validation.sacc_io.load` returns
 them. E-mode vectors are drawn as stored, concealed under their blind, with no
 theory beside them.
 """
+
+import argparse
+import json
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -24,6 +33,7 @@ from matplotlib.lines import Line2D
 
 from sp_validation import sacc_io
 
+from . import psf
 from . import style as S
 
 XI_SCALE = 1e-4
@@ -366,7 +376,9 @@ def xi_pure_b(s, out, scale_cut, ptes=None, nbin=4, theta_range=(0.9, 280)):
         _key(
             key,
             [_marker(m, c, rf"$\xi_{sg}^B$") for _, _, m, c, _, sg in rows],
-            title=rf"PTE at ${scale_cut[0]:g}'\!-\!{scale_cut[1]:g}'$" if ptes else None,
+            title=rf"PTE at ${scale_cut[0]:g}'\!-\!{scale_cut[1]:g}'$"
+            if ptes
+            else None,
         )
         return S.save(fig, out, "full")
 
@@ -448,31 +460,8 @@ def pte_maps(table, joint, stats, out, nbin=4):
         return S.save(fig, out, "full")
 
 
-def nz(curves, out):
-    """Normalised n_i(z) per bin; ``curves`` is ``[(z, n)]`` in bin order."""
-    with S.figure_style():
-        fig, ax = plt.subplots(figsize=(3.6, 2.3))
-        for i, (z, n) in enumerate(curves):
-            n = n / np.trapezoid(n, z)
-            zm = np.trapezoid(z * n, z)
-            ax.plot(
-                z,
-                n,
-                color=BIN_COLORS[i],
-                lw=1.2,
-                label=rf"bin {i + 1}, $\langle z\rangle = {zm:.2f}$",
-            )
-            ax.fill_between(z, n, color=BIN_COLORS[i], alpha=0.12, lw=0)
-        ax.set_xlim(0, 2.0)
-        ax.set_ylim(bottom=0)
-        ax.set_xlabel("$z$")
-        ax.set_ylabel(r"$n_i(z)$")
-        ax.legend(fontsize=7.5, handlelength=1.4)
-        return S.save(fig, out, "half")
-
-
-def tau_bins(theta, tau, model, out):
-    """τ_{0,2,5}+ per source bin with each bin's fitted leakage model.
+def tau_bins(theta, tau, out, model=None):
+    """τ_{0,2,5}+ per source bin, with each bin's fitted leakage model if given.
 
     ``tau[i][k] = (value, σ)`` and ``model[i][k]`` on ``theta``, bin ``i``,
     ``k`` in (0, 2, 5). Drawn by
@@ -512,93 +501,144 @@ def tau_bins(theta, tau, model, out):
         for i in range(nbin):
             for col, k in enumerate((0, 2, 5)):
                 ax = axs[i][col]
-                f = 1.0 if k == 0 else theta
-                ax.plot(theta, f * model[i][k], color=PSF_MODEL, lw=1.0, zorder=1)
+                if model:
+                    f = 1.0 if k == 0 else theta
+                    ax.plot(theta, f * model[i][k], color=PSF_MODEL, lw=1.0, zorder=1)
                 S.zero_line(ax)
                 ax.set_xticks([1, 10, 100])
                 ax.set_xticklabels(["$1$", "$10$", "$100$"])
-        fig.legend(
-            handles=[
-                Line2D(
-                    [],
-                    [],
-                    color=S.INK,
-                    marker="o",
-                    ms=3,
-                    ls="none",
-                    label=r"measured $\tau_{k,+}$",
-                ),
-                Line2D(
-                    [],
-                    [],
-                    color=PSF_MODEL,
-                    lw=1.0,
-                    label=r"fitted $\alpha, \beta, \eta$ model",
-                ),
-            ],
-            loc="outside upper center",
-            ncol=2,
-        )
+        if model:
+            fig.legend(
+                handles=[
+                    Line2D(
+                        [],
+                        [],
+                        color=S.INK,
+                        marker="o",
+                        ms=3,
+                        ls="none",
+                        label=r"measured $\tau_{k,+}$",
+                    ),
+                    Line2D(
+                        [],
+                        [],
+                        color=PSF_MODEL,
+                        lw=1.0,
+                        label=r"fitted $\alpha, \beta, \eta$ model",
+                    ),
+                ],
+                loc="outside upper center",
+                ncol=2,
+            )
         return S.save(fig, out, "full")
 
 
-def leakage_bins(fits, out):
-    """PSF-leakage coefficients α, β, η (± 1σ) per source bin.
-
-    ``fits``: ``[{"alpha": .., "sig_alpha": .., ...}]`` in bin order.
-    """
-    names = (("alpha", r"$\alpha$"), ("beta", r"$\beta$"), ("eta", r"$\eta$"))
-    x = np.arange(1, len(fits) + 1)
-    with S.figure_style():
-        fig, axes = plt.subplots(1, 3, figsize=(7.2, 1.9))
-        for ax, (k, lab) in zip(axes, names):
-            S.zero_line(ax)
-            for i, f in enumerate(fits):
-                ax.errorbar(
-                    x[i],
-                    f[k],
-                    f["sig_" + k],
-                    color=BIN_COLORS[i],
-                    marker="o",
-                    **{**S.DATA_VECTOR_MARK, "markersize": 4},
-                )
-            ax.set_xticks(x)
-            ax.set_xlim(0.5, len(fits) + 0.5)
-            ax.tick_params(axis="x", which="both", top=False)
-            ax.set_xlabel("source bin")
-            S.header(ax, lab)
-        return S.save(fig, out, "full")
+# --------------------------------------------------------------------------- #
+# Figures of a file
+# --------------------------------------------------------------------------- #
+def _nbin(s):
+    return sum(name.startswith("source_") for name in s.tracers)
 
 
-def variance_ratio(ratios, out, band=0.14):
-    """Analytic over jackknife variance of ξ± per bin pair against θ.
+def _pair_ptes(table, names):
+    """``{pair: {label: pte}}`` of the tests ``names`` (test -> label) from the
+    table :mod:`sp_validation.cosmo_val.bmode_ptes` writes; empty without one."""
+    return {
+        tuple(int(k) - 1 for k in pair.split("x")): {
+            label: tests[test]["pte"] for test, label in names.items()
+        }
+        for pair, tests in (table or {"pairs": {}})["pairs"].items()
+    }
 
-    ``ratios[name][pair] = (θ, ratio)`` for ``name`` in ("+", "-"); auto-pairs
-    in their bin's colour, cross-pairs in muted ink; ``band`` is the
-    jackknife's own scatter about 1.
-    """
-    with S.figure_style():
-        fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.5), sharey=True)
-        for ax, (sign, by_pair) in zip(axes, ratios.items()):
-            ax.axhspan(1 - band, 1 + band, color=S.INK, alpha=0.06, lw=0)
-            ax.axhline(1, color=S.INK, lw=0.8)
-            for p, (th, r) in by_pair.items():
-                auto = p[0] == p[1]
-                ax.plot(
-                    th,
-                    r,
-                    color=BIN_COLORS[p[0]] if auto else S.NEUTRAL_LIGHT,
-                    lw=1.1 if auto else 0.7,
-                    zorder=3 if auto else 2,
-                    label=f"{p[0] + 1}" + r"$\times$" + f"{p[1] + 1}" if auto else None,
-                )
-            S.theta_axis(ax)
-            S.theta_ticks(ax)
-            ax.set_xlabel(r"$\theta$ [arcmin]")
-            S.header(ax, rf"$\xi_{sign}$")
-        axes[0].set_ylabel(r"$\sigma^2_{\rm analytic} / \sigma^2_{\rm jackknife}$")
-        handles, labels = axes[0].get_legend_handles_labels()
-        handles.append(Line2D([], [], color=S.NEUTRAL_LIGHT, lw=0.7))
-        labels.append("cross-pairs")
-        fig.legend(handles, labels, loc="outside upper center", ncol=len(labels))
-        return S.save(fig, out, "full")
+
+def _xi(s, table, out):
+    return xi_pm(s, out, sacc_io.stamp(s), nbin=_nbin(s))
+
+
+def _cl_ee(s, table, out):
+    return cl_ee(s, out, sacc_io.stamp(s), nbin=_nbin(s))
+
+
+def _cl_b(s, table, out):
+    ptes = _pair_ptes(table, {"cl_bb": "BB", "cl_eb": "EB"})
+    return cl_bmodes(s, out, ptes, nbin=_nbin(s))
+
+
+def _xi_b(s, table, out):
+    ptes = _pair_ptes(table, {"xip_b": "xip_B", "xim_b": "xim_B"})
+    return xi_pure_b(s, out, table["scale_cut"], ptes, nbin=_nbin(s))
+
+
+def _cosebis_b(s, table, out):
+    ptes = _pair_ptes(table, {"cosebis_b": "pte"})
+    return cosebis_b(s, out, {p: v["pte"] for p, v in ptes.items()}, nbin=_nbin(s))
+
+
+PTE_MAP_TITLES = {
+    "cl_bb": r"$C_\ell^{BB}$",
+    "cl_eb": r"$C_\ell^{EB}$",
+    "cosebis_b": r"COSEBIs $B_n$",
+    "xip_b": r"$\xi_+^B$",
+    "xim_b": r"$\xi_-^B$",
+    "xi_b": r"$\xi_\pm^B$",
+}
+
+
+def _ptes(s, table, out):
+    by_pair = _pair_ptes(table, {test: test for test in PTE_MAP_TITLES})
+    return pte_maps(
+        {t: {p: v[t] for p, v in by_pair.items()} for t in PTE_MAP_TITLES},
+        {t: table["joint"][t]["pte"] for t in PTE_MAP_TITLES},
+        list(PTE_MAP_TITLES.items()),
+        out,
+        nbin=_nbin(s),
+    )
+
+
+def _tau(s, table, out):
+    err = sigma(s)
+    tau = []
+    for i in range(_nbin(s)):
+        tau.append({})
+        for k in (0, 2, 5):
+            dtype = sacc_io.TAU_PLUS.format(k=k)
+            rows = s.indices(dtype, (sacc_io.source_name(i), sacc_io.PSF_TRACER))
+            tau[i][k] = (s.mean[rows], err[rows])
+    theta = sacc_io.get_tau(s, (0,), 0)[0]
+    return tau_bins(theta, tau, out)
+
+
+def _rho(s, table, out):
+    err = sigma(s)
+    rho = {}
+    for k in range(6):
+        rows = s.indices(sacc_io.RHO_PLUS.format(k=k), (sacc_io.PSF_TRACER,) * 2)
+        rho[k] = {"p": s.mean[rows], "sigma_p": err[rows]}
+    return psf.rho_stats({"theta": sacc_io.get_rho(s, 0)[0], "rho": rho}, out)
+
+
+FIGURES = {
+    "xi": _xi,
+    "cl_ee": _cl_ee,
+    "cl_b": _cl_b,
+    "xi_b": _xi_b,
+    "cosebis_b": _cosebis_b,
+    "ptes": _ptes,
+    "tau": _tau,
+    "rho": _rho,
+}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("figure", choices=FIGURES)
+    parser.add_argument("sacc", help="the assembled data vector, or the ρ/τ part")
+    parser.add_argument("--ptes", help="the B-mode PTE table (.json)")
+    parser.add_argument("--out", required=True, help="the image to write")
+    args = parser.parse_args(argv)
+    table = json.loads(Path(args.ptes).read_text()) if args.ptes else None
+    FIGURES[args.figure](sacc_io.load(args.sacc), table, args.out)
+
+
+if __name__ == "__main__":
+    main()

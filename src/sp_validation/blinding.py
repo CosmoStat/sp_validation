@@ -87,7 +87,7 @@ def _declared(entry):
     return blind if isinstance(blind, str) else None
 
 
-def _name(blind):
+def name_of(blind):
     """The name of a declared blind: itself, or a record path's file stem."""
     return Path(blind).name.removesuffix(".blind.json")
 
@@ -106,13 +106,13 @@ def blind_of(catalogues, entry):
         )
     path = _shear_file(catalogues[entry])
     readers = {
-        name: _name(declared) if (declared := _declared(other)) else declared
+        name: name_of(declared) if (declared := _declared(other)) else declared
         for name, other in catalogues.items()
         if path and _shear_file(other) == path
     }
     if len(set(readers.values())) > 1:
         raise ValueError(f"{path} is read under different blinds: {readers}")
-    return _name(blind)
+    return name_of(blind)
 
 
 def entry_blind(catalogues, entry):

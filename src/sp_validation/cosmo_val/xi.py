@@ -20,14 +20,9 @@ is the repository's. The grid is the ``cosmo_val`` block the options give:
 """
 
 import argparse
-import copy
-import tempfile
-from contextlib import ExitStack
 from pathlib import Path
 
-import yaml
-
-from .. import astra_options, blinding, bundle, fetch
+from . import recipe
 from .core import CosmologyValidation
 
 
@@ -94,58 +89,19 @@ def grid_settings(cosmo_val, grid):
     )
 
 
-def entry_from_products(cat_config, ver, catalogue, nz, blind):
-    """The catalogue config with entry ``ver`` reading the given products: the
-    shear catalogue of the release directory ``catalogue``, the n(z) file
-    ``nz`` and the blind record ``blind``."""
-    config = copy.deepcopy(cat_config)
-    entry = config[ver]
-    entry["subdir"] = str(Path(catalogue) / "catalogs")
-    entry["shear"]["path"] = str(Path(catalogue) / "catalogs" / "calibrated")
-    entry["shear"]["redshift_path"] = str(Path(nz).resolve())
-    entry["blind"] = str(blind)
-    return config
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("version", help="the catalogue-config entry, e.g. SP_v2.0.0")
-    parser.add_argument("--catalogue", required=True, help="release directory or .tar")
-    parser.add_argument("--nz", required=True, help="the n(z) file of its bins")
-    parser.add_argument("--blind", required=True, help="fetch manifest or path")
-    parser.add_argument("--options", required=True, help="the section's options.yaml")
-    parser.add_argument(
-        "--select",
-        action="append",
-        default=[],
-        metavar="DECISION=OPTION",
-        help="a decision's selected option (repeat)",
-    )
+    recipe.add_catalogue_arguments(parser)
+    recipe.add_settings_arguments(parser)
     parser.add_argument("--grid", choices=("reporting", "integration"), required=True)
-    parser.add_argument("--tomo", action="store_true", help="every bin pair")
     parser.add_argument("--b-target", type=float, default=0.01)
-    parser.add_argument(
-        "--cat-config", default=str(blinding.REPO_CAT_CONFIG), help="catalogue config"
-    )
     parser.add_argument("--out", required=True, help="the SACC part to write")
     args = parser.parse_args(argv)
 
-    selected = dict(item.split("=", 1) for item in args.select)
-    settings = astra_options.settings(args.options, selected)
-    binning = grid_settings(settings["cosmo_val"], args.grid)
-    with open(args.cat_config) as fh:
-        cat_config = yaml.safe_load(fh)
-    with ExitStack() as stack:
-        catalogue = stack.enter_context(bundle.reading(args.catalogue))
-        tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="xi-")))
-        derived = entry_from_products(
-            cat_config, args.version, catalogue, args.nz, fetch.product(args.blind)
-        )
-        config_path = tmp / "cat_config.yaml"
-        config_path.write_text(yaml.safe_dump(derived, sort_keys=False))
+    with recipe.catalogue_entry(args) as (config_path, tmp):
         measure(
             args.version,
-            **binning,
+            **grid_settings(recipe.suite(args), args.grid),
             cat_config=config_path,
             out=args.out,
             grid=args.grid,

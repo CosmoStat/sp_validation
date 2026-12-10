@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sp_validation import theory
+from sp_validation import onecovariance, theory
 from sp_validation.mocks.glass import GlassMockConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -62,15 +62,27 @@ def test_no_consumer_keeps_its_own_fiducial_values():
     assert not hits, "fiducial literals outside the source:\n" + "\n".join(hits)
 
 
-def test_onecovariance_ini_takes_every_value_from_the_source():
-    smk = (REPO_ROOT / "workflow/rules/covariance.smk").read_text()
-    ini = smk[smk.index("[cosmo]") : smk.index("log10k_bins")]
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read_string(ini)
+def test_onecovariance_ini_takes_every_value_from_the_source(tmp_path):
     expected = theory.onecovariance(SOURCE)
+    onecovariance.prepare(
+        tmp_path / "run.ini",
+        filename="cov.dat",
+        non_gaussian=True,
+        min_sep=1,
+        max_sep=250,
+        nbins=20,
+        n_e=[0.8, 1.4],
+        sigma_e=[0.26, 0.27],
+        area=4582.0,
+        nz=tmp_path / "nz.txt",
+        cosmology=expected,
+    )
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(tmp_path / "run.ini")
     for section, values in expected.items():
-        for key in values:
-            assert parser[section][key] == f"{{params.cosmo[{section}][{key}]}}"
+        for key, value in values.items():
+            assert parser[section][key] == str(value)
+    assert parser["survey specs"]["n_eff_lensing"] == "0.8, 1.4"
     assert expected["powspec evaluation"]["HMCode_logT_AGN"] == SOURCE.logT_AGN
     assert expected["cosmo"]["sigma8"] == pytest.approx(SOURCE.sigma_8, rel=1e-12)
     assert expected["IA"]["A_IA"] == SOURCE.A_IA

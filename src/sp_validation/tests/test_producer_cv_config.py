@@ -77,7 +77,8 @@ def test_generate_pseudo_cl_forwards_cv_params(monkeypatch, tmp_path):
 
 def test_generate_pseudo_cl_cov_forwards_cv_params(monkeypatch, tmp_path):
     """Config-derived cv_params reach CosmologyValidation in the covariance producer."""
-    mod = _load_script("generate_pseudo_cl_cov.py")
+    from sp_validation.cosmo_val import cl
+
     captured = {}
 
     class _FakeCV:
@@ -88,9 +89,10 @@ def test_generate_pseudo_cl_cov_forwards_cv_params(monkeypatch, tmp_path):
             captured["_compute_tomography"] = compute_tomography
 
         def _output_path_pseudo_cl_cov(self, version, method, tomography=False):
-            return str(tmp_path / "missing_cov.fits")
+            (tmp_path / "cov.fits").touch()
+            return str(tmp_path / "cov.fits")
 
-    monkeypatch.setattr(mod, "CosmologyValidation", _FakeCV)
+    monkeypatch.setattr(cl, "CosmologyValidation", _FakeCV)
     cv_params = {
         "cell_method": "map",
         "nrandom_cell": 3,
@@ -99,9 +101,9 @@ def test_generate_pseudo_cl_cov_forwards_cv_params(monkeypatch, tmp_path):
         "cell_seed": 99,
         "pol_factor": 1,
     }
-    mod.generate_pseudo_cl_cov(
+    cl.measure_covariance(
         version="SP_toy",
-        output_dir=str(tmp_path),
+        out_path=str(tmp_path / "moved.fits"),
         cat_config="/tmp/cat.yaml",
         nside=64,
         npatch=1,
@@ -123,6 +125,8 @@ def test_generate_pseudo_cl_cov_forwards_cv_params(monkeypatch, tmp_path):
 
 def test_run_rho_tau_forwards_cv_params(monkeypatch, tmp_path):
     """run_rho_tau.py forwards cv_params keys (e.g. compute_cov_rho, pol_factor)."""
+    from sp_validation.cosmo_val import rho_tau
+
     captured = {}
 
     class _FakeCV:
@@ -132,11 +136,13 @@ def test_run_rho_tau_forwards_cv_params(monkeypatch, tmp_path):
         def calculate_rho_tau_stats(self, *, tomography):
             captured["_tomography"] = tomography
 
+        def basename(self, ver):
+            return ver
+
     fake_cv_runner = SimpleNamespace(
         _unbuffer_streams=lambda: None,
         verify_outputs=lambda smk: None,
     )
-    fake_cosmo_val = SimpleNamespace(CosmologyValidation=_FakeCV)
     fake_smk = SimpleNamespace(
         params={
             "ver": "SP_toy",
@@ -158,7 +164,7 @@ def test_run_rho_tau_forwards_cv_params(monkeypatch, tmp_path):
     )
 
     monkeypatch.setitem(sys.modules, "cv_runner", fake_cv_runner)
-    monkeypatch.setitem(sys.modules, "sp_validation.cosmo_val", fake_cosmo_val)
+    monkeypatch.setattr(rho_tau, "CosmologyValidation", _FakeCV)
     monkeypatch.setattr(builtins, "snakemake", fake_smk, raising=False)
 
     path = SCRIPTS_DIR / "run_rho_tau.py"
@@ -178,7 +184,7 @@ def test_v2_pseudo_cl_settings_come_from_the_universe():
     """Universe v2_0_0's harmonic options give v2.0.0's pseudo-Cl settings,
     which the workflow config no longer carries itself."""
     from sp_validation import astra_options
-    from sp_validation.cosmo_val.cl import suite_settings
+    from sp_validation.cosmo_val.recipe import suite_settings
 
     config = REPO_ROOT / "cosmo_val" / "config" / "v2.0.0.yaml"
     options = (
