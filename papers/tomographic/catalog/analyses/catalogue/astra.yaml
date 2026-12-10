@@ -93,7 +93,7 @@ outputs:
   calibrated_catalogue:
     label: Calibrated shear sample
     type: data
-    format: dir
+    format: tar
     description: >-
       The calibrated sample in the release layout. catalogs/calibrated/ is a
       self-contained HATS catalogue (order 5) of every selected galaxy: RA,
@@ -105,9 +105,10 @@ outputs:
       c_g, branch populations, delete-one-tile jackknife covariance, 20 × 20
       weight table, selection cuts, survey stats and provenance) in
       catalogs/calibrated/hats.properties, alongside
-      masks/footprint-nside4096-ring.fits. The recipe
-      config/calibration/sample/v2.yaml names the snapshot, the collection
-      and the selection config.
+      masks/footprint-nside4096-ring.fits, packed as one uncompressed tar
+      (sp_validation.bundle). The recipe config/calibration/sample/v2.yaml
+      holds the selection config and the footprint resolution; the snapshot
+      and the collection are the inputs.
     inputs: [paper.shapepipe_run1, collection]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts,
@@ -116,8 +117,10 @@ outputs:
        calibration_uncertainties, leakage_correction, orchestrator]
     recipe:
       command: >-
-        python ../../../../../scripts/calibration/calibrate_sample.py
-        ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 60
+        python -m sp_validation.sample.pipeline
+        ../../../../../config/calibration/sample/v2.yaml
+        --snapshot {inputs.paper.shapepipe_run1} --catalogue {inputs.collection}
+        --output {output} --workers 60
       resources: { cpus: 60, memory: 160GB }
 
   response:
@@ -138,9 +141,8 @@ outputs:
     inputs: [calibrated_catalogue]
     recipe:
       command: >-
-        python -c "import json, sys; from sp_validation import io;
-        json.dump(io.open_catalogue(sys.argv[1]).record, open(sys.argv[2], 'w'), indent=2)"
-        {inputs.calibrated_catalogue}/catalogs/calibrated {output}
+        python -m sp_validation.sample.export record
+        {inputs.calibrated_catalogue} {output}
 
   weight_table:
     label: DES weight table
@@ -153,9 +155,8 @@ outputs:
     inputs: [calibrated_catalogue]
     recipe:
       command: >-
-        python -c "import sys; from sp_validation import response;
-        response.write_table(sys.argv[2], response.read_table(sys.argv[1]))"
-        {inputs.calibrated_catalogue}/catalogs/calibrated {output}
+        python -m sp_validation.sample.export weight-table
+        {inputs.calibrated_catalogue} {output}
 
   psf_catalogue:
     label: PSF catalogue

@@ -477,31 +477,26 @@ class TestCosmologyValidation:
     def test_xi_part_carries_the_covariance_the_measurement_estimated(
         self, tmp_path, npatch
     ):
-        """run_2pcf's ξ± part carries TreeCorr's covariance, whoever calls it.
+        """The ξ± part carries TreeCorr's covariance, whoever calls it.
 
         The jackknife covariance with patches, the shot-noise diagonal without,
         so every part has variances whether the rule or the CLI measured it.
         """
-        import importlib.util
-
         import sacc
 
-        script = Path(__file__).resolve().parents[3] / "workflow/scripts/run_2pcf.py"
-        spec = importlib.util.spec_from_file_location("run_2pcf_part", script)
-        run_2pcf = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(run_2pcf)
+        from sp_validation.cosmo_val.xi import measure
 
         params, version = self._write_synthetic_catalogs(tmp_path)
         part = tmp_path / "part.sacc"
-        written = run_2pcf.run_2pcf(
+        written = measure(
             ver=version,
             min_sep=5.0,
             max_sep=100.0,
             nbins=6,
             npatch=npatch,
             cat_config=params["catalog_config"],
+            out=part,
             output_dir=params["output_dir"],
-            sacc_out=str(part),
         )
         cov = sacc_io.load(str(part)).covariance
         assert isinstance(

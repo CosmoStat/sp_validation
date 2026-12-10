@@ -3,10 +3,12 @@
 # them. This is the cosmology-validation suite (workflow/rules/cosmo_val.smk,
 # sp_validation.cosmo_val) run on v2.0.0 with cosmo_val/config/v2.0.0.yaml.
 #
-# Every recipe builds its product with the shared Snakemake workflow through
-# ../../cosmo_val.sh, which runs on the host: Snakemake wraps each job in the
-# container itself. The products of one run directory share Snakemake's cache,
-# so the suite is computed once however many outputs are asked for.
+# ξ± is measured by the package entry point Snakemake's xi rule calls
+# (python -m sp_validation.cosmo_val.xi), from the products declared as
+# inputs, on the grids options.yaml gives the selected decisions. The other
+# recipes build their product with the shared Snakemake workflow through
+# ../../cosmo_val.sh, which runs on the host and cannot run inside Lightcone's
+# sandbox; each moves to its entry point the same way.
 #
 # The suite's figures are of the full sample as one bin; the tomographic
 # statistics are in data_vector_tomo.
@@ -48,10 +50,12 @@ outputs:
     decisions: [reporting_grid, sp.blinding]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/SP_v2.0.0_xi_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
-        {output}
-      resources: { cpus: 48, memory: 128GB }
+        python -m sp_validation.cosmo_val.xi SP_v2.0.0
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
+        --options options.yaml --select reporting_grid={decisions.reporting_grid}
+        --grid reporting --tomo --out {output}
+      resources: { cpus: 48, memory: 160GB }
 
   xi_integration_tomo:
     label: ξ± per bin pair, integration grid (SACC part)
@@ -63,9 +67,11 @@ outputs:
     decisions: [integration_grid, sp.blinding]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/SP_v2.0.0_xi_minsep=0.08_maxsep=300.0_nbins=1000_npatch=1_tomo.sacc'
-        {output}
+        python -m sp_validation.cosmo_val.xi SP_v2.0.0
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
+        --options options.yaml --select integration_grid={decisions.integration_grid}
+        --grid integration --tomo --out {output}
       resources: { cpus: 48, memory: 128GB }
 
   pseudo_cl_tomo:

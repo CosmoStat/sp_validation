@@ -94,6 +94,14 @@ def located(manifest_path):
     return data_roots.local(data_roots.expand(source))
 
 
+def product(path):
+    """The local path of a product named on a command line: the product a
+    manifest records (a ``.json`` file), or a data-root path."""
+    if str(path).endswith(".json"):
+        return located(path)
+    return data_roots.local(data_roots.expand(str(path)))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("source", help="data-root path of the product")

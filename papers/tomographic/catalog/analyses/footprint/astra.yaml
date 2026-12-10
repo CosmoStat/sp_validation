@@ -48,8 +48,8 @@ outputs:
     decisions: [footprint_definition]
     recipe:
       command: >-
-        cp {inputs.catalogue.calibrated_catalogue}/masks/footprint-nside4096-ring.fits
-        {output}
+        python -m sp_validation.bundle {inputs.catalogue.calibrated_catalogue}
+        masks/footprint-nside4096-ring.fits {output}
 
   footprint_tomo:
     label: Footprint of the tomographic sample
