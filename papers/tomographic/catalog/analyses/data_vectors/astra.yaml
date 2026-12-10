@@ -473,6 +473,9 @@ decisions:
       bin enters with its share of the shear weight, the share its column of
       the n(z) carries; one response for the union would weight the bins by
       w·R instead.
+      The choice matters: on v2.0.0 the blinded ξ+ of every calibrated galaxy
+      is 21.5 ± 2.8% above the union's, and 23.1 ± 2.7% above it on the same
+      footprint (jackknife of the difference, relative to the blinded signal).
       Values: none.
     options:
       every_calibrated_galaxy:
