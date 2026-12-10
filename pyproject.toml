@@ -57,6 +57,7 @@ dependencies = [
     # SHA-pinned snapshot of getdist branch `upper_triangle_whisker`.
     "getdist @ git+https://github.com/benabed/getdist.git@113cd22a9a0d013b6f72fe734be81f260f3d3be5",
     "h5py",
+    "hats-import",
     "healpy",
     "healsparse",
     "importlib_metadata",
@@ -68,6 +69,7 @@ dependencies = [
     # Sacha's fork of OneCovariance with the bug fix for numpy>2
     "levin @ git+https://github.com/sachaguer/OneCovariance.git@main",
     "lmfit",
+    "lsdb",
     "numpy>=2.0",
     "opencv-python-headless",
     # pyccl 3.3.5 is the first release that runs boltzmann_camb on camb 2
@@ -122,11 +124,6 @@ environments = ["sys_platform == 'linux'"]
 
 [project.optional-dependencies]
 test = [
-    # Writes the HATS catalogues the reader tests read. The image ships it, so
-    # cross-matches and cone searches on HATS catalogues work there too.
-    "lsdb",
-    # Builds the v2 collection's OBJECT_ID index (scripts/assembly/).
-    "hats-import",
     "pytest",
     "pytest-cov",
     "ruff"
