@@ -96,10 +96,12 @@ def located(manifest_path):
 
 def product(path):
     """The local path of a product named on a command line: the product a
-    manifest records (a ``.json`` file), or a data-root path."""
-    if str(path).endswith(".json"):
+    manifest records (a ``.json`` file), or a data-root path. A blind record
+    (``<name>.blind.json``) is itself a product, never a manifest."""
+    name = str(path)
+    if name.endswith(".json") and not name.endswith(".blind.json"):
         return located(path)
-    return data_roots.local(data_roots.expand(str(path)))
+    return data_roots.local(data_roots.expand(name))
 
 
 def main(argv=None):
