@@ -131,6 +131,7 @@ def test_onecovariance_noise_is_the_weighted_pairs(catalogue, tmp_path, monkeypa
     reader = FileInput({})
     reader.clustering, reader.ggl, reader.cosmicshear = False, False, True
     reader.n_tomo_lens = 2
+    reader.bias_dict = {"logmass_bins": [0, 1]}
     reader._FileInput__get_npair_tabs(config)
 
     cov = CovTHETASpace.__new__(CovTHETASpace)
