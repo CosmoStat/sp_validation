@@ -1,35 +1,28 @@
-"""The CLOE JAX likelihood of a SACC, as a cloerun probe.
+"""Sampler interface: the CLOE JAX likelihood as a ``cloerun`` external probe.
 
-cloerun (CLOE's chain runner) owns the priors, the sampler and the chain files; this
-module is its external-probe contract (``cloerun._core.probes``) over a
-:class:`~.vector.Theory` of the harmonic spectra of one SACC::
+``cloerun`` owns the priors, the nested sampler (nautilus), and the chain files;
+this module implements its external-probe contract (``cloerun._core.probes``)
+over :class:`~.likelihood.Likelihood`::
 
     probe:
       kind: sp_validation.cloe.probe
-      engine: cosmopower_mead2020_feedback   # theory.cloe.ENGINES
+      engine: cosmopower_mead2020_feedback
       ia_z_pivot: 0.62
-      magnification: true                    # slopes mag_slope_<i>
+      magnification: true
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
-      threads: 1                             # threads per likelihood process
-      chunk: 1                               # points JAX evaluates at once
+      threads: 1
+      chunk: 1
     data:
-      sacc: data.sacc                        # relative to the config's directory
-      expect_blind: none                     # the stamp the SACC must carry
-    scale_cuts: {families: [GG, GL, LL], shear: [300, 1600], ...}   # vector.cut
+      sacc: data.sacc
+      expect_blind: none
+    scale_cuts: {families: [GG, GL, LL], shear: [300, 1600], ...}
     prune_parameters: true
 
-The ``reference`` cosmology sets the distances of the linear-bias cut. A tracer
-with no kept band is not in the model and its parameters are not read; with
-``prune_parameters: true`` cloerun drops them. The derived outputs are ``sigma8``,
-``S8`` and ``Omega_m``.
-
-The likelihood is fastest as one single-threaded JAX process per core: nautilus's
-pool (``sampler.settings.pool: [n_workers, ...]``) splits each batch between
-workers, each of which rebuilds the likelihood and pins itself to its own
-``threads`` cores. JAX starts threads as soon as it computes, and a process that
-forks after that can deadlock, so importing this module makes ``multiprocessing``
-spawn its workers.
+Importing this module sets ``multiprocessing``'s start method to ``spawn`` so
+nautilus worker pools never fork after JAX starts its thread pool.
 """
+
+from __future__ import annotations
 
 import multiprocessing
 import os
@@ -41,21 +34,22 @@ import jax.numpy as jnp
 import numpy as np
 
 from .. import sacc_io
-from .vector import Theory, Vector, cut, reads
+from .data import DataVector, cut
+from .likelihood import Likelihood, reads
 
 multiprocessing.set_start_method("spawn", force=True)
 
 
 def parse_data(data, config_dir):
-    """The SACC (resolved against the config's directory) and its expected stamp."""
+    """Resolve the SACC path against ``config_dir`` and carry its expected blind stamp."""
     return SimpleNamespace(
-        sacc=str(Path(config_dir, data["sacc"])), expect_blind=data["expect_blind"]
+        sacc=str(Path(config_dir, data["sacc"])),
+        expect_blind=data["expect_blind"],
     )
 
 
-def theory(probe, scale_cuts, s, sampled, fixed):
-    """The :class:`~.vector.Theory` of SACC ``s`` under ``scale_cuts``, reading the
-    ``sampled`` names and ``fixed`` values its tracers use."""
+def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
+    """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
     reference = probe.get("reference")
     sc = dict(scale_cuts)
     if "statistic" in probe and "statistic" not in sc:
@@ -63,7 +57,7 @@ def theory(probe, scale_cuts, s, sampled, fixed):
     if probe.get("psf") and "include_psf" not in sc:
         sc["include_psf"] = True
     kept = cut(s, reference=reference, **sc)
-    vector = Vector.from_sacc(
+    vector = DataVector.from_sacc(
         kept,
         engine=probe["engine"],
         ia_z_pivot=probe.get("ia_z_pivot", 0.62),
@@ -81,7 +75,7 @@ def theory(probe, scale_cuts, s, sampled, fixed):
         kw["correction_reference"] = reference
     if "enforce_box" in probe:
         kw["enforce_box"] = probe["enforce_box"]
-    return Theory(
+    return Likelihood(
         vector,
         [n for n in sampled if reads(vector, n)],
         fixed={n: v for n, v in fixed.items() if reads(vector, n)},
@@ -102,7 +96,7 @@ def build_likelihood(cfg):
         first = (worker[-1] - 1) * threads % len(cores)
         os.sched_setaffinity(0, cores[first : first + threads])
     s = sacc_io.load(cfg.data.sacc, blind=cfg.data.expect_blind)
-    model = theory(
+    model = build_model(
         cfg.probe,
         cfg.scale_cuts,
         s,
@@ -130,7 +124,7 @@ def vector_parameter_names(likelihood):
 
 
 def parameter_names(likelihood):
-    """The sampled and fixed parameters the model reads."""
+    """Sampled and fixed parameters read by the model."""
     return likelihood.names + list(likelihood.fixed)
 
 

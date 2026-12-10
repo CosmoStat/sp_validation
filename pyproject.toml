@@ -214,9 +214,6 @@ markers = [
 [tool.ruff]
 line-length = 88
 target-version = "py312"
-# Vendored byte for byte from euclid-spt-6x2pt (its __init__ says from where), so
-# that a diff against the source shows any local change: not linted or formatted.
-extend-exclude = ["src/sp_validation/cloe/theory/*.py"]
 
 # Snakemake injects a `snakemake` object into rule scripts at runtime, so ruff
 # can't see where it's defined. Declaring it a builtin silences the false

@@ -1,20 +1,42 @@
-"""UNIONS likelihoods on CLOE's theory in JAX: differentiable, batched, fast.
+"""Pure-JAX CLOE theory and likelihood stack for UNIONS cosmic shear and 3x2pt.
 
-- :mod:`.theory`: the vendored CLOE JAX theory, a thin data-vector layer on the
-  traced classes of the pinned cloelib fork.
-- :mod:`.vector`: data vectors as linear maps of C_ell (SACC bandpower windows,
-  xi+-, gamma_t, w, COSEBIs), :class:`~.vector.Theory`, :func:`~.vector.predict`,
-  :func:`~.vector.box_edge_fraction`, and scale cuts.
-- :mod:`.probe`: the likelihood of a SACC as a cloerun probe (nested sampling).
-- :mod:`.networks`: the CosmoPower-JAX networks, fetched by checksum.
+Modules form a strict one-way dependency DAG:
+
+- :mod:`.networks`: checksum-verified CosmoPower-JAX emulator weights.
+- :mod:`.operators`: pure-NumPy linear ``C_ell`` maps (splines, Wigner-d, Hankel, COSEBIs).
+- :mod:`.systematics`: redshift shifts (:class:`~.systematics.NzShiftModel`) and
+  composable additive systematics (:class:`~.systematics.PsfLeakage`).
+- :mod:`.data`: :class:`~.data.DataVector`, :class:`~.data.Block`, :func:`~.data.cut`,
+  and the two-point statistic registry (:data:`~.data.STATISTICS`).
+- :mod:`.theory`: :class:`~.theory.CloeTheory`, :func:`~.theory.predict`,
+  :func:`~.theory.predict_cl`, and :func:`~.theory.in_emulator_box`.
+- :mod:`.likelihood`: :class:`~.likelihood.Likelihood`, :class:`~.likelihood.ParameterSpace`,
+  :func:`~.likelihood.reads`, and :func:`~.likelihood.box_edge_fraction`.
+- :mod:`.probe`: ``cloerun`` external-probe interface for nested sampling.
 """
 
-__all__ = ["Theory", "Vector", "box_edge_fraction", "cut", "predict"]
+from importlib import import_module
+
+_EXPORTS = {
+    "Block": ".data",
+    "DataVector": ".data",
+    "cut": ".data",
+    "PsfLeakage": ".systematics",
+    "CloeTheory": ".theory",
+    "in_emulator_box": ".theory",
+    "predict": ".theory",
+    "predict_cl": ".theory",
+    "Likelihood": ".likelihood",
+    "ParameterSpace": ".likelihood",
+    "box_edge_fraction": ".likelihood",
+    "reads": ".likelihood",
+}
+
+__all__ = list(_EXPORTS)
 
 
-def __getattr__(name):
-    if name in __all__:
-        from . import vector
-
-        return getattr(vector, name)
+def __getattr__(name: str):
+    if name in _EXPORTS:
+        mod = import_module(_EXPORTS[name], __name__)
+        return getattr(mod, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
