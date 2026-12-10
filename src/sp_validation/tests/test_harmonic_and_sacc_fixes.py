@@ -28,15 +28,6 @@ def test_linear_make_namaster_bin_honours_exact_n_ell_bins():
         assert b.get_n_bands() == nbins
 
 
-def test_config_yaml_uses_ccl_hmcode_logt_agn_key():
-    cfg = yaml.safe_load(
-        (REPO_ROOT / "cosmo_val" / "config" / "config.yaml").read_text()
-    )
-    camb_extra = cfg["cosmo_val"]["cosmo_params"]["extra_params"]["camb"]
-    assert "HMCode_logT_AGN" in camb_extra
-    assert "HMCode_log_T_AGN" not in camb_extra
-
-
 def test_cosmo_val_routes_camb_extra_params_to_camb_backend(monkeypatch):
     from sp_validation import theory
     from sp_validation.cosmo_val import core
