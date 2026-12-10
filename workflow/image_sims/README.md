@@ -11,7 +11,10 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
 
 ## Quick start
 
-1. **Pull the container once** (from a compute node): `spv-container pull`
+1. **Load Apptainer and pull the container once** (from a compute node on
+   Alliance clusters like Fir/Nibi):
+   `module load apptainer && spv-container pull` (on a feature branch before
+   merge, pass `--tag docker://ghcr.io/cosmostat/sp_validation:<branch-tag>`).
 2. **Copy a starter config from `workflow/image_sims/examples/`** and set
    `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or export
    `SHAPEPIPE_REPO` / put `sp` on `PATH` for ShapePipe runs):
@@ -22,18 +25,22 @@ CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
    - `existing_blended_zbins.yaml` — Fir-only ~1 min run calibrating existing
      blended catalogues on disk (no generation or ShapePipe compute).
 3. **Dry-run, then run** (put target `im_mbias` *before* `--configfile`; use
-   `workflow/profiles/{fir,nibi,candide,default}`):
+   `workflow/profiles/{fir,nibi,candide,default}`; run `module load apptainer`
+   first on Fir/Nibi):
 
    ```bash
-   snakemake --profile workflow/profiles/fir -s workflow/image_sims/Snakefile \
+   module load apptainer   # Alliance clusters (Fir, Nibi)
+   snakemake --profile workflow/profiles/nibi -s workflow/image_sims/Snakefile \
        im_mbias -j 8 -n --configfile my_run.yaml
-   snakemake --profile workflow/profiles/fir -s workflow/image_sims/Snakefile \
+   snakemake --profile workflow/profiles/nibi -s workflow/image_sims/Snakefile \
        im_mbias -j 8 --configfile my_run.yaml
    ```
 
-All UNIONS v2 defaults (`layout: skills`, `psf_model: psfex`, `mask_config`,
-`weight_table: ${unions_v2}/v2.0.0/catalogs/des_weights.fits`,
-`des_min_count: 3`) live in `workflow/image_sims/config.yaml`.
+Science defaults (`layout`, `psf_model`, `weight_table`, and `generate:`
+inputs/PSF/magnitude range) resolve from `astra.yaml` (`universe:`) through
+`papers/tomographic/catalog/analyses/shear_calibration/options.yaml` (override
+via `decisions:` or explicit keys). Operational defaults (`mask_config`,
+`des_min_count`, `sp_profile`) live in `workflow/image_sims/config.yaml`.
 
 ## Entry points & outputs
 

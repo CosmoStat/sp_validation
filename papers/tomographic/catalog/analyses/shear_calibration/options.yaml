@@ -1,22 +1,61 @@
-# Concrete workflow/image_sims/ settings corresponding to each decision option
-# in astra.yaml (see workflow/image_sims/examples/ for full runnable configs).
+# Single source of truth mapping ASTRA shear_calibration decisions to concrete
+# workflow/image_sims/ settings (read directly by workflow/rules/image_sims.smk).
 
 field:
-  fir_b0269: {seed: 1}
-  interior_253_246: {seed: 2}
+  fir_b0269:
+    campaign_dir: ${unions_imsim}/fields/fir_b0269
+    seed: 1
+  interior_253_246:
+    campaign_dir: ${unions_imsim}/fields/interior_253_246
+    seed: 2
 
 galaxy_layout:
-  skills_positions: {layout: skills}
-  lattice_10arcsec: {layout: grid, grid_spacing_arcsec: 10.0}
+  skills_positions:
+    layout: skills
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
+    shear: 0.025
+    star_population:
+      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
+      mag_range: [17.5, 26.0]
+  lattice_10arcsec:
+    layout: grid
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
+    shear: 0.025
+    grid_spacing_arcsec: 10.0
 
 magnitude_range:
-  r15p0_27p0: {mag_column: r_SDSS_apparent_corr, mag_range: [15.0, 27.0]}
-  r18p5_26p0: {mag_column: r_SDSS_apparent_corr, mag_range: [18.5, 26.0]}
-  r18p5_27p5: {mag_column: r_SDSS_apparent_corr, mag_range: [18.5, 27.5]}
+  r15p0_27p0:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [15.0, 27.0]
+  r18p5_26p0:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 26.0]
+  r18p5_27p5:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 27.5]
 
 psf_model:
-  psfex_stamps: {psf_model: psfex, psf: {model: psfex, vary: true}, psf_stamp: 51}
-  psfex_stamps_centre: {psf_model: fake, psf: {model: psfex, vary: false}, psf_stamp: 51}
+  psfex_stamps:
+    psf_model: psfex
+    psf:
+      model: psfex
+      psfex_models: ${unions_imsim}/exp_psf
+      vary: true
+    psf_stamp: 51
+  psfex_stamps_centre:
+    psf_model: fake
+    psf:
+      model: psfex
+      psfex_models: ${unions_imsim}/exp_psf
+      vary: false
+    psf_stamp: 51
+
+simulation_weight_table:
+  data_table:
+    weight_table: ${unions_v2}/v2.0.0/catalogs/des_weights.fits
+  self_fitted:
+    weight_table: self
+  other_grids_table: {}
 
 generator:
   unions_twin:

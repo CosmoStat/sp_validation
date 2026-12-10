@@ -1,33 +1,23 @@
 # End-to-end blended SKiLLS + TRILEGAL stars + PSFEx -> ShapePipe -> m(z).
 #
-# Copy this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo`
-# or export SHAPEPIPE_REPO), then dry-run with `-n`. Shared inputs resolve via
-# `config/data_roots.yaml` (`${unions_imsim}`, `${unions_v2}`) across Fir and
-# Nibi; standard UNIONS v2 calibration defaults live in
-# `workflow/image_sims/config.yaml`.
+# Science settings resolve from `astra.yaml` +
+# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml` via
+# `decisions:` (single source of truth shared with ASTRA/Lightcone). Copy this
+# file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or
+# export SHAPEPIPE_REPO), then dry-run with `-n`.
 
 image_sims:
   output_dir: /scratch/myuser/imsim/run-blended-psfex
   sims_dir: /scratch/myuser/imsim/sims
-  layout: skills
   num: 1-blended
   sp_profile: nibi            # 'nibi' or 'candide' on ShapePipe develop;
                               # on Fir use ShapePipe feat/fir-image-sims with
                               # sp_profile: fir and sp_args: "--in-allocation"
-  psf_model: psfex            # fits PSFEx to simulated stars
-  generate:
-    campaign_dir: ${unions_imsim}/fields/fir_b0269
-    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
-    mag_column: r_SDSS_apparent_corr
-    mag_range: [15.0, 27.0]
-    shear: 0.025
-    seed: 2
-    psf:
-      model: psfex
-      psfex_models: ${unions_imsim}/exp_psf
-      vary: true
-    star_population:
-      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
-      mag_range: [17.5, 26.0]
+  decisions:
+    field: fir_b0269
+    galaxy_layout: skills_positions
+    magnitude_range: r15p0_27p0
+    psf_model: psfex_stamps
+  generate: true              # enable `unions-twin` using the resolved ASTRA options
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

@@ -81,8 +81,14 @@ outputs:
        catalogue.galaxy_weights, catalogue.calibration_uncertainties]
     recipe:
       command: >-
-        snakemake -s ../../../../../workflow/image_sims/Snakefile im_mbias
-        --configfile ../../../../../workflow/image_sims/examples/blended_psfex.yaml
+        run="$PWD/run/{decisions.field}_{decisions.galaxy_layout}_{decisions.magnitude_range}_{decisions.psf_model}" &&
+        snakemake --profile ../../../../../workflow/profiles/default
+        -s ../../../../../workflow/image_sims/Snakefile
+        --directory ../../../../.. --cores 48 im_mbias
+        --config
+        output_dir="$run/output" sims_dir="$run/sims" num=1 generate=true
+        decisions=field={decisions.field},galaxy_layout={decisions.galaxy_layout},magnitude_range={decisions.magnitude_range},psf_model={decisions.psf_model},simulation_weight_table={decisions.simulation_weight_table}
+        && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 
 decisions:
@@ -111,8 +117,9 @@ decisions:
     rationale: >-
       A lattice of isolated galaxies isolates the bias of shape measurement
       and selection without blending; realistic SKiLLS positions plus TRILEGAL
-      stars add blending, neighbour detection and star-fitted PSF modelling,
-      and are the fiducial default in workflow/image_sims/config.yaml.
+      stars add blending, neighbour detection and star-fitted PSF modelling
+      (configured via `options.yaml` and selected by
+      `workflow/image_sims/examples/blended_psfex.yaml`).
     options:
       skills_positions:
         label: SKiLLS positions with TRILEGAL stars
@@ -161,7 +168,7 @@ decisions:
         description: >-
           Evaluates each CCD's v2.0.0 PSFEx model at every galaxy and star
           (`vary: true`), with ShapePipe fitting PSFEx to simulated stars
-          (`psf_model: psfex`); fiducial default.
+          (`psf_model: psfex`); blended calibration default.
       psfex_stamps_centre:
         label: v2.0.0 PSFEx stamp at CCD centre
         description: >-

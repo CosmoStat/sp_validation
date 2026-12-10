@@ -493,3 +493,106 @@ def test_im_build_manifest_string_num_and_layouts(tmp_path):
         assert manifest["layout"] == layout
         assert manifest["num"] == num
         assert len(manifest["pairs"]) == 2
+
+
+def test_cli_calibrate_and_mbias_roundtrip(tmp_path):
+    """Standalone CLI entry points im_calibrate.py -> im_mbias.py recover known m."""
+    import subprocess
+    import sys
+
+    sims = tmp_path / "sims"
+    out = tmp_path / "out"
+    out.mkdir()
+    mask_cfg = REPO / "config" / "calibration" / "mask_v2.0_im_sim.yaml"
+    branches = {
+        "1z2z": (0.0, 0.0),
+        "1p2z": (0.025, 0.0),
+        "1m2z": (-0.025, 0.0),
+        "1z2p": (0.0, 0.025),
+        "1z2m": (0.0, -0.025),
+    }
+    n = 120
+    ra = np.linspace(150.0, 150.1, n)
+    dec = np.linspace(30.0, 30.1, n)
+    z_true = np.where(np.arange(n) < 60, 0.3, 0.7)
+    tiles = np.where(np.arange(n) % 2 == 0, b"253.246", b"253.247")
+
+    for b, (g1, g2) in branches.items():
+        sdir = sims / f"{b}_skills_1"
+        (sdir / "catalogues" / "input").mkdir(parents=True)
+        (sdir / "basic_info.txt").write_text(f"g_cosmic = {g1} {g2}\n")
+        truth_p = sdir / "catalogues" / "input" / "truth.fits"
+        _write_truth_fits(truth_p, ra, dec, z_true)
+        cat = tmp_path / f"{b}.hdf5"
+        arr = _synthetic_branch_table(
+            ra, dec, tiles, (np.full(n, 1.02 * g1), np.full(n, 0.98 * g2))
+        )
+        _write_hdf5_cat(cat, arr)
+        subprocess.run(
+            [
+                sys.executable,
+                str(REPO / "workflow" / "scripts" / "im_calibrate.py"),
+                "--catalogue",
+                str(cat),
+                "--mask",
+                str(mask_cfg),
+                "--sums-out",
+                str(out / f"{b}.npz"),
+                "--truth",
+                str(truth_p),
+                "--z-bin-edges",
+                "0.1",
+                "0.5",
+                "1.0",
+                "--zbin-out",
+                str(out / f"{b}_z1.npz"),
+                str(out / f"{b}_z2.npz"),
+                "--match-summary-out",
+                str(out / f"{b}_match.yaml"),
+            ],
+            check=True,
+        )
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "workflow" / "scripts" / "im_build_manifest.py"),
+            "--input-sims-base",
+            str(sims),
+            "--layout",
+            "skills",
+            "--num",
+            "1",
+            *[arg for b in branches for arg in ("--branch", b)],
+            "-o",
+            str(out / "manifest.yaml"),
+        ],
+        check=True,
+    )
+    mb_cmd = [
+        sys.executable,
+        str(REPO / "workflow" / "scripts" / "im_mbias.py"),
+        "--manifest",
+        str(out / "manifest.yaml"),
+        "--weight-table",
+        "unit",
+        "-o",
+        str(out / "results.yaml"),
+    ]
+    for b in branches:
+        mb_cmd += [
+            "--sums",
+            f"{b}={out / f'{b}.npz'}",
+            "--match-summary",
+            f"{b}={out / f'{b}_match.yaml'}",
+            "--zbin-sums",
+            f"{b}:1={out / f'{b}_z1.npz'}",
+            "--zbin-sums",
+            f"{b}:2={out / f'{b}_z2.npz'}",
+        ]
+    subprocess.run(mb_cmd, check=True)
+    res = yaml.safe_load((out / "results.yaml").read_text())
+    assert res["m1"] == pytest.approx(0.02, abs=1e-6)
+    assert res["m2"] == pytest.approx(-0.02, abs=1e-6)
+    assert len(res["z_bins"]["bins"]) == 2
+    assert all(b["m1"] == pytest.approx(0.02, abs=1e-6) for b in res["z_bins"]["bins"])

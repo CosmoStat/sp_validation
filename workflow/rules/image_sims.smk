@@ -17,7 +17,19 @@ import shutil
 import yaml
 
 SPV_REPO = str(common.REPO_ROOT)
-IMSIM = common._data_roots.expand(config["image_sims"])
+_RAW_IMSIM = dict(config["image_sims"])
+for _cli_key in ("output_dir", "sims_dir", "num", "universe", "decisions", "generate"):
+    if _cli_key in config:
+        _RAW_IMSIM[_cli_key] = config[_cli_key]
+if isinstance(_RAW_IMSIM.get("decisions"), str):
+    _RAW_IMSIM["decisions"] = dict(
+        pair.split("=", 1) for pair in _RAW_IMSIM["decisions"].split(",") if pair
+    )
+if _RAW_IMSIM.get("generate") in (True, "true", "True"):
+    _RAW_IMSIM["generate"] = {}
+elif _RAW_IMSIM.get("generate") in (False, "false", "False"):
+    _RAW_IMSIM["generate"] = None
+IMSIM = common._data_roots.expand(_RAW_IMSIM)
 
 with open(os.path.join(SPV_REPO, "workflow", "image_sims", "config.yaml")) as _fh:
     _ALLOWED_KEYS = set(yaml.safe_load(_fh)["image_sims"]) | {"output_dir", "sims_dir", "num"}
@@ -25,6 +37,29 @@ if _unknown := sorted(set(IMSIM) - _ALLOWED_KEYS):
     raise ValueError(f"image_sims: unknown config key(s) {_unknown} (allowed: {sorted(_ALLOWED_KEYS)})")
 if _missing := sorted({"output_dir", "sims_dir", "num"} - set(IMSIM)):
     raise ValueError(f"image_sims: missing required key(s) {_missing} (see workflow/image_sims/examples/)")
+
+_ASTRA_OPTIONS = os.path.join(
+    SPV_REPO, "papers", "tomographic", "catalog", "analyses", "shear_calibration", "options.yaml"
+)
+_ASTRA_RESOLVED, _ = common._astra_options.resolve_section(
+    "catalog.shear_calibration",
+    _ASTRA_OPTIONS,
+    universe=IMSIM["universe"],
+    overrides=IMSIM["decisions"] or None,
+)
+_ASTRA_RESOLVED = common._data_roots.expand(_ASTRA_RESOLVED)
+
+_TOP_ASTRA_KEYS = ("layout", "psf_model", "weight_table")
+for _k in _TOP_ASTRA_KEYS:
+    if IMSIM[_k] is None and _k in _ASTRA_RESOLVED:
+        IMSIM[_k] = _ASTRA_RESOLVED[_k]
+if IMSIM["generate"] is not None:
+    _gen_defaults = {k: v for k, v in _ASTRA_RESOLVED.items() if k not in _TOP_ASTRA_KEYS}
+    if IMSIM["layout"] != "grid":
+        _gen_defaults.pop("grid_spacing_arcsec", None)
+    if IMSIM["layout"] == "grid":
+        _gen_defaults.pop("star_population", None)
+    IMSIM["generate"] = common._astra_options.deep_merge(_gen_defaults, IMSIM["generate"])
 
 SIF = common.resolve_container(IMSIM["sif"])
 OUTPUT_DIR, SIMS_DIR, NUM = IMSIM["output_dir"], IMSIM["sims_dir"], str(IMSIM["num"])
@@ -351,10 +386,50 @@ if CATALOGUES is None:
         params:
             sp_bin=f"{SHAPEPIPE_REPO}/workflow/bin/sp",
             sp_container_env="" if SIF.startswith("docker://") else f"SP_CONTAINER={SIF} ",
-        threads: workflow.cores
+        threads: workflow.cores if "--in-allocation" in SP_ARGS else 1
         shell:
             "SP_PROFILE={SP_PROFILE} {params.sp_container_env}"
             "{params.sp_bin} run -c {input.sp_config} {SP_ARGS}"
+
+
+def _calibrate_z_args(sim):
+    if not Z_BIN_IDS:
+        return ""
+    zbins = [f"{OUTPUT_DIR}/{sim}/response_sums_{SHAPE}_zbin{b}.npz" for b in Z_BIN_IDS]
+    parts = [
+        "--truth", shlex.quote(_truth_path(sim)),
+        "--z-bin-edges", *(str(e) for e in Z_BIN_EDGES),
+        "--z-match", shlex.quote(Z_MATCH),
+        "--max-radius-arcsec", str(Z_MATCH_RADIUS),
+        "--zbin-out", *(shlex.quote(p) for p in zbins),
+        "--match-summary-out", shlex.quote(f"{OUTPUT_DIR}/{sim}/truth_match_{SHAPE}.yaml"),
+    ]
+    if SKILLS_CATALOGUE:
+        parts += ["--skills-glob", shlex.quote(SKILLS_CATALOGUE)]
+    return " ".join(parts)
+
+
+def _mbias_cli_args():
+    parts = [f"--sums {shlex.quote(f'{b}={p}')}" for b, p in _SUMS_MAP.items()]
+    if _ZBIN_MAP:
+        parts += [
+            f"--zbin-sums {shlex.quote(f'{b}:{k}={p}')}"
+            for b, bins in _ZBIN_MAP.items()
+            for k, p in bins.items()
+        ]
+        parts += [
+            f"--match-summary {shlex.quote(f'{b}={p}')}"
+            for b, p in _MATCH_MAP.items()
+        ]
+    parts += [
+        "--weight-table", shlex.quote(WEIGHT_TABLE),
+        "--des-min-count", str(IMSIM["des_min_count"]),
+        "--sif", shlex.quote(SIF),
+        "--sp-validation-repo", shlex.quote(SPV_REPO),
+    ]
+    if SHAPEPIPE_REPO:
+        parts += ["--shapepipe-repo", shlex.quote(SHAPEPIPE_REPO)]
+    return " ".join(parts)
 
 
 rule im_calibrate:
@@ -369,16 +444,14 @@ rule im_calibrate:
         zbins=[f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}_zbin{b}.npz" for b in Z_BIN_IDS],
         match_summary=f"{OUTPUT_DIR}/{{sim}}/truth_match_{SHAPE}.yaml" if Z_BIN_IDS else [],
     params:
-        cat_path=lambda wc: _catalogue_path(wc.sim),
-        truth_path=lambda wc: _truth_path(wc.sim) if Z_BIN_IDS else None,
-        z_bin_edges=Z_BIN_EDGES,
-        z_match=Z_MATCH,
-        max_radius_arcsec=Z_MATCH_RADIUS,
-        skills_glob=lambda wc: SKILLS_CATALOGUE,
+        cat_path=lambda wc: shlex.quote(_catalogue_path(wc.sim)),
+        z_args=lambda wc: _calibrate_z_args(wc.sim),
     container:
         SIF
-    script:
-        "../scripts/im_calibrate.py"
+    shell:
+        "python {SPV_REPO}/workflow/scripts/im_calibrate.py "
+        "--catalogue {params.cat_path} --mask {input.mask} "
+        "--sums-out {output.sums} {params.z_args}"
 
 
 rule im_mbias:
@@ -392,15 +465,9 @@ rule im_mbias:
     output:
         results=f"{OUTPUT_DIR}/results/m_bias_results.yaml",
     params:
-        sums=_SUMS_MAP,
-        zbin_sums=_ZBIN_MAP,
-        match_summaries=_MATCH_MAP,
-        weight_table=lambda wc: WEIGHT_TABLE,
-        des_min_count=IMSIM["des_min_count"],
-        sif=SIF,
-        shapepipe_repo=SHAPEPIPE_REPO,
-        sp_validation_repo=SPV_REPO,
+        cli_args=lambda wc: _mbias_cli_args(),
     container:
         SIF
-    script:
-        "../scripts/im_mbias.py"
+    shell:
+        "python {SPV_REPO}/workflow/scripts/im_mbias.py "
+        "--manifest {input.manifest} {params.cli_args} -o {output.results}"

@@ -1,14 +1,22 @@
-# Image-simulation m-bias workflow defaults.
+# Image-simulation m-bias workflow operational defaults.
 #
-# All standard UNIONS v2 settings default here so a run config only states
-# where outputs/sims live and whatever science knobs it wants to vary.
+# Science defaults (`layout`, `psf_model`, `weight_table`, and `generate:`
+# inputs/PSF/magnitude range) resolve from `astra.yaml` (`universe:`) through
+# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`,
+# optionally overridden via `decisions:` or explicit keys in a run config.
 # Named roots (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`, ...) expand
-# automatically from `config/data_roots.yaml` (override with `SPV_ROOT_<NAME>`).
+# from `config/data_roots.yaml` (override with `SPV_ROOT_<NAME>`).
 # Unknown keys under `image_sims:` fail at DAG parse.
 #
 # See `workflow/image_sims/examples/` for ready-to-copy run configs.
 
 image_sims:
+
+  # --- ASTRA universe & decision overrides ------------------------------
+  # Selected options resolve through
+  # `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`.
+  universe: v2_0_0
+  decisions: {}
 
   # --- container --------------------------------------------------------
   # One CI-built image runs image generation (`unions-twin` + `swarp`),
@@ -22,15 +30,15 @@ image_sims:
   # num: 1                                 # run tag (int or str, e.g. 2-blended)
 
   # --- simulation layout & branches -------------------------------------
-  layout: skills        # 'skills' (blended, fiducial), 'grid' (isolated), or 'none'
+  layout: null          # null -> from ASTRA (`skills` or `grid`); or override explicitly ('none' for bare _{num})
   branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
   tile_ids: null        # optional subset of tiles (used by generate & sp run)
 
   # --- optional end-to-end generation (`unions-twin`) -------------------
-  # Set `generate:` to a mapping with campaign_dir, skills, mag_column,
-  # mag_range, shear, seed, psf (`model: psfex`, `psfex_models:`, `vary:`),
-  # plus optional grid_spacing_arcsec, star_population, psf_stamp (default 51),
-  # stage, swarp. Leave null to start from pre-built images under `sims_dir`.
+  # Set `generate: true` to enable `unions-twin` using the resolved ASTRA
+  # options (or pass a mapping to override individual keys: campaign_dir,
+  # skills, mag_column, mag_range, shear, seed, psf, star_population, stage,
+  # swarp). Leave null/false to start from pre-built images under `sims_dir`.
   generate: null
   generate_threads: 16
 
@@ -45,14 +53,14 @@ image_sims:
   sp_profile: nibi      # ShapePipe SP_PROFILE ('nibi' or 'candide' on develop;
                         # 'fir' requires ShapePipe feat/fir-image-sims)
   sp_args: ""
-  psf_model: psfex      # 'psfex' (fits stars, fiducial) or 'fake' (reads psf_dict)
+  psf_model: null       # null -> from ASTRA (`psfex` or `fake`); or override explicitly
   psf_dict: null        # auto-derived when `generate:` is set; required for
                         # pre-built sims when `psf_model: fake`
 
   # --- calibration & optional per-true-z-bin m(z) -----------------------
   shape: ngmix
   mask_config: config/calibration/mask_v2.0_im_sim.yaml
-  weight_table: ${unions_v2}/v2.0.0/catalogs/des_weights.fits  # DES weights FITS, calibrated HATS dir, 'self', or 'unit'
+  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
   des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
 
   # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null

@@ -63,6 +63,9 @@ _blinding = _load_checkout_module("blinding")
 # Named data roots in configs (``data_roots.load_yaml``); PyYAML comes with Snakemake.
 _data_roots = _load_checkout_module("data_roots")
 
+# ASTRA universe -> options.yaml resolution (``astra_options.resolve_section``).
+_astra_options = _load_checkout_module("astra_options")
+
 # Survey statistics (area, n_eff, sigma_e) from the catalogue tree or cov_th.
 _survey_record = _load_checkout_module("survey_record")
 

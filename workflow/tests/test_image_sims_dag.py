@@ -21,7 +21,7 @@ EXAMPLES_DIR = REPO / "workflow" / "image_sims" / "examples"
 BRANCHES = ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
 
 
-def _dry_run(tmp_path, cfg, target="im_mbias", extra=(), env_overrides=None):
+def _dry_run(tmp_path, cfg, target="im_mbias", cores=1, extra=(), env_overrides=None):
     cfg_path = tmp_path / "run.yaml"
     cfg_path.write_text(yaml.safe_dump({"image_sims": cfg}, sort_keys=False))
     workdir = tmp_path / "smk"
@@ -41,8 +41,8 @@ def _dry_run(tmp_path, cfg, target="im_mbias", extra=(), env_overrides=None):
             str(workdir),
             "-n",
             "-p",
-            "-j",
-            "1",
+            "--cores",
+            str(cores),
             *extra,
             target,
             "--configfile",
@@ -346,3 +346,83 @@ def test_dag_self_staging_local_vs_vos_and_custom_field(tmp_path):
     custom_rules = [j.rule for j in parse_jobs(proc_custom.stdout)]
     assert "im_stage_field" in custom_rules
     assert not any(r.startswith("im_stage_vos_") for r in custom_rules)
+
+
+def test_dag_im_shapepipe_threads_parallel_on_slurm_serial_in_allocation(tmp_path):
+    """im_shapepipe uses threads=1 for Slurm submission and workflow.cores for --in-allocation."""
+    sims = tmp_path / "sims"
+    _touch_prebuilt_sims(sims, "_skills_1", with_truth=False)
+    base = {
+        "output_dir": str(tmp_path / "out_slurm"),
+        "sims_dir": str(sims),
+        "layout": "skills",
+        "num": 1,
+        "shapepipe_repo": str(tmp_path / "shapepipe"),
+        "sp_profile": "nibi",
+        "psf_model": "psfex",
+        "weight_table": "unit",
+    }
+    proc_slurm = _dry_run(tmp_path, base, cores=8)
+    assert proc_slurm.returncode == 0, proc_slurm.stderr + proc_slurm.stdout
+    assert "    threads: 8" not in proc_slurm.stdout
+
+    alloc_cfg = {
+        **base,
+        "output_dir": str(tmp_path / "out_alloc"),
+        "sp_profile": "fir",
+        "sp_args": "--in-allocation",
+    }
+    proc_alloc = _dry_run(tmp_path, alloc_cfg, cores=8)
+    assert proc_alloc.returncode == 0, proc_alloc.stderr + proc_alloc.stdout
+    assert "    threads: 8" in proc_alloc.stdout
+
+
+def test_dag_astra_cli_decisions_match_lc_recipe(tmp_path):
+    """lc-style --config decisions=... generate=true resolves through options.yaml."""
+    workdir = tmp_path / "smk"
+    workdir.mkdir()
+    env = os.environ.copy()
+    env["SHAPEPIPE_REPO"] = str(tmp_path / "shapepipe")
+    env["SPV_ROOT_UNIONS_IMSIM"] = str(tmp_path / "imsim")
+    env["SPV_ROOT_UNIONS_V2"] = str(tmp_path / "v2")
+    wt = tmp_path / "v2" / "v2.0.0" / "catalogs" / "des_weights.fits"
+    wt.parent.mkdir(parents=True)
+    wt.write_bytes(b"")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "snakemake",
+            "-s",
+            str(SNAKEFILE),
+            "--directory",
+            str(workdir),
+            "-n",
+            "-p",
+            "-j",
+            "1",
+            "im_mbias",
+            "--config",
+            f"output_dir={tmp_path / 'out'}",
+            f"sims_dir={tmp_path / 'sims'}",
+            "num=1",
+            "generate=true",
+            "decisions=field=fir_b0269,galaxy_layout=skills_positions,"
+            "magnitude_range=r15p0_27p0,psf_model=psfex_stamps,"
+            "simulation_weight_table=data_table",
+        ],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    jobs = parse_jobs(proc.stdout)
+    rules = [j.rule for j in jobs]
+    assert "im_generate" in rules
+    assert rules.count("im_shapepipe") == 5
+    assert "im_mbias" in rules
+    gen_job = next(j for j in jobs if j.rule == "im_generate")
+    assert any("_skills_1/basic_info.txt" in o for o in gen_job.output)

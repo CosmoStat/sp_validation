@@ -25,8 +25,9 @@ the PSF?"*, *"can I test a cut without regenerating?"*) directly:
    new image physics).
 3. **Keep commands transparent:** offer to copy/edit the run YAML and run `-n`,
    while always showing the exact command so they can run it themselves.
-4. **Always dry-run (`-n`) first**, put `im_mbias` *before* `--configfile`, and
-   never run multi-core jobs on a cluster login node (allocate compute via
+4. **Always dry-run (`-n`) first**, run `module load apptainer` on Alliance
+   clusters (Fir/Nibi), put `im_mbias` *before* `--configfile`, and never run
+   multi-core jobs on a cluster login node (allocate compute via
    `salloc`/`sbatch` on Fir/Nibi or `--profile workflow/profiles/candide`).
 
 ## File map
@@ -34,7 +35,8 @@ the PSF?"*, *"can I test a cut without regenerating?"*) directly:
 | What to inspect or change | File |
 |---|---|
 | Starter run configs | `workflow/image_sims/examples/{blended_psfex,grid_psfex,existing_blended_zbins}.yaml` |
-| Defaults & all config keys | `workflow/image_sims/config.yaml` |
+| Science option presets (ASTRA) | `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`, `astra.yaml` |
+| Operational defaults & keys | `workflow/image_sims/config.yaml` |
 | Workflow rules & self-staging | `workflow/image_sims/Snakefile`, `workflow/rules/image_sims.smk` |
 | Cluster roots (`unions_imsim`, `unions_v2`) | `config/data_roots.yaml` (override via `SPV_ROOT_<NAME>`) |
 | Cluster profiles | `workflow/profiles/{fir,nibi,candide,default}/config.yaml` |
