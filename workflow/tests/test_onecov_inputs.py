@@ -9,7 +9,7 @@ from conftest import VERSIONS
 
 # Bin integrals 0.5 and 0.625: not unit-normalised.
 NZ_ROWS = "0.0 0.0 0.0\n0.5 1.0 0.5\n1.0 0.0 1.5\n"
-UNMASKED = ['covariance={"default_masked":false}']
+UNMASKED = ['covariance={"default_masked":false,"shape_noise":"analytic"}']
 
 
 def _ini(toy, tomo_suffix=""):
@@ -185,6 +185,7 @@ def test_covariance_ini_reads_survey_json_and_isolates_mask_dir(toy):
             str(target),
             "--allowed-rules",
             "covariance_ini",
+            config=['covariance={"shape_noise":"analytic"}'],
         )
         assert result.returncode == 0, result.stdout
         text = target.read_text()

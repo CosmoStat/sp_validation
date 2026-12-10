@@ -7,21 +7,24 @@ sample:
 
     python -m sp_validation.onecovariance --code <OneCovariance checkout> \\
         --nz <nz_tomo.txt> --survey <survey_tomo.json> \\
-        --footprint <footprint_tomo.fits> --options options.yaml \\
+        --footprint <footprint_tomo.fits> --pair-counts <pairs.json> \\
+        --options options.yaml \\
         --select reporting_grid=log_20_bins_1_250 --grid reporting --out cov.dat
 
 On the reporting grid the covariance has its Gaussian, non-Gaussian and
-super-sample terms; on the integration grid, the Gaussian term alone. Theory
-is at the analysis cosmology. The output is OneCovariance's dense matrix as
-text: all of ξ+, then all of ξ−, each by bin pair, then by θ
-(:func:`sp_validation.cosmo_val.sacc_writers.onecov_xi_covariance` reorders
-it to a SACC part).
+super-sample terms; on the integration grid, the Gaussian term alone. Shape
+noise comes from the pair counts :mod:`sp_validation.pair_counts` measures on
+the same grid, and theory is at the analysis cosmology. The output is
+OneCovariance's dense matrix as text: all of ξ+, then all of ξ−, each by bin
+pair, then by θ (:func:`sp_validation.cosmo_val.sacc_writers.onecov_xi_covariance`
+reorders it to a SACC part).
 
 The module's top level is standard library only: the host's Snakemake loads it
 by path.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -67,6 +70,7 @@ ellipticity_dispersion = {sigma_e}
 survey_area_lensing_in_deg2 = {area}
 n_eff_lensing = {n_e}
 
+{tabulated}
 [redshift]
 zlens_directory = {nz_dir}
 zlens_file = {nz_file}
@@ -145,6 +149,7 @@ def prepare(
     nz,
     cosmology,
     mask=None,
+    pair_counts=None,
     num_cores=8,
 ):
     """Write the configuration ``ini`` of a run that leaves its matrix beside
@@ -156,6 +161,9 @@ def prepare(
     :func:`sp_validation.theory.onecovariance`'s sections. ``mask`` is a
     HEALPix footprint; OneCovariance writes the mask's multipoles beside the
     file it reads, so it is given a link to it in the run's own directory.
+    ``pair_counts`` is the file :func:`sp_validation.pair_counts.measure`
+    wrote on this θ grid; without it the shape noise takes galaxies as uniform
+    over ``area``.
     """
     directory = Path(ini).parent
     directory.mkdir(parents=True, exist_ok=True)
@@ -165,6 +173,20 @@ def prepare(
         mask_dir.mkdir(exist_ok=True)
         (mask_dir / mask_file).unlink(missing_ok=True)
         (mask_dir / mask_file).symlink_to(Path(mask).absolute())
+    tabulated = ""
+    if pair_counts:
+        counts = json.loads(Path(pair_counts).read_text())
+        names = []
+        for pair in counts["pairs"]:
+            names.append("pairs_{}-{}.dat".format(*pair["bins"]))
+            rows = zip(counts["theta"], pair["effective"])
+            (directory / names[-1]).write_text(
+                "# theta_arcmin npair\n" + "".join(f"{t!r} {n!r}\n" for t, n in rows)
+            )
+        tabulated = (
+            f"[tabulated inputs files]\nnpair_directory = {directory}\n"
+            f"npair_mm_file = {', '.join(names)}\n"
+        )
     Path(ini).write_text(
         _INI.format(
             terms=bool(non_gaussian),
@@ -178,6 +200,7 @@ def prepare(
             sigma_e=", ".join(repr(float(v)) for v in sigma_e),
             area=area,
             n_e=", ".join(repr(float(v)) for v in n_e),
+            tabulated=tabulated,
             nz_dir=Path(nz).parent,
             nz_file=Path(nz).name,
             cosmology=cosmology,
@@ -207,6 +230,9 @@ def main(argv=None):
     parser.add_argument("--nz", required=True, help="the n(z) file, a column per bin")
     parser.add_argument("--survey", required=True, help="the sample's survey_tomo.json")
     parser.add_argument("--footprint", required=True, help="its HEALPix footprint")
+    parser.add_argument(
+        "--pair-counts", required=True, help="its pair counts on the same grid"
+    )
     recipe.add_settings_arguments(parser)
     parser.add_argument("--grid", choices=("reporting", "integration"), required=True)
     parser.add_argument("--out", required=True, help="the matrix to write")
@@ -232,6 +258,7 @@ def main(argv=None):
             nz=Path(args.nz).resolve(),
             cosmology=theory.onecovariance(),
             mask=args.footprint,
+            pair_counts=args.pair_counts,
             num_cores=int(os.environ.get("OMP_NUM_THREADS", 8)),
         )
         run(fetch.product(args.code), ini)
