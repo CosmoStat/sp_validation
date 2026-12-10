@@ -1,0 +1,18 @@
+version: 1
+project:
+  title: UNIONS tomographic shear catalogue and release
+  keywords:
+    - weak lensing
+    - cosmic shear
+    - shear catalogue
+  plugins:
+    # Pinned: MySTRA v0.1.0rc2 reads ASTRA 0.1 specs. `releases/latest/...` is a
+    # 302 to a pre-0.1 release and does not read them.
+    - https://github.com/astra-project/MySTRA/releases/download/v0.1.0rc2/mystra.mjs
+  numbering:
+    headings: true
+  toc:
+    - file: index.md
+site:
+  template: https://github.com/jupyter-book/myst-theme/releases/download/myst-to-react%402.1.1/article-theme.zip
+  title: UNIONS tomographic shear catalogue
