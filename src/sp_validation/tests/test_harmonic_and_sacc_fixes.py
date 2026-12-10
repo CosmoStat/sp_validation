@@ -153,16 +153,9 @@ def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
 def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
     tmp_path, monkeypatch
 ):
-    import importlib.util
-
     from sp_validation.cosmo_val import cl
 
-    path = REPO_ROOT / "workflow" / "scripts" / "generate_pseudo_cl_cov.py"
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    cov = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cov)
-
-    for mod, fn_name in [(cl, "measure"), (cov, "generate_pseudo_cl_cov")]:
+    for fn in (cl.measure, cl.measure_covariance):
         seen = {}
 
         class _FakeCV:
@@ -179,11 +172,12 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
                 pass
 
             def _output_path_pseudo_cl_cov(self, *args, **kwargs):
+                (tmp_path / "cov.fits").touch()
                 return str(tmp_path / "cov.fits")
 
         from sp_validation import theory
 
-        monkeypatch.setattr(mod, "CosmologyValidation", _FakeCV)
+        monkeypatch.setattr(cl, "CosmologyValidation", _FakeCV)
         cosmo = {
             **theory.PLANCK18,
             "A_s": 2.1e-9,
@@ -195,19 +189,9 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
                 }
             },
         }
-        fn = getattr(mod, fn_name)
-        target = str(tmp_path / "out.sacc") if "cov" not in fn_name else str(tmp_path)
         fn(
             version="v",
-            out_path=target,
-            cat_config=str(tmp_path / "cat.yaml"),
-            nside=512,
-            cosmo_params=cosmo,
-            binning="linear",
-            nbins=32,
-        ) if "cov" not in fn_name else fn(
-            version="v",
-            output_dir=target,
+            out_path=str(tmp_path / "out.sacc"),
             cat_config=str(tmp_path / "cat.yaml"),
             nside=512,
             cosmo_params=cosmo,

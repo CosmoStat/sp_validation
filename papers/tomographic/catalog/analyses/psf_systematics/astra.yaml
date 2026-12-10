@@ -22,10 +22,14 @@ tags: [psf, systematics, rho-tau, leakage]
 analyses:
   sp:
     path: ../../../../..
+  paper:
+    path: ../..
   catalogue:
     path: ../catalogue
   redshifts:
     path: ../redshifts
+  footprint:
+    path: ../footprint
 
 outputs:
   rho_tau_part:
@@ -33,22 +37,30 @@ outputs:
     type: data
     format: sacc
     description: >-
-      ρ_0…ρ_5 of the PSF catalogue's stars (PSF-only, shared by all bins)
+      ρ_0…ρ_5 of the star catalogue (PSF-only, shared by all bins)
       and τ_0, τ_2, τ_5 of each tomographic bin, on the reporting grid, with
       their covariance: the jackknife of ρ over 100 patches and the τ
       covariance of tau_covariance. The ρ/τ block of the data vector.
     inputs:
-      - catalogue.calibrated_catalogue
-      - redshifts.bin_responses
+      - redshifts.tomographic_sample
+      - redshifts.nz_tomo
+      - footprint.footprint_tomo
+      - footprint.structural_masks
       - catalogue.star_catalogue
-      - catalogue.psf_catalogue
-    decisions: [tau_covariance, catalogue.leakage_correction]
+      - paper.blind
+    decisions: [paper.reporting_grid, tau_covariance, catalogue.leakage_correction, sp.fiducial_cosmology]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/rho_tau_stats/rho_tau_SP_v2.0.0_tomo_bin_all_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
-        {output}
-      resources: { cpus: 48, memory: 64GB }
+        python -m sp_validation.cosmo_val.rho_tau SP_v2.0.0
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo}
+        --footprint {inputs.footprint.footprint_tomo}
+        --stars {inputs.catalogue.star_catalogue}
+        --masks {inputs.footprint.structural_masks} --blind {inputs.paper.blind}
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options ../../options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --tau-covariance {decisions.tau_covariance} --tomo --out {output}
+      resources: { cpus: 96, memory: 400GB }
 
   leakage_fit:
     label: PSF-leakage α, β, η per bin

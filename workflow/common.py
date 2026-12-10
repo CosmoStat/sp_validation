@@ -72,6 +72,9 @@ _astra_options = _load_checkout_module("astra_options")
 # reads, and its spelling for OneCovariance (``theory.onecovariance``).
 theory = _load_checkout_module("theory")
 
+# The configuration file of a OneCovariance run.
+onecovariance = _load_checkout_module("onecovariance")
+
 # Every job inherits this launch's environment (the slurm executor submits with
 # --export=ALL), and the Snakemake each job step starts keeps its source cache
 # under XDG_CACHE_HOME, which a login shell may point at node-local storage.

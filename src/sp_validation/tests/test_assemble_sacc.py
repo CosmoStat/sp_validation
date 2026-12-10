@@ -11,30 +11,13 @@ The script lives under ``workflow/scripts`` (off the package path); it is loaded
 by file path exactly as the lightcone/ASTRA CLI path imports it.
 """
 
-import importlib.util
-from pathlib import Path
-
 import numpy as np
 import pytest
 
 from sp_validation import sacc_io as sio
 from sp_validation.blinding import NONE
+from sp_validation.cosmo_val import assemble as asm
 from sp_validation.cosmo_val import sacc_writers as sw
-
-
-def _load_assemble_module():
-    """Import ``workflow/scripts/assemble_sacc.py`` by file path."""
-    repo_root = next(
-        p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").exists()
-    )
-    path = repo_root / "workflow" / "scripts" / "assemble_sacc.py"
-    spec = importlib.util.spec_from_file_location("assemble_sacc", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-asm = _load_assemble_module()
 
 
 def _nz(seed=0, n=40):

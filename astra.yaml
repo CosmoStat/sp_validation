@@ -77,7 +77,8 @@ decisions:
           the feedback set by each consumer: the OneCovariance ξ± covariance
           at log T_AGN 7.75, the cosmo_val pseudo-Cℓ covariance and the GLASS
           mocks at 7.8, and the workflow's own pseudo-Cℓ rules at cs_util's
-          Halofit default, without feedback.
+          Halofit default, without feedback. A rebuild reads
+          config/analysis_cosmology.json, log T_AGN 7.8, throughout.
         insights: [planck18_cosmology]
 
   blinding:
@@ -120,6 +121,7 @@ universes:
     decisions:
       fiducial_cosmology: planck18_mixed_feedback
       blinding: theory_shift
+      catalog.reporting_grid: log_20_bins_1_250
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
       catalog.catalogue.selection_cuts: bound_9_bit_16_ignored
@@ -157,7 +159,6 @@ universes:
       catalog.psf_systematics.tau_covariance: th
       catalog.psf_systematics.leakage_fit_method: lsq
       catalog.data_vectors.full_sample: every_calibrated_galaxy
-      catalog.data_vectors.reporting_grid: log_20_bins_1_250
       catalog.data_vectors.integration_grid: log_1000_bins_0p08_300
       catalog.data_vectors.xi_covariance: onecovariance_masked
       catalog.data_vectors.cosebis_modes: modes_20_cut_12_83

@@ -3,16 +3,13 @@
 # them. This is the cosmology-validation suite (workflow/rules/cosmo_val.smk,
 # sp_validation.cosmo_val) run on v2.0.0 with cosmo_val/config/v2.0.0.yaml.
 #
-# ξ± and pseudo-Cℓ are measured by the package entry points Snakemake's xi and
-# pseudo_cl rules call (python -m sp_validation.cosmo_val.xi, .cl), from the
-# products declared as inputs, with the settings options.yaml gives the
-# selected decisions. The other recipes build their product with the shared
-# Snakemake workflow through ../../cosmo_val.sh, which runs on the host and
-# cannot run inside Lightcone's sandbox; each moves to its entry point the
-# same way.
-#
-# The suite's figures are of the full sample as one bin; the tomographic
-# statistics are in data_vector_tomo.
+# The tomographic statistics are measured, assembled and drawn by the package
+# entry points Snakemake's rules call too (python -m sp_validation...), from the
+# products declared as inputs, with the settings options.yaml (and the paper's
+# ../../options.yaml) give the selected decisions. The recipes of the full
+# sample as one bin build their product with the shared Snakemake workflow
+# through ../../cosmo_val.sh, which runs on the host and cannot run inside
+# Lightcone's sandbox; each moves to its entry point the same way.
 
 spec_version: "0.1.0"
 label: Data vectors
@@ -48,13 +45,14 @@ outputs:
     description: >-
       ξ+ and ξ− of the ten bin pairs of the calibrated sample on the reporting grid, each bin with its own response, concealed as they are saved.
     inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
-    decisions: [reporting_grid, sp.blinding]
+    decisions: [paper.reporting_grid, sp.blinding]
     recipe:
       command: >-
         python -m sp_validation.cosmo_val.xi SP_v2.0.0
         --catalogue {inputs.redshifts.tomographic_sample}
         --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
-        --options options.yaml --select reporting_grid={decisions.reporting_grid}
+        --options ../../options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
         --grid reporting --tomo --out {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -94,20 +92,264 @@ outputs:
         --tomo --out {output}
       resources: { cpus: 48, memory: 128GB }
 
+  onecovariance:
+    label: OneCovariance
+    type: data
+    format: json
+    description: >-
+      Robert Reischke's OneCovariance (rreischke/OneCovariance) at commit
+      c8755d6d, the code of the analytic ξ± covariance, which is not a Python
+      package the environment could install. The result is the manifest of the
+      checkout's files.
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_products}}/onecovariance/c8755d6d'
+        --version c8755d6de43aadaa1cd4fe132ecf1c1d534e61f8
+        --md5sums '${{unions_products}}/onecovariance/c8755d6d/MD5SUMS' --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  xi_covariance_tomo:
+    label: Covariance of ξ±, reporting grid
+    type: data
+    format: dat
+    description: >-
+      OneCovariance's matrix of ξ± for the ten bin pairs on the reporting
+      grid, with Gaussian, non-Gaussian and super-sample terms, from each
+      bin's n(z), n_eff and σ_e and the tomographic footprint. Its shape noise
+      takes galaxies as uniform over the footprint.
+    inputs: [onecovariance, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [paper.reporting_grid, xi_covariance, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        python -m sp_validation.onecovariance --code {inputs.onecovariance}
+        --nz {inputs.redshifts.nz_tomo} --survey {inputs.footprint.survey_tomo}
+        --footprint {inputs.footprint.footprint_tomo}
+        --options ../../options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --grid reporting --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  xi_covariance_integration_tomo:
+    label: Covariance of ξ±, integration grid
+    type: data
+    format: dat
+    description: >-
+      The same on the integration grid, the Gaussian term alone: the
+      covariance the COSEBIs and pure-E/B modes propagate. 20,000 points
+      square.
+    inputs: [onecovariance, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [integration_grid, xi_covariance, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        python -m sp_validation.onecovariance --code {inputs.onecovariance}
+        --nz {inputs.redshifts.nz_tomo} --survey {inputs.footprint.survey_tomo}
+        --footprint {inputs.footprint.footprint_tomo}
+        --options options.yaml
+        --select integration_grid={decisions.integration_grid}
+        --grid integration --out {output}
+      resources: { cpus: 16, memory: 160GB }
+
+  pseudo_cl_covariance_tomo:
+    label: Covariance of the pseudo-Cℓ
+    type: data
+    format: fits
+    description: >-
+      NaMaster's Gaussian covariance of Cℓ_EE, Cℓ_BB and Cℓ_EB across the ten
+      bin pairs, with the catalogue's own noise and the fiducial spectra.
+    inputs: [redshifts.tomographic_sample, redshifts.nz_tomo, paper.blind]
+    decisions: [harmonic_estimator, harmonic_binning, sp.fiducial_cosmology]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.cl SP_v2.0.0 --covariance
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options options.yaml
+        --select harmonic_estimator={decisions.harmonic_estimator}
+        --select harmonic_binning={decisions.harmonic_binning}
+        --tomo --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  cosebis_tomo:
+    label: COSEBIs per bin pair (SACC part)
+    type: data
+    format: sacc
+    description: >-
+      E_n and B_n of the ten bin pairs at the fiducial scale cut, from the
+      concealed integration-grid ξ±, with its covariance through the same
+      operator across pairs.
+    inputs: [xi_integration_tomo, xi_covariance_integration_tomo]
+    decisions: [integration_grid, cosebis_modes]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.derived cosebis
+        --xi {inputs.xi_integration_tomo}
+        --covariance {inputs.xi_covariance_integration_tomo}
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options options.yaml
+        --select integration_grid={decisions.integration_grid}
+        --select cosebis_modes={decisions.cosebis_modes} --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  pure_eb_tomo:
+    label: Pure E/B modes per bin pair (SACC part)
+    type: data
+    format: sacc
+    description: >-
+      ξ±^E, ξ±^B and the ambiguous modes of the ten bin pairs on the
+      reporting grid, from the concealed integration-grid ξ±, with its
+      covariance through the same operator across pairs.
+    inputs: [xi_integration_tomo, xi_covariance_integration_tomo]
+    decisions: [paper.reporting_grid, integration_grid]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.derived pure_eb
+        --xi {inputs.xi_integration_tomo}
+        --covariance {inputs.xi_covariance_integration_tomo}
+        --options ../../options.yaml --options options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --select integration_grid={decisions.integration_grid} --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
   data_vector_tomo:
     label: Blinded tomographic data vector SP_v2.0.0_tomo.sacc
     type: data
     format: sacc
     description: >-
-      The assembled analysis file of the tomographic sample: ξ±, COSEBIs, pure-E/B and pseudo-Cℓ of every bin pair with the n(z), the ρ/τ block, the OneCovariance ξ± covariance and the NaMaster pseudo-Cℓ covariance. Assembly refuses a part whose blind is not the catalogue's.
-    inputs: [xi_tomo, xi_integration_tomo, pseudo_cl_tomo, psf_systematics.rho_tau_part, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo]
-    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+      The assembled analysis file of the tomographic sample: ξ±, pseudo-Cℓ,
+      COSEBIs and pure-E/B of every bin pair with the n(z), the ρ/τ block, the
+      OneCovariance ξ± covariance and the NaMaster pseudo-Cℓ covariance. The
+      covariance is zero between statistics. Assembly refuses a part whose
+      blind is not the catalogue's.
+    inputs:
+      - paper.blind
+      - xi_tomo
+      - xi_covariance_tomo
+      - pseudo_cl_tomo
+      - pseudo_cl_covariance_tomo
+      - cosebis_tomo
+      - pure_eb_tomo
+      - psf_systematics.rho_tau_part
+    decisions: [sp.blinding]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/SP_v2.0.0_tomo.sacc'
-        {output}
-      resources: { cpus: 48, memory: 200GB }
+        python -m sp_validation.cosmo_val.assemble SP_v2.0.0
+        --blind {inputs.paper.blind}
+        --xi-reporting {inputs.xi_tomo} --xi-cov {inputs.xi_covariance_tomo}
+        --pseudo-cl {inputs.pseudo_cl_tomo}
+        --pseudo-cl-cov {inputs.pseudo_cl_covariance_tomo}
+        --cosebis {inputs.cosebis_tomo} --pure-eb {inputs.pure_eb_tomo}
+        --rho-tau {inputs.psf_systematics.rho_tau_part} --out {output}
+      resources: { cpus: 1, memory: 32GB }
+
+  bmode_ptes_tomo:
+    label: B-mode null tests per bin pair
+    type: data
+    format: json
+    description: >-
+      χ², degrees of freedom and PTE of Cℓ^BB, Cℓ^EB, the COSEBIs B_n and
+      pure-mode ξ+^B, ξ−^B and both together inside the fiducial scale cut:
+      for each bin pair, and for the ten pairs jointly with their
+      cross-covariance. Data and covariance are the data vector's.
+    inputs: [data_vector_tomo]
+    decisions: [paper.reporting_grid, cosebis_modes]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.bmode_ptes {inputs.data_vector_tomo}
+        --options ../../options.yaml --options options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --select cosebis_modes={decisions.cosebis_modes} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  xi_tomo_figure:
+    label: ξ± per bin pair
+    type: figure
+    format: png
+    description: >-
+      θξ+ (filled) and θξ− (open) of the ten bin pairs on the reporting grid, blinded, with OneCovariance errors.
+    inputs: [data_vector_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography xi
+        {inputs.data_vector_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  cl_ee_tomo_figure:
+    label: Cℓ_EE per bin pair
+    type: figure
+    format: png
+    description: >-
+      ℓCℓ_EE of the ten bin pairs, blinded, with NaMaster Gaussian errors.
+    inputs: [data_vector_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography cl_ee
+        {inputs.data_vector_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  cl_b_tomo_figure:
+    label: Cℓ_BB and Cℓ_EB per bin pair
+    type: figure
+    format: png
+    description: >-
+      Cℓ_BB and Cℓ_EB of the ten bin pairs in units of their errors, with the PTE of each.
+    inputs: [data_vector_tomo, bmode_ptes_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography cl_b
+        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  xi_b_tomo_figure:
+    label: Pure-mode ξ±^B per bin pair
+    type: figure
+    format: png
+    description: >-
+      θξ+^B and θξ−^B of the ten bin pairs, with the PTE of each inside the scale cut; scales outside it are shaded.
+    inputs: [data_vector_tomo, bmode_ptes_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography xi_b
+        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  cosebis_b_tomo_figure:
+    label: COSEBIs B_n per bin pair
+    type: figure
+    format: png
+    description: >-
+      The 20 B modes of the ten bin pairs in units of their errors, with the PTE of each pair.
+    inputs: [data_vector_tomo, bmode_ptes_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography cosebis_b
+        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  bmode_pte_figure:
+    label: B-mode PTEs, every test and bin pair
+    type: figure
+    format: png
+    description: >-
+      One triangle of PTEs per null test, with the joint PTE of the ten pairs above it.
+    inputs: [data_vector_tomo, bmode_ptes_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography ptes
+        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  tau_tomo_figure:
+    label: τ statistics per bin
+    type: figure
+    format: png
+    description: >-
+      τ_0, θτ_2 and θτ_5 (ξ+ components) of each tomographic bin on the
+      reporting grid, with the errors of tau_covariance.
+    inputs: [psf_systematics.rho_tau_part]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.tomography tau
+        {inputs.psf_systematics.rho_tau_part} --out {output}
+      resources: { cpus: 1, memory: 16GB }
 
   data_vector:
     label: Blinded data vector of the full sample SP_v2.0.0.sacc
@@ -116,7 +358,7 @@ outputs:
     description: >-
       The same file for the full sample as one bin, with the sum of the four bins' n(z) as its redshift distribution; full_sample says which galaxies it holds. The figures below are drawn from its parts.
     inputs: [redshifts.tomographic_sample, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, footprint.footprint_tomo, footprint.survey_tomo, paper.blind]
-    decisions: [full_sample, reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+    decisions: [full_sample, paper.reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -131,7 +373,7 @@ outputs:
     description: >-
       ξ+ and ξ− on the reporting grid with their jackknife errors.
     inputs: [data_vector]
-    decisions: [reporting_grid]
+    decisions: [paper.reporting_grid]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -145,7 +387,7 @@ outputs:
     description: >-
       θξ+ and θξ− on the reporting grid.
     inputs: [data_vector]
-    decisions: [reporting_grid]
+    decisions: [paper.reporting_grid]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -159,7 +401,7 @@ outputs:
     description: >-
       The additive PSF systematic ξ_sys from the ρ/τ fit as a fraction of ξ+.
     inputs: [data_vector, catalogue.star_catalogue, catalogue.psf_catalogue]
-    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    decisions: [paper.reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -173,7 +415,7 @@ outputs:
     description: >-
       Correlation matrix of the OneCovariance ξ± covariance (Gaussian and non-Gaussian terms) on the reporting grid.
     inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey, footprint.footprint_tomo, footprint.survey_tomo]
-    decisions: [full_sample, reporting_grid, xi_covariance, sp.fiducial_cosmology]
+    decisions: [full_sample, paper.reporting_grid, xi_covariance, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -243,7 +485,7 @@ outputs:
     description: >-
       ξ±^E, ξ±^B and the ambiguous mode on the reporting grid.
     inputs: [data_vector]
-    decisions: [reporting_grid, integration_grid, xi_covariance]
+    decisions: [paper.reporting_grid, integration_grid, xi_covariance]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -257,7 +499,7 @@ outputs:
     description: >-
       PTE of ξ±^B = 0 over the grid of lower and upper scale cuts.
     inputs: [data_vector]
-    decisions: [reporting_grid, integration_grid, xi_covariance]
+    decisions: [paper.reporting_grid, integration_grid, xi_covariance]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -271,7 +513,7 @@ outputs:
     description: >-
       Correlation matrix of the pure-mode correlation functions.
     inputs: [data_vector]
-    decisions: [reporting_grid, integration_grid, xi_covariance]
+    decisions: [paper.reporting_grid, integration_grid, xi_covariance]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -285,7 +527,7 @@ outputs:
     description: >-
       ξ± measured on the integration grid, rebinned, against ξ± on the reporting grid.
     inputs: [data_vector]
-    decisions: [reporting_grid, integration_grid]
+    decisions: [paper.reporting_grid, integration_grid]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -341,7 +583,7 @@ outputs:
     description: >-
       χ² and PTE of every B-mode null test: COSEBIs B_n, pure ξ±^B, Cℓ_BB and Cℓ_EB.
     inputs: [data_vector]
-    decisions: [reporting_grid, integration_grid, cosebis_modes, harmonic_binning, xi_covariance]
+    decisions: [paper.reporting_grid, integration_grid, cosebis_modes, harmonic_binning, xi_covariance]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -392,14 +634,14 @@ outputs:
     type: figure
     format: png
     description: >-
-      ρ_0…ρ_5 of the PSF-model residuals on the reporting grid.
-    inputs: [catalogue.star_catalogue, catalogue.psf_catalogue]
-    decisions: [reporting_grid]
+      |ρ_0|…|ρ_5| (ξ+ components) of the PSF-model residuals on the reporting
+      grid: filled markers positive, open negative.
+    inputs: [psf_systematics.rho_tau_part]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/rho_tau_stats/rho_stats.png'
-        {output}
+        python -m sp_validation.dashboard.tomography rho
+        {inputs.psf_systematics.rho_tau_part} --out {output}
+      resources: { cpus: 1, memory: 16GB }
 
   tau_figure:
     label: τ statistics
@@ -408,7 +650,7 @@ outputs:
     description: >-
       τ_0, τ_2 and τ_5 of the full sample on the reporting grid.
     inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
-    decisions: [reporting_grid, psf_systematics.tau_covariance]
+    decisions: [paper.reporting_grid, psf_systematics.tau_covariance]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -422,7 +664,7 @@ outputs:
     description: >-
       Contours of the PSF-leakage parameters from the τ fit.
     inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
-    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    decisions: [paper.reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -436,7 +678,7 @@ outputs:
     description: >-
       The additive PSF systematic ξ_sys±, mean and scatter over the fit's samples.
     inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue]
-    decisions: [reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
+    decisions: [paper.reporting_grid, psf_systematics.tau_covariance, psf_systematics.leakage_fit_method]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -464,9 +706,9 @@ decisions:
       it describes the galaxies in a bin and no others. In v2.0.0 those are
       84,805,719 of the 191,016,178 calibrated galaxies, with 54.4% of the
       shear weight. Of the other 45.6%, 30.9 points lack a detection in at
-      least one of the five bands the n(z) needs, 0.7 lie on tiles without PhotoPipe, 7.9 fall
-      outside the bins' BPZ range and 6.1 outside the gold selection
-      (provenance/nz_summary.json).
+      least one of the five bands the n(z) needs, 0.7 lie on tiles without
+      PhotoPipe, 7.9 fall outside the bins' BPZ range and 6.1 outside the gold
+      selection (provenance/nz_summary.json).
       Measuring the union of the bins gives the data vector and its n(z) the
       same galaxies, and makes the tomographic and non-tomographic data
       vectors two views of one sample. Each bin keeps its own response, so a
@@ -494,16 +736,6 @@ decisions:
         excluded: >-
           A galaxy without complete photometry has no SOM cell, so a third of
           the shear weight has no calibrated n(z).
-  reporting_grid:
-    label: Reporting grid of ξ±
-    rationale: >-
-      The angular bins ξ±, ρ and τ are reported on, and the jackknife patches
-      their empirical errors come from (cosmo_val/config/v2.0.0.yaml,
-      cosmo_val.theta_min, theta_max, nbins, npatch).
-    options:
-      log_20_bins_1_250:
-        label: 20 logarithmic bins, 1–250 arcmin, 100 patches
-
   integration_grid:
     label: Integration grid of ξ±
     rationale: >-
