@@ -25,6 +25,9 @@ over :class:`~.likelihood.Likelihood`::
       expect_blind: none
     scale_cuts: {families: [GG, GL, LL], shear: [300, 1600], ...}
     prune_parameters: true
+    sampled_parameters:
+      m: {dist: norm, loc: -0.017, scale: 0.005}  # shear bias, all bins; m_<i> for one
+      ...
 
 Importing this module sets ``multiprocessing``'s start method to ``spawn`` so
 nautilus worker pools never fork after JAX starts its thread pool.
