@@ -1,8 +1,9 @@
 #!/bin/bash
 #SBATCH -A def-sfabbro -N 1 --ntasks-per-node=192 -J mock-ens
 #SBATCH -o /scratch/cdaley/unions/analyses/mock-ensemble-release/logs/%x-%A_%a.log
-# sbatch -t 4:00:00 --array=0-24 ensemble.sbatch 1   (seeds 1-200)
-# A seed takes about 3.2 h on its stream. Eight streams per node, each on one 24-core NUMA domain, each measuring n
+# sbatch -t 5:00:00 --array=0-24 ensemble.sbatch 1   (seeds 1-200)
+# A seed takes about 4.1 h and is saved only at its end.
+# Eight streams per node, each on one 24-core NUMA domain, each measuring n
 # seeds one after another: task k covers seeds 8nk+1 .. 8n(k+1). Finished seeds
 # are skipped, so a resubmission completes what a time limit cut.
 export OMP_NUM_THREADS=24
