@@ -242,3 +242,22 @@ def test_chunked_catalogue_applies_column_map_once(tmp_path):
     npt.assert_array_equal(
         out["NGMIX_ELL_NOSHEAR"], np.tile(tile["MYFIT_ELL_NOSHEAR"], (2, 1))
     )
+
+
+def test_a_binned_shear_block_reads_the_galaxies_in_a_bin(tmp_path):
+    """The rows of a block naming ``tomo_bin_col`` are the union of its bins,
+    in catalogue order, and the rho/tau loader writes the same rows."""
+    rng = np.random.default_rng(4)
+    table = np.empty(N, dtype=[("RA", "f8"), ("Dec", "f8"), ("TOM_BIN_ID", "i2")])
+    table["RA"], table["Dec"] = rng.uniform(0, 1, (2, N))
+    table["TOM_BIN_ID"] = rng.integers(0, 4, N)
+    path = tmp_path / "shear.fits"
+    fits.BinTableHDU(table).writeto(path)
+    entry = {"path": str(path), "tomo_bin_col": "TOM_BIN_ID"}
+    binned = table["TOM_BIN_ID"] > 0
+    npt.assert_array_equal(io.open_entry(entry)["RA"], table["RA"][binned])
+    npt.assert_array_equal(io.open_entry({"path": str(path)})["RA"], table["RA"])
+    params = {"ra_col": "RA", "dec_col": "Dec"}
+    with _CatalogueLoader({"shear": entry}, params) as loader:
+        written = fits.getdata(loader("shear"))
+    npt.assert_array_equal(written["RA"], table["RA"][binned])

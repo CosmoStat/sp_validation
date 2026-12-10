@@ -103,9 +103,9 @@ outputs:
     type: data
     format: sacc
     description: >-
-      The same file for the calibrated sample as one bin, with the sum of the four bins' n(z) as its redshift distribution. The figures below are drawn from its parts.
-    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, paper.blind]
-    decisions: [reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+      The same file for the full sample, the union of the four bins as one bin, with the bins' weighted sum as its n(z). The figures below are drawn from its parts.
+    inputs: [redshifts.tomographic_sample, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint_tomo, footprint.survey_tomo, paper.blind]
+    decisions: [full_sample, reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -446,6 +446,45 @@ outputs:
         {output}
 
 decisions:
+  full_sample:
+    label: The full sample is the union of the tomographic bins
+    rationale: >-
+      The non-tomographic data vector needs an n(z) that describes its
+      galaxies, and only the galaxies in a tomographic bin have a calibrated
+      one. In v2.0.0, 45.6% of the calibrated sample's shear weight has no bin
+      (TOM_BIN_ID 0): 31% lacks a band of complete photometry, 0.7% sits on
+      tiles without PhotoPipe, and the rest falls outside the BPZ range
+      [0.10, 1.20) or outside gold. So the full sample is the galaxies in
+      bins 1–4, each calibrated with its own bin's response and additive bias
+      exactly as in the tomographic data vector, on the tomographic footprint.
+      Its n(z) is then Σ_k W_k n_k / Σ_k W_k with W_k the bin's Σw: the
+      per-bin calibration makes each bin's mean shear unbiased, so a bin
+      enters the full sample's ξ± with its share of the shear weight, not of
+      w·R. Its n_eff and σ_e are the union of the bins' (Σw and Σw² add;
+      σ_e² is the Σw²-weighted mean). The full and tomographic data vectors
+      are two views of one galaxy set.
+      Values: none.
+    options:
+      union_of_bins:
+        label: The galaxies in bins 1–4, each bin with its own calibration
+        description: >-
+          The n(z) is the bins' shear-weighted sum (nz_nontomo.txt), the
+          footprint the tomographic one.
+      every_calibrated_galaxy:
+        label: Every calibrated galaxy, with the whole sample's response
+        description: >-
+          All 191,016,178 galaxies with R_all on the full footprint, but
+          with the bins' summed n(z), which describes only the 54% of the
+          shear weight in a bin. The unbinned galaxies are fainter (their
+          response is about 0.73 against 0.83 for the binned ones), and
+          likely at higher redshift, so the n(z) misdescribes the sample.
+      every_galaxy_own_nz:
+        label: Every calibrated galaxy, with an n(z) of its own
+        excluded: >-
+          The galaxies without complete photometry have no SOM cell and so
+          no calibrated n(z); one would need a calibration this release does
+          not have.
+
   reporting_grid:
     label: Reporting grid of ξ±
     rationale: >-

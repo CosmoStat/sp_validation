@@ -364,11 +364,18 @@ def open_entry(entry):
     """Return the catalogue a config block names (e.g. a cat_config ``shear``).
 
     The block's ``path``, optional ``hdu`` and optional ``column_map`` go to
-    ``open_catalogue``.
+    ``open_catalogue``. A block that names ``tomo_bin_col`` is the sample of
+    its tomographic bins: only its rows in a bin (column value > 0) are
+    returned, so its non-tomographic sample is the union of the bins.
+
+    @sc [decision:data_vectors.full_sample] full-sample-is-binned-rows
     """
-    return open_catalogue(
+    catalogue = open_catalogue(
         entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
     )
+    if "tomo_bin_col" not in entry:
+        return catalogue
+    return catalogue[np.asarray(catalogue[entry["tomo_bin_col"]]) > 0]
 
 
 def _properties(path):

@@ -102,9 +102,7 @@ class PSFSystematicsMixin:
             # Get the selection for stars
             mask_star = self._get_star_mask(ver)
             # Each source sample's own calibrated shear
-            shear = self._calibrated_g(
-                ver, open_entry(self.cc[ver]["shear"]), tomography
-            )
+            shear = self._calibrated_g(ver, open_entry(self.cc[ver]["shear"]))
 
             th_nz = (
                 self.sacc_nz(ver, tomography=tomography)
@@ -363,9 +361,7 @@ class PSFSystematicsMixin:
                 # Use the regression primitive, not PSF_leakage: that driver
                 # also fits unrelated 1D models and writes exploratory plots.
                 _, weights = results_obj.get_ellipticity_weights()
-                e = self._calibrated_g(
-                    ver, results_obj._dat, tomography=tomo_bin_id != "all"
-                )
+                e = self._calibrated_g(ver, results_obj._dat)
                 x = [
                     results_obj._dat[results_obj._params[key]]
                     for key in ("e1_PSF_col", "e2_PSF_col")

@@ -86,9 +86,10 @@ class _CatalogueLoader:
     The rho/tau consumers (``shear_psf_leakage``) read FITS HDU 1 from a path.
     A catalogue that already is exactly that, with no column renamed by the
     grammar or the entry's ``column_map``, passes through unchanged. Any other
-    (another HDU, HDF5, a v1 or foreign naming convention) is read through
-    ``io.Catalogue``, keeping only the configured columns, into a temporary
-    FITS file. ``shear``, when given, is the calibrated shear (2, n) of the
+    (another HDU, HDF5, a v1 or foreign naming convention, or a shear block
+    with tomographic bins) is read through :func:`io.open_entry`, keeping only
+    the configured columns, into a temporary FITS file. ``shear``, when given,
+    is the calibrated shear (2, n) of the
     shear block's rows in :func:`io.open_entry` order, written in place of its
     ``e1_col``, ``e2_col``.
     """
@@ -168,6 +169,7 @@ class _CatalogueLoader:
                     and not catalogue.table().renames
                     and not calibrated
                     and not masked
+                    and "tomo_bin_col" not in entry
                 ):
                     self._cache[block] = catalogue.path
                 else:
@@ -175,7 +177,7 @@ class _CatalogueLoader:
                         raise RuntimeError(
                             "use the catalogue loader inside a with block"
                         )
-                    table = catalogue.read(columns=self._columns(block))
+                    table = io.open_entry(entry).to_structured(self._columns(block))
                     if masked:
                         table = table[self._mask_gal]
                     if calibrated:

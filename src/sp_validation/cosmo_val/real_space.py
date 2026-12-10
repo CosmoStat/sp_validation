@@ -181,7 +181,7 @@ class RealSpaceMixin:
         """
         with self.results[ver].temporarily_read_data():
             dat = self.results[ver].dat_shear
-            g1, g2 = self._calibrated_g(ver, dat, compute_tomography)
+            g1, g2 = self._calibrated_g(ver, dat)
             return {
                 "ra": np.asarray(dat["RA"]),
                 "dec": np.asarray(dat["Dec"]),

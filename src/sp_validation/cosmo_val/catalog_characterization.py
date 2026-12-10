@@ -285,9 +285,7 @@ class CatalogCharacterizationMixin:
                 tomo_bin_ids, tomo_bin_pairs = ["all"], [("all", "all")]
 
             with self.results[ver].temporarily_read_data():
-                e1, e2 = self._calibrated_g(
-                    ver, self.results[ver].dat_shear, tomography=tomography
-                )
+                e1, e2 = self._calibrated_g(ver, self.results[ver].dat_shear)
                 w = self._read_shear_cols(ver, "w_col")
                 for tomo_bin_id in tomo_bin_ids:
                     if tomo_bin_id == "all":

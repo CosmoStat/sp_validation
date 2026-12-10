@@ -143,6 +143,9 @@ universes:
       catalog.footprint.tomographic_footprint: binned_tiles
       catalog.psf_systematics.tau_covariance: th
       catalog.psf_systematics.leakage_fit_method: lsq
+      # v2.0.0's full-sample data vector (SP_v2.0.0.sacc) was measured on
+      # every calibrated galaxy; the code measures the union of the bins.
+      catalog.data_vectors.full_sample: every_calibrated_galaxy
       catalog.data_vectors.reporting_grid: log_20_bins_1_250
       catalog.data_vectors.integration_grid: log_1000_bins_0p08_300
       catalog.data_vectors.xi_covariance: onecovariance_masked

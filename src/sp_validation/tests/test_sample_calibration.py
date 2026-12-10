@@ -111,20 +111,23 @@ def assert_each_bin_recovers_its_input_shear(g, sign, tomo_bin):
 
 def test_each_bin_recovers_its_input_shear(release):
     cv, catalogue, sign, tomo_bin = release
-    g = cv._calibrated_g("SP", catalogue, tomography=True)
-    whole = cv._calibrated_g("SP", catalogue)
+    g = cv._calibrated_g("SP", catalogue)
     assert_each_bin_recovers_its_input_shear(g, sign, tomo_bin)
+    # The union of the bins, the non-tomographic sample, recovers it too.
+    np.testing.assert_allclose(recovered(g, sign), G_IN, rtol=1e-9)
+    # The whole sample's response applied to a bin misses its shear by that
+    # bin's response relative to the whole sample's.
+    e = np.array([catalogue["e1"], catalogue["e2"]])
     for k in (1, 2):
         rows = tomo_bin == k
         np.testing.assert_allclose(g[:, rows].mean(axis=1), 0, atol=1e-15)
-        # The whole sample's response applied to a bin misses its shear by
-        # that bin's response relative to the whole sample's.
-        off = recovered(whole[:, rows], sign[rows]) / G_IN - 1
+        off = recovered(e[:, rows], sign[rows]) / G_IN - 1
         assert np.all(np.abs(off) > 0.05), off
 
 
-def test_whole_sample_is_the_released_shear_centred(release):
+def test_without_bins_the_sample_is_the_released_shear_centred(release):
     cv, catalogue, _, _ = release
+    del cv.cc["SP"]["shear"]["tomo_bin_col"]
     e = np.array([catalogue["e1"], catalogue["e2"]])
     g = cv._calibrated_g("SP", catalogue)
     np.testing.assert_allclose(g, e - e.mean(axis=1)[:, None], atol=1e-15)
@@ -155,7 +158,7 @@ def test_pseudo_cl_measures_each_bins_own_shear(release, monkeypatch):
 
     cv, catalogue, sign, tomo_bin = release
     monkeypatch.setattr(pseudo_cl, "open_entry", lambda entry: catalogue)
-    cat = cv._pseudo_cl_catalogue("SP", tomography=True)
+    cat = cv._pseudo_cl_catalogue("SP")
     g = np.array([cat["e1"], cat["e2"]])
     assert_each_bin_recovers_its_input_shear(g, sign, tomo_bin)
 
@@ -190,7 +193,7 @@ def test_a_bin_missing_from_the_record_is_an_error(release):
     cv, catalogue, _, _ = release
     del catalogue.record["bins"]["records"]["2"]
     with pytest.raises(KeyError, match="TOM_BIN_ID == 2"):
-        cv._calibrated_g("SP", catalogue, tomography=True)
+        cv._calibrated_g("SP", catalogue)
 
 
 def test_rho_tau_reads_the_calibrated_shear(tmp_path):

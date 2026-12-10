@@ -5,7 +5,12 @@
 # the v2.0.0 layout): `io.open_catalogue(path).record` exposes it, the weight
 # column is `w_<weights>` so the entry declares no `w_col`, `e1`/`e2` on disk
 # carry the whole sample's R, and each tomographic bin is recalibrated with its
-# own R and c at measurement. A catalogue with no record declares `w_col` and a
+# own R and c at measurement. An entry whose shear block names `tomo_bin_col`
+# measures only the galaxies in a bin: its non-tomographic sample is the union
+# of the bins, each calibrated with its own R and c, so that sample's n(z) is
+# the bins' weighted sum, its `mask` the bins' footprint, and its survey numbers
+# the union of the tomographic record's bins (sp_validation.io.open_entry,
+# sp_validation.survey_record). A catalogue with no record declares `w_col` and a
 # scalar `shear.R` (or DES's `R11`, `R22` columns), with which cosmo_val
 # calibrates it as one sample.
 # cov_th.sigma_e is the per-component dispersion. DES and SP_axel_v0.0
@@ -1328,12 +1333,13 @@ SP_v2.0.0:
   marker: '*'
   patch_number: 100
   # Area, n_eff and sigma_e are read from the release tree's calibration header
-  # or catalogs/survey*.json (sp_validation.survey_record); response and weight
-  # column come from the header or catalogs/response.json.
+  # or catalogs/survey_tomo.json (sp_validation.survey_record); response and
+  # weight column come from the header or catalogs/response.json. The sample is
+  # the galaxies in bins 1-4, on the footprint of the tiles that hold them.
   cov_th:
     tomo:
       mask: ${unions_v2}/v2.0.0/masks/footprint-tomo-nside4096-ring.fits
-  mask: ${unions_v2}/v2.0.0/masks/footprint-nside4096-ring.fits
+  mask: ${unions_v2}/v2.0.0/masks/footprint-tomo-nside4096-ring.fits
   shear:
     path: calibrated
     # Enable once v2.0.0/catalogs/calibrated is rebuilt by sp_validation.sample

@@ -715,17 +715,20 @@ class CosmologyValidation(
         )
         return cols[0] if len(cols) == 1 else cols
 
-    def _calibrated_g(self, ver, catalog, tomography=False):
+    def _calibrated_g(self, ver, catalog):
         """Calibrated shear ``(g1, g2)`` of every row of ``catalog``.
 
         ``catalog`` maps the entry's column names to arrays: rows of the
         version's shear catalogue (carrying ``catalog.record`` when the
-        catalogue embeds a calibration record). Each sample measured is
-        calibrated with its own response and additive bias
-        (:func:`sp_validation.response.calibrated_shear`). Without
-        ``tomography`` the sample is every row of ``catalog``; with it, each
-        tomographic bin (``tomo_bin_col`` equal to k > 0) is a sample, and a
-        row in no bin has NaN shear.
+        catalogue embeds a calibration record). An entry with tomographic bins
+        calibrates each bin (``tomo_bin_col`` equal to k > 0) with its own
+        response and additive bias
+        (:func:`sp_validation.response.calibrated_shear`), and a row in no bin
+        has NaN shear; its non-tomographic sample is the union of the bins
+        (:func:`sp_validation.io.open_entry`), with the same shears as the
+        tomographic one. A catalogue without bins is one sample.
+
+        @sc [decision:data_vectors.full_sample] full-sample-shear-per-bin
         """
         shear = self.cc[ver]["shear"]
         e = np.array([catalog[shear["e1_col"]], catalog[shear["e2_col"]]], float)
@@ -734,7 +737,7 @@ class CosmologyValidation(
             if shear["w_col"] == "one"
             else np.asarray(catalog[shear["w_col"]])
         )
-        if not tomography:
+        if "tomo_bin_col" not in shear:
             return calibrated_shear(e, w, *self._responses(ver, catalog))
         tomo_bin = np.asarray(catalog[shear["tomo_bin_col"]])
         g = np.full_like(e, np.nan)
