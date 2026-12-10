@@ -290,6 +290,28 @@ def test_star_inside_the_manual_map_is_dropped(tmp_path):
     np.testing.assert_array_equal(masked, [True, False, True, False])
 
 
+def test_star_with_a_failed_size_is_dropped(tmp_path):
+    """A star far from the PSF model's size is cut even though HSM flags it good."""
+    stars = Table(
+        dict(
+            HSM_T_PSF=[0.2, 0.2, 0.2, 0.2],
+            HSM_T_STAR=[0.21, 0.05, 0.4, np.nan],
+            HSM_FLAG_STAR=[0, 0, 0, 0],
+        )
+    )
+    stars.write(tmp_path / "stars.fits")
+    entry = dict(
+        path=str(tmp_path / "stars.fits"),
+        PSF_size="HSM_T_PSF",
+        star_size="HSM_T_STAR",
+        star_flag="HSM_FLAG_STAR",
+    )
+    np.testing.assert_array_equal(_star_mask(entry), [True] * 4)
+    np.testing.assert_array_equal(
+        _star_mask(dict(entry, max_size_residual=0.3)), [True, False, False, False]
+    )
+
+
 def test_galaxy_column_wins_over_the_map(tmp_path):
     """A catalogue that has the mask column is cut on it, map or no map."""
     config = _mask_config(tmp_path)
