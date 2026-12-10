@@ -45,7 +45,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-hats'
         --version run1-snap3 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 8h }
+      resources: { cpus: 8, memory: 8GB }
 
   collection:
     label: The v2 HATS collection
@@ -58,17 +58,17 @@ outputs:
       photo-z (dense, one row per shape), and PhotoPipe's spec-z matches
       (sparse, 4,733,015 rows). The redshifts section takes the sources'
       photometry and the calibrators' spectra from it, so sources and
-      calibrators share one photometry. config/assembly/v2.yaml names the
-      inputs and where the collection is built; the result is the manifest
-      of what was built there.
+      calibrators share one photometry. It is built in place on the data
+      root by scripts/assembly/build_collection.py
+      config/assembly/v2.yaml (545 GB in thousands of files, which no
+      recipe can write as its one result file), so the recipe records what
+      was built there: the manifest of the collection.
     inputs: [shapes, paper.photopipe_dr6, paper.photopipe_specz]
     recipe:
       command: >-
-        python ../../../../../scripts/assembly/build_collection.py
-        ../../../../../config/assembly/v2.yaml --workers 60 &&
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-collection'
         --version run1-snap3 --out {output}
-      resources: { cpus: 60, memory: 320GB, time_limit: 1h }
+      resources: { cpus: 8, memory: 8GB }
 
   comprehensive_catalogue:
     label: Comprehensive catalogue
@@ -88,12 +88,12 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/comprehensive'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 8h }
+      resources: { cpus: 8, memory: 8GB }
 
   calibrated_catalogue:
     label: Calibrated shear sample
     type: data
-    format: dir
+    format: tar
     description: >-
       The calibrated sample in the release layout. catalogs/calibrated/ is a
       self-contained HATS catalogue (order 5) of every selected galaxy: RA,
@@ -105,9 +105,10 @@ outputs:
       c_g, branch populations, delete-one-tile jackknife covariance, 20 × 20
       weight table, selection cuts, survey stats and provenance) in
       catalogs/calibrated/hats.properties, alongside
-      masks/footprint-nside4096-ring.fits. The recipe
-      config/calibration/sample/v2.yaml names the snapshot, the collection
-      and the selection config.
+      masks/footprint-nside4096-ring.fits, packed as one uncompressed tar
+      (sp_validation.bundle). The recipe config/calibration/sample/v2.yaml
+      holds the selection config and the footprint resolution; the snapshot
+      and the collection are the inputs.
     inputs: [paper.shapepipe_run1, collection]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts,
@@ -116,9 +117,11 @@ outputs:
        calibration_uncertainties, leakage_correction, orchestrator]
     recipe:
       command: >-
-        python ../../../../../scripts/calibration/calibrate_sample.py
-        ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 60
-      resources: { cpus: 60, memory: 160GB, time_limit: 1h }
+        python -m sp_validation.sample.pipeline
+        ../../../../../config/calibration/sample/v2.yaml
+        --snapshot {inputs.paper.shapepipe_run1} --catalogue {inputs.collection}
+        --output {output} --workers 60
+      resources: { cpus: 60, memory: 160GB }
 
   response:
     label: Response, additive bias and weight table (in catalogue header)
@@ -138,9 +141,8 @@ outputs:
     inputs: [calibrated_catalogue]
     recipe:
       command: >-
-        python -c "import json, sys; from sp_validation import io;
-        json.dump(io.open_catalogue(sys.argv[1]).record, open(sys.argv[2], 'w'), indent=2)"
-        {inputs.calibrated_catalogue}/catalogs/calibrated {output}
+        python -m sp_validation.sample.export record
+        {inputs.calibrated_catalogue} {output}
 
   weight_table:
     label: DES weight table
@@ -153,9 +155,8 @@ outputs:
     inputs: [calibrated_catalogue]
     recipe:
       command: >-
-        python -c "import sys; from sp_validation import response;
-        response.write_table(sys.argv[2], response.read_table(sys.argv[1]))"
-        {inputs.calibrated_catalogue}/catalogs/calibrated {output}
+        python -m sp_validation.sample.export weight-table
+        {inputs.calibrated_catalogue} {output}
 
   psf_catalogue:
     label: PSF catalogue
@@ -172,7 +173,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/psf'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   star_catalogue:
     label: Star catalogue
@@ -189,7 +190,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/stars'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
 decisions:
   snapshot_record:

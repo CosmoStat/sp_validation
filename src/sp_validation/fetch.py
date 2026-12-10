@@ -4,8 +4,8 @@ A delivered product (a ShapePipe snapshot, PhotoPipe's photometry, a mask
 ladder) is too large, or has too many files, to commit with the analysis. Its
 ASTRA output is therefore this manifest: the product's source and version, and
 the size and SHA-256 of every file. It names no machine-local path, so the same
-bytes give the same manifest everywhere; a recipe that reads the product
-resolves ``source`` with :mod:`sp_validation.data_roots`.
+bytes give the same manifest everywhere; a recipe that reads the product takes
+the manifest as its input and finds the product with :func:`located`.
 
 ``source`` is written as in ``config/data_roots.yaml`` (``${unions_data}/...``)
 and resolved by :mod:`sp_validation.data_roots`, which fetches a ``vos:`` path
@@ -21,6 +21,8 @@ copy included) is an error.
 import argparse
 import hashlib
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from sp_validation import data_roots
@@ -55,9 +57,11 @@ def manifest(source, version, md5sums=None):
         sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else [root]
     )
     entries, md5_of = {}, {}
-    for path in files:
+    # One file per thread (hashlib releases the GIL), as many as the recipe's CPUs.
+    with ThreadPoolExecutor(int(os.environ.get("OMP_NUM_THREADS", 1))) as pool:
+        digests = pool.map(digest, files)
+    for path, (sha, md5) in zip(files, digests):
         name = path.relative_to(root).as_posix() if root.is_dir() else path.name
-        sha, md5 = digest(path)
         entries[name] = {"size": path.stat().st_size, "sha256": sha}
         md5_of[name] = md5
     if md5sums:
@@ -81,6 +85,21 @@ def manifest(source, version, md5sums=None):
                 f"{len(missing)} missing {missing[:5]}, {len(wrong)} differ {wrong[:5]}"
             )
     return {"source": source, "version": version, "files": entries}
+
+
+def located(manifest_path):
+    """The local path of the product a manifest records: its ``source``,
+    resolved on this machine by :mod:`sp_validation.data_roots`."""
+    source = json.loads(Path(manifest_path).read_text())["source"]
+    return data_roots.local(data_roots.expand(source))
+
+
+def product(path):
+    """The local path of a product named on a command line: the product a
+    manifest records (a ``.json`` file), or a data-root path."""
+    if str(path).endswith(".json"):
+        return located(path)
+    return data_roots.local(data_roots.expand(str(path)))
 
 
 def main(argv=None):

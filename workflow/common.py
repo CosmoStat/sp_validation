@@ -65,6 +65,9 @@ _data_roots = _load_checkout_module("data_roots")
 # Survey statistics (area, n_eff, sigma_e) from the catalogue tree or cov_th.
 _survey_record = _load_checkout_module("survey_record")
 
+# A universe's decisions as settings, through each section's options.yaml.
+_astra_options = _load_checkout_module("astra_options")
+
 # The analysis cosmology (config/analysis_cosmology.json) every theory call
 # reads, and its spelling for OneCovariance (``theory.onecovariance``).
 theory = _load_checkout_module("theory")
@@ -203,6 +206,7 @@ def configure(workflow_config):
     """Install config-derived values after Snakemake has loaded configfiles."""
     global CATALOG_CONFIG, COSMOLOGY, DEFAULT_MASK_SUFFIX, FIDUCIAL
 
+    apply_astra(workflow_config)
     inject_checkout_pythonpath(workflow_config)
     # Jobs run with --cleanenv; hand them the same root overrides the host used.
     for name, value in list(os.environ.items()):
@@ -223,6 +227,32 @@ def configure(workflow_config):
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
     for version in [*workflow_config.get("versions", []), *filter(None, fiducial)]:
         blind_of(version)
+
+
+def apply_astra(workflow_config):
+    """Overlay the settings an ASTRA universe selects onto ``workflow_config``.
+
+    A config's ``astra`` block names the universe and, for each section whose
+    decisions it takes, the section's ``options.yaml`` relative to the
+    repository root::
+
+        astra:
+          universe: v2_0_0
+          sections:
+            catalog.data_vectors: papers/tomographic/catalog/analyses/data_vectors/options.yaml
+
+    The selected options' settings replace the config's own, so a setting
+    lives once, beside the decision it implements.
+    """
+    astra = workflow_config.get("astra")
+    if not astra:
+        return
+    for section, options in astra["sections"].items():
+        settings, _ = _astra_options.resolve_section(
+            section, REPO_ROOT / options, universe=astra["universe"]
+        )
+        merged = _astra_options.deep_merge(workflow_config, settings)
+        workflow_config.update(merged)
 
 
 def blind_of(version):

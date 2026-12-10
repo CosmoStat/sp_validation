@@ -29,7 +29,7 @@ import yaml
 from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
-from .. import io, masks, response
+from .. import bundle, fetch, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
@@ -388,15 +388,18 @@ def calibration_property(record):
     return blob
 
 
-def run(recipe, output=None, *, workers=1):
+def run(recipe, output=None, *, workers=1, inputs=None):
     """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
+
+    ``inputs`` replaces recipe entries naming what is read (``snapshot``,
+    ``catalogue``) with local paths.
 
     @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
     The catalogue read is the snapshot's: it declares the manifest's SHA-256
     as its source, and holds exactly the manifest's object count of every
     tile. The sample then records that snapshot.
     """
-    config = load_yaml(recipe)
+    config = {**load_yaml(recipe), **(inputs or {})}
     output = Path(output or config["output"])
     target = output / "catalogs" / "calibrated"
     if (target / "hats.properties").exists() or (target / "dataset").exists():
@@ -500,13 +503,39 @@ def run(recipe, output=None, *, workers=1):
     return result
 
 
+def input_arguments(parser):
+    """Add ``--snapshot`` and ``--catalogue``: what a sample recipe reads,
+    given as a fetch manifest or a data-root path instead of the recipe's."""
+    parser.add_argument("--snapshot", help="the ShapePipe snapshot")
+    parser.add_argument("--catalogue", help="its shape catalogue (the collection)")
+
+
+def given_inputs(args):
+    """The recipe entries ``args`` replaces, as local paths."""
+    return {
+        name: fetch.product(getattr(args, name))
+        for name in ("snapshot", "catalogue")
+        if getattr(args, name)
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("recipe", help="recipe file (config/calibration/sample/)")
     parser.add_argument(
-        "--output", help="directory to write under (default: the recipe's)"
+        "--output",
+        help="directory to write under, or a .tar to pack it into "
+        "(default: the recipe's directory)",
     )
     parser.add_argument("--workers", type=int, default=1)
+    input_arguments(parser)
     args = parser.parse_args(argv)
-    result = run(args.recipe, args.output, workers=args.workers)
+    with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as output:
+        result = run(
+            args.recipe, output, workers=args.workers, inputs=given_inputs(args)
+        )
     print(json.dumps({k: result[k] for k in ("selected_rows", "raw_rows")}))
+
+
+if __name__ == "__main__":
+    main()

@@ -70,7 +70,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3'
         --version run1-snap3 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 4h }
+      resources: { cpus: 8, memory: 8GB }
 
   photopipe_dr6:
     label: PhotoPipe DR6 photometry and photo-z
@@ -87,7 +87,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-extract'
         --version dr6 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 2h }
+      resources: { cpus: 8, memory: 8GB }
 
   photopipe_specz:
     label: PhotoPipe DR6 spec-z matches
@@ -102,7 +102,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-specz-all'
         --version 2026-10-19 --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   blind:
     label: The UNIONS blind
