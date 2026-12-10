@@ -535,3 +535,7 @@ def main(argv=None):
             args.recipe, output, workers=args.workers, inputs=given_inputs(args)
         )
     print(json.dumps({k: result[k] for k in ("selected_rows", "raw_rows")}))
+
+
+if __name__ == "__main__":
+    main()

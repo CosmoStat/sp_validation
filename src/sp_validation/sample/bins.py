@@ -381,3 +381,7 @@ def main(argv=None):
         )
     for b, rec in entry["records"].items():
         print(f"{COLUMN} {b}: R diagonal {np.diag(rec['R']).tolist()}")
+
+
+if __name__ == "__main__":
+    main()
