@@ -356,9 +356,9 @@ outputs:
     type: data
     format: sacc
     description: >-
-      The same file for the calibrated sample as one bin, with the sum of the four bins' n(z) as its redshift distribution. The figures below are drawn from its parts.
-    inputs: [catalogue.calibrated_catalogue, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, paper.blind]
-    decisions: [paper.reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
+      The same file for the full sample as one bin, with the sum of the four bins' n(z) as its redshift distribution; full_sample says which galaxies it holds. The figures below are drawn from its parts.
+    inputs: [redshifts.tomographic_sample, catalogue.star_catalogue, catalogue.psf_catalogue, redshifts.nz_tomo, footprint.footprint, footprint.survey, footprint.footprint_tomo, footprint.survey_tomo, paper.blind]
+    decisions: [full_sample, paper.reporting_grid, integration_grid, xi_covariance, cosebis_modes, harmonic_estimator, harmonic_binning, psf_systematics.tau_covariance, sp.blinding, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -414,8 +414,8 @@ outputs:
     format: pdf
     description: >-
       Correlation matrix of the OneCovariance ξ± covariance (Gaussian and non-Gaussian terms) on the reporting grid.
-    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
-    decisions: [paper.reporting_grid, xi_covariance, sp.fiducial_cosmology]
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [full_sample, paper.reporting_grid, xi_covariance, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -428,8 +428,8 @@ outputs:
     format: pdf
     description: >-
       Correlation matrix of the Gaussian OneCovariance ξ± covariance on the integration grid, which the B-mode statistics propagate.
-    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey]
-    decisions: [integration_grid, xi_covariance, sp.fiducial_cosmology]
+    inputs: [redshifts.nz_tomo, footprint.footprint, footprint.survey, footprint.footprint_tomo, footprint.survey_tomo]
+    decisions: [full_sample, integration_grid, xi_covariance, sp.fiducial_cosmology]
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -699,6 +699,43 @@ outputs:
         {output}
 
 decisions:
+  full_sample:
+    label: Galaxies of the non-tomographic data vector
+    rationale: >-
+      The full sample's n(z) is the sum of the four bins' (nz_nontomo.txt), so
+      it describes the galaxies in a bin and no others. In v2.0.0 those are
+      84,805,719 of the 191,016,178 calibrated galaxies, with 54.4% of the
+      shear weight. Of the other 45.6%, 30.9 points lack a detection in at
+      least one of the five bands the n(z) needs, 0.7 lie on tiles without
+      PhotoPipe, 7.9 fall outside the bins' BPZ range and 6.1 outside the gold
+      selection (provenance/nz_summary.json).
+      Measuring the union of the bins gives the data vector and its n(z) the
+      same galaxies, and makes the tomographic and non-tomographic data
+      vectors two views of one sample. Each bin keeps its own response, so a
+      bin enters with its share of the shear weight, the share its column of
+      the n(z) carries; one response for the union would weight the bins by
+      w·R instead.
+      The choice matters: on v2.0.0 the blinded ξ+ of every calibrated galaxy
+      is 21.5 ± 2.8% above the union's, and 23.1 ± 2.7% above it on the same
+      footprint (jackknife of the difference, relative to the blinded signal).
+      Values: none.
+    options:
+      every_calibrated_galaxy:
+        label: Every calibrated galaxy
+        description: >-
+          The whole catalogue with the whole sample's response, on the full
+          footprint. The n(z) describes 54.4% of its shear weight.
+      union_of_bins:
+        label: The galaxies in a tomographic bin
+        description: >-
+          TOM_BIN_ID 1 to 4, each bin with its own response and additive bias
+          as in the tomographic data vector, on the tomographic footprint.
+          n_eff and σ_e are the union's.
+      every_galaxy_own_nz:
+        label: Every calibrated galaxy, with an n(z) of its own
+        excluded: >-
+          A galaxy without complete photometry has no SOM cell, so a third of
+          the shear weight has no calibrated n(z).
   integration_grid:
     label: Integration grid of ξ±
     rationale: >-

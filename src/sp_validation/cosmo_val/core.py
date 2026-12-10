@@ -12,7 +12,7 @@ from shear_psf_leakage import leakage, run_object, run_scale
 
 from sp_validation.data_roots import load_yaml, localise
 
-from .. import blinding, io, theory
+from .. import blinding, io, survey_record, theory
 from ..b_modes import (
     _get_pte_from_scale_cut,
     covariance_label,
@@ -188,6 +188,9 @@ class CosmologyValidation(
         Cosmological parameters to pass to get_cosmo(). If None, uses Planck 2018.
     compute_tomography : bool, default False
         Whether to compute tomographic correlation functions and pseudo-C_ell.
+    full_sample : {'every_calibrated_galaxy', 'union_of_bins'}
+        The sample of every non-tomographic statistic of a version with
+        tomographic bins (:func:`sp_validation.survey_record.select_full_sample`).
     force_run : bool, default False
         If True, forces re-computation of results even if cached outputs exist.
 
@@ -322,6 +325,7 @@ class CosmologyValidation(
         compute_tomography=False,
         force_run=False,
         b_target=0.01,
+        full_sample="every_calibrated_galaxy",
     ):
         self.b_target = b_target
         self.rho_tau_method = rho_tau_method
@@ -496,6 +500,7 @@ class CosmologyValidation(
 
         for ver in versions:
             ensure_version_exists(ver)
+            cc[ver] = survey_record.select_full_sample(cc[ver], full_sample)
             final_versions.append(ver)
 
         self.versions = final_versions
@@ -713,19 +718,22 @@ class CosmologyValidation(
         version's shear catalogue (carrying ``catalog.record`` when the
         catalogue embeds a calibration record). Each sample measured is
         calibrated with its own response and additive bias
-        (:func:`sp_validation.response.calibrated_shear`). Without
-        ``tomography`` the sample is every row of ``catalog``; with it, each
-        tomographic bin (``tomo_bin_col`` equal to k > 0) is a sample, and a
-        row in no bin has NaN shear.
+        (:func:`sp_validation.response.calibrated_shear`). With
+        ``tomography``, each tomographic bin (``tomo_bin_col`` equal to k > 0)
+        is a sample, and a row in no bin has NaN shear. Without it, the sample
+        is every row of ``catalog``, or, where the full sample is the union of
+        the bins, each bin as with ``tomography``: every galaxy then has the
+        same shear in both data vectors.
         """
         shear = self.cc[ver]["shear"]
+        per_bin = tomography or survey_record.measures_union(shear)
         e = np.array([catalog[shear["e1_col"]], catalog[shear["e2_col"]]], float)
         w = (
             np.ones(e.shape[1])
             if shear["w_col"] == "one"
             else np.asarray(catalog[shear["w_col"]])
         )
-        if not tomography:
+        if not per_bin:
             return calibrated_shear(e, w, *self._responses(ver, catalog))
         tomo_bin = np.asarray(catalog[shear["tomo_bin_col"]])
         g = np.full_like(e, np.nan)

@@ -10,7 +10,7 @@ from astropy.table import Table
 from shear_psf_leakage.rho_tau_cov import CovTauTh
 from shear_psf_leakage.rho_tau_stat import RhoStat, TauStat
 
-from sp_validation import io
+from sp_validation import io, survey_record
 from sp_validation.correlation import (
     measure_with_patches,
     measurement_matches,
@@ -88,7 +88,8 @@ class _CatalogueLoader:
     grammar or the entry's ``column_map``, passes through unchanged. Any other
     (another HDU, HDF5, a v1 or foreign naming convention) is read through
     ``io.Catalogue``, keeping only the configured columns, into a temporary
-    FITS file. ``shear``, when given, is the calibrated shear (2, n) of the
+    FITS file. So is a shear block whose full sample is the union of its bins,
+    keeping its rows in a bin (:func:`io.open_entry`). ``shear``, when given, is the calibrated shear (2, n) of the
     shear block's rows in :func:`io.open_entry` order, written in place of its
     ``e1_col``, ``e2_col``.
     """
@@ -163,11 +164,13 @@ class _CatalogueLoader:
             ) as catalogue:
                 calibrated = block == "shear" and self._shear is not None
                 masked = block == "shear" and self._mask_gal is not None
+                union = survey_record.measures_union(entry)
                 if (
                     catalogue.hdu == 1
                     and not catalogue.table().renames
                     and not calibrated
                     and not masked
+                    and not union
                 ):
                     self._cache[block] = catalogue.path
                 else:
@@ -176,6 +179,10 @@ class _CatalogueLoader:
                             "use the catalogue loader inside a with block"
                         )
                     table = catalogue.read(columns=self._columns(block))
+                    if union:
+                        table = table[
+                            np.asarray(catalogue.table()[entry["tomo_bin_col"]]) > 0
+                        ]
                     if masked:
                         table = table[self._mask_gal]
                     if calibrated:
