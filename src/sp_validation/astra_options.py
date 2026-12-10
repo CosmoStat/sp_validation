@@ -34,9 +34,9 @@ def resolve_section(
 
     Reads ``universes[universe]["decisions"]`` from ``astra_path``, takes every
     decision starting with ``f"{section_prefix}."``, applies ``overrides``
-    (``{decision: option}``), validates every selected decision/option against
-    ``options_path``, and deep-merges the option blocks in ``options.yaml``
-    order.
+    (``{decision: option}``), validates every override decision and selected
+    option against ``options_path``, and deep-merges the option blocks in
+    ``options.yaml`` order.
     """
     with open(astra_path) as fh:
         astra = yaml.safe_load(fh)
@@ -52,11 +52,9 @@ def resolve_section(
         for key, choice in universes[universe].get("decisions", {}).items()
         if key.startswith(prefix)
     }
-
-    with open(options_path) as fh:
-        options = yaml.safe_load(fh) or {}
-
     if overrides:
+        with open(options_path) as fh:
+            options = yaml.safe_load(fh) or {}
         for decision, choice in overrides.items():
             if decision not in options:
                 raise ValueError(
@@ -64,7 +62,18 @@ def resolve_section(
                     f"(available: {sorted(options)})"
                 )
             selected[decision] = choice
+    return settings(options_path, selected), selected
 
+
+def settings(options_path, selected):
+    """The settings ``options_path`` gives the options ``selected``
+    (``{decision: option}``), deep-merged in ``options.yaml`` order.
+
+    Decisions the file does not list are ignored; a selected option the file
+    does not list for its decision is an error.
+    """
+    with open(options_path) as fh:
+        options = yaml.safe_load(fh) or {}
     resolved = {}
     for decision, choices in options.items():
         if decision not in selected:
@@ -79,4 +88,21 @@ def resolve_section(
         entry = choices[choice]
         if isinstance(entry, dict):
             resolved = deep_merge(resolved, entry)
-    return resolved, selected
+    return resolved
+
+
+def main(argv=None):
+    """Print the settings of the selected options as YAML:
+    ``python -m sp_validation.astra_options options.yaml decision=option ...``."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description=main.__doc__.splitlines()[0])
+    parser.add_argument("options")
+    parser.add_argument("selected", nargs="*", metavar="decision=option")
+    args = parser.parse_args(argv)
+    chosen = dict(item.split("=", 1) for item in args.selected)
+    print(yaml.safe_dump(settings(args.options, chosen), sort_keys=False), end="")
+
+
+if __name__ == "__main__":
+    main()

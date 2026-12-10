@@ -1,4 +1,4 @@
-# PLANCK18, COSMOLOGY_PARAMS defined in Snakefile
+# COSMOLOGY (the analysis cosmology) and theory defined in workflow/common.py
 # cov_output(), covariance_dir(), covariance_base(), covariance_path() defined in Snakefile
 
 # DEFAULT_MASK_SUFFIX defined in Snakefile
@@ -111,31 +111,6 @@ def _onecov_tool(key, default=None):
 ONECOV_THREADS = 8
 
 
-rule cosmology_params:
-    """Generate cosmology parameters JSON from sp_validation.
-
-    This decouples snakemake parse-time from sp_validation import.
-    Source of truth remains cs_util.cosmo.PLANCK18.
-    """
-    output:
-        COSMOLOGY_PARAMS
-    shell:
-        """
-        python -c "
-from cs_util.cosmo import PLANCK18
-import json
-from pathlib import Path
-
-Path('{output}').parent.mkdir(parents=True, exist_ok=True)
-params = dict(PLANCK18)
-params['Omega_v'] = 1 - PLANCK18['Omega_m']
-
-with open('{output}', 'w') as f:
-    json.dump(params, f, indent=2)
-"
-        """
-
-
 rule covariance_glass_mock:
     input:
         xi=expand(
@@ -194,13 +169,7 @@ rule covariance_ini:
         outdir=lambda w: covariance_dir(*_onecov_args(w)),
         out_filename=lambda w: covariance_base(*_onecov_args(w)) + ".dat",
         ng_value=lambda w: "1" if w.gaussian == "ng" else "0",
-        omega_m=PLANCK18["Omega_m"],
-        omega_v=PLANCK18["Omega_v"],
-        sigma_8=PLANCK18["sigma_8"],
-        n_s=PLANCK18["n_s"],
-        h=PLANCK18["h"],
-        omega_b=PLANCK18["Omega_b"],
-        hmcode_logT_AGN=7.75,
+        cosmo=theory.onecovariance(COSMOLOGY),
         sigma_e_param=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[0],
         n_e=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[1],
         area=lambda w: get_onecov_cat_params(w.version, w.tomo_suffix)[2],
@@ -278,26 +247,26 @@ zlens_file = {params.nz_file}
 value_loc_in_lensbin = mid
 
 [cosmo]
-sigma8 = {params.sigma_8}
-h = {params.h}
-omega_m = {params.omega_m}
-omega_b = {params.omega_b}
-omega_de = {params.omega_v}
-w0 = -1.0
-wa = 0.0
-ns = {params.n_s}
+sigma8 = {params.cosmo[cosmo][sigma8]}
+h = {params.cosmo[cosmo][h]}
+omega_m = {params.cosmo[cosmo][omega_m]}
+omega_b = {params.cosmo[cosmo][omega_b]}
+omega_de = {params.cosmo[cosmo][omega_de]}
+w0 = {params.cosmo[cosmo][w0]}
+wa = {params.cosmo[cosmo][wa]}
+ns = {params.cosmo[cosmo][ns]}
 neff = 3.046
-m_nu = 0.06
+m_nu = {params.cosmo[cosmo][m_nu]}
 tcmb0 = 2.725
 
 [IA]
-A_IA = 0.0
-eta_IA = 0.0
-z_pivot_IA = 0.3
+A_IA = {params.cosmo[IA][A_IA]}
+eta_IA = {params.cosmo[IA][eta_IA]}
+z_pivot_IA = {params.cosmo[IA][z_pivot_IA]}
 
 [powspec evaluation]
-non_linear_model = mead2020_feedback
-HMCode_logT_AGN = {params.hmcode_logT_AGN}
+non_linear_model = {params.cosmo[powspec evaluation][non_linear_model]}
+HMCode_logT_AGN = {params.cosmo[powspec evaluation][HMCode_logT_AGN]}
 log10k_bins = 300
 log10k_min = -3.46
 log10k_max = 3.15
@@ -410,7 +379,6 @@ rule covariance_tomo:
 ruleorder: covariance_ini > covariance_run > covariance
 
 localrules:
-    cosmology_params,
     nz_bin_sum,
     covariance_ini,
     generate_glass_mock_rhotau_samples,

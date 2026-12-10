@@ -73,3 +73,12 @@ def test_product_beside_its_checksum_list(release):
     (release / "other.txt").write_text("GAMMA")
     with pytest.raises(SystemExit, match="1 differ"):
         fetch.manifest(str(release), "v9", str(release / "MD5SUMS"))
+
+
+def test_product_reads_a_manifest_and_passes_a_blind_record_through(tmp_path):
+    record = tmp_path / "unions.blind.json"
+    record.write_text("{}")
+    manifest = tmp_path / "blind.json"
+    manifest.write_text(json.dumps({"source": str(record)}))
+    assert str(fetch.product(manifest)) == str(record)
+    assert str(fetch.product(record)) == str(record)

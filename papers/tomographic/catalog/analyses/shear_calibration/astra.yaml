@@ -45,7 +45,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_imsim}}/fields/{decisions.field}'
         --version {decisions.field} --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 2h }
+      resources: { cpus: 1, memory: 2GB }
 
   skills:
     label: SKiLLS input galaxies
@@ -59,7 +59,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_imsim}}/skills'
         --version v07Ds --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   shear_bias:
     label: Multiplicative and additive shear bias

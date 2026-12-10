@@ -19,9 +19,14 @@ environment with CAMB, even one without GLASS installed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
+
+from ..theory import load_analysis_cosmology
+
+# Cosmology defaults: the analysis cosmology (config/analysis_cosmology.json).
+_COSMOLOGY = load_analysis_cosmology()
 
 __all__ = [
     "GlassMockConfig",
@@ -66,14 +71,14 @@ class GlassMockConfig:
     # --- shell construction ---
     dx: float = 200.0  # comoving shell thickness [Mpc]
     zmax: float = 3.0
-    # --- cosmology (Planck18 base, UNIONS fiducial overrides) ---
-    h: float = field(default=0.6766)
-    Om: float = field(default=0.30966)
-    Ob: float = field(default=0.04897)
-    ns: float = 0.9665
-    sigma8: float = 0.8102
-    mnu: float = 0.06
-    log_T_AGN: float = 7.8
+    # --- cosmology (the analysis cosmology) ---
+    h: float = _COSMOLOGY.h
+    Om: float = _COSMOLOGY.Omega_m
+    Ob: float = _COSMOLOGY.Omega_b
+    ns: float = _COSMOLOGY.n_s
+    sigma8: float = _COSMOLOGY.sigma_8
+    mnu: float = _COSMOLOGY.m_nu
+    log_T_AGN: float = _COSMOLOGY.logT_AGN
     As_init: float = 2.1e-9  # seed As before sigma8 rescaling
     kmax: float = 20.0
     # --- galaxy population (downstream of map generation) ---
@@ -89,24 +94,6 @@ class GlassMockConfig:
     nz_path: str | None = None
     output_path: str | None = None
     output_prefix: str | None = None
-
-    @classmethod
-    def from_planck18(cls, **overrides) -> "GlassMockConfig":
-        """Build a config with matter/baryon densities pulled from Planck18.
-
-        Keeps the dataclass defaults and the production script in sync with the
-        single source of truth (``astropy.cosmology.Planck18``) without making
-        the dataclass depend on astropy at import time.
-        """
-        from astropy.cosmology import Planck18
-
-        base = dict(
-            h=Planck18.H0.value / 100,
-            Om=Planck18.Om0,
-            Ob=Planck18.Ob0,
-        )
-        base.update(overrides)
-        return cls(**base)
 
     @classmethod
     def from_yaml(cls, yaml_config, seed=42) -> "GlassMockConfig":
@@ -422,14 +409,11 @@ def validate_shape_noise(cat, tomo=True, e1_col="e1", e2_col="e2", w_col="w"):
 
 
 def validate_number_density(cat, mask, tomo=True, w_col="w"):
-    import healpy as hp
+    from cs_util.cat import mask_area_deg2
 
     # First compute and print the non-tomographic shape noise
     w = cat[w_col]
-    nside = hp.npix2nside(mask.shape[0])
-    area = (
-        np.sum(mask) * hp.nside2pixarea(nside, degrees=True) * 60 * 60
-    )  # area in arcmin^2
+    area = mask_area_deg2(mask) * 60 * 60  # area in arcmin^2
     n_gal = number_density(w, area)
     print(f"Non-tomographic number density: {n_gal}")
 

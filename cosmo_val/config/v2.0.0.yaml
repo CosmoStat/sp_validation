@@ -15,21 +15,24 @@
 versions:
   - SP_v2.0.0
 
+# The settings of universe v2_0_0's decisions, from each section's options.yaml
+# (workflow/common.py apply_astra): the ξ± reporting and integration grids and
+# the pseudo-Cℓ estimator and binning.
+astra:
+  universe: v2_0_0
+  sections:
+    catalog.data_vectors: papers/tomographic/catalog/analyses/data_vectors/options.yaml
+
 # ---------------------------------------------------------------------------
 # CosmologyValidation suite parameters (cosmo_val.py)
 # ---------------------------------------------------------------------------
 cosmo_val:
-  npatch: 100
-  theta_min: 1.0
-  theta_max: 250.0
-  nbins: 20
   b_target: 0.01
   theta_min_plot: 0.8
   theta_max_plot: 260.0
   ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
-  cell_method: catalog
-  nside_mask: 8192
+  nside_mask: 2048
   cov_estimate_method: th
   compute_cov_rho: true
   n_cov: 100
@@ -39,9 +42,6 @@ cosmo_val:
   ylim_xi_sys_ratio: [-0.02, 0.5]
   fiducial_input_inka: coupled
   nside: 1024
-  binning: powspace
-  power: 0.5
-  n_ell_bins: 32
   ell_step: 10
   pol_factor: -1
   noise_bias_method: analytic
@@ -50,26 +50,6 @@ cosmo_val:
   rho_tau_method: lsq
   fiducial_scale_cut: [12, 83]
   include_pseudo_cl: true
-
-  cosmo_params:
-    Omega_m: 0.30966
-    Omega_b: 0.04897
-    h: 0.6766
-    sig8: 0.8102
-    ns: 0.9665
-    mnu: 0.06
-    extra_params:
-      camb:
-        nonlinear: true
-        halofit_version: mead2020_feedback
-        HMCode_logT_AGN: 7.8
-        kmax: 20
-        kmax_extrapolate: 500
-
-  integration:
-    min_sep: 0.08
-    max_sep: 300
-    nbins: 1000
 
   cosebis:
     nmodes: 20
@@ -105,15 +85,9 @@ covariance:
   default_masked: true
 
 cl:
-  n_ell_bins: 32
   cosebis_nbins: 96
   fiducial_ell_min: 300
   fiducial_ell_max: 1600
-
-harmonic:
-  fiducial:
-    binning: powspace
-    nbins: 32
 
 inference:
   chains_dir: "results/chains"

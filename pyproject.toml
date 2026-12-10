@@ -57,6 +57,7 @@ dependencies = [
     # SHA-pinned snapshot of getdist branch `upper_triangle_whisker`.
     "getdist @ git+https://github.com/benabed/getdist.git@113cd22a9a0d013b6f72fe734be81f260f3d3be5",
     "h5py",
+    "hats-import",
     "healpy",
     "healsparse",
     "importlib_metadata",
@@ -68,6 +69,7 @@ dependencies = [
     # Sacha's fork of OneCovariance with the bug fix for numpy>2
     "levin @ git+https://github.com/sachaguer/OneCovariance.git@main",
     "lmfit",
+    "lsdb",
     "numpy>=2.0",
     "opencv-python-headless",
     # pyccl 3.3.5 is the first release that runs boltzmann_camb on camb 2
@@ -97,6 +99,12 @@ dependencies = [
     "uncertainties"
 ]
 
+[build-system]
+# Packaged, so `uv sync` installs sp_validation (editable) and its
+# [project.scripts]: Lightcone gives each run the checkout it launched.
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
 [project.urls]
 Homepage = "https://github.com/CosmoStat/sp_validation"
 
@@ -116,11 +124,6 @@ environments = ["sys_platform == 'linux'"]
 
 [project.optional-dependencies]
 test = [
-    # Writes the HATS catalogues the reader tests read. The image ships it, so
-    # cross-matches and cone searches on HATS catalogues work there too.
-    "lsdb",
-    # Builds the v2 collection's OBJECT_ID index (scripts/assembly/).
-    "hats-import",
     "pytest",
     "pytest-cov",
     "ruff"
@@ -229,3 +232,15 @@ ignore = [
 "scratch/*" = ["E402", "F403", "F405"]
 "cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)
 
+
+[tool.lightcone.image]
+# The system layer Lightcone runs every recipe in (Python packages come from
+# uv.lock): this repository's CI image, develop at fefaf005 (#341; OS
+# libraries, TinyTeX, the CosmoSIS standard library), plus
+# CosmoCov. Its archive is committed under .datalad/environments/; Fir has
+# no builder, so changing this table needs `lc build` on a machine with
+# podman or docker.
+base = "ghcr.io/cosmostat/sp_validation@sha256:d136a922242ab48bd15a1cf281058852cfb96288adfd4253f471831c006a4ff0"
+run-commands = [
+    "git clone -q https://github.com/CosmoLike/CosmoCov.git /opt/CosmoCov && git -C /opt/CosmoCov checkout -q a341942edec0dbe2a4f4a1ea54c81a2a1c888b93 && make -C /opt/CosmoCov/covs cov_curved",
+]
