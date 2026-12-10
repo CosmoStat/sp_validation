@@ -53,7 +53,6 @@ PRIOR = dict(
 
 def likelihood(vector, windows):
     import jax.numpy as jnp
-
     from sp_validation.cloe import DataVector, Likelihood, cut
 
     template = sacc.Sacc.load_fits(str(MOCKS / "pack/RELEASE_MOCK_00001_tomo.sacc"))
