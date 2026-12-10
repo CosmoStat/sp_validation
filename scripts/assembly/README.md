@@ -127,8 +127,14 @@ python scripts/assembly/build_stars.py \
     /path/to/run1-snap3-collection \
     /path/to/v2.0.0 \
     --snapshot /path/to/run1-snap3 \
+    --ccd-list config/calibration/psf_ccds_run1.csv \
     --workers 32
 ```
+
+`--ccd-list` names the CCDs whose PSF model is not used (`sp_validation.ccds`,
+the list the calibrated sample's `MASK_PSF_CCD` cut reads): their star rows are
+left out of `catalogs/stars/`, and an object with a used epoch on one is left
+out of `catalogs/psf/`, as a galaxy is left out of the calibrated sample.
 
 - `catalogs/stars/`: all star columns plus `EXPOSURE` and `OBJECT_ID` (nullable
   int64, null where no DR6 object lies within 0.5″). Because the shapes

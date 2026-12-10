@@ -34,6 +34,17 @@ def _make_inputs(root):
     g1_psf[15:18] = -10.0  # invalid PSF
     masks = {col: np.zeros(n_obj, dtype=bool) for col in stars_mod.PSF_MASK_COLUMNS}
     masks["MASK_4_Stars"][18:22] = True
+    # Every object has a used epoch on CCD 1 of exposure 2074309; objects
+    # 30..49 also have one on CCD 1 of 2074310, unused (PSF flagged) for 35..37.
+    epochs = {}
+    for k in range(1, 13):
+        epochs[f"EXP_ID_{k}"] = np.full(n_obj, -1, dtype=np.int32)
+        epochs[f"CCD_{k}"] = np.full(n_obj, -1, dtype=np.int32)
+        epochs[f"HSM_FLAG_PSF_{k}"] = np.ones(n_obj, dtype=np.int16)
+    epochs["EXP_ID_1"][:], epochs["CCD_1"][:], epochs["HSM_FLAG_PSF_1"][:] = 2074309, 1, 0
+    epochs["EXP_ID_2"][30:50], epochs["CCD_2"][30:50] = 2074310, 1
+    epochs["HSM_FLAG_PSF_2"][30:50] = 0
+    epochs["HSM_FLAG_PSF_2"][35:38] = 1
 
     shape_df = pd.DataFrame(
         {
@@ -45,6 +56,7 @@ def _make_inputs(root):
             "NGMIX_G1_PSF_ORIG_NOSHEAR": g1_psf,
             "NGMIX_G2_PSF_ORIG_NOSHEAR": g2_psf,
             **masks,
+            **epochs,
         }
     )
     shapes_dir = root / "shapes"
@@ -167,3 +179,27 @@ def test_build_writes_stars_with_object_id_and_psf_via_lsdb(tmp_path):
     assert summary2["n_stars"] == 73
     assert summary2["n_matched"] == 70
     assert summary2["n_psf"] == 28
+
+
+def test_build_leaves_out_stars_and_psf_objects_on_listed_ccds(tmp_path):
+    star_h5, shapes_dir, snap, _, shape_df = _make_inputs(tmp_path)
+    ccd_list = tmp_path / "ccds.csv"
+    ccd_list.write_text("# a comment line\nexp,ccd,reason\n2074310,1,test\n")
+
+    summary = stars_mod.build(
+        star_h5, shapes_dir, tmp_path / "release", snapshot=snap, ccd_list=ccd_list
+    )
+
+    # Exposure 2074310's 33 star rows are on the listed CCD; 2074309's 40 stay.
+    assert summary["n_stars"] == 40
+    assert summary["n_unique_objects"] == 40
+    stars_df = lsdb.open_catalog(
+        tmp_path / "release/catalogs/stars", columns="all"
+    ).compute()
+    assert set(stars_df["EXPOSURE"].tolist()) == {2074309}
+
+    # Of the valid PSF stars 22..39, objects 30..39 used an epoch on the listed
+    # CCD, except 35..37, whose epoch there is flagged and unused.
+    psf_ids = sorted(io.read_catalogue(tmp_path / "release/catalogs/psf")[OBJECT_ID])
+    expected = shape_df[OBJECT_ID].to_numpy()[[*range(22, 30), 35, 36, 37]]
+    npt.assert_array_equal(psf_ids, sorted(expected))
