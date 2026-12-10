@@ -77,7 +77,8 @@ decisions:
           the feedback set by each consumer: the OneCovariance ξ± covariance
           at log T_AGN 7.75, the cosmo_val pseudo-Cℓ covariance and the GLASS
           mocks at 7.8, and the workflow's own pseudo-Cℓ rules at cs_util's
-          Halofit default, without feedback.
+          Halofit default, without feedback. A rebuild reads
+          config/analysis_cosmology.json, log T_AGN 7.8, throughout.
         insights: [planck18_cosmology]
 
   blinding:

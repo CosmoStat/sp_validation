@@ -280,7 +280,8 @@ def plot_pseudo_cl_grid(
         if tomo_bin_a == 1 or tomo_bin_a == "all":
             text_offset = ax.yaxis.get_offset_text().get_text()
             ax.yaxis.get_offset_text().set_visible(False)
-            ax.set_ylabel(f"{ell_label}{text_offset}")
+            unit = text_offset.replace(r"\times", "")
+            ax.set_ylabel(f"{ell_label} [{unit}]" if unit else ell_label)
         else:
             ax.yaxis.get_offset_text().set_visible(False)
         if tomo_bin_a != tomo_bin_b:
