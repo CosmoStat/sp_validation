@@ -271,6 +271,24 @@ rule cv_rho_tau_fits:
         "../scripts/cv_rho_tau_fits.py"
 
 
+rule leakage_fit:
+    """PSF-leakage alpha, beta, eta per sample, from the fit inputs (design,
+    tau, V0, W per sample) at config["leakage_fit"]["inputs"]; the method is
+    the psf_systematics.leakage_fit_method decision (lsq or gls)."""
+    input:
+        lambda wc: config["leakage_fit"]["inputs"],
+    output:
+        str(COSMO_VAL / "leakage_fit.json"),
+    params:
+        method=lambda wc: config["leakage_fit"].get("method", "lsq"),
+    resources:
+        mem_mb=4000,
+        runtime=20,
+    shell:
+        "python -m sp_validation.leakage_fit {input} --method {params.method}"
+        " --out {output}"
+
+
 # ---------------------------------------------------------------------------
 # Footprints, leakage, weights
 # ---------------------------------------------------------------------------
