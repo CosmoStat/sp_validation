@@ -35,7 +35,8 @@ description: >-
   ShapePipe boundary, the decisions shared code implements for all of them,
   and the universes. Universe v2_0_0 holds the choices that made the v2.0.0
   release (vos:cfis/weak_lensing/ShapePipe/v2.x/v2.0.0/) from ShapePipe's
-  run 1.
+  run 1; v2_0_1 derives from it and cuts the CCDs whose PSF model is not
+  used.
 tags: [unions, weak-lensing, sp_validation]
 
 analyses:
@@ -110,6 +111,7 @@ universes:
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
       catalog.catalogue.selection_cuts: bound_9_bit_16_ignored
+      catalog.catalogue.psf_ccd_cut: none
       catalog.catalogue.catalogue_match_tile_selection: no_cut
       catalog.catalogue.sample_wide_calibration: one_for_the_sample
       catalog.catalogue.galaxy_weights: des_table_on_every_branch
@@ -149,3 +151,12 @@ universes:
       catalog.data_vectors.cosebis_modes: modes_20_cut_12_83
       catalog.data_vectors.harmonic_estimator: catalogue
       catalog.data_vectors.harmonic_binning: powspace_32
+  v2_0_1:
+    label: v2.0.1
+    derived_from: v2_0_0
+    description: >-
+      v2.0.0 without the galaxies, stars and PSF stars on the exposure CCDs
+      whose PSF model is not used (config/calibration/psf_ccds_run1.csv), and
+      every product derived from that sample.
+    decisions:
+      catalog.catalogue.psf_ccd_cut: any_used_epoch
