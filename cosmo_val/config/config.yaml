@@ -30,7 +30,7 @@ cosmo_val:
   theta_max_plot: 260.0
   ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
-  nside_mask: 8192
+  nside_mask: 2048
   cov_estimate_method: th
   compute_cov_rho: true
   n_cov: 100
@@ -60,23 +60,6 @@ cosmo_val:
   # default — it is no more expensive than the other diagnostics, and the
   # C_l^BB column belongs in the standard B-mode summary.
   include_pseudo_cl: true
-
-  # Theory cosmology for the pseudo-Cl covariance (astropy Planck18
-  # + CAMB nonlinear settings, matching the original run_cosmo_val.py driver).
-  cosmo_params:
-    Omega_m: 0.30966
-    Omega_b: 0.04897
-    h: 0.6766
-    sig8: 0.8102
-    ns: 0.9665
-    mnu: 0.06
-    extra_params:
-      camb:
-        nonlinear: true
-        halofit_version: mead2020_feedback
-        HMCode_logT_AGN: 7.8
-        kmax: 20
-        kmax_extrapolate: 500
 
   # The fine ξ± grid both B-mode statistics (COSEBIs, pure-E/B) integrate over.
   integration:
@@ -114,9 +97,6 @@ var_method: jackknife
 
 covariance:
   default_masked: true
-  # Real-space shape noise, including tomography: measured W²/Q includes pair loss.
-  # Set analytic to restore OneCovariance's uniform-area approximation.
-  shape_noise: pair_counts
 
 cl:
   n_ell_bins: 32

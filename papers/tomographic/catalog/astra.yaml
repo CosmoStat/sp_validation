@@ -1,0 +1,171 @@
+# The UNIONS tomographic shear catalogue paper as an ASTRA 0.1 analysis:
+# everything from ShapePipe's run-1 shape catalogue to the release and the
+# plots that describe it: the calibrated sample, image-simulation shear
+# calibration, tomographic bins and n(z), footprints, PSF systematics and the
+# cosmic-shear data vectors.
+#
+# It is declared by the repository's top-level astra.yaml as `catalog`, which
+# also holds the ShapePipe pin, the decisions shared code implements (fiducial
+# cosmology, blinding) and the universes. Other papers read this analysis's
+# products by address (catalog.redshifts.nz_tomo).
+#
+# Sections live in analyses/<section>/, in the order the data flow. What is
+# given to us is an output whose recipe fetches it and records what arrived
+# (sp_validation.fetch); what we compute is an output; what we choose is a
+# decision. Products used by several sections are fetched here, the rest in
+# the section that reads them.
+#
+# Recipes run in their own analysis's folder and call the package
+# (python -m sp_validation...), the repository's scripts, or the Snakemake
+# workflow through cosmo_val.sh.
+#
+# Validate from the repository root (see the top-level astra.yaml).
+
+spec_version: "0.1.0"
+label: UNIONS tomographic shear catalogue and release
+description: >-
+  The catalogue and release analysis for UNIONS tomographic weak
+  lensing, downstream of shape measurement. ShapePipe (CosmoStat/shapepipe,
+  its own ASTRA analysis) makes the shear catalogue; this analysis calibrates
+  and selects the sample, measures multiplicative shear bias on twin image
+  simulations, bins the sample in redshift and calibrates the tomographic
+  n(z), builds the footprints and survey statistics, and measures PSF
+  systematics and patch diagnostics, and measures the cosmic-shear data
+  vectors with their covariances, B-mode null tests and validation figures.
+  Other tomographic papers read the release products from here.
+tags: [unions, weak-lensing, shear-catalogue, sp_validation]
+
+analyses:
+  sp:
+    path: ../../..
+  catalogue:
+    path: analyses/catalogue
+  shear_calibration:
+    path: analyses/shear_calibration
+  redshifts:
+    path: analyses/redshifts
+  footprint:
+    path: analyses/footprint
+  psf_systematics:
+    path: analyses/psf_systematics
+  data_vectors:
+    path: analyses/data_vectors
+
+outputs:
+  shapepipe_run1:
+    label: ShapePipe run 1, snapshot 3
+    type: data
+    format: json
+    description: >-
+      ShapePipe's run-1 products on all 22,901 DR6 tiles, merged across its
+      969 campaigns: the shear catalogue final_cat_latest.hdf5 (772,677,301
+      objects), the star catalogue full_starcat_latest.hdf5, the coverage
+      maps (nexp, nflagged, npoint, ntaken) and MANIFEST.json. It is
+      ShapePipe's universe baseline_run1 as it ran (declared above as
+      shapepipe, imported into universes as baseline_run1), made by Snakemake
+      on Nibi and Fir in October 2026, so the release data are fetched rather
+      than read through an lc record. The result is the manifest of what
+      arrived: where it is, and every file's size and SHA-256.
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3'
+        --version run1-snap3 --out {output}
+      resources: { cpus: 8, memory: 8GB }
+
+  photopipe_dr6:
+    label: PhotoPipe DR6 photometry and photo-z
+    type: data
+    format: json
+    description: >-
+      PhotoPipe's DR6 catalogue (Hendrik Hildebrandt's group,
+      hendrik1008/PhotoPipeUNIONS, CANFAR branch): GAaP u g r i z z2
+      photometry and BPZ photo-z of every DR6 tile, joined to ShapePipe's
+      objects on (TILE_ID, NUMBER), with its match table and build record.
+      The catalogue section joins it to the shapes and the redshifts
+      section bins and calibrates from its colours.
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-extract'
+        --version dr6 --out {output}
+      resources: { cpus: 8, memory: 8GB }
+
+  photopipe_specz:
+    label: PhotoPipe DR6 spec-z matches
+    type: data
+    format: json
+    description: >-
+      PhotoPipe's match of DR6 objects to spectroscopic redshifts over every
+      tile, UNIONS_DR6_ugriz_specz.cat, and the per-tile redshift compilation
+      of 19 Oct 2026 it used (asc/). The calibration sample of the SOM n(z)
+      and the spec-z extension of the HATS collection.
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-specz-all'
+        --version 2026-10-19 --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  blind:
+    label: The UNIONS blind
+    type: data
+    format: json
+    description: >-
+      The blind every cosmological statistic is shifted by as it is
+      measured, t(hidden) − t(fiducial) (sp_validation.blinding). Nobody
+      opens it: the manifest holds its path and hash. The workflow takes the
+      blind's name from the catalogue's entry in cosmo_val/cat_config.yaml,
+      and sp_validation conceals what it writes.
+    decisions: [sp.blinding]
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/blind/unions.blind.json'
+        --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
+
+findings:
+  # Claims about the v2.0.0 catalogue release, pinned to universe v2_0_0.
+  survey_area:
+    claim: >-
+      The v2.0.0 calibrated sample covers 5,223 deg² with n_eff = 6.91
+      arcmin⁻² and σ_e = 0.289 per component; its tomographic sample covers
+      4,582 deg² on 19,034 of the 22,200 tiles that hold a galaxy.
+    evidence:
+      - artifact: footprint.survey#v2_0_0
+        quote: { exact: "\"area_deg2\": 5223.409980599079" }
+      - artifact: footprint.survey#v2_0_0
+        quote: { exact: "\"n_eff\": 6.913058645076713" }
+      - artifact: footprint.survey#v2_0_0
+        quote: { exact: "\"sigma_e\": 0.28898648795041854" }
+      - artifact: footprint.survey_tomo#v2_0_0
+        quote: { exact: "\"area_deg2\": 4582.166071505111" }
+      - artifact: footprint.survey_tomo#v2_0_0
+        quote: { exact: "\"tomographic\": 19034" }
+
+  leakage_alpha:
+    claim: >-
+      The PSF leakage α of the four v2.0.0 bins is 0.044, 0.025, 0.012 and
+      0.051, each with an error of 0.011–0.013, and the α, β, η model fits
+      τ poorly in bin 3 (PTE 0.0025) and in bin 1 (PTE 0.021).
+    evidence:
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"alpha\": 0.04434460490244715" }
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"alpha\": 0.025199337526039454" }
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"alpha\": 0.012235017786358961" }
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"alpha\": 0.051489340289596716" }
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"pte\": 0.0025183236218070336" }
+      - artifact: psf_systematics.leakage_fit#v2_0_0
+        quote: { exact: "\"pte\": 0.021297311557925382" }
+
+decisions:
+  reporting_grid:
+    label: Reporting grid of ξ±
+    rationale: >-
+      The angular bins ξ±, ρ and τ are reported on, and the jackknife patches
+      their empirical errors come from (options.yaml). ρ and τ describe the
+      PSF's contribution to ξ±, so the data vectors and the PSF systematics
+      read the one grid.
+    options:
+      log_20_bins_1_250:
+        label: 20 logarithmic bins, 1–250 arcmin, 100 patches

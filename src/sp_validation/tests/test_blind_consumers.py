@@ -61,8 +61,22 @@ def test_derived_script_checks_before_reading_signal(
 
     monkeypatch.setattr(sacc_io, reader, read_signal)
     smk = SimpleNamespace(
-        params={"version": "v", "blind": expected, "fiducial_scale_cut": [1, 100]},
-        input={input_key: part_path},
+        params={
+            "version": "v",
+            "blind": expected,
+            "fiducial_scale_cut": [1, 100],
+            "scale_cuts": [[1, 100]],
+            "nmodes": 2,
+            "integration": {"min_sep": 1, "max_sep": 100, "nbins": 1},
+            "min_sep": 1,
+            "max_sep": 100,
+            "nbins": 1,
+        },
+        input={input_key: part_path, "cov": None, "cov_integration": None},
+        output={
+            "sacc": part_path.with_name("derived.sacc"),
+            "npz": part_path.with_name("derived.npz"),
+        },
     )
     error = ReachedSignal if expected == "none" else ValueError
     with pytest.raises(error):

@@ -18,9 +18,82 @@ SP Validation is a Python package for validating weak-lensing catalogues (galaxy
 **The repository holds the library and its workflows, not a PR's evidence.** Comparisons with someone else's code, reference outputs, validation figures and one-off analysis scripts go in the PR description (figures in a public gist), made by a few calls to the library; they are not committed as scripts, test data or tests. Tests are self-contained known-answer checks. Data is committed only as part of an official workflow.
 
 ## ASTRA and Lightcone first
-Build analysis stages (n(z) generation included) as ASTRA specs (`astra.yaml`)
-run with Lightcone (`lc`), and record analysis choices there as decisions,
-using the `astra`/`lc` tools wherever they fit.
+Four ASTRA 0.1 specs describe the work, two repositories:
+
+- `astra.yaml` here, at the top: the pinned ShapePipe analysis, the decisions
+  shared code and config implement for every paper (fiducial cosmology,
+  blinding) and the universes. It makes no results.
+- `papers/tomographic/catalog/astra.yaml`: the catalogue paper's analysis, from
+  ShapePipe's run to the release and the cosmic-shear data vectors and plots.
+- `papers/tomographic/3x2pt/astra.yaml`: the 3×2pt paper's analysis.
+- ShapePipe's own `astra.yaml` (CosmoStat/shapepipe), declared in ours at a
+  commit.
+
+The rule: whatever turns into a product, a plot or a number is an output of a
+paper's analysis and lives in that paper's directory. A decision implemented
+by library code or shared config that no one paper owns goes in the top-level
+spec. Build analysis stages (n(z) generation included) as outputs with recipes
+run with Lightcone (`lc`), and record analysis choices as decisions, using the
+`astra`/`lc` tools wherever they fit.
+
+Validate from the repository root with
+`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`.
+Decision-record tests (`test_catalogue_match.py`, `test_nz_record.py`,
+`test_sample_record.py`) check `@sc [decision:...]` tags and `Values:` pins
+against the specs, so run `pytest -m "not slow"` inside the container after
+editing or moving them.
+
+A recipe calls a package entry point (`python -m sp_validation.<module>`) with
+its inputs as arguments, and the Snakemake rule for the same product calls the
+same entry point. A delivered product too large to commit is an output whose
+recipe records a manifest (`sp_validation.fetch`); what reads it takes the
+manifest and finds the bytes (`fetch.product`). A product that is a directory
+is a `format: tar` result (`sp_validation.bundle`); entry points take the
+directory or its tar. Settings an option stands for live in an `options.yaml`
+beside the section's `astra.yaml`: a recipe passes `{decisions.<id>}` to
+`sp_validation.astra_options`, and a Snakemake config's `astra:` block overlays
+the same settings for a universe (`workflow/common.py` `apply_astra`).
+
+### Running with lc on Fir
+
+Results are commits, so run in a clone of your own, never on `develop`:
+
+```bash
+U=/project/rrg-kyi/cdaley/unions
+git clone git@github.com:CosmoStat/sp_validation.git $U/analyses/sp_validation-lc
+cd $U/analyses/sp_validation-lc && git switch -c lc/v2_0_0
+lc init    # then commit what it made; see below for what it cannot do on Fir
+```
+
+- **lc:** the `daley/read-roots` branch of LightconeResearch/lightcone-cli
+  (`$U/code/lightcone-cli-readroots/.venv/bin`), which lets every recipe read
+  the UNIONS data roots named in `LC_READ_ROOTS`.
+- **Image:** Fir cannot build one. Reuse Paper II's archive, whose
+  `[tool.lightcone.image]` table is this one's: `git annex setkey <key>
+  <hardlink>` and `git annex fromkey --force <key>
+  .datalad/environments/lc-env-70e38df2b0328135/image`, plus the
+  `datalad.containers.<tag>` entry in `.datalad/config`; hardlink its SIF into
+  `.lightcone/images/`.
+- **What lc refuses:** a `url:` sub-analysis (drop the ShapePipe pin in the
+  clone) and the Snakemake `results/` ignore lines (`lc init` names them).
+- **Run** from inside one Slurm job, never on a login node; lc's local
+  cluster takes the job's CPUs and memory:
+
+  ```bash
+  #SBATCH --account=rrg-kyi_cpu --cpus-per-task=32 --mem=64G --time=12:00:00
+  module load apptainer/1.4.5
+  export PATH=$U/code/lightcone-cli-readroots/.venv/bin:$PATH
+  export LC_READ_ROOTS=$U/data:/project/6033482/cdaley/unions/data
+  export LC_COMPUTE_CONFIG=$SLURM_TMPDIR/compute.yaml; echo "offers: []" > $LC_COMPUTE_CONFIG
+  mkdir -m 700 $SLURM_TMPDIR/tmp; export TMPDIR=$SLURM_TMPDIR/tmp
+  cd $U/analyses/sp_validation-lc
+  lc compute launch --name node --wait
+  lc materialize node <target ...>    # e.g. catalog.data_vectors.xi_tomo
+  lc compute down node
+  ```
+
+  Each run builds its own environment from `uv.lock` (about 6 minutes).
+  `lc status` shows where each result stands.
 
 ## Development Commands
 

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import sp_validation
-import sp_validation.cosmo_val as cosmo_val_mod
+from sp_validation.cosmo_val import rho_tau
 
 
 class _Stop(Exception):
@@ -45,7 +45,7 @@ def test_rho_tau_driver_reads_cat_config_from_launched_checkout(monkeypatch, tmp
         seen["kwargs"] = kwargs
         raise _Stop
 
-    monkeypatch.setattr(cosmo_val_mod, "CosmologyValidation", fake_cv)
+    monkeypatch.setattr(rho_tau, "CosmologyValidation", fake_cv)
     fake_snk = types.SimpleNamespace(
         params={
             "ver": "SP_v1.4.6.3",

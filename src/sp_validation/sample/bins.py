@@ -45,7 +45,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from .. import io, response
+from .. import bundle, io, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
@@ -101,15 +101,17 @@ _state = {}
 
 
 def _start(catalogue, selection, tiles, edges, model, gold, offset):
+    catalogue = io.Catalogue(catalogue)
     _state.update(
-        catalogue=io.Catalogue(catalogue),
+        catalogue=catalogue,
         selection=selection,
         tiles=tiles,
         edges=edges,
         model=model,
         gold=gold,
         offset=offset,
-        columns=pipeline.source_columns(selection) + ["Z_B", *MAGS],
+        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
+        + ["Z_B", *MAGS],
     )
 
 
@@ -271,19 +273,19 @@ def attach_bins(release, workers, *, record=None):
         shutil.rmtree(backup)
 
 
-def run(recipe, output=None, *, workers=1):
+def run(recipe, output=None, *, workers=1, inputs=None):
     """Measure the response of each bin of the sample of the recipe file
     ``recipe``, built under its ``output`` directory or under ``output``,
     attach ``TOM_BIN_ID`` to ``catalogs/calibrated``, and write each bin's
     record into ``catalogs/calibrated``'s header under ``bins``. Returns the
     ``bins`` entry.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] bins-on-the-sample-table
+    @sc [decision:catalogue.sample_wide_calibration] bins-on-the-sample-table
     Each bin's sums are those of the sample's rows in the bin, and its
     response, additive bias and jackknife are taken with the sample's weight
     table held fixed, the weights the catalogue carries.
     """
-    config = load_yaml(recipe)
+    config = {**load_yaml(recipe), **(inputs or {})}
     release = Path(output or config["output"])
     target = release / "catalogs/calibrated"
     record = io.read_record(target)
@@ -333,14 +335,53 @@ def run(recipe, output=None, *, workers=1):
     return entry
 
 
+def assemble(release, sample, calibration):
+    """Lay out a release under ``release`` from a calibrated sample product
+    and an n(z) calibration product (each a directory or its .tar): the
+    sample's tree, with the calibration's bins and SOM provenance where
+    :func:`run` reads them."""
+    bundle.unpack_into(sample, release)
+    with bundle.reading(calibration) as nz_dir:
+        sources = dict(
+            bins="tom_bin.parquet",
+            model="som_model.npz",
+            arrays="calibration_arrays.npz",
+            recipe="recipe.yaml",
+        )
+        for key, name in sources.items():
+            (release / NZ[key]).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(nz_dir / name, release / NZ[key])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("recipe", help="sample recipe (config/calibration/sample/)")
     parser.add_argument(
-        "--output", help="the sample's directory (default: the recipe's output)"
+        "--output",
+        help="the sample's directory, or a .tar to pack a new one into "
+        "(default: the recipe's output)",
+    )
+    parser.add_argument(
+        "--sample", help="build the output from this calibrated sample (dir or .tar)"
+    )
+    parser.add_argument(
+        "--nz", help="and this n(z) calibration (dir or .tar); with --sample"
     )
     parser.add_argument("--workers", type=int, default=1)
+    pipeline.input_arguments(parser)
     args = parser.parse_args(argv)
-    entry = run(args.recipe, args.output, workers=args.workers)
+    with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as release:
+        if args.sample:
+            assemble(release, args.sample, args.nz)
+        entry = run(
+            args.recipe,
+            release,
+            workers=args.workers,
+            inputs=pipeline.given_inputs(args),
+        )
     for b, rec in entry["records"].items():
         print(f"{COLUMN} {b}: R diagonal {np.diag(rec['R']).tolist()}")
+
+
+if __name__ == "__main__":
+    main()

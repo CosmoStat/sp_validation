@@ -75,7 +75,9 @@ def test_header_record_names_the_weight_and_exposes_record_on_catalogue(tmp_path
     cat = io.open_catalogue(target)
     assert cat.record == rec
     cv._results = {
-        "release": SimpleNamespace(dat_shear=cat, temporarily_read_data=nullcontext)
+        "release": SimpleNamespace(
+            dat_shear=cat, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     g = cv._calibrated_g("release", cat)
     e = np.array([cat["e1"], cat["e2"]])
@@ -115,7 +117,9 @@ def test_scalar_response_entry_is_calibrated_as_one_sample():
     w = np.array([1.0, 2.0, 0.5])
     cat = dict(e1=e[0], e2=e[1], w=w)
     cv._results = {
-        "external": SimpleNamespace(dat_shear=cat, temporarily_read_data=nullcontext)
+        "external": SimpleNamespace(
+            dat_shear=cat, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     cv.print_start = cv.print_done = cv.print_magenta = lambda *args: None
     g = np.array(cv._calibrated_g("external", cat))
@@ -161,7 +165,9 @@ def test_additive_bias_uses_record_covariance_and_falls_back_to_patches(tmp_path
     )
     cat = io.open_catalogue(target)
     cv._results = {
-        "release": SimpleNamespace(dat_shear=cat, temporarily_read_data=nullcontext)
+        "release": SimpleNamespace(
+            dat_shear=cat, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     res = cv.calculate_additive_bias()
     entry = res["release"]
@@ -183,7 +189,9 @@ def test_additive_bias_uses_record_covariance_and_falls_back_to_patches(tmp_path
         w_iv=cal["w"],
     )
     cv._results = {
-        "release": SimpleNamespace(dat_shear=plain, temporarily_read_data=nullcontext)
+        "release": SimpleNamespace(
+            dat_shear=plain, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     cv.cc["release"]["shear"]["R"] = 1.0
     patch_res = cv.calculate_additive_bias()["release"]

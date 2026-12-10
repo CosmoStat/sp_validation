@@ -337,7 +337,7 @@ def realisations(cal, settings, density=None):
     nonlinear in them, and the raw mean is returned so its offset can be
     reported.
 
-    @sc [decision:nz.ensemble_terms]
+    @sc [decision:redshifts.ensemble_terms]
     """
     rng = np.random.default_rng(settings.get("seed", 0))
     n_draw, n_cal = settings["draws"], len(cal.z)
@@ -393,9 +393,9 @@ def run(directory, output, settings, cosmo=None):
     density = None
     if settings.get("density"):
         if cosmo is None:
-            from ..blinding import cosmology, fiducial
+            from .. import theory
 
-            cosmo = cosmology(fiducial())
+            cosmo = theory.cosmology(theory.load_analysis_cosmology())
         d = settings["density"]
         density = density_covariance(cal.grid, d["field"], d["bias"], cosmo)
     real, raw = realisations(cal, settings, density)

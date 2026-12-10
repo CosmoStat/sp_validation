@@ -1,195 +1,160 @@
-"""Weighted-pair normalization, selection, and shape-free I/O."""
+"""Pair counts: their values, what they read, and the noise OneCovariance makes
+of them."""
+
+import configparser
+import itertools
+import json
+import os
+from pathlib import Path
 
 import h5py
 import numpy as np
 import pytest
 from astropy.io import fits
 
-from sp_validation.pair_counts import measure_pair_counts, ordered_effective_pairs
+from sp_validation import onecovariance, theory
+from sp_validation.pair_counts import measure
+
+GRID = dict(min_sep=0.1, max_sep=10.0, nbins=1)
+WEIGHTS = np.array([100.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 100.0])
+# Labels that are zero or negative are in no bin; the others need not be 1, 2, …
+LABELS = np.array([0, 2, 2, 2, 4, 4, 4, -1])
 
 
-def test_uniform_limit_and_dispersion_convention():
-    # Exact expectation for a uniform Poisson field, far from boundaries.
-    # All unordered pairs have the same product weight, which must cancel.
-    edges = np.geomspace(1, 83, 31)
-    area, density, s, pair_weight = 2000 * 3600, 5.0, 0.33, 7.0**2
-    unordered = area * density**2 * np.pi * np.diff(edges**2) / 2
-    W = unordered * pair_weight
-    Q = unordered * pair_weight**2
-    ordered = ordered_effective_pairs(W, Q)
-    np.testing.assert_allclose(ordered, 2 * unordered)
-    np.testing.assert_allclose(4 * s**4 / ordered, 2 * s**4 * Q / W**2)
-    sigma_total = np.sqrt(2) * s
-    np.testing.assert_allclose(sigma_total**4 / (2 * unordered), 4 * s**4 / ordered)
-
-
-@pytest.mark.parametrize(
-    "W,Q",
-    [
-        ([0], [1]),
-        ([1], [0]),
-        ([1], [-1]),
-        ([np.nan], [1]),
-        ([1], [np.inf]),
-        ([1, 2], [1]),
-    ],
-)
-def test_invalid_counts_fail_closed(W, Q):
-    with pytest.raises(ValueError):
-        ordered_effective_pairs(W, Q)
-
-
-def test_positions_weights_only_and_unordered_treecorr(tmp_path):
-    # There are deliberately no shape or blind columns/records in this FITS.
-    ra = np.array([0.0, 0.01, 0.03, 0.07])
-    weights = np.array([1.0, 2.0, 3.0, 4.0])
-    cat = tmp_path / "positions.fits"
+@pytest.fixture
+def catalogue(tmp_path):
+    """Eight galaxies on the equator, all pairs within one θ bin."""
+    path = tmp_path / "positions.fits"
     fits.BinTableHDU.from_columns(
         [
-            fits.Column(name="RA", format="D", array=ra),
-            fits.Column(name="Dec", format="D", array=np.zeros(4)),
-            fits.Column(name="w", format="D", array=weights),
+            fits.Column(name="RA", format="D", array=np.arange(8) * 0.01),
+            fits.Column(name="Dec", format="D", array=np.zeros(8)),
+            fits.Column(name="w", format="D", array=WEIGHTS),
+            fits.Column(name="bin", format="J", array=LABELS),
         ]
-    ).writeto(cat)
-    out = tmp_path / "pairs.npz"
-    measure_pair_counts(cat, out, min_sep=0.1, max_sep=10.0, nbins=1)
-    products = np.array(
-        [weights[i] * weights[j] for i in range(4) for j in range(i + 1, 4)]
+    ).writeto(path)
+    return path
+
+
+def _products(bins):
+    """wᵢwⱼ of every pair of galaxies between two labels (``None``: any)."""
+    return np.array(
+        [
+            WEIGHTS[a] * WEIGHTS[b]
+            for a, b in itertools.combinations(range(8), 2)
+            if bins is None or (LABELS[a], LABELS[b]) == bins
+        ]
     )
-    with np.load(out) as z:
-        np.testing.assert_allclose(z["weight"], products.sum())
-        np.testing.assert_allclose(z["weight_squared"], (products**2).sum())
-        np.testing.assert_allclose(z["npairs"], 6)
-        np.testing.assert_allclose(z["theta"], [1.0])
-        np.testing.assert_allclose(
-            np.loadtxt(out.with_suffix(".txt"))[1],
-            2 * products.sum() ** 2 / (products**2).sum(),
-        )
 
 
-@pytest.mark.parametrize("weight", [1.0, 2.0, 0.7])
-def test_constant_weights_use_one_tree_traversal(tmp_path, monkeypatch, weight):
-    import treecorr
-
-    calls = []
-    process = treecorr.NNCorrelation.process
-
-    def record(self, *args, **kwargs):
-        calls.append(1)
-        return process(self, *args, **kwargs)
-
-    monkeypatch.setattr(treecorr.NNCorrelation, "process", record)
-    cat = tmp_path / "constant.fits"
-    fits.BinTableHDU.from_columns(
-        [
-            fits.Column(name="RA", format="D", array=[0.0, 0.01, 0.03, 0.07]),
-            fits.Column(name="Dec", format="D", array=np.zeros(4)),
-            fits.Column(name="w", format="D", array=np.full(4, weight)),
-        ]
-    ).writeto(cat)
-    out = tmp_path / "pairs.npz"
-    measure_pair_counts(cat, out, min_sep=0.1, max_sep=10.0, nbins=1)
-    assert len(calls) == 1
-    with np.load(out) as z:
-        np.testing.assert_allclose(z["weight"], 6 * weight**2)
-        np.testing.assert_allclose(z["weight_squared"], 6 * weight**4)
-        np.testing.assert_allclose(z["ordered_effective_pairs"], 12)
+def _check(entry, products, contractions):
+    W, Q = products.sum(), (products**2).sum()
+    assert entry["npairs"] == [len(products)]
+    np.testing.assert_allclose(entry["weight"], W)
+    np.testing.assert_allclose(entry["weight_squared"], Q)
+    np.testing.assert_allclose(entry["effective"], contractions * W**2 / Q)
 
 
-@pytest.mark.parametrize("layout", ["single", "chunked", "joined"])
-@pytest.mark.parametrize("tomographic", [False, True])
-def test_hdf5_never_materialises_shapes(tmp_path, monkeypatch, layout, tomographic):
-    cat = tmp_path / "catalogue.fits"  # Detection is by content, not extension.
-    data = np.zeros(4, dtype=[(n, "f8") for n in ("RA", "Dec", "w", "e1", "e2", "bin")])
+def test_tomographic_pairs(catalogue, tmp_path):
+    measure(catalogue, tmp_path / "p.json", w_col="w", tomo_bin_col="bin", **GRID)
+    counts = json.loads((tmp_path / "p.json").read_text())
+    np.testing.assert_allclose(counts["theta"], [1.0])
+    assert [p["bins"] for p in counts["pairs"]] == [[1, 1], [1, 2], [2, 2]]
+    for entry, labels, contractions in zip(
+        counts["pairs"], [(2, 2), (2, 4), (4, 4)], [2, 1, 2]
+    ):
+        _check(entry, _products(labels), contractions)
+
+
+def test_whole_catalogue_is_one_bin(catalogue, tmp_path):
+    measure(catalogue, tmp_path / "p.json", w_col="w", **GRID)
+    (entry,) = json.loads((tmp_path / "p.json").read_text())["pairs"]
+    assert entry["bins"] == [1, 1]
+    _check(entry, _products(None), 2)
+
+
+def test_shapes_are_never_read(tmp_path, monkeypatch):
+    names = ("RA", "Dec", "w", "bin", "e1", "e2")
+    data = np.zeros(4, dtype=[(n, "f8") for n in names])
     data["RA"] = [0.0, 0.01, 0.03, 0.07]
-    data["w"] = [1.0, 2.0, 3.0, 4.0]
-    data["bin"] = [1, 1, 2, 2]
-    allowed = {"RA", "Dec", "w"} | ({"bin"} if tomographic else set())
-    with h5py.File(cat, "w") as f:
-        if layout == "single":
-            f.create_dataset("data", data=data)
-        elif layout == "chunked":
-            group = f.create_group("tiles")
-            group.create_dataset("0001", data=data[:2])
-            group.create_dataset("0002", data=data[2:])
-            f.attrs["n_tiles"] = 2
-        else:
-            f.create_dataset("data", data=data[["RA", "Dec", "e1", "e2", "bin"]])
-            f.create_dataset("data_ext", data=data[["w"]])
-    original = h5py.Dataset.__getitem__
-    reads = []
+    data["w"] = data["bin"] = 1
+    with h5py.File(tmp_path / "cat.hdf5", "w") as f:
+        f.create_dataset("data", data=data)
+    read, getitem = set(), h5py.Dataset.__getitem__
 
-    def only_pair_fields(dataset, key, *args, **kwargs):
-        # Grammar may inspect zero-row slices to discover field dtypes.
-        if isinstance(key, slice) and key.start == key.stop == 0:
-            return original(dataset, key, *args, **kwargs)
-        # h5py field projection (dataset.fields(names)[start:end]) passes new_dtype.
-        projected = kwargs.get("new_dtype")
-        if projected is not None:
-            assert set(projected.names) <= allowed
-            reads.extend(projected.names)
-            return original(dataset, key, *args, **kwargs)
-        # Unprojected whole-dataset or shape-field reads remain forbidden.
-        assert isinstance(key, str) and key in allowed, key
-        reads.append(key)
-        return original(dataset, key, *args, **kwargs)
+    def spy(dataset, key, new_dtype=None):
+        if not (isinstance(key, slice) and key.start == key.stop == 0):
+            names = (
+                [key] if isinstance(key, str) else (new_dtype or dataset.dtype).names
+            )
+            read.update(names)
+        return getitem(dataset, key, new_dtype=new_dtype)
 
-    monkeypatch.setattr(h5py.Dataset, "__getitem__", only_pair_fields)
-    out = tmp_path / "pairs.npz"
-    measure_pair_counts(
-        cat,
-        out,
-        min_sep=0.1,
-        max_sep=10.0,
-        nbins=1,
-        **({"tomo_bin_col": "bin", "bin_pair": (1, 2)} if tomographic else {}),
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", spy)
+    measure(
+        tmp_path / "cat.hdf5",
+        tmp_path / "p.json",
+        w_col="w",
+        tomo_bin_col="bin",
+        **GRID,
     )
-    assert set(reads) == allowed
-    with np.load(out) as z:
-        np.testing.assert_allclose(z["weight"], 21.0 if tomographic else 35.0)
-        np.testing.assert_allclose(z["weight_squared"], 125.0 if tomographic else 273.0)
+    assert read == {"RA", "Dec", "w", "bin"}
 
 
-@pytest.mark.parametrize(
-    "pair, indices, factor",
-    [
-        ((1, 1), [(1, 2)], 2),
-        ((1, 2), [(1, 3), (1, 4), (2, 3), (2, 4)], 1),
-        ((2, 2), [(3, 4)], 2),
-    ],
-)
-def test_tomographic_pairs_known_answer(tmp_path, pair, indices, factor):
-    # Negative and zero IDs are excluded; sorted positive IDs needn't be consecutive.
-    weights = np.array([100.0, 1.0, 2.0, 3.0, 4.0, 100.0])
-    cat = tmp_path / "tomo.fits"
-    fits.BinTableHDU.from_columns(
-        [
-            fits.Column(name="RA", format="D", array=np.arange(6) * 0.01),
-            fits.Column(name="Dec", format="D", array=np.zeros(6)),
-            fits.Column(name="w", format="D", array=weights),
-            fits.Column(name="TOM_BIN_ID", format="J", array=[0, 2, 2, 4, 4, -1]),
-        ]
-    ).writeto(cat)
-    output = tmp_path / "counts.npz"
-    measure_pair_counts(
-        cat,
-        output,
-        min_sep=0.1,
-        max_sep=10,
-        nbins=1,
-        tomo_bin_col="TOM_BIN_ID",
-        bin_pair=pair,
+ONECOV = Path(os.environ.get("ONECOV_DIR", "/opt/OneCovariance"))
+
+
+@pytest.mark.skipif(not ONECOV.is_dir(), reason="no OneCovariance checkout")
+def test_onecovariance_noise_is_the_weighted_pairs(catalogue, tmp_path, monkeypatch):
+    """OneCovariance reads the counts ``prepare`` hands it and makes
+    2 s₁² s₂² Q/W² of them. Its signal terms are stubbed to zero."""
+    monkeypatch.syspath_prepend(str(ONECOV))
+    from onecov.cov_input import FileInput
+    from onecov.cov_theta_space import CovTHETASpace
+
+    measure(catalogue, tmp_path / "p.json", w_col="w", tomo_bin_col="bin", **GRID)
+    s = np.array([0.23, 0.37])
+    onecovariance.prepare(
+        tmp_path / "run" / "cov.ini",
+        filename="cov.dat",
+        non_gaussian=False,
+        **GRID,
+        n_e=[1.0, 1.0],
+        sigma_e=s,
+        area=1.0,
+        nz=tmp_path / "nz.txt",
+        cosmology=theory.onecovariance(),
+        pair_counts=tmp_path / "p.json",
     )
-    products = np.array([weights[i] * weights[j] for i, j in indices])
-    with np.load(output) as z:
-        np.testing.assert_allclose(z["weight"], products.sum())
-        np.testing.assert_allclose(z["weight_squared"], (products**2).sum())
-        np.testing.assert_allclose(z["npairs"], len(indices))
-        np.testing.assert_allclose(
-            z[
-                "ordered_effective_pairs"
-                if pair[0] == pair[1]
-                else "effective_cross_pairs"
-            ],
-            factor * products.sum() ** 2 / (products**2).sum(),
+    config = configparser.ConfigParser()
+    config.read(tmp_path / "run" / "cov.ini")
+    reader = FileInput({})
+    reader.clustering, reader.ggl, reader.cosmicshear = False, False, True
+    reader.n_tomo_lens = 2
+    reader._FileInput__get_npair_tabs(config)
+
+    cov = CovTHETASpace.__new__(CovTHETASpace)
+    cov.cov_dict = {"gauss": True, "split_gauss": True, "sn_only": True}
+    cov.csmf, cov.gg, cov.gm, cov.mm = False, False, False, True
+    cov.n_tomo_lens = 2
+    cov.sample_dim = 1
+    cov.xi_pp, cov.xi_pm, cov.xi_mm = True, True, True
+    cov.theta_bins_lensing = np.array([1.0])
+    cov.ellrange = np.array([10.0])
+    cov.npair_mm = reader.npair_mm.transpose(0, 3, 1, 2)
+    zero = np.zeros((1, 1, 1, 1, 2, 2, 2, 2))
+    cov.covELL_gaussian = lambda *args: [zero] * 18
+    parts = cov._CovTHETASpace__covTHETA_split_gaussian(
+        {}, {"ellipticity_dispersion": s}, False
+    )
+    expected = np.zeros((3, 3))
+    for k, (i, j) in enumerate([(0, 0), (0, 1), (1, 1)]):
+        products = _products((2 * i + 2, 2 * j + 2))
+        expected[k, k] = (
+            2 * s[i] ** 2 * s[j] ** 2 * (products**2).sum() / products.sum() ** 2
         )
+    pairs = (np.array([0, 0, 1]), np.array([0, 1, 1]))
+    for xi in (23, 29):  # ξ₊ξ₊ and ξ₋ξ₋
+        noise = parts[xi][0, 0, 0, 0]
+        np.testing.assert_allclose(noise[pairs][:, *pairs], expected, rtol=1e-12)
+    assert parts[26] == 0  # ξ₊ξ₋

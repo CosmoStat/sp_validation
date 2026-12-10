@@ -115,7 +115,7 @@ class Sky:
                     "Check that you downloaded the test redshift distribution from the repository."
                 )
 
-            self.config = GlassMockConfig.from_planck18(
+            self.config = GlassMockConfig(
                 nside=32,
                 seed=args.seed,
                 n_arcmin2=0.0824,
@@ -314,7 +314,8 @@ class Sky:
             kappa_i = convergence.kappa
             if config.ia_bias is not None:
                 kappa_i = kappa_i + ia_convergence(delta_i, shells[i], config)
-            gamm1_i, gamm2_i = glass.shear_from_convergence(kappa_i)
+            (gamma_i,) = glass.from_convergence(kappa_i, shear=True)
+            gamm1_i, gamm2_i = gamma_i.real, gamma_i.imag
 
             # Sample each tomographic bin against the same matter/convergence
             # realisation for this shell

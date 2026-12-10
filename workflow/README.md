@@ -134,30 +134,21 @@ snakemake -n --profile workflow/profiles/default -s workflow/Snakefile \
     --configfile papers/non_tomographic/bmodes/config/config.yaml
 ```
 
-#### Geometry-only pair counts for paired mocks
+#### Pair counts of paired mocks
 
-The default measures weighted pair counts independently for each catalogue.
-A paired mock run can share this non-cosmological geometry calculation after
-verifying **all** selected positions and weights are identical, for example by
-hashing every RA, Dec and weight value in row order (and every bin ID for tomography).
-Declare the reference explicitly in the run config:
+A ξ± covariance takes its shape noise from pair counts measured on its own
+catalogue (`docs/pair-count-noise.md`), hours of work on the full sample. Mocks
+with the same positions, weights and bin labels as another version of the run
+can use that version's:
 
 ```yaml
 covariance:
-  shape_noise: pair_counts
   pair_counts_reference:
     GLASS1_blinded: GLASS1_clean
     GLASS1_psfleak: GLASS1_clean
-    GLASS1_addB: GLASS1_clean
 ```
 
-Each consumer depends directly on the clean entry's pair-count table on the same
-angular grid; the workflow does not copy tables into another producer's outputs.
-The reference must be a configured run version and cannot chain through another
-reference.
-This option does not share shear vectors, rho/tau, fitted coefficients or
-harmonic covariances, and it does not authorize sharing between different
-positions, weights or selections.
+Check that the columns are identical, row by row, before declaring a reference.
 
 ### Catalogue-painted GLASS mocks
 

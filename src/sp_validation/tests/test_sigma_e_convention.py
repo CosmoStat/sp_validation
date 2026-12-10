@@ -72,7 +72,10 @@ def test_v2_config_reads_covariance_inputs_from_tree(tmp_path):
                 "area_deg2": 4582.166071505111,
                 "full_area_deg2": 5223.409980599079,
                 "samples": {
-                    "bin1": {"n_eff": 0.8247835886133618, "sigma_e": 0.2651812480509175},
+                    "bin1": {
+                        "n_eff": 0.8247835886133618,
+                        "sigma_e": 0.2651812480509175,
+                    },
                     "bin2": {"n_eff": 0.865604157670605, "sigma_e": 0.2617909431457377},
                 },
             }

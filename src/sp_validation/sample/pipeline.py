@@ -26,9 +26,10 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import yaml
+from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
-from .. import io, masks, response
+from .. import bundle, fetch, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
@@ -66,6 +67,7 @@ _SOURCE = {
     "e1_PSF": "NGMIX_G1_PSF_ORIG_NOSHEAR",
     "e2_PSF": "NGMIX_G2_PSF_ORIG_NOSHEAR",
 }
+PRIMARY = "PRIMARY"
 _METACAL_STAGE = "metacal (S/N, size, flags)"
 _INT_DTYPES = {
     "N_EPOCH": "int16",
@@ -80,10 +82,16 @@ def tile_key(tile_id):
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
 
 
-def source_columns(selection, *, metacal_only_noshear=False):
-    """Return the catalogue columns the build of ``selection`` reads."""
+def source_columns(selection, available=(), *, metacal_only_noshear=False):
+    """Return the catalogue columns the build of ``selection`` reads.
+
+    ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
+    among them.
+    """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     names = [name for name in cuts if name != "overlap" and name not in _SOURCE]
+    if "overlap" in cuts and PRIMARY in available:
+        names.append(PRIMARY)
     metacal = (
         [f"NGMIX_{q}_NOSHEAR" for q in _METACAL_QUANTITIES]
         if metacal_only_noshear
@@ -96,13 +104,17 @@ def source_columns(selection, *, metacal_only_noshear=False):
 def with_derived(data, tiles):
     """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
 
-    @sc [decision:dr6_catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
+    @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
     A tile's neighbours are looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
     columns = {name: data[name] for name in data.dtype.names}
     columns.update({name: data[source] for name, source in _SOURCE.items()})
-    columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+    if PRIMARY in data.dtype.names:
+        # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
+        columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
+    else:
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
     return columns
 
 
@@ -130,7 +142,7 @@ def _selected_rows(columns, ns, keep):
 def select(data, selection, tiles):
     """Select galaxies of ``data`` and reduce them to cut flow, sums and selected rows.
 
-    @sc [decision:dr6_catalogue.sample_wide_calibration] sample-sums-add-over-chunks
+    @sc [decision:catalogue.sample_wide_calibration] sample-sums-add-over-chunks
     ``sums`` of disjoint sets of rows add to those of their union
     (``Sums.gather``), so the sample's one table, response and additive bias
     do not depend on how the catalogue is cut into pixels.
@@ -167,17 +179,17 @@ def accumulate_catalogue(path, selection):
     cuts = response.Cuts.from_config(metacal)
     edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
     sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
-    columns = source_columns(selection)
-    if sigma_e is not None:
-        columns = sorted(
-            set(columns)
-            | {
-                f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
-                for b in response.BRANCHES
-                for i in (1, 2)
-            }
-        )
     with io.Catalogue(path) as catalogue:
+        columns = source_columns(selection, catalogue.whole.dtype.names)
+        if sigma_e is not None:
+            columns = sorted(
+                set(columns)
+                | {
+                    f"NGMIX_G{i}_ERR_{response.SUFFIX[b]}"
+                    for b in response.BRANCHES
+                    for i in (1, 2)
+                }
+            )
         chunk_keys = sorted(catalogue.chunks)
         try:
             for k in chunk_keys:
@@ -208,7 +220,7 @@ def accumulate_catalogue(path, selection):
 def calibrate(rows, table, estimate):
     """Return the catalogue columns of selected ``rows``.
 
-    @sc [decision:dr6_catalogue.additive_bias,decision:dr6_catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
+    @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
     ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and
     ``w_des`` is the sample's table at the galaxy's own S/N and size.
     """
@@ -301,9 +313,9 @@ def _calibrate_partition(frame, selection, tiles, table, estimate):
 
 def _survey_from_moments(moments, occupied, table, estimate, nside, footprint):
     """Write the occupied-pixel footprint and return exact survey statistics."""
-    area = float(len(occupied) * hp.nside2pixarea(nside, degrees=True))
     mask = np.zeros(hp.nside2npix(nside), dtype=np.uint8)
     mask[occupied] = 1
+    area = mask_area_deg2(mask)
     footprint.parent.mkdir(parents=True, exist_ok=True)
     hp.write_map(
         footprint,
@@ -376,15 +388,18 @@ def calibration_property(record):
     return blob
 
 
-def run(recipe, output=None, *, workers=1):
+def run(recipe, output=None, *, workers=1, inputs=None):
     """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
 
-    @sc [decision:dr6_catalogue.snapshot_record] sample-is-the-whole-snapshot
+    ``inputs`` replaces recipe entries naming what is read (``snapshot``,
+    ``catalogue``) with local paths.
+
+    @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
     The catalogue read is the snapshot's: it declares the manifest's SHA-256
     as its source, and holds exactly the manifest's object count of every
     tile. The sample then records that snapshot.
     """
-    config = load_yaml(recipe)
+    config = {**load_yaml(recipe), **(inputs or {})}
     output = Path(output or config["output"])
     target = output / "catalogs" / "calibrated"
     if (target / "hats.properties").exists() or (target / "dataset").exists():
@@ -407,9 +422,11 @@ def run(recipe, output=None, *, workers=1):
             f"{source} was not built from the manifest of {config['snapshot']}"
         )
 
+    with io.Catalogue(source) as catalogue:
+        available = catalogue.whole.dtype.names
     with dask_client(workers):
         results = (
-            lsdb.open_catalog(source, columns=source_columns(selection))
+            lsdb.open_catalog(source, columns=source_columns(selection, available))
             .map_partitions(
                 _measure_partition,
                 selection=selection,
@@ -462,7 +479,8 @@ def run(recipe, output=None, *, workers=1):
             io.CALIBRATION_PROPERTY: calibration_property(result),
         }
         calibrated = lsdb.open_catalog(
-            source, columns=source_columns(selection, metacal_only_noshear=True)
+            source,
+            columns=source_columns(selection, available, metacal_only_noshear=True),
         ).map_partitions(
             _calibrate_partition,
             selection=selection,
@@ -485,13 +503,39 @@ def run(recipe, output=None, *, workers=1):
     return result
 
 
+def input_arguments(parser):
+    """Add ``--snapshot`` and ``--catalogue``: what a sample recipe reads,
+    given as a fetch manifest or a data-root path instead of the recipe's."""
+    parser.add_argument("--snapshot", help="the ShapePipe snapshot")
+    parser.add_argument("--catalogue", help="its shape catalogue (the collection)")
+
+
+def given_inputs(args):
+    """The recipe entries ``args`` replaces, as local paths."""
+    return {
+        name: fetch.product(getattr(args, name))
+        for name in ("snapshot", "catalogue")
+        if getattr(args, name)
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("recipe", help="recipe file (config/calibration/sample/)")
     parser.add_argument(
-        "--output", help="directory to write under (default: the recipe's)"
+        "--output",
+        help="directory to write under, or a .tar to pack it into "
+        "(default: the recipe's directory)",
     )
     parser.add_argument("--workers", type=int, default=1)
+    input_arguments(parser)
     args = parser.parse_args(argv)
-    result = run(args.recipe, args.output, workers=args.workers)
+    with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as output:
+        result = run(
+            args.recipe, output, workers=args.workers, inputs=given_inputs(args)
+        )
     print(json.dumps({k: result[k] for k in ("selected_rows", "raw_rows")}))
+
+
+if __name__ == "__main__":
+    main()

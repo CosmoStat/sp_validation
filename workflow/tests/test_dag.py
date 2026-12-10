@@ -102,7 +102,9 @@ def test_tomographic_assembly_resolves(toy, grids):
         assert f"{version}_xi_{integration}_tomo.sacc" in inputs
         assert any(name.endswith("_tomo.dat") for name in inputs)
 
-    named = toy.snakemake("-n", "assemble_sacc_tomo", config=[f'versions=["{version}"]'])
+    named = toy.snakemake(
+        "-n", "assemble_sacc_tomo", config=[f'versions=["{version}"]']
+    )
     assert named.returncode == 0, named.stdout
     (named_assembly,) = [
         j for j in parse_jobs(named.stdout) if j.rule == "assemble_sacc"
