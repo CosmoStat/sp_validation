@@ -16,15 +16,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import treecorr
 from cs_util import plots as cs_plots
+from cs_util.cat import mask_area_deg2, occupied_area_deg2
 
 from .. import survey_record
 from ..io import open_entry
 from ..response import additive_bias, recalibrate
-from ..survey import (
-    area_from_coords,
-    effective_survey_stats,
-    n_eff_density,
-)
+from ..survey import effective_survey_stats, n_eff_density
 from ..survey import ellipticity_dispersion as ellipticity_dispersion_stat
 
 
@@ -98,7 +95,7 @@ class CatalogCharacterizationMixin:
 
         area_deg2 = None
         if mask_candidate is not None and os.path.exists(mask_candidate):
-            area_deg2 = self._area_from_mask(mask_candidate)
+            area_deg2 = mask_area_deg2(mask_candidate)
         elif cov_th.get("A") is not None:
             area_deg2 = float(cov_th["A"])
         elif survey_record.survey_source(self.cc[ver]) is not None:
@@ -137,11 +134,7 @@ class CatalogCharacterizationMixin:
         data = open_entry(shear_cfg)
         ra = np.asarray(data[ra_col], dtype=float)
         dec = np.asarray(data[dec_col], dtype=float)
-        return area_from_coords(ra, dec, nside)
-
-    def _area_from_mask(self, mask_map_path):
-        mask = hp.read_map(mask_map_path, dtype=np.float64)
-        return float(mask.sum() * hp.nside2pixarea(hp.get_nside(mask), degrees=True))
+        return occupied_area_deg2(ra, dec, nside=nside)
 
     @property
     def area(self):
@@ -161,7 +154,7 @@ class CatalogCharacterizationMixin:
     def tomographic_area(self, ver):
         """Area in deg² of ``ver``'s tomographic footprint."""
         if "mask" in self.cc[ver].get("cov_th", {}).get("tomo", {}):
-            return self._area_from_mask(self.tomographic_footprint(ver))
+            return mask_area_deg2(self.tomographic_footprint(ver))
         return self.area[ver]
 
     @property
@@ -181,16 +174,12 @@ class CatalogCharacterizationMixin:
         return self._ellipticity_dispersion
 
     def _get_binned_catalog_mask(self, ver):
+        """Boolean HEALPix map (RING, ``nside_mask``) of pixels holding a galaxy."""
         with self.results[ver].temporarily_read_data():
             ra = self.results[ver].dat_shear["RA"]
             dec = self.results[ver].dat_shear["Dec"]
-            hsp_map = hp.ang2pix(
-                self.nside_mask,
-                np.radians(90 - dec),
-                np.radians(ra),
-                lonlat=False,
-            )
-            mask = np.bincount(hsp_map, minlength=hp.nside2npix(self.nside_mask)) > 0
+            mask = np.zeros(hp.nside2npix(self.nside_mask), dtype=bool)
+            mask[hp.ang2pix(self.nside_mask, ra, dec, lonlat=True)] = True
         return mask
 
     def calculate_area(self):
@@ -205,23 +194,19 @@ class CatalogCharacterizationMixin:
                 )
                 area[ver] = self.calculate_area_from_binned_catalog(ver)
             else:
-                mask = hp.read_map(self.cc[ver]["mask"], verbose=False)
-                nside_mask = hp.get_nside(mask)
-                print(f"nside_mask = {nside_mask}")
-                area[ver] = np.sum(mask) * hp.nside2pixarea(nside_mask, degrees=True)
+                area[ver] = mask_area_deg2(self.cc[ver]["mask"])
             print(f"Area = {area[ver]:.2f} deg^2")
 
         self._area = area
         self.print_done("Area calculation finished")
 
     def calculate_area_from_binned_catalog(self, ver):
+        """Occupied-pixel area of ``ver``'s catalogue at ``nside_mask``."""
         print(f"nside_mask = {self.nside_mask}")
-        mask = self._get_binned_catalog_mask(ver)
-
-        area = np.sum(mask) * hp.nside2pixarea(self.nside_mask, degrees=True)
-        print(f"Area = {area:.2f} deg^2")
-
-        return area
+        with self.results[ver].temporarily_read_data():
+            ra = self.results[ver].dat_shear["RA"]
+            dec = self.results[ver].dat_shear["Dec"]
+            return occupied_area_deg2(ra, dec, nside=self.nside_mask)
 
     def calculate_n_eff_gal(self, tomography=False):
         self.print_start("Calculating effective number of galaxy")

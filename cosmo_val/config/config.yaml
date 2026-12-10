@@ -30,7 +30,7 @@ cosmo_val:
   theta_max_plot: 260.0
   ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
-  nside_mask: 8192
+  nside_mask: 2048
   cov_estimate_method: th
   compute_cov_rho: true
   n_cov: 100

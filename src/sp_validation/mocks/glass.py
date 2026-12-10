@@ -422,14 +422,11 @@ def validate_shape_noise(cat, tomo=True, e1_col="e1", e2_col="e2", w_col="w"):
 
 
 def validate_number_density(cat, mask, tomo=True, w_col="w"):
-    import healpy as hp
+    from cs_util.cat import mask_area_deg2
 
     # First compute and print the non-tomographic shape noise
     w = cat[w_col]
-    nside = hp.npix2nside(mask.shape[0])
-    area = (
-        np.sum(mask) * hp.nside2pixarea(nside, degrees=True) * 60 * 60
-    )  # area in arcmin^2
+    area = mask_area_deg2(mask) * 60 * 60  # area in arcmin^2
     n_gal = number_density(w, area)
     print(f"Non-tomographic number density: {n_gal}")
 
