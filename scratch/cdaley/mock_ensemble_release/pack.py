@@ -14,7 +14,6 @@ from settings import CV, GRIDS, PAIRS, RELEASE, ROOT
 
 from sp_validation.b_modes import (
     cosebis_operator,
-    find_conservative_scale_cut_key,
     log_bin_edges,
     pure_eb_operator,
 )

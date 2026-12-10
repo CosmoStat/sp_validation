@@ -20,9 +20,7 @@ GRIDS = {
     "reporting": (CV["theta_min"], CV["theta_max"], CV["nbins"]),
     "integration": tuple(CV["integration"][k] for k in ("min_sep", "max_sep", "nbins")),
 }
-CELL = {
-    key: CV[key] for key in ("nside", "binning", "ell_step", "n_ell_bins", "power")
-}
+CELL = {key: CV[key] for key in ("nside", "binning", "ell_step", "n_ell_bins", "power")}
 
 
 def treecorr_config(grid, threads):
