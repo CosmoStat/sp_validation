@@ -297,15 +297,29 @@ class PSFSystematicsMixin:
                     results.compute_corr_gp_pp_alpha(output_base_path=output_base_path)
 
                 results.do_alpha(fast=True)
-                if (
-                    "tomo_bin_col" in self.cc[ver]["shear"]
-                    and "dndz_path" not in self.cc[ver]["shear"]
-                ):
+                import inspect
+
+                if "xi_theo" in inspect.signature(results.do_xi_sys).parameters:
+                    from .. import theory
+
                     z, dndz = self.get_redshift(ver)
-                    dndz_path = Path(results._params["dndz_path"])
-                    dndz_path.parent.mkdir(parents=True, exist_ok=True)
-                    np.savetxt(dndz_path, np.column_stack([z, dndz]), header="z dn_dz")
-                results.do_xi_sys()
+                    theta = results.r_corr_gp.meanr
+                    xi_p, xi_m = theory.xi_pm(
+                        getattr(self, "cosmo_params", None), z, dndz, theta
+                    )
+                    results.do_xi_sys(xi_theo=(theta, xi_p, xi_m))
+                else:
+                    if (
+                        "tomo_bin_col" in self.cc[ver]["shear"]
+                        and "dndz_path" not in self.cc[ver]["shear"]
+                    ):
+                        z, dndz = self.get_redshift(ver)
+                        dndz_path = Path(results._params["dndz_path"])
+                        dndz_path.parent.mkdir(parents=True, exist_ok=True)
+                        np.savetxt(
+                            dndz_path, np.column_stack([z, dndz]), header="z dn_dz"
+                        )
+                    results.do_xi_sys()
 
         self.print_done("Finished scale-dependent leakage calculation.")
 
