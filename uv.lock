@@ -4505,7 +4505,7 @@ wheels = [
 [[package]]
 name = "shear-psf-leakage"
 version = "0.2.1"
-source = { git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=develop#a1e7e5b97b88544a15e79abd99ec59fb61e42601" }
+source = { git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=develop#838f176e2f2458f4a425c83d2501ca71675693a0" }
 dependencies = [
     { name = "cs-util" },
     { name = "emcee" },
