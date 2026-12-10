@@ -586,428 +586,465 @@
 
 </span><span id="line-296">
 </span><span id="line-297">
-</span><span id="line-298"><span class="c1"># --------------------------------------------------------------------------- #</span>
-</span><span id="line-299"><span class="c1"># Cosmology and weak-lensing predictions</span>
-</span><span id="line-300"><span class="c1"># --------------------------------------------------------------------------- #</span>
+<div class="viewcode-block" id="onecovariance">
+<a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory.onecovariance">[docs]</a>
+</span><span id="line-298"><span class="k">def</span><span class="w"> </span><span class="nf">onecovariance</span><span class="p">(</span>
+</span><span id="line-299">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="line-300"><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+</span><span id="line-301"><span class="w">    </span><span class="sd">"""OneCovariance ``.ini`` values at ``params``, by section and key.</span>
+</span><span id="line-302">
+</span><span id="line-303"><span class="sd">    The ``[cosmo]``, ``[IA]`` and ``[powspec evaluation]`` entries a</span>
+</span><span id="line-304"><span class="sd">    OneCovariance run takes from the analysis cosmology; flat ΛCDM</span>
+</span><span id="line-305"><span class="sd">    (``omega_de = 1 - Omega_m``) on HMCode2020 with feedback.</span>
+</span><span id="line-306"><span class="sd">    """</span>
+</span><span id="line-307">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-308">    <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-309">        <span class="s2">"cosmo"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="line-310">            <span class="s2">"sigma8"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"S8"</span><span class="p">]</span> <span class="o">/</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"Omega_m"</span><span class="p">]</span> <span class="o">/</span> <span class="mf">0.3</span><span class="p">),</span>
+</span><span id="line-311">            <span class="s2">"h"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"h"</span><span class="p">],</span>
+</span><span id="line-312">            <span class="s2">"omega_m"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"Omega_m"</span><span class="p">],</span>
+</span><span id="line-313">            <span class="s2">"omega_b"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"Omega_b"</span><span class="p">],</span>
+</span><span id="line-314">            <span class="s2">"omega_de"</span><span class="p">:</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">p</span><span class="p">[</span><span class="s2">"Omega_m"</span><span class="p">],</span>
+</span><span id="line-315">            <span class="s2">"w0"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"w0"</span><span class="p">],</span>
+</span><span id="line-316">            <span class="s2">"wa"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"wa"</span><span class="p">],</span>
+</span><span id="line-317">            <span class="s2">"ns"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"n_s"</span><span class="p">],</span>
+</span><span id="line-318">            <span class="s2">"m_nu"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"m_nu"</span><span class="p">],</span>
+</span><span id="line-319">        <span class="p">},</span>
+</span><span id="line-320">        <span class="s2">"IA"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="line-321">            <span class="s2">"A_IA"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"A_IA"</span><span class="p">],</span>
+</span><span id="line-322">            <span class="s2">"eta_IA"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"eta_IA"</span><span class="p">],</span>
+</span><span id="line-323">            <span class="s2">"z_pivot_IA"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"z_pivot_IA"</span><span class="p">],</span>
+</span><span id="line-324">        <span class="p">},</span>
+</span><span id="line-325">        <span class="s2">"powspec evaluation"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="line-326">            <span class="s2">"non_linear_model"</span><span class="p">:</span> <span class="s2">"mead2020_feedback"</span><span class="p">,</span>
+</span><span id="line-327">            <span class="s2">"HMCode_logT_AGN"</span><span class="p">:</span> <span class="n">p</span><span class="p">[</span><span class="s2">"logT_AGN"</span><span class="p">],</span>
+</span><span id="line-328">        <span class="p">},</span>
+</span><span id="line-329">    <span class="p">}</span></div>
+
+</span><span id="line-330">
+</span><span id="line-331">
+</span><span id="line-332"><span class="c1"># --------------------------------------------------------------------------- #</span>
+</span><span id="line-333"><span class="c1"># Cosmology and weak-lensing predictions</span>
+</span><span id="line-334"><span class="c1"># --------------------------------------------------------------------------- #</span>
 <div class="viewcode-block" id="_cosmology_tuple">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._cosmology_tuple">[docs]</a>
-</span><span id="line-301"><span class="k">def</span><span class="w"> </span><span class="nf">_cosmology_tuple</span><span class="p">(</span>
-</span><span id="line-302">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="line-303"><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
-</span><span id="line-304">    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">AnalysisCosmology</span><span class="p">):</span>
-</span><span id="line-305">        <span class="k">return</span> <span class="p">(</span>
-</span><span id="line-306">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">Omega_m</span><span class="p">),</span>
-</span><span id="line-307">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">Omega_b</span><span class="p">),</span>
-</span><span id="line-308">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">h</span><span class="p">),</span>
-</span><span id="line-309">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">n_s</span><span class="p">),</span>
-</span><span id="line-310">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">sigma_8</span><span class="p">),</span>
-</span><span id="line-311">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">m_nu</span><span class="p">),</span>
-</span><span id="line-312">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">w0</span><span class="p">),</span>
-</span><span id="line-313">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">wa</span><span class="p">),</span>
-</span><span id="line-314">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">logT_AGN</span><span class="p">),</span>
-</span><span id="line-315">        <span class="p">)</span>
-</span><span id="line-316">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-317">    <span class="n">omega_m</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"Omega_m"</span><span class="p">])</span>
-</span><span id="line-318">    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">"S8"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">params</span><span class="p">:</span>
-</span><span id="line-319">        <span class="n">raw_s8</span> <span class="o">=</span> <span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sigma_8"</span><span class="p">,</span> <span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sig8"</span><span class="p">))</span>
-</span><span id="line-320">        <span class="n">sigma_8</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">raw_s8</span><span class="p">)</span> <span class="k">if</span> <span class="n">raw_s8</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_resolve_sigma8</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">omega_m</span><span class="p">)</span>
-</span><span id="line-321">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-322">        <span class="n">sigma_8</span> <span class="o">=</span> <span class="n">_resolve_sigma8</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">omega_m</span><span class="p">)</span>
-</span><span id="line-323">    <span class="k">return</span> <span class="p">(</span>
-</span><span id="line-324">        <span class="n">omega_m</span><span class="p">,</span>
-</span><span id="line-325">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"Omega_b"</span><span class="p">]),</span>
-</span><span id="line-326">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"h"</span><span class="p">]),</span>
-</span><span id="line-327">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"n_s"</span><span class="p">]),</span>
-</span><span id="line-328">        <span class="n">sigma_8</span><span class="p">,</span>
-</span><span id="line-329">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"m_nu"</span><span class="p">]),</span>
-</span><span id="line-330">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"w0"</span><span class="p">]),</span>
-</span><span id="line-331">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"wa"</span><span class="p">]),</span>
-</span><span id="line-332">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"logT_AGN"</span><span class="p">]),</span>
-</span><span id="line-333">    <span class="p">)</span></div>
+</span><span id="line-335"><span class="k">def</span><span class="w"> </span><span class="nf">_cosmology_tuple</span><span class="p">(</span>
+</span><span id="line-336">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="line-337"><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+</span><span id="line-338">    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">AnalysisCosmology</span><span class="p">):</span>
+</span><span id="line-339">        <span class="k">return</span> <span class="p">(</span>
+</span><span id="line-340">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">Omega_m</span><span class="p">),</span>
+</span><span id="line-341">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">Omega_b</span><span class="p">),</span>
+</span><span id="line-342">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">h</span><span class="p">),</span>
+</span><span id="line-343">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">n_s</span><span class="p">),</span>
+</span><span id="line-344">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">sigma_8</span><span class="p">),</span>
+</span><span id="line-345">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">m_nu</span><span class="p">),</span>
+</span><span id="line-346">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">w0</span><span class="p">),</span>
+</span><span id="line-347">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">wa</span><span class="p">),</span>
+</span><span id="line-348">            <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">logT_AGN</span><span class="p">),</span>
+</span><span id="line-349">        <span class="p">)</span>
+</span><span id="line-350">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-351">    <span class="n">omega_m</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"Omega_m"</span><span class="p">])</span>
+</span><span id="line-352">    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">"S8"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">params</span><span class="p">:</span>
+</span><span id="line-353">        <span class="n">raw_s8</span> <span class="o">=</span> <span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sigma_8"</span><span class="p">,</span> <span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sig8"</span><span class="p">))</span>
+</span><span id="line-354">        <span class="n">sigma_8</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">raw_s8</span><span class="p">)</span> <span class="k">if</span> <span class="n">raw_s8</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_resolve_sigma8</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">omega_m</span><span class="p">)</span>
+</span><span id="line-355">    <span class="k">else</span><span class="p">:</span>
+</span><span id="line-356">        <span class="n">sigma_8</span> <span class="o">=</span> <span class="n">_resolve_sigma8</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">omega_m</span><span class="p">)</span>
+</span><span id="line-357">    <span class="k">return</span> <span class="p">(</span>
+</span><span id="line-358">        <span class="n">omega_m</span><span class="p">,</span>
+</span><span id="line-359">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"Omega_b"</span><span class="p">]),</span>
+</span><span id="line-360">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"h"</span><span class="p">]),</span>
+</span><span id="line-361">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"n_s"</span><span class="p">]),</span>
+</span><span id="line-362">        <span class="n">sigma_8</span><span class="p">,</span>
+</span><span id="line-363">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"m_nu"</span><span class="p">]),</span>
+</span><span id="line-364">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"w0"</span><span class="p">]),</span>
+</span><span id="line-365">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"wa"</span><span class="p">]),</span>
+</span><span id="line-366">        <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="s2">"logT_AGN"</span><span class="p">]),</span>
+</span><span id="line-367">    <span class="p">)</span></div>
 
-</span><span id="line-334">
-</span><span id="line-335">
+</span><span id="line-368">
+</span><span id="line-369">
 <div class="viewcode-block" id="cosmology">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory.cosmology">[docs]</a>
-</span><span id="line-336"><span class="k">def</span><span class="w"> </span><span class="nf">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-</span><span id="line-337"><span class="w">    </span><span class="sd">"""Build (and cache) the ``pyccl.Cosmology`` at ``params``.</span>
-</span><span id="line-338">
-</span><span id="line-339"><span class="sd">    Uses CAMB with HMCode2020 baryon feedback (``mead2020_feedback``), matching</span>
-</span><span id="line-340"><span class="sd">    the UNIONS CosmoSIS inference setup, with ``Omega_c = Omega_m - Omega_b -</span>
-</span><span id="line-341"><span class="sd">    Omega_nu`` computed from CAMB's neutrino density.</span>
-</span><span id="line-342"><span class="sd">    """</span>
-</span><span id="line-343">    <span class="k">return</span> <span class="n">_cosmology</span><span class="p">(</span><span class="n">_cosmology_tuple</span><span class="p">(</span><span class="n">params</span><span class="p">))</span></div>
+</span><span id="line-370"><span class="k">def</span><span class="w"> </span><span class="nf">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+</span><span id="line-371"><span class="w">    </span><span class="sd">"""Build (and cache) the ``pyccl.Cosmology`` at ``params``.</span>
+</span><span id="line-372">
+</span><span id="line-373"><span class="sd">    Uses CAMB with HMCode2020 baryon feedback (``mead2020_feedback``), matching</span>
+</span><span id="line-374"><span class="sd">    the UNIONS CosmoSIS inference setup, with ``Omega_c = Omega_m - Omega_b -</span>
+</span><span id="line-375"><span class="sd">    Omega_nu`` computed from CAMB's neutrino density.</span>
+</span><span id="line-376"><span class="sd">    """</span>
+</span><span id="line-377">    <span class="k">return</span> <span class="n">_cosmology</span><span class="p">(</span><span class="n">_cosmology_tuple</span><span class="p">(</span><span class="n">params</span><span class="p">))</span></div>
 
-</span><span id="line-344">
-</span><span id="line-345">
+</span><span id="line-378">
+</span><span id="line-379">
 <div class="viewcode-block" id="_cosmology">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._cosmology">[docs]</a>
-</span><span id="line-346"><span class="nd">@functools</span><span class="o">.</span><span class="n">lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
-</span><span id="line-347"><span class="k">def</span><span class="w"> </span><span class="nf">_cosmology</span><span class="p">(</span><span class="n">point</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]):</span>
-</span><span id="line-348">    <span class="kn">import</span><span class="w"> </span><span class="nn">camb</span>
-</span><span id="line-349">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-350">
-</span><span id="line-351">    <span class="n">omega_m</span><span class="p">,</span> <span class="n">omega_b</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">n_s</span><span class="p">,</span> <span class="n">sigma_8</span><span class="p">,</span> <span class="n">m_nu</span><span class="p">,</span> <span class="n">w0</span><span class="p">,</span> <span class="n">wa</span><span class="p">,</span> <span class="n">logt_agn</span> <span class="o">=</span> <span class="n">point</span>
-</span><span id="line-352">    <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
-</span><span id="line-353">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="mf">0.0</span>
-</span><span id="line-354">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-355">        <span class="n">pars</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">CAMBparams</span><span class="p">()</span>
-</span><span id="line-356">        <span class="n">pars</span><span class="o">.</span><span class="n">set_cosmology</span><span class="p">(</span><span class="n">mnu</span><span class="o">=</span><span class="n">m_nu</span><span class="p">,</span> <span class="n">H0</span><span class="o">=</span><span class="n">h</span> <span class="o">*</span> <span class="mf">100.0</span><span class="p">)</span>
-</span><span id="line-357">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="n">pars</span><span class="o">.</span><span class="n">omeganu</span>
-</span><span id="line-358">
-</span><span id="line-359">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">Cosmology</span><span class="p">(</span>
-</span><span id="line-360">        <span class="n">Omega_c</span><span class="o">=</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span> <span class="o">-</span> <span class="n">omega_nu</span><span class="p">,</span>
-</span><span id="line-361">        <span class="n">Omega_b</span><span class="o">=</span><span class="n">omega_b</span><span class="p">,</span>
-</span><span id="line-362">        <span class="n">h</span><span class="o">=</span><span class="n">h</span><span class="p">,</span>
-</span><span id="line-363">        <span class="n">sigma8</span><span class="o">=</span><span class="n">sigma_8</span><span class="p">,</span>
-</span><span id="line-364">        <span class="n">n_s</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
-</span><span id="line-365">        <span class="n">w0</span><span class="o">=</span><span class="n">w0</span><span class="p">,</span>
-</span><span id="line-366">        <span class="n">wa</span><span class="o">=</span><span class="n">wa</span><span class="p">,</span>
-</span><span id="line-367">        <span class="n">m_nu</span><span class="o">=</span><span class="n">m_nu</span><span class="p">,</span>
-</span><span id="line-368">        <span class="n">transfer_function</span><span class="o">=</span><span class="s2">"boltzmann_camb"</span><span class="p">,</span>
-</span><span id="line-369">        <span class="n">matter_power_spectrum</span><span class="o">=</span><span class="s2">"camb"</span><span class="p">,</span>
-</span><span id="line-370">        <span class="n">extra_parameters</span><span class="o">=</span><span class="p">{</span>
-</span><span id="line-371">            <span class="s2">"camb"</span><span class="p">:</span> <span class="p">{</span>
-</span><span id="line-372">                <span class="s2">"halofit_version"</span><span class="p">:</span> <span class="s2">"mead2020_feedback"</span><span class="p">,</span>
-</span><span id="line-373">                <span class="s2">"HMCode_logT_AGN"</span><span class="p">:</span> <span class="n">logt_agn</span><span class="p">,</span>
-</span><span id="line-374">            <span class="p">}</span>
-</span><span id="line-375">        <span class="p">},</span>
-</span><span id="line-376">    <span class="p">)</span>
-</span><span id="line-377">    <span class="c1"># CCL's Hankel transform extrapolates C_ell to ELL_MAX_CORR; its default</span>
-</span><span id="line-378">    <span class="c1"># (6e4) rings in xi_minus below a few arcmin.</span>
-</span><span id="line-379">    <span class="n">cosmo</span><span class="o">.</span><span class="n">cosmo</span><span class="o">.</span><span class="n">spline_params</span><span class="o">.</span><span class="n">ELL_MAX_CORR</span> <span class="o">=</span> <span class="mi">10_000_000</span>
-</span><span id="line-380">    <span class="n">cosmo</span><span class="o">.</span><span class="n">cosmo</span><span class="o">.</span><span class="n">spline_params</span><span class="o">.</span><span class="n">N_ELL_CORR</span> <span class="o">=</span> <span class="mi">5_000</span>
-</span><span id="line-381">    <span class="k">return</span> <span class="n">cosmo</span></div>
+</span><span id="line-380"><span class="nd">@functools</span><span class="o">.</span><span class="n">lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+</span><span id="line-381"><span class="k">def</span><span class="w"> </span><span class="nf">_cosmology</span><span class="p">(</span><span class="n">point</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]):</span>
+</span><span id="line-382">    <span class="kn">import</span><span class="w"> </span><span class="nn">camb</span>
+</span><span id="line-383">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-384">
+</span><span id="line-385">    <span class="n">omega_m</span><span class="p">,</span> <span class="n">omega_b</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">n_s</span><span class="p">,</span> <span class="n">sigma_8</span><span class="p">,</span> <span class="n">m_nu</span><span class="p">,</span> <span class="n">w0</span><span class="p">,</span> <span class="n">wa</span><span class="p">,</span> <span class="n">logt_agn</span> <span class="o">=</span> <span class="n">point</span>
+</span><span id="line-386">    <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+</span><span id="line-387">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="mf">0.0</span>
+</span><span id="line-388">    <span class="k">else</span><span class="p">:</span>
+</span><span id="line-389">        <span class="n">pars</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">CAMBparams</span><span class="p">()</span>
+</span><span id="line-390">        <span class="n">pars</span><span class="o">.</span><span class="n">set_cosmology</span><span class="p">(</span><span class="n">mnu</span><span class="o">=</span><span class="n">m_nu</span><span class="p">,</span> <span class="n">H0</span><span class="o">=</span><span class="n">h</span> <span class="o">*</span> <span class="mf">100.0</span><span class="p">)</span>
+</span><span id="line-391">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="n">pars</span><span class="o">.</span><span class="n">omeganu</span>
+</span><span id="line-392">
+</span><span id="line-393">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">Cosmology</span><span class="p">(</span>
+</span><span id="line-394">        <span class="n">Omega_c</span><span class="o">=</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span> <span class="o">-</span> <span class="n">omega_nu</span><span class="p">,</span>
+</span><span id="line-395">        <span class="n">Omega_b</span><span class="o">=</span><span class="n">omega_b</span><span class="p">,</span>
+</span><span id="line-396">        <span class="n">h</span><span class="o">=</span><span class="n">h</span><span class="p">,</span>
+</span><span id="line-397">        <span class="n">sigma8</span><span class="o">=</span><span class="n">sigma_8</span><span class="p">,</span>
+</span><span id="line-398">        <span class="n">n_s</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
+</span><span id="line-399">        <span class="n">w0</span><span class="o">=</span><span class="n">w0</span><span class="p">,</span>
+</span><span id="line-400">        <span class="n">wa</span><span class="o">=</span><span class="n">wa</span><span class="p">,</span>
+</span><span id="line-401">        <span class="n">m_nu</span><span class="o">=</span><span class="n">m_nu</span><span class="p">,</span>
+</span><span id="line-402">        <span class="n">transfer_function</span><span class="o">=</span><span class="s2">"boltzmann_camb"</span><span class="p">,</span>
+</span><span id="line-403">        <span class="n">matter_power_spectrum</span><span class="o">=</span><span class="s2">"camb"</span><span class="p">,</span>
+</span><span id="line-404">        <span class="n">extra_parameters</span><span class="o">=</span><span class="p">{</span>
+</span><span id="line-405">            <span class="s2">"camb"</span><span class="p">:</span> <span class="p">{</span>
+</span><span id="line-406">                <span class="s2">"halofit_version"</span><span class="p">:</span> <span class="s2">"mead2020_feedback"</span><span class="p">,</span>
+</span><span id="line-407">                <span class="s2">"HMCode_logT_AGN"</span><span class="p">:</span> <span class="n">logt_agn</span><span class="p">,</span>
+</span><span id="line-408">            <span class="p">}</span>
+</span><span id="line-409">        <span class="p">},</span>
+</span><span id="line-410">    <span class="p">)</span>
+</span><span id="line-411">    <span class="c1"># CCL's Hankel transform extrapolates C_ell to ELL_MAX_CORR; its default</span>
+</span><span id="line-412">    <span class="c1"># (6e4) rings in xi_minus below a few arcmin.</span>
+</span><span id="line-413">    <span class="n">cosmo</span><span class="o">.</span><span class="n">cosmo</span><span class="o">.</span><span class="n">spline_params</span><span class="o">.</span><span class="n">ELL_MAX_CORR</span> <span class="o">=</span> <span class="mi">10_000_000</span>
+</span><span id="line-414">    <span class="n">cosmo</span><span class="o">.</span><span class="n">cosmo</span><span class="o">.</span><span class="n">spline_params</span><span class="o">.</span><span class="n">N_ELL_CORR</span> <span class="o">=</span> <span class="mi">5_000</span>
+</span><span id="line-415">    <span class="k">return</span> <span class="n">cosmo</span></div>
 
-</span><span id="line-382">
-</span><span id="line-383">
-</span><span id="line-384"><span class="n">atexit</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">_cosmology</span><span class="o">.</span><span class="n">cache_clear</span><span class="p">)</span>
-</span><span id="line-385">
-</span><span id="line-386">
+</span><span id="line-416">
+</span><span id="line-417">
+</span><span id="line-418"><span class="n">atexit</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="n">_cosmology</span><span class="o">.</span><span class="n">cache_clear</span><span class="p">)</span>
+</span><span id="line-419">
+</span><span id="line-420">
 <div class="viewcode-block" id="_ell">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._ell">[docs]</a>
-</span><span id="line-387"><span class="nd">@functools</span><span class="o">.</span><span class="n">cache</span>
-</span><span id="line-388"><span class="k">def</span><span class="w"> </span><span class="nf">_ell</span><span class="p">():</span>
-</span><span id="line-389"><span class="w">    </span><span class="sd">"""Multipoles for the xi_pm Hankel transform: every ell &lt; 50, then 200 log-spaced to 6e4."""</span>
-</span><span id="line-390">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-391">
-</span><span id="line-392">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">50</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">geomspace</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="mf">6e4</span><span class="p">,</span> <span class="mi">200</span><span class="p">)]))</span></div>
+</span><span id="line-421"><span class="nd">@functools</span><span class="o">.</span><span class="n">cache</span>
+</span><span id="line-422"><span class="k">def</span><span class="w"> </span><span class="nf">_ell</span><span class="p">():</span>
+</span><span id="line-423"><span class="w">    </span><span class="sd">"""Multipoles for the xi_pm Hankel transform: every ell &lt; 50, then 200 log-spaced to 6e4."""</span>
+</span><span id="line-424">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-425">
+</span><span id="line-426">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">50</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">geomspace</span><span class="p">(</span><span class="mi">50</span><span class="p">,</span> <span class="mf">6e4</span><span class="p">,</span> <span class="mi">200</span><span class="p">)]))</span></div>
 
-</span><span id="line-393">
-</span><span id="line-394">
+</span><span id="line-427">
+</span><span id="line-428">
 <div class="viewcode-block" id="_ia_bias">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._ia_bias">[docs]</a>
-</span><span id="line-395"><span class="k">def</span><span class="w"> </span><span class="nf">_ia_bias</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="n">z</span><span class="p">):</span>
-</span><span id="line-396">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-397">
-</span><span id="line-398">    <span class="n">a_ia</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"A_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
-</span><span id="line-399">    <span class="k">if</span> <span class="n">a_ia</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
-</span><span id="line-400">        <span class="k">return</span> <span class="kc">None</span>
-</span><span id="line-401">    <span class="n">eta_ia</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"eta_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
-</span><span id="line-402">    <span class="k">if</span> <span class="n">eta_ia</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
-</span><span id="line-403">        <span class="k">return</span> <span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">a_ia</span><span class="p">))</span>
-</span><span id="line-404">    <span class="n">z_pivot</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"z_pivot_IA"</span><span class="p">,</span> <span class="n">DEFAULT_Z_PIVOT_IA</span><span class="p">))</span>
-</span><span id="line-405">    <span class="k">return</span> <span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">a_ia</span> <span class="o">*</span> <span class="p">((</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">z</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">z_pivot</span><span class="p">))</span> <span class="o">**</span> <span class="n">eta_ia</span><span class="p">)</span></div>
+</span><span id="line-429"><span class="k">def</span><span class="w"> </span><span class="nf">_ia_bias</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="n">z</span><span class="p">):</span>
+</span><span id="line-430">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-431">
+</span><span id="line-432">    <span class="n">a_ia</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"A_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
+</span><span id="line-433">    <span class="k">if</span> <span class="n">a_ia</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+</span><span id="line-434">        <span class="k">return</span> <span class="kc">None</span>
+</span><span id="line-435">    <span class="n">eta_ia</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"eta_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span>
+</span><span id="line-436">    <span class="k">if</span> <span class="n">eta_ia</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+</span><span id="line-437">        <span class="k">return</span> <span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">a_ia</span><span class="p">))</span>
+</span><span id="line-438">    <span class="n">z_pivot</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"z_pivot_IA"</span><span class="p">,</span> <span class="n">DEFAULT_Z_PIVOT_IA</span><span class="p">))</span>
+</span><span id="line-439">    <span class="k">return</span> <span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">a_ia</span> <span class="o">*</span> <span class="p">((</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">z</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">z_pivot</span><span class="p">))</span> <span class="o">**</span> <span class="n">eta_ia</span><span class="p">)</span></div>
 
-</span><span id="line-406">
-</span><span id="line-407">
+</span><span id="line-440">
+</span><span id="line-441">
 <div class="viewcode-block" id="_lensing_tracer">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._lensing_tracer">[docs]</a>
-</span><span id="line-408"><span class="k">def</span><span class="w"> </span><span class="nf">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
-</span><span id="line-409">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-410">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-411">
-</span><span id="line-412">    <span class="n">z_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-413">    <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-414">    <span class="k">return</span> <span class="n">ccl</span><span class="o">.</span><span class="n">WeakLensingTracer</span><span class="p">(</span>
-</span><span id="line-415">        <span class="n">cosmo</span><span class="p">,</span> <span class="n">dndz</span><span class="o">=</span><span class="p">(</span><span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">),</span> <span class="n">ia_bias</span><span class="o">=</span><span class="n">_ia_bias</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">)</span>
-</span><span id="line-416">    <span class="p">)</span></div>
+</span><span id="line-442"><span class="k">def</span><span class="w"> </span><span class="nf">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
+</span><span id="line-443">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-444">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-445">
+</span><span id="line-446">    <span class="n">z_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-447">    <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-448">    <span class="k">return</span> <span class="n">ccl</span><span class="o">.</span><span class="n">WeakLensingTracer</span><span class="p">(</span>
+</span><span id="line-449">        <span class="n">cosmo</span><span class="p">,</span> <span class="n">dndz</span><span class="o">=</span><span class="p">(</span><span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">),</span> <span class="n">ia_bias</span><span class="o">=</span><span class="n">_ia_bias</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">)</span>
+</span><span id="line-450">    <span class="p">)</span></div>
 
-</span><span id="line-417">
-</span><span id="line-418">
+</span><span id="line-451">
+</span><span id="line-452">
 <div class="viewcode-block" id="xi_pm">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory.xi_pm">[docs]</a>
-</span><span id="line-419"><span class="k">def</span><span class="w"> </span><span class="nf">xi_pm</span><span class="p">(</span>
-</span><span id="line-420">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="line-421">    <span class="n">z</span><span class="p">,</span>
-</span><span id="line-422">    <span class="n">nz</span><span class="p">,</span>
-</span><span id="line-423">    <span class="n">theta_arcmin</span><span class="p">,</span>
-</span><span id="line-424">    <span class="n">nz_b</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-</span><span id="line-425"><span class="p">):</span>
-</span><span id="line-426"><span class="w">    </span><span class="sd">"""Weak-lensing real-space correlation functions ``(xi_plus, xi_minus)``.</span>
-</span><span id="line-427">
-</span><span id="line-428"><span class="sd">    Parameters</span>
-</span><span id="line-429"><span class="sd">    ----------</span>
-</span><span id="line-430"><span class="sd">    params : AnalysisCosmology, mapping, or None</span>
-</span><span id="line-431"><span class="sd">        Cosmology (and optional NLA IA) parameters; ``None`` loads</span>
-</span><span id="line-432"><span class="sd">        :func:`load_analysis_cosmology`.</span>
-</span><span id="line-433"><span class="sd">    z : array-like</span>
-</span><span id="line-434"><span class="sd">        1D redshift grid.</span>
-</span><span id="line-435"><span class="sd">    nz : array-like</span>
-</span><span id="line-436"><span class="sd">        1D source redshift distribution on ``z``.</span>
-</span><span id="line-437"><span class="sd">    theta_arcmin : array-like</span>
-</span><span id="line-438"><span class="sd">        Angular separations in arcminutes.</span>
-</span><span id="line-439"><span class="sd">    nz_b : array-like, optional</span>
-</span><span id="line-440"><span class="sd">        Second bin's redshift distribution for cross-correlations; defaults to</span>
-</span><span id="line-441"><span class="sd">        ``nz`` (auto-correlation).</span>
-</span><span id="line-442">
-</span><span id="line-443"><span class="sd">    Returns</span>
-</span><span id="line-444"><span class="sd">    -------</span>
-</span><span id="line-445"><span class="sd">    xi_plus, xi_minus : numpy.ndarray</span>
-</span><span id="line-446"><span class="sd">        Predictions evaluated at ``theta_arcmin``.</span>
-</span><span id="line-447"><span class="sd">    """</span>
-</span><span id="line-448">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-449">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-450">
-</span><span id="line-451">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-452">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-453">    <span class="n">ell</span> <span class="o">=</span> <span class="n">_ell</span><span class="p">()</span>
-</span><span id="line-454">    <span class="n">tracer_a</span> <span class="o">=</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">)</span>
-</span><span id="line-455">    <span class="n">tracer_b</span> <span class="o">=</span> <span class="n">tracer_a</span> <span class="k">if</span> <span class="n">nz_b</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz_b</span><span class="p">)</span>
-</span><span id="line-456">    <span class="n">cl</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">tracer_a</span><span class="p">,</span> <span class="n">tracer_b</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span>
-</span><span id="line-457">    <span class="n">theta_deg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">theta_arcmin</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">/</span> <span class="mf">60.0</span>
-</span><span id="line-458">    <span class="n">xi_plus</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta_deg</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"GG+"</span><span class="p">)</span>
-</span><span id="line-459">    <span class="n">xi_minus</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta_deg</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"GG-"</span><span class="p">)</span>
-</span><span id="line-460">    <span class="k">return</span> <span class="n">xi_plus</span><span class="p">,</span> <span class="n">xi_minus</span></div>
-
+</span><span id="line-453"><span class="k">def</span><span class="w"> </span><span class="nf">xi_pm</span><span class="p">(</span>
+</span><span id="line-454">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="line-455">    <span class="n">z</span><span class="p">,</span>
+</span><span id="line-456">    <span class="n">nz</span><span class="p">,</span>
+</span><span id="line-457">    <span class="n">theta_arcmin</span><span class="p">,</span>
+</span><span id="line-458">    <span class="n">nz_b</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="line-459"><span class="p">):</span>
+</span><span id="line-460"><span class="w">    </span><span class="sd">"""Weak-lensing real-space correlation functions ``(xi_plus, xi_minus)``.</span>
 </span><span id="line-461">
-</span><span id="line-462">
+</span><span id="line-462"><span class="sd">    Parameters</span>
+</span><span id="line-463"><span class="sd">    ----------</span>
+</span><span id="line-464"><span class="sd">    params : AnalysisCosmology, mapping, or None</span>
+</span><span id="line-465"><span class="sd">        Cosmology (and optional NLA IA) parameters; ``None`` loads</span>
+</span><span id="line-466"><span class="sd">        :func:`load_analysis_cosmology`.</span>
+</span><span id="line-467"><span class="sd">    z : array-like</span>
+</span><span id="line-468"><span class="sd">        1D redshift grid.</span>
+</span><span id="line-469"><span class="sd">    nz : array-like</span>
+</span><span id="line-470"><span class="sd">        1D source redshift distribution on ``z``.</span>
+</span><span id="line-471"><span class="sd">    theta_arcmin : array-like</span>
+</span><span id="line-472"><span class="sd">        Angular separations in arcminutes.</span>
+</span><span id="line-473"><span class="sd">    nz_b : array-like, optional</span>
+</span><span id="line-474"><span class="sd">        Second bin's redshift distribution for cross-correlations; defaults to</span>
+</span><span id="line-475"><span class="sd">        ``nz`` (auto-correlation).</span>
+</span><span id="line-476">
+</span><span id="line-477"><span class="sd">    Returns</span>
+</span><span id="line-478"><span class="sd">    -------</span>
+</span><span id="line-479"><span class="sd">    xi_plus, xi_minus : numpy.ndarray</span>
+</span><span id="line-480"><span class="sd">        Predictions evaluated at ``theta_arcmin``.</span>
+</span><span id="line-481"><span class="sd">    """</span>
+</span><span id="line-482">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-483">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-484">
+</span><span id="line-485">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-486">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-487">    <span class="n">ell</span> <span class="o">=</span> <span class="n">_ell</span><span class="p">()</span>
+</span><span id="line-488">    <span class="n">tracer_a</span> <span class="o">=</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">)</span>
+</span><span id="line-489">    <span class="n">tracer_b</span> <span class="o">=</span> <span class="n">tracer_a</span> <span class="k">if</span> <span class="n">nz_b</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz_b</span><span class="p">)</span>
+</span><span id="line-490">    <span class="n">cl</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">tracer_a</span><span class="p">,</span> <span class="n">tracer_b</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span>
+</span><span id="line-491">    <span class="n">theta_deg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">theta_arcmin</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">/</span> <span class="mf">60.0</span>
+</span><span id="line-492">    <span class="n">xi_plus</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta_deg</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"GG+"</span><span class="p">)</span>
+</span><span id="line-493">    <span class="n">xi_minus</span> <span class="o">=</span> <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta_deg</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"GG-"</span><span class="p">)</span>
+</span><span id="line-494">    <span class="k">return</span> <span class="n">xi_plus</span><span class="p">,</span> <span class="n">xi_minus</span></div>
+
+</span><span id="line-495">
+</span><span id="line-496">
 <div class="viewcode-block" id="c_ell">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory.c_ell">[docs]</a>
-</span><span id="line-463"><span class="k">def</span><span class="w"> </span><span class="nf">c_ell</span><span class="p">(</span>
-</span><span id="line-464">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="line-465">    <span class="n">z</span><span class="p">,</span>
-</span><span id="line-466">    <span class="n">nz</span><span class="p">,</span>
-</span><span id="line-467">    <span class="n">ell</span><span class="p">,</span>
-</span><span id="line-468">    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ccl"</span><span class="p">,</span>
-</span><span id="line-469"><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-</span><span id="line-470"><span class="w">    </span><span class="sd">"""Weak-lensing angular power spectra ``C_ell`` for one or more tomographic bins.</span>
-</span><span id="line-471">
-</span><span id="line-472"><span class="sd">    Parameters</span>
-</span><span id="line-473"><span class="sd">    ----------</span>
-</span><span id="line-474"><span class="sd">    params : AnalysisCosmology, mapping, or None</span>
-</span><span id="line-475"><span class="sd">        Plain cosmology parameters; ``None`` loads :func:`load_analysis_cosmology`.</span>
-</span><span id="line-476"><span class="sd">    z : array-like</span>
-</span><span id="line-477"><span class="sd">        1D redshift grid of shape ``(n_z,)``.</span>
-</span><span id="line-478"><span class="sd">    nz : array-like</span>
-</span><span id="line-479"><span class="sd">        Source redshift distributions of shape ``(n_z,)`` or ``(n_z, n_bins)``.</span>
-</span><span id="line-480"><span class="sd">    ell : array-like</span>
-</span><span id="line-481"><span class="sd">        Multipoles at which to evaluate ``C_ell``.</span>
-</span><span id="line-482"><span class="sd">    backend : {"ccl", "camb"}, default="ccl"</span>
-</span><span id="line-483"><span class="sd">        Theory engine. ``"ccl"`` uses :func:`cosmology` (Limber via pyccl with</span>
-</span><span id="line-484"><span class="sd">        CAMB HMCode2020 and optional NLA IA). ``"camb"`` constructs CAMB</span>
-</span><span id="line-485"><span class="sd">        directly from ``params`` (including ``m_nu`` and ``logT_AGN``) and</span>
-</span><span id="line-486"><span class="sd">        projects via ``SplinedSourceWindow`` without bridging through pyccl.</span>
-</span><span id="line-487">
-</span><span id="line-488"><span class="sd">    Returns</span>
-</span><span id="line-489"><span class="sd">    -------</span>
-</span><span id="line-490"><span class="sd">    dict[str, numpy.ndarray]</span>
-</span><span id="line-491"><span class="sd">        Spectra keyed as ``"W{i}xW{j}"`` for ``1 &lt;= i &lt;= j &lt;= n_bins``.</span>
-</span><span id="line-492"><span class="sd">    """</span>
-</span><span id="line-493">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-494">
-</span><span id="line-495">    <span class="n">z_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-496">    <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-497">    <span class="n">ell_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ell</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-</span><span id="line-498">    <span class="k">if</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-</span><span id="line-499">        <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
-</span><span id="line-500">    <span class="k">if</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">z_arr</span><span class="p">):</span>
-</span><span id="line-501">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-502">            <span class="sa">f</span><span class="s2">"nz first axis (</span><span class="si">{</span><span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">) must match z (</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">z_arr</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span>
-</span><span id="line-503">        <span class="p">)</span>
-</span><span id="line-504">
-</span><span id="line-505">    <span class="n">n_bins</span> <span class="o">=</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
-</span><span id="line-506">    <span class="n">pairs</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">combinations_with_replacement</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_bins</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">2</span><span class="p">))</span>
-</span><span id="line-507">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-508">
-</span><span id="line-509">    <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"ccl"</span><span class="p">:</span>
-</span><span id="line-510">        <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-511">
-</span><span id="line-512">        <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-513">        <span class="n">tracers</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="line-514">            <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">])</span>
-</span><span id="line-515">            <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_bins</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
-</span><span id="line-516">        <span class="p">}</span>
-</span><span id="line-517">        <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-518">            <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span>
-</span><span id="line-519">                <span class="n">cosmo</span><span class="p">,</span> <span class="n">tracers</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">tracers</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">ell_arr</span>
-</span><span id="line-520">            <span class="p">)</span>
-</span><span id="line-521">            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pairs</span>
-</span><span id="line-522">        <span class="p">}</span>
-</span><span id="line-523">
-</span><span id="line-524">    <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"camb"</span><span class="p">:</span>
-</span><span id="line-525">        <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"A_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">:</span>
-</span><span id="line-526">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-527">                <span class="s2">"CAMB lensing source windows do not support intrinsic alignments "</span>
-</span><span id="line-528">                <span class="s2">"(A_IA != 0); use backend='ccl'"</span>
-</span><span id="line-529">            <span class="p">)</span>
-</span><span id="line-530">        <span class="k">return</span> <span class="n">_c_ell_camb</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">,</span> <span class="n">ell_arr</span><span class="p">,</span> <span class="n">pairs</span><span class="p">)</span>
-</span><span id="line-531">
-</span><span id="line-532">    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown backend: </span><span class="si">{</span><span class="n">backend</span><span class="si">!r}</span><span class="s2">. Must be 'ccl' or 'camb'"</span><span class="p">)</span></div>
+</span><span id="line-497"><span class="k">def</span><span class="w"> </span><span class="nf">c_ell</span><span class="p">(</span>
+</span><span id="line-498">    <span class="n">params</span><span class="p">:</span> <span class="n">AnalysisCosmology</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="line-499">    <span class="n">z</span><span class="p">,</span>
+</span><span id="line-500">    <span class="n">nz</span><span class="p">,</span>
+</span><span id="line-501">    <span class="n">ell</span><span class="p">,</span>
+</span><span id="line-502">    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ccl"</span><span class="p">,</span>
+</span><span id="line-503"><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+</span><span id="line-504"><span class="w">    </span><span class="sd">"""Weak-lensing angular power spectra ``C_ell`` for one or more tomographic bins.</span>
+</span><span id="line-505">
+</span><span id="line-506"><span class="sd">    Parameters</span>
+</span><span id="line-507"><span class="sd">    ----------</span>
+</span><span id="line-508"><span class="sd">    params : AnalysisCosmology, mapping, or None</span>
+</span><span id="line-509"><span class="sd">        Plain cosmology parameters; ``None`` loads :func:`load_analysis_cosmology`.</span>
+</span><span id="line-510"><span class="sd">    z : array-like</span>
+</span><span id="line-511"><span class="sd">        1D redshift grid of shape ``(n_z,)``.</span>
+</span><span id="line-512"><span class="sd">    nz : array-like</span>
+</span><span id="line-513"><span class="sd">        Source redshift distributions of shape ``(n_z,)`` or ``(n_z, n_bins)``.</span>
+</span><span id="line-514"><span class="sd">    ell : array-like</span>
+</span><span id="line-515"><span class="sd">        Multipoles at which to evaluate ``C_ell``.</span>
+</span><span id="line-516"><span class="sd">    backend : {"ccl", "camb"}, default="ccl"</span>
+</span><span id="line-517"><span class="sd">        Theory engine. ``"ccl"`` uses :func:`cosmology` (Limber via pyccl with</span>
+</span><span id="line-518"><span class="sd">        CAMB HMCode2020 and optional NLA IA). ``"camb"`` constructs CAMB</span>
+</span><span id="line-519"><span class="sd">        directly from ``params`` (including ``m_nu`` and ``logT_AGN``) and</span>
+</span><span id="line-520"><span class="sd">        projects via ``SplinedSourceWindow`` without bridging through pyccl.</span>
+</span><span id="line-521">
+</span><span id="line-522"><span class="sd">    Returns</span>
+</span><span id="line-523"><span class="sd">    -------</span>
+</span><span id="line-524"><span class="sd">    dict[str, numpy.ndarray]</span>
+</span><span id="line-525"><span class="sd">        Spectra keyed as ``"W{i}xW{j}"`` for ``1 &lt;= i &lt;= j &lt;= n_bins``.</span>
+</span><span id="line-526"><span class="sd">    """</span>
+</span><span id="line-527">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-528">
+</span><span id="line-529">    <span class="n">z_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-530">    <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-531">    <span class="n">ell_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ell</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="line-532">    <span class="k">if</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+</span><span id="line-533">        <span class="n">nz_arr</span> <span class="o">=</span> <span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
+</span><span id="line-534">    <span class="k">if</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">z_arr</span><span class="p">):</span>
+</span><span id="line-535">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-536">            <span class="sa">f</span><span class="s2">"nz first axis (</span><span class="si">{</span><span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">) must match z (</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">z_arr</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span>
+</span><span id="line-537">        <span class="p">)</span>
+</span><span id="line-538">
+</span><span id="line-539">    <span class="n">n_bins</span> <span class="o">=</span> <span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+</span><span id="line-540">    <span class="n">pairs</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">itertools</span><span class="o">.</span><span class="n">combinations_with_replacement</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_bins</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">2</span><span class="p">))</span>
+</span><span id="line-541">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-542">
+</span><span id="line-543">    <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"ccl"</span><span class="p">:</span>
+</span><span id="line-544">        <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-545">
+</span><span id="line-546">        <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-547">        <span class="n">tracers</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="line-548">            <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">])</span>
+</span><span id="line-549">            <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_bins</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+</span><span id="line-550">        <span class="p">}</span>
+</span><span id="line-551">        <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-552">            <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span>
+</span><span id="line-553">                <span class="n">cosmo</span><span class="p">,</span> <span class="n">tracers</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">tracers</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">ell_arr</span>
+</span><span id="line-554">            <span class="p">)</span>
+</span><span id="line-555">            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pairs</span>
+</span><span id="line-556">        <span class="p">}</span>
+</span><span id="line-557">
+</span><span id="line-558">    <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"camb"</span><span class="p">:</span>
+</span><span id="line-559">        <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"A_IA"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">:</span>
+</span><span id="line-560">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-561">                <span class="s2">"CAMB lensing source windows do not support intrinsic alignments "</span>
+</span><span id="line-562">                <span class="s2">"(A_IA != 0); use backend='ccl'"</span>
+</span><span id="line-563">            <span class="p">)</span>
+</span><span id="line-564">        <span class="k">return</span> <span class="n">_c_ell_camb</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">,</span> <span class="n">ell_arr</span><span class="p">,</span> <span class="n">pairs</span><span class="p">)</span>
+</span><span id="line-565">
+</span><span id="line-566">    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown backend: </span><span class="si">{</span><span class="n">backend</span><span class="si">!r}</span><span class="s2">. Must be 'ccl' or 'camb'"</span><span class="p">)</span></div>
 
-</span><span id="line-533">
-</span><span id="line-534">
+</span><span id="line-567">
+</span><span id="line-568">
 <div class="viewcode-block" id="_c_ell_camb">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._c_ell_camb">[docs]</a>
-</span><span id="line-535"><span class="k">def</span><span class="w"> </span><span class="nf">_c_ell_camb</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">,</span> <span class="n">ell_arr</span><span class="p">,</span> <span class="n">pairs</span><span class="p">):</span>
-</span><span id="line-536">    <span class="kn">import</span><span class="w"> </span><span class="nn">camb</span>
-</span><span id="line-537">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-538">
-</span><span id="line-539">    <span class="n">omega_m</span><span class="p">,</span> <span class="n">omega_b</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">n_s</span><span class="p">,</span> <span class="n">sigma_8</span><span class="p">,</span> <span class="n">m_nu</span><span class="p">,</span> <span class="n">w0</span><span class="p">,</span> <span class="n">wa</span><span class="p">,</span> <span class="n">logt_agn</span> <span class="o">=</span> <span class="n">_cosmology_tuple</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-540">    <span class="n">h2</span> <span class="o">=</span> <span class="n">h</span><span class="o">**</span><span class="mi">2</span>
-</span><span id="line-541">    <span class="n">ombh2</span> <span class="o">=</span> <span class="n">omega_b</span> <span class="o">*</span> <span class="n">h2</span>
-</span><span id="line-542">    <span class="n">nu_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="line-543">        <span class="p">{</span><span class="s2">"mnu"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"num_massive_neutrinos"</span><span class="p">:</span> <span class="mi">0</span><span class="p">}</span>
-</span><span id="line-544">        <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span>
-</span><span id="line-545">        <span class="k">else</span> <span class="p">{</span><span class="s2">"mnu"</span><span class="p">:</span> <span class="n">m_nu</span><span class="p">,</span> <span class="s2">"neutrino_hierarchy"</span><span class="p">:</span> <span class="s2">"normal"</span><span class="p">}</span>
-</span><span id="line-546">    <span class="p">)</span>
-</span><span id="line-547">    <span class="n">de_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="line-548">        <span class="p">{</span><span class="s2">"w"</span><span class="p">:</span> <span class="n">w0</span><span class="p">,</span> <span class="s2">"wa"</span><span class="p">:</span> <span class="n">wa</span><span class="p">,</span> <span class="s2">"dark_energy_model"</span><span class="p">:</span> <span class="s2">"ppf"</span><span class="p">}</span>
-</span><span id="line-549">        <span class="k">if</span> <span class="p">(</span><span class="n">w0</span> <span class="o">!=</span> <span class="o">-</span><span class="mf">1.0</span> <span class="ow">or</span> <span class="n">wa</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">)</span>
-</span><span id="line-550">        <span class="k">else</span> <span class="p">{</span><span class="s2">"w"</span><span class="p">:</span> <span class="n">w0</span><span class="p">,</span> <span class="s2">"wa"</span><span class="p">:</span> <span class="n">wa</span><span class="p">}</span>
-</span><span id="line-551">    <span class="p">)</span>
-</span><span id="line-552">
-</span><span id="line-553">    <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
-</span><span id="line-554">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="mf">0.0</span>
-</span><span id="line-555">    <span class="k">else</span><span class="p">:</span>
-</span><span id="line-556">        <span class="n">p0</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">CAMBparams</span><span class="p">()</span>
-</span><span id="line-557">        <span class="n">p0</span><span class="o">.</span><span class="n">set_cosmology</span><span class="p">(</span>
-</span><span id="line-558">            <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
-</span><span id="line-559">            <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
-</span><span id="line-560">            <span class="n">omch2</span><span class="o">=</span><span class="p">(</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span><span class="p">)</span> <span class="o">*</span> <span class="n">h2</span><span class="p">,</span>
-</span><span id="line-561">            <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
-</span><span id="line-562">        <span class="p">)</span>
-</span><span id="line-563">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="n">p0</span><span class="o">.</span><span class="n">omeganu</span>
-</span><span id="line-564">    <span class="n">omch2</span> <span class="o">=</span> <span class="p">(</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span> <span class="o">-</span> <span class="n">omega_nu</span><span class="p">)</span> <span class="o">*</span> <span class="n">h2</span>
-</span><span id="line-565">
-</span><span id="line-566">    <span class="c1"># Scale A_s from linear sigma_8 at z=0 with the target cosmology (including m_nu).</span>
-</span><span id="line-567">    <span class="n">as_seed</span> <span class="o">=</span> <span class="mf">2.0e-9</span>
-</span><span id="line-568">    <span class="n">lin</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span>
-</span><span id="line-569">        <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
-</span><span id="line-570">        <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
-</span><span id="line-571">        <span class="n">omch2</span><span class="o">=</span><span class="n">omch2</span><span class="p">,</span>
-</span><span id="line-572">        <span class="n">ns</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
-</span><span id="line-573">        <span class="n">As</span><span class="o">=</span><span class="n">as_seed</span><span class="p">,</span>
-</span><span id="line-574">        <span class="n">WantTransfer</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-575">        <span class="n">NonLinear</span><span class="o">=</span><span class="n">camb</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">NonLinear_none</span><span class="p">,</span>
-</span><span id="line-576">        <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
-</span><span id="line-577">        <span class="o">**</span><span class="n">de_kwargs</span><span class="p">,</span>
-</span><span id="line-578">    <span class="p">)</span>
-</span><span id="line-579">    <span class="n">lin</span><span class="o">.</span><span class="n">set_matter_power</span><span class="p">(</span><span class="n">redshifts</span><span class="o">=</span><span class="p">[</span><span class="mf">0.0</span><span class="p">],</span> <span class="n">kmax</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
-</span><span id="line-580">    <span class="n">sigma8_seed</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">get_results</span><span class="p">(</span><span class="n">lin</span><span class="p">)</span><span class="o">.</span><span class="n">get_sigma8_0</span><span class="p">()</span>
-</span><span id="line-581">    <span class="n">as_target</span> <span class="o">=</span> <span class="n">as_seed</span> <span class="o">*</span> <span class="p">(</span><span class="n">sigma_8</span> <span class="o">/</span> <span class="n">sigma8_seed</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span>
-</span><span id="line-582">
-</span><span id="line-583">    <span class="n">lmax</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">ell_arr</span><span class="p">))</span>
-</span><span id="line-584">    <span class="n">pars</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span>
-</span><span id="line-585">        <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
-</span><span id="line-586">        <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
-</span><span id="line-587">        <span class="n">omch2</span><span class="o">=</span><span class="n">omch2</span><span class="p">,</span>
-</span><span id="line-588">        <span class="n">ns</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
-</span><span id="line-589">        <span class="n">As</span><span class="o">=</span><span class="n">as_target</span><span class="p">,</span>
-</span><span id="line-590">        <span class="n">WantTransfer</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-591">        <span class="n">NonLinear</span><span class="o">=</span><span class="n">camb</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">NonLinear_both</span><span class="p">,</span>
-</span><span id="line-592">        <span class="n">halofit_version</span><span class="o">=</span><span class="s2">"mead2020_feedback"</span><span class="p">,</span>
-</span><span id="line-593">        <span class="n">HMCode_logT_AGN</span><span class="o">=</span><span class="n">logt_agn</span><span class="p">,</span>
-</span><span id="line-594">        <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
-</span><span id="line-595">        <span class="o">**</span><span class="n">de_kwargs</span><span class="p">,</span>
-</span><span id="line-596">    <span class="p">)</span>
-</span><span id="line-597">    <span class="n">pars</span><span class="o">.</span><span class="n">set_for_lmax</span><span class="p">(</span><span class="n">lmax</span><span class="p">)</span>
-</span><span id="line-598">    <span class="n">pars</span><span class="o">.</span><span class="n">SourceWindows</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="line-599">        <span class="n">camb</span><span class="o">.</span><span class="n">sources</span><span class="o">.</span><span class="n">SplinedSourceWindow</span><span class="p">(</span><span class="n">z</span><span class="o">=</span><span class="n">z_arr</span><span class="p">,</span> <span class="n">W</span><span class="o">=</span><span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">i</span><span class="p">],</span> <span class="n">source_type</span><span class="o">=</span><span class="s2">"lensing"</span><span class="p">)</span>
-</span><span id="line-600">        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
-</span><span id="line-601">    <span class="p">]</span>
-</span><span id="line-602">    <span class="n">theory_cls</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">get_results</span><span class="p">(</span><span class="n">pars</span><span class="p">)</span><span class="o">.</span><span class="n">get_source_cls_dict</span><span class="p">(</span><span class="n">lmax</span><span class="o">=</span><span class="n">lmax</span><span class="p">,</span> <span class="n">raw_cl</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="line-603">    <span class="n">ell_camb</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">theory_cls</span><span class="p">[</span><span class="s2">"W1xW1"</span><span class="p">]))</span>
-</span><span id="line-604">    <span class="k">return</span> <span class="p">{</span>
-</span><span id="line-605">        <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">ell_arr</span><span class="p">,</span> <span class="n">ell_camb</span><span class="p">,</span> <span class="n">theory_cls</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">])</span>
-</span><span id="line-606">        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pairs</span>
-</span><span id="line-607">    <span class="p">}</span></div>
+</span><span id="line-569"><span class="k">def</span><span class="w"> </span><span class="nf">_c_ell_camb</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">z_arr</span><span class="p">,</span> <span class="n">nz_arr</span><span class="p">,</span> <span class="n">ell_arr</span><span class="p">,</span> <span class="n">pairs</span><span class="p">):</span>
+</span><span id="line-570">    <span class="kn">import</span><span class="w"> </span><span class="nn">camb</span>
+</span><span id="line-571">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-572">
+</span><span id="line-573">    <span class="n">omega_m</span><span class="p">,</span> <span class="n">omega_b</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">n_s</span><span class="p">,</span> <span class="n">sigma_8</span><span class="p">,</span> <span class="n">m_nu</span><span class="p">,</span> <span class="n">w0</span><span class="p">,</span> <span class="n">wa</span><span class="p">,</span> <span class="n">logt_agn</span> <span class="o">=</span> <span class="n">_cosmology_tuple</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-574">    <span class="n">h2</span> <span class="o">=</span> <span class="n">h</span><span class="o">**</span><span class="mi">2</span>
+</span><span id="line-575">    <span class="n">ombh2</span> <span class="o">=</span> <span class="n">omega_b</span> <span class="o">*</span> <span class="n">h2</span>
+</span><span id="line-576">    <span class="n">nu_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="line-577">        <span class="p">{</span><span class="s2">"mnu"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"num_massive_neutrinos"</span><span class="p">:</span> <span class="mi">0</span><span class="p">}</span>
+</span><span id="line-578">        <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span>
+</span><span id="line-579">        <span class="k">else</span> <span class="p">{</span><span class="s2">"mnu"</span><span class="p">:</span> <span class="n">m_nu</span><span class="p">,</span> <span class="s2">"neutrino_hierarchy"</span><span class="p">:</span> <span class="s2">"normal"</span><span class="p">}</span>
+</span><span id="line-580">    <span class="p">)</span>
+</span><span id="line-581">    <span class="n">de_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="line-582">        <span class="p">{</span><span class="s2">"w"</span><span class="p">:</span> <span class="n">w0</span><span class="p">,</span> <span class="s2">"wa"</span><span class="p">:</span> <span class="n">wa</span><span class="p">,</span> <span class="s2">"dark_energy_model"</span><span class="p">:</span> <span class="s2">"ppf"</span><span class="p">}</span>
+</span><span id="line-583">        <span class="k">if</span> <span class="p">(</span><span class="n">w0</span> <span class="o">!=</span> <span class="o">-</span><span class="mf">1.0</span> <span class="ow">or</span> <span class="n">wa</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">)</span>
+</span><span id="line-584">        <span class="k">else</span> <span class="p">{</span><span class="s2">"w"</span><span class="p">:</span> <span class="n">w0</span><span class="p">,</span> <span class="s2">"wa"</span><span class="p">:</span> <span class="n">wa</span><span class="p">}</span>
+</span><span id="line-585">    <span class="p">)</span>
+</span><span id="line-586">
+</span><span id="line-587">    <span class="k">if</span> <span class="n">m_nu</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+</span><span id="line-588">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="mf">0.0</span>
+</span><span id="line-589">    <span class="k">else</span><span class="p">:</span>
+</span><span id="line-590">        <span class="n">p0</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">CAMBparams</span><span class="p">()</span>
+</span><span id="line-591">        <span class="n">p0</span><span class="o">.</span><span class="n">set_cosmology</span><span class="p">(</span>
+</span><span id="line-592">            <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
+</span><span id="line-593">            <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
+</span><span id="line-594">            <span class="n">omch2</span><span class="o">=</span><span class="p">(</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span><span class="p">)</span> <span class="o">*</span> <span class="n">h2</span><span class="p">,</span>
+</span><span id="line-595">            <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
+</span><span id="line-596">        <span class="p">)</span>
+</span><span id="line-597">        <span class="n">omega_nu</span> <span class="o">=</span> <span class="n">p0</span><span class="o">.</span><span class="n">omeganu</span>
+</span><span id="line-598">    <span class="n">omch2</span> <span class="o">=</span> <span class="p">(</span><span class="n">omega_m</span> <span class="o">-</span> <span class="n">omega_b</span> <span class="o">-</span> <span class="n">omega_nu</span><span class="p">)</span> <span class="o">*</span> <span class="n">h2</span>
+</span><span id="line-599">
+</span><span id="line-600">    <span class="c1"># Scale A_s from linear sigma_8 at z=0 with the target cosmology (including m_nu).</span>
+</span><span id="line-601">    <span class="n">as_seed</span> <span class="o">=</span> <span class="mf">2.0e-9</span>
+</span><span id="line-602">    <span class="n">lin</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span>
+</span><span id="line-603">        <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
+</span><span id="line-604">        <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
+</span><span id="line-605">        <span class="n">omch2</span><span class="o">=</span><span class="n">omch2</span><span class="p">,</span>
+</span><span id="line-606">        <span class="n">ns</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
+</span><span id="line-607">        <span class="n">As</span><span class="o">=</span><span class="n">as_seed</span><span class="p">,</span>
+</span><span id="line-608">        <span class="n">WantTransfer</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-609">        <span class="n">NonLinear</span><span class="o">=</span><span class="n">camb</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">NonLinear_none</span><span class="p">,</span>
+</span><span id="line-610">        <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
+</span><span id="line-611">        <span class="o">**</span><span class="n">de_kwargs</span><span class="p">,</span>
+</span><span id="line-612">    <span class="p">)</span>
+</span><span id="line-613">    <span class="n">lin</span><span class="o">.</span><span class="n">set_matter_power</span><span class="p">(</span><span class="n">redshifts</span><span class="o">=</span><span class="p">[</span><span class="mf">0.0</span><span class="p">],</span> <span class="n">kmax</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
+</span><span id="line-614">    <span class="n">sigma8_seed</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">get_results</span><span class="p">(</span><span class="n">lin</span><span class="p">)</span><span class="o">.</span><span class="n">get_sigma8_0</span><span class="p">()</span>
+</span><span id="line-615">    <span class="n">as_target</span> <span class="o">=</span> <span class="n">as_seed</span> <span class="o">*</span> <span class="p">(</span><span class="n">sigma_8</span> <span class="o">/</span> <span class="n">sigma8_seed</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span>
+</span><span id="line-616">
+</span><span id="line-617">    <span class="n">lmax</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">ell_arr</span><span class="p">))</span>
+</span><span id="line-618">    <span class="n">pars</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">set_params</span><span class="p">(</span>
+</span><span id="line-619">        <span class="n">H0</span><span class="o">=</span><span class="mf">100.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">,</span>
+</span><span id="line-620">        <span class="n">ombh2</span><span class="o">=</span><span class="n">ombh2</span><span class="p">,</span>
+</span><span id="line-621">        <span class="n">omch2</span><span class="o">=</span><span class="n">omch2</span><span class="p">,</span>
+</span><span id="line-622">        <span class="n">ns</span><span class="o">=</span><span class="n">n_s</span><span class="p">,</span>
+</span><span id="line-623">        <span class="n">As</span><span class="o">=</span><span class="n">as_target</span><span class="p">,</span>
+</span><span id="line-624">        <span class="n">WantTransfer</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-625">        <span class="n">NonLinear</span><span class="o">=</span><span class="n">camb</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">NonLinear_both</span><span class="p">,</span>
+</span><span id="line-626">        <span class="n">halofit_version</span><span class="o">=</span><span class="s2">"mead2020_feedback"</span><span class="p">,</span>
+</span><span id="line-627">        <span class="n">HMCode_logT_AGN</span><span class="o">=</span><span class="n">logt_agn</span><span class="p">,</span>
+</span><span id="line-628">        <span class="o">**</span><span class="n">nu_kwargs</span><span class="p">,</span>
+</span><span id="line-629">        <span class="o">**</span><span class="n">de_kwargs</span><span class="p">,</span>
+</span><span id="line-630">    <span class="p">)</span>
+</span><span id="line-631">    <span class="n">pars</span><span class="o">.</span><span class="n">set_for_lmax</span><span class="p">(</span><span class="n">lmax</span><span class="p">)</span>
+</span><span id="line-632">    <span class="n">pars</span><span class="o">.</span><span class="n">SourceWindows</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="line-633">        <span class="n">camb</span><span class="o">.</span><span class="n">sources</span><span class="o">.</span><span class="n">SplinedSourceWindow</span><span class="p">(</span><span class="n">z</span><span class="o">=</span><span class="n">z_arr</span><span class="p">,</span> <span class="n">W</span><span class="o">=</span><span class="n">nz_arr</span><span class="p">[:,</span> <span class="n">i</span><span class="p">],</span> <span class="n">source_type</span><span class="o">=</span><span class="s2">"lensing"</span><span class="p">)</span>
+</span><span id="line-634">        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nz_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+</span><span id="line-635">    <span class="p">]</span>
+</span><span id="line-636">    <span class="n">theory_cls</span> <span class="o">=</span> <span class="n">camb</span><span class="o">.</span><span class="n">get_results</span><span class="p">(</span><span class="n">pars</span><span class="p">)</span><span class="o">.</span><span class="n">get_source_cls_dict</span><span class="p">(</span><span class="n">lmax</span><span class="o">=</span><span class="n">lmax</span><span class="p">,</span> <span class="n">raw_cl</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="line-637">    <span class="n">ell_camb</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">theory_cls</span><span class="p">[</span><span class="s2">"W1xW1"</span><span class="p">]))</span>
+</span><span id="line-638">    <span class="k">return</span> <span class="p">{</span>
+</span><span id="line-639">        <span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">ell_arr</span><span class="p">,</span> <span class="n">ell_camb</span><span class="p">,</span> <span class="n">theory_cls</span><span class="p">[</span><span class="sa">f</span><span class="s2">"W</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">xW</span><span class="si">{</span><span class="n">j</span><span class="si">}</span><span class="s2">"</span><span class="p">])</span>
+</span><span id="line-640">        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">pairs</span>
+</span><span id="line-641">    <span class="p">}</span></div>
 
-</span><span id="line-608">
-</span><span id="line-609">
+</span><span id="line-642">
+</span><span id="line-643">
 <div class="viewcode-block" id="shear">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory.shear">[docs]</a>
-</span><span id="line-610"><span class="k">def</span><span class="w"> </span><span class="nf">shear</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">):</span>
-</span><span id="line-611"><span class="w">    </span><span class="sd">"""Cosmic-shear xi_pm and C_ell^EE from pyccl; zeros for C_ell^BB and C_ell^EB.</span>
-</span><span id="line-612">
-</span><span id="line-613"><span class="sd">    xi_pm is evaluated at each row's stored theta (TreeCorr's ``meanr``) and</span>
-</span><span id="line-614"><span class="sd">    C_ell^EE through each row's bandpower window. Any other data type raises.</span>
-</span><span id="line-615"><span class="sd">    """</span>
-</span><span id="line-616">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-617">
-</span><span id="line-618">    <span class="kn">from</span><span class="w"> </span><span class="nn">.sacc_io</span><span class="w"> </span><span class="kn">import</span> <span class="n">CL_BB</span><span class="p">,</span> <span class="n">CL_EB</span><span class="p">,</span> <span class="n">CL_EE</span><span class="p">,</span> <span class="n">XI_MINUS</span><span class="p">,</span> <span class="n">XI_PLUS</span>
-</span><span id="line-619">
-</span><span id="line-620">    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">mean</span><span class="p">))</span>
-</span><span id="line-621">    <span class="n">groups</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
-</span><span id="line-622">    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">dp</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">):</span>
-</span><span id="line-623">        <span class="k">if</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">XI_PLUS</span><span class="p">,</span> <span class="n">XI_MINUS</span><span class="p">):</span>
-</span><span id="line-624">            <span class="n">key</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_xi</span><span class="p">,</span> <span class="n">dp</span><span class="o">.</span><span class="n">tracers</span><span class="p">)</span>
-</span><span id="line-625">        <span class="k">elif</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="o">==</span> <span class="n">CL_EE</span><span class="p">:</span>
-</span><span id="line-626">            <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_cl</span><span class="p">,</span> <span class="n">dp</span><span class="o">.</span><span class="n">tracers</span><span class="p">,</span> <span class="nb">id</span><span class="p">(</span><span class="n">dp</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"window"</span><span class="p">)))</span>
-</span><span id="line-627">        <span class="k">elif</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">CL_BB</span><span class="p">,</span> <span class="n">CL_EB</span><span class="p">):</span>
-</span><span id="line-628">            <span class="k">continue</span>
-</span><span id="line-629">        <span class="k">else</span><span class="p">:</span>
-</span><span id="line-630">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-631">                <span class="sa">f</span><span class="s2">"theory.shear has no prediction for </span><span class="si">{</span><span class="n">dp</span><span class="o">.</span><span class="n">data_type</span><span class="si">}</span><span class="s2">; pass your own theory"</span>
-</span><span id="line-632">            <span class="p">)</span>
-</span><span id="line-633">        <span class="n">groups</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
-</span><span id="line-634">    <span class="c1"># One call per tracer pair (and window), so xi_plus and xi_minus share their C_ell.</span>
-</span><span id="line-635">    <span class="k">for</span> <span class="p">(</span><span class="n">function</span><span class="p">,</span> <span class="o">*</span><span class="n">_</span><span class="p">),</span> <span class="n">rows</span> <span class="ow">in</span> <span class="n">groups</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-</span><span id="line-636">        <span class="n">out</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span> <span class="o">=</span> <span class="n">function</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">rows</span><span class="p">))</span>
-</span><span id="line-637">    <span class="k">return</span> <span class="n">out</span></div>
+</span><span id="line-644"><span class="k">def</span><span class="w"> </span><span class="nf">shear</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">):</span>
+</span><span id="line-645"><span class="w">    </span><span class="sd">"""Cosmic-shear xi_pm and C_ell^EE from pyccl; zeros for C_ell^BB and C_ell^EB.</span>
+</span><span id="line-646">
+</span><span id="line-647"><span class="sd">    xi_pm is evaluated at each row's stored theta (TreeCorr's ``meanr``) and</span>
+</span><span id="line-648"><span class="sd">    C_ell^EE through each row's bandpower window. Any other data type raises.</span>
+</span><span id="line-649"><span class="sd">    """</span>
+</span><span id="line-650">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-651">
+</span><span id="line-652">    <span class="kn">from</span><span class="w"> </span><span class="nn">.sacc_io</span><span class="w"> </span><span class="kn">import</span> <span class="n">CL_BB</span><span class="p">,</span> <span class="n">CL_EB</span><span class="p">,</span> <span class="n">CL_EE</span><span class="p">,</span> <span class="n">XI_MINUS</span><span class="p">,</span> <span class="n">XI_PLUS</span>
+</span><span id="line-653">
+</span><span id="line-654">    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">mean</span><span class="p">))</span>
+</span><span id="line-655">    <span class="n">groups</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="line-656">    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">dp</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">):</span>
+</span><span id="line-657">        <span class="k">if</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">XI_PLUS</span><span class="p">,</span> <span class="n">XI_MINUS</span><span class="p">):</span>
+</span><span id="line-658">            <span class="n">key</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_xi</span><span class="p">,</span> <span class="n">dp</span><span class="o">.</span><span class="n">tracers</span><span class="p">)</span>
+</span><span id="line-659">        <span class="k">elif</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="o">==</span> <span class="n">CL_EE</span><span class="p">:</span>
+</span><span id="line-660">            <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_cl</span><span class="p">,</span> <span class="n">dp</span><span class="o">.</span><span class="n">tracers</span><span class="p">,</span> <span class="nb">id</span><span class="p">(</span><span class="n">dp</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"window"</span><span class="p">)))</span>
+</span><span id="line-661">        <span class="k">elif</span> <span class="n">dp</span><span class="o">.</span><span class="n">data_type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">CL_BB</span><span class="p">,</span> <span class="n">CL_EB</span><span class="p">):</span>
+</span><span id="line-662">            <span class="k">continue</span>
+</span><span id="line-663">        <span class="k">else</span><span class="p">:</span>
+</span><span id="line-664">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-665">                <span class="sa">f</span><span class="s2">"theory.shear has no prediction for </span><span class="si">{</span><span class="n">dp</span><span class="o">.</span><span class="n">data_type</span><span class="si">}</span><span class="s2">; pass your own theory"</span>
+</span><span id="line-666">            <span class="p">)</span>
+</span><span id="line-667">        <span class="n">groups</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+</span><span id="line-668">    <span class="c1"># One call per tracer pair (and window), so xi_plus and xi_minus share their C_ell.</span>
+</span><span id="line-669">    <span class="k">for</span> <span class="p">(</span><span class="n">function</span><span class="p">,</span> <span class="o">*</span><span class="n">_</span><span class="p">),</span> <span class="n">rows</span> <span class="ow">in</span> <span class="n">groups</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="line-670">        <span class="n">out</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span> <span class="o">=</span> <span class="n">function</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">rows</span><span class="p">))</span>
+</span><span id="line-671">    <span class="k">return</span> <span class="n">out</span></div>
 
-</span><span id="line-638">
-</span><span id="line-639">
+</span><span id="line-672">
+</span><span id="line-673">
 <div class="viewcode-block" id="_sacc_lensing">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._sacc_lensing">[docs]</a>
-</span><span id="line-640"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_lensing</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
-</span><span id="line-641">    <span class="n">tracer</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
-</span><span id="line-642">    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">tracer</span><span class="p">,</span> <span class="s2">"nz"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="line-643">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"tracer </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> has no n(z)"</span><span class="p">)</span>
-</span><span id="line-644">    <span class="k">return</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">tracer</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="n">tracer</span><span class="o">.</span><span class="n">nz</span><span class="p">)</span></div>
+</span><span id="line-674"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_lensing</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
+</span><span id="line-675">    <span class="n">tracer</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+</span><span id="line-676">    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">tracer</span><span class="p">,</span> <span class="s2">"nz"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="line-677">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"tracer </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> has no n(z)"</span><span class="p">)</span>
+</span><span id="line-678">    <span class="k">return</span> <span class="n">_lensing_tracer</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">params</span><span class="p">,</span> <span class="n">tracer</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="n">tracer</span><span class="o">.</span><span class="n">nz</span><span class="p">)</span></div>
 
-</span><span id="line-645">
-</span><span id="line-646">
+</span><span id="line-679">
+</span><span id="line-680">
 <div class="viewcode-block" id="_sacc_shear_cl">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._sacc_shear_cl">[docs]</a>
-</span><span id="line-647"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">ell</span><span class="p">):</span>
-</span><span id="line-648">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-649">
-</span><span id="line-650">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-651">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
-</span><span id="line-652">    <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_lensing</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span><span class="o">.</span><span class="n">tracers</span><span class="p">)</span>
-</span><span id="line-653">    <span class="k">return</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span></div>
+</span><span id="line-681"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">ell</span><span class="p">):</span>
+</span><span id="line-682">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-683">
+</span><span id="line-684">    <span class="n">p</span> <span class="o">=</span> <span class="n">normalize_params</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-685">    <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
+</span><span id="line-686">    <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="p">(</span><span class="n">_sacc_lensing</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span><span class="o">.</span><span class="n">tracers</span><span class="p">)</span>
+</span><span id="line-687">    <span class="k">return</span> <span class="n">ccl</span><span class="o">.</span><span class="n">angular_cl</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span></div>
 
-</span><span id="line-654">
-</span><span id="line-655">
+</span><span id="line-688">
+</span><span id="line-689">
 <div class="viewcode-block" id="_sacc_xi">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._sacc_xi">[docs]</a>
-</span><span id="line-656"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_xi</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">):</span>
-</span><span id="line-657">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-658">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
-</span><span id="line-659">
-</span><span id="line-660">    <span class="kn">from</span><span class="w"> </span><span class="nn">.sacc_io</span><span class="w"> </span><span class="kn">import</span> <span class="n">XI_PLUS</span>
-</span><span id="line-661">
-</span><span id="line-662">    <span class="n">ell</span> <span class="o">=</span> <span class="n">_ell</span><span class="p">()</span>
-</span><span id="line-663">    <span class="n">cosmo</span><span class="p">,</span> <span class="n">cl</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">),</span> <span class="n">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span>
-</span><span id="line-664">    <span class="n">theta</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"theta"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span> <span class="o">/</span> <span class="mf">60.0</span>
-</span><span id="line-665">    <span class="n">xip</span><span class="p">,</span> <span class="n">xim</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="line-666">        <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">t</span><span class="p">)</span>
-</span><span id="line-667">        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"GG+"</span><span class="p">,</span> <span class="s2">"GG-"</span><span class="p">)</span>
-</span><span id="line-668">    <span class="p">)</span>
-</span><span id="line-669">    <span class="n">plus</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">data_type</span> <span class="o">==</span> <span class="n">XI_PLUS</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span>
-</span><span id="line-670">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">plus</span><span class="p">,</span> <span class="n">xip</span><span class="p">,</span> <span class="n">xim</span><span class="p">)</span></div>
+</span><span id="line-690"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_xi</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">):</span>
+</span><span id="line-691">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-692">    <span class="kn">import</span><span class="w"> </span><span class="nn">pyccl</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ccl</span>
+</span><span id="line-693">
+</span><span id="line-694">    <span class="kn">from</span><span class="w"> </span><span class="nn">.sacc_io</span><span class="w"> </span><span class="kn">import</span> <span class="n">XI_PLUS</span>
+</span><span id="line-695">
+</span><span id="line-696">    <span class="n">ell</span> <span class="o">=</span> <span class="n">_ell</span><span class="p">()</span>
+</span><span id="line-697">    <span class="n">cosmo</span><span class="p">,</span> <span class="n">cl</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">params</span><span class="p">),</span> <span class="n">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">ell</span><span class="p">)</span>
+</span><span id="line-698">    <span class="n">theta</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">tags</span><span class="p">[</span><span class="s2">"theta"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span> <span class="o">/</span> <span class="mf">60.0</span>
+</span><span id="line-699">    <span class="n">xip</span><span class="p">,</span> <span class="n">xim</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="line-700">        <span class="n">ccl</span><span class="o">.</span><span class="n">correlation</span><span class="p">(</span><span class="n">cosmo</span><span class="p">,</span> <span class="n">ell</span><span class="o">=</span><span class="n">ell</span><span class="p">,</span> <span class="n">C_ell</span><span class="o">=</span><span class="n">cl</span><span class="p">,</span> <span class="n">theta</span><span class="o">=</span><span class="n">theta</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">t</span><span class="p">)</span>
+</span><span id="line-701">        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"GG+"</span><span class="p">,</span> <span class="s2">"GG-"</span><span class="p">)</span>
+</span><span id="line-702">    <span class="p">)</span>
+</span><span id="line-703">    <span class="n">plus</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">s</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">data_type</span> <span class="o">==</span> <span class="n">XI_PLUS</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">])</span>
+</span><span id="line-704">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">plus</span><span class="p">,</span> <span class="n">xip</span><span class="p">,</span> <span class="n">xim</span><span class="p">)</span></div>
 
-</span><span id="line-671">
-</span><span id="line-672">
+</span><span id="line-705">
+</span><span id="line-706">
 <div class="viewcode-block" id="_sacc_cl">
 <a class="viewcode-back" href="../../sp_validation.theory.html#sp_validation.theory._sacc_cl">[docs]</a>
-</span><span id="line-673"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">):</span>
-</span><span id="line-674">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="line-675">
-</span><span id="line-676">    <span class="n">window</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">get_bandpower_windows</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
-</span><span id="line-677">    <span class="n">cl</span> <span class="o">=</span> <span class="n">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">window</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="nb">float</span><span class="p">))</span>
-</span><span id="line-678">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">window</span><span class="o">.</span><span class="n">weight</span><span class="p">)</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">cl</span></div>
+</span><span id="line-707"><span class="k">def</span><span class="w"> </span><span class="nf">_sacc_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">):</span>
+</span><span id="line-708">    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="line-709">
+</span><span id="line-710">    <span class="n">window</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">get_bandpower_windows</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+</span><span id="line-711">    <span class="n">cl</span> <span class="o">=</span> <span class="n">_sacc_shear_cl</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">window</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="nb">float</span><span class="p">))</span>
+</span><span id="line-712">    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">window</span><span class="o">.</span><span class="n">weight</span><span class="p">)</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">cl</span></div>
 
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
