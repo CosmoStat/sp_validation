@@ -93,21 +93,10 @@ def generate_pseudo_cl(
         print("Cosmology: Planck 2018 defaults")
     print(f"{'=' * 60}\n")
 
-    # Remap config cosmology param aliases to get_cosmo() expected names
-    # while preserving mnu, matter_power_spectrum, extra_params, etc. and
-    # dropping keys get_cosmo() does not accept (e.g. A_s, Omega_v from PLANCK18).
     if cosmo_params:
-        import inspect
+        from sp_validation import theory
 
-        from cs_util.cosmo import get_cosmo
-
-        aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
-        accepted = set(inspect.signature(get_cosmo).parameters)
-        cosmo_params = {
-            aliases.get(k, k): v
-            for k, v in cosmo_params.items()
-            if aliases.get(k, k) in accepted
-        }
+        cosmo_params = theory.normalize_params(cosmo_params)
 
     # Build CV kwargs from config defaults (if given) with explicit rule overrides.
     cv_kwargs = dict(cv_params or {})

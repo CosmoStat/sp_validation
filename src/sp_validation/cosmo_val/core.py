@@ -8,12 +8,11 @@ from pathlib import Path
 import colorama
 import numpy as np
 import yaml
-from cs_util.cosmo import get_cosmo
 from shear_psf_leakage import leakage, run_object, run_scale
 
 from sp_validation.data_roots import load_yaml, localise
 
-from .. import blinding, io
+from .. import blinding, io, theory
 from ..b_modes import (
     _get_pte_from_scale_cut,
     covariance_label,
@@ -371,19 +370,11 @@ class CosmologyValidation(
             "fiducial_input_inka must be 'coupled' or 'decoupled'"
         )
 
-        # Cosmology for theory predictions: caller-supplied params, else the
-        # get_cosmo() Planck 2018 defaults. Route CAMB nonlinear extras through
-        # the CAMB backend (get_cosmo's default "halofit" ignores extra_params).
-        if cosmo_params is not None:
-            resolved_cosmo = dict(cosmo_params)
-            if (
-                "camb" in (resolved_cosmo.get("extra_params") or {})
-                and "matter_power_spectrum" not in resolved_cosmo
-            ):
-                resolved_cosmo["matter_power_spectrum"] = "camb"
-            self.cosmo = get_cosmo(**resolved_cosmo)
-        else:
-            self.cosmo = get_cosmo()
+        # Cosmology for theory predictions: normalize caller-supplied params
+        # (defaulting to analysis_cosmology.json / Planck 2018 with logT_AGN=7.8)
+        # and build the cached pyccl.Cosmology through sp_validation.theory.
+        self.cosmo_params = theory.normalize_params(cosmo_params)
+        self.cosmo = theory.cosmology(self.cosmo_params)
 
         self.treecorr_config = {
             "ra_units": "degrees",

@@ -37,11 +37,11 @@ import numpy as np
 import pymaster as nmt
 import yaml
 from astropy.io import fits
-from cs_util.cosmo import get_cosmo
 from mpi4py import MPI
 from tqdm import tqdm
 
 import sp_validation.pseudo_cl as spv_pseudo_cl
+from sp_validation import theory
 
 pol_to_pol_index_dict = {"EE": 0, "EB": 1, "BE": 2, "BB": 3}
 
@@ -248,7 +248,8 @@ def build_pre_computed_maps(ra, dec, w, tomo_bin_ids, nside):
 
 
 def build_fiducial_cl(cosmo_params, redshift_path, lmax, tomography, tomo_bin_ids):
-    cosmo = get_cosmo(**cosmo_params)
+    params = theory.normalize_params(cosmo_params)
+    cosmo = theory.cosmology(params)
 
     # --- Load the redshift distribution ---
     redshift_distr = np.loadtxt(redshift_path)
@@ -267,7 +268,7 @@ def build_fiducial_cl(cosmo_params, redshift_path, lmax, tomography, tomo_bin_id
             "Mismatch between the number of tomographic bins and the redshift distributions provided."
         )
 
-    fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, cosmo)
+    fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, params)
 
     # healpy.synalm expects spectra arrays with an explicit ell=0 slot.
     # The theory helper returns ell=1..lmax, so prepend a zero monopole here
