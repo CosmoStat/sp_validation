@@ -19,6 +19,29 @@ from ..sample import pipeline
 
 Z_MATCH_MODES = ("brightest", "nearest", "flux_weighted")
 
+# Empirical UNIONS v2.0.0 bright-star mask radii R50(r) measured directly on
+# mask_ugriz_nside131072_n{4,1,2}.hsp. Each entry is (r_mag_max, radius_arcsec)
+# in ascending r_mag_max order; stars brighter than r_mag_max receive the first
+# matching radius, and stars fainter than the last threshold are unmasked.
+STAR_MASK_PRESETS = {
+    "none": (),
+    "mask4": (
+        (12.0, 60.0),
+        (14.0, 45.7),
+        (15.0, 28.1),
+        (16.0, 17.3),
+        (17.0, 11.9),
+        (17.8, 7.3),
+    ),
+    "mask124": (
+        (14.0, 60.0),
+        (15.0, 33.0),
+        (16.0, 18.9),
+        (17.0, 13.3),
+        (17.8, 7.6),
+    ),
+}
+
 
 def _unit_xyz(ra_deg, dec_deg):
     ra = np.radians(np.asarray(ra_deg, dtype=float))
@@ -206,6 +229,74 @@ def assign_bins_true_z(z_true, bin_edges):
     return np.where(valid, np.clip(idx, 1, n_bin), 0).astype(np.int32)
 
 
+def load_stars(path, *, mag_col="MAG_R"):
+    """Load simulated input stars ``(ra, dec, mag)`` from a FITS stars table."""
+    with fits.open(path) as hdus:
+        table = next((h.data for h in hdus if h.data is not None), None)
+        if table is None:
+            raise ValueError(f"{path} contains no table HDU")
+        names = set(table.columns.names)
+        for req in ("RA", "DEC", mag_col):
+            if req not in names:
+                raise ValueError(f"{path} is missing required column {req!r}")
+        return (
+            np.asarray(table["RA"], dtype=float),
+            np.asarray(table["DEC"], dtype=float),
+            np.asarray(table[mag_col], dtype=float),
+        )
+
+
+def _resolve_star_mask_bins(star_mask):
+    """Normalize ``star_mask`` (preset name or sequence of ``(mag_max, r_arcsec)``)."""
+    if star_mask is None or star_mask == "none":
+        return ()
+    if isinstance(star_mask, str):
+        if star_mask not in STAR_MASK_PRESETS:
+            raise ValueError(
+                f"star_mask must be one of {tuple(STAR_MASK_PRESETS)}, got {star_mask!r}"
+            )
+        return STAR_MASK_PRESETS[star_mask]
+    bins = tuple((float(m), float(r)) for m, r in star_mask)
+    if any(r < 0 for _, r in bins):
+        raise ValueError(f"star_mask radii must be non-negative, got {star_mask!r}")
+    return tuple(sorted(bins, key=lambda pair: pair[0]))
+
+
+def _build_star_mask_trees(stars_ra, stars_dec, stars_mag, bins):
+    """Build per-magnitude-bin KD-trees for fast bright-star veto queries."""
+    if not bins or len(stars_ra) == 0:
+        return []
+    xyz = _unit_xyz(stars_ra, stars_dec)
+    trees = []
+    lo = -np.inf
+    for hi, radius_arcsec in bins:
+        if radius_arcsec > 0:
+            sel = (stars_mag >= lo) & (stars_mag < hi)
+            if np.any(sel):
+                chord = 2.0 * np.sin(0.5 * np.radians(radius_arcsec / 3600.0))
+                trees.append((cKDTree(xyz[sel]), chord))
+        lo = hi
+    return trees
+
+
+def apply_star_mask(
+    det_ra, det_dec, stars_ra, stars_dec, stars_mag, *, star_mask="mask4", trees=None
+):
+    """Return a boolean keep mask excluding detections inside ``star_mask`` radii."""
+    n = len(det_ra)
+    if trees is None:
+        bins = _resolve_star_mask_bins(star_mask)
+        trees = _build_star_mask_trees(stars_ra, stars_dec, stars_mag, bins)
+    if not trees or n == 0:
+        return np.ones(n, dtype=bool)
+    det_xyz = _unit_xyz(det_ra, det_dec)
+    keep = np.ones(n, dtype=bool)
+    for tree, chord in trees:
+        dist, _ = tree.query(det_xyz, k=1)
+        keep &= dist > chord
+    return keep
+
+
 def accumulate_simulation(
     path,
     selection,
@@ -215,16 +306,45 @@ def accumulate_simulation(
     z_match="brightest",
     max_radius_arcsec=1.0,
     skills_glob=None,
+    stars_path=None,
+    star_mask="mask4",
 ):
     """Accumulate global and optional per-true-z-bin :class:`response.Sums`.
 
     Delegates catalogue reading, preselection, and per-tile accumulation to
     :func:`sp_validation.sample.pipeline.accumulate_catalogue`, so both
     ShapePipe HDF5 (``final_cat_*.hdf5``) and HATS catalogues are supported in
-    one pass.
+    one pass. When ``stars_path`` is set and ``star_mask`` is not ``"none"``,
+    vetoes detections within the magnitude-dependent star-mask radii before
+    accumulating both global and per-bin sums.
     """
+    star_bins = _resolve_star_mask_bins(star_mask)
+    extra_keep = None
+    if stars_path is not None and star_bins:
+        s_ra, s_dec, s_mag = load_stars(stars_path)
+        star_trees = _build_star_mask_trees(s_ra, s_dec, s_mag, star_bins)
+        if star_trees:
+
+            def extra_keep(derived, keep):
+                keep_idx = np.flatnonzero(keep)
+                out = np.zeros(len(keep), dtype=bool)
+                if len(keep_idx):
+                    out[keep_idx] = apply_star_mask(
+                        derived["RA"][keep_idx],
+                        derived["Dec"][keep_idx],
+                        s_ra,
+                        s_dec,
+                        s_mag,
+                        trees=star_trees,
+                    )
+                return out
+
     if z_bin_edges is None:
-        return pipeline.accumulate_catalogue(path, selection), {}, {}
+        return (
+            pipeline.accumulate_catalogue(path, selection, extra_keep=extra_keep),
+            {},
+            {},
+        )
 
     if truth_path is None:
         raise ValueError("truth_path is required when z_bin_edges is set")
@@ -271,7 +391,7 @@ def accumulate_simulation(
         return {b: bin_ids == b for b in range(1, n_bins + 1)}
 
     global_sums, bin_sums = pipeline.accumulate_catalogue(
-        path, selection, subsamples=_chunk_bins
+        path, selection, subsamples=_chunk_bins, extra_keep=extra_keep
     )
     n_pre = counts["n_preselected"]
     n_mat = counts["n_matched"]

@@ -59,7 +59,12 @@ if IMSIM["generate"] is not None:
         _gen_defaults.pop("grid_spacing_arcsec", None)
     if IMSIM["psf_model"] == "fake":
         _gen_defaults.pop("star_population", None)
+    _user_stars = IMSIM["generate"].get("star_population")
     IMSIM["generate"] = common._astra_options.deep_merge(_gen_defaults, IMSIM["generate"])
+    if isinstance(_user_stars, dict) and "catalogue" in _user_stars and "catalogues" not in _user_stars:
+        IMSIM["generate"]["star_population"].pop("catalogues", None)
+        if "tile_density_per_deg2" not in _user_stars:
+            IMSIM["generate"]["star_population"].pop("tile_density_per_deg2", None)
     if IMSIM["generate"].get("star_population") is None:
         IMSIM["generate"].pop("star_population", None)
 
@@ -109,6 +114,9 @@ Z_BIN_EDGES = [float(e) for e in IMSIM["z_bin_edges"]] if IMSIM["z_bin_edges"] i
 Z_BIN_IDS = list(range(1, len(Z_BIN_EDGES))) if Z_BIN_EDGES is not None else []
 Z_MATCH, Z_MATCH_RADIUS = IMSIM["z_match"], float(IMSIM["z_match_radius_arcsec"])
 TRUTH_CATALOGUE = IMSIM["truth_catalogue"]
+STARS_CATALOGUE = IMSIM["stars_catalogue"]
+STAR_MASK = IMSIM["star_mask"] or "none"
+_HAS_GEN_STARS = GENERATE is not None and "star_population" in GENERATE
 
 
 def _plan_vos(sections):
@@ -199,6 +207,14 @@ def _catalogue_path(sim):
 
 def _truth_path(sim):
     return TRUTH_CATALOGUE.format(sim=sim) if TRUTH_CATALOGUE else f"{SIMS_DIR}/{sim}/catalogues/input/truth.fits"
+
+
+def _stars_path(sim):
+    if STARS_CATALOGUE:
+        return STARS_CATALOGUE.format(sim=sim)
+    if _HAS_GEN_STARS:
+        return f"{SIMS_DIR}/{sim}/catalogues/input/stars.fits"
+    return None
 
 
 def _local_or_hats(path):
@@ -314,6 +330,7 @@ if GENERATE is not None:
             basic_info=expand(f"{SIMS_DIR}/{{sim}}/basic_info.txt", sim=SIMS),
             tiles=expand(f"{SIMS_DIR}/{{sim}}/tiles.txt", sim=SIMS),
             truth=expand(f"{SIMS_DIR}/{{sim}}/catalogues/input/truth.fits", sim=SIMS),
+            stars=expand(f"{SIMS_DIR}/{{sim}}/catalogues/input/stars.fits", sim=SIMS) if _HAS_GEN_STARS else [],
             psf_dict=PSF_DICT,
         threads: GENERATE_THREADS
         container:
@@ -395,19 +412,22 @@ if CATALOGUES is None:
 
 
 def _calibrate_z_args(sim):
-    if not Z_BIN_IDS:
-        return ""
-    zbins = [f"{OUTPUT_DIR}/{sim}/response_sums_{SHAPE}_zbin{b}.npz" for b in Z_BIN_IDS]
-    parts = [
-        "--truth", shlex.quote(_truth_path(sim)),
-        "--z-bin-edges", *(str(e) for e in Z_BIN_EDGES),
-        "--z-match", shlex.quote(Z_MATCH),
-        "--max-radius-arcsec", str(Z_MATCH_RADIUS),
-        "--zbin-out", *(shlex.quote(p) for p in zbins),
-        "--match-summary-out", shlex.quote(f"{OUTPUT_DIR}/{sim}/truth_match_{SHAPE}.yaml"),
-    ]
-    if SKILLS_CATALOGUE:
-        parts += ["--skills-glob", shlex.quote(SKILLS_CATALOGUE)]
+    parts = []
+    stars = _stars_path(sim)
+    if stars and STAR_MASK != "none":
+        parts += ["--stars", shlex.quote(stars), "--star-mask", shlex.quote(STAR_MASK)]
+    if Z_BIN_IDS:
+        zbins = [f"{OUTPUT_DIR}/{sim}/response_sums_{SHAPE}_zbin{b}.npz" for b in Z_BIN_IDS]
+        parts += [
+            "--truth", shlex.quote(_truth_path(sim)),
+            "--z-bin-edges", *(str(e) for e in Z_BIN_EDGES),
+            "--z-match", shlex.quote(Z_MATCH),
+            "--max-radius-arcsec", str(Z_MATCH_RADIUS),
+            "--zbin-out", *(shlex.quote(p) for p in zbins),
+            "--match-summary-out", shlex.quote(f"{OUTPUT_DIR}/{sim}/truth_match_{SHAPE}.yaml"),
+        ]
+        if SKILLS_CATALOGUE:
+            parts += ["--skills-glob", shlex.quote(SKILLS_CATALOGUE)]
     return " ".join(parts)
 
 
@@ -440,6 +460,7 @@ rule im_calibrate:
         cat=lambda wc: _local_or_hats(_catalogue_path(wc.sim)),
         mask=os.path.join(SPV_REPO, MASK_CONFIG),
         truth=lambda wc: [_truth_path(wc.sim)] if Z_BIN_IDS else [],
+        stars=lambda wc: [_stars_path(wc.sim)] if (_stars_path(wc.sim) and STAR_MASK != "none") else [],
         skills=_STAGE_INPUTS["skills"],
     output:
         sums=f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz",

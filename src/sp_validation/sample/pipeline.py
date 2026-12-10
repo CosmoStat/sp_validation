@@ -169,10 +169,14 @@ def select(data, selection, tiles):
     return dict(flow=np.array(flow), sums=sums, rows=_selected_rows(columns, ns, keep))
 
 
-def accumulate_catalogue(path, selection, *, subsamples=None):
+def accumulate_catalogue(path, selection, *, subsamples=None, extra_keep=None):
     """Accumulate per-tile :class:`~sp_validation.response.Sums` directly from
     a raw ShapePipe catalogue (such as an image-simulation ``final_cat_*.hdf5``
     or a HATS collection) under ``selection``.
+
+    When ``extra_keep`` is provided, it is called on each chunk as
+    ``extra_keep(derived, keep)`` and must return a boolean mask intersected
+    with ``keep`` before accumulating both global and subsample sums.
 
     When ``subsamples`` is provided, it is called on each chunk as
     ``subsamples(derived, keep)`` and must return a mapping ``{key: mask}`` of
@@ -212,6 +216,8 @@ def accumulate_catalogue(path, selection, *, subsamples=None):
             data = chunk.to_structured(columns)
             derived, kept = preselect(data, selection, tiles)
             keep = kept[-1]
+            if extra_keep is not None:
+                keep = keep & np.asarray(extra_keep(derived, keep), dtype=bool)
             groups = tile_key(data["TILE_ID"])
             parts.append(
                 response.accumulate(

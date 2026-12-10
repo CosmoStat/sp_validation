@@ -21,7 +21,9 @@ from sp_validation import response
 from sp_validation.hats import write_hats
 from sp_validation.image_sims import (
     accumulate_simulation,
+    apply_star_mask,
     assign_bins_true_z,
+    load_stars,
     load_truth,
     match_truth,
     stage,
@@ -596,3 +598,42 @@ def test_cli_calibrate_and_mbias_roundtrip(tmp_path):
     assert res["m2"] == pytest.approx(-0.02, abs=1e-6)
     assert len(res["z_bins"]["bins"]) == 2
     assert all(b["m1"] == pytest.approx(0.02, abs=1e-6) for b in res["z_bins"]["bins"])
+
+
+def test_apply_star_mask_and_accumulate_veto(tmp_path):
+    """Bright-star mask vetoes detections inside empirical MASK_4_Stars radii."""
+    stars_ra = np.array([150.0, 150.05])
+    stars_dec = np.array([20.0, 20.0])
+    stars_mag = np.array([17.5, 19.5])  # first masked (<17.8, 7.3"), second unmasked
+    stars_path = tmp_path / "stars.fits"
+    fits.BinTableHDU.from_columns(
+        [
+            fits.Column(name="RA", format="D", array=stars_ra),
+            fits.Column(name="DEC", format="D", array=stars_dec),
+            fits.Column(name="MAG_R", format="D", array=stars_mag),
+        ]
+    ).writeto(stars_path)
+
+    s_ra, s_dec, s_mag = load_stars(stars_path)
+    # 3" from bright star (masked), 12" from bright star (kept), 1" from faint star (kept)
+    det_ra = np.array([150.0, 150.0, 150.05])
+    det_dec = np.array([20.0 + 3.0 / 3600.0, 20.0 + 12.0 / 3600.0, 20.0 + 1.0 / 3600.0])
+    keep = apply_star_mask(det_ra, det_dec, s_ra, s_dec, s_mag, star_mask="mask4")
+    assert list(keep) == [False, True, True]
+    assert list(
+        apply_star_mask(det_ra, det_dec, s_ra, s_dec, s_mag, star_mask="none")
+    ) == [True, True, True]
+
+    tile_ids = np.array(["200.250", "200.250", "200.250"])
+    h5_path = tmp_path / "final_cat.hdf5"
+    _write_hdf5_cat(
+        h5_path, _synthetic_branch_table(det_ra, det_dec, tile_ids, (0.0, 0.0))
+    )
+    g_masked, _, _ = accumulate_simulation(
+        h5_path, _selection(), stars_path=stars_path, star_mask="mask4"
+    )
+    g_unmasked, _, _ = accumulate_simulation(
+        h5_path, _selection(), stars_path=stars_path, star_mask="none"
+    )
+    assert int(g_masked.total().arrays["count"][0].sum()) == 2
+    assert int(g_unmasked.total().arrays["count"][0].sum()) == 3

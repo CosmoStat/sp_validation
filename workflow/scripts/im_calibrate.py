@@ -51,6 +51,16 @@ def parse_args(argv=None):
         default=None,
         help="YAML truth-match summary output",
     )
+    parser.add_argument(
+        "--stars",
+        default=None,
+        help="simulated stars.fits path for bright-star masking",
+    )
+    parser.add_argument(
+        "--star-mask",
+        default="mask4",
+        help="bright-star mask preset ('mask4', 'mask124', or 'none')",
+    )
     return parser.parse_args(argv)
 
 
@@ -67,6 +77,8 @@ def main(argv=None):
         z_match=args.z_match,
         max_radius_arcsec=args.max_radius_arcsec,
         skills_glob=args.skills_glob,
+        stars_path=args.stars,
+        star_mask=args.star_mask,
     )
     global_sums.save(args.sums_out)
     if args.z_bin_edges is not None:

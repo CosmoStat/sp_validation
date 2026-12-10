@@ -40,8 +40,16 @@ psf_model:
       vary: true
     psf_stamp: 51
     star_population:
-      catalogue: ${unions_imsim}/skills/stars/trilegal_9band_230.0_0.0_10deg2_default.feather
+      catalogues:
+        - ${unions_imsim}/skills/stars/trilegal_9band_45.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_10.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_180.0_0.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_-25.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_135.0_0.0_10deg2_default.feather
       mag_range: [17.5, 26.0]
+      # Per-tile stellar density (stars/deg^2, 17.5 <= r < 26) matched to the
+      # UNIONS v2.0.0 footprint distribution (mean ~10.7k/deg^2, median ~9.7k).
+      tile_density_per_deg2: [5800, 6400, 7000, 7900, 9050, 10400, 12100, 14100, 15900, 18200]
   psfex_stamps_centre:
     psf_model: fake
     psf:
@@ -60,4 +68,4 @@ simulation_weight_table:
 generator:
   unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: abd0f624f2d688d16799434b707ba6eabf827471
+    generator_commit: d9a4a7629643c781283513dc0557b4bfa542a6e8

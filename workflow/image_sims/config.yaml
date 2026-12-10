@@ -71,6 +71,11 @@ image_sims:
   z_match_radius_arcsec: 1.0
   truth_catalogue: null # optional path (with `{sim}`); defaults to
                         # {sims_dir}/{sim}/catalogues/input/truth.fits
+  stars_catalogue: null # optional stars.fits path (with `{sim}`); defaults to
+                        # {sims_dir}/{sim}/catalogues/input/stars.fits when
+                        # `generate:` includes `star_population`
+  star_mask: mask4      # bright-star mask preset ('mask4' matches UNIONS v2.0.0
+                        # MASK_4_Stars, 'mask124' adds star halos, 'none' disables)
   skills_catalogue: null # optional glob to skills_v07Ds_input_part*.feather
                          # when an existing truth.fits has SKILLS_INDEX instead
                          # of Z_TRUE (defaults to generate.skills if set)
