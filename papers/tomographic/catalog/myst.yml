@@ -17,3 +17,5 @@ site:
   # The book theme: the article theme 2.1.1 fails its static export (prerender of objects.inv).
   template: https://github.com/jupyter-book/myst-theme/releases/download/myst-to-react%402.1.1/book-theme.zip
   title: UNIONS tomographic shear catalogue
+  options:
+    logo_text: UNIONS weak lensing

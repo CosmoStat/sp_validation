@@ -16,9 +16,6 @@ astra_universe: universes.v2_0_0
 
 # The calibrated shear sample
 
-:::{astra} catalog.catalogue
-:::
-
 :::{astra} catalog.catalogue.findings.sample_size
 :::
 
@@ -34,9 +31,6 @@ astra_universe: universes.v2_0_0
 
 # Shear calibration with image simulations
 
-:::{astra} catalog.shear_calibration
-:::
-
 :::{astra} catalog.shear_calibration.findings.residual_image_sim_m
 :::
 
@@ -44,9 +38,6 @@ astra_universe: universes.v2_0_0
 :::
 
 # Tomographic bins and redshift distributions
-
-:::{astra} catalog.redshifts
-:::
 
 :::{astra} catalog.redshifts.findings.bin_means
 :::
@@ -59,9 +50,6 @@ astra_universe: universes.v2_0_0
 
 # Footprint and survey statistics
 
-:::{astra} catalog.footprint
-:::
-
 :::{astra} catalog.findings.survey_area
 :::
 
@@ -73,9 +61,6 @@ astra_universe: universes.v2_0_0
 :::
 
 # PSF systematics
-
-:::{astra} catalog.psf_systematics
-:::
 
 :::{astra} catalog.data_vectors.outputs.rho_figure
 :label: fig-rho
@@ -104,9 +89,6 @@ astra_universe: universes.v2_0_0
 :::
 
 # Cosmic-shear data vectors
-
-:::{astra} catalog.data_vectors
-:::
 
 :::{astra} catalog.data_vectors.outputs.xi_figure
 :label: fig-xi
