@@ -23,18 +23,29 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 from scipy.integrate import simpson
+from scipy.linalg import block_diag, cho_factor, cho_solve
 
 from .. import sacc_io
+from .priors import GaussianTransform
 
-#: SACC rho/tau data types used by the two-parameter (alpha, beta) PSF-leakage model.
-PSF_RHO_TYPES = tuple(
+#: SACC rho/tau data types for the two-parameter (alpha, beta) and
+#: three-parameter (alpha, beta, eta) PSF-leakage models.
+PSF_RHO_TYPES_2P = tuple(
     fmt.format(k=k) for k in (0, 1, 2) for fmt in (sacc_io.RHO_PLUS, sacc_io.RHO_MINUS)
+)
+PSF_RHO_TYPES = tuple(
+    fmt.format(k=k) for k in range(6) for fmt in (sacc_io.RHO_PLUS, sacc_io.RHO_MINUS)
+)
+PSF_TAU_TYPES_2P = (
+    sacc_io.TAU_PLUS.format(k=0),
+    sacc_io.TAU_PLUS.format(k=2),
 )
 PSF_TAU_TYPES = (
     sacc_io.TAU_PLUS.format(k=0),
     sacc_io.TAU_PLUS.format(k=2),
+    sacc_io.TAU_PLUS.format(k=5),
 )
-PSF_SHARED_PARAMETERS = ("psf_alpha", "psf_beta")
+PSF_SHARED_PARAMETERS = ("psf_alpha", "psf_beta", "psf_eta")
 
 
 # --------------------------------------------------------------------------- #
@@ -79,15 +90,56 @@ def _read_rho_series(s, k: int, sign: str, grid):
     return theta[order], s.mean[idx[order]]
 
 
+def _gls_gaussian(design: np.ndarray, y: np.ndarray, cov: np.ndarray):
+    """Exact GLS posterior ``(mean, cov)`` for linear model ``y = design @ theta + eps``."""
+    scale = np.sqrt(np.diag(cov))
+    if not np.all(scale > 0):
+        raise ValueError("tau covariance diagonal must be strictly positive")
+    corr = cov / np.outer(scale, scale)
+    corr = 0.5 * (corr + corr.T)
+    fac = cho_factor(corr)
+    cinv_r = cho_solve(fac, design / scale[:, None]) / scale[:, None]
+    cinv_y = cho_solve(fac, y / scale) / scale
+    precision = design.T @ cinv_r
+    precision = 0.5 * (precision + precision.T)
+    pfac = cho_factor(precision)
+    param_cov = cho_solve(pfac, np.eye(design.shape[1]))
+    param_cov = 0.5 * (param_cov + param_cov.T)
+    param_mean = cho_solve(pfac, design.T @ cinv_y)
+    return param_mean, param_cov
+
+
+def _psf_param_names(use_eta: bool, bin_id: int | None = None) -> tuple[str, ...]:
+    keys = ("alpha", "beta", "eta") if use_eta else ("alpha", "beta")
+    if bin_id is None:
+        return tuple(f"psf_{k}" for k in keys)
+    return tuple(f"psf_{k}_{bin_id}" for k in keys)
+
+
 @dataclass
 class PsfLeakage:
-    """Two-parameter ``(alpha, beta)`` PSF-leakage model for ``xi_pm`` and ``tau``.
+    """Two- or three-parameter ``(alpha, beta[, eta])`` PSF-leakage model for
+    ``xi_pm`` and ``tau``.
 
-    Adds ``xi_sys = alpha_i alpha_j rho_0 + beta_i beta_j rho_1 +
-    (alpha_i beta_j + alpha_j beta_i) rho_2`` to cosmological ``xi_pm`` after
-    multiplicative shear bias, and appends optional ``tau_0+``, ``tau_2+``
-    predictions ``tau_0+ = alpha_i rho_0+ + beta_i rho_2+``,
-    ``tau_2+ = alpha_i rho_2+ + beta_i rho_1+``.
+    Adds the tomographic PSF-leakage signal after multiplicative shear bias::
+
+        xi_sys(a, b) = alpha_a alpha_b rho_0 + beta_a beta_b rho_1
+                     + (alpha_a beta_b + beta_a alpha_b) rho_2
+                     + eta_a eta_b rho_3
+                     + (beta_a eta_b + eta_a beta_b) rho_4
+                     + (alpha_a eta_b + eta_a alpha_b) rho_5
+
+    (omitting the ``eta`` terms when ``use_eta=False``), and optionally appends
+    ``tau_0+``, ``tau_2+`` (and ``tau_5+`` when ``use_eta=True``) predictions:
+
+        tau_0+ = alpha_i rho_0+ + beta_i rho_2+ + eta_i rho_5+
+        tau_2+ = alpha_i rho_2+ + beta_i rho_1+ + eta_i rho_4+
+        tau_5+ = alpha_i rho_5+ + beta_i rho_4+ + eta_i rho_3+
+
+    Parameters may be sampled per tomographic bin (``psf_alpha_<i>``,
+    ``psf_beta_<i>``, ``psf_eta_<i>``), shared across bins (``psf_alpha``,
+    ``psf_beta``, ``psf_eta``), or generated from unit-Gaussian latent variables
+    via :class:`~.priors.GaussianTransform` (see :meth:`fit_tau_prior`).
     """
 
     xi_indices: np.ndarray
@@ -100,70 +152,203 @@ class PsfLeakage:
     tau_rho_alpha: np.ndarray
     tau_rho_beta: np.ndarray
     tau_labels: list
+    xi_rho3: np.ndarray | None = None
+    xi_rho4: np.ndarray | None = None
+    xi_rho5: np.ndarray | None = None
+    tau_rho_eta: np.ndarray | None = None
+    use_eta: bool = True
 
     @property
     def extra_labels(self) -> list:
         return list(self.tau_labels)
 
     def parameter_names(self, wl_bins: list[int], gc_bins: list[int]) -> set[str]:
-        return set(PSF_SHARED_PARAMETERS) | {
-            f"psf_{k}_{i}" for k in ("alpha", "beta") for i in wl_bins
-        }
+        names = set(_psf_param_names(self.use_eta))
+        for i in wl_bins:
+            names.update(_psf_param_names(self.use_eta, i))
+        return names
+
+    @classmethod
+    def _tau_specs(cls, use_eta: bool):
+        specs = [
+            (sacc_io.TAU_PLUS.format(k=0), (0, "plus"), (2, "plus"), (5, "plus")),
+            (sacc_io.TAU_PLUS.format(k=2), (2, "plus"), (1, "plus"), (4, "plus")),
+        ]
+        if use_eta:
+            specs.append(
+                (sacc_io.TAU_PLUS.format(k=5), (5, "plus"), (4, "plus"), (3, "plus"))
+            )
+        return specs
 
     @classmethod
     def from_sacc(
-        cls, s, xi_meta: list, wl_bins: list[int], grid: str | None
+        cls,
+        s,
+        xi_meta: list,
+        wl_bins: list[int],
+        grid: str | None,
+        *,
+        use_eta: bool = True,
+        include_tau: bool = True,
     ) -> tuple[PsfLeakage, np.ndarray]:
-        """Extract ``rho_{0,1,2}`` templates and ``tau_{0,2}+`` SACC indices."""
+        """Extract ``rho_{0..5}`` (or ``rho_{0..2}``) templates and optional
+        ``tau_{0,2[,5]}+`` SACC indices."""
+        rho_ks = range(6) if use_eta else (0, 1, 2)
         rho = {
             (k, sign): _read_rho_series(s, k, sign, grid)
-            for k in (0, 1, 2)
+            for k in rho_ks
             for sign in ("plus", "minus")
         }
-        xi_indices, bin_a, bin_b, r0, r1, r2 = [], [], [], [], [], []
+        xi_indices, bin_a, bin_b = [], [], []
+        r_cols = {k: [] for k in rho_ks}
         for pos, (sign, a, b, th) in enumerate(xi_meta):
             xi_indices.append(pos)
             bin_a.append(a)
             bin_b.append(b)
-            r0.append(np.interp(th, *rho[0, sign]))
-            r1.append(np.interp(th, *rho[1, sign]))
-            r2.append(np.interp(th, *rho[2, sign]))
+            for k in rho_ks:
+                r_cols[k].append(np.interp(th, *rho[k, sign]))
 
-        tau_idx, tau_bin, tau_a, tau_b, tau_labels = [], [], [], [], []
-        tau_specs = [
-            (sacc_io.TAU_PLUS.format(k=0), (0, "plus"), (2, "plus")),
-            (sacc_io.TAU_PLUS.format(k=2), (2, "plus"), (1, "plus")),
-        ]
-        available = set(s.get_data_types())
-        for dtype, ka, kb in tau_specs:
-            if dtype not in available:
-                continue
-            for b in wl_bins:
-                pair = (sacc_io.source_name(b), sacc_io.PSF_TRACER)
-                idx = _filter_grid(s, s.indices(dtype, pair), grid)
-                if len(idx) == 0:
+        tau_idx, tau_bin, tau_a, tau_b, tau_e, tau_labels = [], [], [], [], [], []
+        if include_tau:
+            available = set(s.get_data_types())
+            for dtype, ka, kb, ke in cls._tau_specs(use_eta):
+                if dtype not in available:
                     continue
-                th = np.array([s.data[i].tags["theta"] for i in idx], float)
-                tau_idx.append(idx)
-                tau_bin.extend([b] * len(idx))
-                tau_a.append(np.interp(th, *rho[ka]))
-                tau_b.append(np.interp(th, *rho[kb]))
-                tau_labels.extend((f"{dtype}:L{b}", k) for k in range(len(idx)))
+                for b in wl_bins:
+                    pair = (sacc_io.source_name(b), sacc_io.PSF_TRACER)
+                    idx = _filter_grid(s, s.indices(dtype, pair), grid)
+                    if len(idx) == 0:
+                        continue
+                    th = np.array([s.data[i].tags["theta"] for i in idx], float)
+                    tau_idx.append(idx)
+                    tau_bin.extend([b] * len(idx))
+                    tau_a.append(np.interp(th, *rho[ka]))
+                    tau_b.append(np.interp(th, *rho[kb]))
+                    if use_eta:
+                        tau_e.append(np.interp(th, *rho[ke]))
+                    tau_labels.extend((f"{dtype}:L{b}", k) for k in range(len(idx)))
 
         tau_indices = np.concatenate(tau_idx) if tau_idx else np.array([], dtype=int)
         model = cls(
             xi_indices=np.asarray(xi_indices, dtype=int),
             xi_bin_a=np.asarray(bin_a, dtype=int),
             xi_bin_b=np.asarray(bin_b, dtype=int),
-            xi_rho0=np.asarray(r0, float),
-            xi_rho1=np.asarray(r1, float),
-            xi_rho2=np.asarray(r2, float),
+            xi_rho0=np.asarray(r_cols[0], float),
+            xi_rho1=np.asarray(r_cols[1], float),
+            xi_rho2=np.asarray(r_cols[2], float),
             tau_bin=np.asarray(tau_bin, dtype=int),
             tau_rho_alpha=np.concatenate(tau_a) if tau_a else np.array([], float),
             tau_rho_beta=np.concatenate(tau_b) if tau_b else np.array([], float),
             tau_labels=tau_labels,
+            xi_rho3=np.asarray(r_cols[3], float) if use_eta else None,
+            xi_rho4=np.asarray(r_cols[4], float) if use_eta else None,
+            xi_rho5=np.asarray(r_cols[5], float) if use_eta else None,
+            tau_rho_eta=(
+                (np.concatenate(tau_e) if tau_e else np.array([], float))
+                if use_eta
+                else None
+            ),
+            use_eta=bool(use_eta),
         )
         return model, tau_indices
+
+    @classmethod
+    def fit_tau_prior(
+        cls,
+        s,
+        wl_bins: list[int] | None = None,
+        *,
+        grid: str | None = "reporting",
+        use_eta: bool = True,
+        per_bin: bool = True,
+        joint: bool | None = None,
+    ) -> tuple[GaussianTransform, ...]:
+        """Analytic GLS Gaussian posterior of ``(alpha, beta[, eta])`` from the
+        ``rho`` and ``tau`` blocks in SACC ``s``.
+
+        When ``s`` has block-diagonal ``(xi, tau)`` covariance, pairing the
+        returned :class:`~.priors.GaussianTransform` with
+        ``DataVector.from_sacc(..., psf=True, psf_include_tau=False)`` and unit
+        Gaussian priors ``u ~ N(0, I)`` yields the exact same posterior as the
+        joint ``xi + tau`` likelihood with flat priors on ``(alpha, beta[, eta])``.
+        """
+        if s.covariance is None:
+            raise ValueError("SACC has no covariance")
+        tau_specs = cls._tau_specs(use_eta)
+        available = set(s.get_data_types())
+        if wl_bins is None:
+            found = set()
+            for dtype, *_ in tau_specs:
+                if dtype not in available:
+                    continue
+                for tr_a, tr_b in s.get_tracer_combinations(dtype):
+                    if tr_b != sacc_io.PSF_TRACER or not tr_a.startswith("source_"):
+                        continue
+                    idx = _filter_grid(s, s.indices(dtype, (tr_a, tr_b)), grid)
+                    if len(idx):
+                        found.add(int(tr_a.rsplit("_", 1)[1]))
+            wl_bins = sorted(found)
+        else:
+            wl_bins = [int(b) for b in wl_bins]
+        if not wl_bins:
+            raise ValueError(
+                "SACC contains no PSF tau statistics for the requested bins"
+            )
+
+        psf_model, tau_idx = cls.from_sacc(
+            s, [], wl_bins, grid, use_eta=use_eta, include_tau=True
+        )
+        k_dim = 3 if use_eta else 2
+        cols = [psf_model.tau_rho_alpha, psf_model.tau_rho_beta]
+        if use_eta:
+            cols.append(psf_model.tau_rho_eta)
+        full_design = np.column_stack(cols) if len(tau_idx) else np.empty((0, k_dim))
+
+        bin_idx, bin_design = [], []
+        for b in wl_bins:
+            mask = psf_model.tau_bin == b
+            rows = tau_idx[mask]
+            if len(rows) == 0:
+                raise ValueError(f"SACC has no tau points for source_{b}")
+            if len(rows) < k_dim:
+                raise ValueError(
+                    f"source_{b} has only {len(rows)} tau points for {k_dim} PSF parameters"
+                )
+            bin_idx.append(rows)
+            bin_design.append(full_design[mask])
+
+        all_idx = np.concatenate(bin_idx)
+        y_all = s.mean[all_idx]
+        cov_all = s.covariance.dense[np.ix_(all_idx, all_idx)]
+
+        if not per_bin:
+            mean, cov = _gls_gaussian(np.vstack(bin_design), y_all, cov_all)
+            return (GaussianTransform(_psf_param_names(use_eta), mean, cov),)
+
+        slices = []
+        cursor = 0
+        for rows in bin_idx:
+            slices.append(slice(cursor, cursor + len(rows)))
+            cursor += len(rows)
+
+        has_cross = any(
+            np.any(cov_all[slices[i], slices[j]] != 0.0)
+            for i in range(len(wl_bins))
+            for j in range(i + 1, len(wl_bins))
+        )
+        use_joint = has_cross if joint is None else bool(joint)
+        if use_joint and len(wl_bins) > 1:
+            mean, cov = _gls_gaussian(block_diag(*bin_design), y_all, cov_all)
+            params = tuple(p for b in wl_bins for p in _psf_param_names(use_eta, b))
+            return (GaussianTransform(params, mean, cov),)
+
+        transforms = []
+        for b, sl, design in zip(wl_bins, slices, bin_design):
+            mean, cov = _gls_gaussian(design, y_all[sl], cov_all[sl, sl])
+            transforms.append(
+                GaussianTransform(_psf_param_names(use_eta, b), mean, cov)
+            )
+        return tuple(transforms)
 
     def apply(self, vec, get_param, wl_bins: list[int]):
         """Add ``xi_sys`` to the ``xi_pm`` slots and append ``tau`` predictions."""
@@ -184,12 +369,24 @@ class PsfLeakage:
             + ba * bb * jnp.asarray(self.xi_rho1, dtype=float)
             + (aa * bb + ab * ba) * jnp.asarray(self.xi_rho2, dtype=float)
         )
+        if self.use_eta:
+            shared_e = get_param("psf_eta", 0.0)
+            eta = jnp.stack([get_param(f"psf_eta_{b}", shared_e) for b in wl_bins])
+            ea, eb = eta[xi_a], eta[xi_b]
+            xi_sys = (
+                xi_sys
+                + ea * eb * jnp.asarray(self.xi_rho3, dtype=float)
+                + (ba * eb + ea * bb) * jnp.asarray(self.xi_rho4, dtype=float)
+                + (aa * eb + ea * ab) * jnp.asarray(self.xi_rho5, dtype=float)
+            )
         vec = vec.at[xi_idx].add(xi_sys)
         if len(self.tau_bin):
             tau_b = jnp.asarray([bin_pos[int(b)] for b in self.tau_bin], dtype=int)
             tau = alpha[tau_b] * jnp.asarray(self.tau_rho_alpha, dtype=float) + beta[
                 tau_b
             ] * jnp.asarray(self.tau_rho_beta, dtype=float)
+            if self.use_eta:
+                tau = tau + eta[tau_b] * jnp.asarray(self.tau_rho_eta, dtype=float)
             vec = jnp.concatenate([vec, tau])
         return vec
 

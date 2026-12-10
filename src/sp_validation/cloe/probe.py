@@ -7,6 +7,14 @@ over :class:`~.likelihood.Likelihood`::
     probe:
       kind: sp_validation.cloe.probe
       engine: cosmopower_mead2020_feedback
+      statistic: xi             # cl | xi | cosebis
+      psf: true                 # enable PsfLeakage on xi_pm
+      psf_use_eta: true         # 3-param (alpha, beta, eta); false for 2-param (alpha, beta)
+      psf_include_tau: false    # defaults to false if correlated_priors targets psf_*, else true
+      correlated_priors:        # each latent (*_u) must have a unit-Gaussian prior N(0, 1)
+        - parameters: [psf_alpha_0, psf_beta_0, psf_eta_0]
+          mean: [...]
+          cov: [[...], [...], [...]]
       ia_z_pivot: 0.62
       magnification: true
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
@@ -36,6 +44,7 @@ import numpy as np
 from .. import sacc_io
 from .data import DataVector, cut
 from .likelihood import Likelihood, reads
+from .priors import GaussianTransform
 
 multiprocessing.set_start_method("spawn", force=True)
 
@@ -48,14 +57,53 @@ def parse_data(data, config_dir):
     )
 
 
+def _load_raw_transforms(probe) -> tuple[GaussianTransform, ...]:
+    return tuple(
+        item
+        if isinstance(item, GaussianTransform)
+        else GaussianTransform.from_dict(item)
+        for item in probe.get("correlated_priors", ())
+    )
+
+
+def _has_psf_prior(raw_transforms: tuple[GaussianTransform, ...]) -> bool:
+    return any(p.startswith("psf_") for t in raw_transforms for p in t.parameters)
+
+
+def _select_transforms(
+    raw_transforms: tuple[GaussianTransform, ...], vector: DataVector
+) -> tuple[tuple[GaussianTransform, ...], set[str]]:
+    kept, dropped_latents = [], set()
+    for t in raw_transforms:
+        keep_idx = [i for i, p in enumerate(t.parameters) if reads(vector, p)]
+        drop_idx = [i for i in range(len(t.parameters)) if i not in keep_idx]
+        dropped_latents.update(t.latent[i] for i in drop_idx)
+        if not keep_idx:
+            continue
+        kept.append(
+            t if len(keep_idx) == len(t.parameters) else t.marginalize(keep_idx)
+        )
+    return tuple(kept), dropped_latents
+
+
 def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
     """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
     reference = probe.get("reference")
+    raw_transforms = _load_raw_transforms(probe)
     sc = dict(scale_cuts)
     if "statistic" in probe and "statistic" not in sc:
         sc["statistic"] = probe["statistic"]
-    if probe.get("psf") and "include_psf" not in sc:
-        sc["include_psf"] = True
+    psf_include_tau = probe.get(
+        "psf_include_tau",
+        sc.get("psf_include_tau", not _has_psf_prior(raw_transforms)),
+    )
+    if probe.get("psf"):
+        if "include_psf" not in sc:
+            sc["include_psf"] = True
+        if "psf_use_eta" in probe and "psf_use_eta" not in sc:
+            sc["psf_use_eta"] = probe["psf_use_eta"]
+        if "psf_include_tau" not in sc:
+            sc["psf_include_tau"] = psf_include_tau
     if reference is not None and sc.get("statistic", "cl") == "cl":
         sc.setdefault("reference", reference)
     kept = cut(s, **sc)
@@ -71,7 +119,10 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         cosebis_n_fine=probe.get("cosebis_n_fine", 1000),
         cosebis_lmax=probe.get("cosebis_lmax", 25000),
         psf=probe.get("psf", False),
+        psf_use_eta=probe.get("psf_use_eta", True),
+        psf_include_tau=psf_include_tau,
     )
+    transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}
     if reference is not None:
         kw["correction_reference"] = reference
@@ -79,8 +130,13 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         kw["enforce_box"] = probe["enforce_box"]
     return Likelihood(
         vector,
-        [n for n in sampled if reads(vector, n)],
-        fixed={n: v for n, v in fixed.items() if reads(vector, n)},
+        [n for n in sampled if n not in dropped_latents and reads(vector, n)],
+        fixed={
+            n: v
+            for n, v in fixed.items()
+            if n not in dropped_latents and reads(vector, n)
+        },
+        transforms=transforms,
         **kw,
     )
 
@@ -146,12 +202,12 @@ def loglike_batch(likelihood, parameters):
 
 def derived_outputs(likelihood, parameters, names):
     values = np.asarray(likelihood.scalar_derived(_theta(likelihood, parameters)))
-    return [float(values[likelihood.DERIVED.index(n)]) for n in names]
+    return [float(values[likelihood.derived_names.index(n)]) for n in names]
 
 
 def derived_outputs_batch(likelihood, parameters, names):
     values = np.asarray(likelihood.batch_derived(_theta(likelihood, parameters)))
-    return [values[:, likelihood.DERIVED.index(n)] for n in names]
+    return [values[:, likelihood.derived_names.index(n)] for n in names]
 
 
 def tracked_packages(cfg):

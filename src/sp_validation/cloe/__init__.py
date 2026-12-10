@@ -4,6 +4,7 @@ Modules form a strict one-way dependency DAG:
 
 - :mod:`.networks`: checksum-verified CosmoPower-JAX emulator weights.
 - :mod:`.operators`: pure-NumPy linear ``C_ell`` maps (splines, Wigner-d, Hankel, COSEBIs).
+- :mod:`.priors`: correlated Gaussian prior transforms (:class:`~.priors.GaussianTransform`).
 - :mod:`.systematics`: redshift shifts (:class:`~.systematics.NzShiftModel`) and
   composable additive systematics (:class:`~.systematics.PsfLeakage`).
 - :mod:`.data`: :class:`~.data.DataVector`, :class:`~.data.Block`, :func:`~.data.cut`,
@@ -21,6 +22,7 @@ _EXPORTS = {
     "Block": ".data",
     "DataVector": ".data",
     "cut": ".data",
+    "GaussianTransform": ".priors",
     "PsfLeakage": ".systematics",
     "CloeTheory": ".theory",
     "in_emulator_box": ".theory",

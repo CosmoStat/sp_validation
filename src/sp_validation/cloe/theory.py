@@ -534,11 +534,18 @@ def _is_conditional_parameter(name: str) -> bool:
     for a given DataVector (as opposed to an unknown or misspelled key)."""
     import re
 
-    if name in ("HMCode_logT_AGN", "A_IA", "eta_IA", "psf_alpha", "psf_beta"):
+    if name in (
+        "HMCode_logT_AGN",
+        "A_IA",
+        "eta_IA",
+        "psf_alpha",
+        "psf_beta",
+        "psf_eta",
+    ):
         return True
     return bool(
         re.fullmatch(
-            r"(bias|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta)_(\d+)",
+            r"(bias|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
             name,
         )
     )

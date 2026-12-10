@@ -294,19 +294,27 @@ def _multi_stat_shear_sacc():
     blocks.append((range(cos_start, len(s.data)), _pd_cov(len(s.data) - cos_start)))
 
     rho_start = len(s.data)
-    for k in (0, 1, 2):
+    rho_shapes = [
+        (theta / 10.0) ** (-0.4),
+        (theta / 10.0) ** (-0.9),
+        (theta / 10.0) ** (-0.65) * 0.7,
+        (theta / 10.0) ** (-1.15) * 0.5,
+        (theta / 10.0) ** (-0.8) * 0.4,
+        (theta / 10.0) ** (-0.55) * 0.3,
+    ]
+    for k in range(6):
         sacc_io.add_rho(
             s,
             k,
             theta,
-            np.full_like(theta, (k + 1) * 1e-6),
-            np.full_like(theta, (k + 1) * 2e-6),
+            (k + 1) * 1e-6 * rho_shapes[k],
+            (k + 1) * 2e-6 * rho_shapes[k],
         )
     blocks.append((range(rho_start, len(s.data)), _pd_cov(len(s.data) - rho_start)))
 
     tau_start = len(s.data)
     for b in (0, 1):
-        for k in (0, 2):
+        for k in (0, 2, 5):
             sacc_io.add_tau(
                 s,
                 (b, 0),
@@ -345,15 +353,47 @@ def test_cut_and_vector_from_sacc_xi_cosebis_and_psf():
 
     kept_psf = cloe.cut(s, statistic="xi", theta=(10.0, 100.0), include_psf=True)
     vec_psf = cloe.DataVector.from_sacc(kept_psf, statistic="xi", xi_lmax=500, psf=True)
-    assert vec_psf.psf is not None
-    assert cloe.reads(vec_psf, "psf_alpha") and cloe.reads(vec_psf, "psf_beta")
-    assert cloe.reads(vec_psf, "psf_alpha_0") and not cloe.reads(vec_psf, "psf_alpha_5")
+    assert vec_psf.psf is not None and vec_psf.psf.use_eta is True
+    assert (
+        cloe.reads(vec_psf, "psf_alpha")
+        and cloe.reads(vec_psf, "psf_beta")
+        and cloe.reads(vec_psf, "psf_eta")
+    )
+    assert (
+        cloe.reads(vec_psf, "psf_alpha_0")
+        and cloe.reads(vec_psf, "psf_eta_1")
+        and not cloe.reads(vec_psf, "psf_alpha_5")
+        and not cloe.reads(vec_psf, "psf_eta_5")
+    )
     n_xi = sum(
         1 for d in kept_psf.data if d.data_type in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
     )
-    n_tau = 2 * 2 * 10
+    n_tau = 3 * 2 * 10
     assert len(vec_psf.data) == n_xi + n_tau
     assert len(vec_psf.labels) == n_xi + n_tau
+
+    kept_2p = cloe.cut(
+        s, statistic="xi", theta=(10.0, 100.0), include_psf=True, psf_use_eta=False
+    )
+    vec_2p = cloe.DataVector.from_sacc(
+        kept_2p, statistic="xi", xi_lmax=500, psf=True, psf_use_eta=False
+    )
+    assert vec_2p.psf.use_eta is False
+    assert not cloe.reads(vec_2p, "psf_eta") and not cloe.reads(vec_2p, "psf_eta_0")
+    assert len(vec_2p.data) == n_xi + 2 * 2 * 10
+
+    kept_notau = cloe.cut(
+        s,
+        statistic="xi",
+        theta=(10.0, 100.0),
+        include_psf=True,
+        psf_include_tau=False,
+    )
+    assert not any("tau" in d.data_type for d in kept_notau.data)
+    vec_notau = cloe.DataVector.from_sacc(
+        kept_notau, statistic="xi", xi_lmax=500, psf=True, psf_include_tau=False
+    )
+    assert len(vec_notau.data) == n_xi and len(vec_notau.psf.tau_bin) == 0
 
 
 @pytest.mark.slow
@@ -373,34 +413,42 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
     vec_psf = cloe.DataVector.from_sacc(
         kept_psf, statistic="xi", xi_lmax=2000, psf=True
     )
-    names = ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta"]
+    names = ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta", "psf_eta"]
     model_psf = cloe.Likelihood(vec_psf, names, fixed=fixed)
-    theta0 = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.05, 1.2])
+    theta0 = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.05, 1.2, -0.35])
     model_psf.fill(theta0)
     assert float(model_psf.chi2(theta0)) == pytest.approx(0.0, abs=1e-6)
 
-    theta_nopsf = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.0, 0.0])
+    theta_nopsf = jnp.array([0.8, 0.12, 0.68, 0.5, 0.02, 0.0, 0.0, 0.0])
     diff_psf = np.asarray(model_psf.model(theta0) - model_psf.model(theta_nopsf))
     n_xi = len(vec_psf.psf.xi_indices)
-    alpha, beta = 0.05, 1.2
+    alpha, beta, eta = 0.05, 1.2, -0.35
     expect_xi_sys = (
         alpha**2 * vec_psf.psf.xi_rho0
         + beta**2 * vec_psf.psf.xi_rho1
         + 2 * alpha * beta * vec_psf.psf.xi_rho2
+        + eta**2 * vec_psf.psf.xi_rho3
+        + 2 * beta * eta * vec_psf.psf.xi_rho4
+        + 2 * alpha * eta * vec_psf.psf.xi_rho5
     )
-    expect_tau = alpha * vec_psf.psf.tau_rho_alpha + beta * vec_psf.psf.tau_rho_beta
+    expect_tau = (
+        alpha * vec_psf.psf.tau_rho_alpha
+        + beta * vec_psf.psf.tau_rho_beta
+        + eta * vec_psf.psf.tau_rho_eta
+    )
     npt.assert_allclose(diff_psf[:n_xi], expect_xi_sys, rtol=1e-12)
     npt.assert_allclose(diff_psf[n_xi:], expect_tau, rtol=1e-12)
 
-    pt = theta0 + jnp.array([0.005, 0, 0, 0, 0, 0.01, -0.05])
+    pt = theta0 + jnp.array([0.005, 0, 0, 0, 0, 0.01, -0.05, 0.08])
     grad = np.asarray(jax.grad(model_psf.loglike)(pt))
     assert np.all(np.isfinite(grad))
     eps = 1e-6
-    fd_alpha = (
-        float(model_psf.loglike(pt.at[5].add(eps)))
-        - float(model_psf.loglike(pt.at[5].add(-eps)))
-    ) / (2 * eps)
-    npt.assert_allclose(grad[5], fd_alpha, rtol=1e-4)
+    for idx in (5, 7):
+        fd = (
+            float(model_psf.loglike(pt.at[idx].add(eps)))
+            - float(model_psf.loglike(pt.at[idx].add(-eps)))
+        ) / (2 * eps)
+        npt.assert_allclose(grad[idx], fd, rtol=1e-4)
 
     kept_cos = cloe.cut(s, statistic="cosebis", scale_cut=(12.0, 83.0), modes=(1, 4))
     vec_cos = cloe.DataVector.from_sacc(
@@ -429,7 +477,7 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         },
         {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
         s,
-        ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta"],
+        ["S8", "omch2", "h", "A_IA", "m_0", "psf_alpha", "psf_beta", "psf_eta"],
         fixed,
     )
     assert model_probe.vector.psf is not None
@@ -441,7 +489,9 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         rtol=1e-12,
     )
     assert (
-        float(jax.jit(model_probe.loglike)(jnp.array([0.20, 0.24, 0.65, 0, 0, 0, 0])))
+        float(
+            jax.jit(model_probe.loglike)(jnp.array([0.20, 0.24, 0.65, 0, 0, 0, 0, 0]))
+        )
         <= -1e299
     )
 
@@ -627,3 +677,332 @@ def test_validation_rejects_missing_required_and_misspelled_params():
             ["S8", "omch2", "h"],
             {**fixed, "logT_AGN": 7.3},
         )
+
+
+# --------------------------------------------------------------------------- #
+# correlated Gaussian priors and three-parameter (alpha, beta, eta) PSF model
+# --------------------------------------------------------------------------- #
+def test_gaussian_transform_cholesky_roundtrip_and_samples():
+    rng = np.random.default_rng(11)
+    mean = np.array([0.005, 1.25, -0.4])
+    a = np.array([[0.02, 0.0, 0.0], [0.05, 0.12, 0.0], [-0.25, 0.08, 0.30]])
+    cov = a @ a.T
+    t = cloe.GaussianTransform(("psf_alpha", "psf_beta", "psf_eta"), mean, cov)
+    assert t.latent == ("psf_alpha_u", "psf_beta_u", "psf_eta_u")
+    npt.assert_allclose(t.cholesky @ t.cholesky.T, cov, rtol=1e-13, atol=1e-16)
+
+    u1 = np.array([0.5, -1.2, 0.8])
+    x1 = t.forward(u1)
+    npt.assert_allclose(x1, mean + t.cholesky @ u1, rtol=1e-14)
+    npt.assert_allclose(t.inverse(x1), u1, rtol=1e-13)
+
+    u_batch = rng.normal(size=(200_000, 3))
+    x_batch = t.forward(u_batch)
+    npt.assert_allclose(t.inverse(x_batch), u_batch, rtol=1e-12, atol=1e-13)
+    npt.assert_allclose(x_batch.mean(axis=0), mean, atol=3e-3)
+    npt.assert_allclose(np.cov(x_batch, rowvar=False), cov, rtol=2e-2, atol=1e-4)
+
+    u_3d = rng.normal(size=(4, 5, 3))
+    npt.assert_allclose(t.inverse(t.forward(u_3d)), u_3d, rtol=1e-12, atol=1e-13)
+
+    t_marg = t.marginalize([0, 2])
+    assert t_marg.parameters == ("psf_alpha", "psf_eta")
+    assert t_marg.latent == ("psf_alpha_u", "psf_eta_u")
+    npt.assert_allclose(t_marg.mean, mean[[0, 2]])
+    npt.assert_allclose(t_marg.cov, cov[np.ix_([0, 2], [0, 2])])
+
+    t_samp = cloe.GaussianTransform.from_samples(t.parameters, x_batch)
+    npt.assert_allclose(t_samp.mean, mean, atol=3e-3)
+    npt.assert_allclose(t_samp.cov, cov, rtol=2e-2, atol=1e-4)
+
+    weights = np.ones(len(x_batch))
+    t_w = cloe.GaussianTransform.from_samples(t.parameters, x_batch, weights=weights)
+    npt.assert_allclose(t_w.mean, t_samp.mean, rtol=1e-13)
+    npt.assert_allclose(t_w.cov, t_samp.cov, rtol=1e-13)
+
+
+def test_gaussian_transform_validation_and_from_dict():
+    mean = [0.0, 1.0]
+    cov = [[1.0, 0.5], [0.5, 2.0]]
+    t = cloe.GaussianTransform.from_dict(
+        {"parameters": ["a", "b"], "mean": mean, "cov": cov, "latent": ["u0", "u1"]}
+    )
+    assert t.parameters == ("a", "b") and t.latent == ("u0", "u1")
+
+    with pytest.raises(ValueError, match="unknown"):
+        cloe.GaussianTransform.from_dict(
+            {"parameters": ["a"], "mean": [0.0], "cov": [[1.0]], "extra": 1}
+        )
+    with pytest.raises(ValueError, match="missing"):
+        cloe.GaussianTransform.from_dict({"parameters": ["a"], "mean": [0.0]})
+    with pytest.raises(ValueError, match="symmetric"):
+        cloe.GaussianTransform(["a", "b"], mean, [[1.0, 0.2], [0.9, 1.0]])
+    with pytest.raises(ValueError, match="positive definite"):
+        cloe.GaussianTransform(["a", "b"], mean, [[1.0, 2.0], [2.0, 1.0]])
+    with pytest.raises(ValueError, match="latent length"):
+        cloe.GaussianTransform(["a", "b"], mean, cov, latent=["u0"])
+
+
+def test_data_vector_rejects_non_positive_definite_covariance():
+    z = np.arange(0.005, 2.0, 0.01)
+    nz = {"L0": (z, np.exp(-((z - 0.6) ** 2) / 0.05))}
+    block = [cloe.Block("cl", [("L0", "L0")], np.ones((2, 51)))]
+    with pytest.raises(ValueError, match="positive definite"):
+        cloe.DataVector(block, nz, cov=np.array([[1.0, 2.0], [2.0, 1.0]]))
+    with pytest.raises(ValueError, match="strictly positive"):
+        cloe.DataVector(block, nz, cov=np.array([[1.0, 0.0], [0.0, -0.5]]))
+
+
+def test_parameter_space_transform_validation():
+    t = cloe.GaussianTransform(
+        ("psf_alpha_0", "psf_beta_0", "psf_eta_0"),
+        [0.0, 1.0, 0.0],
+        np.diag([0.01, 0.04, 0.09]),
+    )
+    req = {"m_nu", "S8", "omch2", "ombh2", "h", "n_s"}
+    allowed = req | {"psf_alpha_0", "psf_beta_0", "psf_eta_0"}
+    base_fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965)
+
+    space = cloe.ParameterSpace(
+        ["S8", "omch2", "h", "psf_alpha_0_u", "psf_beta_0_u", "psf_eta_0_u"],
+        base_fixed,
+        required=req,
+        allowed=allowed,
+        transforms=(t,),
+    )
+    assert space.transformed_names == ("psf_alpha_0", "psf_beta_0", "psf_eta_0")
+
+    with pytest.raises(ValueError, match="cannot be passed directly"):
+        cloe.ParameterSpace(
+            [
+                "S8",
+                "omch2",
+                "h",
+                "psf_alpha_0",
+                "psf_alpha_0_u",
+                "psf_beta_0_u",
+                "psf_eta_0_u",
+            ],
+            base_fixed,
+            required=req,
+            allowed=allowed,
+            transforms=(t,),
+        )
+    with pytest.raises(ValueError, match="neither sampled nor fixed"):
+        cloe.ParameterSpace(
+            ["S8", "omch2", "h", "psf_alpha_0_u", "psf_beta_0_u"],
+            base_fixed,
+            required=req,
+            allowed=allowed,
+            transforms=(t,),
+        )
+    with pytest.raises(ValueError, match="does not evaluate"):
+        cloe.ParameterSpace(
+            ["S8", "omch2", "h", "psf_alpha_0_u", "psf_beta_0_u", "psf_eta_0_u"],
+            base_fixed,
+            required=req,
+            allowed=req,
+            transforms=(t,),
+        )
+    with pytest.raises(ValueError, match="collide"):
+        bad_latent = cloe.GaussianTransform(
+            ("psf_alpha_0",), [0.0], [[0.01]], latent=("h",)
+        )
+        cloe.ParameterSpace(
+            ["S8", "omch2", "h"],
+            base_fixed,
+            required=req,
+            allowed=allowed,
+            transforms=(bad_latent,),
+        )
+
+
+@pytest.mark.slow
+def test_per_bin_psf_alpha_beta_eta_and_correlated_prior_equivalence():
+    """Per-tomographic-bin (alpha_i, beta_i, eta_i) matches the exact quadratic
+    form on auto and cross pairs, and xi-only + correlated unit-Gaussian prior
+    from fit_tau_prior reproduces the joint xi+tau log-posterior and gradient
+    to machine precision (both block-diagonal and cross-bin correlated)."""
+    import jax
+    import jax.numpy as jnp
+
+    from sp_validation.cloe import probe as cloe_probe
+
+    s = _multi_stat_shear_sacc()
+    kept_joint = cloe.cut(s, statistic="xi", theta=(10.0, 100.0), include_psf=True)
+    kept_notau = cloe.cut(
+        s,
+        statistic="xi",
+        theta=(10.0, 100.0),
+        include_psf=True,
+        psf_include_tau=False,
+    )
+    fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+    cosmo_names = ["S8", "omch2", "h", "A_IA"]
+    psf_names = [
+        "psf_alpha_0",
+        "psf_beta_0",
+        "psf_eta_0",
+        "psf_alpha_1",
+        "psf_beta_1",
+        "psf_eta_1",
+    ]
+
+    # Joint xi + tau likelihood with per-bin (alpha_i, beta_i, eta_i)
+    vec_joint = cloe.DataVector.from_sacc(
+        kept_joint, statistic="xi", xi_lmax=1500, psf=True
+    )
+    mod_joint = cloe.Likelihood(vec_joint, cosmo_names + psf_names, fixed=fixed)
+
+    cosmo_pt = [0.8, 0.12, 0.68, 0.5]
+    psf_vals = [0.04, 1.3, -0.5, -0.02, 0.9, 0.7]
+    th_phys = jnp.array(cosmo_pt + psf_vals)
+    th_zero = jnp.array(cosmo_pt + [0.0] * 6)
+    diff = np.asarray(mod_joint.model(th_phys) - mod_joint.model(th_zero))
+    psf = vec_joint.psf
+    n_xi = len(psf.xi_indices)
+
+    a_arr = np.array([psf_vals[0], psf_vals[3]])
+    b_arr = np.array([psf_vals[1], psf_vals[4]])
+    e_arr = np.array([psf_vals[2], psf_vals[5]])
+    ia, ib = psf.xi_bin_a, psf.xi_bin_b
+    expect_xi = (
+        a_arr[ia] * a_arr[ib] * psf.xi_rho0
+        + b_arr[ia] * b_arr[ib] * psf.xi_rho1
+        + (a_arr[ia] * b_arr[ib] + b_arr[ia] * a_arr[ib]) * psf.xi_rho2
+        + e_arr[ia] * e_arr[ib] * psf.xi_rho3
+        + (b_arr[ia] * e_arr[ib] + e_arr[ia] * b_arr[ib]) * psf.xi_rho4
+        + (a_arr[ia] * e_arr[ib] + e_arr[ia] * a_arr[ib]) * psf.xi_rho5
+    )
+    expect_tau = (
+        a_arr[psf.tau_bin] * psf.tau_rho_alpha
+        + b_arr[psf.tau_bin] * psf.tau_rho_beta
+        + e_arr[psf.tau_bin] * psf.tau_rho_eta
+    )
+    npt.assert_allclose(diff[:n_xi], expect_xi, rtol=1e-12)
+    npt.assert_allclose(diff[n_xi:], expect_tau, rtol=1e-12)
+
+    # Exact equivalence: xi-only + correlated unit-Gaussian prior from fit_tau_prior
+    # (_multi_stat_shear_sacc has dense tau covariance across bins, so joint=None yields 1 joint transform)
+    transforms = cloe.PsfLeakage.fit_tau_prior(kept_joint)
+    assert len(transforms) == 1 and transforms[0].parameters == tuple(psf_names)
+    t_joint = transforms[0]
+    latent_names = list(t_joint.latent)
+
+    vec_notau = cloe.DataVector.from_sacc(
+        kept_notau, statistic="xi", xi_lmax=1500, psf=True, psf_include_tau=False
+    )
+    mod_prior = cloe.Likelihood(
+        vec_notau, cosmo_names + latent_names, fixed=fixed, transforms=transforms
+    )
+    assert mod_prior.derived_names == cloe.Likelihood.DERIVED + tuple(psf_names)
+
+    rng = np.random.default_rng(19)
+    offsets = []
+    for _ in range(4):
+        u = rng.normal(size=6)
+        x = t_joint.forward(u)
+        th_u = jnp.array(cosmo_pt + u.tolist())
+        th_x = jnp.array(cosmo_pt + x.tolist())
+        npt.assert_allclose(
+            np.asarray(mod_prior.model(th_u)),
+            np.asarray(mod_joint.model(th_x))[:n_xi],
+            rtol=1e-12,
+        )
+        ll_prior_post = float(mod_prior.loglike(th_u)) - 0.5 * float(np.dot(u, u))
+        ll_joint_post = float(mod_joint.loglike(th_x))
+        offsets.append(ll_prior_post - ll_joint_post)
+        derived = np.asarray(mod_prior.derived(th_u))
+        npt.assert_allclose(derived[3:], x, rtol=1e-12)
+
+    # Difference is a pure constant (0.5 * chi2_tau_min) independent of u
+    npt.assert_allclose(offsets, offsets[0], rtol=1e-10, atol=1e-10)
+
+    # Chain-rule gradient check w.r.t. u
+    u0 = rng.normal(size=6)
+    x0 = t_joint.forward(u0)
+    th_u0 = jnp.array(cosmo_pt + u0.tolist())
+    th_x0 = jnp.array(cosmo_pt + x0.tolist())
+    grad_prior_post = np.asarray(
+        jax.grad(lambda th: mod_prior.loglike(th) - 0.5 * jnp.sum(th[4:] ** 2))(th_u0)
+    )
+    grad_joint = np.asarray(jax.grad(mod_joint.loglike)(th_x0))
+    npt.assert_allclose(grad_prior_post[:4], grad_joint[:4], rtol=1e-6)
+    npt.assert_allclose(
+        grad_prior_post[4:], t_joint.cholesky.T @ grad_joint[4:], rtol=1e-6
+    )
+
+    # probe.build_model with a joint cross-bin correlated prior + drop_bins marginalization
+    # (and psf_include_tau defaulting to False so tau is never double-counted)
+    joint_spec = {
+        "parameters": list(t_joint.parameters),
+        "mean": t_joint.mean.tolist(),
+        "cov": t_joint.cov.tolist(),
+    }
+    mod_probe = cloe_probe.build_model(
+        {
+            "engine": "cosmopower_mead2020_feedback",
+            "statistic": "xi",
+            "psf": True,
+            "xi_lmax": 1500,
+            "correlated_priors": [joint_spec],
+        },
+        {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
+        s,
+        cosmo_names + latent_names,
+        fixed,
+    )
+    expected_marg = t_joint.marginalize([0, 1, 2])
+    assert len(mod_probe.vector.psf.tau_bin) == 0
+    assert mod_probe.names == cosmo_names + list(expected_marg.latent)
+    assert mod_probe.derived_names == cloe.Likelihood.DERIVED + expected_marg.parameters
+    mod_probe.scalar_derived = jax.jit(mod_probe.derived)
+    mod_probe.batch_derived = mod_probe._batched(mod_probe.derived, 2)
+    u_b0 = np.array([0.2, -0.5, 1.1])
+    p_dict = dict(zip(mod_probe.names, [*cosmo_pt, *u_b0.tolist()]))
+    got_phys = cloe_probe.derived_outputs(
+        mod_probe, p_dict, ["psf_alpha_0", "psf_beta_0", "psf_eta_0"]
+    )
+    npt.assert_allclose(got_phys, expected_marg.forward(u_b0), rtol=1e-12)
+    p_batch = {k: np.array([v, v]) for k, v in p_dict.items()}
+    got_batch = cloe_probe.derived_outputs_batch(mod_probe, p_batch, ["psf_eta_0"])
+    npt.assert_allclose(
+        got_batch[0], np.full(2, expected_marg.forward(u_b0)[2]), rtol=1e-12
+    )
+
+    # Passing a produced PSF parameter directly (sampled or fixed) must raise
+    with pytest.raises(ValueError, match="cannot be passed directly"):
+        cloe_probe.build_model(
+            {
+                "engine": "cosmopower_mead2020_feedback",
+                "statistic": "xi",
+                "psf": True,
+                "xi_lmax": 1500,
+                "correlated_priors": [joint_spec],
+            },
+            {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
+            s,
+            cosmo_names + latent_names,
+            {**fixed, "psf_alpha_0": 0.3},
+        )
+
+    # Marginalizing out eta when psf_use_eta=False
+    mod_2p_marg = cloe_probe.build_model(
+        {
+            "engine": "cosmopower_mead2020_feedback",
+            "statistic": "xi",
+            "psf": True,
+            "psf_use_eta": False,
+            "xi_lmax": 1500,
+            "correlated_priors": [joint_spec],
+        },
+        {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
+        s,
+        cosmo_names + latent_names,
+        fixed,
+    )
+    assert mod_2p_marg.names == cosmo_names + ["psf_alpha_0_u", "psf_beta_0_u"]
+    assert mod_2p_marg.derived_names == cloe.Likelihood.DERIVED + (
+        "psf_alpha_0",
+        "psf_beta_0",
+    )

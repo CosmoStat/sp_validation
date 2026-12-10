@@ -17,12 +17,15 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.integrate import simpson
+from scipy.linalg import cho_factor, cho_solve
 
 from .. import sacc_io
 from . import operators
 from .systematics import (
     PSF_RHO_TYPES,
+    PSF_RHO_TYPES_2P,
     PSF_TAU_TYPES,
+    PSF_TAU_TYPES_2P,
     PsfLeakage,
     _filter_grid,
 )
@@ -197,11 +200,15 @@ def _select_xi(
     xi_plus=None,
     xi_minus=None,
     include_psf=False,
+    psf_use_eta=True,
+    psf_include_tau=True,
 ):
     bounds = {
         sacc_io.XI_PLUS: xi_plus if xi_plus is not None else theta,
         sacc_io.XI_MINUS: xi_minus if xi_minus is not None else theta,
     }
+    rho_types = PSF_RHO_TYPES if psf_use_eta else PSF_RHO_TYPES_2P
+    tau_types = PSF_TAU_TYPES if psf_use_eta else PSF_TAU_TYPES_2P
     keep = []
     for i, point in enumerate(s.data):
         if grid is not None and point.tags.get("grid", grid) != grid:
@@ -217,9 +224,9 @@ def _select_xi(
                 th = point.get_tag("theta")
                 if bnds[0] <= th <= bnds[1]:
                     keep.append(i)
-        elif include_psf and dt in PSF_RHO_TYPES:
+        elif include_psf and dt in rho_types:
             keep.append(i)
-        elif include_psf and dt in PSF_TAU_TYPES:
+        elif include_psf and psf_include_tau and dt in tau_types:
             if not (dropped & set(point.tracers)):
                 keep.append(i)
     return keep
@@ -494,8 +501,22 @@ class DataVector:
         n = len(self.labels)
         self.data = np.zeros(n) if data is None else np.asarray(data, float)
         self.cov = np.eye(n) if cov is None else np.asarray(cov, float)
-        s = np.sqrt(np.diag(self.cov))
-        self.icov = np.linalg.inv(self.cov / np.outer(s, s)) / np.outer(s, s)
+        if self.cov.shape != (n, n):
+            raise ValueError(f"cov must have shape ({n}, {n}); got {self.cov.shape}")
+        if not np.all(np.isfinite(self.cov)):
+            raise ValueError("cov must be finite")
+        self.cov = 0.5 * (self.cov + self.cov.T)
+        diag = np.diag(self.cov)
+        if not np.all(diag > 0):
+            raise ValueError("cov diagonal must be strictly positive")
+        s = np.sqrt(diag)
+        corr = self.cov / np.outer(s, s)
+        try:
+            fac = cho_factor(corr)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("cov must be symmetric positive definite") from exc
+        self.icov = cho_solve(fac, np.eye(n)) / np.outer(s, s)
+        self.icov = 0.5 * (self.icov + self.icov.T)
 
         seen = sorted(
             {t for p in self.pairs for t in p}, key=lambda t: (t[0] != "G", int(t[1:]))
@@ -531,6 +552,8 @@ class DataVector:
         cosebis_n_fine: int = operators.DEFAULT_COSEBIS_NFINE,
         cosebis_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
         psf: bool = False,
+        psf_use_eta: bool = True,
+        psf_include_tau: bool = True,
         **kw,
     ) -> DataVector:
         """Build a :class:`DataVector` from SACC ``s`` for one registered statistic."""
@@ -570,7 +593,14 @@ class DataVector:
                     if t.startswith("L")
                 }
             )
-            psf_model, tau_idx = PsfLeakage.from_sacc(s, meta["xi_meta"], wl_bins, grid)
+            psf_model, tau_idx = PsfLeakage.from_sacc(
+                s,
+                meta["xi_meta"],
+                wl_bins,
+                grid,
+                use_eta=psf_use_eta,
+                include_tau=psf_include_tau,
+            )
             systematics.append(psf_model)
             if len(tau_idx):
                 index.append(tau_idx)
