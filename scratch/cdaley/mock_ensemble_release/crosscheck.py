@@ -1,8 +1,8 @@
-"""Seed 1 through cosmo_val itself, against mock.py's vector.
+"""One mock through cosmo_val itself, against mock.py's vector.
 
-mock.py calls cosmo_val's estimators on arrays in memory; here the catalogue it
-wrote is measured by CosmologyValidation as any catalogue is, and the fine-grid
-part goes through the workflow's COSEBIs and pure-E/B functions by pack.py.
+mock.py calls cosmo_val's estimators on arrays in memory. Here the catalogue it
+wrote (--catalogue), with its vector copied beside it, is measured by
+CosmologyValidation as any catalogue is.
 """
 
 import os
@@ -47,7 +47,7 @@ cv = CosmologyValidation(
     cell_method="catalog",
     **{k: CV[k] for k in keys},
 )
-mine = np.load(ROOT / "vectors/00001.npz")
+mine = np.load(out / "mock_00001.npz")
 
 
 def compare(name, a, b):
