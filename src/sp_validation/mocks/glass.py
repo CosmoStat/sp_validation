@@ -1,11 +1,14 @@
 """GLASS mock generation core for UNIONS weak-lensing simulations.
 
-The reproducibility surface of the UNIONS GLASS mocks lives here: the fixed
-cosmology (Planck18 + HMCode AGN feedback, ``sigma8``-rescaled CAMB power
-spectrum) and the lognormal matter / lensing-map generation that turns a seed
-into a sky. Galaxy sampling and catalogue I/O are a thin layer downstream
-(``scripts/glass_mock/make_unions_glass_sim.py``), so that the load-bearing
-config can be characterized in isolation — see
+The reproducibility surface of the UNIONS GLASS mocks lives here: the
+cosmology (CAMB with HMCode AGN feedback, normalised by ``sigma8`` or by
+``As``), the matter shells (a comoving-distance grid or given redshift nodes),
+their spectra, and the lognormal matter / lensing-map generation that turns a
+seed into a sky. Every GLASS mock is built on this core from one
+:class:`GlassMockConfig`: the shear catalogue mocks sample galaxies from its
+maps (``scripts/glass_mock/make_unions_glass_sim.py``, :mod:`.painted`), and
+the harmonic 3x2pt mocks (:mod:`.glass_3x2pt`) combine its shells into lens and
+source fields. The load-bearing config is characterized in isolation — see
 ``tests/test_mocks_glass.py``.
 
 This module also collects the reusable two-point and PSF-leakage helpers the
@@ -34,6 +37,7 @@ __all__ = [
     "camb_sigma8",
     "build_shells",
     "matter_shell_cls",
+    "generate_matter",
     "generate_convergence",
     "generate_matter_maps",
     "downgrade_mask",
@@ -59,6 +63,9 @@ class GlassMockConfig:
     characterization test pins these against a committed reference.
 
     Cosmology defaults reproduce the fiducial UNIONS v1.4.6.3 mock. The
+    amplitude is ``sigma8`` (``As`` rescaled to reach it) unless ``As`` is set,
+    which is then used as given. Shells are ``dx`` thick in comoving distance
+    to ``zmax`` unless ``znodes`` gives their redshift nodes. The
     ``Planck18`` matter/baryon densities are read at construction time so the
     dataclass carries concrete numbers (not an astropy object) and round-trips
     cleanly to a reference.
@@ -71,6 +78,7 @@ class GlassMockConfig:
     # --- shell construction ---
     dx: float = 200.0  # comoving shell thickness [Mpc]
     zmax: float = 3.0
+    znodes: tuple | None = None  # redshift nodes of the shells, in place of dx
     # --- cosmology (the analysis cosmology) ---
     h: float = _COSMOLOGY.h
     Om: float = _COSMOLOGY.Omega_m
@@ -79,6 +87,7 @@ class GlassMockConfig:
     sigma8: float = _COSMOLOGY.sigma_8
     mnu: float = _COSMOLOGY.m_nu
     log_T_AGN: float = _COSMOLOGY.logT_AGN
+    As: float | None = None  # the amplitude itself, in place of sigma8
     As_init: float = 2.1e-9  # seed As before sigma8 rescaling
     kmax: float = 20.0
     # --- galaxy population (downstream of map generation) ---
@@ -150,7 +159,8 @@ class GlassMockConfig:
 
 
 def build_camb_params(config: GlassMockConfig):
-    """Build the CAMB parameters for a mock, with ``As`` rescaled to ``sigma8``.
+    """Build the CAMB parameters for a mock, with ``As`` rescaled to ``sigma8``
+    (or ``config.As`` as given).
 
     This is the cosmological heart of the mock and is GLASS-free: it reproduces
     the exact CAMB setup of the production script — Planck18 densities, HMCode
@@ -179,7 +189,7 @@ def build_camb_params(config: GlassMockConfig):
         mnu=config.mnu,
     )
 
-    pars.InitPower.set_params(As=config.As_init, ns=config.ns)
+    pars.InitPower.set_params(As=config.As or config.As_init, ns=config.ns)
     pars.WantTransfer = True
     pars.NonLinear = camb.model.NonLinear_both
     pars.NonLinearModel.set_params(
@@ -187,6 +197,8 @@ def build_camb_params(config: GlassMockConfig):
         HMCode_logT_AGN=config.log_T_AGN,
     )
     pars.set_matter_power(nonlinear=True, kmax=config.kmax)
+    if config.As is not None:
+        return pars
 
     # Rescale As ∝ sigma8^2 so the realized sigma8(z=0) hits the target.
     sigma8_temp = camb.get_results(pars).get_sigma8_0()
@@ -209,19 +221,18 @@ def camb_sigma8(pars) -> float:
     return float(camb.get_results(pars).get_sigma8_0())
 
 
-def build_shells(config: GlassMockConfig, pars):
-    """Linear-window matter shells on a comoving distance grid.
+def build_shells(config: GlassMockConfig, pars=None):
+    """Linear-window matter shells: between ``config.znodes`` if given, else on
+    a comoving distance grid ``config.dx`` thick (which needs ``pars``).
 
     Returns the GLASS shell list (``(z, w, zeff)`` windows). Lazily imports
     GLASS; only callable where GLASS is installed.
     """
-    import camb
     import glass
-    from cosmology.compat.camb import Cosmology
 
-    results = camb.get_background(pars)
-    cosmo = Cosmology(results)
-    zb = glass.distance_grid(cosmo, 0.0, config.zmax, dx=config.dx)
+    if config.znodes is not None:
+        return glass.linear_windows(np.asarray(config.znodes), dz=1e-3)
+    zb = glass.distance_grid(Cosmology_from_camb(pars), 0.0, config.zmax, dx=config.dx)
     return glass.linear_windows(zb)
 
 
@@ -232,19 +243,30 @@ def matter_shell_cls(config: GlassMockConfig, pars, shells, limber=False):
     return glass.ext.camb.matter_cls(pars, config.lmax, shells, limber=limber)
 
 
-def generate_convergence(config: GlassMockConfig, pars, shells, gls):
-    """Yield ``(delta, kappa)`` HEALPix maps, shell by shell.
+def generate_matter(config: GlassMockConfig, shells, gls, ncorr=3, rng=None):
+    """Yield the lognormal matter field ``delta`` of each shell.
 
-    The seeded core shared by every GLASS mock here: lognormal matter fields
-    (``ncorr=3``) drawn from the Gaussian spectra ``gls`` with
-    ``default_rng(config.seed)``, accumulated into the convergence at each
-    shell's source plane by ``MultiPlaneConvergence``.
+    The seeded core shared by every GLASS mock here: lognormal fields drawn
+    from the Gaussian spectra ``gls``, each correlated with the ``ncorr``
+    shells before it (``None``: all of them), with ``rng`` or
+    ``default_rng(config.seed)``.
     """
     import glass
 
-    rng = np.random.default_rng(config.seed)
+    if rng is None:
+        rng = np.random.default_rng(config.seed)
     fields = glass.lognormal_fields(shells)
-    matter = glass.generate(fields, gls, config.nside, ncorr=3, rng=rng)
+    return glass.generate(fields, gls, config.nside, ncorr=ncorr, rng=rng)
+
+
+def generate_convergence(config: GlassMockConfig, pars, shells, gls):
+    """Yield ``(delta, kappa)`` HEALPix maps, shell by shell:
+    :func:`generate_matter`, accumulated into the convergence at each shell's
+    source plane by ``MultiPlaneConvergence``.
+    """
+    import glass
+
+    matter = generate_matter(config, shells, gls)
     convergence = glass.MultiPlaneConvergence(Cosmology_from_camb(pars))
     for delta_i, shell in zip(matter, shells):
         convergence.add_window(delta_i, shell)
