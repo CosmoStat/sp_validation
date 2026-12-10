@@ -50,13 +50,6 @@ psf_model:
       # Per-tile stellar density (stars/deg^2, 17.5 <= r < 26) matched to the
       # UNIONS v2.0.0 footprint distribution (mean ~10.7k/deg^2, median ~9.7k).
       tile_density_per_deg2: [5800, 6400, 7000, 7900, 9050, 10400, 12100, 14100, 15900, 18200]
-  psfex_stamps_centre:
-    psf_model: fake
-    psf:
-      model: psfex
-      psfex_models: ${unions_imsim}/exp_psf
-      vary: false
-    psf_stamp: 51
 
 simulation_weight_table:
   data_table:
@@ -68,4 +61,4 @@ simulation_weight_table:
 generator:
   unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: d9a4a7629643c781283513dc0557b4bfa542a6e8
+    generator_commit: 84b93c1bf0ace929b110c9239ac44fa4b1659334

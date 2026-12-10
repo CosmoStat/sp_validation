@@ -153,30 +153,23 @@ decisions:
   psf_model:
     label: Stars and PSF treatment
     rationale: >-
-      Independent switch orthogonal to `galaxy_layout`, so both isolated-grid
-      and blended SKiLLS runs can use the exact same stars and PSF treatment
-      and comparing the two options at fixed `galaxy_layout` isolates the
-      PSF-fitting term. Every CCD uses the real exposure's v2.0.0 PSFEx model
-      without any artificial window, interpolated with GalSim's ``Lanczos(15)``
-      kernel so ``no_pixel`` stamp convolution agrees with analytic profiles to
-      ``< 1e-4`` in metacalibration ``m`` (GalSim's default ``Quintic``
-      interpolant introduced a ``(−1.74, −0.61) × 10⁻³`` spin-4 bias).
-      Analytic CCD-matched Moffat models are retired.
+      Every simulation — isolated grid or blended SKiLLS — uses the same
+      realistic star and PSF treatment so there is no crosstalk between
+      different PSF setups: TRILEGAL stars drawn from the UNIONS v2.0.0
+      footprint stellar-density distribution, spatially varying real exposure
+      v2.0.0 PSFEx models rendered with GalSim's ``Lanczos(15)`` kernel
+      (agreeing with analytic profiles to ``< 1e-4`` in metacalibration ``m``),
+      PSFEx fitted by ShapePipe to the simulated stars, and the empirical
+      UNIONS ``MASK_4_Stars`` veto applied before measuring ``m``.
     options:
       psfex_stamps:
-        label: TRILEGAL stars + spatially varying PSFEx fitted by ShapePipe
+        label: UNIONS-footprint TRILEGAL stars + spatially varying PSFEx fitted by ShapePipe
         description: >-
-          Draws TRILEGAL stars and evaluates each CCD's v2.0.0 PSFEx model at
+          Draws per-tile TRILEGAL stars matched to the UNIONS v2.0.0 footprint
+          density distribution and evaluates each CCD's v2.0.0 PSFEx model at
           every galaxy and star (`vary: true`), with ShapePipe fitting PSFEx
           to the simulated stars (`psf_model: psfex`). Works identically with
           either `skills_positions` or `lattice_10arcsec`.
-      psfex_stamps_centre:
-        label: Exact CCD-centre PSFEx stamp (no stars, no PSF fitting)
-        description: >-
-          Evaluates each CCD's v2.0.0 PSFEx model at the CCD centre
-          (`vary: false`, no stars) and hands the exact stamp to ShapePipe via
-          `psf_dict` (`psf_model: fake`). Works identically with either
-          `skills_positions` or `lattice_10arcsec`.
 
   simulation_weight_table:
     label: Simulations weighted with the data's table

@@ -1,9 +1,8 @@
 # End-to-end blended SKiLLS + TRILEGAL stars + fitted PSFEx -> ShapePipe -> m(z).
 #
 # Differs from `grid_psfex.yaml` only in `galaxy_layout` (`skills_positions` vs
-# `lattice_10arcsec`); stars and PSF treatment are controlled independently by
-# `psf_model` (`psfex_stamps` for TRILEGAL stars + fitted PSFEx, or
-# `psfex_stamps_centre` for exact CCD-centre PSF with no stars). Science
+# `lattice_10arcsec`); both use the same realistic stars + spatially varying
+# PSFEx setup (`psfex_stamps`) and empirical UNIONS `MASK_4_Stars` veto. Science
 # settings resolve from `astra.yaml` +
 # `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`. Copy
 # this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or
@@ -20,7 +19,7 @@ image_sims:
     field: fir_b0269
     galaxy_layout: skills_positions
     magnitude_range: r15p0_27p0
-    psf_model: psfex_stamps   # or psfex_stamps_centre (exact CCD-centre PSF, no stars)
+    psf_model: psfex_stamps
   generate: true              # enable `unions-twin` using the resolved ASTRA options
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

@@ -428,34 +428,25 @@ def test_dag_astra_cli_decisions_match_lc_recipe(tmp_path):
     assert any("_skills_1/basic_info.txt" in o for o in gen_job.output)
 
 
-@pytest.mark.parametrize(
-    "layout_opt,psf_opt,want_stars,want_vary",
-    [
-        ("lattice_10arcsec", "psfex_stamps", True, True),
-        ("skills_positions", "psfex_stamps_centre", False, False),
-    ],
-)
-def test_dag_orthogonal_grid_and_blended_psf_stars_switch(
-    tmp_path, layout_opt, psf_opt, want_stars, want_vary
-):
-    """Both grid and skills layouts take the stars/PSF switch identically."""
-    out = tmp_path / f"out_{layout_opt}_{psf_opt}"
+@pytest.mark.parametrize("layout_opt", ["lattice_10arcsec", "skills_positions"])
+def test_dag_grid_and_blended_share_realistic_psf_and_stars(tmp_path, layout_opt):
+    """Both grid and skills layouts emit identical stars and spatially varying PSFEx."""
+    out = tmp_path / f"out_{layout_opt}"
     cfg = {
         "output_dir": str(out),
         "sims_dir": str(tmp_path / "sims"),
-        "num": "1-2x2",
+        "num": "1-check",
         "decisions": {
             "field": "fir_b0269",
             "galaxy_layout": layout_opt,
-            "psf_model": psf_opt,
+            "psf_model": "psfex_stamps",
         },
         "generate": True,
         "weight_table": "unit",
     }
-    # Materialise twin_config.yaml by running the localrule im_generate_config
-    cfg_path = tmp_path / f"run_{layout_opt}_{psf_opt}.yaml"
+    cfg_path = tmp_path / f"run_{layout_opt}.yaml"
     cfg_path.write_text(yaml.safe_dump({"image_sims": cfg}, sort_keys=False))
-    workdir = tmp_path / f"smk_{layout_opt}_{psf_opt}"
+    workdir = tmp_path / f"smk_{layout_opt}"
     workdir.mkdir()
     env = os.environ.copy()
     env["SHAPEPIPE_REPO"] = str(tmp_path / "shapepipe")
@@ -483,8 +474,8 @@ def test_dag_orthogonal_grid_and_blended_psf_stars_switch(
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     twin_cfg = yaml.safe_load((out / "twin_config.yaml").read_text())
-    assert ("star_population" in twin_cfg) is want_stars
-    assert twin_cfg["psf"]["vary"] is want_vary
+    assert "star_population" in twin_cfg
+    assert twin_cfg["psf"]["vary"] is True
     if layout_opt == "lattice_10arcsec":
         assert twin_cfg["layout"] == "grid"
         assert twin_cfg["grid_spacing_arcsec"] == 10.0
