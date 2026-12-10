@@ -44,7 +44,6 @@ standard library.
 
 import argparse
 import dataclasses
-import functools
 import json
 import math
 import os
@@ -206,23 +205,47 @@ def init(name, catalogues):
 
 
 # --------------------------------------------------------------------------- #
-# Theories
+# Frozen blind reference and theory entry points
 # --------------------------------------------------------------------------- #
-_COSMOLOGY = ("S8", "Omega_m", "Omega_b", "h", "n_s", "m_nu", "w0", "wa", "logT_AGN")
+# Frozen Planck 2018 Table 2 point used solely to compute the Smokescreen blind
+# shift. Strictly separate from analysis_cosmology.json (sp_validation.theory).
+_BLIND_REFERENCE = {
+    "Omega_m": 0.30966,
+    "Omega_b": 0.04897,
+    "h": 0.6766,
+    "n_s": 0.9665,
+    "sigma_8": 0.8102,
+    "m_nu": 0.06,
+    "w0": -1.0,
+    "wa": 0.0,
+    "logT_AGN": 7.5,
+    "A_IA": 0.0,
+}
 
 
 def fiducial():
-    """cs_util's Planck 2018 point, with feedback and no IA."""
-    from cs_util.cosmo import PLANCK18 as p
+    """Frozen Planck 2018 blind reference, with ``logT_AGN = 7.5`` and no IA.
 
+    Strictly separate from ``analysis_cosmology.json``: this point exists
+    solely to define the Smokescreen blind shift.
+    """
+    p = _BLIND_REFERENCE
     return {
         "S8": float(p["sigma_8"] * math.sqrt(p["Omega_m"] / 0.3)),
         **{
             k: float(p[k])
-            for k in ("Omega_m", "Omega_b", "h", "n_s", "m_nu", "w0", "wa")
+            for k in (
+                "Omega_m",
+                "Omega_b",
+                "h",
+                "n_s",
+                "m_nu",
+                "w0",
+                "wa",
+                "logT_AGN",
+                "A_IA",
+            )
         },
-        "logT_AGN": 7.5,
-        "A_IA": 0.0,
     }
 
 
@@ -234,131 +257,17 @@ def no_signal(params, s):
 
 
 def shear(params, s):
-    """Cosmic-shear ξ± and Cℓ_EE from pyccl; zeros for Cℓ_BB and Cℓ_EB.
+    """Cosmic-shear ξ± and Cℓ_EE via :func:`sp_validation.theory.shear`."""
+    from . import theory
 
-    ξ± is evaluated at each row's stored θ (TreeCorr's ``meanr``) and Cℓ_EE
-    through each row's bandpower window. Any other data type raises: pass your
-    own theory.
-    """
-    import numpy as np
-
-    from .sacc_io import CL_BB, CL_EB, CL_EE, XI_MINUS, XI_PLUS
-
-    out = np.zeros(len(s.mean))
-    groups = {}
-    for i, dp in enumerate(s.data):
-        if dp.data_type in (XI_PLUS, XI_MINUS):
-            key = (_xi, dp.tracers)
-        elif dp.data_type == CL_EE:
-            key = (_cl, dp.tracers, id(dp.tags.get("window")))
-        elif dp.data_type in (CL_BB, CL_EB):
-            continue
-        else:
-            raise ValueError(
-                f"blinding.shear has no prediction for {dp.data_type}; pass your "
-                "own theory"
-            )
-        groups.setdefault(key, []).append(i)
-    # One call per tracer pair (and window), so ξ+ and ξ− share their Cℓ.
-    for (function, *_), rows in groups.items():
-        out[rows] = function(params, s, np.asarray(rows))
-    return out
+    return theory.shear(params, s)
 
 
 def cosmology(params):
-    """The ``pyccl.Cosmology`` at ``params``, built once per point.
+    """``pyccl.Cosmology`` at ``params`` via :func:`sp_validation.theory.cosmology`."""
+    from . import theory
 
-    Built through ``cs_util.cosmo.get_cosmo`` on the CAMB HMCode2020-feedback
-    route the CosmoSIS inference runs, with σ8 = S8/√(Ωm/0.3); ``get_cosmo``
-    subtracts CAMB's Ω_ν from ``Omega_m`` for Ω_c.
-    """
-    return _cosmology(tuple(float(params[k]) for k in _COSMOLOGY))
-
-
-@functools.lru_cache(maxsize=4)
-def _cosmology(point):
-    from cs_util.cosmo import get_cosmo
-
-    p = dict(zip(_COSMOLOGY, point))
-    cosmo = get_cosmo(
-        Omega_m=p["Omega_m"],
-        Omega_b=p["Omega_b"],
-        h=p["h"],
-        sig8=p["S8"] / math.sqrt(p["Omega_m"] / 0.3),
-        ns=p["n_s"],
-        w0=p["w0"],
-        wa=p["wa"],
-        mnu=p["m_nu"],
-        # get_cosmo's default "halofit" ignores extra_params.
-        matter_power_spectrum="camb",
-        extra_params={
-            "camb": {
-                "halofit_version": "mead2020_feedback",
-                "HMCode_logT_AGN": p["logT_AGN"],
-            }
-        },
-    )
-    # CCL's Hankel transform extrapolates C_ℓ to ELL_MAX_CORR; its default
-    # (6·10⁴) rings in ξ− below a few arcmin.
-    cosmo.cosmo.spline_params.ELL_MAX_CORR = 10_000_000
-    cosmo.cosmo.spline_params.N_ELL_CORR = 5_000
-    return cosmo
-
-
-@functools.cache
-def _ell():
-    """The multipoles the ξ± Hankel transform integrates over: every ℓ below 50,
-    then 200 log-spaced up to 6·10⁴."""
-    import numpy as np
-
-    return np.unique(np.concatenate([np.arange(2, 50), np.geomspace(50, 6e4, 200)]))
-
-
-def _lensing(cosmo, params, s, name):
-    import numpy as np
-    import pyccl as ccl
-
-    tracer = s.tracers[name]
-    if getattr(tracer, "nz", None) is None:
-        raise ValueError(f"tracer {name} has no n(z)")
-    z, n = np.asarray(tracer.z, float), np.asarray(tracer.nz, float)
-    ia = None if params["A_IA"] == 0 else (z, np.full_like(z, params["A_IA"]))
-    return ccl.WeakLensingTracer(cosmo, dndz=(z, n), ia_bias=ia)
-
-
-def _shear_cl(params, s, rows, ell):
-    import pyccl as ccl
-
-    cosmo = cosmology(params)
-    a, b = (_lensing(cosmo, params, s, t) for t in s.data[rows[0]].tracers)
-    return ccl.angular_cl(cosmo, a, b, ell)
-
-
-def _xi(params, s, rows):
-    """ξ± of one shear pair: Limber Cℓ on :func:`_ell`, then CCL's Hankel transform."""
-    import numpy as np
-    import pyccl as ccl
-
-    from .sacc_io import XI_PLUS
-
-    ell = _ell()
-    cosmo, cl = cosmology(params), _shear_cl(params, s, rows, ell)
-    theta = np.array([s.data[i].tags["theta"] for i in rows]) / 60.0
-    xip, xim = (
-        ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta, type=t)
-        for t in ("GG+", "GG-")
-    )
-    plus = np.array([s.data[i].data_type == XI_PLUS for i in rows])
-    return np.where(plus, xip, xim)
-
-
-def _cl(params, s, rows):
-    """Cℓ_EE of one shear pair through its bandpower window."""
-    import numpy as np
-
-    window = s.get_bandpower_windows(rows)
-    cl = _shear_cl(params, s, rows, np.asarray(window.values, float))
-    return np.asarray(window.weight).T @ cl
+    return theory.cosmology(params)
 
 
 def main(argv=None):

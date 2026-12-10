@@ -1,0 +1,54 @@
+"""A universe's decisions become settings through a section's options.yaml."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+import yaml
+
+from sp_validation import astra_options
+
+REPO = Path(__file__).resolve().parents[3]
+DATA_VECTORS = REPO / "papers/tomographic/catalog/analyses/data_vectors/options.yaml"
+
+
+def test_v2_0_0_grids_come_from_the_data_vectors_options():
+    settings, selected = astra_options.resolve_section(
+        "catalog.data_vectors", DATA_VECTORS, universe="v2_0_0"
+    )
+    assert selected["reporting_grid"] == "log_20_bins_1_250"
+    cv = settings["cosmo_val"]
+    assert (cv["theta_min"], cv["theta_max"], cv["nbins"], cv["npatch"]) == (
+        1.0,
+        250.0,
+        20,
+        100,
+    )
+    assert cv["integration"] == {"min_sep": 0.08, "max_sep": 300.0, "nbins": 1000}
+
+
+def test_an_unlisted_option_is_refused(tmp_path):
+    options = tmp_path / "options.yaml"
+    options.write_text(yaml.safe_dump({"grid": {"a": {"n": 1}}}))
+    assert astra_options.settings(options, {"grid": "a"}) == {"n": 1}
+    with pytest.raises(ValueError, match="unknown option"):
+        astra_options.settings(options, {"grid": "b"})
+
+
+def test_the_workflow_overlays_the_universe_on_its_config():
+    spec = importlib.util.spec_from_file_location(
+        "workflow_common", REPO / "workflow" / "common.py"
+    )
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    config = yaml.safe_load((REPO / "cosmo_val/config/v2.0.0.yaml").read_text())
+    common.apply_astra(config)
+    assert config["cosmo_val"]["npatch"] == 100
+    assert config["cosmo_val"]["b_target"] == 0.01
+    grids = common.xi_grids(config, config["fiducial"])
+    assert grids["integration"] == {
+        "min_sep": 0.08,
+        "max_sep": 300.0,
+        "nbins": 1000,
+        "npatch": 1,
+    }

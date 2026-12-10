@@ -4600,7 +4600,7 @@ wheels = [
 [[package]]
 name = "sp-validation"
 version = "0.6.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "adjusttext" },
     { name = "astropy" },
@@ -4612,6 +4612,7 @@ dependencies = [
     { name = "emcee" },
     { name = "getdist" },
     { name = "h5py" },
+    { name = "hats-import" },
     { name = "healpy" },
     { name = "healsparse" },
     { name = "importlib-metadata" },
@@ -4622,6 +4623,7 @@ dependencies = [
     { name = "lenspack" },
     { name = "levin" },
     { name = "lmfit" },
+    { name = "lsdb" },
     { name = "matplotlib" },
     { name = "numba" },
     { name = "numpy" },
@@ -4647,8 +4649,6 @@ dependencies = [
 
 [package.optional-dependencies]
 develop = [
-    { name = "hats-import" },
-    { name = "lsdb" },
     { name = "myst-parser" },
     { name = "numpydoc" },
     { name = "pytest" },
@@ -4675,8 +4675,6 @@ glass = [
     { name = "glass-ext-camb" },
 ]
 test = [
-    { name = "hats-import" },
-    { name = "lsdb" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -4706,7 +4704,7 @@ requires-dist = [
     { name = "glass", marker = "extra == 'glass'", specifier = "==2026.5" },
     { name = "glass-ext-camb", marker = "extra == 'glass'", specifier = "==2023.6" },
     { name = "h5py" },
-    { name = "hats-import", marker = "extra == 'test'" },
+    { name = "hats-import" },
     { name = "healpy" },
     { name = "healsparse" },
     { name = "importlib-metadata" },
@@ -4717,7 +4715,7 @@ requires-dist = [
     { name = "lenspack" },
     { name = "levin", git = "https://github.com/sachaguer/OneCovariance.git?rev=main" },
     { name = "lmfit" },
-    { name = "lsdb", marker = "extra == 'test'" },
+    { name = "lsdb" },
     { name = "matplotlib" },
     { name = "mpi4py", marker = "extra == 'workflow'" },
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0" },
