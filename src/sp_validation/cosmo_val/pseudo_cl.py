@@ -425,17 +425,17 @@ class PseudoClMixin:
                 for a, b in tomo_bin_pairs:
                     self.print_cyan(f"Tomo Bin Pair: ({a}, {b})")
                     if self.cell_method == "map":
-                        ell, cl, wsp, nside = self._measure_pseudo_cl_map(
+                        ell, cl, window = self._measure_pseudo_cl_map(
                             ver, self.nside, a, b
                         )
                     elif self.cell_method == "catalog":
-                        ell, cl, wsp, nside = self._measure_pseudo_cl_catalog(ver, a, b)
+                        ell, cl, window = self._measure_pseudo_cl_catalog(ver, a, b)
                     else:
                         raise ValueError(f"Unknown cell method: {self.cell_method}")
                     measured.append(
                         (
                             (index[a], index[b]),
-                            {"ell_eff": ell, "cl_all": cl, "wsp": wsp, "nside": nside},
+                            {"ell_eff": ell, "cl_all": cl, "window": window},
                         )
                     )
                 s = pseudo_cl_to_sacc(nz, self.sacc_metadata(ver), measured)
@@ -542,7 +542,8 @@ class PseudoClMixin:
             # Subtract the noise bias from the pseudo-Cl's
             cl_shear = cl_shear - cl_noise
 
-        return ell_eff, cl_shear, wsp, nside
+        window = spv_pseudo_cl.bandpower_window_from_workspace(wsp, nside)
+        return ell_eff, cl_shear, window
 
     def _measure_pseudo_cl_catalog(self, ver, tomo_bin_a, tomo_bin_b):
         assert (tomo_bin_a == "all" and tomo_bin_b == "all") or (
@@ -559,7 +560,16 @@ class PseudoClMixin:
             catalog=cat_gal, params=params, tomo_bin_a=tomo_bin_a, tomo_bin_b=tomo_bin_b
         )
 
-        return ell_eff, cl_shear, wsp, None
+        def mask(tomo_bin):
+            cat = self._get_tomographic_bin(params, cat_gal, tomo_bin)
+            return tuple(cat[params[c]] for c in ("ra_col", "dec_col", "w_col"))
+
+        window = spv_pseudo_cl.bandpower_window_from_catalog(
+            wsp,
+            mask(tomo_bin_a),
+            mask(tomo_bin_b) if tomo_bin_b != tomo_bin_a else None,
+        )
+        return ell_eff, cl_shear, window
 
     def calculate_pseudo_cl_inka_cov(
         self, compute_tomography=True, load_all_block=False
@@ -1478,29 +1488,6 @@ class PseudoClMixin:
             f"iNKA_block_{ver}",
             f"pseudo_cl_cov_from_iNKA_tomo_bin_{bin_key_a1}_tomo_bin_{bin_key_a2}_tomo_bin_{bin_key_b1}_tomo_bin_{bin_key_b2}_{ver}_binning_{self.binning}_nbins_{self.n_ell_bins}.fits",
         )
-
-    def pseudo_cl_to_sacc_part(
-        self, version, out_path, ell_eff, cl_all, wsp, nside=None
-    ):
-        """Write the pseudo-Cl SACC part with its shared bandpower window.
-
-        ``cl_all`` is NaMaster's decoupled ``(4, nbp)`` array (EE, EB, BE, BB).
-        Map-based callers pass ``nside`` so the window includes ``pw²(ℓ)``;
-        catalogue-based callers leave it unset because their spectra have no
-        HEALPix pixel window. No covariance is attached here. Returns the part
-        as sealed under the version's blind.
-        """
-        s = pseudo_cl_to_sacc(
-            self.sacc_nz(version),
-            self.sacc_metadata(version),
-            [
-                (
-                    (0, 0),
-                    {"ell_eff": ell_eff, "cl_all": cl_all, "wsp": wsp, "nside": nside},
-                )
-            ],
-        )
-        return sacc_io.save(s, out_path, blind=self.blind(version))
 
     def _save_iNKA_covariance(self, covar, out_path):
         # covar_22_22 is indexed [ell, pol_a, ell, pol_b]; store each of the

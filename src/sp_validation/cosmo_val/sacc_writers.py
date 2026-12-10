@@ -11,7 +11,6 @@ import numpy as np
 import sacc
 
 from .. import sacc_io as sio
-from ..pseudo_cl import bandpower_window_from_workspace
 
 # Statistics carried in the analysis file, and their custom-type k indices.
 RHO_K = range(6)  # ρ_0 … ρ_5
@@ -199,16 +198,15 @@ def pseudo_cl_to_sacc(nz, metadata, pairs, covariance=None):
     """Write pair-major EE/BB/EB spectra and their bandpower windows.
 
     Each payload contains ``ell_eff``, NaMaster's ``cl_all`` in row order
-    [EE, EB, BE, BB], and ``wsp``. Supply ``nside`` only for HEALPix-map
-    spectra, to include the squared pixel window pw²(ℓ); catalogue spectra
-    have no pixel window. Covariance follows the pair-major insertion order.
+    [EE, EB, BE, BB], and ``window``, the ``(ells, weights)`` of
+    :func:`~sp_validation.pseudo_cl.bandpower_window_from_catalog` or
+    :func:`~sp_validation.pseudo_cl.bandpower_window_from_workspace`.
+    Covariance follows the pair-major insertion order.
     """
     s = sio.new_sacc(nz, metadata)
     for bins, payload in pairs:
         cl_all = payload["cl_all"]
-        window_ells, window_weights = bandpower_window_from_workspace(
-            payload["wsp"], payload.get("nside")
-        )
+        window_ells, window_weights = payload["window"]
         sio.add_pseudo_cl(
             s,
             bins,

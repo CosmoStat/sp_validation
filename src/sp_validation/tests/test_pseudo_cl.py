@@ -63,6 +63,7 @@ from sp_validation.cosmo_val import CosmologyValidation
 from sp_validation.cosmo_val.pseudo_cl import _apply_pixel_window_to_fiducial_cl
 from sp_validation.pseudo_cl import (
     apply_random_rotation,
+    bandpower_window_from_catalog,
     bandpower_window_from_workspace,
     get_field_and_workspace_from_catalog,
     get_field_and_workspace_from_map,
@@ -738,6 +739,75 @@ def test_get_pseudo_cls_catalog_defaults_to_the_whole_catalogue(cv, cat_and_para
 
 
 # ===========================================================================
+# bandpower_window_from_catalog -- response to power above the band limit
+# ===========================================================================
+def _clustered_mask(rng, n):
+    """Positions in holes-and-edges patches, with uneven weights."""
+    ra, dec = rng.uniform(0, 60, n), rng.uniform(-20, 20, n)
+    keep = np.sin(ra) * np.cos(1.3 * dec) > -0.3
+    return ra[keep], dec[keep], rng.uniform(0.2, 1.5, keep.sum())
+
+
+def test_catalog_window_matches_namasters_coupling():
+    """Any spectrum through the windows is what NaMaster couples and decouples."""
+    rng = np.random.default_rng(20261210)
+    a, b = _clustered_mask(rng, 6000), _clustered_mask(rng, 8000)
+    bins = make_namaster_bin(8, 64, 63, "powspace", n_ell_bins=6, power=0.5)
+
+    def field(mask, lmax):
+        ra, dec, w = mask
+        return pymaster.NmtFieldCatalog(
+            [ra, dec], w, None, lmax=lmax, lmax_mask=2 * lmax, spin=2, lonlat=True
+        )
+
+    for pair in ((a,), (a, b)):
+        narrow, wide = ([field(m, lmax) for m in pair] for lmax in (63, 255))
+        wsp = pymaster.NmtWorkspace.from_fields(narrow[0], narrow[-1], bins)
+        reach = pymaster.NmtWorkspace.from_fields(
+            wide[0], wide[-1], pymaster.NmtBin.from_lmax_linear(255, 20)
+        )
+        ells, weights = bandpower_window_from_catalog(wsp, *pair)
+        npt.assert_array_equal(ells, np.arange(256))
+        cl = np.zeros((4, 256))
+        cl[0] = rng.uniform(size=256)
+        expected = wsp.decouple_cell(reach.couple_cell(cl)[:, :64])[0]
+        npt.assert_allclose(weights.T @ cl[0], expected, rtol=1e-9)
+
+
+def test_catalog_window_predicts_power_above_the_band_limit():
+    """E-mode skies with power only above the band limit leave the bandpowers
+    the window says, where the workspace's own window says none."""
+    import ducc0
+
+    rng = np.random.default_rng(20261211)
+    ra, dec, w = _clustered_mask(rng, 20000)
+    bins = make_namaster_bin(8, 64, 63, "powspace", n_ell_bins=6, power=0.5)
+    cl = np.zeros(256)
+    cl[64:200] = 1.0
+    lmax, loc = 255, np.radians(np.column_stack([90 - dec, ra]))
+    measured, wsp = [], None
+    for _ in range(200):
+        size = healpy.Alm.getsize(lmax)
+        alm = rng.normal(size=size) + 1j * rng.normal(size=size)
+        alm[: lmax + 1] = np.sqrt(2) * alm[: lmax + 1].real
+        alm = healpy.almxfl(alm / np.sqrt(2), np.sqrt(cl))
+        shear = ducc0.sht.synthesis_general(
+            alm=np.array([alm, 0 * alm]), loc=loc, spin=2, lmax=lmax, epsilon=1e-8
+        )
+        f, _, built = get_field_and_workspace_from_catalog(
+            bins, ra, dec, *shear, w, pol_factor=1, return_wsp=wsp is None
+        )
+        wsp = wsp or built
+        coupled = pymaster.compute_coupled_cell(f, f)
+        measured.append(wsp.decouple_cell(coupled)[0])
+    mean, error = np.mean(measured, 0), np.std(measured, 0, ddof=1) / 200**0.5
+    _, weights = bandpower_window_from_catalog(wsp, (ra, dec, w))
+    prediction = weights.T @ cl
+    assert np.max(mean / error) > 20  # the leaked power is measured
+    npt.assert_array_less(np.abs(mean - prediction) / error, 4)
+
+
+# ===========================================================================
 # apply_random_rotation -- invariant + reproducibility
 # ===========================================================================
 def test_apply_random_rotation_preserves_magnitude(cv, cat_and_params):
@@ -787,7 +857,7 @@ def test_apply_random_rotation_reproducible_with_seed(cv, cat_and_params):
 # _measure_pseudo_cl_catalog -- deterministic end-to-end catalog path
 # ===========================================================================
 def test__measure_pseudo_cl_catalog_end_to_end(cv, tmp_path, monkeypatch):
-    """Catalog SACC output retains the unwindowed workspace bandpower window."""
+    """Catalog SACC output carries the catalogue's bandpower window."""
     ver = cv._test_version
     shear = cv.cc[ver]["shear"]
     monkeypatch.setattr(
@@ -797,15 +867,6 @@ def test__measure_pseudo_cl_catalog_end_to_end(cv, tmp_path, monkeypatch):
     )
     cv.cell_method = "catalog"
     cv._pseudo_cls = {ver: {"tomo_bin_all_tomo_bin_all": {}}}
-    saved = {}
-    measure = cv._measure_pseudo_cl_catalog
-
-    def capture_workspace(*args):
-        result = measure(*args)
-        saved["workspace"], saved["nside"] = result[2:]
-        return result
-
-    monkeypatch.setattr(cv, "_measure_pseudo_cl_catalog", capture_workspace)
     out_path = cv._output_path(f"pseudo_cl_{ver}.sacc")
     cv.calculate_pseudo_cl(compute_tomography=False, out_path=out_path)
 
@@ -816,13 +877,6 @@ def test__measure_pseudo_cl_catalog_end_to_end(cv, tmp_path, monkeypatch):
     readback = cv._pseudo_cls[ver]["tomo_bin_all_tomo_bin_all"]["pseudo_cl"]
     npt.assert_array_equal(readback["BE"], eb)
     assert not np.shares_memory(readback["BE"], readback["EB"])
-    assert saved["nside"] is None
-    window_ells, unwindowed_weights = bandpower_window_from_workspace(
-        saved["workspace"]
-    )
-    assert len(window_ells) == window.weight.shape[0]
-    npt.assert_allclose(window.weight, unwindowed_weights, rtol=1e-12, atol=1e-15)
-
     npt.assert_allclose(
         ell,
         np.array([11.5, 20.0, 30.5, 43.5, 58.5, 75.5, 95.0, 116.5]),
@@ -884,10 +938,15 @@ def test__measure_pseudo_cl_catalog_end_to_end(cv, tmp_path, monkeypatch):
     # (same computation, SACC round-trip) -- consistency, not an independent pin.
     cat_gal = fits.getdata(cv.cc[ver]["shear"]["path"])
     params = get_params_rho_tau(cv.cc[ver])
-    _, cl_prim, _ = cv.get_pseudo_cls_catalog(
+    _, cl_prim, wsp = cv.get_pseudo_cls_catalog(
         catalog=cat_gal, params=params, tomo_bin_a="all", tomo_bin_b="all"
     )
     npt.assert_allclose(ee, cl_prim[0], rtol=RTOL_CAT, atol=ATOL_CAT)
+    window_ells, weights = bandpower_window_from_catalog(
+        wsp, (cat_gal["RA"], cat_gal["Dec"], cat_gal["w"])
+    )
+    npt.assert_array_equal(window.values, window_ells)
+    npt.assert_allclose(window.weight, weights, rtol=1e-6, atol=1e-9)
 
 
 def test__measure_pseudo_cl_map_sacc_pixel_window(cv, monkeypatch):
@@ -897,20 +956,19 @@ def test__measure_pseudo_cl_map_sacc_pixel_window(cv, monkeypatch):
     cv.noise_bias_method = "analytic"
     cv._pseudo_cls = {ver: {"tomo_bin_all_tomo_bin_all": {}}}
     saved = {}
-    measure = cv._measure_pseudo_cl_map
+    measure = cv.get_pseudo_cls_map
 
-    def capture_workspace(*args):
-        result = measure(*args)
-        saved["workspace"], saved["nside"] = result[2:]
+    def capture_workspace(*args, **kwargs):
+        result = measure(*args, **kwargs)
+        saved["workspace"] = result[2]
         return result
 
-    monkeypatch.setattr(cv, "_measure_pseudo_cl_map", capture_workspace)
+    monkeypatch.setattr(cv, "get_pseudo_cls_map", capture_workspace)
     out_path = cv._output_path(f"pseudo_cl_map_{ver}.sacc")
     cv.calculate_pseudo_cl(compute_tomography=False, out_path=out_path)
 
     s = sacc_io.load(out_path)
     _ell, _ee, _bb, _eb, window = sacc_io.get_pseudo_cl(s, (0, 0))
-    assert saved["nside"] == NSIDE
     window_ells, unwindowed_weights = bandpower_window_from_workspace(
         saved["workspace"]
     )

@@ -931,15 +931,12 @@ class TestCosmologyValidation:
 
         monkeypatch.setattr(blinding, "shear", theory)
 
-        class Workspace:
-            def get_bandpower_windows(self):
-                return np.ones((4, 2, 4, 8))
-
+        window = (np.arange(8.0), np.ones((8, 2)))
         calls = []
 
         def measure(ver, a, b):
             calls.append((a, b))
-            return np.array([3.0, 6.0]), np.full((4, 2), a + b), Workspace(), None
+            return np.array([3.0, 6.0]), np.full((4, 2), a + b), window
 
         public_cv = CosmologyValidation(versions=[version], npatch=1, **params)
         public_cv.cell_method = "catalog"
