@@ -101,32 +101,30 @@ def test_reads_survey_from_hats_calibration_header(tmp_path):
 
 @pytest.mark.parametrize("in_header", [True, False])
 def test_union_of_bins_survey_is_that_of_its_rows(tmp_path, in_header):
-    """The union's numbers, from the tomographic record and the responses, are
-    those measured on the bins' rows with each bin's own response."""
+    """The union's numbers, from the tomographic record, are those measured on
+    the bins' rows."""
     rng = np.random.default_rng(3)
-    area, whole_R, own_R = 4500.0, 0.79, {1: 0.85, 2: 0.70}
-    rows = {
-        k: (*rng.normal(0, 0.1 + 0.1 * k, (2, 500)), rng.uniform(1, 5, 500))
-        for k in own_R
-    }
-    bins = {f"bin{k}": effective_survey_stats(*row, area) for k, row in rows.items()}
-    survey_tomo = {"area_deg2": area, "full_area_deg2": 5000.0, "samples": bins}
-
-    def response(R):
-        return {"R": [[R, 0.0], [0.0, R]]}
-
-    record = response(whole_R) | {
-        "bins": {"records": {str(k): response(R) for k, R in own_R.items()}}
+    area = 4500.0
+    rows = [
+        (*rng.normal(0, 0.1 + 0.1 * k, (2, 500)), rng.uniform(1, 5, 500))
+        for k in (1, 2)
+    ]
+    survey_tomo = {
+        "area_deg2": area,
+        "full_area_deg2": 5000.0,
+        "samples": {
+            f"bin{k}": effective_survey_stats(*row, area)
+            for k, row in enumerate(rows, start=1)
+        },
     }
     catalogs = tmp_path / "catalogs"
     (catalogs / "calibrated").mkdir(parents=True)
-    header = json.dumps(record | {"survey_tomo": survey_tomo}) if in_header else None
+    header = json.dumps({"survey_tomo": survey_tomo})
     (catalogs / "calibrated" / "hats.properties").write_text(
         "obs_collection=calibrated\n" + (f"calibration={header}\n" if in_header else "")
     )
     if not in_header:
         _write_json(catalogs / "survey_tomo.json", survey_tomo)
-        _write_json(catalogs / "response.json", record)
     entry = survey_record.select_full_sample(
         {
             "subdir": str(catalogs),
@@ -138,13 +136,7 @@ def test_union_of_bins_survey_is_that_of_its_rows(tmp_path, in_header):
     )
 
     union = survey_record.read_survey(entry)
-    e1, e2, w = (
-        np.concatenate(
-            [row[i] * (whole_R / own_R[k] if i < 2 else 1) for k, row in rows.items()]
-        )
-        for i in range(3)
-    )
-    expected = effective_survey_stats(e1, e2, w, area)
+    expected = effective_survey_stats(*np.concatenate(rows, axis=1), area)
     assert union["A"] == area
     assert union["n_e"] == pytest.approx(expected["n_eff"])
     assert union["sigma_e"] == pytest.approx(expected["sigma_e"])
