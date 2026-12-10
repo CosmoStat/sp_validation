@@ -9,6 +9,12 @@ reporting_grid:
   log_20_bins_1_250:
     cosmo_val: {theta_min: 1.0, theta_max: 250.0, nbins: 20, npatch: 100}
 
+full_sample:
+  every_calibrated_galaxy:
+    cosmo_val: {full_sample: every_calibrated_galaxy}
+  union_of_bins:
+    cosmo_val: {full_sample: union_of_bins}
+
 integration_grid:
   log_1000_bins_0p08_300:
     cosmo_val:

@@ -17,4 +17,5 @@ measure(
     b_target=p.get("b_target", 0.01),
     compute_tomography=bool(p.get("compute_tomography", False)),
     output_dir=p["output_dir"],
+    full_sample=p["full_sample"],
 )

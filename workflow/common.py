@@ -213,7 +213,10 @@ def configure(workflow_config):
         if name.startswith("SPV_ROOT_"):
             os.environ[f"APPTAINERENV_{name}"] = value
     warn_if_image_stale()
-    CATALOG_CONFIG = _data_roots.load_yaml(CAT_CONFIG)
+    CATALOG_CONFIG = {
+        name: _survey_record.select_full_sample(entry, full_sample(workflow_config))
+        for name, entry in _data_roots.load_yaml(CAT_CONFIG).items()
+    }
     FIDUCIAL = workflow_config["fiducial"]
     DEFAULT_MASK_SUFFIX = (
         "_masked" if workflow_config["covariance"].get("default_masked", False) else ""
@@ -227,6 +230,12 @@ def configure(workflow_config):
     fiducial = (FIDUCIAL.get(k) for k in ("version", "mock_version"))
     for version in [*workflow_config.get("versions", []), *filter(None, fiducial)]:
         blind_of(version)
+
+
+def full_sample(config):
+    """The non-tomographic sample a run measures
+    (``survey_record.select_full_sample``): ``cosmo_val.full_sample``."""
+    return config.get("cosmo_val", {}).get("full_sample", "every_calibrated_galaxy")
 
 
 def apply_astra(workflow_config):
@@ -577,5 +586,6 @@ def cv_init_params(config):
         output_dir=str(COSMO_VAL),
         **{key: cv[key] for key in CV_INIT_KEYS},
         cell_method=cv.get("cell_method", "catalog"),
+        full_sample=full_sample(config),
         cosmo_params=COSMOLOGY.to_params(),
     )
