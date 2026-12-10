@@ -61,7 +61,7 @@ def on_list(data, keys):
     its ``EXPOSURE`` and ``CCD_NB``, otherwise an object by its used epochs."""
     if _has(data, "EXPOSURE"):
         return listed(keys, data["EXPOSURE"], data["CCD_NB"])
-    hit = np.zeros(len(data), dtype=bool)
+    hit = np.zeros(len(data["EXP_ID_1"]), dtype=bool)
     for k in EPOCHS:
         used = np.asarray(data[f"HSM_FLAG_PSF_{k}"]) == 0
         hit |= used & listed(keys, data[f"EXP_ID_{k}"], data[f"CCD_{k}"])

@@ -58,6 +58,10 @@ def test_a_mask_config_cuts_on_a_ccd_list(tmp_path):
     keep = masks.catalogue_selection(config, galaxies().to_records(index=False))
     npt.assert_array_equal(keep, [0, 0, 1, 1, 1, 1])
 
+    # An existing column wins over the CCD list, matching MapColumns.
+    flagged = pd.DataFrame({"MASK_PSF_CCD": [False, True, False]})
+    npt.assert_array_equal(masks.catalogue_selection(config, flagged), [1, 0, 1])
+
 
 def test_the_run1_list_names_each_ccd_once():
     table = pd.read_csv(ccds.ROOT / "config/calibration/psf_ccds_run1.csv", comment="#")

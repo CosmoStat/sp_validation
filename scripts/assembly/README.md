@@ -125,7 +125,7 @@ and writes both release catalogues with the same LSDB HATS writer
 python scripts/assembly/build_stars.py \
     /path/to/run1-snap3/full_starcat_latest.hdf5 \
     /path/to/run1-snap3-collection \
-    /path/to/v2.0.0 \
+    /path/to/v2.0.1 \
     --snapshot /path/to/run1-snap3 \
     --ccd-list config/calibration/psf_ccds_run1.csv \
     --workers 32

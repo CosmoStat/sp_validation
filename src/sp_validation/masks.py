@@ -153,7 +153,10 @@ class CCDColumns:
     def __getitem__(self, col):
         if col not in self._lists:
             return self._cat[col]
-        return ccds.on_list(self._cat, ccds.read(self._lists[col]))
+        try:
+            return self._cat[col]
+        except (KeyError, ValueError):
+            return ccds.on_list(self._cat, ccds.read(self._lists[col]))
 
 
 def correlation_matrix(masks, confidence_level=0.9):
