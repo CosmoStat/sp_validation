@@ -41,7 +41,11 @@ def _make_inputs(root):
         epochs[f"EXP_ID_{k}"] = np.full(n_obj, -1, dtype=np.int32)
         epochs[f"CCD_{k}"] = np.full(n_obj, -1, dtype=np.int32)
         epochs[f"HSM_FLAG_PSF_{k}"] = np.ones(n_obj, dtype=np.int16)
-    epochs["EXP_ID_1"][:], epochs["CCD_1"][:], epochs["HSM_FLAG_PSF_1"][:] = 2074309, 1, 0
+    epochs["EXP_ID_1"][:], epochs["CCD_1"][:], epochs["HSM_FLAG_PSF_1"][:] = (
+        2074309,
+        1,
+        0,
+    )
     epochs["EXP_ID_2"][30:50], epochs["CCD_2"][30:50] = 2074310, 1
     epochs["HSM_FLAG_PSF_2"][30:50] = 0
     epochs["HSM_FLAG_PSF_2"][35:38] = 1

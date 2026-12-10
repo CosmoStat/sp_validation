@@ -52,7 +52,12 @@ def test_a_mask_config_cuts_on_a_ccd_list(tmp_path):
     config = {
         "ccds": {"MASK_PSF_CCD": str(write_list(tmp_path))},
         "dat": [
-            {"col_name": "MASK_PSF_CCD", "label": "PSF", "kind": "equal", "value": False}
+            {
+                "col_name": "MASK_PSF_CCD",
+                "label": "PSF",
+                "kind": "equal",
+                "value": False,
+            }
         ],
     }
     keep = masks.catalogue_selection(config, galaxies().to_records(index=False))
