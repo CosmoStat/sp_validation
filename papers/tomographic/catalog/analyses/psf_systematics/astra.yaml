@@ -48,7 +48,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/rho_tau_stats/rho_tau_SP_v2.0.0_tomo_bin_all_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
         {output}
-      resources: { cpus: 48, memory: 64GB, time_limit: 6h }
+      resources: { cpus: 48, memory: 64GB }
 
   leakage_fit:
     label: PSF-leakage α, β, η per bin
@@ -69,7 +69,7 @@ outputs:
         python ../../../../../workflow/scripts/cv_rho_tau_fits.py
         --rho-tau {inputs.rho_tau_part} --method {decisions.leakage_fit_method}
         --out {output}
-      resources: { cpus: 1, memory: 16GB, time_limit: 2h }
+      resources: { cpus: 1, memory: 16GB }
 
   objectwise_leakage:
     label: Object-wise leakage regression
@@ -85,7 +85,7 @@ outputs:
     recipe:
       command: >-
         bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
-      resources: { cpus: 12, memory: 30GB, time_limit: 3h }
+      resources: { cpus: 12, memory: 30GB }
 
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
   # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's

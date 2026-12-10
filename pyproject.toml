@@ -97,6 +97,12 @@ dependencies = [
     "uncertainties"
 ]
 
+[build-system]
+# Packaged, so `uv sync` installs sp_validation (editable) and its
+# [project.scripts]: Lightcone gives each run the checkout it launched.
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
 [project.urls]
 Homepage = "https://github.com/CosmoStat/sp_validation"
 
@@ -229,3 +235,15 @@ ignore = [
 "scratch/*" = ["E402", "F403", "F405"]
 "cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)
 
+
+[tool.lightcone.image]
+# The system layer Lightcone runs every recipe in (Python packages come from
+# uv.lock): this repository's CI image, develop at fefaf005 (#341; OS
+# libraries, TinyTeX, the CosmoSIS standard library), plus
+# CosmoCov. Its archive is committed under .datalad/environments/; Fir has
+# no builder, so changing this table needs `lc build` on a machine with
+# podman or docker.
+base = "ghcr.io/cosmostat/sp_validation@sha256:d136a922242ab48bd15a1cf281058852cfb96288adfd4253f471831c006a4ff0"
+run-commands = [
+    "git clone -q https://github.com/CosmoLike/CosmoCov.git /opt/CosmoCov && git -C /opt/CosmoCov checkout -q a341942edec0dbe2a4f4a1ea54c81a2a1c888b93 && make -C /opt/CosmoCov/covs cov_curved",
+]

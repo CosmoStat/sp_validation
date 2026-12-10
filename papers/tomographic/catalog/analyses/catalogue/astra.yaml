@@ -45,7 +45,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-hats'
         --version run1-snap3 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 8h }
+      resources: { cpus: 8, memory: 8GB }
 
   collection:
     label: The v2 HATS collection
@@ -58,17 +58,17 @@ outputs:
       photo-z (dense, one row per shape), and PhotoPipe's spec-z matches
       (sparse, 4,733,015 rows). The redshifts section takes the sources'
       photometry and the calibrators' spectra from it, so sources and
-      calibrators share one photometry. config/assembly/v2.yaml names the
-      inputs and where the collection is built; the result is the manifest
-      of what was built there.
+      calibrators share one photometry. It is built in place on the data
+      root by scripts/assembly/build_collection.py
+      config/assembly/v2.yaml (545 GB in thousands of files, which no
+      recipe can write as its one result file), so the recipe records what
+      was built there: the manifest of the collection.
     inputs: [shapes, paper.photopipe_dr6, paper.photopipe_specz]
     recipe:
       command: >-
-        python ../../../../../scripts/assembly/build_collection.py
-        ../../../../../config/assembly/v2.yaml --workers 60 &&
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-collection'
         --version run1-snap3 --out {output}
-      resources: { cpus: 60, memory: 320GB, time_limit: 1h }
+      resources: { cpus: 8, memory: 8GB }
 
   comprehensive_catalogue:
     label: Comprehensive catalogue
@@ -88,7 +88,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/comprehensive'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 8h }
+      resources: { cpus: 8, memory: 8GB }
 
   calibrated_catalogue:
     label: Calibrated shear sample
@@ -118,7 +118,7 @@ outputs:
       command: >-
         python ../../../../../scripts/calibration/calibrate_sample.py
         ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 60
-      resources: { cpus: 60, memory: 160GB, time_limit: 1h }
+      resources: { cpus: 60, memory: 160GB }
 
   response:
     label: Response, additive bias and weight table (in catalogue header)
@@ -172,7 +172,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/psf'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   star_catalogue:
     label: Star catalogue
@@ -189,7 +189,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/stars'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
 decisions:
   snapshot_record:

@@ -34,7 +34,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/masks/structural'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 2h }
+      resources: { cpus: 1, memory: 2GB }
 
   footprint:
     label: Footprint of the calibrated sample
@@ -68,7 +68,7 @@ outputs:
         mkdir -p fp && python ../../../../../workflow/scripts/footprint_masks.py
         {inputs.redshifts.tomographic_sample}/catalogs/calibrated fp
         && mv fp/tomo.fits {output}
-      resources: { cpus: 32, memory: 128GB, time_limit: 1h }
+      resources: { cpus: 32, memory: 128GB }
 
   survey:
     label: Survey statistics on the full footprint

@@ -51,7 +51,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/SP_v2.0.0_xi_minsep=1.0_maxsep=250.0_nbins=20_npatch=100_tomo.sacc'
         {output}
-      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+      resources: { cpus: 48, memory: 128GB }
 
   xi_integration_tomo:
     label: ξ± per bin pair, integration grid (SACC part)
@@ -66,7 +66,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/SP_v2.0.0_xi_minsep=0.08_maxsep=300.0_nbins=1000_npatch=1_tomo.sacc'
         {output}
-      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+      resources: { cpus: 48, memory: 128GB }
 
   pseudo_cl_tomo:
     label: Pseudo-Cℓ per bin pair (SACC part)
@@ -81,7 +81,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/pseudo_cl_SP_v2.0.0_powspace_nbins=32_tomo.sacc'
         {output}
-      resources: { cpus: 48, memory: 128GB, time_limit: 6h }
+      resources: { cpus: 48, memory: 128GB }
 
   data_vector_tomo:
     label: Blinded tomographic data vector SP_v2.0.0_tomo.sacc
@@ -96,7 +96,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/SP_v2.0.0_tomo.sacc'
         {output}
-      resources: { cpus: 48, memory: 200GB, time_limit: 12h }
+      resources: { cpus: 48, memory: 200GB }
 
   data_vector:
     label: Blinded data vector of the full sample SP_v2.0.0.sacc
@@ -111,7 +111,7 @@ outputs:
         bash ../../cosmo_val.sh
         'cosmo_val/SP_v2.0.0.sacc'
         {output}
-      resources: { cpus: 48, memory: 200GB, time_limit: 12h }
+      resources: { cpus: 48, memory: 200GB }
 
   xi_figure:
     label: ξ± of the full sample

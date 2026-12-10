@@ -52,7 +52,7 @@ outputs:
         python ../../../../../scripts/calibration/calibrate_nz.py
         ../../../../../config/calibration/nz/v2.yaml
         --output {output} --workers 32
-      resources: { cpus: 32, memory: 256GB, time_limit: 4h }
+      resources: { cpus: 32, memory: 256GB }
 
   nz_tomo:
     label: Tomographic n(z)
@@ -137,7 +137,7 @@ outputs:
         && cp {inputs.nz_calibration}/recipe.yaml {output}/provenance/nz_recipe.yaml
         && python ../../../../../scripts/calibration/bin_responses.py
         ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 64
-      resources: { cpus: 64, memory: 256GB, time_limit: 1h }
+      resources: { cpus: 64, memory: 256GB }
 
   bin_responses:
     label: Response of each bin
