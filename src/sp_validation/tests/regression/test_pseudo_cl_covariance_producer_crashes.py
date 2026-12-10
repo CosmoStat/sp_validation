@@ -5,7 +5,6 @@ import inspect
 from pathlib import Path
 
 import numpy as np
-import pyccl as ccl
 import pytest
 
 import sp_validation
@@ -77,7 +76,6 @@ def test_pseudo_cl_cov_does_not_multiply_fiducial_dictionary(tmp_path, monkeypat
         force_run=True,
         versions=["v"],
         cc={"v": {"shear": {"redshift_path": str(zpath)}}},
-        cosmo=ccl.CosmologyVanillaLCDM(),
         cosmo_params={},
         noise_bias_method="analytic",
         _output_path=lambda name: str(tmp_path / name),
