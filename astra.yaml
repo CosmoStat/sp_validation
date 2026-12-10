@@ -52,20 +52,33 @@ decisions:
   fiducial_cosmology:
     label: Fiducial cosmology
     rationale: >-
-      The cosmology at which the n(z) line-of-sight density term is
-      evaluated and downstream mocks, covariances, and null tests are
-      interpreted: cosmo_val/results/cosmology/planck18.json, made from
-      cs_util.cosmo.PLANCK18, is what the workflow reads. The blind is
-      centred on the fiducial stored in its own record, written from the
-      same parameters when the blind was drawn. The baryonic-feedback
-      amplitude is not part of this decision and differs between uses:
-      log T_AGN is 7.5 in the blind's fiducial (sp_validation.blinding),
-      7.75 in OneCovariance (workflow/rules/covariance.smk) and 7.8 in
-      cosmo_val/config/v2.0.0.yaml.
+      The one parameter point every theory evaluation starts from: the n(z)
+      line-of-sight density term and modes, the OneCovariance and pseudo-Cℓ
+      covariances, CovTauTh's fiducial ξ±, the Gaussian-Cℓ simulations and
+      the GLASS mocks. It covers the cosmology, the baryonic feedback of the
+      matter power spectrum and intrinsic alignments, and lives in
+      config/analysis_cosmology.json, read through
+      sp_validation.theory.load_analysis_cosmology; a run iterating to a
+      blinded best fit names its own file of the same schema. The blind's
+      reference point is not this decision: sp_validation.blinding.fiducial
+      is frozen, and a drawn blind keeps the point it was drawn at in its
+      own record.
     options:
-      planck18:
-        label: Planck 2018 ΛCDM
-        description: astropy's Planck18 parameters (TT,TE,EE+lowE+lensing+BAO).
+      analysis_cosmology:
+        label: Planck 2018 ΛCDM, HMCode2020 log T_AGN 7.8, no IA
+        description: >-
+          config/analysis_cosmology.json: Planck 2018 TT,TE,EE+lowE+lensing+BAO
+          parameters, CAMB HMCode2020 with feedback at its BAHAMAS-calibrated
+          log T_AGN = 7.8 (Mead et al. 2021), and A_IA = 0.
+        insights: [planck18_cosmology]
+      planck18_mixed_feedback:
+        label: Planck 2018 ΛCDM, feedback set per consumer
+        description: >-
+          How v2.0.0 was made: the Planck 2018 parameters everywhere, with
+          the feedback set by each consumer: the OneCovariance ξ± covariance
+          at log T_AGN 7.75, the cosmo_val pseudo-Cℓ covariance and the GLASS
+          mocks at 7.8, and the workflow's own pseudo-Cℓ rules at cs_util's
+          Halofit default, without feedback.
         insights: [planck18_cosmology]
 
   blinding:
@@ -106,7 +119,7 @@ universes:
       statistics, the PSF-systematics measurements and the cosmic-shear data
       vectors.
     decisions:
-      fiducial_cosmology: planck18
+      fiducial_cosmology: planck18_mixed_feedback
       blinding: theory_shift
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
@@ -157,6 +170,8 @@ universes:
     description: >-
       v2.0.0 without the galaxies, stars and PSF stars on the exposure CCDs
       whose PSF model is not used (config/calibration/psf_ccds_run1.csv), and
-      every product derived from that sample.
+      every product derived from that sample, measured at the one analysis
+      cosmology.
     decisions:
+      fiducial_cosmology: analysis_cosmology
       catalog.catalogue.psf_ccd_cut: any_used_epoch

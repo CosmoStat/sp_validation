@@ -141,7 +141,8 @@ def test_xi_measures_each_bins_own_shear(release):
         dat_shear = dat
 
         @contextlib.contextmanager
-        def temporarily_read_data(self):
+        def temporarily_read_data(self, shear=True, psf=True):
+            assert not psf, "ξ± reads the galaxies only, not the star catalogue"
             yield
 
     cv._results = {"SP": Results()}

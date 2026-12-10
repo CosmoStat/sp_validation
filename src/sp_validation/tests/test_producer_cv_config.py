@@ -23,7 +23,8 @@ def _load_script(name):
 
 def test_generate_pseudo_cl_forwards_cv_params(monkeypatch, tmp_path):
     """Config-derived cv_params reach CosmologyValidation with explicit overrides winning."""
-    mod = _load_script("generate_pseudo_cl.py")
+    from sp_validation.cosmo_val import cl as mod
+
     captured = {}
 
     class _FakeCV:
@@ -50,7 +51,7 @@ def test_generate_pseudo_cl_forwards_cv_params(monkeypatch, tmp_path):
         "pol_factor": 1,
         "nside": 256,
     }
-    mod.generate_pseudo_cl(
+    mod.measure(
         version="SP_toy",
         out_path=str(out),
         cat_config="/tmp/cat.yaml",
@@ -173,9 +174,19 @@ def test_run_rho_tau_forwards_cv_params(monkeypatch, tmp_path):
     assert captured["_tomography"] is False
 
 
-def test_v2_config_uses_ccl_hmcode_logt_agn_key():
-    """v2.0.0.yaml uses CCL's HMCode_logT_AGN spelling (not HMCode_log_T_AGN)."""
-    cfg = yaml.safe_load((REPO_ROOT / "cosmo_val/config/v2.0.0.yaml").read_text())
-    camb = cfg["cosmo_val"]["cosmo_params"]["extra_params"]["camb"]
-    assert "HMCode_logT_AGN" in camb
-    assert "HMCode_log_T_AGN" not in camb
+def test_v2_pseudo_cl_settings_come_from_the_universe():
+    """Universe v2_0_0's harmonic options give v2.0.0's pseudo-Cl settings,
+    which the workflow config no longer carries itself."""
+    from sp_validation import astra_options
+    from sp_validation.cosmo_val.cl import suite_settings
+
+    config = REPO_ROOT / "cosmo_val" / "config" / "v2.0.0.yaml"
+    options = (
+        REPO_ROOT / "papers/tomographic/catalog/analyses/data_vectors/options.yaml"
+    )
+    raw = yaml.safe_load(config.read_text())
+    assert "binning" not in raw["cosmo_val"] and "harmonic" not in raw
+    _, selected = astra_options.resolve_section("catalog.data_vectors", options)
+    suite = suite_settings(config, options, selected)
+    assert (suite["cell_method"], suite["binning"]) == ("catalog", "powspace")
+    assert (suite["n_ell_bins"], suite["power"], suite["nside"]) == (32, 0.5, 1024)

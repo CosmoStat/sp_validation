@@ -34,7 +34,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/masks/structural'
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 2h }
+      resources: { cpus: 1, memory: 2GB }
 
   footprint:
     label: Footprint of the calibrated sample
@@ -48,8 +48,8 @@ outputs:
     decisions: [footprint_definition]
     recipe:
       command: >-
-        cp {inputs.catalogue.calibrated_catalogue}/masks/footprint-nside4096-ring.fits
-        {output}
+        python -m sp_validation.bundle {inputs.catalogue.calibrated_catalogue}
+        masks/footprint-nside4096-ring.fits {output}
 
   footprint_tomo:
     label: Footprint of the tomographic sample
@@ -65,10 +65,9 @@ outputs:
     decisions: [footprint_definition, tomographic_footprint]
     recipe:
       command: >-
-        mkdir -p fp && python ../../../../../workflow/scripts/footprint_masks.py
-        {inputs.redshifts.tomographic_sample}/catalogs/calibrated fp
-        && mv fp/tomo.fits {output}
-      resources: { cpus: 32, memory: 128GB, time_limit: 1h }
+        python -m sp_validation.sample.footprint
+        {inputs.redshifts.tomographic_sample} --tomo {output}
+      resources: { cpus: 32, memory: 128GB }
 
   survey:
     label: Survey statistics on the full footprint
