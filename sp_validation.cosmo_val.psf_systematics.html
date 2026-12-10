@@ -98,10 +98,13 @@
 </ul>
 </li>
 <li class="toctree-l2 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -109,6 +112,8 @@
 <li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -131,6 +136,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -175,6 +181,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -223,6 +230,39 @@
 <p>PSF systematics diagnostics.</p>
 <p>Rho/tau statistics, their fits, and PSF leakage tests (scale-dependent and
 object-wise) for catalogue validation.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.psf_systematics.jittered_theta_for">
+<span class="sig-name descname"><span class="pre">jittered_theta_for</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">theta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">idx</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_versions</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">offset</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/psf_systematics.html#jittered_theta_for"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.psf_systematics.jittered_theta_for" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.psf_systematics.jittered_theta_for'">¶</a></dt>
+<dd><p>Get the jittered theta values for better visualisation.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo">
+<span class="sig-name descname"><span class="pre">plot_tau_stats_tomo</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tau</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomo_bins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">versions</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">colors</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">labels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">offset</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">savefig</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">show</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">close</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">plot_tau_m</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">plot_theta_times_tau</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fmt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">capsize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fig</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">errorbar_kw</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">row_label</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">titles</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">legend</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/psf_systematics.html#plot_tau_stats_tomo"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo'">¶</a></dt>
+<dd><p>Draw tau_{0,2,5} per tomographic bin: one row per bin (and component),
+one column per tau statistic, versions overlaid.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>tau</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">tau[ver][tomo_bin_id]</span></code> holds <code class="docutils literal notranslate"><span class="pre">"theta"</span></code> and, for each
+<code class="docutils literal notranslate"><span class="pre">(k,</span> <span class="pre">p_or_m)</span></code> with <code class="docutils literal notranslate"><span class="pre">k</span></code> in <code class="docutils literal notranslate"><span class="pre">"0",</span> <span class="pre">"2",</span> <span class="pre">"5"</span></code> and <code class="docutils literal notranslate"><span class="pre">p_or_m</span></code> in
+<code class="docutils literal notranslate"><span class="pre">"p",</span> <span class="pre">"m"</span></code>, the pair <code class="docutils literal notranslate"><span class="pre">(tau,</span> <span class="pre">sigma)</span></code>.</p></li>
+<li><p><strong>tomo_bins</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">{ver:</span> <span class="pre">{"ids":</span> <span class="pre">...,</span> <span class="pre">"pairs":</span> <span class="pre">...}}</span></code>.</p></li>
+<li><p><strong>versions</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Versions to draw and their colours.</p></li>
+<li><p><strong>colors</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Versions to draw and their colours.</p></li>
+<li><p><strong>labels</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">{ver:</span> <span class="pre">legend</span> <span class="pre">label}</span></code>.</p></li>
+<li><p><strong>fig</strong> (<em>Figure</em><em>, </em><em>optional</em>) – Figure to draw into, sized and laid out by the caller; a new
+20 x 10 inch figure, tight-laid-out, if None.</p></li>
+<li><p><strong>errorbar_kw</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – Extra errorbar kwargs (markers, sizes).</p></li>
+<li><p><strong>row_label</strong> (<em>callable</em><em>, </em><em>optional</em>) – <code class="docutils literal notranslate"><span class="pre">(tomo_bin_id,</span> <span class="pre">"+"</span> <span class="pre">or</span> <span class="pre">"-")</span> <span class="pre">-&gt;</span> <span class="pre">y</span> <span class="pre">label</span></code> of a row’s first panel.</p></li>
+<li><p><strong>titles</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Column titles for tau_0, tau_2, tau_5.</p></li>
+<li><p><strong>legend</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Draw the version legend below the last row.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>fig, all_axs</p>
+</dd>
+</dl>
+</dd></dl>
 <dl class="py class">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">PSFSystematicsMixin</span></span><a class="reference internal" href="_modules/sp_validation/cosmo_val/psf_systematics.html#PSFSystematicsMixin"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin'">¶</a></dt>
@@ -528,6 +568,8 @@ the tomographic bin. Saved to <code class="docutils literal notranslate"><span c
 </div></div><aside class="hidden text-sm xl:block" id="right-sidebar">
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.psf_systematics.jittered_theta_for'" class="reference internal" href="#sp_validation.cosmo_val.psf_systematics.jittered_theta_for"><code class="docutils literal notranslate"><span class="pre">jittered_theta_for()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo'" class="reference internal" href="#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo"><code class="docutils literal notranslate"><span class="pre">plot_tau_stats_tomo()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin'" class="reference internal" href="#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin"><code class="docutils literal notranslate"><span class="pre">PSFSystematicsMixin</span></code></a><ul>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin.rho_stat_handler'" class="reference internal" href="#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin.rho_stat_handler"><code class="docutils literal notranslate"><span class="pre">PSFSystematicsMixin.rho_stat_handler</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin.tau_stat_handler'" class="reference internal" href="#sp_validation.cosmo_val.psf_systematics.PSFSystematicsMixin.tau_stat_handler"><code class="docutils literal notranslate"><span class="pre">PSFSystematicsMixin.tau_stat_handler</span></code></a></li>

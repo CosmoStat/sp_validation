@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+
+<html :class="{ 'dark' : darkMode === true }" data-content_root="./" lang="en" x-data="{ darkMode: $persist(window.matchMedia('(prefers-color-scheme: dark)').matches), activeSection: ''}">
+<head>
+<script>
+    (function () {
+      // Set initial color scheme
+      if ((localStorage.getItem("_x_darkMode") === "true") || (window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+
+      // Watch for media preference changes
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+        localStorage.setItem("_x_darkMode", event.matches);
+        document.documentElement.classList.toggle("dark", event.matches);
+      });
+    })();
+  </script>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta charset="utf-8"/>
+<meta content="#ffffff" media="(prefers-color-scheme: light)" name="theme-color"/>
+<meta content="#030711" media="(prefers-color-scheme: dark)" name="theme-color"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>sp_validation.dashboard.tomography | sp_validation v0.6.0</title>
+<meta content="sp_validation.dashboard.tomography | sp_validation v0.6.0" property="og:title"/>
+<meta content="sp_validation.dashboard.tomography | sp_validation v0.6.0" name="twitter:title"/>
+<link href="_static/pygments.css?v=b86133f3" rel="stylesheet" type="text/css"/>
+<link href="_static/theme.css?v=009055c6" rel="stylesheet" type="text/css"/>
+<link href="search.html" rel="search" title="Search"/>
+<link href="genindex.html" rel="index" title="Index"/>
+<link href="sp_validation.dashboard.versions.html" rel="next" title="sp_validation.dashboard.versions"/>
+<link href="sp_validation.dashboard.tangential.html" rel="prev" title="sp_validation.dashboard.tangential"/>
+</head>
+<body :class="{ 'overflow-hidden': showSidebar }" @scroll.window="showScrollTop = pageYOffset &gt; 100" class="min-h-screen font-sans antialiased bg-background text-foreground" x-data="{ showSidebar: false, showScrollTop: false }">
+<div @click.self="showSidebar = false" class="fixed inset-0 z-50 overflow-hidden bg-background/80 backdrop-blur-sm md:hidden" x-cloak="" x-show="showSidebar"></div><div class="relative flex flex-col min-h-screen" id="page"><a class="absolute top-0 left-0 z-[100] block bg-background p-4 text-xl transition -translate-x-full opacity-0 focus:translate-x-0 focus:opacity-100" href="#content">
+      Skip to content
+    </a><header class="sticky top-0 z-40 w-full border-b shadow-xs border-border bg-background/90 backdrop-blur"><div class="container flex items-center h-14">
+<div class="hidden mr-4 md:flex">
+<a class="flex items-center mr-6" href="index.html"><span class="hidden font-bold sm:inline-block text-clip whitespace-nowrap">sp_validation v0.6.0</span>
+</a></div><button @click="showSidebar = true" class="inline-flex items-center justify-center h-10 px-0 py-2 mr-2 text-base font-medium transition-colors rounded-md hover:text-accent-foreground hover:bg-transparent md:hidden" type="button">
+<svg aria-hidden="true" fill="currentColor" height="24" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M152.587 825.087q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440Zm0-203.587q-19.152 0-32.326-13.174T107.087 576q0-19.152 13.174-32.326t32.326-13.174h320q19.152 0 32.326 13.174T518.087 576q0 19.152-13.174 32.326T472.587 621.5h-320Zm0-203.587q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440ZM708.913 576l112.174 112.174q12.674 12.674 12.674 31.826t-12.674 31.826Q808.413 764.5 789.261 764.5t-31.826-12.674l-144-144Q600 594.391 600 576t13.435-31.826l144-144q12.674-12.674 31.826-12.674t31.826 12.674q12.674 12.674 12.674 31.826t-12.674 31.826L708.913 576Z"></path>
+</svg>
+<span class="sr-only">Toggle navigation menu</span>
+</button>
+<div class="flex items-center justify-between flex-1 gap-2 sm:gap-4 md:justify-end">
+<div class="flex-1 w-full md:w-auto md:flex-none"><form @keydown.k.window.meta="$refs.search.focus()" action="search.html" class="relative flex items-center group" id="searchbox" method="get">
+<input aria-label="Search the docs" class="inline-flex items-center font-medium transition-colors bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background border border-input hover:bg-accent focus:bg-accent hover:text-accent-foreground focus:text-accent-foreground hover:placeholder-accent-foreground py-2 px-4 relative h-9 w-full justify-start rounded-[0.5rem] text-sm text-muted-foreground sm:pr-12 md:w-40 lg:w-64" id="search-input" name="q" placeholder="Search ..." type="search" x-ref="search"/>
+<kbd class="pointer-events-none absolute right-1.5 top-2 hidden h-5 select-none text-muted-foreground items-center gap-1 rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium opacity-100 sm:flex group-hover:bg-accent group-hover:text-accent-foreground">
+<span class="text-xs">⌘</span>
+    K
+  </kbd>
+</form>
+</div>
+<nav class="flex items-center gap-1">
+<button @click="darkMode = !darkMode" class="relative inline-flex items-center justify-center px-0 text-sm font-medium transition-colors rounded-md hover:bg-accent hover:text-accent-foreground h-9 w-9" title="Toggle color scheme" type="button">
+<svg class="absolute transition-all scale-100 rotate-0 dark:-rotate-90 dark:scale-0" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 685q45.456 0 77.228-31.772Q589 621.456 589 576q0-45.456-31.772-77.228Q525.456 467 480 467q-45.456 0-77.228 31.772Q371 530.544 371 576q0 45.456 31.772 77.228Q434.544 685 480 685Zm0 91q-83 0-141.5-58.5T280 576q0-83 58.5-141.5T480 376q83 0 141.5 58.5T680 576q0 83-58.5 141.5T480 776ZM80 621.5q-19.152 0-32.326-13.174T34.5 576q0-19.152 13.174-32.326T80 530.5h80q19.152 0 32.326 13.174T205.5 576q0 19.152-13.174 32.326T160 621.5H80Zm720 0q-19.152 0-32.326-13.174T754.5 576q0-19.152 13.174-32.326T800 530.5h80q19.152 0 32.326 13.174T925.5 576q0 19.152-13.174 32.326T880 621.5h-80Zm-320-320q-19.152 0-32.326-13.174T434.5 256v-80q0-19.152 13.174-32.326T480 130.5q19.152 0 32.326 13.174T525.5 176v80q0 19.152-13.174 32.326T480 301.5Zm0 720q-19.152 0-32.326-13.17Q434.5 995.152 434.5 976v-80q0-19.152 13.174-32.326T480 850.5q19.152 0 32.326 13.174T525.5 896v80q0 19.152-13.174 32.33-13.174 13.17-32.326 13.17ZM222.174 382.065l-43-42Q165.5 327.391 166 308.239t13.174-33.065q13.435-13.674 32.587-13.674t32.065 13.674l42.239 43q12.674 13.435 12.555 31.706-.12 18.272-12.555 31.946-12.674 13.674-31.445 13.413-18.772-.261-32.446-13.174Zm494 494.761-42.239-43q-12.674-13.435-12.674-32.087t12.674-31.565Q686.609 756.5 705.38 757q18.772.5 32.446 13.174l43 41.761Q794.5 824.609 794 843.761t-13.174 33.065Q767.391 890.5 748.239 890.5t-32.065-13.674Zm-42-494.761Q660.5 369.391 661 350.62q.5-18.772 13.174-32.446l41.761-43Q728.609 261.5 747.761 262t33.065 13.174q13.674 13.435 13.674 32.587t-13.674 32.065l-43 42.239q-13.435 12.674-31.706 12.555-18.272-.12-31.946-12.555Zm-495 494.761Q165.5 863.391 165.5 844.239t13.674-32.065l43-42.239q13.435-12.674 32.087-12.674t31.565 12.674Q299.5 782.609 299 801.38q-.5 18.772-13.174 32.446l-41.761 43Q231.391 890.5 212.239 890t-33.065-13.174ZM480 576Z"></path>
+</svg>
+<svg class="absolute transition-all scale-0 rotate-90 dark:rotate-0 dark:scale-100" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 936q-151 0-255.5-104.5T120 576q0-138 90-239.5T440 218q25-3 39 18t-1 44q-17 26-25.5 55t-8.5 61q0 90 63 153t153 63q31 0 61.5-9t54.5-25q21-14 43-1.5t19 39.5q-14 138-117.5 229T480 936Zm0-80q88 0 158-48.5T740 681q-20 5-40 8t-40 3q-123 0-209.5-86.5T364 396q0-20 3-40t8-40q-78 32-126.5 102T200 576q0 116 82 198t198 82Zm-10-270Z"></path>
+</svg>
+</button>
+</nav>
+</div>
+</div>
+</header>
+<div class="flex-1"><div class="container md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10"><aside :aria-hidden="!showSidebar" :class="{ 'translate-x-0': showSidebar }" class="fixed inset-y-0 left-0 md:top-14 z-50 md:z-30 bg-background md:bg-transparent transition-all duration-100 -translate-x-full md:translate-x-0 ml-0 p-6 md:p-0 md:-ml-2 md:h-[calc(100vh-3.5rem)] w-5/6 md:w-full overflow-y-auto border-r border-border md:sticky" id="left-sidebar">
+<a class="justify-start text-sm md:!hidden bg-background" href="index.html"><span class="font-bold text-clip whitespace-nowrap">sp_validation v0.6.0</span>
+</a>
+<div class="relative overflow-hidden md:overflow-auto my-4 md:my-0">
+<div class="overflow-y-auto h-full w-full relative pr-6"><nav class="table w-full min-w-full my-6 lg:my-8">
+<p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="about.html">About</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="repository_structure.html">Repository structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="stages.html">Stages</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="using_the_catalogues.html">Using the weak-lensing catalogues</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run_validation.html">Running shear validation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="catalogue_columns.html">Catalogue columns</a></li>
+<li class="toctree-l1"><a class="reference internal" href="post_processing.html">Post-processing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="Leakage_object_Tutorial.html">Leakage_object Tutorial</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul class="current">
+<li class="toctree-l1 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.html">sp_validation<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.assembly.html">sp_validation.assembly<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.hats_collection.html">sp_validation.assembly.hats_collection</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html">sp_validation.cosmo_val.pseudo_cl</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
+</ul>
+</li>
+<li class="toctree-l2 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.dashboard.html">sp_validation.dashboard<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.correlations.html">sp_validation.dashboard.correlations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.cosebis_grid.html">sp_validation.dashboard.cosebis_grid</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.covariance.html">sp_validation.dashboard.covariance</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.data_vectors.html">sp_validation.dashboard.data_vectors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.field_maps.html">sp_validation.dashboard.field_maps</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.object_bias.html">sp_validation.dashboard.object_bias</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.position_shear.html">sp_validation.dashboard.position_shear</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.products.html">sp_validation.dashboard.products</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.psf.html">sp_validation.dashboard.psf</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.ptes.html">sp_validation.dashboard.ptes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.render.html">sp_validation.dashboard.render</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.scale_cuts.html">sp_validation.dashboard.scale_cuts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.selection_hist.html">sp_validation.dashboard.selection_hist</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.sky.html">sp_validation.dashboard.sky</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.dashboard.tomography</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.mocks.html">sp_validation.mocks<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.mocks.glass.html">sp_validation.mocks.glass</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.mocks.painted.html">sp_validation.mocks.painted</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.nz.html">sp_validation.nz<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.calibration.html">sp_validation.nz.calibration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.ensemble.html">sp_validation.nz.ensemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.inputs.html">sp_validation.nz.inputs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.modes.html">sp_validation.nz.modes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.export.html">sp_validation.sample.export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.footprint.html">sp_validation.sample.footprint</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html">sp_validation.astra_options</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html">sp_validation.bundle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog.html">sp_validation.catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog_builders.html">sp_validation.catalog_builders</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalogue_match.html">sp_validation.catalogue_match</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.container.html">sp_validation.container</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.correlation.html">sp_validation.correlation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html">sp_validation.fetch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="z_ref.html">References</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Guidelines</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+</div>
+</div>
+<button @click="showSidebar = false" class="absolute md:hidden right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100" type="button">
+<svg class="h-4 w-4" fill="currentColor" height="24" stroke="none" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 632 284 828q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536 576l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480 632Z"></path>
+</svg>
+</button>
+</aside>
+<main class="relative py-6 lg:gap-10 lg:py-8 xl:grid xl:grid-cols-[1fr_300px]">
+<div class="w-full min-w-0 mx-auto">
+<nav aria-label="breadcrumbs" class="flex items-center mb-4 space-x-1 text-sm text-muted-foreground">
+<a class="overflow-hidden text-ellipsis whitespace-nowrap hover:text-foreground" href="index.html">
+<span class="hidden md:inline">sp_validation v0.6.0</span>
+<svg aria-label="Home" class="md:hidden" fill="currentColor" height="18" stroke="none" viewbox="0 96 960 960" width="18" xmlns="http://www.w3.org/2000/svg">
+<path d="M240 856h120V616h240v240h120V496L480 316 240 496v360Zm-80 80V456l320-240 320 240v480H520V696h-80v240H160Zm320-350Z"></path>
+</svg>
+</a>
+<div class="mr-1">/</div><a class="hover:text-foreground overflow-hidden text-ellipsis whitespace-nowrap" href="sp_validation.html">sp_validation</a>
+<div class="mr-1">/</div><a class="hover:text-foreground overflow-hidden text-ellipsis whitespace-nowrap" href="sp_validation.dashboard.html">sp_validation.dashboard</a>
+<div class="mr-1">/</div><span aria-current="page" class="font-medium text-foreground overflow-hidden text-ellipsis whitespace-nowrap">sp_validation.dashboard.tomography</span>
+</nav>
+<div id="content" role="main">
+<section id="module-sp_validation.dashboard.tomography">
+<span id="sp-validation-dashboard-tomography"></span><h1>sp_validation.dashboard.tomography<a class="headerlink" href="#module-sp_validation.dashboard.tomography" title="Link to this heading">¶</a></h1>
+<p>Tomographic figures: one panel per pair of source bins.</p>
+<p>Every two-point figure is a lower triangle: pair (i, j), i ≤ j, sits in row j,
+column i, named above its frame with any PTEs on the right of that header, so
+no annotation sits on the data; the empty upper triangle holds the legend.
+B-mode null tests that have no natural physical scale (C_ℓ, COSEBIs) are drawn
+in units of their own standard deviation over ±1σ and ±2σ bands, one y range
+for every pair; power spectra use the square-root ℓ axis (<code class="xref py py-func docutils literal notranslate"><span class="pre">style.ell_axis()</span></code>).</p>
+<p>The C_ℓ grids and the τ rows are drawn by Sacha Guerrini’s harmonic-space and
+PSF functions (<a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid" title="sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid()</span></code></a>,
+<a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo" title="sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo()</span></code></a>) through
+their style hooks; this module adds bands, headers and legends on the axes they
+return.</p>
+<p>Every figure is drawn from a file, so both runners draw it the same way:</p>
+<blockquote>
+<div><dl class="simple">
+<dt>python -m sp_validation.dashboard.tomography xi &lt;data vector .sacc&gt; </dt><dd><p>[–ptes &lt;bmode_ptes .json&gt;] –out xi.png</p>
+</dd>
+</dl>
+</div></blockquote>
+<p>Two-point inputs are SACC objects as <a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.load" title="sp_validation.sacc_io.load"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.sacc_io.load()</span></code></a> returns
+them. E-mode vectors are drawn as stored, concealed under their blind, with no
+theory beside them.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.pairs">
+<span class="sig-name descname"><span class="pre">pairs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nbin</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#pairs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.pairs" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.pairs'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.pair_label">
+<span class="sig-name descname"><span class="pre">pair_label</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#pair_label"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.pair_label" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.pair_label'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.sigma">
+<span class="sig-name descname"><span class="pre">sigma</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#sigma"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.sigma" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.sigma'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.series">
+<span class="sig-name descname"><span class="pre">series</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtype</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pair</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">err</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#series"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.series" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.series'">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">value,</span> <span class="pre">σ)</span></code> of one data type for one bin pair, in SACC order.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.triangle">
+<span class="sig-name descname"><span class="pre">triangle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nbin</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">height</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6.2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sharey</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#triangle"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.triangle" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.triangle'">¶</a></dt>
+<dd><p>Lower-triangle grid: <code class="docutils literal notranslate"><span class="pre">(fig,</span> <span class="pre">{pair:</span> <span class="pre">ax},</span> <span class="pre">key_ax)</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">key_ax</span></code> is the empty top-right cell, for the legend.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.pair_header">
+<span class="sig-name descname"><span class="pre">pair_header</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">p</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#pair_header"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.pair_header" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.pair_header'">¶</a></dt>
+<dd><p>Pair name above the frame (left); PTEs (<code class="docutils literal notranslate"><span class="pre">[(name,</span> <span class="pre">value)]</span></code>) on the right,
+each in cinnabar when it falls below the threshold.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._bands">
+<span class="sig-name descname"><span class="pre">_bands</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_bands"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._bands" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._bands'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._key">
+<span class="sig-name descname"><span class="pre">_key</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">handles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">title</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_key"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._key" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._key'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._marker">
+<span class="sig-name descname"><span class="pre">_marker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">marker</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">color</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">label</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filled</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ms</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4.5</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_marker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._marker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._marker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._label_edges">
+<span class="sig-name descname"><span class="pre">_label_edges</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fig_axes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xlabel</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ylabel</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_label_edges"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._label_edges" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._label_edges'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._sigma_units">
+<span class="sig-name descname"><span class="pre">_sigma_units</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">x</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">marker</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">color</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">filled</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_sigma_units"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._sigma_units" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._sigma_units'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._sigma_ylim">
+<span class="sig-name descname"><span class="pre">_sigma_ylim</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extent</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_sigma_ylim"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._sigma_ylim" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._sigma_ylim'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._grid">
+<span class="sig-name descname"><span class="pre">_grid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nbin</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sharey</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_grid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._grid" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._grid'">¶</a></dt>
+<dd><p>The triangle as the harmonic-space grid functions index it.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._spectra">
+<span class="sig-name descname"><span class="pre">_spectra</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtypes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_spectra"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._spectra" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._spectra'">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(spectra,</span> <span class="pre">tomo_bins)</span></code> of one SACC in the layout of
+<a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid" title="sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid()</span></code></a>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._cl_grid">
+<span class="sig-name descname"><span class="pre">_cl_grid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">axs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtypes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pol_style</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_range</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kw</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_cl_grid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._cl_grid" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._cl_grid'">¶</a></dt>
+<dd><p>Draw with Sacha Guerrini’s tomographic C_ℓ grid in the house style.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.cl_bmodes">
+<span class="sig-name descname"><span class="pre">cl_bmodes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_range</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(6,</span> <span class="pre">2100)</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#cl_bmodes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.cl_bmodes" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.cl_bmodes'">¶</a></dt>
+<dd><p>Pseudo-C_ℓ BB and EB per bin pair in units of their σ, on the √ℓ axis.</p>
+<p>Drawn by <a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid" title="sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid"><code class="xref py py-func docutils literal notranslate"><span class="pre">plot_pseudo_cl_grid()</span></code></a>
+(<code class="docutils literal notranslate"><span class="pre">sigma_units</span></code>, BB and EB offset by half a bandpower); this adds the
+±1σ/±2σ bands, the pair headers with <code class="docutils literal notranslate"><span class="pre">ptes</span></code>
+(<code class="docutils literal notranslate"><span class="pre">{pair:</span> <span class="pre">{"BB":</span> <span class="pre">pte,</span> <span class="pre">"EB":</span> <span class="pre">pte}}</span></code>) and the legend.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.cl_ee">
+<span class="sig-name descname"><span class="pre">cl_ee</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">blind</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_range</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(6,</span> <span class="pre">2100)</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#cl_ee"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.cl_ee" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.cl_ee'">¶</a></dt>
+<dd><p>Blinded ℓ C_ℓ^EE per bin pair on the √ℓ axis, as stored (concealed).</p>
+<p>Drawn by <a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid" title="sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid"><code class="xref py py-func docutils literal notranslate"><span class="pre">plot_pseudo_cl_grid()</span></code></a>
+on one y range for every pair; this adds the pair headers and legend.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.xi_pm">
+<span class="sig-name descname"><span class="pre">xi_pm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">blind</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">theta_range</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0.9,</span> <span class="pre">280)</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#xi_pm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.xi_pm" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.xi_pm'">¶</a></dt>
+<dd><p>Blinded θξ+ (filled) and θξ− (open) per bin pair, as stored (concealed).</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.xi_pure_b">
+<span class="sig-name descname"><span class="pre">xi_pure_b</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale_cut</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">theta_range</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0.9,</span> <span class="pre">280)</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#xi_pure_b"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.xi_pure_b" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.xi_pure_b'">¶</a></dt>
+<dd><p>Pure-mode θξ+^B and θξ−^B per bin pair (Paper II Fig. 2 hues), scales
+outside <code class="docutils literal notranslate"><span class="pre">scale_cut</span></code> shaded. <code class="docutils literal notranslate"><span class="pre">ptes</span></code>: <code class="docutils literal notranslate"><span class="pre">{pair:</span> <span class="pre">{"xip_B":</span> <span class="pre">..,</span> <span class="pre">"xim_B":</span> <span class="pre">..}}</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.cosebis_b">
+<span class="sig-name descname"><span class="pre">cosebis_b</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ptes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#cosebis_b"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.cosebis_b" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.cosebis_b'">¶</a></dt>
+<dd><p>COSEBIs B_n per bin pair in units of their σ (Paper II Fig. 3 hue).
+<code class="docutils literal notranslate"><span class="pre">ptes</span></code>: <code class="docutils literal notranslate"><span class="pre">{pair:</span> <span class="pre">pte}</span></code> over every mode shown.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.pte_maps">
+<span class="sig-name descname"><span class="pre">pte_maps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">joint</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stats</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#pte_maps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.pte_maps" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.pte_maps'">¶</a></dt>
+<dd><p>One lower-triangle PTE map per statistic, the joint PTE in its header.</p>
+<p><code class="docutils literal notranslate"><span class="pre">table</span></code>: <code class="docutils literal notranslate"><span class="pre">{key:</span> <span class="pre">{pair:</span> <span class="pre">pte}}</span></code>; <code class="docutils literal notranslate"><span class="pre">joint</span></code>: <code class="docutils literal notranslate"><span class="pre">{key:</span> <span class="pre">pte}</span></code>;
+<code class="docutils literal notranslate"><span class="pre">stats</span></code>: <code class="docutils literal notranslate"><span class="pre">[(key,</span> <span class="pre">mathtext</span> <span class="pre">title)]</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.tau_bins">
+<span class="sig-name descname"><span class="pre">tau_bins</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">theta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tau</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#tau_bins"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.tau_bins" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.tau_bins'">¶</a></dt>
+<dd><p>τ_{0,2,5}+ per source bin, with each bin’s fitted leakage model if given.</p>
+<p><code class="docutils literal notranslate"><span class="pre">tau[i][k]</span> <span class="pre">=</span> <span class="pre">(value,</span> <span class="pre">σ)</span></code> and <code class="docutils literal notranslate"><span class="pre">model[i][k]</span></code> on <code class="docutils literal notranslate"><span class="pre">theta</span></code>, bin <code class="docutils literal notranslate"><span class="pre">i</span></code>,
+<code class="docutils literal notranslate"><span class="pre">k</span></code> in (0, 2, 5). Drawn by
+<a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html#sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo" title="sp_validation.cosmo_val.psf_systematics.plot_tau_stats_tomo"><code class="xref py py-func docutils literal notranslate"><span class="pre">plot_tau_stats_tomo()</span></code></a>
+(one row per bin, θτ for τ2 and τ5); this adds the model lines.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._nbin">
+<span class="sig-name descname"><span class="pre">_nbin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_nbin"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._nbin" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._nbin'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._pair_ptes">
+<span class="sig-name descname"><span class="pre">_pair_ptes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_pair_ptes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._pair_ptes" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._pair_ptes'">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">{pair:</span> <span class="pre">{label:</span> <span class="pre">pte}}</span></code> of the tests <code class="docutils literal notranslate"><span class="pre">names</span></code> (test -&gt; label) from the
+table <a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html#module-sp_validation.cosmo_val.bmode_ptes" title="sp_validation.cosmo_val.bmode_ptes"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.cosmo_val.bmode_ptes</span></code></a> writes; empty without one.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._xi">
+<span class="sig-name descname"><span class="pre">_xi</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_xi"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._xi" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._xi'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._cl_ee">
+<span class="sig-name descname"><span class="pre">_cl_ee</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_cl_ee"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._cl_ee" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._cl_ee'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._cl_b">
+<span class="sig-name descname"><span class="pre">_cl_b</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_cl_b"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._cl_b" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._cl_b'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._xi_b">
+<span class="sig-name descname"><span class="pre">_xi_b</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_xi_b"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._xi_b" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._xi_b'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._cosebis_b">
+<span class="sig-name descname"><span class="pre">_cosebis_b</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_cosebis_b"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._cosebis_b" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._cosebis_b'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._ptes">
+<span class="sig-name descname"><span class="pre">_ptes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_ptes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._ptes" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._ptes'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._tau">
+<span class="sig-name descname"><span class="pre">_tau</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_tau"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._tau" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._tau'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography._rho">
+<span class="sig-name descname"><span class="pre">_rho</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">table</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#_rho"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography._rho" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography._rho'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.tomography.main">
+<span class="sig-name descname"><span class="pre">main</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">argv</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/tomography.html#main"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.tomography.main" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.tomography.main'">¶</a></dt>
+<dd></dd></dl>
+</section>
+</div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
+<div class="mr-auto">
+<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.dashboard.tangential.html">
+<svg class="mr-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+        sp_validation.dashboard.tangential
+      </a>
+</div>
+<div class="ml-auto">
+<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.dashboard.versions.html">
+        sp_validation.dashboard.versions
+        <svg class="ml-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</a>
+</div>
+</div></div><aside class="hidden text-sm xl:block" id="right-sidebar">
+<div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
+<ul>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.pairs'" class="reference internal" href="#sp_validation.dashboard.tomography.pairs"><code class="docutils literal notranslate"><span class="pre">pairs()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.pair_label'" class="reference internal" href="#sp_validation.dashboard.tomography.pair_label"><code class="docutils literal notranslate"><span class="pre">pair_label()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.sigma'" class="reference internal" href="#sp_validation.dashboard.tomography.sigma"><code class="docutils literal notranslate"><span class="pre">sigma()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.series'" class="reference internal" href="#sp_validation.dashboard.tomography.series"><code class="docutils literal notranslate"><span class="pre">series()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.triangle'" class="reference internal" href="#sp_validation.dashboard.tomography.triangle"><code class="docutils literal notranslate"><span class="pre">triangle()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.pair_header'" class="reference internal" href="#sp_validation.dashboard.tomography.pair_header"><code class="docutils literal notranslate"><span class="pre">pair_header()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._bands'" class="reference internal" href="#sp_validation.dashboard.tomography._bands"><code class="docutils literal notranslate"><span class="pre">_bands()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._key'" class="reference internal" href="#sp_validation.dashboard.tomography._key"><code class="docutils literal notranslate"><span class="pre">_key()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._marker'" class="reference internal" href="#sp_validation.dashboard.tomography._marker"><code class="docutils literal notranslate"><span class="pre">_marker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._label_edges'" class="reference internal" href="#sp_validation.dashboard.tomography._label_edges"><code class="docutils literal notranslate"><span class="pre">_label_edges()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._sigma_units'" class="reference internal" href="#sp_validation.dashboard.tomography._sigma_units"><code class="docutils literal notranslate"><span class="pre">_sigma_units()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._sigma_ylim'" class="reference internal" href="#sp_validation.dashboard.tomography._sigma_ylim"><code class="docutils literal notranslate"><span class="pre">_sigma_ylim()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._grid'" class="reference internal" href="#sp_validation.dashboard.tomography._grid"><code class="docutils literal notranslate"><span class="pre">_grid()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._spectra'" class="reference internal" href="#sp_validation.dashboard.tomography._spectra"><code class="docutils literal notranslate"><span class="pre">_spectra()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._cl_grid'" class="reference internal" href="#sp_validation.dashboard.tomography._cl_grid"><code class="docutils literal notranslate"><span class="pre">_cl_grid()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.cl_bmodes'" class="reference internal" href="#sp_validation.dashboard.tomography.cl_bmodes"><code class="docutils literal notranslate"><span class="pre">cl_bmodes()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.cl_ee'" class="reference internal" href="#sp_validation.dashboard.tomography.cl_ee"><code class="docutils literal notranslate"><span class="pre">cl_ee()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.xi_pm'" class="reference internal" href="#sp_validation.dashboard.tomography.xi_pm"><code class="docutils literal notranslate"><span class="pre">xi_pm()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.xi_pure_b'" class="reference internal" href="#sp_validation.dashboard.tomography.xi_pure_b"><code class="docutils literal notranslate"><span class="pre">xi_pure_b()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.cosebis_b'" class="reference internal" href="#sp_validation.dashboard.tomography.cosebis_b"><code class="docutils literal notranslate"><span class="pre">cosebis_b()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.pte_maps'" class="reference internal" href="#sp_validation.dashboard.tomography.pte_maps"><code class="docutils literal notranslate"><span class="pre">pte_maps()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.tau_bins'" class="reference internal" href="#sp_validation.dashboard.tomography.tau_bins"><code class="docutils literal notranslate"><span class="pre">tau_bins()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._nbin'" class="reference internal" href="#sp_validation.dashboard.tomography._nbin"><code class="docutils literal notranslate"><span class="pre">_nbin()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._pair_ptes'" class="reference internal" href="#sp_validation.dashboard.tomography._pair_ptes"><code class="docutils literal notranslate"><span class="pre">_pair_ptes()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._xi'" class="reference internal" href="#sp_validation.dashboard.tomography._xi"><code class="docutils literal notranslate"><span class="pre">_xi()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._cl_ee'" class="reference internal" href="#sp_validation.dashboard.tomography._cl_ee"><code class="docutils literal notranslate"><span class="pre">_cl_ee()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._cl_b'" class="reference internal" href="#sp_validation.dashboard.tomography._cl_b"><code class="docutils literal notranslate"><span class="pre">_cl_b()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._xi_b'" class="reference internal" href="#sp_validation.dashboard.tomography._xi_b"><code class="docutils literal notranslate"><span class="pre">_xi_b()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._cosebis_b'" class="reference internal" href="#sp_validation.dashboard.tomography._cosebis_b"><code class="docutils literal notranslate"><span class="pre">_cosebis_b()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._ptes'" class="reference internal" href="#sp_validation.dashboard.tomography._ptes"><code class="docutils literal notranslate"><span class="pre">_ptes()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._tau'" class="reference internal" href="#sp_validation.dashboard.tomography._tau"><code class="docutils literal notranslate"><span class="pre">_tau()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography._rho'" class="reference internal" href="#sp_validation.dashboard.tomography._rho"><code class="docutils literal notranslate"><span class="pre">_rho()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.tomography.main'" class="reference internal" href="#sp_validation.dashboard.tomography.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</div>
+</aside>
+</main>
+</div>
+</div><footer class="py-6 border-t border-border md:py-0">
+<div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
+<div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 10 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+</div>
+</div>
+</footer>
+</div><button :class="{'opacity-0 invisible' : !showScrollTop}" @click="window.scrollTo({top: 0, behavior: 'smooth'})" class="fixed bottom-8 right-8 p-2 z-10 rounded-sm bg-gray-700 text-xs text-white transition-all duration-1000 hover:bg-gray-950 focus:bg-gray-950" id="scrolltop" x-cloak="">
+<svg aria-hidden="true" class="inline fill-current mb-[2px]" height="14" viewbox="0 96 960 960" width="14" xmlns="http://www.w3.org/2000/svg">
+<path d="M450 896V370L202 618l-42-42 320-320 320 320-42 42-248-248v526h-60Z"></path>
+</svg>
+  Back to top
+</button>
+<script src="_static/documentation_options.js?v=5929fcd5"></script>
+<script src="_static/doctools.js?v=fd6eb6e6"></script>
+<script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+<script defer="defer" src="_static/theme.js?v=49cc6205"></script>
+</body>
+</html>

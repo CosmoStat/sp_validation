@@ -98,10 +98,13 @@
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -109,6 +112,8 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -131,6 +136,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -175,6 +181,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -437,6 +444,8 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.colorbar"><code class="docutils literal notranslate"><span class="pre">colorbar()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.frame_only"><code class="docutils literal notranslate"><span class="pre">frame_only()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.theta_ticks"><code class="docutils literal notranslate"><span class="pre">theta_ticks()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.ell_axis"><code class="docutils literal notranslate"><span class="pre">ell_axis()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.sigma_bands"><code class="docutils literal notranslate"><span class="pre">sigma_bands()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.zero_line"><code class="docutils literal notranslate"><span class="pre">zero_line()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.shade_outside"><code class="docutils literal notranslate"><span class="pre">shade_outside()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.style.html#sp_validation.dashboard.style.theta_axis"><code class="docutils literal notranslate"><span class="pre">theta_axis()</span></code></a></li>
@@ -460,6 +469,42 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential.gamma_gaia"><code class="docutils literal notranslate"><span class="pre">gamma_gaia()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential.lambda_stars"><code class="docutils literal notranslate"><span class="pre">lambda_stars()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tangential.html#sp_validation.dashboard.tangential.alpha_mag"><code class="docutils literal notranslate"><span class="pre">alpha_mag()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.pairs"><code class="docutils literal notranslate"><span class="pre">pairs()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.pair_label"><code class="docutils literal notranslate"><span class="pre">pair_label()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.sigma"><code class="docutils literal notranslate"><span class="pre">sigma()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.series"><code class="docutils literal notranslate"><span class="pre">series()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.triangle"><code class="docutils literal notranslate"><span class="pre">triangle()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.pair_header"><code class="docutils literal notranslate"><span class="pre">pair_header()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._bands"><code class="docutils literal notranslate"><span class="pre">_bands()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._key"><code class="docutils literal notranslate"><span class="pre">_key()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._marker"><code class="docutils literal notranslate"><span class="pre">_marker()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._label_edges"><code class="docutils literal notranslate"><span class="pre">_label_edges()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._sigma_units"><code class="docutils literal notranslate"><span class="pre">_sigma_units()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._sigma_ylim"><code class="docutils literal notranslate"><span class="pre">_sigma_ylim()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._grid"><code class="docutils literal notranslate"><span class="pre">_grid()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._spectra"><code class="docutils literal notranslate"><span class="pre">_spectra()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._cl_grid"><code class="docutils literal notranslate"><span class="pre">_cl_grid()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.cl_bmodes"><code class="docutils literal notranslate"><span class="pre">cl_bmodes()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.cl_ee"><code class="docutils literal notranslate"><span class="pre">cl_ee()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.xi_pm"><code class="docutils literal notranslate"><span class="pre">xi_pm()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.xi_pure_b"><code class="docutils literal notranslate"><span class="pre">xi_pure_b()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.cosebis_b"><code class="docutils literal notranslate"><span class="pre">cosebis_b()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.pte_maps"><code class="docutils literal notranslate"><span class="pre">pte_maps()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.tau_bins"><code class="docutils literal notranslate"><span class="pre">tau_bins()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._nbin"><code class="docutils literal notranslate"><span class="pre">_nbin()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._pair_ptes"><code class="docutils literal notranslate"><span class="pre">_pair_ptes()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._xi"><code class="docutils literal notranslate"><span class="pre">_xi()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._cl_ee"><code class="docutils literal notranslate"><span class="pre">_cl_ee()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._cl_b"><code class="docutils literal notranslate"><span class="pre">_cl_b()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._xi_b"><code class="docutils literal notranslate"><span class="pre">_xi_b()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._cosebis_b"><code class="docutils literal notranslate"><span class="pre">_cosebis_b()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._ptes"><code class="docutils literal notranslate"><span class="pre">_ptes()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._tau"><code class="docutils literal notranslate"><span class="pre">_tau()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography._rho"><code class="docutils literal notranslate"><span class="pre">_rho()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.dashboard.tomography.html#sp_validation.dashboard.tomography.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a><ul>

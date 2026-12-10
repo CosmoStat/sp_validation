@@ -98,10 +98,13 @@
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -109,6 +112,8 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -131,6 +136,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -175,6 +181,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -279,6 +286,18 @@ a qualifier (a cut, a sign convention) on the right in muted ink.</p>
 <span class="sig-name descname"><span class="pre">theta_ticks</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/style.html#theta_ticks"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.style.theta_ticks" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.style.theta_ticks'">¶</a></dt>
 <dd></dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.style.ell_axis">
+<span class="sig-name descname"><span class="pre">ell_axis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lo</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hi</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2048</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/style.html#ell_axis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.style.ell_axis" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.style.ell_axis'">¶</a></dt>
+<dd><p>Square-root ℓ axis, as the harmonic-space papers draw power spectra.</p>
+<p>Power-law bandpowers with exponent 1/2 land evenly spaced on it. Major
+ticks at the squares 100, 400, 900, 1600; minor ticks every 100.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.style.sigma_bands">
+<span class="sig-name descname"><span class="pre">sigma_bands</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/style.html#sigma_bands"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.style.sigma_bands" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.style.sigma_bands'">¶</a></dt>
+<dd><p>±1σ and ±2σ bands behind a data vector drawn in units of its σ.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.dashboard.style.zero_line">
 <span class="sig-name descname"><span class="pre">zero_line</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ax</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/style.html#zero_line"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.style.zero_line" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.style.zero_line'">¶</a></dt>
 <dd></dd></dl>
@@ -342,6 +361,8 @@ a qualifier (a cut, a sign convention) on the right in muted ink.</p>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.colorbar'" class="reference internal" href="#sp_validation.dashboard.style.colorbar"><code class="docutils literal notranslate"><span class="pre">colorbar()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.frame_only'" class="reference internal" href="#sp_validation.dashboard.style.frame_only"><code class="docutils literal notranslate"><span class="pre">frame_only()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.theta_ticks'" class="reference internal" href="#sp_validation.dashboard.style.theta_ticks"><code class="docutils literal notranslate"><span class="pre">theta_ticks()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.style.ell_axis'" class="reference internal" href="#sp_validation.dashboard.style.ell_axis"><code class="docutils literal notranslate"><span class="pre">ell_axis()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.style.sigma_bands'" class="reference internal" href="#sp_validation.dashboard.style.sigma_bands"><code class="docutils literal notranslate"><span class="pre">sigma_bands()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.zero_line'" class="reference internal" href="#sp_validation.dashboard.style.zero_line"><code class="docutils literal notranslate"><span class="pre">zero_line()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.shade_outside'" class="reference internal" href="#sp_validation.dashboard.style.shade_outside"><code class="docutils literal notranslate"><span class="pre">shade_outside()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.style.theta_axis'" class="reference internal" href="#sp_validation.dashboard.style.theta_axis"><code class="docutils literal notranslate"><span class="pre">theta_axis()</span></code></a></li>

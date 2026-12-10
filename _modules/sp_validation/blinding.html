@@ -130,10 +130,13 @@
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.cosmo_val.html">sp_validation.cosmo_val</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -141,6 +144,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -163,6 +168,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -207,6 +213,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -372,9 +379,9 @@
 
 </span><span id="line-88">
 </span><span id="line-89">
-<div class="viewcode-block" id="_name">
-<a class="viewcode-back" href="../../sp_validation.blinding.html#sp_validation.blinding._name">[docs]</a>
-</span><span id="line-90"><span class="k">def</span><span class="w"> </span><span class="nf">_name</span><span class="p">(</span><span class="n">blind</span><span class="p">):</span>
+<div class="viewcode-block" id="name_of">
+<a class="viewcode-back" href="../../sp_validation.blinding.html#sp_validation.blinding.name_of">[docs]</a>
+</span><span id="line-90"><span class="k">def</span><span class="w"> </span><span class="nf">name_of</span><span class="p">(</span><span class="n">blind</span><span class="p">):</span>
 </span><span id="line-91"><span class="w">    </span><span class="sd">"""The name of a declared blind: itself, or a record path's file stem."""</span>
 </span><span id="line-92">    <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">blind</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">removesuffix</span><span class="p">(</span><span class="s2">".blind.json"</span><span class="p">)</span></div>
 
@@ -396,13 +403,13 @@
 </span><span id="line-106">        <span class="p">)</span>
 </span><span id="line-107">    <span class="n">path</span> <span class="o">=</span> <span class="n">_shear_file</span><span class="p">(</span><span class="n">catalogues</span><span class="p">[</span><span class="n">entry</span><span class="p">])</span>
 </span><span id="line-108">    <span class="n">readers</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="line-109">        <span class="n">name</span><span class="p">:</span> <span class="n">_name</span><span class="p">(</span><span class="n">declared</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">declared</span> <span class="o">:=</span> <span class="n">_declared</span><span class="p">(</span><span class="n">other</span><span class="p">))</span> <span class="k">else</span> <span class="n">declared</span>
+</span><span id="line-109">        <span class="n">name</span><span class="p">:</span> <span class="n">name_of</span><span class="p">(</span><span class="n">declared</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">declared</span> <span class="o">:=</span> <span class="n">_declared</span><span class="p">(</span><span class="n">other</span><span class="p">))</span> <span class="k">else</span> <span class="n">declared</span>
 </span><span id="line-110">        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">other</span> <span class="ow">in</span> <span class="n">catalogues</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
 </span><span id="line-111">        <span class="k">if</span> <span class="n">path</span> <span class="ow">and</span> <span class="n">_shear_file</span><span class="p">(</span><span class="n">other</span><span class="p">)</span> <span class="o">==</span> <span class="n">path</span>
 </span><span id="line-112">    <span class="p">}</span>
 </span><span id="line-113">    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">readers</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
 </span><span id="line-114">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2"> is read under different blinds: </span><span class="si">{</span><span class="n">readers</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-</span><span id="line-115">    <span class="k">return</span> <span class="n">_name</span><span class="p">(</span><span class="n">blind</span><span class="p">)</span></div>
+</span><span id="line-115">    <span class="k">return</span> <span class="n">name_of</span><span class="p">(</span><span class="n">blind</span><span class="p">)</span></div>
 
 </span><span id="line-116">
 </span><span id="line-117">

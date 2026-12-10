@@ -30,5 +30,6 @@ Submodules
    sp_validation.dashboard.star_residuals
    sp_validation.dashboard.style
    sp_validation.dashboard.tangential
+   sp_validation.dashboard.tomography
    sp_validation.dashboard.versions
    sp_validation.dashboard.weights

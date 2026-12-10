@@ -98,10 +98,13 @@
 </ul>
 </li>
 <li class="toctree-l2 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -109,6 +112,8 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -131,6 +136,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -175,6 +181,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -240,6 +247,44 @@ must remain unchanged.</p>
 <dd><p>Two-panel ℓC_ℓ / C_ℓ figure for one spectrum across catalogue versions.</p>
 <p><code class="docutils literal notranslate"><span class="pre">datasets</span></code> maps a version to <code class="docutils literal notranslate"><span class="pre">{"ell",</span> <span class="pre">"cl",</span> <span class="pre">"cov",</span> <span class="pre">"style"}</span></code>, where
 <code class="docutils literal notranslate"><span class="pre">style</span></code> carries the <code class="docutils literal notranslate"><span class="pre">marker</span></code> and <code class="docutils literal notranslate"><span class="pre">colour</span></code> the version is drawn with.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid">
+<span class="sig-name descname"><span class="pre">plot_pseudo_cl_grid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">spectra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomo_bins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">versions</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">styles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pol_list</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">color_for_pol</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">grouped_legend</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'ell'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">offset</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.15</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomography</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">savefig</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">show</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">axs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_units</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pol_style</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pol_offset</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pair_label</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_range</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">minor_ticks</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zero_line</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/cosmo_val/pseudo_cl.html#plot_pseudo_cl_grid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid'">¶</a></dt>
+<dd><p>Draw pseudo-C_ell spectra in a grid of tomographic bin pairs.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>spectra</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">spectra[ver][(tomo_bin_a,</span> <span class="pre">tomo_bin_b)]</span></code> holds <code class="docutils literal notranslate"><span class="pre">"ell"</span></code> and, for
+each polarisation in <code class="docutils literal notranslate"><span class="pre">pol_list</span></code>, <code class="docutils literal notranslate"><span class="pre">(C_ell,</span> <span class="pre">sigma)</span></code>.</p></li>
+<li><p><strong>tomo_bins</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">{ver:</span> <span class="pre">{"ids":</span> <span class="pre">...,</span> <span class="pre">"pairs":</span> <span class="pre">...}}</span></code> as
+<code class="docutils literal notranslate"><span class="pre">_get_tomo_bins_for_versions</span></code> returns it.</p></li>
+<li><p><strong>versions</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Versions to draw, in jitter order.</p></li>
+<li><p><strong>styles</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – <code class="docutils literal notranslate"><span class="pre">{ver:</span> <span class="pre">(label,</span> <span class="pre">colour)}</span></code>.</p></li>
+<li><p><strong>pol_list</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a>) – Polarisations to draw (e.g. <code class="docutils literal notranslate"><span class="pre">["EE",</span> <span class="pre">"BB"]</span></code>).</p></li>
+<li><p><strong>color_for_pol</strong> (<em>callable</em><em>, </em><em>optional</em>) – <code class="docutils literal notranslate"><span class="pre">(version</span> <span class="pre">colour,</span> <span class="pre">pol,</span> <span class="pre">pol_list)</span> <span class="pre">-&gt;</span> <span class="pre">colour</span></code>; the version colour
+if None.</p></li>
+<li><p><strong>grouped_legend</strong> (<em>callable</em><em>, </em><em>optional</em>) – <code class="docutils literal notranslate"><span class="pre">(fig,</span> <span class="pre">fmt_dict)</span> <span class="pre">-&gt;</span> <span class="pre">legend</span> <span class="pre">axes</span></code>; no legend if None.</p></li>
+<li><p><strong>ell_factor</strong> (<em>{"None"</em><em>, </em><em>"ell"</em><em>, </em><em>"ell</em><em>(</em><em>ell+1</em><em>)</em><em>"}</em>) – Factor to multiply the C_ell by.</p></li>
+<li><p><strong>offset</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Jitter between versions, in units of the bandpower spacing.</p></li>
+<li><p><strong>tomography</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether the spectra are tomographic (a grid) or one panel.</p></li>
+<li><p><strong>savefig</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Path to save the figure.</p></li>
+<li><p><strong>show</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Whether to show the figure.</p></li>
+<li><p><strong>axs</strong> (<em>array</em><em> of </em><em>Axes</em><em>, </em><em>optional</em>) – Grid to draw into (row <code class="docutils literal notranslate"><span class="pre">tomo_bin_b</span> <span class="pre">-</span> <span class="pre">1</span></code>, column <code class="docutils literal notranslate"><span class="pre">tomo_bin_a</span> <span class="pre">-</span> <span class="pre">1</span></code>);
+a 12-inch grid with shared axes and no spacing if None.</p></li>
+<li><p><strong>sigma_units</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Draw each C_ell divided by its sigma, without error bars.</p></li>
+<li><p><strong>pol_style</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – <code class="docutils literal notranslate"><span class="pre">{pol:</span> <span class="pre">errorbar</span> <span class="pre">kwargs}</span></code> overriding the marker, colour and caps.</p></li>
+<li><p><strong>pol_offset</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Jitter between polarisations, in units of the bandpower spacing.</p></li>
+<li><p><strong>pair_label</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Write the bin pair inside each panel.</p></li>
+<li><p><strong>ell_range</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>, </em><em>optional</em>) – x limits; the first and last bandpower if None.</p></li>
+<li><p><strong>minor_ticks</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em>, </em><em>optional</em>) – Minor ell ticks; every 10 below 100 and every 100 above if None.</p></li>
+<li><p><strong>zero_line</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – axhline kwargs of the zero line; black dashed if None.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>fig, axs, legend_ax</p>
+</dd>
+</dl>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.cosmo_val.pseudo_cl._spectra">
@@ -527,6 +572,7 @@ modest (e.g. +/-0.25) to avoid washing out to white or black.</p></li>
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._apply_pixel_window_to_fiducial_cl'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._apply_pixel_window_to_fiducial_cl"><code class="docutils literal notranslate"><span class="pre">_apply_pixel_window_to_fiducial_cl()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_spectrum'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_spectrum"><code class="docutils literal notranslate"><span class="pre">plot_pseudo_cl_spectrum()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.plot_pseudo_cl_grid"><code class="docutils literal notranslate"><span class="pre">plot_pseudo_cl_grid()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._spectra'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._spectra"><code class="docutils literal notranslate"><span class="pre">_spectra()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl._ShearCatalogue"><code class="docutils literal notranslate"><span class="pre">_ShearCatalogue</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin'" class="reference internal" href="#sp_validation.cosmo_val.pseudo_cl.PseudoClMixin"><code class="docutils literal notranslate"><span class="pre">PseudoClMixin</span></code></a><ul>

@@ -1,0 +1,7 @@
+sp\_validation.cosmo\_val.assemble
+----------------------------------
+
+.. automodule:: sp_validation.cosmo_val.assemble
+   :members:
+   :show-inheritance:
+   :undoc-members:

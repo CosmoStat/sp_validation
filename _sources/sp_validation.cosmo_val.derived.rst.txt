@@ -1,0 +1,7 @@
+sp\_validation.cosmo\_val.derived
+---------------------------------
+
+.. automodule:: sp_validation.cosmo_val.derived
+   :members:
+   :show-inheritance:
+   :undoc-members:

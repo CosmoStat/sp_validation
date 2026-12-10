@@ -1,0 +1,7 @@
+sp\_validation.cosmo\_val.recipe
+--------------------------------
+
+.. automodule:: sp_validation.cosmo_val.recipe
+   :members:
+   :show-inheritance:
+   :undoc-members:

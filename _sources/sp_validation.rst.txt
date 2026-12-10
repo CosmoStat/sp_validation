@@ -44,6 +44,7 @@ Submodules
    sp_validation.hats
    sp_validation.io
    sp_validation.masks
+   sp_validation.onecovariance
    sp_validation.plot_style
    sp_validation.plots
    sp_validation.pseudo_cl

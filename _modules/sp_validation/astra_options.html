@@ -130,10 +130,13 @@
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.cosmo_val.html">sp_validation.cosmo_val</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
@@ -141,6 +144,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
@@ -163,6 +168,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
 </ul>
@@ -207,6 +213,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.hats.html">sp_validation.hats</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.io.html">sp_validation.io</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plot_style.html">sp_validation.plot_style</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.plots.html">sp_validation.plots</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
@@ -340,47 +347,53 @@
 </span><span id="line-62"><span class="w">    </span><span class="sd">"""The settings ``options_path`` gives the options ``selected``</span>
 </span><span id="line-63"><span class="sd">    (``{decision: option}``), deep-merged in ``options.yaml`` order.</span>
 </span><span id="line-64">
-</span><span id="line-65"><span class="sd">    Decisions the file does not list are ignored; a selected option the file</span>
-</span><span id="line-66"><span class="sd">    does not list for its decision is an error.</span>
-</span><span id="line-67"><span class="sd">    """</span>
-</span><span id="line-68">    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">options_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
-</span><span id="line-69">        <span class="n">options</span> <span class="o">=</span> <span class="n">yaml</span><span class="o">.</span><span class="n">safe_load</span><span class="p">(</span><span class="n">fh</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
-</span><span id="line-70">    <span class="n">resolved</span> <span class="o">=</span> <span class="p">{}</span>
-</span><span id="line-71">    <span class="k">for</span> <span class="n">decision</span><span class="p">,</span> <span class="n">choices</span> <span class="ow">in</span> <span class="n">options</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-</span><span id="line-72">        <span class="k">if</span> <span class="n">decision</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">selected</span><span class="p">:</span>
-</span><span id="line-73">            <span class="k">continue</span>
-</span><span id="line-74">        <span class="n">choice</span> <span class="o">=</span> <span class="n">selected</span><span class="p">[</span><span class="n">decision</span><span class="p">]</span>
-</span><span id="line-75">        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">choices</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="n">choice</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">choices</span><span class="p">:</span>
-</span><span id="line-76">            <span class="n">avail</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">choices</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">choices</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">[]</span>
-</span><span id="line-77">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-</span><span id="line-78">                <span class="sa">f</span><span class="s2">"unknown option </span><span class="si">{</span><span class="n">choice</span><span class="si">!r}</span><span class="s2"> for decision </span><span class="si">{</span><span class="n">decision</span><span class="si">!r}</span><span class="s2"> in "</span>
-</span><span id="line-79">                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">options_path</span><span class="si">}</span><span class="s2"> (available: </span><span class="si">{</span><span class="n">avail</span><span class="si">}</span><span class="s2">)"</span>
-</span><span id="line-80">            <span class="p">)</span>
-</span><span id="line-81">        <span class="n">entry</span> <span class="o">=</span> <span class="n">choices</span><span class="p">[</span><span class="n">choice</span><span class="p">]</span>
-</span><span id="line-82">        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-</span><span id="line-83">            <span class="n">resolved</span> <span class="o">=</span> <span class="n">deep_merge</span><span class="p">(</span><span class="n">resolved</span><span class="p">,</span> <span class="n">entry</span><span class="p">)</span>
-</span><span id="line-84">    <span class="k">return</span> <span class="n">resolved</span></div>
+</span><span id="line-65"><span class="sd">    ``options_path`` is one file or a list of them, merged in order. Decisions</span>
+</span><span id="line-66"><span class="sd">    a file does not list are ignored; a selected option the file does not list</span>
+</span><span id="line-67"><span class="sd">    for its decision is an error.</span>
+</span><span id="line-68"><span class="sd">    """</span>
+</span><span id="line-69">    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">options_path</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+</span><span id="line-70">        <span class="n">merged</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="line-71">        <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">options_path</span><span class="p">:</span>
+</span><span id="line-72">            <span class="n">merged</span> <span class="o">=</span> <span class="n">deep_merge</span><span class="p">(</span><span class="n">merged</span><span class="p">,</span> <span class="n">settings</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">selected</span><span class="p">))</span>
+</span><span id="line-73">        <span class="k">return</span> <span class="n">merged</span>
+</span><span id="line-74">    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">options_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
+</span><span id="line-75">        <span class="n">options</span> <span class="o">=</span> <span class="n">yaml</span><span class="o">.</span><span class="n">safe_load</span><span class="p">(</span><span class="n">fh</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+</span><span id="line-76">    <span class="n">resolved</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="line-77">    <span class="k">for</span> <span class="n">decision</span><span class="p">,</span> <span class="n">choices</span> <span class="ow">in</span> <span class="n">options</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="line-78">        <span class="k">if</span> <span class="n">decision</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">selected</span><span class="p">:</span>
+</span><span id="line-79">            <span class="k">continue</span>
+</span><span id="line-80">        <span class="n">choice</span> <span class="o">=</span> <span class="n">selected</span><span class="p">[</span><span class="n">decision</span><span class="p">]</span>
+</span><span id="line-81">        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">choices</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="n">choice</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">choices</span><span class="p">:</span>
+</span><span id="line-82">            <span class="n">avail</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">choices</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">choices</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">[]</span>
+</span><span id="line-83">            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="line-84">                <span class="sa">f</span><span class="s2">"unknown option </span><span class="si">{</span><span class="n">choice</span><span class="si">!r}</span><span class="s2"> for decision </span><span class="si">{</span><span class="n">decision</span><span class="si">!r}</span><span class="s2"> in "</span>
+</span><span id="line-85">                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">options_path</span><span class="si">}</span><span class="s2"> (available: </span><span class="si">{</span><span class="n">avail</span><span class="si">}</span><span class="s2">)"</span>
+</span><span id="line-86">            <span class="p">)</span>
+</span><span id="line-87">        <span class="n">entry</span> <span class="o">=</span> <span class="n">choices</span><span class="p">[</span><span class="n">choice</span><span class="p">]</span>
+</span><span id="line-88">        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+</span><span id="line-89">            <span class="n">resolved</span> <span class="o">=</span> <span class="n">deep_merge</span><span class="p">(</span><span class="n">resolved</span><span class="p">,</span> <span class="n">entry</span><span class="p">)</span>
+</span><span id="line-90">    <span class="k">return</span> <span class="n">resolved</span></div>
 
-</span><span id="line-85">
-</span><span id="line-86">
+</span><span id="line-91">
+</span><span id="line-92">
 <div class="viewcode-block" id="main">
 <a class="viewcode-back" href="../../sp_validation.astra_options.html#sp_validation.astra_options.main">[docs]</a>
-</span><span id="line-87"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-88"><span class="w">    </span><span class="sd">"""Print the settings of the selected options as YAML:</span>
-</span><span id="line-89"><span class="sd">    ``python -m sp_validation.astra_options options.yaml decision=option ...``."""</span>
-</span><span id="line-90">    <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
-</span><span id="line-91">
-</span><span id="line-92">    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="n">main</span><span class="o">.</span><span class="vm">__doc__</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
-</span><span id="line-93">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"options"</span><span class="p">)</span>
-</span><span id="line-94">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"selected"</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="s2">"*"</span><span class="p">,</span> <span class="n">metavar</span><span class="o">=</span><span class="s2">"decision=option"</span><span class="p">)</span>
-</span><span id="line-95">    <span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
-</span><span id="line-96">    <span class="n">chosen</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"="</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">args</span><span class="o">.</span><span class="n">selected</span><span class="p">)</span>
-</span><span id="line-97">    <span class="nb">print</span><span class="p">(</span><span class="n">yaml</span><span class="o">.</span><span class="n">safe_dump</span><span class="p">(</span><span class="n">settings</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">options</span><span class="p">,</span> <span class="n">chosen</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">end</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span></div>
+</span><span id="line-93"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-94"><span class="w">    </span><span class="sd">"""Print the settings of the selected options as YAML:</span>
+</span><span id="line-95"><span class="sd">    ``python -m sp_validation.astra_options options.yaml decision=option ...``."""</span>
+</span><span id="line-96">    <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+</span><span id="line-97">
+</span><span id="line-98">    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="n">main</span><span class="o">.</span><span class="vm">__doc__</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
+</span><span id="line-99">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"options"</span><span class="p">)</span>
+</span><span id="line-100">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"selected"</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="s2">"*"</span><span class="p">,</span> <span class="n">metavar</span><span class="o">=</span><span class="s2">"decision=option"</span><span class="p">)</span>
+</span><span id="line-101">    <span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
+</span><span id="line-102">    <span class="n">chosen</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"="</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">args</span><span class="o">.</span><span class="n">selected</span><span class="p">)</span>
+</span><span id="line-103">    <span class="nb">print</span><span class="p">(</span><span class="n">yaml</span><span class="o">.</span><span class="n">safe_dump</span><span class="p">(</span><span class="n">settings</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">options</span><span class="p">,</span> <span class="n">chosen</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">end</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span></div>
 
-</span><span id="line-98">
-</span><span id="line-99">
-</span><span id="line-100"><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-</span><span id="line-101">    <span class="n">main</span><span class="p">()</span>
+</span><span id="line-104">
+</span><span id="line-105">
+</span><span id="line-106"><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+</span><span id="line-107">    <span class="n">main</span><span class="p">()</span>
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
 </div></div>
