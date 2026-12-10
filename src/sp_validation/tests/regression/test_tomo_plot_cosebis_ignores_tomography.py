@@ -78,7 +78,9 @@ def _make_cv(tmp_path):
     cv.treecorr_config["num_threads"] = 2
     # Hand the table straight in, bypassing the leakage-correction reader.
     cv._results = {
-        VER: SimpleNamespace(dat_shear=t, temporarily_read_data=lambda: nullcontext())
+        VER: SimpleNamespace(
+            dat_shear=t, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     cv._c1 = {VER: 0.0}
     cv._c2 = {VER: 0.0}
