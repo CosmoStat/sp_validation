@@ -77,7 +77,7 @@ is the container (full scientific stack pre-built). For a local dev environment:
 - `calibration.py`: Shear calibration — the `metacal` response class, galaxy selection masks (size/SNR), and m/c calibration routines
 - `cat.py`: Catalogue handling and manipulation
 - `cosmo_val.py`: Cosmology validation routines
-- `cosmology.py`: Cosmological calculations and theory
+- `analysis_cosmology.py`: Loads `config/analysis_cosmology.yaml`, the one parameter point (cosmology, HMCode feedback, IA) every theory evaluation reads, and spells it for OneCovariance and GLASS. Write no cosmological number anywhere else.
 - `nz/modes.py`: Likelihood-aware n(z) modes (William d'Assignies Doumerg's method): the few n(z) distortions a data vector can see, as nuisance parameters
 - `blinding.py`: Blinds, the theory `theory(params, s)` they shift by, and `conceal`, which shifts a SACC by one
 - `galaxy.py`: Galaxy-specific processing

@@ -1,7 +1,7 @@
 """GLASS mock generation core for UNIONS weak-lensing simulations.
 
 The reproducibility surface of the UNIONS GLASS mocks lives here: the fixed
-cosmology (Planck18 + HMCode AGN feedback, ``sigma8``-rescaled CAMB power
+cosmology (the analysis cosmology, HMCode AGN feedback, ``sigma8``-rescaled CAMB power
 spectrum) and the lognormal matter / lensing-map generation that turns a seed
 into a sky. Galaxy sampling and catalogue I/O are a thin layer downstream
 (``scripts/glass_mock/make_unions_glass_sim.py``), so that the load-bearing
@@ -19,9 +19,11 @@ environment with CAMB, even one without GLASS installed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
+
+from .. import analysis_cosmology
 
 __all__ = [
     "GlassMockConfig",
@@ -44,19 +46,19 @@ __all__ = [
 ]
 
 
+_COSMOLOGY = analysis_cosmology.glass(analysis_cosmology.load())
+
+
 @dataclass(frozen=True)
 class GlassMockConfig:
     """Fixed configuration for a UNIONS GLASS mock realization.
 
-    Every field here is a value that must not silently drift: the cosmology
-    (a Planck18 base with explicit ``ns``/``sigma8``/AGN-feedback choices),
+    Every field here is a value that must not silently drift: the cosmology,
     the shell construction (``dx``, ``zmax``), and the resolution/seed. The
     characterization test pins these against a committed reference.
 
-    Cosmology defaults reproduce the fiducial UNIONS v1.4.6.3 mock. The
-    ``Planck18`` matter/baryon densities are read at construction time so the
-    dataclass carries concrete numbers (not an astropy object) and round-trips
-    cleanly to a reference.
+    The cosmology defaults are the analysis cosmology
+    (``config/analysis_cosmology.yaml``).
     """
 
     # --- resolution / sampling ---
@@ -66,14 +68,14 @@ class GlassMockConfig:
     # --- shell construction ---
     dx: float = 200.0  # comoving shell thickness [Mpc]
     zmax: float = 3.0
-    # --- cosmology (Planck18 base, UNIONS fiducial overrides) ---
-    h: float = field(default=0.6766)
-    Om: float = field(default=0.30966)
-    Ob: float = field(default=0.04897)
-    ns: float = 0.9665
-    sigma8: float = 0.8102
-    mnu: float = 0.06
-    log_T_AGN: float = 7.8
+    # --- cosmology (the analysis cosmology) ---
+    h: float = _COSMOLOGY["h"]
+    Om: float = _COSMOLOGY["Om"]
+    Ob: float = _COSMOLOGY["Ob"]
+    ns: float = _COSMOLOGY["ns"]
+    sigma8: float = _COSMOLOGY["sigma8"]
+    mnu: float = _COSMOLOGY["mnu"]
+    log_T_AGN: float = _COSMOLOGY["log_T_AGN"]
     As_init: float = 2.1e-9  # seed As before sigma8 rescaling
     kmax: float = 20.0
     # --- galaxy population (downstream of map generation) ---
@@ -82,31 +84,13 @@ class GlassMockConfig:
     bias: float | list = 1.2  # constant linear galaxy bias b(z)
     phz_sigma_0: float = 0.03
     nbins: int = 1  # number of tomographic bins
-    ia_bias: float | None = None
+    ia_bias: float | None = _COSMOLOGY["ia_bias"]
     # --- Runtime options ---
     limber: bool = False
     mask_path: str | None = None
     nz_path: str | None = None
     output_path: str | None = None
     output_prefix: str | None = None
-
-    @classmethod
-    def from_planck18(cls, **overrides) -> "GlassMockConfig":
-        """Build a config with matter/baryon densities pulled from Planck18.
-
-        Keeps the dataclass defaults and the production script in sync with the
-        single source of truth (``astropy.cosmology.Planck18``) without making
-        the dataclass depend on astropy at import time.
-        """
-        from astropy.cosmology import Planck18
-
-        base = dict(
-            h=Planck18.H0.value / 100,
-            Om=Planck18.Om0,
-            Ob=Planck18.Ob0,
-        )
-        base.update(overrides)
-        return cls(**base)
 
     @classmethod
     def from_yaml(cls, yaml_config, seed=42) -> "GlassMockConfig":
@@ -166,7 +150,7 @@ def build_camb_params(config: GlassMockConfig):
     """Build the CAMB parameters for a mock, with ``As`` rescaled to ``sigma8``.
 
     This is the cosmological heart of the mock and is GLASS-free: it reproduces
-    the exact CAMB setup of the production script — Planck18 densities, HMCode
+    the exact CAMB setup of the production script — the configured densities, HMCode
     ``mead2020_feedback`` non-linear model with ``HMCode_logT_AGN``, neutrino
     mass subtracted from CDM, and an iterative ``As`` rescaling so the realized
     ``sigma8(z=0)`` matches ``config.sigma8``.

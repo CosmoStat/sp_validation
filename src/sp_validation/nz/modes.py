@@ -167,8 +167,9 @@ def sacc_metric(s, params=None, step=0.1):
     n(z); the z grid of the realisations must be theirs.
     """
     from .. import blinding
+    from ..analysis_cosmology import load
 
-    params = blinding.fiducial() if params is None else params
+    params = load() if params is None else params
     work = copy.deepcopy(s)
 
     def theory(nz):
@@ -257,7 +258,7 @@ def main(argv=None):
 
     import sacc
 
-    from .. import blinding
+    from ..analysis_cosmology import load
 
     p = argparse.ArgumentParser(prog="python -m sp_validation.nz.modes")
     p.add_argument("sacc", help="SACC with source tracers and a covariance")
@@ -294,7 +295,7 @@ def main(argv=None):
         real = np.stack(
             [[np.interp(z, z_in, n, left=0, right=0) for n in r] for r in real]
         )
-    params = {**blinding.fiducial(), "A_IA": a.a_ia}
+    params = {**load(), "A_IA": a.a_ia}
     modes = fit(
         z, real, sacc_metric(s, params), threshold=a.threshold, n_modes=a.n_modes
     )

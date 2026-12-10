@@ -8,12 +8,11 @@ from pathlib import Path
 import colorama
 import numpy as np
 import yaml
-from cs_util.cosmo import get_cosmo
 from shear_psf_leakage import leakage, run_object, run_scale
 
 from sp_validation.data_roots import load_yaml, localise
 
-from .. import blinding, io
+from .. import analysis_cosmology, blinding, io
 from ..b_modes import (
     _get_pte_from_scale_cut,
     covariance_label,
@@ -185,8 +184,11 @@ class CosmologyValidation(
     cell_seed : int, default 8192
         Seed for the random-rotation noise realizations in the pseudo-C_ell
         noise debiasing, making those realizations reproducible run-to-run.
-    cosmo_params : dict, optional
-        Cosmological parameters to pass to get_cosmo(). If None, uses Planck 2018.
+    cosmology : str, optional
+        Path of an analysis-cosmology file (the keys of
+        ``config/analysis_cosmology.yaml``); default that file. Every theory
+        prediction (pseudo-C_ell iNKA guess, OneCovariance, CovTauTh's fiducial
+        xi_pm) is evaluated at this point.
     compute_tomography : bool, default False
         Whether to compute tomographic correlation functions and pseudo-C_ell.
     force_run : bool, default False
@@ -319,7 +321,7 @@ class CosmologyValidation(
         nrandom_cell=10,
         cell_seed=8192,
         path_onecovariance=None,
-        cosmo_params=None,
+        cosmology=None,
         compute_tomography=False,
         force_run=False,
         b_target=0.01,
@@ -371,19 +373,8 @@ class CosmologyValidation(
             "fiducial_input_inka must be 'coupled' or 'decoupled'"
         )
 
-        # Cosmology for theory predictions: caller-supplied params, else the
-        # get_cosmo() Planck 2018 defaults. Route CAMB nonlinear extras through
-        # the CAMB backend (get_cosmo's default "halofit" ignores extra_params).
-        if cosmo_params is not None:
-            resolved_cosmo = dict(cosmo_params)
-            if (
-                "camb" in (resolved_cosmo.get("extra_params") or {})
-                and "matter_power_spectrum" not in resolved_cosmo
-            ):
-                resolved_cosmo["matter_power_spectrum"] = "camb"
-            self.cosmo = get_cosmo(**resolved_cosmo)
-        else:
-            self.cosmo = get_cosmo()
+        self.cosmology = analysis_cosmology.load(cosmology)
+        self.cosmo = blinding.cosmology(self.cosmology)
 
         self.treecorr_config = {
             "ra_units": "degrees",

@@ -1,0 +1,37 @@
+# The UNIONS analysis cosmology: the one parameter point every theory
+# evaluation in sp_validation starts from. Covariances (OneCovariance, the
+# pseudo-Cℓ iNKA guess, CovTauTh's fiducial ξ±), GLASS mocks, n(z) modes, and the
+# reference point of a newly drawn blind all read it through
+# sp_validation.analysis_cosmology.load(). A run that iterates the covariance
+# to a blinded best fit writes a file of the same keys (JSON or YAML) and
+# passes its path instead.
+#
+# Matter power spectrum: CAMB HMCode2020 with baryonic feedback
+# (mead2020_feedback, Mead et al. 2021), the model every engine is configured
+# with; logT_AGN is its one free parameter.
+#
+# A drawn blind keeps the point it was drawn at in its own record and is
+# shifted relative to that point, so editing this file never changes an
+# existing blind.
+
+# Planck 2018 TT,TE,EE+lowE+lensing+BAO (Planck 2018 VI, Table 2, last
+# column; astropy.cosmology.Planck18). Flat ΛCDM.
+Omega_m: 0.30966    # total matter density today, massive neutrinos included
+Omega_b: 0.04897    # baryon density today
+h: 0.6766           # H0 / (100 km/s/Mpc)
+n_s: 0.9665         # scalar spectral index
+sigma_8: 0.8102     # rms linear matter fluctuation in 8 Mpc/h spheres, z = 0
+m_nu: 0.06          # eV, sum of neutrino masses (one massive eigenstate)
+w0: -1.0            # dark-energy equation of state, w(a) = w0 + wa (1 - a)
+wa: 0.0
+
+# Baryonic feedback: log10(T_AGN / K) of HMCode2020. 7.8 is HMCode2020's
+# BAHAMAS-calibrated fiducial (Mead et al. 2021) and the value the mocks and
+# cosmo_val already used.
+logT_AGN: 7.8
+
+# Intrinsic alignments, NLA: A_IA ((1 + z) / (1 + z_pivot_IA))^eta_IA.
+# No IA at the starting point.
+A_IA: 0.0
+eta_IA: 0.0
+z_pivot_IA: 0.3

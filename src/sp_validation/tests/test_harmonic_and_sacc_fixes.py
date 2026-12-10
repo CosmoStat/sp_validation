@@ -28,63 +28,6 @@ def test_linear_make_namaster_bin_honours_exact_n_ell_bins():
         assert b.get_n_bands() == nbins
 
 
-def test_config_yaml_uses_ccl_hmcode_logt_agn_key():
-    cfg = yaml.safe_load(
-        (REPO_ROOT / "cosmo_val" / "config" / "config.yaml").read_text()
-    )
-    camb_extra = cfg["cosmo_val"]["cosmo_params"]["extra_params"]["camb"]
-    assert "HMCode_logT_AGN" in camb_extra
-    assert "HMCode_log_T_AGN" not in camb_extra
-
-
-def test_cosmo_val_routes_camb_extra_params_to_camb_backend(monkeypatch):
-    from sp_validation.cosmo_val import core
-
-    seen = {}
-
-    def fake_get_cosmo(**kwargs):
-        seen.update(kwargs)
-        return object()
-
-    monkeypatch.setattr(core, "get_cosmo", fake_get_cosmo)
-    # Minimal init exercising only the cosmology wiring via __new__? Test directly on __init__
-    # using a tiny temp cat_config.
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        cat_cfg = Path(tmp) / "cat.yaml"
-        cat_cfg.write_text(
-            yaml.safe_dump(
-                {
-                    "paths": {"output": tmp},
-                    "v": {"blind": "none", "subdir": tmp, "shear": {}},
-                }
-            )
-        )
-        core.CosmologyValidation(
-            versions=["v"],
-            catalog_config=str(cat_cfg),
-            output_dir=tmp,
-            cosmo_params={
-                "Omega_m": 0.31,
-                "Omega_b": 0.049,
-                "h": 0.68,
-                "sig8": 0.81,
-                "ns": 0.96,
-                "mnu": 0.06,
-                "extra_params": {
-                    "camb": {
-                        "halofit_version": "mead2020_feedback",
-                        "HMCode_logT_AGN": 7.8,
-                    }
-                },
-            },
-        )
-    assert seen["matter_power_spectrum"] == "camb"
-    assert seen["mnu"] == 0.06
-    assert seen["extra_params"]["camb"]["HMCode_logT_AGN"] == 7.8
-
-
 def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
     theta = np.geomspace(1.0, 100.0, 4)
     xi = sw.xi_to_sacc(
@@ -160,7 +103,7 @@ def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
     assert assembled.metadata["sp_validation_version"] == "1.0"
 
 
-def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
+def test_generate_pseudo_cl_scripts_pass_cosmology_and_linear_nbins(
     tmp_path, monkeypatch
 ):
     import importlib.util
@@ -196,13 +139,8 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
             def _output_path_pseudo_cl_cov(self, *args, **kwargs):
                 return str(tmp_path / "cov.fits")
 
-        from cs_util.cosmo import PLANCK18, get_cosmo
-
         monkeypatch.setattr(mod, "CosmologyValidation", _FakeCV)
-        cosmo = {
-            **PLANCK18,
-            "extra_params": {"camb": {"halofit_version": "mead2020_feedback"}},
-        }
+        cosmo = str(tmp_path / "best_fit.yaml")
         fn = getattr(mod, fn_name)
         target = str(tmp_path / "out.sacc") if "cov" not in fn_name else str(tmp_path)
         fn(
@@ -210,7 +148,7 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
             out_path=target,
             cat_config=str(tmp_path / "cat.yaml"),
             nside=512,
-            cosmo_params=cosmo,
+            cosmology=cosmo,
             binning="linear",
             nbins=32,
         ) if "cov" not in fn_name else fn(
@@ -218,25 +156,13 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
             output_dir=target,
             cat_config=str(tmp_path / "cat.yaml"),
             nside=512,
-            cosmo_params=cosmo,
+            cosmology=cosmo,
             binning="linear",
             nbins=32,
         )
         assert seen["ell_step"] is None
         assert seen["n_ell_bins"] == 32
-        assert seen["cosmo_params"]["sig8"] == PLANCK18["sigma_8"]
-        assert seen["cosmo_params"]["ns"] == PLANCK18["n_s"]
-        assert seen["cosmo_params"]["mnu"] == PLANCK18["m_nu"]
-        assert "A_s" not in seen["cosmo_params"]
-        assert "Omega_v" not in seen["cosmo_params"]
-        assert "m_nu" not in seen["cosmo_params"]
-        assert (
-            seen["cosmo_params"]["extra_params"]["camb"]["halofit_version"]
-            == "mead2020_feedback"
-        )
-        # Verify the filtered kwargs actually instantiate get_cosmo without TypeError
-        c = get_cosmo(**seen["cosmo_params"])
-        assert c is not None
+        assert seen["cosmology"] == cosmo
 
 
 def test_glass_cache_keys_change_with_mask_content_and_cosmology(tmp_path, monkeypatch):

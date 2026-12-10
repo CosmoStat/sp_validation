@@ -83,7 +83,7 @@ def _producer_cv_params():
     """Return cv_init_params(config) when the config carries a cosmo_val block.
 
     Omits rule-owned overrides (versions, catalog_config, output_dir,
-    cosmo_params) so each rule keeps its own version wildcard, paths, and
+    cosmology) so each rule keeps its own version wildcard, paths, and
     cosmology param.
     """
     if "cosmo_val" not in config:
@@ -91,7 +91,7 @@ def _producer_cv_params():
     return {
         k: v
         for k, v in cv_init_params(config).items()
-        if k not in ("versions", "catalog_config", "output_dir", "cosmo_params")
+        if k not in ("versions", "catalog_config", "output_dir", "cosmology")
     }
 
 
@@ -161,7 +161,7 @@ rule pseudo_cl:
         cat_config=CAT_CONFIG,
         nside=config.get("cosmo_val", {}).get("nside", 1024),
         npatch=1,
-        cosmo_params=PLANCK18,
+        cosmology=config.get("analysis_cosmology"),
         binning="{binning}",
         nbins=lambda w: int(w.nbins),
         power=config.get("cosmo_val", {}).get("power", 0.5),
@@ -185,7 +185,7 @@ rule pseudo_cl_cov:
         cat_config=CAT_CONFIG,
         nside=config.get("cosmo_val", {}).get("nside", 1024),
         npatch=1,
-        cosmo_params=PLANCK18,
+        cosmology=config.get("analysis_cosmology"),
         binning="{binning}",
         nbins=lambda w: int(w.nbins),
         power=config.get("cosmo_val", {}).get("power", 0.5),

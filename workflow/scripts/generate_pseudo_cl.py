@@ -21,7 +21,6 @@ See generate_pseudo_cl_cov.py for covariance generation.
 """
 
 import argparse
-import json
 import os
 
 from sp_validation.cosmo_val import CosmologyValidation
@@ -33,7 +32,7 @@ def generate_pseudo_cl(
     cat_config: str,
     nside: int = 1024,
     npatch: int = 1,
-    cosmo_params: dict = None,
+    cosmology: str | None = None,
     binning: str = "linear",
     nbins: int = None,
     power: float = 0.5,
@@ -55,9 +54,8 @@ def generate_pseudo_cl(
         HEALPix nside for map-based estimation
     npatch : int
         Number of jackknife patches
-    cosmo_params : dict, optional
-        Cosmological parameters. Keys: Omega_m, sigma_8, n_s, h, Omega_b.
-        If None, uses Planck 2018 defaults.
+    cosmology : str, optional
+        Analysis-cosmology file; default ``config/analysis_cosmology.yaml``.
     binning : str
         Binning mode: "linear", "logspace", or "powspace"
     nbins : int
@@ -85,29 +83,8 @@ def generate_pseudo_cl(
     print(f"\n{'=' * 60}")
     print(f"Generating pseudo-Cl for {version}")
     print(f"Binning: {binning} ({bin_str})")
-    if cosmo_params:
-        print(
-            f"Cosmology: Om={cosmo_params.get('Omega_m')}, s8={cosmo_params.get('sigma_8')}"
-        )
-    else:
-        print("Cosmology: Planck 2018 defaults")
+    print(f"Cosmology: {cosmology or 'config/analysis_cosmology.yaml'}")
     print(f"{'=' * 60}\n")
-
-    # Remap config cosmology param aliases to get_cosmo() expected names
-    # while preserving mnu, matter_power_spectrum, extra_params, etc. and
-    # dropping keys get_cosmo() does not accept (e.g. A_s, Omega_v from PLANCK18).
-    if cosmo_params:
-        import inspect
-
-        from cs_util.cosmo import get_cosmo
-
-        aliases = {"sigma_8": "sig8", "n_s": "ns", "m_nu": "mnu"}
-        accepted = set(inspect.signature(get_cosmo).parameters)
-        cosmo_params = {
-            aliases.get(k, k): v
-            for k, v in cosmo_params.items()
-            if aliases.get(k, k) in accepted
-        }
 
     # Build CV kwargs from config defaults (if given) with explicit rule overrides.
     cv_kwargs = dict(cv_params or {})
@@ -122,7 +99,7 @@ def generate_pseudo_cl(
         output_dir=output_dir,
         binning=binning,
         nside=nside,
-        cosmo_params=cosmo_params,
+        cosmology=cosmology,
         npatch=npatch,
     )
     if binning == "linear":
@@ -151,7 +128,7 @@ def _from_snakemake(smk):
         cat_config=p["cat_config"],
         nside=int(p["nside"]),
         npatch=int(p["npatch"]),
-        cosmo_params=p.get("cosmo_params", None),
+        cosmology=p.get("cosmology"),
         binning=p["binning"],
         nbins=int(p["nbins"]),
         power=float(p.get("power", 0.5)),
@@ -196,16 +173,11 @@ def _from_cli(argv=None):
         help="Power for powspace binning (0.5 = sqrt spacing)",
     )
     ap.add_argument(
-        "--cosmo-json",
+        "--cosmology",
         default=None,
-        help="Path to a Planck18-style cosmology JSON; omit for Planck18 defaults",
+        help="Analysis-cosmology file; default config/analysis_cosmology.yaml",
     )
     a = ap.parse_args(argv)
-
-    cosmo_params = None
-    if a.cosmo_json:
-        with open(a.cosmo_json) as f:
-            cosmo_params = json.load(f)
 
     # lc/ASTRA path: --out is a per-recipe directory, so the untagged name is
     # unambiguous there.
@@ -216,7 +188,7 @@ def _from_cli(argv=None):
         cat_config=a.cat_config,
         nside=a.nside,
         npatch=a.npatch,
-        cosmo_params=cosmo_params,
+        cosmology=a.cosmology,
         binning=a.binning,
         nbins=a.nbins,
         power=a.power,

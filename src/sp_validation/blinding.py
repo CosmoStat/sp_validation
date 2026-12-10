@@ -18,8 +18,8 @@ A theory is a function ``theory(params, s)``:
 
 - ``params`` is a dict of cosmological parameters with the keys of
   :func:`fiducial` (``S8``, ``Omega_m``, ``Omega_b``, ``h``, ``n_s``,
-  ``m_nu``, ``w0``, ``wa``, ``logT_AGN``, ``A_IA``). The fiducial and hidden
-  points differ only in ``S8`` and ``Omega_m``.
+  ``m_nu``, ``w0``, ``wa``, ``logT_AGN``, ``A_IA``); extra keys are ignored. The
+  fiducial and hidden points differ only in ``S8`` and ``Omega_m``.
 - ``s`` is the ``sacc.Sacc`` being concealed: its rows carry a data type, a
   tracer pair and a θ or ℓ tag, its tracers the n(z).
 - It returns an array shaped like the data, ``len(s.mean)`` values in the
@@ -212,18 +212,12 @@ _COSMOLOGY = ("S8", "Omega_m", "Omega_b", "h", "n_s", "m_nu", "w0", "wa", "logT_
 
 
 def fiducial():
-    """cs_util's Planck 2018 point, with feedback and no IA."""
-    from cs_util.cosmo import PLANCK18 as p
+    """The reference point a new blind is drawn at: the analysis cosmology
+    (``config/analysis_cosmology.yaml``), in a theory's parameter keys."""
+    from .analysis_cosmology import load
 
-    return {
-        "S8": float(p["sigma_8"] * math.sqrt(p["Omega_m"] / 0.3)),
-        **{
-            k: float(p[k])
-            for k in ("Omega_m", "Omega_b", "h", "n_s", "m_nu", "w0", "wa")
-        },
-        "logT_AGN": 7.5,
-        "A_IA": 0.0,
-    }
+    p = load()
+    return {k: p[k] for k in (*_COSMOLOGY, "A_IA")}
 
 
 def no_signal(params, s):

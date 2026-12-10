@@ -236,10 +236,12 @@ def fiducial_xi_pm(z, nz, cosmo=None, theta_arcmin=None):
     ``CovTauTh``'s radial integration grid).
     """
     import pyccl as ccl
-    from cs_util.cosmo import get_cosmo
+
+    from .analysis_cosmology import load
+    from .blinding import cosmology
 
     if cosmo is None:
-        cosmo = get_cosmo()
+        cosmo = cosmology(load())
     theta = (
         np.geomspace(1e-2, 1e3, 200)
         if theta_arcmin is None

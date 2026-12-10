@@ -18,7 +18,7 @@ Options:
     -es, --ell_step: Step size for the linear binning (default: 10).
     -eb, --ell_bins: Number of bins for the power spectra (default: 32).
     -p, --power: Power for the powspace binning (default: 0.5).
-    -cc, --cosmo-config: Path to the cosmology configuration file (default: None, use Planck18 cosmology by default).
+    -cc, --cosmo-config: Analysis-cosmology file (default: config/analysis_cosmology.yaml).
     -f, --force: Force overwrite of existing output files (default: False).
     -seb, --save-eb: Save the EB power spectrum (default: False).
     -sbb, --save-bb: Save the BB power spectrum (default: False).
@@ -37,11 +37,11 @@ import numpy as np
 import pymaster as nmt
 import yaml
 from astropy.io import fits
-from cs_util.cosmo import get_cosmo
 from mpi4py import MPI
 from tqdm import tqdm
 
 import sp_validation.pseudo_cl as spv_pseudo_cl
+from sp_validation import analysis_cosmology, blinding
 
 pol_to_pol_index_dict = {"EE": 0, "EB": 1, "BE": 2, "BB": 3}
 
@@ -134,7 +134,7 @@ def get_parser():
     parser.add_argument(
         "-cc",
         "--cosmo-config",
-        help="Path to the cosmology configuration file (default: None, use Planck18 cosmology by default)",
+        help="Analysis-cosmology file (default: config/analysis_cosmology.yaml)",
         type=str,
         default=None,
     )
@@ -247,8 +247,8 @@ def build_pre_computed_maps(ra, dec, w, tomo_bin_ids, nside):
     return n_gal, unique_pix, idx, idx_rep
 
 
-def build_fiducial_cl(cosmo_params, redshift_path, lmax, tomography, tomo_bin_ids):
-    cosmo = get_cosmo(**cosmo_params)
+def build_fiducial_cl(cosmology, redshift_path, lmax, tomography, tomo_bin_ids):
+    cosmo = blinding.cosmology(analysis_cosmology.load(cosmology))
 
     # --- Load the redshift distribution ---
     redshift_distr = np.loadtxt(redshift_path)
@@ -623,14 +623,8 @@ if __name__ == "__main__":
 
         print("Getting fiducial Cl...")
         # --- Get the cosmology object to compute the fiducial ---
-        if args.cosmo_config is None:
-            cosmo_params = {}
-        else:
-            with open(args.cosmo_config, "r") as f:
-                cosmo_params = yaml.safe_load(f)
-
         cosmo, fiducial_cl = build_fiducial_cl(
-            cosmo_params, redshift_path, lmax, tomography, tomo_bin_ids
+            args.cosmo_config, redshift_path, lmax, tomography, tomo_bin_ids
         )
 
         print("Saving precomputed setup...")
