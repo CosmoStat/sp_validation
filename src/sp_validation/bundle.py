@@ -84,5 +84,6 @@ def main(argv=None):
     with reading(args.product, members=[args.member]) as product:
         shutil.copyfile(product / args.member, args.out)
 
+
 if __name__ == "__main__":
     main()
