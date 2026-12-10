@@ -57,6 +57,7 @@ __all__ = [
     "shear_alm",
     "read_sky",
     "evaluate_alm",
+    "draw_convergence",
     "generate_lensing_maps",
     "draw_b_mode_alm",
     "b_mode_cl",
@@ -98,21 +99,22 @@ def projected_convergence_weights(pars, shells, weights):
 def projected_theory(cls, transfer, lmax, ncorr=3):
     """Exact shell-ensemble convergence and shear-E spectra.
 
+    ``transfer`` is ``(nbins, nshells)``; ``cl_kk`` and ``cl_ee`` are
+    ``(nbins, nbins, lmax + 1)``.
     The source partition and the finite ``ncorr`` covariance are identical to
     the map generator's. The spin-2 / convergence conversion is spherical,
     including its low-ell factor (not the flat-sky approximation).
     """
     import glass
 
-    kk = np.zeros(lmax + 1)
-    for i, ti in enumerate(transfer):
+    nbins, nshells = np.shape(transfer)
+    kk = np.zeros((nbins, nbins, lmax + 1))
+    for i in range(nshells):
         for j in range(max(0, i - ncorr), i + 1):
-            kk += (
-                (1 if i == j else 2)
-                * ti
-                * transfer[j]
-                * glass.getcl(cls, i, j, lmax=lmax)
-            )
+            pair = np.outer(transfer[:, i], transfer[:, j])
+            if i != j:
+                pair = pair + pair.T
+            kk += pair[..., None] * glass.getcl(cls, i, j, lmax=lmax)
     ell = np.arange(lmax + 1, dtype=float)
     factor = np.zeros_like(ell)
     factor[2:] = (ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1))
@@ -217,6 +219,9 @@ def check_gaussian_solve(requested, achieved):
 def prepare_lensing_spectra(config, cache_dir, workers=1):
     """Cache seed-independent matter/Gaussian spectra and source theory.
 
+    The n(z) file holds redshifts and one column per source bin. ``weights``
+    and ``transfer`` are ``(nbins, nshells)``, ``cl_kk`` and ``cl_ee``
+    ``(nbins, nbins, lmax + 1)``.
     A lock serializes writers. The key includes cosmology, shell geometry,
     resolution, n(z) contents, GLASS version and the correlation truncation.
     No seed enters the key. Cache files contain numeric arrays only.
@@ -250,7 +255,7 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
             "limber",
         )
     }
-    physics.update(lmax=config.lmax, ncorr=3, glass=glass.__version__, schema=3)
+    physics.update(lmax=config.lmax, ncorr=3, glass=glass.__version__, schema=4)
     digest = hashlib.sha256(
         json.dumps(physics, sort_keys=True).encode() + nz_path.read_bytes()
     ).hexdigest()[:20]
@@ -274,12 +279,16 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
                 np.savez(matter_tmp, **{f"cl_{i}": c for i, c in enumerate(cls)})
                 matter_tmp.replace(matter_path)
             nz = np.loadtxt(nz_path)
-            if nz.ndim != 2 or nz.shape[1] != 2:
-                raise ValueError("Projected non-tomographic maps need two-column n(z)")
-            if nz[-1, 0] > config.zmax and np.any(nz[nz[:, 0] > config.zmax, 1] > 0):
+            if nz.ndim != 2 or nz.shape[1] < 2:
+                raise ValueError("n(z) needs a redshift and one column per source bin")
+            if np.any(nz[nz[:, 0] > config.zmax, 1:] > 0):
                 raise ValueError("zmax truncates nonzero source n(z)")
-            weights = source_shell_weights(nz[:, 0], nz[:, 1], shells)
-            transfer = projected_convergence_weights(pars, shells, weights)
+            weights = np.array(
+                [source_shell_weights(nz[:, 0], column, shells) for column in nz.T[1:]]
+            )
+            transfer = np.array(
+                [projected_convergence_weights(pars, shells, w) for w in weights]
+            )
             theory = projected_theory(cls, transfer, config.lmax)
             requested = glass.discretized_cls(cls, lmax=config.lmax, ncorr=3)
             gls, achieved, solver_info = solve_shell_spectra(
@@ -371,9 +380,30 @@ def evaluate_alm(alm, ra, dec, *, epsilon=1e-10, nthreads=1):
     )
 
 
+def draw_convergence(config, pars, shells, spectra):
+    """One seeded lognormal sky as ``(nbins, npix)`` source-bin convergence maps.
+
+    Every bin is projected from the same matter shells, so the bins carry their
+    mutual correlations. The other arguments are ``prepare_lensing_spectra``'s.
+    """
+    import healpy as hp
+
+    gls = [spectra[f"gaussian_{i}"] for i in range(int(spectra["nspectra"]))]
+    weights = spectra["weights"]
+    kappa = np.zeros((len(weights), hp.nside2npix(config.nside)))
+    shell_maps = generate_convergence(config, pars, shells, gls)
+    for i, (_, kappa_i) in enumerate(shell_maps):
+        for total, weight in zip(kappa, weights[:, i], strict=True):
+            if weight:
+                total += weight * kappa_i
+        print(f"Matter shell {i + 1}/{len(shells)}", flush=True)
+    return kappa
+
+
 def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
     """Save the projected convergence alm, its maps, and its spectra.
 
+    For one source n(z).
     Matter shells are lognormal, with three neighbouring cross-correlations.
     Source-plane convergence is integrated before the linear shear transform,
     avoiding a spherical transform for every source shell.
@@ -404,12 +434,7 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
     pars, shells, spectra, cache = prepare_lensing_spectra(
         config, cache_dir, workers=workers
     )
-    gls = [spectra[f"gaussian_{i}"] for i in range(int(spectra["nspectra"]))]
-    kappa = np.zeros(hp.nside2npix(config.nside))
-    shell_maps = generate_convergence(config, pars, shells, gls)
-    for i, (_, kappa_i) in enumerate(shell_maps):
-        kappa += spectra["weights"][i] * kappa_i
-        print(f"Matter shell {i + 1}/{len(shells)}", flush=True)
+    (kappa,) = draw_convergence(config, pars, shells, spectra)
     kappa_alm = hp.map2alm(kappa, lmax=config.lmax, pol=False, iter=3)
     elm = shear_alm(kappa_alm)
     gamma1, gamma2 = hp.alm2map_spin(
@@ -418,10 +443,12 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
     np.savez(out / "kappa_alm.npz", alm=kappa_alm, nside=config.nside)
     for name, values in (("kappa", kappa), ("gamma1", gamma1), ("gamma2", gamma2)):
         np.save(out / f"{name}.npy", values.astype(np.float32))
-    del kappa, gamma1, gamma2, shell_maps
+    del kappa, gamma1, gamma2
     np.savez(
         out / "spectra.npz",
-        **{key: spectra[key] for key in ("ell", "cl_kk", "cl_ee")},
+        ell=spectra["ell"],
+        cl_kk=spectra["cl_kk"][0, 0],
+        cl_ee=spectra["cl_ee"][0, 0],
         realization_kk=hp.alm2cl(kappa_alm),
         realization_ee=hp.alm2cl(elm),
         realization_ke=hp.alm2cl(kappa_alm, elm),
@@ -430,7 +457,7 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
         config=asdict(config),
         lmax=config.lmax,
         spectra_cache=str(cache),
-        source_weights=spectra["weights"].tolist(),
+        source_weights=spectra["weights"][0].tolist(),
         pol_factor=1,
         convention="RING HEALPix maps; gamma2 = pol_factor * HEALPix gamma2",
         sky="kappa_alm.npz; gamma E alm = shear_alm(kappa_alm)",

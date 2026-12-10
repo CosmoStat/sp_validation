@@ -389,6 +389,37 @@ def test_realised_spectra_carry_no_pixel_window(tmp_path):
     assert abs(ratio - 1) < 0.05 < abs(ratio - windowed) - 0.1
 
 
+def test_tomographic_sky_matches_its_theory_matrix(tmp_path):
+    """Each bin reproduces the single-n(z) sky, and the bin pairs' realised
+    spectra average to the off-diagonal theory."""
+    from dataclasses import replace
+
+    from sp_validation.mocks.painted import draw_convergence, prepare_lensing_spectra
+
+    config = small_sky_config(tmp_path, nside=16, lmax=32)
+    z = np.linspace(0.01, 0.39, 30)
+    columns = [z < 0.2, np.ones(30), z > 0.2]
+    np.savetxt(tmp_path / "tomo.txt", np.column_stack((z, *columns)))
+    tomo = replace(config, nz_path=str(tmp_path / "tomo.txt"))
+    pars, shells, spectra, _ = prepare_lensing_spectra(tomo, tmp_path / "cache")
+    single = prepare_lensing_spectra(config, tmp_path / "cache")[2]
+    np.testing.assert_allclose(spectra["cl_kk"][1, 1], single["cl_kk"][0, 0])
+    np.testing.assert_allclose(
+        draw_convergence(tomo, pars, shells, spectra)[1],
+        draw_convergence(config, pars, shells, single)[0],
+    )
+    realised = []
+    for seed in range(24):
+        kappa = draw_convergence(replace(tomo, seed=seed), pars, shells, spectra)
+        alm = [hp.map2alm(k, lmax=32, pol=False) for k in kappa]
+        realised.append([[hp.alm2cl(a, b) for b in alm] for a in alm])
+    upper = slice(16, 33)
+    ratio = np.mean(realised, axis=0)[..., upper].sum(-1) / spectra["cl_kk"][
+        ..., upper
+    ].sum(-1)
+    np.testing.assert_allclose(ratio, 1, atol=0.1)
+
+
 def test_b_injection_is_pure_b():
     from sp_validation.pseudo_cl import get_pseudo_cls_map
 
