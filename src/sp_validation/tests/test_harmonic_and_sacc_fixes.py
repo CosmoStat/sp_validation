@@ -165,19 +165,14 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
 ):
     import importlib.util
 
-    for script_name, fn_name, method_name in [
-        ("generate_pseudo_cl.py", "generate_pseudo_cl", "calculate_pseudo_cl"),
-        (
-            "generate_pseudo_cl_cov.py",
-            "generate_pseudo_cl_cov",
-            "calculate_pseudo_cl_inka_cov",
-        ),
-    ]:
-        path = REPO_ROOT / "workflow" / "scripts" / script_name
-        spec = importlib.util.spec_from_file_location(path.stem, path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+    from sp_validation.cosmo_val import cl
 
+    path = REPO_ROOT / "workflow" / "scripts" / "generate_pseudo_cl_cov.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    cov = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cov)
+
+    for mod, fn_name in [(cl, "measure"), (cov, "generate_pseudo_cl_cov")]:
         seen = {}
 
         class _FakeCV:

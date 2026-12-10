@@ -3,12 +3,13 @@
 # them. This is the cosmology-validation suite (workflow/rules/cosmo_val.smk,
 # sp_validation.cosmo_val) run on v2.0.0 with cosmo_val/config/v2.0.0.yaml.
 #
-# ξ± is measured by the package entry point Snakemake's xi rule calls
-# (python -m sp_validation.cosmo_val.xi), from the products declared as
-# inputs, on the grids options.yaml gives the selected decisions. The other
-# recipes build their product with the shared Snakemake workflow through
-# ../../cosmo_val.sh, which runs on the host and cannot run inside Lightcone's
-# sandbox; each moves to its entry point the same way.
+# ξ± and pseudo-Cℓ are measured by the package entry points Snakemake's xi and
+# pseudo_cl rules call (python -m sp_validation.cosmo_val.xi, .cl), from the
+# products declared as inputs, with the settings options.yaml gives the
+# selected decisions. The other recipes build their product with the shared
+# Snakemake workflow through ../../cosmo_val.sh, which runs on the host and
+# cannot run inside Lightcone's sandbox; each moves to its entry point the
+# same way.
 #
 # The suite's figures are of the full sample as one bin; the tomographic
 # statistics are in data_vector_tomo.
@@ -84,9 +85,13 @@ outputs:
     decisions: [harmonic_estimator, harmonic_binning, sp.blinding]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh
-        'cosmo_val/pseudo_cl_SP_v2.0.0_powspace_nbins=32_tomo.sacc'
-        {output}
+        python -m sp_validation.cosmo_val.cl SP_v2.0.0
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options options.yaml
+        --select harmonic_estimator={decisions.harmonic_estimator}
+        --select harmonic_binning={decisions.harmonic_binning}
+        --tomo --out {output}
       resources: { cpus: 48, memory: 128GB }
 
   data_vector_tomo:
@@ -506,9 +511,9 @@ decisions:
   harmonic_estimator:
     label: Pseudo-Cℓ estimator
     rationale: >-
-      How the pseudo-Cℓ are measured. workflow/scripts/generate_pseudo_cl.py
-      fixes the catalogue-based estimator and workflow/rules/twopoint.smk
-      fixes nside 1024, which sets ℓmax = 2048.
+      How the pseudo-Cℓ are measured (cell_method in options.yaml). Either
+      estimator works at the nside of cosmo_val/config/v2.0.0.yaml, 1024,
+      which sets ℓmax = 2048.
     options:
       catalogue:
         label: Catalogue-based
@@ -523,9 +528,8 @@ decisions:
   harmonic_binning:
     label: Multipole binning
     rationale: >-
-      The band powers of the pseudo-Cℓ (harmonic.fiducial in
-      cosmo_val/config/v2.0.0.yaml; the exponent 0.5 is fixed in
-      workflow/rules/twopoint.smk).
+      The band powers of the pseudo-Cℓ, as options.yaml sets them for each
+      option it implements.
     options:
       powspace_32:
         label: 32 bins, uniform in ℓ^0.5

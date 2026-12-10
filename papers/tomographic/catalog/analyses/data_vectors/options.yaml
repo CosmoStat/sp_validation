@@ -13,3 +13,14 @@ integration_grid:
   log_1000_bins_0p08_300:
     cosmo_val:
       integration: {min_sep: 0.08, max_sep: 300.0, nbins: 1000}
+
+harmonic_estimator:
+  catalogue:
+    cosmo_val: {cell_method: catalog}
+  map:
+    cosmo_val: {cell_method: map}
+
+harmonic_binning:
+  powspace_32:
+    cosmo_val: {binning: powspace, n_ell_bins: 32, power: 0.5}
+    harmonic: {fiducial: {binning: powspace, nbins: 32}}

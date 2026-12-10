@@ -65,9 +65,8 @@ outputs:
     decisions: [footprint_definition, tomographic_footprint]
     recipe:
       command: >-
-        mkdir -p fp && python ../../../../../workflow/scripts/footprint_masks.py
-        {inputs.redshifts.tomographic_sample}/catalogs/calibrated fp
-        && mv fp/tomo.fits {output}
+        python -m sp_validation.sample.footprint
+        {inputs.redshifts.tomographic_sample} --tomo {output}
       resources: { cpus: 32, memory: 128GB }
 
   survey:
