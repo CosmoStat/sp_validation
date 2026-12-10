@@ -1,9 +1,10 @@
 """Paths and measurement settings of the v2.0.0 release-matched GLASS ensemble.
 
 The measurement settings are read from the release's own run configuration,
-cosmo_val/config/v2.0.0.yaml.
+cosmo_val/config/v2.0.0.yaml, with the options its ASTRA universe selects.
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +14,12 @@ REPO = Path(__file__).resolve().parents[3]
 RELEASE = Path("/scratch/cdaley/unions/data/v2.x/v2.0.0")
 ROOT = Path("/scratch/cdaley/unions/analyses/mock-ensemble-release")
 
-CV = yaml.safe_load((REPO / "cosmo_val/config/v2.0.0.yaml").read_text())["cosmo_val"]
+sys.path.insert(0, str(REPO / "workflow"))
+from common import apply_astra  # noqa: E402
+
+_config = yaml.safe_load((REPO / "cosmo_val/config/v2.0.0.yaml").read_text())
+apply_astra(_config)
+CV = _config["cosmo_val"]
 BINS = (1, 2, 3, 4)
 PAIRS = [(a, b) for a in BINS for b in BINS if a <= b]
 GRIDS = {
