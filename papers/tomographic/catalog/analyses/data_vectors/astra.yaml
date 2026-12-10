@@ -463,8 +463,8 @@ decisions:
       The full sample's n(z) is the sum of the four bins' (nz_nontomo.txt), so
       it describes the galaxies in a bin and no others. In v2.0.0 those are
       84,805,719 of the 191,016,178 calibrated galaxies, with 54.4% of the
-      shear weight. Of the other 45.6%, 30.9 points lack a band of the
-      photometry the n(z) needs, 0.7 lie on tiles without PhotoPipe, 7.9 fall
+      shear weight. Of the other 45.6%, 30.9 points lack a detection in at
+      least one of the five bands the n(z) needs, 0.7 lie on tiles without PhotoPipe, 7.9 fall
       outside the bins' BPZ range and 6.1 outside the gold selection
       (provenance/nz_summary.json).
       Measuring the union of the bins gives the data vector and its n(z) the
