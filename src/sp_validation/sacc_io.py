@@ -283,9 +283,8 @@ def add_pseudo_cl(
         Multipoles spanned by the bandpower window matrix (shape ``(nell,)``).
     window_weights : array_like
         Window matrix ``W`` of shape ``(nell, nbp)`` — one column per
-        bandpower — from NaMaster ``get_bandpower_windows``. One
-        ``sacc.BandpowerWindow`` is built and shared across every component
-        written.
+        bandpower. One ``sacc.BandpowerWindow`` is built and shared across
+        every component written.
     grid : str, optional
         Stored as the ``grid`` tag on every point (default ``'reporting'``),
         joining ``merge``'s ℓ-consistency group; variant ℓ binnings belong

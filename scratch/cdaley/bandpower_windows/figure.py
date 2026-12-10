@@ -145,11 +145,13 @@ for log_t in (7.3, 7.8, 8.0):
     for a, b in PAIRS:
         cl[a - 1, b - 1, 1:] = spectra[f"W{a}xW{b}"]
     old, new = predict(w["old"], cl), predict(w["new"], cl)
-    half = predict(w["new"][:, :4096], cl)
-    gain, middle = (
-        fit(flat(x), flat(old), flat(rows("ee")))[0] - 1 for x in (new, half)
+    inside, half = (predict(w["new"][:, :n], cl) for n in (2048, 4096))
+    total, mask, middle = (
+        100 * (fit(flat(x), flat(old), flat(rows("ee")))[0] - 1)
+        for x in (new, inside, half)
     )
     print(
-        f"logT_AGN {log_t}: power from l > 2047 adds {100 * gain:.2f}% to C_ell^EE, "
-        f"{100 * (gain - middle):.2f}% of it from l > 4095"
+        f"logT_AGN {log_t}: the new windows add {total:.2f}% to C_ell^EE: "
+        f"{mask:.2f}% from mask multipoles above 2047, {middle - mask:.2f}% from "
+        f"shear at 2047 < l < 4096, {total - middle:.2f}% from shear above"
     )

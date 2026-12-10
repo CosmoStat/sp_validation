@@ -1087,10 +1087,23 @@ def test__measure_pseudo_cl_catalog_end_to_end_tomo(cv, tmp_path, monkeypatch):
         # (same computation, SACC round-trip) -- consistency, not an independent pin.
         cat_gal = fits.getdata(cv.cc[ver]["shear"]["path"])
         params = get_params_rho_tau(cv.cc[ver])
-        _, cl_prim, _ = cv.get_pseudo_cls_catalog(
+        _, cl_prim, wsp = cv.get_pseudo_cls_catalog(
             catalog=cat_gal, params=params, tomo_bin_a=tomo_bin_a, tomo_bin_b=tomo_bin_b
         )
         npt.assert_allclose(ee, cl_prim[0], rtol=RTOL_CAT, atol=ATOL_CAT)
+
+        window = sacc_io.get_pseudo_cl(
+            sacc_io.load(tagged), (tomo_bin_a - 1, tomo_bin_b - 1)
+        )[-1]
+        masks = [
+            tuple(cat[params[c]] for c in ("ra_col", "dec_col", "w_col"))
+            for cat in (
+                cv._get_tomographic_bin(params, cat_gal, b)
+                for b in dict.fromkeys((tomo_bin_a, tomo_bin_b))
+            )
+        ]
+        _, weights = bandpower_window_from_catalog(wsp, *masks)
+        npt.assert_allclose(window.weight, weights, rtol=1e-6, atol=1e-9)
 
 
 def test_calculate_pseudo_cl_out_path_born_at_declared_name(cv):

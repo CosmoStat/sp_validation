@@ -1080,9 +1080,9 @@ def bandpower_window_from_workspace(wsp, nside=None):
     """Bandpower windows of a spin-2×spin-2 workspace, up to its own band limit.
 
     For HEALPix-map spectra, supply ``nside`` to include the pixel window
-    ``pw²(ℓ)`` in the measured spectrum. Catalogue-based spectra have no pixel
-    window and respond to power above the band limit:
-    :func:`bandpower_window_from_catalog`.
+    ``pw²(ℓ)`` in the measured spectrum. These windows leave out the power the
+    mask brings down from above the band limit; for catalogue spectra,
+    :func:`bandpower_window_from_catalog` includes it.
 
     NaMaster's ``get_bandpower_windows()`` returns a four-index array
     ``(n_cl_out, n_bpw, n_cl_in, n_ell)`` describing how each output bandpower
@@ -1117,7 +1117,7 @@ def bandpower_window_from_catalog(wsp, catalog_a, catalog_b=None):
     below the band limit of ``wsp`` hold power from above it. The windows are
     the bandpowers ``wsp`` decouples from the pseudo-Cℓ of a unit EE power at
     each multipole, coupled with every mask multipole that links the two. At
-    ``nside = 1024`` the coupling matrix takes 17 GB.
+    ``nside = 1024`` the two copies of the coupling matrix take 17 GB.
 
     Parameters
     ----------
