@@ -8,8 +8,12 @@
 # sp_validation. Its universes are at the top of the repository (astra.yaml),
 # which declares it as cosmology_3x2pt.
 #
-# It has no outputs yet: the likelihood, forecast and GLASS 3x2pt mocks
-# arrive with CosmoStat/sp_validation#502.
+# Its first outputs are the harmonic 3x2pt forecast of UNIONS v2 sources with
+# LSx lenses, on the CLOE JAX likelihood (sp_validation.cloe): the noiseless
+# data vector with its windows and covariance, GLASS 3x2pt mocks of it, and
+# Fisher widths and nested-sampling chains on both. forecast.py holds the
+# steps and config/unions_v2_lsx.yaml the survey; recipes run in this folder,
+# inside the image with the `cloe` and `glass` extras.
 
 spec_version: "0.1.0"
 label: UNIONS tomographic 3x2pt
@@ -25,3 +29,316 @@ analyses:
     path: ../../..
   catalog:
     path: ../catalog
+
+outputs:
+  masks:
+    label: Source and lens coverage maps
+    type: data
+    format: npz
+    description: >-
+      Coverage-fraction maps at nside 1024: the tomographic footprint
+      averaged down for the sources (l), and for the lenses (g) the same map
+      above the galactic latitude that leaves the lens sample's area.
+    inputs: [catalog.footprint.footprint_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python forecast.py masks config/unions_v2_lsx.yaml
+        --footprint {inputs.catalog.footprint.footprint_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  spectra:
+    label: Theory spectra at the input cosmology
+    type: data
+    format: npz
+    description: >-
+      C_ell of the 45 pairs of the five lens and four source bins at every
+      multipole to 2600, from the CLOE JAX theory at the recipe's input
+      cosmology, with sigma8, S8 and Omega_m there.
+    inputs: [catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python forecast.py spectra config/unions_v2_lsx.yaml
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 16, memory: 32GB }
+
+  covariance:
+    label: Bandpower windows and Gaussian covariance
+    type: data
+    format: npz
+    description: >-
+      The window of each spectrum's 40 bandpowers (op), their Gaussian
+      covariance in the improved narrow-kernel approximation (gauss), each
+      field's noise bias, and the band-space map from coupled bandpowers to
+      the form chosen (transform; the identity for coupled).
+    inputs: [masks, spectra, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    decisions: [bandpower_form, lens_sample]
+    recipe:
+      command: >-
+        python forecast.py covariance config/unions_v2_lsx.yaml
+        --masks {inputs.masks} --spectra {inputs.spectra}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --bandpowers {decisions.bandpower_form} --processes 32 --out {output}
+      resources: { cpus: 64, memory: 200GB }
+
+  super_sample_covariance:
+    label: Super-sample covariance
+    type: data
+    format: npz
+    description: >-
+      The super-sample term of the bandpower covariance, from pyccl's
+      halo-model response and the variance of the background mode over each
+      pair's window.
+    inputs: [masks, covariance, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python forecast.py ssc config/unions_v2_lsx.yaml
+        --masks {inputs.masks} --covariance {inputs.covariance}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --processes 64 --out {output}
+      resources: { cpus: 64, memory: 100GB }
+
+  forecast_data_vector:
+    label: Noiseless 3x2pt data vector
+    type: data
+    format: sacc
+    description: >-
+      The windows applied to the theory spectra, with lens and source
+      tracers, the windows and the Gaussian plus super-sample covariance,
+      stamped unblinded: it holds no survey measurement.
+    inputs:
+      [spectra, covariance, super_sample_covariance,
+       catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        python forecast.py sacc config/unions_v2_lsx.yaml
+        --spectra {inputs.spectra} --covariance {inputs.covariance}
+        --ssc {inputs.super_sample_covariance}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  fisher_3x2pt:
+    label: Fisher widths, 3x2pt
+    type: data
+    format: json
+    description: >-
+      Fisher widths of sigma8, S8 and Omega_m from the three families of
+      spectra under the scale cut, with the priors' widths added, and the
+      number of bands kept.
+    inputs: [forecast_data_vector, catalog.footprint.survey_tomo]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        python forecast.py fisher config/unions_v2_lsx.yaml
+        --sacc {inputs.forecast_data_vector}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --cut {decisions.scale_cut} --out {output}
+      resources: { cpus: 16, memory: 32GB }
+
+  fisher_shear:
+    label: Fisher widths, cosmic shear alone
+    type: data
+    format: json
+    description: The same widths from the shear spectra alone.
+    inputs: [forecast_data_vector, catalog.footprint.survey_tomo]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        python forecast.py fisher config/unions_v2_lsx.yaml
+        --sacc {inputs.forecast_data_vector}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --cut {decisions.scale_cut} --families LL --out {output}
+      resources: { cpus: 16, memory: 32GB }
+
+  glass_shells:
+    label: Shell spectra and mixing of the GLASS mocks
+    type: data
+    format: npz
+    description: >-
+      CAMB's Limber spectra of the mocks' 101 matter shells, rescaled from
+      cold to total matter, and the weights that combine the shells into
+      each lens density and source convergence field.
+    inputs: [catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt shells config/unions_v2_lsx.yaml
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  glass_gaussian_spectra:
+    label: Gaussian spectra and expectation of the GLASS mocks
+    type: data
+    format: npz
+    description: >-
+      The Gaussian-space spectra of the lognormal shells, clipped where they
+      are not positive definite, and the mocks' expectation: the bandpowers
+      of the spectra the clipped fields realise.
+    inputs: [glass_shells, covariance, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python -m sp_validation.mocks.glass_3x2pt gls
+        config/unions_v2_lsx.yaml --shells {inputs.glass_shells}
+        --covariance {inputs.covariance}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --processes 96 --out {output}
+      resources: { cpus: 96, memory: 200GB }
+
+  glass_mocks:
+    label: Ten GLASS 3x2pt mocks, measured
+    type: data
+    format: npz
+    description: >-
+      The bandpowers of seeds 1 to 10, measured with the forecast's
+      estimator on the two footprints, with noise (cl) and without
+      (cl_signal). About four minutes a seed on 96 cores.
+    inputs:
+      [glass_shells, glass_gaussian_spectra, masks, covariance,
+       catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt mock config/unions_v2_lsx.yaml
+        --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
+        --masks {inputs.masks} --covariance {inputs.covariance}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --seeds 10 --out {output}
+      resources: { cpus: 96, memory: 200GB }
+
+  chain_3x2pt:
+    label: Chain on the noiseless 3x2pt vector
+    type: data
+    format: npz
+    description: >-
+      Nested sampling (nautilus, through cloerun) of the noiseless vector
+      under the scale cut: samples, columns, the run configuration, wall
+      time, and the posterior means and widths of sigma8, S8 and Omega_m.
+    inputs: [forecast_data_vector, catalog.footprint.survey_tomo]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python forecast.py chain config/unions_v2_lsx.yaml
+        --sacc {inputs.forecast_data_vector}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --cut {decisions.scale_cut} --n-eff 16000 --cores 64 --out {output}
+      resources: { cpus: 64, memory: 200GB }
+
+  chain_shear:
+    label: Chain on the noiseless shear spectra
+    type: data
+    format: npz
+    description: The same chain on the shear spectra alone.
+    inputs: [forecast_data_vector, catalog.footprint.survey_tomo]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python forecast.py chain config/unions_v2_lsx.yaml
+        --sacc {inputs.forecast_data_vector}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --cut {decisions.scale_cut} --families LL --n-eff 16000 --cores 64
+        --out {output}
+      resources: { cpus: 64, memory: 200GB }
+
+  chain_glass:
+    label: Chain on GLASS mock seed 1
+    type: data
+    format: npz
+    description: >-
+      The 3x2pt chain on the first GLASS mock in place of the noiseless
+      vector, with the forecast's windows and covariance.
+    inputs: [forecast_data_vector, glass_mocks, catalog.footprint.survey_tomo]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python forecast.py chain config/unions_v2_lsx.yaml
+        --sacc {inputs.forecast_data_vector} --mocks {inputs.glass_mocks}
+        --mock-seed 1 --survey {inputs.catalog.footprint.survey_tomo}
+        --cut {decisions.scale_cut} --cores 64 --out {output}
+      resources: { cpus: 64, memory: 200GB }
+
+  constraints:
+    label: Forecast constraints
+    type: table
+    format: json
+    description: >-
+      The Fisher widths and the chains' posterior means and widths of
+      sigma8, S8 and Omega_m, one entry per forecast.
+    inputs: [fisher_3x2pt, fisher_shear, chain_3x2pt, chain_shear, chain_glass]
+    recipe:
+      command: >-
+        python forecast.py constraints
+        fisher_3x2pt={inputs.fisher_3x2pt} fisher_shear={inputs.fisher_shear}
+        chain_3x2pt={inputs.chain_3x2pt} chain_shear={inputs.chain_shear}
+        chain_glass={inputs.chain_glass} --out {output}
+
+decisions:
+  lens_sample:
+    label: Lens sample
+    rationale: >-
+      The lenses are LSx galaxies selected for SPHEREx (Calum Murray's
+      sample), whose final catalogue, redshift distributions and mask are
+      not yet delivered. The forecast needs their counts, bins, biases and
+      footprint, so it takes them from the first 3x2pt measurement and
+      estimates what that did not record.
+    options:
+      lsx_v0_92_estimated:
+        label: LSx v0.92 counts and biases, estimated n(z) and mask
+        description: >-
+          config/unions_v2_lsx.yaml `lenses`: 8.53 million galaxies on 4,099
+          deg² in five bins of estimated redshift from 0.05 to 0.55, with
+          linear biases from w(θ). Each bin's n(z) is a top hat in estimated
+          redshift times dN/dz ∝ z² exp[−(z/0.165)^1.5], smoothed by a
+          scatter 0.012 (1 + z); the mask is the source footprint above the
+          galactic latitude that leaves the sample's area.
+
+  bandpower_form:
+    label: Coupled or decoupled bandpowers
+    rationale: >-
+      A band's model is its window applied to C_ℓ, so the likelihood fits
+      either form. The two are related by an invertible map of each
+      spectrum's bands, which is applied to the windows and the covariance
+      as well, so the full vectors hold the same information (χ² is the
+      same to ten digits). A scale cut keeps different combinations of
+      multipoles in the two forms: under the baseline cut the Fisher width
+      of S8 is 0.4% larger decoupled than coupled. They also differ in what
+      a plotted band means and in what must be inverted to make it.
+    options:
+      coupled:
+        label: Coupled bandpowers
+        description: >-
+          The binned pseudo-spectrum over the mean of the mask product, less
+          the noise bias; its window is binning × mode coupling. Nothing is
+          inverted, so all 45 spectra, spins 0 and 2 mixed, have closed-form
+          windows and covariance.
+      decoupled:
+        label: Decoupled bandpowers
+        description: >-
+          The coupled bandpowers times the inverse of the binned mode-coupling
+          matrix of their spectrum (NaMaster's estimator for E modes alone),
+          with windows that peak in their own band.
+
+  scale_cut:
+    label: Scale cut
+    rationale: >-
+      Shear is cut in ℓ where baryonic feedback and the Limber and flat-sky
+      steps of the theory are trusted. Lens spectra keep 20 < ℓ < k_max χ(z̄)
+      with k_max = 0.2 h/Mpc for clustering and 0.15 h/Mpc for
+      galaxy-galaxy lensing (linear bias), galaxy autos only, and the
+      lens-source pairs with the lens in front. The options differ in the
+      shear range.
+    options:
+      first:
+        label: Shear 300 < ℓ < 1600
+        description: The cut of the first-release cosmic-shear analysis.
+      mid:
+        label: Shear 100 < ℓ < 1600
+      wide:
+        label: Shear 20 < ℓ < 2000

@@ -17,7 +17,9 @@ Working rules for `papers/tomographic/3x2pt/`, the UNIONS tomographic 3×2pt ana
 ## ASTRA spec
 
 - `astra.yaml` here is the 3×2pt paper's analysis, declared by the repository's top-level `astra.yaml` as `cosmology_3x2pt`. Everything the paper turns into a plot or a number is an output of it, in sections ordered like the paper (data vector, mocks, covariance, validation, chains, figures).
-- It has no outputs yet; they arrive with CosmoStat/sp_validation#502 and read the release from the catalogue paper's analysis by address (`catalog.redshifts.nz_tomo`, `catalog.data_vectors.data_vector_tomo`). Universes are in the top-level file.
+- Its outputs are the harmonic 3×2pt forecast (UNIONS v2 sources × LSx lenses): masks, theory spectra, bandpower windows and covariance, the noiseless SACC, GLASS 3×2pt mocks, Fisher widths, chains and the table of constraints. `forecast.py` holds the steps and `config/unions_v2_lsx.yaml` the survey; the library parts are `sp_validation.cloe` (likelihood, `survey`, `covariance`) and `sp_validation.mocks.glass_3x2pt`.
+- Outputs read the release from the catalogue paper's analysis by address (`catalog.redshifts.nz_tomo`, `catalog.footprint.survey_tomo`, `catalog.footprint.footprint_tomo`). Universes are in the top-level file.
+- Recipes run in this folder inside the image (it needs the `cloe` and `glass` extras), each writing one file. By hand, a recipe is its command with the placeholders filled in; without `--nz`, `--survey` and `--footprint` the steps read the release tree named in the config.
 - Validate from the repository root (`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`).
 
 ## Conventions
