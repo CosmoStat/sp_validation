@@ -34,7 +34,7 @@ from scipy.special import jv as bessel
 
 from .. import b_modes, sacc_io
 from .theory.cloe import Grid, camb_background
-from .theory.jax_vector import LINEAR_LOG_T_AGN, JaxVector
+from .theory.jax_vector import EMULATOR_BOUNDS, LINEAR_LOG_T_AGN, JaxVector
 from .theory.vector import interpolation_matrix, sparse_ells
 
 ARCMIN = np.pi / 180 / 60
@@ -48,13 +48,25 @@ DEFAULT_REALSPACE_LMAX = 25000
 DEFAULT_COSEBIS_NFINE = 1000
 #: SACC rho/tau data types used by the two-parameter (alpha, beta) PSF-leakage model.
 PSF_RHO_TYPES = tuple(
-    fmt.format(k=k)
-    for k in (0, 1, 2)
-    for fmt in (sacc_io.RHO_PLUS, sacc_io.RHO_MINUS)
+    fmt.format(k=k) for k in (0, 1, 2) for fmt in (sacc_io.RHO_PLUS, sacc_io.RHO_MINUS)
 )
 PSF_TAU_TYPES = (
     sacc_io.TAU_PLUS.format(k=0),
     sacc_io.TAU_PLUS.format(k=2),
+)
+#: SACC data types with zero cosmological signal under pure-theory prediction.
+ZERO_COSMO_TYPES = frozenset(
+    (sacc_io.CL_BB, sacc_io.CL_EB, sacc_io.COSEBI_BB)
+    + tuple(
+        fmt.format(k=k)
+        for k in range(6)
+        for fmt in (sacc_io.RHO_PLUS, sacc_io.RHO_MINUS)
+    )
+    + tuple(
+        fmt.format(k=k)
+        for k in (0, 2, 5)
+        for fmt in (sacc_io.TAU_PLUS, sacc_io.TAU_MINUS)
+    )
 )
 
 
@@ -244,7 +256,9 @@ def _read_rho_series(s, k, sign, grid):
     """Return ``(theta, values)`` for ``psf_rho{k}_xi_{plus|minus}``."""
     fmt = sacc_io.RHO_PLUS if sign == "plus" else sacc_io.RHO_MINUS
     dtype = fmt.format(k=k)
-    idx = _filter_grid(s, s.indices(dtype, (sacc_io.PSF_TRACER, sacc_io.PSF_TRACER)), grid)
+    idx = _filter_grid(
+        s, s.indices(dtype, (sacc_io.PSF_TRACER, sacc_io.PSF_TRACER)), grid
+    )
     if len(idx) == 0:
         raise ValueError(f"SACC is missing PSF template {dtype}")
     theta = np.array([s.data[i].tags["theta"] for i in idx], float)
@@ -323,6 +337,7 @@ class Vector:
         data=None,
         cov=None,
         psf=None,
+        rows=None,
         ia_z_pivot=0.62,
         magnification=False,
         engine="cosmopower_mead2020_feedback",
@@ -347,6 +362,7 @@ class Vector:
         self.operators = np.stack(ops)
         self.indices = np.flatnonzero(np.stack(keep).ravel())
         self.psf = psf
+        self.rows = None if rows is None else np.asarray(rows, dtype=int)
         self.labels = [(self.keys[i // nband], int(i % nband)) for i in self.indices]
         if psf is not None:
             self.labels = self.labels + list(psf.tau_labels)
@@ -504,7 +520,9 @@ class Vector:
             if getattr(t, "nz", None) is not None
         }
         cov = s.covariance.dense[np.ix_(index, index)]
-        return cls(blocks, nz, data=s.mean[index], cov=cov, psf=psf_model, **kw)
+        return cls(
+            blocks, nz, data=s.mean[index], cov=cov, psf=psf_model, rows=index, **kw
+        )
 
 
 #: A per-bin parameter and the tracer it belongs to (``bias_2 -> G2``).
@@ -596,7 +614,9 @@ class Theory(JaxVector):
         }
         bad = sorted((set(psf_names) | set(psf_fixed)) - allowed_psf)
         if bad:
-            raise ValueError(f"PSF parameters {bad} do not match shear bins {self.wl_bins}")
+            raise ValueError(
+                f"PSF parameters {bad} do not match shear bins {self.wl_bins}"
+            )
         both = sorted(set(psf_names) & set(psf_fixed))
         if both:
             raise ValueError(f"{both} are both sampled and fixed")
@@ -772,7 +792,9 @@ def cut(
                     keep.append(i)
     elif statistic == "cosebis":
         target_cut = (
-            (float(scale_cut[0]), float(scale_cut[1])) if scale_cut is not None else None
+            (float(scale_cut[0]), float(scale_cut[1]))
+            if scale_cut is not None
+            else None
         )
         for i, point in enumerate(s.data):
             if point.data_type != sacc_io.COSEBI_EE:
@@ -796,3 +818,235 @@ def cut(
     out = s.copy()
     out.keep_indices(np.array(keep, dtype=int))
     return out
+
+
+# --------------------------------------------------------------------------- #
+# pure-theory SACC prediction and box-boundary diagnostics
+# --------------------------------------------------------------------------- #
+@functools.lru_cache(maxsize=8)
+def _nu_density_today(m_nu):
+    """CAMB's present-day massive-neutrino physical density omega_nu(0) for ``m_nu``."""
+    from cloelib.auxiliary.units import SPEED_OF_LIGHT
+
+    bg = camb_background(
+        dict(Omega_c=0.25, Omega_b=0.05, h=0.7, n_s=0.96, A_s=2.1e-9, m_nu=float(m_nu))
+    )
+    d = bg.results.get_background_densities(np.ones(1), vars=["nu"])
+    clight_hmpc = SPEED_OF_LIGHT / 1000.0 / 100.0
+    return float(d["nu"][0] / (3.0 / clight_hmpc**2))
+
+
+def _normalize_params(params, vector):
+    """Convert either CLOE native or UNIONS fiducial parameter dicts to ``Theory`` fixed args."""
+    p = dict(params)
+    if not np.isclose(float(p.get("w0", -1.0)), -1.0) or not np.isclose(
+        float(p.get("wa", 0.0)), 0.0
+    ):
+        raise ValueError(
+            "CLOE-JAX CosmoPower emulator supports flat LCDM only (w0=-1, wa=0)"
+        )
+    h = float(p["h"])
+    m_nu = float(p.get("m_nu", 0.06))
+    nu_today = _nu_density_today(m_nu)
+    if "ombh2" in p and "omch2" in p:
+        ombh2 = float(p["ombh2"])
+        omch2 = float(p["omch2"])
+        omega_m = (omch2 + ombh2 + nu_today) / h**2
+    elif "Omega_c" in p and "Omega_b" in p:
+        ombh2 = float(p["Omega_b"]) * h**2
+        omch2 = float(p["Omega_c"]) * h**2
+        omega_m = (omch2 + ombh2 + nu_today) / h**2
+    elif "Omega_m" in p and "Omega_b" in p:
+        omega_m = float(p["Omega_m"])
+        ombh2 = float(p["Omega_b"]) * h**2
+        omch2 = omega_m * h**2 - ombh2 - nu_today
+    else:
+        raise ValueError(
+            "params must provide (omch2, ombh2), (Omega_c, Omega_b), or (Omega_m, Omega_b)"
+        )
+
+    out = {
+        "omch2": omch2,
+        "ombh2": ombh2,
+        "h": h,
+        "n_s": float(p["n_s"]),
+        "m_nu": m_nu,
+    }
+    if "logA" in p:
+        out["logA"] = float(p["logA"])
+    elif "A_s" in p:
+        out["logA"] = float(np.log(1e10 * float(p["A_s"])))
+    elif "S8" in p:
+        out["S8"] = float(p["S8"])
+    elif "sigma_8" in p or "sigma8" in p:
+        s8 = float(p.get("sigma_8", p.get("sigma8"))) * np.sqrt(omega_m / 0.3)
+        out["S8"] = float(s8)
+    else:
+        raise ValueError("params must provide one of logA, A_s, S8, sigma_8, or sigma8")
+
+    if vector.grid.nonlinear_model == "mead2020_feedback":
+        if "HMCode_logT_AGN" in p:
+            out["HMCode_logT_AGN"] = float(p["HMCode_logT_AGN"])
+        elif "logT_AGN" in p:
+            out["HMCode_logT_AGN"] = float(p["logT_AGN"])
+        else:
+            raise ValueError(
+                "feedback engine requires HMCode_logT_AGN (or logT_AGN) in params"
+            )
+
+    skip = {
+        "omch2",
+        "ombh2",
+        "Omega_c",
+        "Omega_m",
+        "Omega_b",
+        "h",
+        "n_s",
+        "m_nu",
+        "logA",
+        "A_s",
+        "S8",
+        "sigma_8",
+        "sigma8",
+        "HMCode_logT_AGN",
+        "logT_AGN",
+        "w0",
+        "wa",
+    }
+    for k, val in p.items():
+        if k not in skip and reads(vector, k):
+            out[k] = float(val)
+    return out
+
+
+def predict(
+    params,
+    s,
+    *,
+    engine="cosmopower_mead2020_feedback",
+    ia_z_pivot=0.62,
+    magnification=False,
+    xi_operator="hankel",
+    xi_lmax=DEFAULT_REALSPACE_LMAX,
+    cosebis_n_fine=DEFAULT_COSEBIS_NFINE,
+    cosebis_lmax=DEFAULT_REALSPACE_LMAX,
+    enforce_box=True,
+    correction_reference=None,
+):
+    """Pure CLOE-JAX theory prediction for every row of SACC ``s``.
+
+    Returns a 1-D array shaped like ``s.mean`` in ``s.data`` order: predictions for
+    harmonic E-mode spectra (:data:`FAMILY`), real-space ``xi_pm`` on every grid, and
+    COSEBIs ``E_n`` for every scale cut; exact zeros for B-modes and PSF ``rho``/``tau``.
+    Accepts either CLOE native keys (``omch2``, ``ombh2``, ``logA``/``S8``,
+    ``HMCode_logT_AGN``) or UNIONS fiducial keys (``Omega_m``, ``Omega_b``,
+    ``S8``/``sigma_8``, ``logT_AGN``). Raises ``ValueError`` on unsupported data types,
+    non-LCDM ``w0``/``wa``, or cosmologies outside the emulator training box when
+    ``enforce_box=True``.
+    """
+    out = np.zeros(len(s.mean), dtype=float)
+    cl_groups, xi_groups, cos_groups = {}, {}, {}
+    unique_pairs = {}
+    lmax = 0
+
+    for i, dp in enumerate(s.data):
+        dt = dp.data_type
+        if dt in ZERO_COSMO_TYPES:
+            continue
+        pair = tuple(map(tracer, dp.tracers))
+        if dt in FAMILY:
+            key = (dt, pair, id(dp.tags.get("window")))
+            cl_groups.setdefault(key, []).append(i)
+        elif dt in XI_STAT:
+            key = (dt, pair, dp.tags.get("grid"))
+            xi_groups.setdefault(key, []).append(i)
+            lmax = max(lmax, int(xi_lmax))
+        elif dt == sacc_io.COSEBI_EE:
+            key = (pair, float(dp.tags["theta_min"]), float(dp.tags["theta_max"]))
+            cos_groups.setdefault(key, []).append(i)
+            lmax = max(lmax, int(cosebis_lmax))
+        else:
+            raise ValueError(f"cloe.predict has no theory for data type {dt!r}")
+        unique_pairs.setdefault(pair, len(unique_pairs))
+
+    if not unique_pairs:
+        return out
+
+    cl_windows = {}
+    for key, rows in cl_groups.items():
+        w = s.get_bandpower_windows(rows)
+        cl_windows[key] = w
+        lmax = max(lmax, int(w.values.max()))
+
+    nz = {
+        tracer(n): (t.z, t.nz)
+        for n, t in s.tracers.items()
+        if getattr(t, "nz", None) is not None
+    }
+    pairs_list = list(unique_pairs)
+    vec = Vector(
+        [Block("cl", pairs_list, np.ones((1, lmax + 1)))],
+        nz,
+        engine=engine,
+        ia_z_pivot=ia_z_pivot,
+        magnification=magnification,
+    )
+    fixed = _normalize_params(params, vec)
+    kw = {"enforce_box": enforce_box}
+    if correction_reference is not None:
+        kw["correction_reference"] = correction_reference
+    model = Theory(vec, [], fixed=fixed, **kw)
+    nodes, status = model.spectra(jnp.zeros(0))
+    if enforce_box and not bool(status["in_box"]):
+        raise ValueError(
+            "cosmology is outside the CosmoPower-JAX emulator training box"
+        )
+    cl = np.asarray(nodes) @ interpolation_matrix(vec.ells, lmax).T
+
+    for key, rows in cl_groups.items():
+        _, pair, _ = key
+        w = cl_windows[key]
+        out[rows] = w.weight.T @ cl[unique_pairs[pair], w.values.astype(int)]
+
+    for (dt, pair, _), rows in xi_groups.items():
+        pts = [s.data[i] for i in rows]
+        op = _xi_sacc_operator(XI_STAT[dt], pts, int(xi_lmax), xi_operator)
+        out[rows] = op @ cl[unique_pairs[pair], : op.shape[1]]
+
+    for (pair, tmin, tmax), rows in cos_groups.items():
+        modes = [int(s.data[i].tags["n"]) for i in rows]
+        full_op = cosebis_ell_operator(
+            tmin,
+            tmax,
+            max(modes),
+            int(cosebis_lmax),
+            n_fine=cosebis_n_fine,
+            xi_operator=xi_operator,
+        )
+        op = full_op[[m - 1 for m in modes]]
+        out[rows] = op @ cl[unique_pairs[pair], : op.shape[1]]
+
+    return out
+
+
+def box_edge_fraction(model, samples, weights=None, margin=0.05):
+    """Weighted fraction of posterior ``samples`` within ``margin`` of the
+    CosmoPower-JAX ``ln 10^10 A_s`` training-box edges ``[1.61, 5.0]`` (or outside).
+
+    ``samples`` is either a 2-D array ``(n_samples, len(model.names))`` in
+    ``model.names`` order or a mapping ``{name: 1-D array}``. Nonzero values flag
+    broad-``Omega_m`` / low-S/N chains that press against the emulator boundary.
+    """
+    if isinstance(samples, dict):
+        theta = jnp.stack(
+            [jnp.asarray(samples[n], float) for n in model.names], axis=-1
+        )
+    else:
+        theta = jnp.asarray(samples, float)
+    log_a = np.asarray(jax.jit(jax.vmap(lambda x: model.cosmology(x)["logA"]))(theta))
+    lo, hi = EMULATOR_BOUNDS["lnAs"]
+    near = (log_a <= lo + float(margin)) | (log_a >= hi - float(margin))
+    if weights is None:
+        return float(np.mean(near))
+    w = np.asarray(weights, float)
+    return float(np.sum(w * near) / np.sum(w))

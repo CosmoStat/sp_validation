@@ -511,4 +511,103 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         np.asarray(model_psf.model(theta0)),
         rtol=1e-12,
     )
-    assert float(model_probe.loglike(jnp.array([0.20, 0.24, 0.65, 0.0, 0.0, 0.0, 0.0]))) <= -1e299
+    assert (
+        float(model_probe.loglike(jnp.array([0.20, 0.24, 0.65, 0.0, 0.0, 0.0, 0.0])))
+        <= -1e299
+    )
+
+
+@pytest.mark.slow
+def test_predict_multi_stat_sacc_and_box_edge_fraction():
+    """cloe.predict evaluates xi_pm (all grids), pseudo-C_l, and COSEBIs in one pass,
+    leaves B-modes and rho/tau at zero, matches Theory.model, and enforces LCDM/box."""
+    import jax.numpy as jnp
+
+    from sp_validation import cloe
+
+    s = _multi_stat_shear_sacc()
+    fid = dict(
+        S8=0.82,
+        Omega_m=0.315,
+        Omega_b=0.049,
+        h=0.674,
+        n_s=0.965,
+        m_nu=0.06,
+        w0=-1.0,
+        wa=0.0,
+        logT_AGN=7.8,
+        A_IA=0.5,
+    )
+    pred = cloe.predict(fid, s, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200)
+    assert pred.shape == (len(s.mean),)
+    assert np.all(np.isfinite(pred))
+
+    # Native CLOE parameterization gives identical predictions
+    nu0 = v._nu_density_today(0.06)
+    ombh2 = fid["Omega_b"] * fid["h"] ** 2
+    omch2 = fid["Omega_m"] * fid["h"] ** 2 - ombh2 - nu0
+    native = dict(
+        S8=fid["S8"],
+        omch2=omch2,
+        ombh2=ombh2,
+        h=fid["h"],
+        n_s=fid["n_s"],
+        m_nu=fid["m_nu"],
+        HMCode_logT_AGN=fid["logT_AGN"],
+        A_IA=fid["A_IA"],
+    )
+    pred_native = cloe.predict(
+        native, s, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200
+    )
+    npt.assert_allclose(pred, pred_native, rtol=1e-12, atol=1e-16)
+
+    # B-modes and PSF rho/tau stay exact zero; cosmological entries are nonzero
+    for i, dp in enumerate(s.data):
+        if dp.data_type in v.ZERO_COSMO_TYPES:
+            assert pred[i] == 0.0
+        else:
+            assert pred[i] != 0.0
+
+    # Matches Theory.model on xi_pm, COSEBIs, and pseudo-C_l
+    for stat, extra in [
+        ("xi", dict(xi_lmax=2000)),
+        ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel")),
+        ("cl", {}),
+    ]:
+        sub = v.cut(s, statistic=stat)
+        vec = v.Vector.from_sacc(sub, statistic=stat, **extra)
+        mod = v.Theory(vec, [], fixed=native)
+        expected = np.asarray(mod.model(jnp.zeros(0)))
+        sub_pred = cloe.predict(
+            fid, sub, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200
+        )
+        assert vec.rows is not None and len(vec.rows) == len(expected)
+        npt.assert_allclose(sub_pred[vec.rows], expected, rtol=1e-12, atol=1e-16)
+
+    # Non-LCDM and out-of-box points fail loud
+    with pytest.raises(ValueError, match="flat LCDM"):
+        cloe.predict({**fid, "w0": -0.9}, s, xi_lmax=500, cosebis_lmax=500)
+    with pytest.raises(ValueError, match="emulator training box"):
+        cloe.predict(
+            {**fid, "S8": 0.20, "Omega_m": 0.55}, s, xi_lmax=500, cosebis_lmax=500
+        )
+
+    # 3x2pt SACC with galaxy bias
+    s3, _ = three_by_two(["gg", "gl0", "ll01"])
+    pred3 = cloe.predict({**fid, "bias_0": 1.6}, s3)
+    assert pred3.shape == (len(s3.mean),) and np.all(pred3 > 0)
+
+    # Post-chain box_edge_fraction diagnostic (array and dict inputs)
+    sub_xi = v.cut(s, statistic="xi", drop_bins=(1,))
+    vec_xi = v.Vector.from_sacc(sub_xi, statistic="xi", xi_lmax=500)
+    fixed_base = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+    mod_s8 = v.Theory(vec_xi, ["S8", "omch2", "h"], fixed=fixed_base)
+    interior = np.array([0.82, 0.12, 0.68])
+    edge = np.array([0.20, 0.24, 0.65])  # ln 10^10 A_s < 1.61
+    arr = np.vstack([interior, interior, edge])
+    assert cloe.box_edge_fraction(mod_s8, arr) == pytest.approx(1.0 / 3.0)
+    assert cloe.box_edge_fraction(
+        mod_s8,
+        {"S8": arr[:, 0], "omch2": arr[:, 1], "h": arr[:, 2]},
+        weights=np.array([0.25, 0.25, 0.5]),
+    ) == pytest.approx(0.5)
