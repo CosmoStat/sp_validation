@@ -110,11 +110,11 @@ for p, (a, b) in enumerate(PAIRS):
 
 pull = (mocks.mean(0) - theory) / np.sqrt(np.diag(cov) / N)
 result["mean"] = {}
-for name, (_, r) in PROBES.items():
+for name, (kind, r) in PROBES.items():
     d = mocks.mean(0)[r] - theory[r]
     inverse = np.linalg.inv(cov[np.ix_(r, r)] / N)
     entry = dict(chi2=d @ inverse @ d, dof=len(r))
-    if np.any(theory[r]):
+    if kind == "E":
         # Amplitude of the theory in the ensemble mean.
         norm = theory[r] @ inverse @ theory[r]
         entry.update(

@@ -70,6 +70,8 @@ template.keep_indices(
     [i for i, d in enumerate(template.data) if d.data_type in products]
 )
 template.remove_tracers([t for t in template.tracers if t.startswith("psf")])
+# The PSF block is left empty, and FITS cannot hold a zero-size table.
+template.add_covariance([c for c in template.covariance.blocks if len(c)], True)
 mean = np.full((len(mocks), len(template.data)), np.nan)
 geometry = {}
 for dtype, values in products.items():
