@@ -163,7 +163,9 @@ class AnalysisCosmology:
     def from_dict(cls, data: Mapping[str, Any]) -> AnalysisCosmology:
         """Parse a canonical ``analysis_cosmology.json`` mapping."""
         if "cosmology" not in data or not isinstance(data["cosmology"], Mapping):
-            raise ValueError("analysis_cosmology.json must contain a 'cosmology' object")
+            raise ValueError(
+                "analysis_cosmology.json must contain a 'cosmology' object"
+            )
         cosmo = dict(data["cosmology"])
         nuisance = dict(data.get("nuisance") or {})
         omega_m = float(cosmo["Omega_m"])
@@ -513,7 +515,9 @@ def c_ell(
             for k in range(1, n_bins + 1)
         }
         return {
-            f"W{i}xW{j}": ccl.angular_cl(cosmo, tracers[f"W{i}"], tracers[f"W{j}"], ell_arr)
+            f"W{i}xW{j}": ccl.angular_cl(
+                cosmo, tracers[f"W{i}"], tracers[f"W{j}"], ell_arr
+            )
             for i, j in pairs
         }
 

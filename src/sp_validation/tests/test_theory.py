@@ -1,6 +1,5 @@
 """Unit tests for sp_validation.theory and analysis_cosmology.json."""
 
-import importlib.util
 import json
 import math
 import subprocess

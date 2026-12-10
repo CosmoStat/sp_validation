@@ -230,29 +230,37 @@ def get_params_rho_tau(cat, calibrated=False):
 def fiducial_xi_pm(z, nz, cosmo=None, theta_arcmin=None):
     """Blind-safe fiducial theory ``((theta, xi_plus), (theta, xi_minus))`` for ``CovTauTh``.
 
-    Evaluates Limber angular power spectra with ``pyccl`` and transforms them
-    to real-space ``xi_+`` and ``xi_-`` on ``theta_arcmin`` (default 200
+    Evaluates real-space ``xi_+`` and ``xi_-`` on ``theta_arcmin`` (default 200
     log-spaced points spanning ``[0.01, 1000.0]`` arcmin, matching
-    ``CovTauTh``'s radial integration grid).
+    ``CovTauTh``'s radial integration grid) via :func:`sp_validation.theory.xi_pm`.
+    ``cosmo`` may be ``None`` (loads ``analysis_cosmology.json``), an
+    :class:`~sp_validation.theory.AnalysisCosmology`, a flat parameter mapping,
+    or a prebuilt ``pyccl.Cosmology``.
     """
-    import pyccl as ccl
-    from cs_util.cosmo import get_cosmo
+    from collections.abc import Mapping
 
-    if cosmo is None:
-        cosmo = get_cosmo()
+    from . import theory
+
     theta = (
         np.geomspace(1e-2, 1e3, 200)
         if theta_arcmin is None
         else np.asarray(theta_arcmin, dtype=float)
     )
-    ell = np.unique(np.concatenate([np.arange(2, 50), np.geomspace(50, 6e4, 200)]))
-    tracer = ccl.WeakLensingTracer(
-        cosmo, dndz=(np.asarray(z, dtype=float), np.asarray(nz, dtype=float))
-    )
-    cl = ccl.angular_cl(cosmo, tracer, tracer, ell)
-    theta_deg = theta / 60.0
-    xi_plus = ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG+")
-    xi_minus = ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG-")
+    if cosmo is None or isinstance(cosmo, (theory.AnalysisCosmology, Mapping)):
+        xi_plus, xi_minus = theory.xi_pm(cosmo, z, nz, theta)
+    else:
+        import pyccl as ccl
+
+        ell = theory._ell()
+        tracer = ccl.WeakLensingTracer(
+            cosmo, dndz=(np.asarray(z, dtype=float), np.asarray(nz, dtype=float))
+        )
+        cl = ccl.angular_cl(cosmo, tracer, tracer, ell)
+        theta_deg = theta / 60.0
+        xi_plus = ccl.correlation(cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG+")
+        xi_minus = ccl.correlation(
+            cosmo, ell=ell, C_ell=cl, theta=theta_deg, type="GG-"
+        )
     return (theta, xi_plus), (theta, xi_minus)
 
 

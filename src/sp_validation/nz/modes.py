@@ -168,7 +168,9 @@ def sacc_metric(s, params=None, step=0.1):
     """
     from .. import theory as sp_theory
 
-    params = sp_theory.load_analysis_cosmology().to_params() if params is None else params
+    params = (
+        sp_theory.load_analysis_cosmology().to_params() if params is None else params
+    )
     work = copy.deepcopy(s)
 
     def theory(nz):

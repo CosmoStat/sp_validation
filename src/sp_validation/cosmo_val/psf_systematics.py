@@ -116,7 +116,9 @@ class PSFSystematicsMixin:
                 if self.cov_estimate_method == "th"
                 else (None, None)
             )
-            cosmo = getattr(self, "cosmo", None)
+            cosmo = getattr(self, "cosmo_params", None)
+            if cosmo is None:
+                cosmo = getattr(self, "cosmo", None)
 
             tau_tables = []
             tau_covariances = []
