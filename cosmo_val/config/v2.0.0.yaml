@@ -29,7 +29,7 @@ cosmo_val:
   ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
   cell_method: catalog
-  nside_mask: 8192
+  nside_mask: 2048
   cov_estimate_method: th
   compute_cov_rho: true
   n_cov: 100
@@ -50,21 +50,6 @@ cosmo_val:
   rho_tau_method: lsq
   fiducial_scale_cut: [12, 83]
   include_pseudo_cl: true
-
-  cosmo_params:
-    Omega_m: 0.30966
-    Omega_b: 0.04897
-    h: 0.6766
-    sig8: 0.8102
-    ns: 0.9665
-    mnu: 0.06
-    extra_params:
-      camb:
-        nonlinear: true
-        halofit_version: mead2020_feedback
-        HMCode_logT_AGN: 7.8
-        kmax: 20
-        kmax_extrapolate: 500
 
   integration:
     min_sep: 0.08
