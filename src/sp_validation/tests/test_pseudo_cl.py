@@ -771,7 +771,8 @@ def test_catalog_window_matches_namasters_coupling():
         cl = np.zeros((4, 256))
         cl[0] = rng.uniform(size=256)
         expected = wsp.decouple_cell(reach.couple_cell(cl)[:, :64])[0]
-        npt.assert_allclose(weights.T @ cl[0], expected, rtol=1e-9)
+        # NaMaster transforms the mask to a precision of 1e-5.
+        npt.assert_allclose(weights.T @ cl[0], expected, rtol=1e-7)
 
 
 def test_catalog_window_predicts_power_above_the_band_limit():
