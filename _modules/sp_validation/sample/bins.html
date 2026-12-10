@@ -131,6 +131,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.cosmo_val.html">sp_validation.cosmo_val</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
@@ -141,6 +142,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.dashboard.html">sp_validation.dashboard</a><ul>
@@ -181,12 +183,16 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.sample.html">sp_validation.sample</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.export.html">sp_validation.sample.export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.footprint.html">sp_validation.sample.footprint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../../../sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.astra_options.html">sp_validation.astra_options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.blinding.html">sp_validation.blinding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.bundle.html">sp_validation.bundle</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.calibration.html">sp_validation.calibration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.catalog.html">sp_validation.catalog</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.catalog_builders.html">sp_validation.catalog_builders</a></li>
@@ -309,7 +315,7 @@
 </span><span id="line-45"><span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.parquet</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pq</span>
 </span><span id="line-46"><span class="kn">import</span><span class="w"> </span><span class="nn">yaml</span>
 </span><span id="line-47">
-</span><span id="line-48"><span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">io</span><span class="p">,</span> <span class="n">response</span>
+</span><span id="line-48"><span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">bundle</span><span class="p">,</span> <span class="n">io</span><span class="p">,</span> <span class="n">response</span>
 </span><span id="line-49"><span class="kn">from</span><span class="w"> </span><span class="nn">..assembly.object_id</span><span class="w"> </span><span class="kn">import</span> <span class="n">OBJECT_ID</span><span class="p">,</span> <span class="n">object_id</span>
 </span><span id="line-50"><span class="kn">from</span><span class="w"> </span><span class="nn">..data_roots</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_yaml</span>
 </span><span id="line-51"><span class="kn">from</span><span class="w"> </span><span class="nn">..hats</span><span class="w"> </span><span class="kn">import</span> <span class="n">dask_client</span><span class="p">,</span> <span class="n">write_hats</span>
@@ -563,7 +569,7 @@
 </span><span id="line-275">
 <div class="viewcode-block" id="run">
 <a class="viewcode-back" href="../../../sp_validation.sample.bins.html#sp_validation.sample.bins.run">[docs]</a>
-</span><span id="line-276"><span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">recipe</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+</span><span id="line-276"><span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">recipe</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">inputs</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 </span><span id="line-277"><span class="w">    </span><span class="sd">"""Measure the response of each bin of the sample of the recipe file</span>
 </span><span id="line-278"><span class="sd">    ``recipe``, built under its ``output`` directory or under ``output``,</span>
 </span><span id="line-279"><span class="sd">    attach ``TOM_BIN_ID`` to ``catalogs/calibrated``, and write each bin's</span>
@@ -575,7 +581,7 @@
 </span><span id="line-285"><span class="sd">    response, additive bias and jackknife are taken with the sample's weight</span>
 </span><span id="line-286"><span class="sd">    table held fixed, the weights the catalogue carries.</span>
 </span><span id="line-287"><span class="sd">    """</span>
-</span><span id="line-288">    <span class="n">config</span> <span class="o">=</span> <span class="n">load_yaml</span><span class="p">(</span><span class="n">recipe</span><span class="p">)</span>
+</span><span id="line-288">    <span class="n">config</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">load_yaml</span><span class="p">(</span><span class="n">recipe</span><span class="p">),</span> <span class="o">**</span><span class="p">(</span><span class="n">inputs</span> <span class="ow">or</span> <span class="p">{})}</span>
 </span><span id="line-289">    <span class="n">release</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">output</span> <span class="ow">or</span> <span class="n">config</span><span class="p">[</span><span class="s2">"output"</span><span class="p">])</span>
 </span><span id="line-290">    <span class="n">target</span> <span class="o">=</span> <span class="n">release</span> <span class="o">/</span> <span class="s2">"catalogs/calibrated"</span>
 </span><span id="line-291">    <span class="n">record</span> <span class="o">=</span> <span class="n">io</span><span class="o">.</span><span class="n">read_record</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
@@ -626,20 +632,62 @@
 
 </span><span id="line-336">
 </span><span id="line-337">
+<div class="viewcode-block" id="assemble">
+<a class="viewcode-back" href="../../../sp_validation.sample.bins.html#sp_validation.sample.bins.assemble">[docs]</a>
+</span><span id="line-338"><span class="k">def</span><span class="w"> </span><span class="nf">assemble</span><span class="p">(</span><span class="n">release</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">calibration</span><span class="p">):</span>
+</span><span id="line-339"><span class="w">    </span><span class="sd">"""Lay out a release under ``release`` from a calibrated sample product</span>
+</span><span id="line-340"><span class="sd">    and an n(z) calibration product (each a directory or its .tar): the</span>
+</span><span id="line-341"><span class="sd">    sample's tree, with the calibration's bins and SOM provenance where</span>
+</span><span id="line-342"><span class="sd">    :func:`run` reads them."""</span>
+</span><span id="line-343">    <span class="n">bundle</span><span class="o">.</span><span class="n">unpack_into</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">release</span><span class="p">)</span>
+</span><span id="line-344">    <span class="k">with</span> <span class="n">bundle</span><span class="o">.</span><span class="n">reading</span><span class="p">(</span><span class="n">calibration</span><span class="p">)</span> <span class="k">as</span> <span class="n">nz_dir</span><span class="p">:</span>
+</span><span id="line-345">        <span class="n">sources</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+</span><span id="line-346">            <span class="n">bins</span><span class="o">=</span><span class="s2">"tom_bin.parquet"</span><span class="p">,</span>
+</span><span id="line-347">            <span class="n">model</span><span class="o">=</span><span class="s2">"som_model.npz"</span><span class="p">,</span>
+</span><span id="line-348">            <span class="n">arrays</span><span class="o">=</span><span class="s2">"calibration_arrays.npz"</span><span class="p">,</span>
+</span><span id="line-349">            <span class="n">recipe</span><span class="o">=</span><span class="s2">"recipe.yaml"</span><span class="p">,</span>
+</span><span id="line-350">        <span class="p">)</span>
+</span><span id="line-351">        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">sources</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="line-352">            <span class="p">(</span><span class="n">release</span> <span class="o">/</span> <span class="n">NZ</span><span class="p">[</span><span class="n">key</span><span class="p">])</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="line-353">            <span class="n">shutil</span><span class="o">.</span><span class="n">copyfile</span><span class="p">(</span><span class="n">nz_dir</span> <span class="o">/</span> <span class="n">name</span><span class="p">,</span> <span class="n">release</span> <span class="o">/</span> <span class="n">NZ</span><span class="p">[</span><span class="n">key</span><span class="p">])</span></div>
+
+</span><span id="line-354">
+</span><span id="line-355">
 <div class="viewcode-block" id="main">
 <a class="viewcode-back" href="../../../sp_validation.sample.bins.html#sp_validation.sample.bins.main">[docs]</a>
-</span><span id="line-338"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-339">    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="vm">__doc__</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
-</span><span id="line-340">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"recipe"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"sample recipe (config/calibration/sample/)"</span><span class="p">)</span>
-</span><span id="line-341">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-</span><span id="line-342">        <span class="s2">"--output"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"the sample's directory (default: the recipe's output)"</span>
-</span><span id="line-343">    <span class="p">)</span>
-</span><span id="line-344">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--workers"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-</span><span id="line-345">    <span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
-</span><span id="line-346">    <span class="n">entry</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">recipe</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">workers</span><span class="p">)</span>
-</span><span id="line-347">    <span class="k">for</span> <span class="n">b</span><span class="p">,</span> <span class="n">rec</span> <span class="ow">in</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"records"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-</span><span id="line-348">        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">COLUMN</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">: R diagonal </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">rec</span><span class="p">[</span><span class="s1">'R'</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span></div>
+</span><span id="line-356"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-357">    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="vm">__doc__</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
+</span><span id="line-358">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"recipe"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"sample recipe (config/calibration/sample/)"</span><span class="p">)</span>
+</span><span id="line-359">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-360">        <span class="s2">"--output"</span><span class="p">,</span>
+</span><span id="line-361">        <span class="n">help</span><span class="o">=</span><span class="s2">"the sample's directory, or a .tar to pack a new one into "</span>
+</span><span id="line-362">        <span class="s2">"(default: the recipe's output)"</span><span class="p">,</span>
+</span><span id="line-363">    <span class="p">)</span>
+</span><span id="line-364">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-365">        <span class="s2">"--sample"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"build the output from this calibrated sample (dir or .tar)"</span>
+</span><span id="line-366">    <span class="p">)</span>
+</span><span id="line-367">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-368">        <span class="s2">"--nz"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"and this n(z) calibration (dir or .tar); with --sample"</span>
+</span><span id="line-369">    <span class="p">)</span>
+</span><span id="line-370">    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--workers"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="line-371">    <span class="n">pipeline</span><span class="o">.</span><span class="n">input_arguments</span><span class="p">(</span><span class="n">parser</span><span class="p">)</span>
+</span><span id="line-372">    <span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
+</span><span id="line-373">    <span class="k">with</span> <span class="n">bundle</span><span class="o">.</span><span class="n">writing</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">output</span> <span class="ow">or</span> <span class="n">load_yaml</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">recipe</span><span class="p">)[</span><span class="s2">"output"</span><span class="p">])</span> <span class="k">as</span> <span class="n">release</span><span class="p">:</span>
+</span><span id="line-374">        <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">sample</span><span class="p">:</span>
+</span><span id="line-375">            <span class="n">assemble</span><span class="p">(</span><span class="n">release</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">sample</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">nz</span><span class="p">)</span>
+</span><span id="line-376">        <span class="n">entry</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span>
+</span><span id="line-377">            <span class="n">args</span><span class="o">.</span><span class="n">recipe</span><span class="p">,</span>
+</span><span id="line-378">            <span class="n">release</span><span class="p">,</span>
+</span><span id="line-379">            <span class="n">workers</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">workers</span><span class="p">,</span>
+</span><span id="line-380">            <span class="n">inputs</span><span class="o">=</span><span class="n">pipeline</span><span class="o">.</span><span class="n">given_inputs</span><span class="p">(</span><span class="n">args</span><span class="p">),</span>
+</span><span id="line-381">        <span class="p">)</span>
+</span><span id="line-382">    <span class="k">for</span> <span class="n">b</span><span class="p">,</span> <span class="n">rec</span> <span class="ow">in</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"records"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+</span><span id="line-383">        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">COLUMN</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">: R diagonal </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">rec</span><span class="p">[</span><span class="s1">'R'</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span></div>
 
+</span><span id="line-384">
+</span><span id="line-385">
+</span><span id="line-386"><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+</span><span id="line-387">    <span class="n">main</span><span class="p">()</span>
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
 </div></div>

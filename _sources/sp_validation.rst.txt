@@ -26,8 +26,10 @@ Submodules
 .. toctree::
    :maxdepth: 4
 
+   sp_validation.astra_options
    sp_validation.b_modes
    sp_validation.blinding
+   sp_validation.bundle
    sp_validation.calibration
    sp_validation.catalog
    sp_validation.catalog_builders

@@ -99,6 +99,7 @@
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
@@ -109,6 +110,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.dashboard.html">sp_validation.dashboard<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -149,12 +151,16 @@
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.export.html">sp_validation.sample.export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.footprint.html">sp_validation.sample.footprint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html">sp_validation.astra_options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html">sp_validation.bundle</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog.html">sp_validation.catalog</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog_builders.html">sp_validation.catalog_builders</a></li>
@@ -314,6 +320,12 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html#sp_validation.cosmo_val.catalog_characterization.CatalogCharacterizationMixin"><code class="docutils literal notranslate"><span class="pre">CatalogCharacterizationMixin</span></code></a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.cl.html#sp_validation.cosmo_val.cl.measure"><code class="docutils literal notranslate"><span class="pre">measure()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.cl.html#sp_validation.cosmo_val.cl.suite_settings"><code class="docutils literal notranslate"><span class="pre">suite_settings()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.cl.html#sp_validation.cosmo_val.cl.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core._LeakageScale"><code class="docutils literal notranslate"><span class="pre">_LeakageScale</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.core.html#sp_validation.cosmo_val.core._LeakageObject"><code class="docutils literal notranslate"><span class="pre">_LeakageObject</span></code></a></li>
@@ -380,6 +392,13 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html#sp_validation.cosmo_val.sacc_writers.rho_tau_to_sacc"><code class="docutils literal notranslate"><span class="pre">rho_tau_to_sacc()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html#sp_validation.cosmo_val.sacc_writers._copy_data_points"><code class="docutils literal notranslate"><span class="pre">_copy_data_points()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html#sp_validation.cosmo_val.sacc_writers.assemble_analysis_sacc"><code class="docutils literal notranslate"><span class="pre">assemble_analysis_sacc()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.xi.html#sp_validation.cosmo_val.xi.measure"><code class="docutils literal notranslate"><span class="pre">measure()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.xi.html#sp_validation.cosmo_val.xi.grid_settings"><code class="docutils literal notranslate"><span class="pre">grid_settings()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.xi.html#sp_validation.cosmo_val.xi.entry_from_products"><code class="docutils literal notranslate"><span class="pre">entry_from_products()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cosmo_val.xi.html#sp_validation.cosmo_val.xi.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -733,6 +752,7 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.bins.html#sp_validation.sample.bins._attach_partition"><code class="docutils literal notranslate"><span class="pre">_attach_partition()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.bins.html#sp_validation.sample.bins.attach_bins"><code class="docutils literal notranslate"><span class="pre">attach_bins()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.bins.html#sp_validation.sample.bins.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.bins.html#sp_validation.sample.bins.assemble"><code class="docutils literal notranslate"><span class="pre">assemble()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.bins.html#sp_validation.sample.bins.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
@@ -747,6 +767,18 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.compare.html#sp_validation.sample.compare.compare_pixel"><code class="docutils literal notranslate"><span class="pre">compare_pixel()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.compare.html#sp_validation.sample.compare.compare"><code class="docutils literal notranslate"><span class="pre">compare()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.compare.html#sp_validation.sample.compare.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.export.html">sp_validation.sample.export</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.export.html#sp_validation.sample.export.record"><code class="docutils literal notranslate"><span class="pre">record()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.export.html#sp_validation.sample.export.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.footprint.html">sp_validation.sample.footprint</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.footprint.html#sp_validation.sample.footprint.read"><code class="docutils literal notranslate"><span class="pre">read()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.footprint.html#sp_validation.sample.footprint.write"><code class="docutils literal notranslate"><span class="pre">write()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.footprint.html#sp_validation.sample.footprint.footprints"><code class="docutils literal notranslate"><span class="pre">footprints()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.footprint.html#sp_validation.sample.footprint.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a><ul>
@@ -768,6 +800,8 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline._selection_summary"><code class="docutils literal notranslate"><span class="pre">_selection_summary()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.calibration_property"><code class="docutils literal notranslate"><span class="pre">calibration_property()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.input_arguments"><code class="docutils literal notranslate"><span class="pre">input_arguments()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.given_inputs"><code class="docutils literal notranslate"><span class="pre">given_inputs()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
@@ -790,6 +824,13 @@
 <h2>Submodules<a class="headerlink" href="#submodules" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#submodules'">¶</a></h2>
 <div class="toctree-wrapper compound">
 <ul>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.astra_options.html">sp_validation.astra_options</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html#sp_validation.astra_options.deep_merge"><code class="docutils literal notranslate"><span class="pre">deep_merge()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html#sp_validation.astra_options.resolve_section"><code class="docutils literal notranslate"><span class="pre">resolve_section()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html#sp_validation.astra_options.settings"><code class="docutils literal notranslate"><span class="pre">settings()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html#sp_validation.astra_options.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html#sp_validation.b_modes.find_conservative_scale_cut_key"><code class="docutils literal notranslate"><span class="pre">find_conservative_scale_cut_key()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html#sp_validation.b_modes.scale_cut_to_bins"><code class="docutils literal notranslate"><span class="pre">scale_cut_to_bins()</span></code></a></li>
@@ -845,6 +886,15 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html#sp_validation.blinding.shear"><code class="docutils literal notranslate"><span class="pre">shear()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html#sp_validation.blinding.cosmology"><code class="docutils literal notranslate"><span class="pre">cosmology()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html#sp_validation.blinding.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.bundle.html">sp_validation.bundle</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle.packed"><code class="docutils literal notranslate"><span class="pre">packed()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle._normalised"><code class="docutils literal notranslate"><span class="pre">_normalised()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle.writing"><code class="docutils literal notranslate"><span class="pre">writing()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle.reading"><code class="docutils literal notranslate"><span class="pre">reading()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle.unpack_into"><code class="docutils literal notranslate"><span class="pre">unpack_into()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html#sp_validation.bundle.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a><ul>
@@ -930,6 +980,8 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.digest"><code class="docutils literal notranslate"><span class="pre">digest()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.read_md5sums"><code class="docutils literal notranslate"><span class="pre">read_md5sums()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.manifest"><code class="docutils literal notranslate"><span class="pre">manifest()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.located"><code class="docutils literal notranslate"><span class="pre">located()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.product"><code class="docutils literal notranslate"><span class="pre">product()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html#sp_validation.fetch.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>

@@ -1,0 +1,7 @@
+sp\_validation.sample.footprint
+-------------------------------
+
+.. automodule:: sp_validation.sample.footprint
+   :members:
+   :show-inheritance:
+   :undoc-members:

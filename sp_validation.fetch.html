@@ -99,6 +99,7 @@
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
@@ -109,6 +110,7 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.dashboard.html">sp_validation.dashboard<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
@@ -149,12 +151,16 @@
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.export.html">sp_validation.sample.export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.footprint.html">sp_validation.sample.footprint</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html">sp_validation.astra_options</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html">sp_validation.bundle</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog.html">sp_validation.catalog</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog_builders.html">sp_validation.catalog_builders</a></li>
@@ -218,8 +224,8 @@
 ladder) is too large, or has too many files, to commit with the analysis. Its
 ASTRA output is therefore this manifest: the product’s source and version, and
 the size and SHA-256 of every file. It names no machine-local path, so the same
-bytes give the same manifest everywhere; a recipe that reads the product
-resolves <code class="docutils literal notranslate"><span class="pre">source</span></code> with <a class="reference internal" href="sp_validation.data_roots.html#module-sp_validation.data_roots" title="sp_validation.data_roots"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.data_roots</span></code></a>.</p>
+bytes give the same manifest everywhere; a recipe that reads the product takes
+the manifest as its input and finds the product with <a class="reference internal" href="#sp_validation.fetch.located" title="sp_validation.fetch.located"><code class="xref py py-func docutils literal notranslate"><span class="pre">located()</span></code></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">source</span></code> is written as in <code class="docutils literal notranslate"><span class="pre">config/data_roots.yaml</span></code> (<code class="docutils literal notranslate"><span class="pre">${unions_data}/...</span></code>)
 and resolved by <a class="reference internal" href="sp_validation.data_roots.html#module-sp_validation.data_roots" title="sp_validation.data_roots"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.data_roots</span></code></a>, which fetches a <code class="docutils literal notranslate"><span class="pre">vos:</span></code> path
 into the local cache. That cache is not refreshed, so for a <code class="docutils literal notranslate"><span class="pre">vos:</span></code> product
@@ -243,6 +249,18 @@ copy included) is an error.</p>
 <dt class="sig sig-object py" id="sp_validation.fetch.manifest">
 <span class="sig-name descname"><span class="pre">manifest</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">version</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">md5sums</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/fetch.html#manifest"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.fetch.manifest" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.fetch.manifest'">¶</a></dt>
 <dd><p>The manifest of <code class="docutils literal notranslate"><span class="pre">source</span></code>: its source, version, and every file’s size and hash.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.fetch.located">
+<span class="sig-name descname"><span class="pre">located</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">manifest_path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/fetch.html#located"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.fetch.located" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.fetch.located'">¶</a></dt>
+<dd><p>The local path of the product a manifest records: its <code class="docutils literal notranslate"><span class="pre">source</span></code>,
+resolved on this machine by <a class="reference internal" href="sp_validation.data_roots.html#module-sp_validation.data_roots" title="sp_validation.data_roots"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.data_roots</span></code></a>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.fetch.product">
+<span class="sig-name descname"><span class="pre">product</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/fetch.html#product"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.fetch.product" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.fetch.product'">¶</a></dt>
+<dd><p>The local path of a product named on a command line: the product a
+manifest records (a <code class="docutils literal notranslate"><span class="pre">.json</span></code> file), or a data-root path.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.fetch.main">
@@ -272,6 +290,8 @@ copy included) is an error.</p>
 <li><a :data-current="activeSection === '#sp_validation.fetch.digest'" class="reference internal" href="#sp_validation.fetch.digest"><code class="docutils literal notranslate"><span class="pre">digest()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.fetch.read_md5sums'" class="reference internal" href="#sp_validation.fetch.read_md5sums"><code class="docutils literal notranslate"><span class="pre">read_md5sums()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.fetch.manifest'" class="reference internal" href="#sp_validation.fetch.manifest"><code class="docutils literal notranslate"><span class="pre">manifest()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.fetch.located'" class="reference internal" href="#sp_validation.fetch.located"><code class="docutils literal notranslate"><span class="pre">located()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.fetch.product'" class="reference internal" href="#sp_validation.fetch.product"><code class="docutils literal notranslate"><span class="pre">product()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.fetch.main'" class="reference internal" href="#sp_validation.fetch.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </div>

@@ -15,5 +15,7 @@ Submodules
 
    sp_validation.sample.bins
    sp_validation.sample.compare
+   sp_validation.sample.export
+   sp_validation.sample.footprint
    sp_validation.sample.pipeline
    sp_validation.sample.snapshot
