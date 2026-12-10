@@ -1,16 +1,15 @@
 """A Euclid data vector as the theory sees it: retained spectra, operators, n(z), CLOE grid.
 
 Each retained spectrum's bandpowers are predicted as ``operator @ C_ell(nodes)``, one linear
-map per spectrum folding three steps (dr1_cmbx's ``TheoryVector`` convention, so the
-bands are those production computes):
+map per spectrum folding two steps (dr1_cmbx's ``TheoryVector`` convention, so the bands are
+those production computes):
 
 1. C_ell is computed on sparse multipole nodes (:func:`sparse_ells`: every ell from 2 to
    50, then 40 per decade to the top of the windows) and spline-interpolated to every ell
    (:func:`interpolation_matrix`: a cubic spline of ell (ell + 1) C_ell in ln ell);
-2. each leg's harmonic response R(ell) multiplies it: the release's
-   ``metadata["harmonic_response"]`` per tracer family (``kappa``, ``g``, ``l``) or tracer
-   (``g0``), unless a spectrum carries its own total ``harmonic_response``;
-3. the spectrum's bandpower window ``bpws`` integrates it over the window's support.
+2. the spectrum's bandpower window ``bpws`` (which already carries every ell-diagonal
+   harmonic response: pixel windows, beam, kappa response) integrates it over the window's
+   support.
 
 Each delivered n(z) is normalised to unit integral (Simpson's rule on its own grid); it is
 not otherwise touched.
@@ -48,25 +47,6 @@ def window_support(window):
     return int(columns[-1]) + 1
 
 
-def response(product, tracer, nell):
-    """The harmonic response R(ell) of one tracer (``K``, ``G0``, ``L3``) over ``nell``
-    multipoles: by tracer token, else family, else unity. A key that names no tracer of the
-    release, or a response that is short or not finite, is an error."""
-    table = (product.get("metadata") or {}).get("harmonic_response") or {}
-    known = {"kappa", "g", "l"} | set(product["dndz"])
-    if set(table) - known:
-        raise ValueError(f"harmonic_response keys {sorted(set(table) - known)} name no tracer")
-    token = "kappa" if tracer == "K" else tracer.lower()
-    family = "kappa" if tracer == "K" else tracer[0].lower()
-    value = table.get(token, table.get(family))
-    if value is None:
-        return np.ones(nell)
-    value = np.asarray(value, float)
-    if value.ndim != 1 or len(value) < nell or not np.all(np.isfinite(value)):
-        raise ValueError(f"harmonic response of {token} must be finite and cover ell < {nell}")
-    return value[:nell]
-
-
 class EuclidVector:
     """The theory side of one :class:`~euclid_spt_like.selection.Selection` of a release.
 
@@ -86,12 +66,9 @@ class EuclidVector:
         self.ells = sparse_ells(lmax)
         interp = interpolation_matrix(self.ells, lmax)
         operators = []
-        for key, (a, b) in zip(self.keys, self.pairs):
+        for key in self.keys:
             nell = window_support(windows[key])
-            own = product["cls"][key].get("harmonic_response")
-            pair_response = (np.asarray(own, float)[:nell] if own is not None else
-                             response(product, a, nell) * response(product, b, nell))
-            operators.append((windows[key][:, :nell] * pair_response) @ interp[:nell])
+            operators.append(windows[key][:, :nell] @ interp[:nell])
         self.operators = np.stack(operators)
         labels = sorted({t for pair in self.pairs for t in pair if t != "K"},
                         key=lambda t: (t[0] != "G", int(t[1:])))

@@ -5,9 +5,9 @@ spectra,
 
     model(statistic, pair, band) = operator(band, ell) @ C_ell(theta),
 
-so one theory, :class:`Theory` (:class:`~.theory.jax_vector.JaxVector`: CLOE's
-background, NLA, Limber and the CosmoPower-JAX HMcode-2020 + feedback P(k)),
-serves them all, and each is differentiable. The operators are numpy arrays
+so one theory, :class:`Theory` (:class:`~.theory.jax_vector.JaxVector` on
+cloelib's traced background, CosmoPower-JAX HMcode-2020 + feedback P(k), NLA and
+Limber), serves them all, and each is differentiable. The operators are numpy arrays
 computed once:
 
 - harmonic bandpowers: a SACC's bandpower windows (:meth:`Vector.from_sacc`), e.g.
@@ -29,12 +29,14 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 import numpy as np
+from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
+from cloelib.cosmology.cosmopower_jax_traced import density_tables
 from scipy.integrate import simpson
 from scipy.special import jv as bessel
 
 from .. import b_modes, sacc_io
 from .theory.cloe import Grid, camb_background
-from .theory.jax_vector import EMULATOR_BOUNDS, LINEAR_LOG_T_AGN, JaxVector
+from .theory.jax_vector import JaxVector
 from .theory.vector import interpolation_matrix, sparse_ells
 
 ARCMIN = np.pi / 180 / 60
@@ -565,9 +567,12 @@ class Theory(JaxVector):
     or ``fixed`` holds, with optional two-parameter PSF leakage on ``xi_pm`` + ``tau``.
 
     In the S8 basis ln A_s follows from the sigma8 network, sigma8 being
-    proportional to sqrt(A_s); that network is also the derived sigma8's, so the
-    derived S8 is the sampled one to the network's departure from that
-    proportionality (about 1e-5).
+    proportional to sqrt(A_s): cloelib's sigma8 at :attr:`REFERENCE_LOGA` and the
+    point's other parameters fixes the scaling. That network is also the derived
+    sigma8's, so the derived S8 is the sampled one to the network's departure from
+    that proportionality (about 1e-5). The emulator is evaluated unclamped; in the
+    S8 basis a point whose ln 10^10 A_s falls outside its training box is rejected
+    (``enforce_box``, default on there; the status's ``in_box`` says which points).
     """
 
     #: ln 10^10 A_s at which the S8 basis evaluates the sigma8 network.
@@ -578,8 +583,9 @@ class Theory(JaxVector):
         s8_basis = "S8" in names or "S8" in fixed
         if s8_basis:
             self.COSMOLOGY = ("S8",) + JaxVector.COSMOLOGY[1:]
-        # In the S8 basis (e.g. S8 in [0.1, 1.3]), clamping out-of-box ln A_s to 1.61
-        # creates a fake high-likelihood plateau at low S8 / high omch2; reject by default.
+        # In the S8 basis (e.g. S8 in [0.1, 1.3]), low S8 / high omch2 maps to ln A_s
+        # below the emulator's box (1.61), where its extrapolation is untrained; reject
+        # such points by default.
         self._enforce_box = s8_basis if enforce_box is None else bool(enforce_box)
         super().__init__(vector, names, fixed=fixed, **kw)
         if self._psf is not None:
@@ -633,10 +639,9 @@ class Theory(JaxVector):
         if self.COSMOLOGY[0] != "S8":
             return c
         ref = {**c, "logA": jnp.asarray(self.REFERENCE_LOGA)}
-        log_t = ref["logT"] if self.feedback else LINEAR_LOG_T_AGN
-        row = self._emulator_row(ref, log_t)[None, :]
-        sigma = self.network(self._sigma, row)[0, 0]
-        omega_m = (c["omch2"] + c["ombh2"] + self._nu_today) / c["h"] ** 2
+        background = self._make_background(ref)
+        sigma = self._make_perturbations(background, ref).sigma8_0()
+        omega_m = background.Omega_m0
         sigma8 = self._get(theta, "S8", np.nan) / jnp.sqrt(omega_m / 0.3)
         return {**c, "logA": self.REFERENCE_LOGA + 2 * jnp.log(sigma8 / sigma)}
 
@@ -823,17 +828,10 @@ def cut(
 # --------------------------------------------------------------------------- #
 # pure-theory SACC prediction and box-boundary diagnostics
 # --------------------------------------------------------------------------- #
-@functools.lru_cache(maxsize=8)
 def _nu_density_today(m_nu):
-    """CAMB's present-day massive-neutrino physical density omega_nu(0) for ``m_nu``."""
-    from cloelib.auxiliary.units import SPEED_OF_LIGHT
-
-    bg = camb_background(
-        dict(Omega_c=0.25, Omega_b=0.05, h=0.7, n_s=0.96, A_s=2.1e-9, m_nu=float(m_nu))
-    )
-    d = bg.results.get_background_densities(np.ones(1), vars=["nu"])
-    clight_hmpc = SPEED_OF_LIGHT / 1000.0 / 100.0
-    return float(d["nu"][0] / (3.0 / clight_hmpc**2))
+    """CAMB's present-day massive-neutrino physical density omega_nu(0) of one
+    species of mass ``m_nu`` (cloelib's traced background's)."""
+    return float(density_tables(float(m_nu), int(m_nu > 0))[1][-1])
 
 
 def _normalize_params(params, vector):
@@ -996,7 +994,7 @@ def predict(
     if correction_reference is not None:
         kw["correction_reference"] = correction_reference
     model = Theory(vec, [], fixed=fixed, **kw)
-    nodes, status = model.spectra(jnp.zeros(0))
+    nodes, status = jax.jit(model.spectra)(jnp.zeros(0))
     if enforce_box and not bool(status["in_box"]):
         raise ValueError(
             "cosmology is outside the CosmoPower-JAX emulator training box"
@@ -1044,7 +1042,7 @@ def box_edge_fraction(model, samples, weights=None, margin=0.05):
     else:
         theta = jnp.asarray(samples, float)
     log_a = np.asarray(jax.jit(jax.vmap(lambda x: model.cosmology(x)["logA"]))(theta))
-    lo, hi = EMULATOR_BOUNDS["lnAs"]
+    lo, hi = CP_EMULATOR_BOUNDS["lnAs"]
     near = (log_a <= lo + float(margin)) | (log_a >= hi - float(margin))
     if weights is None:
         return float(np.mean(near))

@@ -19,10 +19,12 @@ URL = (
     "Euclid-DR1-matter-emulators/61144e21f807a59025b2e4f7aebf2e17f3c86e65/"
     "emulators/lcdm/hmcode"
 )
-#: file -> sha256: HMcode-2020 + feedback P(k), sigma8, and the linear total and cold
-#: P(k) of the ``camb_mead2020`` engine's feedback response.
+#: file -> sha256: HMcode-2020 + feedback total and cold P(k) and sigma8 (the
+#: emulator class cloelib's traced P(k) builds on loads all three), and the linear
+#: total and cold P(k) of the ``camb_mead2020`` engine's feedback response.
 SHA256 = {
     "lcdm-1mass-nonlinear.npz": "25dfe45bc34ddd8b6d837b5728324f7f8cb9691438c9264c3aef1380c38ee5ac",
+    "lcdm-1mass-cb-nonlinear.npz": "f9cc89da412e11b8952ff083ad86dacb7327dfa13591899b32cd607de60d1394",
     "lcdm-1mass-s8-fs8.npz": "007956e51f7c1ad5e0ccc417ed6244bb8fdd0f92325c7fd6aa23a5bc098be53d",
     "lcdm-1mass-linear.npz": "07f69ba38526adc81717b77c6a5cf0bcb42e843abf5047bb79ee537f3a0c8686",
     "lcdm-1mass-cb-linear.npz": "7bef62326b01058ca2df8c24b519e480161ca5ce50c5bf00bdcf6dea7bf83911",

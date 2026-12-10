@@ -6,7 +6,7 @@ supported, each a cloelib engine:
 
 - ``cosmopower_mead2020_feedback``: the CosmoPower-JAX HMcode-2020 + baryonic-feedback
   emulator (cloelib's ``CosmoPowerJAXLCDMPerturbations``), with ``HMCode_logT_AGN``; it is
-  trained to z = 5, above which P(k) continues by linear growth;
+  trained to z = 5, above which P(k) continues per k as a power law in (1 + z) from its last two redshifts;
 - ``camb_mead2020``: CAMB's dark-matter-only HMcode-2020 (cloelib's
   ``CAMBNonLinearPerturbations``), for mocks generated with it.
 

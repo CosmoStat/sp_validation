@@ -1,7 +1,7 @@
 """UNIONS likelihoods on CLOE's theory in JAX: differentiable, batched, fast.
 
-- :mod:`.theory`: the vendored CLOE JAX theory (cloelib traced by JAX, with the
-  separable :mod:`.theory.cloelib_patches`).
+- :mod:`.theory`: the vendored CLOE JAX theory, a thin data-vector layer on the
+  traced classes of the pinned cloelib fork.
 - :mod:`.vector`: data vectors as linear maps of C_ell (SACC bandpower windows,
   xi+-, gamma_t, w, COSEBIs), :class:`~.vector.Theory`, :func:`~.vector.predict`,
   :func:`~.vector.box_edge_fraction`, and scale cuts.

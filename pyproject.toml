@@ -112,7 +112,8 @@ spv-container = "sp_validation.container:main"
 # (mirrors shapepipe) so `uv lock` resolves the linux-centric stack (pymaster,
 # mpi4py) without hunting for macOS/Windows wheels. macOS dev installs still
 # work via `uv pip install -e .` (unlocked), just not `uv sync` from the lock.
-environments = ["sys_platform == 'linux'"]
+# CPython only: jaxlib ships no PyPy wheels.
+environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
 
 [project.optional-dependencies]
 test = [
@@ -149,18 +150,21 @@ glass = [
     # ducc0: paint_catalogue evaluates the sky alm at each galaxy position.
     "ducc0",
 ]
-# The CLOE JAX likelihood (sp_validation.cloe): cloelib's theory traced by JAX,
-# the CosmoPower-JAX networks (fetched by checksum, sp_validation.cloe.networks),
-# and cloerun (CLOE's chain runner, Cail's fork with external probes) driving
-# nautilus. interpax 0.3.16 is the first to allow numpy 2.5.
+# The CLOE JAX likelihood (sp_validation.cloe): cloelib's traced theory (Cail's
+# fork, cmbx branch), the CosmoPower-JAX networks (fetched by checksum,
+# sp_validation.cloe.networks), and cloerun (CLOE's chain runner, Cail's fork with
+# external probes) driving nautilus. The forks are pinned at the commits of the
+# Euclid x SPT likelihood that cloe/theory vendors; cloelib runs on the camb >= 2
+# above (its camb extra pins 1.6.5, so it is not requested). interpax 0.3.16 is
+# the first to allow numpy 2.5.
 cloe = [
     "jax==0.12.1",
     "jaxlib==0.12.1",
-    "cloelib==0.11",
+    "cloelib[cosmopower-jax] @ git+https://github.com/cailmdaley/cloelib@eccb7263b47bf2e485e8315b9c9d4ee96ba8dc25",
     "cosmopower-jax==0.5.8",
     "interpax==0.3.16",
     "nautilus-sampler==1.0.6",
-    "cloerun @ git+https://github.com/cailmdaley/cloerun@56ac7bc66a9c8d7f8d87362d57f2b0dc5c6f64eb",
+    "cloerun @ git+https://github.com/cailmdaley/cloerun@726d9e2c2678c1f3716cbc45639cb8ad7e4f2526",
 ]
 # Cosmo-inference workflow runners (workflow/scripts/*). Kept optional: the core
 # library resolves without them, but the container installs this extra so the

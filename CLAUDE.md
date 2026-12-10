@@ -74,7 +74,7 @@ is the container (full scientific stack pre-built). For a local dev environment:
 
 ### Core Package Structure (`src/sp_validation/`)
 - `b_modes.py`: Pure E-/B-mode decomposition (COSEBIS, pseudo-Cℓ)
-- `cloe/`: the CLOE JAX likelihood: the vendored theory (`cloe/theory/`, with the separable `cloelib_patches`), SACC data vectors and scale cuts (`vector.py`) and the cloerun probe (`probe.py`)
+- `cloe/`: the CLOE JAX likelihood: the vendored theory (`cloe/theory/`, a thin layer on the pinned cloelib fork), SACC data vectors and scale cuts (`vector.py`) and the cloerun probe (`probe.py`)
 - `calibration.py`: Shear calibration — the `metacal` response class, galaxy selection masks (size/SNR), and m/c calibration routines
 - `cat.py`: Catalogue handling and manipulation
 - `cosmo_val.py`: Cosmology validation routines

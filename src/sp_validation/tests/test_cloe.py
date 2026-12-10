@@ -423,10 +423,11 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
     assert np.all(np.isfinite(g_cos)) and g_cos[0] < 0
 
     # 3. S8-basis emulator-box guard rejects low-S8 / high-omch2 points (ln A_s < 1.61)
-    #    instead of evaluating a fake clamped likelihood plateau.
+    #    instead of trusting the emulator's extrapolation there. Jitted, as samplers
+    #    run it: cloelib raises at a concrete out-of-box point.
     oob = jnp.array([0.20, 0.24, 0.65, 0.0])
-    assert not bool(model_cos.in_box(model_cos.cosmology(oob)))
-    assert float(model_cos.loglike(oob)) <= -1e299
+    assert not bool(jax.jit(model_cos.spectra)(oob)[1]["in_box"])
+    assert float(jax.jit(model_cos.loglike)(oob)) <= -1e299
 
     # 4. probe.theory forwards statistic, psf -> include_psf, and grid cleanly
     from sp_validation.cloe import probe as cloe_probe
@@ -453,7 +454,7 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         rtol=1e-12,
     )
     assert (
-        float(model_probe.loglike(jnp.array([0.20, 0.24, 0.65, 0.0, 0.0, 0.0, 0.0])))
+        float(jax.jit(model_probe.loglike)(jnp.array([0.20, 0.24, 0.65, 0, 0, 0, 0])))
         <= -1e299
     )
 
