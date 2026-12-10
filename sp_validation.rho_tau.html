@@ -179,6 +179,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -256,10 +257,12 @@ calibrated, so no per-object response is applied to it.</p>
 <dt class="sig sig-object py" id="sp_validation.rho_tau.fiducial_xi_pm">
 <span class="sig-name descname"><span class="pre">fiducial_xi_pm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">z</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cosmo</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">theta_arcmin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/rho_tau.html#fiducial_xi_pm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.rho_tau.fiducial_xi_pm" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.rho_tau.fiducial_xi_pm'">¶</a></dt>
 <dd><p>Blind-safe fiducial theory <code class="docutils literal notranslate"><span class="pre">((theta,</span> <span class="pre">xi_plus),</span> <span class="pre">(theta,</span> <span class="pre">xi_minus))</span></code> for <code class="docutils literal notranslate"><span class="pre">CovTauTh</span></code>.</p>
-<p>Evaluates Limber angular power spectra with <code class="docutils literal notranslate"><span class="pre">pyccl</span></code> and transforms them
-to real-space <code class="docutils literal notranslate"><span class="pre">xi_+</span></code> and <code class="docutils literal notranslate"><span class="pre">xi_-</span></code> on <code class="docutils literal notranslate"><span class="pre">theta_arcmin</span></code> (default 200
+<p>Evaluates real-space <code class="docutils literal notranslate"><span class="pre">xi_+</span></code> and <code class="docutils literal notranslate"><span class="pre">xi_-</span></code> on <code class="docutils literal notranslate"><span class="pre">theta_arcmin</span></code> (default 200
 log-spaced points spanning <code class="docutils literal notranslate"><span class="pre">[0.01,</span> <span class="pre">1000.0]</span></code> arcmin, matching
-<code class="docutils literal notranslate"><span class="pre">CovTauTh</span></code>’s radial integration grid).</p>
+<code class="docutils literal notranslate"><span class="pre">CovTauTh</span></code>’s radial integration grid) via <a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.xi_pm" title="sp_validation.theory.xi_pm"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.xi_pm()</span></code></a>.
+<code class="docutils literal notranslate"><span class="pre">cosmo</span></code> may be <code class="docutils literal notranslate"><span class="pre">None</span></code> (loads <code class="docutils literal notranslate"><span class="pre">analysis_cosmology.json</span></code>), an
+<a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.AnalysisCosmology" title="sp_validation.theory.AnalysisCosmology"><code class="xref py py-class docutils literal notranslate"><span class="pre">AnalysisCosmology</span></code></a>, a flat parameter mapping,
+or a prebuilt <code class="docutils literal notranslate"><span class="pre">pyccl.Cosmology</span></code>.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.rho_tau._existing_mask_path">

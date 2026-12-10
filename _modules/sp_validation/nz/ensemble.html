@@ -211,6 +211,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -703,9 +704,9 @@
 </span><span id="line-393">    <span class="n">density</span> <span class="o">=</span> <span class="kc">None</span>
 </span><span id="line-394">    <span class="k">if</span> <span class="n">settings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"density"</span><span class="p">):</span>
 </span><span id="line-395">        <span class="k">if</span> <span class="n">cosmo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="line-396">            <span class="kn">from</span><span class="w"> </span><span class="nn">..blinding</span><span class="w"> </span><span class="kn">import</span> <span class="n">cosmology</span><span class="p">,</span> <span class="n">fiducial</span>
+</span><span id="line-396">            <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">theory</span>
 </span><span id="line-397">
-</span><span id="line-398">            <span class="n">cosmo</span> <span class="o">=</span> <span class="n">cosmology</span><span class="p">(</span><span class="n">fiducial</span><span class="p">())</span>
+</span><span id="line-398">            <span class="n">cosmo</span> <span class="o">=</span> <span class="n">theory</span><span class="o">.</span><span class="n">cosmology</span><span class="p">(</span><span class="n">theory</span><span class="o">.</span><span class="n">load_analysis_cosmology</span><span class="p">())</span>
 </span><span id="line-399">        <span class="n">d</span> <span class="o">=</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"density"</span><span class="p">]</span>
 </span><span id="line-400">        <span class="n">density</span> <span class="o">=</span> <span class="n">density_covariance</span><span class="p">(</span><span class="n">cal</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="n">d</span><span class="p">[</span><span class="s2">"field"</span><span class="p">],</span> <span class="n">d</span><span class="p">[</span><span class="s2">"bias"</span><span class="p">],</span> <span class="n">cosmo</span><span class="p">)</span>
 </span><span id="line-401">    <span class="n">real</span><span class="p">,</span> <span class="n">raw</span> <span class="o">=</span> <span class="n">realisations</span><span class="p">(</span><span class="n">cal</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">density</span><span class="p">)</span>

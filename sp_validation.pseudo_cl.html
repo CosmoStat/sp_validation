@@ -179,6 +179,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -586,9 +587,20 @@ If the second mask and shear maps (indexed b) are provided, the mixing matrix is
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.pseudo_cl.get_fiducial_cl">
-<span class="sig-name descname"><span class="pre">get_fiducial_cl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">z</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dndz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lmax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cosmo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'camb'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/pseudo_cl.html#get_fiducial_cl"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.pseudo_cl.get_fiducial_cl" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.pseudo_cl.get_fiducial_cl'">¶</a></dt>
-<dd><p>Get the fiducial Cl’s using the redshift distribution.
-Cosmology is determined by the input cosmo object.</p>
+<span class="sig-name descname"><span class="pre">get_fiducial_cl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">z</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dndz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lmax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">params</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'camb'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/pseudo_cl.html#get_fiducial_cl"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.pseudo_cl.get_fiducial_cl" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.pseudo_cl.get_fiducial_cl'">¶</a></dt>
+<dd><p>Compute fiducial weak-lensing C_ell from plain cosmology parameters.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>z</strong> (<em>array-like</em>) – 1D redshift grid.</p></li>
+<li><p><strong>dndz</strong> (<em>array-like</em>) – Redshift distributions of shape <code class="docutils literal notranslate"><span class="pre">(n_z,)</span></code> or <code class="docutils literal notranslate"><span class="pre">(n_z,</span> <span class="pre">n_bins)</span></code>.</p></li>
+<li><p><strong>lmax</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Maximum multipole (computes <code class="docutils literal notranslate"><span class="pre">ell</span> <span class="pre">=</span> <span class="pre">1..lmax</span></code>).</p></li>
+<li><p><strong>params</strong> (<a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.AnalysisCosmology" title="sp_validation.theory.AnalysisCosmology"><em>theory.AnalysisCosmology</em></a><em>, </em><em>mapping</em><em>, or </em><em>None</em>) – Plain cosmology parameters (defaults to
+<a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.load_analysis_cosmology" title="sp_validation.theory.load_analysis_cosmology"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.load_analysis_cosmology()</span></code></a>).</p></li>
+<li><p><strong>backend</strong> (<em>{"camb"</em><em>, </em><em>"ccl"}</em><em>, </em><em>default="camb"</em>) – Theory engine forwarded to <a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.c_ell" title="sp_validation.theory.c_ell"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.c_ell()</span></code></a>.</p></li>
+</ul>
+</dd>
+</dl>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.pseudo_cl.get_pseudo_cl_iNKA_covariance">

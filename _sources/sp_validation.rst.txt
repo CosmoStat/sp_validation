@@ -52,4 +52,5 @@ Submodules
    sp_validation.survey
    sp_validation.survey_record
    sp_validation.tables
+   sp_validation.theory
    sp_validation.version

@@ -211,6 +211,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -285,7 +286,7 @@
 </span><span id="line-22"><span class="sd">grid: :func:`observable_metric` differentiates the theory along the columns of</span>
 </span><span id="line-23"><span class="sd">A, one finite difference per ensemble direction, and :func:`sacc_metric` does</span>
 </span><span id="line-24"><span class="sd">so for a SACC data vector with its own covariance and the pyccl theory of</span>
-</span><span id="line-25"><span class="sd">:func:`sp_validation.blinding.shear`. A precomputed Fisher matrix enters</span>
+</span><span id="line-25"><span class="sd">:func:`sp_validation.theory.shear`. A precomputed Fisher matrix enters</span>
 </span><span id="line-26"><span class="sd">through :func:`fisher_metric`.</span>
 </span><span id="line-27"><span class="sd">"""</span>
 </span><span id="line-28">
@@ -449,174 +450,181 @@
 <div class="viewcode-block" id="sacc_metric">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.sacc_metric">[docs]</a>
 </span><span id="line-162"><span class="k">def</span><span class="w"> </span><span class="nf">sacc_metric</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">step</span><span class="o">=</span><span class="mf">0.1</span><span class="p">):</span>
-</span><span id="line-163"><span class="w">    </span><span class="sd">"""Metric of a SACC data vector under :func:`sp_validation.blinding.shear`.</span>
+</span><span id="line-163"><span class="w">    </span><span class="sd">"""Metric of a SACC data vector under :func:`sp_validation.theory.shear`.</span>
 </span><span id="line-164">
 </span><span id="line-165"><span class="sd">    Uses every data point in ``s`` (cut it to the statistic and scales the</span>
 </span><span id="line-166"><span class="sd">    analysis uses first) and its covariance. Tracers ``source_0`` … carry the</span>
 </span><span id="line-167"><span class="sd">    n(z); the z grid of the realisations must be theirs.</span>
 </span><span id="line-168"><span class="sd">    """</span>
-</span><span id="line-169">    <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">blinding</span>
+</span><span id="line-169">    <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">theory</span> <span class="k">as</span> <span class="n">sp_theory</span>
 </span><span id="line-170">
-</span><span id="line-171">    <span class="n">params</span> <span class="o">=</span> <span class="n">blinding</span><span class="o">.</span><span class="n">fiducial</span><span class="p">()</span> <span class="k">if</span> <span class="n">params</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">params</span>
-</span><span id="line-172">    <span class="n">work</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-</span><span id="line-173">
-</span><span id="line-174">    <span class="k">def</span><span class="w"> </span><span class="nf">theory</span><span class="p">(</span><span class="n">nz</span><span class="p">):</span>
-</span><span id="line-175">        <span class="n">set_sacc_nz</span><span class="p">(</span><span class="n">work</span><span class="p">,</span> <span class="n">nz</span><span class="p">)</span>
-</span><span id="line-176">        <span class="k">return</span> <span class="n">blinding</span><span class="o">.</span><span class="n">shear</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">work</span><span class="p">)</span>
-</span><span id="line-177">
-</span><span id="line-178">    <span class="k">return</span> <span class="n">observable_metric</span><span class="p">(</span><span class="n">theory</span><span class="p">,</span> <span class="n">s</span><span class="o">.</span><span class="n">covariance</span><span class="o">.</span><span class="n">dense</span><span class="p">,</span> <span class="n">step</span><span class="o">=</span><span class="n">step</span><span class="p">)</span></div>
-
+</span><span id="line-171">    <span class="n">params</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="line-172">        <span class="n">sp_theory</span><span class="o">.</span><span class="n">load_analysis_cosmology</span><span class="p">()</span><span class="o">.</span><span class="n">to_params</span><span class="p">()</span> <span class="k">if</span> <span class="n">params</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">params</span>
+</span><span id="line-173">    <span class="p">)</span>
+</span><span id="line-174">    <span class="n">work</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
+</span><span id="line-175">
+</span><span id="line-176">    <span class="k">def</span><span class="w"> </span><span class="nf">theory</span><span class="p">(</span><span class="n">nz</span><span class="p">):</span>
+</span><span id="line-177">        <span class="n">set_sacc_nz</span><span class="p">(</span><span class="n">work</span><span class="p">,</span> <span class="n">nz</span><span class="p">)</span>
+</span><span id="line-178">        <span class="k">return</span> <span class="n">sp_theory</span><span class="o">.</span><span class="n">shear</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">work</span><span class="p">)</span>
 </span><span id="line-179">
-</span><span id="line-180">
+</span><span id="line-180">    <span class="k">return</span> <span class="n">observable_metric</span><span class="p">(</span><span class="n">theory</span><span class="p">,</span> <span class="n">s</span><span class="o">.</span><span class="n">covariance</span><span class="o">.</span><span class="n">dense</span><span class="p">,</span> <span class="n">step</span><span class="o">=</span><span class="n">step</span><span class="p">)</span></div>
+
+</span><span id="line-181">
+</span><span id="line-182">
 <div class="viewcode-block" id="sacc_nz">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.sacc_nz">[docs]</a>
-</span><span id="line-181"><span class="k">def</span><span class="w"> </span><span class="nf">sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">):</span>
-</span><span id="line-182"><span class="w">    </span><span class="sd">"""The z grid and ``(n_bin, n_z)`` n(z) of a SACC's source tracers."""</span>
-</span><span id="line-183">    <span class="n">names</span> <span class="o">=</span> <span class="n">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-</span><span id="line-184">    <span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">names</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
-</span><span id="line-185">    <span class="k">return</span> <span class="n">z</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">n</span><span class="p">]</span><span class="o">.</span><span class="n">nz</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span><span class="p">])</span></div>
+</span><span id="line-183"><span class="k">def</span><span class="w"> </span><span class="nf">sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">):</span>
+</span><span id="line-184"><span class="w">    </span><span class="sd">"""The z grid and ``(n_bin, n_z)`` n(z) of a SACC's source tracers."""</span>
+</span><span id="line-185">    <span class="n">names</span> <span class="o">=</span> <span class="n">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
+</span><span id="line-186">    <span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">names</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span><span class="o">.</span><span class="n">z</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
+</span><span id="line-187">    <span class="k">return</span> <span class="n">z</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">n</span><span class="p">]</span><span class="o">.</span><span class="n">nz</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span><span class="p">])</span></div>
 
-</span><span id="line-186">
-</span><span id="line-187">
+</span><span id="line-188">
+</span><span id="line-189">
 <div class="viewcode-block" id="set_sacc_nz">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.set_sacc_nz">[docs]</a>
-</span><span id="line-188"><span class="k">def</span><span class="w"> </span><span class="nf">set_sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
-</span><span id="line-189"><span class="w">    </span><span class="sd">"""Replace the n(z) of a SACC's source tracers, in place, bin by bin."""</span>
-</span><span id="line-190">    <span class="n">names</span> <span class="o">=</span> <span class="n">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-</span><span id="line-191">    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">nz</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">names</span><span class="p">):</span>
-</span><span id="line-192">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">nz</span><span class="p">)</span><span class="si">}</span><span class="s2"> n(z) for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">names</span><span class="p">)</span><span class="si">}</span><span class="s2"> source tracers"</span><span class="p">)</span>
-</span><span id="line-193">    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
-</span><span id="line-194">        <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">nz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span></div>
+</span><span id="line-190"><span class="k">def</span><span class="w"> </span><span class="nf">set_sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
+</span><span id="line-191"><span class="w">    </span><span class="sd">"""Replace the n(z) of a SACC's source tracers, in place, bin by bin."""</span>
+</span><span id="line-192">    <span class="n">names</span> <span class="o">=</span> <span class="n">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
+</span><span id="line-193">    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">nz</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">names</span><span class="p">):</span>
+</span><span id="line-194">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">nz</span><span class="p">)</span><span class="si">}</span><span class="s2"> n(z) for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">names</span><span class="p">)</span><span class="si">}</span><span class="s2"> source tracers"</span><span class="p">)</span>
+</span><span id="line-195">    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">nz</span><span class="p">):</span>
+</span><span id="line-196">        <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">nz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span></div>
 
-</span><span id="line-195">
-</span><span id="line-196">
+</span><span id="line-197">
+</span><span id="line-198">
 <div class="viewcode-block" id="_source_tracers">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes._source_tracers">[docs]</a>
-</span><span id="line-197"><span class="k">def</span><span class="w"> </span><span class="nf">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">):</span>
-</span><span id="line-198">    <span class="n">names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
-</span><span id="line-199">        <span class="p">(</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"nz"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span>
-</span><span id="line-200">        <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]),</span>
-</span><span id="line-201">    <span class="p">)</span>
-</span><span id="line-202">    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
-</span><span id="line-203">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"SACC has no n(z) tracers"</span><span class="p">)</span>
-</span><span id="line-204">    <span class="k">return</span> <span class="n">names</span></div>
+</span><span id="line-199"><span class="k">def</span><span class="w"> </span><span class="nf">_source_tracers</span><span class="p">(</span><span class="n">s</span><span class="p">):</span>
+</span><span id="line-200">    <span class="n">names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
+</span><span id="line-201">        <span class="p">(</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">tracers</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="s2">"nz"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span>
+</span><span id="line-202">        <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">"_"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]),</span>
+</span><span id="line-203">    <span class="p">)</span>
+</span><span id="line-204">    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+</span><span id="line-205">        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"SACC has no n(z) tracers"</span><span class="p">)</span>
+</span><span id="line-206">    <span class="k">return</span> <span class="n">names</span></div>
 
-</span><span id="line-205">
-</span><span id="line-206">
+</span><span id="line-207">
+</span><span id="line-208">
 <div class="viewcode-block" id="shift_stretch">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.shift_stretch">[docs]</a>
-</span><span id="line-207"><span class="k">def</span><span class="w"> </span><span class="nf">shift_stretch</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">,</span> <span class="n">shift</span><span class="p">,</span> <span class="n">stretch</span><span class="p">):</span>
-</span><span id="line-208"><span class="w">    </span><span class="sd">"""Each bin of ``nz`` shifted by ``shift`` and stretched about its mean.</span>
-</span><span id="line-209">
-</span><span id="line-210"><span class="sd">    ``nz`` is ``(n_bin, n_z)``; ``shift`` and ``stretch`` are ``(..., n_bin)``,</span>
-</span><span id="line-211"><span class="sd">    and the result ``(..., n_bin, n_z)`` keeps each bin's normalisation.</span>
-</span><span id="line-212"><span class="sd">    """</span>
-</span><span id="line-213">    <span class="n">z</span><span class="p">,</span> <span class="n">nz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="nb">float</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
-</span><span id="line-214">    <span class="n">norm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
-</span><span id="line-215">    <span class="n">zbar</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">nz</span> <span class="o">*</span> <span class="n">z</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">norm</span>
-</span><span id="line-216">    <span class="n">shift</span><span class="p">,</span> <span class="n">stretch</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_arrays</span><span class="p">(</span>
-</span><span id="line-217">        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">shift</span><span class="p">,</span> <span class="nb">float</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">stretch</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
-</span><span id="line-218">    <span class="p">)</span>
-</span><span id="line-219">    <span class="n">source</span> <span class="o">=</span> <span class="n">zbar</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">z</span> <span class="o">-</span> <span class="n">zbar</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">-</span> <span class="n">shift</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">])</span> <span class="o">/</span> <span class="n">stretch</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
-</span><span id="line-220">    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-</span><span id="line-221">    <span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">ndindex</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]):</span>
-</span><span id="line-222">        <span class="n">out</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="n">idx</span><span class="p">],</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">[</span><span class="n">idx</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]],</span> <span class="n">left</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
-</span><span id="line-223">    <span class="k">return</span> <span class="n">out</span> <span class="o">*</span> <span class="p">(</span><span class="n">norm</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">))[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span></div>
+</span><span id="line-209"><span class="k">def</span><span class="w"> </span><span class="nf">shift_stretch</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">,</span> <span class="n">shift</span><span class="p">,</span> <span class="n">stretch</span><span class="p">):</span>
+</span><span id="line-210"><span class="w">    </span><span class="sd">"""Each bin of ``nz`` shifted by ``shift`` and stretched about its mean.</span>
+</span><span id="line-211">
+</span><span id="line-212"><span class="sd">    ``nz`` is ``(n_bin, n_z)``; ``shift`` and ``stretch`` are ``(..., n_bin)``,</span>
+</span><span id="line-213"><span class="sd">    and the result ``(..., n_bin, n_z)`` keeps each bin's normalisation.</span>
+</span><span id="line-214"><span class="sd">    """</span>
+</span><span id="line-215">    <span class="n">z</span><span class="p">,</span> <span class="n">nz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="nb">float</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
+</span><span id="line-216">    <span class="n">norm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">nz</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="line-217">    <span class="n">zbar</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">nz</span> <span class="o">*</span> <span class="n">z</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">norm</span>
+</span><span id="line-218">    <span class="n">shift</span><span class="p">,</span> <span class="n">stretch</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_arrays</span><span class="p">(</span>
+</span><span id="line-219">        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">shift</span><span class="p">,</span> <span class="nb">float</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">stretch</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span>
+</span><span id="line-220">    <span class="p">)</span>
+</span><span id="line-221">    <span class="n">source</span> <span class="o">=</span> <span class="n">zbar</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">z</span> <span class="o">-</span> <span class="n">zbar</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">-</span> <span class="n">shift</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">])</span> <span class="o">/</span> <span class="n">stretch</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
+</span><span id="line-222">    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+</span><span id="line-223">    <span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">ndindex</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]):</span>
+</span><span id="line-224">        <span class="n">out</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="n">idx</span><span class="p">],</span> <span class="n">z</span><span class="p">,</span> <span class="n">nz</span><span class="p">[</span><span class="n">idx</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]],</span> <span class="n">left</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+</span><span id="line-225">    <span class="k">return</span> <span class="n">out</span> <span class="o">*</span> <span class="p">(</span><span class="n">norm</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">))[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span></div>
 
-</span><span id="line-224">
-</span><span id="line-225">
-</span><span id="line-226"><span class="n">SHEAR_TYPES</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="line-227">    <span class="s2">"xi"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"galaxy_shear_xi_plus"</span><span class="p">,</span> <span class="s2">"galaxy_shear_xi_minus"</span><span class="p">),</span>
-</span><span id="line-228">    <span class="s2">"cl"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"galaxy_shear_cl_ee"</span><span class="p">,),</span>
-</span><span id="line-229"><span class="p">}</span>
-</span><span id="line-230">
-</span><span id="line-231">
+</span><span id="line-226">
+</span><span id="line-227">
+</span><span id="line-228"><span class="n">SHEAR_TYPES</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="line-229">    <span class="s2">"xi"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"galaxy_shear_xi_plus"</span><span class="p">,</span> <span class="s2">"galaxy_shear_xi_minus"</span><span class="p">),</span>
+</span><span id="line-230">    <span class="s2">"cl"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"galaxy_shear_cl_ee"</span><span class="p">,),</span>
+</span><span id="line-231"><span class="p">}</span>
+</span><span id="line-232">
+</span><span id="line-233">
 <div class="viewcode-block" id="cut_sacc">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.cut_sacc">[docs]</a>
-</span><span id="line-232"><span class="k">def</span><span class="w"> </span><span class="nf">cut_sacc</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">statistic</span><span class="o">=</span><span class="s2">"xi"</span><span class="p">,</span> <span class="n">scales</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-233"><span class="w">    </span><span class="sd">"""A copy of ``s`` holding one statistic, optionally within a scale range.</span>
-</span><span id="line-234">
-</span><span id="line-235"><span class="sd">    ``statistic`` is ``"xi"`` (ξ±, ``scales`` in arcmin on the ``theta`` tag)</span>
-</span><span id="line-236"><span class="sd">    or ``"cl"`` (C_ℓ^EE, ``scales`` in ℓ on the ``ell`` tag).</span>
-</span><span id="line-237"><span class="sd">    """</span>
-</span><span id="line-238">    <span class="n">s</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-</span><span id="line-239">    <span class="n">keep</span> <span class="o">=</span> <span class="n">SHEAR_TYPES</span><span class="p">[</span><span class="n">statistic</span><span class="p">]</span>
-</span><span id="line-240">    <span class="k">for</span> <span class="n">dt</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">get_data_types</span><span class="p">():</span>
-</span><span id="line-241">        <span class="k">if</span> <span class="n">dt</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">:</span>
-</span><span id="line-242">            <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="n">data_type</span><span class="o">=</span><span class="n">dt</span><span class="p">)</span>
-</span><span id="line-243">    <span class="k">if</span> <span class="n">scales</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-</span><span id="line-244">        <span class="n">tag</span> <span class="o">=</span> <span class="s2">"theta"</span> <span class="k">if</span> <span class="n">statistic</span> <span class="o">==</span> <span class="s2">"xi"</span> <span class="k">else</span> <span class="s2">"ell"</span>
-</span><span id="line-245">        <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">__lt"</span><span class="p">:</span> <span class="n">scales</span><span class="p">[</span><span class="mi">0</span><span class="p">]})</span>
-</span><span id="line-246">        <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">__gt"</span><span class="p">:</span> <span class="n">scales</span><span class="p">[</span><span class="mi">1</span><span class="p">]})</span>
-</span><span id="line-247">    <span class="k">return</span> <span class="n">s</span></div>
+</span><span id="line-234"><span class="k">def</span><span class="w"> </span><span class="nf">cut_sacc</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">statistic</span><span class="o">=</span><span class="s2">"xi"</span><span class="p">,</span> <span class="n">scales</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-235"><span class="w">    </span><span class="sd">"""A copy of ``s`` holding one statistic, optionally within a scale range.</span>
+</span><span id="line-236">
+</span><span id="line-237"><span class="sd">    ``statistic`` is ``"xi"`` (ξ±, ``scales`` in arcmin on the ``theta`` tag)</span>
+</span><span id="line-238"><span class="sd">    or ``"cl"`` (C_ℓ^EE, ``scales`` in ℓ on the ``ell`` tag).</span>
+</span><span id="line-239"><span class="sd">    """</span>
+</span><span id="line-240">    <span class="n">s</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+</span><span id="line-241">    <span class="n">keep</span> <span class="o">=</span> <span class="n">SHEAR_TYPES</span><span class="p">[</span><span class="n">statistic</span><span class="p">]</span>
+</span><span id="line-242">    <span class="k">for</span> <span class="n">dt</span> <span class="ow">in</span> <span class="n">s</span><span class="o">.</span><span class="n">get_data_types</span><span class="p">():</span>
+</span><span id="line-243">        <span class="k">if</span> <span class="n">dt</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">:</span>
+</span><span id="line-244">            <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="n">data_type</span><span class="o">=</span><span class="n">dt</span><span class="p">)</span>
+</span><span id="line-245">    <span class="k">if</span> <span class="n">scales</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="line-246">        <span class="n">tag</span> <span class="o">=</span> <span class="s2">"theta"</span> <span class="k">if</span> <span class="n">statistic</span> <span class="o">==</span> <span class="s2">"xi"</span> <span class="k">else</span> <span class="s2">"ell"</span>
+</span><span id="line-247">        <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">__lt"</span><span class="p">:</span> <span class="n">scales</span><span class="p">[</span><span class="mi">0</span><span class="p">]})</span>
+</span><span id="line-248">        <span class="n">s</span><span class="o">.</span><span class="n">remove_selection</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">__gt"</span><span class="p">:</span> <span class="n">scales</span><span class="p">[</span><span class="mi">1</span><span class="p">]})</span>
+</span><span id="line-249">    <span class="k">return</span> <span class="n">s</span></div>
 
-</span><span id="line-248">
-</span><span id="line-249">
+</span><span id="line-250">
+</span><span id="line-251">
 <div class="viewcode-block" id="main">
 <a class="viewcode-back" href="../../../sp_validation.nz.modes.html#sp_validation.nz.modes.main">[docs]</a>
-</span><span id="line-250"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-</span><span id="line-251"><span class="w">    </span><span class="sd">"""Write the n(z) modes of a realisation ensemble for a SACC's statistic.</span>
-</span><span id="line-252">
-</span><span id="line-253"><span class="sd">    Reads only the SACC's tracers and covariance, never its data vector, so a</span>
-</span><span id="line-254"><span class="sd">    blinded SACC is safe to use.</span>
-</span><span id="line-255"><span class="sd">    """</span>
-</span><span id="line-256">    <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
-</span><span id="line-257">
-</span><span id="line-258">    <span class="kn">import</span><span class="w"> </span><span class="nn">sacc</span>
+</span><span id="line-252"><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+</span><span id="line-253"><span class="w">    </span><span class="sd">"""Write the n(z) modes of a realisation ensemble for a SACC's statistic.</span>
+</span><span id="line-254">
+</span><span id="line-255"><span class="sd">    Reads only the SACC's tracers and covariance, never its data vector, so a</span>
+</span><span id="line-256"><span class="sd">    blinded SACC is safe to use.</span>
+</span><span id="line-257"><span class="sd">    """</span>
+</span><span id="line-258">    <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
 </span><span id="line-259">
-</span><span id="line-260">    <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">blinding</span>
+</span><span id="line-260">    <span class="kn">import</span><span class="w"> </span><span class="nn">sacc</span>
 </span><span id="line-261">
-</span><span id="line-262">    <span class="n">p</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">prog</span><span class="o">=</span><span class="s2">"python -m sp_validation.nz.modes"</span><span class="p">)</span>
-</span><span id="line-263">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"sacc"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"SACC with source tracers and a covariance"</span><span class="p">)</span>
-</span><span id="line-264">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-</span><span id="line-265">        <span class="s2">"realisations"</span><span class="p">,</span>
-</span><span id="line-266">        <span class="n">help</span><span class="o">=</span><span class="s2">"npz with z (n_z,) and realisations (n_real, n_bin, n_z)"</span><span class="p">,</span>
-</span><span id="line-267">    <span class="p">)</span>
-</span><span id="line-268">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"-o"</span><span class="p">,</span> <span class="s2">"--output"</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"modes .npz"</span><span class="p">)</span>
-</span><span id="line-269">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--statistic"</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="nb">sorted</span><span class="p">(</span><span class="n">SHEAR_TYPES</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"xi"</span><span class="p">)</span>
-</span><span id="line-270">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-</span><span id="line-271">        <span class="s2">"--scales"</span><span class="p">,</span>
-</span><span id="line-272">        <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
-</span><span id="line-273">        <span class="n">nargs</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-</span><span id="line-274">        <span class="n">metavar</span><span class="o">=</span><span class="p">(</span><span class="s2">"MIN"</span><span class="p">,</span> <span class="s2">"MAX"</span><span class="p">),</span>
-</span><span id="line-275">        <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-276">        <span class="n">help</span><span class="o">=</span><span class="s2">"the analysis scale cut: θ in arcmin for xi, ℓ for cl"</span><span class="p">,</span>
-</span><span id="line-277">    <span class="p">)</span>
-</span><span id="line-278">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--threshold"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.01</span><span class="p">)</span>
-</span><span id="line-279">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--n-modes"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
-</span><span id="line-280">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-</span><span id="line-281">        <span class="s2">"--A-IA"</span><span class="p">,</span>
-</span><span id="line-282">        <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
-</span><span id="line-283">        <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="line-284">        <span class="n">dest</span><span class="o">=</span><span class="s2">"a_ia"</span><span class="p">,</span>
-</span><span id="line-285">        <span class="n">help</span><span class="o">=</span><span class="s2">"NLA amplitude at which the metric is evaluated; IA changes the modes"</span><span class="p">,</span>
+</span><span id="line-262">    <span class="kn">from</span><span class="w"> </span><span class="nn">..</span><span class="w"> </span><span class="kn">import</span> <span class="n">theory</span>
+</span><span id="line-263">
+</span><span id="line-264">    <span class="n">p</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">prog</span><span class="o">=</span><span class="s2">"python -m sp_validation.nz.modes"</span><span class="p">)</span>
+</span><span id="line-265">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"sacc"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"SACC with source tracers and a covariance"</span><span class="p">)</span>
+</span><span id="line-266">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-267">        <span class="s2">"realisations"</span><span class="p">,</span>
+</span><span id="line-268">        <span class="n">help</span><span class="o">=</span><span class="s2">"npz with z (n_z,) and realisations (n_real, n_bin, n_z)"</span><span class="p">,</span>
+</span><span id="line-269">    <span class="p">)</span>
+</span><span id="line-270">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"-o"</span><span class="p">,</span> <span class="s2">"--output"</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"modes .npz"</span><span class="p">)</span>
+</span><span id="line-271">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--statistic"</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="nb">sorted</span><span class="p">(</span><span class="n">SHEAR_TYPES</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="s2">"xi"</span><span class="p">)</span>
+</span><span id="line-272">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-273">        <span class="s2">"--scales"</span><span class="p">,</span>
+</span><span id="line-274">        <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
+</span><span id="line-275">        <span class="n">nargs</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+</span><span id="line-276">        <span class="n">metavar</span><span class="o">=</span><span class="p">(</span><span class="s2">"MIN"</span><span class="p">,</span> <span class="s2">"MAX"</span><span class="p">),</span>
+</span><span id="line-277">        <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-278">        <span class="n">help</span><span class="o">=</span><span class="s2">"the analysis scale cut: θ in arcmin for xi, ℓ for cl"</span><span class="p">,</span>
+</span><span id="line-279">    <span class="p">)</span>
+</span><span id="line-280">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--threshold"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.01</span><span class="p">)</span>
+</span><span id="line-281">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--n-modes"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+</span><span id="line-282">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-283">        <span class="s2">"--cosmology"</span><span class="p">,</span>
+</span><span id="line-284">        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="line-285">        <span class="n">help</span><span class="o">=</span><span class="s2">"path to analysis_cosmology.json (default: Planck 2018)"</span><span class="p">,</span>
 </span><span id="line-286">    <span class="p">)</span>
-</span><span id="line-287">    <span class="n">a</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
-</span><span id="line-288">
-</span><span id="line-289">    <span class="n">s</span> <span class="o">=</span> <span class="n">cut_sacc</span><span class="p">(</span><span class="n">sacc</span><span class="o">.</span><span class="n">Sacc</span><span class="o">.</span><span class="n">load_fits</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">sacc</span><span class="p">),</span> <span class="n">a</span><span class="o">.</span><span class="n">statistic</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">scales</span><span class="p">)</span>
-</span><span id="line-290">    <span class="n">z</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-</span><span id="line-291">    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">realisations</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-</span><span id="line-292">        <span class="n">z_in</span><span class="p">,</span> <span class="n">real</span> <span class="o">=</span> <span class="n">f</span><span class="p">[</span><span class="s2">"z"</span><span class="p">],</span> <span class="n">f</span><span class="p">[</span><span class="s2">"realisations"</span><span class="p">]</span>
-</span><span id="line-293">    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">z_in</span><span class="p">,</span> <span class="n">z</span><span class="p">):</span>
-</span><span id="line-294">        <span class="n">real</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
-</span><span id="line-295">            <span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">z_in</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">r</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">real</span><span class="p">]</span>
-</span><span id="line-296">        <span class="p">)</span>
-</span><span id="line-297">    <span class="n">params</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">blinding</span><span class="o">.</span><span class="n">fiducial</span><span class="p">(),</span> <span class="s2">"A_IA"</span><span class="p">:</span> <span class="n">a</span><span class="o">.</span><span class="n">a_ia</span><span class="p">}</span>
-</span><span id="line-298">    <span class="n">modes</span> <span class="o">=</span> <span class="n">fit</span><span class="p">(</span>
-</span><span id="line-299">        <span class="n">z</span><span class="p">,</span> <span class="n">real</span><span class="p">,</span> <span class="n">sacc_metric</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">params</span><span class="p">),</span> <span class="n">threshold</span><span class="o">=</span><span class="n">a</span><span class="o">.</span><span class="n">threshold</span><span class="p">,</span> <span class="n">n_modes</span><span class="o">=</span><span class="n">a</span><span class="o">.</span><span class="n">n_modes</span>
-</span><span id="line-300">    <span class="p">)</span>
-</span><span id="line-301">    <span class="n">modes</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
-</span><span id="line-302">    <span class="n">left</span> <span class="o">=</span> <span class="n">modes</span><span class="o">.</span><span class="n">chi2_left</span>
-</span><span id="line-303">    <span class="nb">print</span><span class="p">(</span>
-</span><span id="line-304">        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">modes</span><span class="o">.</span><span class="n">n_modes</span><span class="si">}</span><span class="s2"> modes keep </span><span class="si">{</span><span class="mi">1</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">left</span><span class="p">[</span><span class="n">modes</span><span class="o">.</span><span class="n">n_modes</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">left</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2"> of "</span>
-</span><span id="line-305">        <span class="sa">f</span><span class="s2">"the expected Δχ² = </span><span class="si">{</span><span class="n">left</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">statistic</span><span class="si">}</span><span class="s2">; wrote </span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">output</span><span class="si">}</span><span class="s2">"</span>
-</span><span id="line-306">    <span class="p">)</span>
-</span><span id="line-307">    <span class="k">return</span> <span class="mi">0</span></div>
+</span><span id="line-287">    <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+</span><span id="line-288">        <span class="s2">"--A-IA"</span><span class="p">,</span>
+</span><span id="line-289">        <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
+</span><span id="line-290">        <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="line-291">        <span class="n">dest</span><span class="o">=</span><span class="s2">"a_ia"</span><span class="p">,</span>
+</span><span id="line-292">        <span class="n">help</span><span class="o">=</span><span class="s2">"NLA amplitude at which the metric is evaluated; IA changes the modes"</span><span class="p">,</span>
+</span><span id="line-293">    <span class="p">)</span>
+</span><span id="line-294">    <span class="n">a</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">parse_args</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span>
+</span><span id="line-295">
+</span><span id="line-296">    <span class="n">s</span> <span class="o">=</span> <span class="n">cut_sacc</span><span class="p">(</span><span class="n">sacc</span><span class="o">.</span><span class="n">Sacc</span><span class="o">.</span><span class="n">load_fits</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">sacc</span><span class="p">),</span> <span class="n">a</span><span class="o">.</span><span class="n">statistic</span><span class="p">,</span> <span class="n">a</span><span class="o">.</span><span class="n">scales</span><span class="p">)</span>
+</span><span id="line-297">    <span class="n">z</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">sacc_nz</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
+</span><span id="line-298">    <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">realisations</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+</span><span id="line-299">        <span class="n">z_in</span><span class="p">,</span> <span class="n">real</span> <span class="o">=</span> <span class="n">f</span><span class="p">[</span><span class="s2">"z"</span><span class="p">],</span> <span class="n">f</span><span class="p">[</span><span class="s2">"realisations"</span><span class="p">]</span>
+</span><span id="line-300">    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">z_in</span><span class="p">,</span> <span class="n">z</span><span class="p">):</span>
+</span><span id="line-301">        <span class="n">real</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+</span><span id="line-302">            <span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">z_in</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">left</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">r</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">real</span><span class="p">]</span>
+</span><span id="line-303">        <span class="p">)</span>
+</span><span id="line-304">    <span class="n">params</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">theory</span><span class="o">.</span><span class="n">load_analysis_cosmology</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">cosmology</span><span class="p">)</span><span class="o">.</span><span class="n">to_params</span><span class="p">(),</span> <span class="s2">"A_IA"</span><span class="p">:</span> <span class="n">a</span><span class="o">.</span><span class="n">a_ia</span><span class="p">}</span>
+</span><span id="line-305">    <span class="n">modes</span> <span class="o">=</span> <span class="n">fit</span><span class="p">(</span>
+</span><span id="line-306">        <span class="n">z</span><span class="p">,</span> <span class="n">real</span><span class="p">,</span> <span class="n">sacc_metric</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">params</span><span class="p">),</span> <span class="n">threshold</span><span class="o">=</span><span class="n">a</span><span class="o">.</span><span class="n">threshold</span><span class="p">,</span> <span class="n">n_modes</span><span class="o">=</span><span class="n">a</span><span class="o">.</span><span class="n">n_modes</span>
+</span><span id="line-307">    <span class="p">)</span>
+</span><span id="line-308">    <span class="n">modes</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+</span><span id="line-309">    <span class="n">left</span> <span class="o">=</span> <span class="n">modes</span><span class="o">.</span><span class="n">chi2_left</span>
+</span><span id="line-310">    <span class="nb">print</span><span class="p">(</span>
+</span><span id="line-311">        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">modes</span><span class="o">.</span><span class="n">n_modes</span><span class="si">}</span><span class="s2"> modes keep </span><span class="si">{</span><span class="mi">1</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">left</span><span class="p">[</span><span class="n">modes</span><span class="o">.</span><span class="n">n_modes</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">left</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2"> of "</span>
+</span><span id="line-312">        <span class="sa">f</span><span class="s2">"the expected Δχ² = </span><span class="si">{</span><span class="n">left</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">statistic</span><span class="si">}</span><span class="s2">; wrote </span><span class="si">{</span><span class="n">a</span><span class="o">.</span><span class="n">output</span><span class="si">}</span><span class="s2">"</span>
+</span><span id="line-313">    <span class="p">)</span>
+</span><span id="line-314">    <span class="k">return</span> <span class="mi">0</span></div>
 
-</span><span id="line-308">
-</span><span id="line-309">
-</span><span id="line-310"><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-</span><span id="line-311">    <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</span><span id="line-315">
+</span><span id="line-316">
+</span><span id="line-317"><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+</span><span id="line-318">    <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
 </span></code></pre></div>
     </div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
 </div></div>

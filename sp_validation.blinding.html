@@ -179,6 +179,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -327,7 +328,9 @@ exception type, so no message or traceback shows the hidden point.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.blinding.fiducial">
 <span class="sig-name descname"><span class="pre">fiducial</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#fiducial"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding.fiducial" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding.fiducial'">¶</a></dt>
-<dd><p>cs_util’s Planck 2018 point, with feedback and no IA.</p>
+<dd><p>Frozen Planck 2018 blind reference, with <code class="docutils literal notranslate"><span class="pre">logT_AGN</span> <span class="pre">=</span> <span class="pre">7.5</span></code> and no IA.</p>
+<p>Strictly separate from <code class="docutils literal notranslate"><span class="pre">analysis_cosmology.json</span></code>: this point exists
+solely to define the Smokescreen blind shift.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.blinding.no_signal">
@@ -337,46 +340,12 @@ exception type, so no message or traceback shows the hidden point.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.blinding.shear">
 <span class="sig-name descname"><span class="pre">shear</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#shear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding.shear" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding.shear'">¶</a></dt>
-<dd><p>Cosmic-shear ξ± and Cℓ_EE from pyccl; zeros for Cℓ_BB and Cℓ_EB.</p>
-<p>ξ± is evaluated at each row’s stored θ (TreeCorr’s <code class="docutils literal notranslate"><span class="pre">meanr</span></code>) and Cℓ_EE
-through each row’s bandpower window. Any other data type raises: pass your
-own theory.</p>
+<dd><p>Cosmic-shear ξ± and Cℓ_EE via <a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.shear" title="sp_validation.theory.shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.shear()</span></code></a>.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.blinding.cosmology">
 <span class="sig-name descname"><span class="pre">cosmology</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#cosmology"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding.cosmology" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding.cosmology'">¶</a></dt>
-<dd><p>The <code class="docutils literal notranslate"><span class="pre">pyccl.Cosmology</span></code> at <code class="docutils literal notranslate"><span class="pre">params</span></code>, built once per point.</p>
-<p>Built through <code class="docutils literal notranslate"><span class="pre">cs_util.cosmo.get_cosmo</span></code> on the CAMB HMCode2020-feedback
-route the CosmoSIS inference runs, with σ8 = S8/√(Ωm/0.3); <code class="docutils literal notranslate"><span class="pre">get_cosmo</span></code>
-subtracts CAMB’s Ω_ν from <code class="docutils literal notranslate"><span class="pre">Omega_m</span></code> for Ω_c.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._cosmology">
-<span class="sig-name descname"><span class="pre">_cosmology</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">point</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_cosmology"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._cosmology" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._cosmology'">¶</a></dt>
-<dd></dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._ell">
-<span class="sig-name descname"><span class="pre">_ell</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_ell"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._ell" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._ell'">¶</a></dt>
-<dd><p>The multipoles the ξ± Hankel transform integrates over: every ℓ below 50,
-then 200 log-spaced up to 6·10⁴.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._lensing">
-<span class="sig-name descname"><span class="pre">_lensing</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cosmo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">name</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_lensing"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._lensing" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._lensing'">¶</a></dt>
-<dd></dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._shear_cl">
-<span class="sig-name descname"><span class="pre">_shear_cl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_shear_cl"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._shear_cl" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._shear_cl'">¶</a></dt>
-<dd></dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._xi">
-<span class="sig-name descname"><span class="pre">_xi</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_xi"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._xi" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._xi'">¶</a></dt>
-<dd><p>ξ± of one shear pair: Limber Cℓ on <a class="reference internal" href="#sp_validation.blinding._ell" title="sp_validation.blinding._ell"><code class="xref py py-func docutils literal notranslate"><span class="pre">_ell()</span></code></a>, then CCL’s Hankel transform.</p>
-</dd></dl>
-<dl class="py function">
-<dt class="sig sig-object py" id="sp_validation.blinding._cl">
-<span class="sig-name descname"><span class="pre">_cl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">params</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/blinding.html#_cl"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.blinding._cl" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.blinding._cl'">¶</a></dt>
-<dd><p>Cℓ_EE of one shear pair through its bandpower window.</p>
+<dd><p><code class="docutils literal notranslate"><span class="pre">pyccl.Cosmology</span></code> at <code class="docutils literal notranslate"><span class="pre">params</span></code> via <a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.cosmology" title="sp_validation.theory.cosmology"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.cosmology()</span></code></a>.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.blinding.main">
@@ -423,12 +392,6 @@ then 200 log-spaced up to 6·10⁴.</p>
 <li><a :data-current="activeSection === '#sp_validation.blinding.no_signal'" class="reference internal" href="#sp_validation.blinding.no_signal"><code class="docutils literal notranslate"><span class="pre">no_signal()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.blinding.shear'" class="reference internal" href="#sp_validation.blinding.shear"><code class="docutils literal notranslate"><span class="pre">shear()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.blinding.cosmology'" class="reference internal" href="#sp_validation.blinding.cosmology"><code class="docutils literal notranslate"><span class="pre">cosmology()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._cosmology'" class="reference internal" href="#sp_validation.blinding._cosmology"><code class="docutils literal notranslate"><span class="pre">_cosmology()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._ell'" class="reference internal" href="#sp_validation.blinding._ell"><code class="docutils literal notranslate"><span class="pre">_ell()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._lensing'" class="reference internal" href="#sp_validation.blinding._lensing"><code class="docutils literal notranslate"><span class="pre">_lensing()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._shear_cl'" class="reference internal" href="#sp_validation.blinding._shear_cl"><code class="docutils literal notranslate"><span class="pre">_shear_cl()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._xi'" class="reference internal" href="#sp_validation.blinding._xi"><code class="docutils literal notranslate"><span class="pre">_xi()</span></code></a></li>
-<li><a :data-current="activeSection === '#sp_validation.blinding._cl'" class="reference internal" href="#sp_validation.blinding._cl"><code class="docutils literal notranslate"><span class="pre">_cl()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.blinding.main'" class="reference internal" href="#sp_validation.blinding.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </div>

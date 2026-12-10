@@ -211,6 +211,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -1448,7 +1449,7 @@
 </span><span id="line-1115">
 </span><span id="line-1116">        <span class="n">z</span><span class="p">,</span> <span class="n">dndz</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">read_redshift_distribution</span><span class="p">(</span><span class="n">ver</span><span class="p">,</span> <span class="n">is_tomography</span><span class="p">)</span>
 </span><span id="line-1117">
-</span><span id="line-1118">        <span class="n">fiducial_cl</span> <span class="o">=</span> <span class="n">spv_pseudo_cl</span><span class="o">.</span><span class="n">get_fiducial_cl</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dndz</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cosmo</span><span class="p">)</span>
+</span><span id="line-1118">        <span class="n">fiducial_cl</span> <span class="o">=</span> <span class="n">spv_pseudo_cl</span><span class="o">.</span><span class="n">get_fiducial_cl</span><span class="p">(</span><span class="n">z</span><span class="p">,</span> <span class="n">dndz</span><span class="p">,</span> <span class="n">lmax</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cosmo_params</span><span class="p">)</span>
 </span><span id="line-1119">
 </span><span id="line-1120">        <span class="c1"># If non-tomographic, change the key to 'WallxWall'</span>
 </span><span id="line-1121">        <span class="k">if</span> <span class="ow">not</span> <span class="n">is_tomography</span><span class="p">:</span>

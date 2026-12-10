@@ -179,6 +179,7 @@
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
 </ul>
 </li>
@@ -234,7 +235,7 @@ is exactly a unit Gaussian only if the ensemble is Gaussian; plot
 grid: <a class="reference internal" href="#sp_validation.nz.modes.observable_metric" title="sp_validation.nz.modes.observable_metric"><code class="xref py py-func docutils literal notranslate"><span class="pre">observable_metric()</span></code></a> differentiates the theory along the columns of
 A, one finite difference per ensemble direction, and <a class="reference internal" href="#sp_validation.nz.modes.sacc_metric" title="sp_validation.nz.modes.sacc_metric"><code class="xref py py-func docutils literal notranslate"><span class="pre">sacc_metric()</span></code></a> does
 so for a SACC data vector with its own covariance and the pyccl theory of
-<a class="reference internal" href="sp_validation.blinding.html#sp_validation.blinding.shear" title="sp_validation.blinding.shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.blinding.shear()</span></code></a>. A precomputed Fisher matrix enters
+<a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.shear" title="sp_validation.theory.shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.shear()</span></code></a>. A precomputed Fisher matrix enters
 through <a class="reference internal" href="#sp_validation.nz.modes.fisher_metric" title="sp_validation.nz.modes.fisher_metric"><code class="xref py py-func docutils literal notranslate"><span class="pre">fisher_metric()</span></code></a>.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="sp_validation.nz.modes.NzModes">
@@ -330,7 +331,7 @@ well above the theory’s numerical noise, however small its variance.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.nz.modes.sacc_metric">
 <span class="sig-name descname"><span class="pre">sacc_metric</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">params</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/nz/modes.html#sacc_metric"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.nz.modes.sacc_metric" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.nz.modes.sacc_metric'">¶</a></dt>
-<dd><p>Metric of a SACC data vector under <a class="reference internal" href="sp_validation.blinding.html#sp_validation.blinding.shear" title="sp_validation.blinding.shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.blinding.shear()</span></code></a>.</p>
+<dd><p>Metric of a SACC data vector under <a class="reference internal" href="sp_validation.theory.html#sp_validation.theory.shear" title="sp_validation.theory.shear"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.theory.shear()</span></code></a>.</p>
 <p>Uses every data point in <code class="docutils literal notranslate"><span class="pre">s</span></code> (cut it to the statistic and scales the
 analysis uses first) and its covariance. Tracers <code class="docutils literal notranslate"><span class="pre">source_0</span></code> … carry the
 n(z); the z grid of the realisations must be theirs.</p>
