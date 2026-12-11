@@ -439,8 +439,8 @@ class PSFSystematicsMixin:
         A star is kept when the psf block's ``PSF_flag`` and ``star_flag``
         columns, where configured, are zero, its size agrees with the PSF
         model's to ``max_size_residual`` (|1 - T_PSF / T_star|, where
-        configured; HSM can report a failed size with flag 0, and rho/tau
-        weight the size residual squared), and it passes the block's
+        configured; cosmic rays and galaxies in the star sample pass HSM's
+        flags with sizes far from the model's), and it passes the block's
         ``mask_config``: a mask config file (relative to the catalogue
         config) whose ``mask_cuts`` (column names; default all) select the
         stars as they select galaxies. Star catalogues carry no mask columns,

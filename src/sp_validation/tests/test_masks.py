@@ -290,8 +290,8 @@ def test_star_inside_the_manual_map_is_dropped(tmp_path):
     np.testing.assert_array_equal(masked, [True, False, True, False])
 
 
-def test_star_with_a_failed_size_is_dropped(tmp_path):
-    """A star far from the PSF model's size is cut even though HSM flags it good."""
+def test_star_far_from_the_model_size_is_dropped(tmp_path):
+    """An object far from the PSF model's size is cut even though HSM flags it good."""
     stars = Table(
         dict(
             HSM_T_PSF=[0.2, 0.2, 0.2, 0.2],
