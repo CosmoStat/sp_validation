@@ -32,6 +32,14 @@ unions_products:
   - /project/6001537/cdaley/unions/data/products                            # nibi
   - vos:cfis/cosmostat/sp-transfer/products                                  # anywhere else
 
+# Image-simulation inputs (staged CFIS campaign fields, SKiLLS + TRILEGAL
+# catalogues, run-1/run-2 PSFEx models): fields/, skills/, exp_psf/.
+unions_imsim:
+  - /project/rrg-kyi/cdaley/unions/data/image-sims                          # fir (rrg-kyi)
+  - /project/6001537/cdaley/unions/data/image-sims                          # nibi (def-mjhudson)
+  - /scratch/cdaley/imsim/inputs/unions_data/image-sims                     # fir (def-mjhudson / def-waerbeke)
+  - vos:cfis/weak_lensing/ShapePipe/image-sims                              # anywhere else (CADC vault)
+
 # Candide shared data disks and home directories (ShapePipe v1.x catalogues,
 # masks, n(z), and GLASS mocks). Resolved on candide; override with
 # SPV_ROOT_<NAME> if mirrored elsewhere.

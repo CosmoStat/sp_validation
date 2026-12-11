@@ -1,67 +1,81 @@
-# Image-simulation m-bias workflow configuration.
+# Image-simulation m-bias workflow operational defaults.
 #
-# OPERATIONAL keys default here and nowhere else -- the .smk reads them bare, so
-# this file is their single home. PATH and SCIENCE keys have no default: they
-# appear below only as commented template lines, and each run states them in a
-# run config layered on top. A run config that omits one fails at DAG parse,
-# naming the key; an unknown key under `image_sims:` fails as a typo.
+# Science defaults (`layout`, `psf_model`, `weight_table`, and `generate:`
+# inputs/PSF/magnitude range) resolve from `astra.yaml` (`universe:`) through
+# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`,
+# optionally overridden via `decisions:` or explicit keys in a run config.
+# Named roots (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`, ...) expand
+# from `config/data_roots.yaml` (override with `SPV_ROOT_<NAME>`).
+# Unknown keys under `image_sims:` fail at DAG parse.
+#
+# See `workflow/image_sims/examples/` for ready-to-copy run configs.
 
 image_sims:
 
+  # --- ASTRA universe & decision overrides ------------------------------
+  # Selected options resolve through
+  # `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`.
+  universe: v2_0_0
+  decisions: {}
+
   # --- container --------------------------------------------------------
-  # One image for the whole chain: the sp_validation image is built FROM the
-  # ShapePipe image, so it carries both stacks. CI builds it from the uv lock --
-  # an unlocked build drifts NumPy past numba's ceiling and the ngmix stage dies
-  # ("Numba needs NumPy 2.4 or less").
-  #
-  # `null` means the workflow's one image: your own .sif if you have pulled one
-  # with `spv-container pull`, else the registry tag for Snakemake to autopull
-  # (workflow/README.md).  Neither is repeated here.
-  # Override with a local .sif path, or with a branch tag
-  # (docker://ghcr.io/cosmostat/sp_validation:<sanitized-branch>) to run a
-  # branch's own CI image.
+  # One CI-built image runs image generation (`unions-twin` + `swarp`),
+  # ShapePipe, calibration, and m-bias. `null` resolves via spv-container
+  # (sandbox -> ~/.cache/sp_validation/sp_validation.sif -> GHCR tag).
   sif: null
 
-  # --- paths (REQUIRED in the run config; no default) ------------------
-  # sp_validation is the checkout that launches the workflow; its src and the
-  # ShapePipe checkout's go on PYTHONPATH, so both branches' code wins over the
-  # image's copies. grids_base is the run/output root, one sub-directory per
-  # simulation; config_dir holds ShapePipe's cfis_image_sims configs
-  # (final_cat.param etc.).
-  #
-  # shapepipe_repo: /path/to/shapepipe
-  # grids_base: /path/to/run/grids
-  # input_sims_base: /path/to/skills_out        # SKiLLS simulation images
-  # psf_dict: /path/to/Full_psf_dict.pickle
-  # config_dir: /path/to/cfis_image_sims
+  # --- run identity & directories (REQUIRED in the run config) ----------
+  # output_dir: /path/to/run/output        # manifest, ShapePipe runs, Sums, results/
+  # sims_dir: /path/to/sims                # holds {branch}_{layout}_{num}/ dirs
+  # num: 1                                 # run tag (int or str, e.g. 2-blended)
 
-  # --- simulation grid --------------------------------------------------
-  sims_type: grid        # 'grid' -> *_grid_{num}; anything else -> *_{num}  [operational]
-  num: 1
-  # Branches this run requests: the unsheared reference plus the four +/-
-  # sheared branches.  Injected shear is NOT set here -- it is parsed from each
-  # branch's basic_info.txt by im_manifest.  [operational]
+  # --- simulation layout & branches -------------------------------------
+  layout: null          # null -> from ASTRA (`skills` or `grid`); or override explicitly ('none' for bare _{num})
   branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
-  # Tiles to process: an explicit list, the one tile-input mechanism.
-  tile_ids: ["233.293", "237.292", "238.292"]
+  tile_ids: null        # optional subset of tiles (used by generate & sp run)
 
-  # --- calibration ------------------------------------------------------
-  shape: ngmix           # [operational]
-  psf_model: psfex       # [operational]
-  n_smp: -1              # [operational]
+  # --- optional end-to-end generation (`unions-twin`) -------------------
+  # Set `generate: true` to enable `unions-twin` using the resolved ASTRA
+  # options (or pass a mapping to override individual keys: campaign_dir,
+  # skills, mag_column, mag_range, shear, seed, psf, star_population, stage,
+  # swarp). Leave null/false to start from pre-built images under `sims_dir`.
+  generate: null
+  generate_threads: 16
 
-  # --- science knobs (REQUIRED in the run config; no default) -----------
-  # Copy these into your run config and set them.  There is deliberately no
-  # default: each fixes the estimator's scientific behaviour, so a run must
-  # state it.  The injected |g| is separate -- parsed from basic_info.txt by
-  # im_manifest, never set here.
-  #
-  # mask_config: config/calibration/mask_v2.0.yaml  # relative to the checkout
-  # weight_table: /path/to/catalogs/calibrated    # calibrated HATS catalogue
-  #                            # (reads weight_table from hats.properties) or a
-  #                            # DES weight-table FITS file; `self` weights each
-  #                            # simulation with its own table (biased by
-  #                            # -1/N_cell, diagnostic only); `unit` gives unit
-  #                            # weights (IV weights when the mask config's
-  #                            # weight_scheme is iv)
-  # des_min_count: 3           # pooling threshold of `self` tables
+  # --- ShapePipe (`sp run`) or pre-merged catalogues --------------------
+  # By default the workflow drives ShapePipe via `sp run`. Set `shapepipe_repo`
+  # here, export `SHAPEPIPE_REPO`, or put `shapepipe/workflow/bin` on PATH.
+  # To skip ShapePipe and calibrate pre-merged catalogues directly, set
+  # `catalogues` with a `{sim}` placeholder (HDF5 `final_cat_{sim}.hdf5` or a
+  # HATS catalogue directory).
+  catalogues: null
+  shapepipe_repo: null
+  sp_profile: nibi      # ShapePipe SP_PROFILE ('nibi' or 'candide' on develop;
+                        # 'fir' requires ShapePipe feat/fir-image-sims)
+  sp_args: ""
+  psf_model: null       # null -> from ASTRA (`psfex` or `fake`); or override explicitly
+  psf_dict: null        # auto-derived when `generate:` is set; required for
+                        # pre-built sims when `psf_model: fake`
+
+  # --- calibration & optional per-true-z-bin m(z) -----------------------
+  shape: ngmix
+  mask_config: config/calibration/mask_v2.0_im_sim.yaml
+  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
+  des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
+
+  # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null
+  # for global m only. When set, matches detections to truth.fits within
+  # `z_match_radius_arcsec` and measures constant-shear m_i per true-z bin.
+  z_bin_edges: null
+  z_match: brightest    # 'brightest', 'nearest', or 'flux_weighted'
+  z_match_radius_arcsec: 1.0
+  truth_catalogue: null # optional path (with `{sim}`); defaults to
+                        # {sims_dir}/{sim}/catalogues/input/truth.fits
+  stars_catalogue: null # optional stars.fits path (with `{sim}`); defaults to
+                        # {sims_dir}/{sim}/catalogues/input/stars.fits when
+                        # `generate:` includes `star_population`
+  star_mask: mask4      # bright-star mask preset ('mask4' matches UNIONS v2.0.0
+                        # MASK_4_Stars, 'mask124' adds star halos, 'none' disables)
+  skills_catalogue: null # optional glob to skills_v07Ds_input_part*.feather
+                         # when an existing truth.fits has SKILLS_INDEX instead
+                         # of Z_TRUE (defaults to generate.skills if set)

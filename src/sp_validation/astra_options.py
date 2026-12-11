@@ -34,9 +34,9 @@ def resolve_section(
 
     Reads ``universes[universe]["decisions"]`` from ``astra_path``, takes every
     decision starting with ``f"{section_prefix}."``, applies ``overrides``
-    (``{decision: option}``), validates every selected decision/option against
-    ``options_path``, and deep-merges the option blocks in ``options.yaml``
-    order.
+    (``{decision: option}``), validates every override decision and selected
+    option against ``options_path``, and deep-merges the option blocks in
+    ``options.yaml`` order.
     """
     with open(astra_path) as fh:
         astra = yaml.safe_load(fh)
@@ -52,9 +52,16 @@ def resolve_section(
         for key, choice in universes[universe].get("decisions", {}).items()
         if key.startswith(prefix)
     }
-
     if overrides:
-        selected.update(overrides)
+        with open(options_path) as fh:
+            options = yaml.safe_load(fh) or {}
+        for decision, choice in overrides.items():
+            if decision not in options:
+                raise ValueError(
+                    f"unknown decision {decision!r} in {options_path} "
+                    f"(available: {sorted(options)})"
+                )
+            selected[decision] = choice
     return settings(options_path, selected), selected
 
 

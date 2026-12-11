@@ -62,6 +62,9 @@ NOT_COLUMNS = {
     "Z_SPEC_SURVEY",
     # FITS header keywords
     "EXTNAME",
+    "HISTORY",
+    # Image-simulation truth table columns (outside the ShapePipe schema)
+    "SKILLS_INDEX",
     # Gaia magnitude-bin keys of the position-shear product
     "G{}",
     # pseudo-Cl, COSEBIs and SACC products
