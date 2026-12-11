@@ -418,3 +418,17 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     assert np.allclose(cat["n1"], shears.real)
     assert np.allclose(cat["n2"], -shears.imag)
     assert np.allclose(cat["n2"], cat["e2"])
+
+
+def test_config_takes_As_and_redshift_nodes():
+    """With ``As`` set the amplitude is used as given (sigma8 is not a target),
+    and ``znodes`` are the nodes of the shells."""
+    pytest.importorskip("glass")
+    from sp_validation.mocks.glass import build_shells
+
+    config = GlassMockConfig(As=2.0e-9, znodes=(0.0, 0.1, 0.2, 0.3))
+    pars = build_camb_params(config)
+    assert pars.InitPower.As == 2.0e-9
+    shells = build_shells(config)
+    assert len(shells) == 2
+    assert [float(s.za[-1]) for s in shells] == pytest.approx([0.2, 0.3])

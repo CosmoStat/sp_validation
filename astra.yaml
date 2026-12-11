@@ -166,6 +166,9 @@ universes:
       catalog.data_vectors.cosebis_modes: modes_20_cut_12_83
       catalog.data_vectors.harmonic_estimator: catalogue
       catalog.data_vectors.harmonic_binning: powspace_32
+      cosmology_3x2pt.lens_sample: lsx_v0_92_estimated
+      cosmology_3x2pt.bandpower_form: coupled
+      cosmology_3x2pt.scale_cut: first
   v2_0_1:
     label: v2.0.1
     derived_from: v2_0_0

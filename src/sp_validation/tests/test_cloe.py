@@ -1,6 +1,7 @@
 """Known-answer checks of sp_validation.cloe: operators, data vectors, scale cuts,
 systematics, pure-JAX theory, likelihood, and sampler probe."""
 
+import json
 import re
 
 import numpy as np
@@ -11,6 +12,7 @@ from scipy.special import eval_legendre
 from sp_validation import cloe, sacc_io
 from sp_validation.cloe import data as cloe_data
 from sp_validation.cloe import operators as ops
+from sp_validation.cloe.survey import Survey
 
 
 # --------------------------------------------------------------------------- #
@@ -1064,4 +1066,95 @@ def test_per_bin_psf_alpha_beta_eta_and_correlated_prior_equivalence():
     assert mod_2p_marg.derived_names == cloe.Likelihood.DERIVED + (
         "psf_alpha_0",
         "psf_beta_0",
+    )
+
+
+# --------------------------------------------------------------------------- #
+# coupled bandpowers on the full sky (#532)
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def full_sky_survey(tmp_path):
+    z = np.linspace(0, 2, 41)
+    np.savetxt(tmp_path / "nz.txt", np.c_[z, np.exp(-((z - 0.7) ** 2) / 0.05)])
+    samples = {"bin1": {"n_eff": 2.0, "sigma_e_per_component": 0.3}}
+    (tmp_path / "survey.json").write_text(json.dumps({"samples": samples}))
+    return Survey(
+        dict(
+            nside=16,
+            lmax=47,
+            bands=dict(ell_min=4, ell_max=40, n=4),
+            z_grid=[0.01, 1.99, 0.01],
+            sources=dict(
+                nz=str(tmp_path / "nz.txt"), survey=str(tmp_path / "survey.json")
+            ),
+            lenses=dict(
+                count=1e6,
+                area_deg2=41253.0,
+                edges=[0.1, 0.3],
+                bias=[1.0],
+                fractions=[1.0],
+                mag_slope=0.4,
+                dndz_z0=0.2,
+                sigma_z=0.01,
+            ),
+        )
+    )
+
+
+def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
+    """On the full sky the window is the binning, and white noise N alone gives
+    Var(band) = sum_l w_l^2 2 N^2 / (2l + 1) for an auto (N^2 for counts x shear)."""
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    npix = 12 * 16**2
+    masks = {"g": np.ones(npix), "l": np.ones(npix)}
+    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "couplings")
+    op = cv.operators(sv, masks, couplings)
+    for o in op:
+        npt.assert_allclose(o, sv.binning, rtol=1e-4, atol=1e-7)
+    cl = np.zeros((len(sv.pairs), sv["lmax"] + 1))
+    cov = cv.gaussian(sv, masks, cl, couplings, processes=1)
+    noise = cv.noise(sv, masks)
+    ell = np.arange(sv["lmax"] + 1)
+    nb = len(sv.binning)
+    for p, (a, b) in enumerate(sv.pairs):
+        block = cov[p * nb : (p + 1) * nb, p * nb : (p + 1) * nb]
+        factor = 2 if a == b else 1
+        expect = sv.binning**2 @ (factor * noise[a] * noise[b] / (2 * ell + 1))
+        npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
+
+
+def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
+    """Decoupled bandpowers of a spectrum constant within each band are its band
+    values, and chi^2 is the same in either form."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    recipe = dict(nside=16, lmax=47, bands=dict(ell_min=4, ell_max=40, n=4))
+    sv = Survey(dict(recipe, lenses=dict(bias=[1.0]), sources={}))
+    sv.__dict__["source_survey"] = [{}]
+    theta, _ = hp.pix2ang(16, np.arange(12 * 16**2))
+    cap = (theta < 1.2).astype(float)
+    masks = {"g": cap, "l": cap}
+    op = cv.operators(sv, masks, cv.Couplings(masks, sv["lmax"], tmp_path))
+    t = cv.decoupling(sv, op)
+    values = np.array([4.0, 3.0, 2.0, 1.0])
+    cl = np.zeros(sv["lmax"] + 1)
+    for i, value in enumerate(values):
+        cl[sv.edges[i] : sv.edges[i + 1]] = value
+    for o, ti in zip(op, t):
+        npt.assert_allclose(ti @ o @ cl, values, rtol=1e-10)
+
+    rng = np.random.default_rng(0)
+    n = op.shape[0] * op.shape[1]
+    a = rng.standard_normal((n, n))
+    cov = a @ a.T + n * np.eye(n)
+    d = rng.standard_normal(n)
+    td = np.einsum("pab,pb->pa", t, d.reshape(len(t), -1)).ravel()
+    npt.assert_allclose(
+        td @ np.linalg.solve(cv.transform(t, cov), td),
+        d @ np.linalg.solve(cov, d),
+        rtol=1e-8,
     )
