@@ -38,6 +38,11 @@ NOT_COLUMNS = {
     "R",
     "R11",
     "R22",
+    # CosmoSIS INI interpolation keys
+    "CSL_DIR",
+    "DEFAULT",
+    "FITS_FILE",
+    "SCRATCH",
     # FITS header keywords and extensions of DES weight tables
     "DESMERGE",
     "DESNMIN",
@@ -78,6 +83,11 @@ NOT_COLUMNS = {
     "ELL",
     "NAME_{}",
     "STRT_{}",
+    # CosmoSIS/twopoint FITS products
+    "ANG",
+    "COVMAT",
+    "XI_MINUS",
+    "XI_PLUS",
     # in-memory tables sp_validation builds itself
     "SIZE_RATIO",
     "SNR",
