@@ -14,6 +14,27 @@ import pandas as pd
 import statsmodels.api as sm
 
 
+def leakage_trend_basis(snr, size_ratio):
+    """Basis of the leakage trend: 1, SNR⁻², SNR⁻³, R and R SNR⁻² as columns."""
+    snr = np.asarray(snr, dtype=np.float64)
+    size_ratio = np.asarray(size_ratio, dtype=np.float64)
+    return np.column_stack(
+        [np.ones_like(snr), snr**-2, snr**-3, size_ratio, size_ratio * snr**-2]
+    )
+
+
+def fit_leakage_trend(snr, size_ratio, alpha, alpha_err):
+    """Inverse-variance weighted least-squares fit of ``alpha`` to the trend basis.
+
+    Rows are scaled by ``1 / alpha_err``, so the minimised residuals carry
+    weights ``1 / alpha_err**2``. Returns the five basis coefficients.
+    """
+    scale = 1.0 / np.asarray(alpha_err, dtype=np.float64)
+    design = leakage_trend_basis(snr, size_ratio) * scale[:, None]
+    target = np.asarray(alpha, dtype=np.float64) * scale
+    return np.linalg.lstsq(design, target, rcond=None)[0]
+
+
 def get_alpha_leakage_per_object(cat_gal, num_bins, weight_type="des"):
     """
     Compute the leakage per object (Li et al. 2024)
@@ -123,64 +144,16 @@ def get_alpha_leakage_per_object(cat_gal, num_bins, weight_type="des"):
 
         i_group += 1
 
-        # Fit polynomial to remove general trend
-    fitting_weight = 1.0 / np.square(alpha_df["alpha_1_err"].values)
-    A = np.vstack(
-        [
-            fitting_weight * 1,
-            fitting_weight * np.power(alpha_df["SNR"].values, -2),
-            fitting_weight * np.power(alpha_df["SNR"].values, -3),
-            fitting_weight * alpha_df["R"].values,
-            fitting_weight
-            * alpha_df["R"].values
-            * np.power(alpha_df["SNR"].values, -2),
-        ]
-    ).T
-    poly1 = np.linalg.lstsq(A, fitting_weight * alpha_df["alpha_1"].values, rcond=None)[
-        0
-    ]
-    del fitting_weight, A
-
-    fitting_weight = 1.0 / np.square(alpha_df["alpha_2_err"].values)
-    A = np.vstack(
-        [
-            fitting_weight * 1,
-            fitting_weight * np.power(alpha_df["SNR"].values, -2),
-            fitting_weight * np.power(alpha_df["SNR"].values, -3),
-            fitting_weight * alpha_df["R"].values,
-            fitting_weight
-            * alpha_df["R"].values
-            * np.power(alpha_df["SNR"].values, -2),
-        ]
-    ).T
-    poly2 = np.linalg.lstsq(A, fitting_weight * alpha_df["alpha_2"].values, rcond=None)[
-        0
-    ]
-    del fitting_weight, A
-
-    # Compute alpha to remove the general trend
-    # e1
-    alpha_1 = (
-        poly1[0]
-        + poly1[1] * np.power(df_gal["snr"], -2)
-        + poly1[2] * np.power(df_gal["snr"], -3)
-        + poly1[3] * df_gal["size_ratio"]
-        + poly1[4] * df_gal["size_ratio"] * np.power(df_gal["snr"], -2)
+    # Remove the general alpha(SNR, R) trend
+    trend = leakage_trend_basis(df_gal["snr"].values, df_gal["size_ratio"].values)
+    alpha_1 = trend @ fit_leakage_trend(
+        alpha_df["SNR"], alpha_df["R"], alpha_df["alpha_1"], alpha_df["alpha_1_err"]
     )
-
+    alpha_2 = trend @ fit_leakage_trend(
+        alpha_df["SNR"], alpha_df["R"], alpha_df["alpha_2"], alpha_df["alpha_2_err"]
+    )
     df_gal.loc[:, "e1_cor"] = df_gal["e1"].values - alpha_1 * df_gal["e1_PSF"].values
-    del poly1
-
-    # e2
-    alpha_2 = (
-        poly2[0]
-        + poly2[1] * np.power(df_gal["snr"], -2)
-        + poly2[2] * np.power(df_gal["snr"], -3)
-        + poly2[3] * df_gal["size_ratio"]
-        + poly2[4] * df_gal["size_ratio"] * np.power(df_gal["snr"], -2)
-    )
     df_gal.loc[:, "e2_cor"] = df_gal["e2"].values - alpha_2 * df_gal["e2_PSF"].values
-    del poly2
 
     # Initialise second run of calibration
     df_gal.loc[:, "alpha_1_cor"] = -999.0
