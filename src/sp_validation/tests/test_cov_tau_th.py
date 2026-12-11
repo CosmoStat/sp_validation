@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import healpy as hp
 import numpy as np
 import pytest
 from astropy.table import Table
@@ -89,53 +88,6 @@ def test_fiducial_xi_pm_returns_finite_grid():
     assert xip[0] > xip[-1]
 
 
-def test_resolve_tau_cov_footprint_priority(tmp_path):
-    full_mask = tmp_path / "full.fits"
-    tomo_mask = tmp_path / "tomo.fits"
-    full_mask.write_bytes(b"")
-    tomo_mask.write_bytes(b"")
-
-    info = {
-        "mask": str(full_mask),
-        "cov_th": {
-            "A": 5000.0,
-            "tomo": {"mask": str(tomo_mask), "A": 4500.0},
-        },
-    }
-    assert rho_tau._resolve_tau_cov_footprint(info, tomography=True) == (
-        str(tomo_mask),
-        None,
-    )
-    assert rho_tau._resolve_tau_cov_footprint(info, tomography=False) == (
-        str(full_mask),
-        None,
-    )
-
-    # Relative paths resolve against info["subdir"], matching catalog_characterization
-    rel_info = {
-        "subdir": str(tmp_path),
-        "mask": "full.fits",
-        "cov_th": {"tomo": {"mask": "tomo.fits"}},
-    }
-    assert rho_tau._resolve_tau_cov_footprint(rel_info, tomography=True) == (
-        str(tomo_mask),
-        None,
-    )
-    assert rho_tau._resolve_tau_cov_footprint(rel_info, tomography=False) == (
-        str(full_mask),
-        None,
-    )
-
-    # Missing tomo mask falls back to tomo area before non-tomographic mask
-    info["cov_th"]["tomo"]["mask"] = str(tmp_path / "missing.fits")
-    assert rho_tau._resolve_tau_cov_footprint(info, tomography=True) == (None, 4500.0)
-
-    # Missing whole-survey mask falls back to cov_th.A
-    info["mask"] = str(tmp_path / "missing_full.fits")
-    assert rho_tau._resolve_tau_cov_footprint(info, tomography=False) == (None, 5000.0)
-    assert rho_tau._resolve_tau_cov_footprint({}, tomography=False) == (None, None)
-
-
 def test_get_theory_cov_validation_errors(tmp_path):
     config, _, _ = _write_synthetic_catalogues(tmp_path)
     del config["v"]["shear"]["redshift_path"]
@@ -155,51 +107,33 @@ def test_get_theory_cov_validation_errors(tmp_path):
         )
 
 
-def test_get_theory_cov_passes_fiducial_xi_and_footprint(tmp_path):
+@pytest.mark.parametrize("match_rho_sky", [False, True])
+def test_get_theory_cov_never_correlates_galaxies(tmp_path, match_rho_sky):
     config, _, _ = _write_synthetic_catalogues(tmp_path)
-    mask_path = tmp_path / "footprint.fits"
-    m = np.zeros(hp.nside2npix(16), dtype=np.float64)
-    m[:4] = 1.0
-    hp.write_map(str(mask_path), m, overwrite=True)
-    config["v"]["mask"] = str(mask_path)
-
     tc_cfg = {"nbins": 4, "min_sep": 1.0, "max_sep": 60.0, "sep_units": "arcmin"}
-    seen_gal_gal = []
-    orig_build = CovTauTh.build_interpolator
+    measured = []
+    measure = CovTauTh._measure
 
-    def spy_build(self, cat_1, cat_2, type):
-        if cat_1 is self.gal and cat_2 is self.gal:
-            seen_gal_gal.append(type)
-        return orig_build(self, cat_1, cat_2, type)
+    def spy(self, *cats):
+        measured.append(any(cat is self.cats["g"] for cat in cats))
+        return measure(self, *cats)
 
-    with patch.object(CovTauTh, "build_interpolator", spy_build):
+    base = f"blind_safe_{match_rho_sky}"
+    with patch.object(CovTauTh, "_measure", spy):
         rho_tau.get_theory_cov(
-            config,
-            "v",
-            tc_cfg,
-            tmp_path,
-            "blind_safe",
-            nbin_ang=17,
-            nbin_rad=25,
+            config, "v", tc_cfg, tmp_path, base, match_rho_sky=match_rho_sky, nside=32
         )
 
-    out_path = tmp_path / "cov_tau_blind_safe_th.npy"
-    assert out_path.exists()
-    cov = np.load(out_path)
+    cov = np.load(tmp_path / f"cov_tau_{base}_th.npy")
     assert cov.shape == (12, 12)
     assert np.all(np.isfinite(cov))
-    # Under shear_psf_leakage#60 (which supports use_data_xi_pm), galaxy-galaxy
-    # TreeCorr must never run when fiducial theory xi_pm is supplied.
-    if hasattr(CovTauTh, "get_area_from_mask"):
-        assert seen_gal_gal == []
-        np.testing.assert_allclose(cov, cov.T, rtol=1e-10, atol=1e-15)
+    np.testing.assert_allclose(cov, cov.T, rtol=1e-10, atol=1e-15)
+    assert measured and not any(measured)
 
 
-def test_calculate_rho_tau_stats_forwards_per_bin_nz_and_footprint(
+def test_calculate_rho_tau_stats_forwards_per_bin_nz_and_match_rho_sky(
     tmp_path, monkeypatch
 ):
-    tomo_mask = tmp_path / "tomo_mask.fits"
-    tomo_mask.write_bytes(b"")
     theta = np.array([1.0, 2.0])
     rho = {
         "theta": theta,
@@ -236,7 +170,7 @@ def test_calculate_rho_tau_stats_forwards_per_bin_nz_and_footprint(
             "paths": {"output": str(tmp_path)},
             "v": {
                 "shear": {},
-                "cov_th": {"A": 5200.0, "tomo": {"mask": str(tomo_mask), "A": 4500.0}},
+                "psf": {"match_rho_sky": True},
             },
         }
         versions = ["v"]
@@ -283,14 +217,12 @@ def test_calculate_rho_tau_stats_forwards_per_bin_nz_and_footprint(
     CV().calculate_rho_tau_stats(tomography=True)
     assert len(received) == 2
     assert received[0]["cosmo"] is sentinel_cosmo
-    assert received[0]["footprint_mask"] == str(tomo_mask)
-    assert received[0]["area"] is None
+    assert received[0]["match_rho_sky"] is True
     np.testing.assert_array_equal(received[0]["nz"][1], [1.0, 0.0])
     np.testing.assert_array_equal(received[1]["nz"][1], [0.0, 1.0])
 
     received.clear()
     CV().calculate_rho_tau_stats(tomography=False)
     assert len(received) == 1
-    assert received[0]["footprint_mask"] is None
-    assert received[0]["area"] == 5200.0
+    assert received[0]["match_rho_sky"] is True
     np.testing.assert_array_equal(received[0]["nz"][1], [0.5, 0.5])

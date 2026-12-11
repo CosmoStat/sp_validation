@@ -42,7 +42,11 @@ outputs:
       - redshifts.bin_responses
       - catalogue.star_catalogue
       - catalogue.psf_catalogue
-    decisions: [tau_covariance, catalogue.leakage_correction]
+    decisions:
+      - star_size_residual_cut
+      - rho_sky_weighting
+      - tau_covariance
+      - catalogue.leakage_correction
     recipe:
       command: >-
         bash ../../cosmo_val.sh
@@ -50,26 +54,54 @@ outputs:
         {output}
       resources: { cpus: 48, memory: 64GB }
 
+  leakage_fit_inputs:
+    label: PSF-leakage fit inputs per sample
+    type: data
+    format: npz
+    description: >-
+      For each tomographic bin and the full sample, what the leakage fit
+      needs, in sp_validation.leakage_fit's layout: the τ data vector (ξ+ of
+      τ_0, τ_2, τ_5 against raw star fields p, δe and q; calibrated galaxies
+      centred on their weighted mean), the star-only design (α, β and η
+      templates from star-star ρ with the weighting of rho_sky_weighting, plus
+      two constant columns c1, c2 for the mean galaxy shear), the centred
+      3×3 star-star matrix M_cen for cosmic-shear ξ_sys+, and the terms V0
+      and W of the residual covariance from shear_psf_leakage's
+      CovTauTh.residual_cov_terms, using the blind-safe fiducial ξ±. Built by
+      sp_validation.leakage_fit.measure_sample_inputs.
+    inputs:
+      - catalogue.calibrated_catalogue
+      - redshifts.bin_responses
+      - catalogue.star_catalogue
+      - catalogue.psf_catalogue
+    decisions:
+      - star_size_residual_cut
+      - rho_sky_weighting
+      - tau_covariance
+      - catalogue.leakage_correction
+    recipe:
+      command: >-
+        bash ../../cosmo_val.sh 'cosmo_val/leakage_fit_inputs.npz' {output}
+      resources: { cpus: 16, memory: 64GB }
+
   leakage_fit:
     label: PSF-leakage α, β, η per bin
     type: metric
     format: json
     description: >-
-      Per tomographic bin, the fit of τ_{0,2,5} by α, β and η times the ρ
-      templates (τ_0 = αρ_0 + βρ_2 + ηρ_5, τ_2 = αρ_2 + βρ_1 + ηρ_4,
-      τ_5 = αρ_5 + βρ_4 + ηρ_3, ξ+ components): the parameters, their errors,
-      the fit's χ², degrees of freedom and PTE. v2.0.0's values were computed
-      by the run's report script (analyses/cosmo-val-v2-tomo-perbin/report/
-      figures.py, report/summary.json `leakage`) from the data vector's ρ/τ
-      block.
-    inputs: [rho_tau_part]
+      Per tomographic bin and for the full sample, the fit of τ = α ρ_p +
+      β ρ_δe + η ρ_q + c of leakage_fit_inputs (55 degrees of freedom): the
+      parameters and their errors, their covariance, the χ² at the minimum,
+      its PTE, and the propagated ξ_sys+(θ). Written by
+      python -m sp_validation.leakage_fit, which the Snakemake rule
+      leakage_fit also runs.
+    inputs: [leakage_fit_inputs]
     decisions: [leakage_fit_method]
     recipe:
       command: >-
-        python ../../../../../workflow/scripts/cv_rho_tau_fits.py
-        --rho-tau {inputs.rho_tau_part} --method {decisions.leakage_fit_method}
-        --out {output}
-      resources: { cpus: 1, memory: 16GB }
+        python -m sp_validation.leakage_fit {inputs.leakage_fit_inputs}
+        --method {decisions.leakage_fit_method} --out {output}
+      resources: { cpus: 1, memory: 4GB }
 
   objectwise_leakage:
     label: Object-wise leakage regression
@@ -161,6 +193,47 @@ outputs:
         --out {output}
 
 decisions:
+  star_size_residual_cut:
+    label: Star size-residual cut
+    rationale: >-
+      A small fraction of objects in the reserve-star catalogue pass HSM's
+      quality flags with sizes far from the PSF model (cosmic rays and
+      galaxies), driving most of the variance of the size-error field q and
+      distorting ρ_3, ρ_4, ρ_5 and τ_5. Cutting on |1 − T_PSF / T_star|
+      (psf.max_size_residual in cosmo_val/cat_config.yaml) removes them.
+    options:
+      none:
+        label: No size-residual cut
+        description: The v2.0.0 selection (HSM quality flags only).
+      abs_lt_0p3:
+        label: "|1 − T_PSF / T_star| < 0.3"
+        description: >-
+          Set on SP_v2.0.1 (max_size_residual: 0.3 in cat_config.yaml).
+
+  rho_sky_weighting:
+    label: Sky-density weighting of the ρ templates
+    rationale: >-
+      Reserve stars follow Galactic latitude while galaxies are uniform across
+      the footprint, and PSF ellipticity residuals are larger in the sparse,
+      high-latitude sky where PSFEx has fewer training stars per CCD. Plain
+      unweighted star-star ρ weights the dense low-latitude sky by n_star²
+      while τ weights by n_gal n_star, underestimating ρ_1 relative to τ_2 and
+      biasing β high. Weighting one star of each ρ pair by n_gal / n_star
+      (HEALPix nside = 128) matches ρ's sky pair density to τ's for all three
+      star-only templates (α, β, η), cancels PSF cosmic variance from the
+      residual covariance, and uses a single HSM PSF measurement; weighting
+      both legs aligns centred M_cen with cosmic shear's n_gal² pair density.
+    options:
+      unweighted:
+        label: Unweighted stars (n_star² pair density)
+        description: The v2.0.0 measurement.
+      galaxy_matched:
+        label: Galaxy-matched stars (n_gal / n_star at nside = 128)
+        description: >-
+          Set on SP_v2.0.1 (match_rho_sky: true in cat_config.yaml) and
+          implemented by shear_psf_leakage's star_sky_weights and
+          CovTauTh(match_rho_sky=True).
+
   tau_covariance:
     label: Covariance of the τ statistics
     rationale: >-
@@ -180,23 +253,30 @@ decisions:
   leakage_fit_method:
     label: Fit of the leakage parameters
     rationale: >-
-      τ = (α, β, η) · ρ is linear in the parameters, so a least-squares fit
-      with ρ held fixed and the τ covariance as weight gives them and their
-      errors directly. The errors-in-variables fit (PR #454) fits ρ and τ
-      jointly on their jackknife, which accounts for the noise of the ρ
-      templates; MCMC samples the same likelihood as the least-squares fit.
+      τ = X θ is linear in the parameters, but the ρ templates in X are
+      measured from the stars and carry noise of their own. Least squares
+      with the residual covariance V(θ) = V0 + θᵀWθ weights that noise like
+      the noise of τ; for Gaussian fields the PSF's cosmic variance cancels
+      out of V(θ), which makes it the errors-in-variables fit with an
+      analytic covariance. Holding the templates fixed (gls) leaves their
+      noise out of the weights and of the errors.
     options:
       lsq:
-        label: Least squares in τ, ρ fixed
-        insights: [tau_leakage]
-      eiv:
-        label: Joint errors-in-variables fit of ρ and τ
+        label: Least squares with the residual covariance V0 + θᵀWθ
         description: >-
-          PR #454 (open, origin/edge). The v2.0.0 run configured
-          rho_tau_method eiv, but its DAG made no fit product; the per-bin
-          values of v2.0.0 are the least-squares fit.
+          sp_validation.leakage_fit's lsq, on shear_psf_leakage's fit_leakage.
+        insights: [tau_leakage]
+      gls:
+        label: Least squares with the templates held fixed
+        description: >-
+          sp_validation.leakage_fit's gls.
+      eiv:
+        label: Joint errors-in-variables fit of ρ and τ, jackknife
+        description: >-
+          Profile fit on the jackknife covariance of design and τ (not in
+          sp_validation).
       emcee:
-        label: MCMC (emcee) on the least-squares likelihood
+        label: MCMC (emcee) on the fixed-template likelihood
 
 prior_insights:
   tau_leakage:
