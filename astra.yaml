@@ -153,6 +153,8 @@ universes:
       catalog.redshifts.gold_selection: floor_0_4_nmad_5
       catalog.redshifts.grid_step: step_0_05
       catalog.redshifts.ensemble_terms: statistical_and_systematic
+      catalog.redshifts.specz_selection: half_alternative_difference
+      catalog.redshifts.nonnegative_draws: clip_and_normalise
       catalog.redshifts.sample_calibration: per_sample_at_measurement
       catalog.footprint.footprint_definition: occupied_nside_4096
       catalog.footprint.tomographic_footprint: binned_tiles
