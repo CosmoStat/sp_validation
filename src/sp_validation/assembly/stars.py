@@ -12,6 +12,10 @@ writes:
 - ``<output>/catalogs/psf/``: the unique matched DR6 objects passing the PSF
   star quality and mask cuts (``RA``, ``Dec``, ``e1``, ``e2``, ``OBJECT_ID``).
 
+Given a CCD list (:mod:`sp_validation.ccds`), both leave out what lies on a
+listed CCD: a star row on one, and a PSF-catalogue object with a used epoch on
+one.
+
 Both catalogues are written through :func:`sp_validation.hats.write_hats` and
 carry the snapshot record and ``code_commit`` in ``hats.properties``.
 """
@@ -26,7 +30,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from sp_validation import io
+from sp_validation import ccds, io
 from sp_validation.assembly.object_id import OBJECT_ID
 from sp_validation.hats import code_commit, dask_client, write_hats
 from sp_validation.sample import snapshot as snapshot_mod
@@ -80,9 +84,11 @@ def _open_stars(path, order):
     )
 
 
-def _select_star_columns(frame, keep_columns):
+def _select_star_columns(frame, keep_columns, keys=None):
     out = frame[keep_columns].copy()
     out[OBJECT_ID] = out[OBJECT_ID].astype(pd.ArrowDtype(pa.int64()))
+    if keys is not None:
+        out = out[~ccds.on_list(out, keys)]
     return out
 
 
@@ -99,7 +105,7 @@ def _empty_psf_frame(index_name="_healpix_29"):
     return df
 
 
-def _extract_psf_partition(frame, matched_ids):
+def _extract_psf_partition(frame, matched_ids, keys=None):
     if not len(frame) or not len(matched_ids):
         return _empty_psf_frame(frame.index.name)
     ids = frame[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
@@ -116,6 +122,8 @@ def _extract_psf_partition(frame, matched_ids):
     )
     for col in PSF_MASK_COLUMNS:
         keep &= ~frame[col].to_numpy(dtype=bool, na_value=False)
+    if keys is not None:
+        keep &= ~ccds.on_list(frame, keys)
     if not np.any(keep):
         return _empty_psf_frame(frame.index.name)
     sub = frame.iloc[np.flatnonzero(keep)]
@@ -152,6 +160,7 @@ def build(
     snapshot=None,
     radius_arcsec=MATCH_RADIUS_ARCSEC,
     order=DEFAULT_ORDER,
+    ccd_list=None,
     workers=1,
     overwrite=False,
 ):
@@ -171,6 +180,9 @@ def build(
         Nearest-neighbour cross-match radius in arcsec (default 0.5).
     order : int, optional
         HEALPix order when importing a non-HATS star catalogue (default 5).
+    ccd_list : path-like, optional
+        CCD list (:mod:`sp_validation.ccds`) whose stars and PSF objects are
+        left out.
     workers : int, optional
         Number of Dask workers (default 1).
     overwrite : bool, optional
@@ -187,6 +199,7 @@ def build(
     stars_target = output / "catalogs" / "stars"
     psf_target = output / "catalogs" / "psf"
     provenance = _provenance_properties(snapshot)
+    keys = None if ccd_list is None else ccds.read(ccd_list)
 
     source_shapes = io.hats_catalogue_dir(shapes)
     if source_shapes is None:
@@ -218,7 +231,7 @@ def build(
             )
             star_meta = _select_star_columns(matched.meta, keep_cols)
             stars_with_id = matched.map_partitions(
-                _select_star_columns, keep_columns=keep_cols, meta=star_meta
+                _select_star_columns, keep_columns=keep_cols, keys=keys, meta=star_meta
             )
             write_hats(
                 stars_with_id,
@@ -237,8 +250,9 @@ def build(
             n_matched = int(valid.sum())
             matched_ids = np.unique(written_ids[valid].astype(np.int64))
 
+            epochs = ccds.EPOCH_COLUMNS if keys is not None else ()
             shape_psf = lsdb.open_catalog(
-                source_shapes, columns=list(PSF_SOURCE_COLUMNS)
+                source_shapes, columns=[*PSF_SOURCE_COLUMNS, *epochs]
             )
             ids_ref = (
                 client.scatter(matched_ids, broadcast=True)
@@ -248,6 +262,7 @@ def build(
             psf_cat = shape_psf.map_partitions(
                 _extract_psf_partition,
                 matched_ids=ids_ref,
+                keys=keys,
                 meta=_empty_psf_frame(shape_psf.meta.index.name),
             )
             write_hats(
@@ -289,6 +304,10 @@ def main(argv=None):
     )
     parser.add_argument("--radius-arcsec", type=float, default=MATCH_RADIUS_ARCSEC)
     parser.add_argument("--order", type=int, default=DEFAULT_ORDER)
+    parser.add_argument(
+        "--ccd-list",
+        help="CCD list whose stars are left out (config/calibration/psf_ccds_run1.csv)",
+    )
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
@@ -299,6 +318,7 @@ def main(argv=None):
         snapshot=args.snapshot,
         radius_arcsec=args.radius_arcsec,
         order=args.order,
+        ccd_list=args.ccd_list,
         workers=args.workers,
         overwrite=args.overwrite,
     )

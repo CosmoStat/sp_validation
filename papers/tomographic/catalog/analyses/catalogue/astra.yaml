@@ -111,7 +111,7 @@ outputs:
       and the collection are the inputs.
     inputs: [paper.shapepipe_run1, collection]
     decisions:
-      [snapshot_record, overlap_cut, selection_cuts,
+      [snapshot_record, overlap_cut, selection_cuts, psf_ccd_cut,
        catalogue_match_tile_selection, sample_wide_calibration,
        galaxy_weights, weight_table, response_estimator, additive_bias,
        calibration_uncertainties, leakage_correction, orchestrator]
@@ -284,6 +284,55 @@ decisions:
         description: >-
           Removes about 13% of the area; Paper III found the halo masking
           added B-modes in v1.
+
+  psf_ccd_cut:
+    label: Galaxies on CCDs whose PSF model is not used
+    rationale: >-
+      In 606 exposure CCDs of run 1 the PSF model was trained on the wrong
+      objects or cannot be checked: in sharp seeing the delivered cosmic-ray
+      flag masks faint star cores, the CCD runs short of stars and the star
+      box lands on compact galaxies; elsewhere compact galaxies crowd the
+      star preselection, too few stars remain, the reserve-star residual is
+      large with too few objects to locate the box, the field is M33's disc,
+      or a telescope jump doubled every source. config/calibration/psf_ccds_run1.csv
+      lists them (one whole exposure as ccd -1) with each one's reason. ngmix
+      fits a galaxy's used epochs jointly, so its shape carries the PSF of
+      each; the cut drops a galaxy with any epoch it used (HSM_FLAG_PSF_k = 0)
+      on a listed CCD, and the star and PSF catalogues drop their rows on
+      them. On v2.0.0 (191,016,178 calibrated galaxies, 5,223.4 deg²), the
+      606-row list removes 503,672 galaxies (0.264% of count, 0.266% of
+      weight; 13.9 deg² emptied and 17.0 deg² touched at nside 4096),
+      10,497 of 11,194,784 stars (0.094%) and 12,645 of 5,565,959 PSF stars
+      (0.227%). Inside the four tomographic bins (84,805,719 galaxies) it
+      removes 164,545 galaxies (0.194% of count, 0.198% of weight; 0.18–0.22%
+      per bin); 67.3% of cut galaxies, including all 54,925 on the two
+      telescope-jump exposures, sit outside the tomographic bins, and the
+      11 M33 CCDs remove 0 calibrated galaxies because M33 is already masked.
+      Dropping only listed epochs and refitting would still lose 2,481
+      galaxies with no clean used epoch left (401 in the tomographic bins)
+      and 101,131 with only one clean epoch left (29,757 in the tomographic
+      bins, below N_EPOCH ≥ 2), leaving 400,060 (134,387 tomographic)
+      recoverable at the cost of rerunning ngmix.
+      Values: mask_v2.0.yaml#ccds.MASK_PSF_CCD = "config/calibration/psf_ccds_run1.csv".
+    options:
+      none:
+        label: No cut
+        description: The v2.0.0 sample, built before the list existed.
+      any_used_epoch:
+        label: Drop a galaxy with any used epoch on a listed CCD
+        description: >-
+          The v2.0.1 sample. Leaves holes of about one CCD in the footprint
+          where every galaxy used the bad epoch, and thins the sky around them.
+      drop_epochs_and_refit:
+        label: Drop the listed epochs and refit
+        description: >-
+          Keeps a galaxy with other epochs left, at the cost of a new ngmix run
+          on every affected tile.
+      reprocess:
+        label: Reprocess the CCDs
+        description: >-
+          Run 2 fits these CCDs' PSF with the cosmic-ray flag and star
+          selection fixed (CosmoStat/shapepipe#1026, #1031).
 
   catalogue_match_tile_selection:
     label: Tiles kept whatever their external paired fraction

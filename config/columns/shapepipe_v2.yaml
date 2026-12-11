@@ -32,6 +32,42 @@ galaxy:
     FLAGS: SExtractor extraction flags.
     MAG_AUTO: SExtractor magnitude.
     N_EPOCH: Number of exposures covering the object.
+    EXP_ID_1: Exposure ID of epoch 1 (-1 when absent).
+    EXP_ID_2: Exposure ID of epoch 2 (-1 when absent).
+    EXP_ID_3: Exposure ID of epoch 3 (-1 when absent).
+    EXP_ID_4: Exposure ID of epoch 4 (-1 when absent).
+    EXP_ID_5: Exposure ID of epoch 5 (-1 when absent).
+    EXP_ID_6: Exposure ID of epoch 6 (-1 when absent).
+    EXP_ID_7: Exposure ID of epoch 7 (-1 when absent).
+    EXP_ID_8: Exposure ID of epoch 8 (-1 when absent).
+    EXP_ID_9: Exposure ID of epoch 9 (-1 when absent).
+    EXP_ID_10: Exposure ID of epoch 10 (-1 when absent).
+    EXP_ID_11: Exposure ID of epoch 11 (-1 when absent).
+    EXP_ID_12: Exposure ID of epoch 12 (-1 when absent).
+    CCD_1: MegaCam CCD number of epoch 1 (-1 when absent).
+    CCD_2: MegaCam CCD number of epoch 2 (-1 when absent).
+    CCD_3: MegaCam CCD number of epoch 3 (-1 when absent).
+    CCD_4: MegaCam CCD number of epoch 4 (-1 when absent).
+    CCD_5: MegaCam CCD number of epoch 5 (-1 when absent).
+    CCD_6: MegaCam CCD number of epoch 6 (-1 when absent).
+    CCD_7: MegaCam CCD number of epoch 7 (-1 when absent).
+    CCD_8: MegaCam CCD number of epoch 8 (-1 when absent).
+    CCD_9: MegaCam CCD number of epoch 9 (-1 when absent).
+    CCD_10: MegaCam CCD number of epoch 10 (-1 when absent).
+    CCD_11: MegaCam CCD number of epoch 11 (-1 when absent).
+    CCD_12: MegaCam CCD number of epoch 12 (-1 when absent).
+    HSM_FLAG_PSF_1: HSM PSF flag of epoch 1 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_2: HSM PSF flag of epoch 2 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_3: HSM PSF flag of epoch 3 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_4: HSM PSF flag of epoch 4 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_5: HSM PSF flag of epoch 5 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_6: HSM PSF flag of epoch 6 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_7: HSM PSF flag of epoch 7 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_8: HSM PSF flag of epoch 8 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_9: HSM PSF flag of epoch 9 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_10: HSM PSF flag of epoch 10 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_11: HSM PSF flag of epoch 11 (0 when the epoch's PSF was used).
+    HSM_FLAG_PSF_12: HSM PSF flag of epoch 12 (0 when the epoch's PSF was used).
     MASK_1_Faint_star_halos: Mask bit 1 (faint-star halo); True = masked.
     MASK_2_Bright_star_halos: Mask bit 2 (bright-star halo); True = masked.
     MASK_4_Stars: Mask bit 4 (star body); True = masked.
@@ -127,6 +163,8 @@ star:
     HSM_M4_1_STAR: Stellar fourth-moment component 1.
     HSM_M4_2_STAR: Stellar fourth-moment component 2.
     MAG: Star magnitude.
+    EXPOSURE: Exposure ID of the single-exposure star detection.
+    CCD_NB: MegaCam CCD number of the single-exposure star detection.
 
 shear:
   about: >-

@@ -29,7 +29,7 @@ import yaml
 from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
-from .. import bundle, fetch, io, masks, response
+from .. import bundle, ccds, fetch, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
@@ -86,10 +86,18 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     """Return the catalogue columns the build of ``selection`` reads.
 
     ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
-    among them.
+    among them. A cut on a CCD list (``selection["ccds"]``) reads each object's
+    epochs.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
-    names = [name for name in cuts if name != "overlap" and name not in _SOURCE]
+    lists = selection.get("ccds") or {}
+    names = [
+        name
+        for name in cuts
+        if name != "overlap" and name not in _SOURCE and name not in lists
+    ]
+    if any(name in lists for name in cuts):
+        names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
     metacal = (
