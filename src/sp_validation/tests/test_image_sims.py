@@ -333,13 +333,20 @@ def test_accumulate_simulation_handles_empty_bin_chunk(tmp_path):
 
 
 def test_mask_v2_im_sim_matches_data_cuts():
-    """mask_v2.0_im_sim.yaml matches mask_v2.0.yaml on all non-sky-mask cuts."""
+    """mask_v2.0_im_sim.yaml matches mask_v2.0.yaml on all cuts but the sky
+    masks and the list of real exposure CCDs."""
     with open(REPO / "config" / "calibration" / "mask_v2.0.yaml") as fh:
         data_cfg = yaml.safe_load(fh)
     sim_cfg = _selection()
 
-    sky_mask_cols = {"MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"}
-    expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in sky_mask_cols]
+    data_only_cols = {
+        "MASK_4_Stars",
+        "MASK_8_Manual",
+        "MASK_1024_Maximask",
+        "MASK_64_r",
+        "MASK_PSF_CCD",
+    }
+    expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in data_only_cols]
     assert sim_cfg["dat"] == expected_dat
 
     for key in (
