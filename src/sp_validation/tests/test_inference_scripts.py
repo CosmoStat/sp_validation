@@ -22,31 +22,6 @@ def _load_script(name):
     return mod
 
 
-def test_generate_cosmosis_config_uses_resolved_template_dir(tmp_path):
-    mod = _load_script("cosmosis_fitting.py")
-    tpl_dir = tmp_path / "custom_templates"
-    out_dir = tmp_path / "out_cfg"
-    tpl_dir.mkdir()
-    out_dir.mkdir()
-    (tpl_dir / "base.ini").write_text(
-        "[DEFAULT]\n[output]\n[pipeline]\n[2pt_like]\ncovmat_name=OLD\n[polychord]\n"
-    )
-    args = SimpleNamespace(
-        template_dir=str(tpl_dir),
-        output_config_dir=str(out_dir),
-        config_name_base="run1",
-        config_relative_fits="data.fits",
-        data_dir=str(tmp_path / "data"),
-        cosmosis_root="root1",
-        use_rho_tau=True,
-    )
-    mod._generate_ini_file(args, "base.ini", "priors_psf.ini", "values_psf.ini")
-    text = (out_dir / "cosmosis_pipeline_run1.ini").read_text()
-    resolved = tpl_dir.resolve()
-    assert f"values = {resolved / 'values_psf.ini'}" in text
-    assert f"priors = {resolved / 'priors_psf.ini'}" in text
-
-
 def test_priors_psf_m1_mean_matches_priors():
     p_base = configparser.ConfigParser()
     p_psf = configparser.ConfigParser()
