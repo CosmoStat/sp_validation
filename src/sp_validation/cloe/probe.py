@@ -1,0 +1,214 @@
+"""Sampler interface: the CLOE JAX likelihood as a ``cloerun`` external probe.
+
+``cloerun`` owns the priors, the nested sampler (nautilus), and the chain files;
+this module implements its external-probe contract (``cloerun._core.probes``)
+over :class:`~.likelihood.Likelihood`::
+
+    probe:
+      kind: sp_validation.cloe.probe
+      engine: cosmopower_mead2020_feedback
+      statistic: xi             # cl | xi | cosebis
+      psf: true                 # enable PsfLeakage on xi_pm
+      psf_use_eta: true         # 3-param (alpha, beta, eta); false for 2-param (alpha, beta)
+      psf_include_tau: false    # defaults to false if correlated_priors targets psf_*, else true
+      correlated_priors:        # each latent (*_u) must have a unit-Gaussian prior N(0, 1)
+        - parameters: [psf_alpha_0, psf_beta_0, psf_eta_0]
+          mean: [...]
+          cov: [[...], [...], [...]]
+      ia_z_pivot: 0.62
+      magnification: true
+      reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
+      threads: 1
+      chunk: 1
+    data:
+      sacc: data.sacc
+      expect_blind: none
+    scale_cuts: {families: [GG, GL, LL], shear: [300, 1600], ...}
+    prune_parameters: true
+
+Importing this module sets ``multiprocessing``'s start method to ``spawn`` so
+nautilus worker pools never fork after JAX starts its thread pool.
+"""
+
+from __future__ import annotations
+
+import multiprocessing
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+
+from .. import sacc_io
+from .data import DataVector, cut
+from .likelihood import Likelihood, reads
+from .priors import GaussianTransform
+
+multiprocessing.set_start_method("spawn", force=True)
+
+
+def parse_data(data, config_dir):
+    """Resolve the SACC path against ``config_dir`` and carry its expected blind stamp."""
+    return SimpleNamespace(
+        sacc=str(Path(config_dir, data["sacc"])),
+        expect_blind=data["expect_blind"],
+    )
+
+
+def _load_raw_transforms(probe) -> tuple[GaussianTransform, ...]:
+    return tuple(
+        item
+        if isinstance(item, GaussianTransform)
+        else GaussianTransform.from_dict(item)
+        for item in probe.get("correlated_priors", ())
+    )
+
+
+def _has_psf_prior(raw_transforms: tuple[GaussianTransform, ...]) -> bool:
+    return any(p.startswith("psf_") for t in raw_transforms for p in t.parameters)
+
+
+def _select_transforms(
+    raw_transforms: tuple[GaussianTransform, ...], vector: DataVector
+) -> tuple[tuple[GaussianTransform, ...], set[str]]:
+    kept, dropped_latents = [], set()
+    for t in raw_transforms:
+        keep_idx = [i for i, p in enumerate(t.parameters) if reads(vector, p)]
+        drop_idx = [i for i in range(len(t.parameters)) if i not in keep_idx]
+        dropped_latents.update(t.latent[i] for i in drop_idx)
+        if not keep_idx:
+            continue
+        kept.append(
+            t if len(keep_idx) == len(t.parameters) else t.marginalize(keep_idx)
+        )
+    return tuple(kept), dropped_latents
+
+
+def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
+    """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
+    reference = probe.get("reference")
+    raw_transforms = _load_raw_transforms(probe)
+    sc = dict(scale_cuts)
+    if "statistic" in probe and "statistic" not in sc:
+        sc["statistic"] = probe["statistic"]
+    psf_include_tau = probe.get(
+        "psf_include_tau",
+        sc.get("psf_include_tau", not _has_psf_prior(raw_transforms)),
+    )
+    if probe.get("psf"):
+        if "include_psf" not in sc:
+            sc["include_psf"] = True
+        if "psf_use_eta" in probe and "psf_use_eta" not in sc:
+            sc["psf_use_eta"] = probe["psf_use_eta"]
+        if "psf_include_tau" not in sc:
+            sc["psf_include_tau"] = psf_include_tau
+    if reference is not None and sc.get("statistic", "cl") == "cl":
+        sc.setdefault("reference", reference)
+    kept = cut(s, **sc)
+    vector = DataVector.from_sacc(
+        kept,
+        engine=probe["engine"],
+        ia_z_pivot=probe.get("ia_z_pivot", 0.62),
+        magnification=probe.get("magnification", False),
+        statistic=probe.get("statistic"),
+        grid=sc.get("grid", "reporting"),
+        xi_operator=probe.get("xi_operator", "hankel"),
+        xi_lmax=probe.get("xi_lmax", 25000),
+        cosebis_n_fine=probe.get("cosebis_n_fine", 1000),
+        cosebis_lmax=probe.get("cosebis_lmax", 25000),
+        psf=probe.get("psf", False),
+        psf_use_eta=probe.get("psf_use_eta", True),
+        psf_include_tau=psf_include_tau,
+    )
+    transforms, dropped_latents = _select_transforms(raw_transforms, vector)
+    kw = {}
+    if reference is not None:
+        kw["correction_reference"] = reference
+    if "enforce_box" in probe:
+        kw["enforce_box"] = probe["enforce_box"]
+    return Likelihood(
+        vector,
+        [n for n in sampled if n not in dropped_latents and reads(vector, n)],
+        fixed={
+            n: v
+            for n, v in fixed.items()
+            if n not in dropped_latents and reads(vector, n)
+        },
+        transforms=transforms,
+        **kw,
+    )
+
+
+def build_likelihood(cfg):
+    threads = cfg.probe["threads"]
+    os.environ["XLA_FLAGS"] = (
+        f"--xla_cpu_multi_thread_eigen={str(threads > 1).lower()} "
+        f"intra_op_parallelism_threads={threads}"
+    )
+    os.environ["OMP_NUM_THREADS"] = str(threads)
+    worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
+    if worker:
+        cores = sorted(os.sched_getaffinity(0))
+        first = (worker[-1] - 1) * threads % len(cores)
+        os.sched_setaffinity(0, cores[first : first + threads])
+    s = sacc_io.load(cfg.data.sacc, blind=cfg.data.expect_blind)
+    model = build_model(
+        cfg.probe,
+        cfg.scale_cuts,
+        s,
+        list(cfg.sampled_parameters),
+        cfg.fixed_parameters,
+    )
+    unread = sorted(set(cfg.sampled_parameters) - set(model.names))
+    if unread and not cfg.prune_parameters:
+        raise ValueError(
+            f"sampled parameters {unread} are not read: set prune_parameters: true"
+        )
+    model.scalar = jax.jit(model.loglike)
+    model.scalar_derived = jax.jit(model.derived)
+    model.batch = model._batched(model.loglike, cfg.probe["chunk"])
+    model.batch_derived = model._batched(model.derived, cfg.probe["chunk"])
+    return model
+
+
+def obs_labels(cfg):
+    return []
+
+
+def vector_parameter_names(likelihood):
+    return set()
+
+
+def parameter_names(likelihood):
+    """Sampled and fixed parameters read by the model."""
+    return likelihood.names + list(likelihood.fixed)
+
+
+def _theta(likelihood, parameters):
+    return jnp.stack(
+        [jnp.asarray(parameters[n], float) for n in likelihood.names], axis=-1
+    )
+
+
+def loglike(likelihood, parameters):
+    return float(likelihood.scalar(_theta(likelihood, parameters)))
+
+
+def loglike_batch(likelihood, parameters):
+    return np.asarray(likelihood.batch(_theta(likelihood, parameters)))
+
+
+def derived_outputs(likelihood, parameters, names):
+    values = np.asarray(likelihood.scalar_derived(_theta(likelihood, parameters)))
+    return [float(values[likelihood.derived_names.index(n)]) for n in names]
+
+
+def derived_outputs_batch(likelihood, parameters, names):
+    values = np.asarray(likelihood.batch_derived(_theta(likelihood, parameters)))
+    return [values[:, likelihood.derived_names.index(n)] for n in names]
+
+
+def tracked_packages(cfg):
+    return ["sp_validation", "cloelib", "jax", "jaxlib", "camb", "interpax"]
