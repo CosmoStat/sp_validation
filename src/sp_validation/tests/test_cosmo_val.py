@@ -918,7 +918,7 @@ class TestCosmologyValidation:
         )
         self._use_tomographic_nz(params, version, tmp_path)
 
-        def theory(p, s):
+        def theory(p, s, **_kwargs):
             values = []
             for dp in s.data:
                 a, b = (s.tracers[name] for name in dp.tracers)
@@ -929,7 +929,7 @@ class TestCosmologyValidation:
                 )
             return np.array(values)
 
-        monkeypatch.setattr(blinding, "shear", theory)
+        monkeypatch.setattr(blinding, "cloe", theory)
 
         window = (np.arange(8.0), np.ones((8, 2)))
         calls = []

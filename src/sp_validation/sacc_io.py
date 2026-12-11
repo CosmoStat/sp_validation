@@ -1094,9 +1094,9 @@ def save(s, path, *, blind=None, theory=None, derived_from=None):
 
     - ``save(s, path, blind=b)``: a birth. ``b`` is a
       :class:`sp_validation.blinding.Blind`; unless it is ``none``, every row
-      of ``s`` is shifted by t(hidden) − t(fiducial), t being ``theory``
-      (:mod:`sp_validation.blinding` describes a theory; the default is
-      :func:`sp_validation.blinding.shear`). The output is stamped with
+      of ``s`` is shifted by t(hidden) − t(reference), t being ``theory``
+      (:mod:`sp_validation.blinding` describes a theory; the default is the
+      record's, see :func:`sp_validation.blinding.conceal`). The output is stamped with
       ``b``'s name.
     - ``save(s, path, derived_from=parts)``: a derivation (COSEBIs, pure-E/B,
       an assembly); the parts must share one :func:`stamp`, which ``s`` takes,

@@ -31,17 +31,21 @@ Every entry of `cosmo_val/cat_config.yaml` declares `blind: none` or
 `blind: <name>`; an entry without one stops the launch. `_leak_corr` versions
 take their entry's blind, and entries reading one shear file declare one blind.
 
-A blind is a secret record, `<paths.blinds>/<name>.blind.json` (seed, envelope,
-fiducial), drawn once with
+A blind is a secret record, `<paths.blinds>/<name>.blind.json`, drawn once with
 `spv-container exec python -m sp_validation.blinding init <name>` and never
 committed to this repository. UNIONS keeps its one blind, `unions`, in the
 private `git@github.com:UNIONS-WL/blinds.git`; each machine clones it to
 `~/.sp_validation/blinds` (mode 0700), the default `paths.blinds`, and pulls
-before a blinded run. On a blinded catalogue, ξ± and Cℓ_EE are shifted by
-t(hidden) − t(fiducial) before they are first written: Smokescreen draws the
-hidden point (S8 and Ωm) from the seed, and the theory `t` is
-`sp_validation.blinding.shear`. Cℓ_BB and Cℓ_EB get zero shift; ρ/τ are saved
-with `blinding.no_signal`. Another statistic passes its own theory,
+before a blinded run. On a blinded catalogue, ξ±, COSEBIs and Cℓ_EE are shifted
+by t(hidden) − t(reference) before they are first written. A new record holds
+a seed, the reference point and the draw of `config/blinding/draw.json`: the
+hidden point is the reference with S8 moved uniformly within ±3σ of its mock
+posterior conditional on the rest of the cosmology (a record can draw several
+parameters, uniformly inside their 3σ ellipsoid), and `t` is CLOE JAX
+(`sp_validation.blinding.cloe`). The v2.0.0 `unions` record (seed, envelope,
+fiducial) keeps its Smokescreen envelope draw and pyccl theory
+(`sp_validation.blinding.shear`). B modes get zero shift; ρ/τ are saved with
+`blinding.no_signal`. Another statistic passes its own theory,
 `theory(params, s) -> array the length of s.mean` (see
 `src/sp_validation/blinding.py`).
 

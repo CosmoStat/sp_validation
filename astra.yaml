@@ -86,7 +86,7 @@ decisions:
     label: Blinding
     rationale: >-
       v2 cosmic shear is blind. Every cosmological statistic is shifted by
-      t(hidden) − t(fiducial) before it is written, so no unblinded E-mode
+      t(hidden) − t(reference) before it is written, so no unblinded E-mode
       statistic exists on disk; B-modes, covariances, ρ/τ and n(z) are not
       shifted. Unblinding is a collaboration decision, not an analysis
       choice, so it is not an option here.
@@ -94,11 +94,52 @@ decisions:
       theory_shift:
         label: Shift by a hidden cosmology at measurement
         description: >-
-          sp_validation.blinding.conceal adds t(hidden) − t(fiducial) to
-          every ξ±, Cℓ_EE and statistic derived from them as it is saved.
+          sp_validation.blinding.conceal adds t(hidden) − t(reference) to
+          every ξ±, COSEBIs E_n, pseudo-Cℓ E-mode and galaxy spectrum, and to
+          every statistic derived from them, as it is saved.
       unblinded:
         label: Unblinded
         excluded: The analysis is blind until the collaboration unblinds it.
+
+  blind_draw:
+    label: Blind draw
+    rationale: >-
+      How a blind's hidden cosmology is drawn and which theory evaluates its
+      shift. The draw is copied into each blind record when it is made, so a
+      release keeps the blind it was concealed with.
+    options:
+      envelope:
+        label: Flat (S8, Ωm) envelope, pyccl shift
+        description: >-
+          Smokescreen draws S8 ± 0.075 and Ωm ± 0.1 uniformly around the
+          record's fiducial, Ωb and h fixed; the shift is pyccl ξ± and Cℓ_EE.
+          The v2.0.0 `unions` blind.
+      conditional_s8:
+        label: S8 from its conditional posterior, CLOE JAX shift
+        description: >-
+          S8 drawn uniformly within ±3σ of its posterior conditional on
+          (ω_c, h, n_s, ω_b), from the CLOE JAX posterior of the noiseless
+          tomographic ξ± mock (config/blinding/draw.json), the rest of the
+          cosmology at the reference; the shift is sp_validation.cloe.predict
+          on every row (ξ±, COSEBIs, Cℓ of shear, galaxy–shear and galaxy
+          density). What blinding.init draws.
+      conditional_s8_omega_c_3x2pt:
+        label: (S8, ω_c) from the 3×2pt conditional posterior
+        description: >-
+          (S8, ω_c) drawn uniformly inside the 3σ ellipsoid of the UNIONS × LSx
+          3×2pt posterior conditional on (h, n_s, ω_b), so Ωm is blinded at the
+          3×2pt's precision. Off the reference it recovers cosmic-shear S8 to
+          0.3σ in most draws, with a 0.6σ tail when the truth sits at low Ωm.
+      conditional_ellipsoid:
+        label: (S8, ω_c, h) from the shear conditional posterior
+        description: >-
+          The Euclid × SPT recipe in the S8 basis: uniform inside the 3σ
+          ellipsoid of (S8, ω_c, h) conditional on (n_s, ω_b).
+        excluded: >-
+          The Ωm and h it moves are barely constrained by cosmic shear, and off
+          the reference the blinded posterior no longer follows the shift: ξ±
+          chains at truths 2σ from the reference miss S8 by up to 1.8σ and Ωm
+          by up to 2.8σ, against 0.25σ for S8 alone.
 
 prior_insights:
   planck18_cosmology:
@@ -122,6 +163,7 @@ universes:
     decisions:
       fiducial_cosmology: planck18_mixed_feedback
       blinding: theory_shift
+      blind_draw: envelope
       catalog.reporting_grid: log_20_bins_1_250
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
