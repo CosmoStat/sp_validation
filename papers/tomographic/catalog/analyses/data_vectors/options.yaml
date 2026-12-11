@@ -5,6 +5,12 @@
 # them from here, and a Lightcone recipe passes its decisions to the same
 # merge. An option astra.yaml lists and this file does not is not implemented.
 
+full_sample:
+  every_calibrated_galaxy:
+    cosmo_val: {full_sample: every_calibrated_galaxy}
+  union_of_bins:
+    cosmo_val: {full_sample: union_of_bins}
+
 integration_grid:
   log_1000_bins_0p08_300:
     cosmo_val:

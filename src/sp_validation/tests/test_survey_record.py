@@ -3,10 +3,12 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
 from sp_validation import survey_record
+from sp_validation.survey import effective_survey_stats
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -95,6 +97,55 @@ def test_reads_survey_from_hats_calibration_header(tmp_path):
     assert tomo["n_e"] == [1.0, 1.2]
     assert tomo["sigma_e"] == [0.26, 0.27]
     assert tomo["source"] == str(props)
+
+
+@pytest.mark.parametrize("in_header", [True, False])
+def test_union_of_bins_survey_is_that_of_its_rows(tmp_path, in_header):
+    """The union's numbers, from the tomographic record, are those measured on
+    the bins' rows."""
+    rng = np.random.default_rng(3)
+    area = 4500.0
+    rows = [
+        (*rng.normal(0, 0.1 + 0.1 * k, (2, 500)), rng.uniform(1, 5, 500))
+        for k in (1, 2)
+    ]
+    survey_tomo = {
+        "area_deg2": area,
+        "full_area_deg2": 5000.0,
+        "samples": {
+            f"bin{k}": effective_survey_stats(*row, area)
+            for k, row in enumerate(rows, start=1)
+        },
+    }
+    catalogs = tmp_path / "catalogs"
+    (catalogs / "calibrated").mkdir(parents=True)
+    header = json.dumps({"survey_tomo": survey_tomo})
+    (catalogs / "calibrated" / "hats.properties").write_text(
+        "obs_collection=calibrated\n" + (f"calibration={header}\n" if in_header else "")
+    )
+    if not in_header:
+        _write_json(catalogs / "survey_tomo.json", survey_tomo)
+    entry = survey_record.select_full_sample(
+        {
+            "subdir": str(catalogs),
+            "shear": {"path": "calibrated", "tomo_bin_col": "TOM_BIN_ID"},
+            "mask": "full.fits",
+            "cov_th": {"tomo": {"mask": "tomo.fits"}},
+        },
+        "union_of_bins",
+    )
+
+    union = survey_record.read_survey(entry)
+    expected = effective_survey_stats(*np.concatenate(rows, axis=1), area)
+    assert union["A"] == area
+    assert union["n_e"] == pytest.approx(expected["n_eff"])
+    assert union["sigma_e"] == pytest.approx(expected["sigma_e"])
+    assert union["source"] == survey_record.survey_source(entry)
+
+
+def test_full_sample_of_an_entry_without_bins_is_the_entry():
+    entry = {"shear": {"path": "calibrated"}, "mask": "full.fits"}
+    assert survey_record.select_full_sample(entry, "union_of_bins") == entry
 
 
 def test_explicit_survey_path_in_cov_th(tmp_path):
