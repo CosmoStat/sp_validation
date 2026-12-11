@@ -177,16 +177,27 @@ def select(data, selection, tiles):
     return dict(flow=np.array(flow), sums=sums, rows=_selected_rows(columns, ns, keep))
 
 
-def accumulate_catalogue(path, selection):
+def accumulate_catalogue(path, selection, *, subsamples=None, extra_keep=None):
     """Accumulate per-tile :class:`~sp_validation.response.Sums` directly from
     a raw ShapePipe catalogue (such as an image-simulation ``final_cat_*.hdf5``
     or a HATS collection) under ``selection``.
+
+    When ``extra_keep`` is provided, it is called on each chunk as
+    ``extra_keep(derived, keep)`` and must return a boolean mask intersected
+    with ``keep`` before accumulating both global and subsample sums.
+
+    When ``subsamples`` is provided, it is called on each chunk as
+    ``subsamples(derived, keep)`` and must return a mapping ``{key: mask}`` of
+    boolean row masks over the chunk (all keys fixed across chunks); this
+    function then returns ``(global_sums, {key: sums})`` sharing the same tile
+    labels in a single pass.
     """
     metacal = selection["metacal"]
     scheme = metacal.get("weight_scheme", "des")
     cuts = response.Cuts.from_config(metacal)
     edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
     sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
+    step = metacal.get("step", 0.01)
     with io.Catalogue(path) as catalogue:
         columns = source_columns(selection, catalogue.whole.dtype.names)
         if sigma_e is not None:
@@ -208,21 +219,49 @@ def accumulate_catalogue(path, selection):
                 {f"{float(t):07.3f}" for t in np.unique(catalogue.whole["TILE_ID"])}
             )
         parts = []
+        sub_parts = None
         for chunk in catalogue.chunks.values():
             data = chunk.to_structured(columns)
-            keep = preselect(data, selection, tiles)[1][-1]
+            derived, kept = preselect(data, selection, tiles)
+            keep = kept[-1]
+            if extra_keep is not None:
+                keep = keep & np.asarray(extra_keep(derived, keep), dtype=bool)
+            groups = tile_key(data["TILE_ID"])
             parts.append(
                 response.accumulate(
                     data,
                     cuts,
                     edges,
                     preselection=keep,
-                    groups=tile_key(data["TILE_ID"]),
+                    groups=groups,
                     sigma_e=sigma_e,
-                    step=metacal.get("step", 0.01),
+                    step=step,
                 )
             )
-    return response.Sums.gather(parts, tile_key(tiles))
+            if subsamples is not None:
+                masks_chunk = subsamples(derived, keep)
+                if sub_parts is None:
+                    sub_parts = {key: [] for key in masks_chunk}
+                for key, sub_mask in masks_chunk.items():
+                    sub_parts[key].append(
+                        response.accumulate(
+                            data,
+                            cuts,
+                            edges,
+                            preselection=sub_mask,
+                            groups=groups,
+                            sigma_e=sigma_e,
+                            step=step,
+                        )
+                    )
+    tile_keys = tile_key(tiles)
+    global_sums = response.Sums.gather(parts, tile_keys)
+    if subsamples is None:
+        return global_sums
+    return global_sums, {
+        key: response.Sums.gather(sp, tile_keys)
+        for key, sp in (sub_parts or {}).items()
+    }
 
 
 def calibrate(rows, table, estimate):

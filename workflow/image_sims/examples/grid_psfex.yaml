@@ -1,0 +1,25 @@
+# End-to-end isolated 10" lattice + TRILEGAL stars + fitted PSFEx -> ShapePipe -> m(z).
+#
+# Differs from `blended_psfex.yaml` only in `galaxy_layout` (`lattice_10arcsec`
+# vs `skills_positions`); both use the same realistic stars + spatially varying
+# PSFEx setup (`psfex_stamps`) and empirical UNIONS `MASK_4_Stars` veto. Science
+# settings resolve from `astra.yaml` +
+# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`. Copy
+# this file, set `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or
+# export SHAPEPIPE_REPO), then dry-run with `-n`.
+
+image_sims:
+  output_dir: /scratch/myuser/imsim/run-grid-psfex
+  sims_dir: /scratch/myuser/imsim/sims
+  num: 1-psfex
+  sp_profile: nibi            # 'nibi' or 'candide' on ShapePipe develop;
+                              # on Fir use ShapePipe feat/fir-image-sims with
+                              # sp_profile: fir and sp_args: "--in-allocation"
+  decisions:
+    field: fir_b0269
+    galaxy_layout: lattice_10arcsec
+    magnitude_range: r15p0_27p0
+    psf_model: psfex_stamps
+  generate: true              # enable `unions-twin` using the resolved ASTRA options
+  z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
+  z_match: brightest

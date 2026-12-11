@@ -11,6 +11,15 @@ from sp_validation import astra_options
 REPO = Path(__file__).resolve().parents[3]
 PAPER = REPO / "papers/tomographic/catalog/options.yaml"
 DATA_VECTORS = REPO / "papers/tomographic/catalog/analyses/data_vectors/options.yaml"
+SHEAR_CAL_OPTIONS = (
+    REPO
+    / "papers"
+    / "tomographic"
+    / "catalog"
+    / "analyses"
+    / "shear_calibration"
+    / "options.yaml"
+)
 
 
 def test_v2_0_0_grids_come_from_the_papers_options():
@@ -70,3 +79,80 @@ def test_the_workflow_overlays_the_universe_on_its_config(version):
         "nbins": 1000,
         "npatch": 1,
     }
+
+
+def test_resolve_v2_0_0_shear_calibration():
+    resolved, selected = astra_options.resolve_section(
+        "catalog.shear_calibration", SHEAR_CAL_OPTIONS, universe="v2_0_0"
+    )
+    assert selected["field"] == "fir_b0269"
+    assert selected["galaxy_layout"] == "skills_positions"
+    assert selected["psf_model"] == "psfex_stamps"
+    assert resolved["layout"] == "skills"
+    assert resolved["psf_model"] == "psfex"
+    assert resolved["psf"]["model"] == "psfex"
+    assert resolved["psf"]["vary"] is True
+    assert "star_population" in resolved
+    assert "grid_spacing_arcsec" not in resolved
+    assert resolved["mag_range"] == [15.0, 27.0]
+    assert resolved["weight_table"].endswith("des_weights.fits")
+
+
+def test_resolve_grid_and_self_weight_overrides():
+    resolved, selected = astra_options.resolve_section(
+        "catalog.shear_calibration",
+        SHEAR_CAL_OPTIONS,
+        universe="v2_0_0",
+        overrides={
+            "galaxy_layout": "lattice_10arcsec",
+            "magnitude_range": "r18p5_26p0",
+            "simulation_weight_table": "self_fitted",
+        },
+    )
+    assert selected["psf_model"] == "psfex_stamps"
+    assert resolved["layout"] == "grid"
+    assert resolved["psf_model"] == "psfex"
+    assert resolved["psf"]["vary"] is True
+    assert resolved["mag_range"] == [18.5, 26.0]
+    assert "star_population" in resolved
+    assert resolved["grid_spacing_arcsec"] == 10.0
+    assert resolved["weight_table"] == "self"
+
+
+@pytest.mark.parametrize(
+    "layout_opt,expected_layout",
+    [("skills_positions", "skills"), ("lattice_10arcsec", "grid")],
+)
+def test_both_layouts_use_identical_realistic_psf_and_stars(
+    layout_opt, expected_layout
+):
+    resolved, _ = astra_options.resolve_section(
+        "catalog.shear_calibration",
+        SHEAR_CAL_OPTIONS,
+        universe="v2_0_0",
+        overrides={"galaxy_layout": layout_opt},
+    )
+    assert resolved["layout"] == expected_layout
+    assert resolved["psf_model"] == "psfex"
+    assert resolved["psf"]["vary"] is True
+    assert "star_population" in resolved
+    assert ("grid_spacing_arcsec" in resolved) is (expected_layout == "grid")
+
+
+def test_resolve_rejects_unknown_universe_decision_or_retired_option():
+    with pytest.raises(ValueError, match="unknown ASTRA universe"):
+        astra_options.resolve_section(
+            "catalog.shear_calibration", SHEAR_CAL_OPTIONS, universe="nonexistent"
+        )
+    with pytest.raises(ValueError, match="unknown decision"):
+        astra_options.resolve_section(
+            "catalog.shear_calibration",
+            SHEAR_CAL_OPTIONS,
+            overrides={"bogus": "x"},
+        )
+    with pytest.raises(ValueError, match="unknown option"):
+        astra_options.resolve_section(
+            "catalog.shear_calibration",
+            SHEAR_CAL_OPTIONS,
+            overrides={"psf_model": "moffat_ccd_stars"},
+        )
