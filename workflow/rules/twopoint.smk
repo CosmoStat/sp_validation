@@ -170,7 +170,7 @@ rule pseudo_cl:
         cv_params=_producer_cv_params(),
         blind=lambda w: blind_of(w.version),
     resources:
-        mem_mb=32000,
+        mem_mb=48000,
         runtime=120,
     threads: 12
     script:
