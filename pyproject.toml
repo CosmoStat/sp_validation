@@ -28,10 +28,8 @@ dependencies = [
     "clmm",
     "colorama",
     # Track cs_util's develop branch directly (git dependency) rather than a
-    # PyPI pin: the two repos are iterating together heavily and cs_util
-    # releases are infrequent. This PR's cosmology repoint needs get_cosmo /
-    # get_theo_c_ell / get_theo_xi / PLANCK18 in cs_util.cosmo, which land via
-    # CosmoStat/cs_util#76 — so this goes green once #76 merges into develop.
+    # PyPI pin: cs_util.cat mask/area helpers and sp_validation co-evolve
+    # closely and cs_util releases are infrequent.
     "cs_util @ git+https://github.com/CosmoStat/cs_util.git@develop",
     # Fast numba B-mode kernels (Schneider et al. 2022): the fixed-quadrature
     # pure-E/B operator (schneider2022) and COSEBIS live here, imported
