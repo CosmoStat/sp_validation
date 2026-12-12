@@ -105,9 +105,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     suite = recipe.suite(args)
+    ver = recipe.version(args)
     with recipe.catalogue_entry(args) as (config_path, tmp):
         measure(
-            args.version,
+            ver,
             **grid_settings(suite, args.grid),
             cat_config=config_path,
             out=args.out,

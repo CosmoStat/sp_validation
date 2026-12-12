@@ -20,6 +20,7 @@ import argparse
 
 from .. import blinding, fetch, sacc_io
 from ..blinding import Blind
+from . import recipe
 from .sacc_writers import (
     assemble_analysis_sacc,
     namaster_cl_covariance,
@@ -135,12 +136,16 @@ def assemble_sacc(
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("version", help="the catalogue-config entry, e.g. SP_v2.0.0")
+    parser.add_argument(
+        "version",
+        help="the catalogue-config entry, e.g. SP_v2.0.1, or 'auto' from --options",
+    )
     parser.add_argument(
         "--blind",
         required=True,
         help="the blind every part must carry: its name, record or fetch manifest",
     )
+    recipe.add_settings_arguments(parser, options_required=False)
     for name in CANONICAL:
         parser.add_argument(f"--{name.replace('_', '-')}", help=f"{name} part")
     parser.add_argument("--xi-cov", help="OneCovariance ξ± covariance matrix")
@@ -148,7 +153,7 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="the .sacc to write")
     args = parser.parse_args(argv)
     assemble_sacc(
-        version=args.version,
+        version=recipe.version(args),
         part_paths={name: getattr(args, name) for name in CANONICAL},
         out_path=args.out,
         blind=blinding.name_of(fetch.product(args.blind)),

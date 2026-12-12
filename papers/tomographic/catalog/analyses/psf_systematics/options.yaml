@@ -1,0 +1,16 @@
+# Concrete settings for the PSF systematics section's decisions.
+#
+# sp_validation.cosmo_val.recipe applies the `psf` block onto the catalogue
+# config's `psf` section when running rho_tau or leakage_fit_inputs recipes.
+
+star_size_residual_cut:
+  none:
+    psf: {max_size_residual: null}
+  abs_lt_0p3:
+    psf: {max_size_residual: 0.3}
+
+rho_sky_weighting:
+  unweighted:
+    psf: {match_rho_sky: false}
+  galaxy_matched:
+    psf: {match_rho_sky: true}

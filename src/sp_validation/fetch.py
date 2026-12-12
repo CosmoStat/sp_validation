@@ -25,7 +25,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from sp_validation import data_roots
+from sp_validation import astra_options, data_roots
 
 CHUNK = 1 << 24
 
@@ -50,7 +50,7 @@ def read_md5sums(path):
     return table
 
 
-def manifest(source, version, md5sums=None):
+def manifest(source, version, md5sums=None, *, optional_md5sums=False):
     """The manifest of ``source``: its source, version, and every file's size and hash."""
     root = Path(data_roots.local(data_roots.expand(source)))
     files = (
@@ -69,21 +69,32 @@ def manifest(source, version, md5sums=None):
         if md5sums.startswith(data_roots.VOS):
             cached = data_roots.CACHE / md5sums.removeprefix(data_roots.VOS).strip("/")
             cached.unlink(missing_ok=True)
-        listed = Path(data_roots.local(md5sums))
-        prefix = root.relative_to(listed.parent).as_posix()
-        under = "" if prefix == "." else prefix + "/"
-        expected = {
-            Path(name).name if not root.is_dir() else name.removeprefix(under): md5
-            for name, md5 in read_md5sums(listed).items()
-            if name == prefix or name.startswith(under)
-        }
-        missing = sorted(set(expected) - set(md5_of))
-        wrong = sorted(n for n, m in expected.items() if n in md5_of and md5_of[n] != m)
-        if missing or wrong:
-            raise SystemExit(
-                f"{source} does not match {md5sums}: "
-                f"{len(missing)} missing {missing[:5]}, {len(wrong)} differ {wrong[:5]}"
+        try:
+            listed = Path(data_roots.local(md5sums))
+            has_list = listed.is_file()
+        except Exception:
+            if not optional_md5sums:
+                raise
+            listed, has_list = None, False
+        if has_list:
+            prefix = root.relative_to(listed.parent).as_posix()
+            under = "" if prefix == "." else prefix + "/"
+            expected = {
+                Path(name).name if not root.is_dir() else name.removeprefix(under): md5
+                for name, md5 in read_md5sums(listed).items()
+                if name == prefix or name.startswith(under)
+            }
+            missing = sorted(set(expected) - set(md5_of))
+            wrong = sorted(
+                n for n, m in expected.items() if n in md5_of and md5_of[n] != m
             )
+            if missing or wrong:
+                raise SystemExit(
+                    f"{source} does not match {md5sums}: "
+                    f"{len(missing)} missing {missing[:5]}, {len(wrong)} differ {wrong[:5]}"
+                )
+        elif not optional_md5sums:
+            raise FileNotFoundError(f"MD5SUMS not found: {md5sums}")
     return {"source": source, "version": version, "files": entries}
 
 
@@ -104,14 +115,56 @@ def product(path):
     return data_roots.local(data_roots.expand(name))
 
 
+def _expand_option_placeholders(value, options):
+    """Replace ``{key}`` tokens (never ``${root}``) with scalar values from ``options``."""
+    if not value or not options:
+        return value
+    out = value
+    for key, val in options.items():
+        if isinstance(val, (str, int, float)):
+            out = out.replace(f"{{{key}}}", str(val))
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("source", help="data-root path of the product")
-    parser.add_argument("--version", required=True, help="the product's version")
+    parser.add_argument(
+        "--version",
+        help="the product's version (default: resolved 'release' from --options)",
+    )
     parser.add_argument("--md5sums", help="data-root path of an md5sum list to check")
+    parser.add_argument(
+        "--optional-md5sums",
+        action="store_true",
+        help="skip checksum verification when --md5sums does not exist yet",
+    )
+    parser.add_argument(
+        "--options", action="append", default=[], help="an options.yaml (repeat)"
+    )
+    parser.add_argument(
+        "--select",
+        action="append",
+        default=[],
+        metavar="DECISION=OPTION",
+        help="a decision's selected option (repeat)",
+    )
     parser.add_argument("--out", required=True, help="where to write the manifest")
     args = parser.parse_args(argv)
-    record = manifest(args.source, args.version, args.md5sums)
+    resolved = {}
+    if args.options:
+        chosen = dict(item.split("=", 1) for item in args.select)
+        resolved = astra_options.settings(args.options, chosen)
+    source = _expand_option_placeholders(args.source, resolved)
+    md5sums = _expand_option_placeholders(args.md5sums, resolved)
+    version = _expand_option_placeholders(args.version, resolved) or resolved.get(
+        "release"
+    )
+    if not version:
+        parser.error("--version is required unless --options resolves 'release'")
+    record = manifest(
+        source, version, md5sums, optional_md5sums=args.optional_md5sums
+    )
     Path(args.out).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
 
 

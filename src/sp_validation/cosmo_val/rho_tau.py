@@ -76,18 +76,24 @@ def main(argv=None):
     recipe.add_settings_arguments(parser)
     parser.add_argument("--stars", required=True, help="the star catalogue")
     parser.add_argument("--masks", required=True, help="the structural masks")
-    parser.add_argument("--footprint", required=True, help="the sample's footprint")
+    parser.add_argument("--footprint", required=True, help="the tomographic footprint")
+    parser.add_argument("--footprint-full", help="the full-sample footprint")
     parser.add_argument("--tau-covariance", choices=("th", "jk", "sim"), default="th")
     parser.add_argument("--out", required=True, help="the SACC part to write")
     args = parser.parse_args(argv)
 
     suite = recipe.suite(args)
+    ver = recipe.version(args)
     accepted = set(inspect.signature(CosmologyValidation).parameters)
     with recipe.catalogue_entry(
-        args, stars=args.stars, masks=args.masks, footprint=args.footprint
+        args,
+        stars=args.stars,
+        masks=args.masks,
+        footprint=args.footprint,
+        footprint_full=args.footprint_full,
     ) as (config_path, tmp):
         part = measure(
-            args.version,
+            ver,
             suite["theta_min"],
             suite["theta_max"],
             suite["nbins"],

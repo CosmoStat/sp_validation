@@ -1,0 +1,15 @@
+# Concrete settings for the catalogue section's decisions.
+#
+# psf_ccd_cut distinguishes the v2.0.0 release (none) from v2.0.1
+# (any_used_epoch). Fetch and cosmo_val recipes pass this file to
+# sp_validation.astra_options so no recipe hardcodes a release version.
+
+psf_ccd_cut:
+  none:
+    release: v2.0.0
+    version: SP_v2.0.0
+    cosmo_val_config: cosmo_val/config/v2.0.0.yaml
+  any_used_epoch:
+    release: v2.0.1
+    version: SP_v2.0.1
+    cosmo_val_config: cosmo_val/config/v2.0.1.yaml

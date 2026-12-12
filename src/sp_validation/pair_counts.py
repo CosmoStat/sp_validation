@@ -43,15 +43,18 @@ def measure(
     dec_col="Dec",
     w_col=None,
     tomo_bin_col=None,
+    union_of_bins=False,
     num_threads=None,
 ):
     """Count the pairs of ``catalogue`` in ``nbins`` logarithmic bins of
     ``min_sep``–``max_sep`` arcmin and write them to ``out`` as JSON.
 
     ``w_col`` is by default the weight the catalogue's calibration record
-    names. With ``tomo_bin_col`` every pair of its positive labels is counted,
-    numbered from one in ascending order, in OneCovariance's order (1,1),
-    (1,2), …, (2,2), …; without, the whole catalogue is one bin.
+    names. With ``tomo_bin_col`` (and ``union_of_bins=False``) every pair of
+    its positive labels is counted, numbered from one in ascending order, in
+    OneCovariance's order (1,1), (1,2), …, (2,2), …; with ``union_of_bins=True``
+    all rows with positive ``tomo_bin_col`` form one single sample; without
+    ``tomo_bin_col`` the whole catalogue is one bin.
 
     The file holds ``theta``, the geometric centres of the θ bins in arcmin,
     and ``pairs``, one entry per pair of bins: ``bins``, ``npairs``,
@@ -62,7 +65,9 @@ def measure(
     with Catalogue(catalogue) as cat:
         w_col = w_col or f"w_{cat.record['weights']}"
         data = cat.read([ra_col, dec_col, w_col, *labels])
-    if tomo_bin_col:
+    if tomo_bin_col and union_of_bins:
+        samples = [data[data[tomo_bin_col] > 0]]
+    elif tomo_bin_col:
         ids = np.unique(data[tomo_bin_col])
         samples = [data[data[tomo_bin_col] == i] for i in ids[ids > 0]]
     else:
@@ -123,10 +128,21 @@ def main(argv=None):
     parser.add_argument("--catalogue", required=True, help="release directory or .tar")
     recipe.add_settings_arguments(parser)
     parser.add_argument("--grid", choices=("reporting", "integration"), required=True)
+    parser.add_argument(
+        "--full-sample",
+        choices=("every_calibrated_galaxy", "union_of_bins"),
+        help="count the full sample as one bin instead of tomographic bin pairs",
+    )
     parser.add_argument("--out", required=True, help="the pair counts to write")
     args = parser.parse_args(argv)
 
     grid = grid_settings(recipe.suite(args), args.grid)
+    if args.full_sample == "every_calibrated_galaxy":
+        tomo_bin_col, union_of_bins = None, False
+    elif args.full_sample == "union_of_bins":
+        tomo_bin_col, union_of_bins = "TOM_BIN_ID", True
+    else:
+        tomo_bin_col, union_of_bins = "TOM_BIN_ID", False
     with bundle.reading(args.catalogue) as catalogue:
         measure(
             Path(catalogue) / "catalogs" / "calibrated",
@@ -134,7 +150,8 @@ def main(argv=None):
             min_sep=grid["min_sep"],
             max_sep=grid["max_sep"],
             nbins=grid["nbins"],
-            tomo_bin_col="TOM_BIN_ID",
+            tomo_bin_col=tomo_bin_col,
+            union_of_bins=union_of_bins,
         )
 
 

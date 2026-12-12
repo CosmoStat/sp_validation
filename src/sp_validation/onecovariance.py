@@ -218,6 +218,22 @@ def run(code, ini):
     )
 
 
+def _sum_nz_if_needed(nz_path, tmp):
+    """Return a 2-column n(z) path for a 1-bin run (summing bin columns if needed)."""
+    import numpy as np
+
+    table = np.loadtxt(nz_path)
+    if table.ndim == 2 and table.shape[1] > 2:
+        out = Path(tmp) / "nz_sum.txt"
+        np.savetxt(
+            out,
+            np.column_stack([table[:, 0], table[:, 1:].sum(axis=1)]),
+            header=f"z n(z): sum of the {table.shape[1] - 1} bins of {nz_path}",
+        )
+        return out
+    return Path(nz_path).resolve()
+
+
 def main(argv=None):
     from . import fetch, survey_record, theory
     from .cosmo_val import recipe
@@ -231,6 +247,19 @@ def main(argv=None):
     parser.add_argument("--survey", required=True, help="the sample's survey_tomo.json")
     parser.add_argument("--footprint", required=True, help="its HEALPix footprint")
     parser.add_argument(
+        "--survey-full",
+        help="full-sample survey.json (used with --full-sample every_calibrated_galaxy)",
+    )
+    parser.add_argument(
+        "--footprint-full",
+        help="full-sample footprint FITS (used with --full-sample every_calibrated_galaxy)",
+    )
+    parser.add_argument(
+        "--full-sample",
+        choices=("every_calibrated_galaxy", "union_of_bins"),
+        help="compute a 1-bin full-sample covariance instead of tomographic",
+    )
+    parser.add_argument(
         "--pair-counts", required=True, help="its pair counts on the same grid"
     )
     recipe.add_settings_arguments(parser)
@@ -239,11 +268,40 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     grid = grid_settings(recipe.suite(args), args.grid)
-    survey = survey_record.read_survey(
-        {"cov_th": {"tomo": {"survey": args.survey, "mask": args.footprint}}},
-        tomo=True,
-    )
+    if args.full_sample == "every_calibrated_galaxy":
+        survey_path = args.survey_full or args.survey
+        footprint_path = args.footprint_full or args.footprint
+        survey = survey_record.read_survey(
+            {"cov_th": {"survey": survey_path}}, tomo=False
+        )
+        n_e = [survey["n_e"]]
+        sigma_e = [survey["sigma_e"]]
+    elif args.full_sample == "union_of_bins":
+        footprint_path = args.footprint
+        survey = survey_record.read_survey(
+            {
+                "shear": {"tomo_bin_col": "TOM_BIN_ID", "full_sample": "union_of_bins"},
+                "cov_th": {"tomo": {"survey": args.survey, "mask": args.footprint}},
+            },
+            tomo=False,
+        )
+        n_e = [survey["n_e"]]
+        sigma_e = [survey["sigma_e"]]
+    else:
+        footprint_path = args.footprint
+        survey = survey_record.read_survey(
+            {"cov_th": {"tomo": {"survey": args.survey, "mask": args.footprint}}},
+            tomo=True,
+        )
+        n_e = survey["n_e"]
+        sigma_e = survey["sigma_e"]
+
     with tempfile.TemporaryDirectory(prefix="onecovariance-") as tmp:
+        nz_path = (
+            _sum_nz_if_needed(args.nz, tmp)
+            if args.full_sample
+            else Path(args.nz).resolve()
+        )
         ini = Path(tmp) / "covariance.ini"
         prepare(
             ini,
@@ -252,12 +310,12 @@ def main(argv=None):
             min_sep=grid["min_sep"],
             max_sep=grid["max_sep"],
             nbins=grid["nbins"],
-            n_e=survey["n_e"],
-            sigma_e=survey["sigma_e"],
+            n_e=n_e,
+            sigma_e=sigma_e,
             area=survey["A"],
-            nz=Path(args.nz).resolve(),
+            nz=nz_path,
             cosmology=theory.onecovariance(),
-            mask=args.footprint,
+            mask=footprint_path,
             pair_counts=args.pair_counts,
             num_cores=int(os.environ.get("OMP_NUM_THREADS", 8)),
         )
