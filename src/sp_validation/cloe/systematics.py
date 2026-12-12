@@ -201,8 +201,8 @@ class PsfLeakage:
         }
         xi_indices, bin_a, bin_b = [], [], []
         r_cols = {k: [] for k in rho_ks}
-        for pos, (sign, a, b, th) in enumerate(xi_meta):
-            xi_indices.append(pos)
+        for vec_pos, sign, a, b, th in xi_meta:
+            xi_indices.append(vec_pos)
             bin_a.append(a)
             bin_b.append(b)
             for k in rho_ks:

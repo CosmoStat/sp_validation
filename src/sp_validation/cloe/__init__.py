@@ -3,6 +3,7 @@
 Modules form a strict one-way dependency DAG:
 
 - :mod:`.networks`: checksum-verified CosmoPower-JAX emulator weights.
+- :mod:`.nlbias`: pure-JAX one-loop Eulerian nonlinear galaxy bias kernels.
 - :mod:`.operators`: pure-NumPy linear ``C_ell`` maps (splines, Wigner-d, Hankel, COSEBIs).
 - :mod:`.priors`: correlated Gaussian prior transforms (:class:`~.priors.GaussianTransform`).
 - :mod:`.systematics`: redshift shifts (:class:`~.systematics.NzShiftModel`) and
