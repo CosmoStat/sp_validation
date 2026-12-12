@@ -271,9 +271,10 @@ def _draw_footprint_tomo(
             tiles_line = f"\nTiles: {t_tomo:,} / {t_all:,}"
 
     stats_text = (
-        f"Full footprint: {area_full:,.1f} deg²\n"
-        f"Tomographic: {area_tomo:,.1f} deg² ({100 * area_tomo / area_full:.1f}%)"
-        f"{tiles_line}"
+        rf"Full footprint: {area_full:,.1f} $\mathrm{{deg}}^2$"
+        + "\n"
+        + rf"Tomographic: {area_tomo:,.1f} $\mathrm{{deg}}^2$ ({100 * area_tomo / area_full:.1f}%)"
+        + f"{tiles_line}"
     )
 
     with S.figure_style():
