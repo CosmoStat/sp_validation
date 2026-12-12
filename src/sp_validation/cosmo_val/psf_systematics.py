@@ -22,11 +22,7 @@ from uncertainties import ufloat
 from .. import blinding, sacc_io
 from ..io import open_entry
 from ..masks import catalogue_selection
-from ..rho_tau import (
-    _resolve_tau_cov_footprint,
-    get_rho_tau_w_cov,
-    get_samples,
-)
+from ..rho_tau import get_rho_tau_w_cov, get_samples
 from .sacc_writers import rho_tau_to_sacc
 
 
@@ -301,10 +297,8 @@ class PSFSystematicsMixin:
                 if self.cov_estimate_method == "th"
                 else None
             )
-            footprint_mask, area = (
-                _resolve_tau_cov_footprint(self.cc[ver], tomography=tomography)
-                if self.cov_estimate_method == "th"
-                else (None, None)
+            match_rho_sky = bool(
+                self.cc[ver].get("psf", {}).get("match_rho_sky", False)
             )
             cosmo = getattr(self, "cosmo_params", None)
             if cosmo is None:
@@ -324,8 +318,7 @@ class PSFSystematicsMixin:
                     {
                         "nz": th_nz[index],
                         "cosmo": cosmo,
-                        "footprint_mask": footprint_mask,
-                        "area": area,
+                        "match_rho_sky": match_rho_sky,
                     }
                     if self.cov_estimate_method == "th"
                     else {}

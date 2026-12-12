@@ -202,6 +202,8 @@ universes:
       catalog.redshifts.sample_calibration: per_sample_at_measurement
       catalog.footprint.footprint_definition: occupied_nside_4096
       catalog.footprint.tomographic_footprint: binned_tiles
+      catalog.psf_systematics.star_size_residual_cut: none
+      catalog.psf_systematics.rho_sky_weighting: unweighted
       catalog.psf_systematics.tau_covariance: th
       catalog.psf_systematics.leakage_fit_method: lsq
       catalog.data_vectors.full_sample: every_calibrated_galaxy
@@ -224,3 +226,5 @@ universes:
     decisions:
       fiducial_cosmology: analysis_cosmology
       catalog.catalogue.psf_ccd_cut: any_used_epoch
+      catalog.psf_systematics.star_size_residual_cut: abs_lt_0p3
+      catalog.psf_systematics.rho_sky_weighting: galaxy_matched
