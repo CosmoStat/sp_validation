@@ -112,9 +112,12 @@ CI runs this same suite inside the freshly-built image before publishing it
 - Auto-fix issues: `ruff check --fix`
 - Line length limit: 88 characters
 - On a same-repo PR, the lint gate pushes ruff's fixes back to the branch with
-  `GITHUB_TOKEN`, which triggers no workflows: that commit has no image build or
-  test run, so read CI from its parent (`gh run list --branch <b>`), and pull
-  before pushing again.
+  `GITHUB_TOKEN`: that commit does not trigger the `push`-based Docker
+  build/test run, and any `pull_request` workflows triggered under
+  `github-actions[bot]` sit in `action_required` until approved (via the UI or
+  `gh api -X POST repos/CosmoStat/sp_validation/actions/runs/<id>/approve`).
+  Read the image build/test status from its parent commit
+  (`gh run list --branch <b>`), and pull before pushing again.
 
 ### Installation
 The package is managed with `uv` (see `uv.lock`); the primary runtime environment
