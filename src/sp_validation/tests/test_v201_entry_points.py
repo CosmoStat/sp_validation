@@ -765,6 +765,23 @@ def test_diagnostics_and_all_20_plot_entry_points(tmp_path):
         "alpha_0",
     }
 
+    # Verify chunked closed-form WLS matches shear_psf_leakage.leakage.corr_2d
+    from shear_psf_leakage import leakage as spl_leakage
+
+    rng = np.random.default_rng(7)
+    n_pts = 500
+    p1 = rng.normal(0.0, 0.03, n_pts)
+    p2 = rng.normal(0.0, 0.03, n_pts)
+    w_pts = rng.uniform(0.5, 2.0, n_pts)
+    g1 = 0.02 * p1 - 0.01 * p2 + 0.001 + rng.normal(0.0, 0.25, n_pts)
+    g2 = 0.005 * p1 + 0.03 * p2 - 0.002 + rng.normal(0.0, 0.25, n_pts)
+    cf = leakage._regress_2d_linear(p1, p2, g1, g2, w_pts, chunk_size=123)
+    lm = spl_leakage.corr_2d([p1, p2], [g1, g2], weights=w_pts, order="lin", mix=True)
+    assert np.isclose(cf["a11"].nominal_value, lm["a11"].value, rtol=1e-6, atol=1e-8)
+    assert np.isclose(cf["a22"].nominal_value, lm["a22"].value, rtol=1e-6, atol=1e-8)
+    assert np.isclose(cf["a11"].std_dev, lm["a11"].stderr, rtol=1e-4, atol=1e-8)
+    assert np.isclose(cf["a22"].std_dev, lm["a22"].stderr, rtol=1e-4, atol=1e-8)
+
     # 3. Synthetic leakage_fit JSON, covariance matrix, n(z), survey JSONs
     leak_fit_json = tmp_path / "leakage_fit.json"
     leak_fit_json.write_text(

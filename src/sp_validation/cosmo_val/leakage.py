@@ -19,7 +19,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-from shear_psf_leakage import leakage as spl_leakage
 from uncertainties import ufloat
 
 from .. import blinding, fetch, io, leakage_fit, rho_tau, sacc_io
@@ -250,6 +249,93 @@ def _alpha_summaries_combined(s, n_samples=10_000, seed=0):
     return PSFSystematicsMixin._alpha_summaries(theta, alpha, alpha_err)
 
 
+def _regress_2d_linear(e1_psf, e2_psf, g1, g2, weights, chunk_size=10_000_000):
+    """Weighted 2D linear regression of ``(g1, g2)`` on ``(e1_psf, e2_psf)``.
+
+    Solves the coupled affine model ``g1 = a11 e1_psf + a12 e2_psf + c1``,
+    ``g2 = a21 e1_psf + a22 e2_psf + c2`` via chunked normal equations, matching
+    ``shear_psf_leakage.leakage.corr_2d(..., order="lin", mix=True)`` in closed
+    form without MINPACK's 32-bit integer Jacobian overflow above ~179M objects.
+    """
+    n_total = len(e1_psf)
+    n = 0
+    M = np.zeros((3, 3), dtype=np.float64)
+    b1 = np.zeros(3, dtype=np.float64)
+    b2 = np.zeros(3, dtype=np.float64)
+
+    for start in range(0, n_total, chunk_size):
+        stop = min(start + chunk_size, n_total)
+        p1 = np.asarray(e1_psf[start:stop], dtype=np.float64)
+        p2 = np.asarray(e2_psf[start:stop], dtype=np.float64)
+        y1 = np.asarray(g1[start:stop], dtype=np.float64)
+        y2 = np.asarray(g2[start:stop], dtype=np.float64)
+        wt = np.asarray(weights[start:stop], dtype=np.float64)
+        fin = (
+            np.isfinite(p1)
+            & np.isfinite(p2)
+            & np.isfinite(y1)
+            & np.isfinite(y2)
+            & np.isfinite(wt)
+            & (wt > 0)
+        )
+        if not np.all(fin):
+            p1, p2, y1, y2, wt = p1[fin], p2[fin], y1[fin], y2[fin], wt[fin]
+        n += len(wt)
+        if len(wt) == 0:
+            continue
+        wp1 = wt * p1
+        wp2 = wt * p2
+        M[0, 0] += float(np.dot(wp1, p1))
+        M[0, 1] += float(np.dot(wp1, p2))
+        M[0, 2] += float(np.sum(wp1))
+        M[1, 1] += float(np.dot(wp2, p2))
+        M[1, 2] += float(np.sum(wp2))
+        M[2, 2] += float(np.sum(wt))
+        b1[0] += float(np.dot(wp1, y1))
+        b1[1] += float(np.dot(wp2, y1))
+        b1[2] += float(np.dot(wt, y1))
+        b2[0] += float(np.dot(wp1, y2))
+        b2[1] += float(np.dot(wp2, y2))
+        b2[2] += float(np.dot(wt, y2))
+
+    M[1, 0] = M[0, 1]
+    M[2, 0] = M[0, 2]
+    M[2, 1] = M[1, 2]
+
+    beta1 = np.linalg.solve(M, b1)  # [a11, a12, c1]
+    beta2 = np.linalg.solve(M, b2)  # [a21, a22, c2]
+
+    chi2 = 0.0
+    for start in range(0, n_total, chunk_size):
+        stop = min(start + chunk_size, n_total)
+        p1 = np.asarray(e1_psf[start:stop], dtype=np.float64)
+        p2 = np.asarray(e2_psf[start:stop], dtype=np.float64)
+        y1 = np.asarray(g1[start:stop], dtype=np.float64)
+        y2 = np.asarray(g2[start:stop], dtype=np.float64)
+        wt = np.asarray(weights[start:stop], dtype=np.float64)
+        fin = (
+            np.isfinite(p1)
+            & np.isfinite(p2)
+            & np.isfinite(y1)
+            & np.isfinite(y2)
+            & np.isfinite(wt)
+            & (wt > 0)
+        )
+        if not np.all(fin):
+            p1, p2, y1, y2, wt = p1[fin], p2[fin], y1[fin], y2[fin], wt[fin]
+        if len(wt) == 0:
+            continue
+        r1 = y1 - (beta1[0] * p1 + beta1[1] * p2 + beta1[2])
+        r2 = y2 - (beta2[0] * p1 + beta2[1] * p2 + beta2[2])
+        chi2 += float(np.dot(wt, r1 * r1) + np.dot(wt, r2 * r2))
+
+    redchi = chi2 / max(2 * n - 6, 1)
+    cov = redchi * np.linalg.inv(M)
+    a11 = ufloat(float(beta1[0]), float(np.sqrt(cov[0, 0])))
+    a22 = ufloat(float(beta2[1]), float(np.sqrt(cov[1, 1])))
+    return {"a11": a11, "a22": a22, "aii_mean": 0.5 * (a11 + a22)}
+
+
 def measure_objectwise(
     ver,
     cat_config,
@@ -275,14 +361,9 @@ def measure_objectwise(
         if shear_cfg["w_col"] == "one"
         else np.asarray(dat[shear_cfg["w_col"]], dtype=float)
     )
-    x = [
-        np.asarray(dat[shear_cfg["e1_PSF_col"]], dtype=float),
-        np.asarray(dat[shear_cfg["e2_PSF_col"]], dtype=float),
-    ]
-    fit = spl_leakage.corr_2d(x, g, weights=w, order="lin", mix=True, verbose=False)
-    a11 = ufloat(fit["a11"].value, fit["a11"].stderr)
-    a22 = ufloat(fit["a22"].value, fit["a22"].stderr)
-    coeff = {"a11": a11, "a22": a22, "aii_mean": 0.5 * (a11 + a22)}
+    e1_psf = np.asarray(dat[shear_cfg["e1_PSF_col"]], dtype=float)
+    e2_psf = np.asarray(dat[shear_cfg["e2_PSF_col"]], dtype=float)
+    coeff = _regress_2d_linear(e1_psf, e2_psf, g[0], g[1], w)
 
     s = sacc_io.load(rho_tau_sacc, blind=blind)
     coeff.update(_alpha_summaries_combined(s))
