@@ -89,7 +89,7 @@ clustering:
     # Both catalogues must contain data/randoms there, on the same slice grid.
     # Example: [[LRG, ELG_LOPnotqso, 0.80, 1.10]]
     overlaps: []
-  footprint: ${unions_v2}/v2.0.0/masks/footprint-nside4096-ring.fits
+  footprint: ${unions_v2}/v2.0.1/masks/footprint-nside4096-ring.fits
   annulus: [1.5, 5.0]        # comoving Mpc/h
   patches: 100               # jackknife
   source_nside: 256          # random-occupied source mask; rerun at 512/1024
