@@ -5,8 +5,7 @@ Thin UNIONS survey-I/O and catalogue-schema adapter over :mod:`fwdmodel`:
 1. **Shell spectra & lightcone sky** (:func:`prepare_lensing_spectra`,
    :func:`draw_convergence`, :func:`generate_lensing_maps`):
    - Total-matter CAMB shell spectra via
-     :func:`fwdmodel.lensing.camb_matter_shell_cls` (``target="delta_tot"``,
-     fixing GLASS's CDM-only ``+0.8–1.1%`` neutrino excess).
+     :func:`fwdmodel.lensing.camb_matter_shell_cls` (``target="delta_tot"``).
    - Differentiable Gauss-Newton lognormal solver and thin-shell PD
      regularization via :func:`fwdmodel.lognormal.solve_gaussian_spectra` and
      :func:`fwdmodel.lognormal.ensure_positive_definite`.
@@ -15,8 +14,8 @@ Thin UNIONS survey-I/O and catalogue-schema adapter over :mod:`fwdmodel`:
 2. **Off-grid catalogue painting & PSF-leakage injection** (:func:`paint_shear`,
    :func:`paint_catalogue`):
    - Evaluates convergence and shear at exact galaxy ``(RA, Dec)`` via
-     :func:`fwdmodel.catalog.paint_sources` (**one SHT call per tomographic
-     bin** when ``block_size=None``, avoiding the 6.6x chunking penalty).
+     :func:`fwdmodel.catalog.paint_sources` (grouping galaxies by ``tomo_bin``
+     with ``block_size=None`` so ``ducc0`` synthesizes each bin in a single pass).
    - Injects scalar or per-bin PSF leakage ``alpha_b e_PSF + beta_b de_PSF``
      and additive bias via :func:`fwdmodel.catalog.inject_systematics`.
    - Handles UNIONS FITS/HDF5/HATS streaming, per-bin metacal recalibration
@@ -27,6 +26,7 @@ Thin UNIONS survey-I/O and catalogue-schema adapter over :mod:`fwdmodel`:
 from __future__ import annotations
 
 import functools
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -452,7 +452,7 @@ def prepare_lensing_spectra(
                     limber=config.limber,
                     kmax=config.kmax,
                 )
-                matter_tmp = matter_path.with_suffix(".tmp.npz")
+                matter_tmp = matter_path.with_suffix(f".tmp.{os.getpid()}.npz")
                 np.savez(matter_tmp, matter_cls=matter_cls)
                 matter_tmp.replace(matter_path)
 
@@ -524,7 +524,7 @@ def prepare_lensing_spectra(
                 nbins=len(weights),
                 **theory_out,
             )
-            temporary = path.with_suffix(".tmp.npz")
+            temporary = path.with_suffix(f".tmp.{os.getpid()}.npz")
             np.savez(temporary, **arrays)
             temporary.replace(path)
             path.with_suffix(".json").write_text(json.dumps(physics, indent=2))
@@ -598,9 +598,9 @@ def draw_convergence(
 ):
     """One seeded sky as ``(nbins, npix)`` source-bin convergence maps via ``fwdmodel``.
 
-    Streams matter shells one at a time via ``fwdmodel.sht.alm2map`` and
-    accumulates Born convergence using ``fwdmodel.lensing.born_recurrence_coeffs``
-    so high-resolution skies (``nside=4096``) use constant memory.
+    Streams synthesized matter maps one shell at a time via
+    ``fwdmodel.sht.alm2map`` and accumulates Born convergence using
+    ``fwdmodel.lensing.born_recurrence_coeffs``.
     """
     _, fwdmodel = _import_fwdmodel()
     import jax.numpy as jnp
@@ -879,7 +879,7 @@ def psf_residual_map_from_stars(
             np.bincount(pix, weights=w * d1, minlength=npix),
             np.bincount(pix, weights=w * d2, minlength=npix),
         ]
-    ) / np.maximum(wsum, 1.0)
+    ) / np.where(filled, wsum, 1.0)
     maps[:, ~filled] = 0.0
 
     frontier = np.flatnonzero(filled)
@@ -1192,11 +1192,11 @@ def paint_catalogue(
 ):
     """Stream a FITS/HDF5/HATS catalogue into an HDF5 mock via ``fwdmodel.catalog``.
 
-    By default (``block_size=None``), calls :func:`fwdmodel.catalog.paint_sources`
-    **once per tomographic bin** so ``ducc0``'s spherical harmonic setup runs
-    once per bin rather than repeating on 8M-row chunks (6.6x faster at
-    ``lmax=8192``). Passing an explicit integer ``block_size`` enables
-    memory-bounded row-block streaming with identical row-order RNG draws.
+    By default (``block_size=None``), passes all retained rows and ``tomo_bin``
+    to :func:`fwdmodel.catalog.paint_sources` so ``ducc0`` runs one spherical
+    harmonic transform per tomographic bin. Passing an explicit integer
+    ``block_size`` enables memory-bounded row-block streaming with identical
+    row-order RNG draws.
 
     PSF leakage ``alpha_b * e_PSF + beta_b * de_PSF`` is applied through
     :func:`fwdmodel.catalog.inject_systematics` and accepts scalar, length-``nbins``
@@ -1427,7 +1427,14 @@ def paint_catalogue(
         def paint_block(rows):
             nonlocal offset
             if tomo_bin_col:
-                rows = rows[np.isin(rows[tomo_bin_col], np.arange(1, nbins + 1))]
+                bin_vals = np.asarray(rows[tomo_bin_col])
+                too_high = np.unique(bin_vals[bin_vals > nbins])
+                if len(too_high):
+                    raise ValueError(
+                        f"Catalogue contains tomographic bin IDs {too_high.tolist()} "
+                        f"exceeding sky nbins={nbins}"
+                    )
+                rows = rows[np.isin(bin_vals, np.arange(1, nbins + 1))]
             n_rows = len(rows)
             if not n_rows:
                 return
@@ -1588,7 +1595,14 @@ def paint_catalogue(
             for lo in range(0, len(part), chunk_size):
                 chunk = materialise(part[lo : lo + chunk_size], needed)
                 if tomo_bin_col:
-                    chunk = chunk[np.isin(chunk[tomo_bin_col], np.arange(1, nbins + 1))]
+                    bin_vals = np.asarray(chunk[tomo_bin_col])
+                    too_high = np.unique(bin_vals[bin_vals > nbins])
+                    if len(too_high):
+                        raise ValueError(
+                            f"Catalogue contains tomographic bin IDs {too_high.tolist()} "
+                            f"exceeding sky nbins={nbins}"
+                        )
+                    chunk = chunk[np.isin(bin_vals, np.arange(1, nbins + 1))]
                 if not len(chunk):
                     continue
                 pending.append(chunk)

@@ -111,7 +111,7 @@ class ExternalFieldConditioning:
     scale: np.ndarray  # (nl,) shrinkage factor <= 1
     target_cross_realized: np.ndarray  # (n_obs, nl)
     ext_alm: np.ndarray  # (nalm,)
-    residual_seed: int
+    residual_seed: int | None = None
     f_max: float = 0.98
     mode: Literal["external"] = "external"
 
@@ -132,7 +132,7 @@ class RealSkyConditioning:
     posterior_cov: np.ndarray  # (nl, n_obs, n_obs)
     posterior_variance_ratio: np.ndarray  # (n_obs, nl)
     obs_alms: np.ndarray  # (n_obs, nalm)
-    noise_seed: int
+    noise_seed: int | None = None
     mode: Literal["realsky"] = "realsky"
 
     @property
@@ -150,7 +150,7 @@ def solve_external_conditioning(
     lmax: int,
     ncorr: int = 3,
     f_max: float = 0.98,
-    residual_seed: int = 100001,
+    residual_seed: int | None = None,
 ) -> ExternalFieldConditioning:
     """Solve minimum-norm Hoffman-Ribak conditioning on an external field via ``fwdmodel.condition``."""
     _, fwdmodel = _import_fwdmodel()
@@ -202,7 +202,7 @@ def solve_external_conditioning(
         scale=scale,
         target_cross_realized=target_realized,
         ext_alm=np.asarray(ext_alm, dtype=np.complex128),
-        residual_seed=int(residual_seed),
+        residual_seed=None if residual_seed is None else int(residual_seed),
         f_max=float(f_max),
     )
 
@@ -215,7 +215,7 @@ def solve_realsky_conditioning(
     *,
     lmax: int,
     ncorr: int = 3,
-    noise_seed: int = 200001,
+    noise_seed: int | None = None,
 ) -> RealSkyConditioning:
     """Solve Wiener / Hoffman-Ribak conditioning on a noisy observed sky via ``fwdmodel.condition``."""
     _, fwdmodel = _import_fwdmodel()
@@ -283,7 +283,7 @@ def solve_realsky_conditioning(
         posterior_cov=post_cov,
         posterior_variance_ratio=var_ratio,
         obs_alms=d_alms,
-        noise_seed=int(noise_seed),
+        noise_seed=None if noise_seed is None else int(noise_seed),
     )
 
 
@@ -429,7 +429,11 @@ def generate_conditioned_shell_alms(
         )
 
     if isinstance(conditioning, ExternalFieldConditioning):
-        res_key = jax.random.PRNGKey(int(conditioning.residual_seed))
+        res_key = (
+            jax.random.fold_in(key, 1)
+            if conditioning.residual_seed is None
+            else jax.random.PRNGKey(int(conditioning.residual_seed))
+        )
         noise_latents = fwdmodel.cmb.white_noise_latents(
             res_key, conditioning.lmax, shape=(1,)
         )
@@ -450,7 +454,11 @@ def generate_conditioned_shell_alms(
 
     if isinstance(conditioning, RealSkyConditioning):
         n_obs = conditioning.transfer_obs.shape[0]
-        noise_key = jax.random.PRNGKey(int(conditioning.noise_seed))
+        noise_key = (
+            jax.random.fold_in(key, 1)
+            if conditioning.noise_seed is None
+            else jax.random.PRNGKey(int(conditioning.noise_seed))
+        )
         noise_latents = fwdmodel.cmb.white_noise_latents(
             noise_key, conditioning.lmax, shape=(n_obs,)
         )

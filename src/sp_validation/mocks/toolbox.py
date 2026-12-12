@@ -530,6 +530,9 @@ def generate_sampled_catalogue(
         )
         (out_maps / "maps.json").write_text(json.dumps(maps_meta, indent=2))
         metadata["maps_output_dir"] = str(out_maps)
+        output.with_suffix(output.suffix + ".json").write_text(
+            json.dumps(metadata, indent=2)
+        )
 
     return metadata
 
@@ -621,8 +624,34 @@ def generate_catalogue(
     if maps_dir is None:
         raise ValueError("source_placement='data' requires maps_dir")
     maps_path = Path(maps_dir)
-    if not (maps_path / "kappa_alm.npz").exists():
-        resolved_lmax = 2 * nside if lmax is None else int(lmax)
+    resolved_lmax = 2 * nside if lmax is None else int(lmax)
+    expected_cond_mode = None if conditioning is None else conditioning.mode
+    if (maps_path / "kappa_alm.npz").exists():
+        maps_meta_file = maps_path / "maps.json"
+        if maps_meta_file.exists():
+            saved_meta = json.loads(maps_meta_file.read_text())
+            saved_cfg = saved_meta.get("config", {})
+            checks = {
+                "seed": (saved_cfg.get("seed"), seed),
+                "nside": (saved_cfg.get("nside"), nside),
+                "lmax": (saved_meta.get("lmax"), resolved_lmax),
+                "shell_transform": (saved_meta.get("shell_transform"), shell_transform),
+                "conditioning_mode": (
+                    saved_meta.get("conditioning_mode"),
+                    expected_cond_mode,
+                ),
+            }
+            diffs = {
+                k: f"saved={v[0]!r} != requested={v[1]!r}"
+                for k, v in checks.items()
+                if v[0] != v[1]
+            }
+            if diffs:
+                raise ValueError(
+                    f"Existing maps_dir {maps_path} does not match request ({diffs}); "
+                    "pass a fresh maps_dir or call paint_catalogue directly to reuse a sky."
+                )
+    else:
         config = GlassMockConfig.from_cosmology(
             cosmology,
             nside=nside,
@@ -718,6 +747,22 @@ def measure_catalogue_to_sacc(
     z_grid = nz_arr[:, 0]
     nbins = nz_arr.shape[1] - 1
     nz_dict = {b: (z_grid, nz_arr[:, b + 1]) for b in range(nbins)}
+
+    import h5py
+
+    cat_p = Path(catalogue_path)
+    if not cat_p.is_file() or not h5py.is_hdf5(cat_p):
+        raise ValueError(
+            f"measure_catalogue_to_sacc only accepts mock HDF5 catalogues with "
+            f"attrs['is_mock'] == True (got {catalogue_path}); real catalogues "
+            "must be measured through the blinded cosmo_val pipeline."
+        )
+    with h5py.File(cat_p, "r") as hf:
+        if not bool(hf.attrs.get("is_mock", False)):
+            raise ValueError(
+                f"Refusing to measure {catalogue_path} without HDF5 attribute "
+                "is_mock=True (prevents writing unblinded real-data statistics)."
+            )
 
     cols = [ra_col, dec_col, e1_col, e2_col, w_col, tomo_bin_col]
     cat = read_catalogue(str(catalogue_path), columns=cols)
@@ -931,16 +976,21 @@ def measure_catalogue_to_sacc(
         if tmpl.covariance is not None:
             from .noiseless import _extract_covariance_submatrix
 
-            # Match each assembled point to its counterpart in template SACC by
-            # (data_type, tracers, grid/n/bin_index order).
+            def _dp_group_key(dp) -> tuple:
+                return (
+                    dp.data_type,
+                    dp.tracers,
+                    dp.tags.get("grid"),
+                    dp.tags.get("theta_min"),
+                    dp.tags.get("theta_max"),
+                )
+
             tmpl_map: dict[tuple, list[int]] = {}
             for idx_t, dp_t in enumerate(tmpl.data):
-                key = (dp_t.data_type, dp_t.tracers, dp_t.tags.get("grid"))
-                tmpl_map.setdefault(key, []).append(idx_t)
+                tmpl_map.setdefault(_dp_group_key(dp_t), []).append(idx_t)
             assem_map: dict[tuple, list[int]] = {}
             for idx_a, dp_a in enumerate(assembled.data):
-                key = (dp_a.data_type, dp_a.tracers, dp_a.tags.get("grid"))
-                assem_map.setdefault(key, []).append(idx_a)
+                assem_map.setdefault(_dp_group_key(dp_a), []).append(idx_a)
 
             mismatches = []
             for key, idxs_a in assem_map.items():
@@ -957,6 +1007,27 @@ def measure_catalogue_to_sacc(
             for key, idxs_a in assem_map.items():
                 idxs_t = tmpl_map[key]
                 for ia, it in zip(idxs_a, idxs_t, strict=True):
+                    dp_a = assembled.data[ia]
+                    dp_t = tmpl.data[it]
+                    for tag in ("n", "ell", "theta"):
+                        if tag in dp_a.tags or tag in dp_t.tags:
+                            va, vt = dp_a.tags.get(tag), dp_t.tags.get(tag)
+                            if va is None or vt is None:
+                                raise ValueError(
+                                    f"template_sacc coordinate tag {tag!r} missing for {key}"
+                                )
+                            if tag == "n":
+                                if int(va) != int(vt):
+                                    raise ValueError(
+                                        f"template_sacc COSEBI mode mismatch for {key}: {va} != {vt}"
+                                    )
+                            elif not np.isclose(
+                                float(va), float(vt), rtol=5e-2, atol=1e-6
+                            ):
+                                raise ValueError(
+                                    f"template_sacc {tag!r} mismatch for {key}: "
+                                    f"measured={va} vs template={vt}"
+                                )
                     tmpl_idx_for_assem[ia] = it
             blocks = _extract_covariance_submatrix(tmpl.covariance, tmpl_idx_for_assem)
             assembled.covariance = None

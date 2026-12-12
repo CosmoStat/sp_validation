@@ -152,7 +152,7 @@ glass = [
     "ducc0",
     # fwdmodel: differentiable JAX lightcone, off-grid painter, Hoffman-Ribak
     # conditioning, and total-matter CAMB shell spectra.
-    "fwdmodel @ git+https://github.com/cailmdaley/forward-model.git@main",
+    "fwdmodel @ git+https://github.com/cailmdaley/forward-model.git@0175edb891f395883d30e558b4427386a68cba11",
 ]
 # Cosmo-inference workflow runners (workflow/scripts/*). Kept optional: the core
 # library resolves without them, but the container installs this extra so the

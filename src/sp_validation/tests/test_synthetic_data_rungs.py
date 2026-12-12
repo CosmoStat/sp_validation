@@ -221,7 +221,7 @@ def test_downgrade_mask_handles_integer_maps_without_truncation():
     # Fractional downgrade preserves exact area.
     m_frac = downgrade_mask(m_hi, 8, threshold=None)
     assert np.isclose(np.mean(m_frac), expected_fsky, atol=1e-12)
-    # Binary threshold >= 0.75 preserves the 0.875-filled hemisphere (was 0.0 under int division!).
+    # Binary threshold >= 0.75 preserves the 0.875-filled hemisphere.
     m_bin = downgrade_mask(m_hi, 8, threshold=0.75)
     assert np.mean(m_bin) > 0.35
 
@@ -601,7 +601,6 @@ def test_rung4_external_conditioning_recovers_cross_and_marginal_auto(tmp_path):
             ext_alm,
             lmax=lmax,
             ncorr=3,
-            residual_seed=8000 + k,
         )
         # Verify realizability cap did not clip our clean target on ell >= 2.
         assert np.all(cond.scale[2:] == 1.0)
@@ -724,20 +723,19 @@ def test_rung4_realsky_wiener_mean_and_posterior_variance(tmp_path):
     noise_alm = draw_gaussian_alm(nl_obs, seed=27182)
     obs_alm = (true_alm + noise_alm)[None, :]
 
+    # Solve conditioning operators ONCE; looping over sky seed draws fresh
+    # independent conditional noise on every realization.
+    cond_ref = solve_realsky_conditioning(
+        gls_mat,
+        transfer,
+        nl_obs,
+        obs_alm,
+        lmax=lmax,
+        ncorr=3,
+    )
     n_draws = 40
     post_alms = []
-    cond_ref = None
     for k in range(n_draws):
-        cond = solve_realsky_conditioning(
-            gls_mat,
-            transfer,
-            nl_obs,
-            obs_alm,
-            lmax=lmax,
-            ncorr=3,
-            noise_seed=40000 + k,
-        )
-        cond_ref = cond
         kap = np.zeros(hp.nside2npix(nside))
         for s_idx, delta_s in enumerate(
             generate_conditioned_matter_maps(
@@ -745,7 +743,7 @@ def test_rung4_realsky_wiener_mean_and_posterior_variance(tmp_path):
                 len(shells),
                 nside,
                 50000 + k,
-                cond,
+                cond_ref,
                 lmax=lmax,
                 shell_transform="gaussian",
                 ncorr=3,
@@ -812,6 +810,22 @@ def test_measure_catalogue_to_sacc_transplants_template_covariance(tmp_path):
     cat_path = tmp_path / "toy_cat.h5"
     with h5py.File(cat_path, "w") as f:
         f.create_dataset("data", data=arr)
+        f.attrs["is_mock"] = True
+
+    # Blind-safety guard: refuse HDF5 catalogues lacking is_mock=True.
+    non_mock_path = tmp_path / "non_mock.h5"
+    with h5py.File(non_mock_path, "w") as f:
+        f.create_dataset("data", data=arr)
+    with pytest.raises(ValueError, match="is_mock=True"):
+        measure_catalogue_to_sacc(
+            non_mock_path,
+            nz_path,
+            tmp_path / "blocked.sacc",
+            nside_cl=16,
+            n_ell_bins=4,
+            nbins_xi=6,
+            compute_cosebis=False,
+        )
 
     # First measure without template to create a matching template SACC
     tmpl_path = tmp_path / "tmpl.sacc"
@@ -846,6 +860,24 @@ def test_measure_catalogue_to_sacc_transplants_template_covariance(tmp_path):
     reloaded = sio.load(str(out_path), blind="none")
     assert reloaded.covariance is not None
     assert len(reloaded.data) == res["sacc"].covariance.size
+
+    # Coordinate-mismatch guard: different angular range with same bin count raises.
+    with pytest.raises(ValueError, match="mismatch"):
+        measure_catalogue_to_sacc(
+            cat_path,
+            nz_path,
+            tmp_path / "mismatched.sacc",
+            template_sacc=tmpl_path,
+            nside_cl=16,
+            n_ell_bins=4,
+            nbins_xi=6,
+            theta_min=2.0,
+            theta_max=120.0,
+            cosebis_nmodes=5,
+            integration_grid=(11.9, 83.1, 40),
+            num_threads=2,
+            b_target=0.1,
+        )
 
 
 @pytest.mark.parametrize("seed", [11, 29, 73])
@@ -1126,6 +1158,34 @@ def test_psf_leakage_per_bin_alpha_beta_invariants_and_unbiased_recovery(
     )
     np.testing.assert_array_equal(res0["e1_injected"], 0.0)
     np.testing.assert_array_equal(res0["e2_injected"], 0.0)
+    # Fractional star weights (< 1.0) must produce an unbiased weighted mean.
+    frac_map = psf_residual_map_from_stars(
+        np.array([10.0, 10.0]),
+        np.array([20.0, 20.0]),
+        np.array([0.04, 0.08]),
+        np.array([-0.02, -0.06]),
+        nside=16,
+        weights=np.array([0.1, 0.3]),
+    )
+    pix_f = hp.ang2pix(16, np.radians(70.0), np.radians(10.0))
+    np.testing.assert_allclose(frac_map[0, pix_f], 0.07, atol=1e-12)
+    np.testing.assert_allclose(frac_map[1, pix_f], -0.05, atol=1e-12)
+
+    # Painting a 1-bin sky onto a multi-bin catalogue raises instead of dropping bins.
+    one_bin_dir = tmp_path / f"one_bin_sky_{seed}"
+    one_bin_dir.mkdir()
+    np.savez(
+        one_bin_dir / "kappa_alm.npz", alm=alms[0], nside=16, bin_ids=np.array([1])
+    )
+    with pytest.raises(ValueError, match="exceeding sky nbins=1"):
+        paint_catalogue(
+            in_cat,
+            tmp_path / f"bad_bins_{seed}.h5",
+            one_bin_dir,
+            1,
+            tomo_bin_col="TOM_BIN_ID",
+        )
+
     assert "psf_leakage" not in dropped_effects(
         source_placement="data", shape_noise="rotated", beta=[0.0, 1.2]
     )

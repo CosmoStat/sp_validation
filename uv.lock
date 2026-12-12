@@ -1465,7 +1465,7 @@ wheels = [
 [[package]]
 name = "fwdmodel"
 version = "0.1.0"
-source = { git = "https://github.com/cailmdaley/forward-model.git?rev=main#0175edb891f395883d30e558b4427386a68cba11" }
+source = { git = "https://github.com/cailmdaley/forward-model.git?rev=0175edb891f395883d30e558b4427386a68cba11#0175edb891f395883d30e558b4427386a68cba11" }
 dependencies = [
     { name = "ducc0" },
     { name = "jax" },
@@ -4800,7 +4800,7 @@ requires-dist = [
     { name = "emcee" },
     { name = "fast-pt", marker = "extra == 'workflow'", specifier = ">=3.2,<4" },
     { name = "fitsio", marker = "extra == 'glass'" },
-    { name = "fwdmodel", marker = "extra == 'glass'", git = "https://github.com/cailmdaley/forward-model.git?rev=main" },
+    { name = "fwdmodel", marker = "extra == 'glass'", git = "https://github.com/cailmdaley/forward-model.git?rev=0175edb891f395883d30e558b4427386a68cba11" },
     { name = "getdist", git = "https://github.com/benabed/getdist.git?rev=113cd22a9a0d013b6f72fe734be81f260f3d3be5" },
     { name = "glass", marker = "extra == 'glass'", specifier = "==2026.5" },
     { name = "glass-ext-camb", marker = "extra == 'glass'", specifier = "==2023.6" },
