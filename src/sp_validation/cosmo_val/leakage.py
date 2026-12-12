@@ -190,8 +190,8 @@ def measure_leakage_inputs(
 def alpha_summaries_from_sacc(rho_tau_sacc, *, bin_index=0, n_samples=10_000, seed=0):
     """Scale-dependent ``alpha(theta) = tau_0 / rho_0`` summaries from a SACC part."""
     s = sacc_io.load(rho_tau_sacc) if not hasattr(rho_tau_sacc, "mean") else rho_tau_sacc
-    theta, rho_0 = sacc_io.get_rho(s, 0)
-    _, tau_0 = sacc_io.get_tau(s, (bin_index,), 0)
+    theta, rho_0, _ = sacc_io.get_rho(s, 0)
+    _, tau_0, _ = sacc_io.get_tau(s, (bin_index,), 0)
     r_rows = np.asarray(
         s.indices(sacc_io.RHO_PLUS.format(k=0), (sacc_io.PSF_TRACER,) * 2), int
     )
@@ -205,6 +205,43 @@ def alpha_summaries_from_sacc(rho_tau_sacc, *, bin_index=0, n_samples=10_000, se
     dense = s.covariance.dense
     cov_rho = dense[np.ix_(r_rows, r_rows)]
     cov_tau = dense[np.ix_(t_rows, t_rows)]
+    alpha = tau_0 / rho_0
+    rng = np.random.default_rng(seed)
+    rho_draws = rng.multivariate_normal(mean=rho_0, cov=cov_rho, size=n_samples)
+    tau_draws = rng.multivariate_normal(mean=tau_0, cov=cov_tau, size=n_samples)
+    alpha_err = np.std(tau_draws / rho_draws, axis=0)
+    return PSFSystematicsMixin._alpha_summaries(theta, alpha, alpha_err)
+
+
+def _alpha_summaries_combined(s, n_samples=10_000, seed=0):
+    """Scale-dependent alpha summaries from a 1-bin or multi-bin ``rho_tau`` SACC."""
+    n_bins = sum(name.startswith("source_") for name in s.tracers)
+    if n_bins <= 1:
+        return alpha_summaries_from_sacc(s, bin_index=0, n_samples=n_samples, seed=seed)
+    # Combine tomographic bins by inverse-variance weighting per angular bin.
+    theta, rho_0, _ = sacc_io.get_rho(s, 0)
+    r_rows = np.asarray(
+        s.indices(sacc_io.RHO_PLUS.format(k=0), (sacc_io.PSF_TRACER,) * 2), int
+    )
+    dense = s.covariance.dense
+    cov_rho = dense[np.ix_(r_rows, r_rows)]
+    inv_var_sum = np.zeros_like(theta)
+    weighted_tau = np.zeros_like(theta)
+    for idx in range(n_bins):
+        _, t0, _ = sacc_io.get_tau(s, (idx,), 0)
+        t_rows = np.asarray(
+            s.indices(
+                sacc_io.TAU_PLUS.format(k=0),
+                (sacc_io.source_name(idx), sacc_io.PSF_TRACER),
+            ),
+            int,
+        )
+        var = np.diag(dense[np.ix_(t_rows, t_rows)])
+        w = 1.0 / np.maximum(var, 1e-30)
+        inv_var_sum += w
+        weighted_tau += w * t0
+    tau_0 = weighted_tau / inv_var_sum
+    cov_tau = np.diag(1.0 / inv_var_sum)
     alpha = tau_0 / rho_0
     rng = np.random.default_rng(seed)
     rho_draws = rng.multivariate_normal(mean=rho_0, cov=cov_rho, size=n_samples)
@@ -248,7 +285,7 @@ def measure_objectwise(
     coeff = {"a11": a11, "a22": a22, "aii_mean": 0.5 * (a11 + a22)}
 
     s = sacc_io.load(rho_tau_sacc, blind=blind)
-    coeff.update(alpha_summaries_from_sacc(s, bin_index=0))
+    coeff.update(_alpha_summaries_combined(s))
 
     payload = {
         ver: {

@@ -241,9 +241,13 @@ def _draw_footprint_tomo(
     area_full = mask_area_deg2(m_full)
     area_tomo = mask_area_deg2(m_tomo)
 
-    # Coarsen both binary masks to nside_plot in NEST order:
+    # Coarsen both binary masks to nside_plot in NEST order (at least 64 for sky.footprint_parts):
     # 1 = full-only (non-tomographic tiles), 2 = tomographic footprint
     nside_in = hp.npix2nside(len(m_full))
+    if nside_in < 64:
+        m_full = hp.ud_grade(m_full.astype(float), 64) > 0.5
+        m_tomo = hp.ud_grade(m_tomo.astype(float), 64) > 0.5
+        nside_in = 64
     nside_plot = min(nside_plot, nside_in)
     ratio = (nside_in // nside_plot) ** 2
     full_nest = hp.ring2nest(nside_in, np.flatnonzero(m_full > 0)) // ratio
@@ -303,7 +307,7 @@ def _draw_footprint_tomo(
                 Patch(facecolor="#2c6e63", label="Tomographic footprint"),
                 Patch(facecolor="#d9a066", label="Full sample only"),
             ],
-            loc="outside bottom center",
+            loc="outside lower center",
             ncol=2,
             frameon=False,
         )
