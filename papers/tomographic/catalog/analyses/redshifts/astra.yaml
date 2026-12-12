@@ -478,32 +478,32 @@ prior_insights:
 findings:
   bin_means:
     claim: >-
-      The v2.0.0 bins, with edges 0.10/0.38/0.55/0.75/1.20, have mean
+      The v2.0.1 bins, with edges 0.10/0.38/0.55/0.75/1.20, have mean
       redshifts 0.293, 0.456, 0.609 and 0.916, calibrated on 9,917 EGS
-      spectra; after the BPZ range and gold, 54% of the sample's shear
+      spectra; after the BPZ range and gold, 54.5% of the sample's shear
       weight is in a bin.
     evidence:
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.2926222953762953" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.4564429777233325" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.6089238172100198" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.9155490145464295" }
-      - artifact: nz_summary
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.2926398944616853" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.45644709118089677" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.6089306136575429" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.9155317215210765" }
+      - artifact: nz_summary#v2_0_1
         quote: { exact: "\"n_calibrators\": 9917" }
-      - artifact: nz_summary
-        quote: { exact: "\"gold\": 0.5441574244037846" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"gold\": 0.5445582035776781" }
   bin_response_differs:
     claim: >-
       Bin 1's response (R₁₁ = 0.854) is 8.7% above the whole sample's
-      (0.786), and bin 4's (0.775) 1.3% below, so v2.0.0 applies each bin's
+      (0.786), and bin 4's (0.775) 1.3% below, so v2.0.1 applies each bin's
       own response when the bin is measured.
     evidence:
-      - artifact: bin_responses
-        quote: { exact: "0.8540098723066556" }
-      - artifact: bin_responses
-        quote: { exact: "0.7752978226636899" }
-      - artifact: bin_responses
-        quote: { exact: "0.7857610750514785" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.8539831309882339" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.7753024784257813" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.7857771128403301" }
