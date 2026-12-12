@@ -379,6 +379,7 @@ rule im_mbias:
             f"{GRIDS_BASE}/{{sim}}/response_sums_{SHAPE}.npz", sim=SIMS
         ),
         table=_weight_table_input(),
+        mask=os.path.join(SPV_REPO, MASK_CONFIG),
     output:
         results=f"{GRIDS_BASE}/results/m_bias_results.yaml",
     params:

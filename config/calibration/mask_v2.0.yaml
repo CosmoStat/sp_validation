@@ -162,3 +162,6 @@ metacal:
   # branch's own S/N and size (docs/source/response_calibration.md).
   weight_scheme: des
   des_num_bins: 20
+  # Default response estimator is "joint" (R_joint); set "total" to reproduce
+  # v2.0.0's split R_shear + R_selection.
+  response_estimator: joint

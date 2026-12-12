@@ -41,6 +41,18 @@ SUFFIX = dict(ns="NOSHEAR", p1="1P", m1="1M", p2="2P", m2="2M")
 PAIRS = (("p1", "m1"), ("p2", "m2"))
 # Estimates in covariance order; matrices flatten row-major.
 ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
+# Supported calibration response estimators: same-type joint (default) or split total.
+RESPONSE_ESTIMATORS = ("joint", "total")
+
+
+def _check_estimator(estimator):
+    """Validate the calibration response estimator name."""
+    if estimator not in RESPONSE_ESTIMATORS:
+        raise ValueError(
+            f"response estimator must be one of {RESPONSE_ESTIMATORS}, "
+            f"got {estimator!r}"
+        )
+    return estimator
 
 
 # Columns and selection
@@ -598,20 +610,25 @@ def _table(sums, table):
     return table
 
 
-def estimate(sums, table):
+def estimate(sums, table, *, estimator="joint"):
     """Response, additive bias and branch populations of ``sums``.
 
     ``table`` is a :class:`Table` or a rule making one from the sums
     (:func:`refit`). Every branch mean is ``sum u W e / sum u W`` over that
-    branch's own selection, weights and cells. Returns ``shear`` (``R_g``
-    averaged on no-shear), ``selection``, ``total = shear + selection``,
-    ``joint``, ``c_e`` (raw no-shear mean), ``c_g = total^-1 c_e``, and per
-    branch the selected row ``counts`` and ``weight_sums``.
+    branch's own selection, weights and cells. ``estimator`` selects the
+    applied calibration response ``R``: ``"joint"`` (default, each sheared
+    branch's own shapes under its own selection and weights) or ``"total"``
+    (split ``shear + selection``). Returns ``R``, ``estimator``, ``shear``
+    (``R_g`` averaged on no-shear), ``selection``, ``total = shear + selection``,
+    ``joint``, ``c_e`` (raw no-shear mean), ``c_g = R^-1 c_e``, and per branch
+    the selected row ``counts`` and ``weight_sums``.
 
     @sc [decision:catalogue.response_estimator] response-of-the-weighted-mean
-    ``total = shear + selection``, every branch mean divided by its own branch's
-    weight sum, so ``total`` is the derivative of the weighted mean.
+    Every branch mean is divided by its own branch's weight sum, so the applied
+    response (``joint`` by default, or split ``total = shear + selection``) is
+    the derivative of the weighted mean.
     """
+    _check_estimator(estimator)
     w = _table(sums, table).w.ravel()
     a = {k: v.sum(axis=-2) for k, v in sums.arrays.items()}
     den = a["weight"] @ w
@@ -632,13 +649,16 @@ def estimate(sums, table):
             "shape on a branch it enters, typically a failed metacal fit; the "
             "NGMIX_MCAL_TYPES_FAIL == 0 preselection removes them."
         )
+    applied = joint if estimator == "joint" else total
     return dict(
+        R=applied,
+        estimator=estimator,
         shear=shear,
         selection=selection,
         total=total,
         joint=joint,
         c_e=ns_e[0],
-        c_g=np.linalg.solve(total, ns_e[0]),
+        c_g=np.linalg.solve(applied, ns_e[0]),
         counts=dict(zip(BRANCHES, a["count"].sum(axis=-1).tolist(), strict=True)),
         weight_sums=dict(zip(BRANCHES, den.tolist(), strict=True)),
     )
@@ -650,7 +670,7 @@ def _covariance(vectors):
     return (len(vectors) - 1) / len(vectors) * delta.T @ delta
 
 
-def jackknife(sums, table):
+def jackknife(sums, table, *, estimator="joint"):
     """Delete each group of ``sums`` in turn and re-estimate.
 
     A :class:`Table` stays fixed; a rule (:func:`refit`) refits the table on
@@ -662,9 +682,12 @@ def jackknife(sums, table):
     Each deletion removes the group from every branch and recomputes the
     response; only a table rule is refitted.
     """
+    _check_estimator(estimator)
     if sums.labels is None or len(sums.labels) < 2:
         raise ValueError("A jackknife needs at least two groups")
-    samples = [estimate(retained, table) for retained in sums.deletions()]
+    samples = [
+        estimate(retained, table, estimator=estimator) for retained in sums.deletions()
+    ]
     deleted = {key: np.array([s[key] for s in samples]) for key in ESTIMATES}
     vectors = np.concatenate(
         [deleted[key].reshape(len(samples), -1) for key in ESTIMATES], axis=1
@@ -681,7 +704,8 @@ def record(result, weights, covariance=None):
     """
     out = dict(
         weights=weights,
-        R=result["total"].tolist(),
+        response_estimator=result["estimator"],
+        R=result["R"].tolist(),
         R_shear=result["shear"].tolist(),
         R_selection=result["selection"].tolist(),
         R_joint=result["joint"].tolist(),
@@ -726,16 +750,17 @@ def additive_bias(e, w, groups=None):
 # Image-simulation shear bias
 
 
-def shear_bias(pairs, g_in, table, response="total"):
+def shear_bias(pairs, g_in, table, response="joint"):
     """Multiplicative and additive bias from simulations sheared by +-g_in.
 
     ``pairs`` maps shear component j (0, 1) to the :class:`Sums` of its ``+g``
     and ``-g`` simulations. Each simulation's mean shear is
     ``g = R^-1 <e>_ns`` with its own response ``R = estimate[response]``
-    (``total``, or ``shear`` for the shear part alone) and no additive
-    subtraction; then ``m_j = (g_j^+ - g_j^-) / 2 g_in - 1`` and
-    ``c_j = (g_j^+ + g_j^-) / 2``. ``table`` is as in :func:`estimate`, used
-    by every simulation. Returns ``{m1, c1, m2, c2}`` for the given components.
+    (``joint`` by default, ``total`` for split ``shear + selection``, or
+    ``shear`` for the shear part alone) and no additive subtraction; then
+    ``m_j = (g_j^+ - g_j^-) / 2 g_in - 1`` and ``c_j = (g_j^+ + g_j^-) / 2``.
+    ``table`` is as in :func:`estimate`, used by every simulation. Returns
+    ``{m1, c1, m2, c2}`` for the given components.
 
     @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations
     Each simulation's mean is over its whole selection with its own response
@@ -754,7 +779,7 @@ def shear_bias(pairs, g_in, table, response="total"):
     return result
 
 
-def shear_bias_jackknife(pairs, g_in, table, response="total"):
+def shear_bias_jackknife(pairs, g_in, table, response="joint"):
     """Delete each group from every simulation at once and re-measure.
 
     All simulations' sums must share their group labels (the tiles the
@@ -790,17 +815,17 @@ def weights(table, columns, sigma_e=None):
 
 def calibrate(g, result, additive=True):
     """Calibrated shear ``R^-1 (g - c_e)`` of shapes ``g`` (2, n), with the
-    ``total`` response and ``c_e`` of an :func:`estimate`; ``R^-1 g`` without
-    the ``additive`` correction (constant-shear simulations).
+    applied response ``R`` and ``c_e`` of an :func:`estimate`; ``R^-1 g``
+    without the ``additive`` correction (constant-shear simulations).
 
     @sc [decision:catalogue.additive_bias] calibrated-shear-is-inverse-R-of-centred-e
-    Calibrated shear is ``R_total^-1 (e - c_e)``, with ``c_e`` the weighted
+    Calibrated shear is ``R^-1 (e - c_e)``, with ``c_e`` the weighted
     no-shear mean of the selected sample, unless ``additive`` is false.
     """
     g = np.asarray(g)
     if additive:
         g = g - result["c_e"][:, None]
-    return np.linalg.solve(result["total"], g)
+    return np.linalg.solve(result["R"], g)
 
 
 def sample_response(record, column=None, value=None):
@@ -875,6 +900,7 @@ def calibrate_catalogue(rows, metacal, *, preselection=None, groups=None):
     scheme = metacal.get("weight_scheme")
     if scheme not in ("des", "iv"):
         raise ValueError("The metacal block must declare weight_scheme: des or iv.")
+    estimator = _check_estimator(metacal.get("response_estimator", "joint"))
     cuts = Cuts.from_config(metacal)
     num_bins = metacal.get("des_num_bins", 20)
     min_count = metacal.get("des_min_count", 3)
@@ -908,10 +934,10 @@ def calibrate_catalogue(rows, metacal, *, preselection=None, groups=None):
     rule = table
     if table is None:
         table, rule = fit_table(sums, min_count), refit(min_count)
-    result = estimate(sums, table)
+    result = estimate(sums, table, estimator=estimator)
     out = dict(sums=sums, table=table, result=result)
     if groups is not None:
-        out["jackknife"] = jackknife(sums, rule)
+        out["jackknife"] = jackknife(sums, rule, estimator=estimator)
 
     n = len(rows["NGMIX_G1_NOSHEAR"])
     rows_in = np.arange(n) if preselection is None else np.flatnonzero(preselection)

@@ -83,9 +83,15 @@ elif choice == "unit":
 else:
     table = response.read_table(choice)
 
+with open(snakemake.input.mask) as fh:  # noqa: F821
+    mask_config = yaml.safe_load(fh)
+estimator = mask_config.get("metacal", {}).get("response_estimator", "joint")
+
 g_in = manifest["shear_amplitude"]
-values = response.shear_bias(pairs, g_in, table)
-tiles, _, covariance = response.shear_bias_jackknife(pairs, g_in, table)
+values = response.shear_bias(pairs, g_in, table, response=estimator)
+tiles, _, covariance = response.shear_bias_jackknife(
+    pairs, g_in, table, response=estimator
+)
 errors = np.sqrt(np.diag(covariance))
 
 results = {key: float(value) for key, value in values.items()}
@@ -95,6 +101,7 @@ results.update(
     covariance_order=list(values),
     jackknife_tiles=[str(t) for t in tiles],
     weight_table=choice,
+    response_estimator=estimator,
     shear_amplitude=g_in,
     provenance={
         "manifest_sha256": hashlib.sha256(text).hexdigest(),
