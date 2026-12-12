@@ -16,11 +16,12 @@ versions:
   - SP_v2.0.1
 
 # The settings of universe v2_0_1's decisions, from each section's options.yaml
-# (workflow/common.py apply_astra): the ξ± reporting and integration grids and
-# the pseudo-Cℓ estimator and binning.
+# (workflow/common.py apply_astra): the ξ± reporting and integration grids, the
+# COSEBIs modes and scale cut, and the pseudo-Cℓ estimator and binning.
 astra:
   universe: v2_0_1
   sections:
+    catalog: papers/tomographic/catalog/options.yaml
     catalog.data_vectors: papers/tomographic/catalog/analyses/data_vectors/options.yaml
 
 # ---------------------------------------------------------------------------
@@ -48,11 +49,9 @@ cosmo_val:
   cell_seed: 8192
   path_onecovariance: /opt/OneCovariance
   rho_tau_method: lsq
-  fiducial_scale_cut: [12, 83]
   include_pseudo_cl: true
 
   cosebis:
-    nmodes: 20
     scale_cuts:
       - [1, 250]
       - [2, 250]
