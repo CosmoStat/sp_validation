@@ -489,20 +489,27 @@ class PSFSystematicsMixin:
                 results.do_alpha(fast=True)
                 import inspect
 
+                shear_cfg = self.cc[ver]["shear"]
+                is_tomo_sum = (
+                    "tomo_bin_col" in shear_cfg
+                    and "dndz_path" not in shear_cfg
+                    and ("redshift_path" in shear_cfg or "nz" not in self.cc)
+                )
                 if "xi_theo" in inspect.signature(results.do_xi_sys).parameters:
                     from .. import theory
 
-                    z, dndz = self.get_redshift(ver)
+                    if is_tomo_sum:
+                        z, dndz = self.get_redshift(ver)
+                    else:
+                        data = np.loadtxt(results._params["dndz_path"])
+                        z, dndz = data[:, 0], np.sum(data[:, 1:], axis=1)
                     theta = results.r_corr_gp.meanr
                     xi_p, xi_m = theory.xi_pm(
                         getattr(self, "cosmo_params", None), z, dndz, theta
                     )
                     results.do_xi_sys(xi_theo=(theta, xi_p, xi_m))
                 else:
-                    if (
-                        "tomo_bin_col" in self.cc[ver]["shear"]
-                        and "dndz_path" not in self.cc[ver]["shear"]
-                    ):
+                    if is_tomo_sum:
                         z, dndz = self.get_redshift(ver)
                         dndz_path = Path(results._params["dndz_path"])
                         dndz_path.parent.mkdir(parents=True, exist_ok=True)
