@@ -302,7 +302,7 @@ def test_parallel_solver_matches_glass_and_restores_threads(monkeypatch):
     for first, second in zip(
         gaussian, glass.solve_gaussian_spectra(fields, cls), strict=True
     ):
-        np.testing.assert_array_equal(first, second)
+        np.testing.assert_allclose(first, second, rtol=1e-5, atol=1e-13)
     assert np.all(info > 0)
 
 

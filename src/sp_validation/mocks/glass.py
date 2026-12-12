@@ -19,11 +19,16 @@ environment with CAMB, even one without GLASS installed.
 
 from __future__ import annotations
 
+import json
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from ..theory import load_analysis_cosmology
+from ..theory import AnalysisCosmology, load_analysis_cosmology, normalize_params
 
 # Cosmology defaults: the analysis cosmology (config/analysis_cosmology.json).
 _COSMOLOGY = load_analysis_cosmology()
@@ -94,6 +99,52 @@ class GlassMockConfig:
     nz_path: str | None = None
     output_path: str | None = None
     output_prefix: str | None = None
+
+    @classmethod
+    def from_cosmology(
+        cls,
+        cosmology: str | Path | AnalysisCosmology | Mapping[str, Any] | None = None,
+        **overrides: Any,
+    ) -> "GlassMockConfig":
+        """Build a config from ``analysis_cosmology.json`` or a cosmology mapping.
+
+        Uses :mod:`sp_validation.theory` as the single source of truth. Passing
+        ``None`` reads ``config/analysis_cosmology.json``. Raises ``ValueError``
+        for non-flat-LCDM (``w0 != -1`` or ``wa != 0``) or redshift-evolving IA
+        (``eta_IA != 0``), which GLASS's flat-LCDM + constant-NLA shells do not
+        implement.
+        """
+        if cosmology is None:
+            params = load_analysis_cosmology().to_params()
+        elif isinstance(cosmology, (str, Path)):
+            raw = json.loads(Path(cosmology).read_text())
+            params = normalize_params(raw)
+        else:
+            params = normalize_params(cosmology)
+
+        if not math.isclose(params["w0"], -1.0) or not math.isclose(params["wa"], 0.0):
+            raise ValueError(
+                f"GlassMockConfig only supports flat LCDM (w0=-1, wa=0); "
+                f"got w0={params['w0']}, wa={params['wa']}"
+            )
+        if not math.isclose(params["eta_IA"], 0.0):
+            raise ValueError(
+                f"GlassMockConfig NLA model does not support redshift-evolving IA "
+                f"(eta_IA={params['eta_IA']} != 0)"
+            )
+        sigma_8 = params["S8"] / math.sqrt(params["Omega_m"] / 0.3)
+        base: dict[str, Any] = {
+            "h": params["h"],
+            "Om": params["Omega_m"],
+            "Ob": params["Omega_b"],
+            "ns": params["n_s"],
+            "sigma8": sigma_8,
+            "mnu": params["m_nu"],
+            "log_T_AGN": params["logT_AGN"],
+            "ia_bias": None if params["A_IA"] == 0.0 else params["A_IA"],
+        }
+        base.update(overrides)
+        return cls(**base)
 
     @classmethod
     def from_yaml(cls, yaml_config, seed=42) -> "GlassMockConfig":
@@ -285,22 +336,29 @@ def Cosmology_from_camb(pars):
 # --- mask / galaxy-sampling helpers (used by the generation runner) ---------
 
 
-def downgrade_mask(mask, nside):
-    """Downgrade a HEALPix mask to a lower ``nside`` (>=0.75 -> 1, else 0).
+def downgrade_mask(mask, nside, *, threshold=0.75):
+    """Downgrade a HEALPix mask to a lower ``nside``.
 
-    Returns ``mask`` unchanged when it is already at ``nside``.
+    Casts integer/boolean masks to ``float64`` before ``hp.ud_grade`` so
+    sub-pixel averaging does not truncate to zero. When ``threshold`` is a
+    float (default ``0.75``), pixels with ``< threshold`` become ``0.0`` and
+    ``>= threshold`` become ``1.0``; when ``threshold is None``, returns the
+    exact fractional visibility mask in ``[0, 1]`` preserving total footprint
+    area.
     """
     import healpy as hp
 
-    nside_mask = hp.get_nside(mask)
+    mask_f = np.asarray(mask, dtype=np.float64)
+    nside_mask = hp.get_nside(mask_f)
     if nside_mask == nside:
-        return mask
+        return mask_f
     print(f"[!] Downgrading mask from Nside {nside_mask} to Nside {nside}.")
-    print("[!] Pixels with values <0.75 will be set to 0.0")
-    print("[!] Pixels with values >=0.75 will be set to 1.0")
-    mask_down = hp.ud_grade(mask, nside)
-    mask_down[mask_down < 0.75] = 0.0
-    mask_down[mask_down >= 0.75] = 1.0
+    mask_down = hp.ud_grade(mask_f, nside)
+    if threshold is not None:
+        print(f"[!] Pixels with values <{threshold} will be set to 0.0")
+        print(f"[!] Pixels with values >={threshold} will be set to 1.0")
+        mask_down[mask_down < threshold] = 0.0
+        mask_down[mask_down >= threshold] = 1.0
     print("[!] Done.")
     return mask_down
 

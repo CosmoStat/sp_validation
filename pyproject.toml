@@ -118,7 +118,8 @@ spv-container = "sp_validation.container:main"
 # (mirrors shapepipe) so `uv lock` resolves the linux-centric stack (pymaster,
 # mpi4py) without hunting for macOS/Windows wheels. macOS dev installs still
 # work via `uv pip install -e .` (unlocked), just not `uv sync` from the lock.
-environments = ["sys_platform == 'linux'"]
+# CPython only: jaxlib ships no PyPy wheels.
+environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
 
 [project.optional-dependencies]
 test = [
@@ -149,6 +150,9 @@ glass = [
     "fitsio",
     # ducc0: paint_catalogue evaluates the sky alm at each galaxy position.
     "ducc0",
+    # fwdmodel: differentiable JAX lightcone, off-grid painter, Hoffman-Ribak
+    # conditioning, and total-matter CAMB shell spectra.
+    "fwdmodel @ git+https://github.com/cailmdaley/forward-model.git@0175edb891f395883d30e558b4427386a68cba11",
 ]
 # Cosmo-inference workflow runners (workflow/scripts/*). Kept optional: the core
 # library resolves without them, but the container installs this extra so the
