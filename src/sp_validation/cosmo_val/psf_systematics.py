@@ -634,7 +634,10 @@ class PSFSystematicsMixin:
         """Return the stars that enter rho/tau for version ``ver``.
 
         A star is kept when the psf block's ``PSF_flag`` and ``star_flag``
-        columns, where configured, are zero, and it passes the block's
+        columns, where configured, are zero, its size agrees with the PSF
+        model's to ``max_size_residual`` (|1 - T_PSF / T_star|, where
+        configured; cosmic rays and galaxies in the star sample pass HSM's
+        flags with sizes far from the model's), and it passes the block's
         ``mask_config``: a mask config file (relative to the catalogue
         config) whose ``mask_cuts`` (column names; default all) select the
         stars as they select galaxies. Star catalogues carry no mask columns,
@@ -646,6 +649,9 @@ class PSFSystematicsMixin:
         for key in ("PSF_flag", "star_flag"):
             if entry.get(key) is not None:
                 star_mask &= cat_star[entry[key]] == 0
+        if entry.get("max_size_residual") is not None:
+            residual = 1 - cat_star[entry["PSF_size"]] / cat_star[entry["star_size"]]
+            star_mask &= np.abs(residual) < entry["max_size_residual"]
         if entry.get("mask_config"):
             with open(entry["mask_config"]) as f:
                 mask_config = yaml.safe_load(f)
