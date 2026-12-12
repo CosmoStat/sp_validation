@@ -9,15 +9,19 @@ import yaml
 from sp_validation import astra_options
 
 REPO = Path(__file__).resolve().parents[3]
+PAPER = REPO / "papers/tomographic/catalog/options.yaml"
 DATA_VECTORS = REPO / "papers/tomographic/catalog/analyses/data_vectors/options.yaml"
 
 
-def test_v2_0_0_grids_come_from_the_data_vectors_options():
-    settings, selected = astra_options.resolve_section(
+def test_v2_0_0_grids_come_from_the_papers_options():
+    paper, chosen = astra_options.resolve_section("catalog", PAPER)
+    section, selected = astra_options.resolve_section(
         "catalog.data_vectors", DATA_VECTORS, universe="v2_0_0"
     )
-    assert selected["reporting_grid"] == "log_20_bins_1_250"
-    cv = settings["cosmo_val"]
+    assert chosen["reporting_grid"] == "log_20_bins_1_250"
+    both = astra_options.settings([PAPER, DATA_VECTORS], {**chosen, **selected})
+    assert both == astra_options.deep_merge(paper, section)
+    cv = both["cosmo_val"]
     assert (cv["theta_min"], cv["theta_max"], cv["nbins"], cv["npatch"]) == (
         1.0,
         250.0,

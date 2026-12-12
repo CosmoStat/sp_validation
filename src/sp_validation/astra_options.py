@@ -71,9 +71,15 @@ def settings(options_path, selected):
     """The settings ``options_path`` gives the options ``selected``
     (``{decision: option}``), deep-merged in ``options.yaml`` order.
 
-    Decisions the file does not list are ignored; a selected option the file
-    does not list for its decision is an error.
+    ``options_path`` is one file or a list of them, merged in order. Decisions
+    a file does not list are ignored; a selected option the file does not list
+    for its decision is an error.
     """
+    if isinstance(options_path, (list, tuple)):
+        merged = {}
+        for path in options_path:
+            merged = deep_merge(merged, settings(path, selected))
+        return merged
     with open(options_path) as fh:
         options = yaml.safe_load(fh) or {}
     resolved = {}

@@ -46,7 +46,7 @@ def read_record():
     analysis's decisions as ``catalog.<section>.<decision>``.
     """
     project = yaml.safe_load((RECORD / "astra.yaml").read_text())
-    decisions = {}
+    decisions = dict(project.get("decisions", {}))
     for analysis_id, entry in project["analyses"].items():
         if not entry["path"].startswith("analyses/"):
             continue
