@@ -328,7 +328,7 @@ def _survey_from_moments(moments, occupied, table, estimate, nside, footprint):
     n, s_g1, s_g2, s_g11, s_g12, s_g22 = moments
     sum_w, sum_w2 = float(np.sum(w * n)), float(np.sum(w**2 * n))
     c1, c2 = estimate["c_e"]
-    rinv = np.linalg.inv(estimate["total"])
+    rinv = np.linalg.inv(estimate["R"])
     m = rinv.T @ rinv
     d11 = s_g11 - 2 * c1 * s_g1 + c1**2 * n
     d12 = s_g12 - c1 * s_g2 - c2 * s_g1 + c1 * c2 * n
@@ -406,6 +406,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         raise FileExistsError(f"{target} exists; a sample is built in a new place")
     selection = yaml.safe_load((ROOT / config["selection"]).read_text())
     metacal = selection["metacal"]
+    estimator = response._check_estimator(metacal.get("response_estimator", "joint"))
     edges = response.table_edges(
         response.Cuts.from_config(metacal), metacal.get("des_num_bins", 20)
     )
@@ -448,8 +449,10 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         sums = response.Sums.gather((r["sums"] for r in results), tile_key(tiles))
         min_count = metacal.get("des_min_count", 3)
         table = response.fit_table(sums, min_count)
-        estimate = response.estimate(sums, table)
-        _, _, covariance = response.jackknife(sums, response.refit(min_count))
+        estimate = response.estimate(sums, table, estimator=estimator)
+        _, _, covariance = response.jackknife(
+            sums, response.refit(min_count), estimator=estimator
+        )
 
         moments = sum(r["moments"] for r in results)
         occupied = np.unique(np.concatenate([r["occupied"] for r in results]))

@@ -281,7 +281,9 @@ def test_run_writes_the_in_memory_sample_as_hats(built):
         lsdb_cat.hc_structure.catalog_info.model_extra[io.CALIBRATION_PROPERTY]
     )
     assert from_lsdb == written
-    npt.assert_allclose(written["R"], cal["result"]["total"], rtol=1e-10)
+    npt.assert_allclose(written["R"], cal["result"]["R"], rtol=1e-10)
+    assert written["response_estimator"] == "joint"
+    npt.assert_allclose(written["R"], cal["result"]["joint"], rtol=1e-10)
     assert written["selected_rows"] == len(out) == built["result"]["selected_rows"]
     assert written["raw_rows"] == N
     table = response.read_table(target)

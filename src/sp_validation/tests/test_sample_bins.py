@@ -158,7 +158,8 @@ def test_each_bins_response_is_the_estimator_on_its_rows(release):
         )
         expected = response.estimate(sums, table)
         assert record["branch_counts"] == expected["counts"]
-        for key, name in (("R", "total"), ("R_selection", "selection"), ("c_e", "c_e")):
+        assert record["response_estimator"] == "joint"
+        for key, name in (("R", "joint"), ("R_selection", "selection"), ("c_e", "c_e")):
             npt.assert_allclose(record[key], expected[name], rtol=1e-10, atol=1e-14)
         _, _, covariance = response.jackknife(sums, table)
         npt.assert_allclose(record["covariance"], covariance, rtol=1e-8, atol=1e-18)
@@ -333,3 +334,35 @@ def test_sums_that_are_not_the_releases_fail(release, tmp_path):
 
     with pytest.raises(ValueError, match="do not reproduce"):
         mutated(release, tmp_path, perturb)
+
+
+def test_legacy_record_without_response_estimator_uses_split_total(release, tmp_path):
+    """A pre-R_joint release header lacking response_estimator defaults to
+    split R_shear + R_selection for both whole-sample check and bin records."""
+
+    def strip_estimator(path):
+        from sp_validation.hats import write_hats
+
+        target = path / "catalogs/calibrated"
+        rec = io.read_record(target)
+        rec.pop("response_estimator", None)
+        rec["R"] = (np.array(rec["R_shear"]) + np.array(rec["R_selection"])).tolist()
+        staged = path / "catalogs/calibrated.legacy"
+        write_hats(
+            lsdb.open_catalog(target, columns="all"),
+            staged,
+            name="calibrated",
+            properties={io.CALIBRATION_PROPERTY: pipeline.calibration_property(rec)},
+            overwrite=True,
+        )
+        shutil.rmtree(target)
+        staged.rename(target)
+
+    entry = mutated(release, tmp_path, strip_estimator)
+    for rec in entry["records"].values():
+        assert rec["response_estimator"] == "total"
+        npt.assert_allclose(
+            rec["R"],
+            np.array(rec["R_shear"]) + np.array(rec["R_selection"]),
+            rtol=1e-12,
+        )

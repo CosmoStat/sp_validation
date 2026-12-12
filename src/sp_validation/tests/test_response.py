@@ -170,9 +170,19 @@ def test_estimate_by_hand(sigma_e):
     np.testing.assert_allclose(result["selection"], expected_selection, rtol=1e-12)
     np.testing.assert_allclose(result["joint"], expected_joint, rtol=1e-12)
     np.testing.assert_allclose(result["total"], matrix + expected_selection)
+    np.testing.assert_allclose(result["R"], expected_joint, rtol=1e-12)
+    assert result["estimator"] == "joint"
     np.testing.assert_allclose(result["c_e"], mean(g["ns"], "ns"), rtol=1e-12)
     np.testing.assert_allclose(
-        result["c_g"], np.linalg.solve(result["total"], result["c_e"])
+        result["c_g"], np.linalg.solve(result["joint"], result["c_e"])
+    )
+    split = estimate(
+        accumulate(rows, cuts, edges, sigma_e=sigma_e), table, estimator="total"
+    )
+    np.testing.assert_allclose(split["R"], split["total"], rtol=1e-12)
+    assert split["estimator"] == "total"
+    np.testing.assert_allclose(
+        split["c_g"], np.linalg.solve(split["total"], split["c_e"])
     )
     assert result["counts"] == dict(ns=4, p1=4, m1=3, p2=4, m2=4)
     # Pure cell migration moves every element of the selection response.
@@ -443,7 +453,7 @@ def test_known_shear_is_recovered(sigma_e):
         table = fit_table(accumulate(synthetic(200_000, seed=100), CUTS, edges), 3)
     else:
         table = unit_table(edges)
-    for calibration, consistent in (("total", True), ("shear", False)):
+    for calibration, consistent in (("joint", True), ("total", True), ("shear", False)):
         m = shear_bias(pairs, 0.02, table, calibration)
         _, _, cov = shear_bias_jackknife(pairs, 0.02, table, calibration)
         error = dict(zip(m, np.sqrt(np.diag(cov)), strict=True))
@@ -528,7 +538,8 @@ def test_calibrate_catalogue(tmp_path, scheme):
     np.testing.assert_allclose(cov, jackknife(cal["sums"], rule)[2])
     record = response.record(result, metacal["weight_scheme"], cov)
     assert record["weights"] == metacal["weight_scheme"]
-    assert record["R"] == result["total"].tolist()
+    assert record["response_estimator"] == "joint"
+    assert record["R"] == result["joint"].tolist()
     assert record["covariance_order"] == list(ESTIMATES)
     sim = response.calibrate_catalogue(
         data, dict(metacal, additive_correction=False), preselection=pre
@@ -654,3 +665,258 @@ def test_nonfinite_shape_in_the_selection_is_loud():
     data["NGMIX_G2_1P"][row] = np.nan
     with pytest.raises(ValueError, match="failed metacal fit"):
         estimate(accumulate(data, CUTS, edges), fit_table(sums, 3))
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("sigma_e", [None, SIGMA_E])
+def test_rjoint_algebraic_recovery_with_cross_type_coupling(seed, sigma_e):
+    """Randomized cross-type coupling: R_joint equals the exact same-type
+    finite-difference derivative and calibrates shapes consistently;
+    estimator='total' recovers split R_shear + R_selection."""
+    rng = np.random.default_rng(seed)
+    n = 1500
+    e_int = rng.normal(0, 0.22, (2, n))
+    R_obj = np.array(
+        [
+            [rng.uniform(0.6, 0.95, n), rng.normal(0, 0.04, n)],
+            [rng.normal(0, 0.04, n), rng.uniform(0.6, 0.95, n)],
+        ]
+    )
+    snr0 = np.exp(rng.normal(np.log(25), 0.7, n))
+    size0 = np.exp(rng.normal(np.log(1.2), 0.4, n))
+    shared = rng.normal(0, 1, (2, n))
+    g, snr, size, flags, errors = {}, {}, {}, {}, {}
+    for b in BRANCHES:
+        s = np.array(SHIFT[b])
+        # Partially decorrelated branch noise coupled to branch SNR and size.
+        indep = rng.normal(0, 1, (2, n))
+        eta = (0.5 * shared + np.sqrt(0.75) * indep) * (2.5 / snr0)
+        g[b] = e_int + np.einsum("ijn,j->in", R_obj, s) + eta
+        # Selection correlates with the branch's own shape + noise.
+        snr[b] = snr0 * (1 + 2.0 * (g[b][0] * s[0] + g[b][1] * s[1]) + 0.15 * eta[0])
+        size[b] = size0 * (1 + 1.5 * (g[b][0] * s[0] + g[b][1] * s[1]) + 0.15 * eta[1])
+        flags[b] = (rng.random(n) < 0.02).astype(float)
+        errors[b] = np.full((2, n), 1.5 / np.maximum(snr[b], 1.0))
+
+    rows = rows_from(g, snr, size, flags, errors)
+    edges = response.table_edges(CUTS, 5)
+    sums = accumulate(rows, CUTS, edges, sigma_e=sigma_e)
+    table = fit_table(sums, 3) if sigma_e is None else unit_table(edges)
+    res_joint = estimate(sums, table)
+    res_total = estimate(sums, table, estimator="total")
+
+    def branch_mean(b):
+        cols = response.branch_columns(rows, b)
+        keep = response.select(cols, CUTS)
+        w = response.weights(table, cols, sigma_e)[keep]
+        return np.average(g[b][:, keep], axis=1, weights=w)
+
+    expected_joint = np.column_stack(
+        [(branch_mean(p) - branch_mean(m)) / (2 * STEP) for p, m in response.PAIRS]
+    )
+    np.testing.assert_allclose(res_joint["R"], expected_joint, rtol=1e-12)
+    np.testing.assert_allclose(res_joint["joint"], expected_joint, rtol=1e-12)
+    assert res_joint["estimator"] == "joint"
+    assert res_total["estimator"] == "total"
+    np.testing.assert_allclose(res_total["R"], res_total["total"], rtol=1e-12)
+    # Cross-type noise coupling separates R_joint from split R_shear + R_selection.
+    assert np.max(np.abs(res_joint["R"] - res_total["R"])) > 1e-3
+
+    # Calibration and record consistency for both estimators.
+    ns_cols = response.branch_columns(rows, "ns")
+    keep_ns = response.select(ns_cols, CUTS)
+    g_ns = np.array([ns_cols["g1"][keep_ns], ns_cols["g2"][keep_ns]])
+    w_ns = response.weights(table, ns_cols, sigma_e)[keep_ns]
+    for est_name, res in (("joint", res_joint), ("total", res_total)):
+        e_cal = response.calibrate(g_ns, res)
+        np.testing.assert_allclose(
+            np.average(e_cal, axis=1, weights=w_ns), 0, atol=1e-14
+        )
+        np.testing.assert_allclose(
+            res["R"] @ e_cal + res["c_e"][:, None], g_ns, rtol=1e-12, atol=1e-14
+        )
+        rec = response.record(res, "des" if sigma_e is None else "iv")
+        assert rec["response_estimator"] == est_name
+        assert rec["R"] == res["R"].tolist()
+
+    with pytest.raises(ValueError, match="response estimator"):
+        estimate(sums, table, estimator="invalid")
+
+
+def test_rjoint_unbiased_under_fusionfilter_noise_decorrelation():
+    """With partially decorrelated per-branch noise (FusionFilter) coupled to
+    selection (size_corr_ell=True), R_joint recovers m = 0 while split
+    R_shear + R_selection suffers a statistically significant bias."""
+    n_half = 25_000
+    g_in = 0.02
+    rho = 0.25  # partial cross-branch noise correlation (FusionFilter regime)
+    tiles = 10
+    edges = response.table_edges(CUTS, 6)
+    labels = np.array([f"t{t:02d}" for t in range(tiles)])
+
+    def make_sim(shear, seed):
+        rng = np.random.default_rng(seed)
+        # Paired +/- intrinsic shapes and noise cancel shape noise cleanly.
+        e0 = rng.normal(0, 0.22, (2, n_half))
+        e_int = np.concatenate([e0, -e0], axis=1)
+        snr0 = np.tile(np.exp(rng.normal(np.log(20), 0.55, n_half)), 2)
+        size0 = np.tile(np.exp(rng.normal(np.log(0.95), 0.45, n_half)), 2)
+        tile = np.tile(rng.integers(0, tiles, n_half), 2)
+        R_true = 0.85
+        shared0 = rng.normal(0, 1, (2, n_half))
+        shared = np.concatenate([shared0, -shared0], axis=1)
+        g_b, snr_b, size_b = {}, {}, {}
+        for b in BRANCHES:
+            ind0 = rng.normal(0, 1, (2, n_half))
+            ind = np.concatenate([ind0, -ind0], axis=1)
+            eta = (np.sqrt(rho) * shared + np.sqrt(1 - rho) * ind) * (5.0 / snr0)
+            s = np.add(shear, SHIFT[b])
+            e = e_int + R_true * s[:, None] + eta
+            # Clip |e| < 0.98 so size_corr_ell = size * (1-|e|^2)/(1+|e|^2) stays valid
+            e = e / np.maximum(1.0, np.hypot(*e) / 0.98)
+            g_b[b] = e
+            snr_b[b] = snr0
+            size_b[b] = size0
+        rows = rows_from(
+            g_b, snr_b, size_b, extra={"TILE_ID": np.array([f"t{t:02d}" for t in tile])}
+        )
+        return accumulate(rows, CUTS, edges, groups=rows["TILE_ID"], labels=labels)
+
+    pairs = {}
+    for j in range(2):
+        gp, gm = np.zeros(2), np.zeros(2)
+        gp[j], gm[j] = g_in, -g_in
+        pairs[j] = (make_sim(gp, 100 + j), make_sim(gm, 100 + j))
+
+    table = unit_table(edges)
+    m_joint = shear_bias(pairs, g_in, table)  # default is "joint"
+    _, _, cov_joint = shear_bias_jackknife(pairs, g_in, table)
+    m_total = shear_bias(pairs, g_in, table, response="total")
+    _, _, cov_total = shear_bias_jackknife(pairs, g_in, table, response="total")
+
+    err_joint = dict(zip(m_joint, np.sqrt(np.diag(cov_joint)), strict=True))
+    err_total = dict(zip(m_total, np.sqrt(np.diag(cov_total)), strict=True))
+    for k in ("m1", "m2"):
+        assert abs(m_joint[k] / err_joint[k]) < 3.0, (k, m_joint[k], err_joint[k])
+        assert abs(m_total[k] / err_total[k]) > 6.0, (k, m_total[k], err_total[k])
+
+
+@pytest.mark.parametrize("seed", [10, 11, 12])
+@pytest.mark.parametrize("sigma_e", [None, SIGMA_E])
+def test_rjoint_equals_split_when_selection_decouples(seed, sigma_e):
+    """Exact algebraic invariant: R_joint == R_shear + R_selection when
+    (1) selection and weights are identical across branches (for arbitrary
+    nonlinear/noisy shapes), or (2) selection and weights respond strongly
+    to shear while R_g is constant and branch noise is shared (delta_j = 0)."""
+    rng = np.random.default_rng(seed)
+    n = 1200
+    edges = response.table_edges(CUTS, 5)
+    cuts_plain = Cuts(CUTS.snr_min, CUTS.snr_max, CUTS.size_min, CUTS.size_max, False)
+
+    # Case 1: identical selection & weights across branches, arbitrary nonlinear shapes.
+    snr_fixed = np.exp(rng.normal(np.log(35), 0.7, n))
+    size_fixed = np.exp(rng.normal(np.log(1.3), 0.4, n))
+    err_fixed = np.full((2, n), 1.5 / snr_fixed)
+    flags_fixed = (rng.random(n) < 0.03).astype(float)
+    g_arb = {b: rng.normal(0, 0.3, (2, n)) for b in BRANCHES}
+    rows_decoupled = rows_from(
+        g_arb,
+        {b: snr_fixed for b in BRANCHES},
+        {b: size_fixed for b in BRANCHES},
+        {b: flags_fixed for b in BRANCHES},
+        {b: err_fixed for b in BRANCHES},
+    )
+    sums1 = accumulate(rows_decoupled, cuts_plain, edges, sigma_e=sigma_e)
+    tab1 = fit_table(sums1, 3) if sigma_e is None else unit_table(edges)
+    res1 = estimate(sums1, tab1)
+    np.testing.assert_allclose(res1["selection"], 0, atol=1e-13)
+    np.testing.assert_allclose(res1["joint"], res1["total"], rtol=1e-12, atol=1e-13)
+
+    # Case 2: strong shear-dependent selection/weights, constant linear R_g & shared noise.
+    e_int = rng.normal(0, 0.25, (2, n))
+    R_const = np.array([[0.82, 0.03], [-0.02, 0.78]])
+    g_lin, snr_s, size_s, err_s = {}, {}, {}, {}
+    for b in BRANCHES:
+        s = np.array(SHIFT[b])
+        g_lin[b] = e_int + (R_const @ s)[:, None]
+        gain = 1 + 12.0 * (e_int[0] * s[0] + e_int[1] * s[1])
+        snr_s[b] = snr_fixed * gain
+        size_s[b] = size_fixed * gain
+        err_s[b] = np.full((2, n), 1.5 / np.maximum(snr_s[b], 1.0))
+    rows_lin = rows_from(
+        g_lin, snr_s, size_s, {b: flags_fixed for b in BRANCHES}, err_s
+    )
+    sums2 = accumulate(rows_lin, cuts_plain, edges, sigma_e=sigma_e)
+    tab2 = fit_table(sums2, 3) if sigma_e is None else unit_table(edges)
+    res2 = estimate(sums2, tab2)
+    assert np.min(np.abs(np.diag(res2["selection"]))) > 1e-2
+    np.testing.assert_allclose(res2["joint"], res2["total"], rtol=1e-12, atol=1e-12)
+
+
+def test_des_weights_refit_convergence_and_roundtrip(tmp_path):
+    """response.refit converges to analytic R^2 / (sigma_int^2 + sigma_meas^2),
+    adapts cleanly to lower noise schemes (FusionFilter), round-trips through
+    des_weights.fits and HATS dicts, and matches brute-force jackknife with R_joint."""
+    cuts_plain = Cuts(10.0, 500.0, 0.5, 3.0, False)
+    edges = response.table_edges(cuts_plain, 3)
+    R_cell = np.array([[0.55, 0.60, 0.65], [0.75, 0.80, 0.85], [0.88, 0.92, 0.95]])
+    sig_int = 0.25
+
+    def make_sums(n, sig_meas_scale, seed, tiles=None):
+        rng = np.random.default_rng(seed)
+        ix = rng.integers(0, 3, n)
+        iy = rng.integers(0, 3, n)
+        snr_c = np.sqrt(edges[0][ix] * edges[0][ix + 1])
+        size_c = np.sqrt(edges[1][iy] * edges[1][iy + 1])
+        r = R_cell[ix, iy]
+        sig_m = sig_meas_scale / (ix + 1.0)
+        e_ns = rng.normal(0, np.sqrt(sig_int**2 + sig_m**2), (2, n))
+        g = {b: e_ns + r * np.array(SHIFT[b])[:, None] for b in BRANCHES}
+        rows = rows_from(g, {b: snr_c for b in BRANCHES}, {b: size_c for b in BRANCHES})
+        groups = rng.integers(0, tiles, n) if tiles is not None else None
+        return accumulate(rows, cuts_plain, edges, groups=groups)
+
+    sig_fix, sig_fus = 0.30, 0.12
+    # Analytic expected weight per cell: R^2 / (sig_int^2 + sig_meas^2)
+    ix_grid = np.arange(3)[:, None]
+    w_true_fix = R_cell**2 / (sig_int**2 + (sig_fix / (ix_grid + 1.0)) ** 2)
+    w_true_fus = R_cell**2 / (sig_int**2 + (sig_fus / (ix_grid + 1.0)) ** 2)
+
+    sums_small = make_sums(18_000, sig_fix, seed=21)
+    sums_large = make_sums(180_000, sig_fix, seed=22)
+    t_small = refit(3)(sums_small)
+    t_large = refit(3)(sums_large)
+    np.testing.assert_array_equal(t_large.w, fit_table(sums_large, 3).w)
+    err_small = np.max(np.abs(t_small.w - w_true_fix) / w_true_fix)
+    err_large = np.max(np.abs(t_large.w - w_true_fix) / w_true_fix)
+    assert err_large < 0.03 and err_large < err_small
+
+    # Lower measurement noise (FusionFilter) strictly raises refitted cell weights.
+    sums_fus = make_sums(120_000, sig_fus, seed=23)
+    t_fus = refit(3)(sums_fus)
+    assert np.all(t_fus.w > t_large.w)
+    np.testing.assert_allclose(t_fus.w, w_true_fus, rtol=0.03)
+
+    # Round-trip through des_weights.fits and header dict.
+    fits_path = tmp_path / "des_weights.fits"
+    response.write_table(fits_path, t_fus)
+    loaded = response.read_table(fits_path)
+    from_dict = response.table_from_dict(response.table_to_dict(t_fus))
+    for tab in (loaded, from_dict):
+        for a, b in zip(tab, t_fus, strict=True):
+            np.testing.assert_array_equal(a, b)
+
+    # Jackknife with refit + R_joint matches brute-force leave-one-group-out refit.
+    sums_jk = make_sums(6000, sig_fus, seed=24, tiles=6)
+    labels, deleted, cov = jackknife(sums_jk, refit(3), estimator="joint")
+    vecs = []
+    for k, ret in enumerate(sums_jk.deletions()):
+        brute = estimate(ret, fit_table(ret, 3), estimator="joint")
+        for key in ESTIMATES:
+            np.testing.assert_allclose(deleted[key][k], brute[key], rtol=1e-11)
+        vecs.append(np.concatenate([np.ravel(brute[key]) for key in ESTIMATES]))
+    vecs = np.array(vecs)
+    delta = vecs - vecs.mean(axis=0)
+    np.testing.assert_allclose(
+        cov, (len(labels) - 1) / len(labels) * delta.T @ delta, rtol=1e-10, atol=1e-20
+    )
