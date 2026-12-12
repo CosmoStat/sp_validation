@@ -129,6 +129,7 @@ is the container (full scientific stack pre-built). For a local dev environment:
 
 ### Core Package Structure (`src/sp_validation/`)
 - `b_modes.py`: Pure E-/B-mode decomposition (COSEBIS, pseudo-Cℓ)
+- `cloe/`: pure-JAX CLOE theory and likelihood (`operators.py`, `systematics.py`, `data.py`, `theory.py`, `likelihood.py`, `probe.py`, `networks.py`)
 - `calibration.py`: Shear calibration — the `metacal` response class, galaxy selection masks (size/SNR), and m/c calibration routines
 - `cat.py`: Catalogue handling and manipulation
 - `cosmo_val.py`: Cosmology validation routines
