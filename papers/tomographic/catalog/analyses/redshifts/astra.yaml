@@ -160,6 +160,21 @@ outputs:
         python -m sp_validation.sample.export record
         {inputs.tomographic_sample} {output}
 
+  nz_tomo_figure:
+    label: Tomographic redshift distributions
+    type: figure
+    format: png
+    description: >-
+      The four tomographic source redshift distributions n(z) with their 68%
+      and 95% realisation bands and mean redshifts.
+    inputs: [nz_tomo, realisations, nz_summary]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.plots nz_tomo
+        --nz {inputs.nz_tomo} --realisations {inputs.realisations}
+        --summary {inputs.nz_summary} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
 decisions:
   source_photometry_join:
     label: Source photometry joined on the DR6 object ID

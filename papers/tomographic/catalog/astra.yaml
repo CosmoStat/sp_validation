@@ -16,8 +16,7 @@
 # the section that reads them.
 #
 # Recipes run in their own analysis's folder and call the package
-# (python -m sp_validation...), the repository's scripts, or the Snakemake
-# workflow through cosmo_val.sh.
+# (python -m sp_validation...) directly from their declared inputs.
 #
 # Validate from the repository root (see the top-level astra.yaml).
 

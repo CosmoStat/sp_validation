@@ -50,6 +50,7 @@ outputs:
       - paper.blind
     decisions:
       - paper.reporting_grid
+      - catalogue.psf_ccd_cut
       - star_size_residual_cut
       - rho_sky_weighting
       - tau_covariance
@@ -57,14 +58,18 @@ outputs:
       - sp.fiducial_cosmology
     recipe:
       command: >-
-        python -m sp_validation.cosmo_val.rho_tau SP_v2.0.0
+        python -m sp_validation.cosmo_val.rho_tau auto
         --catalogue {inputs.redshifts.tomographic_sample}
         --nz {inputs.redshifts.nz_tomo}
         --footprint {inputs.footprint.footprint_tomo}
         --stars {inputs.catalogue.star_catalogue}
         --masks {inputs.footprint.structural_masks} --blind {inputs.paper.blind}
-        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options ../../options.yaml
+        --options ../catalogue/options.yaml --options ../../options.yaml
+        --options options.yaml
+        --select psf_ccd_cut={decisions.catalogue.psf_ccd_cut}
         --select reporting_grid={decisions.paper.reporting_grid}
+        --select star_size_residual_cut={decisions.star_size_residual_cut}
+        --select rho_sky_weighting={decisions.rho_sky_weighting}
         --tau-covariance {decisions.tau_covariance} --tomo --out {output}
       resources: { cpus: 96, memory: 400GB }
 
@@ -82,21 +87,40 @@ outputs:
       3×3 star-star matrix M_cen for cosmic-shear ξ_sys+, and the terms V0
       and W of the residual covariance from shear_psf_leakage's
       CovTauTh.residual_cov_terms, using the blind-safe fiducial ξ±. Built by
-      sp_validation.leakage_fit.measure_sample_inputs.
+      sp_validation.cosmo_val.leakage inputs.
     inputs:
-      - catalogue.calibrated_catalogue
-      - redshifts.bin_responses
+      - redshifts.tomographic_sample
+      - redshifts.nz_tomo
+      - footprint.footprint
+      - footprint.footprint_tomo
+      - footprint.structural_masks
       - catalogue.star_catalogue
-      - catalogue.psf_catalogue
+      - paper.blind
     decisions:
+      - paper.reporting_grid
+      - catalogue.psf_ccd_cut
       - star_size_residual_cut
       - rho_sky_weighting
       - tau_covariance
       - catalogue.leakage_correction
+      - sp.fiducial_cosmology
     recipe:
       command: >-
-        bash ../../cosmo_val.sh 'cosmo_val/leakage_fit_inputs.npz' {output}
-      resources: { cpus: 16, memory: 64GB }
+        python -m sp_validation.cosmo_val.leakage inputs auto
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo}
+        --footprint {inputs.footprint.footprint_tomo}
+        --footprint-full {inputs.footprint.footprint}
+        --stars {inputs.catalogue.star_catalogue}
+        --masks {inputs.footprint.structural_masks} --blind {inputs.paper.blind}
+        --options ../catalogue/options.yaml --options ../../options.yaml
+        --options options.yaml
+        --select psf_ccd_cut={decisions.catalogue.psf_ccd_cut}
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --select star_size_residual_cut={decisions.star_size_residual_cut}
+        --select rho_sky_weighting={decisions.rho_sky_weighting}
+        --out {output}
+      resources: { cpus: 48, memory: 256GB }
 
   leakage_fit:
     label: PSF-leakage α, β, η per bin
@@ -122,16 +146,24 @@ outputs:
     type: data
     format: json
     description: >-
-      Weighted regression of each galaxy's shear on its PSF ellipticity in
-      bins of S/N and size ratio, and the scale-dependent α(θ) from ρ/τ:
-      where in the sample the leakage sits.
+      Weighted regression of each galaxy's shear on its PSF ellipticity,
+      together with the scale-dependent α(θ) summaries from ρ/τ.
     inputs:
-      - catalogue.calibrated_catalogue
+      - redshifts.tomographic_sample
+      - redshifts.nz_tomo
       - rho_tau_part
+      - paper.blind
+    decisions: [catalogue.psf_ccd_cut]
     recipe:
       command: >-
-        bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
-      resources: { cpus: 12, memory: 30GB }
+        python -m sp_validation.cosmo_val.leakage objectwise auto
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo} --blind {inputs.paper.blind}
+        --rho-tau {inputs.rho_tau_part}
+        --options ../catalogue/options.yaml
+        --select psf_ccd_cut={decisions.catalogue.psf_ccd_cut}
+        --out {output}
+      resources: { cpus: 12, memory: 64GB }
 
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
   # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's

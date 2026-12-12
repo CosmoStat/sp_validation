@@ -1,6 +1,6 @@
 ---
 title: The UNIONS tomographic shear catalogue
-astra_universe: universes.v2_0_0
+astra_universe: universes.v2_0_1
 ---
 
 # Data
@@ -45,12 +45,20 @@ astra_universe: universes.v2_0_0
 :::{astra} catalog.redshifts.findings.bin_response_differs
 :::
 
+:::{astra} catalog.redshifts.outputs.nz_tomo_figure
+:label: fig-nz-tomo
+:::
+
 :::{astra} catalog.redshifts.decisions
 :::
 
 # Footprint and survey statistics
 
 :::{astra} catalog.findings.survey_area
+:::
+
+:::{astra} catalog.footprint.outputs.footprint_tomo_figure
+:label: fig-footprint-tomo
 :::
 
 :::{astra} catalog.data_vectors.outputs.footprint_figure
@@ -66,6 +74,10 @@ astra_universe: universes.v2_0_0
 :label: fig-rho
 :::
 
+:::{astra} catalog.data_vectors.outputs.tau_tomo_figure
+:label: fig-tau-tomo
+:::
+
 :::{astra} catalog.data_vectors.outputs.tau_figure
 :label: fig-tau
 :::
@@ -75,6 +87,10 @@ astra_universe: universes.v2_0_0
 
 :::{astra} catalog.data_vectors.outputs.leakage_contours
 :label: fig-leakage
+:::
+
+:::{astra} catalog.data_vectors.outputs.xi_sys_figure
+:label: fig-xi-sys-band
 :::
 
 :::{astra} catalog.data_vectors.outputs.xi_sys_ratio_figure
@@ -90,6 +106,14 @@ astra_universe: universes.v2_0_0
 
 # Cosmic-shear data vectors
 
+:::{astra} catalog.data_vectors.outputs.xi_tomo_figure
+:label: fig-xi-tomo
+:::
+
+:::{astra} catalog.data_vectors.outputs.cl_ee_tomo_figure
+:label: fig-cl-ee-tomo
+:::
+
 :::{astra} catalog.data_vectors.outputs.xi_figure
 :label: fig-xi
 :::
@@ -103,6 +127,22 @@ astra_universe: universes.v2_0_0
 :::
 
 # B-mode null tests
+
+:::{astra} catalog.data_vectors.outputs.bmode_pte_figure
+:label: fig-bmode-ptes-tomo
+:::
+
+:::{astra} catalog.data_vectors.outputs.xi_b_tomo_figure
+:label: fig-xi-b-tomo
+:::
+
+:::{astra} catalog.data_vectors.outputs.cosebis_b_tomo_figure
+:label: fig-cosebis-b-tomo
+:::
+
+:::{astra} catalog.data_vectors.outputs.cl_b_tomo_figure
+:label: fig-cl-b-tomo
+:::
 
 :::{astra} catalog.data_vectors.outputs.cosebis_figure
 :label: fig-cosebis

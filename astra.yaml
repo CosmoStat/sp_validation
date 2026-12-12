@@ -220,11 +220,13 @@ universes:
     derived_from: v2_0_0
     description: >-
       v2.0.0 without the galaxies, stars and PSF stars on the exposure CCDs
-      whose PSF model is not used (config/calibration/psf_ccds_run1.csv), and
-      every product derived from that sample, measured at the one analysis
-      cosmology.
+      whose PSF model is not used (config/calibration/psf_ccds_run1.csv), with
+      the star size-residual cut and galaxy-matched ρ sky weighting, the
+      non-tomographic data vector on the union of the four tomographic bins,
+      and every product measured at the one analysis cosmology.
     decisions:
       fiducial_cosmology: analysis_cosmology
       catalog.catalogue.psf_ccd_cut: any_used_epoch
       catalog.psf_systematics.star_size_residual_cut: abs_lt_0p3
       catalog.psf_systematics.rho_sky_weighting: galaxy_matched
+      catalog.data_vectors.full_sample: union_of_bins

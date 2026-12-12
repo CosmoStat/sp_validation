@@ -17,7 +17,7 @@ Working rules for `papers/tomographic/catalog/`, the UNIONS tomographic weak-len
 
 - `astra.yaml` here is the catalogue paper's analysis: everything from ShapePipe's run-1 catalogue to the release and its plots. The repository's top-level `astra.yaml` declares it as `catalog` and holds the ShapePipe pin, the shared decisions (fiducial cosmology, blinding) and the universes, which address this analysis's decisions as `catalog.<section>.<decision>`.
 - Six sections under `analyses/`, in data order: `catalogue`, `shear_calibration`, `redshifts`, `footprint`, `psf_systematics`, `data_vectors`. A section reads this file as `paper` and the top-level file as `sp`.
-- `data_vectors` holds the cosmic-shear data vectors and the cosmology-validation figures. Its recipes, and the ρ/τ recipes of `psf_systematics`, build their product with the shared Snakemake workflow through `cosmo_val.sh`, on the host.
+- `data_vectors` holds the cosmic-shear data vectors and the cosmology-validation figures. Its recipes, and those of `psf_systematics`, call package entry points (`python -m sp_validation...`) directly inside Lightcone's container and share their implementations with the Snakemake workflow.
 - Validate from the repository root (`uvx --prerelease allow astra-tools@0.3.0rc5 validate --verify-evidence`), and check `@sc [decision:...]` tags and `Values:` pins with `pytest src/sp_validation/tests/test_catalogue_match.py src/sp_validation/tests/test_nz_record.py src/sp_validation/tests/test_sample_record.py` inside the container.
 
 ## Conventions

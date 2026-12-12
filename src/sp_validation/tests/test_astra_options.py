@@ -50,7 +50,11 @@ def test_a_derived_universe_inherits_its_parents_decisions():
         astra_options.resolve_section("catalog.data_vectors", DATA_VECTORS, universe=u)
         for u in ("v2_0_0", "v2_0_1")
     )
-    assert v2_0_1 == v2_0_0
+    assert v2_0_0[1]["full_sample"] == "every_calibrated_galaxy"
+    assert v2_0_1[1]["full_sample"] == "union_of_bins"
+    assert {k: v for k, v in v2_0_1[1].items() if k != "full_sample"} == {
+        k: v for k, v in v2_0_0[1].items() if k != "full_sample"
+    }
 
 
 def test_an_unlisted_option_is_refused(tmp_path):
