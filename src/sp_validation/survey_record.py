@@ -42,7 +42,9 @@ def select_full_sample(entry, option):
     entry = copy.deepcopy(entry)
     entry["shear"]["full_sample"] = option
     if option == "union_of_bins":
-        entry["mask"] = entry["cov_th"]["tomo"]["mask"]
+        tomo_mask = (entry.get("cov_th") or {}).get("tomo", {}).get("mask")
+        if tomo_mask is not None:
+            entry["mask"] = tomo_mask
     return entry
 
 
