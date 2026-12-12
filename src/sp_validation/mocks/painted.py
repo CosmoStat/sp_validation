@@ -556,6 +556,10 @@ def paint_shear(
     *,
     psf=None,
     alpha=0.0,
+    psf_residual=None,
+    beta=0.0,
+    psf_size_residual=None,
+    eta=0.0,
     additive=(0.0, 0.0),
     b_signal=None,
     shear="gamma",
@@ -571,7 +575,8 @@ def paint_shear(
     ``shear='reduced'`` applies gamma/(1-kappa). The selected signal is stored
     as ``g1_true/g2_true`` in either case.
     ``e_noise`` is the intrinsic rotated epsilon, not e_mock minus g, because
-    ellipticity composition is nonlinear. ``e_injected`` is added afterwards.
+    ellipticity composition is nonlinear. ``e_injected`` is added afterwards,
+    supporting scalar or per-row ``alpha``, ``beta`` and ``eta`` PSF leakage.
     Catalogue e2 is ``pol_factor`` times the HEALPix component.
     """
     kap, gamma1, gamma2 = (np.asarray(v, dtype=float) for v in signal)
@@ -593,10 +598,18 @@ def paint_shear(
     noise = np.hypot(e1, e2) * np.exp(2j * rng.uniform(0, np.pi, size))
     mock = (g + noise) / (1 + np.conj(g) * noise)
     injection = np.full(size, complex(*additive), dtype=complex)
-    if alpha != 0:
-        if psf is None:
-            raise ValueError("PSF leakage needs two PSF ellipticity columns")
-        injection += alpha * (np.asarray(psf[0]) + 1j * np.asarray(psf[1]))
+    for coeff, field, label in (
+        (alpha, psf, "PSF ellipticity"),
+        (beta, psf_residual, "PSF residual"),
+        (eta, psf_size_residual, "PSF size residual"),
+    ):
+        c_arr = np.asarray(coeff, dtype=float)
+        if np.any(c_arr != 0):
+            if field is None:
+                raise ValueError(f"PSF leakage needs two {label} columns")
+            if c_arr.ndim > 0 and c_arr.shape != (size,):
+                raise ValueError(f"Per-row {label} coefficient shape mismatch")
+            injection += c_arr * (np.asarray(field[0]) + 1j * np.asarray(field[1]))
     if b_signal is not None:
         if any(np.shape(v) != (size,) for v in b_signal):
             raise ValueError("B-mode signal and row counts differ")
@@ -630,6 +643,22 @@ def default_threads():
     return len(os.sched_getaffinity(0))
 
 
+def _nonzero_leakage(coeff):
+    if isinstance(coeff, dict):
+        return any(float(v) != 0.0 for v in coeff.values())
+    return float(coeff) != 0.0
+
+
+def _resolve_bin_coeff(coeff, rows, bin_col):
+    if not isinstance(coeff, dict):
+        return float(coeff)
+    bins = np.asarray(rows[bin_col])
+    out = np.zeros(len(bins), dtype=float)
+    for k, v in coeff.items():
+        out[bins == int(k)] = float(v)
+    return out
+
+
 def paint_catalogue(
     input_path,
     output_path,
@@ -642,7 +671,12 @@ def paint_catalogue(
     e2_col="e2",
     w_col="w_des",
     psf_cols=("e1_PSF", "e2_PSF"),
+    psf_residual_cols=None,
+    psf_size_residual_cols=None,
+    bin_col="TOM_BIN_ID",
     alpha=0.0,
+    beta=0.0,
+    eta=0.0,
     additive=(0.0, 0.0),
     b_cl=None,
     b_seed=None,
@@ -734,12 +768,18 @@ def paint_catalogue(
         "e1_injected",
         "e2_injected",
     )
+    use_alpha = _nonzero_leakage(alpha)
+    use_beta = _nonzero_leakage(beta)
+    use_eta = _nonzero_leakage(eta)
+    use_bins = any(isinstance(c, dict) for c in (alpha, beta, eta))
     metadata = dict(
         input=str(input_path),
         maps=str(root),
         painting=f"non-uniform SHT (ducc0 synthesis_general), epsilon={epsilon}",
         rotation_seed=seed,
         alpha=alpha,
+        beta=beta,
+        eta=eta,
         additive=list(additive),
         b_seed=b_seed,
         b_cl=None if b_cl is None else np.asarray(b_cl).tolist(),
@@ -759,8 +799,18 @@ def paint_catalogue(
     ):
         dtype = cat.dtype()
         required = [ra_col, dec_col, e1_col, e2_col, w_col]
-        if alpha != 0:
+        if use_alpha:
             required += list(psf_cols)
+        if use_beta:
+            if not psf_residual_cols:
+                raise ValueError("Non-zero beta requires psf_residual_cols")
+            required += list(psf_residual_cols)
+        if use_eta:
+            if not psf_size_residual_cols:
+                raise ValueError("Non-zero eta requires psf_size_residual_cols")
+            required += list(psf_size_residual_cols)
+        if use_bins:
+            required.append(bin_col)
         missing = set(required) - set(dtype.names)
         if missing:
             raise KeyError(f"Missing painting columns: {sorted(missing)}")
@@ -768,6 +818,8 @@ def paint_catalogue(
             raise ValueError("Input already contains mock truth/noise columns")
         kept = [ra_col, dec_col, w_col, *keep]
         kept += [name for name in psf_cols if name in dtype.names]
+        if use_bins and bin_col not in kept:
+            kept.append(bin_col)
         kept = [name for name in dtype.names if name in set(kept)]
         if missing := set(keep) - set(dtype.names):
             raise KeyError(f"Missing kept columns: {sorted(missing)}")
@@ -799,8 +851,20 @@ def paint_catalogue(
                 rows[e2_col],
                 (fields["kappa"][0], *fields["gamma"]),
                 rng,
-                psf=(rows[psf_cols[0]], rows[psf_cols[1]]) if alpha != 0 else None,
-                alpha=alpha,
+                psf=(rows[psf_cols[0]], rows[psf_cols[1]]) if use_alpha else None,
+                alpha=_resolve_bin_coeff(alpha, rows, bin_col),
+                psf_residual=(
+                    (rows[psf_residual_cols[0]], rows[psf_residual_cols[1]])
+                    if use_beta
+                    else None
+                ),
+                beta=_resolve_bin_coeff(beta, rows, bin_col),
+                psf_size_residual=(
+                    (rows[psf_size_residual_cols[0]], rows[psf_size_residual_cols[1]])
+                    if use_eta
+                    else None
+                ),
+                eta=_resolve_bin_coeff(eta, rows, bin_col),
                 additive=additive,
                 b_signal=fields.get("b"),
                 shear=shear,
