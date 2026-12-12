@@ -85,8 +85,9 @@ NOT_COLUMNS = {
     "W{}",
     "A_IA",
     "S8",
-    # GLASS mock catalogues, which are not ShapePipe products
+    # Mock catalogues, which are not ShapePipe products
     "TOM_BIN_ID",
+    "TRUE_Z",
 }
 
 #: An f-string template needs this many literal characters to count as
