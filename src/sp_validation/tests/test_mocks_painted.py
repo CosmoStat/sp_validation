@@ -538,3 +538,90 @@ def test_solver_check_passes_a_converged_solve_and_refuses_a_miss():
     missed[2][10] += 1e-3 * np.sqrt(achieved[0][10] * achieved[1][10])
     with pytest.raises(ValueError, match="misses"):
         check_gaussian_solve(requested, missed)
+
+
+def test_draw_convergence_alms_gl_matches_healpix_and_delta_tot_differs_from_cdm(
+    tmp_path,
+):
+    from sp_validation.mocks.painted import (
+        draw_convergence_alms,
+        generate_lensing_maps,
+        prepare_lensing_spectra,
+    )
+
+    config = small_sky_config(tmp_path, seed=19, nside=16, lmax=31)
+    pars, shells, sp_tot, _ = prepare_lensing_spectra(
+        config, tmp_path / "cache", matter_target="delta_tot"
+    )
+    _, _, sp_cdm, _ = prepare_lensing_spectra(
+        config, tmp_path / "cache", matter_target="delta_cdm"
+    )
+
+    # Massive neutrinos (default 0.06 eV) make CDM-only power exceed total-matter power.
+    ratio = sp_cdm["cl_kk"][0, 0, 10:] / sp_tot["cl_kk"][0, 0, 10:]
+    assert np.all(ratio > 1.005) and np.all(ratio < 1.02)
+
+    # In the Gaussian arm, exact GL matches iterative HEALPix closely while keeping zero monopole leakage.
+    alm_gl = draw_convergence_alms(
+        config,
+        pars,
+        shells,
+        sp_tot,
+        grid="gl",
+        gl_oversample=1.5,
+        shell_transform="gaussian",
+        nthreads=2,
+    )
+    alm_hp = draw_convergence_alms(
+        config,
+        pars,
+        shells,
+        sp_tot,
+        grid="healpix",
+        shell_transform="gaussian",
+        nthreads=2,
+    )
+    assert abs(alm_gl[0, 0]) < 1e-15
+    assert np.linalg.norm(alm_gl - alm_hp) / np.linalg.norm(alm_gl) < 1e-4
+
+    # In the lognormal arm, GL(1.5x) matches HEALPix closely on the same latents.
+    ln_gl = draw_convergence_alms(
+        config,
+        pars,
+        shells,
+        sp_tot,
+        grid="gl",
+        gl_oversample=1.5,
+        shell_transform="lognormal",
+        nthreads=2,
+    )
+    ln_hp = draw_convergence_alms(
+        config,
+        pars,
+        shells,
+        sp_tot,
+        grid="healpix",
+        shell_transform="lognormal",
+        nthreads=2,
+    )
+    rel_rms = np.linalg.norm(ln_gl - ln_hp) / np.linalg.norm(ln_hp)
+    assert rel_rms < 2e-2
+
+    with pytest.raises(ValueError, match="gl_oversample"):
+        draw_convergence_alms(
+            config, pars, shells, sp_tot, grid="gl", gl_oversample=0.8
+        )
+
+    # generate_lensing_maps records the GL grid and oversampling in metadata.
+    meta = generate_lensing_maps(
+        config,
+        tmp_path / "maps_gl",
+        tmp_path / "cache",
+        workers=2,
+        write_maps=False,
+        grid="gl",
+        gl_oversample=1.5,
+    )
+    assert meta["grid"] == "gl"
+    assert meta["gl_oversample"] == 1.5
+    assert meta["matter_target"] == "delta_tot"

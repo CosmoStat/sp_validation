@@ -1465,7 +1465,7 @@ wheels = [
 [[package]]
 name = "fwdmodel"
 version = "0.1.0"
-source = { git = "https://github.com/cailmdaley/forward-model.git?rev=0175edb891f395883d30e558b4427386a68cba11#0175edb891f395883d30e558b4427386a68cba11" }
+source = { git = "https://github.com/cailmdaley/forward-model.git?rev=f6dd126265691a0812af8bd2f673c20faa9234ae#f6dd126265691a0812af8bd2f673c20faa9234ae" }
 dependencies = [
     { name = "ducc0" },
     { name = "jax" },
@@ -4800,7 +4800,7 @@ requires-dist = [
     { name = "emcee" },
     { name = "fast-pt", marker = "extra == 'workflow'", specifier = ">=3.2,<4" },
     { name = "fitsio", marker = "extra == 'glass'" },
-    { name = "fwdmodel", marker = "extra == 'glass'", git = "https://github.com/cailmdaley/forward-model.git?rev=0175edb891f395883d30e558b4427386a68cba11" },
+    { name = "fwdmodel", marker = "extra == 'glass'", git = "https://github.com/cailmdaley/forward-model.git?rev=f6dd126265691a0812af8bd2f673c20faa9234ae" },
     { name = "getdist", git = "https://github.com/benabed/getdist.git?rev=113cd22a9a0d013b6f72fe734be81f260f3d3be5" },
     { name = "glass", marker = "extra == 'glass'", specifier = "==2026.5" },
     { name = "glass-ext-camb", marker = "extra == 'glass'", specifier = "==2023.6" },
@@ -5140,7 +5140,7 @@ name = "terminado"
 version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "os_name != 'nt'" },
     { name = "tornado" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/8a/11/965c6fd8e5cc254f1fe142d547387da17a8ebfd75a3455f637c663fb38a0/terminado-0.18.1.tar.gz", hash = "sha256:de09f2c4b85de4765f7714688fff57d3e75bad1f909b589fde880460c753fd2e", size = 32701, upload-time = "2024-03-12T14:34:39.026Z" }
