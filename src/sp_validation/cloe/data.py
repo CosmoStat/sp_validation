@@ -32,8 +32,20 @@ from .systematics import (
 
 #: SACC harmonic data type -> spectrum family.
 FAMILY = {sacc_io.CL_GG: "GG", sacc_io.CL_GE: "GL", sacc_io.CL_EE: "LL"}
-#: SACC real-space shear data type -> operator statistic key.
-XI_STAT = {sacc_io.XI_PLUS: "xip", sacc_io.XI_MINUS: "xim"}
+#: SACC real-space 3x2pt data type -> operator statistic key.
+XI_STAT = {
+    sacc_io.XI_PLUS: "xip",
+    sacc_io.XI_MINUS: "xim",
+    sacc_io.GAMMA_T: "gammat",
+    sacc_io.W_THETA: "w",
+}
+#: SACC real-space 3x2pt data type -> spectrum family.
+XI_FAMILY = {
+    sacc_io.XI_PLUS: "LL",
+    sacc_io.XI_MINUS: "LL",
+    sacc_io.GAMMA_T: "GL",
+    sacc_io.W_THETA: "GG",
+}
 #: SACC data types with zero cosmological signal under pure-theory prediction.
 ZERO_COSMO_TYPES = frozenset(
     (sacc_io.CL_BB, sacc_io.CL_EB, sacc_io.COSEBI_BB)
@@ -103,6 +115,19 @@ class StatisticSpec:
 # --------------------------------------------------------------------------- #
 # Registered statistics: cl, xi, cosebis
 # --------------------------------------------------------------------------- #
+def _lens_chi_bar(s, reference) -> dict[str, float]:
+    """Comoving distance ``chi(z_bar)`` [Mpc] at each lens tracer's mean redshift."""
+    if reference is None:
+        raise ValueError("comoving lens scale cuts require reference cosmology")
+    background = camb_background(reference)
+    chi = {}
+    for name, t in s.tracers.items():
+        if name.startswith("lens_"):
+            zbar = np.trapezoid(t.z * t.nz, t.z) / np.trapezoid(t.nz, t.z)
+            chi[tracer_label(name)] = float(background.comoving_distance(zbar))
+    return chi
+
+
 def _select_cl(
     s,
     *,
@@ -115,13 +140,7 @@ def _select_cl(
     lens_source_pairs=None,
     reference=None,
 ):
-    chi = {}
-    if lens_k_max:
-        background = camb_background(reference)
-        for name, t in s.tracers.items():
-            if name.startswith("lens_"):
-                zbar = np.trapezoid(t.z * t.nz, t.z) / np.trapezoid(t.nz, t.z)
-                chi[tracer_label(name)] = float(background.comoving_distance(zbar))
+    chi = _lens_chi_bar(s, reference) if lens_k_max else {}
     pairs = {tuple(p) for p in lens_source_pairs or ()}
     keep = []
     for i, point in enumerate(s.data):
@@ -196,9 +215,16 @@ def _select_xi(
     *,
     dropped,
     grid="reporting",
+    families=("GG", "GL", "LL"),
     theta=None,
     xi_plus=None,
     xi_minus=None,
+    gammat=None,
+    w=None,
+    lens_r_min=None,
+    lens_source_pairs=None,
+    lens_autos_only=False,
+    reference=None,
     include_psf=False,
     psf_use_eta=True,
     psf_include_tau=True,
@@ -206,7 +232,19 @@ def _select_xi(
     bounds = {
         sacc_io.XI_PLUS: xi_plus if xi_plus is not None else theta,
         sacc_io.XI_MINUS: xi_minus if xi_minus is not None else theta,
+        sacc_io.GAMMA_T: gammat if gammat is not None else theta,
+        sacc_io.W_THETA: w if w is not None else theta,
     }
+    chi = _lens_chi_bar(s, reference) if lens_r_min else {}
+    if lens_r_min:
+        invalid = set(lens_r_min) - {"GG", "GL"}
+        if invalid:
+            raise ValueError(
+                f"lens_r_min only applies to GG/GL families, got {sorted(invalid)}"
+            )
+    pairs = (
+        {tuple(p) for p in lens_source_pairs} if lens_source_pairs is not None else None
+    )
     rho_types = PSF_RHO_TYPES if psf_use_eta else PSF_RHO_TYPES_2P
     tau_types = PSF_TAU_TYPES if psf_use_eta else PSF_TAU_TYPES_2P
     keep = []
@@ -215,18 +253,31 @@ def _select_xi(
             continue
         dt = point.data_type
         if dt in bounds:
+            family = XI_FAMILY[dt]
+            if family not in families:
+                continue
             if dropped & set(point.tracers):
                 continue
+            a, b = sorted(map(tracer_label, point.tracers))
+            if family == "GG" and lens_autos_only and a != b:
+                continue
+            if family == "GL" and pairs is not None:
+                if (int(a[1:]), int(b[1:])) not in pairs:
+                    continue
+            th = float(point.get_tag("theta"))
             bnds = bounds[dt]
-            if bnds is None:
-                keep.append(i)
-            else:
-                th = point.get_tag("theta")
-                if bnds[0] <= th <= bnds[1]:
-                    keep.append(i)
-        elif include_psf and dt in rho_types:
+            if bnds is not None and not (bnds[0] <= th <= bnds[1]):
+                continue
+            if lens_r_min and family in lens_r_min:
+                legs = [t for t in (a, b) if t[0] == "G"]
+                r_min_mpc = float(lens_r_min[family]) / float(reference["h"])
+                th_min = max(r_min_mpc / chi[t] / operators.ARCMIN for t in legs)
+                if th < th_min:
+                    continue
             keep.append(i)
-        elif include_psf and psf_include_tau and dt in tau_types:
+        elif include_psf and "LL" in families and dt in rho_types:
+            keep.append(i)
+        elif include_psf and "LL" in families and psf_include_tau and dt in tau_types:
             if not (dropped & set(point.tracers)):
                 keep.append(i)
     return keep
@@ -241,8 +292,10 @@ def _build_xi_blocks(
     **_,
 ):
     blocks, index, xi_meta = [], [], []
+    offset = 0
     for dtype in [d for d in s.get_data_types() if d in XI_STAT]:
         stat = XI_STAT[dtype]
+        is_shear_xi = dtype in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
         sign = "plus" if dtype == sacc_io.XI_PLUS else "minus"
         for pair in s.get_tracer_combinations(dtype):
             idx = _filter_grid(s, s.indices(dtype, pair), grid)
@@ -253,9 +306,11 @@ def _build_xi_blocks(
             tp = tuple(map(tracer_label, pair))
             blocks.append(Block(dtype, [tp], op[None]))
             index.append(idx)
-            a, b = int(tp[0][1:]), int(tp[1][1:])
-            for pt in pts:
-                xi_meta.append((sign, a, b, float(pt.tags["theta"])))
+            if is_shear_xi:
+                a, b = int(tp[0][1:]), int(tp[1][1:])
+                for pos, pt in enumerate(pts):
+                    xi_meta.append((offset + pos, sign, a, b, float(pt.tags["theta"])))
+            offset += len(pts)
     return blocks, index, {"xi_meta": xi_meta}
 
 
@@ -472,6 +527,7 @@ class DataVector:
         rows: np.ndarray | None = None,
         ia_z_pivot: float = 0.62,
         magnification: bool = False,
+        nonlinear_bias: bool = False,
         engine: str = "cosmopower_mead2020_feedback",
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
@@ -528,6 +584,7 @@ class DataVector:
             z, p = (np.asarray(v, float) for v in nz[t])
             self.nz[t] = (z, p / simpson(p, x=z))
         self.include_mag_bias = bool(magnification and self.gc_bins)
+        self.include_nl_bias = bool(nonlinear_bias and self.gc_bins)
         self.ia_z_pivot = float(ia_z_pivot)
         self.engine = engine
 
@@ -583,7 +640,7 @@ class DataVector:
             raise ValueError(f"no points selected for statistic={statistic!r}")
 
         systematics = []
-        if psf:
+        if psf and meta.get("xi_meta"):
             wl_bins = sorted(
                 {
                     int(t[1:])

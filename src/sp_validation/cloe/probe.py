@@ -17,6 +17,7 @@ over :class:`~.likelihood.Likelihood`::
           cov: [[...], [...], [...]]
       ia_z_pivot: 0.62
       magnification: true
+      nonlinear_bias: false
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -104,7 +105,10 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
             sc["psf_use_eta"] = probe["psf_use_eta"]
         if "psf_include_tau" not in sc:
             sc["psf_include_tau"] = psf_include_tau
-    if reference is not None and sc.get("statistic", "cl") == "cl":
+    if reference is not None and (
+        sc.get("statistic", "cl") == "cl"
+        or (sc.get("statistic") == "xi" and "lens_r_min" in sc)
+    ):
         sc.setdefault("reference", reference)
     kept = cut(s, **sc)
     vector = DataVector.from_sacc(
@@ -112,6 +116,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         engine=probe["engine"],
         ia_z_pivot=probe.get("ia_z_pivot", 0.62),
         magnification=probe.get("magnification", False),
+        nonlinear_bias=probe.get("nonlinear_bias", False),
         statistic=probe.get("statistic"),
         grid=sc.get("grid", "reporting"),
         xi_operator=probe.get("xi_operator", "hankel"),

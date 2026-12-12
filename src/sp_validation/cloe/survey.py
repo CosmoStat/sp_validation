@@ -38,9 +38,9 @@ class Survey:
     def load(cls, path, **sources):
         """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths."""
-        recipe = localise(load_yaml(path))
+        recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
-        return cls(recipe)
+        return cls(localise(recipe))
 
     def __getitem__(self, key):
         return self.recipe[key]
