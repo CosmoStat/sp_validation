@@ -357,6 +357,7 @@ def test_mask_v2_im_sim_matches_data_cuts():
         "gal_size_corr_ell",
         "weight_scheme",
         "des_num_bins",
+        "response_estimator",
     ):
         assert sim_cfg["metacal"][key] == data_cfg["metacal"][key]
 
@@ -582,6 +583,8 @@ def test_cli_calibrate_and_mbias_roundtrip(tmp_path):
         str(REPO / "workflow" / "scripts" / "im_mbias.py"),
         "--manifest",
         str(out / "manifest.yaml"),
+        "--mask",
+        str(mask_cfg),
         "--weight-table",
         "unit",
         "-o",
@@ -600,10 +603,39 @@ def test_cli_calibrate_and_mbias_roundtrip(tmp_path):
         ]
     subprocess.run(mb_cmd, check=True)
     res = yaml.safe_load((out / "results.yaml").read_text())
+    assert res["response_estimator"] == "joint"
     assert res["m1"] == pytest.approx(0.02, abs=1e-6)
     assert res["m2"] == pytest.approx(-0.02, abs=1e-6)
     assert len(res["z_bins"]["bins"]) == 2
     assert all(b["m1"] == pytest.approx(0.02, abs=1e-6) for b in res["z_bins"]["bins"])
+
+    # Opt-in split estimator ("total") threads through global and per-z-bin sums.
+    total_cfg = yaml.safe_load(mask_cfg.read_text())
+    total_cfg["metacal"]["response_estimator"] = "total"
+    total_mask = tmp_path / "mask_total.yaml"
+    total_mask.write_text(yaml.safe_dump(total_cfg))
+    total_cmd = [str(total_mask) if arg == str(mask_cfg) else arg for arg in mb_cmd]
+    total_cmd[total_cmd.index(str(out / "results.yaml"))] = str(
+        out / "results_total.yaml"
+    )
+    subprocess.run(total_cmd, check=True)
+    res_total = yaml.safe_load((out / "results_total.yaml").read_text())
+    assert res_total["response_estimator"] == "total"
+    assert res_total["m1"] == pytest.approx(0.02, abs=1e-6)
+    assert all(
+        b["m1"] == pytest.approx(0.02, abs=1e-6) for b in res_total["z_bins"]["bins"]
+    )
+
+    # Unknown estimator fails immediately instead of being swallowed in the z-bin loop.
+    bad_cfg = yaml.safe_load(mask_cfg.read_text())
+    bad_cfg["metacal"]["response_estimator"] = "bogus"
+    bad_mask = tmp_path / "mask_bad.yaml"
+    bad_mask.write_text(yaml.safe_dump(bad_cfg))
+    bad_cmd = [str(bad_mask) if arg == str(mask_cfg) else arg for arg in mb_cmd]
+    bad_cmd[bad_cmd.index(str(out / "results.yaml"))] = str(out / "results_bad.yaml")
+    bad_proc = subprocess.run(bad_cmd, capture_output=True, text=True)
+    assert bad_proc.returncode != 0
+    assert "response estimator" in bad_proc.stderr
 
 
 def test_apply_star_mask_and_accumulate_veto(tmp_path):
