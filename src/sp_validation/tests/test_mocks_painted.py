@@ -538,3 +538,70 @@ def test_solver_check_passes_a_converged_solve_and_refuses_a_miss():
     missed[2][10] += 1e-3 * np.sqrt(achieved[0][10] * achieved[1][10])
     with pytest.raises(ValueError, match="misses"):
         check_gaussian_solve(requested, missed)
+
+
+def test_per_bin_psf_leakage_alpha_beta_eta_injection(tmp_path):
+    """Per-bin (alpha_b, beta_b, eta_b) injection in paint_catalogue matches exact bin coefficients."""
+    from sp_validation.io import read_catalogue
+
+    write_sky(tmp_path)
+    n = 40
+    bins = np.repeat([1, 2, 3, 4], 10)
+    source = np.zeros(
+        n,
+        dtype=[
+            ("RA", "f8"),
+            ("Dec", "f8"),
+            ("e1", "f8"),
+            ("e2", "f8"),
+            ("w_des", "f8"),
+            ("e1_PSF", "f8"),
+            ("e2_PSF", "f8"),
+            ("de1_PSF", "f8"),
+            ("de2_PSF", "f8"),
+            ("q1_PSF", "f8"),
+            ("q2_PSF", "f8"),
+            ("TOM_BIN_ID", "i4"),
+        ],
+    )
+    source["RA"] = np.linspace(10.0, 50.0, n)
+    source["Dec"] = np.linspace(10.0, 40.0, n)
+    source["e1"], source["e2"], source["w_des"] = 0.1, -0.05, 1.0
+    source["e1_PSF"], source["e2_PSF"] = 0.04, -0.02
+    source["de1_PSF"], source["de2_PSF"] = 0.005, 0.003
+    source["q1_PSF"], source["q2_PSF"] = -0.002, 0.004
+    source["TOM_BIN_ID"] = bins
+    with h5py.File(tmp_path / "src.h5", "w") as dst:
+        dst["data"] = source
+
+    alpha_b = {1: 0.016, 2: -0.004, 3: 0.004, 4: 0.025}
+    beta_b = {1: 0.87, 2: 0.74, 3: 1.07, 4: 0.99}
+    eta_b = {1: 0.46, 2: 0.46, 3: 0.73, 4: 0.70}
+    paint_catalogue(
+        tmp_path / "src.h5",
+        tmp_path / "clean.h5",
+        tmp_path,
+        seed=42,
+        keep=("TOM_BIN_ID",),
+    )
+    paint_catalogue(
+        tmp_path / "src.h5",
+        tmp_path / "injected.h5",
+        tmp_path,
+        seed=42,
+        psf_residual_cols=("de1_PSF", "de2_PSF"),
+        psf_size_residual_cols=("q1_PSF", "q2_PSF"),
+        alpha=alpha_b,
+        beta=beta_b,
+        eta=eta_b,
+    )
+    clean = read_catalogue(tmp_path / "clean.h5")
+    inj = read_catalogue(tmp_path / "injected.h5")
+    for b in (1, 2, 3, 4):
+        sel = np.asarray(inj["TOM_BIN_ID"]) == b
+        exp1 = alpha_b[b] * 0.04 + beta_b[b] * 0.005 + eta_b[b] * (-0.002)
+        exp2 = alpha_b[b] * (-0.02) + beta_b[b] * 0.003 + eta_b[b] * 0.004
+        np.testing.assert_allclose(inj["e1_injected"][sel], exp1, rtol=1e-6, atol=1e-7)
+        np.testing.assert_allclose(inj["e2_injected"][sel], exp2, rtol=1e-6, atol=1e-7)
+        np.testing.assert_allclose(inj["e1"][sel] - clean["e1"][sel], exp1, rtol=1e-6, atol=1e-7)
+        np.testing.assert_allclose(inj["e2"][sel] - clean["e2"][sel], exp2, rtol=1e-6, atol=1e-7)
