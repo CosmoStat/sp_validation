@@ -21,7 +21,7 @@ from cs_util import cfis
 from hats.io.validation import is_valid_catalog
 from numpy.lib.recfunctions import append_fields
 
-from sp_validation import io, masks, response
+from sp_validation import ccds, io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
 from sp_validation.hats import write_hats
@@ -42,6 +42,7 @@ def shapes(seed=3):
     names = pipeline.source_columns(SELECTION)
     integer = {"FLAGS": "i2", "NUMBER": "i4", "N_EPOCH": "i2", "NGMIX_N_EPOCH": "i2"}
     integer["NGMIX_MCAL_TYPES_FAIL"] = "i2"
+    integer.update({name: "i4" for name in ccds.EPOCH_COLUMNS})
     dtype = [
         (name, "?" if name.startswith("MASK_") else integer.get(name, "f8"))
         for name in names
@@ -63,6 +64,16 @@ def shapes(seed=3):
         if name.startswith("MASK_"):
             d[name] = rng.uniform(size=N) < 0.03
     d["N_EPOCH"] = rng.integers(1, 5, N)
+    # Epochs on the selection's listed CCDs and on others; one in ten unused.
+    listed = pd.read_csv(
+        ccds.ROOT / SELECTION["ccds"]["MASK_PSF_CCD"], comment="#"
+    ).query("ccd >= 0")
+    for k in ccds.EPOCHS:
+        on_list = rng.uniform(size=N) < 0.03
+        row = rng.integers(0, len(listed), N)
+        d[f"EXP_ID_{k}"] = np.where(on_list, listed["exp"].to_numpy()[row], 1)
+        d[f"CCD_{k}"] = np.where(on_list, listed["ccd"].to_numpy()[row], 0)
+        d[f"HSM_FLAG_PSF_{k}"] = (k > d["N_EPOCH"]) | (rng.uniform(size=N) < 0.1)
     d["NGMIX_N_EPOCH"] = rng.integers(0, 4, N)
     d["NGMIX_MCAL_TYPES_FAIL"] = rng.uniform(size=N) < 0.02
     d["MAG_AUTO"] = rng.uniform(14, 31, N)
@@ -127,6 +138,10 @@ def test_chunked_build_equals_the_in_memory_calibration():
     data = shapes()
     cal, expected = in_memory(data)
     assert 500 < len(expected["id"]) < 0.5 * N
+    on_list = ccds.on_list(data, ccds.read(SELECTION["ccds"]["MASK_PSF_CCD"]))
+    assert 0.02 < on_list.mean() < 0.2  # the CCD cut is exercised
+    cut = object_id(data["TILE_ID"][on_list], data["NUMBER"][on_list]).to_numpy()
+    assert not np.isin(expected["id"], cut).any()
     counts = cal["result"]["counts"]
     assert len(set(counts.values())) > 1  # branches select differently
     rows, table, estimate = chunked(data, 7, np.random.default_rng(1))
