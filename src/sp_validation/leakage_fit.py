@@ -166,8 +166,9 @@ def measure_sample_inputs(
     t_star = np.asarray(cat_psf[col["star_size"]], dtype=float)
     raw_fields = {"0": p, "2": st - p, "5": st * (1.0 - t_psf / t_star)}
 
+    sky_units = "rad" if str(ra_units).lower().startswith("rad") else "deg"
     w_s = (
-        star_sky_weights(ra_g, dec_g, w_g, ra_s, dec_s, nside=nside, units=ra_units)
+        star_sky_weights(ra_g, dec_g, w_g, ra_s, dec_s, nside=nside, units=sky_units)
         if match_rho_sky
         else None
     )
