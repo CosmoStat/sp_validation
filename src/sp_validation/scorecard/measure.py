@@ -1077,6 +1077,64 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
     )
 
 
+def diff_star_cross(ra, dec, w, d, stars, lmax, nrot):
+    """Who carries the B modes of the difference field ``d`` (2, n) of matched
+    galaxies: per side of ``stars`` (``{"old": df, "new": df}``, each
+    catalogue's PSF stars, :func:`select_stars`, weighted to the galaxies'
+    sky as in τ), the pseudo-Cℓ cross of ``d`` with that side's residual
+    field δe = e_star − e_PSF (BB, EE) and the field's own BB and EE, with
+    errors from random rotations of the star residuals (noise-only); and the
+    patch's star context: stars, exposures, stars per CCD-exposure, median
+    exposure seeing (FWHM, arcsec), stars per deg² of galaxy area."""
+    import pymaster as nmt
+    from shear_psf_leakage.rho_tau_cov import star_sky_weights
+
+    from .single_epoch import exposure_seeing
+
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    b = _cl_bins(lmax)
+    lo = _bin_lo(b)
+    fd = _cl_field(th, ph, w, d[0], d[1], b.lmax)
+    area = occupied_area(ra, dec)
+    out = {}
+    for side, st in stars.items():
+        s = select_stars(st)
+        sra, sdec = s["RA"].to_numpy(float), s["DEC"].to_numpy(float)
+        sw = star_sky_weights(ra, dec, w, sra, sdec, nside=128, units="deg")
+        de = np.array(
+            [
+                (s["HSM_G1_STAR"] - s["HSM_G1_PSF"]).to_numpy(float),
+                (s["HSM_G2_STAR"] - s["HSM_G2_PSF"]).to_numpy(float),
+            ]
+        )
+        de -= np.average(de, axis=1, weights=sw)[:, None]
+        sth, sph = np.radians(90.0 - sdec), np.radians(sra)
+        fs = _cl_field(sth, sph, sw, de[0], de[1], b.lmax)
+        Wx = nmt.NmtWorkspace.from_fields(fd, fs, b)
+        Wa = nmt.NmtWorkspace.from_fields(fs, fs, b)
+        x = Wx.decouple_cell(nmt.compute_coupled_cell(fd, fs))
+        a = Wa.decouple_cell(nmt.compute_coupled_cell(fs, fs))
+        xr, ar = [], []
+        for c, s_ in _rotations(len(sw), nrot):
+            fr = _cl_field(sth, sph, sw, c * de[0] - s_ * de[1], s_ * de[0] + c * de[1], b.lmax)
+            xr.append(Wx.decouple_cell(nmt.compute_coupled_cell(fd, fr)))
+            ar.append(Wa.decouple_cell(nmt.compute_coupled_cell(fr, fr)))
+        xr, ar = np.array(xr), np.array(ar)
+        seeing = np.array(list(exposure_seeing(s).values()))
+        out[side] = dict(
+            n_stars=int(len(s)),
+            n_exposures=int(s["EXPOSURE"].nunique()),
+            stars_per_ccd_median=float(s.groupby(["EXPOSURE", "CCD_NB"]).size().median()),
+            seeing_median=float(np.median(seeing)),
+            stars_per_deg2=float(len(s) / area),
+            cross_BB=_cl_summary(lo, x[3], xr[:, 3]),
+            cross_EE=_cl_summary(lo, x[0], xr[:, 0]),
+            auto_BB=_cl_summary(lo, a[3], ar[:, 3]),
+            auto_EE=_cl_summary(lo, a[0], ar[:, 0]),
+        )
+    return out
+
+
 def measure(
     gal,
     stars,

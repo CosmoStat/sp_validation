@@ -73,7 +73,7 @@ def mean_shear(gal, record):
     return out
 
 
-def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
+def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096, stars=None):
     """Matched galaxies (same OBJECT_ID): counts, and per sample (``all`` on
     ``e``, ``binK`` on ``g`` of the galaxies v2.0.1 puts in bin K) the mean and
     rms of Δ = new − old and the one-point leakage slope of Δ on the PSF
@@ -87,7 +87,10 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
     paired pseudo-Cℓ from ``nrot`` joint rotations for all galaxies (none
     where the shapes are identical). Shape noise cancels in Δ. When ``new``
     is ``old`` less some galaxies (v2.0.1 against v2.0.0), ``removal_bb``
-    is their contribution to Cℓ^BB (:func:`measure.removal_bb`)."""
+    is their contribution to Cℓ^BB (:func:`measure.removal_bb`). Given
+    ``stars`` (``{"old": df, "new": df}``), the all-galaxy B modes carry the
+    difference field's crosses with each side's star residuals
+    (:func:`measure.diff_star_cross`)."""
     o = old.set_index("OBJECT_ID")
     n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
     ids = o.index.intersection(n.index)
@@ -161,7 +164,10 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
             sigma_delta_c=sdc.tolist(),
             bmodes=None
             if name == "listed" or not np.any(d)
-            else delta_bmodes(o[m], n[m], c, wm, threads, nrot if name == "all" else 0),
+            else delta_bmodes(
+                o[m], n[m], c, wm, threads, nrot if name == "all" else 0,
+                stars=stars if name == "all" else None,
+            ),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
             delta_alpha_new_psf=rn["alpha"],
@@ -179,14 +185,15 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
     return out
 
 
-def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096):
+def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096, stars=None):
     """B modes of new minus old on matched galaxies: the same positions and
     weights carry each catalogue's shapes, ξ± of both share jackknife
     regions, and COSEBIs and pure-mode ξ_B of ``ξ_new − ξ_old`` take the
     jackknife covariance of that difference, in which the shared shape noise
     and sky cancel; the shear ratio new/old (:func:`measure.shear_ratio`);
     and the paired pseudo-Cℓ BB
-    (:func:`measure.paired_pseudo_cl`) with ``nrot`` joint rotations."""
+    (:func:`measure.paired_pseudo_cl`) with ``nrot`` joint rotations, and
+    given ``stars`` the field's star crosses (:func:`measure.diff_star_cross`)."""
     import treecorr
 
     ra, dec = o["RA"].to_numpy(float), o["Dec"].to_numpy(float)
@@ -217,6 +224,10 @@ def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096):
         out["pseudo_cl"] = measure.paired_pseudo_cl(
             ra, dec, w, e[1], e[0], lmax, nrot
         )
+        if stars:
+            out["star_cross"] = measure.diff_star_cross(
+                ra, dec, w, e[0] - e[1], stars, lmax, nrot
+            )
     return out
 
 
@@ -329,7 +340,8 @@ def main(argv=None):
             listed, declined_by_new=sum(k in cut for k in listed["keys"])
         )
     score["paired"] = paired(
-        cats["old"][0], cats["new"][0], cats["old"][2], cats["new"][2], a.threads
+        cats["old"][0], cats["new"][0], cats["old"][2], cats["new"][2], a.threads,
+        stars={k: c[1] for k, c in cats.items() if c[1] is not None},
     )
     corrections(score)
     if a.hscz:

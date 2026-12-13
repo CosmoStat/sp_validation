@@ -99,6 +99,16 @@ def combine(docs):
                             for band in cl[0]["bands"]
                         }
                     }
+            sx = [b.get("star_cross") for b, _ in bs]
+            if all(sx):
+                r["star_cross"] = {
+                    st: {
+                        k: {band: _ivar([x[st][k]["bands"][band] for x in sx]) for band in sx[0][st][k]["bands"]}
+                        for k in ("cross_BB", "cross_EE", "auto_BB", "auto_EE")
+                    }
+                    for st in sx[0]
+                    if all(st in x for x in sx)
+                }
             sr = [b.get("shear_ratio") for b, _ in bs]
             if all(sr):
                 r["shear_ratio"] = _ivar(sr)
@@ -110,6 +120,7 @@ def combine(docs):
                         for band in cp[0][rad]["removal"]["bands"]
                     }
                     for rad in cp[0]
+                    if all(rad in c for c in cp)
                 }
             out[side][smp] = r
     return out
@@ -187,6 +198,56 @@ def table(comb, sample="all"):
     return "\n".join(rows) + "\n"
 
 
+DIFF_BANDS = ("1000_1500", "1000_2048")
+
+
+def diff_rows(names, docs, comb):
+    """Markdown: per patch and for the union, the difference field's Cℓ^BB
+    and its B and E crosses with each side's star residuals (×10¹¹, noise-only
+    errors), beside the patch's exposures, seeing and star density."""
+    def cell(v, scale=1e11, nd=2):
+        return f"{v['value'] * scale:+.{nd}f} ± {v['sigma'] * scale:.{nd}f}" if v else "–"
+
+    blabel = " / ".join(b.replace("_", "–") for b in DIFF_BANDS)
+    rows = [
+        f"Difference field d = new − old on matched galaxies, all galaxies, ℓ {blabel}; ×10¹¹ (BB of d) and ×10¹² (crosses); "
+        "errors noise-only from rotations, lower bounds until paired mock twins exist.",
+        "",
+        "| patch | deg² | exposures | seeing ″ | stars/deg² (old, new) | BB of d | d × δe_old BB | d × δe_new BB | d × δe_old EE | d × δe_new EE |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+
+    def bands(x):
+        """A per-patch summary's bands, or a combined {band: value} as is."""
+        return (x.get("bands", x) if x else None)
+
+    def three(x, scale, nd):
+        x = bands(x)
+        return " / ".join(cell(x.get(b), scale, nd) for b in DIFF_BANDS) if x else "–"
+
+    def row(name, area, pc, sx, ctx):
+        cr = lambda st, k: three((sx or {}).get(st, {}).get(k), 1e12, 1)
+        return (
+            f"| {name} | {area:.1f} | {ctx[0]} | {ctx[1]} | {ctx[2]} | {three(pc, 1e11, 2)} | "
+            f"{cr('old', 'cross_BB')} | {cr('new', 'cross_BB')} | {cr('old', 'cross_EE')} | {cr('new', 'cross_EE')} |"
+        )
+
+    for name, d in zip(names, docs):
+        b = ((d.get("paired") or {}).get("samples", {}).get("all") or {}).get("bmodes") or {}
+        pc = (b.get("pseudo_cl") or {}).get("diff_field")
+        sx = b.get("star_cross") or {}
+        ctx = (
+            sx.get("new", {}).get("n_exposures", "–"),
+            f"{sx['new']['seeing_median']:.2f}" if "new" in sx else "–",
+            ", ".join(f"{sx[s]['stars_per_deg2']:.0f}" for s in ("old", "new") if s in sx) or "–",
+        )
+        rows.append(row(name, _area(d), pc, sx, ctx))
+    u = comb.get("paired", {}).get("all")
+    if u:
+        rows.append(row(f"**union ({u['n_patches']})**", u["area_deg2"], u.get("cl", {}).get("diff_field"), u.get("star_cross"), ("", "", "")))
+    return "\n".join(rows) + "\n"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("inputs", nargs="+", help="scorecard.json or bmodes.json files")
@@ -197,7 +258,8 @@ def main(argv=None):
     comb = dict(inputs=a.inputs, combined=combine(docs))
     Path(a.out).write_text(json.dumps(comb, indent=1) + "\n")
     if a.md:
-        Path(a.md).write_text(table(comb["combined"]))
+        names = [Path(f).parent.name + "/" + Path(f).name.replace("-scorecard.json", "") for f in a.inputs]
+        Path(a.md).write_text(table(comb["combined"]) + "\n" + diff_rows(names, docs, comb["combined"]))
 
 
 if __name__ == "__main__":

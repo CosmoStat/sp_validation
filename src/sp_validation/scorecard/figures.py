@@ -694,6 +694,21 @@ def bmode_rows(sc, labels, s="all"):
             rows.append(
                 f"| Cℓ^EB PTE (noise-only) | {po['eb']['pte_noise_only']:.3f} | {pn['eb']['pte_noise_only']:.3f} | | | | |"
             )
+    sx = _get(pb, "star_cross")
+    if sx:
+        for st in ("old", "new"):
+            v = sx.get(st)
+            if not v:
+                continue
+            for k in ("cross_BB", "cross_EE", "auto_BB"):
+                for band in ("1000_1500", "1000_2048"):
+                    x = v[k]["bands"][band]
+                    what = f"d × δe_{st} {k[-2:]}" if k.startswith("cross") else f"δe_{st} auto BB"
+                    rows.append(
+                        f"| {what} ×10¹² ℓ {band.replace('_', '–')} ({labels[st]} stars: {v['n_stars']:,}, "
+                        f"{v['stars_per_deg2']:.0f}/deg², {v['n_exposures']} exposures, seeing {v['seeing_median']:.2f}″) | | | | "
+                        f"{fmt(x['value'], x['sigma'], 1e12, 2)} | | |"
+                    )
     co, cn = _get(bo, "close_pairs", "radii"), _get(bn, "close_pairs", "radii")
     if co and cn:
         for r in co:
