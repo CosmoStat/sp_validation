@@ -351,6 +351,7 @@ def star_residuals(st_all):
 
 def _residuals(st):
     """δe₁, δe₂ and δT/T of the PSF model at each star."""
+    tp = st["HSM_T_PSF"].to_numpy(float)
     return (
         st["HSM_G1_STAR"].to_numpy(float) - st["HSM_G1_PSF"].to_numpy(float),
         st["HSM_G2_STAR"].to_numpy(float) - st["HSM_G2_PSF"].to_numpy(float),
