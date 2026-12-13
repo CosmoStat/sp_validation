@@ -7,6 +7,7 @@
 #
 #   export XDG_CACHE_HOME=$HOME/.cache APPTAINERENV_PYTHONPATH=<shear_psf_leakage edge checkout>
 #   module load apptainer
+#   Jobs re-read this config: do not edit it while a driver runs.
 #   nohup snakemake --profile workflow/profiles/rorqual -s workflow/scorecard/Snakefile twins_all &
 #
 # cluster-generic, not the slurm plugin: Rorqual refuses jobs that name a
