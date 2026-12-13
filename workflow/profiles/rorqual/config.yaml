@@ -1,0 +1,33 @@
+# Rorqual (Digital Research Alliance): the mock home. Each rule is its own
+# Slurm job on def-sfabbro_cpu, inside the image; Slurm logs go under the
+# twins root. Launch from a login node (the driver only submits and waits),
+# with Snakemake's cache off node-local disk and shear_psf_leakage edge on the
+# path (the image's predates star_sky_weights; common.py keeps it behind this
+# checkout's src):
+#
+#   export XDG_CACHE_HOME=$HOME/.cache APPTAINERENV_PYTHONPATH=<shear_psf_leakage edge checkout>
+#   module load apptainer
+#   Jobs re-read this config: do not edit it while a driver runs.
+#   nohup snakemake --profile workflow/profiles/rorqual -s workflow/scorecard/Snakefile twins_all &
+#
+# cluster-generic, not the slurm plugin: Rorqual refuses jobs that name a
+# partition, and the plugin always names one.
+executor: cluster-generic
+cluster-generic-submit-cmd: >-
+  mkdir -p /scratch/cdaley/v2-1-0-edge/mock-twins/logs/smk &&
+  sbatch --parsable --account={resources.slurm_account} --cpus-per-task={threads}
+  --mem={resources.mem_mb}M --time={resources.runtime}
+  --job-name=smk-{rule} --output=/scratch/cdaley/v2-1-0-edge/mock-twins/logs/smk/{rule}-%j.log
+cluster-generic-status-cmd: workflow/profiles/rorqual/status.sh
+cluster-generic-cancel-cmd: scancel
+configfile: workflow/profiles/rorqual/scorecard.yaml
+software-deployment-method: apptainer
+apptainer-args: "--cleanenv --bind /home,/project,/scratch,/lustre09,/lustre10"
+rerun-triggers: ["mtime", "params", "input", "code"]
+latency-wait: 60
+default-resources:
+  slurm_account: "def-sfabbro_cpu"
+  runtime: 60
+  mem_mb: 4000
+jobs: 150
+retries: 1

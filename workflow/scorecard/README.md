@@ -109,3 +109,27 @@ many of them the new catalogue declines: a stack's PSF gate
 (`psf_gate.json`), or a release's own cut list. Results land as
 `<stack>-scorecard.json`, `<stack>-{leakage,bmodes,rho-tau,stars,info}.png`
 and `<stack>-headline.md` in the patch's fiber.
+
+## Mock twins (Rorqual)
+
+A patch's twins are its own catalogue with the shear replaced: real positions,
+weights, PSF columns, bins and |e|, each shape turned to a random angle and a
+GLASS shear composed onto it (`sp_validation.mocks.twins`). They are pure E
+and carry no leakage, so measuring them with the same `measure()` call
+(`sp_validation.scorecard.twins`, rules in `workflow/rules/twins.smk`) gives
+the scatter of every statistic on that sky. A `twins:` block in the config
+turns the rules on; `<cat>-twins.json` beside the scorecard holds the null
+PTE distributions, twin σ against quoted σ, the τ-fit α's bias and coverage
+(and, with the `alpha`/`bmode` variants, its response to injected α and the
+recovered B), and the data's empirical PTEs: the fraction of clean twins
+with a χ² at least the data's.
+
+```
+release nz ─► GLASS sky (×skies) ─► paint on <cat>/<patch> (×placements) ─► measure (chunks) ─► ensemble
+```
+
+`workflow/profiles/rorqual/` runs each rule as its own Slurm job; its
+`scorecard.yaml` names the patches, and the header of its `config.yaml`
+shows the launch. Patch catalogues and their `measured.json` are built on
+Fir and copied into the Rorqual `work` directory under the same
+`<cat>/<patch>/` layout.

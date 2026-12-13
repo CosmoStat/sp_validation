@@ -26,6 +26,11 @@ container: common.resolve_container(config.get("container"))
 include: "../rules/scorecard.smk"
 
 
+if "twins" in config:
+
+    include: "../rules/twins.smk"
+
+
 rule all:
     input:
         scorecard_targets(),
