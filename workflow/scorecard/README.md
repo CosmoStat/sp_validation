@@ -25,15 +25,35 @@ tiles.txt ──► release cut to the patch ─┐
   n_eff, σ_e, information and mean shear; PSF-star residuals and ρ₀–₅; the τ₀,₂,₅
   fit of α, β, η (generalised least squares) and ξ_sys/ξ₊; the one-point
   leakage slope, the star-side slopes `s_de|p`, `s_q|p` that separate it from
-  α, and the corrected α; COSEBIs B_n, pure-mode ξ_B and pseudo-Cℓ BB.
-  `measure()` reads no files, so mock twins call the same function.
+  α, and the corrected α; single-epoch intra-CCD power (stacks), also split by
+  galaxy S/N and exposure seeing. `measure()` reads no files, so mock twins
+  call the same function.
+- **B modes** (`measure --parts bmodes`, into `bmodes.json` beside
+  `measured.json`, so neither remeasures the other), at all scales:
+  COSEBIs B₁–₆ on 1–250′ and on 1–12, 1–20, 12–83 and 83–250′; pure-mode
+  ξ_B± in six 0.4-dex bins from 1′ (with v2.0.1's survey-wide signal bins,
+  ξ_B+ 1–2.5′ and ξ_B− 6.3–15.8′, named under `signal_bins`) and in twelve
+  finer bins with their covariance; pseudo-Cℓ BB and EB (NaMaster catalogue
+  fields, shot noise subtracted, noise-only errors from 20 rotations) in
+  bandpowers whose unions are the bands of v2.0.1's B-mode budget
+  (`measure.CL_BANDS`: 300–1000, 1000–1500, 1500–2048, 2048–2700, 2700–4096).
 - **Score** (`scorecard.score`): both measurements, each catalogue's record,
   and the paired view of matched galaxies (Δα, its star-side correction, the
-  amplitude of new shear on old, the response ratio), per sample. Where the
-  HSC-z pilot measured z-band shapes of the same galaxies (config `hscz`),
-  `Δg = g_r − g_z` regressed on both bands' PSF ellipticities gives α_r and
-  α_z for each catalogue (`scorecard.hscz`); α_z is a control that should
-  agree between the two.
+  amplitude of new shear on old, the response ratio, the B modes of
+  ξ_new − ξ_old), per sample; for all galaxies also the paired pseudo-Cℓ
+  BB (`measure.paired_pseudo_cl`): C^BB(new) − C^BB(old) and C^BB of the
+  field new − old, with errors from rotating both catalogues by the same
+  angles, so shared shape noise cancels. Where the HSC-z pilot measured
+  z-band shapes of the same galaxies (config `hscz`), `Δg = g_r − g_z`
+  regressed on both bands' PSF ellipticities gives α_r and α_z for each
+  catalogue (`scorecard.hscz`; α_z is a control that should agree between
+  the two), and Δg, which carries no shear and no shape noise, gives
+  MegaCam's own B modes: pseudo-Cℓ BB of Δg and its intra-CCD polynomial
+  power in MegaCam chip coordinates, old, new and old − new.
+- **Combine** (`scorecard.combine`): B modes of independent patches
+  combined (COSEBIs by inverse covariance, ξ_B bins and Cℓ bands by inverse
+  variance), from scorecards or `bmodes.json` files; the two-point verdict
+  exists only in the union of patches.
 
 **Blinding.** No galaxy E-mode statistic leaves `measure`: ξ± are formed only
 to derive B-mode statistics, COSEBIs E_n and pseudo-Cℓ EE are dropped, and
