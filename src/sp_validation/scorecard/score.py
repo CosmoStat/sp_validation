@@ -8,8 +8,9 @@ products and both measurements :mod:`sp_validation.scorecard.measure` outputs.
 To them the score adds each catalogue's record and response, and the paired
 view: the galaxies present in both (same ``OBJECT_ID``), in which shape noise
 cancels, ``Δe = e_new − e_old``, its response to the PSF, read through the
-star-side terms, and the amplitude of new shear on old. The scorecard is
-blind-safe.
+star-side terms, and the amplitude of new shear on old. With ``--hscz``, the
+r-versus-z leakage of both catalogues on the galaxies the HSC-z pilot
+measured (:mod:`sp_validation.scorecard.hscz`). The scorecard is blind-safe.
 """
 
 import argparse
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalogues, measure
+from . import catalogues, hscz, measure
 
 
 def paired(old, new):
@@ -118,6 +119,7 @@ def main(argv=None):
     p.add_argument("--old-measured", required=True)
     p.add_argument("--new-measured", required=True)
     p.add_argument("--out", required=True, help="scorecard JSON")
+    p.add_argument("--hscz", help="directory of the HSC-z pilot's <tile>.npz shapes")
     a = p.parse_args(argv)
     score = dict(meta=dict(old=a.old, new=a.new))
     cats = {}
@@ -133,6 +135,10 @@ def main(argv=None):
         )
     score["paired"] = paired(cats["old"][0], cats["new"][0])
     corrections(score)
+    if a.hscz:
+        score["hscz"] = hscz.score(
+            {k: c[0] for k, c in cats.items()}, a.hscz, cats["old"][3]["tiles"]
+        )
     score = measure.clean(score)
     measure.assert_blind(score)
     Path(a.out).write_text(json.dumps(score, indent=1) + "\n")

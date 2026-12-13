@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sp_validation.scorecard import measure
+from sp_validation.scorecard import hscz, measure
 
 
 def test_one_point_alpha_recovers_injected_slope():
@@ -59,3 +59,17 @@ def test_sample_reads_bin_calibrated_shear():
     assert measure.sample(gal, "all")["e1"].tolist() == [1.0] * 4
     b1 = measure.sample(gal, "bin1")
     assert b1["e1"].tolist() == [3.0, 3.0] and b1["RA"].tolist() == [1.0, 2.0]
+
+
+def test_hscz_fit_separates_r_and_z_leakage():
+    rng = np.random.default_rng(2)
+    n = 40000
+    pr, pz = rng.normal(0, 0.02, (2, 2, n))
+    dg = 0.03 * pr - (-0.01) * pz + np.array([[0.001], [-0.002]])
+    tile = rng.integers(0, 30, n)
+    w = rng.uniform(0.5, 1.5, n)
+    ar, sr, az, sz = hscz._fit(dg, pr, pz, w, tile)
+    assert (ar, az) == pytest.approx((0.03, -0.01))
+    assert (sr, sz) == pytest.approx((0, 0), abs=1e-10)
+    ar, sr, az, sz = hscz._fit(dg + rng.normal(0, 0.2, (2, n)), pr, pz, w, tile)
+    assert abs(ar - 0.03) < 4 * sr and abs(az + 0.01) < 4 * sz

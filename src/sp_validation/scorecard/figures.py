@@ -356,6 +356,16 @@ def headline(sc, labels):
             f"{po['n_rejected']}/{po['n_ccds']}",
             f"{pn['n_rejected']}/{pn['n_ccds']}",
         )
+    hz = sc.get("hscz")
+    if hz:
+        for s in SAMPLES:
+            zo, zn = _get(hz, "old", "samples", s), _get(hz, "new", "samples", s)
+            if zo and zn:
+                row(
+                    f"{s}: α_r; α_z from g_r − g_z (HSC z, n {zo['n']:,} / {zn['n']:,})",
+                    f"{fmt(zo['alpha_r'], zo['sigma_alpha_r'], 1, 4)}; {fmt(zo['alpha_z'], zo['sigma_alpha_z'], 1, 4)}",
+                    f"{fmt(zn['alpha_r'], zn['sigma_alpha_r'], 1, 4)}; {fmt(zn['alpha_z'], zn['sigma_alpha_z'], 1, 4)}",
+                )
     pr = sc.get("paired")
     if pr:
         rows.append("")

@@ -10,6 +10,7 @@ scorecard:
   tiles: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}/tiles.txt
   work: /scratch/cdaley/v2-1-0-edge/calibrated
   results: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}
+  hscz: /project/rrg-kyi/cdaley/unions/analyses/hsc-z-pilot/results/tiles
   stacks:
     stack-1: /scratch/cdaley/v2-1-0-edge/collected/stack-1/{patch}
     # The December blitz's runs of the 72 hscz72 tiles.

@@ -17,11 +17,13 @@ under ``config["scorecard"]``:
 - ``results``: path pattern, with ``{patch}``, of the directory that receives
   ``<stack>-scorecard.json``, ``<stack>-*.png`` and ``<stack>-headline.md``;
 - ``score``: the ``<stack>/<patch>`` pairs to score;
-- ``nrot``: random rotations for the pseudo-Cℓ noise (default 20).
+- ``nrot``: random rotations for the pseudo-Cℓ noise (default 20);
+- ``hscz``: optional, the HSC-z pilot's per-tile shapes, for the r-versus-z
+  leakage test on the tiles it covers.
 """
 
 SCORECARD = config["scorecard"]
-_unknown = set(SCORECARD) - {"release", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot"}
+_unknown = set(SCORECARD) - {"release", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot", "hscz"}
 if _unknown:
     raise ValueError(f"unknown scorecard keys: {sorted(_unknown)}")
 SC_RELEASE = SCORECARD["release"]
@@ -106,6 +108,7 @@ rule scorecard_score:
         old=lambda w, input: os.path.dirname(input.old),
         new=lambda w, input: os.path.dirname(input.new),
         stem=lambda w, output: output.scorecard[: -len("-scorecard.json")],
+        hscz=f" --hscz {SCORECARD['hscz']}" if SCORECARD.get("hscz") else "",
     wildcard_constraints:
         stack="|".join(SCORECARD["stacks"]),
     resources:
@@ -113,7 +116,7 @@ rule scorecard_score:
         runtime=20,
     shell:
         "python -m sp_validation.scorecard.score --old {params.old} --new {params.new}"
-        " --old-measured {input.old} --new-measured {input.new} --out {output.scorecard}"
+        " --old-measured {input.old} --new-measured {input.new} --out {output.scorecard}{params.hscz}"
         " && python -m sp_validation.scorecard.figures {output.scorecard}"
         " --stem {params.stem} --label {wildcards.stack}"
 

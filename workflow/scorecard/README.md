@@ -29,7 +29,11 @@ tiles.txt ──► release cut to the patch ─┐
   `measure()` reads no files, so mock twins call the same function.
 - **Score** (`scorecard.score`): both measurements, each catalogue's record,
   and the paired view of matched galaxies (Δα, its star-side correction, the
-  amplitude of new shear on old, the response ratio), per sample.
+  amplitude of new shear on old, the response ratio), per sample. Where the
+  HSC-z pilot measured z-band shapes of the same galaxies (config `hscz`),
+  `Δg = g_r − g_z` regressed on both bands' PSF ellipticities gives α_r and
+  α_z for each catalogue (`scorecard.hscz`); α_z is a control that should
+  agree between the two.
 
 **Blinding.** No galaxy E-mode statistic leaves `measure`: ξ± are formed only
 to derive B-mode statistics, COSEBIs E_n and pseudo-Cℓ EE are dropped, and
@@ -47,12 +51,17 @@ verdict rests on the one-point α and on the paired Δα.
 in the campaign's pando fibers (`unions/v2-1-0-run/patches/<patch>/`),
 catalogues and measurements under `/scratch/cdaley/v2-1-0-edge/calibrated/`.
 Add a `<stack>/<patch>` to `score:` (and the stack to `stacks:`) and run one
-driver job; the Fir profile runs every rule on the job's node:
+driver job; the Fir profile runs every rule on the job's node. The Fir image
+predates `shear_psf_leakage`'s sky-matched star weights, so its `edge`
+checkout goes on the containers' path:
 
 ```bash
+U=/project/rrg-kyi/cdaley/unions
 sbatch -A rrg-kyi_cpu -c 16 --mem=96G -t 4:00:00 --wrap \
-  "module load apptainer; cd $PWD; snakemake --profile workflow/profiles/fir \
-   -s workflow/scorecard/Snakefile -j 16"
+  "module load apptainer; cd $PWD; \
+   export APPTAINERENV_PYTHONPATH=$U/code/wt-spl-edge:$U/code/cs_util; \
+   snakemake --profile workflow/profiles/fir -s workflow/scorecard/Snakefile \
+   -j 16 --resources mem_mb=90000"
 ```
 
 A patch whose products are still arriving is rerun with
