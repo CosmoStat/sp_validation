@@ -96,11 +96,44 @@ class SurveySpec:
         return self.area_deg2 / FULL_SKY_DEG2
 
 
+# UNIONS v2.0.0 blue shear-weight fractions & median R_e [kpc] per tomographic bin
+# (from Pando: intrinsic_alignments/size-alignment-paper/unions-blue-sources-straddle-the-crossing)
+UNIONS_F_BLUE = np.array([0.85, 0.79, 0.88, 0.90])
+UNIONS_F_RED = 1.0 - UNIONS_F_BLUE
+UNIONS_RE_MED_KPC = np.array([3.3, 4.1, 4.7, 5.3])
+UNIONS_RE_PIVOT_KPC = 4.6
+CHEB_Z_RANGE_DEFAULT = (0.10, 1.40)
+
+
+def eval_chebyshev_a1(
+    z: np.ndarray,
+    coeffs: tuple[float, ...] | list[float],
+    z_range: tuple[float, float] = CHEB_Z_RANGE_DEFAULT,
+) -> np.ndarray:
+    """Evaluate Chebyshev polynomial sum_n c_n T_n(u(z)) with u clamped to [-1, 1]."""
+    z_lo, z_hi = z_range
+    u = np.clip(2.0 * (z - z_lo) / (z_hi - z_lo) - 1.0, -1.0, 1.0)
+    out = np.zeros_like(u, dtype=float)
+    if not coeffs:
+        return out
+    t_prev = np.ones_like(u, dtype=float)
+    out = out + float(coeffs[0]) * t_prev
+    if len(coeffs) == 1:
+        return out
+    t_curr = u
+    out = out + float(coeffs[1]) * t_curr
+    for c in coeffs[2:]:
+        t_next = 2.0 * u * t_curr - t_prev
+        out = out + float(c) * t_next
+        t_prev, t_curr = t_curr, t_next
+    return out
+
+
 @dataclass
 class IAParams:
-    """Flexible IA specification supporting NLA, NLA-z, NLA-perbin, TATT, and mixtures."""
+    """Flexible IA specification supporting NLA, NLA-z, NLA-perbin, Chebyshev, 2-pop, TATT."""
 
-    mode: str = "tatt"  # "tatt" | "perbin_nla" | "perbin_tatt"
+    mode: str = "tatt"  # "tatt" | "perbin_nla" | "perbin_tatt" | "cheb"
     A1: float = 0.83
     A2: float = 0.0
     b_TA: float = 0.0
@@ -112,6 +145,10 @@ class IAParams:
     A1delta_bins: list[float] | None = None
     eta1_bins: list[float] | None = None
     eta2_bins: list[float] | None = None
+    # Continuous redshift profiles (override A1/A1_bins when set)
+    cheb_coeffs: tuple[float, ...] | None = None
+    cheb_z_range: tuple[float, float] = CHEB_Z_RANGE_DEFAULT
+    A1_z_knots: tuple[tuple[float, ...], tuple[float, ...]] | None = None
     z0: float = Z0_IA
 
 
@@ -508,16 +545,22 @@ class Theory3x2ptTATT:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return (c1, c1delta, c2) arrays on z for a given source bin."""
         zp = (1.0 + z) / (1.0 + ia.z0)
-        if ia.A1_bins is not None:
-            a1_0 = float(ia.A1_bins[source_idx])
-        else:
-            a1_0 = float(ia.A1)
         eta1 = (
             float(ia.eta1_bins[source_idx])
             if ia.eta1_bins is not None
             else float(ia.eta1)
         )
-        a1_z = a1_0 * (zp**eta1)
+        if ia.cheb_coeffs is not None:
+            a1_z = eval_chebyshev_a1(z, ia.cheb_coeffs, ia.cheb_z_range)
+        elif ia.A1_z_knots is not None:
+            zk, ak = ia.A1_z_knots
+            a1_z = np.interp(z, np.asarray(zk, dtype=float), np.asarray(ak, dtype=float))
+        else:
+            if ia.A1_bins is not None:
+                a1_0 = float(ia.A1_bins[source_idx])
+            else:
+                a1_0 = float(ia.A1)
+            a1_z = a1_0 * (zp**eta1)
 
         if ia.A1delta_bins is not None:
             a1d_z = float(ia.A1delta_bins[source_idx]) * (zp**eta1)
@@ -699,6 +742,16 @@ class Theory3x2ptTATT:
             else None,
             tuple(round(float(x), 10) for x in ia.eta2_bins)
             if ia.eta2_bins is not None
+            else None,
+            tuple(round(float(x), 10) for x in ia.cheb_coeffs)
+            if ia.cheb_coeffs is not None
+            else None,
+            (round(float(ia.cheb_z_range[0]), 6), round(float(ia.cheb_z_range[1]), 6)),
+            (
+                tuple(round(float(x), 8) for x in ia.A1_z_knots[0]),
+                tuple(round(float(x), 8) for x in ia.A1_z_knots[1]),
+            )
+            if ia.A1_z_knots is not None
             else None,
         )
         if not hasattr(self, "_ia_fid_cache"):
@@ -1017,6 +1070,13 @@ def build_fit_model(
         "A2": 5.0 / math.sqrt(3.0),
         "eta2": 5.0 / math.sqrt(3.0),
         "b_TA": 2.0 / math.sqrt(12.0),  # flat [0, 2]
+        "c0": 5.0 / math.sqrt(3.0),
+        "c1": 5.0 / math.sqrt(3.0),
+        "c2": 5.0 / math.sqrt(3.0),
+        "A1_red": 5.0 / math.sqrt(3.0),
+        "A1_blue": 5.0 / math.sqrt(3.0),
+        "A1_blue0": 5.0 / math.sqrt(3.0),
+        "alpha_blue": 5.0 / math.sqrt(3.0),
     }
     if ia_model == "nla":
         ia_keys = [("A1", ia_fid.A1, 0.05)]
@@ -1031,12 +1091,63 @@ def build_fit_model(
             )
             for j in range(len(survey.sources))
         ]
+    elif ia_model == "tatt_perbin":
+        ia_keys = [
+            (
+                f"A1_b{j}",
+                ia_fid.A1_bins[j] if ia_fid.A1_bins is not None else ia_fid.A1,
+                0.05,
+            )
+            for j in range(len(survey.sources))
+        ] + [
+            ("A2", ia_fid.A2, 0.05),
+            ("b_TA", ia_fid.b_TA, 0.05),
+        ]
     elif ia_model == "tatt":
         ia_keys = [
             ("A1", ia_fid.A1, 0.05),
             ("eta1", ia_fid.eta1, 0.1),
             ("A2", ia_fid.A2, 0.05),
             ("eta2", ia_fid.eta2, 0.1),
+            ("b_TA", ia_fid.b_TA, 0.05),
+        ]
+    elif ia_model == "cheb_1":
+        cc = ia_fid.cheb_coeffs if ia_fid.cheb_coeffs is not None else (ia_fid.A1, 0.0)
+        ia_keys = [("c0", cc[0], 0.05), ("c1", cc[1] if len(cc) > 1 else 0.0, 0.05)]
+    elif ia_model == "cheb_2":
+        cc = ia_fid.cheb_coeffs if ia_fid.cheb_coeffs is not None else (ia_fid.A1, 0.0, 0.0)
+        ia_keys = [
+            ("c0", cc[0], 0.05),
+            ("c1", cc[1] if len(cc) > 1 else 0.0, 0.05),
+            ("c2", cc[2] if len(cc) > 2 else 0.0, 0.05),
+        ]
+    elif ia_model == "cheb_1_tatt":
+        cc = ia_fid.cheb_coeffs if ia_fid.cheb_coeffs is not None else (ia_fid.A1, 0.0)
+        ia_keys = [
+            ("c0", cc[0], 0.05),
+            ("c1", cc[1] if len(cc) > 1 else 0.0, 0.05),
+            ("A2", ia_fid.A2, 0.05),
+            ("b_TA", ia_fid.b_TA, 0.05),
+        ]
+    elif ia_model == "cheb_2_tatt":
+        cc = ia_fid.cheb_coeffs if ia_fid.cheb_coeffs is not None else (ia_fid.A1, 0.0, 0.0)
+        ia_keys = [
+            ("c0", cc[0], 0.05),
+            ("c1", cc[1] if len(cc) > 1 else 0.0, 0.05),
+            ("c2", cc[2] if len(cc) > 2 else 0.0, 0.05),
+            ("A2", ia_fid.A2, 0.05),
+            ("b_TA", ia_fid.b_TA, 0.05),
+        ]
+    elif ia_model == "twopop_const":
+        ia_keys = [("A1_red", 4.0, 0.1), ("A1_blue", 0.3, 0.05)]
+    elif ia_model == "twopop_size":
+        ia_keys = [("A1_red", 4.0, 0.1), ("A1_blue0", 0.15, 0.05), ("alpha_blue", -0.65, 0.05)]
+    elif ia_model == "twopop_size_tatt":
+        ia_keys = [
+            ("A1_red", 4.0, 0.1),
+            ("A1_blue0", 0.15, 0.05),
+            ("alpha_blue", -0.65, 0.05),
+            ("A2", ia_fid.A2, 0.05),
             ("b_TA", ia_fid.b_TA, 0.05),
         ]
     else:
@@ -1125,6 +1236,14 @@ def evaluate_model_vector(
             eta1=0.0,
             eta2=0.0,
         )
+    elif model.ia_model == "tatt_perbin":
+        ia = IAParams(
+            A1_bins=[p[f"A1_b{j}"] for j in range(len(s.sources))],
+            A2=p["A2"],
+            b_TA=p["b_TA"],
+            eta1=0.0,
+            eta2=0.0,
+        )
     elif model.ia_model == "tatt":
         ia = IAParams(
             A1=p["A1"],
@@ -1133,6 +1252,40 @@ def evaluate_model_vector(
             eta1=p["eta1"],
             eta2=p["eta2"],
         )
+    elif model.ia_model == "cheb_1":
+        ia = IAParams(cheb_coeffs=(p["c0"], p["c1"]), A2=0.0, b_TA=0.0)
+    elif model.ia_model == "cheb_2":
+        ia = IAParams(cheb_coeffs=(p["c0"], p["c1"], p["c2"]), A2=0.0, b_TA=0.0)
+    elif model.ia_model == "cheb_1_tatt":
+        ia = IAParams(cheb_coeffs=(p["c0"], p["c1"]), A2=p["A2"], b_TA=p["b_TA"])
+    elif model.ia_model == "cheb_2_tatt":
+        ia = IAParams(cheb_coeffs=(p["c0"], p["c1"], p["c2"]), A2=p["A2"], b_TA=p["b_TA"])
+    elif model.ia_model == "twopop_const":
+        a1_bins = [
+            float(UNIONS_F_RED[j] * p["A1_red"] + UNIONS_F_BLUE[j] * p["A1_blue"])
+            for j in range(len(s.sources))
+        ]
+        ia = IAParams(A1_bins=a1_bins, A2=0.0, b_TA=0.0)
+    elif model.ia_model == "twopop_size":
+        a1_bins = [
+            float(
+                UNIONS_F_RED[j] * p["A1_red"]
+                + UNIONS_F_BLUE[j]
+                * (p["A1_blue0"] + p["alpha_blue"] * (UNIONS_RE_MED_KPC[j] - UNIONS_RE_PIVOT_KPC))
+            )
+            for j in range(len(s.sources))
+        ]
+        ia = IAParams(A1_bins=a1_bins, A2=0.0, b_TA=0.0)
+    elif model.ia_model == "twopop_size_tatt":
+        a1_bins = [
+            float(
+                UNIONS_F_RED[j] * p["A1_red"]
+                + UNIONS_F_BLUE[j]
+                * (p["A1_blue0"] + p["alpha_blue"] * (UNIONS_RE_MED_KPC[j] - UNIONS_RE_PIVOT_KPC))
+            )
+            for j in range(len(s.sources))
+        ]
+        ia = IAParams(A1_bins=a1_bins, A2=p["A2"], b_TA=p["b_TA"])
     else:
         raise ValueError(model.ia_model)
 
@@ -1271,10 +1424,24 @@ def nonlinear_map_fit(
         elif name.startswith("b1_"):
             lo[k], hi[k] = 0.4, 3.5
 
+    ia_param_set = {
+        "A1",
+        "eta1",
+        "A2",
+        "eta2",
+        "b_TA",
+        "c0",
+        "c1",
+        "c2",
+        "A1_red",
+        "A1_blue",
+        "A1_blue0",
+        "alpha_blue",
+    }
     ia_indices = [
         k
         for k, name in enumerate(model.param_names)
-        if name in ("A1", "eta1", "A2", "eta2", "b_TA") or name.startswith("A1_b")
+        if name in ia_param_set or name.startswith("A1_b")
     ]
 
     def eval_obj(th: np.ndarray) -> tuple[float, float, np.ndarray]:
