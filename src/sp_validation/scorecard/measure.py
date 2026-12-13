@@ -769,7 +769,7 @@ SHEAR_RATIO_THETA = (5.0, 100.0)
 
 def shear_ratio(ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RATIO_THETA):
     """Shear calibration of new relative to old on matched galaxies:
-    ``Σ ξ₊(new × old) / Σ ξ₊(old × old)`` over distinct pairs at ``theta``,
+    the pair-weighted mean of ξ₊(new × old) over that of ξ₊(old × old) at ``theta``,
     which is ``(1 + m_new) / (1 + m_old)``; shared shape noise largely
     cancels in the ratio. Jackknife error over ``patch_centers``. Only the
     ratio leaves, so no E-mode amplitude does."""
@@ -786,8 +786,11 @@ def shear_ratio(ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RA
         g.process(*pair)
         gg.append(g)
 
+    # Pair-weighted mean products: the cross-correlation counts each pair in
+    # both orders, the auto-correlation once.
     def ratio(cs):
-        return np.array([np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[1].xip * cs[1].weight)])
+        return np.array([(np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[0].weight))
+                         / (np.sum(cs[1].xip * cs[1].weight) / np.sum(cs[1].weight))])
 
     cov = treecorr.estimate_multi_cov(gg, "jackknife", func=ratio)
     return dict(value=float(ratio(gg)[0]), sigma=float(math.sqrt(cov[0, 0])),
