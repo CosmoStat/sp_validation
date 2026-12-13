@@ -6,8 +6,8 @@
 Each input is a scorecard (sides ``old``, ``new`` and ``paired``) or one
 catalogue's ``bmodes.json`` (side ``cat``). Patches are independent sky, so
 per side and sample: COSEBIs combine by inverse covariance (Hartlap-corrected
-jackknife), with the χ² of the combined B_n; pure ξ_B signal bins and
-pseudo-Cℓ bands by inverse variance. Errors are each patch's own (jackknife
+jackknife), with the χ² of the combined B_n; pure ξ_B signal bins,
+pseudo-Cℓ bands and the paired shear ratio by inverse variance. Errors are each patch's own (jackknife
 for configuration space, noise-only rotations for Cℓ).
 """
 
@@ -99,6 +99,9 @@ def combine(docs):
                             for band in cl[0]["bands"]
                         }
                     }
+            sr = [b.get("shear_ratio") for b, _ in bs]
+            if all(sr):
+                r["shear_ratio"] = _ivar(sr)
             cp = [_get_cp(b) for b, _ in bs]
             if all(cp):
                 r["close_pairs"] = {
@@ -142,6 +145,15 @@ def table(comb, sample="all"):
                 f"{h['xi_B'][k]['value'] * 1e7:+.2f} ± {h['xi_B'][k]['sigma'] * 1e7:.2f} ({h['xi_B'][k]['snr']:+.1f}σ)"
                 if k in h.get("xi_B", {})
                 else "–"
+                for h in head.values()
+            )
+            + " |"
+        )
+    if any("shear_ratio" in h for h in head.values()):
+        rows.append(
+            "| shear ratio ξ₊(new × old) / ξ₊(old × old), matched | "
+            + " | ".join(
+                f"{h['shear_ratio']['value']:.4f} ± {h['shear_ratio']['sigma']:.4f}" if "shear_ratio" in h else "–"
                 for h in head.values()
             )
             + " |"

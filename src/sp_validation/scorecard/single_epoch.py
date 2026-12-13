@@ -80,6 +80,8 @@ def load(runs, tiles, object_ids):
                         * (d["g1_1p"] - d["g1_1m"] + d["g2_2p"] - d["g2_2m"])
                         / (2 * STEP),
                         VAR=0.5 * (d["g1g1_cov_noshear"] + d["g2g2_cov_noshear"]),
+                        P1=d["g1_psf_orig"].astype(float),
+                        P2=d["g2_psf_orig"].astype(float),
                     )
                 )
             )
@@ -109,13 +111,14 @@ def _modes(x, y, kind):
     )
 
 
-def _units(exp, ccd, x, y, w, kind, cols):
-    """Per-(exposure, CCD) mode projectors of the distinct-pair estimator."""
+def _units(exp, ccd, x, y, w, kind, cols, min_rows=10):
+    """Per-(exposure, CCD) mode projectors of the distinct-pair estimator,
+    for units of at least ``min_rows`` rows."""
     sig = SIG_POLY if kind == "poly" else SIG_CONST
     o, a, b = _groups(exp.astype(np.int64) * 100 + ccd.astype(np.int64))
     pre, u_exp, u_F = [], [], []
     for i0, i1 in zip(a, b):
-        if i1 - i0 < 10:
+        if i1 - i0 < min_rows:
             continue
         idx = o[i0:i1]
         B = _modes(x[idx], y[idx], kind)
@@ -155,12 +158,12 @@ def _jackknife(t, u_exp, u_F, scale):
     return float(math.sqrt((len(exps) - 1) / len(exps) * np.sum((jk - jk.mean()) ** 2)))
 
 
-def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None):
+def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None, min_rows=10):
     """Distinct-pair intra-CCD mode power ``A`` of residuals ``r`` (units of
     ``SIG_CONST²`` per epoch), its exposure-jackknife and rotation-null
     errors. Given ``ref = (s1, s2)`` on the same rows, also ``A − A_ref``
     with the exposure jackknife of the difference (``delta_A``, ``se_delta``)."""
-    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols)
+    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols, min_rows)
     if len(pre) < 5:
         return dict(n_units=len(pre))
     t = _T(pre, r1, r2)
@@ -236,7 +239,139 @@ def residuals(ep):
     Wo = np.bincount(gi, w)[gi] - w
     r1 = g1 - (np.bincount(gi, w * g1)[gi] - w * g1) / Wo
     r2 = g2 - (np.bincount(gi, w * g2)[gi] - w * g2) / Wo
+    if "P1" in ep:
+        for c in ("P1", "P2"):
+            p = ep[c].to_numpy()
+            ep[c.replace("P", "PO")] = (np.bincount(gi, w * p)[gi] - w * p) / Wo
     return ep, r1, r2, 1 / (var + 1 / Wo), gi, float(np.mean(R))
+
+
+def _unit_means(key, w, cols):
+    """Weighted means of ``cols`` per unit ``key`` and, for the first two
+    columns, the variance of each mean from the weighted scatter inside the
+    unit."""
+    o, a, b = _groups(key)
+    rows = []
+    for i0, i1 in zip(a, b):
+        idx = o[i0:i1]
+        ww = w[idx]
+        W = ww.sum()
+        m = [float(ww @ c[idx] / W) for c in cols]
+        v = [float(np.sum(ww**2 * (c[idx] - mc) ** 2) / W**2) * len(idx) / max(len(idx) - 1, 1)
+             for c, mc in zip(cols[:2], m[:2])]
+        rows.append((int(key[idx[0]]), len(idx), *m, *v))
+    return rows
+
+
+def listed_alpha(ep, r1, r2, w, listed_keys, min_epochs=10, neighbours=3):
+    """PSF leakage of single epochs on listed CCD-exposures, one CCD-exposure
+    at a time, against controls.
+
+    A galaxy's leave-one-out residual on an epoch (:func:`residuals`) is
+    ``α_i p_i − α_o p̄_o + noise``: its PSF ellipticity ``p`` there, times the
+    leakage of that CCD-exposure, less the leakage of its other epochs. The
+    second term is removed with one global ``b`` (fitted on ``p̄_o`` within
+    CCD-exposures, where it varies galaxy to galaxy). The PSF barely varies
+    across one CCD, so a CCD-exposure's α is read from its mean offset
+    ``s̄ = ⟨r + b p̄_o⟩`` against its mean PSF ``p̄``: ``α = s̄·p̄/|p̄|²``,
+    and ``s̄ × p̄/|p̄|²`` is the part no leakage explains. Errors come from
+    the scatter of the residuals inside each CCD-exposure; the χ² of the
+    non-listed CCD-exposures' α about their mean checks them, and its excess
+    scales every group's error (``se_alpha_scaled``).
+
+    Groups: ``listed`` (``listed_keys``, ``100 × exposure + ccd``), the
+    other CCDs of the same exposures, the same CCDs in the ``neighbours``
+    nearest exposures on either side, and every other CCD-exposure."""
+    exp = ep["EXPOSURE"].to_numpy(np.int64)
+    ccd = ep["CCD"].to_numpy(np.int64)
+    key = exp * 100 + ccd
+    p1, p2 = ep["P1"].to_numpy(), ep["P2"].to_numpy()
+    po1, po2 = ep["PO1"].to_numpy(), ep["PO2"].to_numpy()
+    ok = np.isfinite(p1) & np.isfinite(p2) & np.isfinite(po1) & np.isfinite(po2)
+    key, exp, ccd = key[ok], exp[ok], ccd[ok]
+    r1, r2, w, p1, p2, po1, po2 = (x[ok] for x in (r1, r2, w, p1, p2, po1, po2))
+
+    _, ui = np.unique(key, return_inverse=True)
+    W = np.bincount(ui, w)
+
+    def demean(x):
+        return x - (np.bincount(ui, w * x) / W)[ui]
+
+    d1, d2, q1, q2 = demean(r1), demean(r2), demean(po1), demean(po2)
+    b = -float(np.sum(w * (d1 * q1 + d2 * q2)) / np.sum(w * (q1**2 + q2**2)))
+    se_b = float(np.sqrt(np.sum(w**2 * (d1**2 + d2**2) * (q1**2 + q2**2)) / 2)
+                 / np.sum(w * (q1**2 + q2**2)))
+    s1, s2 = r1 + b * po1, r2 + b * po2
+
+    t = pd.DataFrame(
+        _unit_means(key, w, [s1, s2, p1, p2]),
+        columns=["key", "n", "s1", "s2", "p1", "p2", "v1", "v2"],
+    )
+    t = t[t["n"] >= min_epochs].reset_index(drop=True)
+    pp = t["p1"] ** 2 + t["p2"] ** 2
+    t["alpha"] = (t["s1"] * t["p1"] + t["s2"] * t["p2"]) / pp
+    t["se_alpha"] = np.sqrt(t["p1"] ** 2 * t["v1"] + t["p2"] ** 2 * t["v2"]) / pp
+    t["perp"] = (t["s2"] * t["p1"] - t["s1"] * t["p2"]) / pp
+    t["se_perp"] = np.sqrt(t["p2"] ** 2 * t["v1"] + t["p1"] ** 2 * t["v2"]) / pp
+    t["chi2_offset"] = t["s1"] ** 2 / t["v1"] + t["s2"] ** 2 / t["v2"]
+    t["exp"], t["ccd"] = t["key"] // 100, t["key"] % 100
+
+    lk = np.asarray(sorted(set(int(k) for k in listed_keys)), np.int64)
+    is_listed = np.isin(t["key"], lk) | np.isin(t["exp"] * 100 - 1, lk)
+    lexp = np.unique(t.loc[is_listed, "exp"])
+    same_exp = np.isin(t["exp"], lexp) & ~is_listed
+    exps = np.unique(t["exp"])
+    near = set()
+    for k in t.loc[is_listed, "key"]:
+        e, c = int(k) // 100, int(k) % 100
+        i = np.searchsorted(exps, e)
+        for e2 in exps[max(i - neighbours, 0) : i + neighbours + 1]:
+            if e2 != e:
+                near.add(int(e2) * 100 + c)
+    neighbour = np.isin(t["key"], list(near)) & ~is_listed & ~same_exp
+    other = ~(is_listed | same_exp | neighbour)
+
+    def stack(m, scale=1.0):
+        u = t[m]
+        if len(u) == 0:
+            return dict(n_ccd_exposures=0)
+        iv = 1 / u["se_alpha"] ** 2
+        a = float(np.sum(iv * u["alpha"]) / iv.sum())
+        ivp = 1 / u["se_perp"] ** 2
+        return dict(
+            se_alpha_scaled=float(scale / math.sqrt(iv.sum())),
+            n_ccd_exposures=int(len(u)),
+            n_exposures=int(u["exp"].nunique()),
+            n_epochs=int(u["n"].sum()),
+            alpha=a,
+            se_alpha=float(1 / math.sqrt(iv.sum())),
+            chi2_alpha=float(np.sum(iv * (u["alpha"] - a) ** 2)),
+            perp=float(np.sum(ivp * u["perp"]) / ivp.sum()),
+            se_perp=float(1 / math.sqrt(ivp.sum())),
+            chi2_offset=float(u["chi2_offset"].sum()),
+            dof_offset=int(2 * len(u)),
+            median_abs_p=float(np.median(np.sqrt(u["p1"] ** 2 + u["p2"] ** 2))),
+        )
+
+    cols = ["exp", "ccd", "n", "p1", "p2", "s1", "s2", "alpha", "se_alpha",
+            "perp", "se_perp", "chi2_offset"]
+    ref = stack(other)
+    # The other CCD-exposures scatter beyond their errors (their per-CCD
+    # offsets are the intra-CCD constant mode); that excess scales every
+    # group's error in se_alpha_scaled.
+    scale = math.sqrt(max(ref["chi2_alpha"] / max(ref["n_ccd_exposures"] - 1, 1), 1.0))
+    on_patch = lk[np.isin(lk // 100, exps)]
+    return dict(
+        b_other_epochs=b,
+        se_b=se_b,
+        error_scale=scale,
+        listed=stack(is_listed, scale),
+        same_exposures=stack(same_exp, scale),
+        neighbour_exposures=stack(neighbour, scale),
+        other=stack(other, scale),
+        listed_units=t.loc[is_listed, cols].to_dict("records"),
+        listed_without_epochs=sorted(int(k) for k in on_patch if k not in set(t["key"])),
+    )
 
 
 # Exposure seeing splits (FWHM, arcsec): sharp seeing is the main suspect
@@ -279,6 +414,8 @@ def intra_ccd(ep, seeing=None):
         fwhm = np.array([seeing.get(int(e), np.nan) for e in cols[0]])
         out["seeing_coverage"] = float(np.isfinite(fwhm).mean())
         splits += [(n, (fwhm >= lo) & (fwhm < hi)) for n, lo, hi in SEEING_SPLITS]
+    if "PO1" in ep:
+        out["listed_alpha"] = listed_alpha(ep, r1, r2, w, ccds.read(ccds.RUN1))
     for sname, m in splits:
         if m.sum() < 1000:
             continue

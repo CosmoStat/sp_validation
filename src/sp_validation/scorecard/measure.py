@@ -128,10 +128,11 @@ def jackknife(values_by_group):
     return tot, err
 
 
-def one_point_alpha(e, p, w, tile):
+def one_point_alpha(e, p, w, tile, loo=False):
     """One-point leakage: the weighted regression slope of shear on the PSF
     ellipticity at each galaxy, both components pooled, means removed, with a
-    delete-one-tile jackknife. ``e`` and ``p`` are (2, n)."""
+    delete-one-tile jackknife. ``e`` and ``p`` are (2, n). ``loo`` also
+    returns the delete-one-tile slopes, by sorted tile."""
     _, g = np.unique(tile, return_inverse=True)
     sums = np.stack(
         [np.bincount(g, w)]
@@ -158,12 +159,48 @@ def one_point_alpha(e, p, w, tile):
         return num / den
 
     a = float(slope(sums.sum(axis=0)[None])[0])
-    loo = slope(sums.sum(axis=0) - sums)
-    n = len(loo)
-    return dict(
+    jk = slope(sums.sum(axis=0) - sums)
+    n = len(jk)
+    out = dict(
         alpha=a,
-        sigma_alpha=float(math.sqrt((n - 1) / n * np.sum((loo - loo.mean()) ** 2))),
+        sigma_alpha=float(math.sqrt((n - 1) / n * np.sum((jk - jk.mean()) ** 2))),
     )
+    if loo:
+        out["loo"] = jk
+    return out
+
+
+def alpha_difference(ea, pa, eb, pb, w, tile):
+    """``α_a − α_b`` of two one-point slopes on the same galaxies (each shear
+    on its own regressor), with the delete-one-tile jackknife of the
+    difference."""
+    a = one_point_alpha(ea, pa, w, tile, loo=True)
+    b = one_point_alpha(eb, pb, w, tile, loo=True)
+    d = a["loo"] - b["loo"]
+    n = len(d)
+    return dict(
+        delta=a["alpha"] - b["alpha"],
+        sigma=float(math.sqrt((n - 1) / n * np.sum((d - d.mean()) ** 2))),
+    )
+
+
+# Size classes of the one-point α (T/T_PSF): bin 4's v2.0.x excess sits in
+# 3 < T/T_PSF ≤ 9 (unions/psf/leakage/size-bound-9-shifts-alpha-up).
+SIZE_SPLITS = (("le3", 0.0, 3.0), ("3_9", 3.0, 9.0), ("gt9", 9.0, np.inf))
+
+
+def alpha_by_size(e, p, w, tile, size):
+    """One-point α per :data:`SIZE_SPLITS` class of ``size`` (T/T_PSF), with
+    each class's share of the weight."""
+    out = {}
+    for name, lo, hi in SIZE_SPLITS:
+        m = (size > lo) & (size <= hi)
+        if m.sum() < 100:
+            continue
+        r = one_point_alpha(e[:, m], p[:, m], w[m], tile[m])
+        out[name] = dict(alpha=r["alpha"], sigma_alpha=r["sigma_alpha"],
+                         weight_fraction=float(w[m].sum() / w.sum()), n=int(m.sum()))
+    return out
 
 
 def shear_info(s, area):
@@ -609,6 +646,13 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
     )
     sl = psf_slopes(s, st)
     op = dict(alpha_1pt=a1["alpha"], sigma_alpha_1pt=a1["sigma_alpha"], **sl)
+    op["by_size"] = alpha_by_size(
+        np.array([s["e1"], s["e2"]]),
+        np.array([s["e1_PSF"], s["e2_PSF"]]),
+        np.asarray(s["w"]),
+        np.asarray(s["TILE_KEY"]),
+        np.asarray(s["SIZE_RATIO"]),
+    )
     op["alpha_corr"], op["sigma_alpha_corr"] = corrected_alpha(
         a1["alpha"], a1["sigma_alpha"], sl, out["beta"], out["eta"]
     )
@@ -716,6 +760,38 @@ def fine_xi(ra, dec, w, e1, e2, npatch, threads, patch_centers=None):
     gg.process(cat)
     gg.patch_centers = cat.patch_centers
     return gg
+
+
+# Scales of the paired shear ratio (arcmin): where ξ₊ is signal at patch
+# scale and the PSF terms are small.
+SHEAR_RATIO_THETA = (5.0, 100.0)
+
+
+def shear_ratio(ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RATIO_THETA):
+    """Shear calibration of new relative to old on matched galaxies:
+    ``Σ ξ₊(new × old) / Σ ξ₊(old × old)`` over distinct pairs at ``theta``,
+    which is ``(1 + m_new) / (1 + m_old)``; shared shape noise largely
+    cancels in the ratio. Jackknife error over ``patch_centers``. Only the
+    ratio leaves, so no E-mode amplitude does."""
+    cats = [
+        treecorr.Catalog(ra=ra, dec=dec, w=w, g1=e[0], g2=e[1], ra_units="deg",
+                         dec_units="deg", patch_centers=patch_centers)
+        for e in (e_new, e_old)
+    ]
+    gg = []
+    for pair in ((cats[0], cats[1]), (cats[1],)):
+        g = treecorr.GGCorrelation(min_sep=theta[0], max_sep=theta[1], nbins=8,
+                                   sep_units="arcmin", var_method="jackknife",
+                                   cross_patch_weight="match", num_threads=threads)
+        g.process(*pair)
+        gg.append(g)
+
+    def ratio(cs):
+        return np.array([np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[1].xip * cs[1].weight)])
+
+    cov = treecorr.estimate_multi_cov(gg, "jackknife", func=ratio)
+    return dict(value=float(ratio(gg)[0]), sigma=float(math.sqrt(cov[0, 0])),
+                theta_arcmin=list(theta))
 
 
 def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6):

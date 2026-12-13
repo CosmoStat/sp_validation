@@ -8,7 +8,7 @@ products and both measurements :mod:`sp_validation.scorecard.measure` outputs.
 To them the score adds each catalogue's record and response, and the paired
 view: the galaxies present in both (same ``OBJECT_ID``), in which shape noise
 cancels, ``Δe = e_new − e_old``, its response to the PSF, read through the
-star-side terms, and the amplitude of new shear on old. With ``--hscz``, the
+star-side terms, and the slope of new shapes on old. With ``--hscz``, the
 r-versus-z leakage of both catalogues on the galaxies the HSC-z pilot
 measured (:mod:`sp_validation.scorecard.hscz`). The scorecard is blind-safe.
 """
@@ -77,8 +77,11 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
     """Matched galaxies (same OBJECT_ID): counts, and per sample (``all`` on
     ``e``, ``binK`` on ``g`` of the galaxies v2.0.1 puts in bin K) the mean and
     rms of Δ = new − old and the one-point leakage slope of Δ on the PSF
-    ellipticity (Δα, on v2.0.1's PSF at the galaxy), the amplitude (slope
-    of new shear on old), and the additive difference Δc (the mean of Δ of
+    ellipticity (Δα: on the old model's PSF ellipticity at the galaxy; also
+    on the new model's, and as the difference of each side's slope on its
+    own model, so a smoother model's less attenuated slope shows; and on
+    the old PSF per T/T_PSF class of the old catalogue), the shape slope (of new
+    shapes on old: not a shear calibration, since it carries shape noise), and the additive difference Δc (the mean of Δ of
     shapes calibrated without additive terms, :func:`raw_shear`), with tile
     jackknife errors; and the B-mode difference :func:`delta_bmodes`, with
     paired pseudo-Cℓ from ``nrot`` joint rotations for all galaxies (none
@@ -139,12 +142,16 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
             float,
         )
         p = np.array([o["e1_PSF"].to_numpy()[m], o["e2_PSF"].to_numpy()[m]], float)
+        pn = np.array([n["e1_PSF"].to_numpy()[m], n["e2_PSF"].to_numpy()[m]], float)
         wm = w[m]
         tiles = o["TILE_KEY"].to_numpy()[m]
         r = measure.one_point_alpha(d, p, wm, tiles)
+        rn = measure.one_point_alpha(d, pn, wm, tiles)
         eo = np.array([o[c[0]].to_numpy()[m], o[c[1]].to_numpy()[m]], float)
         en = np.array([n[c[0]].to_numpy()[m], n[c[1]].to_numpy()[m]], float)
-        amp = measure.one_point_alpha(en, eo, wm, tiles)
+        own = measure.alpha_difference(en, pn, eo, p, wm, tiles)
+        by_size = measure.alpha_by_size(d, p, wm, tiles, o["SIZE_RATIO"].to_numpy()[m])
+        slope = measure.one_point_alpha(en, eo, wm, tiles)
         dc, sdc = _tile_mean(
             raw_shear(n[m], rec_new, name) - raw_shear(o[m], rec_old, name), wm, tiles
         )
@@ -157,12 +164,17 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
             else delta_bmodes(o[m], n[m], c, wm, threads, nrot if name == "all" else 0),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
+            delta_alpha_new_psf=rn["alpha"],
+            sigma_delta_alpha_new_psf=rn["sigma_alpha"],
+            delta_alpha_own_psf=own["delta"],
+            sigma_delta_alpha_own_psf=own["sigma"],
+            delta_alpha_by_size=by_size,
             rms_d=float(math.sqrt(0.5 * np.average(d[0] ** 2 + d[1] ** 2, weights=wm))),
             corr_1=float(
                 np.corrcoef(o[c[0]].to_numpy()[m], n[c[0]].to_numpy()[m])[0, 1]
             ),
-            amplitude=amp["alpha"],
-            sigma_amplitude=amp["sigma_alpha"],
+            shape_slope=slope["alpha"],
+            sigma_shape_slope=slope["sigma_alpha"],
         )
     return out
 
@@ -172,7 +184,8 @@ def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096):
     weights carry each catalogue's shapes, ξ± of both share jackknife
     regions, and COSEBIs and pure-mode ξ_B of ``ξ_new − ξ_old`` take the
     jackknife covariance of that difference, in which the shared shape noise
-    and sky cancel; and the paired pseudo-Cℓ BB
+    and sky cancel; the shear ratio new/old (:func:`measure.shear_ratio`);
+    and the paired pseudo-Cℓ BB
     (:func:`measure.paired_pseudo_cl`) with ``nrot`` joint rotations."""
     import treecorr
 
@@ -199,6 +212,7 @@ def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096):
         npatch,
     )
     del gg
+    out["shear_ratio"] = measure.shear_ratio(ra, dec, w, e[0], e[1], threads, centres)
     if nrot:
         out["pseudo_cl"] = measure.paired_pseudo_cl(
             ra, dec, w, e[1], e[0], lmax, nrot

@@ -246,7 +246,89 @@ def fmt(v, e=None, scale=1, nd=3):
     return s + (f" ± {e * scale:.{nd}f}" if e is not None else "")
 
 
-def headline(sc, labels):
+TWIN_PTES = (
+    ("alpha_1pt", "empirical_pte_two_sided", "α 1-pt"),
+    ("tau_fit_chi2", "empirical_pte", "τ χ²"),
+    ("cosebis_12_83", None, "COSEBIs 12–83′"),
+    ("cosebis_1_250", None, "1–250′"),
+    ("pure_eb", None, "pure ξ_B"),
+    ("pseudo_cl_bb", None, "Cℓ^BB"),
+)
+
+
+def twin_rows(twins, row):
+    """Empirical PTEs of each side's data among its mock twins
+    (``<label>-twins.json`` beside the scorecard, from the mock-twins
+    thread), per sample."""
+    head = " / ".join(t for *_, t in TWIN_PTES)
+    for s in SAMPLES:
+        cells = []
+        for side in ("old", "new"):
+            d = _get(twins.get(side), s, "data")
+            if d is None:
+                cells.append("–")
+                continue
+            vals = []
+            for key, field, _ in TWIN_PTES:
+                v = _get(d, key, field) if field else _get(d, "empirical_pte", key)
+                vals.append("–" if v is None else f"{v:.2f}")
+            cells.append(" / ".join(vals))
+        if any(c != "–" for c in cells):
+            n = _get(twins.get("old") or twins.get("new"), "n", "clean")
+            row(f"{s}: twin PTE {head} ({n} twins)", *cells)
+
+
+PAIRED_TWIN_LEAVES = (
+    ("Δα", "delta_alpha"),
+    ("ΔCOSEBIs 12–83′ χ²", "bmodes/cosebis/12_83/chi2_B"),
+    ("1–250′ χ²", "bmodes/cosebis/1_250/chi2_B"),
+    ("pure ξ_B χ²", "bmodes/pure_eb/chi2_B"),
+    ("shear ratio", "bmodes/shear_ratio/value"),
+)
+
+
+def paired_twin_rows(pt):
+    """The paired view against paired mock twins (``<new><@n>-paired-twins.json``):
+    per sample, each leaf's data and empirical PTE; for all galaxies also the
+    ξ_B signal bins and the paired Cℓ^BB bands."""
+    st = pt["stats"]
+
+    def cell(path, scale=1.0):
+        v = st.get(path)
+        if not v or v.get("empirical_pte") is None:
+            return "–"
+        return f"{v['data'] * scale:+.3g} (PTE {v['empirical_pte']:.2f})"
+
+    rows = [
+        "",
+        f"Paired view against {pt['n']} paired twins (data, empirical PTE; χ² one-sided):",
+        "",
+        "| sample | " + " | ".join(n for n, _ in PAIRED_TWIN_LEAVES) + " |",
+        "|---" * (len(PAIRED_TWIN_LEAVES) + 1) + "|",
+    ]
+    for s in (*SAMPLES, "listed"):
+        cells = [cell(f"samples/{s}/{leaf}") for _, leaf in PAIRED_TWIN_LEAVES]
+        if any(c != "–" for c in cells):
+            rows.append(f"| {s} | " + " | ".join(cells) + " |")
+    extra = sorted(
+        k for k in st
+        if k.startswith("samples/all/bmodes/pure_eb/signal_bins/")
+        or (k.startswith("samples/all/bmodes/pseudo_cl/delta/bands/") and k.endswith("/value"))
+    )
+    if extra:
+        rows.append("")
+        rows.append(
+            "All galaxies, paired: "
+            + "; ".join(
+                f"{k.split('/')[-2]} {cell(k, 1e7 if 'signal_bins' in k else 1e11)}"
+                for k in extra
+            )
+            + " (ξ_B ×10⁷, Cℓ ×10¹¹)."
+        )
+    return rows
+
+
+def headline(sc, labels, twins=None):
     o, n = sc["old"], sc["new"]
     rows = [f"| statistic | {labels['old']} | {labels['new']} |", "|---|---|---|"]
 
@@ -273,6 +355,14 @@ def headline(sc, labels):
                 fmt(po_["alpha_1pt"], po_["sigma_alpha_1pt"], 1, 4),
                 fmt(pn_["alpha_1pt"], pn_["sigma_alpha_1pt"], 1, 4),
             )
+            def by_size(op):
+                b = op.get("by_size") or {}
+                return " / ".join(
+                    fmt(b[k]["alpha"], b[k]["sigma_alpha"], 1, 3) if k in b else "–"
+                    for k in ("le3", "3_9")
+                ) + (f" ({100 * (1 - b['le3']['weight_fraction']):.0f}% weight > 3)" if "le3" in b else "")
+
+            row(f"{s}: α one-point, T/T_PSF ≤ 3 / 3–9", by_size(po_), by_size(pn_))
             row(
                 f"{s}: s_de|p, s_q|p (stars ×10³)",
                 f"{po_['s_de_p'] * 1e3:+.2f}, {po_['s_q_p'] * 1e3:+.2f}",
@@ -331,7 +421,7 @@ def headline(sc, labels):
         if bo and bn:
             cuts = list(bo["cosebis"])
             row(
-                f"{s}: PTE COSEBIs B {' / '.join(c.replace('_', '–') + '′' for c in cuts)}",
+                f"{s}: analytic PTE COSEBIs B {' / '.join(c.replace('_', '–') + '′' for c in cuts)}",
                 " / ".join(f"{bo['cosebis'][c]['pte_B']:.2f}" for c in cuts),
                 " / ".join(f"{_get(bn, 'cosebis', c, 'pte_B') or np.nan:.2f}" for c in cuts),
             )
@@ -399,11 +489,15 @@ def headline(sc, labels):
         if so.get("faint"):
             fm = so["faint"]["mag"]
             row(f"faint stars, mag {fm[0]:g}–{fm[1]:g} (not scored)", faint(so), faint(sn))
-        row(
-            "−⟨P·δe⟩ ×10⁶ edge 0–50 px / interior",
-            f"{so['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {so['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",
-            f"{sn['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {sn['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",
-        )
+        def pde(s):
+            return " / ".join(
+                fmt(s[k].get("neg_P_dot_de"), s[k].get("se_neg_P_dot_de"), 1e6, 1)
+                for k in ("edge_0_50px", "interior_ge200px")
+            )
+
+        row("−⟨P·δe⟩ ×10⁶ edge 0–50 px / interior", pde(so), pde(sn))
+    if twins:
+        twin_rows(twins, row)
     po, pn = _get(o, "catalogue", "psf_ccds"), _get(n, "catalogue", "psf_ccds")
     if po and pn:
         row(
@@ -482,9 +576,9 @@ def headline(sc, labels):
             )
         rows.append("")
         rows.append(
-            "| sample | n matched | Δα (on old PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB PTE: COSEBIs 12–83′ / 1–250′ / pure ξ_B |"
+            "| sample | n matched | Δα (on old PSF) | Δα corrected | shape slope new on old | shear ratio ξ₊(n×o)/ξ₊(o×o) 5–100′ | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB analytic PTE: COSEBIs 12–83′ / 1–250′ |"
         )
-        rows.append("|---|---|---|---|---|---|---|---|---|")
+        rows.append("|---|---|---|---|---|---|---|---|---|---|")
         for s_, v in pr["samples"].items():
             dc, sdc = v.get("delta_c"), v.get("sigma_delta_c")
             dcs = (
@@ -493,13 +587,13 @@ def headline(sc, labels):
                 else "–"
             )
             db = v.get("bmodes")
+            sr = _get(v, "bmodes", "shear_ratio")
             dbs = (
                 " / ".join(
                     f"{x:.2f}"
                     for x in (
                         db["cosebis"]["12_83"]["pte_B"],
                         db["cosebis"]["1_250"]["pte_B"],
-                        db["pure_eb"]["pte_B"],
                     )
                 )
                 if db
@@ -508,9 +602,35 @@ def headline(sc, labels):
             rows.append(
                 f"| {s_} | {v['n']:,} | {fmt(v['delta_alpha'], v['sigma_delta_alpha'], 1, 4)} | "
                 f"{fmt(v.get('delta_alpha_corr'), v.get('sigma_delta_alpha_corr'), 1, 4)} | "
-                f"{v['amplitude']:.4f} ± {v['sigma_amplitude']:.4f} | {v.get('response_ratio', float('nan')):.4f} | "
+                f"{v['shape_slope']:.4f} ± {v['sigma_shape_slope']:.4f} | "
+                f"{fmt(sr['value'], sr['sigma'], 1, 4) if sr else '–'} | "
+                f"{v.get('response_ratio', float('nan')):.4f} | "
                 f"{v['rms_d']:.3f} | {dcs} | {dbs} |"
             )
+        rows += [
+            "",
+            "Paired Δα = slope of e_new − e_old on one PSF ellipticity: the old model's (the table's Δα), "
+            "the new model's, and the difference of each side's slope on its own model; "
+            "then Δα (old PSF) per T/T_PSF class of the old catalogue, with that class's weight share:",
+            "",
+            "| sample | on old PSF | on new PSF | own − own | T/T_PSF ≤ 3 | 3–9 | > 9 |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for s_, v in pr["samples"].items():
+            bs = v.get("delta_alpha_by_size") or {}
+            sz = [
+                f"{fmt(bs[k]['alpha'], bs[k]['sigma_alpha'], 1, 4)} ({100 * bs[k]['weight_fraction']:.0f}%)"
+                if k in bs else "–"
+                for k in ("le3", "3_9", "gt9")
+            ]
+            rows.append(
+                f"| {s_} | {fmt(v['delta_alpha'], v['sigma_delta_alpha'], 1, 4)} | "
+                f"{fmt(v.get('delta_alpha_new_psf'), v.get('sigma_delta_alpha_new_psf'), 1, 4)} | "
+                f"{fmt(v.get('delta_alpha_own_psf'), v.get('sigma_delta_alpha_own_psf'), 1, 4)} | "
+                + " | ".join(sz) + " |"
+            )
+    if twins and twins.get("paired"):
+        rows += paired_twin_rows(twins["paired"])
     rows += bmode_rows(sc, labels)
     return "\n".join(rows) + "\n"
 
@@ -533,7 +653,7 @@ def bmode_rows(sc, labels, s="all"):
     ]
     for c in bo["cosebis"]:
         rows.append(
-            f"| COSEBIs B_1–6 PTE {c.replace('_', '–')}′ | {bo['cosebis'][c]['pte_B']:.3f} | "
+            f"| COSEBIs B_1–6 analytic PTE {c.replace('_', '–')}′ | {bo['cosebis'][c]['pte_B']:.3f} | "
             f"{_get(bn, 'cosebis', c, 'pte_B') or np.nan:.3f} | "
             f"{_get(pb, 'cosebis', c, 'pte_B') or np.nan:.3f} | |"
         )
@@ -627,7 +747,17 @@ def main(argv=None):
         ("info", info),
     ):
         draw(sc, f"{a.stem}-{name}.png", labels)
-    Path(f"{a.stem}-headline.md").write_text(headline(sc, labels))
+    # Mock twins of each side: <label><@n>-twins.json beside the scorecard.
+    stem = Path(a.stem)
+    part = stem.name[len(a.label):] if stem.name.startswith(a.label) else ""
+    twins = {
+        side: json.loads(f.read_text())
+        for side, lab in labels.items()
+        if (f := stem.parent / f"{lab}{part}-twins.json").exists()
+    }
+    if (f := stem.parent / f"{a.label}{part}-paired-twins.json").exists():
+        twins["paired"] = json.loads(f.read_text())
+    Path(f"{a.stem}-headline.md").write_text(headline(sc, labels, twins))
 
 
 if __name__ == "__main__":
