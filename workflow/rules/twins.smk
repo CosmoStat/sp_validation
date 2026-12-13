@@ -172,7 +172,9 @@ rule twins_pairs:
     output:
         SCORECARD["results"] + "/{new}{suffix}-paired-twins.json",
     params:
-        data=lambda w: " ".join(glob.glob(f"{SC_WORK}/{w.new}/{w.patch}/scorecard.json")[:1]),
+        data=lambda w: " ".join(
+            glob.glob(SCORECARD["results"].format(patch=w.patch) + f"/{w.new}{w.suffix}-scorecard.json")
+        ),
     resources:
         mem_mb=16000,
         runtime=20,

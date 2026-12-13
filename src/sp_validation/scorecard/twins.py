@@ -77,13 +77,18 @@ def measure_twins(patch, twins_file, variant, first, count, nz_dir, npatch, thre
 
 def measure_pairs(old_dir, new_dir, old_twins, new_twins, first, count, threads, nrot=20):
     """The scorecard's paired view of twins ``first .. first+count-1`` of two
-    catalogues painted in step, as a list."""
-    old, _, rec_old, _ = catalogues.load(old_dir)
-    new, _, rec_new, _ = catalogues.load(new_dir)
+    catalogues painted in step, as a list. Twins carry no additive bias, so
+    each side's record goes in with ``c_e`` zero and Δc scatters about zero;
+    the real stars go in for the difference field's star crosses."""
+    old, s_old, rec_old, _ = catalogues.load(old_dir)
+    new, s_new, rec_new, _ = catalogues.load(new_dir)
+    rec_old, rec_new = ({**r, "c_e": [0.0, 0.0]} for r in (rec_old, rec_new))
+    stars = {k: s for k, s in (("old", s_old), ("new", s_new)) if s is not None}
     to, tn = mt.load_twin(old_twins), mt.load_twin(new_twins)
     out, start = [], time.perf_counter()
     for k in range(first, min(first + count, len(to["s1"]))):
-        r = score.paired(mt.compose(old, to, k), mt.compose(new, tn, k), rec_old, rec_new, threads, nrot)
+        r = score.paired(mt.compose(old, to, k), mt.compose(new, tn, k), rec_old, rec_new,
+                         threads, nrot, stars=stars)
         r["twin"] = dict(old=str(old_twins), new=str(new_twins), placement=k)
         out.append(measure.clean(r))
         print(f"[{time.perf_counter() - start:6.0f}s] placement {k}", flush=True)
