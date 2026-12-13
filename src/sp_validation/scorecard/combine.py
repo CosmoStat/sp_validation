@@ -248,6 +248,49 @@ def diff_rows(names, docs, comb):
     return "\n".join(rows) + "\n"
 
 
+LEAK = (
+    ("delta_alpha_new_psf", "on the new PSF model"),
+    ("delta_alpha_corr", "corrected"),
+    ("delta_alpha", "on v2.0.1's PSF model"),
+)
+
+
+def leak_rows(names, docs):
+    """Markdown: per patch and for the union (inverse variance), the paired
+    leakage change Δα of matched galaxies, all and per bin: the slope of
+    d = e_new − e_old on the new catalogue's PSF model, corrected for each
+    side's β, η, and the raw slope on v2.0.1's PSF model (which also carries
+    v2.0.1's own PSF model error leaving its galaxies)."""
+    samples = [s for s in ("all", "bin1", "bin2", "bin3", "bin4")
+               if any(s in ((d.get("paired") or {}).get("samples") or {}) for d in docs)]
+    rows = [
+        "Paired leakage Δα = α(new) − α(old) on matched galaxies, per cell: "
+        + " / ".join(lab for _, lab in LEAK) + " (jackknife errors).",
+        "",
+        "| patch | deg² | " + " | ".join(samples) + " |",
+        "|---" * (len(samples) + 2) + "|",
+    ]
+
+    def get(d, smp, k):
+        x = ((d.get("paired") or {}).get("samples") or {}).get(smp) or {}
+        return dict(value=x[k], sigma=x["sigma_" + k]) if k in x and x.get("sigma_" + k) else None
+
+    def cell(vals):
+        return " / ".join(f"{v['value']:+.4f} ± {v['sigma']:.4f}" if v else "–" for v in vals)
+
+    for name, d in zip(names, docs):
+        rows.append(f"| {name} | {_area(d):.1f} | " + " | ".join(cell([get(d, s, k) for k, _ in LEAK]) for s in samples) + " |")
+    union = []
+    for s in samples:
+        u = []
+        for k, _ in LEAK:
+            v = [x for x in (get(d, s, k) for d in docs) if x]
+            u.append(_ivar(v) if v else None)
+        union.append(cell(u))
+    rows.append(f"| **union ({len(docs)})** | {sum(_area(d) for d in docs):.1f} | " + " | ".join(union) + " |")
+    return "\n".join(rows) + "\n"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("inputs", nargs="+", help="scorecard.json or bmodes.json files")
@@ -259,7 +302,9 @@ def main(argv=None):
     Path(a.out).write_text(json.dumps(comb, indent=1) + "\n")
     if a.md:
         names = [Path(f).parent.name + "/" + Path(f).name.replace("-scorecard.json", "") for f in a.inputs]
-        Path(a.md).write_text(table(comb["combined"]) + "\n" + diff_rows(names, docs, comb["combined"]))
+        Path(a.md).write_text(
+            table(comb["combined"]) + "\n" + diff_rows(names, docs, comb["combined"]) + "\n" + leak_rows(names, docs)
+        )
 
 
 if __name__ == "__main__":
