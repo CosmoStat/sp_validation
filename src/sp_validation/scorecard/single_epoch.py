@@ -499,14 +499,15 @@ def intra_ccd(ep, seeing=None):
     v2.0.1's broken-PSF CCDs (``listed_ccds``) and, given ``seeing``
     (:func:`exposure_seeing`), for epochs in sharp and in poor seeing
     (:data:`SEEING_SPLITS`), per mode family (:data:`MODES`). Residuals are
-    put back on the epochs' mean response."""
-    ep, r1, r2, w, gi, Rm = residuals(ep)
+    calibrated shears, so catalogues with different responses compare
+    directly; ``mean_R_epoch`` is the epochs' weighted mean response."""
+    ep, r1, r2, w, gi, _ = residuals(ep)
     s2n_gal = pd.Series(ep["S2N"].to_numpy()).groupby(gi).transform("median").to_numpy()
     out = dict(
         n_epochs=int(len(ep)),
         n_galaxies=int(gi.max() + 1),
         n_exposures=int(ep["EXPOSURE"].nunique()),
-        mean_R_epoch=Rm,
+        mean_R_epoch=float(np.average(ep["R"].to_numpy(), weights=w)),
         r_loo={},
     )
     cols = [ep[c].to_numpy() for c in ("EXPOSURE", "CCD", "X", "Y")]
@@ -527,7 +528,7 @@ def intra_ccd(ep, seeing=None):
             continue
         out["r_loo"][sname] = {
             name: amplitude(
-                *(c[m] for c in cols), w[m], r1[m] * Rm, r2[m] * Rm, kind, sl
+                *(c[m] for c in cols), w[m], r1[m], r2[m], kind, sl
             )
             for name, (kind, sl) in MODES.items()
         }
