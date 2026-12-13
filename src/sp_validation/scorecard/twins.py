@@ -120,6 +120,15 @@ def summarise_pairs(runs, data=None):
         for k, v in scalars(r):
             per.setdefault(k, []).append(v)
     values = data and dict(scalars(data["paired"]))
+    rng = np.random.default_rng(0)
+    for k in [k for k in values or {} if k.endswith("/delta_alpha_corr")]:
+        # A twin has no star-side terms: its Δα_corr is its Δα plus the noise
+        # of the data's star terms, their share of σ(Δα_corr).
+        head = k.rsplit("/", 1)[0] + "/"
+        raw = per.get(head + "delta_alpha")
+        if raw is not None:
+            star = np.sqrt(max(values[head + "sigma_delta_alpha_corr"] ** 2 - values[head + "sigma_delta_alpha"] ** 2, 0))
+            per[k] = list(np.asarray(raw) + star * rng.standard_normal(len(raw)))
     out = dict(n=len(runs), stats={})
     for k, v in per.items():
         x = np.asarray(v)
