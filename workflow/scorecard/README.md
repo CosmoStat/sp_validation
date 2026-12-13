@@ -90,12 +90,11 @@ sbatch -A rrg-kyi_cpu -c 16 --mem=96G -t 4:00:00 --wrap \
 **Partial patches.** A patch whose shards are still arriving is scored on the
 tiles collected so far: write them to `tiles@<n>.txt` beside the patch's
 `tiles.txt` and score `<stack>/<patch>@<n>`. The release is cut to the same
-`n` tiles, and results land as `<stack>@<n>-*`. The kit's
-`collected/<stack>/<patch>/manifest.json` names the tiles not yet complete:
+`n` tiles, and results land as `<stack>@<n>-*`. The kit collects whole
+shards, each with its `tiles.txt`:
 
 ```bash
-python3 -c "import json,sys; m=json.load(open(sys.argv[1])); t=open(sys.argv[2]).read().split(); \
-  print('\n'.join(x for x in t if x not in set(m['tiles_missing'])))" manifest.json tiles.txt
+cat collected/<stack>/<patch>/shard_*/tiles.txt | sort -u > tiles@<n>.txt
 ```
 
 **Other baselines.** `baselines:` names further releases (v2.0.0, which keeps

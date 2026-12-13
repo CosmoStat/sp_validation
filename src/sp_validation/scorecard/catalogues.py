@@ -428,8 +428,9 @@ def psf_ccds_new(runs, exposures):
     """Per-CCD PSF model summary of a stack's run over the patch's exposures:
     PSFEx stars accepted (``psf_headers.json``) and the CCDs its PSF gate
     declined, with the reason (``psf_gate.json``; from ``RSV_OK`` alone for a
-    run that wrote no gate record). ``declined`` holds CCD keys,
-    ``100 × exposure + ccd``."""
+    run that wrote no gate record, the gate's rule is applied to the headers:
+    fewer than 22 accepted stars, χ² > 2, or failed reserve stars).
+    ``declined`` holds CCD keys, ``100 × exposure + ccd``."""
     rows, declined, gated = {}, {}, False
     for run in runs:
         for p in glob.glob(f"{run}/**/psf_headers.json", recursive=True):
@@ -438,11 +439,15 @@ def psf_ccds_new(runs, exposures):
             gated = True
             declined.update(json.loads(Path(p).read_text())["declined"])
     if not gated:
-        declined = {
-            k: "bad_reserve"
-            for k, v in rows.items()
-            if isinstance(v, dict) and not v.get("RSV_OK", True)
-        }
+        for k, v in rows.items():
+            if not isinstance(v, dict):
+                continue
+            if (v.get("ACCEPTED") or 0) < 22:
+                declined[k] = "few_stars"
+            elif (v.get("CHI2") or 0) > 2:
+                declined[k] = "chi2"
+            elif not v.get("RSV_OK", True):
+                declined[k] = "bad_reserve"
 
     def key(k):
         exp, ccd = (int(x) for x in k.split("-"))
