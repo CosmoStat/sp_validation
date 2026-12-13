@@ -19,6 +19,7 @@ from muir_blinding import (
     DataVector3x2pt,
     apply_blind_atomic,
     apply_shared_blind_to_split,
+    compute_muir_rescaled_bias,
     draw_blind_record,
     require_blind_stamp,
 )
@@ -275,3 +276,48 @@ def test_custody_and_hard_blinding_wall(tmp_path: Path, model_and_cov):
             cov_gg=cov_gg,
             secret_path=secret,
         )
+
+
+def test_cov_at_blinded_bestfit_with_btilde_directional_leak(model_and_cov):
+    """Evaluating covariance at (S8_blind, b_tilde) preserves GG variance but still leaks Delta S8."""
+    model, cov_ref = model_and_cov
+    cov_gg = cov_ref[model.slices["gg"], model.slices["gg"]]
+    om_ref, s8_ref = FIDUCIAL_COSMO["omega_m"], FIDUCIAL_COSMO["S_8"]
+    predict_fn = lambda om, s8, b: model.predict_blocks(omega_m=om, S_8=s8, bias=b)
+
+    b_tilde_plus = compute_muir_rescaled_bias(
+        predict_fn=predict_fn,
+        gg_bin_slices=model.gg_bin_slices,
+        bias_ref=model.survey.bias_lens,
+        omega_m_ref=om_ref,
+        S_8_ref=s8_ref,
+        omega_m_blind=om_ref,
+        S_8_blind=s8_ref + 0.075,
+        cov_gg=cov_gg,
+    )
+    b_tilde_minus = compute_muir_rescaled_bias(
+        predict_fn=predict_fn,
+        gg_bin_slices=model.gg_bin_slices,
+        bias_ref=model.survey.bias_lens,
+        omega_m_ref=om_ref,
+        S_8_ref=s8_ref,
+        omega_m_blind=om_ref,
+        S_8_blind=s8_ref - 0.075,
+        cov_gg=cov_gg,
+    )
+    # b_tilde must move opposite to S_8 to keep C_ell^{gg} unchanged
+    assert np.all(b_tilde_plus < model.survey.bias_lens)
+    assert np.all(b_tilde_minus > model.survey.bias_lens)
+
+    cov_plus = model.compute_covariance(
+        omega_m=om_ref, S_8=s8_ref + 0.075, bias=b_tilde_plus, include_ssc=True
+    )
+    cov_minus = model.compute_covariance(
+        omega_m=om_ref, S_8=s8_ref - 0.075, bias=b_tilde_minus, include_ssc=True
+    )
+    e_plus = float(np.trace(np.linalg.solve(cov_plus, cov_ref)))
+    e_minus = float(np.trace(np.linalg.solve(cov_minus, cov_ref)))
+    # Directional leak: higher S_8 lowers E[chi^2], lower S_8 raises E[chi^2],
+    # and the swing is modest (order ~5-10 on N_d ~ 124) rather than ~50 from unrescaled GG
+    assert e_plus < model.n_data < e_minus
+    assert 1.0 < (e_minus - e_plus) < 15.0

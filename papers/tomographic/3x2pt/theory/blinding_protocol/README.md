@@ -1,6 +1,6 @@
 # UNIONS 3×2pt Pre-Unblinding Validation, Null-Test & Blinding Protocol
 
-Self-contained, tested Python implementation and quantitative verification of the **Muir et al. (2020) / DES-style 3×2pt data-vector blinding transformation** for the UNIONS 3×2pt paper (`CosmoStat/sp_validation/papers/tomographic/3x2p/theory/blinding_protocol/`).
+Self-contained, tested Python implementation and quantitative verification of the **Muir et al. (2020) / DES-style 3×2pt data-vector blinding transformation** for the UNIONS 3×2pt paper (`CosmoStat/sp_validation/papers/tomographic/3x2pt/theory/blinding_protocol/`).
 
 ## Contents
 

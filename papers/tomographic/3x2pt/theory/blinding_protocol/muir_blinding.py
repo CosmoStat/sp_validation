@@ -200,6 +200,33 @@ def _gls_amplitude_ratio(
     return max(num / den, 0.05)
 
 
+def compute_muir_rescaled_bias(
+    predict_fn: Callable[[float, float, Sequence[float]], Mapping[str, np.ndarray]],
+    gg_bin_slices: Sequence[slice],
+    bias_ref: Sequence[float],
+    omega_m_ref: float,
+    S_8_ref: float,
+    omega_m_blind: float,
+    S_8_blind: float,
+    cov_gg: np.ndarray | None = None,
+) -> np.ndarray:
+    """Return Muir et al. (2020) GLS-rescaled lens biases b~_k matching gg(ref, b_ref)."""
+    b_eff = np.asarray(bias_ref, dtype=np.float64).copy()
+    if len(gg_bin_slices) != len(b_eff):
+        raise ValueError(
+            f"Length mismatch: len(gg_bin_slices)={len(gg_bin_slices)} != len(bias_ref)={len(b_eff)}"
+        )
+    gg_ref = np.asarray(predict_fn(omega_m_ref, S_8_ref, b_eff)["gg"], dtype=np.float64)
+    gg_raw = np.asarray(predict_fn(omega_m_blind, S_8_blind, b_eff)["gg"], dtype=np.float64)
+
+    b_tilde = np.empty_like(b_eff)
+    for k, sl in enumerate(gg_bin_slices):
+        cov_k = cov_gg[sl, sl] if cov_gg is not None else None
+        r_k = _gls_amplitude_ratio(gg_ref[sl], gg_raw[sl], cov_k)
+        b_tilde[k] = b_eff[k] * np.sqrt(r_k)
+    return b_tilde
+
+
 def compute_muir_shift(
     predict_fn: Callable[[float, float, Sequence[float]], Mapping[str, np.ndarray]],
     gg_bin_slices: Sequence[slice],

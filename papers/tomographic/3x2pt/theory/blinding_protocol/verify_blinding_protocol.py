@@ -26,6 +26,7 @@ from muir_blinding import (
     DataVector3x2pt,
     apply_blind_atomic,
     apply_shared_blind_to_split,
+    compute_muir_rescaled_bias,
 )
 from unions_3x2pt_model import FIDUCIAL_COSMO, Harmonic3x2ptModel
 
@@ -311,10 +312,36 @@ def run_all_audits(use_camb: bool | None = None, n_mc: int = 50) -> dict:
     # Audit 5: Covariance-at-blinded-best-fit chi^2 leak vs frozen reference
     # ------------------------------------------------------------------
     # Expected E[chi^2] = Tr(C_eval^{-1} C_true) for a noisy vector whose true
-    # noise covariance is C_true = C(ref), when someone mistakenly evaluates
-    # C_eval at the blinded best-fit (S8_ref +/- 0.075) instead of freezing C(ref).
-    cov_plus = model.compute_covariance(omega_m=om_ref, S_8=s8_ref + 0.075, include_ssc=True)
-    cov_minus = model.compute_covariance(omega_m=om_ref, S_8=s8_ref - 0.075, include_ssc=True)
+    # noise covariance is C_true = C(ref, b_ref), when someone mistakenly evaluates
+    # C_eval at the true blinded best-fit (S8_ref +/- 0.075, b_tilde_+/-) instead
+    # of freezing C(ref, b_ref). Passing bias=b_tilde is essential because Muir
+    # blinding rescales b_k -> b~_k so the blinded best-fit preserves C_ell^{gg}.
+    b_tilde_plus = compute_muir_rescaled_bias(
+        predict_fn=predict_fn,
+        gg_bin_slices=model.gg_bin_slices,
+        bias_ref=model.survey.bias_lens,
+        omega_m_ref=om_ref,
+        S_8_ref=s8_ref,
+        omega_m_blind=om_ref,
+        S_8_blind=s8_ref + 0.075,
+        cov_gg=cov_gg,
+    )
+    b_tilde_minus = compute_muir_rescaled_bias(
+        predict_fn=predict_fn,
+        gg_bin_slices=model.gg_bin_slices,
+        bias_ref=model.survey.bias_lens,
+        omega_m_ref=om_ref,
+        S_8_ref=s8_ref,
+        omega_m_blind=om_ref,
+        S_8_blind=s8_ref - 0.075,
+        cov_gg=cov_gg,
+    )
+    cov_plus = model.compute_covariance(
+        omega_m=om_ref, S_8=s8_ref + 0.075, bias=b_tilde_plus, include_ssc=True
+    )
+    cov_minus = model.compute_covariance(
+        omega_m=om_ref, S_8=s8_ref - 0.075, bias=b_tilde_minus, include_ssc=True
+    )
     e_chi2_ref = float(np.trace(np.linalg.solve(cov_ref, cov_ref)))
     e_chi2_plus = float(np.trace(np.linalg.solve(cov_plus, cov_ref)))
     e_chi2_minus = float(np.trace(np.linalg.solve(cov_minus, cov_ref)))
@@ -322,10 +349,11 @@ def run_all_audits(use_camb: bool | None = None, n_mc: int = 50) -> dict:
     audit5 = {
         "n_data": model.n_data,
         "E_chi2_frozen_ref": e_chi2_ref,
-        "E_chi2_cov_at_S8_plus0075": e_chi2_plus,
-        "E_chi2_cov_at_S8_minus0075": e_chi2_minus,
+        "E_chi2_cov_at_S8_plus0075_btilde": e_chi2_plus,
+        "E_chi2_cov_at_S8_minus0075_btilde": e_chi2_minus,
         "delta_chi2_plus": e_chi2_plus - e_chi2_ref,
         "delta_chi2_minus": e_chi2_minus - e_chi2_ref,
+        "delta_chi2_envelope_swing": e_chi2_minus - e_chi2_plus,
         "leak_significance_sigma_plus": (e_chi2_plus - e_chi2_ref) / sig_chi2,
         "leak_significance_sigma_minus": (e_chi2_minus - e_chi2_ref) / sig_chi2,
     }
