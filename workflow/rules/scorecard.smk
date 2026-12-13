@@ -16,36 +16,64 @@ under ``config["scorecard"]``:
   ``<work>/<stack or release>/<patch>/``;
 - ``results``: path pattern, with ``{patch}``, of the directory that receives
   ``<stack>-scorecard.json``, ``<stack>-*.png`` and ``<stack>-headline.md``;
-- ``score``: the ``<stack>/<patch>`` pairs to score;
+- ``baselines``: optional further releases by name (``v2.0.0: <dir>``),
+  cut and measured like ``release`` and scored against it or a stack;
+- ``ccd_stars``: optional star catalogue that keeps every CCD (v2.0.0's), to
+  count the listed broken-PSF CCD-exposures on each patch;
+- ``score``: what to score, ``<new>/<patch>`` against ``release`` or
+  ``<new>-vs-<old>/<patch>``, where ``<new>`` is a stack or a release and
+  ``<old>`` a release. ``<patch>@<n>`` is a partial patch: the ``n`` tiles
+  listed in ``tiles@<n>.txt`` beside the patch's ``tiles.txt``, scored into
+  ``<new>[-vs-<old>]@<n>-*`` in the patch's results;
 - ``nrot``: random rotations for the pseudo-Cℓ noise (default 20);
 - ``hscz``: optional, the HSC-z pilot's per-tile shapes, for the r-versus-z
   leakage test on the tiles it covers.
 """
 
+import re
+
 SCORECARD = config["scorecard"]
-_unknown = set(SCORECARD) - {"release", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot", "hscz"}
+_unknown = set(SCORECARD) - {"release", "baselines", "ccd_stars", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot", "hscz"}
 if _unknown:
     raise ValueError(f"unknown scorecard keys: {sorted(_unknown)}")
 SC_RELEASE = SCORECARD["release"]
 SC_WORK = SCORECARD["work"]
 SC_RELEASE_NAME = os.path.basename(os.path.normpath(SC_RELEASE))
+SC_RELEASES = {SC_RELEASE_NAME: SC_RELEASE, **SCORECARD.get("baselines", {})}
+
+
+def sc_tiles(patch):
+    """A patch's tile list; ``<patch>@<n>`` reads ``tiles@<n>.txt`` beside it."""
+    base, _, n = patch.partition("@")
+    path = SCORECARD["tiles"].format(patch=base)
+    return os.path.join(os.path.dirname(path), f"tiles@{n}.txt") if n else path
+
+
+def sc_label(label):
+    """``<new>[-vs-<old>][@<n>]`` of a scorecard file: (new, old, partial)."""
+    label, _, n = label.partition("@")
+    new, _, old = label.partition("-vs-")
+    return new, old or SC_RELEASE_NAME, f"@{n}" if n else ""
 
 
 rule scorecard_release_catalogue:
-    """The release cut to a patch's tiles: galaxies, reserve stars and the
+    """A release cut to a patch's tiles: galaxies, reserve stars and the
     calibration record (sp_validation.scorecard.catalogues old)."""
     input:
-        tiles=lambda w: SCORECARD["tiles"].format(patch=w.patch),
+        tiles=lambda w: sc_tiles(w.patch),
     output:
-        meta=f"{SC_WORK}/{SC_RELEASE_NAME}/{{patch}}/meta.json",
+        meta=f"{SC_WORK}/{{release}}/{{patch}}/meta.json",
     params:
         out=lambda w, output: os.path.dirname(output.meta),
+        path=lambda w: SC_RELEASES[w.release],
+    wildcard_constraints:
+        release="|".join(re.escape(r) for r in SC_RELEASES),
     resources:
         mem_mb=32000,
         runtime=30,
     shell:
         "python -m sp_validation.scorecard.catalogues old --tiles {input.tiles}"
-        " --release {SC_RELEASE} --out {params.out}"
+        " --release {params.path} --out {params.out}"
 
 
 rule scorecard_stack_catalogue:
@@ -53,14 +81,14 @@ rule scorecard_stack_catalogue:
     release is, with the stack's size cut (sp_validation.scorecard.catalogues
     new)."""
     input:
-        tiles=lambda w: SCORECARD["tiles"].format(patch=w.patch),
+        tiles=lambda w: sc_tiles(w.patch),
     output:
         meta=f"{SC_WORK}/{{stack}}/{{patch}}/meta.json",
     params:
         out=lambda w, output: os.path.dirname(output.meta),
-        runs=lambda w: SCORECARD["stacks"][w.stack].format(patch=w.patch),
+        runs=lambda w: SCORECARD["stacks"][w.stack].format(patch=w.patch.partition("@")[0]),
     wildcard_constraints:
-        stack="|".join(SCORECARD["stacks"]),
+        stack="|".join(re.escape(s) for s in SCORECARD["stacks"]),
     threads: 8
     resources:
         mem_mb=64000,
@@ -96,22 +124,25 @@ rule scorecard_measure:
 
 
 rule scorecard_score:
-    """The release and a stack side by side on one patch, with the paired
-    view of matched galaxies (Δα, Δc, ΔB); figures and the headline table
-    beside it."""
+    """Two catalogues side by side on one patch, with the paired view of
+    matched galaxies (Δα, Δc, ΔB) and the listed CCDs; figures and the
+    headline table beside it."""
     input:
-        old=f"{SC_WORK}/{SC_RELEASE_NAME}/{{patch}}/measured.json",
-        new=f"{SC_WORK}/{{stack}}/{{patch}}/measured.json",
+        old=lambda w: f"{SC_WORK}/{sc_label(w.label)[1]}/{w.patch}{sc_label(w.label)[2]}/measured.json",
+        new=lambda w: f"{SC_WORK}/{sc_label(w.label)[0]}/{w.patch}{sc_label(w.label)[2]}/measured.json",
     output:
-        scorecard=SCORECARD["results"] + "/{stack}-scorecard.json",
-        headline=SCORECARD["results"] + "/{stack}-headline.md",
+        scorecard=SCORECARD["results"] + "/{label}-scorecard.json",
+        headline=SCORECARD["results"] + "/{label}-headline.md",
     params:
         old=lambda w, input: os.path.dirname(input.old),
         new=lambda w, input: os.path.dirname(input.new),
         stem=lambda w, output: output.scorecard[: -len("-scorecard.json")],
+        names=lambda w: "--label {} --old-label {}".format(*sc_label(w.label)[:2]),
         hscz=f" --hscz {SCORECARD['hscz']}" if SCORECARD.get("hscz") else "",
+        ccd_stars=f" --ccd-stars {SCORECARD['ccd_stars']}" if SCORECARD.get("ccd_stars") else "",
     wildcard_constraints:
-        stack="|".join(SCORECARD["stacks"]),
+        patch="[^/@]+",
+        label="[^/]+",
     threads: 16
     resources:
         mem_mb=64000,
@@ -119,14 +150,16 @@ rule scorecard_score:
     shell:
         "OMP_NUM_THREADS={threads} python -m sp_validation.scorecard.score"
         " --old {params.old} --new {params.new} --old-measured {input.old}"
-        " --new-measured {input.new} --out {output.scorecard} --threads {threads}{params.hscz}"
+        " --new-measured {input.new} --out {output.scorecard} --threads {threads}{params.hscz}{params.ccd_stars}"
         " && python -m sp_validation.scorecard.figures {output.scorecard}"
-        " --stem {params.stem} --label {wildcards.stack}"
+        " --stem {params.stem} {params.names}"
 
 
 def scorecard_targets():
+    """The scorecard file of each ``score`` item, in its patch's results."""
     out = []
     for item in SCORECARD["score"]:
-        stack, patch = item.split("/")
-        out.append(SCORECARD["results"].format(patch=patch) + f"/{stack}-scorecard.json")
+        label, patch = item.split("/")
+        patch, _, n = patch.partition("@")
+        out.append(SCORECARD["results"].format(patch=patch) + f"/{label}{'@' + n if n else ''}-scorecard.json")
     return out

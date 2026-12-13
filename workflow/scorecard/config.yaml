@@ -5,6 +5,10 @@ container: /project/rrg-kyi/cdaley/unions/containers/sp_validation-develop.sif
 
 scorecard:
   release: /project/rrg-kyi/cdaley/unions/data/v2.x/v2.0.1
+  # v2.0.0 keeps the broken-PSF CCDs v2.0.1 cuts: the third side of badccd-p317.
+  baselines:
+    v2.0.0: /project/rrg-kyi/cdaley/unions/data/v2.x/v2.0.0
+  ccd_stars: /project/rrg-kyi/cdaley/unions/data/v2.x/v2.0.0/catalogs/stars
   snapshot: /project/rrg-kyi/cdaley/unions/data/v2.x/run1-snap3
   photometry: /project/rrg-kyi/cdaley/unions/data/v2.x/run1-snap3-collection/photopipe/photopipe
   tiles: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}/tiles.txt

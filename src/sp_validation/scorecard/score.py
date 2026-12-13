@@ -211,6 +211,10 @@ def main(argv=None):
     p.add_argument("--new-measured", required=True)
     p.add_argument("--out", required=True, help="scorecard JSON")
     p.add_argument("--hscz", help="directory of the HSC-z pilot's <tile>.npz shapes")
+    p.add_argument(
+        "--ccd-stars",
+        help="star catalogue keeping every CCD (v2.0.0's), to count the listed CCDs on the tiles",
+    )
     p.add_argument("--threads", type=int, default=8)
     a = p.parse_args(argv)
     score = dict(meta=dict(old=a.old, new=a.new, code=revisions()))
@@ -226,6 +230,12 @@ def main(argv=None):
             bins={b: r["R"] for b, r in rec.get("bins", {}).get("records", {}).items()},
         )
         score[k]["mean_shear_uncorrected"] = mean_shear(gal, rec)
+    if a.ccd_stars:
+        listed = catalogues.listed_ccds(cats["old"][3]["tiles"], a.ccd_stars)
+        cut = set(cats["new"][3]["psf_ccds"].get("declined", []))
+        score["listed_ccds"] = dict(
+            listed, declined_by_new=sum(k in cut for k in listed["keys"])
+        )
     score["paired"] = paired(
         cats["old"][0], cats["new"][0], cats["old"][2], cats["new"][2], a.threads
     )

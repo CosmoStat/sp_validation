@@ -283,10 +283,16 @@ def headline(sc, labels):
             )
         lo, ln = _get(o, "leakage", s), _get(n, "leakage", s)
         if lo and ln:
+            fo, fn = lo.get("fit"), ln.get("fit")
+            setting = (
+                f"gls θ ≤ {fo['theta_max']:g}′, corr. floor {fo['corr_floor']:g}"
+                if fo and fo == fn
+                else "gls; FIT SETTINGS DIFFER"
+            )
             row(
-                f"{s}: α τ-fit (gls; σ too small)",
-                fmt(lo["alpha"], lo["sigma_alpha"]),
-                fmt(ln["alpha"], ln["sigma_alpha"]),
+                f"{s}: α τ-fit ({setting}); χ²/dof",
+                f"{fmt(lo['alpha'], lo['sigma_alpha'])}; {lo['chi2']:.0f}/{lo['dof']}",
+                f"{fmt(ln['alpha'], ln['sigma_alpha'])}; {ln['chi2']:.0f}/{ln['dof']}",
             )
             row(
                 f"{s}: β, η (gls)",
@@ -408,6 +414,13 @@ def headline(sc, labels):
             f"{po['n_rejected']}/{po['n_ccds']}",
             f"{pn['n_rejected']}/{pn['n_ccds']}",
         )
+    lc = sc.get("listed_ccds")
+    if lc:
+        why = ", ".join(f"{v} {k}" for k, v in lc["by_reason"].items())
+        rows.append(
+            f"| listed broken-PSF CCD-exposures on these tiles ({lc['n_exposures']} exposures; {why}) "
+            f"| {lc['n']} | {lc['declined_by_new']} declined |"
+        )
     for s in SAMPLES:
         mo, mn = _get(o, "mean_shear_uncorrected", s), _get(n, "mean_shear_uncorrected", s)
         if mo and mn:
@@ -445,7 +458,7 @@ def headline(sc, labels):
         )
         rows.append("")
         rows.append(
-            "| sample | n matched | Δα (on v2.0.1 PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB PTE: COSEBIs 12–83′ / 1–250′ / pure ξ_B |"
+            "| sample | n matched | Δα (on old PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB PTE: COSEBIs 12–83′ / 1–250′ / pure ξ_B |"
         )
         rows.append("|---|---|---|---|---|---|---|---|---|")
         for s_, v in pr["samples"].items():
@@ -485,10 +498,11 @@ def main(argv=None):
         required=True,
         help="output path stem: writes <stem>-leakage.png ... and <stem>-headline.md",
     )
-    p.add_argument("--label", required=True, help="the stack's name in legends")
+    p.add_argument("--label", required=True, help="the new catalogue's name in legends")
+    p.add_argument("--old-label", default="v2.0.1", help="the old catalogue's name")
     a = p.parse_args(argv)
     sc = json.loads(Path(a.scorecard).read_text())
-    labels = {"old": "v2.0.1", "new": a.label}
+    labels = {"old": a.old_label, "new": a.label}
     for name, draw in (
         ("leakage", leakage),
         ("bmodes", bmodes),

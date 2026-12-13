@@ -45,7 +45,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from sp_validation import response
+from sp_validation import ccds, response
 from sp_validation.assembly.object_id import object_id
 from sp_validation.nz.inputs import MAGS
 from sp_validation.sample import bins as spbins
@@ -54,6 +54,7 @@ from sp_validation.sample import pipeline, snapshot
 from . import single_epoch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+LISTED_CCDS = "config/calibration/psf_ccds_run1.csv"
 
 GALAXY_COLUMNS = (
     "RA",
@@ -421,37 +422,90 @@ def new_stars(runs, tkeys):
 
 
 def psf_ccds_new(runs, exposures):
-    """Per-CCD PSF model summary of a stack's run (``psf_headers.json``):
-    PSFEx stars accepted and the reserve-star gate, over the patch's exposures."""
-    rows = {}
+    """Per-CCD PSF model summary of a stack's run over the patch's exposures:
+    PSFEx stars accepted (``psf_headers.json``) and the CCDs its PSF gate
+    declined, with the reason (``psf_gate.json``; from ``RSV_OK`` alone for a
+    run that wrote no gate record). ``declined`` holds CCD keys,
+    ``100 × exposure + ccd``."""
+    rows, declined, gated = {}, {}, False
     for run in runs:
         for p in glob.glob(f"{run}/**/psf_headers.json", recursive=True):
-            for k, v in json.loads(Path(p).read_text()).items():
-                exp, ccd = (int(x) for x in k.split("-"))
-                if exp in exposures and isinstance(v, dict):
-                    rows[(exp, ccd)] = v
+            rows.update(json.loads(Path(p).read_text()))
+        for p in glob.glob(f"{run}/**/psf_gate.json", recursive=True):
+            gated = True
+            declined.update(json.loads(Path(p).read_text())["declined"])
+    if not gated:
+        declined = {
+            k: "bad_reserve"
+            for k, v in rows.items()
+            if isinstance(v, dict) and not v.get("RSV_OK", True)
+        }
+
+    def key(k):
+        exp, ccd = (int(x) for x in k.split("-"))
+        return exp * 100 + ccd if exp in exposures else None
+
+    rows = {key(k): v for k, v in rows.items() if key(k) is not None and isinstance(v, dict)}
+    declined = {key(k): v for k, v in declined.items() if key(k) is not None}
     acc = np.array([v.get("ACCEPTED") or 0 for v in rows.values()], float)
-    ok = np.array([bool(v.get("RSV_OK", True)) for v in rows.values()])
+    reasons = pd.Series(list(declined.values()), dtype=object)
     return dict(
         n_ccds=len(rows),
-        n_rejected=int((~ok).sum()),
-        rejected_fraction=float((~ok).mean()),
+        n_rejected=len(declined),
+        rejected_fraction=len(declined) / max(len(rows), 1),
+        by_reason=reasons.value_counts().to_dict(),
+        declined=sorted(declined),
         psfex_accepted_median=float(np.median(acc)),
         psfex_accepted_p10=float(np.percentile(acc, 10)),
     )
 
 
 def psf_ccds_old(release, exposures):
-    """The release's broken-PSF CCD list (``MASK_PSF_CCD``) over the patch's
-    exposures."""
+    """The CCDs a release cuts for its PSF model (its mask config's
+    ``MASK_PSF_CCD`` list) over the patch's exposures; none for a release
+    without one."""
     sel = yaml.safe_load((release / "catalogs/config_mask.yaml").read_text())
-    t = pd.read_csv(REPO_ROOT / sel["ccds"]["MASK_PSF_CCD"], comment="#")
-    t = t[t.iloc[:, 0].isin(list(exposures))]
-    whole = int((t.iloc[:, 1] == -1).sum())
+    path = (sel.get("ccds") or {}).get("MASK_PSF_CCD")
+    t = pd.read_csv(REPO_ROOT / path, comment="#") if path else pd.DataFrame(columns=["exp", "ccd"])
+    t = t[t["exp"].isin(list(exposures))]
+    keys = [
+        e * 100 + c
+        for e, ccd in zip(t["exp"].astype(int), t["ccd"].astype(int))
+        for c in (range(40) if ccd == -1 else [ccd])
+    ]
     return dict(
         n_ccds=40 * len(exposures),
-        n_rejected=int(len(t) - whole + 40 * whole),
-        rejected_fraction=float((len(t) - whole + 40 * whole) / (40 * len(exposures))),
+        n_rejected=len(keys),
+        rejected_fraction=len(keys) / max(40 * len(exposures), 1),
+        declined=sorted(keys),
+    )
+
+
+def listed_ccds(tiles, ccd_stars, path=LISTED_CCDS):
+    """The CCD-exposures of the list at ``path`` (``sp_validation.ccds``) that
+    fall on ``tiles``: those holding a star of ``ccd_stars``, a star catalogue
+    that keeps every CCD (v2.0.0's). ``keys`` are ``100 × exposure + ccd``."""
+    ra0, dec0 = patch_points(tiles)
+    st = hats_rows(
+        ccd_stars,
+        ra0,
+        dec0,
+        ["RA", "DEC", "EXPOSURE", "CCD_NB"],
+        keep=lambda t: np.isin(
+            tile_key(t["RA"].to_numpy(), t["DEC"].to_numpy()), keys_of(tiles)
+        ),
+    ).to_pandas()
+    on = st[["EXPOSURE", "CCD_NB"]].drop_duplicates()
+    on = on[ccds.listed(ccds.read(path), on["EXPOSURE"], on["CCD_NB"])]
+    table = pd.read_csv(REPO_ROOT / path, comment="#")
+    reason = dict(zip(table["exp"] * 100 + table["ccd"], table["reason"]))
+    keys = (on["EXPOSURE"].astype(np.int64) * 100 + on["CCD_NB"]).tolist()
+    why = [reason.get(k, reason.get(k // 100 * 100 - 1)) for k in keys]
+    return dict(
+        n=len(keys),
+        n_exposures=int(on["EXPOSURE"].nunique()),
+        by_reason=pd.Series(why, dtype=object).value_counts().to_dict(),
+        keys=sorted(keys),
     )
 
 
@@ -476,7 +530,8 @@ def build_old(tiles, out, release):
         "SNR",
         "N_EPOCH",
         "TOM_BIN_ID",
-        "OBJECT_ID",
+        "TILE_ID",
+        "NUMBER",
         "TILE_KEY",
     ]
     t = hats_rows(
@@ -487,6 +542,7 @@ def build_old(tiles, out, release):
         keep=lambda t: np.isin(t["TILE_KEY"].to_numpy(), tkeys),
     )
     gal = t.to_pandas().rename(columns={"w_des": "w"})
+    gal["OBJECT_ID"] = np.asarray(object_id(gal["TILE_ID"], gal["NUMBER"]).fill_null(-1))
     with spio.Catalogue(release / "catalogs/calibrated") as cat:
         record = cat.record
     e = gal[["e1", "e2"]].to_numpy().T

@@ -39,11 +39,15 @@ tiles.txt ──► release cut to the patch ─┐
 to derive B-mode statistics, COSEBIs E_n and pseudo-Cℓ EE are dropped, and
 ξ_sys/ξ₊ divides by *theory* ξ₊. `measure.assert_blind` checks every output.
 
-**Reading a patch.** On one ~50 deg² patch the τ-fit's quoted errors are too
-small (by 2× for all galaxies, 3–15× per bin, from mock twins), and pure-mode
-ξ_B and pseudo-Cℓ BB PTEs are overdispersed; read those against the mock-twin
-ensemble of the same patch. COSEBIs stand on their own errors. The leakage
-verdict rests on the one-point α and on the paired Δα.
+**Reading a patch.** The τ fit uses θ ≤ 120′ and raises the eigenvalues of
+V0's correlation matrix to 10⁻³ (`measure.TAU_FIT`, recorded as each sample's
+`leakage.fit`; the headline flags a pair fitted with different settings). On
+one ~50 deg² patch the semi-analytic V0 overstates the τ variance at θ ≳ 30′
+and carries near-null modes that can drive χ² far above dof (leak-p182 bin 1);
+the mock-twin ensemble decides whether the fit's σ_α is calibrated. Pure-mode
+ξ_B and pseudo-Cℓ BB PTEs are overdispersed at patch scale; read those
+against the mock twins of the same patch. COSEBIs stand on their own errors.
+The leakage verdict rests on the one-point α and on the paired Δα.
 
 ## Running on Fir
 
@@ -64,7 +68,26 @@ sbatch -A rrg-kyi_cpu -c 16 --mem=96G -t 4:00:00 --wrap \
    -j 16 --resources mem_mb=90000"
 ```
 
-A patch whose products are still arriving is rerun with
-`--forcerun scorecard_stack_catalogue` once they are complete. Results land as
+**Partial patches.** A patch whose shards are still arriving is scored on the
+tiles collected so far: write them to `tiles@<n>.txt` beside the patch's
+`tiles.txt` and score `<stack>/<patch>@<n>`. The release is cut to the same
+`n` tiles, and results land as `<stack>@<n>-*`. The kit's
+`collected/<stack>/<patch>/manifest.json` names the tiles not yet complete:
+
+```bash
+python3 -c "import json,sys; m=json.load(open(sys.argv[1])); t=open(sys.argv[2]).read().split(); \
+  print('\n'.join(x for x in t if x not in set(m['tiles_missing'])))" manifest.json tiles.txt
+```
+
+**Other baselines.** `baselines:` names further releases (v2.0.0, which keeps
+the broken-PSF CCDs that v2.0.1 cuts), cut and measured like the release. Score
+`<new>-vs-<old>/<patch>`, where `<new>` is a stack or a release, for any
+pair: `stack-1-vs-v2.0.0/badccd-p317`, `v2.0.1-vs-v2.0.0/badccd-p317`.
+
+**Listed CCDs.** With `ccd_stars:` (v2.0.0's star catalogue, which keeps every
+CCD) each scorecard counts the CCD-exposures of
+`config/calibration/psf_ccds_run1.csv` on the patch's tiles, by reason, and how
+many of them the new catalogue declines: a stack's PSF gate
+(`psf_gate.json`), or a release's own cut list. Results land as
 `<stack>-scorecard.json`, `<stack>-{leakage,bmodes,rho-tau,stars,info}.png`
 and `<stack>-headline.md` in the patch's fiber.
