@@ -1,0 +1,27 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior. JOINT dark-energy + neutrino-mass run: marginalize w0, wa AND the total
+# neutrino mass m_nu together with S8/Omega_m. Both axes act on late-time
+# growth/geometry -- dark energy sets the expansion the lensing kernel rides on,
+# massive neutrinos suppress small-scale growth -- so the w0/wa equation of state
+# and m_nu are mutually degenerate. This run measures the cross-tax: how much
+# opening dark energy loosens sigma(m_nu) (vs the LCDM-background mnu-only run
+# unions_mnu_lcdm) and how much marginalizing m_nu loosens FoM(w0,wa) (vs the
+# w0waCDM run fiducial_no_prior). Fiducial m_nu=0.06 eV (three degenerate
+# species), w0=-1, wa=0.
+name: unions_w0wa_mnu_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

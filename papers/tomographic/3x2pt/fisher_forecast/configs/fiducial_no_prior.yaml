@@ -1,0 +1,14 @@
+# Fiducial 3x2pt with full systematics but NO external prior — isolates the
+# Planck-prior contribution. All unset blocks inherit the code defaults, which
+# equal the fiducial config (see configs/fiducial.yaml).
+name: fiducial_no_prior
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+covariance:
+  model: gaussian_ssc_cng

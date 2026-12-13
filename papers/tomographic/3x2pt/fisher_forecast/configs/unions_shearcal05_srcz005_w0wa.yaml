@@ -1,0 +1,25 @@
+# UNIONS 3x2pt WL-CALIBRATION SEPARABILITY corner (w0waCDM): shear loose,
+# source-z tight. Dark-energy-FoM companion to unions_shearcal05_srcz005_lcdm.
+# Degrades ONLY the shear-m prior to 0.05, source-z prior held at 0.005. With
+# unions_srcz005_w0wa (both tight), unions_srcz05_w0wa (source-z loose) and
+# unions_shearcal05_srcz05_w0wa (both loose) it completes the w0wa 2x2 testing
+# whether the two WL calibrations are separable for FoM(w0,wa). Full
+# Gaussian+SSC+cNG cov, no prior.
+name: unions_shearcal05_srcz005_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  shear_calibration:   {enabled: true, prior_sigma: 0.05}
+  source_photoz_shift: {enabled: true, prior_sigma: 0.005}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng
