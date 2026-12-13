@@ -81,8 +81,9 @@ COSEBIS_CUTS = (
 # B-mode bands of v2.0.1's survey-wide budget (unions/v2-1-0-run/bmode-targets).
 CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3072, 3584, 4096)
 CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
-# Neighbour radii (arcsec) of the close-pair BB floor.
-CLOSE_PAIR_RADII = (3.0, 5.0, 15.0)
+# Neighbour radii (arcsec) of the close-pair BB floor; at ~11 galaxies per
+# arcmin² nearly every galaxy has a neighbour within 15″.
+CLOSE_PAIR_RADII = (2.0, 3.0, 5.0)
 # Pure-mode ξ_B bins whose B signal v2.0.1 carries survey-wide: ξ_B+ on the
 # first, ξ_B− on the third (0.4-dex bins, geomspace(1, 250, 7)).
 XIB_SIGNAL = (("xip_B", 0, "1_2.5"), ("xim_B", 2, "6.3_15.8"))
