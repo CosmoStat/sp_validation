@@ -162,7 +162,7 @@ def _units(exp, ccd, x, y, w, kind, cols, min_rows=10, drop_within=None, drop_la
         )
         # Expectation of the distinct-pair sum: self-pairs (and dropped
         # pairs) carry no signal term, which matters for sparse units.
-        F = 2.0 * (float(np.trace(CP @ CP)) - float(np.sum(dg**2)))
+        F = 2.0 * (float(np.trace(CP @ CP)) - float(np.sum((dg / w[idx]) ** 2)))
         if drop is not None:
             ia, ib = drop
             K = np.sum((Bw[ia] @ P) * Bw[ib], axis=1)
