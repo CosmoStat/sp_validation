@@ -1,0 +1,22 @@
+# Mock twins of the v2.1.0-edge patches on Rorqual. Patch catalogues are
+# built on Fir and copied into `work` (same <cat>/<patch> layout); the twin
+# summaries land beside each patch's scorecard in pando.
+container: /project/def-sfabbro/cdaley/unions/containers/sp_validation-develop.sif
+
+scorecard:
+  # Only nz/ (theory and the GLASS skies' n(z)) is read here; the release's
+  # patch catalogues come from Fir with the stacks'.
+  release: /scratch/cdaley/v2-1-0-edge/mock-twins/release/v2.0.1
+  work: /scratch/cdaley/v2-1-0-edge/mock-twins/work
+  results: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}
+
+twins:
+  root: /scratch/cdaley/v2-1-0-edge/mock-twins
+  skies: 10
+  placements: 20
+  chunk: 5
+  variants: [clean]
+  patches:
+    - v2.0.1/hscz72
+    - wave2b/hscz72
+    - wave3/hscz72
