@@ -20,3 +20,9 @@ twins:
     - v2.0.1/hscz72
     - wave2b/hscz72
     - wave3/hscz72
+    - v2.0.1/hscz-blitz
+    - stack-1/hscz-blitz
+  pairs:
+    - v2.0.1/stack-1/hscz-blitz
+    - v2.0.1/wave2b/hscz72
+    - v2.0.1/wave3/hscz72

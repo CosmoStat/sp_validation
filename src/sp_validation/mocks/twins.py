@@ -2,8 +2,8 @@
 
 A twin keeps everything about a patch catalogue
 (:mod:`sp_validation.scorecard.catalogues`) except the shear: positions,
-weights, PSF columns, tomographic bins, stars and the modulus of each
-calibrated shape are the real ones; each shape is turned to a random angle and
+weights, PSF columns, tomographic bins and stars are the real ones; each real
+calibrated shape is turned by a random angle and
 a lognormal GLASS shear is composed onto it. Twins are pure E mode and carry no
 PSF leakage, by construction.
 
@@ -20,6 +20,11 @@ measures, optionally with ``alpha * e_PSF`` and a scaled B field added.
     python -m sp_validation.mocks.twins sky --seed S --nz RELEASE/nz --cache DIR --out sky.npz
     python -m sp_validation.mocks.twins paint --patch DIR --sky sky.npz --seed S \
         --placements N --out twins.npz
+    python -m sp_validation.mocks.twins paint --patch DIR --partner twins.npz --sky sky.npz \
+        --seed S --out paired.npz
+
+:func:`paint_partner` paints a second catalogue of the same tiles in step with
+the first, for the paired (new − old) statistics.
 """
 
 import argparse
@@ -148,21 +153,14 @@ def load_patch(patch):
     return pd.read_parquet(Path(patch) / "galaxies.parquet")
 
 
-def paint(patch, sky_file, seed, n, out, threads):
-    """Shear, noise angles and a B field of ``n`` placements on one sky.
-
-    Saves float32 ``(placement, galaxy)`` arrays: the sky's shear ``s1, s2``
-    and the B field ``b1, b2`` in catalogue convention, and the noise angle
-    ``phi`` that turns each galaxy's real calibrated shape (:func:`compose`).
-    """
+def painted(gal, rotations, sky_file, seed, threads):
+    """The sky's shear and the B field of sky ``seed`` at the galaxies of
+    ``gal`` moved by each rotation, in each galaxy's frame and catalogue
+    convention, as complex ``(placement, galaxy)`` arrays."""
     from sp_validation.mocks.painted import evaluate_alm
 
-    start = time.perf_counter()
-    gal = load_patch(patch)
-    ra, dec = gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float)
-    size = len(ra)
-    rotations, radius = placements(ra, dec, n, seed)
-    ra_r, dec_r, turn = rotated(ra, dec, rotations)
+    n, size = len(rotations), len(gal)
+    ra_r, dec_r, turn = rotated(gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), rotations)
     with np.load(sky_file) as saved:
         alm = saved["alm"]
     gamma = shear_at(alm, np.tile(sky_rows(gal["TOM_BIN_ID"].to_numpy(int)), n), ra_r, dec_r, turn, threads)
@@ -170,23 +168,72 @@ def paint(patch, sky_file, seed, n, out, threads):
     b_alm = draw_b(seed)
     b = evaluate_alm(np.stack([np.zeros_like(b_alm), b_alm]), ra_r, dec_r, nthreads=threads)
     b = (b[0] + 1j * b[1]) * turn
-    del b_alm, ra_r, dec_r, turn
-    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(1,)))
-    phi = rng.uniform(0, np.pi, (n, size)).astype(np.float32)
+    convention = lambda z: (z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
+    return convention(gamma), convention(b)
+
+
+def save_twins(out, shear, b, phi, rotations, patch):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_name(f".{out.name}")
     np.savez(
         temporary,
-        s1=gamma.real.reshape(n, size).astype(np.float32),
-        s2=(POL_FACTOR * gamma.imag).reshape(n, size).astype(np.float32),
-        b1=b.real.reshape(n, size).astype(np.float32),
-        b2=(POL_FACTOR * b.imag).reshape(n, size).astype(np.float32),
-        phi=phi, rotations=rotations, b_amplitude=B_AMPLITUDE, patch=str(patch),
+        s1=shear.real.astype(np.float32), s2=shear.imag.astype(np.float32),
+        b1=b.real.astype(np.float32), b2=b.imag.astype(np.float32),
+        phi=phi.astype(np.float32), rotations=rotations, b_amplitude=B_AMPLITUDE, patch=str(patch),
     )
     temporary.replace(out)
-    print(f"[{time.perf_counter() - start:6.0f}s] {n} twins of {size} galaxies, "
+
+
+def paint(patch, sky_file, seed, n, out, threads):
+    """Shear, noise angles and a B field of ``n`` placements on one sky.
+
+    Saves float32 ``(placement, galaxy)`` arrays: the sky's shear ``s1, s2``
+    and the B field ``b1, b2`` in catalogue convention, and the noise angle
+    ``phi`` that turns each galaxy's real calibrated shape (:func:`compose`).
+    """
+    start = time.perf_counter()
+    gal = load_patch(patch)
+    rotations, radius = placements(gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), n, seed)
+    shear, b = painted(gal, rotations, sky_file, seed, threads)
+    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(1,)))
+    save_twins(out, shear, b, rng.uniform(0, np.pi, (n, len(gal))), rotations, patch)
+    print(f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies, "
           f"patch radius {radius:.2f} deg", flush=True)
+
+
+def paint_partner(patch, partner, sky_file, seed, out, threads):
+    """Twins of catalogue ``patch`` paired with the painted twins ``partner``
+    of another catalogue of the same tiles, for paired statistics.
+
+    The placements are the partner's. A galaxy both catalogues hold (same
+    ``OBJECT_ID``) takes the partner's shear, B field and noise angle, so its
+    two shapes are turned together and see one sky, and their difference
+    keeps the noise correlation the data have; the others are painted at
+    their own positions and turned by their own angles.
+    """
+    start = time.perf_counter()
+    gal = load_patch(patch)
+    with np.load(partner) as saved:
+        rotations, other = saved["rotations"], str(saved["patch"])
+        tw = {k: saved[k] for k in ("s1", "s2", "b1", "b2", "phi")}
+    n = len(rotations)
+    shear, b = painted(gal, rotations, sky_file, seed, threads)
+    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(2,)))
+    phi = rng.uniform(0, np.pi, (n, len(gal)))
+    ids = load_patch(other)["OBJECT_ID"].to_numpy()
+    own = gal["OBJECT_ID"].to_numpy()
+    order = np.argsort(ids)
+    pos = np.clip(np.searchsorted(ids, own, sorter=order), 0, len(ids) - 1)
+    j = order[pos]
+    hit = (own >= 0) & (ids[j] == own)
+    j = j[hit]
+    shear[:, hit] = tw["s1"][:, j] + 1j * tw["s2"][:, j]
+    b[:, hit] = tw["b1"][:, j] + 1j * tw["b2"][:, j]
+    phi[:, hit] = tw["phi"][:, j]
+    save_twins(out, shear, b, phi, rotations, patch)
+    print(f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies paired with "
+          f"{partner} on {hit.sum()} shared", flush=True)
 
 
 def draw_b(seed):
@@ -199,8 +246,8 @@ def draw_b(seed):
 def compose(gal, twin, k, alpha=0.0, b_scale=0.0):
     """The patch catalogue of placement ``k``, shapes replaced by its twin's.
 
-    Each galaxy's real ``|e|`` and ``|g|`` are turned by the same angle and
-    composed with the sky's shear, ``(s + n) / (1 + conj(s) n)``; then
+    Each galaxy's real calibrated ``e`` and ``g`` are turned by the same
+    angle and composed with the sky's shear, ``(s + n) / (1 + conj(s) n)``; then
     ``alpha * e_PSF`` and ``b_scale`` times the B field are added (``b_scale``
     scales the amplitude, C_BB its square). ``g`` keeps the catalogue's
     convention: each bin's weighted mean removed.
@@ -212,7 +259,7 @@ def compose(gal, twin, k, alpha=0.0, b_scale=0.0):
     out = gal.copy()
     w, tom = gal["w"].to_numpy(), gal["TOM_BIN_ID"].to_numpy()
     for name in ("e", "g"):
-        noise = np.hypot(gal[f"{name}1"], gal[f"{name}2"]).to_numpy() * turn
+        noise = (gal[f"{name}1"].to_numpy() + 1j * gal[f"{name}2"].to_numpy()) * turn
         shape = (s + noise) / (1 + np.conj(s) * noise) + added
         if name == "g":
             for b in np.unique(tom):
@@ -240,11 +287,14 @@ def main():
     p.add_argument("--sky", required=True)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--placements", type=int, default=40)
+    p.add_argument("--partner", help="painted twins of another catalogue of the same tiles to pair with")
     p.add_argument("--out", required=True)
     args = parser.parse_args()
     threads = int(os.environ.get("OMP_NUM_THREADS", 1))
     if args.command == "sky":
         sky(args.seed, args.nz, args.cache, args.out, threads)
+    elif args.partner:
+        paint_partner(args.patch, args.partner, args.sky, args.seed, args.out, threads)
     else:
         paint(args.patch, args.sky, args.seed, args.placements, args.out, threads)
 

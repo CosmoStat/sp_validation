@@ -23,6 +23,17 @@ into the scorecard's error model:
         --variant clean --first 0 --count 5 --nz RELEASE/nz --npatch-from META --out chunk.json
     python -m sp_validation.scorecard.twins ensemble --clean C... --alpha A... --bmode B... \
         --nz RELEASE/nz [--data measured.json] --out twins.json
+
+Paired twins (:func:`sp_validation.mocks.twins.paint_partner`) of the release
+and a stack on the same tiles go through the scorecard's paired view
+(:func:`sp_validation.scorecard.score.paired`): :func:`summarise_pairs` gives
+every scalar the paired view reports (Δα, Δc, the B modes of new − old and
+their PTEs, the paired pseudo-Cℓ bands) its twin quantiles and the data's
+empirical PTE.
+
+    python -m sp_validation.scorecard.twins measure-pairs --old OLDDIR --new NEWDIR \
+        --old-twins OLD.npz --new-twins NEW.npz --first 0 --count 5 --out chunk.json
+    python -m sp_validation.scorecard.twins pairs --runs C... [--data scorecard.json] --out pairs.json
 """
 
 import argparse
@@ -35,7 +46,7 @@ import numpy as np
 
 from sp_validation.mocks import twins as mt
 
-from . import catalogues, measure
+from . import catalogues, measure, score
 
 ALPHA = 0.03
 B_SCALE = 0.3
@@ -61,6 +72,62 @@ def measure_twins(patch, twins_file, variant, first, count, nz_dir, npatch, thre
         r["twin"] = dict(twins=str(twins_file), placement=k, variant=variant, **VARIANTS[variant])
         out.append(measure.clean(r))
         print(f"[{time.perf_counter() - start:6.0f}s] placement {k}", flush=True)
+    return out
+
+
+def measure_pairs(old_dir, new_dir, old_twins, new_twins, first, count, threads, nrot=20):
+    """The scorecard's paired view of twins ``first .. first+count-1`` of two
+    catalogues painted in step, as a list."""
+    old, _, rec_old, _ = catalogues.load(old_dir)
+    new, _, rec_new, _ = catalogues.load(new_dir)
+    to, tn = mt.load_twin(old_twins), mt.load_twin(new_twins)
+    out, start = [], time.perf_counter()
+    for k in range(first, min(first + count, len(to["s1"]))):
+        r = score.paired(mt.compose(old, to, k), mt.compose(new, tn, k), rec_old, rec_new, threads, nrot)
+        r["twin"] = dict(old=str(old_twins), new=str(new_twins), placement=k)
+        out.append(measure.clean(r))
+        print(f"[{time.perf_counter() - start:6.0f}s] placement {k}", flush=True)
+    return out
+
+
+SKIP = {"cov", "cov_B", "twin", "ell", "ell_lo", "theta"}
+
+
+def scalars(obj, path=""):
+    """Every number in a nested result, keyed by its path (lists by index)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k not in SKIP:
+                yield from scalars(v, f"{path}/{k}" if path else k)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from scalars(v, f"{path}/{i}")
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool) and obj is not None:
+        yield path, float(obj)
+
+
+def summarise_pairs(runs, data=None):
+    """Twin quantiles of every scalar of the paired view, and with ``data``
+    (a scorecard.json) its value and empirical PTE: for a χ² the fraction
+    of twins at least as large, otherwise two-sided about the twin median."""
+    per = {}
+    for r in runs:
+        for k, v in scalars(r):
+            per.setdefault(k, []).append(v)
+    values = data and dict(scalars(data["paired"]))
+    out = dict(n=len(runs), stats={})
+    for k, v in per.items():
+        x = np.asarray(v)
+        x = x[np.isfinite(x)]
+        if len(x) < len(runs) // 2 or not np.any(x != x[0]):
+            continue
+        q = np.percentile(x, [2.5, 16, 50, 84, 97.5])
+        row = dict(n=len(x), mean=float(x.mean()), std=float(x.std(ddof=1)), q=q.tolist())
+        if values and k in values:
+            d = values[k]
+            pte = np.mean(x >= d) if k.rsplit("/", 1)[-1].startswith("chi2") else np.mean(np.abs(x - q[2]) >= abs(d - q[2]))
+            row.update(data=d, empirical_pte=float(pte))
+        out["stats"][k] = row
     return out
 
 
@@ -135,6 +202,15 @@ def summarise(runs, data=None):
                     pseudo_cl_pte_median=float(np.median([chi2_of(r["bmodes"][s]["pseudo_cl"])[1] for r in runs["bmode"]])),
                     cosebis_12_83_pte_median=float(np.median([r["bmodes"][s]["cosebis"]["12_83"]["pte_B"] for r in runs["bmode"]])),
                 )
+        chi2 = np.array([r["leakage"][s].get("chi2", np.nan) for r in clean], float)
+        block["tau_fit_chi2"] = dict(
+            dof=clean[0]["leakage"][s].get("dof"), mean=float(np.nanmean(chi2)),
+            q=np.nanpercentile(chi2, [2.5, 16, 50, 84, 97.5]).tolist(),
+        )
+        one = np.array([r["leakage"][s].get("one_point", {}).get("alpha_1pt", np.nan) for r in clean], float)
+        if np.isfinite(one).sum() > 1:
+            block["alpha_1pt"] = dict(twin_std=float(np.nanstd(one, ddof=1)), median=float(np.nanmedian(one)),
+                                      q=np.nanpercentile(one, [2.5, 16, 50, 84, 97.5]).tolist())
         for v, truth in (("clean", 0.0), ("alpha", ALPHA)):
             if runs.get(v):
                 a, e = np.array([leak(r, s) for r in runs[v]]).T
@@ -149,6 +225,13 @@ def summarise(runs, data=None):
             row = dict(empirical_pte={k: float(np.mean(per[k][:, 0] >= ds[k][0])) for k in keys},
                        quoted_pte={k: ds[k][1] for k in keys})
             if s in data.get("leakage", {}):
+                row["tau_fit_chi2"] = dict(value=data["leakage"][s]["chi2"],
+                                           empirical_pte=float(np.nanmean(chi2 >= data["leakage"][s]["chi2"])))
+                op = data["leakage"][s].get("one_point", {}).get("alpha_1pt")
+                if op is not None and "alpha_1pt" in block:
+                    tw = one[np.isfinite(one)]
+                    row["alpha_1pt"] = dict(value=op, sigma_from_twins=float((op - np.median(tw)) / tw.std(ddof=1)),
+                                            empirical_pte_two_sided=float(np.mean(np.abs(tw - np.median(tw)) >= abs(op - np.median(tw)))))
                 a = leak(data, s)[0]
                 tw = np.array([leak(r, s)[0] for r in clean])
                 tw = tw[np.isfinite(tw)]
@@ -185,7 +268,19 @@ def main(argv=None):
     e = sub.add_parser("ensemble")
     for v in VARIANTS:
         e.add_argument(f"--{v}", nargs="*", default=[])
-    e.add_argument("--data", help="the patch's measured.json")
+    e.add_argument("--data", nargs="*", default=[], help="the patch's measured.json (and bmodes.json)")
+    e.add_argument("--out", required=True)
+    m = sub.add_parser("measure-pairs")
+    for k in ("old", "new"):
+        m.add_argument(f"--{k}", required=True, help=f"{k} patch catalogue directory")
+        m.add_argument(f"--{k}-twins", required=True, help=f"painted twins of the {k} catalogue")
+    m.add_argument("--first", type=int, required=True)
+    m.add_argument("--count", type=int, required=True)
+    m.add_argument("--nrot", type=int, default=20)
+    m.add_argument("--out", required=True)
+    e = sub.add_parser("pairs")
+    e.add_argument("--runs", nargs="+", required=True)
+    e.add_argument("--data", help="the patch's scorecard.json")
     e.add_argument("--out", required=True)
     a = p.parse_args(argv)
     if a.command == "measure":
@@ -196,10 +291,22 @@ def main(argv=None):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.with_suffix(".tmp").write_text(json.dumps(runs))
         out.with_suffix(".tmp").replace(out)
+    elif a.command == "measure-pairs":
+        runs = measure_pairs(a.old, a.new, a.old_twins, a.new_twins, a.first, a.count,
+                             int(os.environ.get("OMP_NUM_THREADS", 1)), a.nrot)
+        out = Path(a.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.with_suffix(".tmp").write_text(json.dumps(runs))
+        out.with_suffix(".tmp").replace(out)
+    elif a.command == "pairs":
+        data = json.loads(Path(a.data).read_text()) if a.data else None
+        Path(a.out).write_text(json.dumps(summarise_pairs(read_runs(a.runs), data), indent=1) + "\n")
     else:
         runs = {v: read_runs(getattr(a, v)) for v in VARIANTS}
-        data = json.loads(Path(a.data).read_text()) if a.data else None
-        Path(a.out).write_text(json.dumps(summarise(runs, data), indent=1) + "\n")
+        data = {}
+        for f in a.data:
+            data.update(json.loads(Path(f).read_text()))
+        Path(a.out).write_text(json.dumps(summarise(runs, data or None), indent=1) + "\n")
 
 
 if __name__ == "__main__":

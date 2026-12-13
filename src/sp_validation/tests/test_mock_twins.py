@@ -55,3 +55,24 @@ def test_placements_are_separated():
     centres = rot @ c
     sep = np.degrees(np.arccos(np.clip(centres @ centres.T, -1, 1)))
     assert np.all(sep[~np.eye(8, dtype=bool)] >= 2 * radius + 5.0 - 1e-9)
+
+
+def test_shared_angle_turns_the_paired_difference():
+    old, new = _patch(seed=0), _patch(seed=3)
+    tw = _twin(len(old))
+    a, b = twins.compose(old, tw, 0), twins.compose(new, tw, 0)
+    turn = np.exp(2j * tw["phi"][0].astype(float))
+    real = (new.e1 - old.e1) + 1j * (new.e2 - old.e2)
+    np.testing.assert_allclose((b.e1 - a.e1) + 1j * (b.e2 - a.e2), real * turn, atol=1e-6)
+
+
+def test_pair_summary_quantiles_and_empirical_pte():
+    from sp_validation.scorecard.twins import summarise_pairs
+
+    x = np.linspace(-1, 1, 101)
+    runs = [dict(samples=dict(all=dict(delta_alpha=float(v), bmodes=dict(chi2_B=float(abs(v)))))) for v in x]
+    data = dict(paired=dict(samples=dict(all=dict(delta_alpha=0.9, bmodes=dict(chi2_B=0.5)))))
+    s = summarise_pairs(runs, data)["stats"]
+    assert s["samples/all/delta_alpha"]["q"][2] == 0
+    np.testing.assert_allclose(s["samples/all/delta_alpha"]["empirical_pte"], np.mean(np.abs(x) >= 0.9))
+    np.testing.assert_allclose(s["samples/all/bmodes/chi2_B"]["empirical_pte"], np.mean(np.abs(x) >= 0.5))

@@ -14,14 +14,20 @@ beside the scorecard as ``<cat>-twins.json``
 - ``chunk``: twins measured per job;
 - ``variants``: of ``clean``, ``alpha``, ``bmode`` (default all three);
   ``clean`` alone gives the data's empirical PTEs;
-- ``patches``: the ``<cat>/<patch>`` pairs to twin.
+- ``patches``: the ``<cat>/<patch>`` pairs to twin;
+- ``pairs``: ``<old>/<new>/<patch>`` triples: the new catalogue is painted in
+  step with the old one's twins (shared galaxies share shear and noise angle)
+  and each twin pair goes through the scorecard's paired view, summarised as
+  ``<new>-vs-<old>-pairs-twins.json``.
 
 The sky reads the release n(z) (``scorecard.release``/nz) at the analysis
 cosmology.
 """
 
+import glob
+
 TWINS = config["twins"]
-_unknown = set(TWINS) - {"root", "skies", "placements", "chunk", "variants", "patches"}
+_unknown = set(TWINS) - {"root", "skies", "placements", "chunk", "variants", "patches", "pairs"}
 if _unknown:
     raise ValueError(f"unknown twins keys: {sorted(_unknown)}")
 TW_ROOT = TWINS["root"]
@@ -104,8 +110,71 @@ rule twins_ensemble:
         runtime=20,
     params:
         variants=lambda w, input: " ".join(f"--{v} {' '.join(input[v])}" for v in TW_VARIANTS),
+        bmodes=lambda w: " ".join(glob.glob(f"{SC_WORK}/{w.cat}/{w.patch}/bmodes.json")),
     shell:
-        "python -m sp_validation.scorecard.twins ensemble {params.variants} --data {input.data} --out {output}"
+        "python -m sp_validation.scorecard.twins ensemble {params.variants}"
+        " --data {input.data} {params.bmodes} --out {output}"
+
+
+rule twins_paint_partner:
+    """Twins of a second catalogue of the same tiles, in step with the first's."""
+    input:
+        meta=f"{SC_WORK}/{{new}}/{{patch}}/meta.json",
+        partner=f"{TW_ROOT}/painted/{{old}}/{{patch}}/sky_{{seed}}.npz",
+        sky=rules.twins_sky.output[0],
+    output:
+        f"{TW_ROOT}/painted-pairs/{{old}}~{{new}}/{{patch}}/sky_{{seed}}.npz",
+    params:
+        patch=lambda w, input: os.path.dirname(input.meta),
+    threads: 24
+    resources:
+        mem_mb=96000,
+        runtime=60,
+    shell:
+        "OMP_NUM_THREADS={threads} python -m sp_validation.mocks.twins paint --patch {params.patch}"
+        " --partner {input.partner} --sky {input.sky} --seed {wildcards.seed} --out {output}"
+
+
+rule twins_measure_pairs:
+    """``chunk`` twin pairs through the scorecard's paired view."""
+    input:
+        old_meta=f"{SC_WORK}/{{old}}/{{patch}}/meta.json",
+        new_meta=f"{SC_WORK}/{{new}}/{{patch}}/meta.json",
+        old=f"{TW_ROOT}/painted/{{old}}/{{patch}}/sky_{{seed}}.npz",
+        new=rules.twins_paint_partner.output[0],
+    output:
+        f"{TW_ROOT}/measured-pairs/{{old}}~{{new}}/{{patch}}/sky_{{seed}}_{{first}}.json",
+    params:
+        old=lambda w, input: os.path.dirname(input.old_meta),
+        new=lambda w, input: os.path.dirname(input.new_meta),
+    threads: 24
+    resources:
+        mem_mb=96000,
+        runtime=lambda w, attempt: (30 + 12 * TWINS["chunk"]) * attempt,
+    shell:
+        "OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads} python -m sp_validation.scorecard.twins measure-pairs"
+        " --old {params.old} --new {params.new} --old-twins {input.old} --new-twins {input.new}"
+        " --first {wildcards.first} --count {TWINS[chunk]} --out {output}"
+
+
+rule twins_pairs:
+    """Twin quantiles of the paired view and the data's empirical PTEs."""
+    input:
+        runs=lambda w: [
+            f"{TW_ROOT}/measured-pairs/{w.old}~{w.new}/{w.patch}/sky_{seed}_{first}.json"
+            for seed in TW_SEEDS
+            for first in range(0, TWINS["placements"], TWINS["chunk"])
+        ],
+    output:
+        SCORECARD["results"] + "/{new}-vs-{old}-pairs-twins.json",
+    params:
+        data=lambda w: " ".join(glob.glob(f"{SC_WORK}/{w.new}/{w.patch}/scorecard.json")[:1]),
+    resources:
+        mem_mb=16000,
+        runtime=20,
+    shell:
+        "python -m sp_validation.scorecard.twins pairs --runs {input.runs}"
+        " $([ -n '{params.data}' ] && echo --data {params.data}) --out {output}"
 
 
 def twins_targets():
@@ -113,9 +182,18 @@ def twins_targets():
     for item in TWINS["patches"]:
         cat, patch = item.split("/")
         out.append(SCORECARD["results"].format(patch=patch) + f"/{cat}-twins.json")
+    for item in TWINS.get("pairs", []):
+        old, new, patch = item.split("/")
+        out.append(SCORECARD["results"].format(patch=patch) + f"/{new}-vs-{old}-pairs-twins.json")
     return out
 
 
 rule twins_all:
     input:
         twins_targets(),
+
+
+wildcard_constraints:
+    old="[^/~]+",
+    new="[^/~]+",
+    patch="[^/~]+",
