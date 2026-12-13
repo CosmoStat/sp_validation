@@ -81,11 +81,11 @@ dependencies = [
     "sacc>=2.4,<3",
     "scipy",
     "seaborn",
-    # Intentionally tracks the mutable `develop` branch (NOT SHA-pinned):
-    # shear_psf_leakage is actively co-developed CosmoStat code we want to stay
-    # current with, so freezing it would only create bump-churn. (Contrast the
-    # getdist feature-branch below, which is an external fork we pin for repro.)
-    "shear_psf_leakage @ git+https://github.com/CosmoStat/shear_psf_leakage.git@develop",
+    # Tracks shear_psf_leakage's mutable `edge` branch (NOT SHA-pinned), which,
+    # like this branch, is develop plus its open PRs: the semi-analytic rho/tau
+    # covariance and sky-matched star weights the leakage code uses. (Contrast
+    # the getdist feature-branch below, an external fork pinned for repro.)
+    "shear_psf_leakage @ git+https://github.com/CosmoStat/shear_psf_leakage.git@edge",
     "skyproj",
     # UNIONS-WL fork of DESC Smokescreen. Tracks the fork's main; uv.lock
     # freezes the exact commit, so updates land via

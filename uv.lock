@@ -689,7 +689,7 @@ wheels = [
 
 [[package]]
 name = "cloelib"
-version = "0.11.2.dev20"
+version = "0.11.2.dev21"
 source = { git = "https://github.com/cailmdaley/cloelib?rev=8e18608b5913576c82d9ff514a79e35bbd8e41b9#8e18608b5913576c82d9ff514a79e35bbd8e41b9" }
 dependencies = [
     { name = "cosmolib" },
@@ -4728,7 +4728,7 @@ wheels = [
 [[package]]
 name = "shear-psf-leakage"
 version = "0.2.1"
-source = { git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=develop#838f176e2f2458f4a425c83d2501ca71675693a0" }
+source = { git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=edge#ff52d4904bb5a4fee408286e28aec04ed4b32cc1" }
 dependencies = [
     { name = "cs-util" },
     { name = "emcee" },
@@ -4975,7 +4975,7 @@ requires-dist = [
     { name = "sacc", specifier = ">=2.4,<3" },
     { name = "scipy" },
     { name = "seaborn" },
-    { name = "shear-psf-leakage", git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=develop" },
+    { name = "shear-psf-leakage", git = "https://github.com/CosmoStat/shear_psf_leakage.git?rev=edge" },
     { name = "skyproj" },
     { name = "smokescreen", git = "https://github.com/UNIONS-WL/Smokescreen?rev=main" },
     { name = "sp-validation", extras = ["test", "docs"], marker = "extra == 'develop'" },
