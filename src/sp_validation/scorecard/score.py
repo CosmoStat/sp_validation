@@ -73,14 +73,15 @@ def mean_shear(gal, record):
     return out
 
 
-def paired(old, new, rec_old, rec_new, threads=8):
+def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
     """Matched galaxies (same OBJECT_ID): counts, and per sample (``all`` on
     ``e``, ``binK`` on ``g`` of the galaxies v2.0.1 puts in bin K) the mean and
     rms of Δ = new − old and the one-point leakage slope of Δ on the PSF
     ellipticity (Δα, on v2.0.1's PSF at the galaxy), the amplitude (slope
     of new shear on old), and the additive difference Δc (the mean of Δ of
     shapes calibrated without additive terms, :func:`raw_shear`), with tile
-    jackknife errors; and the B-mode difference :func:`delta_bmodes`. Shape
+    jackknife errors; and the B-mode difference :func:`delta_bmodes`, with
+    paired pseudo-Cℓ from ``nrot`` joint rotations for all galaxies. Shape
     noise cancels in Δ."""
     o = old.set_index("OBJECT_ID")
     n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
@@ -122,7 +123,9 @@ def paired(old, new, rec_old, rec_new, threads=8):
             n=int(m.sum()),
             delta_c=dc.tolist(),
             sigma_delta_c=sdc.tolist(),
-            bmodes=None if name == "listed" else delta_bmodes(o[m], n[m], c, wm, threads),
+            bmodes=None
+            if name == "listed"
+            else delta_bmodes(o[m], n[m], c, wm, threads, nrot if name == "all" else 0),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
             rms_d=float(math.sqrt(0.5 * np.average(d[0] ** 2 + d[1] ** 2, weights=wm))),
@@ -135,28 +138,30 @@ def paired(old, new, rec_old, rec_new, threads=8):
     return out
 
 
-def delta_bmodes(o, n, cols, w, threads):
+def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096):
     """B modes of new minus old on matched galaxies: the same positions and
     weights carry each catalogue's shapes, ξ± of both share jackknife
     regions, and COSEBIs and pure-mode ξ_B of ``ξ_new − ξ_old`` take the
     jackknife covariance of that difference, in which the shared shape noise
-    and sky cancel."""
+    and sky cancel; and the paired pseudo-Cℓ BB
+    (:func:`measure.paired_pseudo_cl`) with ``nrot`` joint rotations."""
     import treecorr
 
     ra, dec = o["RA"].to_numpy(float), o["Dec"].to_numpy(float)
     npatch = max(20, int(round(measure.occupied_area(ra, dec))))
-    gg = []
+    gg, e = [], []
     centres = None
     for cat in (n, o):
-        e = np.array([cat[cols[0]].to_numpy(float), cat[cols[1]].to_numpy(float)])
-        e -= np.average(e, axis=1, weights=w)[:, None]
-        g = measure.fine_xi(ra, dec, w, e[0], e[1], npatch, threads, centres)
+        x = np.array([cat[cols[0]].to_numpy(float), cat[cols[1]].to_numpy(float)])
+        x -= np.average(x, axis=1, weights=w)[:, None]
+        e.append(x)
+        g = measure.fine_xi(ra, dec, w, x[0], x[1], npatch, threads, centres)
         centres = g.patch_centers
         gg.append(g)
     cov = treecorr.estimate_multi_cov(gg, "jackknife")
     k = 2 * len(gg[0].meanr)
     A = np.hstack([np.eye(k), -np.eye(k)])
-    return measure.config_bmodes(
+    out = measure.config_bmodes(
         gg[0].meanr,
         gg[0].xip - gg[1].xip,
         gg[0].xim - gg[1].xim,
@@ -164,6 +169,12 @@ def delta_bmodes(o, n, cols, w, threads):
         A @ cov @ A.T,
         npatch,
     )
+    del gg
+    if nrot:
+        out["pseudo_cl"] = measure.paired_pseudo_cl(
+            ra, dec, w, e[1], e[0], lmax, nrot
+        )
+    return out
 
 
 def corrections(score):
@@ -223,19 +234,30 @@ def main(argv=None):
     p.add_argument("--new", required=True, help="stack patch catalogue directory")
     p.add_argument("--old-measured", required=True)
     p.add_argument("--new-measured", required=True)
+    p.add_argument("--old-bmodes", help="the old catalogue's B modes (measure --parts bmodes)")
+    p.add_argument("--new-bmodes", help="the new catalogue's B modes")
     p.add_argument("--out", required=True, help="scorecard JSON")
     p.add_argument("--hscz", help="directory of the HSC-z pilot's <tile>.npz shapes")
     p.add_argument(
         "--ccd-stars",
         help="star catalogue keeping every CCD (v2.0.0's), to count the listed CCDs on the tiles",
     )
+    p.add_argument(
+        "--epochs",
+        help="HATS catalogue of each object's epochs (v2.0.0 comprehensive), for the r − z intra-CCD read",
+    )
     p.add_argument("--threads", type=int, default=8)
     a = p.parse_args(argv)
     score = dict(meta=dict(old=a.old, new=a.new, code=revisions()))
     cats = {}
-    for k, d, m in (("old", a.old, a.old_measured), ("new", a.new, a.new_measured)):
+    for k, d, m, b in (
+        ("old", a.old, a.old_measured, a.old_bmodes),
+        ("new", a.new, a.new_measured, a.new_bmodes),
+    ):
         gal, _, rec, meta = cats[k] = catalogues.load(d)
         score[k] = json.loads(Path(m).read_text())
+        if b:
+            score[k]["bmodes"] = json.loads(Path(b).read_text())["bmodes"]
         score[k]["catalogue"] = meta
         score[k]["response"] = dict(
             R=rec["R"],
@@ -269,7 +291,11 @@ def main(argv=None):
     corrections(score)
     if a.hscz:
         score["hscz"] = hscz.score(
-            {k: c[0] for k, c in cats.items()}, a.hscz, cats["old"][3]["tiles"]
+            {k: c[0] for k, c in cats.items()},
+            a.hscz,
+            cats["old"][3]["tiles"],
+            epochs=a.epochs,
+            stars=a.ccd_stars,
         )
     score = measure.clean(score)
     measure.assert_blind(score)

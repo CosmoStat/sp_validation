@@ -104,9 +104,9 @@ rule scorecard_stack_catalogue:
 
 rule scorecard_measure:
     """One patch catalogue's data vectors, blind: shear information, PSF-star
-    residuals and ρ, the τ fit and one-point leakage, B modes
-    (sp_validation.scorecard.measure). Jackknife regions follow the release
-    patch's area, so both sides of a patch share them."""
+    residuals and ρ, the τ fit and one-point leakage, single-epoch intra-CCD
+    power (sp_validation.scorecard.measure). Jackknife regions follow the
+    release patch's area, so both sides of a patch share them."""
     input:
         meta=f"{SC_WORK}/{{cat}}/{{patch}}/meta.json",
         area=f"{SC_WORK}/{SC_RELEASE_NAME}/{{patch}}/meta.json",
@@ -126,13 +126,45 @@ rule scorecard_measure:
         " --npatch-from {input.area} --out {output.measured} --threads {threads} --nrot {params.nrot}"
 
 
+rule scorecard_bmodes:
+    """One patch catalogue's B modes, blind: COSEBIs B_n on 1–250′ and its
+    sub-ranges, pure-mode ξ_B, pseudo-Cℓ BB and EB to ℓ 4096
+    (sp_validation.scorecard.measure --parts bmodes), apart from the rest so
+    either can change without remeasuring the other."""
+    input:
+        meta=f"{SC_WORK}/{{cat}}/{{patch}}/meta.json",
+        area=f"{SC_WORK}/{SC_RELEASE_NAME}/{{patch}}/meta.json",
+    output:
+        f"{SC_WORK}/{{cat}}/{{patch}}/bmodes.json",
+    params:
+        cat=lambda w, input: os.path.dirname(input.meta),
+        nrot=SCORECARD.get("nrot", 20),
+    threads: 16
+    resources:
+        mem_mb=64000,
+        runtime=120,
+    shell:
+        "OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads}"
+        " python -m sp_validation.scorecard.measure {params.cat} --nz {SC_RELEASE}/nz"
+        " --npatch-from {input.area} --out {output} --threads {threads} --nrot {params.nrot}"
+        " --parts bmodes"
+
+
+def sc_cat(w, side, name):
+    """``<work>/<catalogue>/<patch>[@n]/<name>`` of a scorecard's old or new side."""
+    new, old, n = sc_label(w.label)
+    return f"{SC_WORK}/{old if side == 'old' else new}/{w.patch}{n}/{name}"
+
+
 rule scorecard_score:
     """Two catalogues side by side on one patch, with the paired view of
     matched galaxies (Δα, Δc, ΔB) and the listed CCDs; figures and the
     headline table beside it."""
     input:
-        old=lambda w: f"{SC_WORK}/{sc_label(w.label)[1]}/{w.patch}{sc_label(w.label)[2]}/measured.json",
-        new=lambda w: f"{SC_WORK}/{sc_label(w.label)[0]}/{w.patch}{sc_label(w.label)[2]}/measured.json",
+        old=lambda w: sc_cat(w, "old", "measured.json"),
+        new=lambda w: sc_cat(w, "new", "measured.json"),
+        old_b=lambda w: sc_cat(w, "old", "bmodes.json"),
+        new_b=lambda w: sc_cat(w, "new", "bmodes.json"),
     output:
         scorecard=SCORECARD["results"] + "/{label}-scorecard.json",
         headline=SCORECARD["results"] + "/{label}-headline.md",
@@ -143,17 +175,19 @@ rule scorecard_score:
         names=lambda w: "--label {} --old-label {}".format(*sc_label(w.label)[:2]),
         hscz=f" --hscz {SCORECARD['hscz']}" if SCORECARD.get("hscz") else "",
         ccd_stars=f" --ccd-stars {SCORECARD['ccd_stars']}" if SCORECARD.get("ccd_stars") else "",
+        epochs=f" --epochs {SCORECARD['epochs']}" if SCORECARD.get("epochs") else "",
     wildcard_constraints:
         patch="[^/@]+",
         label="[^/]+",
     threads: 16
     resources:
-        mem_mb=64000,
-        runtime=60,
+        mem_mb=96000,
+        runtime=180,
     shell:
         "OMP_NUM_THREADS={threads} python -m sp_validation.scorecard.score"
         " --old {params.old} --new {params.new} --old-measured {input.old}"
-        " --new-measured {input.new} --out {output.scorecard} --threads {threads}{params.hscz}{params.ccd_stars}"
+        " --new-measured {input.new} --old-bmodes {input.old_b} --new-bmodes {input.new_b}"
+        " --out {output.scorecard} --threads {threads}{params.hscz}{params.ccd_stars}{params.epochs}"
         " && python -m sp_validation.scorecard.figures {output.scorecard}"
         " --stem {params.stem} {params.names}"
 

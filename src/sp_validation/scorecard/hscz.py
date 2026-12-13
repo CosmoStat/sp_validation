@@ -15,9 +15,14 @@ a delete-one-tile jackknife. The z side is the same for every r catalogue, so
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from . import measure
+from sp_validation import ccds
 
+from . import catalogues, measure, single_epoch
+
+# MegaCam CCD science area (pixels).
+CCD_NX, CCD_NY = 2048, 4612
 # z_fit columns of the pilot's per-tile arrays.
 FLAG, G1, G2, R11, R22, SNR, PSF_G1, PSF_G2 = 8, 9, 10, 11, 12, 13, 16, 17
 
@@ -91,12 +96,7 @@ def leakage(gal, ref):
     hit = rid[pos] == oid
     r = gal[hit]
     z = {k: v[order][pos[hit]] for k, v in ref.items()}
-    snr_r = r["SNR"].to_numpy(float)
-    w = np.clip(
-        1 / (0.04 + (2 / np.maximum(z["snr"], 3)) ** 2 + (2 / np.maximum(snr_r, 10)) ** 2),
-        0.1,
-        25,
-    )
+    w = _weights(z["snr"], r["SNR"].to_numpy(float))
     Rz = float(np.average(0.5 * (z["R11"] + z["R22"]), weights=w))
     gz = np.array([z["g1"], z["g2"]]) / Rz
     pz = np.array([z["p1"], z["p2"]])
@@ -117,10 +117,141 @@ def leakage(gal, ref):
     return out
 
 
-def score(cats, directory, tiles):
+def _weights(snr_z, snr_r):
+    return np.clip(
+        1 / (0.04 + (2 / np.maximum(snr_z, 3)) ** 2 + (2 / np.maximum(snr_r, 10)) ** 2),
+        0.1,
+        25,
+    )
+
+
+def rz_bmodes(old, new, ref, nrot=20, lmax=4096):
+    """Pseudo-Cℓ BB of ``g_r − g_z`` for the galaxies in both r catalogues
+    and in ``ref``: HSC knows nothing of MegaCam's CCDs, so the BB of the
+    difference is MegaCam's (and HSC's) PSF-model field without shape noise
+    or shear. ``old``/``new`` hold each r catalogue's own, ``delta`` the
+    change, ``diff_field`` the BB of g_r,new − g_r,old
+    (:func:`measure.paired_pseudo_cl`)."""
+    ids, o, d_old, d_new, w = _matched(old, new, ref)
+    if len(ids) < 1000:
+        return None
+    out = measure.paired_pseudo_cl(
+        o["RA"].to_numpy(float), o["Dec"].to_numpy(float), w, d_old, d_new, lmax, nrot
+    )
+    out["n"] = int(len(ids))
+    return out
+
+
+def chip_wcs(tiles, stars):
+    """A linear (RA, Dec) → CCD (x, y) map per MegaCam (exposure, CCD) from the
+    stars of the HATS catalogue ``stars`` (v2.0.0's, which keeps every CCD):
+    ``{exposure × 100 + CCD: (ra0, dec0, cos δ0, cx, cy)}``, chips whose
+    median residual is under 5 px."""
+    ra, dec = catalogues.patch_points(tiles)
+    st = catalogues.hats_rows(
+        stars, ra, dec, ["RA", "DEC", "X", "Y", "EXPOSURE", "CCD_NB"]
+    ).to_pandas()
+    key = st["EXPOSURE"].to_numpy(np.int64) * 100 + st["CCD_NB"].to_numpy(np.int64)
+    out = {}
+    for k, g in st.groupby(key):
+        if len(g) < 5:
+            continue
+        ra0, dec0 = g["RA"].mean(), g["DEC"].mean()
+        cosd = np.cos(np.radians(dec0))
+        A = np.c_[np.ones(len(g)), (g["RA"] - ra0) * cosd, g["DEC"] - dec0]
+        cx = np.linalg.lstsq(A, g["X"].to_numpy(float), rcond=None)[0]
+        cy = np.linalg.lstsq(A, g["Y"].to_numpy(float), rcond=None)[0]
+        if np.median(np.hypot(A @ cx - g["X"], A @ cy - g["Y"])) < 5:
+            out[int(k)] = (ra0, dec0, cosd, cx, cy)
+    return out
+
+
+def epoch_rows(ids, ra, dec, tiles, epochs, wcs):
+    """Each galaxy's used epochs placed on their MegaCam chips: arrays
+    (galaxy index, exposure, CCD, x, y). Epochs come from the HATS
+    catalogue ``epochs`` (v2.0.0's comprehensive, by ``OBJECT_ID``)."""
+    pr, pd_ = catalogues.patch_points(tiles)
+    t = catalogues.hats_rows(
+        epochs, pr, pd_, ["TILE_ID", "NUMBER", *ccds.EPOCH_COLUMNS]
+    ).to_pandas()
+    oid = np.asarray(catalogues.object_id(t["TILE_ID"], t["NUMBER"]).fill_null(-1))
+    t = t[~pd.Index(oid).duplicated()].set_index(oid[~pd.Index(oid).duplicated()])
+    t = t.reindex(ids)
+    rows = []
+    for k in ccds.EPOCHS:
+        e = t[f"EXP_ID_{k}"].to_numpy()
+        c = t[f"CCD_{k}"].to_numpy()
+        ok = np.isfinite(e) & np.isfinite(c) & (t[f"HSM_FLAG_PSF_{k}"].to_numpy() == 0)
+        ok[ok] &= e[ok] > 0
+        gi = np.flatnonzero(ok)
+        key = e[ok].astype(np.int64) * 100 + c[ok].astype(np.int64)
+        for kk in np.unique(key):
+            if int(kk) not in wcs:
+                continue
+            ra0, dec0, cosd, cx, cy = wcs[int(kk)]
+            g = gi[key == kk]
+            dr, dd = (ra[g] - ra0) * cosd, dec[g] - dec0
+            x = cx[0] + cx[1] * dr + cx[2] * dd
+            y = cy[0] + cy[1] * dr + cy[2] * dd
+            inb = (x >= 0) & (x <= CCD_NX) & (y >= 0) & (y <= CCD_NY)
+            n = int(inb.sum())
+            rows.append((g[inb], np.full(n, kk // 100), np.full(n, kk % 100), x[inb], y[inb]))
+    return tuple(np.concatenate(c) for c in zip(*rows))
+
+
+def _matched(old, new, ref):
+    """Galaxies in both r catalogues and in ``ref``: (old rows, new rows,
+    z values, weights, g_z) on common ``OBJECT_ID``s."""
+    o = old[old["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
+    n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
+    ids = np.intersect1d(np.intersect1d(o.index, n.index), ref["OBJECT_ID"])
+    order = np.argsort(ref["OBJECT_ID"])
+    zi = order[np.searchsorted(ref["OBJECT_ID"], ids, sorter=order)]
+    z = {k: v[zi] for k, v in ref.items()}
+    o, n = o.loc[ids], n.loc[ids]
+    w = _weights(z["snr"], np.minimum(o["SNR"].to_numpy(float), n["SNR"].to_numpy(float)))
+    Rz = float(np.average(0.5 * (z["R11"] + z["R22"]), weights=w))
+    gz = np.array([z["g1"], z["g2"]]) / Rz
+    d = []
+    for c in (o, n):
+        x = np.array([c["e1"].to_numpy(float), c["e2"].to_numpy(float)]) - gz
+        d.append(x - np.average(x, axis=1, weights=w)[:, None])
+    keep = (np.hypot(*d[0]) < 2) & (np.hypot(*d[1]) < 2)
+    return ids[keep], o[keep], d[0][:, keep], d[1][:, keep], w[keep]
+
+
+def rz_intra_ccd(old, new, ref, tiles, epochs, stars):
+    """Intra-CCD polynomial power of ``g_r − g_z`` in MegaCam chip coordinates
+    (each galaxy on each of its used epochs' chips; distinct-galaxy pairs,
+    :func:`single_epoch.amplitude`), for each r catalogue, the change old −
+    new with its exposure jackknife, and the power of g_r,new − g_r,old."""
+    ids, o, d_old, d_new, w = _matched(old, new, ref)
+    gi, exp, ccd, x, y = epoch_rows(
+        ids, o["RA"].to_numpy(float), o["Dec"].to_numpy(float), tiles, epochs,
+        chip_wcs(tiles, stars),
+    )
+    out = dict(n_galaxies=int(len(ids)), n_rows=int(len(gi)), modes={})
+    for name, (kind, sl) in single_epoch.MODES.items():
+        args = (exp, ccd, x, y, w[gi])
+        r = dict(
+            old=single_epoch.amplitude(*args, *d_old[:, gi], kind, sl, ref=tuple(d_new[:, gi])),
+            new=single_epoch.amplitude(*args, *d_new[:, gi], kind, sl),
+            diff_field=single_epoch.amplitude(*args, *(d_new - d_old)[:, gi], kind, sl),
+        )
+        out["modes"][name] = r
+    return out
+
+
+def score(cats, directory, tiles, nrot=20, epochs=None, stars=None):
     """The r-versus-z leakage of each catalogue in ``cats`` (name to
-    galaxies), or ``None`` when the pilot measured none of the tiles."""
+    galaxies) and the BB of ``g_r − g_z`` old against new
+    (:func:`rz_bmodes`), or ``None`` when the pilot measured none of the
+    tiles."""
     ref = load_reference(directory, tiles)
     if ref is None:
         return None
-    return {k: leakage(gal, ref) for k, gal in cats.items()}
+    out = {k: leakage(gal, ref) for k, gal in cats.items()}
+    out["rz_bmodes"] = rz_bmodes(cats["old"], cats["new"], ref, nrot)
+    if epochs and stars:
+        out["rz_intra_ccd"] = rz_intra_ccd(cats["old"], cats["new"], ref, tiles, epochs, stars)
+    return out

@@ -70,7 +70,20 @@ RHO_NAMES = {
     (1, 2): "rho4",
     (0, 2): "rho5",
 }
-COSEBIS_CUTS = ((1.0, 250.0), (12.0, 83.0))
+COSEBIS_CUTS = (
+    (1.0, 250.0),
+    (1.0, 12.0),
+    (1.0, 20.0),
+    (12.0, 83.0),
+    (83.0, 250.0),
+)
+# Pseudo-Cℓ bandpower edges: square-root-like spacing whose unions are the
+# B-mode bands of v2.0.1's survey-wide budget (unions/v2-1-0-run/bmode-targets).
+CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3072, 3584, 4096)
+CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
+# Pure-mode ξ_B bins whose B signal v2.0.1 carries survey-wide: ξ_B+ on the
+# first, ξ_B− on the third (0.4-dex bins, geomspace(1, 250, 7)).
+XIB_SIGNAL = (("xip_B", 0, "1_2.5"), ("xim_B", 2, "6.3_15.8"))
 
 
 def sample(gal, name):
@@ -725,6 +738,30 @@ def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6)
         chi2_B=chi2,
         dof=2 * nr,
         pte_B=float(stats.chi2.sf(chi2, 2 * nr)),
+        signal_bins={
+            f"{k}_{name}": dict(
+                value=float(eb[k][i]),
+                sigma=float(math.sqrt(cov_b[i + nr * (k == "xim_B"), i + nr * (k == "xim_B")])),
+            )
+            for k, i, name in XIB_SIGNAL
+        },
+    )
+    fine = b_modes.calculate_pure_eb_correlation(
+        theta,
+        xip,
+        xim,
+        weight,
+        np.geomspace(0.5, 300.0, 1001),
+        cov,
+        np.geomspace(1.0, 250.0, 13),
+        npatch=npatch,
+    )
+    nf = len(fine["theta"])
+    out["pure_eb_fine"] = dict(
+        theta=fine["theta"].tolist(),
+        xip_B=fine["xip_B"].tolist(),
+        xim_B=fine["xim_B"].tolist(),
+        cov_B=fine["cov"][2 * nf : 4 * nf, 2 * nf : 4 * nf].tolist(),
     )
     if not blind:
         out["xi"] = dict(theta=theta.tolist(), xip=xip.tolist(), xim=xim.tolist())
@@ -732,9 +769,81 @@ def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6)
     return out
 
 
+def _cl_bins(lmax):
+    import pymaster as nmt
+
+    edges = np.array([e for e in CL_EDGES if e <= lmax])
+    return nmt.NmtBin.from_edges(edges[:-1], edges[1:])
+
+
+def _cl_field(th, ph, w, e1, e2, lmax):
+    import pymaster as nmt
+
+    return nmt.NmtFieldCatalog(
+        positions=[th, ph], weights=w, field=[e1, -e2], lmax=lmax, lmax_mask=lmax, spin=2
+    )
+
+
+def _cl_workspace(f, b, workspace):
+    import pymaster as nmt
+
+    workspace = {} if workspace is None else workspace
+    if "ws" not in workspace:
+        workspace["ws"] = nmt.NmtWorkspace.from_fields(f, f, b)
+    return workspace["ws"]
+
+
+def _bin_lo(b):
+    return np.array([b.get_ell_min(i) for i in range(b.get_n_bands())])
+
+
+def _rotations(n, nrot):
+    """``nrot`` sets of per-galaxy (cos, sin) of uniform random angles."""
+    rng = np.random.default_rng(20261213)
+    for _ in range(nrot):
+        a = rng.uniform(0, 2 * np.pi, n)
+        yield np.cos(a), np.sin(a)
+
+
+def bands(lo, cl, sigma):
+    """Inverse-variance mean of bandpowers over each of :data:`CL_BANDS`
+    (bins whose lower edge ``lo`` lies in the band), the bins taken
+    independent: the band's amplitude of a flat spectrum."""
+    lo, cl, sigma = map(np.asarray, (lo, cl, sigma))
+    out = {}
+    for a, b in CL_BANDS:
+        m = (lo >= a) & (lo < b)
+        if not m.any():
+            continue
+        iv = 1.0 / sigma[m] ** 2
+        out[f"{a}_{b}"] = dict(
+            value=float(np.sum(cl[m] * iv) / iv.sum()),
+            sigma=float(1.0 / math.sqrt(iv.sum())),
+        )
+    return out
+
+
+def _cl_summary(lo, cl, rot):
+    """A bandpower vector against the scatter of its random-rotation
+    realisations: σ, χ², PTE and the amplitude in each of :data:`CL_BANDS`."""
+    sig = rot.std(axis=0, ddof=1)
+    chi2 = float(np.sum((cl / sig) ** 2))
+    return dict(
+        cl=cl.tolist(),
+        rotation_mean=rot.mean(axis=0).tolist(),
+        sigma_noise_only=sig.tolist(),
+        chi2_noise_only=chi2,
+        dof=len(cl),
+        pte_noise_only=float(stats.chi2.sf(chi2, len(cl))),
+        bands=bands(lo, cl, sig),
+    )
+
+
 def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
-    """Decoupled pseudo-Cℓ BB of a catalogue field (NaMaster), its shape-noise
-    bias and scatter from ``nrot`` random rotations of the shapes.
+    """Decoupled pseudo-Cℓ BB and EB of a catalogue field (NaMaster, which
+    subtracts the catalogue shot noise), with noise-only errors from ``nrot``
+    random rotations of the shapes; the rotation mean is kept as a check of
+    the shot-noise subtraction (it should scatter about zero).
 
     The mode coupling depends on positions and weights alone. ``workspace``
     is a dict: an ``NmtWorkspace`` under ``"ws"`` is used as the coupling of
@@ -744,50 +853,73 @@ def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
     import pymaster as nmt
 
     th, ph = np.radians(90.0 - dec), np.radians(ra)
-    edges = np.unique(np.geomspace(100, lmax, 13).astype(int))
-    b = nmt.NmtBin.from_edges(edges[:-1], edges[1:])
-
-    def field(a1, a2):
-        return nmt.NmtFieldCatalog(
-            positions=[th, ph],
-            weights=w,
-            field=[a1, -a2],
-            lmax=b.lmax,
-            lmax_mask=b.lmax,
-            spin=2,
-        )
-
-    f = field(e1, e2)
-    workspace = {} if workspace is None else workspace
-    if "ws" not in workspace:
-        workspace["ws"] = nmt.NmtWorkspace.from_fields(f, f, b)
-    ws = workspace["ws"]
+    b = _cl_bins(lmax)
+    f = _cl_field(th, ph, w, e1, e2, b.lmax)
+    ws = _cl_workspace(f, b, workspace)
     cl = ws.decouple_cell(nmt.compute_coupled_cell(f, f))
-    bb = cl[3].copy()
+    bb, eb = cl[3], 0.5 * (cl[1] + cl[2])
     ee = cl[0].copy() if keep_e else None
     del cl, f
-    rng = np.random.default_rng(20261213)
-    rot = np.empty((nrot, len(bb)))
-    for i in range(nrot):
-        a = rng.uniform(0, 2 * np.pi, len(e1))
-        c, s_ = np.cos(a), np.sin(a)
-        fr = field(c * e1 - s_ * e2, s_ * e1 + c * e2)
-        rot[i] = ws.decouple_cell(nmt.compute_coupled_cell(fr, fr))[3]
-    noise, sig = rot.mean(axis=0), rot.std(axis=0, ddof=1)
-    signal = bb - noise
-    chi2 = float(np.sum((signal / sig) ** 2))
+    rot = np.empty((nrot, 2, len(bb)))
+    for i, (c, s_) in enumerate(_rotations(len(e1), nrot)):
+        fr = _cl_field(th, ph, w, c * e1 - s_ * e2, s_ * e1 + c * e2, b.lmax)
+        r = ws.decouple_cell(nmt.compute_coupled_cell(fr, fr))
+        rot[i] = r[3], 0.5 * (r[1] + r[2])
+    lo = _bin_lo(b)
+    sb = _cl_summary(lo, bb, rot[:, 0])
     out = dict(
         ell=b.get_effective_ells().tolist(),
-        cl_bb=signal.tolist(),
-        noise_bb=noise.tolist(),
-        sigma_noise_only=sig.tolist(),
-        chi2_noise_only=chi2,
-        dof=len(bb),
-        pte_noise_only=float(stats.chi2.sf(chi2, len(bb))),
+        ell_lo=lo.tolist(),
+        cl_bb=sb.pop("cl"),
+        noise_bb=sb.pop("rotation_mean"),
+        **sb,
+        eb=_cl_summary(lo, eb, rot[:, 1]),
     )
     if keep_e:
-        out["cl_ee"] = (ee - noise).tolist()
+        out["cl_ee"] = ee.tolist()
     return out
+
+
+def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
+    """Pseudo-Cℓ BB of two catalogues' shapes on the same galaxies (positions
+    and weights shared): ``old`` and ``new`` each catalogue's own, ``delta``
+    is C^BB(new) − C^BB(old), the power a
+    change of catalogue removes (negative) or adds; ``diff_field`` is
+    C^BB of the field new − old, the power of the change itself. ``old``,
+    ``new``: ``(e1, e2)``. Errors come from rotating both catalogues'
+    shapes by the same random angles, so the shape noise the two share
+    cancels in both; the sky's E→B leakage, common to both, cancels too."""
+    import pymaster as nmt
+
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    b = _cl_bins(lmax)
+    do, dn = (np.asarray(x, float) for x in (old, new))
+
+    def spectra(eo, en):
+        fo = _cl_field(th, ph, w, eo[0], eo[1], b.lmax)
+        fn = _cl_field(th, ph, w, en[0], en[1], b.lmax)
+        fd = _cl_field(th, ph, w, en[0] - eo[0], en[1] - eo[1], b.lmax)
+        ws = _cl_workspace(fo, b, cache)
+        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd)]
+        return bb[0], bb[1], bb[1] - bb[0], bb[2]
+
+    cache = {}
+    cls = spectra(do, dn)
+    rot = np.empty((nrot, 4, len(cls[0])))
+    for i, (c, s_) in enumerate(_rotations(do.shape[1], nrot)):
+        rot[i] = spectra(
+            (c * do[0] - s_ * do[1], s_ * do[0] + c * do[1]),
+            (c * dn[0] - s_ * dn[1], s_ * dn[0] + c * dn[1]),
+        )
+    lo = _bin_lo(b)
+    return dict(
+        ell=b.get_effective_ells().tolist(),
+        ell_lo=lo.tolist(),
+        **{
+            k: _cl_summary(lo, cls[i], rot[:, i])
+            for i, k in enumerate(("old", "new", "delta", "diff_field"))
+        },
+    )
 
 
 def measure(
@@ -900,8 +1032,9 @@ def clean(obj):
 
 
 def main(argv=None):
-    """Measure one patch catalogue directory into ``measured.json`` (blind)
-    and its τ-fit inputs into ``leakage_inputs.npz`` beside it."""
+    """Measure ``--parts`` of one patch catalogue directory into ``--out``
+    (blind), and the τ-fit inputs, when the leakage is measured, into
+    ``leakage_inputs.npz`` beside it."""
     from . import catalogues
 
     p = argparse.ArgumentParser(description="Measure one patch catalogue (blind).")
@@ -917,6 +1050,12 @@ def main(argv=None):
     p.add_argument("--out", required=True, help="measured.json")
     p.add_argument("--threads", type=int, default=16)
     p.add_argument("--nrot", type=int, default=20)
+    p.add_argument(
+        "--parts",
+        nargs="+",
+        default=["shear", "stars", "leakage", "single_epoch"],
+        help="parts to measure: shear stars leakage single_epoch bmodes",
+    )
     a = p.parse_args(argv)
     gal, st, _, meta = catalogues.load(a.catalogue)
     npatch = max(
@@ -930,15 +1069,19 @@ def main(argv=None):
         threads=a.threads,
         npatch=npatch,
         nrot=a.nrot,
+        parts=a.parts,
         keep_inputs=True,
     )
     epochs = Path(a.catalogue) / "epochs.parquet"
-    if epochs.exists():
+    if "single_epoch" in a.parts and epochs.exists():
         import pandas as pd
 
         from . import single_epoch
 
-        m["single_epoch"] = single_epoch.intra_ccd(pd.read_parquet(epochs))
+        m["single_epoch"] = single_epoch.intra_ccd(
+            pd.read_parquet(epochs),
+            single_epoch.exposure_seeing(st) if st is not None else None,
+        )
     inputs = {
         f"{s}__{f}": v
         for s, r in m.get("leakage", {}).items()
@@ -947,7 +1090,8 @@ def main(argv=None):
     m = clean(m)
     assert_blind(m)
     out = Path(a.out)
-    np.savez(out.with_name("leakage_inputs.npz"), **inputs)
+    if inputs:
+        np.savez(out.with_name("leakage_inputs.npz"), **inputs)
     out.write_text(json.dumps(m) + "\n")
 
 

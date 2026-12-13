@@ -69,55 +69,67 @@ def leakage(sc, path, labels):
     plt.close(fig)
 
 
-def bmodes(sc, path, labels):
-    fig, ax = plt.subplots(2, 3, figsize=(14, 7))
-    for row, s in enumerate(("all", "bin4")):
-        for off, side, c in ((-0.1, "old", OLD), (0.1, "new", NEW)):
-            b = _get(sc[side], "bmodes", s)
-            if b is None:
+def bmodes(sc, path, labels, s="all"):
+    """All-scale B modes of one sample: COSEBIs on 1–250′ and 1–20′, pure ξ_B±
+    in fine θ bins, pseudo-Cℓ BB, and the paired view (Δ = new − old)."""
+    fig, ax = plt.subplots(2, 3, figsize=(15, 8))
+    pb = _get(sc, "paired", "samples", s, "bmodes")
+    sides = [(-0.1, "old", OLD), (0.1, "new", NEW)]
+    for off, side, c in sides + [(0.0, "paired", "#c03a2b")]:
+        b = pb if side == "paired" else _get(sc[side], "bmodes", s)
+        if b is None:
+            continue
+        lab = "paired Δ" if side == "paired" else labels[side]
+        for a_, cut in zip(ax[0, :2], ("1_250", "1_20")):
+            cb = _get(b, "cosebis", cut)
+            if cb is None:
                 continue
-            cb = b["cosebis"]["12_83"]
             n = np.arange(1, len(cb["Bn"]) + 1)
-            ax[row, 0].errorbar(
-                n + off,
-                np.array(cb["Bn"]) * 1e10,
-                np.array(cb["sigma_Bn"]) * 1e10,
-                fmt="o",
-                color=c,
-                label=f"{labels[side]}: PTE {cb['pte_B']:.2f}",
+            a_.errorbar(
+                n + 2 * off, np.array(cb["Bn"]) * 1e10, np.array(cb["sigma_Bn"]) * 1e10,
+                fmt="o", color=c, label=f"{lab}: PTE {cb['pte_B']:.2f}",
             )
-            pe = b["pure_eb"]
+            a_.set_title(f"COSEBIs B_n, {cut.replace('_', '–')}′")
+            a_.set_xlabel("n")
+            a_.set_ylabel("B_n × 10¹⁰")
+        pe = b.get("pure_eb_fine")
+        if pe:
             t = np.array(pe["theta"])
-            ax[row, 1].errorbar(
-                t * (1 + off / 3),
-                t * np.array(pe["xip_B"]) * 1e4,
-                t * np.array(pe["sigma_xip_B"]) * 1e4,
-                fmt="o",
-                color=c,
-                label=f"PTE {pe['pte_B']:.2f}",
-            )
-            if "pseudo_cl" in b:
-                cl = b["pseudo_cl"]
-                ell = np.array(cl["ell"])
-                ax[row, 2].errorbar(
-                    ell * (1 + off / 3),
-                    ell * np.array(cl["cl_bb"]) * 1e7,
-                    ell * np.array(cl["sigma_noise_only"]) * 1e7,
-                    fmt="o",
-                    color=c,
-                    label=f"PTE {cl['pte_noise_only']:.2f}",
+            sd = np.sqrt(np.diag(np.array(pe["cov_B"])))
+            nr = len(t)
+            for a_, k, sl in ((ax[0, 2], "xip_B", slice(0, nr)), (ax[1, 0], "xim_B", slice(nr, 2 * nr))):
+                a_.errorbar(
+                    t * (1 + off / 2), t * np.array(pe[k]) * 1e4, t * sd[sl] * 1e4,
+                    fmt="o", color=c, label=lab,
                 )
-        ax[row, 0].set_ylabel(f"{s}\nB_n × 10¹⁰ (12–83′)")
-        ax[row, 1].set_ylabel("θ ξ₊^B × 10⁴ (arcmin)")
-        ax[row, 1].set_xscale("log")
-        ax[row, 2].set_ylabel("ℓ C_ℓ^BB × 10⁷")
-        ax[row, 2].set_xscale("log")
-        for a in ax[row]:
-            a.axhline(0, color="k", lw=0.5)
-            a.legend(fontsize=7)
-    ax[1, 0].set_xlabel("n")
-    ax[1, 1].set_xlabel("θ (arcmin)")
-    ax[1, 2].set_xlabel("ℓ")
+                a_.set_xscale("log")
+                a_.set_xlabel("θ (arcmin)")
+                a_.set_ylabel(f"θ {'ξ₊' if k == 'xip_B' else 'ξ₋'}^B × 10⁴ (arcmin)")
+        cl = b.get("pseudo_cl")
+        if cl and side != "paired":
+            ell = np.array(cl["ell"])
+            ax[1, 1].errorbar(
+                ell * (1 + off / 3), np.array(cl["cl_bb"]) * 1e11,
+                np.array(cl["sigma_noise_only"]) * 1e11, fmt="o", color=c,
+                label=f"{lab}: PTE {cl['pte_noise_only']:.2f}",
+            )
+        elif cl:
+            ell = np.array(cl["ell"])
+            for key, mk, cc, name in (("delta", "o", c, "C(new) − C(old)"), ("diff_field", "s", "#e69f00", "C of (new − old)")):
+                d = cl[key]
+                ax[1, 2].errorbar(
+                    ell * (1 + (0.03 if key == "diff_field" else 0)), np.array(d["cl"]) * 1e11,
+                    np.array(d["sigma_noise_only"]) * 1e11, fmt=mk, color=cc, label=name,
+                )
+    for a_, t in ((ax[1, 1], "pseudo-Cℓ^BB"), (ax[1, 2], "paired pseudo-Cℓ^BB")):
+        a_.set_xscale("log")
+        a_.set_xlabel("ℓ")
+        a_.set_ylabel("Cℓ × 10¹¹")
+        a_.set_title(t)
+    for a_ in ax.flat:
+        a_.axhline(0, color="k", lw=0.5)
+        a_.legend(fontsize=7)
+    fig.suptitle(f"B modes, {s} galaxies")
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
@@ -317,26 +329,11 @@ def headline(sc, labels):
     for s in SAMPLES:
         bo, bn = _get(o, "bmodes", s), _get(n, "bmodes", s)
         if bo and bn:
+            cuts = list(bo["cosebis"])
             row(
-                f"{s}: PTE COSEBIs B 12–83′ / 1–250′ / pure ξ_B / Cℓ^BB",
-                " / ".join(
-                    f"{x:.2f}"
-                    for x in (
-                        bo["cosebis"]["12_83"]["pte_B"],
-                        bo["cosebis"]["1_250"]["pte_B"],
-                        bo["pure_eb"]["pte_B"],
-                        _get(bo, "pseudo_cl", "pte_noise_only") or np.nan,
-                    )
-                ),
-                " / ".join(
-                    f"{x:.2f}"
-                    for x in (
-                        bn["cosebis"]["12_83"]["pte_B"],
-                        bn["cosebis"]["1_250"]["pte_B"],
-                        bn["pure_eb"]["pte_B"],
-                        _get(bn, "pseudo_cl", "pte_noise_only") or np.nan,
-                    )
-                ),
+                f"{s}: PTE COSEBIs B {' / '.join(c.replace('_', '–') + '′' for c in cuts)}",
+                " / ".join(f"{bo['cosebis'][c]['pte_B']:.2f}" for c in cuts),
+                " / ".join(f"{_get(bn, 'cosebis', c, 'pte_B') or np.nan:.2f}" for c in cuts),
             )
     so, sn = _get(o, "stars"), _get(n, "stars")
     if so and sn:
@@ -508,7 +505,76 @@ def headline(sc, labels):
                 f"{v['amplitude']:.4f} ± {v['sigma_amplitude']:.4f} | {v.get('response_ratio', float('nan')):.4f} | "
                 f"{v['rms_d']:.3f} | {dcs} | {dbs} |"
             )
+    rows += bmode_rows(sc, labels)
     return "\n".join(rows) + "\n"
+
+
+def bmode_rows(sc, labels, s="all"):
+    """All-scale B modes of one sample, old, new and paired: COSEBIs PTEs per
+    scale cut, pure ξ_B in v2.0.1's two signal bins, pseudo-Cℓ BB per band
+    (and the BB of the field new − old), Cℓ EB."""
+    bo, bn = _get(sc, "old", "bmodes", s), _get(sc, "new", "bmodes", s)
+    pb = _get(sc, "paired", "samples", s, "bmodes")
+    if not (bo and bn):
+        return []
+    rows = [
+        "",
+        f"B modes at all scales, {s} galaxies (paired: new − old on matched galaxies; "
+        "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations, paired ones from joint rotations):",
+        "",
+        f"| statistic | {labels['old']} | {labels['new']} | paired Δ | Cℓ^BB of (new − old) |",
+        "|---|---|---|---|---|",
+    ]
+    for c in bo["cosebis"]:
+        rows.append(
+            f"| COSEBIs B_1–6 PTE {c.replace('_', '–')}′ | {bo['cosebis'][c]['pte_B']:.3f} | "
+            f"{_get(bn, 'cosebis', c, 'pte_B') or np.nan:.3f} | "
+            f"{_get(pb, 'cosebis', c, 'pte_B') or np.nan:.3f} | |"
+        )
+    for k, v in bo["pure_eb"].get("signal_bins", {}).items():
+        vn = _get(bn, "pure_eb", "signal_bins", k) or {}
+        vp = _get(pb, "pure_eb", "signal_bins", k) or {}
+        rows.append(
+            f"| pure {k.replace('_B_', '_B ').replace('_', '–')}′ | {fmt(v['value'], v['sigma'], 1e7, 2)} | "
+            f"{fmt(vn.get('value'), vn.get('sigma'), 1e7, 2)} | {fmt(vp.get('value'), vp.get('sigma'), 1e7, 2)} | |"
+        )
+    po, pn = bo.get("pseudo_cl"), bn.get("pseudo_cl")
+    pc = _get(pb, "pseudo_cl")
+    if po and pn:
+        for band, v in po.get("bands", {}).items():
+            vn = _get(pn, "bands", band) or {}
+            vd = _get(pc, "delta", "bands", band) or {}
+            vf = _get(pc, "diff_field", "bands", band) or {}
+            rows.append(
+                f"| Cℓ^BB ℓ {band.replace('_', '–')} | {fmt(v['value'], v['sigma'], 1e11, 2)} | "
+                f"{fmt(vn.get('value'), vn.get('sigma'), 1e11, 2)} | {fmt(vd.get('value'), vd.get('sigma'), 1e11, 2)} | "
+                f"{fmt(vf.get('value'), vf.get('sigma'), 1e11, 3)} |"
+            )
+        if "eb" in po and "eb" in pn:
+            rows.append(
+                f"| Cℓ^EB PTE (noise-only) | {po['eb']['pte_noise_only']:.3f} | {pn['eb']['pte_noise_only']:.3f} | | |"
+            )
+    rz = _get(sc, "hscz", "rz_bmodes")
+    if rz and s == "all":
+        for band, v in rz["old"]["bands"].items():
+            vn, vd, vf = (rz[k]["bands"][band] for k in ("new", "delta", "diff_field"))
+            rows.append(
+                f"| Cℓ^BB(g_r − g_z) ℓ {band.replace('_', '–')} (HSC z, n {rz['n']:,}) | "
+                f"{fmt(v['value'], v['sigma'], 1e11, 2)} | {fmt(vn['value'], vn['sigma'], 1e11, 2)} | "
+                f"{fmt(vd['value'], vd['sigma'], 1e11, 2)} | {fmt(vf['value'], vf['sigma'], 1e11, 3)} |"
+            )
+    ri = _get(sc, "hscz", "rz_intra_ccd")
+    if ri and s == "all":
+        for mode, r in ri["modes"].items():
+            o_, n_, f_ = r["old"], r["new"], r["diff_field"]
+            if o_.get("A") is None or n_.get("A") is None:
+                continue
+            rows.append(
+                f"| intra-CCD A(g_r − g_z), {mode} (×SIG_CONST²; paired = old − new) | "
+                f"{fmt(o_['A'], o_['se_jk'])} | {fmt(n_['A'], n_['se_jk'])} | "
+                f"{fmt(o_['delta_A'], o_['se_delta'])} | {fmt(f_.get('A'), f_.get('se_jk'))} |"
+            )
+    return rows
 
 
 def main(argv=None):

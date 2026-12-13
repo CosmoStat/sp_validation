@@ -88,3 +88,35 @@ def test_raw_shear_undoes_additive_correction():
     rec = dict(R=R.tolist(), c_e=c.tolist(), bins=dict(records={"2": dict(R=Rb.tolist())}))
     assert score.raw_shear(gal, rec, "all") == pytest.approx(np.linalg.solve(R, raw))
     assert score.raw_shear(gal, rec, "bin2") == pytest.approx(np.linalg.solve(Rb, raw))
+
+
+def test_cl_bands_flat_spectrum():
+    """A flat bandpower vector returns its value in every band, with the
+    inverse-variance error of the bins inside."""
+    lo = np.array(measure.CL_EDGES[:-1], float)
+    out = measure.bands(lo, np.full(len(lo), 2e-11), np.full(len(lo), 1e-11))
+    assert out["1000_2048"]["value"] == pytest.approx(2e-11)
+    assert out["1000_2048"]["sigma"] == pytest.approx(1e-11 / 2)  # 1000, 1250, 1500, 1750
+    assert out["2700_4096"]["sigma"] == pytest.approx(1e-11 / np.sqrt(3))
+
+
+def test_intra_ccd_paired_difference():
+    """``delta_A`` is A of the field minus A of the reference on the same
+    rows, and a quadratic intra-CCD pattern removed from the reference
+    shows as positive power."""
+    from sp_validation.scorecard import single_epoch
+
+    rng = np.random.default_rng(3)
+    n = 40_000
+    exp = rng.integers(0, 40, n)
+    ccd = rng.integers(0, 10, n)
+    x, y = rng.uniform(0, 2048, n), rng.uniform(0, 4612, n)
+    w = np.ones(n)
+    noise = rng.normal(0, 0.05, (2, n))
+    amp = rng.normal(0, 0.02, (2, 400))[:, exp * 10 + ccd]
+    xs = (x - 1024) / 590
+    field = noise + amp * (xs**2 - 1)
+    a = single_epoch.amplitude(exp, ccd, x, y, w, *field, "poly", [2, 3, 4], nrot=5, ref=tuple(noise))
+    b = single_epoch.amplitude(exp, ccd, x, y, w, *noise, "poly", [2, 3, 4], nrot=5)
+    assert a["delta_A"] == pytest.approx(a["A"] - b["A"])
+    assert a["delta_A"] > 5 * a["se_delta"]

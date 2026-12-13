@@ -109,10 +109,8 @@ def _modes(x, y, kind):
     )
 
 
-def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401):
-    """Distinct-pair intra-CCD mode power ``A`` of residuals ``r`` (units of
-    ``SIG_CONST²`` per epoch), its exposure-jackknife and rotation-null
-    errors."""
+def _units(exp, ccd, x, y, w, kind, cols):
+    """Per-(exposure, CCD) mode projectors of the distinct-pair estimator."""
     sig = SIG_POLY if kind == "poly" else SIG_CONST
     o, a, b = _groups(exp.astype(np.int64) * 100 + ccd.astype(np.int64))
     pre, u_exp, u_F = [], [], []
@@ -135,20 +133,18 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401):
         pre.append((idx, Bw, P, np.sum((Bw @ P) * Bw, axis=1)))
         u_exp.append(int(exp[idx[0]]))
         u_F.append(F)
-    if len(pre) < 5:
-        return dict(n_units=len(pre))
-    u_exp, u_F = np.array(u_exp), np.array(u_F)
-    scale = (sig / SIG_CONST) ** 2
+    return pre, np.array(u_exp), np.array(u_F), (sig / SIG_CONST) ** 2
 
-    def T(e1, e2):
-        t = np.empty(len(pre))
-        for i, (idx, Bw, P, dg) in enumerate(pre):
-            u1, u2 = Bw.T @ e1[idx], Bw.T @ e2[idx]
-            t[i] = u1 @ P @ u1 - dg @ e1[idx] ** 2 + u2 @ P @ u2 - dg @ e2[idx] ** 2
-        return t
 
-    t = T(r1, r2)
-    A = float(t.sum() / u_F.sum()) * scale
+def _T(pre, e1, e2):
+    t = np.empty(len(pre))
+    for i, (idx, Bw, P, dg) in enumerate(pre):
+        u1, u2 = Bw.T @ e1[idx], Bw.T @ e2[idx]
+        t[i] = u1 @ P @ u1 - dg @ e1[idx] ** 2 + u2 @ P @ u2 - dg @ e2[idx] ** 2
+    return t
+
+
+def _jackknife(t, u_exp, u_F, scale):
     exps = np.unique(u_exp)
     jk = np.array(
         [
@@ -156,24 +152,41 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401):
             for e in exps
         ]
     ) * scale
-    se_jk = float(math.sqrt((len(exps) - 1) / len(exps) * np.sum((jk - jk.mean()) ** 2)))
+    return float(math.sqrt((len(exps) - 1) / len(exps) * np.sum((jk - jk.mean()) ** 2)))
+
+
+def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None):
+    """Distinct-pair intra-CCD mode power ``A`` of residuals ``r`` (units of
+    ``SIG_CONST²`` per epoch), its exposure-jackknife and rotation-null
+    errors. Given ``ref = (s1, s2)`` on the same rows, also ``A − A_ref``
+    with the exposure jackknife of the difference (``delta_A``, ``se_delta``)."""
+    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols)
+    if len(pre) < 5:
+        return dict(n_units=len(pre))
+    t = _T(pre, r1, r2)
+    A = float(t.sum() / u_F.sum()) * scale
     rng = np.random.default_rng(seed)
     nulls = []
     for _ in range(nrot):
         ang = rng.uniform(0, 2 * np.pi, len(r1))
         c, s = np.cos(ang), np.sin(ang)
-        nulls.append(T(c * r1 - s * r2, s * r1 + c * r2).sum() / u_F.sum() * scale)
+        nulls.append(_T(pre, c * r1 - s * r2, s * r1 + c * r2).sum() / u_F.sum() * scale)
     se_rot = float(np.std(nulls, ddof=1))
-    return dict(
+    out = dict(
         n_units=len(pre),
-        n_exposures=int(len(exps)),
+        n_exposures=int(len(np.unique(u_exp))),
         n_rows=int(len(r1)),
         A=A,
-        se_jk=se_jk,
+        se_jk=_jackknife(t, u_exp, u_F, scale),
         se_rot=se_rot,
         z_rot=A / se_rot if se_rot > 0 else None,
         sigma_epoch=math.sqrt(max(A, 0)) * SIG_CONST,
     )
+    if ref is not None:
+        d = t - _T(pre, *ref)
+        out["delta_A"] = float(d.sum() / u_F.sum()) * scale
+        out["se_delta"] = _jackknife(d, u_exp, u_F, scale)
+    return out
 
 
 def residuals(ep):
@@ -226,11 +239,26 @@ def residuals(ep):
     return ep, r1, r2, 1 / (var + 1 / Wo), gi, float(np.mean(R))
 
 
-def intra_ccd(ep):
+# Exposure seeing splits (FWHM, arcsec): sharp seeing is the main suspect
+# for an intra-CCD floor fp_global leaves (unions/v2-1-0-run/bmode-targets).
+SEEING_SPLITS = (("seeing_lt_0.55", 0.0, 0.55), ("seeing_ge_0.65", 0.65, np.inf))
+
+
+def exposure_seeing(stars):
+    """Each exposure's seeing, FWHM in arcsec from the median PSF size T of
+    its stars: ``{exposure: fwhm}``."""
+    e = stars["EXPOSURE"].to_numpy(np.int64)
+    t = pd.Series(stars["HSM_T_PSF"].to_numpy(float)).groupby(e).median()
+    return {int(k): 2.355 * math.sqrt(v / 2) for k, v in t.items()}
+
+
+def intra_ccd(ep, seeing=None):
     """Intra-CCD mode power of the leave-one-out residuals, for all galaxies
-    with ≥ 2 epochs, for those with median epoch S/N ≥ 22 and for the epochs
-    on v2.0.1's broken-PSF CCDs (``listed_ccds``), per mode family
-    (:data:`MODES`). Residuals are put back on the epochs' mean response."""
+    with ≥ 2 epochs, for those with median epoch S/N ≥ 22, for the epochs on
+    v2.0.1's broken-PSF CCDs (``listed_ccds``) and, given ``seeing``
+    (:func:`exposure_seeing`), for epochs in sharp and in poor seeing
+    (:data:`SEEING_SPLITS`), per mode family (:data:`MODES`). Residuals are
+    put back on the epochs' mean response."""
     ep, r1, r2, w, gi, Rm = residuals(ep)
     s2n_gal = pd.Series(ep["S2N"].to_numpy()).groupby(gi).transform("median").to_numpy()
     out = dict(
@@ -242,11 +270,16 @@ def intra_ccd(ep):
     )
     cols = [ep[c].to_numpy() for c in ("EXPOSURE", "CCD", "X", "Y")]
     listed = ccds.listed(ccds.read(ccds.RUN1), cols[0], cols[1])
-    for sname, m in (
+    splits = [
         ("all", np.ones(len(ep), bool)),
         ("bright_s2n_ge22", s2n_gal >= 22),
         ("listed_ccds", listed),
-    ):
+    ]
+    if seeing:
+        fwhm = np.array([seeing.get(int(e), np.nan) for e in cols[0]])
+        out["seeing_coverage"] = float(np.isfinite(fwhm).mean())
+        splits += [(n, (fwhm >= lo) & (fwhm < hi)) for n, lo, hi in SEEING_SPLITS]
+    for sname, m in splits:
         if m.sum() < 1000:
             continue
         out["r_loo"][sname] = {
