@@ -495,10 +495,14 @@ def exposure_seeing(stars):
 
 def star_modes(stars, seeing=None):
     """The same intra-CCD mode power on PSF-star residuals δe = e_star − e_PSF
-    (stars with good HSM moments, unit weights), for all stars and, given
+    (:func:`measure.select_stars`, unit weights), for all stars and, given
     ``seeing``, in sharp and poor seeing: the share of the galaxies' terms a
-    PSF model error would carry, before the T_PSF/T_gal factor."""
-    st = stars[(stars["HSM_FLAG_STAR"] == 0) & (stars["HSM_FLAG_PSF"] == 0)].reset_index(drop=True)
+    PSF model error would carry, before the T_PSF/T_gal factor. The size cut
+    matters: a stack's star catalogue holds a few hundred stars with
+    |δe| > 0.2 that dominate the exposure jackknife otherwise."""
+    from .measure import select_stars
+
+    st = select_stars(stars)
     d1 = (st["HSM_G1_STAR"] - st["HSM_G1_PSF"]).to_numpy(float)
     d2 = (st["HSM_G2_STAR"] - st["HSM_G2_PSF"]).to_numpy(float)
     cols = [st[c].to_numpy() for c in ("EXPOSURE", "CCD_NB", "X", "Y")]
