@@ -58,6 +58,8 @@ __all__ = [
     "shear_alm",
     "read_sky",
     "evaluate_alm",
+    "rotate_positions",
+    "evaluate_rotated",
     "draw_convergence",
     "generate_lensing_maps",
     "draw_b_mode_alm",
@@ -415,6 +417,55 @@ def evaluate_alm(alm, ra, dec, *, epsilon=1e-10, nthreads=1):
         epsilon=epsilon,
         nthreads=nthreads,
     )
+
+
+def _unit_vectors(ra, dec):
+    """Unit vectors and the local (e_theta, e_phi) basis at sky positions (degrees)."""
+    theta, phi = np.radians(90 - np.asarray(dec)), np.radians(np.asarray(ra))
+    st, ct, sp, cp = np.sin(theta), np.cos(theta), np.sin(phi), np.cos(phi)
+    vec = np.stack([st * cp, st * sp, ct], -1)
+    e_theta = np.stack([ct * cp, ct * sp, -st], -1)
+    e_phi = np.stack([-sp, cp, np.zeros_like(sp)], -1)
+    return vec, e_theta, e_phi
+
+
+def rotate_positions(ra, dec, rotation):
+    """Where a rotation carries sky positions, and how it turns their frames.
+
+    ``rotation`` is a 3x3 rotation matrix ``R``. Returns ``(ra', dec', psi)``
+    with ``(ra', dec')`` the position ``R p`` and ``psi`` the angle from
+    ``e_theta(R p)`` to ``R e_theta(p)``, towards ``e_phi(R p)``. A spin-2 field
+    read at ``R p`` and multiplied by ``exp(-2i psi)`` (``evaluate_rotated``) is,
+    at ``p``, the field of the sky rotated by ``R^-1``: one sky gives as many
+    independent footprints as fit on the sphere far enough apart.
+    """
+    vec, e_theta, _ = _unit_vectors(ra, dec)
+    rotation = np.asarray(rotation, dtype=float)
+    moved = vec @ rotation.T
+    ra_r = np.degrees(np.arctan2(moved[:, 1], moved[:, 0])) % 360
+    dec_r = np.degrees(np.arcsin(np.clip(moved[:, 2], -1, 1)))
+    _, e_theta_r, e_phi_r = _unit_vectors(ra_r, dec_r)
+    carried = e_theta @ rotation.T
+    psi = np.arctan2(
+        np.sum(carried * e_phi_r, axis=1), np.sum(carried * e_theta_r, axis=1)
+    )
+    return ra_r, dec_r, psi
+
+
+def evaluate_rotated(alm, ra, dec, rotation, **kwargs):
+    """``evaluate_alm`` of the sky rotated by ``rotation^-1``, at ``(ra, dec)``.
+
+    Equal to rotating ``alm`` and evaluating at the given positions, without the
+    cost of rotating an alm: the sky is read at the rotated positions and a
+    spin-2 field is turned back into each position's own frame. Returns what
+    ``evaluate_alm`` returns.
+    """
+    ra_r, dec_r, psi = rotate_positions(ra, dec, rotation)
+    values = evaluate_alm(alm, ra_r, dec_r, **kwargs)
+    if values.shape[0] == 1:
+        return values
+    turned = (values[0] + 1j * values[1]) * np.exp(-2j * psi)
+    return np.stack([turned.real, turned.imag])
 
 
 def draw_convergence(config, pars, shells, spectra):

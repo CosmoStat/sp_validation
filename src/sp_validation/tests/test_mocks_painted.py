@@ -14,6 +14,7 @@ import pytest
 from sp_validation.mocks.painted import (
     draw_b_mode_alm,
     evaluate_alm,
+    evaluate_rotated,
     paint_catalogue,
     paint_shear,
     shear_alm,
@@ -588,3 +589,23 @@ def test_positive_correlations_shrinks_only_the_impossible_multipoles():
     c = shrunk[2][3] / 3
     smallest = np.linalg.eigvalsh([[1, c, 0], [c, 1, c], [0, c, 1]])[0]
     np.testing.assert_allclose(smallest, CORRELATION_FLOOR)
+
+
+def test_rotated_evaluation_is_the_rotated_sky():
+    """Reading at R p and turning the frame equals rotating the alm by R^-1."""
+    from scipy.spatial.transform import Rotation
+
+    lmax = 32
+    kappa = gaussian_kappa_alm(lmax)
+    elm = gaussian_kappa_alm(lmax, seed=5)
+    rng = np.random.default_rng(0)
+    ra, dec = rng.uniform(140, 160, 200), rng.uniform(40, 55, 200)
+    rotation = Rotation.random(random_state=3)
+    angles = rotation.as_euler("zyz")[::-1]
+    for alm in (kappa[None], np.stack([elm, np.zeros_like(elm)])):
+        rotated = alm.copy()
+        for row in rotated:
+            hp.rotate_alm(row, *(-angles))
+        expected = evaluate_alm(rotated, ra, dec)
+        got = evaluate_rotated(alm, ra, dec, rotation.as_matrix())
+        np.testing.assert_allclose(got, expected, atol=1e-10 * np.abs(expected).max())
