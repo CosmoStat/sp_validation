@@ -197,28 +197,29 @@ def make_all_figures(results_path: Path | None = None) -> list[Path]:
     ax1.set_title(r"Cluster-Galaxy Cross-Clustering $w_{cg}(\theta)$ by Richness")
     ax1.legend(loc="lower left", frameon=True, framealpha=0.92)
 
-    # Right panel: Projection-bias injection test
+    # Right panel: Genuine nonlinear MAP projection-bias injection test
     inj = data["validation"]["gate5_projection_bias_injection"]
     cases = [
         ("Fixed $b_{\\rm sel}=1$\n(unmodeled)", "fixed_bsel_1 (unmodeled)"),
         ("Free $b_{{\\rm sel},0}$\nonly", "free_bsel0_only"),
-        ("Prior $\\sigma=0.15$\n($b_{{\\rm sel},0}, \\alpha_{\\rm sel}$)", "prior_bsel0_0.15_alpha_0.15"),
-        ("Free\n($b_{{\\rm sel},0}, \\alpha_{\\rm sel}$)", "free_bsel0_and_alpha_sel"),
+        ("Free\n($b_{{\\rm sel},0}, \\alpha_{\\rm sel}$)", "free_bsel0_alpha_sel"),
+        ("Free\n($b_{{\\rm sel},0}, \\alpha_{\\rm sel}, \\beta_{\\rm sel}$)", "free_bsel0_alpha_beta_sel"),
     ]
     xc = np.arange(len(cases))
-    ds8_sig = [abs(inj[k]["d_S8_sigma"]) for _, k in cases]
-    dom_sig = [abs(inj[k]["d_omega_m_sigma"]) for _, k in cases]
-    ax2.bar(xc - 0.18, ds8_sig, width=0.34, color="#c44e52", label=r"$|\Delta S_8| / \sigma(S_8)$", edgecolor="k", lw=0.5)
-    ax2.bar(xc + 0.18, dom_sig, width=0.34, color="#4c72b0", label=r"$|\Delta \Omega_m| / \sigma(\Omega_m)$", edgecolor="k", lw=0.5)
+    ds8_sig = [abs(inj[k]["d_S8_nl_sigma"]) for _, k in cases]
+    dom_sig = [abs(inj[k]["d_omega_m_nl_sigma"]) for _, k in cases]
+    ax2.bar(xc - 0.18, ds8_sig, width=0.34, color="#c44e52", label=r"NL MAP $|\Delta S_8| / \sigma(S_8)$", edgecolor="k", lw=0.5)
+    ax2.bar(xc + 0.18, dom_sig, width=0.34, color="#4c72b0", label=r"NL MAP $|\Delta \Omega_m| / \sigma(\Omega_m)$", edgecolor="k", lw=0.5)
     ax2.axhline(0.25, color="k", ls="--", lw=1.2, label=r"$0.25\sigma$ UNIONS bias gate")
+    ymax = max(max(ds8_sig), max(dom_sig)) * 1.18
     for xi, a, b in zip(xc, ds8_sig, dom_sig):
-        ax2.text(xi - 0.18, a + 0.08, f"{a:.2f}", ha="center", fontsize=8.5)
-        ax2.text(xi + 0.18, b + 0.08, f"{b:.2f}", ha="center", fontsize=8.5)
+        ax2.text(xi - 0.18, a + 0.03 * ymax, f"{a:.2f}", ha="center", fontsize=8.5)
+        ax2.text(xi + 0.18, b + 0.03 * ymax, f"{b:.2f}", ha="center", fontsize=8.5)
     ax2.set_xticks(xc)
-    ax2.set_xticklabels([c[0] for c in cases], fontsize=9.0)
-    ax2.set_ylabel(r"Parameter bias $|\Delta\theta| / \sigma(\theta)$")
-    ax2.set_ylim(0.0, 2.10)
-    ax2.set_title(r"Projection-Bias Stress Test ($b_{{\rm sel},0}=1.15, \alpha_{\rm sel}=-0.10$)")
+    ax2.set_xticklabels([c[0] for c in cases], fontsize=8.5)
+    ax2.set_ylabel(r"Nonlinear MAP bias $|\Delta\theta| / \sigma(\theta)$")
+    ax2.set_ylim(0.0, ymax)
+    ax2.set_title(r"Nonlinear Projection-Bias Test ($b_{{\rm sel},0}=1.15, \alpha=-0.10, \beta=+0.15$)")
     ax2.legend(loc="upper right", frameon=True, framealpha=0.92)
 
     fig.tight_layout()

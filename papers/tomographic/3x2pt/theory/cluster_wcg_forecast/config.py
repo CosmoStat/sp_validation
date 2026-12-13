@@ -38,6 +38,7 @@ class FiducialCosmology:
     n_s: float = 0.9649
     omega_b: float = 0.0493
     w0: float = -1.0
+    log10_T_AGN: float = 7.8
 
     @property
     def sigma8(self) -> float:
@@ -51,6 +52,7 @@ class FiducialCosmology:
             "n_s": self.n_s,
             "omega_b": self.omega_b,
             "w0": self.w0,
+            "log10_T_AGN": self.log10_T_AGN,
         }
 
 
@@ -74,6 +76,8 @@ class ClusterScalingParams:
     sigma_int: float = 0.25        # intrinsic log-normal scatter in ln(lambda)
     b_sel0: float = 1.0            # large-scale optical selection / projection bias amplitude
     alpha_sel: float = 0.0         # richness slope of selection bias
+    beta_sel: float = 0.0          # redshift evolution slope of selection bias
+    dz_c: float = 0.0              # cluster photo-z shift nuisance
     A_WL: float = 1.0              # 1-halo cluster WL mass calibration / triaxiality / projection factor
     M_piv: float = 3.0e14          # M_sun (log10 M_piv = 14.48, matching capish 14.5)
     z_piv: float = 0.5
@@ -87,6 +91,8 @@ class ClusterScalingParams:
             "sigma_int": self.sigma_int,
             "b_sel0": self.b_sel0,
             "alpha_sel": self.alpha_sel,
+            "beta_sel": self.beta_sel,
+            "dz_c": self.dz_c,
             "A_WL": self.A_WL,
         }
 

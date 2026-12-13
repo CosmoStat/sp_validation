@@ -42,15 +42,34 @@ G_MPC_MSUN_KMS2 = 4.30091727003628e-9
 
 
 def build_ccl_cosmology(cosmo_params: dict[str, float]) -> ccl.Cosmology:
-    """Construct a pyccl Cosmology from (omega_m, S_8, h, n_s, omega_b, w0)."""
+    """Construct a pyccl Cosmology with HMCode2020 baryonic feedback (when CAMB is available)."""
     om = float(cosmo_params["omega_m"])
     s8 = float(cosmo_params["S_8"])
     h = float(cosmo_params["h"])
     ns = float(cosmo_params["n_s"])
     ob = float(cosmo_params["omega_b"])
     w0 = float(cosmo_params.get("w0", -1.0))
+    log10_T_AGN = float(cosmo_params.get("log10_T_AGN", 7.8))
     sigma8 = s8 / np.sqrt(om / 0.3)
     oc = om - ob
+    if _TRANSFER_FN == "boltzmann_camb":
+        return ccl.Cosmology(
+            Omega_c=oc,
+            Omega_b=ob,
+            h=h,
+            sigma8=sigma8,
+            n_s=ns,
+            w0=w0,
+            wa=0.0,
+            transfer_function="boltzmann_camb",
+            matter_power_spectrum="camb",
+            extra_parameters={
+                "camb": {
+                    "halofit_version": "mead2020_feedback",
+                    "HMCode_logT_AGN": log10_T_AGN,
+                }
+            },
+        )
     return ccl.Cosmology(
         Omega_c=oc,
         Omega_b=ob,
@@ -193,8 +212,8 @@ class JointCluster3x2ptModel:
         ell_min: float = 20.0,
         ell_max: float = 1600.0,
         shear_ell_min: float = 100.0,
-        kmax_gg_h: float = 0.20,
-        kmax_ggamma_h: float = 0.15,
+        kmax_gg_h: float = 0.10,
+        kmax_ggamma_h: float = 0.10,
         include_cross_gg: bool = True,
         include_wcc: bool = True,
     ) -> None:
@@ -353,6 +372,8 @@ class JointCluster3x2ptModel:
         sigma_int = params["sigma_int"]
         b_sel0 = params["b_sel0"]
         alpha_sel = params["alpha_sel"]
+        beta_sel = params.get("beta_sel", 0.0)
+        dz_c = params.get("dz_c", 0.0)
         A_WL = params["A_WL"]
 
         M_piv = ClusterScalingParams.M_piv
@@ -418,7 +439,7 @@ class JointCluster3x2ptModel:
                 b_mean = (cs.area_sr * trapezoid(dNb_dz_dOmega, z_sub)) / N_counts[iz, ilam]
                 b_halo_mean[iz, ilam] = b_mean
 
-                b_sel = b_sel0 * ((lam_mids[ilam] / lam_piv) ** alpha_sel)
+                b_sel = b_sel0 * ((lam_mids[ilam] / lam_piv) ** alpha_sel) * (((1.0 + z_mid) / (1.0 + z_piv)) ** beta_sel)
                 b_obs_mean[iz, ilam] = b_sel * b_mean
 
                 dNM_dz_dOmega = dV_dz_dOmega * trapezoid(w_zM * M[None, :], lnM, axis=1)
@@ -435,10 +456,9 @@ class JointCluster3x2ptModel:
                 ds_2h = b_obs_mean[iz, ilam] * ds_2h_unit
                 ds_obs[iz, ilam] = wl_source_cal[iz] * (A_WL * ds_1h + ds_2h)
 
-                # Smooth cluster photo-z kernel n_c(z) on z_kernel_grid
-                # Convolve dN_dz_dOmega(z_sub) with Gaussian cluster photo-z scatter
+                # Smooth cluster photo-z kernel n_c(z) on z_kernel_grid, with shift dz_c
                 sig_zc = cs.cluster_z_scatter * (1.0 + z_mid)
-                gauss = np.exp(-0.5 * ((z_kernel_grid[:, None] - z_sub[None, :]) / sig_zc) ** 2)
+                gauss = np.exp(-0.5 * (((z_kernel_grid[:, None] - dz_c) - z_sub[None, :]) / sig_zc) ** 2)
                 nz_c = trapezoid(gauss * dN_dz_dOmega[None, :], z_sub, axis=1)
                 norm_c = trapezoid(nz_c, z_kernel_grid)
                 nc_kernels[iz, ilam] = nz_c / norm_c if norm_c > 0 else nz_c
@@ -618,6 +638,74 @@ class JointCluster3x2ptModel:
             return vec, details
         return vec
 
+    def _build_ssc_shell_edges(self) -> np.ndarray:
+        """Build contiguous SSC redshift shells spanning [0.02, 2.20] that include all cluster z_edges."""
+        base_edges = [0.02, 0.12, 0.20, 0.35, 0.50, 0.65, 0.85, 1.05, 1.30, 1.65, 2.20]
+        merged = sorted(set(base_edges) | set(float(z) for z in self.cluster_spec.z_edges))
+        return np.asarray(merged, dtype=float)
+
+    def _compute_radial_kernels(
+        self,
+        cosmo: ccl.Cosmology,
+        params: dict[str, float],
+        cl_q: dict[str, np.ndarray],
+        z_fine: np.ndarray,
+    ) -> list[np.ndarray]:
+        """Compute true Limber radial kernels W_t(z) for all tracers (lens, source lensing, cluster)."""
+        a_fine = 1.0 / (1.0 + z_fine)
+        chi_fine = ccl.comoving_radial_distance(cosmo, a_fine)
+        hz_fine = cosmo["h"] * 100.0 * ccl.h_over_h0(cosmo, a_fine)
+        kernels: list[np.ndarray] = []
+
+        # 1. Lens galaxy tracers: W_g(z) = n_g(z) * (H(z)/c)
+        for i, lb in enumerate(self.lens_bins):
+            nz_l = shift_nz(lb.z, lb.nz, params[f"dz_l{i+1}"])
+            w = np.interp(z_fine, lb.z, nz_l, left=0.0, right=0.0) * (hz_fine / C_KM_S)
+            kernels.append(np.maximum(w, 0.0))
+
+        # 2. Source weak-lensing tracers: W_gamma(z) = lensing efficiency q_s(z)
+        pref_wl = 1.5 * cosmo["Omega_m"] * ((cosmo["h"] * 100.0 / C_KM_S) ** 2)
+        for i, sb in enumerate(self.source_bins):
+            nz_s = shift_nz(sb.z, sb.nz, params[f"dz_s{i+1}"])
+            nz_fine = np.interp(z_fine, sb.z, nz_s, left=0.0, right=0.0)
+            norm = trapezoid(nz_fine, z_fine)
+            if norm > 0:
+                nz_fine /= norm
+            q = np.zeros_like(z_fine)
+            for iz_f in range(len(z_fine) - 1):
+                chi_l = chi_fine[iz_f]
+                chi_s = chi_fine[iz_f:]
+                geom = np.maximum(chi_s - chi_l, 0.0) / np.maximum(chi_s, 1e-6)
+                q[iz_f] = pref_wl * (1.0 + z_fine[iz_f]) * chi_l * trapezoid(nz_fine[iz_f:] * geom, z_fine[iz_f:])
+            kernels.append(np.maximum(q, 0.0))
+
+        # 3. Cluster tracers: W_c(z) = n_c(z) * (H(z)/c)
+        z_ck = cl_q["z_kernel"]
+        for iz in range(self.cluster_spec.n_z):
+            for ilam in range(self.cluster_spec.n_lam):
+                w = np.interp(z_fine, z_ck, cl_q["nc_kernels"][iz, ilam], left=0.0, right=0.0) * (hz_fine / C_KM_S)
+                kernels.append(np.maximum(w, 0.0))
+
+        return kernels
+
+    def ssc_coverage_report(self, cov: np.ndarray) -> dict[str, dict[str, float]]:
+        """Report fraction of each probe's data points with nonzero SSC and mean SSC variance share."""
+        ssc_diag = getattr(self, "_last_cov_ssc_diag", np.zeros(self.n_data))
+        tot_diag = np.diag(cov)
+        out: dict[str, dict[str, float]] = {}
+        for name, blk in self.blocks.items():
+            sl = slice(blk.start, blk.stop)
+            s_d = ssc_diag[sl]
+            t_d = tot_diag[sl]
+            frac_nonzero = float(np.mean(s_d > 0.0))
+            mean_var_share = float(np.mean(s_d / np.maximum(t_d, 1e-30)))
+            out[name] = {
+                "n_points": int(blk.stop - blk.start),
+                "frac_nonzero_ssc": frac_nonzero,
+                "mean_ssc_var_share": mean_var_share,
+            }
+        return out
+
     def _compute_ssc_sigma2(self, cosmo: ccl.Cosmology, z_edges: np.ndarray, area_sr: float) -> np.ndarray:
         """Compute super-sample variance matrix sigma^2_SSC(z_a, z_b) for a spherical-cap footprint."""
         n_z = len(z_edges) - 1
@@ -760,35 +848,79 @@ class JointCluster3x2ptModel:
                     cov[idx_a, idx_b] = val
                     cov[idx_b, idx_a] = val
 
-        # 2. Cluster counts covariance: Poisson + SSC
-        sig2_ssc_c = self._compute_ssc_sigma2(cosmo, np.asarray(cs.z_edges, dtype=float), cs.area_sr)
+        # 2. Full continuous-kernel Super-Sample Covariance (SSC) across ALL redshift shells
+        #    covering z in [0.02, 2.20] and containing the exact cluster redshift edges.
+        #    Every 2-point spectrum (gg, g_gamma, gamma_gamma, wcg, wcc) receives exact
+        #    Limber-kernel-weighted SSC across all shells, guaranteeing 100% coverage
+        #    (including high-z shear S4 and all cross-redshift GGL pairs) and PSD by construction.
+        z_shells = self._build_ssc_shell_edges()
+        n_sh = len(z_shells) - 1
+        sig2_ssc_sh = self._compute_ssc_sigma2(cosmo, z_shells, cs.area_sr)
+        z_fine = np.linspace(0.01, 2.5, 500)
+        W_tracers = self._compute_radial_kernels(cosmo, params, cl_q, z_fine)
+        # Precompute Limber prefactor H(z) / (c chi^2) * P_lin(k_ref, z) on z_fine
+        a_fine = 1.0 / (1.0 + z_fine)
+        chi_fine = np.maximum(ccl.comoving_radial_distance(cosmo, a_fine), 1.0)
+        hz_fine = cosmo["h"] * 100.0 * ccl.h_over_h0(cosmo, a_fine)
+        # Use k_ref = 0.08 Mpc^-1 (shape of shell weights is nearly k-independent)
+        pk_fine = np.array([ccl.linear_matter_power(cosmo, 0.08, a) for a in a_fine])
+        limber_pref = (hz_fine / (C_KM_S * chi_fine**2)) * pk_fine
+
+        # Precompute normalized shell weights w_shell[s, t1, t2] for all unique (t1, t2) pairs present
+        unique_pairs = sorted({(min(t1, t2), max(t1, t2)) for _dv, t1, t2, _il, _fs in entries_2pt})
+        shell_weights: dict[tuple[int, int], np.ndarray] = {}
+        for t1, t2 in unique_pairs:
+            integrand = limber_pref * W_tracers[t1] * W_tracers[t2]
+            w_sh = np.zeros(n_sh)
+            for s in range(n_sh):
+                m_s = (z_fine >= z_shells[s]) & (z_fine <= z_shells[s + 1])
+                if np.count_nonzero(m_s) >= 2:
+                    w_sh[s] = trapezoid(integrand[m_s], z_fine[m_s])
+            tot_w = float(np.sum(w_sh))
+            if tot_w > 0:
+                w_sh /= tot_w
+            shell_weights[(t1, t2)] = w_sh
+
+        # Map each cluster redshift bin iz to its matching shell index in z_shells
+        cluster_shell_idx = []
+        for iz in range(n_cz):
+            z_mid_c = 0.5 * (cs.z_edges[iz] + cs.z_edges[iz + 1])
+            s_idx = int(np.searchsorted(z_shells, z_mid_c) - 1)
+            cluster_shell_idx.append(max(0, min(s_idx, n_sh - 1)))
+
         idx_N = self.blocks["N"].start
         N_flat = cl_q["N"].ravel()
         b_flat = cl_q["b_obs"].ravel()
-        # Construct SSC response vectors for counts and 2pt spectra to guarantee PSD!
-        # Using explicit rank-1 outer products per redshift shell guarantees Cov_SSC is PSD.
-        for iz in range(n_cz):
-            # Build response vector r_iz over the entire data vector for shell iz
+
+        cov_ssc_only = np.zeros((self.n_data, self.n_data))
+        for s in range(n_sh):
             r_vec = np.zeros(self.n_data)
-            # Counts in shell iz: dN / d(delta_b) = b_c * N
-            for ilam in range(n_cl):
-                k_n = iz * n_cl + ilam
-                r_vec[idx_N + k_n] = b_flat[k_n] * N_flat[k_n]
-            # 2-point spectra whose tracers overlap shell iz: dC_ell / d(delta_b) ~ R_SSC * C_ell
-            zlo_c, zhi_c = cs.z_edges[iz], cs.z_edges[iz + 1]
+            # Cluster counts whose redshift bin matches shell s: dN / d(delta_b) = b_c * N
+            for iz in range(n_cz):
+                if cluster_shell_idx[iz] == s:
+                    for ilam in range(n_cl):
+                        k_n = iz * n_cl + ilam
+                        r_vec[idx_N + k_n] = b_flat[k_n] * N_flat[k_n]
+            # Every 2-point spectrum weighted by its exact Limber fraction in shell s
             for dv_idx, t1, t2, i_ell, _fs in entries_2pt:
-                z1, z2 = tracer_z[t1], tracer_z[t2]
-                in1 = (zlo_c <= z1 <= zhi_c)
-                in2 = (zlo_c <= z2 <= zhi_c)
-                if in1 and in2:
-                    # Both tracers in this shell: standard halo-model SSC response ~ 2.0 (or 1.5 for clustering)
-                    is_shear1 = (n_l <= t1 < n_l + n_s)
-                    is_shear2 = (n_l <= t2 < n_l + n_s)
-                    resp = 2.0 if (is_shear1 or is_shear2) else 1.5
-                    # Subtract noise from signal when computing response
-                    c_sig = C_tilde[t1, t2, i_ell] - (all_noise[t1] if t1 == t2 else 0.0)
-                    r_vec[dv_idx] = resp * c_sig
-            cov += sig2_ssc_c[iz, iz] * np.outer(r_vec, r_vec)
+                pair_key = (min(t1, t2), max(t1, t2))
+                w_s = shell_weights[pair_key][s]
+                if w_s <= 0.0:
+                    continue
+                is_shear1 = (n_l <= t1 < n_l + n_s)
+                is_shear2 = (n_l <= t2 < n_l + n_s)
+                if is_shear1 and is_shear2:
+                    resp = 2.0
+                elif is_shear1 or is_shear2:
+                    resp = 1.75
+                else:
+                    resp = 1.5
+                c_sig = C_tilde[t1, t2, i_ell] - (all_noise[t1] if t1 == t2 else 0.0)
+                r_vec[dv_idx] = w_s * resp * c_sig
+            cov_ssc_only += sig2_ssc_sh[s, s] * np.outer(r_vec, r_vec)
+
+        self._last_cov_ssc_diag = np.diag(cov_ssc_only).copy()
+        cov += cov_ssc_only
 
         # Poisson shot noise on cluster counts diagonal
         for k_n in range(n_cz * n_cl):

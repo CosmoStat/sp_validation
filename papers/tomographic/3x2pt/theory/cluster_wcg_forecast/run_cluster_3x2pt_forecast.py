@@ -76,10 +76,11 @@ def run_suite(out_dir: Path | None = None) -> dict:
     }
 
     selection_regimes = {
-        "ideal_fixed_bsel": ({"w0", "b_sel0", "alpha_sel"}, {}),
-        "prior_bsel_0.05": ({"w0", "alpha_sel"}, {"b_sel0": 0.05}),
-        "free_bsel0": ({"w0", "alpha_sel"}, {"b_sel0": None}),
-        "free_bsel0_alpha_sel": ({"w0"}, {"b_sel0": None, "alpha_sel": None}),
+        "ideal_fixed_bsel": ({"w0", "b_sel0", "alpha_sel", "beta_sel"}, {}),
+        "prior_bsel_0.05": ({"w0", "alpha_sel", "beta_sel"}, {"b_sel0": 0.05}),
+        "free_bsel0": ({"w0", "alpha_sel", "beta_sel"}, {"b_sel0": None}),
+        "free_bsel0_alpha_sel": ({"w0", "beta_sel"}, {"b_sel0": None, "alpha_sel": None}),
+        "free_bsel0_alpha_beta_sel": ({"w0"}, {"b_sel0": None, "alpha_sel": None, "beta_sel": None}),
     }
 
     ladder_results: dict[str, dict] = {}
@@ -97,7 +98,7 @@ def run_suite(out_dir: Path | None = None) -> dict:
         all_params,
         probe_sets["3x2pt+N+WL+wcg"],
         "blockdiag_no_crosscov",
-        fixed_params={"w0", "alpha_sel"},
+        fixed_params={"w0", "alpha_sel", "beta_sel"},
         prior_overrides={"b_sel0": 0.05},
         use_cross_cov=False,
     )
@@ -112,7 +113,7 @@ def run_suite(out_dir: Path | None = None) -> dict:
         ("prior_0.20", 0.20),
         ("free", None),
     ]:
-        fix_s = {"w0", "alpha_sel"} if bsel_sig != 0.0 else {"w0", "b_sel0", "alpha_sel"}
+        fix_s = {"w0", "alpha_sel", "beta_sel"} if bsel_sig != 0.0 else {"w0", "b_sel0", "alpha_sel", "beta_sel"}
         pr_ov = {} if bsel_sig == 0.0 else {"b_sel0": bsel_sig}
         r = evaluate_fisher(
             model, J0, cov0, all_params, probe_sets["3x2pt+N+WL+wcg"], f"bsel_{bsel_label}", fix_s, pr_ov
@@ -131,7 +132,7 @@ def run_suite(out_dir: Path | None = None) -> dict:
                 all_params,
                 probe_sets[pname],
                 f"{awl_label}:{pname}",
-                fixed_params={"w0", "alpha_sel"},
+                fixed_params={"w0", "alpha_sel", "beta_sel"},
                 prior_overrides={"b_sel0": 0.05, "A_WL": awl_sig},
             )
             awl_self_cal[awl_label][pname] = r.to_dict()
@@ -146,16 +147,16 @@ def run_suite(out_dir: Path | None = None) -> dict:
             all_params,
             probe_sets[pname],
             f"wCDM:{pname}",
-            fixed_params={"alpha_sel"},
+            fixed_params={"alpha_sel", "beta_sel"},
             prior_overrides={"b_sel0": 0.05, "w0": None},
         )
         wcdm_results[pname] = r.to_dict()
 
     # =========================================================================
-    # 2. Validation Gates (Modeller Gate)
+    # 2. Validation Gates (Modeller Gate — genuine nonlinear MAP/LRT)
     # =========================================================================
-    print("=== [2/4] Running Modeller validation gates (theory-as-data, PSD, FD, 200-mock LRT, projection bias) ===")
-    validation = run_validation_gates(model, fid, J0, cov0, all_params, n_mocks=200)
+    print("=== [2/4] Running Modeller validation gates (theory-as-data, 100% SSC, PSD, FD, nonlinear MAP/LRT, nonlinear projection bias) ===")
+    validation = run_validation_gates(model, fid, J0, cov0, all_params, n_nl_mocks=10)
 
     # =========================================================================
     # 3. Survey / Sample Architecture Comparisons
@@ -189,7 +190,7 @@ def run_suite(out_dir: Path | None = None) -> dict:
                 pnames_v,
                 probe_sets[pname],
                 f"{vname}:{pname}",
-                fixed_params={"w0", "alpha_sel"},
+                fixed_params={"w0", "alpha_sel", "beta_sel"},
                 prior_overrides={"b_sel0": 0.05},
             )
             comparisons[vname]["results"][pname] = r_v.to_dict()
@@ -201,7 +202,7 @@ def run_suite(out_dir: Path | None = None) -> dict:
             pnames_v,
             probe_sets["3x2pt+N+WL+wcg"],
             f"{vname}:free_bsel0",
-            fixed_params={"w0", "alpha_sel"},
+            fixed_params={"w0", "alpha_sel", "beta_sel"},
             prior_overrides={"b_sel0": None},
         )
         comparisons[vname]["results"]["3x2pt+N+WL+wcg (free b_sel0)"] = r_v_free.to_dict()
@@ -262,17 +263,21 @@ def _print_summary_tables(payload: dict) -> None:
     v = payload["validation"]
     print(f"  Gate 1 theory-as-data chi2 = {v['gate1_theory_as_data_chi2']:.2e}")
     print(f"  Gate 2 cov asym = {v['gate2_cov_asymmetry']:.2e}, corr min_eig = {v['gate2_corr_min_eig']:.4e}, cond = {v['gate2_corr_cond']:.1f}")
+    for pk, sv in v["gate2_ssc_coverage"].items():
+        print(f"         SSC {pk:12s}: nonzero={100*sv['frac_nonzero_ssc']:5.1f}%, mean_var_share={100*sv['mean_ssc_var_share']:5.2f}%")
     print(f"  Gate 3 FD half-step max rel diff = {100*v['gate3_max_rel_diff']:.3f}% ({v['gate3_fd_half_step_rel_diff']})")
     print(
-        f"  Gate 4 200-mock LRT: mean dchi2 = {v['gate4_lrt_mean_dchi2']:.2f} +/- {v['gate4_lrt_se_dchi2']:.2f} "
-        f"(exp 5.00), std = {v['gate4_lrt_std_dchi2']:.2f} (exp 3.16)"
+        f"  Gate 4 Nonlinear MAP/LRT ({v['gate4_nl_lrt_n_mocks']} mocks, {v['gate4_nl_lrt_total_evals']} NL evals): "
+        f"mean dchi2_NL = {v['gate4_nl_lrt_mean_dchi2_nl']:.3f} vs lin = {v['gate4_nl_lrt_mean_dchi2_lin']:.3f} "
+        f"(ratio={v['gate4_nl_lrt_mean_ratio_nl_over_lin']:.4f}, max|diff|={v['gate4_nl_lrt_max_abs_dchi2_diff']:.3f}), "
+        f"max MAP diff: Om={v['gate4_nl_map_max_om_diff_sigma']:.3f} sig, S8={v['gate4_nl_map_max_s8_diff_sigma']:.3f} sig"
     )
-    print(f"         emp/Fisher widths: {v['gate4_emp_over_fisher_widths']}")
-    print("  Gate 5 Projection-bias injection (true b_sel0=1.15, alpha_sel=-0.10):")
+    print("  Gate 5 Nonlinear Projection-bias injection (true b_sel0=1.15, alpha_sel=-0.10, beta_sel=+0.15):")
     for k, res in v["gate5_projection_bias_injection"].items():
         print(
-            f"    {k:30s}: dS8={res['d_S8']:+.5f} ({res['d_S8_sigma']:+.2f} sig), "
-            f"dOm={res['d_omega_m']:+.5f} ({res['d_omega_m_sigma']:+.2f} sig), FoM={res['fom_om_s8']:.0f}"
+            f"    {k:30s}: NL dS8={res['d_S8_nl']:+.5f} ({res['d_S8_nl_sigma']:+.2f} sig; lin {res['d_S8_lin_sigma']:+.2f}), "
+            f"NL dOm={res['d_omega_m_nl']:+.5f} ({res['d_omega_m_nl_sigma']:+.2f} sig; lin {res['d_omega_m_lin_sigma']:+.2f}), "
+            f"chi2_NL={res['chi2_map_nl']:.2f}, FoM={res['fom_om_s8']:.0f}"
         )
 
 
