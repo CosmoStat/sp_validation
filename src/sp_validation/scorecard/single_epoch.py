@@ -154,15 +154,22 @@ def _units(exp, ccd, x, y, w, kind, cols, min_rows=10, drop_within=None, drop_la
         P = sig**2 * np.eye(B.shape[1]) / tr
         Bw = B * w[idx, None]
         CP = B.T @ Bw @ P
-        F = 2.0 * float(np.trace(CP @ CP))
-        if F <= 0:
-            continue
+        dg = np.sum((Bw @ P) * Bw, axis=1)
         drop = (
             _drop_pairs(idx, x, y, drop_within, drop_labels)
             if drop_within or drop_labels is not None
             else None
         )
-        pre.append((idx, Bw, P, np.sum((Bw @ P) * Bw, axis=1), drop))
+        # Expectation of the distinct-pair sum: self-pairs (and dropped
+        # pairs) carry no signal term, which matters for sparse units.
+        F = 2.0 * (float(np.trace(CP @ CP)) - float(np.sum(dg**2)))
+        if drop is not None:
+            ia, ib = drop
+            K = np.sum((Bw[ia] @ P) * Bw[ib], axis=1)
+            F -= 4.0 * float(np.sum(K**2 / (w[idx][ia] * w[idx][ib])))
+        if F <= 0:
+            continue
+        pre.append((idx, Bw, P, dg, drop))
         u_exp.append(int(exp[idx[0]]))
         u_F.append(F)
     return pre, np.array(u_exp), np.array(u_F), (sig / SIG_CONST) ** 2
@@ -228,6 +235,67 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref
         out["delta_A"] = float(d.sum() / u_F.sum()) * scale
         out["se_delta"] = _jackknife(d, u_exp, u_F, scale)
     return out
+
+
+def cross_amplitude(gal, star, kind, cols=None, min_gal=10, min_star=3):
+    """Intra-CCD mode power shared by two sets on the same CCD-exposures:
+    galaxy residuals ``gal`` and star residuals ``star``, each a dict of
+    EXPOSURE, CCD, X, Y, w, r1, r2. Per unit, ``u_g P u_s`` over the
+    galaxies' mode basis (stars projected on it), normalised as
+    :func:`amplitude` is, so that two sets carrying the same pattern give
+    the auto ``A`` of either; no pair is shared, so noise gives no bias.
+    Exposure-jackknife error."""
+    sig = SIG_POLY if kind == "poly" else SIG_CONST
+    gk = gal["EXPOSURE"].astype(np.int64) * 100 + gal["CCD"].astype(np.int64)
+    sk = star["EXPOSURE"].astype(np.int64) * 100 + star["CCD"].astype(np.int64)
+    og, ag, bg = _groups(gk)
+    os_, as_, bs = _groups(sk)
+    skeys = {int(sk[os_[i0]]): os_[i0:i1] for i0, i1 in zip(as_, bs)}
+    t, F, u_exp = [], [], []
+    for i0, i1 in zip(ag, bg):
+        if i1 - i0 < min_gal:
+            continue
+        ig = og[i0:i1]
+        js = skeys.get(int(gk[ig[0]]))
+        if js is None or len(js) < min_star:
+            continue
+        x, y = gal["X"][ig], gal["Y"][ig]
+        xs, ys = star["X"][js], star["Y"][js]
+        if kind == "const":
+            Bg, Bs = np.ones((len(ig), 1)), np.ones((len(js), 1))
+        else:
+            mx, my = x.mean(), y.mean()
+            sx, sy = max(x.std(), 0.5), max(y.std(), 0.5)
+            def basis(a, b):
+                a, b = (a - mx) / sx, (b - my) / sy
+                return np.stack([a, b, a * a, a * b, b * b], axis=1)
+            Bg, Bs = basis(x, y), basis(xs, ys)
+            mean = Bg.mean(axis=0)
+            Bg[:, 2:] -= mean[2:]
+            Bs[:, 2:] -= mean[2:]
+            if cols is not None:
+                Bg, Bs = Bg[:, cols], Bs[:, cols]
+        tr = float(np.trace(Bg.T @ Bg) / len(ig))
+        P = sig**2 * np.eye(Bg.shape[1]) / tr
+        Bwg, Bws = Bg * gal["w"][ig, None], Bs * star["w"][js, None]
+        Cg, Cs = Bg.T @ Bwg, Bs.T @ Bws
+        f = 2.0 * float(np.trace(Cg @ P @ Cs @ P))
+        if f <= 0:
+            continue
+        ug1, ug2 = Bwg.T @ gal["r1"][ig], Bwg.T @ gal["r2"][ig]
+        us1, us2 = Bws.T @ star["r1"][js], Bws.T @ star["r2"][js]
+        t.append(ug1 @ P @ us1 + ug2 @ P @ us2)
+        F.append(f)
+        u_exp.append(int(gal["EXPOSURE"][ig[0]]))
+    t, F, u_exp = np.array(t), np.array(F), np.array(u_exp)
+    if len(t) < 5:
+        return dict(n_units=len(t))
+    scale = (sig / SIG_CONST) ** 2
+    return dict(
+        n_units=int(len(t)),
+        A=float(t.sum() / F.sum()) * scale,
+        se_jk=_jackknife(t, u_exp, F, scale),
+    )
 
 
 def residuals(ep):
