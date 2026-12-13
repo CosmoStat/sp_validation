@@ -285,7 +285,7 @@ def headline(sc, labels):
         if lo and ln:
             fo, fn = lo.get("fit"), ln.get("fit")
             setting = (
-                f"gls θ ≤ {fo['theta_max']:g}′, corr. floor {fo['corr_floor']:g}"
+                f"gls θ ≤ {fo['theta_max']:g}′"
                 if fo and fo == fn
                 else "gls; FIT SETTINGS DIFFER"
             )

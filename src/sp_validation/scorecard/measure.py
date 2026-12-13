@@ -477,18 +477,11 @@ def corrected_alpha(a1, sa1, sl, beta, eta):
     )
 
 
-# The τ fit's scales and covariance floor, the same for every catalogue: V0
-# overstates the variance at θ ≳ 30′ on a patch (mock twins), and its
-# correlation matrix carries near-null eigenmodes that a single smooth τ₅
-# shape can turn into χ² ≫ dof (leak-p182 bin 1, 186/55; 57/54 floored).
-TAU_FIT = dict(theta_max=120.0, corr_floor=1e-3)
-
-
-def corr_floor(v, floor):
-    """``v`` with the eigenvalues of its correlation matrix raised to ``floor``."""
-    d = np.sqrt(np.diag(v))
-    ev, U = np.linalg.eigh(v / np.outer(d, d))
-    return np.outer(d, d) * ((U * np.maximum(ev, floor)) @ U.T)
+# The τ fit's scales, the same for every catalogue. Beyond ~120′ on a patch
+# the analytic V0 is untrustworthy (negative τ₅ variances on the hscz72
+# stacks, a near-null mode giving leak-p182 bin 1 χ² 186/55); within it the
+# gls σ_α matches the mock-twin scatter to 0–25% (hscz72 twins).
+TAU_FIT = dict(theta_max=120.0)
 
 
 def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
@@ -497,9 +490,8 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
     held fixed (``sp_validation.leakage_fit`` ``gls``): on a single patch the
     templates are noisy enough that the release's ``lsq`` (and a likelihood
     with ``ln det V``) find no stable minimum, while ``gls`` responds linearly
-    and without bias to injected α (mock twins). It uses θ ≤ 120′ and
-    floors V0's correlation eigenvalues (:data:`TAU_FIT`, recorded as
-    ``fit``); ``tau`` and ξ_sys/ξ₊ keep every θ.
+    and without bias to injected α (mock twins). It uses θ ≤ 120′
+    (:data:`TAU_FIT`, recorded as ``fit``); ``tau`` and ξ_sys/ξ₊ keep every θ.
     ``one_point`` holds the one-point slope, the star-side slopes of
     :func:`psf_slopes` and the corrected α, with this fit's β, η
     (``alpha_corr``) and with v2.0.1's full-survey ones (``alpha_corr_v201``)."""
@@ -548,9 +540,7 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
         v0 = (U * np.maximum(ev, -ev.min())) @ U.T
     tau, X, theta = inp["tau"], inp["design"], inp["theta"]
     m = np.tile(theta <= TAU_FIT["theta_max"], 3)
-    f = leakage_fit.fit(
-        tau[m], X[m], corr_floor(v0[np.ix_(m, m)], TAU_FIT["corr_floor"]), None, "gls"
-    )
+    f = leakage_fit.fit(tau[m], X[m], v0[np.ix_(m, m)], None, "gls")
     xs, xs_sig, _ = leakage_fit.xi_sys_plus(f["theta"], f["cov"], inp["m_cen"])
     xip_th = np.interp(theta, *xi_pm[0])
     jac = 2.0 * np.einsum("ijb,j->bi", inp["m_cen"], f["theta"][:3])

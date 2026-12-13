@@ -39,12 +39,11 @@ tiles.txt ──► release cut to the patch ─┐
 to derive B-mode statistics, COSEBIs E_n and pseudo-Cℓ EE are dropped, and
 ξ_sys/ξ₊ divides by *theory* ξ₊. `measure.assert_blind` checks every output.
 
-**Reading a patch.** The τ fit uses θ ≤ 120′ and raises the eigenvalues of
-V0's correlation matrix to 10⁻³ (`measure.TAU_FIT`, recorded as each sample's
-`leakage.fit`; the headline flags a pair fitted with different settings). On
-one ~50 deg² patch the semi-analytic V0 overstates the τ variance at θ ≳ 30′
-and carries near-null modes that can drive χ² far above dof (leak-p182 bin 1);
-the mock-twin ensemble decides whether the fit's σ_α is calibrated. Pure-mode
+**Reading a patch.** The τ fit uses θ ≤ 120′ (`measure.TAU_FIT`, recorded as
+each sample's `leakage.fit`; the headline flags a pair fitted with different
+settings): beyond that on one ~50 deg² patch the semi-analytic V0 is not
+trustworthy, and within it the quoted σ_α matches the mock-twin scatter to
+0–25% (hscz72). PTEs of α still come from the twin ensemble. Pure-mode
 ξ_B and pseudo-Cℓ BB PTEs are overdispersed at patch scale; read those
 against the mock twins of the same patch. COSEBIs stand on their own errors.
 The leakage verdict rests on the one-point α and on the paired Δα.
