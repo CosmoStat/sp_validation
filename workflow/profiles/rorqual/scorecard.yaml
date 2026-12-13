@@ -22,6 +22,8 @@ twins:
     - wave3/hscz72
     - v2.0.1/hscz-blitz
     - stack-1/hscz-blitz
+  suffix:
+    hscz-blitz: "@42"
   pairs:
     - v2.0.1/stack-1/hscz-blitz
     - v2.0.1/wave2b/hscz72

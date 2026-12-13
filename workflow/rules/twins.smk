@@ -15,10 +15,12 @@ beside the scorecard as ``<cat>-twins.json``
 - ``variants``: of ``clean``, ``alpha``, ``bmode`` (default all three);
   ``clean`` alone gives the data's empirical PTEs;
 - ``patches``: the ``<cat>/<patch>`` pairs to twin;
+- ``suffix``: patch → the partial-patch suffix its scorecards carry (``@42``),
+  appended to the catalogue label of every output name;
 - ``pairs``: ``<old>/<new>/<patch>`` triples: the new catalogue is painted in
   step with the old one's twins (shared galaxies share shear and noise angle)
   and each twin pair goes through the scorecard's paired view, summarised as
-  ``<new>-vs-<old>-pairs-twins.json``.
+  ``<new>-paired-twins.json``.
 
 The sky reads the release n(z) (``scorecard.release``/nz) at the analysis
 cosmology.
@@ -27,12 +29,14 @@ cosmology.
 import glob
 
 TWINS = config["twins"]
-_unknown = set(TWINS) - {"root", "skies", "placements", "chunk", "variants", "patches", "pairs"}
+_unknown = set(TWINS) - {"root", "skies", "placements", "chunk", "variants", "patches", "pairs", "suffix"}
 if _unknown:
     raise ValueError(f"unknown twins keys: {sorted(_unknown)}")
 TW_ROOT = TWINS["root"]
 TW_VARIANTS = TWINS.get("variants", ["clean", "alpha", "bmode"])
 TW_SEEDS = [f"{s:04d}" for s in range(1, TWINS["skies"] + 1)]
+TW_SUFFIX = TWINS.get("suffix", {})
+TW_OLD = {(p.split("/")[1], p.split("/")[2]): p.split("/")[0] for p in TWINS.get("pairs", [])}
 
 
 rule twins_sky:
@@ -104,7 +108,7 @@ rule twins_ensemble:
         **{v: (lambda w, v=v: twins_chunks(w, v)) for v in TW_VARIANTS},
         data=f"{SC_WORK}/{{cat}}/{{patch}}/measured.json",
     output:
-        SCORECARD["results"] + "/{cat}-twins.json",
+        SCORECARD["results"] + "/{cat}{suffix}-twins.json",
     resources:
         mem_mb=16000,
         runtime=20,
@@ -161,12 +165,12 @@ rule twins_pairs:
     """Twin quantiles of the paired view and the data's empirical PTEs."""
     input:
         runs=lambda w: [
-            f"{TW_ROOT}/measured-pairs/{w.old}~{w.new}/{w.patch}/sky_{seed}_{first}.json"
+            f"{TW_ROOT}/measured-pairs/{TW_OLD[(w.new, w.patch)]}~{w.new}/{w.patch}/sky_{seed}_{first}.json"
             for seed in TW_SEEDS
             for first in range(0, TWINS["placements"], TWINS["chunk"])
         ],
     output:
-        SCORECARD["results"] + "/{new}-vs-{old}-pairs-twins.json",
+        SCORECARD["results"] + "/{new}{suffix}-paired-twins.json",
     params:
         data=lambda w: " ".join(glob.glob(f"{SC_WORK}/{w.new}/{w.patch}/scorecard.json")[:1]),
     resources:
@@ -181,10 +185,10 @@ def twins_targets():
     out = []
     for item in TWINS["patches"]:
         cat, patch = item.split("/")
-        out.append(SCORECARD["results"].format(patch=patch) + f"/{cat}-twins.json")
+        out.append(SCORECARD["results"].format(patch=patch) + f"/{cat}{TW_SUFFIX.get(patch, '')}-twins.json")
     for item in TWINS.get("pairs", []):
         old, new, patch = item.split("/")
-        out.append(SCORECARD["results"].format(patch=patch) + f"/{new}-vs-{old}-pairs-twins.json")
+        out.append(SCORECARD["results"].format(patch=patch) + f"/{new}{TW_SUFFIX.get(patch, '')}-paired-twins.json")
     return out
 
 
@@ -193,7 +197,12 @@ rule twins_all:
         twins_targets(),
 
 
+ruleorder: twins_pairs > twins_ensemble
+
+
 wildcard_constraints:
-    old="[^/~]+",
-    new="[^/~]+",
+    suffix="(@[0-9]+)?",
+    cat="[^/~@]+",
+    new="[^/~@]+",
+    old="[^/~@]+",
     patch="[^/~]+",
