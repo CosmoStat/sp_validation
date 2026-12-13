@@ -1,0 +1,21 @@
+# UNIONS 3x2pt + FULL Planck CMB Fisher prior (LambdaCDM). Identical to
+# unions_planck_lcdm EXCEPT the external prior is the off-diagonal CMB Fisher
+# from data/external/planck_fisher.json (built by scripts/build_planck_fisher.py)
+# instead of the diagonal {S8,Omega_m} Gaussian. The LambdaCDM block reproduces
+# published Planck sigma(S8)=0.0138, sigma(Omega_m)=0.0070 but ALSO carries the
+# +0.86 S8-Omega_m correlation the diagonal prior drops. Pairs with the diagonal
+# unions_planck_lcdm to show the off-diagonal correction is small in LambdaCDM.
+name: unions_planckf_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

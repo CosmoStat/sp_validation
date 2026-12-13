@@ -1,0 +1,24 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior. Neutrino-mass run: marginalize the total neutrino mass m_nu jointly
+# with S8/Omega_m, LCDM background (w0,wa fixed). Massive neutrinos free-stream
+# and suppress small-scale growth -- the same growth signal 3x2pt measures -- so
+# m_nu is degenerate with S8 and a natural Stage-IV 3x2pt target. Fiducial
+# m_nu=0.06 eV (three degenerate species). Compare against the shear-only
+# control unions_mnu_shearonly_lcdm.
+name: unions_mnu_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

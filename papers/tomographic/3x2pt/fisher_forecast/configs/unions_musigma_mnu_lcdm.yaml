@@ -1,0 +1,28 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior. JOINT modified-gravity + neutrino-mass run: marginalize the mu-Sigma
+# parameters (growth mu, lensing Sigma) AND the total neutrino mass m_nu together
+# with S8/Omega_m. This is the third edge of the cosmology cross-axis triangle
+# (w0wa x m_nu, mu-Sigma x w0wa being the other two). Both the growth modification
+# mu0 and massive-neutrino free-streaming reshape SMALL-SCALE GROWTH, so (mu0,
+# sigma0) and m_nu should compete on the growth direction in particular. This run
+# measures the cross-tax: how much opening modified gravity loosens sigma(m_nu)
+# (vs the GR-background mnu-only run unions_mnu_lcdm) and how much marginalizing
+# m_nu loosens FoM(mu0,sigma0) (vs the massless-nu mu-Sigma run
+# unions_musigma_lcdm). GR fiducial mu0=sigma0=0, m_nu=0.06 eV.
+name: unions_musigma_mnu_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, mu0, sigma0, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

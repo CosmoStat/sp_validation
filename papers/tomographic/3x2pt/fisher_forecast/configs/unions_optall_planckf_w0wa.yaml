@@ -1,0 +1,27 @@
+# APEX SYNTHESIS (w0waCDM) — the DESIGN-OPTIMIZED UNIONS x SPHEREx 3x2pt + FULL
+# Planck CMB Fisher. This is the single most decision-relevant dark-energy forecast
+# for the actual survey proposal: the best-case affordable survey (9800 deg^2 area,
+# 6 sharp equal-n_eff source bins, 6 SPHEREx lens bins -- the unions_optall_w0wa
+# corner) combined with the realistic off-diagonal CMB prior (data/external/
+# planck_fisher.json). It is the fourth corner of the {fiducial, design-optimized}
+# x {no prior, +Planck-Fisher} 2x2: the other three are fiducial_no_prior (base),
+# unions_optall_w0wa (design only), unions_planckf_w0wa (Planck only). Tests whether
+# the survey-design gain (x3.08) and the CMB-combination gain (x9.07) stack
+# multiplicatively on FoM(w0,wa). Full 26-param systematics, full Gaussian+SSC+cNG
+# cov, w0waCDM.
+name: unions_optall_planckf_w0wa
+
+area_deg2: 9800.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

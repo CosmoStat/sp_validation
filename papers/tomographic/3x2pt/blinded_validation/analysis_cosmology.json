@@ -1,0 +1,81 @@
+{
+  "version": "unions-river4-v1",
+  "description": "Single unified cosmology, blinding envelope, scale-cut, and nuisance-prior specification for River 4 strictly blinded UNIONS 3x2pt validation (resolving unions/inference/blinded-bestfit-cosmology-consistency).",
+  "fiducial_cosmology": {
+    "omega_m": 0.3153,
+    "omega_b": 0.0493,
+    "h": 0.6736,
+    "n_s": 0.9649,
+    "sigma_8": 0.8111,
+    "S_8": 0.8315235483585296,
+    "m_nu": 0.06,
+    "w0": -1.0,
+    "log10_T_AGN": 7.8,
+    "A_IA": 0.0,
+    "eta_IA": 0.0
+  },
+  "blind_envelope": {
+    "dS8_halfwidth": 0.075,
+    "dOm_halfwidth": 0.10,
+    "corners": [
+      {"name": "corner_pp", "dS8": 0.075, "dOm": 0.10},
+      {"name": "corner_pm", "dS8": 0.075, "dOm": -0.10},
+      {"name": "corner_mp", "dS8": -0.075, "dOm": 0.10},
+      {"name": "corner_mm", "dS8": -0.075, "dOm": -0.10}
+    ]
+  },
+  "survey": {
+    "area_tomo_deg2": 4582.408065107405,
+    "area_full_deg2": 5223.409980599079,
+    "source_bins": [
+      {"bin": 1, "n_eff": 0.746761126, "sigma_e": 0.287839170, "z_mean": 0.2832, "m_prior_mean": -0.0082, "m_prior_sigma": 0.0031, "dz_prior_sigma": 0.015},
+      {"bin": 2, "n_eff": 0.938432918, "sigma_e": 0.285931952, "z_mean": 0.4508, "m_prior_mean": -0.0124, "m_prior_sigma": 0.0028, "dz_prior_sigma": 0.015},
+      {"bin": 3, "n_eff": 1.015497772, "sigma_e": 0.287442581, "z_mean": 0.6180, "m_prior_mean": -0.0158, "m_prior_sigma": 0.0026, "dz_prior_sigma": 0.015},
+      {"bin": 4, "n_eff": 1.379770217, "sigma_e": 0.273553166, "z_mean": 0.9228, "m_prior_mean": -0.0210, "m_prior_sigma": 0.0024, "dz_prior_sigma": 0.018}
+    ],
+    "theta_binning": {
+      "min_arcmin": 2.5,
+      "max_arcmin": 250.0,
+      "nbins": 20
+    }
+  },
+  "scale_cuts": {
+    "cosmic_shear": {
+      "xi_plus_min_arcmin": 2.5,
+      "xi_plus_max_arcmin": 250.0,
+      "xi_minus_min_arcmin": 12.0,
+      "xi_minus_max_arcmin": 250.0,
+      "cosebis_min_arcmin": 12.0,
+      "cosebis_max_arcmin": 83.0
+    },
+    "linear_baseline": {
+      "gg_r_min_mpch": 8.0,
+      "gk_r_min_mpch": 6.0
+    },
+    "eft_1loop": {
+      "gg_r_min_mpch": 4.0,
+      "gk_r_min_mpch": 3.0
+    }
+  },
+  "priors": {
+    "omega_m": [0.15, 0.55],
+    "S_8": [0.50, 1.15],
+    "A_IA": [-4.0, 4.0],
+    "eta_IA": [-4.0, 4.0],
+    "A2_TATT": [-4.0, 4.0],
+    "b_TA": [0.0, 2.0],
+    "log10_T_AGN": [7.3, 8.3],
+    "b1": [0.5, 3.5],
+    "b2": [-3.0, 3.0],
+    "dz_lens_sigma": 0.010,
+    "alpha_mag_sigma": 0.5
+  },
+  "unions_hazards": {
+    "H1_additive_B_template": {
+      "A_norm": 2.6e-11,
+      "ell_damp": 2000.0
+    },
+    "H4_legacy_cov_scale": 1.245,
+    "H5_dz4_free_bounds": [-0.3, 0.3]
+  }
+}

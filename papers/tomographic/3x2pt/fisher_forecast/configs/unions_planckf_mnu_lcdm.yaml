@@ -1,0 +1,23 @@
+# UNIONS 3x2pt + FULL Planck CMB Fisher prior, neutrino-mass run. Identical to
+# unions_mnu_lcdm EXCEPT priors.external = planck_fisher: the CMB {S8,Omega_m}
+# block is added (m_nu itself gets NO CMB prior from this block -- the calibrated
+# Fisher is a GR+w0wa basis -- but the S8 leg it pins partly buys back the
+# m_nu-S8 degeneracy). Pairs with unions_planckf_mnu_shearonly_lcdm to ask whether
+# SPHEREx's sigma(m_nu) gain survives a CMB combination. Fiducial m_nu=0.06 eV.
+name: unions_planckf_mnu_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

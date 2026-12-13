@@ -1,0 +1,24 @@
+# UNIONS 3x2pt SOURCE-redshift-precision sweep (w0waCDM): set a uniform source
+# photo-z SHIFT prior sigma(dz)=0.005 (optimistic 0.005) on all four WL source bins, to
+# test what SOURCE redshift calibration costs the dark-energy FoM. Sources are
+# UNIONS weak-lensing galaxies (ground/UNIONS photo-z), the contrast to the
+# SPHEREx LENS redshifts swept in unions_lensz*. Base = fiducial_no_prior
+# marginalized in w0waCDM (4900 deg2, 4 lens bins, no prior, full cov). Overrides
+# systematics.source_photoz_shift.prior_sigma only.
+name: unions_srcz005_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  source_photoz_shift: {enabled: true, prior_sigma: 0.005}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

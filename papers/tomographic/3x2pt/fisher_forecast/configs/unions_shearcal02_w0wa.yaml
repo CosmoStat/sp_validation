@@ -1,0 +1,23 @@
+# UNIONS 3x2pt SHEAR-CALIBRATION requirement sweep (w0waCDM): loosen the
+# multiplicative shear-bias (m) prior sigma(m) from the DES-Y6-like 0.006 to
+# 0.02, to test what shear calibration costs the dark-energy FoM. Mirror of the
+# source photo-z SHIFT requirement (unions_srcz*_w0wa). Base = fiducial_no_prior
+# marginalized in w0waCDM (4900 deg2, 4 lens bins, no prior, full cov). Overrides
+# systematics.shear_calibration.prior_sigma only.
+name: unions_shearcal02_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  shear_calibration: {enabled: true, prior_sigma: 0.02}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

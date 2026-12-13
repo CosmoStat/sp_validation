@@ -1,0 +1,22 @@
+# UNIONS cosmic-shear ONLY (no clustering, no GGL), marginalized in w0waCDM, NO
+# external prior, full Gaussian+SSC+cNG covariance. Identical in every other
+# respect to fiducial_no_prior — the ONLY difference is the probe set. Pairs
+# with fiducial_no_prior to give the dark-energy side of the "what does SPHEREx
+# buy" decomposition: how much the SPHEREx-enabled clustering+GGL tighten the
+# w0-wa FoM over UNIONS shear alone.
+name: unions_shearonly_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false        # lens x lens  (needs SPHEREx lens redshifts)
+  ggl: false               # lens x source (needs SPHEREx lens redshifts)
+  cosmic_shear: true       # source x source (UNIONS shear alone)
+
+priors:
+  external: none
+
+covariance:
+  model: gaussian_ssc_cng

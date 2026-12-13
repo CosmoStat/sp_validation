@@ -1,0 +1,51 @@
+# Fast smoke test: fiducial samples + all systematics on, but tiny Fisher grids
+# so every code path (all probes, all nuisance derivatives) runs in seconds.
+name: smoke
+
+area_deg2: 4900.0
+
+cosmology:
+  Omega_m: 0.315
+  Omega_b: 0.0493
+  h: 0.674
+  n_s: 0.965
+  sigma8: 0.811
+  w0: -1.0
+  wa: 0.0
+
+samples:
+  source:
+    nz_file: data/nz/source_unions_desy6_4bin.json
+  lens:
+    nz_file: data/nz/lens_spherex_unions_r205_4bin.json
+
+probes:
+  clustering: true
+  ggl: true
+  cosmic_shear: true
+
+scale_cuts:
+  model: des_y6_like
+  ell_min: 30.0
+  ell_max: 3000.0
+  rmin_pp_mpc_h: 9.0
+  rmin_ps_mpc_h: 6.0
+  rmin_ss_mpc_h: 2.8
+
+systematics:
+  intrinsic_alignment: {enabled: true, amplitude: 0.0, prior_sigma: 1.0}
+  magnification:       {enabled: true, prior_sigma: 0.2}
+  baryons:             {enabled: true, prior_sigma: 1.0}
+  shear_calibration:   {enabled: true, prior_sigma: 0.006}
+  source_photoz_shift: {enabled: true}
+  lens_photoz_shift:   {enabled: true}
+  lens_galaxy_bias:    {enabled: true, prior_sigma: 0.5}
+  lens_nonlinear_bias: {enabled: true, prior_sigma: 0.5}
+
+priors:
+  external: planck_base_lcdm
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+  n_ell_bins: 6
+  z_samples: 150
