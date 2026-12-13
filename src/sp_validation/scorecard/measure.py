@@ -29,6 +29,8 @@ import numpy as np
 import treecorr
 from scipy import stats
 
+from sp_validation import ccds
+
 SAMPLES = ("all", "bin1", "bin2", "bin3", "bin4")
 # PSF-star magnitudes scored (v2.0.1 selects none fainter than 22.0), the
 # clean reference range, and the faint slice a stack may add, kept as a
@@ -221,7 +223,9 @@ def star_residuals(st_all):
     :data:`STAR_MAG`, the magnitudes both v2.0.1 and a stack select, so a
     stack's fainter stars do not enter the comparison; residual summaries
     further drop |δe| ≥ 0.08 or |δT/T| ≥ 0.3 outliers and count them.
-    ``clean`` summarises :data:`STAR_MAG_CLEAN`; ``faint`` is the purity of
+    ``clean`` summarises :data:`STAR_MAG_CLEAN`; ``listed_ccds`` the stars on
+    the CCDs of ``sp_validation.ccds.RUN1`` (v2.0.1's broken-PSF cut), with their
+    outlier fraction; ``faint`` is the purity of
     the :data:`STAR_MAG_FAINT` slice outside the range (outlier fraction and
     δT/T, by exposure seeing). ρ, τ and the star-side slopes take every star
     in range, which is returned."""
@@ -336,6 +340,15 @@ def star_residuals(st_all):
         de_vs_fwhm=binned(fwhm, np.hypot(d1, d2), fwhm_edges),
         fwhm_median_arcsec=float(np.median(fwhm)),
     )
+    keys = ccds.read(ccds.RUN1)
+    on_all = ccds.listed(keys, exp_all, sel_all["CCD_NB"].to_numpy(np.int64)) & inr
+    if on_all.any():
+        out["listed_ccds"] = dict(
+            n_ccds=int(len(np.unique(exp_all[on_all] * 100 + sel_all["CCD_NB"].to_numpy(np.int64)[on_all]))),
+            n_stars=int(on_all.sum()),
+            outlier_fraction=float(1 - core_all[on_all].mean()),
+            **region(ccds.listed(keys, exp, ccd)),
+        )
     if "HSM_M4_1_STAR" in st and st["HSM_M4_1_STAR"].notna().any():
         dm1 = (st["HSM_M4_1_STAR"] - st["HSM_M4_1_PSF"]).to_numpy(float)
         dm2 = (st["HSM_M4_2_STAR"] - st["HSM_M4_2_PSF"]).to_numpy(float)

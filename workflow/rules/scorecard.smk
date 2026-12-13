@@ -20,6 +20,8 @@ under ``config["scorecard"]``:
   cut and measured like ``release`` and scored against it or a stack;
 - ``ccd_stars``: optional star catalogue that keeps every CCD (v2.0.0's), to
   count the listed broken-PSF CCD-exposures on each patch;
+- ``epochs``: optional HATS catalogue with each object's epoch exposures and
+  CCDs (v2.0.0's comprehensive), to flag release galaxies on listed CCDs;
 - ``score``: what to score, ``<new>/<patch>`` against ``release`` or
   ``<new>-vs-<old>/<patch>``, where ``<new>`` is a stack or a release and
   ``<old>`` a release. ``<patch>@<n>`` is a partial patch: the ``n`` tiles
@@ -33,7 +35,7 @@ under ``config["scorecard"]``:
 import re
 
 SCORECARD = config["scorecard"]
-_unknown = set(SCORECARD) - {"release", "baselines", "ccd_stars", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot", "hscz"}
+_unknown = set(SCORECARD) - {"release", "baselines", "ccd_stars", "epochs", "snapshot", "photometry", "tiles", "stacks", "work", "results", "score", "nrot", "hscz"}
 if _unknown:
     raise ValueError(f"unknown scorecard keys: {sorted(_unknown)}")
 SC_RELEASE = SCORECARD["release"]
@@ -66,6 +68,7 @@ rule scorecard_release_catalogue:
     params:
         out=lambda w, output: os.path.dirname(output.meta),
         path=lambda w: SC_RELEASES[w.release],
+        epochs=f" --epochs {SCORECARD['epochs']}" if SCORECARD.get("epochs") else "",
     wildcard_constraints:
         release="|".join(re.escape(r) for r in SC_RELEASES),
     resources:
@@ -73,7 +76,7 @@ rule scorecard_release_catalogue:
         runtime=30,
     shell:
         "python -m sp_validation.scorecard.catalogues old --tiles {input.tiles}"
-        " --release {params.path} --out {params.out}"
+        " --release {params.path} --out {params.out}{params.epochs}"
 
 
 rule scorecard_stack_catalogue:

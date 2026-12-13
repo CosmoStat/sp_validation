@@ -421,7 +421,28 @@ def headline(sc, labels):
             f"| listed broken-PSF CCD-exposures on these tiles ({lc['n_exposures']} exposures; {why}) "
             f"| {lc['n']} | {lc['declined_by_new']} declined |"
         )
-    for s in SAMPLES:
+    so_l, sn_l = _get(o, "stars", "listed_ccds"), _get(n, "stars", "listed_ccds")
+    if so_l or sn_l:
+
+        def lst(v):
+            if not v or "rms_de" not in v:
+                return "none"
+            return (
+                f"{v['n_stars']:,} stars on {v['n_ccds']} CCDs, {100 * v['outlier_fraction']:.1f}% outliers; "
+                f"rms δe {v['rms_de'] * 1e3:.2f}, δT/T {v['mean_dT_over_T'] * 1e3:+.2f} ± {v['se_mean_dT_over_T'] * 1e3:.2f} ×10⁻³"
+            )
+
+        row("stars on listed CCDs", lst(so_l), lst(sn_l))
+    go_l, gn_l = _get(o, "listed_galaxies"), _get(n, "listed_galaxies")
+    if go_l or gn_l:
+
+        def lg(v):
+            if not v:
+                return "none"
+            return f"{v['n']:,} ({100 * v['fraction']:.1f}%); α one-point {fmt(v['alpha'], v['sigma_alpha'], 1, 3)}"
+
+        row("galaxies with an epoch on a listed CCD", lg(go_l), lg(gn_l))
+    for s in [*SAMPLES, "listed"]:
         mo, mn = _get(o, "mean_shear_uncorrected", s), _get(n, "mean_shear_uncorrected", s)
         if mo and mn:
             row(

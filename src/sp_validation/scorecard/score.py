@@ -32,7 +32,11 @@ def raw_shear(gal, record, name):
     R = np.array(record["R"])
     c = np.array(record.get("c_e") or [0.0, 0.0])
     raw = R @ np.array([gal["e1"].to_numpy(float), gal["e2"].to_numpy(float)]) + c[:, None]
-    Rs = R if name == "all" else np.array(record["bins"]["records"][name[3:]]["R"])
+    Rs = (
+        np.array(record["bins"]["records"][name[3:]]["R"])
+        if name.startswith("bin")
+        else R
+    )
     return np.linalg.solve(Rs, raw)
 
 
@@ -43,13 +47,24 @@ def _tile_mean(x, w, tiles):
     return measure.jackknife((sums, np.bincount(g, w)))
 
 
+def samples(gal):
+    """(name, mask) of :data:`measure.SAMPLES`, and ``listed``, the galaxies
+    with an epoch on a listed broken-PSF CCD (``ON_LISTED``) when any are."""
+    tb = gal["TOM_BIN_ID"].to_numpy()
+    out = [
+        (n, np.ones(len(gal), bool) if n == "all" else tb == int(n[3:]))
+        for n in measure.SAMPLES
+    ]
+    if "ON_LISTED" in gal and gal["ON_LISTED"].any():
+        out.append(("listed", gal["ON_LISTED"].to_numpy(bool)))
+    return out
+
+
 def mean_shear(gal, record):
     """Each sample's mean shear before any additive correction, with tile
     jackknife errors."""
     out = {}
-    tb = gal["TOM_BIN_ID"].to_numpy()
-    for name in measure.SAMPLES:
-        m = np.ones(len(gal), bool) if name == "all" else tb == int(name[3:])
+    for name, m in samples(gal):
         if not m.any():
             continue
         x = raw_shear(gal[m], record, name)
@@ -82,9 +97,8 @@ def paired(old, new, rec_old, rec_new, threads=8):
         samples={},
     )
     w = np.sqrt(o["w"].to_numpy() * n["w"].to_numpy())
-    for name in measure.SAMPLES:
-        c = ("e1", "e2") if name == "all" else ("g1", "g2")
-        m = np.ones(len(ids), bool) if name == "all" else tb_o == int(name[3:])
+    for name, m in samples(o.reset_index()):
+        c = ("g1", "g2") if name.startswith("bin") else ("e1", "e2")
         if not m.any():
             continue
         d = np.array(
@@ -108,7 +122,7 @@ def paired(old, new, rec_old, rec_new, threads=8):
             n=int(m.sum()),
             delta_c=dc.tolist(),
             sigma_delta_c=sdc.tolist(),
-            bmodes=delta_bmodes(o[m], n[m], c, wm, threads),
+            bmodes=None if name == "listed" else delta_bmodes(o[m], n[m], c, wm, threads),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
             rms_d=float(math.sqrt(0.5 * np.average(d[0] ** 2 + d[1] ** 2, weights=wm))),
@@ -176,9 +190,9 @@ def corrections(score):
             )
         ro, rn = (
             np.array(
-                score[k]["response"]["R"]
-                if name == "all"
-                else score[k]["response"]["bins"][name[3:]]
+                score[k]["response"]["bins"][name[3:]]
+                if name.startswith("bin")
+                else score[k]["response"]["R"]
             )
             for k in ("old", "new")
         )
@@ -230,6 +244,19 @@ def main(argv=None):
             bins={b: r["R"] for b, r in rec.get("bins", {}).get("records", {}).items()},
         )
         score[k]["mean_shear_uncorrected"] = mean_shear(gal, rec)
+        if "ON_LISTED" in gal and gal["ON_LISTED"].any():
+            m = gal["ON_LISTED"].to_numpy(bool)
+            g = gal[m]
+            score[k]["listed_galaxies"] = dict(
+                n=int(m.sum()),
+                fraction=float(m.mean()),
+                **measure.one_point_alpha(
+                    np.array([g["e1"], g["e2"]], float),
+                    np.array([g["e1_PSF"], g["e2_PSF"]], float),
+                    g["w"].to_numpy(),
+                    g["TILE_KEY"].to_numpy(),
+                ),
+            )
     if a.ccd_stars:
         listed = catalogues.listed_ccds(cats["old"][3]["tiles"], a.ccd_stars)
         cut = set(cats["new"][3]["psf_ccds"].get("declined", []))

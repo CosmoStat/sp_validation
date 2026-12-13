@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 from astropy.io import fits
 
+from sp_validation import ccds
 from sp_validation.assembly.object_id import object_id
 
 TYPES = ("noshear", "1p", "1m", "2p", "2m")
@@ -227,7 +228,8 @@ def residuals(ep):
 
 def intra_ccd(ep):
     """Intra-CCD mode power of the leave-one-out residuals, for all galaxies
-    with ≥ 2 epochs and for those with median epoch S/N ≥ 22, per mode family
+    with ≥ 2 epochs, for those with median epoch S/N ≥ 22 and for the epochs
+    on v2.0.1's broken-PSF CCDs (``listed_ccds``), per mode family
     (:data:`MODES`). Residuals are put back on the epochs' mean response."""
     ep, r1, r2, w, gi, Rm = residuals(ep)
     s2n_gal = pd.Series(ep["S2N"].to_numpy()).groupby(gi).transform("median").to_numpy()
@@ -239,7 +241,12 @@ def intra_ccd(ep):
         r_loo={},
     )
     cols = [ep[c].to_numpy() for c in ("EXPOSURE", "CCD", "X", "Y")]
-    for sname, m in (("all", np.ones(len(ep), bool)), ("bright_s2n_ge22", s2n_gal >= 22)):
+    listed = ccds.listed(ccds.read(ccds.RUN1), cols[0], cols[1])
+    for sname, m in (
+        ("all", np.ones(len(ep), bool)),
+        ("bright_s2n_ge22", s2n_gal >= 22),
+        ("listed_ccds", listed),
+    ):
         if m.sum() < 1000:
             continue
         out["r_loo"][sname] = {

@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
+# Run 1's CCDs whose PSF model is not used (v2.0.1's MASK_PSF_CCD list).
+RUN1 = "config/calibration/psf_ccds_run1.csv"
 
 EPOCHS = range(1, 13)
 EPOCH_COLUMNS = tuple(

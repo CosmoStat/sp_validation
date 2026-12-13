@@ -54,7 +54,6 @@ from sp_validation.sample import pipeline, snapshot
 from . import single_epoch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-LISTED_CCDS = "config/calibration/psf_ccds_run1.csv"
 
 GALAXY_COLUMNS = (
     "RA",
@@ -72,6 +71,7 @@ GALAXY_COLUMNS = (
     "TOM_BIN_ID",
     "OBJECT_ID",
     "TILE_KEY",
+    "ON_LISTED",
 )
 STAR_COLUMNS = (
     "RA",
@@ -274,9 +274,10 @@ def build_new(
     want = list(
         dict.fromkeys(
             pipeline.source_columns(selection, ())
-            + ["MAG_AUTO", "XWIN_WORLD", "YWIN_WORLD"]
+            + ["MAG_AUTO", "XWIN_WORLD", "YWIN_WORLD", *ccds.EPOCH_COLUMNS]
         )
     )
+    listed = ccds.read(ccds.RUN1)
     sums_all, sums_bin, rows, flows = [], [], [], []
     for t in sorted(paths):
         data = read_final(paths[t], want)
@@ -307,6 +308,7 @@ def build_new(
         r["TOM_BIN_ID"] = tom[sel].astype(np.int16)
         r["OBJECT_ID"] = ids[sel]
         r["HAS_PHOTOMETRY"] = np.isfinite(data["Z_B"][sel])
+        r["ON_LISTED"] = ccds.on_list(data, listed)[sel]
         rows.append(r)
         print(f"  {t}: {len(data)} rows, {int(sel.sum())} selected", flush=True)
 
@@ -359,6 +361,7 @@ def build_new(
             "TOM_BIN_ID": tom,
             "OBJECT_ID": r["OBJECT_ID"],
             "TILE_KEY": pipeline.tile_key(r["TILE_ID"]).astype(np.int32),
+            "ON_LISTED": r["ON_LISTED"],
         }
     )
     gal.to_parquet(out / "galaxies.parquet", index=False)
@@ -481,7 +484,7 @@ def psf_ccds_old(release, exposures):
     )
 
 
-def listed_ccds(tiles, ccd_stars, path=LISTED_CCDS):
+def listed_ccds(tiles, ccd_stars, path=ccds.RUN1):
     """The CCD-exposures of the list at ``path`` (``sp_validation.ccds``) that
     fall on ``tiles``: those holding a star of ``ccd_stars``, a star catalogue
     that keeps every CCD (v2.0.0's). ``keys`` are ``100 × exposure + ccd``."""
@@ -509,9 +512,31 @@ def listed_ccds(tiles, ccd_stars, path=LISTED_CCDS):
     )
 
 
-def build_old(tiles, out, release):
+def on_listed_old(gal, tiles, epochs):
+    """Whether each release galaxy used an epoch on a CCD of
+    ``sp_validation.ccds.RUN1``, from the per-epoch exposure and CCD columns
+    of the HATS catalogue ``epochs`` (v2.0.0's comprehensive; the same
+    detections, by ``TILE_ID`` and ``NUMBER``)."""
+    ra0, dec0 = patch_points(tiles)
+    t = hats_rows(
+        epochs,
+        ra0,
+        dec0,
+        ["TILE_ID", "NUMBER", *ccds.EPOCH_COLUMNS],
+        keep=lambda t: np.isin(
+            pipeline.tile_key(t["TILE_ID"].to_numpy()), keys_of(tiles)
+        ),
+    ).to_pandas()
+    ids = np.asarray(object_id(t["TILE_ID"], t["NUMBER"]).fill_null(-1))
+    hit = pd.Series(ccds.on_list(t, ccds.read(ccds.RUN1)), index=ids)
+    hit = hit[~hit.index.duplicated()]
+    return hit.reindex(gal["OBJECT_ID"].to_numpy()).fillna(False).to_numpy(bool)
+
+
+def build_old(tiles, out, release, epochs=None):
     """The released catalogue cut to ``tiles``: galaxies, stars and its
-    calibration record."""
+    calibration record. ``epochs`` (:func:`on_listed_old`) flags the
+    galaxies with an epoch on a listed CCD."""
     from sp_validation import io as spio
 
     out = Path(out)
@@ -543,6 +568,9 @@ def build_old(tiles, out, release):
     )
     gal = t.to_pandas().rename(columns={"w_des": "w"})
     gal["OBJECT_ID"] = np.asarray(object_id(gal["TILE_ID"], gal["NUMBER"]).fill_null(-1))
+    gal["ON_LISTED"] = (
+        on_listed_old(gal, tiles, epochs) if epochs else np.zeros(len(gal), bool)
+    )
     with spio.Catalogue(release / "catalogs/calibrated") as cat:
         record = cat.record
     e = gal[["e1", "e2"]].to_numpy().T
@@ -611,6 +639,12 @@ def main(argv=None):
         default=[],
         help="directories holding the stack's products (new)",
     )
+    p.add_argument(
+        "--epochs",
+        type=Path,
+        help="HATS catalogue with per-epoch EXP_ID_k/CCD_k (v2.0.0 comprehensive), "
+        "to flag galaxies on listed CCDs (old)",
+    )
     p.add_argument("--out", required=True)
     p.add_argument("--size-min", type=float, default=0.4)
     p.add_argument("--estimator", default="joint", choices=["joint", "total"])
@@ -628,7 +662,7 @@ def main(argv=None):
             estimator=a.estimator,
         )
     else:
-        build_old(tiles, a.out, a.release)
+        build_old(tiles, a.out, a.release, a.epochs)
 
 
 if __name__ == "__main__":
