@@ -27,7 +27,7 @@ jobs:
           uv run --isolated --no-project --python 3.12
           --with snakemake --with snakemake-executor-plugin-slurm
           --with pytest
-          pytest workflow/tests src/sp_validation/tests/test_plot_workflow.py -m "not candide"
+          pytest -c workflow/tests/pytest.ini workflow/tests src/sp_validation/tests/test_plot_workflow.py -m "not candide"
 
   build-and-push-image:
     runs-on: 
