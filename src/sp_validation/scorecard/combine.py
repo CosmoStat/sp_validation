@@ -60,6 +60,10 @@ def _cosebis(cs, npatches):
     )
 
 
+def _get_cp(b):
+    return (b.get("close_pairs") or {}).get("radii")
+
+
 def combine(docs):
     """``{side: {sample: {...}}}`` of the B modes of ``docs`` (loaded JSON)."""
     out = {}
@@ -95,6 +99,15 @@ def combine(docs):
                             for band in cl[0]["bands"]
                         }
                     }
+            cp = [_get_cp(b) for b, _ in bs]
+            if all(cp):
+                r["close_pairs"] = {
+                    rad: {
+                        band: _ivar([c[rad]["removal"]["bands"][band] for c in cp])
+                        for band in cp[0][rad]["removal"]["bands"]
+                    }
+                    for rad in cp[0]
+                }
             out[side][smp] = r
     return out
 
@@ -146,6 +159,19 @@ def table(comb, sample="all"):
             ]
             cells.append("; ".join(parts) or "–")
         rows.append(f"| Cℓ^BB ℓ {band.replace('_', '–')} ×10¹¹ | " + " | ".join(cells) + " |")
+    for s, h in head.items():
+        for rad, bands_ in h.get("close_pairs", {}).items():
+            for band in ("2048_2700", "2700_4096"):
+                v = bands_.get(band)
+                if v:
+                    rows.append(
+                        f"| {s}: close pairs < {rad}″, C(all) − C(cut) ℓ {band.replace('_', '–')} ×10¹¹ | "
+                        + " | ".join(
+                            f"{v['value'] * 1e11:+.3f} ± {v['sigma'] * 1e11:.3f}" if x == s else ""
+                            for x in head
+                        )
+                        + " |"
+                    )
     return "\n".join(rows) + "\n"
 
 

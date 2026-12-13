@@ -554,6 +554,21 @@ def bmode_rows(sc, labels, s="all"):
             rows.append(
                 f"| Cℓ^EB PTE (noise-only) | {po['eb']['pte_noise_only']:.3f} | {pn['eb']['pte_noise_only']:.3f} | | |"
             )
+    co, cn = _get(bo, "close_pairs", "radii"), _get(bn, "close_pairs", "radii")
+    if co and cn:
+        for r in co:
+            for band in ("2048_2700", "2700_4096"):
+                vo = co[r]["removal"]["bands"].get(band)
+                vn = _get(cn, r, "removal", "bands", band)
+                if not (vo and vn):
+                    continue
+                d = vo["value"] - vn["value"]
+                sd = (vo["sigma"] ** 2 + vn["sigma"] ** 2) ** 0.5
+                rows.append(
+                    f"| close pairs < {r}″ ({100 * co[r]['fraction_removed']:.1f}% / {100 * cn[r]['fraction_removed']:.1f}% of galaxies): "
+                    f"C^BB(all) − C^BB(cut), ℓ {band.replace('_', '–')} | {fmt(vo['value'], vo['sigma'], 1e11, 3)} | "
+                    f"{fmt(vn['value'], vn['sigma'], 1e11, 3)} | old − new {fmt(d, sd, 1e11, 3)} (errors in quadrature) | |"
+                )
     rz = _get(sc, "hscz", "rz_bmodes")
     if rz and s == "all":
         for band, v in rz["old"]["bands"].items():

@@ -81,6 +81,8 @@ COSEBIS_CUTS = (
 # B-mode bands of v2.0.1's survey-wide budget (unions/v2-1-0-run/bmode-targets).
 CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3072, 3584, 4096)
 CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
+# Neighbour radii (arcsec) of the close-pair BB floor.
+CLOSE_PAIR_RADII = (3.0, 5.0, 15.0)
 # Pure-mode ξ_B bins whose B signal v2.0.1 carries survey-wide: ξ_B+ on the
 # first, ξ_B− on the third (0.4-dex bins, geomspace(1, 250, 7)).
 XIB_SIGNAL = (("xip_B", 0, "1_2.5"), ("xim_B", 2, "6.3_15.8"))
@@ -654,10 +656,21 @@ def cosebis_b(theta, xip, xim, cov, nmodes, cut, keep_e, npatch):
 
 
 def bmodes(
-    s, npatch, threads, *, blind=True, nmodes=6, nrot=20, lmax=4096, workspace=None
+    s,
+    npatch,
+    threads,
+    *,
+    blind=True,
+    nmodes=6,
+    nrot=20,
+    lmax=4096,
+    workspace=None,
+    close_pairs=False,
 ):
     """Configuration-space COSEBIs B_n and pure-mode ξ_B, and harmonic
-    pseudo-Cℓ BB, of one sample. ``workspace``: see :func:`pseudo_cl_bb`."""
+    pseudo-Cℓ BB and EB, of one sample; with ``close_pairs``, also the
+    close-pair BB floor (:func:`close_pair_bb`). ``workspace``: see
+    :func:`pseudo_cl_bb`."""
     ra, dec, w = s["RA"], s["Dec"], s["w"]
     e1 = s["e1"] - np.average(s["e1"], weights=w)
     e2 = s["e2"] - np.average(s["e2"], weights=w)
@@ -670,6 +683,10 @@ def bmodes(
         out["pseudo_cl"] = pseudo_cl_bb(
             ra, dec, w, e1, e2, lmax, nrot, keep_e=not blind, workspace=workspace
         )
+        if close_pairs:
+            out["close_pairs"] = close_pair_bb(
+                ra, dec, w, e1, e2, lmax, nrot, workspace=workspace
+            )
     return out
 
 
@@ -839,6 +856,30 @@ def _cl_summary(lo, cl, rot):
     )
 
 
+def _cl_rotated(th, ph, w, e1, e2, b, workspace, nrot, keep=None):
+    """Decoupled spectra (EE, EB, BE, BB) of the field and the BB, EB of its
+    ``nrot`` random rotations; ``keep`` restricts to a subset of galaxies
+    that is turned by the same angles as the full set."""
+    import pymaster as nmt
+
+    if keep is not None:
+        th, ph, w, e1_, e2_ = th[keep], ph[keep], w[keep], e1[keep], e2[keep]
+    else:
+        e1_, e2_ = e1, e2
+    f = _cl_field(th, ph, w, e1_, e2_, b.lmax)
+    ws = _cl_workspace(f, b, workspace)
+    cl = ws.decouple_cell(nmt.compute_coupled_cell(f, f))
+    del f
+    rot = np.empty((nrot, 2, b.get_n_bands()))
+    for i, (c, s_) in enumerate(_rotations(len(e1), nrot)):
+        if keep is not None:
+            c, s_ = c[keep], s_[keep]
+        fr = _cl_field(th, ph, w, c * e1_ - s_ * e2_, s_ * e1_ + c * e2_, b.lmax)
+        r = ws.decouple_cell(nmt.compute_coupled_cell(fr, fr))
+        rot[i] = r[3], 0.5 * (r[1] + r[2])
+    return cl, rot
+
+
 def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
     """Decoupled pseudo-Cℓ BB and EB of a catalogue field (NaMaster, which
     subtracts the catalogue shot noise), with noise-only errors from ``nrot``
@@ -850,33 +891,56 @@ def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
     these positions and weights, and one is computed and stored there if
     absent, so catalogues sharing a geometry (mock twins) compute it once.
     """
-    import pymaster as nmt
-
     th, ph = np.radians(90.0 - dec), np.radians(ra)
     b = _cl_bins(lmax)
-    f = _cl_field(th, ph, w, e1, e2, b.lmax)
-    ws = _cl_workspace(f, b, workspace)
-    cl = ws.decouple_cell(nmt.compute_coupled_cell(f, f))
-    bb, eb = cl[3], 0.5 * (cl[1] + cl[2])
-    ee = cl[0].copy() if keep_e else None
-    del cl, f
-    rot = np.empty((nrot, 2, len(bb)))
-    for i, (c, s_) in enumerate(_rotations(len(e1), nrot)):
-        fr = _cl_field(th, ph, w, c * e1 - s_ * e2, s_ * e1 + c * e2, b.lmax)
-        r = ws.decouple_cell(nmt.compute_coupled_cell(fr, fr))
-        rot[i] = r[3], 0.5 * (r[1] + r[2])
+    cl, rot = _cl_rotated(th, ph, w, e1, e2, b, workspace, nrot)
     lo = _bin_lo(b)
-    sb = _cl_summary(lo, bb, rot[:, 0])
+    sb = _cl_summary(lo, cl[3], rot[:, 0])
     out = dict(
         ell=b.get_effective_ells().tolist(),
         ell_lo=lo.tolist(),
         cl_bb=sb.pop("cl"),
         noise_bb=sb.pop("rotation_mean"),
         **sb,
-        eb=_cl_summary(lo, eb, rot[:, 1]),
+        eb=_cl_summary(lo, 0.5 * (cl[1] + cl[2]), rot[:, 1]),
     )
     if keep_e:
-        out["cl_ee"] = ee.tolist()
+        out["cl_ee"] = cl[0].tolist()
+    return out
+
+
+def has_neighbour(ra, dec, radius_arcsec):
+    """Whether each galaxy has another within ``radius_arcsec``."""
+    from scipy.spatial import cKDTree
+
+    r, d = np.radians(ra), np.radians(dec)
+    xyz = np.c_[np.cos(d) * np.cos(r), np.cos(d) * np.sin(r), np.sin(d)]
+    chord = 2 * np.sin(np.radians(radius_arcsec / 3600) / 2)
+    pairs = cKDTree(xyz).query_pairs(chord, output_type="ndarray")
+    out = np.zeros(len(ra), bool)
+    out[pairs.ravel()] = True
+    return out
+
+
+def close_pair_bb(ra, dec, w, e1, e2, lmax, nrot, radii=CLOSE_PAIR_RADII, workspace=None):
+    """The white BB floor close galaxy pairs make, blind: Cℓ^BB with and
+    without the galaxies that have a neighbour within each radius (arcsec),
+    and the removal difference C(all) − C(cut), whose errors come from
+    turning both samples by the same angles."""
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    b = _cl_bins(lmax)
+    lo = _bin_lo(b)
+    full, rot_full = _cl_rotated(th, ph, w, e1, e2, b, workspace, nrot)
+    out = dict(ell=b.get_effective_ells().tolist(), radii={})
+    for r in radii:
+        near = has_neighbour(ra, dec, r)
+        cut, rot_cut = _cl_rotated(th, ph, w, e1, e2, b, None, nrot, keep=~near)
+        out["radii"][f"{r:g}"] = dict(
+            fraction_removed=float(near.mean()),
+            weight_removed=float(w[near].sum() / w.sum()),
+            cut=_cl_summary(lo, cut[3], rot_cut[:, 0]),
+            removal=_cl_summary(lo, full[3] - cut[3], rot_full[:, 0] - rot_cut[:, 0]),
+        )
     return out
 
 
@@ -937,6 +1001,7 @@ def measure(
     parts=("shear", "stars", "leakage", "bmodes"),
     workspaces=None,
     keep_inputs=False,
+    close_pairs=False,
 ):
     """Data vectors of one patch catalogue.
 
@@ -950,7 +1015,8 @@ def measure(
     pseudo-Cℓ mode coupling on first use and reused after (pass the same dict
     for catalogues with the same positions and weights). ``keep_inputs``: each
     leakage sample also returns its fit inputs (τ, templates, V0, W, M_cen) as
-    arrays under ``inputs``. Returns ``{"meta", "shear", "stars", "leakage",
+    arrays under ``inputs``. ``close_pairs``: all galaxies' B modes also carry
+    the close-pair BB floor (:func:`close_pair_bb`). Returns ``{"meta", "shear", "stars", "leakage",
     "bmodes"}``, each sample-keyed where it applies.
     """
     ra_all, dec_all = gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float)
@@ -986,6 +1052,7 @@ def measure(
                 nrot=nrot,
                 lmax=lmax,
                 workspace=workspaces.setdefault(k, {}),
+                close_pairs=close_pairs and k == "all",
             )
             for k, v in subs.items()
         }
@@ -1071,6 +1138,7 @@ def main(argv=None):
         nrot=a.nrot,
         parts=a.parts,
         keep_inputs=True,
+        close_pairs=True,
     )
     epochs = Path(a.catalogue) / "epochs.parquet"
     if "single_epoch" in a.parts and epochs.exists():
