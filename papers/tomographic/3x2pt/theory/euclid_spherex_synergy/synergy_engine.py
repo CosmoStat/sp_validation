@@ -20,7 +20,6 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-import camb
 import numpy as np
 import pyccl as ccl
 from scipy.linalg import cho_factor, cho_solve
@@ -36,7 +35,7 @@ from .survey_specs import (
     compute_shared_shear_noise_matrix,
 )
 
-_trapz = getattr(np, "trapezoid", np.trapz)
+_trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
 C_KM_S = 299792.458
 
 
@@ -444,6 +443,8 @@ class PatchModel:
 # ---------------------------------------------------------------------------
 def _planck_shift_observables(params: dict[str, float]) -> np.ndarray:
     """Compute [R_shift, l_A, ombh2, n_s, logA] via CAMB."""
+    import camb
+
     cp = camb.CAMBparams()
     h = float(params["h"])
     cp.set_cosmology(
@@ -978,30 +979,32 @@ class MultiSurveyForecast:
 
 
 # ---------------------------------------------------------------------------
-# Direct Object-Level Matched-Catalog Shear Calibration Benchmark
+# Direct Object-Level Matched-Catalog Ellipticity / PSF Consistency Benchmark
 # ---------------------------------------------------------------------------
-def object_level_shear_calibration(
+def object_level_ellipticity_consistency(
     unions_src: TomoSample,
     area_overlap_deg2: float = 356.0,
     f_match: float = 0.85,
     rho_int: float = 0.85,
-    sigma_shear_rms: float = 0.015,
-    euclid_m_floor: float = 0.005,
 ) -> dict[str, Any]:
-    """Analytic precision of direct object-by-object UNIONS vs Euclid shear calibration.
+    """Statistical precision of direct object-by-object UNIONS vs Euclid ellipticity comparison.
 
-    On `N_match` matched galaxies in the overlap footprint, comparing ground-based
-    UNIONS ellipticities e^U against space-based Euclid VIS ellipticities e^E
-    cancels intrinsic shape noise by sqrt(1 - rho_int^2) in the difference
-    (e^U - (1 + m^U) e^E), leaving residual measurement/blending scatter
-    sigma_diff = sqrt(sigma_e_U^2 + sigma_e_E^2 - 2 rho_int sigma_e_U sigma_e_E).
+    Important physical distinction:
+      On `N_match` matched bright galaxies in the overlap footprint, comparing
+      individual ground-based UNIONS ellipticities e^U against space-based Euclid
+      VIS ellipticities e^E cancels intrinsic shape noise in the difference
+      (e^U - R_e e^E), leaving residual measurement/PSF/blending scatter
+      sigma_diff = sqrt(sigma_e_U^2 + sigma_e_E^2 - 2 rho_int sigma_e_U sigma_e_E).
 
-    In a regression of e^U on e^E across the cosmic shear field of RMS amplitude
-    `sigma_shear_rms` (per component, ~0.015-0.020), the statistical uncertainty
-    on multiplicative shear bias m_i is:
-        sigma_stat(m_i) = sigma_diff / (sqrt(2 * N_match,i) * sigma_shear_rms)
-    (factor of 2 from both shear components e_1, e_2), combined in quadrature
-    with Euclid's own calibration floor `euclid_m_floor`.
+      However, because Euclid measures e^E = gamma + e_int with sigma_e ~ 0.26 >>
+      sigma_gamma ~ 0.015 (true noiseless cosmic shear gamma_k is NOT known per
+      galaxy), direct object-level regression of e^U on e^E tests **ellipticity /
+      PSF-response consistency** (R_e) on matched detections — it is subject to
+      measurement-noise regression dilution and is BLIND to shear-dependent
+      selection and blending biases. Isolating true cosmic-shear multiplicative
+      bias m_i^U requires two-point cross-correlations between distinct galaxies
+      (computed by `MultiSurveyForecast`, yielding ~2.9% on 356 deg^2) or
+      realistic blended image simulations.
     """
     assert unions_src.sigma_e is not None
     area_arcmin2 = area_overlap_deg2 * 3600.0
@@ -1011,24 +1014,30 @@ def object_level_shear_calibration(
     for i in range(unions_src.n_bins):
         n_match = f_match * float(unions_src.n_eff_arcmin2[i]) * area_arcmin2
         se_u = float(unions_src.sigma_e[i])
-        sig_diff = math.sqrt(max(se_u**2 + sigma_e_euclid**2 - 2.0 * rho_int * se_u * sigma_e_euclid, 1e-6))
-        sig_m_stat = sig_diff / (math.sqrt(2.0 * n_match) * sigma_shear_rms)
-        sig_m_tot = math.sqrt(sig_m_stat**2 + euclid_m_floor**2)
+        sig_diff = math.sqrt(
+            max(se_u**2 + sigma_e_euclid**2 - 2.0 * rho_int * se_u * sigma_e_euclid, 1e-6)
+        )
+        # Statistical uncertainty on the matched-galaxy ellipticity-response slope R_e
+        # (from 2 components per galaxy, scaling as 1 / sqrt(2 * N_match))
+        sig_re_stat = sig_diff / (math.sqrt(2.0 * n_match) * sigma_e_euclid)
         per_bin.append(
             {
                 "bin": i + 1,
                 "mean_z": float(unions_src.mean_z[i]),
                 "n_matched": int(round(n_match)),
                 "sigma_diff_e": sig_diff,
-                "sigma_m_stat": sig_m_stat,
-                "sigma_m_total_with_euclid_floor": sig_m_tot,
+                "sigma_ellipticity_slope_stat": sig_re_stat,
             }
         )
     return {
         "area_overlap_deg2": area_overlap_deg2,
         "f_match": f_match,
         "rho_int": rho_int,
-        "sigma_shear_rms": sigma_shear_rms,
-        "euclid_m_floor": euclid_m_floor,
+        "note": (
+            "Measures matched-galaxy ellipticity/PSF response consistency only; "
+            "blind to shear-dependent selection/blending bias. True cosmic-shear "
+            "multiplicative bias calibration requires 2pt cross-spectra (~2.9% on "
+            "356 deg^2) or image simulations."
+        ),
         "bins": per_bin,
     }

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-_trapz = getattr(np, "trapezoid", np.trapz)
+_trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
 
 ARCMIN2_PER_SR = (180.0 / math.pi * 60.0) ** 2
 FULL_SKY_DEG2 = 41252.96124941928

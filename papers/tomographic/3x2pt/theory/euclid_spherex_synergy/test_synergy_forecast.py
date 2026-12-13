@@ -21,7 +21,7 @@ from euclid_spherex_synergy.synergy_engine import (
     PatchModel,
     build_default_params_and_priors,
     make_log_ell_bins,
-    object_level_shear_calibration,
+    object_level_ellipticity_consistency,
 )
 
 
@@ -133,11 +133,15 @@ def test_euclid_overlap_strictly_tightens_unions_calibration():
         assert res_j.sigmas[f"dz_s_U_{i}"] < res_u.sigmas[f"dz_s_U_{i}"]
 
 
-def test_object_level_calibration_scaling():
-    """Object-level shear calibration statistical error must scale as 1/sqrt(area)."""
+def test_object_level_ellipticity_consistency_scaling():
+    """Object-level matched ellipticity-response statistical error must scale as 1/sqrt(area)."""
     u = load_unions_sources()
-    c1 = object_level_shear_calibration(u, area_overlap_deg2=250.0)
-    c4 = object_level_shear_calibration(u, area_overlap_deg2=1000.0)
+    c1 = object_level_ellipticity_consistency(u, area_overlap_deg2=250.0)
+    c4 = object_level_ellipticity_consistency(u, area_overlap_deg2=1000.0)
     for b1, b4 in zip(c1["bins"], c4["bins"]):
-        assert np.isclose(b1["sigma_m_stat"] / b4["sigma_m_stat"], 2.0, rtol=1e-3)
-        assert b1["sigma_m_stat"] < 0.01  # sub-percent statistical floor on 250+ deg^2
+        assert np.isclose(
+            b1["sigma_ellipticity_slope_stat"] / b4["sigma_ellipticity_slope_stat"],
+            2.0,
+            rtol=1e-3,
+        )
+        assert b1["sigma_ellipticity_slope_stat"] < 1e-3

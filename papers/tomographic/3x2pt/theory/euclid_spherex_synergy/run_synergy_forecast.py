@@ -30,7 +30,7 @@ from .synergy_engine import (
     build_default_params_and_priors,
     compute_planck_primary_fisher,
     make_log_ell_bins,
-    object_level_shear_calibration,
+    object_level_ellipticity_consistency,
 )
 
 
@@ -116,6 +116,25 @@ def _make_survey_configs(
                 )
             ),
             pm(patches["euclid_south_only"]),
+        ],
+        "UNIONS_EuclidN_LSx_indep": [
+            pm(
+                SkyPatch(
+                    "unions_lsx_indep",
+                    geom.unions_lsx_deg2,
+                    has_unions_shear=True,
+                    has_lsx_lens=True,
+                )
+            ),
+            pm(patches["unions_shear_only"]),
+            pm(
+                SkyPatch(
+                    "euclid_n_indep",
+                    geom.euclid_north_deg2,
+                    has_euclid_shear=True,
+                    has_euclid_lens=True,
+                )
+            ),
         ],
         "UNIONS_EuclidN_LSx": [
             pm(patches["triple_north"]),
@@ -381,19 +400,18 @@ def run_all(save_json: bool = True) -> dict[str, Any]:
     results["euclid_lens_calibration_by_lsx"] = euclid_lens_cal
 
     # ------------------------------------------------------------------
-    # Direct object-level matched-catalog shear calibration benchmark
+    # Direct object-level matched-catalog ellipticity/PSF consistency benchmark
     # ------------------------------------------------------------------
-    obj_dr1 = object_level_shear_calibration(samples["unions_src"], area_overlap_deg2=356.0)
-    obj_dr2 = object_level_shear_calibration(samples["unions_src"], area_overlap_deg2=1000.0)
-    results["object_level_shear_calibration"] = {
+    obj_dr1 = object_level_ellipticity_consistency(samples["unions_src"], area_overlap_deg2=356.0)
+    obj_dr2 = object_level_ellipticity_consistency(samples["unions_src"], area_overlap_deg2=1000.0)
+    results["object_level_ellipticity_consistency"] = {
         "dr1_north_356deg2": obj_dr1,
         "dr2_north_1000deg2": obj_dr2,
     }
-    print("\n=== Direct Object-Level Matched-Catalog Shear Calibration ===")
+    print("\n=== Direct Object-Level Matched-Catalog Ellipticity/PSF Consistency ===")
     for tag, obj in [("DR1 North (356 deg^2)", obj_dr1), ("DR2 North (1000 deg^2)", obj_dr2)]:
-        stat_list = [round(b["sigma_m_stat"], 4) for b in obj["bins"]]
-        tot_list = [round(b["sigma_m_total_with_euclid_floor"], 4) for b in obj["bins"]]
-        print(f"  {tag:24s}: stat sig(m_U)={stat_list}, total(w/0.005 floor)={tot_list}")
+        stat_list = [round(b["sigma_ellipticity_slope_stat"], 5) for b in obj["bins"]]
+        print(f"  {tag:24s}: stat sig(R_e)={stat_list} (ellipticity/PSF slope only; blind to shear selection)")
 
     # ------------------------------------------------------------------
     # Suite C: Nonlinear Synthetic-Likelihood MAP Verification

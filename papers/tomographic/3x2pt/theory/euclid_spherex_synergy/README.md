@@ -9,7 +9,7 @@ Self-contained harmonic-space multi-survey 3×2pt Fisher and nonlinear synthetic
 ## Files
 
 - `survey_specs.py`: Tomographic $n(z)$ loaders, Euclid DR1 source/lens specs, exact disjoint sky-patch partition (zero cosmic-variance double-counting), and positive-definite matched-galaxy shape-noise cross-covariance $N^{\rm UE}_{ij}$.
-- `synergy_engine.py`: `pyccl` + `CAMB` (`HMCode2020` + PPF $w_0 w_a$CDM) multi-field harmonic engine, Gaussian + analytic SSC covariance, exact compressed Planck 2018 primary CMB Fisher prior (Chen+2019), nonlinear MAP optimizer, and object-level matched-catalog shear calibration benchmark.
+- `synergy_engine.py`: `pyccl` + `CAMB` (`HMCode2020` + PPF $w_0 w_a$CDM) multi-field harmonic engine, Gaussian + analytic SSC covariance, exact compressed Planck 2018 primary CMB Fisher prior (Chen+2019), nonlinear MAP optimizer, and matched-catalog ellipticity/PSF consistency benchmark.
 - `run_synergy_forecast.py`: End-to-end runner producing `../results/euclid_spherex_synergy_summary.json`.
 - `test_synergy_forecast.py`: Unit and physics-invariant verification suite.
 

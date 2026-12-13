@@ -106,6 +106,15 @@
       "sigma_A_IA": 0.059,
       "sigma_eta_IA": 0.4739,
       "sigma_logT_AGN": 0.1467
+    },
+    "UNIONS_EuclidN_LSx_indep": {
+      "sigma_S8": 0.01211,
+      "sigma_Omega_m": 0.02089,
+      "sigma_sigma8": 0.03234,
+      "FoM_Om_S8": 4163.2,
+      "sigma_A_IA": 0.0942,
+      "sigma_eta_IA": 0.7031,
+      "sigma_logT_AGN": 0.2162
     }
   },
   "w0wa_standalone": {
@@ -157,6 +166,13 @@
       "sigma_w0": 0.3019,
       "sigma_wa": 1.0692,
       "FoM_w0_wa": 6.79
+    },
+    "UNIONS_EuclidN_LSx_indep": {
+      "sigma_S8": 0.02221,
+      "sigma_Omega_m": 0.03391,
+      "sigma_w0": 0.3994,
+      "sigma_wa": 1.3733,
+      "FoM_w0_wa": 3.53
     }
   },
   "w0wa_plus_planck": {
@@ -208,6 +224,13 @@
       "sigma_w0": 0.2952,
       "sigma_wa": 0.8562,
       "FoM_w0_wa": 18.38
+    },
+    "UNIONS_EuclidN_LSx_indep": {
+      "sigma_S8": 0.01723,
+      "sigma_Omega_m": 0.03182,
+      "sigma_w0": 0.3978,
+      "sigma_wa": 1.1537,
+      "FoM_w0_wa": 9.52
     }
   },
   "systematics_calibration": {
@@ -505,90 +528,6 @@
       ]
     }
   },
-  "object_level_shear_calibration": {
-    "dr1_north_356deg2": {
-      "area_overlap_deg2": 356.0,
-      "f_match": 0.85,
-      "rho_int": 0.85,
-      "sigma_shear_rms": 0.015,
-      "euclid_m_floor": 0.005,
-      "bins": [
-        {
-          "bin": 1,
-          "mean_z": 0.28999999272500004,
-          "n_matched": 898722,
-          "sigma_diff_e": 0.14385756844879596,
-          "sigma_m_stat": 0.00715342078037365,
-          "sigma_m_total_with_euclid_floor": 0.008727624468380933
-        },
-        {
-          "bin": 2,
-          "mean_z": 0.4599999578999984,
-          "n_matched": 943386,
-          "sigma_diff_e": 0.14296852800529222,
-          "sigma_m_stat": 0.006938882455390228,
-          "sigma_m_total_with_euclid_floor": 0.008552665650528046
-        },
-        {
-          "bin": 3,
-          "mean_z": 0.609999970024999,
-          "n_matched": 1026177,
-          "sigma_diff_e": 0.14650255970460038,
-          "sigma_m_stat": 0.006817541531360499,
-          "sigma_m_total_with_euclid_floor": 0.00845451787695935
-        },
-        {
-          "bin": 4,
-          "mean_z": 0.9200000387499981,
-          "n_matched": 1575215,
-          "sigma_diff_e": 0.1479695914706803,
-          "sigma_m_stat": 0.005557716110890288,
-          "sigma_m_total_with_euclid_floor": 0.00747584164955689
-        }
-      ]
-    },
-    "dr2_north_1000deg2": {
-      "area_overlap_deg2": 1000.0,
-      "f_match": 0.85,
-      "rho_int": 0.85,
-      "sigma_shear_rms": 0.015,
-      "euclid_m_floor": 0.005,
-      "bins": [
-        {
-          "bin": 1,
-          "mean_z": 0.28999999272500004,
-          "n_matched": 2524500,
-          "sigma_diff_e": 0.14385756844879596,
-          "sigma_m_stat": 0.004268141126362275,
-          "sigma_m_total_with_euclid_floor": 0.006573965977592601
-        },
-        {
-          "bin": 2,
-          "mean_z": 0.4599999578999984,
-          "n_matched": 2649960,
-          "sigma_diff_e": 0.14296852800529222,
-          "sigma_m_stat": 0.0041401352567013005,
-          "sigma_m_total_with_euclid_floor": 0.006491588399134772
-        },
-        {
-          "bin": 3,
-          "mean_z": 0.609999970024999,
-          "n_matched": 2882520,
-          "sigma_diff_e": 0.14650255970460038,
-          "sigma_m_stat": 0.004067736301842807,
-          "sigma_m_total_with_euclid_floor": 0.006445655794512285
-        },
-        {
-          "bin": 4,
-          "mean_z": 0.9200000387499981,
-          "n_matched": 4424760,
-          "sigma_diff_e": 0.1479695914706803,
-          "sigma_m_stat": 0.003316052197938509,
-          "sigma_m_total_with_euclid_floor": 0.005999683506607062
-        }
-      ]
-    }
-  },
   "map_verification": {
     "theory_as_data": {
       "UNIONS_LSx_3x2pt": {
@@ -673,5 +612,79 @@
       }
     }
   },
-  "runtime_seconds": 2428.7
+  "runtime_seconds": 2428.7,
+  "object_level_ellipticity_consistency": {
+    "dr1_north_356deg2": {
+      "area_overlap_deg2": 356.0,
+      "f_match": 0.85,
+      "rho_int": 0.85,
+      "note": "Measures matched-galaxy ellipticity/PSF response consistency only; blind to shear-dependent selection/blending bias. True cosmic-shear multiplicative bias calibration requires 2pt cross-spectra (~2.9% on 356 deg^2) or image simulations.",
+      "bins": [
+        {
+          "bin": 1,
+          "mean_z": 0.28999999272500004,
+          "n_matched": 898722,
+          "sigma_diff_e": 0.14385756844879596,
+          "sigma_ellipticity_slope_stat": 0.0004126973527138643
+        },
+        {
+          "bin": 2,
+          "mean_z": 0.4599999578999984,
+          "n_matched": 943386,
+          "sigma_diff_e": 0.14296852800529222,
+          "sigma_ellipticity_slope_stat": 0.0004003201416571285
+        },
+        {
+          "bin": 3,
+          "mean_z": 0.609999970024999,
+          "n_matched": 1026177,
+          "sigma_diff_e": 0.14650255970460038,
+          "sigma_ellipticity_slope_stat": 0.0003933197037323365
+        },
+        {
+          "bin": 4,
+          "mean_z": 0.9200000387499981,
+          "n_matched": 1575215,
+          "sigma_diff_e": 0.1479695914706803,
+          "sigma_ellipticity_slope_stat": 0.0003206374679359782
+        }
+      ]
+    },
+    "dr2_north_1000deg2": {
+      "area_overlap_deg2": 1000.0,
+      "f_match": 0.85,
+      "rho_int": 0.85,
+      "note": "Measures matched-galaxy ellipticity/PSF response consistency only; blind to shear-dependent selection/blending bias. True cosmic-shear multiplicative bias calibration requires 2pt cross-spectra (~2.9% on 356 deg^2) or image simulations.",
+      "bins": [
+        {
+          "bin": 1,
+          "mean_z": 0.28999999272500004,
+          "n_matched": 2524500,
+          "sigma_diff_e": 0.14385756844879596,
+          "sigma_ellipticity_slope_stat": 0.0002462389111362851
+        },
+        {
+          "bin": 2,
+          "mean_z": 0.4599999578999984,
+          "n_matched": 2649960,
+          "sigma_diff_e": 0.14296852800529222,
+          "sigma_ellipticity_slope_stat": 0.00023885395711738274
+        },
+        {
+          "bin": 3,
+          "mean_z": 0.609999970024999,
+          "n_matched": 2882520,
+          "sigma_diff_e": 0.14650255970460038,
+          "sigma_ellipticity_slope_stat": 0.000234677094337085
+        },
+        {
+          "bin": 4,
+          "mean_z": 0.9200000387499981,
+          "n_matched": 4424760,
+          "sigma_diff_e": 0.1479695914706803,
+          "sigma_ellipticity_slope_stat": 0.0001913107037272216
+        }
+      ]
+    }
+  }
 }
