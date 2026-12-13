@@ -922,26 +922,32 @@ def has_neighbour(ra, dec, radius_arcsec):
     return out
 
 
-def close_pair_bb(ra, dec, w, e1, e2, lmax, nrot, radii=CLOSE_PAIR_RADII, workspace=None):
-    """The white BB floor close galaxy pairs make, blind: Cℓ^BB with and
-    without the galaxies that have a neighbour within each radius (arcsec),
-    and the removal difference C(all) − C(cut), whose errors come from
-    turning both samples by the same angles."""
+def removal_bb(ra, dec, w, e1, e2, cuts, lmax, nrot, workspace=None):
+    """Cℓ^BB of a catalogue with and without subsets of its galaxies:
+    ``cuts`` maps a name to a boolean mask of the galaxies removed. Each
+    gives the cut sample's own Cℓ^BB and the removal difference
+    C(all) − C(cut), with errors from turning both by the same angles."""
     th, ph = np.radians(90.0 - dec), np.radians(ra)
     b = _cl_bins(lmax)
     lo = _bin_lo(b)
     full, rot_full = _cl_rotated(th, ph, w, e1, e2, b, workspace, nrot)
     out = dict(ell=b.get_effective_ells().tolist(), radii={})
-    for r in radii:
-        near = has_neighbour(ra, dec, r)
-        cut, rot_cut = _cl_rotated(th, ph, w, e1, e2, b, None, nrot, keep=~near)
-        out["radii"][f"{r:g}"] = dict(
-            fraction_removed=float(near.mean()),
-            weight_removed=float(w[near].sum() / w.sum()),
+    for name, gone in cuts.items():
+        cut, rot_cut = _cl_rotated(th, ph, w, e1, e2, b, None, nrot, keep=~gone)
+        out["radii"][name] = dict(
+            fraction_removed=float(gone.mean()),
+            weight_removed=float(w[gone].sum() / w.sum()),
             cut=_cl_summary(lo, cut[3], rot_cut[:, 0]),
             removal=_cl_summary(lo, full[3] - cut[3], rot_full[:, 0] - rot_cut[:, 0]),
         )
     return out
+
+
+def close_pair_bb(ra, dec, w, e1, e2, lmax, nrot, radii=CLOSE_PAIR_RADII, workspace=None):
+    """The white BB floor close galaxy pairs make, blind: :func:`removal_bb`
+    of the galaxies that have a neighbour within each radius (arcsec)."""
+    cuts = {f"{r:g}": has_neighbour(ra, dec, r) for r in radii}
+    return removal_bb(ra, dec, w, e1, e2, cuts, lmax, nrot, workspace)
 
 
 def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):

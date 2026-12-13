@@ -575,6 +575,14 @@ def bmode_rows(sc, labels, s="all"):
                     f"C^BB(all) − C^BB(cut), ℓ {band.replace('_', '–')} | {fmt(vo['value'], vo['sigma'], 1e11, 3)} | "
                     f"{fmt(vn['value'], vn['sigma'], 1e11, 3)} | old − new {fmt(d, sd, 1e11, 3)} (errors in quadrature) | |"
                 )
+    rm = _get(sc, "paired", "removal_bb", "radii", "old_only")
+    if rm and s == "all":
+        for band, v in rm["removal"]["bands"].items():
+            rows.append(
+                f"| galaxies only in {labels['old']} ({100 * rm['fraction_removed']:.2f}%): "
+                f"C^BB({labels['old']}) − C^BB({labels['new']}), ℓ {band.replace('_', '–')} | "
+                f"{fmt(v['value'], v['sigma'], 1e11, 3)} | | | |"
+            )
     rz = _get(sc, "hscz", "rz_bmodes")
     if rz and s == "all":
         for band, v in rz["old"]["bands"].items():

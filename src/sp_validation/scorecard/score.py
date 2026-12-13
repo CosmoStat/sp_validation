@@ -73,7 +73,7 @@ def mean_shear(gal, record):
     return out
 
 
-def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
+def paired(old, new, rec_old, rec_new, threads=8, nrot=20, lmax=4096):
     """Matched galaxies (same OBJECT_ID): counts, and per sample (``all`` on
     ``e``, ``binK`` on ``g`` of the galaxies v2.0.1 puts in bin K) the mean and
     rms of Δ = new − old and the one-point leakage slope of Δ on the PSF
@@ -81,11 +81,29 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
     of new shear on old), and the additive difference Δc (the mean of Δ of
     shapes calibrated without additive terms, :func:`raw_shear`), with tile
     jackknife errors; and the B-mode difference :func:`delta_bmodes`, with
-    paired pseudo-Cℓ from ``nrot`` joint rotations for all galaxies. Shape
-    noise cancels in Δ."""
+    paired pseudo-Cℓ from ``nrot`` joint rotations for all galaxies (none
+    where the shapes are identical). Shape noise cancels in Δ. When ``new``
+    is ``old`` less some galaxies (v2.0.1 against v2.0.0), ``removal_bb``
+    is their contribution to Cℓ^BB (:func:`measure.removal_bb`)."""
     o = old.set_index("OBJECT_ID")
     n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
     ids = o.index.intersection(n.index)
+    removal = None
+    if len(ids) == len(new) < len(old):
+        # new is old less some galaxies: read it as their removal.
+        e = np.array([old["e1"].to_numpy(float), old["e2"].to_numpy(float)])
+        wo = old["w"].to_numpy(float)
+        e -= np.average(e, axis=1, weights=wo)[:, None]
+        removal = measure.removal_bb(
+            old["RA"].to_numpy(float),
+            old["Dec"].to_numpy(float),
+            wo,
+            e[0],
+            e[1],
+            {"old_only": ~old["OBJECT_ID"].isin(ids).to_numpy()},
+            lmax,
+            nrot,
+        )
     o, n = o.loc[ids], n.loc[ids]
     tb_o, tb_n = o["TOM_BIN_ID"].to_numpy(), n["TOM_BIN_ID"].to_numpy()
     out = dict(
@@ -95,6 +113,7 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
         new_only=int(len(new) - len(ids)),
         old_only=int(len(old) - len(ids)),
         bin_agreement=float(np.mean(tb_o == tb_n)),
+        removal_bb=removal,
         samples={},
     )
     w = np.sqrt(o["w"].to_numpy() * n["w"].to_numpy())
@@ -134,7 +153,7 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
             delta_c=dc.tolist(),
             sigma_delta_c=sdc.tolist(),
             bmodes=None
-            if name == "listed"
+            if name == "listed" or not np.any(d)
             else delta_bmodes(o[m], n[m], c, wm, threads, nrot if name == "all" else 0),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
