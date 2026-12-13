@@ -1,6 +1,6 @@
-"""Unified smoke and invariant tests for UNIONS 3x2pt Theory Wave 1 modules.
+"""Unified smoke and invariant tests for UNIONS 3x2pt Theory Wave 1 + Wave 2 modules.
 
-Verifies that all six Wave 1 theory suites import cleanly without hardcoded
+Verifies that all Wave 1 and Wave 2 theory suites import cleanly without hardcoded
 machine-local paths, load bundled forecast inputs, and satisfy basic physical
 and mathematical invariants.
 """
@@ -17,9 +17,9 @@ import pytest
 
 THEORY_DIR = Path(__file__).resolve().parent
 COV_DIR = THEORY_DIR / "covariance_budget"
-JOINT_DIR = THEORY_DIR / "joint_3d_fullshape"
+BLIND_DIR = THEORY_DIR / "blinding_protocol"
 
-for p in (THEORY_DIR, COV_DIR):
+for p in (THEORY_DIR, COV_DIR, BLIND_DIR):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
@@ -27,6 +27,7 @@ for p in (THEORY_DIR, COV_DIR):
 @pytest.mark.parametrize(
     "module_name",
     [
+        # Wave 1
         "ia_3x2pt_engine",
         "run_ia_misspecification",
         "run_ia_self_calibration",
@@ -49,27 +50,59 @@ for p in (THEORY_DIR, COV_DIR):
         "joint_3d_fullshape.fisher_and_likelihood",
         "joint_3d_fullshape.run_all_forecasts",
         "joint_3d_fullshape.plot_figures",
+        # Wave 2
+        "run_blue_ia_mitigation",
+        "plot_blue_ia_mitigation",
+        "cmb_6x2pt_forecast",
+        "beyond_lcdm_extensions.mg_and_background",
+        "beyond_lcdm_extensions.external_priors",
+        "beyond_lcdm_extensions.eg_gravity_test",
+        "beyond_lcdm_extensions.beyond_lcdm_fisher",
+        "beyond_lcdm_extensions.run_beyond_lcdm",
+        "beyond_lcdm_extensions.plot_beyond_lcdm",
+        "unions_3x2pt_model",
+        "muir_blinding",
+        "verify_blinding_protocol",
+        "cluster_wcg_forecast.config",
+        "cluster_wcg_forecast.model_3x2pt_and_clusters",
+        "cluster_wcg_forecast.fisher_and_validation",
+        "cluster_wcg_forecast.run_cluster_3x2pt_forecast",
+        "cluster_wcg_forecast.plot_figures",
     ],
 )
-def test_all_wave1_modules_import(module_name: str) -> None:
-    """Every Wave 1 theory module must import cleanly."""
+def test_all_theory_modules_import(module_name: str) -> None:
+    """Every Wave 1 and Wave 2 theory module must import cleanly."""
     if module_name == "masks_and_coupling":
         pytest.importorskip("healpy")
+    if module_name.startswith(("joint_3d_fullshape.", "beyond_lcdm_extensions.")) and (
+        module_name
+        not in (
+            "joint_3d_fullshape.config",
+            "joint_3d_fullshape.plot_figures",
+            "beyond_lcdm_extensions.external_priors",
+            "beyond_lcdm_extensions.plot_beyond_lcdm",
+        )
+    ):
+        pytest.importorskip("camb")
     mod = importlib.import_module(module_name)
     assert mod is not None
 
 
 def test_bundled_results_json_parse() -> None:
-    """Distilled Wave 1 summary JSONs must exist and parse cleanly."""
-    results_dir = THEORY_DIR / "results"
+    """Distilled Wave 1 + Wave 2 summary JSONs must exist and parse cleanly."""
     expected = [
-        "ia_misspecification_matrix.json",
-        "ia_self_calibration.json",
-        "photoz_nuisance_stress_test.json",
-        "tomography_design_summary.json",
+        THEORY_DIR / "results" / "ia_misspecification_matrix.json",
+        THEORY_DIR / "results" / "ia_self_calibration.json",
+        THEORY_DIR / "results" / "photoz_nuisance_stress_test.json",
+        THEORY_DIR / "results" / "tomography_design_summary.json",
+        THEORY_DIR / "results" / "blue_ia_zero_crossing_mitigation.json",
+        THEORY_DIR / "results" / "cmb_6x2pt_forecast_results.json",
+        THEORY_DIR
+        / "cluster_wcg_forecast"
+        / "results"
+        / "cluster_3x2pt_forecast_results.json",
     ]
-    for name in expected:
-        path = results_dir / name
+    for path in expected:
         assert path.exists(), f"Missing {path}"
         data = json.loads(path.read_text())
         assert isinstance(data, (dict, list)) and len(data) > 0
@@ -174,3 +207,54 @@ def test_joint_3d_fullshape_smoke() -> None:
     assert np.all(np.isfinite(cosmo.P_cb_lin))
     assert np.all(cosmo.P_cb_lin > 0.0)
     assert np.all(cosmo.H_kms_mpc > 0.0)
+
+
+def test_blue_ia_chebyshev_smoke() -> None:
+    """Chebyshev A1(z) supports continuous sign-crossing and clamps cleanly."""
+    import ia_3x2pt_engine as ia
+
+    z = np.array([0.0, 0.10, 0.75, 1.40, 2.0])
+    # Pure linear T_1(u) crosses zero at midpoint z=0.75 and clamps outside [0.10, 1.40]
+    vals = ia.eval_chebyshev_a1(z, coeffs=(0.0, 1.0), z_range=(0.10, 1.40))
+    assert np.allclose(vals, [-1.0, -1.0, 0.0, 1.0, 1.0], atol=1e-12)
+
+
+def test_beyond_lcdm_mg_smoke() -> None:
+    """MG growth ODE recovers GR at mu_0=0 and enhances growth for mu_0>0."""
+    pytest.importorskip("camb")
+    from beyond_lcdm_extensions.mg_and_background import solve_mg_growth_ode
+
+    z_grid = np.array([0.0, 0.5, 1.0])
+    D_gr, f_gr, mu_gr = solve_mg_growth_ode(
+        z_grid=z_grid, omega_m=0.315, w0=-1.0, wa=0.0, mu0=0.0
+    )
+    D_pos, f_pos, mu_pos = solve_mg_growth_ode(
+        z_grid=z_grid, omega_m=0.315, w0=-1.0, wa=0.0, mu0=0.2
+    )
+    assert np.all(np.isfinite(D_gr)) and np.all(np.isfinite(f_gr))
+    assert np.allclose(mu_gr, 1.0, atol=1e-12)
+    assert np.isclose(mu_pos[0], 1.2, atol=1e-12)
+    # D(z) normalized at high z -> positive mu0 enhances late-time growth
+    assert D_pos[0] > D_gr[0]
+    assert f_pos[0] > f_gr[0]
+
+
+def test_cluster_wcg_config_smoke() -> None:
+    """Cluster + w_cg config loads normalized source/lens n(z) and survey specs."""
+    from cluster_wcg_forecast.config import (
+        default_cluster_surveys,
+        load_lens_bins,
+        load_unions_source_bins,
+    )
+
+    sources, dz_cov = load_unions_source_bins()
+    lenses = load_lens_bins("lsx_frostz_6bin")
+    surveys = default_cluster_surveys()
+    assert len(sources) == 4
+    assert dz_cov.shape == (4, 4)
+    assert len(lenses) == 6
+    assert "amico_unions" in surveys
+    for s in sources:
+        assert np.isclose(float(np.trapezoid(s.nz, s.z)), 1.0, atol=1e-3)
+    for lb in lenses:
+        assert np.isclose(float(np.trapezoid(lb.nz, lb.z)), 1.0, atol=1e-3)
