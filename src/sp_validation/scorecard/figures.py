@@ -1,0 +1,405 @@
+"""Figures and a headline table of one scorecard: the release against a stack.
+
+    python -m sp_validation.scorecard.figures scorecard.json --stem DIR/stack-1 --label stack-1
+
+Writes ``<stem>-{leakage,bmodes,rho-tau,stars,info}.png`` and ``<stem>-headline.md``.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+OLD, NEW = "#7f7f7f", "#1f5fa8"
+SAMPLES = ("all", "bin1", "bin2", "bin3", "bin4")
+
+
+def _get(d, *keys):
+    for k in keys:
+        if d is None or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def leakage(sc, path, labels):
+    fig, ax = plt.subplots(1, 3, figsize=(13, 3.8))
+    x = np.arange(len(SAMPLES))
+    for off, side, c in ((-0.12, "old", OLD), (0.12, "new", NEW)):
+        lk = sc[side].get("leakage", {})
+        for i, (key, sig, axis, scale) in enumerate(
+            (("alpha", "sigma_alpha", ax[0], 1), ("beta", "sigma_beta", ax[1], 1))
+        ):
+            v = [_get(lk, s, key) for s in SAMPLES]
+            e = [_get(lk, s, sig) for s in SAMPLES]
+            ok = [j for j in range(len(v)) if v[j] is not None]
+            axis.errorbar(
+                x[ok] + off,
+                [v[j] for j in ok],
+                [e[j] for j in ok],
+                fmt="o",
+                color=c,
+                label=labels[side],
+            )
+        r = [_get(lk, s, "bands", "12_83", "mean_ratio") for s in SAMPLES]
+        e = [_get(lk, s, "bands", "12_83", "sigma") for s in SAMPLES]
+        ok = [j for j in range(len(r)) if r[j] is not None]
+        ax[2].errorbar(
+            x[ok] + off,
+            [100 * r[j] for j in ok],
+            [100 * e[j] for j in ok],
+            fmt="o",
+            color=c,
+        )
+    for a, t in zip(
+        ax, ("α (PSF leakage)", "β (PSF model error)", "ξ_sys/ξ₊ over 12–83′ (%)")
+    ):
+        a.set_xticks(x, SAMPLES)
+        a.axhline(0, color="k", lw=0.5)
+        a.set_title(t)
+    ax[1].axhline(1, color="k", lw=0.5, ls=":")
+    ax[0].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def bmodes(sc, path, labels):
+    fig, ax = plt.subplots(2, 3, figsize=(14, 7))
+    for row, s in enumerate(("all", "bin4")):
+        for off, side, c in ((-0.1, "old", OLD), (0.1, "new", NEW)):
+            b = _get(sc[side], "bmodes", s)
+            if b is None:
+                continue
+            cb = b["cosebis"]["12_83"]
+            n = np.arange(1, len(cb["Bn"]) + 1)
+            ax[row, 0].errorbar(
+                n + off,
+                np.array(cb["Bn"]) * 1e10,
+                np.array(cb["sigma_Bn"]) * 1e10,
+                fmt="o",
+                color=c,
+                label=f"{labels[side]}: PTE {cb['pte_B']:.2f}",
+            )
+            pe = b["pure_eb"]
+            t = np.array(pe["theta"])
+            ax[row, 1].errorbar(
+                t * (1 + off / 3),
+                t * np.array(pe["xip_B"]) * 1e4,
+                t * np.array(pe["sigma_xip_B"]) * 1e4,
+                fmt="o",
+                color=c,
+                label=f"PTE {pe['pte_B']:.2f}",
+            )
+            if "pseudo_cl" in b:
+                cl = b["pseudo_cl"]
+                ell = np.array(cl["ell"])
+                ax[row, 2].errorbar(
+                    ell * (1 + off / 3),
+                    ell * np.array(cl["cl_bb"]) * 1e7,
+                    ell * np.array(cl["sigma_noise_only"]) * 1e7,
+                    fmt="o",
+                    color=c,
+                    label=f"PTE {cl['pte_noise_only']:.2f}",
+                )
+        ax[row, 0].set_ylabel(f"{s}\nB_n × 10¹⁰ (12–83′)")
+        ax[row, 1].set_ylabel("θ ξ₊^B × 10⁴ (arcmin)")
+        ax[row, 1].set_xscale("log")
+        ax[row, 2].set_ylabel("ℓ C_ℓ^BB × 10⁷")
+        ax[row, 2].set_xscale("log")
+        for a in ax[row]:
+            a.axhline(0, color="k", lw=0.5)
+            a.legend(fontsize=7)
+    ax[1, 0].set_xlabel("n")
+    ax[1, 1].set_xlabel("θ (arcmin)")
+    ax[1, 2].set_xlabel("ℓ")
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def rho_tau(sc, path, labels):
+    fig, ax = plt.subplots(2, 4, figsize=(16, 7))
+    names = ["rho0", "rho1", "rho2", "rho3", "rho4", "rho5"]
+    for side, c in (("old", OLD), ("new", NEW)):
+        rho = _get(sc[side], "stars", "rho")
+        if rho is not None:
+            t = np.array(rho["theta"])
+            for i, nm in enumerate(names):
+                a = ax.flat[i]
+                a.errorbar(
+                    t,
+                    t * np.array(rho[nm]["xip"]),
+                    t * np.array(rho[nm]["sigma"]),
+                    fmt="o-",
+                    ms=3,
+                    color=c,
+                    label=labels[side],
+                )
+                a.set_title(nm)
+        lk = _get(sc[side], "leakage", "all")
+        if lk is not None:
+            t = np.array(lk["theta"])
+            for j, nm in enumerate(("tau0", "tau2")):
+                a = ax.flat[6 + j]
+                a.errorbar(
+                    t,
+                    t * np.array(lk["tau"][nm]["xip"]),
+                    t * np.array(lk["tau"][nm]["sigma"]),
+                    fmt="o-",
+                    ms=3,
+                    color=c,
+                )
+                a.set_title(f"{nm} (all)")
+    for a in ax.flat:
+        a.set_xscale("log")
+        a.axhline(0, color="k", lw=0.5)
+        a.set_xlabel("θ (arcmin)")
+    ax.flat[0].set_ylabel("θ × statistic")
+    ax.flat[0].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def stars(sc, path, labels):
+    fig, ax = plt.subplots(1, 4, figsize=(16, 3.8))
+    panels = (
+        ("dT_vs_mag", "δT/T vs magnitude"),
+        ("de_vs_mag", "|δe| vs magnitude"),
+        ("dT_vs_edge_px", "δT/T vs CCD-edge distance (px)"),
+        ("dT_vs_fwhm", "δT/T vs seeing (arcsec)"),
+    )
+    for side, c in (("old", OLD), ("new", NEW)):
+        st = _get(sc[side], "stars")
+        if st is None:
+            continue
+        for a, (k, t) in zip(ax, panels):
+            b = st.get(k) or []
+            mid = [0.5 * (r["lo"] + r["hi"]) for r in b]
+            a.errorbar(
+                mid,
+                [r["mean"] for r in b],
+                [r["se"] for r in b],
+                fmt="o-",
+                color=c,
+                label=labels[side],
+            )
+            a.set_title(t)
+    for a in ax:
+        a.axhline(0, color="k", lw=0.5)
+    ax[0].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def info(sc, path, labels):
+    fig, ax = plt.subplots(1, 3, figsize=(13, 3.6))
+    x = np.arange(len(SAMPLES))
+    for off, side, c in ((-0.2, "old", OLD), (0.2, "new", NEW)):
+        sh = sc[side].get("shear", {})
+        for a, k in zip(ax, ("n_eff", "sigma_e", "information")):
+            a.bar(
+                x + off,
+                [_get(sh, s, k) or 0 for s in SAMPLES],
+                0.4,
+                color=c,
+                label=labels[side],
+            )
+            a.set_title(
+                {
+                    "n_eff": "n_eff (arcmin⁻²)",
+                    "sigma_e": "σ_e",
+                    "information": "n_eff/σ_e² (arcmin⁻²)",
+                }[k]
+            )
+    for a in ax:
+        a.set_xticks(x, SAMPLES)
+    ax[0].legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def fmt(v, e=None, scale=1, nd=3):
+    if v is None:
+        return "–"
+    s = f"{v * scale:+.{nd}f}"
+    return s + (f" ± {e * scale:.{nd}f}" if e is not None else "")
+
+
+def headline(sc, labels):
+    o, n = sc["old"], sc["new"]
+    rows = [f"| statistic | {labels['old']} | {labels['new']} |", "|---|---|---|"]
+
+    def row(name, a, b):
+        rows.append(f"| {name} | {a} | {b} |")
+
+    row("area (deg²)", f"{o['meta']['area_deg2']:.2f}", f"{n['meta']['area_deg2']:.2f}")
+    for s in SAMPLES:
+        so, sn = _get(o, "shear", s), _get(n, "shear", s)
+        if so and sn:
+            row(
+                f"{s}: N, n_eff, σ_e, info",
+                f"{so['n_gal']:,}, {so['n_eff']:.2f}, {so['sigma_e']:.3f}, {so['information']:.1f}",
+                f"{sn['n_gal']:,}, {sn['n_eff']:.2f}, {sn['sigma_e']:.3f}, {sn['information']:.1f}",
+            )
+    for s in SAMPLES:
+        po_, pn_ = (
+            _get(o, "leakage", s, "one_point"),
+            _get(n, "leakage", s, "one_point"),
+        )
+        if po_ and pn_:
+            row(
+                f"{s}: α one-point (e on PSF e)",
+                fmt(po_["alpha_1pt"], po_["sigma_alpha_1pt"], 1, 4),
+                fmt(pn_["alpha_1pt"], pn_["sigma_alpha_1pt"], 1, 4),
+            )
+            row(
+                f"{s}: s_de|p, s_q|p (stars ×10³)",
+                f"{po_['s_de_p'] * 1e3:+.2f}, {po_['s_q_p'] * 1e3:+.2f}",
+                f"{pn_['s_de_p'] * 1e3:+.2f}, {pn_['s_q_p'] * 1e3:+.2f}",
+            )
+            row(
+                f"{s}: α one-point corrected (v2.0.1 β, η)",
+                fmt(po_.get("alpha_corr_v201"), po_.get("sigma_alpha_corr_v201"), 1, 4),
+                fmt(pn_.get("alpha_corr_v201"), pn_.get("sigma_alpha_corr_v201"), 1, 4),
+            )
+            row(
+                f"{s}: α one-point corrected (own β, η)",
+                fmt(po_["alpha_corr"], po_["sigma_alpha_corr"], 1, 4),
+                fmt(pn_["alpha_corr"], pn_["sigma_alpha_corr"], 1, 4),
+            )
+            row(
+                f"{s}: stars ⟨δT/T⟩ ×10³ (galaxy-weighted)",
+                f"{po_['mean_dT_over_T'] * 1e3:+.2f}",
+                f"{pn_['mean_dT_over_T'] * 1e3:+.2f}",
+            )
+        lo, ln = _get(o, "leakage", s), _get(n, "leakage", s)
+        if lo and ln:
+            row(
+                f"{s}: α τ-fit (gls; σ too small)",
+                fmt(lo["alpha"], lo["sigma_alpha"]),
+                fmt(ln["alpha"], ln["sigma_alpha"]),
+            )
+            row(
+                f"{s}: β, η (gls)",
+                f"{lo['beta']:+.2f} ± {lo['sigma_beta']:.2f}, {lo['eta']:+.1f} ± {lo['sigma_eta']:.1f}",
+                f"{ln['beta']:+.2f} ± {ln['sigma_beta']:.2f}, {ln['eta']:+.1f} ± {ln['sigma_eta']:.1f}",
+            )
+            row(
+                f"{s}: ξ_sys/ξ₊ 12–83′ (%)",
+                fmt(
+                    lo["bands"]["12_83"]["mean_ratio"],
+                    lo["bands"]["12_83"]["sigma"],
+                    100,
+                    2,
+                ),
+                fmt(
+                    ln["bands"]["12_83"]["mean_ratio"],
+                    ln["bands"]["12_83"]["sigma"],
+                    100,
+                    2,
+                ),
+            )
+    for s in SAMPLES:
+        bo, bn = _get(o, "bmodes", s), _get(n, "bmodes", s)
+        if bo and bn:
+            row(
+                f"{s}: PTE COSEBIs B 12–83′ / 1–250′ / pure ξ_B / Cℓ^BB",
+                " / ".join(
+                    f"{x:.2f}"
+                    for x in (
+                        bo["cosebis"]["12_83"]["pte_B"],
+                        bo["cosebis"]["1_250"]["pte_B"],
+                        bo["pure_eb"]["pte_B"],
+                        _get(bo, "pseudo_cl", "pte_noise_only") or np.nan,
+                    )
+                ),
+                " / ".join(
+                    f"{x:.2f}"
+                    for x in (
+                        bn["cosebis"]["12_83"]["pte_B"],
+                        bn["cosebis"]["1_250"]["pte_B"],
+                        bn["pure_eb"]["pte_B"],
+                        _get(bn, "pseudo_cl", "pte_noise_only") or np.nan,
+                    )
+                ),
+            )
+    so, sn = _get(o, "stars"), _get(n, "stars")
+    if so and sn:
+        row(
+            "reserve stars, per CCD (median)",
+            f"{so['n_stars']:,}, {so['stars_per_ccd_median']:.0f}",
+            f"{sn['n_stars']:,}, {sn['stars_per_ccd_median']:.0f}",
+        )
+        row(
+            "star rms δe ×10³; ⟨δT/T⟩ ×10³",
+            f"{so['all']['rms_de'] * 1e3:.2f}; {so['all']['mean_dT_over_T'] * 1e3:+.2f}",
+            f"{sn['all']['rms_de'] * 1e3:.2f}; {sn['all']['mean_dT_over_T'] * 1e3:+.2f}",
+        )
+        row(
+            "−⟨P·δe⟩ ×10⁶ edge 0–50 px / interior",
+            f"{so['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {so['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",
+            f"{sn['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {sn['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",
+        )
+    po, pn = _get(o, "catalogue", "psf_ccds"), _get(n, "catalogue", "psf_ccds")
+    if po and pn:
+        row(
+            "CCDs rejected",
+            f"{po['n_rejected']}/{po['n_ccds']}",
+            f"{pn['n_rejected']}/{pn['n_ccds']}",
+        )
+    pr = sc.get("paired")
+    if pr:
+        rows.append("")
+        rows.append(
+            f"Paired: {pr['n_matched']:,} galaxies in both ({pr['new_only']:,} new only, {pr['old_only']:,} old only); "
+            f"same tomographic bin {100 * pr['bin_agreement']:.1f}%."
+        )
+        rows.append("")
+        rows.append(
+            "| sample | n matched | Δα (on v2.0.1 PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | ⟨Δe₁⟩, ⟨Δe₂⟩ ×10⁴ |"
+        )
+        rows.append("|---|---|---|---|---|---|---|---|")
+        for s_, v in pr["samples"].items():
+            rows.append(
+                f"| {s_} | {v['n']:,} | {fmt(v['delta_alpha'], v['sigma_delta_alpha'], 1, 4)} | "
+                f"{fmt(v.get('delta_alpha_corr'), v.get('sigma_delta_alpha_corr'), 1, 4)} | "
+                f"{v['amplitude']:.4f} ± {v['sigma_amplitude']:.4f} | {v.get('response_ratio', float('nan')):.4f} | "
+                f"{v['rms_d']:.3f} | {v['mean_d1'] * 1e4:+.1f}, {v['mean_d2'] * 1e4:+.1f} |"
+            )
+    return "\n".join(rows) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("scorecard", help="scorecard JSON")
+    p.add_argument(
+        "--stem",
+        required=True,
+        help="output path stem: writes <stem>-leakage.png ... and <stem>-headline.md",
+    )
+    p.add_argument("--label", required=True, help="the stack's name in legends")
+    a = p.parse_args(argv)
+    sc = json.loads(Path(a.scorecard).read_text())
+    labels = {"old": "v2.0.1", "new": a.label}
+    for name, draw in (
+        ("leakage", leakage),
+        ("bmodes", bmodes),
+        ("rho-tau", rho_tau),
+        ("stars", stars),
+        ("info", info),
+    ):
+        draw(sc, f"{a.stem}-{name}.png", labels)
+    Path(f"{a.stem}-headline.md").write_text(headline(sc, labels))
+
+
+if __name__ == "__main__":
+    main()

@@ -62,3 +62,8 @@ if "image_sims" in config:
 # carries a `calibrate` block; standalone runs use workflow/calibrate/Snakefile.
 if "calibrate" in config:
     include: "rules/calibrate.smk"
+
+# Patch scorecards (scorecard.smk). Active only when the config carries a
+# `scorecard` block; standalone runs use workflow/scorecard/Snakefile.
+if "scorecard" in config:
+    include: "rules/scorecard.smk"

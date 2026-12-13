@@ -1,0 +1,61 @@
+"""Known answers of the scorecard's leakage estimators and its blind check."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sp_validation.scorecard import measure
+
+
+def test_one_point_alpha_recovers_injected_slope():
+    rng = np.random.default_rng(1)
+    n = 20000
+    p = rng.normal(0, 0.02, (2, n))
+    e = rng.normal(0, 0.3, (2, n)) + 0.05 * p
+    tile = rng.integers(0, 30, n)
+    w = rng.uniform(0.5, 1.5, n)
+    exact = measure.one_point_alpha(0.05 * p, p, w, tile)
+    assert exact["alpha"] == pytest.approx(0.05)
+    assert exact["sigma_alpha"] == pytest.approx(0, abs=1e-12)
+    noisy = measure.one_point_alpha(e, p, w, tile)
+    assert abs(noisy["alpha"] - 0.05) < 4 * noisy["sigma_alpha"]
+
+
+def test_corrected_alpha_removes_star_side_terms():
+    sl = dict(s_de_p=-0.006, sigma_s_de_p=0.0, s_q_p=-0.006, sigma_s_q_p=0.0)
+    a, s = measure.corrected_alpha(0.02 - 0.006 - 0.006, 0.001, sl, 1.0, 1.0)
+    assert a == pytest.approx(0.02)
+    assert s == pytest.approx(0.001)
+
+
+def test_assert_blind_exempts_star_statistics_only():
+    measure.assert_blind(
+        {
+            "old": {
+                "stars": {"rho": {"rho0": {"xip": [1]}}},
+                "leakage": {"all": {"tau": {"tau0": {"xip": [1]}}}},
+            }
+        }
+    )
+    for bad in (
+        {"old": {"bmodes": {"all": {"xi": {"xip": [1]}}}}},
+        {"new": {"bmodes": {"all": {"cosebis": {"1_250": {"En": [1]}}}}}},
+    ):
+        with pytest.raises(AssertionError):
+            measure.assert_blind(bad)
+
+
+def test_sample_reads_bin_calibrated_shear():
+    gal = pd.DataFrame(
+        {
+            c: np.arange(4.0)
+            for c in ("RA", "Dec", "w", "e1_PSF", "e2_PSF", "SIZE_RATIO", "SNR")
+        }
+    )
+    gal["e1"], gal["e2"] = 1.0, 2.0
+    gal["g1"], gal["g2"] = 3.0, 4.0
+    gal["TOM_BIN_ID"] = [0, 1, 1, 2]
+    gal["TILE_KEY"] = 7
+    assert measure.sample(gal, "all")["e1"].tolist() == [1.0] * 4
+    b1 = measure.sample(gal, "bin1")
+    assert b1["e1"].tolist() == [3.0, 3.0] and b1["RA"].tolist() == [1.0, 2.0]

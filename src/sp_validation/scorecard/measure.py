@@ -1,0 +1,828 @@
+"""The scorecard measurement: one patch catalogue in, its data vectors out.
+
+:func:`measure` takes a galaxy table and a star table in the columns of
+:mod:`sp_validation.scorecard.catalogues` and returns a JSON-ready dict. It
+reads no files and knows nothing of which catalogue it is given, so data (the
+release or a stack) and mock twins go through exactly the same code. The CLI
+measures one catalogue directory::
+
+    python -m sp_validation.scorecard.measure CATDIR --nz RELEASE/nz \
+        --npatch-from RELEASE_PATCH/meta.json --out measured.json
+
+Blinding. With ``blind=True`` (the default; data must always use it) no
+galaxy E-mode statistic leaves this module: ξ± are formed inside
+:func:`bmodes` only to derive B-mode statistics and are dropped there,
+COSEBIs E_n are discarded on return from the transform, and pseudo-Cℓ keep
+only the BB spectrum. B-mode statistics are invariant under the UNIONS blind,
+which shifts E-type theory rows only. ξ_sys/ξ₊ is a ratio to the *theory* ξ₊
+of the release n(z), as in the v2.0.1 leakage measurement. ``blind=False``
+(mocks only) also returns ξ±, E_n and EE.
+"""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import healpy as hp
+import numpy as np
+import treecorr
+from scipy import stats
+
+SAMPLES = ("all", "bin1", "bin2", "bin3", "bin4")
+CCD_NX, CCD_NY = 2048, 4612
+STAR_LEAKAGE_PARAMS = {
+    "ra_col": "RA",
+    "dec_col": "Dec",
+    "w_col": "w",
+    "e1_col": "e1",
+    "e2_col": "e2",
+    "ra_PSF_col": "RA",
+    "dec_PSF_col": "DEC",
+    "e1_PSF_col": "HSM_G1_PSF",
+    "e2_PSF_col": "HSM_G2_PSF",
+    "e1_star_col": "HSM_G1_STAR",
+    "e2_star_col": "HSM_G2_STAR",
+    "PSF_size": "HSM_T_PSF",
+    "star_size": "HSM_T_STAR",
+    "R11": None,
+    "R22": None,
+    "ra_units": "deg",
+    "dec_units": "deg",
+}
+RHO_NAMES = {
+    (0, 0): "rho0",
+    (1, 1): "rho1",
+    (0, 1): "rho2",
+    (2, 2): "rho3",
+    (1, 2): "rho4",
+    (0, 2): "rho5",
+}
+COSEBIS_CUTS = ((1.0, 250.0), (12.0, 83.0))
+
+
+def sample(gal, name):
+    """Columns of one sample: ``all`` uses the whole-sample ``e``, ``binK``
+    the bin-calibrated ``g`` of bin K."""
+    if name == "all":
+        m = np.ones(len(gal), bool)
+        e1, e2 = gal["e1"].to_numpy()[m], gal["e2"].to_numpy()[m]
+    else:
+        m = gal["TOM_BIN_ID"].to_numpy() == int(name[3:])
+        e1, e2 = gal["g1"].to_numpy()[m], gal["g2"].to_numpy()[m]
+    out = {
+        c: gal[c].to_numpy()[m].astype(float)
+        for c in ("RA", "Dec", "w", "e1_PSF", "e2_PSF", "SIZE_RATIO", "SNR")
+    }
+    out.update(
+        e1=e1.astype(float), e2=e2.astype(float), TILE_KEY=gal["TILE_KEY"].to_numpy()[m]
+    )
+    return out
+
+
+def occupied_area(ra, dec, nside=4096):
+    return len(np.unique(hp.ang2pix(nside, ra, dec, lonlat=True))) * hp.nside2pixarea(
+        nside, degrees=True
+    )
+
+
+def jackknife(values_by_group):
+    """Delete-one jackknife mean and error of per-group (sum, weight) pairs."""
+    s, w = values_by_group
+    tot = s.sum(axis=0) / w.sum()
+    loo = (
+        (s.sum(axis=0) - s) / (w.sum() - w)[:, None]
+        if s.ndim == 2
+        else (s.sum() - s) / (w.sum() - w)
+    )
+    n = len(w)
+    err = np.sqrt((n - 1) / n * np.sum((loo - loo.mean(axis=0)) ** 2, axis=0))
+    return tot, err
+
+
+def one_point_alpha(e, p, w, tile):
+    """One-point leakage: the weighted regression slope of shear on the PSF
+    ellipticity at each galaxy, both components pooled, means removed, with a
+    delete-one-tile jackknife. ``e`` and ``p`` are (2, n)."""
+    _, g = np.unique(tile, return_inverse=True)
+    sums = np.stack(
+        [np.bincount(g, w)]
+        + [
+            np.bincount(g, w * x)
+            for x in (
+                e[0],
+                e[1],
+                p[0],
+                p[1],
+                e[0] * p[0],
+                e[1] * p[1],
+                p[0] ** 2,
+                p[1] ** 2,
+            )
+        ],
+        axis=1,
+    )
+
+    def slope(t):
+        sw, se1, se2, sp1, sp2, sep1, sep2, spp1, spp2 = t.T
+        num = sep1 - se1 * sp1 / sw + sep2 - se2 * sp2 / sw
+        den = spp1 - sp1**2 / sw + spp2 - sp2**2 / sw
+        return num / den
+
+    a = float(slope(sums.sum(axis=0)[None])[0])
+    loo = slope(sums.sum(axis=0) - sums)
+    n = len(loo)
+    return dict(
+        alpha=a,
+        sigma_alpha=float(math.sqrt((n - 1) / n * np.sum((loo - loo.mean()) ** 2))),
+    )
+
+
+def shear_info(s, area):
+    """Counts, n_eff, σ_e, information density, mean shear and the one-point
+    leakage slope, with tile jackknife errors."""
+    w, e1, e2 = s["w"], s["e1"], s["e2"]
+    sw, sw2 = w.sum(), (w**2).sum()
+    _, g = np.unique(s["TILE_KEY"], return_inverse=True)
+    sums = np.stack([np.bincount(g, w * e1), np.bincount(g, w * e2)], axis=1)
+    mean, err = jackknife((sums, np.bincount(g, w)))
+    n_eff = sw**2 / sw2 / (area * 3600)
+    sigma_e = math.sqrt(np.sum(w**2 * (e1**2 + e2**2)) / (2 * sw2))
+    return dict(
+        n_gal=int(len(w)),
+        area_deg2=area,
+        n_eff=n_eff,
+        sigma_e=sigma_e,
+        information=n_eff / sigma_e**2,
+        mean_e1=mean[0],
+        mean_e2=mean[1],
+        sigma_mean_e1=err[0],
+        sigma_mean_e2=err[1],
+        n_tiles=int(g.max() + 1),
+        mean_snr=float(np.average(s["SNR"], weights=w)),
+        mean_size_ratio=float(np.average(s["SIZE_RATIO"], weights=w)),
+        one_point=one_point_alpha(
+            np.array([e1, e2]), np.array([s["e1_PSF"], s["e2_PSF"]]), w, s["TILE_KEY"]
+        ),
+    )
+
+
+def select_stars(st):
+    """PSF stars with good HSM moments and |1 - T_PSF/T_star| < 0.3 (the
+    v2.0.1 leakage selection)."""
+    t_s, t_p = st["HSM_T_STAR"].to_numpy(float), st["HSM_T_PSF"].to_numpy(float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ok = (
+            (st["HSM_FLAG_STAR"].to_numpy() == 0)
+            & (st["HSM_FLAG_PSF"].to_numpy() == 0)
+            & (t_s > 0)
+            & (t_p > 0)
+            & (np.abs(1 - t_p / t_s) < 0.3)
+            & np.isfinite(
+                st["HSM_G1_STAR"].to_numpy(float) + st["HSM_G1_PSF"].to_numpy(float)
+            )
+        )
+    return st[ok].reset_index(drop=True)
+
+
+def binned(x, y, edges, w=None):
+    out = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        m = np.isfinite(x) & (x >= a) & (x < b)
+        if m.sum() < 30:
+            continue
+        out.append(
+            dict(
+                lo=float(a),
+                hi=float(b),
+                n=int(m.sum()),
+                mean=float(np.mean(y[m])),
+                se=float(np.std(y[m]) / math.sqrt(m.sum())),
+            )
+        )
+    return out
+
+
+def star_residuals(st_all):
+    """PSF-star counts per CCD and residuals of the PSF model at the stars."""
+    st = select_stars(st_all)
+    d1 = st["HSM_G1_STAR"].to_numpy(float) - st["HSM_G1_PSF"].to_numpy(float)
+    d2 = st["HSM_G2_STAR"].to_numpy(float) - st["HSM_G2_PSF"].to_numpy(float)
+    tp, ts = st["HSM_T_PSF"].to_numpy(float), st["HSM_T_STAR"].to_numpy(float)
+    dT = (ts - tp) / tp
+    p1, p2 = st["HSM_G1_PSF"].to_numpy(float), st["HSM_G2_PSF"].to_numpy(float)
+    exp, ccd = st["EXPOSURE"].to_numpy(np.int64), st["CCD_NB"].to_numpy(np.int64)
+    unit = exp * 100 + ccd
+    _, per_ccd = np.unique(unit, return_counts=True)
+    all_units = np.unique(
+        st_all["EXPOSURE"].to_numpy(np.int64) * 100
+        + st_all["CCD_NB"].to_numpy(np.int64)
+    )
+    x, y = st["X"].to_numpy(float), st["Y"].to_numpy(float)
+    edge = np.minimum(np.minimum(x, CCD_NX - x), np.minimum(y, CCD_NY - y))
+    fwhm_exp = {}
+    for e in np.unique(exp):
+        fwhm_exp[e] = 2.355 * math.sqrt(np.median(tp[exp == e]) / 2)
+    fwhm = np.array([fwhm_exp[e] for e in exp])
+    fwhm_edges = np.quantile(fwhm, np.linspace(0, 1, 7))
+    fwhm_edges[-1] += 1e-9
+
+    def region(m):
+        n = int(m.sum())
+        if n < 20:
+            return dict(n=n)
+        pde = p1[m] * d1[m] + p2[m] * d2[m]
+        return dict(
+            n=n,
+            rms_de=math.sqrt(0.5 * np.mean(d1[m] ** 2 + d2[m] ** 2)),
+            mean_de1=float(d1[m].mean()),
+            mean_de2=float(d2[m].mean()),
+            se_mean_de=float(math.sqrt(0.5 * (d1[m].var() + d2[m].var()) / n)),
+            mean_dT_over_T=float(dT[m].mean()),
+            se_mean_dT_over_T=float(dT[m].std() / math.sqrt(n)),
+            rms_dT_over_T=float(math.sqrt(np.mean(dT[m] ** 2))),
+            neg_P_dot_de=float(-pde.mean()),
+            se_neg_P_dot_de=float(pde.std() / math.sqrt(n)),
+        )
+
+    out = dict(
+        n_stars_read=int(len(st_all)),
+        n_stars=int(len(st)),
+        n_exposures=int(len(np.unique(exp))),
+        n_ccds=int(len(all_units)),
+        n_ccds_with_good_stars=int(len(per_ccd)),
+        stars_per_ccd_median=float(np.median(per_ccd)),
+        stars_per_ccd_mean=float(per_ccd.mean()),
+        stars_per_ccd_p10=float(np.percentile(per_ccd, 10)),
+        all=region(np.ones(len(st), bool)),
+        edge_0_50px=region(edge < 50),
+        interior_ge200px=region(edge >= 200),
+        de_vs_mag=binned(
+            st["MAG"].to_numpy(float), np.hypot(d1, d2), np.arange(16.5, 23.6, 1.0)
+        ),
+        dT_vs_mag=binned(st["MAG"].to_numpy(float), dT, np.arange(16.5, 23.6, 1.0)),
+        dT_vs_edge_px=binned(edge, dT, np.array([0, 50, 100, 200, 500, 1100])),
+        de1_vs_edge_px=binned(edge, d1, np.array([0, 50, 100, 200, 500, 1100])),
+        dT_vs_fwhm=binned(fwhm, dT, fwhm_edges),
+        de_vs_fwhm=binned(fwhm, np.hypot(d1, d2), fwhm_edges),
+        fwhm_median_arcsec=float(np.median(fwhm)),
+    )
+    if "HSM_M4_1_STAR" in st and st["HSM_M4_1_STAR"].notna().any():
+        dm1 = (st["HSM_M4_1_STAR"] - st["HSM_M4_1_PSF"]).to_numpy(float)
+        dm2 = (st["HSM_M4_2_STAR"] - st["HSM_M4_2_PSF"]).to_numpy(float)
+        ok = np.isfinite(dm1 + dm2) & (np.abs(dm1) < 0.5) & (np.abs(dm2) < 0.5)
+        out["fourth_moment"] = dict(
+            n=int(ok.sum()),
+            rms_dM4=float(math.sqrt(0.5 * np.mean(dm1[ok] ** 2 + dm2[ok] ** 2))),
+            mean_dM4_1=float(dm1[ok].mean()),
+            mean_dM4_2=float(dm2[ok].mean()),
+        )
+    return out, st
+
+
+def rho_stats(st, gal_all, npatch, threads):
+    """ρ₀–ρ₅ of the PSF stars, star weights matched to the galaxies' sky, with
+    jackknife errors."""
+    from shear_psf_leakage.rho_tau_cov import star_sky_weights
+
+    ra, dec = st["RA"].to_numpy(float), st["DEC"].to_numpy(float)
+    ws = star_sky_weights(
+        gal_all["RA"], gal_all["Dec"], gal_all["w"], ra, dec, nside=128, units="deg"
+    )
+    p = np.array([st["HSM_G1_PSF"], st["HSM_G2_PSF"]], float)
+    s = np.array([st["HSM_G1_STAR"], st["HSM_G2_STAR"]], float)
+    tp, ts = st["HSM_T_PSF"].to_numpy(float), st["HSM_T_STAR"].to_numpy(float)
+    fields = [p, s - p, s * (1 - tp / ts)]
+    centres = treecorr.Catalog(
+        ra=ra, dec=dec, ra_units="deg", dec_units="deg", npatch=npatch
+    ).patch_centers
+    cats = [
+        treecorr.Catalog(
+            ra=ra,
+            dec=dec,
+            ra_units="deg",
+            dec_units="deg",
+            w=ws,
+            patch_centers=centres,
+            g1=f[0] - np.average(f[0], weights=ws),
+            g2=f[1] - np.average(f[1], weights=ws),
+        )
+        for f in fields
+    ]
+    cfg = dict(
+        min_sep=1.0,
+        max_sep=250.0,
+        nbins=20,
+        sep_units="arcmin",
+        var_method="jackknife",
+        num_threads=threads,
+        bin_slop=0.1,
+    )
+    out = {}
+    for (i, j), name in RHO_NAMES.items():
+        gg = treecorr.GGCorrelation(cfg)
+        gg.process(cats[i], None if i == j else cats[j])
+        out[name] = dict(xip=gg.xip.tolist(), sigma=np.sqrt(gg.varxip).tolist())
+        out["theta"] = gg.meanr.tolist()
+    return out
+
+
+def xi_theory(z, nz):
+    from sp_validation import rho_tau, theory
+
+    return rho_tau.fiducial_xi_pm(z, nz, cosmo=theory.normalize_params(None))
+
+
+# β, η of the full-survey v2.0.1 τ fit (maximum likelihood, sky-matched; the
+# inputs of analyses/v2.0.1-psf-leakage), per sample: the fixed coefficients
+# that turn a one-point slope into a galaxy-side α.
+BETA_ETA_V201 = {
+    "all": (0.9448, 0.8868),
+    "bin1": (0.8163, 0.4649),
+    "bin2": (0.6478, 0.4470),
+    "bin3": (0.9972, 0.6603),
+    "bin4": (0.9989, 0.9187),
+}
+
+
+def psf_slopes(s, st):
+    """Star-side terms that separate the one-point slope from α. With
+    ``e = α p + β (e* − p) + η q``, regressing ``e`` on ``p`` gives
+    ``α + β s_de|p + η s_q|p``, where ``s_de|p`` and ``s_q|p`` are the slopes of
+    ``e* − p`` and ``q = e*(1 − T_p/T*)`` on ``p`` over the PSF stars, weighted
+    to the sample's galaxy density. Also the star-weighted mean δT/T. Errors
+    from a delete-one-exposure jackknife."""
+    from shear_psf_leakage.rho_tau_cov import star_sky_weights
+
+    ra, dec = st["RA"].to_numpy(float), st["DEC"].to_numpy(float)
+    ws = star_sky_weights(s["RA"], s["Dec"], s["w"], ra, dec, nside=128, units="deg")
+    p = np.array([st["HSM_G1_PSF"], st["HSM_G2_PSF"]], float)
+    es = np.array([st["HSM_G1_STAR"], st["HSM_G2_STAR"]], float)
+    tp, ts = st["HSM_T_PSF"].to_numpy(float), st["HSM_T_STAR"].to_numpy(float)
+    exp = st["EXPOSURE"].to_numpy()
+    keep = ws > 0
+    de = one_point_alpha((es - p)[:, keep], p[:, keep], ws[keep], exp[keep])
+    q = one_point_alpha((es * (1 - tp / ts))[:, keep], p[:, keep], ws[keep], exp[keep])
+    return dict(
+        s_de_p=de["alpha"],
+        sigma_s_de_p=de["sigma_alpha"],
+        s_q_p=q["alpha"],
+        sigma_s_q_p=q["sigma_alpha"],
+        mean_dT_over_T=float(np.average((ts - tp) / tp, weights=ws)),
+    )
+
+
+def corrected_alpha(a1, sa1, sl, beta, eta):
+    """``α_1pt − β s_de|p − η s_q|p`` and its error (β, η held fixed)."""
+    a = a1 - beta * sl["s_de_p"] - eta * sl["s_q_p"]
+    return a, math.sqrt(
+        sa1**2 + (beta * sl["sigma_s_de_p"]) ** 2 + (eta * sl["sigma_s_q_p"]) ** 2
+    )
+
+
+def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
+    """τ₀,₂,₅ and their α, β, η, c₁, c₂ fit with ξ_sys/ξ₊ against theory ξ₊,
+    for one sample. The fit is generalised least squares with the ρ templates
+    held fixed (``sp_validation.leakage_fit`` ``gls``): on a single patch the
+    templates are noisy enough that the release's ``lsq`` (and a likelihood
+    with ``ln det V``) find no stable minimum, while ``gls`` responds linearly
+    and without bias to injected α (mock twins). Its quoted errors are too
+    small at patch scale; the mock-twin scatter is the error to read.
+    ``one_point`` holds the one-point slope, the star-side slopes of
+    :func:`psf_slopes` and the corrected α, with this fit's β, η
+    (``alpha_corr``) and with v2.0.1's full-survey ones (``alpha_corr_v201``)."""
+    from sp_validation import leakage_fit
+
+    cfg = dict(
+        min_sep=1.0,
+        max_sep=250.0,
+        nbins=20,
+        sep_units="arcmin",
+        ra_units="deg",
+        dec_units="deg",
+        min_top=6,
+        num_threads=threads,
+        bin_slop=min(1.0, 0.01 / (math.log(250.0) / 20)),
+    )
+    psf = {
+        c: st[c].to_numpy(float)
+        for c in (
+            "RA",
+            "DEC",
+            "HSM_G1_PSF",
+            "HSM_G2_PSF",
+            "HSM_G1_STAR",
+            "HSM_G2_STAR",
+            "HSM_T_PSF",
+            "HSM_T_STAR",
+        )
+    }
+    gal = {c: s[c] for c in ("RA", "Dec", "w", "e1", "e2")}
+    inp = leakage_fit.measure_sample_inputs(
+        gal,
+        psf,
+        cfg,
+        params=STAR_LEAKAGE_PARAMS,
+        xi_plus=xi_pm[0],
+        xi_minus=xi_pm[1],
+        match_rho_sky=True,
+        nside=128,
+    )
+    v0 = inp["v0"]
+    ev, U = np.linalg.eigh(v0)
+    if ev.min() < 0:
+        # The analytic V0 carries eigenvalues down to ~1e-3 of its largest,
+        # with rounding of order |most negative|: none below that is trusted.
+        v0 = (U * np.maximum(ev, -ev.min())) @ U.T
+    tau, X, w = inp["tau"], inp["design"], inp["w"]
+    f = leakage_fit.fit(tau, X, v0, w, "gls")
+    theta = inp["theta"]
+    xs, xs_sig, _ = leakage_fit.xi_sys_plus(f["theta"], f["cov"], inp["m_cen"])
+    xip_th = np.interp(theta, *xi_pm[0])
+    jac = 2.0 * np.einsum("ijb,j->bi", inp["m_cen"], f["theta"][:3])
+    c3 = f["cov"][:3, :3]
+    bands = {}
+    for lo, hi in ((12.0, 83.0), (1.0, 250.0)):
+        m = (theta >= lo) & (theta <= hi)
+        grad = np.mean(jac[m] / xip_th[m, None], axis=0)
+        bands[f"{lo:g}_{hi:g}"] = dict(
+            mean_ratio=float(np.mean(xs[m] / xip_th[m])),
+            sigma=float(math.sqrt(max(grad @ c3 @ grad, 0))),
+        )
+    n = len(theta)
+    dof = len(tau) - X.shape[1]
+    sig_tau = np.sqrt(np.diag(v0))
+    out = {name: float(v) for name, v in zip(leakage_fit.PARAM_NAMES, f["theta"])}
+    out.update(
+        {
+            f"sigma_{name}": float(v)
+            for name, v in zip(leakage_fit.PARAM_NAMES, f["sigma"])
+        }
+    )
+    out.update(
+        chi2=f["chi2"],
+        dof=dof,
+        pte=float(stats.chi2.sf(f["chi2"], dof)),
+        cov=np.asarray(f["cov"]).tolist(),
+        v0_eigen=dict(min=float(ev.min()), max=float(ev.max())),
+        theta=theta.tolist(),
+        xi_sys_over_xi_plus=(xs / xip_th).tolist(),
+        sigma_xi_sys_over_xi_plus=(xs_sig / xip_th).tolist(),
+        bands=bands,
+        tau={
+            k: dict(
+                xip=tau[i * n : (i + 1) * n].tolist(),
+                sigma=sig_tau[i * n : (i + 1) * n].tolist(),
+            )
+            for i, k in enumerate(("tau0", "tau2", "tau5"))
+        },
+        rho_sky_matched={
+            RHO_NAMES[(i, j)]: inp["m_cen"][i, j].tolist() for (i, j) in RHO_NAMES
+        },
+    )
+    a1 = one_point_alpha(
+        np.array([s["e1"], s["e2"]]),
+        np.array([s["e1_PSF"], s["e2_PSF"]]),
+        s["w"],
+        s["TILE_KEY"],
+    )
+    sl = psf_slopes(s, st)
+    op = dict(alpha_1pt=a1["alpha"], sigma_alpha_1pt=a1["sigma_alpha"], **sl)
+    op["alpha_corr"], op["sigma_alpha_corr"] = corrected_alpha(
+        a1["alpha"], a1["sigma_alpha"], sl, out["beta"], out["eta"]
+    )
+    if sample_name in BETA_ETA_V201:
+        op["alpha_corr_v201"], op["sigma_alpha_corr_v201"] = corrected_alpha(
+            a1["alpha"], a1["sigma_alpha"], sl, *BETA_ETA_V201[sample_name]
+        )
+    out["one_point"] = op
+    if keep_inputs:
+        out["inputs"] = {
+            k: inp[k] for k in ("tau", "design", "v0", "w", "m_cen", "theta")
+        }
+    return out
+
+
+def cosebis_b(theta, xip, xim, cov, nmodes, cut, keep_e, npatch):
+    """COSEBIs of ξ± over one scale cut; E_n are dropped unless ``keep_e``.
+    χ²_B carries the Hartlap factor of the ``npatch``-region jackknife."""
+    from cosmo_numba.B_modes.cosebis import COSEBIS
+
+    from sp_validation.b_modes import _nroots_maxsteps, hartlap_factor
+
+    m = (theta >= cut[0]) & (theta <= cut[1])
+    with _nroots_maxsteps():
+        c = COSEBIS(
+            theta_min=theta[m].min(),
+            theta_max=theta[m].max(),
+            N_max=nmodes,
+            precision=120,
+        )
+        En, Bn = c.cosebis_from_xipm(theta[m], xip[m], xim[m], parallel=True)
+        idx = np.concatenate([np.where(m)[0], np.where(m)[0] + len(theta)])
+        cc = c.cosebis_covariance_from_xipm_covariance(theta[m], cov[np.ix_(idx, idx)])
+    cb = cc[nmodes:, nmodes:]
+    chi2 = float(Bn @ np.linalg.solve(cb, Bn)) * hartlap_factor(npatch, nmodes)
+    out = dict(
+        Bn=np.asarray(Bn).tolist(),
+        sigma_Bn=np.sqrt(np.diag(cb)).tolist(),
+        cov_Bn=cb.tolist(),
+        chi2_B=chi2,
+        pte_B=float(stats.chi2.sf(chi2, nmodes)),
+    )
+    if keep_e:
+        out.update(En=np.asarray(En).tolist(), cov_En=cc[:nmodes, :nmodes].tolist())
+    return out
+
+
+def bmodes(
+    s, npatch, threads, *, blind=True, nmodes=6, nrot=20, lmax=4096, workspace=None
+):
+    """Configuration-space COSEBIs B_n and pure-mode ξ_B, and harmonic
+    pseudo-Cℓ BB, of one sample. ``workspace``: see :func:`pseudo_cl_bb`."""
+    from sp_validation import b_modes
+
+    ra, dec, w = s["RA"], s["Dec"], s["w"]
+    e1 = s["e1"] - np.average(s["e1"], weights=w)
+    e2 = s["e2"] - np.average(s["e2"], weights=w)
+    cat = treecorr.Catalog(
+        ra=ra,
+        dec=dec,
+        w=w,
+        g1=e1,
+        g2=e2,
+        ra_units="deg",
+        dec_units="deg",
+        npatch=npatch,
+    )
+    gg = treecorr.GGCorrelation(
+        min_sep=0.5,
+        max_sep=300.0,
+        nbins=1000,
+        sep_units="arcmin",
+        var_method="jackknife",
+        cross_patch_weight="match",
+        min_top=6,
+        num_threads=threads,
+        bin_slop=min(1.0, 0.01 / (math.log(600.0) / 1000)),
+    )
+    gg.process(cat)
+    theta, xip, xim, cov = gg.meanr, gg.xip, gg.xim, gg.cov
+    out = dict(npatch=npatch, cosebis={})
+    for cut in COSEBIS_CUTS:
+        out["cosebis"][f"{cut[0]:g}_{cut[1]:g}"] = cosebis_b(
+            theta, xip, xim, cov, nmodes, cut, not blind, npatch
+        )
+    edges = np.geomspace(1.0, 250.0, 7)
+    eb = b_modes.calculate_pure_eb_correlation(
+        theta,
+        xip,
+        xim,
+        gg.weight,
+        np.geomspace(0.5, 300.0, 1001),
+        cov,
+        edges,
+        npatch=npatch,
+    )
+    nr = len(eb["theta"])
+    bb = slice(2 * nr, 4 * nr)
+    cov_b = eb["cov"][bb, bb]
+    xib = np.concatenate([eb["xip_B"], eb["xim_B"]])
+    chi2 = float(xib @ np.linalg.solve(cov_b, xib)) * b_modes.hartlap_factor(
+        npatch, 2 * nr
+    )
+    out["pure_eb"] = dict(
+        theta=eb["theta"].tolist(),
+        xip_B=eb["xip_B"].tolist(),
+        xim_B=eb["xim_B"].tolist(),
+        sigma_xip_B=np.sqrt(np.diag(cov_b)[:nr]).tolist(),
+        sigma_xim_B=np.sqrt(np.diag(cov_b)[nr:]).tolist(),
+        chi2_B=chi2,
+        dof=2 * nr,
+        pte_B=float(stats.chi2.sf(chi2, 2 * nr)),
+    )
+    if not blind:
+        out["xi"] = dict(theta=theta.tolist(), xip=xip.tolist(), xim=xim.tolist())
+        out["pure_eb"].update(xip_E=eb["xip_E"].tolist(), xim_E=eb["xim_E"].tolist())
+    del gg, xip, xim, eb
+    if nrot:
+        out["pseudo_cl"] = pseudo_cl_bb(
+            ra, dec, w, e1, e2, lmax, nrot, keep_e=not blind, workspace=workspace
+        )
+    return out
+
+
+def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
+    """Decoupled pseudo-Cℓ BB of a catalogue field (NaMaster), its shape-noise
+    bias and scatter from ``nrot`` random rotations of the shapes.
+
+    The mode coupling depends on positions and weights alone. ``workspace``
+    is a dict: an ``NmtWorkspace`` under ``"ws"`` is used as the coupling of
+    these positions and weights, and one is computed and stored there if
+    absent, so catalogues sharing a geometry (mock twins) compute it once.
+    """
+    import pymaster as nmt
+
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    edges = np.unique(np.geomspace(100, lmax, 13).astype(int))
+    b = nmt.NmtBin.from_edges(edges[:-1], edges[1:])
+
+    def field(a1, a2):
+        return nmt.NmtFieldCatalog(
+            positions=[th, ph],
+            weights=w,
+            field=[a1, -a2],
+            lmax=b.lmax,
+            lmax_mask=b.lmax,
+            spin=2,
+        )
+
+    f = field(e1, e2)
+    workspace = {} if workspace is None else workspace
+    if "ws" not in workspace:
+        workspace["ws"] = nmt.NmtWorkspace.from_fields(f, f, b)
+    ws = workspace["ws"]
+    cl = ws.decouple_cell(nmt.compute_coupled_cell(f, f))
+    bb = cl[3].copy()
+    ee = cl[0].copy() if keep_e else None
+    del cl, f
+    rng = np.random.default_rng(20261213)
+    rot = np.empty((nrot, len(bb)))
+    for i in range(nrot):
+        a = rng.uniform(0, 2 * np.pi, len(e1))
+        c, s_ = np.cos(a), np.sin(a)
+        fr = field(c * e1 - s_ * e2, s_ * e1 + c * e2)
+        rot[i] = ws.decouple_cell(nmt.compute_coupled_cell(fr, fr))[3]
+    noise, sig = rot.mean(axis=0), rot.std(axis=0, ddof=1)
+    signal = bb - noise
+    chi2 = float(np.sum((signal / sig) ** 2))
+    out = dict(
+        ell=b.get_effective_ells().tolist(),
+        cl_bb=signal.tolist(),
+        noise_bb=noise.tolist(),
+        sigma_noise_only=sig.tolist(),
+        chi2_noise_only=chi2,
+        dof=len(bb),
+        pte_noise_only=float(stats.chi2.sf(chi2, len(bb))),
+    )
+    if keep_e:
+        out["cl_ee"] = (ee - noise).tolist()
+    return out
+
+
+def measure(
+    gal,
+    stars,
+    theory,
+    *,
+    area_deg2=None,
+    samples=SAMPLES,
+    blind=True,
+    threads=32,
+    npatch=None,
+    nrot=20,
+    lmax=4096,
+    parts=("shear", "stars", "leakage", "bmodes"),
+    workspaces=None,
+    keep_inputs=False,
+):
+    """Data vectors of one patch catalogue.
+
+    ``gal``, ``stars``: DataFrames in the columns of :mod:`scorecard.catalogues`
+    (``stars`` may be None to skip star and leakage parts). ``theory``: sample
+    name → ``((θ, ξ₊), (θ, ξ₋))`` fiducial theory of the sample's n(z)
+    (:func:`release_theory`). ``area_deg2`` defaults to the occupied area of
+    the galaxies on an nside-4096 map. ``npatch`` (jackknife regions) defaults
+    to one per ~deg². Samples without galaxies (no tomographic bins outside
+    the DR6 photometry footprint) are left out. ``workspaces``: a dict, filled per sample with the
+    pseudo-Cℓ mode coupling on first use and reused after (pass the same dict
+    for catalogues with the same positions and weights). ``keep_inputs``: each
+    leakage sample also returns its fit inputs (τ, templates, V0, W, M_cen) as
+    arrays under ``inputs``. Returns ``{"meta", "shear", "stars", "leakage",
+    "bmodes"}``, each sample-keyed where it applies.
+    """
+    ra_all, dec_all = gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float)
+    area = area_deg2 or occupied_area(ra_all, dec_all)
+    npatch = npatch or max(20, int(round(area)))
+    subs = {name: sample(gal, name) for name in samples}
+    subs = {name: v for name, v in subs.items() if len(v["w"])}
+    out = dict(
+        meta=dict(area_deg2=area, npatch=npatch, blind=blind, samples=list(subs))
+    )
+    if "shear" in parts:
+        out["shear"] = {k: shear_info(v, area) for k, v in subs.items()}
+    if stars is not None and ("stars" in parts or "leakage" in parts):
+        sres, st = star_residuals(stars)
+        if "stars" in parts:
+            out["stars"] = sres
+            out["stars"]["rho"] = rho_stats(
+                st, subs.get("all") or sample(gal, "all"), npatch, threads
+            )
+        if "leakage" in parts:
+            out["leakage"] = {
+                k: leakage(v, st, theory[k], threads, keep_inputs, k)
+                for k, v in subs.items()
+            }
+    if "bmodes" in parts:
+        workspaces = {} if workspaces is None else workspaces
+        out["bmodes"] = {
+            k: bmodes(
+                v,
+                npatch,
+                threads,
+                blind=blind,
+                nrot=nrot,
+                lmax=lmax,
+                workspace=workspaces.setdefault(k, {}),
+            )
+            for k, v in subs.items()
+        }
+    return out
+
+
+def release_theory(nz_dir, gal):
+    """Fiducial ``((θ, ξ₊), (θ, ξ₋))`` per sample from a release ``nz/``
+    directory: the non-tomographic n(z) for ``all``, each bin's for ``binK``."""
+    tomo = np.loadtxt(f"{nz_dir}/nz_tomo.txt")
+    allz = np.loadtxt(f"{nz_dir}/nz_nontomo.txt")
+    out = {"all": xi_theory(allz[:, 0], allz[:, 1])}
+    for k in range(1, 5):
+        out[f"bin{k}"] = xi_theory(tomo[:, 0], tomo[:, k])
+    return out
+
+
+BLIND_FORBIDDEN = ("xip", "xim", "En", "cov_En", "cl_ee", "xip_E", "xim_E", "xi")
+
+
+def assert_blind(obj, path=""):
+    """No galaxy E-mode key anywhere in a blind scorecard. ρ statistics (star
+    × star) and the τ fit (galaxy × star) are exempt wherever they sit."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            star_side = any(f"{x}." in f".{path}" for x in ("stars.rho", "leakage"))
+            if k in BLIND_FORBIDDEN and not star_side:
+                raise AssertionError(f"blind scorecard holds {path}{k}")
+            assert_blind(v, f"{path}{k}.")
+
+
+def clean(obj):
+    if isinstance(obj, dict):
+        return {str(k): clean(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [clean(v) for v in obj]
+    if isinstance(obj, np.ndarray):
+        return clean(obj.tolist())
+    if isinstance(obj, (np.floating, float)):
+        return float(obj) if math.isfinite(obj) else None
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    return obj
+
+
+def main(argv=None):
+    """Measure one patch catalogue directory into ``measured.json`` (blind)
+    and its τ-fit inputs into ``leakage_inputs.npz`` beside it."""
+    from . import catalogues
+
+    p = argparse.ArgumentParser(description="Measure one patch catalogue (blind).")
+    p.add_argument("catalogue", help="patch catalogue directory (scorecard.catalogues)")
+    p.add_argument(
+        "--nz", required=True, help="release nz/ directory (theory for ξ_sys/ξ₊)"
+    )
+    p.add_argument(
+        "--npatch-from",
+        required=True,
+        help="meta.json whose area sets the jackknife regions (one per deg²), so both sides of a patch share it",
+    )
+    p.add_argument("--out", required=True, help="measured.json")
+    p.add_argument("--threads", type=int, default=16)
+    p.add_argument("--nrot", type=int, default=20)
+    a = p.parse_args(argv)
+    gal, st, _, meta = catalogues.load(a.catalogue)
+    npatch = max(
+        20, int(round(json.loads(Path(a.npatch_from).read_text())["area_deg2"]))
+    )
+    m = measure(
+        gal,
+        st,
+        release_theory(a.nz, None),
+        area_deg2=meta["area_deg2"],
+        threads=a.threads,
+        npatch=npatch,
+        nrot=a.nrot,
+        keep_inputs=True,
+    )
+    inputs = {
+        f"{s}__{f}": v
+        for s, r in m.get("leakage", {}).items()
+        for f, v in r.pop("inputs").items()
+    }
+    m = clean(m)
+    assert_blind(m)
+    out = Path(a.out)
+    np.savez(out.with_name("leakage_inputs.npz"), **inputs)
+    out.write_text(json.dumps(m) + "\n")
+
+
+if __name__ == "__main__":
+    main()

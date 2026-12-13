@@ -1,0 +1,20 @@
+# The v2.1.0-edge campaign on Fir: each stack's patches against v2.0.1.
+# Patch tile lists and results live in the campaign's pando fibers
+# (unions/v2-1-0-run/patches/<patch>/).
+container: /project/rrg-kyi/cdaley/unions/containers/sp_validation-develop.sif
+
+scorecard:
+  release: /project/rrg-kyi/cdaley/unions/data/v2.x/v2.0.1
+  snapshot: /project/rrg-kyi/cdaley/unions/data/v2.x/run1-snap3
+  photometry: /project/rrg-kyi/cdaley/unions/data/v2.x/run1-snap3-collection/photopipe/photopipe
+  tiles: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}/tiles.txt
+  work: /scratch/cdaley/v2-1-0-edge/calibrated
+  results: /home/cdaley/pando/.felt/unions/v2-1-0-run/patches/{patch}
+  stacks:
+    stack-1: /scratch/cdaley/v2-1-0-edge/collected/stack-1/{patch}
+    # The December blitz's runs of the 72 hscz72 tiles.
+    wave2b: /project/rrg-kyi/cdaley/unions/analyses/run2-hscz-blitz/runs/wave2b_edge_reg_fusion
+    wave3: /project/rrg-kyi/cdaley/unions/analyses/run2-hscz-blitz/runs/wave3_edge_l40_q120
+  score:
+    - wave2b/hscz72
+    - wave3/hscz72
