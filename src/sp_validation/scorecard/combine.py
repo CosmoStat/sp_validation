@@ -101,14 +101,18 @@ def combine(docs):
                     }
             sx = [b.get("star_cross") for b, _ in bs]
             if all(sx):
-                r["star_cross"] = {
-                    st: {
-                        k: {band: _ivar([x[st][k]["bands"][band] for x in sx]) for band in sx[0][st][k]["bands"]}
+                def four(ys):
+                    return {
+                        k: {band: _ivar([y[k]["bands"][band] for y in ys]) for band in ys[0][k]["bands"]}
                         for k in ("cross_BB", "cross_EE", "auto_BB", "auto_EE")
                     }
-                    for st in sx[0]
-                    if all(st in x for x in sx)
-                }
+
+                r["star_cross"] = {}
+                for st in sx[0]:
+                    if all(st in x for x in sx):
+                        r["star_cross"][st] = four([x[st] for x in sx])
+                        if all("bright" in x[st] for x in sx):
+                            r["star_cross"][st]["bright"] = four([x[st]["bright"] for x in sx])
             sr = [b.get("shear_ratio") for b, _ in bs]
             if all(sr):
                 r["shear_ratio"] = _ivar(sr)
@@ -248,6 +252,98 @@ def diff_rows(names, docs, comb):
     return "\n".join(rows) + "\n"
 
 
+def _ratio(x, y):
+    """x / y with first-order errors, x and y independent."""
+    v = x["value"] / y["value"]
+    return dict(value=v, sigma=float(np.hypot(x["sigma"], v * y["sigma"]) / abs(y["value"])))
+
+
+def star_traced(sx, sign, band):
+    """One side's star-traced share of the difference field's BB in ``band``,
+    for d = a·δe_new − b·δe_old + untraced with the two star fields
+    uncorrelated: X = (d × δe) = sign·k·S in both E and B, S = the star
+    field's own spectrum, k = a (new, sign +1) or b (old, sign −1). k is the
+    inverse-variance mean of sign·X/S over E and B, each where S is detected
+    at 2σ; the share is k·sign·X^BB. Returns (k, sources, share) or None."""
+    ks, src = [], ""
+    for m in ("BB", "EE"):
+        X, S = sx["cross_" + m][band], sx["auto_" + m][band]
+        if S["value"] > 2 * S["sigma"]:
+            k = _ratio(X, S)
+            ks.append(dict(value=sign * k["value"], sigma=k["sigma"]))
+            src += m[0]
+    if not ks:
+        return None
+    k = _ivar(ks)
+    X = sx["cross_BB"][band]
+    v = k["value"] * sign * X["value"]
+    return k, src, dict(value=v, sigma=float(np.hypot(k["value"] * X["sigma"], X["value"] * k["sigma"])))
+
+
+def traced_rows(names, docs, comb):
+    """Markdown: the difference field's BB split into star-traced new
+    (a·X_new), star-traced old (−b·X_old) and the untraced rest, per patch and
+    for the union, from all reserve stars and from the bright half, with the
+    star fields S and crosses X they come from (noise-only errors)."""
+    def c(v, scale, nd):
+        return f"{v['value'] * scale:+.{nd}f} ± {v['sigma'] * scale:.{nd}f}" if v else "–"
+
+    def per_band(f):
+        return " / ".join(f(b) for b in DIFF_BANDS)
+
+    blabel = " / ".join(b.replace("_", "–") for b in DIFF_BANDS)
+    srows = [
+        f"Star fields behind the split, ℓ {blabel}, ×10¹²: S = each side's star residual field δe's own spectrum, "
+        "X = its cross with d; bright = the brighter half of each side's reserve stars.",
+        "",
+        "| patch | stars | S_new BB | S_old BB | X_new BB | X_old BB | S_new EE | S_old EE | X_new EE | X_old EE |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    rows = [
+        f"Difference-field B: star-traced new / star-traced old / untraced, ℓ {blabel}, ×10¹¹. "
+        "d = a·δe_new − b·δe_old + untraced; a and b are the inverse-variance mean of X/S over B and E (letters: the modes "
+        "whose star field S is detected at 2σ), the shares a·X_new^BB and −b·X_old^BB; noise-only errors.",
+        "",
+        "| patch | stars | a | b | BB of d | star-traced new | star-traced old | untraced |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def emit(name, sx, dbb):
+        for lab, get in (("all", lambda s: sx.get(s)), ("bright", lambda s: (sx.get(s) or {}).get("bright"))):
+            new, old = get("new"), get("old")
+            if not (new and old):
+                continue
+            srows.append(f"| {name} | {lab} | " + " | ".join(
+                per_band(lambda b, x=x, k=k: c(x[k][b] if "bands" not in x[k] else x[k]["bands"][b], 1e12, 1))
+                for k in ("auto_BB", "cross_BB", "auto_EE", "cross_EE") for x in (new, old)) + " |")
+            nb = lambda x: {k: (x[k]["bands"] if "bands" in x[k] else x[k]) for k in ("cross_BB", "cross_EE", "auto_BB", "auto_EE")}
+            tn = {b: star_traced(nb(new), 1, b) for b in DIFF_BANDS}
+            to = {b: star_traced(nb(old), -1, b) for b in DIFF_BANDS}
+
+            def k_cell(t):
+                return " / ".join(f"{t[b][0]['value']:+.2f} ± {t[b][0]['sigma']:.2f} ({t[b][1]})" if t[b] else "–" for b in DIFF_BANDS)
+
+            def un(b):
+                if not (dbb and tn[b] and to[b]):
+                    return "–"
+                v = dbb[b]["value"] - tn[b][2]["value"] - to[b][2]["value"]
+                return c(dict(value=v, sigma=float(np.sqrt(dbb[b]["sigma"] ** 2 + tn[b][2]["sigma"] ** 2 + to[b][2]["sigma"] ** 2))), 1e11, 2)
+
+            rows.append(
+                f"| {name} | {lab} | {k_cell(tn)} | {k_cell(to)} | {per_band(lambda b: c(dbb[b], 1e11, 2) if dbb else '–')} | "
+                f"{per_band(lambda b: c(tn[b][2], 1e11, 2) if tn[b] else '–')} | {per_band(lambda b: c(to[b][2], 1e11, 2) if to[b] else '–')} | {per_band(un)} |"
+            )
+
+    for name, d in zip(names, docs):
+        b = ((d.get("paired") or {}).get("samples", {}).get("all") or {}).get("bmodes") or {}
+        pc = (b.get("pseudo_cl") or {}).get("diff_field")
+        emit(name, b.get("star_cross") or {}, pc["bands"] if pc else None)
+    u = comb.get("paired", {}).get("all")
+    if u and u.get("star_cross"):
+        emit(f"**union ({u['n_patches']})**", u["star_cross"], u.get("cl", {}).get("diff_field"))
+    return "\n".join(rows) + "\n\n" + "\n".join(srows) + "\n"
+
+
 LEAK = (
     ("delta_alpha_new_psf", "on the new PSF model"),
     ("delta_alpha_corr", "corrected"),
@@ -303,7 +399,7 @@ def main(argv=None):
     if a.md:
         names = [Path(f).parent.name + "/" + Path(f).name.replace("-scorecard.json", "") for f in a.inputs]
         Path(a.md).write_text(
-            table(comb["combined"]) + "\n" + diff_rows(names, docs, comb["combined"]) + "\n" + leak_rows(names, docs)
+            table(comb["combined"]) + "\n" + diff_rows(names, docs, comb["combined"]) + "\n" + traced_rows(names, docs, comb["combined"]) + "\n" + leak_rows(names, docs)
         )
 
 
