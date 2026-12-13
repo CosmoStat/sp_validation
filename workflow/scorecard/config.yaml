@@ -20,6 +20,8 @@ scorecard:
     # Every patch's collected products; each patch reads its own tiles, so
     # hscz72 is scored from hscz-blitz's run.
     stack-1: /scratch/cdaley/v2-1-0-edge/collected/stack-1
+    # Stack 1 with JAX ngmix on GPUs: scored against stack 1 as stack-1g-vs-stack-1.
+    stack-1g: /scratch/cdaley/v2-1-0-edge/collected/stack-1g
     # The December blitz's runs of the 72 hscz72 tiles.
     wave2b: /project/rrg-kyi/cdaley/unions/analyses/run2-hscz-blitz/runs/wave2b_edge_reg_fusion
     wave3: /project/rrg-kyi/cdaley/unions/analyses/run2-hscz-blitz/runs/wave3_edge_l40_q120
