@@ -98,6 +98,16 @@ def paired(old, new, rec_old, rec_new, threads=8, nrot=20):
         samples={},
     )
     w = np.sqrt(o["w"].to_numpy() * n["w"].to_numpy())
+    if "R_DIAG" in o and "R_DIAG" in n:
+        dR = n["R_DIAG"].to_numpy(float) - o["R_DIAG"].to_numpy(float)
+        mu, sig = _tile_mean(np.array([dR, dR]), np.ones(len(dR)), o["TILE_KEY"].to_numpy())
+        out["response"] = dict(
+            mean_R_old=float(o["R_DIAG"].mean()),
+            mean_R_new=float(n["R_DIAG"].mean()),
+            delta_R=float(mu[0]),
+            sigma_delta_R=float(sig[0]),
+            fraction_abs_delta_R_gt_1=float(np.mean(np.abs(dR) > 1)),
+        )
     for name, m in samples(o.reset_index()):
         c = ("g1", "g2") if name.startswith("bin") else ("e1", "e2")
         if not m.any():

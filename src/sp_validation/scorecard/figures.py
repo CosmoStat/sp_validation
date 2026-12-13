@@ -474,6 +474,12 @@ def headline(sc, labels):
             f"Paired: {pr['n_matched']:,} galaxies in both ({pr['new_only']:,} new only, {pr['old_only']:,} old only); "
             f"same tomographic bin {100 * pr['bin_agreement']:.1f}%."
         )
+        rr = pr.get("response")
+        if rr:
+            rows.append(
+                f"Per-object response (R₁₁+R₂₂)/2 on matched galaxies: mean {rr['mean_R_old']:.4f} → {rr['mean_R_new']:.4f}, "
+                f"paired ΔR {rr['delta_R']:+.4f} ± {rr['sigma_delta_R']:.4f}; |ΔR| > 1 for {100 * rr['fraction_abs_delta_R_gt_1']:.2f}%."
+            )
         rows.append("")
         rows.append(
             "| sample | n matched | Δα (on old PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB PTE: COSEBIs 12–83′ / 1–250′ / pure ξ_B |"

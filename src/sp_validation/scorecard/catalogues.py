@@ -305,6 +305,10 @@ def build_new(
         sel = keep & response.select(ns, cuts)
         flows.append([int(k.sum()) for k in kept] + [int(sel.sum())])
         r = pipeline._selected_rows(columns, ns, sel)
+        b = {k: response.branch_columns(data, k) for k in ("p1", "m1", "p2", "m2")}
+        r["R_DIAG"] = (
+            (b["p1"]["g1"] - b["m1"]["g1"] + b["p2"]["g2"] - b["m2"]["g2"]) / (4 * step)
+        )[sel]
         r["TOM_BIN_ID"] = tom[sel].astype(np.int16)
         r["OBJECT_ID"] = ids[sel]
         r["HAS_PHOTOMETRY"] = np.isfinite(data["Z_B"][sel])
@@ -362,6 +366,7 @@ def build_new(
             "OBJECT_ID": r["OBJECT_ID"],
             "TILE_KEY": pipeline.tile_key(r["TILE_ID"]).astype(np.int32),
             "ON_LISTED": r["ON_LISTED"],
+            "R_DIAG": r["R_DIAG"],
         }
     )
     gal.to_parquet(out / "galaxies.parquet", index=False)
