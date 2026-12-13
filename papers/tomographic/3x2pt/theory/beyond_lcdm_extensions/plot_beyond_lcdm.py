@@ -156,18 +156,18 @@ def main() -> None:
 
     for key, col, lbl, ls in [
         ("DESI_DR2_BAO_RSD_plus_Planck", "#7f8c8d", f"DESI DR2 (BAO+RSD) + Planck (blind to $\\Sigma_0$)", ":"),
-        ("DES_Y6_like_plus_Planck_DESI_DR2", "#27ae60", f"DES Y6-like 2D + P + D2 (FoM={g['DES_Y6_like_plus_Planck_DESI_DR2']['fom_mu0_Sigma0']:.0f})", "-."),
-        ("UNIONS_Joint_linear_cuts_plus_Planck_DESI_DR2", "#d35400", f"UNIONS Joint (linear cuts) + P + D2 (FoM={g['UNIONS_Joint_linear_cuts_plus_Planck_DESI_DR2']['fom_mu0_Sigma0']:.0f})", "--"),
-        ("UNIONS_Joint_plus_Planck_DESI_DR2", "#c0392b", f"UNIONS Joint (baseline) + P + D2 (FoM={g['UNIONS_Joint_plus_Planck_DESI_DR2']['fom_mu0_Sigma0']:.0f})", "-"),
+        ("DES_Y6_like_plus_Planck_DESI_DR2_BAO_RSD", "#27ae60", f"DES Y6 2D + P + DESI (BAO+RSD) (FoM={g['DES_Y6_like_plus_Planck_DESI_DR2_BAO_RSD']['fom_mu0_Sigma0']:.0f})", "-."),
+        ("UNIONS_Joint_plus_Planck_DESI_DR2", "#d35400", f"UNIONS Joint + P + DESI BAO (no ext RSD, FoM={g['UNIONS_Joint_plus_Planck_DESI_DR2']['fom_mu0_Sigma0']:.0f})", "--"),
+        ("UNIONS_Joint_plus_Planck_DESI_DR2_BAO_RSD", "#c0392b", f"UNIONS Joint + P + DESI (BAO+RSD) (FoM={g['UNIONS_Joint_plus_Planck_DESI_DR2_BAO_RSD']['fom_mu0_Sigma0']:.0f})", "-"),
     ]:
         _draw_ellipse(ax2, (0.0, 0.0), np.array(g[key]["cov2x2"]["mu0_Sigma0"]), col, lbl, ls=ls)
     ax2.plot(0.0, 0.0, "k+", ms=9, mew=1.8)
-    ax2.set_xlim(-0.55, 0.55)
-    ax2.set_ylim(-0.25, 0.25)
+    ax2.set_xlim(-0.42, 0.42)
+    ax2.set_ylim(-0.18, 0.18)
     ax2.set_xlabel(r"$\mu_0$")
     ax2.set_ylabel(r"$\Sigma_0$")
-    ax2.set_title("Survey Benchmark (+ Planck Primary + DESI DR2)")
-    ax2.legend(loc="upper right", fontsize=8.2)
+    ax2.set_title("Fair DESI (BAO+RSD) Parity Benchmark")
+    ax2.legend(loc="upper right", fontsize=7.8)
     fig.tight_layout()
     fig.savefig(args.out / "fig3_mu0_Sigma0_contours.png", dpi=180)
     plt.close(fig)

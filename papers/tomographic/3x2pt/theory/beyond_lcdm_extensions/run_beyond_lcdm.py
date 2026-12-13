@@ -134,17 +134,22 @@ def main() -> None:
         p_lens = compute_planck_primary_fisher(bank, sub, include_cmb_lensing=True)
         d1 = compute_desi_bao_fisher(bank, sub, release="DR1")
         d2 = compute_desi_bao_fisher(bank, sub, release="DR2")
+        d2_no_ov = compute_desi_bao_fisher(bank, sub, release="DR2", overlap_frac=0.29, overlap_zmax=1.15)
         rsd2 = compute_desi_rsd_proxy_fisher(bank, sub, release="DR2")
+        rsd2_no_ov = compute_desi_rsd_proxy_fisher(bank, sub, release="DR2", overlap_frac=0.29, overlap_zmax=1.15)
         return {
             "planck_primary": p_prim,
             "planck_lens": p_lens,
             "desi_dr1": d1,
             "desi_dr2": d2,
+            "desi_dr2_no_overlap": d2_no_ov,
             "desi_dr2_rsd": rsd2,
             "planck_primary_desi_dr1": p_prim + d1,
             "planck_primary_desi_dr2": p_prim + d2,
+            "planck_primary_desi_dr2_no_overlap": p_prim + d2_no_ov,
             "planck_lens_desi_dr2": p_lens + d2,
             "planck_primary_desi_dr2_bao_rsd": p_prim + d2 + rsd2,
+            "planck_primary_desi_dr2_bao_rsd_no_overlap": p_prim + d2_no_ov + rsd2_no_ov,
         }
 
     ext_w0wa = ext_bank(M_W0WA)
@@ -185,6 +190,10 @@ def main() -> None:
         "UNIONS_Joint_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_joint, M_W0WA, bank, ext_w0wa["planck_primary_desi_dr2"]), [("w0", "wa")]
         ),
+        "UNIONS_Joint_plus_Planck_DESI_DR2_no_overlap": _pack(
+            slice_and_combine_fisher(f_u_joint, M_W0WA, bank, ext_w0wa["planck_primary_desi_dr2_no_overlap"]),
+            [("w0", "wa")],
+        ),
         "UNIONS_2D_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_2d, M_W0WA, bank, ext_w0wa["planck_primary_desi_dr2"]), [("w0", "wa")]
         ),
@@ -224,6 +233,9 @@ def main() -> None:
         "UNIONS_Joint_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_joint, M_MNU, bank, ext_mnu["planck_primary_desi_dr2"])
         ),
+        "UNIONS_Joint_plus_Planck_DESI_DR2_no_overlap": _pack(
+            slice_and_combine_fisher(f_u_joint, M_MNU, bank, ext_mnu["planck_primary_desi_dr2_no_overlap"])
+        ),
         "UNIONS_Joint_plus_PlanckLens_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_joint, M_MNU, bank, ext_mnu["planck_lens_desi_dr2"])
         ),
@@ -252,15 +264,27 @@ def main() -> None:
     # =========================================================================
     print("[5/7] Forecasting Target (c): Modified Gravity (mu0, Sigma0) and E_G(z)...")
     mg_results: dict[str, object] = {
+        # Self-contained single-survey MG probes (no external spectroscopic RSD)
         "UNIONS_2D_3x2pt": _pack(slice_and_combine_fisher(f_u_2d, M_MG, bank), [("mu0", "Sigma0")]),
         "UNIONS_3D_FS": _pack(slice_and_combine_fisher(f_u_3d, M_MG, bank), [("mu0", "Sigma0")]),
         "UNIONS_Joint_LSx_only": _pack(slice_and_combine_fisher(f_u_joint_lsx, M_MG, bank), [("mu0", "Sigma0")]),
         "UNIONS_Joint_2D_3D": _pack(slice_and_combine_fisher(f_u_joint, M_MG, bank), [("mu0", "Sigma0")]),
+        "DES_Y6_like_2D": _pack(slice_and_combine_fisher(f_des_y6, M_MG, bank), [("mu0", "Sigma0")]),
+        "KiDS_Legacy_like_2D": _pack(slice_and_combine_fisher(f_kids_leg, M_MG, bank), [("mu0", "Sigma0")]),
+        # + Planck primary CMB only (no DESI RSD)
         "UNIONS_Joint_plus_Planck": _pack(
             slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary"]), [("mu0", "Sigma0")]
         ),
+        "DES_Y6_like_plus_Planck": _pack(
+            slice_and_combine_fisher(f_des_y6, M_MG, bank, ext_mg["planck_primary"]), [("mu0", "Sigma0")]
+        ),
+        # + Planck primary + DESI DR2 BAO only (no DESI RSD)
         "UNIONS_Joint_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2"]), [("mu0", "Sigma0")]
+        ),
+        "UNIONS_Joint_plus_Planck_DESI_DR2_no_overlap": _pack(
+            slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2_no_overlap"]),
+            [("mu0", "Sigma0")],
         ),
         "UNIONS_Joint_plus_PlanckLens_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_lens_desi_dr2"]), [("mu0", "Sigma0")]
@@ -274,16 +298,35 @@ def main() -> None:
         "UNIONS_3D_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_u_3d, M_MG, bank, ext_mg["planck_primary_desi_dr2"]), [("mu0", "Sigma0")]
         ),
-        # Benchmarks
-        "DESI_DR2_BAO_RSD_plus_Planck": _pack(
-            slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"], drop_unions_data=True),
-            [("mu0", "Sigma0")],
-        ),
         "DES_Y6_like_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_des_y6, M_MG, bank, ext_mg["planck_primary_desi_dr2"]), [("mu0", "Sigma0")]
         ),
         "KiDS_Legacy_like_plus_Planck_DESI_DR2": _pack(
             slice_and_combine_fisher(f_kids_leg, M_MG, bank, ext_mg["planck_primary_desi_dr2"]), [("mu0", "Sigma0")]
+        ),
+        # FAIR DESI DR2 (BAO + RSD) PARITY across all surveys (+ Planck primary)
+        "DESI_DR2_BAO_RSD_plus_Planck": _pack(
+            slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"], drop_unions_data=True),
+            [("mu0", "Sigma0")],
+        ),
+        "UNIONS_2D_plus_Planck_DESI_DR2_BAO_RSD": _pack(
+            slice_and_combine_fisher(f_u_2d, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"]), [("mu0", "Sigma0")]
+        ),
+        "UNIONS_Joint_plus_Planck_DESI_DR2_BAO_RSD": _pack(
+            slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"]),
+            [("mu0", "Sigma0")],
+        ),
+        "UNIONS_Joint_plus_Planck_DESI_DR2_BAO_RSD_no_overlap": _pack(
+            slice_and_combine_fisher(f_u_joint, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd_no_overlap"]),
+            [("mu0", "Sigma0")],
+        ),
+        "DES_Y6_like_plus_Planck_DESI_DR2_BAO_RSD": _pack(
+            slice_and_combine_fisher(f_des_y6, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"]),
+            [("mu0", "Sigma0")],
+        ),
+        "KiDS_Legacy_like_plus_Planck_DESI_DR2_BAO_RSD": _pack(
+            slice_and_combine_fisher(f_kids_leg, M_MG, bank, ext_mg["planck_primary_desi_dr2_bao_rsd"]),
+            [("mu0", "Sigma0")],
         ),
     }
 
@@ -342,7 +385,7 @@ def main() -> None:
             full_joint=f_u_joint,
             F_planck_mg=ext_mg["planck_primary"],
             F_desi_mg=ext_mg["desi_dr2"],
-            n_lrt_mocks=200,
+            n_lrt_mocks=40,
         )
 
     results = {
@@ -421,12 +464,13 @@ def main() -> None:
         )
 
     if validation:
-        print("\n=== MODELLER VALIDATION GATE ===")
+        print("\n=== MODELLER VALIDATION GATE (NON-TAUTOLOGICAL NONLINEAR) ===")
         print(f"  Theory-as-data chi2 = {validation['chi2_theory_as_data']:.2e}")
         print(f"  ODE vs CAMB GR (z<=1.5): max |dD/D| = {validation['ode_vs_camb_gr_z_le_1p5']['max_rel_D_pct']:.3f}%, max |df/f| = {validation['ode_vs_camb_gr_z_le_1p5']['max_rel_f_pct']:.3f}%")
+        print(f"  Fast exact NL model max rel err vs full CAMB: {validation['fast_exact_nl_model_max_rel_err']:.2e}")
         print(f"  Half-step FD convergence (%): {validation['finite_diff_half_step_pct']}")
-        print(f"  LRT 200 mocks: {validation['lrt_200mocks']}")
-        print(f"  MCMC MG+P+D2 ESS={validation['mcmc_mg_planck_desi']['min_ess']:.0f}, ratios={validation['mcmc_mg_planck_desi']['mcmc_over_fisher_sigma']}")
+        print(f"  Genuine NL MAP LRT (40 data-space mocks): {validation['lrt_nonlinear_map_mocks']}")
+        print(f"  Genuine NL 5D emcee MCMC: ESS={validation['mcmc_exact_nonlinear_5d']['min_ess']:.0f}, ratios={validation['mcmc_exact_nonlinear_5d']['nl_mcmc_over_fisher_sigma']}")
         print(f"  Nonlinear MG 1-sigma check: {validation['nonlinear_mg_1sigma_check']}")
 
 

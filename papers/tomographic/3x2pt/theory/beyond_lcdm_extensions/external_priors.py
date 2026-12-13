@@ -123,8 +123,15 @@ def compute_desi_bao_fisher(
     bank: ExtendedCosmoBank,
     cosmo_names: list[str],
     release: str = "DR2",
+    overlap_frac: float = 0.0,
+    overlap_zmax: float = 1.15,
 ) -> np.ndarray:
-    """Exact observable-level DESI BAO Fisher matrix projected onto `cosmo_names`."""
+    """Exact observable-level DESI BAO Fisher matrix projected onto `cosmo_names`.
+
+    When `overlap_frac > 0`, bins with z <= `overlap_zmax` have their variance inflated
+    by 1 / (1 - overlap_frac) (i.e. Fisher weight scaled by 1 - overlap_frac) to account
+    for the UNIONS northern-footprint overlap with DESI (~29% of DESI DR2 area at z < 1.15).
+    """
     specs = DESI_DR2_BAO_SPECS if release.upper() == "DR2" else DESI_DR1_BAO_SPECS
     fid = bank.fid
 
@@ -144,18 +151,20 @@ def compute_desi_bao_fisher(
     cov = np.zeros((n_obs, n_obs), dtype=float)
     pos = 0
     for s in specs:
+        z = float(s["z"])
+        var_scale = 1.0 / (1.0 - overlap_frac) if (overlap_frac > 0.0 and z <= overlap_zmax) else 1.0
         if s["kind"] == "DV":
             sig = float(s["frac_dv"]) * d_fid[pos]
-            cov[pos, pos] = sig**2
+            cov[pos, pos] = var_scale * sig**2
             pos += 1
         else:
             s_dm = float(s["frac_dm"]) * d_fid[pos]
             s_dh = float(s["frac_dh"]) * d_fid[pos + 1]
             rho = float(s["rho"])
-            cov[pos, pos] = s_dm**2
-            cov[pos + 1, pos + 1] = s_dh**2
-            cov[pos, pos + 1] = rho * s_dm * s_dh
-            cov[pos + 1, pos] = rho * s_dm * s_dh
+            cov[pos, pos] = var_scale * s_dm**2
+            cov[pos + 1, pos + 1] = var_scale * s_dh**2
+            cov[pos, pos + 1] = var_scale * rho * s_dm * s_dh
+            cov[pos + 1, pos] = var_scale * rho * s_dm * s_dh
             pos += 2
 
     inv_cov = np.linalg.inv(cov)
@@ -172,10 +181,13 @@ def compute_desi_rsd_proxy_fisher(
     bank: ExtendedCosmoBank,
     cosmo_names: list[str],
     release: str = "DR2",
+    overlap_frac: float = 0.0,
+    overlap_zmax: float = 1.15,
 ) -> np.ndarray:
     """DESI 3D RSD f*sigma_8(z) proxy Fisher matrix (sensitive to mu0, blind to Sigma0).
 
-    Used to contrast DESI alone (BAO + RSD) against UNIONS 2D+3D in (mu0, Sigma0).
+    Used to contrast DESI alone (BAO + RSD) against UNIONS 2D+3D in (mu0, Sigma0),
+    and to give DES Y6 / KiDS-Legacy fair DESI RSD parity in benchmark comparisons.
     Fractional f*sigma_8 uncertainties approximate DESI Y1/DR1 full-shape (arXiv:2411.12021)
     and DR2 projections (~1.4x tighter).
     """
@@ -200,8 +212,11 @@ def compute_desi_rsd_proxy_fisher(
         return np.array(vals, dtype=float)
 
     d_fid = eval_fs8(bank.fid)
-    sigs = np.array([scale * frac * d_fid[i] for i, (_, frac) in enumerate(bins_dr1)], dtype=float)
-    inv_cov = np.diag(1.0 / (sigs**2))
+    vars_diag = []
+    for i, (z, frac) in enumerate(bins_dr1):
+        var_scale = 1.0 / (1.0 - overlap_frac) if (overlap_frac > 0.0 and z <= overlap_zmax) else 1.0
+        vars_diag.append(var_scale * (scale * frac * d_fid[i]) ** 2)
+    inv_cov = np.diag(1.0 / np.array(vars_diag, dtype=float))
 
     n_c = len(cosmo_names)
     J = np.zeros((len(bins_dr1), n_c), dtype=float)
