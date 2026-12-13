@@ -111,9 +111,33 @@ def _modes(x, y, kind):
     )
 
 
-def _units(exp, ccd, x, y, w, kind, cols, min_rows=10):
+def _drop_pairs(idx, x, y, within, labels):
+    """Local index pairs (i < j) of one unit to leave out of the estimator:
+    closer than ``within`` pixels, or sharing a ``labels`` value ≥ 0."""
+    from scipy.spatial import cKDTree
+
+    pairs = set()
+    if within:
+        pairs |= cKDTree(np.c_[x[idx], y[idx]]).query_pairs(within)
+    if labels is not None:
+        lab = labels[idx]
+        o = np.argsort(lab, kind="stable")
+        ls = lab[o]
+        for k in np.flatnonzero((ls[1:] == ls[:-1]) & (ls[1:] >= 0)):
+            j = k + 1
+            while j < len(ls) and ls[j] == ls[k]:
+                pairs.add(tuple(sorted((int(o[k]), int(o[j])))))
+                j += 1
+    if not pairs:
+        return None
+    pa = np.array(sorted(pairs))
+    return pa[:, 0], pa[:, 1]
+
+
+def _units(exp, ccd, x, y, w, kind, cols, min_rows=10, drop_within=None, drop_labels=None):
     """Per-(exposure, CCD) mode projectors of the distinct-pair estimator,
-    for units of at least ``min_rows`` rows."""
+    for units of at least ``min_rows`` rows, and the pairs each leaves out
+    (:func:`_drop_pairs`)."""
     sig = SIG_POLY if kind == "poly" else SIG_CONST
     o, a, b = _groups(exp.astype(np.int64) * 100 + ccd.astype(np.int64))
     pre, u_exp, u_F = [], [], []
@@ -133,7 +157,12 @@ def _units(exp, ccd, x, y, w, kind, cols, min_rows=10):
         F = 2.0 * float(np.trace(CP @ CP))
         if F <= 0:
             continue
-        pre.append((idx, Bw, P, np.sum((Bw @ P) * Bw, axis=1)))
+        drop = (
+            _drop_pairs(idx, x, y, drop_within, drop_labels)
+            if drop_within or drop_labels is not None
+            else None
+        )
+        pre.append((idx, Bw, P, np.sum((Bw @ P) * Bw, axis=1), drop))
         u_exp.append(int(exp[idx[0]]))
         u_F.append(F)
     return pre, np.array(u_exp), np.array(u_F), (sig / SIG_CONST) ** 2
@@ -141,9 +170,14 @@ def _units(exp, ccd, x, y, w, kind, cols, min_rows=10):
 
 def _T(pre, e1, e2):
     t = np.empty(len(pre))
-    for i, (idx, Bw, P, dg) in enumerate(pre):
-        u1, u2 = Bw.T @ e1[idx], Bw.T @ e2[idx]
-        t[i] = u1 @ P @ u1 - dg @ e1[idx] ** 2 + u2 @ P @ u2 - dg @ e2[idx] ** 2
+    for i, (idx, Bw, P, dg, drop) in enumerate(pre):
+        a1, a2 = e1[idx], e2[idx]
+        u1, u2 = Bw.T @ a1, Bw.T @ a2
+        t[i] = u1 @ P @ u1 - dg @ a1**2 + u2 @ P @ u2 - dg @ a2**2
+        if drop is not None:
+            ia, ib = drop
+            K = np.sum((Bw[ia] @ P) * Bw[ib], axis=1)
+            t[i] -= 2 * np.sum(K * (a1[ia] * a1[ib] + a2[ia] * a2[ib]))
     return t
 
 
@@ -158,12 +192,16 @@ def _jackknife(t, u_exp, u_F, scale):
     return float(math.sqrt((len(exps) - 1) / len(exps) * np.sum((jk - jk.mean()) ** 2)))
 
 
-def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None, min_rows=10):
+def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None,
+              min_rows=10, drop_within=None, drop_labels=None):
     """Distinct-pair intra-CCD mode power ``A`` of residuals ``r`` (units of
     ``SIG_CONST²`` per epoch), its exposure-jackknife and rotation-null
     errors. Given ``ref = (s1, s2)`` on the same rows, also ``A − A_ref``
-    with the exposure jackknife of the difference (``delta_A``, ``se_delta``)."""
-    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols, min_rows)
+    with the exposure jackknife of the difference (``delta_A``, ``se_delta``).
+    ``drop_within`` (pixels) and ``drop_labels`` leave pairs out
+    (:func:`_drop_pairs`); the normalisation keeps them, which matters only
+    if they are a sizeable share of a CCD's pairs."""
+    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols, min_rows, drop_within, drop_labels)
     if len(pre) < 5:
         return dict(n_units=len(pre))
     t = _T(pre, r1, r2)
