@@ -30,6 +30,9 @@ import treecorr
 from scipy import stats
 
 SAMPLES = ("all", "bin1", "bin2", "bin3", "bin4")
+# Seed of the k-means jackknife regions, so a catalogue's errors and PTEs
+# are reproducible.
+JACKKNIFE_SEED = 20261213
 CCD_NX, CCD_NY = 2048, 4612
 STAR_LEAKAGE_PARAMS = {
     "ra_col": "RA",
@@ -318,7 +321,12 @@ def rho_stats(st, gal_all, npatch, threads):
     tp, ts = st["HSM_T_PSF"].to_numpy(float), st["HSM_T_STAR"].to_numpy(float)
     fields = [p, s - p, s * (1 - tp / ts)]
     centres = treecorr.Catalog(
-        ra=ra, dec=dec, ra_units="deg", dec_units="deg", npatch=npatch
+        ra=ra,
+        dec=dec,
+        ra_units="deg",
+        dec_units="deg",
+        npatch=npatch,
+        rng=np.random.default_rng(JACKKNIFE_SEED),
     ).patch_centers
     cats = [
         treecorr.Catalog(
@@ -578,6 +586,7 @@ def bmodes(
         ra_units="deg",
         dec_units="deg",
         npatch=npatch,
+        rng=np.random.default_rng(JACKKNIFE_SEED),
     )
     gg = treecorr.GGCorrelation(
         min_sep=0.5,

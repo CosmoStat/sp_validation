@@ -16,6 +16,7 @@ measured (:mod:`sp_validation.scorecard.hscz`). The scorecard is blind-safe.
 import argparse
 import json
 import math
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -112,6 +113,24 @@ def corrections(score):
         v["response_ratio"] = float(np.trace(rn) / np.trace(ro))
 
 
+def revisions():
+    """The commit of each measuring package's checkout (``None`` when it is
+    installed from the image rather than a checkout)."""
+    import shear_psf_leakage
+
+    import sp_validation
+
+    out = {}
+    for m in (sp_validation, shear_psf_leakage):
+        r = subprocess.run(
+            ["git", "-C", str(Path(m.__file__).parent), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+        )
+        out[m.__name__] = r.stdout.strip() or None
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--old", required=True, help="release patch catalogue directory")
@@ -121,7 +140,7 @@ def main(argv=None):
     p.add_argument("--out", required=True, help="scorecard JSON")
     p.add_argument("--hscz", help="directory of the HSC-z pilot's <tile>.npz shapes")
     a = p.parse_args(argv)
-    score = dict(meta=dict(old=a.old, new=a.new))
+    score = dict(meta=dict(old=a.old, new=a.new, code=revisions()))
     cats = {}
     for k, d, m in (("old", a.old, a.old_measured), ("new", a.new, a.new_measured)):
         gal, _, rec, meta = cats[k] = catalogues.load(d)
