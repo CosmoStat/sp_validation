@@ -547,10 +547,10 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
     c3 = f["cov"][:3, :3]
     bands = {}
     for lo, hi in ((12.0, 83.0), (1.0, 250.0)):
-        m = (theta >= lo) & (theta <= hi)
-        grad = np.mean(jac[m] / xip_th[m, None], axis=0)
+        band = (theta >= lo) & (theta <= hi)
+        grad = np.mean(jac[band] / xip_th[band, None], axis=0)
         bands[f"{lo:g}_{hi:g}"] = dict(
-            mean_ratio=float(np.mean(xs[m] / xip_th[m])),
+            mean_ratio=float(np.mean(xs[band] / xip_th[band])),
             sigma=float(math.sqrt(max(grad @ c3 @ grad, 0))),
         )
     n = len(theta)
