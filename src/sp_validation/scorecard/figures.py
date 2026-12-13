@@ -121,7 +121,7 @@ def bmodes(sc, path, labels, s="all"):
                     ell * (1 + (0.03 if key == "diff_field" else 0)), np.array(d["cl"]) * 1e11,
                     np.array(d["sigma_noise_only"]) * 1e11, fmt=mk, color=cc, label=name,
                 )
-    for a_, t in ((ax[1, 1], "pseudo-Cℓ^BB"), (ax[1, 2], "paired pseudo-Cℓ^BB")):
+    for a_, t in ((ax[1, 1], "pseudo-Cℓ^BB"), (ax[1, 2], "paired pseudo-Cℓ^BB (errors: noise-only lower bounds)")):
         a_.set_xscale("log")
         a_.set_xlabel("ℓ")
         a_.set_ylabel("Cℓ × 10¹¹")
@@ -646,7 +646,8 @@ def bmode_rows(sc, labels, s="all"):
     rows = [
         "",
         f"B modes at all scales, {s} galaxies (paired: new − old on matched galaxies; "
-        "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations, paired ones from joint rotations):",
+        "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations; paired Cℓ errors from joint rotations are "
+        "noise-only lower bounds: they omit the sample variance of the new − old field, which paired mock twins supply):",
         "",
         f"| statistic | {labels['old']} | {labels['new']} | paired Δ | Cℓ^BB of (new − old) |",
         "|---|---|---|---|---|",
