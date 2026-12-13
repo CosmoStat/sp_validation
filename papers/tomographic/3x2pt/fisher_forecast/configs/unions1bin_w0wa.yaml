@@ -1,0 +1,12 @@
+# As unions1bin_lcdm but marginalized in w0waCDM (companion w0wa row).
+name: unions1bin_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_unions_1bin.json}
+
+priors:
+  external: none
+
+covariance:
+  model: gaussian_ssc_cng

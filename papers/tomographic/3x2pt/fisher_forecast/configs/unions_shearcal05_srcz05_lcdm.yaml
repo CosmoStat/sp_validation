@@ -1,0 +1,25 @@
+# UNIONS 3x2pt WL-CALIBRATION SEPARABILITY corner (LCDM): both loose. Degrades
+# BOTH top S8 levers at once — shear-m prior 0.006 -> 0.05 AND source photo-z
+# SHIFT prior 0.005 -> 0.05. The both-on corner of the 2x2 with
+# unions_srcz005_lcdm (both tight), unions_srcz05_lcdm (source-z loose) and
+# unions_shearcal05_srcz005_lcdm (shear loose); the interaction ratio
+# measured_both / (shear_factor x srcz_factor) says whether the two binding WL
+# calibrations are separable or compound. Full Gaussian+SSC+cNG cov, no prior.
+name: unions_shearcal05_srcz05_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  shear_calibration:   {enabled: true, prior_sigma: 0.05}
+  source_photoz_shift: {enabled: true, prior_sigma: 0.05}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

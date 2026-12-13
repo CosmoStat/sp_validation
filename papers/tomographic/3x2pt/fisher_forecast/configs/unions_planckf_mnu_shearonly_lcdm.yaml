@@ -1,0 +1,26 @@
+# UNIONS cosmic-shear ONLY + FULL Planck CMB Fisher prior, neutrino-mass control.
+# Identical to unions_planckf_mnu_lcdm EXCEPT the probe set: shear only, no
+# clustering or GGL. The 3x2pt / shear-only sigma(m_nu) gap under a CMB prior is
+# the marginal SPHEREx contribution to weighing neutrinos in a combined analysis.
+name: unions_planckf_mnu_shearonly_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false
+  ggl: false
+  cosmic_shear: true
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

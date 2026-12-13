@@ -1,0 +1,23 @@
+# UNIONS 3x2pt SHEAR-CALIBRATION requirement sweep (LCDM): loosen the
+# multiplicative shear-bias (m) prior sigma(m) from the DES-Y6-like 0.006 to
+# 0.05 (badly-calibrated end) on all four WL source bins. Mirror of the source
+# photo-z SHIFT requirement (unions_srcz*): both multiply the shear amplitude
+# and bite S8. Base = lcdm_no_prior (sigma(m)=0.006). Overrides
+# systematics.shear_calibration.prior_sigma only.
+name: unions_shearcal05_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  shear_calibration: {enabled: true, prior_sigma: 0.05}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

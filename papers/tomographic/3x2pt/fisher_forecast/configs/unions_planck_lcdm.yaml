@@ -1,0 +1,21 @@
+# UNIONS 3x2pt + Planck prior. Identical to lcdm_no_prior (full 26-param
+# systematics, 4 SPHEREx lens bins, full Gaussian+SSC+cNG cov, LCDM [S8,Omega_m])
+# EXCEPT the external prior is the Planck 2018 base-LCDM diagonal on {S8,Omega_m}
+# (sigma S8=0.013, Omega_m=0.007; Planck TT,TE,EE+lowE). So lcdm_no_prior / this
+# pair isolates what a CMB prior adds to a standalone UNIONS 3x2pt — the realistic
+# "UNIONS x SPHEREx + Planck" combination, vs the standalone forecast.
+name: unions_planck_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_base_lcdm
+  planck_sigmas: {S8: 0.013, Omega_m: 0.007}
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

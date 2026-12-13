@@ -1,0 +1,29 @@
+# UNIONS 3x2pt amplitude-floor REDUNDANCY corner: baryons FIXED (enabled:false)
+# AND shear-bias prior loosened to sigma(m)=0.05. This is the (baryon-fix,
+# shear-loose) corner of the baryon x shear-m 2x2 that tests whether the baryon
+# tax shares the same shear-amplitude floor as the WL calibrations -- i.e.
+# whether the redundancy found for shear-m x source-z (x0.754) generalizes to a
+# third amplitude lever. Corners:
+#   base (baryon-fix, shear-tight) = unions_rminss28_nobaryon_lcdm (0.00974)
+#   baryon-marg, shear-tight       = lcdm_no_prior               (0.01251)
+#   baryon-fix,  shear-loose       = THIS config
+#   baryon-marg, shear-loose       = unions_shearcal05_lcdm      (0.02039)
+# Full Gaussian+SSC+cNG, no prior, LCDM. Overrides only baryons + shear prior.
+name: unions_nobaryon_shearcal05_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+systematics:
+  baryons: {enabled: false, prior_sigma: 1.0}
+  shear_calibration: {enabled: true, prior_sigma: 0.05}
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

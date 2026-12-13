@@ -1,0 +1,25 @@
+# Survey-design synthesis — the DESIGN-OPTIMIZED UNIONS x SPHEREx 3x2pt forecast.
+# Pulls the three separable design levers together off the sharp-cut source
+# family baseline (unions_src4bin): footprint 9800 deg^2 (area), 6 sharp
+# equal-n_eff source bins (source tomography), and 6 SPHEREx lens bins (lens
+# tomography). Source density is held at fiducial (near-flat lever that competes
+# weakly with area). Full 26-param systematics, full Gaussian+SSC+cNG cov, no
+# external prior, LCDM. Its sigma(S8) is the best-case the affordable design
+# knobs reach; compared against the product of the single-lever factors to test
+# whether the three knobs stack multiplicatively at the design-optimized corner.
+name: unions_optall_lcdm
+
+area_deg2: 9800.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -128,10 +128,11 @@ def jackknife(values_by_group):
     return tot, err
 
 
-def one_point_alpha(e, p, w, tile):
+def one_point_alpha(e, p, w, tile, loo=False):
     """One-point leakage: the weighted regression slope of shear on the PSF
     ellipticity at each galaxy, both components pooled, means removed, with a
-    delete-one-tile jackknife. ``e`` and ``p`` are (2, n)."""
+    delete-one-tile jackknife. ``e`` and ``p`` are (2, n). ``loo`` also
+    returns the delete-one-tile slopes, by sorted tile."""
     _, g = np.unique(tile, return_inverse=True)
     sums = np.stack(
         [np.bincount(g, w)]
@@ -158,12 +159,48 @@ def one_point_alpha(e, p, w, tile):
         return num / den
 
     a = float(slope(sums.sum(axis=0)[None])[0])
-    loo = slope(sums.sum(axis=0) - sums)
-    n = len(loo)
-    return dict(
+    jk = slope(sums.sum(axis=0) - sums)
+    n = len(jk)
+    out = dict(
         alpha=a,
-        sigma_alpha=float(math.sqrt((n - 1) / n * np.sum((loo - loo.mean()) ** 2))),
+        sigma_alpha=float(math.sqrt((n - 1) / n * np.sum((jk - jk.mean()) ** 2))),
     )
+    if loo:
+        out["loo"] = jk
+    return out
+
+
+def alpha_difference(ea, pa, eb, pb, w, tile):
+    """``α_a − α_b`` of two one-point slopes on the same galaxies (each shear
+    on its own regressor), with the delete-one-tile jackknife of the
+    difference."""
+    a = one_point_alpha(ea, pa, w, tile, loo=True)
+    b = one_point_alpha(eb, pb, w, tile, loo=True)
+    d = a["loo"] - b["loo"]
+    n = len(d)
+    return dict(
+        delta=a["alpha"] - b["alpha"],
+        sigma=float(math.sqrt((n - 1) / n * np.sum((d - d.mean()) ** 2))),
+    )
+
+
+# Size classes of the one-point α (T/T_PSF): bin 4's v2.0.x excess sits in
+# 3 < T/T_PSF ≤ 9 (unions/psf/leakage/size-bound-9-shifts-alpha-up).
+SIZE_SPLITS = (("le3", 0.0, 3.0), ("3_9", 3.0, 9.0), ("gt9", 9.0, np.inf))
+
+
+def alpha_by_size(e, p, w, tile, size):
+    """One-point α per :data:`SIZE_SPLITS` class of ``size`` (T/T_PSF), with
+    each class's share of the weight."""
+    out = {}
+    for name, lo, hi in SIZE_SPLITS:
+        m = (size > lo) & (size <= hi)
+        if m.sum() < 100:
+            continue
+        r = one_point_alpha(e[:, m], p[:, m], w[m], tile[m])
+        out[name] = dict(alpha=r["alpha"], sigma_alpha=r["sigma_alpha"],
+                         weight_fraction=float(w[m].sum() / w.sum()), n=int(m.sum()))
+    return out
 
 
 def shear_info(s, area):
@@ -609,6 +646,13 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
     )
     sl = psf_slopes(s, st)
     op = dict(alpha_1pt=a1["alpha"], sigma_alpha_1pt=a1["sigma_alpha"], **sl)
+    op["by_size"] = alpha_by_size(
+        np.array([s["e1"], s["e2"]]),
+        np.array([s["e1_PSF"], s["e2_PSF"]]),
+        np.asarray(s["w"]),
+        np.asarray(s["TILE_KEY"]),
+        np.asarray(s["SIZE_RATIO"]),
+    )
     op["alpha_corr"], op["sigma_alpha_corr"] = corrected_alpha(
         a1["alpha"], a1["sigma_alpha"], sl, out["beta"], out["eta"]
     )
@@ -716,6 +760,41 @@ def fine_xi(ra, dec, w, e1, e2, npatch, threads, patch_centers=None):
     gg.process(cat)
     gg.patch_centers = cat.patch_centers
     return gg
+
+
+# Scales of the paired shear ratio (arcmin): where ξ₊ is signal at patch
+# scale and the PSF terms are small.
+SHEAR_RATIO_THETA = (5.0, 100.0)
+
+
+def shear_ratio(ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RATIO_THETA):
+    """Shear calibration of new relative to old on matched galaxies:
+    the pair-weighted mean of ξ₊(new × old) over that of ξ₊(old × old) at ``theta``,
+    which is ``(1 + m_new) / (1 + m_old)``; shared shape noise largely
+    cancels in the ratio. Jackknife error over ``patch_centers``. Only the
+    ratio leaves, so no E-mode amplitude does."""
+    cats = [
+        treecorr.Catalog(ra=ra, dec=dec, w=w, g1=e[0], g2=e[1], ra_units="deg",
+                         dec_units="deg", patch_centers=patch_centers)
+        for e in (e_new, e_old)
+    ]
+    gg = []
+    for pair in ((cats[0], cats[1]), (cats[1],)):
+        g = treecorr.GGCorrelation(min_sep=theta[0], max_sep=theta[1], nbins=8,
+                                   sep_units="arcmin", var_method="jackknife",
+                                   cross_patch_weight="match", num_threads=threads)
+        g.process(*pair)
+        gg.append(g)
+
+    # Pair-weighted mean products: the cross-correlation counts each pair in
+    # both orders, the auto-correlation once.
+    def ratio(cs):
+        return np.array([(np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[0].weight))
+                         / (np.sum(cs[1].xip * cs[1].weight) / np.sum(cs[1].weight))])
+
+    cov = treecorr.estimate_multi_cov(gg, "jackknife", func=ratio)
+    return dict(value=float(ratio(gg)[0]), sigma=float(math.sqrt(cov[0, 0])),
+                theta_arcmin=list(theta))
 
 
 def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6):
@@ -959,38 +1038,101 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
     C^BB of the field new − old, the power of the change itself. ``old``,
     ``new``: ``(e1, e2)``. Errors come from rotating both catalogues'
     shapes by the same random angles, so the shape noise the two share
-    cancels in both; the sky's E→B leakage, common to both, cancels too."""
+    cancels in both; the sky's E→B leakage, common to both, cancels too.
+    With ``s`` the weighted slope of new shapes on old, ``delta_scaled`` is
+    C^BB(new) − s² C^BB(old) and ``diff_field_scaled`` C^BB of new − s·old:
+    the same two with a uniform rescaling of shapes (a change of response)
+    taken out, since the mask leaks E into B in proportion to s²."""
     import pymaster as nmt
 
     th, ph = np.radians(90.0 - dec), np.radians(ra)
     b = _cl_bins(lmax)
     do, dn = (np.asarray(x, float) for x in (old, new))
+    s = float(np.sum(w * (dn * do).sum(0)) / np.sum(w * (do * do).sum(0)))
 
     def spectra(eo, en):
         fo = _cl_field(th, ph, w, eo[0], eo[1], b.lmax)
         fn = _cl_field(th, ph, w, en[0], en[1], b.lmax)
         fd = _cl_field(th, ph, w, en[0] - eo[0], en[1] - eo[1], b.lmax)
+        fs = _cl_field(th, ph, w, en[0] - s * eo[0], en[1] - s * eo[1], b.lmax)
         ws = _cl_workspace(fo, b, cache)
-        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd)]
-        return bb[0], bb[1], bb[1] - bb[0], bb[2]
+        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd, fs)]
+        return bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]
 
     cache = {}
     cls = spectra(do, dn)
-    rot = np.empty((nrot, 4, len(cls[0])))
+    rot = np.empty((nrot, len(cls), len(cls[0])))
     for i, (c, s_) in enumerate(_rotations(do.shape[1], nrot)):
         rot[i] = spectra(
             (c * do[0] - s_ * do[1], s_ * do[0] + c * do[1]),
             (c * dn[0] - s_ * dn[1], s_ * dn[0] + c * dn[1]),
         )
     lo = _bin_lo(b)
+    keys = ("old", "new", "delta", "diff_field", "delta_scaled", "diff_field_scaled")
     return dict(
         ell=b.get_effective_ells().tolist(),
         ell_lo=lo.tolist(),
-        **{
-            k: _cl_summary(lo, cls[i], rot[:, i])
-            for i, k in enumerate(("old", "new", "delta", "diff_field"))
-        },
+        shape_slope=s,
+        **{k: _cl_summary(lo, cls[i], rot[:, i]) for i, k in enumerate(keys)},
     )
+
+
+def diff_star_cross(ra, dec, w, d, stars, lmax, nrot):
+    """Who carries the B modes of the difference field ``d`` (2, n) of matched
+    galaxies: per side of ``stars`` (``{"old": df, "new": df}``, each
+    catalogue's PSF stars, :func:`select_stars`, weighted to the galaxies'
+    sky as in τ), the pseudo-Cℓ cross of ``d`` with that side's residual
+    field δe = e_star − e_PSF (BB, EE) and the field's own BB and EE, with
+    errors from random rotations of the star residuals (noise-only); and the
+    patch's star context: stars, exposures, stars per CCD-exposure, median
+    exposure seeing (FWHM, arcsec), stars per deg² of galaxy area."""
+    import pymaster as nmt
+    from shear_psf_leakage.rho_tau_cov import star_sky_weights
+
+    from .single_epoch import exposure_seeing
+
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    b = _cl_bins(lmax)
+    lo = _bin_lo(b)
+    fd = _cl_field(th, ph, w, d[0], d[1], b.lmax)
+    area = occupied_area(ra, dec)
+    out = {}
+    for side, st in stars.items():
+        s = select_stars(st)
+        sra, sdec = s["RA"].to_numpy(float), s["DEC"].to_numpy(float)
+        sw = star_sky_weights(ra, dec, w, sra, sdec, nside=128, units="deg")
+        de = np.array(
+            [
+                (s["HSM_G1_STAR"] - s["HSM_G1_PSF"]).to_numpy(float),
+                (s["HSM_G2_STAR"] - s["HSM_G2_PSF"]).to_numpy(float),
+            ]
+        )
+        de -= np.average(de, axis=1, weights=sw)[:, None]
+        sth, sph = np.radians(90.0 - sdec), np.radians(sra)
+        fs = _cl_field(sth, sph, sw, de[0], de[1], b.lmax)
+        Wx = nmt.NmtWorkspace.from_fields(fd, fs, b)
+        Wa = nmt.NmtWorkspace.from_fields(fs, fs, b)
+        x = Wx.decouple_cell(nmt.compute_coupled_cell(fd, fs))
+        a = Wa.decouple_cell(nmt.compute_coupled_cell(fs, fs))
+        xr, ar = [], []
+        for c, s_ in _rotations(len(sw), nrot):
+            fr = _cl_field(sth, sph, sw, c * de[0] - s_ * de[1], s_ * de[0] + c * de[1], b.lmax)
+            xr.append(Wx.decouple_cell(nmt.compute_coupled_cell(fd, fr)))
+            ar.append(Wa.decouple_cell(nmt.compute_coupled_cell(fr, fr)))
+        xr, ar = np.array(xr), np.array(ar)
+        seeing = np.array(list(exposure_seeing(s).values()))
+        out[side] = dict(
+            n_stars=int(len(s)),
+            n_exposures=int(s["EXPOSURE"].nunique()),
+            stars_per_ccd_median=float(s.groupby(["EXPOSURE", "CCD_NB"]).size().median()),
+            seeing_median=float(np.median(seeing)),
+            stars_per_deg2=float(len(s) / area),
+            cross_BB=_cl_summary(lo, x[3], xr[:, 3]),
+            cross_EE=_cl_summary(lo, x[0], xr[:, 0]),
+            auto_BB=_cl_summary(lo, a[3], ar[:, 3]),
+            auto_EE=_cl_summary(lo, a[0], ar[:, 0]),
+        )
+    return out
 
 
 def measure(
@@ -1148,15 +1290,16 @@ def main(argv=None):
         close_pairs=True,
     )
     epochs = Path(a.catalogue) / "epochs.parquet"
-    if "single_epoch" in a.parts and epochs.exists():
+    if "single_epoch" in a.parts:
         import pandas as pd
 
         from . import single_epoch
 
-        m["single_epoch"] = single_epoch.intra_ccd(
-            pd.read_parquet(epochs),
-            single_epoch.exposure_seeing(st) if st is not None else None,
-        )
+        seeing = single_epoch.exposure_seeing(st) if st is not None else None
+        if epochs.exists():
+            m["single_epoch"] = single_epoch.intra_ccd(pd.read_parquet(epochs), seeing)
+        if st is not None:
+            m.setdefault("single_epoch", {})["stars"] = single_epoch.star_modes(st, seeing)
     inputs = {
         f"{s}__{f}": v
         for s, r in m.get("leakage", {}).items()
