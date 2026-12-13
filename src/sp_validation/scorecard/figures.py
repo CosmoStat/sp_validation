@@ -334,16 +334,25 @@ def headline(sc, labels):
             )
     so, sn = _get(o, "stars"), _get(n, "stars")
     if so and sn:
+        def outl(x):
+            o_ = x.get("outliers")
+            return f" ({100 * o_['fraction']:.2f}% outliers)" if o_ else ""
+
         row(
             "reserve stars, per CCD (median)",
-            f"{so['n_stars']:,}, {so['stars_per_ccd_median']:.0f}",
-            f"{sn['n_stars']:,}, {sn['stars_per_ccd_median']:.0f}",
+            f"{so['n_stars']:,}, {so['stars_per_ccd_median']:.0f}{outl(so)}",
+            f"{sn['n_stars']:,}, {sn['stars_per_ccd_median']:.0f}{outl(sn)}",
         )
-        row(
-            "star rms δe ×10³; ⟨δT/T⟩ ×10³",
-            f"{so['all']['rms_de'] * 1e3:.2f}; {so['all']['mean_dT_over_T'] * 1e3:+.2f}",
-            f"{sn['all']['rms_de'] * 1e3:.2f}; {sn['all']['mean_dT_over_T'] * 1e3:+.2f}",
-        )
+
+        def res(x):
+            a = x["all"]
+            med = a.get("median_dT_over_T")
+            return (
+                f"{a['rms_de'] * 1e3:.2f}; {a['mean_dT_over_T'] * 1e3:+.2f}"
+                + (f" / {med * 1e3:+.2f}" if med is not None else "")
+            )
+
+        row("star rms δe ×10³; δT/T ×10³ mean / median", res(so), res(sn))
         row(
             "−⟨P·δe⟩ ×10⁶ edge 0–50 px / interior",
             f"{so['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {so['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",

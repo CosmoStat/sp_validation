@@ -204,12 +204,23 @@ def binned(x, y, edges, w=None):
 
 
 def star_residuals(st_all):
-    """PSF-star counts per CCD and residuals of the PSF model at the stars."""
-    st = select_stars(st_all)
-    d1 = st["HSM_G1_STAR"].to_numpy(float) - st["HSM_G1_PSF"].to_numpy(float)
-    d2 = st["HSM_G2_STAR"].to_numpy(float) - st["HSM_G2_PSF"].to_numpy(float)
-    tp, ts = st["HSM_T_PSF"].to_numpy(float), st["HSM_T_STAR"].to_numpy(float)
-    dT = (ts - tp) / tp
+    """PSF-star counts per CCD and residuals of the PSF model at the stars.
+
+    Residual summaries use the stars of :func:`select_stars` within
+    |δe| < 0.08 and |δT/T| < 0.3; the stars outside are counted, not
+    summarised. ρ and τ take every selected star, which is returned."""
+    sel = select_stars(st_all)
+    d1, d2, dT = _residuals(sel)
+    core = (np.abs(d1) < 0.08) & (np.abs(d2) < 0.08) & (np.abs(dT) < 0.3)
+    outliers = dict(
+        n=int((~core).sum()),
+        fraction=float(1 - core.mean()),
+        n_dT_over_T_above=int((dT >= 0.3).sum()),
+        n_dT_over_T_below=int((dT <= -0.3).sum()),
+    )
+    st = sel[core].reset_index(drop=True)
+    d1, d2, dT = d1[core], d2[core], dT[core]
+    tp = st["HSM_T_PSF"].to_numpy(float)
     p1, p2 = st["HSM_G1_PSF"].to_numpy(float), st["HSM_G2_PSF"].to_numpy(float)
     exp, ccd = st["EXPOSURE"].to_numpy(np.int64), st["CCD_NB"].to_numpy(np.int64)
     unit = exp * 100 + ccd
@@ -239,6 +250,7 @@ def star_residuals(st_all):
             mean_de2=float(d2[m].mean()),
             se_mean_de=float(math.sqrt(0.5 * (d1[m].var() + d2[m].var()) / n)),
             mean_dT_over_T=float(dT[m].mean()),
+            median_dT_over_T=float(np.median(dT[m])),
             se_mean_dT_over_T=float(dT[m].std() / math.sqrt(n)),
             rms_dT_over_T=float(math.sqrt(np.mean(dT[m] ** 2))),
             neg_P_dot_de=float(-pde.mean()),
@@ -247,6 +259,8 @@ def star_residuals(st_all):
 
     out = dict(
         n_stars_read=int(len(st_all)),
+        n_stars_selected=int(len(sel)),
+        outliers=outliers,
         n_stars=int(len(st)),
         n_exposures=int(len(np.unique(exp))),
         n_ccds=int(len(all_units)),
@@ -277,7 +291,17 @@ def star_residuals(st_all):
             mean_dM4_1=float(dm1[ok].mean()),
             mean_dM4_2=float(dm2[ok].mean()),
         )
-    return out, st
+    return out, sel
+
+
+def _residuals(st):
+    """δe₁, δe₂ and δT/T of the PSF model at each star."""
+    tp = st["HSM_T_PSF"].to_numpy(float)
+    return (
+        st["HSM_G1_STAR"].to_numpy(float) - st["HSM_G1_PSF"].to_numpy(float),
+        st["HSM_G2_STAR"].to_numpy(float) - st["HSM_G2_PSF"].to_numpy(float),
+        (st["HSM_T_STAR"].to_numpy(float) - tp) / tp,
+    )
 
 
 def rho_stats(st, gal_all, npatch, threads):
