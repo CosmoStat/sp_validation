@@ -1038,37 +1038,42 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
     C^BB of the field new − old, the power of the change itself. ``old``,
     ``new``: ``(e1, e2)``. Errors come from rotating both catalogues'
     shapes by the same random angles, so the shape noise the two share
-    cancels in both; the sky's E→B leakage, common to both, cancels too."""
+    cancels in both; the sky's E→B leakage, common to both, cancels too.
+    With ``s`` the weighted slope of new shapes on old, ``delta_scaled`` is
+    C^BB(new) − s² C^BB(old) and ``diff_field_scaled`` C^BB of new − s·old:
+    the same two with a uniform rescaling of shapes (a change of response)
+    taken out, since the mask leaks E into B in proportion to s²."""
     import pymaster as nmt
 
     th, ph = np.radians(90.0 - dec), np.radians(ra)
     b = _cl_bins(lmax)
     do, dn = (np.asarray(x, float) for x in (old, new))
+    s = float(np.sum(w * (dn * do).sum(0)) / np.sum(w * (do * do).sum(0)))
 
     def spectra(eo, en):
         fo = _cl_field(th, ph, w, eo[0], eo[1], b.lmax)
         fn = _cl_field(th, ph, w, en[0], en[1], b.lmax)
         fd = _cl_field(th, ph, w, en[0] - eo[0], en[1] - eo[1], b.lmax)
+        fs = _cl_field(th, ph, w, en[0] - s * eo[0], en[1] - s * eo[1], b.lmax)
         ws = _cl_workspace(fo, b, cache)
-        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd)]
-        return bb[0], bb[1], bb[1] - bb[0], bb[2]
+        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd, fs)]
+        return bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]
 
     cache = {}
     cls = spectra(do, dn)
-    rot = np.empty((nrot, 4, len(cls[0])))
+    rot = np.empty((nrot, len(cls), len(cls[0])))
     for i, (c, s_) in enumerate(_rotations(do.shape[1], nrot)):
         rot[i] = spectra(
             (c * do[0] - s_ * do[1], s_ * do[0] + c * do[1]),
             (c * dn[0] - s_ * dn[1], s_ * dn[0] + c * dn[1]),
         )
     lo = _bin_lo(b)
+    keys = ("old", "new", "delta", "diff_field", "delta_scaled", "diff_field_scaled")
     return dict(
         ell=b.get_effective_ells().tolist(),
         ell_lo=lo.tolist(),
-        **{
-            k: _cl_summary(lo, cls[i], rot[:, i])
-            for i, k in enumerate(("old", "new", "delta", "diff_field"))
-        },
+        shape_slope=s,
+        **{k: _cl_summary(lo, cls[i], rot[:, i]) for i, k in enumerate(keys)},
     )
 
 

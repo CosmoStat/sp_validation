@@ -659,21 +659,21 @@ def bmode_rows(sc, labels, s="all"):
         "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations; paired Cℓ errors from joint rotations are "
         "noise-only lower bounds: they omit the sample variance of the new − old field, which paired mock twins supply):",
         "",
-        f"| statistic | {labels['old']} | {labels['new']} | paired Δ | Cℓ^BB of (new − old) |",
-        "|---|---|---|---|---|",
+        f"| statistic | {labels['old']} | {labels['new']} | paired Δ | Cℓ^BB of (new − old) | Cℓ^BB(new) − s²Cℓ^BB(old) | Cℓ^BB of (new − s·old) |",
+        "|---|---|---|---|---|---|---|",
     ]
     for c in bo["cosebis"]:
         rows.append(
             f"| COSEBIs B_1–6 analytic PTE {c.replace('_', '–')}′ | {bo['cosebis'][c]['pte_B']:.3f} | "
             f"{_get(bn, 'cosebis', c, 'pte_B') or np.nan:.3f} | "
-            f"{_get(pb, 'cosebis', c, 'pte_B') or np.nan:.3f} | |"
+            f"{_get(pb, 'cosebis', c, 'pte_B') or np.nan:.3f} | | | |"
         )
     for k, v in bo["pure_eb"].get("signal_bins", {}).items():
         vn = _get(bn, "pure_eb", "signal_bins", k) or {}
         vp = _get(pb, "pure_eb", "signal_bins", k) or {}
         rows.append(
             f"| pure {k.replace('_B_', '_B ').replace('_', '–')}′ | {fmt(v['value'], v['sigma'], 1e7, 2)} | "
-            f"{fmt(vn.get('value'), vn.get('sigma'), 1e7, 2)} | {fmt(vp.get('value'), vp.get('sigma'), 1e7, 2)} | |"
+            f"{fmt(vn.get('value'), vn.get('sigma'), 1e7, 2)} | {fmt(vp.get('value'), vp.get('sigma'), 1e7, 2)} | | | |"
         )
     po, pn = bo.get("pseudo_cl"), bn.get("pseudo_cl")
     pc = _get(pb, "pseudo_cl")
@@ -682,14 +682,17 @@ def bmode_rows(sc, labels, s="all"):
             vn = _get(pn, "bands", band) or {}
             vd = _get(pc, "delta", "bands", band) or {}
             vf = _get(pc, "diff_field", "bands", band) or {}
+            vds = _get(pc, "delta_scaled", "bands", band) or {}
+            vfs = _get(pc, "diff_field_scaled", "bands", band) or {}
             rows.append(
                 f"| Cℓ^BB ℓ {band.replace('_', '–')} | {fmt(v['value'], v['sigma'], 1e11, 2)} | "
                 f"{fmt(vn.get('value'), vn.get('sigma'), 1e11, 2)} | {fmt(vd.get('value'), vd.get('sigma'), 1e11, 2)} | "
-                f"{fmt(vf.get('value'), vf.get('sigma'), 1e11, 3)} |"
+                f"{fmt(vf.get('value'), vf.get('sigma'), 1e11, 3)} | {fmt(vds.get('value'), vds.get('sigma'), 1e11, 2)} | "
+                f"{fmt(vfs.get('value'), vfs.get('sigma'), 1e11, 3)} |"
             )
         if "eb" in po and "eb" in pn:
             rows.append(
-                f"| Cℓ^EB PTE (noise-only) | {po['eb']['pte_noise_only']:.3f} | {pn['eb']['pte_noise_only']:.3f} | | |"
+                f"| Cℓ^EB PTE (noise-only) | {po['eb']['pte_noise_only']:.3f} | {pn['eb']['pte_noise_only']:.3f} | | | | |"
             )
     co, cn = _get(bo, "close_pairs", "radii"), _get(bn, "close_pairs", "radii")
     if co and cn:
@@ -704,7 +707,7 @@ def bmode_rows(sc, labels, s="all"):
                 rows.append(
                     f"| close pairs < {r}″ ({100 * co[r]['fraction_removed']:.1f}% / {100 * cn[r]['fraction_removed']:.1f}% of galaxies): "
                     f"C^BB(all) − C^BB(cut), ℓ {band.replace('_', '–')} | {fmt(vo['value'], vo['sigma'], 1e11, 3)} | "
-                    f"{fmt(vn['value'], vn['sigma'], 1e11, 3)} | old − new {fmt(d, sd, 1e11, 3)} (errors in quadrature) | |"
+                    f"{fmt(vn['value'], vn['sigma'], 1e11, 3)} | old − new {fmt(d, sd, 1e11, 3)} (errors in quadrature) | | | |"
                 )
     rm = _get(sc, "paired", "removal_bb", "radii", "old_only")
     if rm and s == "all":
@@ -712,7 +715,7 @@ def bmode_rows(sc, labels, s="all"):
             rows.append(
                 f"| galaxies only in {labels['old']} ({100 * rm['fraction_removed']:.2f}%): "
                 f"C^BB({labels['old']}) − C^BB({labels['new']}), ℓ {band.replace('_', '–')} | "
-                f"{fmt(v['value'], v['sigma'], 1e11, 3)} | | | |"
+                f"{fmt(v['value'], v['sigma'], 1e11, 3)} | | | | | |"
             )
     rz = _get(sc, "hscz", "rz_bmodes")
     if rz and s == "all":
@@ -721,7 +724,7 @@ def bmode_rows(sc, labels, s="all"):
             rows.append(
                 f"| Cℓ^BB(g_r − g_z) ℓ {band.replace('_', '–')} (HSC z, n {rz['n']:,}) | "
                 f"{fmt(v['value'], v['sigma'], 1e11, 2)} | {fmt(vn['value'], vn['sigma'], 1e11, 2)} | "
-                f"{fmt(vd['value'], vd['sigma'], 1e11, 2)} | {fmt(vf['value'], vf['sigma'], 1e11, 3)} |"
+                f"{fmt(vd['value'], vd['sigma'], 1e11, 2)} | {fmt(vf['value'], vf['sigma'], 1e11, 3)} | | |"
             )
     ri = _get(sc, "hscz", "rz_intra_ccd")
     if ri and s == "all":
@@ -732,7 +735,7 @@ def bmode_rows(sc, labels, s="all"):
             rows.append(
                 f"| intra-CCD A(g_r − g_z), {mode} (×SIG_CONST²; paired = old − new) | "
                 f"{fmt(o_['A'], o_['se_jk'])} | {fmt(n_['A'], n_['se_jk'])} | "
-                f"{fmt(o_['delta_A'], o_['se_delta'])} | {fmt(f_.get('A'), f_.get('se_jk'))} |"
+                f"{fmt(o_['delta_A'], o_['se_delta'])} | {fmt(f_.get('A'), f_.get('se_jk'))} | | |"
             )
     return rows
 
