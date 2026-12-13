@@ -75,7 +75,7 @@ rule twins_measure:
     threads: 24
     resources:
         mem_mb=64000,
-        runtime=lambda w: 20 + 6 * TWINS["chunk"],
+        runtime=lambda w, attempt: (20 + 6 * TWINS["chunk"]) * attempt,
     shell:
         "OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads} python -m sp_validation.scorecard.twins measure"
         " --patch {params.patch} --twins {input.twins} --variant {wildcards.variant}"
