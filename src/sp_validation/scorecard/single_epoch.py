@@ -493,6 +493,37 @@ def exposure_seeing(stars):
     return {int(k): 2.355 * math.sqrt(v / 2) for k, v in t.items()}
 
 
+def star_modes(stars, seeing=None):
+    """The same intra-CCD mode power on PSF-star residuals δe = e_star − e_PSF
+    (stars with good HSM moments, unit weights), for all stars and, given
+    ``seeing``, in sharp and poor seeing: the share of the galaxies' terms a
+    PSF model error would carry, before the T_PSF/T_gal factor."""
+    st = stars[(stars["HSM_FLAG_STAR"] == 0) & (stars["HSM_FLAG_PSF"] == 0)].reset_index(drop=True)
+    d1 = (st["HSM_G1_STAR"] - st["HSM_G1_PSF"]).to_numpy(float)
+    d2 = (st["HSM_G2_STAR"] - st["HSM_G2_PSF"]).to_numpy(float)
+    cols = [st[c].to_numpy() for c in ("EXPOSURE", "CCD_NB", "X", "Y")]
+    out = dict(
+        n_stars=int(len(st)),
+        per_ccd_median=float(st.groupby(["EXPOSURE", "CCD_NB"]).size().median()),
+        modes={},
+    )
+    splits = [("all", np.ones(len(st), bool))]
+    if seeing:
+        fwhm = np.array([seeing.get(int(e), np.nan) for e in cols[0]])
+        splits += [(n, (fwhm >= lo) & (fwhm < hi)) for n, lo, hi in SEEING_SPLITS]
+    for sname, m in splits:
+        if m.sum() < 1000:
+            continue
+        out["modes"][sname] = {
+            name: amplitude(
+                *(c[m] for c in cols), np.ones(m.sum()), d1[m], d2[m], kind, sl,
+                min_rows=4 if kind == "const" or sl == [0, 1] else 6,
+            )
+            for name, (kind, sl) in MODES.items()
+        }
+    return out
+
+
 def intra_ccd(ep, seeing=None):
     """Intra-CCD mode power of the leave-one-out residuals, for all galaxies
     with ≥ 2 epochs, for those with median epoch S/N ≥ 22, for the epochs on

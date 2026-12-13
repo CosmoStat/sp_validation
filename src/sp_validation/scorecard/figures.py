@@ -551,6 +551,16 @@ def headline(sc, labels, twins=None):
                     f"{fmt(zo['alpha_r'], zo['sigma_alpha_r'], 1, 4)}; {fmt(zo['alpha_z'], zo['sigma_alpha_z'], 1, 4)}",
                     f"{fmt(zn['alpha_r'], zn['sigma_alpha_r'], 1, 4)}; {fmt(zn['alpha_z'], zn['sigma_alpha_z'], 1, 4)}",
                 )
+    so, sn = _get(o, "single_epoch", "stars", "modes"), _get(n, "single_epoch", "stars", "modes")
+    if so or sn:
+        for sub in (sn or so):
+            for mode in (sn or so)[sub]:
+                vo, vn = _get(so, sub, mode) or {}, _get(sn, sub, mode) or {}
+                row(
+                    f"PSF-star δe intra-CCD A ({sub}, {mode}; ×SIG_CONST²)",
+                    fmt(vo.get("A"), vo.get("se_jk"), 1, 3),
+                    fmt(vn.get("A"), vn.get("se_jk"), 1, 3),
+                )
     se = _get(n, "single_epoch", "r_loo")
     if se:
         for sub, modes in se.items():

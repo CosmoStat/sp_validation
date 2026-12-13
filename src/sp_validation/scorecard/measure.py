@@ -1227,15 +1227,16 @@ def main(argv=None):
         close_pairs=True,
     )
     epochs = Path(a.catalogue) / "epochs.parquet"
-    if "single_epoch" in a.parts and epochs.exists():
+    if "single_epoch" in a.parts:
         import pandas as pd
 
         from . import single_epoch
 
-        m["single_epoch"] = single_epoch.intra_ccd(
-            pd.read_parquet(epochs),
-            single_epoch.exposure_seeing(st) if st is not None else None,
-        )
+        seeing = single_epoch.exposure_seeing(st) if st is not None else None
+        if epochs.exists():
+            m["single_epoch"] = single_epoch.intra_ccd(pd.read_parquet(epochs), seeing)
+        if st is not None:
+            m.setdefault("single_epoch", {})["stars"] = single_epoch.star_modes(st, seeing)
     inputs = {
         f"{s}__{f}": v
         for s, r in m.get("leakage", {}).items()
