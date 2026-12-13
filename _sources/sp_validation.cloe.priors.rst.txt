@@ -1,0 +1,7 @@
+sp\_validation.cloe.priors
+--------------------------
+
+.. automodule:: sp_validation.cloe.priors
+   :members:
+   :show-inheritance:
+   :undoc-members:

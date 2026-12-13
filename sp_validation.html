@@ -97,6 +97,17 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cloe.html">sp_validation.cloe<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.data.html">sp_validation.cloe.data</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.networks.html">sp_validation.cloe.networks</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.operators.html">sp_validation.cloe.operators</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.priors.html">sp_validation.cloe.priors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.systematics.html">sp_validation.cloe.systematics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a></li>
+</ul>
+</li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
@@ -281,6 +292,83 @@
 <li class="toctree-l4"><a class="reference internal" href="sp_validation.assembly.stars.html#sp_validation.assembly.stars.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
 </ul>
 </li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.html">sp_validation.cloe</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.html#submodules">Submodules</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.data.html">sp_validation.cloe.data</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.FAMILY"><code class="docutils literal notranslate"><span class="pre">FAMILY</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.XI_STAT"><code class="docutils literal notranslate"><span class="pre">XI_STAT</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.ZERO_COSMO_TYPES"><code class="docutils literal notranslate"><span class="pre">ZERO_COSMO_TYPES</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.tracer_label"><code class="docutils literal notranslate"><span class="pre">tracer_label()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.Block"><code class="docutils literal notranslate"><span class="pre">Block</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.camb_background"><code class="docutils literal notranslate"><span class="pre">camb_background()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.StatisticSpec"><code class="docutils literal notranslate"><span class="pre">StatisticSpec</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._select_cl"><code class="docutils literal notranslate"><span class="pre">_select_cl()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._build_cl_blocks"><code class="docutils literal notranslate"><span class="pre">_build_cl_blocks()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._prepare_cl_predict"><code class="docutils literal notranslate"><span class="pre">_prepare_cl_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._apply_cl_predict"><code class="docutils literal notranslate"><span class="pre">_apply_cl_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._select_xi"><code class="docutils literal notranslate"><span class="pre">_select_xi()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._build_xi_blocks"><code class="docutils literal notranslate"><span class="pre">_build_xi_blocks()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._prepare_xi_predict"><code class="docutils literal notranslate"><span class="pre">_prepare_xi_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._apply_xi_predict"><code class="docutils literal notranslate"><span class="pre">_apply_xi_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._select_cosebis"><code class="docutils literal notranslate"><span class="pre">_select_cosebis()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._build_cosebis_blocks"><code class="docutils literal notranslate"><span class="pre">_build_cosebis_blocks()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._prepare_cosebis_predict"><code class="docutils literal notranslate"><span class="pre">_prepare_cosebis_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data._apply_cosebis_predict"><code class="docutils literal notranslate"><span class="pre">_apply_cosebis_predict()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.detect_statistics"><code class="docutils literal notranslate"><span class="pre">detect_statistics()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.cut"><code class="docutils literal notranslate"><span class="pre">cut()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.DataVector"><code class="docutils literal notranslate"><span class="pre">DataVector</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.networks.html">sp_validation.cloe.networks</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.SHA256"><code class="docutils literal notranslate"><span class="pre">SHA256</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.directory"><code class="docutils literal notranslate"><span class="pre">directory()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.sha256"><code class="docutils literal notranslate"><span class="pre">sha256()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.fetch"><code class="docutils literal notranslate"><span class="pre">fetch()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.operators.html">sp_validation.cloe.operators</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.DEFAULT_REALSPACE_LMAX"><code class="docutils literal notranslate"><span class="pre">DEFAULT_REALSPACE_LMAX</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.DEFAULT_COSEBIS_NFINE"><code class="docutils literal notranslate"><span class="pre">DEFAULT_COSEBIS_NFINE</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.WIGNER"><code class="docutils literal notranslate"><span class="pre">WIGNER</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.HANKEL"><code class="docutils literal notranslate"><span class="pre">HANKEL</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.sparse_ells"><code class="docutils literal notranslate"><span class="pre">sparse_ells()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.interpolation_matrix"><code class="docutils literal notranslate"><span class="pre">interpolation_matrix()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.window_support"><code class="docutils literal notranslate"><span class="pre">window_support()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.wigner_d"><code class="docutils literal notranslate"><span class="pre">wigner_d()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators._angular_annuli"><code class="docutils literal notranslate"><span class="pre">_angular_annuli()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.angular"><code class="docutils literal notranslate"><span class="pre">angular()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.points"><code class="docutils literal notranslate"><span class="pre">points()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.hankel"><code class="docutils literal notranslate"><span class="pre">hankel()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.compose"><code class="docutils literal notranslate"><span class="pre">compose()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.cosebis"><code class="docutils literal notranslate"><span class="pre">cosebis()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.xi_points"><code class="docutils literal notranslate"><span class="pre">xi_points()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.priors.html">sp_validation.cloe.priors</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.priors.html#sp_validation.cloe.priors.GaussianTransform"><code class="docutils literal notranslate"><span class="pre">GaussianTransform</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.systematics.html">sp_validation.cloe.systematics</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.PSF_RHO_TYPES_2P"><code class="docutils literal notranslate"><span class="pre">PSF_RHO_TYPES_2P</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.AdditiveSystematic"><code class="docutils literal notranslate"><span class="pre">AdditiveSystematic</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._filter_grid"><code class="docutils literal notranslate"><span class="pre">_filter_grid()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._read_rho_series"><code class="docutils literal notranslate"><span class="pre">_read_rho_series()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._gls_gaussian"><code class="docutils literal notranslate"><span class="pre">_gls_gaussian()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._psf_param_names"><code class="docutils literal notranslate"><span class="pre">_psf_param_names()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.PsfLeakage"><code class="docutils literal notranslate"><span class="pre">PsfLeakage</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._scipy_simpson_weights"><code class="docutils literal notranslate"><span class="pre">_scipy_simpson_weights()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._akima_slopes"><code class="docutils literal notranslate"><span class="pre">_akima_slopes()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics._uniform_interp"><code class="docutils literal notranslate"><span class="pre">_uniform_interp()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.NzShiftModel"><code class="docutils literal notranslate"><span class="pre">NzShiftModel</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a></li>
 </ul>
 </li>
 </ul>
@@ -1362,12 +1450,15 @@
 </li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.source_name"><code class="docutils literal notranslate"><span class="pre">source_name()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.lens_name"><code class="docutils literal notranslate"><span class="pre">lens_name()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.new_sacc"><code class="docutils literal notranslate"><span class="pre">new_sacc()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io._pair"><code class="docutils literal notranslate"><span class="pre">_pair()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io._check_ascending"><code class="docutils literal notranslate"><span class="pre">_check_ascending()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io._add_theta_series"><code class="docutils literal notranslate"><span class="pre">_add_theta_series()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_xi"><code class="docutils literal notranslate"><span class="pre">add_xi()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_pseudo_cl"><code class="docutils literal notranslate"><span class="pre">add_pseudo_cl()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_cl"><code class="docutils literal notranslate"><span class="pre">add_cl()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io._add_windowed"><code class="docutils literal notranslate"><span class="pre">_add_windowed()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_cosebis"><code class="docutils literal notranslate"><span class="pre">add_cosebis()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_pure_eb"><code class="docutils literal notranslate"><span class="pre">add_pure_eb()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html#sp_validation.sacc_io.add_rho"><code class="docutils literal notranslate"><span class="pre">add_rho()</span></code></a></li>

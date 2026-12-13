@@ -97,6 +97,17 @@
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
 </ul>
 </li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cloe.html">sp_validation.cloe<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.data.html">sp_validation.cloe.data</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.networks.html">sp_validation.cloe.networks</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.operators.html">sp_validation.cloe.operators</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.priors.html">sp_validation.cloe.priors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.systematics.html">sp_validation.cloe.systematics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a></li>
+</ul>
+</li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
@@ -321,8 +332,13 @@ itself is not a dependency.</p>
 external consumers address tracers through it rather than the f-string.</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sacc_io.lens_name">
+<span class="sig-name descname"><span class="pre">lens_name</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">i</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#lens_name"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.lens_name" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.lens_name'">¶</a></dt>
+<dd><p>SACC tracer name for lens (galaxy-density) bin <code class="docutils literal notranslate"><span class="pre">i</span></code> (0-based).</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sacc_io.new_sacc">
-<span class="sig-name descname"><span class="pre">new_sacc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#new_sacc"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.new_sacc" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.new_sacc'">¶</a></dt>
+<span class="sig-name descname"><span class="pre">new_sacc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nz</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lens_nz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#new_sacc"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.new_sacc" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.new_sacc'">¶</a></dt>
 <dd><p>Create a Sacc with the survey’s NZ (and PSF) tracers.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -332,6 +348,8 @@ external consumers address tracers through it rather than the f-string.</p>
 <code class="docutils literal notranslate"><span class="pre">(z,</span> <span class="pre">nz)</span></code> array pairs (bin index = position). Tracers are named
 <code class="docutils literal notranslate"><span class="pre">source_{i}</span></code>.</p></li>
 <li><p><strong>metadata</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – Key/value pairs stored on <code class="docutils literal notranslate"><span class="pre">s.metadata</span></code>.</p></li>
+<li><p><strong>lens_nz</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em> or </em><em>sequence</em><em>, </em><em>optional</em>) – Lens-bin redshift distributions, in the layout of <code class="docutils literal notranslate"><span class="pre">nz</span></code>. Tracers are
+named <code class="docutils literal notranslate"><span class="pre">lens_{i}</span></code>.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -417,6 +435,23 @@ under different tag values.</p></li>
 </ul>
 </dd>
 </dl>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sacc_io.add_cl">
+<span class="sig-name descname"><span class="pre">add_cl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">data_type</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracers</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_eff</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cl</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">window_ells</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">window_weights</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#add_cl"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io.add_cl" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io.add_cl'">¶</a></dt>
+<dd><p>Add one harmonic spectrum between any two tracers, with its window.</p>
+<p>The general form of <a class="reference internal" href="#sp_validation.sacc_io.add_pseudo_cl" title="sp_validation.sacc_io.add_pseudo_cl"><code class="xref py py-func docutils literal notranslate"><span class="pre">add_pseudo_cl()</span></code></a>, for spectra with a lens leg:
+<code class="docutils literal notranslate"><span class="pre">data_type</span></code> is <code class="xref py py-data docutils literal notranslate"><span class="pre">CL_GG</span></code>, <code class="xref py py-data docutils literal notranslate"><span class="pre">CL_GE</span></code> (tracers <code class="docutils literal notranslate"><span class="pre">(source,</span> <span class="pre">lens)</span></code>)
+or <code class="xref py py-data docutils literal notranslate"><span class="pre">CL_EE</span></code>, <code class="docutils literal notranslate"><span class="pre">tracers</span></code> two tracer names, and <code class="docutils literal notranslate"><span class="pre">window_weights</span></code> the
+<code class="docutils literal notranslate"><span class="pre">(nell,</span> <span class="pre">nbp)</span></code> window on <code class="docutils literal notranslate"><span class="pre">window_ells</span></code>, one column per bandpower. Points
+carry <code class="docutils literal notranslate"><span class="pre">grid='reporting'</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.sacc_io._add_windowed">
+<span class="sig-name descname"><span class="pre">_add_windowed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtype</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracers</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ell_eff</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">values</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">window</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">grid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/sacc_io.html#_add_windowed"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.sacc_io._add_windowed" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.sacc_io._add_windowed'">¶</a></dt>
+<dd><p>Insert one bandpower series sharing <code class="docutils literal notranslate"><span class="pre">window</span></code>, column <code class="docutils literal notranslate"><span class="pre">n</span></code> for point <code class="docutils literal notranslate"><span class="pre">n</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">add_ell_cl</span></code> accepts no extra tags, so its per-point insertion (ell + shared
+window + window_ind column index) is inlined here with the grid tag.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.sacc_io.add_cosebis">
@@ -1161,12 +1196,15 @@ Gaussian+non-Gaussian column (<code class="docutils literal notranslate"><span c
 <div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
 <ul>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.source_name'" class="reference internal" href="#sp_validation.sacc_io.source_name"><code class="docutils literal notranslate"><span class="pre">source_name()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sacc_io.lens_name'" class="reference internal" href="#sp_validation.sacc_io.lens_name"><code class="docutils literal notranslate"><span class="pre">lens_name()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.new_sacc'" class="reference internal" href="#sp_validation.sacc_io.new_sacc"><code class="docutils literal notranslate"><span class="pre">new_sacc()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._pair'" class="reference internal" href="#sp_validation.sacc_io._pair"><code class="docutils literal notranslate"><span class="pre">_pair()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._check_ascending'" class="reference internal" href="#sp_validation.sacc_io._check_ascending"><code class="docutils literal notranslate"><span class="pre">_check_ascending()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io._add_theta_series'" class="reference internal" href="#sp_validation.sacc_io._add_theta_series"><code class="docutils literal notranslate"><span class="pre">_add_theta_series()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.add_xi'" class="reference internal" href="#sp_validation.sacc_io.add_xi"><code class="docutils literal notranslate"><span class="pre">add_xi()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.add_pseudo_cl'" class="reference internal" href="#sp_validation.sacc_io.add_pseudo_cl"><code class="docutils literal notranslate"><span class="pre">add_pseudo_cl()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sacc_io.add_cl'" class="reference internal" href="#sp_validation.sacc_io.add_cl"><code class="docutils literal notranslate"><span class="pre">add_cl()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.sacc_io._add_windowed'" class="reference internal" href="#sp_validation.sacc_io._add_windowed"><code class="docutils literal notranslate"><span class="pre">_add_windowed()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.add_cosebis'" class="reference internal" href="#sp_validation.sacc_io.add_cosebis"><code class="docutils literal notranslate"><span class="pre">add_cosebis()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.add_pure_eb'" class="reference internal" href="#sp_validation.sacc_io.add_pure_eb"><code class="docutils literal notranslate"><span class="pre">add_pure_eb()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.sacc_io.add_rho'" class="reference internal" href="#sp_validation.sacc_io.add_rho"><code class="docutils literal notranslate"><span class="pre">add_rho()</span></code></a></li>

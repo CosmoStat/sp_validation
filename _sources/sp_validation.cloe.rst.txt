@@ -1,0 +1,23 @@
+sp\_validation.cloe
+===================
+
+
+.. automodule:: sp_validation.cloe
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+Submodules
+----------
+
+.. toctree::
+   :maxdepth: 4
+
+   sp_validation.cloe.data
+   sp_validation.cloe.likelihood
+   sp_validation.cloe.networks
+   sp_validation.cloe.operators
+   sp_validation.cloe.priors
+   sp_validation.cloe.probe
+   sp_validation.cloe.systematics
+   sp_validation.cloe.theory
