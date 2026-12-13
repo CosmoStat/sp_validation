@@ -31,7 +31,10 @@ sys.path.insert(0, str(R4_DIR))
 from blinding import require_blind_stamp  # noqa: E402
 from narcissus import theory  # noqa: E402
 from stage_p_blinded_chains import build_param_spec, make_subset_mask  # noqa: E402
-from stage_v_and_cov import build_fast_surrogate_and_fisher, make_keep_flat  # noqa: E402
+from stage_v_and_cov import (  # noqa: E402
+    build_fast_surrogate_and_fisher,
+    make_keep_flat,
+)
 from theory_3x2pt import (  # noqa: E402
     ARCMIN2_PER_SR,
     FULL_SKY_DEG2,

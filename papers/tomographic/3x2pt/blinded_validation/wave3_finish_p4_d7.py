@@ -25,8 +25,15 @@ sys.path.insert(0, str(R4_DIR))
 
 from blinding import require_blind_stamp  # noqa: E402
 from stage_p_blinded_chains import make_subset_mask  # noqa: E402
-from stage_v_and_cov import build_fast_surrogate_and_fisher, make_keep_flat  # noqa: E402
-from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402
+from stage_v_and_cov import (  # noqa: E402
+    build_fast_surrogate_and_fisher,
+    make_keep_flat,
+)
+from theory_3x2pt import (  # noqa: E402
+    ThreeByTwoEngine,
+    build_scale_cut_mask,
+    load_analysis_config,
+)
 from wave3_verify_cov_and_chains import run_converged_blinded_fit  # noqa: E402
 
 # Exact P2 & P4 values already computed by jobs 30260515 (lsx) and 30260516 (frostz)

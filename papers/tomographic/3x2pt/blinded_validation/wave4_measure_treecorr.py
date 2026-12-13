@@ -30,7 +30,11 @@ if str(R4_DIR) not in sys.path:
     sys.path.insert(0, str(R4_DIR))
 
 from blinding import apply_blind_atomic, require_blind_stamp  # noqa: E402
-from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402
+from theory_3x2pt import (  # noqa: E402
+    ThreeByTwoEngine,
+    build_scale_cut_mask,
+    load_analysis_config,
+)
 
 DATA_DIR = R4_DIR / "data"
 HW_DATA_DIR = Path("/project/6001537/cmurray/holiday_watershed/data")

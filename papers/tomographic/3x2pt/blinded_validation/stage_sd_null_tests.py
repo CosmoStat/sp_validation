@@ -25,7 +25,11 @@ DATA_DIR = R4_DIR / "data"
 sys.path.insert(0, str(R4_DIR))
 
 from blinding import require_blind_stamp  # noqa: E402
-from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402
+from theory_3x2pt import (  # noqa: E402
+    ThreeByTwoEngine,
+    build_scale_cut_mask,
+    load_analysis_config,
+)
 
 CV_DIR = Path("/project/6001537/cdaley/cosmo-val-v2-tomo-alltiles/cosmo_val")
 MAPS_V2 = Path("/project/6001537/cmurray/unions_shear_systematics/out/maps_v2.0.0.npz")

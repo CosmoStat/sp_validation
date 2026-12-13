@@ -32,7 +32,9 @@ DERIVED = ("S8", "Omega_m", "sigma8")
 
 
 def recipes(slopes_json, out, lens_nz=None):
-    from sp_validation.cloe.survey import Survey  # noqa: F401  (fails early if the env is wrong)
+    from sp_validation.cloe.survey import (
+        Survey,  # noqa: F401  (fails early if the env is wrong)
+    )
 
     base = yaml.safe_load(Path(__file__).with_name("unions_v2_lsx.yaml").read_text())
     b = json.loads(Path(slopes_json).read_text())["bins_overlap"]

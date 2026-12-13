@@ -36,7 +36,11 @@ from stage_v_and_cov import (
     make_keep_flat,
     run_whitened_mcmc,
 )  # noqa: E402
-from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402
+from theory_3x2pt import (  # noqa: E402
+    ThreeByTwoEngine,
+    build_scale_cut_mask,
+    load_analysis_config,
+)
 
 
 def build_param_spec(

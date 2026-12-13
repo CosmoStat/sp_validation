@@ -33,7 +33,11 @@ SHAPE_FITS = Path(
 
 sys.path.insert(0, str(R4_DIR))
 from blinding import apply_blind_atomic, draw_blind  # noqa: E402
-from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402
+from theory_3x2pt import (  # noqa: E402
+    ThreeByTwoEngine,
+    build_scale_cut_mask,
+    load_analysis_config,
+)
 
 THREADS = int(os.environ.get("SLURM_CPUS_PER_TASK", "16"))
 
