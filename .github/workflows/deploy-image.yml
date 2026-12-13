@@ -23,11 +23,15 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: DAG tests
-        run: >-
-          uv run --isolated --no-project --python 3.12
-          --with snakemake --with snakemake-executor-plugin-slurm
-          --with pytest
-          pytest -c workflow/tests/pytest.ini workflow/tests src/sp_validation/tests/test_plot_workflow.py -m "not candide"
+        run: |
+          uv run --isolated --no-project --python 3.12 \
+            --with snakemake --with snakemake-executor-plugin-slurm \
+            --with pytest \
+            pytest workflow/tests -m "not candide"
+          uv run --isolated --no-project --python 3.12 \
+            --with snakemake --with snakemake-executor-plugin-slurm \
+            --with pytest \
+            pytest -c workflow/tests/pytest.ini src/sp_validation/tests/test_plot_workflow.py
 
   build-and-push-image:
     runs-on: 
