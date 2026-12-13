@@ -7,7 +7,9 @@ A patch catalogue is a directory holding
 - ``stars.parquet``: one row per PSF star and exposure, :data:`STAR_COLUMNS`;
 - ``record.json``: the calibration record (``R``, ``c_e``, per-bin ``R`` under
   ``bins``, weight table, cut flow), in the release's layout;
-- ``meta.json``: what was read, the tiles, and the area.
+- ``meta.json``: what was read, the tiles, and the area;
+- ``epochs.parquet`` (a stack whose run wrote single-epoch refits): one row
+  per selected galaxy and epoch (:func:`sp_validation.scorecard.single_epoch.load`).
 
 ``e1``, ``e2`` carry the whole sample's response, as in the release; ``g1``,
 ``g2`` are each galaxy's shear calibrated with its own tomographic bin's
@@ -48,6 +50,8 @@ from sp_validation.assembly.object_id import object_id
 from sp_validation.nz.inputs import MAGS
 from sp_validation.sample import bins as spbins
 from sp_validation.sample import pipeline, snapshot
+
+from . import single_epoch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -361,6 +365,9 @@ def build_new(
     stars = new_stars(runs, tkeys)
     pd.DataFrame(stars).to_parquet(out / "stars.parquet", index=False)
     psf_ccds = psf_ccds_new(runs, set(np.unique(stars["EXPOSURE"]).tolist()))
+    epochs = single_epoch.load(runs, paths, gal["OBJECT_ID"])
+    if epochs is not None:
+        epochs.to_parquet(out / "epochs.parquet", index=False)
 
     stages = [c["col_name"] for c in pipeline.masks.catalogue_cuts(selection)]
     meta = dict(
@@ -378,6 +385,7 @@ def build_new(
         size_min=size_min,
         estimator=estimator,
         psf_ccds=psf_ccds,
+        n_epochs=None if epochs is None else len(epochs),
     )
     (out / "record.json").write_text(json.dumps(record, indent=1, default=float) + "\n")
     (out / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")

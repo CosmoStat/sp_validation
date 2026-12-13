@@ -73,3 +73,18 @@ def test_hscz_fit_separates_r_and_z_leakage():
     assert (sr, sz) == pytest.approx((0, 0), abs=1e-10)
     ar, sr, az, sz = hscz._fit(dg + rng.normal(0, 0.2, (2, n)), pr, pz, w, tile)
     assert abs(ar - 0.03) < 4 * sr and abs(az + 0.01) < 4 * sz
+
+
+def test_raw_shear_undoes_additive_correction():
+    from sp_validation.scorecard import score
+
+    rng = np.random.default_rng(3)
+    raw = rng.normal(0, 0.3, (2, 1000)) + np.array([[0.002], [-0.001]])
+    R = np.array([[0.8, 0.01], [0.0, 0.78]])
+    Rb = np.array([[0.7, 0.0], [0.02, 0.72]])
+    c = np.array([0.002, -0.001])
+    e = np.linalg.solve(R, raw - c[:, None])
+    gal = pd.DataFrame(dict(e1=e[0], e2=e[1]))
+    rec = dict(R=R.tolist(), c_e=c.tolist(), bins=dict(records={"2": dict(R=Rb.tolist())}))
+    assert score.raw_shear(gal, rec, "all") == pytest.approx(np.linalg.solve(R, raw))
+    assert score.raw_shear(gal, rec, "bin2") == pytest.approx(np.linalg.solve(Rb, raw))

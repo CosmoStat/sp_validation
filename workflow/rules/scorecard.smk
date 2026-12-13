@@ -97,7 +97,8 @@ rule scorecard_measure:
 
 rule scorecard_score:
     """The release and a stack side by side on one patch, with the paired
-    view of matched galaxies; figures and the headline table beside it."""
+    view of matched galaxies (Δα, Δc, ΔB); figures and the headline table
+    beside it."""
     input:
         old=f"{SC_WORK}/{SC_RELEASE_NAME}/{{patch}}/measured.json",
         new=f"{SC_WORK}/{{stack}}/{{patch}}/measured.json",
@@ -111,12 +112,14 @@ rule scorecard_score:
         hscz=f" --hscz {SCORECARD['hscz']}" if SCORECARD.get("hscz") else "",
     wildcard_constraints:
         stack="|".join(SCORECARD["stacks"]),
+    threads: 16
     resources:
-        mem_mb=32000,
-        runtime=20,
+        mem_mb=64000,
+        runtime=60,
     shell:
-        "python -m sp_validation.scorecard.score --old {params.old} --new {params.new}"
-        " --old-measured {input.old} --new-measured {input.new} --out {output.scorecard}{params.hscz}"
+        "OMP_NUM_THREADS={threads} python -m sp_validation.scorecard.score"
+        " --old {params.old} --new {params.new} --old-measured {input.old}"
+        " --new-measured {input.new} --out {output.scorecard} --threads {threads}{params.hscz}"
         " && python -m sp_validation.scorecard.figures {output.scorecard}"
         " --stem {params.stem} --label {wildcards.stack}"
 

@@ -30,6 +30,13 @@ import treecorr
 from scipy import stats
 
 SAMPLES = ("all", "bin1", "bin2", "bin3", "bin4")
+# PSF-star magnitudes scored (v2.0.1 selects none fainter than 22.0), the
+# clean reference range, and the faint slice a stack may add, kept as a
+# purity line.
+STAR_MAG = (18.0, 22.0)
+STAR_MAG_CLEAN = (19.5, 21.25)
+STAR_MAG_FAINT = (22.0, 22.5)
+MAG_EDGES = np.array([16.5, 17.5, 18.5, 19.5, 20.5, 21.25, 22.0, 22.5, 23.5])
 # Seed of the k-means jackknife regions, so a catalogue's errors and PTEs
 # are reproducible.
 JACKKNIFE_SEED = 20261213
@@ -200,6 +207,7 @@ def binned(x, y, edges, w=None):
                 hi=float(b),
                 n=int(m.sum()),
                 mean=float(np.mean(y[m])),
+                median=float(np.median(y[m])),
                 se=float(np.std(y[m]) / math.sqrt(m.sum())),
             )
         )
@@ -209,21 +217,62 @@ def binned(x, y, edges, w=None):
 def star_residuals(st_all):
     """PSF-star counts per CCD and residuals of the PSF model at the stars.
 
-    Residual summaries use the stars of :func:`select_stars` within
-    |δe| < 0.08 and |δT/T| < 0.3; the stars outside are counted, not
-    summarised. ρ and τ take every selected star, which is returned."""
-    sel = select_stars(st_all)
-    d1, d2, dT = _residuals(sel)
-    core = (np.abs(d1) < 0.08) & (np.abs(d2) < 0.08) & (np.abs(dT) < 0.3)
+    Everything is measured on the stars of :func:`select_stars` within
+    :data:`STAR_MAG`, the magnitudes both v2.0.1 and a stack select, so a
+    stack's fainter stars do not enter the comparison; residual summaries
+    further drop |δe| ≥ 0.08 or |δT/T| ≥ 0.3 outliers and count them.
+    ``clean`` summarises :data:`STAR_MAG_CLEAN`; ``faint`` is the purity of
+    the :data:`STAR_MAG_FAINT` slice outside the range (outlier fraction and
+    δT/T, by exposure seeing). ρ, τ and the star-side slopes take every star
+    in range, which is returned."""
+    sel_all = select_stars(st_all)
+    mag_all = sel_all["MAG"].to_numpy(float)
+    d1a, d2a, dTa = _residuals(sel_all)
+    core_all = (np.abs(d1a) < 0.08) & (np.abs(d2a) < 0.08) & (np.abs(dTa) < 0.3)
+    exp_all = sel_all["EXPOSURE"].to_numpy(np.int64)
+    tp_all = sel_all["HSM_T_PSF"].to_numpy(float)
+    ue, ie = np.unique(exp_all, return_inverse=True)
+    fwhm_all = np.array(
+        [2.355 * math.sqrt(np.median(tp_all[ie == i]) / 2) for i in range(len(ue))]
+    )[ie]
+    fwhm_edges = np.quantile(fwhm_all, np.linspace(0, 1, 7))
+    fwhm_edges[-1] += 1e-9
+
+    inr = (mag_all >= STAR_MAG[0]) & (mag_all < STAR_MAG[1])
+    sel = sel_all[inr].reset_index(drop=True)
+    core = core_all[inr]
     outliers = dict(
         n=int((~core).sum()),
         fraction=float(1 - core.mean()),
-        n_dT_over_T_above=int((dT >= 0.3).sum()),
-        n_dT_over_T_below=int((dT <= -0.3).sum()),
+        n_dT_over_T_above=int((dTa[inr] >= 0.3).sum()),
+        n_dT_over_T_below=int((dTa[inr] <= -0.3).sum()),
+    )
+    faint = (mag_all >= STAR_MAG_FAINT[0]) & (mag_all < STAR_MAG_FAINT[1])
+
+    def purity(m):
+        n = int(m.sum())
+        if n < 20:
+            return dict(n=n)
+        return dict(
+            n=n,
+            outlier_fraction=float(1 - core_all[m].mean()),
+            median_dT_over_T=float(np.median(dTa[m])),
+            mean_dT_over_T_core=float(dTa[m & core_all].mean()),
+        )
+
+    faint_slice = dict(
+        mag=list(STAR_MAG_FAINT),
+        fraction_of_selected=float(faint.mean()),
+        all=purity(faint),
+        by_fwhm=[
+            dict(lo=float(lo), hi=float(hi), **purity(faint & (fwhm_all >= lo) & (fwhm_all < hi)))
+            for lo, hi in zip(fwhm_edges[:-1], fwhm_edges[1:])
+        ],
     )
     st = sel[core].reset_index(drop=True)
-    d1, d2, dT = d1[core], d2[core], dT[core]
-    tp = st["HSM_T_PSF"].to_numpy(float)
+    d1, d2, dT = d1a[inr][core], d2a[inr][core], dTa[inr][core]
+    mag = st["MAG"].to_numpy(float)
+    fwhm = fwhm_all[inr][core]
     p1, p2 = st["HSM_G1_PSF"].to_numpy(float), st["HSM_G2_PSF"].to_numpy(float)
     exp, ccd = st["EXPOSURE"].to_numpy(np.int64), st["CCD_NB"].to_numpy(np.int64)
     unit = exp * 100 + ccd
@@ -234,12 +283,6 @@ def star_residuals(st_all):
     )
     x, y = st["X"].to_numpy(float), st["Y"].to_numpy(float)
     edge = np.minimum(np.minimum(x, CCD_NX - x), np.minimum(y, CCD_NY - y))
-    fwhm_exp = {}
-    for e in np.unique(exp):
-        fwhm_exp[e] = 2.355 * math.sqrt(np.median(tp[exp == e]) / 2)
-    fwhm = np.array([fwhm_exp[e] for e in exp])
-    fwhm_edges = np.quantile(fwhm, np.linspace(0, 1, 7))
-    fwhm_edges[-1] += 1e-9
 
     def region(m):
         n = int(m.sum())
@@ -262,8 +305,11 @@ def star_residuals(st_all):
 
     out = dict(
         n_stars_read=int(len(st_all)),
-        n_stars_selected=int(len(sel)),
+        n_stars_selected=int(len(sel_all)),
+        mag_range=list(STAR_MAG),
+        n_stars_in_range=int(len(sel)),
         outliers=outliers,
+        faint=faint_slice,
         n_stars=int(len(st)),
         n_exposures=int(len(np.unique(exp))),
         n_ccds=int(len(all_units)),
@@ -272,15 +318,21 @@ def star_residuals(st_all):
         stars_per_ccd_mean=float(per_ccd.mean()),
         stars_per_ccd_p10=float(np.percentile(per_ccd, 10)),
         all=region(np.ones(len(st), bool)),
+        clean=dict(mag=list(STAR_MAG_CLEAN), **region((mag >= STAR_MAG_CLEAN[0]) & (mag < STAR_MAG_CLEAN[1]))),
         edge_0_50px=region(edge < 50),
         interior_ge200px=region(edge >= 200),
         de_vs_mag=binned(
-            st["MAG"].to_numpy(float), np.hypot(d1, d2), np.arange(16.5, 23.6, 1.0)
+            mag_all[core_all], np.hypot(d1a, d2a)[core_all], MAG_EDGES
         ),
-        dT_vs_mag=binned(st["MAG"].to_numpy(float), dT, np.arange(16.5, 23.6, 1.0)),
+        dT_vs_mag=binned(mag_all[core_all], dTa[core_all], MAG_EDGES),
         dT_vs_edge_px=binned(edge, dT, np.array([0, 50, 100, 200, 500, 1100])),
         de1_vs_edge_px=binned(edge, d1, np.array([0, 50, 100, 200, 500, 1100])),
         dT_vs_fwhm=binned(fwhm, dT, fwhm_edges),
+        dT_vs_fwhm_clean=binned(
+            fwhm[(mag >= STAR_MAG_CLEAN[0]) & (mag < STAR_MAG_CLEAN[1])],
+            dT[(mag >= STAR_MAG_CLEAN[0]) & (mag < STAR_MAG_CLEAN[1])],
+            fwhm_edges,
+        ),
         de_vs_fwhm=binned(fwhm, np.hypot(d1, d2), fwhm_edges),
         fwhm_median_arcsec=float(np.median(fwhm)),
     )
@@ -299,7 +351,6 @@ def star_residuals(st_all):
 
 def _residuals(st):
     """δe₁, δe₂ and δT/T of the PSF model at each star."""
-    tp = st["HSM_T_PSF"].to_numpy(float)
     return (
         st["HSM_G1_STAR"].to_numpy(float) - st["HSM_G1_PSF"].to_numpy(float),
         st["HSM_G2_STAR"].to_numpy(float) - st["HSM_G2_PSF"].to_numpy(float),
@@ -572,21 +623,31 @@ def bmodes(
 ):
     """Configuration-space COSEBIs B_n and pure-mode ξ_B, and harmonic
     pseudo-Cℓ BB, of one sample. ``workspace``: see :func:`pseudo_cl_bb`."""
-    from sp_validation import b_modes
-
     ra, dec, w = s["RA"], s["Dec"], s["w"]
     e1 = s["e1"] - np.average(s["e1"], weights=w)
     e2 = s["e2"] - np.average(s["e2"], weights=w)
+    gg = fine_xi(ra, dec, w, e1, e2, npatch, threads)
+    out = config_bmodes(
+        gg.meanr, gg.xip, gg.xim, gg.weight, gg.cov, npatch, blind=blind, nmodes=nmodes
+    )
+    del gg
+    if nrot:
+        out["pseudo_cl"] = pseudo_cl_bb(
+            ra, dec, w, e1, e2, lmax, nrot, keep_e=not blind, workspace=workspace
+        )
+    return out
+
+
+def fine_xi(ra, dec, w, e1, e2, npatch, threads, patch_centers=None):
+    """ξ± on the fine 0.5–300′ grid the B-mode transforms integrate over,
+    with jackknife regions (seeded k-means, or ``patch_centers``)."""
+    regions = (
+        dict(patch_centers=patch_centers)
+        if patch_centers is not None
+        else dict(npatch=npatch, rng=np.random.default_rng(JACKKNIFE_SEED))
+    )
     cat = treecorr.Catalog(
-        ra=ra,
-        dec=dec,
-        w=w,
-        g1=e1,
-        g2=e2,
-        ra_units="deg",
-        dec_units="deg",
-        npatch=npatch,
-        rng=np.random.default_rng(JACKKNIFE_SEED),
+        ra=ra, dec=dec, w=w, g1=e1, g2=e2, ra_units="deg", dec_units="deg", **regions
     )
     gg = treecorr.GGCorrelation(
         min_sep=0.5,
@@ -600,7 +661,16 @@ def bmodes(
         bin_slop=min(1.0, 0.01 / (math.log(600.0) / 1000)),
     )
     gg.process(cat)
-    theta, xip, xim, cov = gg.meanr, gg.xip, gg.xim, gg.cov
+    gg.patch_centers = cat.patch_centers
+    return gg
+
+
+def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6):
+    """COSEBIs B_n over :data:`COSEBIS_CUTS` and pure-mode ξ_B of fine-grid
+    ξ± (:func:`fine_xi`) with covariance ``cov``; linear in ξ±, so ξ± may be
+    a difference of two catalogues with the covariance of that difference."""
+    from sp_validation import b_modes
+
     out = dict(npatch=npatch, cosebis={})
     for cut in COSEBIS_CUTS:
         out["cosebis"][f"{cut[0]:g}_{cut[1]:g}"] = cosebis_b(
@@ -611,7 +681,7 @@ def bmodes(
         theta,
         xip,
         xim,
-        gg.weight,
+        weight,
         np.geomspace(0.5, 300.0, 1001),
         cov,
         edges,
@@ -637,11 +707,6 @@ def bmodes(
     if not blind:
         out["xi"] = dict(theta=theta.tolist(), xip=xip.tolist(), xim=xim.tolist())
         out["pure_eb"].update(xip_E=eb["xip_E"].tolist(), xim_E=eb["xim_E"].tolist())
-    del gg, xip, xim, eb
-    if nrot:
-        out["pseudo_cl"] = pseudo_cl_bb(
-            ra, dec, w, e1, e2, lmax, nrot, keep_e=not blind, workspace=workspace
-        )
     return out
 
 
@@ -845,6 +910,13 @@ def main(argv=None):
         nrot=a.nrot,
         keep_inputs=True,
     )
+    epochs = Path(a.catalogue) / "epochs.parquet"
+    if epochs.exists():
+        import pandas as pd
+
+        from . import single_epoch
+
+        m["single_epoch"] = single_epoch.intra_ccd(pd.read_parquet(epochs))
     inputs = {
         f"{s}__{f}": v
         for s, r in m.get("leakage", {}).items()

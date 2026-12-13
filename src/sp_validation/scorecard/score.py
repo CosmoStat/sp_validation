@@ -24,12 +24,49 @@ import numpy as np
 from . import catalogues, hscz, measure
 
 
-def paired(old, new):
+def raw_shear(gal, record, name):
+    """Shapes of sample ``name`` calibrated without any additive term,
+    ``R_s⁻¹ e_raw = R_s⁻¹ (R e + c_e)``, from a catalogue's ``e`` (which
+    carries the whole sample's ``R`` and ``c_e``; ``R_s`` is the sample's own
+    response)."""
+    R = np.array(record["R"])
+    c = np.array(record.get("c_e") or [0.0, 0.0])
+    raw = R @ np.array([gal["e1"].to_numpy(float), gal["e2"].to_numpy(float)]) + c[:, None]
+    Rs = R if name == "all" else np.array(record["bins"]["records"][name[3:]]["R"])
+    return np.linalg.solve(Rs, raw)
+
+
+def _tile_mean(x, w, tiles):
+    """Weighted mean of (2, n) ``x`` and its delete-one-tile jackknife error."""
+    _, g = np.unique(tiles, return_inverse=True)
+    sums = np.stack([np.bincount(g, w * x[0]), np.bincount(g, w * x[1])], axis=1)
+    return measure.jackknife((sums, np.bincount(g, w)))
+
+
+def mean_shear(gal, record):
+    """Each sample's mean shear before any additive correction, with tile
+    jackknife errors."""
+    out = {}
+    tb = gal["TOM_BIN_ID"].to_numpy()
+    for name in measure.SAMPLES:
+        m = np.ones(len(gal), bool) if name == "all" else tb == int(name[3:])
+        if not m.any():
+            continue
+        x = raw_shear(gal[m], record, name)
+        mu, err = _tile_mean(x, gal["w"].to_numpy()[m], gal["TILE_KEY"].to_numpy()[m])
+        out[name] = dict(mean=mu.tolist(), sigma=err.tolist())
+    return out
+
+
+def paired(old, new, rec_old, rec_new, threads=8):
     """Matched galaxies (same OBJECT_ID): counts, and per sample (``all`` on
     ``e``, ``binK`` on ``g`` of the galaxies v2.0.1 puts in bin K) the mean and
     rms of Δ = new − old and the one-point leakage slope of Δ on the PSF
-    ellipticity (Δα, on v2.0.1's PSF at the galaxy), and the amplitude (slope
-    of new shear on old), with tile jackknife errors. Shape noise cancels in Δ."""
+    ellipticity (Δα, on v2.0.1's PSF at the galaxy), the amplitude (slope
+    of new shear on old), and the additive difference Δc (the mean of Δ of
+    shapes calibrated without additive terms, :func:`raw_shear`), with tile
+    jackknife errors; and the B-mode difference :func:`delta_bmodes`. Shape
+    noise cancels in Δ."""
     o = old.set_index("OBJECT_ID")
     n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
     ids = o.index.intersection(n.index)
@@ -64,12 +101,16 @@ def paired(old, new):
         eo = np.array([o[c[0]].to_numpy()[m], o[c[1]].to_numpy()[m]], float)
         en = np.array([n[c[0]].to_numpy()[m], n[c[1]].to_numpy()[m]], float)
         amp = measure.one_point_alpha(en, eo, wm, tiles)
+        dc, sdc = _tile_mean(
+            raw_shear(n[m], rec_new, name) - raw_shear(o[m], rec_old, name), wm, tiles
+        )
         out["samples"][name] = dict(
             n=int(m.sum()),
+            delta_c=dc.tolist(),
+            sigma_delta_c=sdc.tolist(),
+            bmodes=delta_bmodes(o[m], n[m], c, wm, threads),
             delta_alpha=r["alpha"],
             sigma_delta_alpha=r["sigma_alpha"],
-            mean_d1=float(np.average(d[0], weights=wm)),
-            mean_d2=float(np.average(d[1], weights=wm)),
             rms_d=float(math.sqrt(0.5 * np.average(d[0] ** 2 + d[1] ** 2, weights=wm))),
             corr_1=float(
                 np.corrcoef(o[c[0]].to_numpy()[m], n[c[0]].to_numpy()[m])[0, 1]
@@ -78,6 +119,37 @@ def paired(old, new):
             sigma_amplitude=amp["sigma_alpha"],
         )
     return out
+
+
+def delta_bmodes(o, n, cols, w, threads):
+    """B modes of new minus old on matched galaxies: the same positions and
+    weights carry each catalogue's shapes, ξ± of both share jackknife
+    regions, and COSEBIs and pure-mode ξ_B of ``ξ_new − ξ_old`` take the
+    jackknife covariance of that difference, in which the shared shape noise
+    and sky cancel."""
+    import treecorr
+
+    ra, dec = o["RA"].to_numpy(float), o["Dec"].to_numpy(float)
+    npatch = max(20, int(round(measure.occupied_area(ra, dec))))
+    gg = []
+    centres = None
+    for cat in (n, o):
+        e = np.array([cat[cols[0]].to_numpy(float), cat[cols[1]].to_numpy(float)])
+        e -= np.average(e, axis=1, weights=w)[:, None]
+        g = measure.fine_xi(ra, dec, w, e[0], e[1], npatch, threads, centres)
+        centres = g.patch_centers
+        gg.append(g)
+    cov = treecorr.estimate_multi_cov(gg, "jackknife")
+    k = 2 * len(gg[0].meanr)
+    A = np.hstack([np.eye(k), -np.eye(k)])
+    return measure.config_bmodes(
+        gg[0].meanr,
+        gg[0].xip - gg[1].xip,
+        gg[0].xim - gg[1].xim,
+        gg[0].weight,
+        A @ cov @ A.T,
+        npatch,
+    )
 
 
 def corrections(score):
@@ -139,6 +211,7 @@ def main(argv=None):
     p.add_argument("--new-measured", required=True)
     p.add_argument("--out", required=True, help="scorecard JSON")
     p.add_argument("--hscz", help="directory of the HSC-z pilot's <tile>.npz shapes")
+    p.add_argument("--threads", type=int, default=8)
     a = p.parse_args(argv)
     score = dict(meta=dict(old=a.old, new=a.new, code=revisions()))
     cats = {}
@@ -152,7 +225,10 @@ def main(argv=None):
             estimator=rec.get("estimator", "total"),
             bins={b: r["R"] for b, r in rec.get("bins", {}).get("records", {}).items()},
         )
-    score["paired"] = paired(cats["old"][0], cats["new"][0])
+        score[k]["mean_shear_uncorrected"] = mean_shear(gal, rec)
+    score["paired"] = paired(
+        cats["old"][0], cats["new"][0], cats["old"][2], cats["new"][2], a.threads
+    )
     corrections(score)
     if a.hscz:
         score["hscz"] = hscz.score(

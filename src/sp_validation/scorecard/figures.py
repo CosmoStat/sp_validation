@@ -352,7 +352,50 @@ def headline(sc, labels):
                 + (f" / {med * 1e3:+.2f}" if med is not None else "")
             )
 
-        row("star rms δe ×10³; δT/T ×10³ mean / median", res(so), res(sn))
+        rng_ = so.get("mag_range")
+        row(
+            "star rms δe ×10³; δT/T ×10³ mean / median"
+            + (f" (mag {rng_[0]:g}–{rng_[1]:g})" if rng_ else ""),
+            res(so),
+            res(sn),
+        )
+
+        def clean(x):
+            c = x.get("clean")
+            if not c or "median_dT_over_T" not in c:
+                return "–"
+            return (
+                f"{c['rms_de'] * 1e3:.2f}; {c['mean_dT_over_T'] * 1e3:+.2f} ± {c['se_mean_dT_over_T'] * 1e3:.2f}"
+                f" / {c['median_dT_over_T'] * 1e3:+.2f}"
+            )
+
+        if so.get("clean"):
+            row(
+                f"star rms δe ×10³; δT/T ×10³ mean / median (clean, mag {so['clean']['mag'][0]:g}–{so['clean']['mag'][1]:g})",
+                clean(so),
+                clean(sn),
+            )
+
+        def faint(x):
+            f = x.get("faint")
+            if not f or not f["all"].get("n"):
+                return "none"
+            a = f["all"]
+            if "outlier_fraction" not in a:
+                return f"{a['n']}"
+            by = ", ".join(
+                f"{100 * b['outlier_fraction']:.0f}%"
+                for b in f["by_fwhm"]
+                if "outlier_fraction" in b
+            )
+            return (
+                f"{100 * f['fraction_of_selected']:.0f}% of stars; {100 * a['outlier_fraction']:.1f}% outliers "
+                f"(by seeing: {by}); median δT/T {a['median_dT_over_T'] * 1e3:+.1f} ×10⁻³"
+            )
+
+        if so.get("faint"):
+            fm = so["faint"]["mag"]
+            row(f"faint stars, mag {fm[0]:g}–{fm[1]:g} (not scored)", faint(so), faint(sn))
         row(
             "−⟨P·δe⟩ ×10⁶ edge 0–50 px / interior",
             f"{so['edge_0_50px'].get('neg_P_dot_de', np.nan) * 1e6:+.2f} / {so['interior_ge200px']['neg_P_dot_de'] * 1e6:+.2f}",
@@ -365,6 +408,14 @@ def headline(sc, labels):
             f"{po['n_rejected']}/{po['n_ccds']}",
             f"{pn['n_rejected']}/{pn['n_ccds']}",
         )
+    for s in SAMPLES:
+        mo, mn = _get(o, "mean_shear_uncorrected", s), _get(n, "mean_shear_uncorrected", s)
+        if mo and mn:
+            row(
+                f"{s}: mean shear before additive correction ×10⁴",
+                f"{mo['mean'][0] * 1e4:+.1f} ± {mo['sigma'][0] * 1e4:.1f}, {mo['mean'][1] * 1e4:+.1f} ± {mo['sigma'][1] * 1e4:.1f}",
+                f"{mn['mean'][0] * 1e4:+.1f} ± {mn['sigma'][0] * 1e4:.1f}, {mn['mean'][1] * 1e4:+.1f} ± {mn['sigma'][1] * 1e4:.1f}",
+            )
     hz = sc.get("hscz")
     if hz:
         for s in SAMPLES:
@@ -375,6 +426,16 @@ def headline(sc, labels):
                     f"{fmt(zo['alpha_r'], zo['sigma_alpha_r'], 1, 4)}; {fmt(zo['alpha_z'], zo['sigma_alpha_z'], 1, 4)}",
                     f"{fmt(zn['alpha_r'], zn['sigma_alpha_r'], 1, 4)}; {fmt(zn['alpha_z'], zn['sigma_alpha_z'], 1, 4)}",
                 )
+    se = _get(n, "single_epoch", "r_loo")
+    if se:
+        for sub, modes in se.items():
+            for mode, v in modes.items():
+                if v.get("A") is not None:
+                    row(
+                        f"single-epoch intra-CCD A ({sub}, {mode}; ×SIG_CONST²)",
+                        "–",
+                        f"{v['A']:+.3f} ± {v['se_jk']:.3f} (rotation null σ {v['se_rot']:.3f})",
+                    )
     pr = sc.get("paired")
     if pr:
         rows.append("")
@@ -384,15 +445,34 @@ def headline(sc, labels):
         )
         rows.append("")
         rows.append(
-            "| sample | n matched | Δα (on v2.0.1 PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | ⟨Δe₁⟩, ⟨Δe₂⟩ ×10⁴ |"
+            "| sample | n matched | Δα (on v2.0.1 PSF) | Δα corrected | amplitude new/old | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB PTE: COSEBIs 12–83′ / 1–250′ / pure ξ_B |"
         )
-        rows.append("|---|---|---|---|---|---|---|---|")
+        rows.append("|---|---|---|---|---|---|---|---|---|")
         for s_, v in pr["samples"].items():
+            dc, sdc = v.get("delta_c"), v.get("sigma_delta_c")
+            dcs = (
+                f"{dc[0] * 1e4:+.1f} ± {sdc[0] * 1e4:.1f}, {dc[1] * 1e4:+.1f} ± {sdc[1] * 1e4:.1f}"
+                if dc
+                else "–"
+            )
+            db = v.get("bmodes")
+            dbs = (
+                " / ".join(
+                    f"{x:.2f}"
+                    for x in (
+                        db["cosebis"]["12_83"]["pte_B"],
+                        db["cosebis"]["1_250"]["pte_B"],
+                        db["pure_eb"]["pte_B"],
+                    )
+                )
+                if db
+                else "–"
+            )
             rows.append(
                 f"| {s_} | {v['n']:,} | {fmt(v['delta_alpha'], v['sigma_delta_alpha'], 1, 4)} | "
                 f"{fmt(v.get('delta_alpha_corr'), v.get('sigma_delta_alpha_corr'), 1, 4)} | "
                 f"{v['amplitude']:.4f} ± {v['sigma_amplitude']:.4f} | {v.get('response_ratio', float('nan')):.4f} | "
-                f"{v['rms_d']:.3f} | {v['mean_d1'] * 1e4:+.1f}, {v['mean_d2'] * 1e4:+.1f} |"
+                f"{v['rms_d']:.3f} | {dcs} | {dbs} |"
             )
     return "\n".join(rows) + "\n"
 
