@@ -5,7 +5,7 @@
 # path (the image's predates star_sky_weights; common.py keeps it behind this
 # checkout's src):
 #
-#   export XDG_CACHE_HOME=$HOME/.cache PYTHONPATH=<shear_psf_leakage edge checkout>
+#   export XDG_CACHE_HOME=$HOME/.cache APPTAINERENV_PYTHONPATH=<shear_psf_leakage edge checkout>
 #   module load apptainer
 #   nohup snakemake --profile workflow/profiles/rorqual -s workflow/scorecard/Snakefile twins_all &
 #
