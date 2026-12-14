@@ -140,7 +140,7 @@ def load_lens_nz(sample: str = "lsx") -> tuple[np.ndarray, np.ndarray, dict]:
                     b.get("n_bar_fullsky_corr_arcmin2", b.get("n_bar_arcmin2", 0.165))
                 )
             )
-            dz_sigs.append(float(b.get("sigma_dz_som", 0.010)))
+            dz_sigs.append(float(b.get("sigma_dz_total", b.get("sigma_dz_som", 0.010))))
             if isinstance(alpha_bpz, list) and idx < len(alpha_bpz):
                 a_val = alpha_bpz[idx]
                 alphas.append(
