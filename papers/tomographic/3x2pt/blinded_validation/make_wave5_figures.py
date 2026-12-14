@@ -146,14 +146,15 @@ def make_figure_1(summary: dict) -> None:
     ax.set_xticks(x, [f"{b}\nb1:{b1_w4[i]:.2f}→{b1_do[i]:.2f}" for i, b in enumerate(bins)])
     ax.set_ylabel("Fraction of Wave 4 lenses (%)")
     ax.set_title("(B) Wave 4 vs DeepOpt Selection Mismatch (L2 Worst: 76.6% Fail)")
-    ax.set_ylim(0, 108)
+    ax.set_ylim(0, 105)
     ax.legend(frameon=False, loc="upper left", fontsize=8.3)
     ax.text(
-        0.98, 0.96,
-        "Trade-off found: Raw DeepOpt cut restores b1≈1.43 & halves ΔΩ_m,\n"
-        "but depth-couples w_std=0.30 → w(θ) χ²/ν=5.74!",
-        transform=ax.transAxes, ha="right", va="top", fontsize=7.9,
-        bbox=dict(boxstyle="round,pad=0.3", fc="#fff3e6", ec="#d95f02", alpha=0.92),
+        0.02, 0.78,
+        "Trade-off found: Raw DeepOpt cut restores\n"
+        "b1≈1.43 & halves ΔΩ_m (+0.023), but\n"
+        "depth-couples w_std=0.30 → w(θ) χ²/ν=5.74!",
+        transform=ax.transAxes, ha="left", va="top", fontsize=7.8,
+        bbox=dict(boxstyle="round,pad=0.3", fc="#fff3e6", ec="#d95f02", alpha=0.94),
     )
 
     # Panel C: drop_L2 and drop_L5 closure ladder
@@ -277,17 +278,15 @@ def make_figure_2(summary: dict) -> None:
         ax.text(xb[i] + 0.17, lens_lost[i] + 0.15, f"{lens_lost[i]:.2f}%", ha="center", fontsize=9, fontweight="bold")
     ax.set_xticks(xb, cats)
     ax.set_ylabel("Fraction masked (%)")
-    ax.set_ylim(0, 11.8)
+    ax.set_ylim(0, 12.5)
     ax.set_title("(B) Delta Burst 4 Gaia Bright-Star Mask on frostz 5b Footprint")
-    ax.legend(frameon=False, loc="upper left", fontsize=8.8)
+    ax.legend(frameon=False, loc="upper left", fontsize=8.2)
     ax.text(
-        0.98, 0.97,
-        "Direct confirmation of Burst 4: G<10 N-S/E-W spikes cover\n"
-        "4.06% of random area but only 2.88% of frostz lenses (−29% local\n"
-        "underdensity; 1.18% net deficit).\n"
-        "Actionable frostz 3×2pt recipe: (1) Mag-limited 5b_mlp + re-cal SOM,\n"
-        "(2) Fix sigma_dz_total + nz_som_deep, (3) θ_max=100' (w χ²/ν=0.84),\n"
-        "(4) R_min ≥ 8/6 Mpc/h (EFT) + Gaia G<10 spike mask.",
+        0.98, 0.96,
+        "Burst 4 confirmed: G<10 spikes cover 4.06%\n"
+        "area vs 2.88% lenses (−29% underdensity).\n"
+        "Recipe: 5b_mlp + re-cal SOM + σ_dz_tot +\n"
+        "θ_max=100' (w χ²/ν=0.84) + EFT 8/6 + G<10.",
         transform=ax.transAxes, ha="right", va="top", fontsize=7.6,
         bbox=dict(boxstyle="round,pad=0.32", fc="#fff7ec", ec="#d95f02", alpha=0.94),
     )
