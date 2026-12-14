@@ -79,7 +79,10 @@ def _fit(dg, pr, pz, w, tile):
     iu = np.triu_indices(4, 1)
     xtx[:, iu[1], iu[0]] = xtx[:, iu[0], iu[1]]
     A, b = xtx.sum(0), xty.sum(0)
-    beta = np.linalg.solve(A, b)
+    try:
+        beta = np.linalg.solve(A, b)
+    except np.linalg.LinAlgError:
+        return None, None, None, None
     if ntile < 2:
         return float(beta[2]), None, float(beta[3]), None
     try:
@@ -116,6 +119,8 @@ def leakage(gal, ref):
         if m.sum() < 500:
             continue
         ar, sr, az, sz = _fit(dg[:, m], pr[:, m], pz[:, m], w[m], tile[m])
+        if ar is None:
+            continue
         out["samples"][name] = dict(
             n=int(m.sum()), alpha_r=ar, sigma_alpha_r=sr, alpha_z=az, sigma_alpha_z=sz
         )
