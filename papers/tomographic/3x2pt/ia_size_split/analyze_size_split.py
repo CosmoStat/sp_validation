@@ -89,8 +89,7 @@ class NLATemplateEngine:
         ez = np.sqrt(OM_M * (1.0 + self.z_grid) ** 3 + (1.0 - OM_M))
         self.h_over_c = (H_VAL * 100.0 / C_KMS) * ez  # Mpc^-1
         self.chi = cumulative_trapezoid(1.0 / self.h_over_c, self.z_grid, initial=0.0)
-        # Ensure chi[0] > 0
-        self.chi[0] = (C_KMS / (H_VAL * 100.0)) * self.z_grid[0]
+        self.chi += (C_KMS / (H_VAL * 100.0)) * self.z_grid[0]
         # Linear growth factor D(z) normalized to D(0) = 1
         self.growth = np.asarray(
             narc_theory.linear_growth(self.cosmo, jnp.asarray(self.z_grid), normalized=True),
@@ -150,15 +149,7 @@ class NLATemplateEngine:
 
 def active_jk_rows(jk_arr: np.ndarray) -> np.ndarray:
     """Filter out empty footprint patches whose leave-one-out vector is identically constant."""
-    # Empty patches leave the statistic identical to the full-sample value (zero deviation from mode)
-    med = np.median(jk_arr, axis=0, keepdims=True)
-    # Use tiny tolerance relative to typical patch scatter
     scale = max(float(np.std(jk_arr)), 1e-30)
-    dev = np.max(np.abs(jk_arr - med), axis=1)
-    # An empty patch has exact duplicate rows; detect exact duplicates at the full-sample value
-    # Better: count how many rows are identical to each other within 1e-13 * scale
-    ref = jk_arr[0]
-    # Find the row that repeats most (if empty patches exist, they all have identical vectors)
     active = np.ones(jk_arr.shape[0], dtype=bool)
     for p in range(jk_arr.shape[0]):
         same = np.all(np.abs(jk_arr - jk_arr[p : p + 1]) <= 1e-12 * scale, axis=1)
