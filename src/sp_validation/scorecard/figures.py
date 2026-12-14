@@ -566,10 +566,11 @@ def headline(sc, labels, twins=None):
         for sub, modes in se.items():
             for mode, v in modes.items():
                 if v.get("A") is not None:
+                    rot = f" (rotation null σ {v['se_rot']:.3f})" if v.get("se_rot") is not None else ""
                     row(
                         f"single-epoch intra-CCD A ({sub}, {mode}; ×SIG_CONST²)",
                         "–",
-                        f"{v['A']:+.3f} ± {v['se_jk']:.3f} (rotation null σ {v['se_rot']:.3f})",
+                        f"{fmt(v['A'], v.get('se_jk'), 1, 3)}{rot}",
                     )
     pr = sc.get("paired")
     if pr:

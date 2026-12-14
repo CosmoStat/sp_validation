@@ -80,9 +80,14 @@ def _fit(dg, pr, pz, w, tile):
     xtx[:, iu[1], iu[0]] = xtx[:, iu[0], iu[1]]
     A, b = xtx.sum(0), xty.sum(0)
     beta = np.linalg.solve(A, b)
-    loo = np.linalg.solve(A - xtx, (b - xty)[..., None])[..., 0][:, 2:]
+    if ntile < 2:
+        return float(beta[2]), None, float(beta[3]), None
+    try:
+        loo = np.linalg.solve(A - xtx, (b - xty)[..., None])[..., 0][:, 2:]
+    except np.linalg.LinAlgError:
+        return float(beta[2]), None, float(beta[3]), None
     sig = np.sqrt((ntile - 1) / ntile * np.sum((loo - loo.mean(0)) ** 2, axis=0))
-    return beta[2], sig[0], beta[3], sig[1]
+    return float(beta[2]), float(sig[0]), float(beta[3]), float(sig[1])
 
 
 def leakage(gal, ref):
