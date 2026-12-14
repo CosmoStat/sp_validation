@@ -247,11 +247,11 @@
 composable additive systematics (<a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.PsfLeakage" title="sp_validation.cloe.systematics.PsfLeakage"><code class="xref py py-class docutils literal notranslate"><span class="pre">PsfLeakage</span></code></a>).</p></li>
 <li><p><a class="reference internal" href="sp_validation.cloe.data.html#module-sp_validation.cloe.data" title="sp_validation.cloe.data"><code class="xref py py-mod docutils literal notranslate"><span class="pre">data</span></code></a>: <a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.DataVector" title="sp_validation.cloe.data.DataVector"><code class="xref py py-class docutils literal notranslate"><span class="pre">DataVector</span></code></a>, <a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.Block" title="sp_validation.cloe.data.Block"><code class="xref py py-class docutils literal notranslate"><span class="pre">Block</span></code></a>, <a class="reference internal" href="sp_validation.cloe.data.html#sp_validation.cloe.data.cut" title="sp_validation.cloe.data.cut"><code class="xref py py-func docutils literal notranslate"><span class="pre">cut()</span></code></a>,
 and the two-point statistic registry (<code class="xref py py-data docutils literal notranslate"><span class="pre">STATISTICS</span></code>).</p></li>
-<li><p><a class="reference internal" href="sp_validation.theory.html#module-sp_validation.theory" title="sp_validation.theory"><code class="xref py py-mod docutils literal notranslate"><span class="pre">theory</span></code></a>: <code class="xref py py-class docutils literal notranslate"><span class="pre">CloeTheory</span></code>, <code class="xref py py-func docutils literal notranslate"><span class="pre">predict()</span></code>,
-<code class="xref py py-func docutils literal notranslate"><span class="pre">predict_cl()</span></code>, and <code class="xref py py-func docutils literal notranslate"><span class="pre">in_emulator_box()</span></code>.</p></li>
-<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">likelihood</span></code>: <code class="xref py py-class docutils literal notranslate"><span class="pre">Likelihood</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">ParameterSpace</span></code>,
-<code class="xref py py-func docutils literal notranslate"><span class="pre">reads()</span></code>, and <code class="xref py py-func docutils literal notranslate"><span class="pre">box_edge_fraction()</span></code>.</p></li>
-<li><p><code class="xref py py-mod docutils literal notranslate"><span class="pre">probe</span></code>: <code class="docutils literal notranslate"><span class="pre">cloerun</span></code> external-probe interface for nested sampling.</p></li>
+<li><p><a class="reference internal" href="sp_validation.cloe.theory.html#module-sp_validation.cloe.theory" title="sp_validation.cloe.theory"><code class="xref py py-mod docutils literal notranslate"><span class="pre">theory</span></code></a>: <a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory" title="sp_validation.cloe.theory.CloeTheory"><code class="xref py py-class docutils literal notranslate"><span class="pre">CloeTheory</span></code></a>, <a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict" title="sp_validation.cloe.theory.predict"><code class="xref py py-func docutils literal notranslate"><span class="pre">predict()</span></code></a>,
+<a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict_cl" title="sp_validation.cloe.theory.predict_cl"><code class="xref py py-func docutils literal notranslate"><span class="pre">predict_cl()</span></code></a>, and <a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.in_emulator_box" title="sp_validation.cloe.theory.in_emulator_box"><code class="xref py py-func docutils literal notranslate"><span class="pre">in_emulator_box()</span></code></a>.</p></li>
+<li><p><a class="reference internal" href="sp_validation.cloe.likelihood.html#module-sp_validation.cloe.likelihood" title="sp_validation.cloe.likelihood"><code class="xref py py-mod docutils literal notranslate"><span class="pre">likelihood</span></code></a>: <a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood" title="sp_validation.cloe.likelihood.Likelihood"><code class="xref py py-class docutils literal notranslate"><span class="pre">Likelihood</span></code></a>, <a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.ParameterSpace" title="sp_validation.cloe.likelihood.ParameterSpace"><code class="xref py py-class docutils literal notranslate"><span class="pre">ParameterSpace</span></code></a>,
+<a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.reads" title="sp_validation.cloe.likelihood.reads"><code class="xref py py-func docutils literal notranslate"><span class="pre">reads()</span></code></a>, and <a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.box_edge_fraction" title="sp_validation.cloe.likelihood.box_edge_fraction"><code class="xref py py-func docutils literal notranslate"><span class="pre">box_edge_fraction()</span></code></a>.</p></li>
+<li><p><a class="reference internal" href="sp_validation.cloe.probe.html#module-sp_validation.cloe.probe" title="sp_validation.cloe.probe"><code class="xref py py-mod docutils literal notranslate"><span class="pre">probe</span></code></a>: <code class="docutils literal notranslate"><span class="pre">cloerun</span></code> external-probe interface for nested sampling.</p></li>
 </ul>
 <section id="submodules">
 <h2>Submodules<a class="headerlink" href="#submodules" title="Link to this heading" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#submodules'">¶</a></h2>
@@ -300,7 +300,36 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.reads"><code class="docutils literal notranslate"><span class="pre">reads()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.ParameterSpace"><code class="docutils literal notranslate"><span class="pre">ParameterSpace</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.ParameterSpace.array"><code class="docutils literal notranslate"><span class="pre">ParameterSpace.array()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.ParameterSpace.resolve_transformed"><code class="docutils literal notranslate"><span class="pre">ParameterSpace.resolve_transformed()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.ParameterSpace.getter"><code class="docutils literal notranslate"><span class="pre">ParameterSpace.getter()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood"><code class="docutils literal notranslate"><span class="pre">Likelihood</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.DERIVED"><code class="docutils literal notranslate"><span class="pre">Likelihood.DERIVED</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.names"><code class="docutils literal notranslate"><span class="pre">Likelihood.names</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.fixed"><code class="docutils literal notranslate"><span class="pre">Likelihood.fixed</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.labels"><code class="docutils literal notranslate"><span class="pre">Likelihood.labels</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.params"><code class="docutils literal notranslate"><span class="pre">Likelihood.params()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.cosmology"><code class="docutils literal notranslate"><span class="pre">Likelihood.cosmology()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.spectra"><code class="docutils literal notranslate"><span class="pre">Likelihood.spectra()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.model"><code class="docutils literal notranslate"><span class="pre">Likelihood.model()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood._chi2_with_status"><code class="docutils literal notranslate"><span class="pre">Likelihood._chi2_with_status()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.chi2"><code class="docutils literal notranslate"><span class="pre">Likelihood.chi2()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.loglike"><code class="docutils literal notranslate"><span class="pre">Likelihood.loglike()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.derived"><code class="docutils literal notranslate"><span class="pre">Likelihood.derived()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.fill"><code class="docutils literal notranslate"><span class="pre">Likelihood.fill()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood._batched"><code class="docutils literal notranslate"><span class="pre">Likelihood._batched()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.batched_loglike"><code class="docutils literal notranslate"><span class="pre">Likelihood.batched_loglike()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.batched_derived"><code class="docutils literal notranslate"><span class="pre">Likelihood.batched_derived()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.box_edge_fraction"><code class="docutils literal notranslate"><span class="pre">box_edge_fraction()</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.networks.html">sp_validation.cloe.networks</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.SHA256"><code class="docutils literal notranslate"><span class="pre">SHA256</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.networks.html#sp_validation.cloe.networks.directory"><code class="docutils literal notranslate"><span class="pre">directory()</span></code></a></li>
@@ -337,7 +366,24 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.parse_data"><code class="docutils literal notranslate"><span class="pre">parse_data()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe._load_raw_transforms"><code class="docutils literal notranslate"><span class="pre">_load_raw_transforms()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe._has_psf_prior"><code class="docutils literal notranslate"><span class="pre">_has_psf_prior()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe._select_transforms"><code class="docutils literal notranslate"><span class="pre">_select_transforms()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.build_model"><code class="docutils literal notranslate"><span class="pre">build_model()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.build_likelihood"><code class="docutils literal notranslate"><span class="pre">build_likelihood()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.obs_labels"><code class="docutils literal notranslate"><span class="pre">obs_labels()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.vector_parameter_names"><code class="docutils literal notranslate"><span class="pre">vector_parameter_names()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.parameter_names"><code class="docutils literal notranslate"><span class="pre">parameter_names()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe._theta"><code class="docutils literal notranslate"><span class="pre">_theta()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.loglike"><code class="docutils literal notranslate"><span class="pre">loglike()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.loglike_batch"><code class="docutils literal notranslate"><span class="pre">loglike_batch()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.derived_outputs"><code class="docutils literal notranslate"><span class="pre">derived_outputs()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.derived_outputs_batch"><code class="docutils literal notranslate"><span class="pre">derived_outputs_batch()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.probe.html#sp_validation.cloe.probe.tracked_packages"><code class="docutils literal notranslate"><span class="pre">tracked_packages()</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.systematics.html">sp_validation.cloe.systematics</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.PSF_RHO_TYPES_2P"><code class="docutils literal notranslate"><span class="pre">PSF_RHO_TYPES_2P</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.systematics.html#sp_validation.cloe.systematics.AdditiveSystematic"><code class="docutils literal notranslate"><span class="pre">AdditiveSystematic</span></code></a><ul>
@@ -390,7 +436,35 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </li>
 </ul>
 </li>
-<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.ENGINES"><code class="docutils literal notranslate"><span class="pre">ENGINES</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.Z_TRAINED"><code class="docutils literal notranslate"><span class="pre">Z_TRAINED</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.GNEWT"><code class="docutils literal notranslate"><span class="pre">GNEWT</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.REFERENCE_LOGA"><code class="docutils literal notranslate"><span class="pre">REFERENCE_LOGA</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.default_correction_reference"><code class="docutils literal notranslate"><span class="pre">default_correction_reference()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.COSMOLOGY_BASE"><code class="docutils literal notranslate"><span class="pre">COSMOLOGY_BASE</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.nu_density_today"><code class="docutils literal notranslate"><span class="pre">nu_density_today()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.Grid"><code class="docutils literal notranslate"><span class="pre">Grid</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._make_background"><code class="docutils literal notranslate"><span class="pre">_make_background()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._resolve_log_a_from_s8"><code class="docutils literal notranslate"><span class="pre">_resolve_log_a_from_s8()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.normalize_cosmology"><code class="docutils literal notranslate"><span class="pre">normalize_cosmology()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.in_emulator_box"><code class="docutils literal notranslate"><span class="pre">in_emulator_box()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory"><code class="docutils literal notranslate"><span class="pre">CloeTheory</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory.parameter_spec"><code class="docutils literal notranslate"><span class="pre">CloeTheory.parameter_spec()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory.cosmology"><code class="docutils literal notranslate"><span class="pre">CloeTheory.cosmology()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory._make_perturbations"><code class="docutils literal notranslate"><span class="pre">CloeTheory._make_perturbations()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory._project"><code class="docutils literal notranslate"><span class="pre">CloeTheory._project()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory.spectra"><code class="docutils literal notranslate"><span class="pre">CloeTheory.spectra()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory.predict_vector"><code class="docutils literal notranslate"><span class="pre">CloeTheory.predict_vector()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory.derived"><code class="docutils literal notranslate"><span class="pre">CloeTheory.derived()</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._is_conditional_parameter"><code class="docutils literal notranslate"><span class="pre">_is_conditional_parameter()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._fixed_params_for"><code class="docutils literal notranslate"><span class="pre">_fixed_params_for()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict_cl"><code class="docutils literal notranslate"><span class="pre">predict_cl()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict"><code class="docutils literal notranslate"><span class="pre">predict()</span></code></a></li>
+</ul>
+</li>
 </ul>
 </div>
 </section>
@@ -424,7 +498,7 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 13 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 14 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>
