@@ -219,3 +219,84 @@ def test_frostz_sigma_dz_total_regression(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(theory_3x2pt, "R2_LENS_CAL_JSON", p)
     _, _, meta = theory_3x2pt.load_lens_nz("frostz")
     assert np.allclose(meta["dz_sigma"], [0.00615, 0.02298, 0.01656, 0.00888, 0.00691])
+
+
+def test_burst5b_analytic_and_healpix_bitmask() -> None:
+    """Verify Delta Burst 5b multi-tier G<11 spike + G<8 6.5' ghost-ring mask (analytic & HEALPix)."""
+    import healpy as hp
+    from bright_star_mask import (
+        BIT_GHOST_RING_G8,
+        BIT_TIER2_RECOMMENDED,
+        BIT_TIER2_SPIKES,
+        apply_burst5b_analytic_mask,
+        apply_burst5b_healpix_mask,
+    )
+
+    # Analytic: G=6.5 star at (180, 0), G=10.5 star at (182, 0)
+    s_ra = np.array([180.0, 182.0])
+    s_dec = np.array([0.0, 0.0])
+    s_gmag = np.array([6.5, 10.5])
+
+    # 0: N-S spike of G=6.5 star (dy=+10') -> MASKED in tier2
+    # 1: E-W spike of G=6.5 star (dx=+7') -> MASKED in tier2
+    # 2: 45-deg at r=6.5' of G=6.5 star -> KEPT in tier2_spikes_only, MASKED in tier2_recommended
+    # 3: N-S spike of G=10.5 star (dy=+1.9') -> MASKED in tier2 (G<11 tier)
+    # 4: Far point -> KEPT
+    ra = np.array([180.0, 180.0 + 7.0 / 60.0, 180.0 + (6.5 / np.sqrt(2)) / 60.0, 182.0, 185.0])
+    dec = np.array([10.0 / 60.0, 0.0, (6.5 / np.sqrt(2)) / 60.0, 1.9 / 60.0, 5.0])
+
+    k_sp = apply_burst5b_analytic_mask(ra, dec, s_ra, s_dec, s_gmag, recipe="tier2_spikes_only")
+    assert k_sp.tolist() == [False, False, True, False, True]
+
+    k_rec = apply_burst5b_analytic_mask(ra, dec, s_ra, s_dec, s_gmag, recipe="tier2_recommended")
+    assert k_rec.tolist() == [False, False, False, False, True]
+
+    # HEALPix bitmask lookup at NSIDE=4096
+    nside = 4096
+    p_all = hp.ang2pix(nside, ra, dec, nest=False, lonlat=True)
+    masked_pix = np.sort(np.array([p_all[0], p_all[2]], dtype=np.int64))
+    # Map p_all[0] -> BIT_TIER2_SPIKES, p_all[2] -> BIT_GHOST_RING_G8
+    bits = np.array([BIT_TIER2_SPIKES if p == p_all[0] else BIT_GHOST_RING_G8 for p in masked_pix], dtype=np.uint8)
+
+    h_sp = apply_burst5b_healpix_mask(ra, dec, nside, masked_pix, bits, bits=BIT_TIER2_SPIKES)
+    assert h_sp.tolist() == [False, True, True, True, True]
+    h_gh = apply_burst5b_healpix_mask(ra, dec, nside, masked_pix, bits, bits=BIT_GHOST_RING_G8)
+    assert h_gh.tolist() == [True, True, False, True, True]
+    h_rec = apply_burst5b_healpix_mask(ra, dec, nside, masked_pix, bits, bits=BIT_TIER2_RECOMMENDED)
+    assert h_rec.tolist() == [False, True, False, True, True]
+
+
+def test_wave6_lw_regularize_and_blinded_pack_shift() -> None:
+    """Verify Wave 6 LW covariance inverter and Hard Blinding Wall in _pack_shift."""
+    from wave6_internal_consistency_matrix import _pack_shift, lw_regularize_cov_inv
+
+    rng = np.random.default_rng(123)
+    n = 24
+    A = rng.normal(size=(n, n))
+    R = A @ A.T
+    R = 0.5 * (R + R.T)
+    d = np.sqrt(np.diag(R))
+    R = R / np.outer(d, d)
+    scales = np.geomspace(1e-5, 1e-2, n)
+    C = R * np.outer(scales, scales)
+
+    C_inv, min_eig, cond_R = lw_regularize_cov_inv(C, lam=0.02)
+    assert min_eig >= 0.02
+    assert cond_R > 1.0
+    C_lw = (0.98 * R + 0.02 * np.eye(n)) * np.outer(scales, scales)
+    assert np.allclose(C_inv @ C_lw, np.eye(n), atol=1e-9)
+
+    # Hard Blinding Wall: _pack_shift must never emit absolute omega_m or S_8
+    fake_r = {
+        "mean": np.array([0.31234, 0.78901]),
+        "std": np.array([0.015, 0.011]),
+        "chi2_map": 500.0,
+        "dof_eff": 510.0,
+        "pte": 0.61,
+        "rhat_max": 1.004,
+    }
+    packed = _pack_shift(fake_r, ref_om=0.31000, ref_s8=0.79000, sd_om=0.010, sd_s8=0.008)
+    assert set(packed.keys()).isdisjoint({"omega_m", "S_8", "sigma_8", "mean"})
+    assert np.isclose(packed["dOm"], 0.00234, atol=1e-5)
+    assert np.isclose(packed["dS8"], -0.00099, atol=1e-5)
+
