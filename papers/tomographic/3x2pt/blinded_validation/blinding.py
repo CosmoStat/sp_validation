@@ -177,11 +177,52 @@ def reblind_dv_atomic(
     return reblinded, stamp
 
 
+def apply_blind_3d_consistent(
+    raw_pk_vec: np.ndarray,
+    predict_3d_fn,
+    fid_omega_m: float,
+    fid_S_8: float,
+    secret_path: Path = SECRET_PATH,
+    throwaway_point: tuple[float, float] | None = None,
+    shift_omega_m: bool = False,
+) -> tuple[np.ndarray, dict[str, str]]:
+    """Apply a Muir-consistent blind shift to a 3D P_ell(k) galaxy-clustering vector.
+
+    Guarantees:
+    - Because Muir 3x2pt blinding (`apply_blind_atomic`) leaves angular galaxy clustering
+      w(theta) unshifted in Omega_m (delta_w == 0), shifting 3D galaxy clustering P_ell(k)
+      in Omega_m would create an artificial ~3 sigma tension against w(theta) and leak
+      delta_Omega_m^blind! Therefore `shift_omega_m=False` (default) shifts S_8 by the
+      identical sealed S_8 blind shift while keeping Omega_m consistent with w(theta).
+    - All downstream real-data outputs remain strictly zero-centered (dS8, dOm only).
+    - Never prints, logs, or returns (om_blind, S8_blind) or the raw shift.
+    """
+    if throwaway_point is not None:
+        om_b, s8_b = float(throwaway_point[0]), float(throwaway_point[1])
+        blind_id = "throwaway-mock-test"
+        sha = "throwaway"
+    else:
+        draw_blind(secret_path)
+        blind_id, om_b, s8_b, sha = _hidden_point_from_secret(secret_path)
+
+    om_eval = om_b if shift_omega_m else float(fid_omega_m)
+    t_fid = np.asarray(predict_3d_fn(fid_omega_m, fid_S_8), dtype=np.float64)
+    t_blind = np.asarray(predict_3d_fn(om_eval, s8_b), dtype=np.float64)
+    blinded_vec = np.asarray(raw_pk_vec, dtype=np.float64) + (t_blind - t_fid)
+    stamp = {
+        "BLIND_ID": blind_id,
+        "BLIND_SHA256": sha,
+        "BLIND_MODE": "muir-3x2pt-plus-3d-consistent",
+    }
+    return blinded_vec, stamp
+
+
 def require_blind_stamp(meta: dict) -> None:
     """Enforce HARD BLINDING WALL on any real-data product loaded for inference."""
     if not meta.get("BLIND_ID") or meta.get("BLIND_ID") == "none":
         raise RuntimeError(
             "HARD BLINDING WALL VIOLATION: refusing to load unblinded real-data product."
         )
-    if meta.get("BLIND_MODE") != "muir-3x2pt-w-invariant":
+    allowed_modes = ("muir-3x2pt-w-invariant", "muir-3x2pt-plus-3d-consistent")
+    if meta.get("BLIND_MODE") not in allowed_modes:
         raise RuntimeError(f"Unrecognized blind mode: {meta.get('BLIND_MODE')}")

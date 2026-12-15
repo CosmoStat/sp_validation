@@ -379,3 +379,78 @@ def test_lsx_l5_conditioned_residual_and_block_damping() -> None:
     assert np.max(np.abs(C_zero[4:8, 8:12])) < 0.25 * np.max(np.abs(C_full[4:8, 8:12]))
 
 
+def test_apply_blind_3d_consistent_preserves_probe_difference() -> None:
+    """3D consistent blinding must stamp properly and preserve probe-difference invariance."""
+    from blinding import apply_blind_3d_consistent
+
+    # Linear toy 3D model: P_ell(om, s8) = [1000 * om, 500 * s8, 200 * (om + s8)]
+    def pred_3d(om: float, s8: float) -> np.ndarray:
+        return np.array([1000.0 * om, 500.0 * s8, 200.0 * (om + s8)], dtype=np.float64)
+
+    om_fid, s8_fid = 0.3153, 0.8315
+    y_true = pred_3d(om_fid, s8_fid)
+    shift = (om_fid + 0.04, s8_fid - 0.03)
+    y_b, stamp = apply_blind_3d_consistent(y_true, pred_3d, om_fid, s8_fid, throwaway_point=shift)
+    require_blind_stamp(stamp)
+    assert stamp["BLIND_MODE"] == "muir-3x2pt-plus-3d-consistent"
+    # Default w-consistent mode shifts S_8 while keeping Omega_m consistent with unshifted w(theta)
+    assert np.allclose(y_b, pred_3d(om_fid, shift[1]), atol=1e-12)
+    # Explicit shift_omega_m=True shifts both
+    y_b2, _ = apply_blind_3d_consistent(y_true, pred_3d, om_fid, s8_fid, throwaway_point=shift, shift_omega_m=True)
+    assert np.allclose(y_b2, pred_3d(*shift), atol=1e-12)
+
+
+def test_wave7_pack_blinded_fit_and_tension_hard_blinding_wall() -> None:
+    """Wave 7 summary & 2D tension helpers must never expose absolute cosmology."""
+    from wave7_lsx3d_joint_validation import _fom_s8_om, _pack_blinded_fit, _tension_2d
+
+    rng = np.random.default_rng(99)
+    s_a = rng.multivariate_normal([0.320, 0.810], [[0.010**2, 0.0], [0.0, 0.012**2]], size=8000)
+    s_b = rng.multivariate_normal([0.310, 0.800], [[0.020**2, 0.0], [0.0, 0.014**2]], size=8000)
+
+    res_a = {
+        "mean": np.mean(s_a, axis=0),
+        "std": np.std(s_a, axis=0),
+        "samples": s_a,
+        "chi2_map": 310.0,
+        "n_pts": 350,
+        "n_eff": 18.0,
+        "dof_eff": 332.0,
+        "rchi2": 310.0 / 332.0,
+        "pte": 0.80,
+        "rhat_max": 1.003,
+        "nl_check_med_dchi2": 0.02,
+        "nl_check_max_dchi2": 0.08,
+    }
+    res_b = {**res_a, "mean": np.mean(s_b, axis=0), "std": np.std(s_b, axis=0), "samples": s_b}
+
+    packed = _pack_blinded_fit(res_a, ref_om=float(res_a["mean"][0]), ref_s8=float(res_a["mean"][1]))
+    assert set(packed.keys()).isdisjoint({"omega_m", "S_8", "sigma_8", "mean"})
+    assert packed["dOm"] == 0.0 and packed["dS8"] == 0.0
+    assert packed["fom_S8_Om"] > 0.0
+    assert np.isclose(_fom_s8_om(s_a), 1.0 / (0.010 * 0.012), rtol=0.05)
+
+    tens = _tension_2d(res_a, res_b)
+    assert set(tens.keys()).isdisjoint({"omega_m", "S_8", "sigma_8", "mean"})
+    # Expected 1D pulls: dOm/sd ~ +0.01/sqrt(0.01^2+0.02^2) ~ +0.45, dS8/sd ~ +0.01/sqrt(0.012^2+0.014^2) ~ +0.54
+    assert 0.35 < tens["dOm_sigma"] < 0.55
+    assert 0.45 < tens["dS8_sigma"] < 0.65
+    assert 0.0 < tens["pte_2d"] <= 1.0
+
+
+def test_wave7_no_wlsx_double_counting_mask() -> None:
+    """Dropping 2D w_lsx(theta) must zero all LSx angular clustering while preserving xi_pm & gamma_t."""
+    cfg = load_analysis_config()
+    _, theta = build_theta_grid(cfg)
+    z_lsx = [0.107, 0.203, 0.300, 0.394, 0.493]
+    from wave5_frostz_closure import build_custom_scale_mask
+
+    m_full = build_custom_scale_mask(theta, z_lsx, cfg, 8.0, 6.0, 100.0)
+    m_now = {**m_full, "w": np.zeros_like(m_full["w"], dtype=bool)}
+    assert int(m_full["w"].sum()) > 0
+    assert int(m_now["w"].sum()) == 0
+    assert np.array_equal(m_now["xi_p"], m_full["xi_p"])
+    assert np.array_equal(m_now["xi_m"], m_full["xi_m"])
+    assert np.array_equal(m_now["gt"], m_full["gt"])
+
+

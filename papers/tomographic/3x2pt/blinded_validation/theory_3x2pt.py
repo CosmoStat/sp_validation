@@ -22,9 +22,14 @@ from scipy.special import jv
 
 jax.config.update("jax_enable_x64", True)
 
-R2_SRC = "/project/6001537/cmurray/holiday_watershed/narcissus-river2/src"
-if R2_SRC not in sys.path:
-    sys.path.insert(0, R2_SRC)
+for _narc_src in (
+    "/project/6001537/cmurray/holiday_watershed/narcissus-river3-w5/src",
+    "/project/6001537/cmurray/holiday_watershed/narcissus-river2/src",
+):
+    if Path(_narc_src).is_dir():
+        if _narc_src not in sys.path:
+            sys.path.insert(0, _narc_src)
+        break
 
 from narcissus import theory  # noqa: E402
 
