@@ -140,7 +140,8 @@ outputs:
       nside-256 RING maps over the footprint: raw and effective galaxy number
       density, area-weighted 10σ GAaP limiting magnitudes (u g r i z z2), PSF
       FWHM seeing, valid-PSF exposure counts, Galactic extinction E(B-V), PSF
-      star density, and per-pixel weighted calibrated shear.
+      star density, mean PSF ellipticity and star-minus-PSF ellipticity, and
+      the weighted calibrated shear and its shape noise per tomographic bin.
     inputs:
       - catalogue.comprehensive_catalogue
       - redshifts.tomographic_sample
