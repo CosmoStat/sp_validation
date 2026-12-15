@@ -97,6 +97,8 @@ def _make_synthetic_dataset(tmp_path: Path):
         "e1": g1_ns[keep] / 0.8,
         "e2": g2_ns[keep] / 0.8,
         "w_des": np.full(len(keep), 8.0, dtype=np.float64),
+        "e1_PSF": cols["NGMIX_G1_PSF_ORIG_NOSHEAR"][keep],
+        "e2_PSF": cols["NGMIX_G2_PSF_ORIG_NOSHEAR"][keep],
         "N_EPOCH": n_epoch[keep],
         "TOM_BIN_ID": ((np.arange(len(keep)) % 4) + 1).astype(np.int16),
         "TILE_ID": tile_id[keep],

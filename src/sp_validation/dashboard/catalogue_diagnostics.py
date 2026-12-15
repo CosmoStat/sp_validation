@@ -16,7 +16,9 @@ renderers and rerun unchanged on any universe:
 ``sky-maps``
     nside-256 RING maps of galaxy density, 10-sigma GAaP limiting magnitudes
     (u g r i z z2), PSF FWHM seeing, exposure counts, extinction, star density,
-    and weighted shear (DECADE Figs. 2, 3, 12 and input to Fig. 13).
+    mean PSF ellipticity and star-minus-PSF ellipticity, and the weighted shear
+    and shape-noise sums per tomographic bin (DECADE Figs. 2, 3, 12 and input
+    to Fig. 13).
 ``psf-focalplane``
     Mean PSF ellipticity and fractional size residuals across the 40 MegaCam
     CCDs oriented North-up, East-left (DECADE Fig. 5).
@@ -35,9 +37,9 @@ renderers and rerun unchanged on any universe:
     Random-subtracted tangential shear around bright/faint PSF stars and
     reconstructed exposure (field) centers with jackknife covariance and PTEs
     (DECADE Fig. 11).
-``shear-vs-sys``
-    Weighted linear regression significance of mean shear against every survey
-    observing condition map available in the release (DECADE Fig. 13).
+
+The mean shear against survey conditions (DECADE Fig. 13) and its mock twin are
+in :mod:`sp_validation.dashboard.mean_shear`.
 """
 
 import argparse
@@ -756,39 +758,43 @@ def run_sample_summary(
 # 4. Sky maps & 10-sigma depth histograms (DECADE Figs 2, 3, 12, input to 13)
 # --------------------------------------------------------------------------- #
 MAGLIM_BANDS = ("u", "g", "r", "i", "z", "z2")
+N_SAMPLES = 5  # galaxies in no tomographic bin (TOM_BIN_ID 0), then bins 1 to 4
 MAGLIM_1SIGMA_TO_10SIGMA = (
     2.5  # PhotoPipe MAG_LIM is 1-sigma GAaP; subtract 2.5*log10(10)
 )
 
 
 def _skymap_cal_worker(args):
+    """Per-pixel sums of one partition, split by ``TOM_BIN_ID`` (0: no bin)."""
     path, nside = args
-    tbl = pq.read_table(
-        path, columns=["RA", "Dec", "e1", "e2", "w_des", "N_EPOCH", "TOM_BIN_ID"]
+    names = ["RA", "Dec", "e1", "e2", "w_des", "e1_PSF", "e2_PSF", "N_EPOCH"]
+    tbl = pq.read_table(path, columns=[*names, "TOM_BIN_ID"])
+    ra, dec, e1, e2, w, p1, p2, ne = (
+        tbl.column(name).to_numpy(zero_copy_only=False).astype(np.float64)
+        for name in names
     )
-    ra = tbl.column("RA").to_numpy(zero_copy_only=False)
-    dec = tbl.column("Dec").to_numpy(zero_copy_only=False)
-    e1 = tbl.column("e1").to_numpy(zero_copy_only=False).astype(np.float64)
-    e2 = tbl.column("e2").to_numpy(zero_copy_only=False).astype(np.float64)
-    w = tbl.column("w_des").to_numpy(zero_copy_only=False).astype(np.float64)
-    ne = tbl.column("N_EPOCH").to_numpy(zero_copy_only=False).astype(np.float64)
-    tb = tbl.column("TOM_BIN_ID").to_numpy(zero_copy_only=False)
+    tb = tbl.column("TOM_BIN_ID").to_numpy(zero_copy_only=False).astype(np.int64)
 
-    pix = hp.ang2pix(nside, ra, dec, lonlat=True)
-    upix, inv = np.unique(pix, return_inverse=True)
+    upix, inv = np.unique(hp.ang2pix(nside, ra, dec, lonlat=True), return_inverse=True)
     m = len(upix)
-    return (
-        upix,
-        np.bincount(inv, minlength=m).astype(np.int64),
-        np.bincount(inv, weights=(tb > 0).astype(np.float64), minlength=m).astype(
-            np.int64
-        ),
-        np.bincount(inv, weights=w, minlength=m),
-        np.bincount(inv, weights=w * w, minlength=m),
-        np.bincount(inv, weights=w * e1, minlength=m),
-        np.bincount(inv, weights=w * e2, minlength=m),
-        np.bincount(inv, weights=ne, minlength=m),
+    cell = tb * m + inv
+    sums = np.array(
+        [
+            np.bincount(cell, weights=v, minlength=N_SAMPLES * m)
+            for v in (
+                np.ones_like(w),
+                w,
+                w * w,
+                w * e1,
+                w * e2,
+                w * w * (e1 * e1 + e2 * e2),
+                w * p1,
+                w * p2,
+                ne,
+            )
+        ]
     )
+    return upix, sums.reshape(len(sums), N_SAMPLES, m)
 
 
 def _skymap_comp_worker(args):
@@ -836,17 +842,26 @@ def _skymap_comp_worker(args):
 
 def _skymap_star_worker(args):
     path, nside = args
-    tbl = pq.read_table(path, columns=["RA", "DEC", "HSM_FLAG_STAR", "HSM_FLAG_PSF"])
-    ra = tbl.column("RA").to_numpy(zero_copy_only=False)
-    dec = tbl.column("DEC").to_numpy(zero_copy_only=False)
-    ok = (tbl.column("HSM_FLAG_STAR").to_numpy(zero_copy_only=False) == 0) & (
-        tbl.column("HSM_FLAG_PSF").to_numpy(zero_copy_only=False) == 0
+    shapes = [f"HSM_G{c}_{kind}" for c in (1, 2) for kind in ("STAR", "PSF")]
+    tbl = pq.read_table(
+        path, columns=["RA", "DEC", "HSM_FLAG_STAR", "HSM_FLAG_PSF", *shapes]
     )
-    if not np.any(ok):
-        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
-    pix = hp.ang2pix(nside, ra[ok], dec[ok], lonlat=True)
-    upix, counts = np.unique(pix, return_counts=True)
-    return upix.astype(np.int64), counts.astype(np.int64)
+    d = {
+        name: tbl.column(name).to_numpy(zero_copy_only=False)
+        for name in tbl.schema.names
+    }
+    ok = (d["HSM_FLAG_STAR"] == 0) & (d["HSM_FLAG_PSF"] == 0)
+    upix, inv = np.unique(
+        hp.ang2pix(nside, d["RA"][ok], d["DEC"][ok], lonlat=True), return_inverse=True
+    )
+    m = len(upix)
+    residual = [
+        np.bincount(
+            inv, weights=(d[f"HSM_G{c}_STAR"] - d[f"HSM_G{c}_PSF"])[ok], minlength=m
+        )
+        for c in (1, 2)
+    ]
+    return upix, np.bincount(inv, minlength=m), np.array(residual).reshape(2, m)
 
 
 def run_sky_maps(
@@ -870,26 +885,15 @@ def run_sky_maps(
     f_sky = hp.ud_grade(fp_hi, nside, order_in="RING", order_out="RING")
     f_sky_tomo = hp.ud_grade(fp_tomo_hi, nside, order_in="RING", order_out="RING")
 
-    n_gal = np.zeros(npix, dtype=np.int64)
-    n_gal_tomo = np.zeros(npix, dtype=np.int64)
-    sum_w = np.zeros(npix, dtype=np.float64)
-    sum_w2 = np.zeros(npix, dtype=np.float64)
-    sum_we1 = np.zeros(npix, dtype=np.float64)
-    sum_we2 = np.zeros(npix, dtype=np.float64)
-    sum_ne = np.zeros(npix, dtype=np.float64)
-
+    sums = np.zeros((9, N_SAMPLES, npix))
     with _hats_dir(tomographic_sample) as cal_dir:
         tasks = [(f, nside) for f in _parquet_files(cal_dir)]
-        for upix, ng, ngt, sw, sw2, se1, se2, sne in _pmap(
-            _skymap_cal_worker, tasks, workers
-        ):
-            n_gal[upix] += ng
-            n_gal_tomo[upix] += ngt
-            sum_w[upix] += sw
-            sum_w2[upix] += sw2
-            sum_we1[upix] += se1
-            sum_we2[upix] += se2
-            sum_ne[upix] += sne
+        for upix, part in _pmap(_skymap_cal_worker, tasks, workers):
+            sums[..., upix] += part
+    n_gal_k, sample_w, sample_w2, we1, we2, sample_w2e2, wp1, wp2, ne = sums
+    n_gal = n_gal_k.sum(axis=0).astype(np.int64)
+    n_gal_tomo = n_gal_k[1:].sum(axis=0).astype(np.int64)
+    sum_w, sum_w2 = sample_w.sum(axis=0), sample_w2.sum(axis=0)
 
     fwhm_s = np.zeros(npix, dtype=np.float64)
     fwhm_n = np.zeros(npix, dtype=np.float64)
@@ -909,10 +913,12 @@ def run_sky_maps(
             ml_n[:, upix] += mn
 
     n_stars = np.zeros(npix, dtype=np.int64)
+    star_residual = np.zeros((2, npix))
     with _hats_dir(stars_path) as star_dir:
         tasks = [(f, nside) for f in _parquet_files(star_dir)]
-        for upix, cnt in _pmap(_skymap_star_worker, tasks, workers):
+        for upix, cnt, residual in _pmap(_skymap_star_worker, tasks, workers):
             n_stars[upix] += cnt
+            star_residual[:, upix] += residual
 
     # Optional ShapePipe HealSparse coverage maps (nexp, nflagged)
     nexp_map = np.full(npix, np.nan, dtype=np.float64)
@@ -944,7 +950,9 @@ def run_sky_maps(
         n_eff_map = np.where(
             (f_sky > 0.05) & (sum_w2 > 0), (sum_w**2) / sum_w2 / area, np.nan
         )
-        mean_nepoch = np.where(n_gal > 0, sum_ne / n_gal, np.nan)
+        mean_nepoch = np.where(n_gal > 0, ne.sum(axis=0) / n_gal, np.nan)
+        e_psf = np.array([wp1.sum(axis=0), wp2.sum(axis=0)]) / sum_w
+        star_residual = star_residual / n_stars
         mean_fwhm = np.where(fwhm_n > 0, fwhm_s / fwhm_n, np.nan)
         mean_ext = np.where(ext_n > 0, ext_s / ext_n, np.nan)
         star_density = np.where(f_sky > 0.05, n_stars / area, np.nan)
@@ -977,10 +985,11 @@ def run_sky_maps(
         f_sky_tomo=f_sky_tomo.astype(np.float32),
         n_gal=n_gal,
         n_gal_tomo=n_gal_tomo,
-        sum_w=sum_w,
-        sum_w2=sum_w2,
-        sum_we1=sum_we1,
-        sum_we2=sum_we2,
+        sample_w=sample_w,
+        sample_we=np.stack([we1, we2], axis=1),
+        sample_w2e2=sample_w2e2,
+        e_psf=e_psf.astype(np.float32),
+        star_residual=star_residual.astype(np.float32),
         n_density=n_density.astype(np.float32),
         n_eff_map=n_eff_map.astype(np.float32),
         n_epoch=mean_nepoch.astype(np.float32),
@@ -1431,6 +1440,13 @@ MCAL_QUANTITIES = (
 )
 
 
+def r_minus_i(r, i):
+    """GAaP r - i, NaN where either magnitude is not a measurement."""
+    r, i = np.asarray(r, dtype=np.float64), np.asarray(i, dtype=np.float64)
+    ok = (r > 10.0) & (r < 30.0) & (i > 10.0) & (i < 30.0)
+    return np.where(ok, r - i, np.nan)
+
+
 def _extract_mcal_x(data, branch_cols, qname):
     if qname == "e1_psf":
         return np.asarray(data["NGMIX_G1_PSF_ORIG_NOSHEAR"], dtype=np.float64)
@@ -1439,17 +1455,7 @@ def _extract_mcal_x(data, branch_cols, qname):
     if qname == "T_psf":
         return np.asarray(data["NGMIX_T_PSF_ORIG_NOSHEAR"], dtype=np.float64)
     if qname == "r_minus_i":
-        r = np.asarray(data["MAG_GAAP_r"], dtype=np.float64)
-        i = np.asarray(data["MAG_GAAP_i"], dtype=np.float64)
-        ok = (
-            np.isfinite(r)
-            & np.isfinite(i)
-            & (r > 10.0)
-            & (r < 30.0)
-            & (i > 10.0)
-            & (i < 30.0)
-        )
-        return np.where(ok, r - i, np.nan)
+        return r_minus_i(data["MAG_GAAP_r"], data["MAG_GAAP_i"])
     if qname == "snr":
         return np.asarray(branch_cols["snr"], dtype=np.float64)
     if qname == "size_ratio":
@@ -1711,6 +1717,7 @@ def run_shear_vs_mcal(
         results[qname] = {
             "label": label,
             "log_x": bool(is_log),
+            "inner_edges": edges_map[qname][1:-1].tolist(),
             "x_mean": x_m.tolist(),
             "gamma1": g1_m.tolist(),
             "gamma1_err": err1.tolist(),
@@ -1987,121 +1994,6 @@ def run_tangential_shear(
 
 
 # --------------------------------------------------------------------------- #
-# 10. Mean shear vs survey observing conditions (DECADE Fig 13)
-# --------------------------------------------------------------------------- #
-def run_shear_vs_sys(sky_maps_path, out, *, npatch=150):
-    d = np.load(sky_maps_path)
-    nside = int(d["nside"])
-    f_sky = d["f_sky"].astype(np.float64)
-    sum_w = d["sum_w"].astype(np.float64)
-    sum_we1 = d["sum_we1"].astype(np.float64)
-    sum_we2 = d["sum_we2"].astype(np.float64)
-    bands = [str(b) for b in d["maglim_bands"]]
-
-    occ = (f_sky > 0.2) & (sum_w > 0)
-    pix = np.flatnonzero(occ)
-    theta, phi = hp.pix2ang(nside, pix)
-    ra = np.rad2deg(phi)
-    dec = 90.0 - np.rad2deg(theta)
-    centers = _make_patch_centers(ra, dec, npatch=npatch, seed=42)
-    pid = _assign_patches(ra, dec, centers)
-    k = len(centers)
-
-    w = sum_w[pix]
-    g1 = sum_we1[pix] / w
-    g2 = sum_we2[pix] / w
-    g1 = g1 - np.average(g1, weights=w)
-    g2 = g2 - np.average(g2, weights=w)
-
-    # Assemble every survey-property map available in v2.0.0
-    sys_maps = []
-    for bi, b in enumerate(bands):
-        sys_maps.append(
-            (f"maglim_{b}", f"maglim ({b})", d["maglim"][bi, pix].astype(np.float64))
-        )
-    sys_maps.extend(
-        [
-            ("fwhm", "PSF FWHM", d["fwhm"][pix].astype(np.float64)),
-            ("n_epoch", r"$N_{\rm epoch}$", d["n_epoch"][pix].astype(np.float64)),
-            ("nexp", r"$n_{\rm exp}$ (map)", d["nexp"][pix].astype(np.float64)),
-            ("nflagged", r"$n_{\rm flagged}$", d["nflagged"][pix].astype(np.float64)),
-            ("extinction", r"$E(B-V)$", d["extinction"][pix].astype(np.float64)),
-            ("star_density", "star density", d["star_density"][pix].astype(np.float64)),
-        ]
-    )
-
-    def _wls_slope(x, y, wt):
-        sw = wt.sum()
-        xm = np.sum(wt * x) / sw
-        ym = np.sum(wt * y) / sw
-        dx = x - xm
-        var_x = np.sum(wt * dx * dx)
-        if var_x <= 0:
-            return np.nan
-        return float(np.sum(wt * dx * (y - ym)) / var_x)
-
-    entries = []
-    for key, label, vals in sys_maps:
-        ok = np.isfinite(vals)
-        if ok.sum() < 500:
-            continue
-        x = vals[ok]
-        y1, y2, wt, p_ok = g1[ok], g2[ok], w[ok], pid[ok]
-        # Standardize x so slope is per-sigma of the systematic (alpha/sigma_alpha is invariant)
-        x_std = float(
-            np.sqrt(np.average((x - np.average(x, weights=wt)) ** 2, weights=wt))
-        )
-        if x_std <= 0:
-            continue
-        a1 = _wls_slope(x, y1, wt)
-        a2 = _wls_slope(x, y2, wt)
-        jk1, jk2 = [], []
-        for p in range(k):
-            m = p_ok != p
-            if m.sum() < 100:
-                continue
-            jk1.append(_wls_slope(x[m], y1[m], wt[m]))
-            jk2.append(_wls_slope(x[m], y2[m], wt[m]))
-        jk1 = np.array(jk1)
-        jk2 = np.array(jk2)
-        m_jk = len(jk1)
-        s1 = float(np.sqrt((m_jk - 1.0) / m_jk * np.sum((jk1 - jk1.mean()) ** 2)))
-        s2 = float(np.sqrt((m_jk - 1.0) / m_jk * np.sum((jk2 - jk2.mean()) ** 2)))
-        entries.append(
-            {
-                "key": key,
-                "label": label,
-                "n_pixels": int(ok.sum()),
-                "x_std": x_std,
-                "alpha1": a1,
-                "alpha1_err": s1,
-                "alpha1_sigma": float(a1 / s1) if s1 > 0 else np.nan,
-                "alpha2": a2,
-                "alpha2_err": s2,
-                "alpha2_sigma": float(a2 / s2) if s2 > 0 else np.nan,
-            }
-        )
-
-    payload = {
-        "nside": nside,
-        "npatch": int(k),
-        "unavailable_in_release": [
-            "airmass",
-            "dcr_e1",
-            "dcr_e2",
-            "dcr_dra",
-            "dcr_ddec",
-            "exptime",
-            "skysigma",
-            "skybrite",
-        ],
-        "observing_conditions": entries,
-    }
-    Path(out).write_text(json.dumps(payload, indent=2) + "\n")
-    return payload
-
-
-# --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 def main(argv=None):
@@ -2190,11 +2082,6 @@ def main(argv=None):
     s.add_argument("--max-sep", type=float, default=250.0)
     s.add_argument("--nbins", type=int, default=20)
     s.add_argument("--workers", type=int, default=None)
-    s.add_argument("--out", required=True)
-
-    s = sub.add_parser("shear-vs-sys")
-    s.add_argument("--sky-maps", required=True)
-    s.add_argument("--npatch", type=int, default=150)
     s.add_argument("--out", required=True)
 
     args = p.parse_args(argv)
@@ -2291,8 +2178,6 @@ def main(argv=None):
             nbins=args.nbins,
             workers=args.workers,
         )
-    elif args.cmd == "shear-vs-sys":
-        run_shear_vs_sys(args.sky_maps, args.out, npatch=args.npatch)
 
 
 if __name__ == "__main__":
