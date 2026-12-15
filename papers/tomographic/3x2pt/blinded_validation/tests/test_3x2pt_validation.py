@@ -300,3 +300,82 @@ def test_wave6_lw_regularize_and_blinded_pack_shift() -> None:
     assert np.isclose(packed["dOm"], 0.00234, atol=1e-5)
     assert np.isclose(packed["dS8"], -0.00099, atol=1e-5)
 
+
+def test_depth_stratified_and_decorrelated_selections_are_depth_invariant() -> None:
+    """Depth-stratified and depth-decorrelated selections must eliminate depth coupling
+    even when sigma_z scales strongly with survey depth (as in raw DeepOpt).
+    """
+    from depth_invariant_selection import (
+        FROSTZ_EDGES_4BIN,
+        FROSTZ_EDGES_5BIN,
+        depth_selection_coupling_slope,
+        select_depth_decorrelated_sigma_z,
+        select_depth_stratified_quality,
+    )
+
+    rng = np.random.default_rng(20261214)
+    n = 40_000
+    depth = rng.normal(0.0, 1.0, size=n)
+    seeing = rng.normal(0.0, 1.0, size=n)
+    z_phot = rng.uniform(0.20, 0.85, size=n)
+    # Synthetic sigma_z/(1+z) strongly coupled to depth (deeper -> smaller sigma_z)
+    intrinsic_sed = np.exp(rng.normal(0.0, 0.35, size=n))
+    sig_rel = 0.035 * np.exp(-0.45 * depth + 0.15 * seeing) * intrinsic_sed
+    odds = np.clip(0.82 + 0.10 * depth - 0.15 * (intrinsic_sed - 1.0), 0.1, 1.0)
+    base = np.ones(n, dtype=bool)
+
+    # Raw fixed threshold couples strongly to depth
+    raw_mask = (sig_rel <= 0.035) & (odds >= 0.70)
+    raw_c = depth_selection_coupling_slope(raw_mask, base, depth)
+    assert raw_c["slope_per_sigma_depth"] > 0.12
+
+    # Depth-stratified local-percentile quality cut collapses depth slope to ~0
+    m_strat = select_depth_stratified_quality(
+        z_phot, sig_rel, odds, depth, seeing, FROSTZ_EDGES_5BIN, keep_frac=0.70
+    )
+    assert m_strat.shape == (n, 5)
+    strat_c = depth_selection_coupling_slope(np.any(m_strat, axis=1), base, depth)
+    assert abs(strat_c["slope_per_sigma_depth"]) < 0.015
+    assert abs(strat_c["mean_frac"] - 0.70) < 0.015
+    # Verify it genuinely selects intrinsically sharper-SED galaxies
+    assert float(np.median(intrinsic_sed[np.any(m_strat, axis=1)])) < float(np.median(intrinsic_sed))
+
+    # Depth-decorrelated sigma_z / sigma_{z,pred}(SP) ratio also collapses depth slope
+    X_sp = np.column_stack([depth, seeing])
+    m_dec, betas = select_depth_decorrelated_sigma_z(
+        z_phot, sig_rel, X_sp, FROSTZ_EDGES_5BIN, keep_frac=0.70
+    )
+    assert len(betas) == 5
+    dec_c = depth_selection_coupling_slope(np.any(m_dec, axis=1), base, depth)
+    assert abs(dec_c["slope_per_sigma_depth"]) < 0.02
+    assert abs(dec_c["mean_frac"] - 0.70) < 0.015
+
+    # 4-bin stratification works identically
+    m_4b = select_depth_stratified_quality(
+        z_phot, sig_rel, odds, depth, seeing, FROSTZ_EDGES_4BIN, keep_frac=0.70
+    )
+    assert m_4b.shape == (n, 4)
+    assert abs(depth_selection_coupling_slope(np.any(m_4b, axis=1), base, depth)["slope_per_sigma_depth"]) < 0.015
+
+
+def test_lsx_l5_conditioned_residual_and_block_damping() -> None:
+    """Verify conditioned-residual algebra and PSD preservation of cross-block damping."""
+    from wave8_lsx_l5_diagnosis import _conditioned_residual_chi2, _make_block_damped_cov
+
+    # Block A correlated with B (rho = 0.8): if r_A == rho * r_B, conditioned residual is 0!
+    C = np.array([[1.0, 0.8], [0.8, 1.0]], dtype=np.float64)
+    r = np.array([1.6, 2.0], dtype=np.float64)
+    res = _conditioned_residual_chi2(r, C, np.array([0]), np.array([1]))
+    assert res["chi2_marginal"] > 2.5
+    assert res["chi2_conditioned"] < 1e-10
+
+    # Cross-block damping preserves PSD and zeroes the targeted off-diagonal block
+    rng = np.random.default_rng(7)
+    A = rng.normal(size=(12, 12))
+    C_full = A @ A.T + np.eye(12)
+    C_zero = _make_block_damped_cov(C_full, n_cs=4, n_lsx_2x2=4, cross_scale=0.0)
+    assert np.all(np.linalg.eigvalsh(C_zero) > 0.0)
+    assert np.allclose(C_zero, C_zero.T, atol=1e-12)
+    assert np.max(np.abs(C_zero[4:8, 8:12])) < 0.25 * np.max(np.abs(C_full[4:8, 8:12]))
+
+
