@@ -197,6 +197,75 @@ outputs:
         --out {output}
       resources: { cpus: 1, memory: 2GB }
 
+  selection_summary:
+    label: Selection cut flow and r-band magnitude histograms
+    type: data
+    format: json
+    description: >-
+      Single-cut and cumulative galaxy counts, percentages, and r-band
+      (MAG_AUTO) magnitude histograms across the sample selection cuts applied
+      to the comprehensive catalogue, verified against the calibrated sample's
+      selected row count.
+    inputs: [comprehensive_catalogue, paper.shapepipe_run1, response]
+    decisions: [selection_cuts, overlap_cut]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics selection
+        --comprehensive {inputs.comprehensive_catalogue}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --config ../../../../../config/calibration/mask_v2.0.yaml
+        --response {inputs.response} --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  selection_mag_figure:
+    label: Magnitude distribution across selection cuts
+    type: figure
+    format: png
+    description: >-
+      Cumulative r-band magnitude distributions from all detections through
+      flag, overlap, mask, epoch, ngmix and Metacalibration cuts.
+    inputs: [selection_summary]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures selection-mag
+        {inputs.selection_summary} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  weight_grid_data:
+    label: 2D (T/T_PSF, SNR) weight-cell diagnostics
+    type: data
+    format: npz
+    description: >-
+      Per-cell galaxy counts, mean Metacalibration shear response <R>,
+      uncalibrated single-component shape noise sigma_e, and DES shear weights
+      on the 20 × 20 (T/T_PSF, SNR) weight grid.
+    inputs: [comprehensive_catalogue, paper.shapepipe_run1, weight_table]
+    decisions: [selection_cuts, overlap_cut, weight_table]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics weight-grid
+        --comprehensive {inputs.comprehensive_catalogue}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --weight-table {inputs.weight_table}
+        --config ../../../../../config/calibration/mask_v2.0.yaml
+        --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  weight_grid_figure:
+    label: Counts, response, shape noise and weights on (T/T_PSF, SNR)
+    type: figure
+    format: png
+    description: >-
+      Four-panel 2D heatmap of galaxy counts, mean shear response <R>,
+      uncalibrated shape noise sqrt(sigma_e^2), and DES shear weights across
+      the 20 × 20 (T/T_PSF, SNR) grid.
+    inputs: [weight_grid_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures weight-grid
+        {inputs.weight_grid_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
 decisions:
   snapshot_record:
     label: The sample is a whole snapshot, and says which

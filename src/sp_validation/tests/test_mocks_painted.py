@@ -287,7 +287,7 @@ def test_sign_convention_through_pipeline_namaster(pol_factor):
 
 
 def test_parallel_solver_matches_glass_and_restores_threads(monkeypatch):
-    import glass
+    glass = pytest.importorskip("glass")
 
     from sp_validation.mocks.painted import solve_shell_spectra
 
@@ -308,6 +308,7 @@ def test_parallel_solver_matches_glass_and_restores_threads(monkeypatch):
 
 def small_sky_config(tmp_path, seed=7, nside=8, lmax=16):
     """A cheap ``generate_lensing_maps`` config: a few thick shells to z=0.4."""
+    pytest.importorskip("glass")
     from sp_validation.mocks.glass import GlassMockConfig
 
     nz = tmp_path / "nz.txt"
@@ -547,7 +548,7 @@ def test_painted_spectrum_is_the_alm_spectrum_without_pixel_window(tmp_path):
 
 def lognormal_request(lmax=31):
     """Three correlated lognormal shells, their request and solve."""
-    import glass
+    glass = pytest.importorskip("glass")
 
     from sp_validation.mocks.painted import solve_shell_spectra
 

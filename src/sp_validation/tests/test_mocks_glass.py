@@ -57,9 +57,8 @@ HAVE_GLASS = _have("glass")
 
 # The map path needs more than GLASS itself: build_shells and
 # Cosmology_from_camb import ``cosmology.compat.camb``, which ships with the
-# ``cosmology`` API package rather than with GLASS. Gate on it separately so a
-# missing dependency reports as a skip instead of masquerading as the (real,
-# but different) glass/cosmology API incompatibility tracked in the xfail below.
+# ``cosmology`` API package rather than with GLASS. Gate on it separately so
+# environments without it skip cleanly.
 HAVE_COSMOLOGY_CAMB = _have("cosmology.compat.camb")
 
 REFERENCE = Path(__file__).parent / "data" / "glass_mock_camb_reference.npz"
@@ -154,16 +153,6 @@ def test_config_change_breaks_reference():
 @pytest.mark.skipif(
     not HAVE_COSMOLOGY_CAMB,
     reason="cosmology.compat.camb not installed in this image",
-)
-@pytest.mark.xfail(
-    reason=(
-        "glass_mock builds its cosmology with cosmology.compat.camb, which an image "
-        "built before the lock carried glass 2026.2 + cosmology-compat-camb 0.2.0 "
-        "lacks. With those locked pins on the path the test passes; drop this "
-        "xfail once it XPASSes in the image built from the current uv.lock."
-    ),
-    strict=False,
-    raises=ModuleNotFoundError,
 )
 def test_matter_maps_are_seed_deterministic():
     """Same config + seed → bit-identical matter/lensing maps.
