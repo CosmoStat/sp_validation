@@ -736,21 +736,35 @@ def plot_tau_fit_tomo(rho_tau_sacc, out):
                 ax.set_xticks([1, 10, 100])
                 ax.set_xticklabels(["1", "10", "100"])
                 if bi == 0:
-                    ax.set_title(title, fontsize=9.5, pad=4)
+                    ax.set_title(title, fontsize=9.5, pad=16)
                 if bi == nbin - 1:
                     ax.set_xlabel(r"$\theta$ [arcmin]")
             # Compact bin label on left and fit parameters cleanly above right frame
             axes[bi, 0].set_ylabel(f"Bin {bi + 1}")
             pte_color = S.CINNABAR if fit["pte"] < S.PTE_THRESHOLD else S.INK_MUTED
-            axes[bi, 2].set_title(
-                rf"$\alpha={fit['alpha']:.3f},\ \beta={fit['beta']:.2f},\ \eta={fit['eta']:.1f},\ p={_fmt_p(fit['pte'])}$",
-                loc="right",
-                fontsize=7.2,
-                color=pte_color,
-                pad=3,
+            fit_label = (
+                rf"$\alpha={fit['alpha']:.3f},\ \beta={fit['beta']:.2f},"
+                rf"\ \eta={fit['eta']:.1f},\ p={_fmt_p(fit['pte'])}$"
             )
             if bi == 0:
-                axes[0, 2].set_title(cols[2][1], loc="left", fontsize=9.0, pad=3)
+                axes[0, 2].text(
+                    1.0,
+                    1.03,
+                    fit_label,
+                    transform=axes[0, 2].transAxes,
+                    ha="right",
+                    va="bottom",
+                    fontsize=7.2,
+                    color=pte_color,
+                )
+            else:
+                axes[bi, 2].set_title(
+                    fit_label,
+                    loc="right",
+                    fontsize=7.2,
+                    color=pte_color,
+                    pad=3,
+                )
         fig.legend(
             handles=[
                 Line2D(
