@@ -99,6 +99,205 @@ outputs:
         bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
       resources: { cpus: 12, memory: 30GB }
 
+  psf_focalplane_data:
+    label: Mean PSF residuals across the MegaCam focal plane
+    type: data
+    format: npz
+    description: >-
+      Mean star-minus-PSF ellipticity residuals (e1, e2) and fractional size
+      residual (1 − T_psf/T_star) binned spatially across all 40 MegaCam CCDs.
+    inputs: [catalogue.star_catalogue]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics psf-focalplane
+        --stars {inputs.catalogue.star_catalogue} --workers 32 --out {output}
+      resources: { cpus: 32, memory: 64GB }
+
+  psf_focalplane_figure:
+    label: Mean PSF residuals in the MegaCam focal plane
+    type: figure
+    format: png
+    description: >-
+      Three-panel MegaCam focal-plane map (40 CCDs, North up, East left) of
+      mean e1, e2 and fractional size residuals on PSF stars.
+    inputs: [psf_focalplane_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures psf-focalplane
+        {inputs.psf_focalplane_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  brighter_fatter_data:
+    label: Brighter-fatter PSF residuals vs star magnitude
+    type: data
+    format: json
+    description: >-
+      Size residual (T_star − T_psf), fractional size residual (1 − T_psf/T_star),
+      and ellipticity residuals vs star r-band magnitude with 150-patch spatial
+      jackknife errors.
+    inputs: [catalogue.star_catalogue, footprint.footprint]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics brighter-fatter
+        --stars {inputs.catalogue.star_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 32 --out {output}
+      resources: { cpus: 32, memory: 64GB }
+
+  brighter_fatter_figure:
+    label: Brighter-fatter effect on PSF stars
+    type: figure
+    format: png
+    description: >-
+      Size, fractional size, and ellipticity residuals between stars and the
+      PSFEx model as a function of star r-band magnitude.
+    inputs: [brighter_fatter_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures brighter-fatter
+        {inputs.brighter_fatter_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  psf_color_data:
+    label: PSF size and residuals vs star r − i color
+    type: data
+    format: json
+    description: >-
+      Star size T_star, fractional size residual, and ellipticity residuals vs
+      PhotoPipe GAaP (r − i) color matched to the comprehensive catalogue, with
+      150-patch spatial jackknife errors and the calibrated galaxy r − i range.
+    inputs:
+      - catalogue.star_catalogue
+      - catalogue.comprehensive_catalogue
+      - catalogue.calibrated_catalogue
+      - footprint.footprint
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics psf-color
+        --stars {inputs.catalogue.star_catalogue}
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --calibrated {inputs.catalogue.calibrated_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  psf_color_figure:
+    label: PSF color dependence vs r − i
+    type: figure
+    format: png
+    description: >-
+      Variation of PSF size, fractional size residual, and ellipticity
+      residuals with star r − i color, with the calibrated galaxy sample's
+      median and 95% r − i interval shaded.
+    inputs: [psf_color_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures psf-color
+        {inputs.psf_color_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  shear_vs_mcal_data:
+    label: Mean calibrated shear vs Metacalibration quantities
+    type: data
+    format: json
+    description: >-
+      Bin-by-bin calibrated mean shear (including R_gamma + R_S response across
+      all five Metacalibration branches) in 20 equal-count bins of e1_psf,
+      e2_psf, r − i, SNR, T_psf and T/T_psf, with 150-patch jackknife linear
+      regression slopes and significances.
+    inputs:
+      - catalogue.comprehensive_catalogue
+      - paper.shapepipe_run1
+      - catalogue.weight_table
+      - footprint.footprint
+    decisions: [catalogue.selection_cuts, catalogue.overlap_cut, catalogue.weight_table]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics shear-vs-mcal
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --weight-table {inputs.catalogue.weight_table}
+        --config ../../../../../config/calibration/mask_v2.0.yaml
+        --footprint {inputs.footprint.footprint} --workers 48 --out {output}
+      resources: { cpus: 48, memory: 160GB }
+
+  shear_vs_mcal_figure:
+    label: Mean shear vs Metacalibration quantities
+    type: figure
+    format: png
+    description: >-
+      Six-panel plot of response-calibrated mean shear <γ_{1,2}> across 20
+      percentile bins of e1_psf, e2_psf, r − i, SNR, T_psf and T/T_psf with
+      linear fits and ±2 × 10⁻⁴ reference bands.
+    inputs: [shear_vs_mcal_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures shear-vs-mcal
+        {inputs.shear_vs_mcal_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  tangential_shear_data:
+    label: Tangential shear around PSF stars and exposure centers
+    type: data
+    format: json
+    description: >-
+      Random-subtracted tangential and cross shear around bright and faint
+      deduplicated PSF stars and reconstructed MegaCam exposure centers, with
+      150-patch k-means jackknife covariance and Hartlap-corrected null PTEs.
+    inputs:
+      - catalogue.calibrated_catalogue
+      - catalogue.star_catalogue
+      - footprint.footprint
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics tangential-shear
+        --calibrated {inputs.catalogue.calibrated_catalogue}
+        --stars {inputs.catalogue.star_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 64 --out {output}
+      resources: { cpus: 64, memory: 192GB }
+
+  tangential_shear_figure:
+    label: Tangential shear around stars and exposure centers
+    type: figure
+    format: png
+    description: >-
+      Tangential shear γ_t(θ) around bright and faint PSF stars (top) and
+      reconstructed MegaCam exposure centers (bottom), random-subtracted, with
+      null-test p-values.
+    inputs: [tangential_shear_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures tangential-shear
+        {inputs.tangential_shear_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  shear_vs_sys_data:
+    label: Mean shear regression vs survey observing conditions
+    type: data
+    format: json
+    description: >-
+      Weighted linear regression slopes and 150-patch spatial jackknife
+      significances (α/σ_α) of mean calibrated γ_1 and γ_2 against every survey
+      observing condition map available in the release.
+    inputs: [footprint.sky_maps_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics shear-vs-sys
+        --sky-maps {inputs.footprint.sky_maps_data} --out {output}
+      resources: { cpus: 4, memory: 16GB }
+
+  shear_vs_sys_figure:
+    label: Mean shear significance vs survey observing conditions
+    type: figure
+    format: png
+    description: >-
+      Linear regression significance α/σ_α of mean γ_1 (top) and γ_2 (bottom)
+      against release survey-property maps with ±2σ and ±3σ reference bands.
+    inputs: [shear_vs_sys_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures shear-vs-sys
+        {inputs.shear_vs_sys_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
   # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's
   # outputs by pin to its baseline_run1 universe (declared at the top of the repository as shapepipe).

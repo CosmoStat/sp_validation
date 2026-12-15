@@ -351,6 +351,36 @@ outputs:
         {inputs.psf_systematics.rho_tau_part} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
+  rho_scaled_figure:
+    label: Leakage-scaled Rowe statistics against ξ+^{11}
+    type: figure
+    format: png
+    description: >-
+      The six Rowe statistics scaled by the 68% upper bounds on |α|, |β|, |η|
+      from the per-bin τ least-squares fit, compared against 10% of the blinded
+      bin-1 autocorrelation ξ+^{11} and one-third of its analytic error.
+    inputs: [psf_systematics.rho_tau_part, data_vector_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures rho-scaled
+        {inputs.psf_systematics.rho_tau_part}
+        --data-vector {inputs.data_vector_tomo} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
+  tau_fit_tomo_figure:
+    label: τ statistics per bin with Rowe-template model fits
+    type: figure
+    format: png
+    description: >-
+      τ_0, θτ_2 and θτ_5 (ξ+ components) of each tomographic bin with the
+      fitted (α, β, η) Rowe-template model curves and fit PTEs.
+    inputs: [psf_systematics.rho_tau_part]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures tau-fit-tomo
+        {inputs.psf_systematics.rho_tau_part} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
   data_vector:
     label: Blinded data vector of the full sample SP_v2.0.0.sacc
     type: data
