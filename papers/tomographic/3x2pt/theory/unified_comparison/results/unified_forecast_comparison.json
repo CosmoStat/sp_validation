@@ -1,0 +1,735 @@
+{
+  "fiducial_cosmology": {
+    "omega_m": 0.3153,
+    "S_8": 0.8317,
+    "w0": -1.0,
+    "wa": 0.0,
+    "sum_mnu_eV": 0.06,
+    "mu0": 0.0,
+    "Sigma0": 0.0
+  },
+  "lcdm": [
+    {
+      "key": "planck_pr4_lens",
+      "label": "Planck PR4 CMB (HiLLiPoP + lensing)",
+      "short_label": "Planck PR4 + lens",
+      "group": "benchmark",
+      "sigma_s8": 0.01,
+      "sigma_om": 0.0061,
+      "fom_om_s8": 32578.0,
+      "corr_om_s8": 0.864,
+      "model_spec": "Published PR4 TT+TE+EE+lowE+PR4 lensing (Tristram+24, A&A 682, A37)",
+      "provenance": "Tristram et al. (2024) Table 3; r=+0.864 from CAMB CMB+lensing Fisher"
+    },
+    {
+      "key": "planck_2018_pr4_fisher",
+      "label": "Planck 2018/PR4 CMB (+lensing, Fisher)",
+      "short_label": "Planck 18/PR4 (+lens)",
+      "group": "benchmark",
+      "sigma_s8": 0.01125,
+      "sigma_om": 0.0067,
+      "fom_om_s8": 26362.5,
+      "corr_om_s8": 0.864,
+      "model_spec": "Matched CAMB Fisher: Chen+19 TTTEEE+lowE + 2.5% PR4 lensing",
+      "provenance": "beyond_lcdm_extensions/external_priors.py (flat LCDM projection)"
+    },
+    {
+      "key": "planck_2018_pub",
+      "label": "Planck 2018 CMB (TT+TE+EE+lensing)",
+      "short_label": "Planck 2018 + lens",
+      "group": "benchmark",
+      "sigma_s8": 0.013,
+      "sigma_om": 0.0073,
+      "fom_om_s8": 20942.0,
+      "corr_om_s8": 0.864,
+      "model_spec": "Published Planck 2018 VI Table 2 (Plik TT,TE,EE+lowE+lensing)",
+      "provenance": "Planck 2018 VI (arXiv:1807.06209) Table 2"
+    },
+    {
+      "key": "planck_2018_prim",
+      "label": "Planck 2018 primary (TT+TE+EE, no lens)",
+      "short_label": "Planck 2018 primary",
+      "group": "benchmark",
+      "sigma_s8": 0.01652,
+      "sigma_om": 0.00844,
+      "fom_om_s8": 17539.0,
+      "corr_om_s8": 0.912,
+      "model_spec": "Matched CAMB Fisher: Chen+19 TTTEEE+lowE (matches Planck18 VI 0.016/0.0084)",
+      "provenance": "beyond_lcdm_extensions/external_priors.py (flat LCDM projection)"
+    },
+    {
+      "key": "des_y6_matched",
+      "label": "DES Y6-like 3x2pt (matched Fisher)",
+      "short_label": "DES Y6-like (Fisher)",
+      "group": "benchmark",
+      "sigma_s8": 0.01167,
+      "sigma_om": 0.01918,
+      "fom_om_s8": 5210.5,
+      "corr_om_s8": -0.515,
+      "model_spec": "4500 deg^2, n_eff=8.0, 6 MagLim-like lenses, HMCode2020 + NLA",
+      "provenance": "beyond_lcdm_extensions/external_priors.py (matched CAMB engine)"
+    },
+    {
+      "key": "des_y6_pub",
+      "label": "DES Y6 3x2pt (published, lin. bias + TATT)",
+      "short_label": "DES Y6 3x2pt (pub.)",
+      "group": "benchmark",
+      "sigma_s8": 0.012,
+      "sigma_om": 0.0255,
+      "fom_om_s8": 3708.0,
+      "corr_om_s8": -0.471,
+      "model_spec": "Published DES Y6 3x2pt (arXiv:2601.14559 Tab. IV; FoM_sig8_Om=3907)",
+      "provenance": "arXiv:2601.14559 Table IV (sigma_Om=(0.023+0.028)/2; NL bias: 0.011/0.023)"
+    },
+    {
+      "key": "kids_legacy_matched",
+      "label": "KiDS-Legacy-like 3x2pt (matched Fisher)",
+      "short_label": "KiDS-Legacy-like",
+      "group": "benchmark",
+      "sigma_s8": 0.01354,
+      "sigma_om": 0.03614,
+      "fom_om_s8": 2246.2,
+      "corr_om_s8": -0.414,
+      "model_spec": "1347 deg^2 shear (n_eff=8.8), 750 deg^2 BOSS/2dFLenS lenses, HMCode2020",
+      "provenance": "beyond_lcdm_extensions/external_priors.py (matched CAMB engine)"
+    },
+    {
+      "key": "unions_3x2pt_lsx",
+      "label": "UNIONS 3x2pt (LSx, R_min=6 EFT+HMCode)",
+      "short_label": "UNIONS 3x2pt (LSx)",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.01526,
+      "sigma_om": 0.02198,
+      "fom_om_s8": 3086.7,
+      "corr_om_s8": -0.26,
+      "model_spec": "4099 deg^2 LSx 5-bin, R_min=6 Mpc/h 1-loop coev EFT, HMCode2020, NLA",
+      "provenance": "scale-cuts-and-baryonic-bias-budget (scale_cuts_baryons_results.json)"
+    },
+    {
+      "key": "unions_3x2pt_frostz",
+      "label": "UNIONS 3x2pt (frostz DeepOpt, R_min=6 EFT)",
+      "short_label": "UNIONS 3x2pt (frostz)",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.01168,
+      "sigma_om": 0.01672,
+      "fom_om_s8": 5171.5,
+      "corr_om_s8": -0.141,
+      "model_spec": "4582 deg^2 frostz 5-bin (0.2<z<0.85), R_min=6 Mpc/h EFT, HMCode2020",
+      "provenance": "scale-cuts-and-baryonic-bias-budget (scale_cuts_baryons_results.json)"
+    },
+    {
+      "key": "unions_3x2pt_clusters",
+      "label": "UNIONS 3x2pt + AMICO Clusters (N+WL+w_cg)",
+      "short_label": "UNIONS + AMICO (w_cg)",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.01492,
+      "sigma_om": 0.01498,
+      "fom_om_s8": 4994.7,
+      "corr_om_s8": -0.443,
+      "model_spec": "LSx+frostz 6-bin (k_max=0.10) + AMICO lambda>=20, free 3-param b_sel",
+      "provenance": "cluster-3x2pt-and-cross-clustering-forecast (post-audit JSON)"
+    },
+    {
+      "key": "unions_3x2pt_3dfs",
+      "label": "UNIONS 3x2pt + 3D Full-Shape (LSx + high-z)",
+      "short_label": "UNIONS + 3D Full-Shape",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.01322,
+      "sigma_om": 0.0108,
+      "fom_om_s8": 7060.4,
+      "corr_om_s8": -0.123,
+      "model_spec": "2D shear+GGL + 3D P_0,2,4 (LSx + high-z sigma_NMAD=0.01), zero double-count",
+      "provenance": "joint-3d-fullshape-plus-unions-3x2pt-forecast (results_joint_3d_fullshape.json)"
+    },
+    {
+      "key": "unions_3x2pt_ho_hmcode",
+      "label": "UNIONS 3x2pt + Peaks & Wavelets (frostz, Balrog18)",
+      "short_label": "UNIONS + Peaks/Wav.",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.01004,
+      "sigma_om": 0.0154,
+      "fom_om_s8": 6515.3,
+      "corr_om_s8": -0.118,
+      "model_spec": "frostz R_min=6 EFT + HMCode + Cheb-1 IA + peaks+wavelets (Balrog18, audited)",
+      "provenance": "higher-order-3x2pt-peaks-wavelets-plus-2pt-theory (post-audit JSON)"
+    },
+    {
+      "key": "unions_6x2pt_frostz",
+      "label": "UNIONS 6x2pt (frostz + PR4/ACT/SPT CMB lens)",
+      "short_label": "UNIONS 6x2pt (frostz)",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.00961,
+      "sigma_om": 0.01078,
+      "fom_om_s8": 10648.0,
+      "corr_om_s8": 0.422,
+      "model_spec": "frostz R_min=6 EFT + PR4 kappa-g/gamma + 3-patch PR4+ACT+SPT kappa-kappa",
+      "provenance": "cmb-lensing-and-6x2pt-unions-forecast (cmb_6x2pt_forecast_results.json)"
+    },
+    {
+      "key": "unions_6x2pt_full_lsx",
+      "label": "UNIONS 6x2pt (full-footprint LSx + PR4/ACT/SPT)",
+      "short_label": "UNIONS 6x2pt (full LSx)",
+      "group": "unions_hmcode",
+      "sigma_s8": 0.00956,
+      "sigma_om": 0.00918,
+      "fom_om_s8": 12134.8,
+      "corr_om_s8": 0.346,
+      "model_spec": "LSx R_min=6 EFT + PR4 in-footprint + out-of-UNIONS LSx x PR4/ACT/SPT",
+      "provenance": "cmb-lensing-and-6x2pt-unions-forecast (cmb_6x2pt_forecast_results.json)"
+    },
+    {
+      "key": "unions_pca2_lsx",
+      "label": "UNIONS 3x2pt + 2-mode Baryonic PCA (LSx)",
+      "short_label": "UNIONS 3x2pt PCA2 (LSx)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.02579,
+      "sigma_om": 0.02875,
+      "fom_om_s8": 1735.8,
+      "corr_om_s8": -0.63,
+      "model_spec": "LSx R_min=6 EFT + 2-mode baryonic PCA (<0.23 sigma bias on FLAMINGO-strong)",
+      "provenance": "scale-cuts-and-baryonic-bias-budget (scale_cuts_baryons_results.json)"
+    },
+    {
+      "key": "unions_pca2_frostz",
+      "label": "UNIONS 3x2pt + 2-mode Baryonic PCA (frostz)",
+      "short_label": "UNIONS 3x2pt PCA2 (frz)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.02157,
+      "sigma_om": 0.02296,
+      "fom_om_s8": 2587.0,
+      "corr_om_s8": -0.625,
+      "model_spec": "frostz R_min=6 EFT + 2-mode baryonic PCA (<0.31 sigma bias on FLAMINGO-strong)",
+      "provenance": "scale-cuts-and-baryonic-bias-budget (scale_cuts_baryons_results.json)"
+    },
+    {
+      "key": "unions_pca2_ho_lsx",
+      "label": "UNIONS PCA2 + Peaks & Wavelets (LSx, Balrog18)",
+      "short_label": "UNIONS PCA2 + Peaks/Wav (LSx)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.01872,
+      "sigma_om": 0.02224,
+      "fom_om_s8": 2649.3,
+      "corr_om_s8": -0.422,
+      "model_spec": "LSx PCA2+Cheb-1 + peaks+wavelets (Balrog18, post-Wave-3-audit shape noise)",
+      "provenance": "higher-order-3x2pt-peaks-wavelets-plus-2pt-theory (post-audit JSON)"
+    },
+    {
+      "key": "unions_pca2_ho_frostz",
+      "label": "UNIONS PCA2 + Peaks & Wavelets (frostz, Balrog18)",
+      "short_label": "UNIONS PCA2 + Peaks/Wav (frz)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.01662,
+      "sigma_om": 0.01815,
+      "fom_om_s8": 3768.3,
+      "corr_om_s8": -0.475,
+      "model_spec": "frostz PCA2+Cheb-1 + peaks+wavelets (Balrog18, post-Wave-3-audit)",
+      "provenance": "higher-order-3x2pt-peaks-wavelets-plus-2pt-theory (post-audit JSON)"
+    },
+    {
+      "key": "unions_pca2_6x2pt_frostz",
+      "label": "UNIONS 6x2pt + PCA2 (frostz + PR4/ACT/SPT)",
+      "short_label": "UNIONS 6x2pt PCA2 (frz)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.01764,
+      "sigma_om": 0.01188,
+      "fom_om_s8": 5725.3,
+      "corr_om_s8": 0.553,
+      "model_spec": "frostz PCA2_EFT_R6 + 6x2pt CMB lensing (-50% PCA2 S_8 penalty; -0.01 sigma bias)",
+      "provenance": "cmb-lensing-and-6x2pt-unions-forecast (cmb_6x2pt_forecast_results.json)"
+    },
+    {
+      "key": "unions_pca2_6x2pt_full_lsx",
+      "label": "UNIONS 6x2pt + PCA2 (full LSx + PR4/ACT/SPT)",
+      "short_label": "UNIONS 6x2pt PCA2 (LSx)",
+      "group": "unions_pca2",
+      "sigma_s8": 0.01734,
+      "sigma_om": 0.01017,
+      "fom_om_s8": 6622.9,
+      "corr_om_s8": 0.517,
+      "model_spec": "full-LSx PCA2_EFT_R6 + 6x2pt CMB lensing (matches 3x2pt HMCode precision!)",
+      "provenance": "cmb-lensing-and-6x2pt-unions-forecast (cmb_6x2pt_forecast_results.json)"
+    }
+  ],
+  "w0wa": [
+    {
+      "key": "unions_2d_alone",
+      "label": "UNIONS 2D 3x2pt alone",
+      "group": "standalone",
+      "sigma_w0": 0.4054,
+      "sigma_wa": 1.6225,
+      "fom_w0wa": 2.99,
+      "corr_w0_wa": -0.861,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "kids_2d_alone",
+      "label": "KiDS-Legacy-like 2D alone",
+      "group": "standalone",
+      "sigma_w0": 0.4867,
+      "sigma_wa": 1.5624,
+      "fom_w0wa": 2.21,
+      "corr_w0_wa": -0.803,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "des_y6_2d_alone",
+      "label": "DES Y6-like 2D 3x2pt alone",
+      "group": "standalone",
+      "sigma_w0": 0.3904,
+      "sigma_wa": 1.5402,
+      "fom_w0wa": 3.77,
+      "corr_w0_wa": -0.898,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_alone",
+      "label": "UNIONS Joint 2D+3D alone",
+      "group": "standalone",
+      "sigma_w0": 0.2607,
+      "sigma_wa": 1.1537,
+      "fom_w0wa": 8.35,
+      "corr_w0_wa": -0.917,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "planck_desi_dr2",
+      "label": "Planck 2018 + DESI DR2 BAO",
+      "group": "plus_planck_desi",
+      "sigma_w0": 0.0909,
+      "sigma_wa": 0.3037,
+      "fom_w0wa": 121.41,
+      "corr_w0_wa": -0.954,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "kids_plus_pd",
+      "label": "KiDS-Legacy-like + Planck + DESI DR2",
+      "group": "plus_planck_desi",
+      "sigma_w0": 0.0853,
+      "sigma_wa": 0.268,
+      "fom_w0wa": 150.98,
+      "corr_w0_wa": -0.957,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "des_y6_plus_pd",
+      "label": "DES Y6-like + Planck + DESI DR2",
+      "group": "plus_planck_desi",
+      "sigma_w0": 0.0844,
+      "sigma_wa": 0.2639,
+      "fom_w0wa": 155.11,
+      "corr_w0_wa": -0.957,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_plus_pd_ov",
+      "label": "UNIONS Joint + Planck + DESI DR2 (29% ov.)",
+      "group": "plus_planck_desi",
+      "sigma_w0": 0.0863,
+      "sigma_wa": 0.2747,
+      "fom_w0wa": 147.45,
+      "corr_w0_wa": -0.958,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_plus_pd",
+      "label": "UNIONS Joint + Planck + DESI DR2 (indep.)",
+      "group": "plus_planck_desi",
+      "sigma_w0": 0.0824,
+      "sigma_wa": 0.2606,
+      "fom_w0wa": 159.66,
+      "corr_w0_wa": -0.957,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    }
+  ],
+  "sum_mnu": [
+    {
+      "key": "planck_desi_dr2",
+      "label": "Planck (prim.) + DESI DR2",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 268.3,
+      "sigma_s8": 0.0785,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_2d_pd",
+      "label": "UNIONS 2D + Planck + DESI DR2",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 61.6,
+      "sigma_s8": 0.0145,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_pd_ov",
+      "label": "UNIONS 2D+3D + Pl + DESI (ov.)",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 59.1,
+      "sigma_s8": 0.0136,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_pd",
+      "label": "UNIONS 2D+3D + Pl + DESI DR2",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 58.3,
+      "sigma_s8": 0.0136,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "kids_pd",
+      "label": "KiDS-Legacy-like + Pl + DESI",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 57.1,
+      "sigma_s8": 0.0129,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "des_y6_pd",
+      "label": "DES Y6-like + Pl + DESI DR2",
+      "group": "primary_cmb",
+      "sigma_mnu_mev": 51.3,
+      "sigma_s8": 0.0104,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "planck_lens_desi",
+      "label": "Planck (+lens) + DESI DR2",
+      "group": "with_cmb_lensing",
+      "sigma_mnu_mev": 44.8,
+      "sigma_s8": 0.0106,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_plens_desi",
+      "label": "UNIONS 2D+3D + Pl(+lens) + DESI",
+      "group": "with_cmb_lensing",
+      "sigma_mnu_mev": 41.0,
+      "sigma_s8": 0.0083,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    }
+  ],
+  "modified_gravity": [
+    {
+      "key": "des_y6_alone",
+      "label": "DES Y6-like 2D alone",
+      "group": "self_contained",
+      "sigma_mu0": 1.4725,
+      "sigma_sigma0": 0.2029,
+      "fom_mu0_sigma0": 5.66,
+      "corr_mu0_sigma0": -0.807,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_alone",
+      "label": "UNIONS Joint 2D+3D alone",
+      "group": "self_contained",
+      "sigma_mu0": 0.2768,
+      "sigma_sigma0": 0.0797,
+      "fom_mu0_sigma0": 56.2,
+      "corr_mu0_sigma0": 0.59,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "des_y6_planck",
+      "label": "DES Y6-like 2D + Planck",
+      "group": "self_contained",
+      "sigma_mu0": 1.4702,
+      "sigma_sigma0": 0.1702,
+      "fom_mu0_sigma0": 19.0,
+      "corr_mu0_sigma0": -0.978,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_joint_planck",
+      "label": "UNIONS Joint + Planck",
+      "group": "self_contained",
+      "sigma_mu0": 0.1426,
+      "sigma_sigma0": 0.0402,
+      "fom_mu0_sigma0": 182.9,
+      "corr_mu0_sigma0": -0.299,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "kids_pd_rsd",
+      "label": "KiDS-Legacy-like + Pl + DESI BAO+RSD",
+      "group": "desi_rsd_parity",
+      "sigma_mu0": 0.096,
+      "sigma_sigma0": 0.0329,
+      "fom_mu0_sigma0": 317.3,
+      "corr_mu0_sigma0": -0.033,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_pd_rsd_ov",
+      "label": "UNIONS Joint + Pl + DESI BAO+RSD (29% ov.)",
+      "group": "desi_rsd_parity",
+      "sigma_mu0": 0.0907,
+      "sigma_sigma0": 0.0333,
+      "fom_mu0_sigma0": 331.9,
+      "corr_mu0_sigma0": -0.06,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "unions_pd_rsd",
+      "label": "UNIONS Joint + Pl + DESI BAO+RSD",
+      "group": "desi_rsd_parity",
+      "sigma_mu0": 0.0833,
+      "sigma_sigma0": 0.0325,
+      "fom_mu0_sigma0": 369.6,
+      "corr_mu0_sigma0": -0.022,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    },
+    {
+      "key": "des_y6_pd_rsd",
+      "label": "DES Y6-like + Pl + DESI BAO+RSD",
+      "group": "desi_rsd_parity",
+      "sigma_mu0": 0.0958,
+      "sigma_sigma0": 0.0261,
+      "fom_mu0_sigma0": 400.6,
+      "corr_mu0_sigma0": -0.08,
+      "provenance": "dark-energy-neutrinos-modified-gravity-extensions (results_beyond_lcdm.json v2)"
+    }
+  ],
+  "source_verification": {
+    "unions_3x2pt_lsx.sigma_s8": {
+      "tabulated": 0.01526,
+      "source": 0.015261472123148238,
+      "rel_diff": 9.646010138208614e-05
+    },
+    "unions_3x2pt_lsx.sigma_om": {
+      "tabulated": 0.02198,
+      "source": 0.021982091465038246,
+      "rel_diff": 9.514404221150207e-05
+    },
+    "unions_3x2pt_lsx.fom": {
+      "tabulated": 3086.7,
+      "source": 3086.7172655086147,
+      "rel_diff": 5.593485612622275e-06
+    },
+    "unions_3x2pt_frostz.sigma_s8": {
+      "tabulated": 0.01168,
+      "source": 0.01168160231370188,
+      "rel_diff": 0.00013716557530818113
+    },
+    "unions_3x2pt_frostz.sigma_om": {
+      "tabulated": 0.01672,
+      "source": 0.016720784876322507,
+      "rel_diff": 4.694016030427144e-05
+    },
+    "unions_3x2pt_frostz.fom": {
+      "tabulated": 5171.5,
+      "source": 5171.494379188257,
+      "rel_diff": 1.0868834675038404e-06
+    },
+    "unions_pca2_lsx.sigma_s8": {
+      "tabulated": 0.02579,
+      "source": 0.025791692687902212,
+      "rel_diff": 6.562919009212258e-05
+    },
+    "unions_pca2_lsx.sigma_om": {
+      "tabulated": 0.02875,
+      "source": 0.028749039415551323,
+      "rel_diff": 3.341274937202179e-05
+    },
+    "unions_pca2_lsx.fom": {
+      "tabulated": 1735.8,
+      "source": 1735.768099265016,
+      "rel_diff": 1.8378454470674983e-05
+    },
+    "unions_pca2_frostz.sigma_s8": {
+      "tabulated": 0.02157,
+      "source": 0.021572599267797993,
+      "rel_diff": 0.00012048931914637406
+    },
+    "unions_pca2_frostz.sigma_om": {
+      "tabulated": 0.02296,
+      "source": 0.02296298773947969,
+      "rel_diff": 0.00013011109501887583
+    },
+    "unions_pca2_frostz.fom": {
+      "tabulated": 2587.0,
+      "source": 2587.0037066784025,
+      "rel_diff": 1.432807534428322e-06
+    },
+    "unions_6x2pt_frostz.sigma_s8": {
+      "tabulated": 0.00961,
+      "source": 0.00961,
+      "rel_diff": 0.0
+    },
+    "unions_6x2pt_frostz.sigma_om": {
+      "tabulated": 0.01078,
+      "source": 0.01078,
+      "rel_diff": 0.0
+    },
+    "unions_6x2pt_frostz.fom": {
+      "tabulated": 10648.0,
+      "source": 10648.0,
+      "rel_diff": 0.0
+    },
+    "unions_6x2pt_full_lsx.sigma_s8": {
+      "tabulated": 0.00956,
+      "source": 0.00956,
+      "rel_diff": 0.0
+    },
+    "unions_6x2pt_full_lsx.sigma_om": {
+      "tabulated": 0.00918,
+      "source": 0.00918,
+      "rel_diff": 0.0
+    },
+    "unions_6x2pt_full_lsx.fom": {
+      "tabulated": 12134.8,
+      "source": 12134.8,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_frostz.sigma_s8": {
+      "tabulated": 0.01764,
+      "source": 0.01764,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_frostz.sigma_om": {
+      "tabulated": 0.01188,
+      "source": 0.01188,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_frostz.fom": {
+      "tabulated": 5725.3,
+      "source": 5725.3,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_full_lsx.sigma_s8": {
+      "tabulated": 0.01734,
+      "source": 0.01734,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_full_lsx.sigma_om": {
+      "tabulated": 0.01017,
+      "source": 0.01017,
+      "rel_diff": 0.0
+    },
+    "unions_pca2_6x2pt_full_lsx.fom": {
+      "tabulated": 6622.9,
+      "source": 6622.9,
+      "rel_diff": 0.0
+    },
+    "clusters.sigma_s8": {
+      "tabulated": 0.01492,
+      "source": 0.014915425780895027,
+      "rel_diff": 0.00030667707192317064
+    },
+    "clusters.sigma_om": {
+      "tabulated": 0.01498,
+      "source": 0.014975987193270307,
+      "rel_diff": 0.00026794939645087974
+    },
+    "clusters.fom": {
+      "tabulated": 4994.7,
+      "source": 4994.7482399954815,
+      "rel_diff": 9.658143546740998e-06
+    },
+    "3dfs.sigma_s8": {
+      "tabulated": 0.01322,
+      "source": 0.013219121642685972,
+      "rel_diff": 6.644596651505532e-05
+    },
+    "3dfs.sigma_om": {
+      "tabulated": 0.0108,
+      "source": 0.010796260961253839,
+      "rel_diff": 0.00034632719231042204
+    },
+    "3dfs.fom": {
+      "tabulated": 7060.4,
+      "source": 7060.440163391256,
+      "rel_diff": 5.6885109605985e-06
+    },
+    "unions_3x2pt_ho_hmcode.sigma_s8": {
+      "tabulated": 0.01004,
+      "source": 0.010035825003446153,
+      "rel_diff": 0.00041600930191724566
+    },
+    "unions_3x2pt_ho_hmcode.sigma_om": {
+      "tabulated": 0.0154,
+      "source": 0.015401402234599805,
+      "rel_diff": 9.104590468093849e-05
+    },
+    "unions_3x2pt_ho_hmcode.fom": {
+      "tabulated": 6515.3,
+      "source": 6515.299461625508,
+      "rel_diff": 8.263234792563002e-08
+    },
+    "unions_pca2_ho_lsx.sigma_s8": {
+      "tabulated": 0.01872,
+      "source": 0.018724480680408103,
+      "rel_diff": 0.00023929530995168201
+    },
+    "unions_pca2_ho_lsx.sigma_om": {
+      "tabulated": 0.02224,
+      "source": 0.022241150069568196,
+      "rel_diff": 5.1709087191961336e-05
+    },
+    "unions_pca2_ho_lsx.fom": {
+      "tabulated": 2649.3,
+      "source": 2649.252598589078,
+      "rel_diff": 1.789237120971129e-05
+    },
+    "unions_pca2_ho_frostz.sigma_s8": {
+      "tabulated": 0.01662,
+      "source": 0.016616699340369103,
+      "rel_diff": 0.000198635093726318
+    },
+    "unions_pca2_ho_frostz.sigma_om": {
+      "tabulated": 0.01815,
+      "source": 0.018149438723759174,
+      "rel_diff": 3.09252671318266e-05
+    },
+    "unions_pca2_ho_frostz.fom": {
+      "tabulated": 3768.3,
+      "source": 3768.3207347770235,
+      "rel_diff": 5.502391776787648e-06
+    },
+    "w0wa.unions_joint_alone.fom": {
+      "tabulated": 8.35,
+      "source": 8.347530522125263,
+      "rel_diff": 0.00029583334474684876
+    },
+    "w0wa.des_y6_2d_alone.fom": {
+      "tabulated": 3.77,
+      "source": 3.772983698920254,
+      "rel_diff": 0.0007908062049427735
+    },
+    "w0wa.unions_joint_plus_pd.fom": {
+      "tabulated": 159.66,
+      "source": 159.65512866093366,
+      "rel_diff": 3.0511635342991833e-05
+    },
+    "w0wa.des_y6_plus_pd.fom": {
+      "tabulated": 155.11,
+      "source": 155.11271537978104,
+      "rel_diff": 1.750584904902532e-05
+    },
+    "mg.unions_joint_alone.fom": {
+      "tabulated": 56.2,
+      "source": 56.20676869208899,
+      "rel_diff": 0.00012042485712121115
+    },
+    "mg.des_y6_alone.fom": {
+      "tabulated": 5.66,
+      "source": 5.663636643509152,
+      "rel_diff": 0.0006421039586499139
+    },
+    "mg.unions_pd_rsd.fom": {
+      "tabulated": 369.6,
+      "source": 369.56501330747875,
+      "rel_diff": 9.46699261603622e-05
+    },
+    "mg.des_y6_pd_rsd.fom": {
+      "tabulated": 400.6,
+      "source": 400.64043310441804,
+      "rel_diff": 0.00010092117788689581
+    }
+  },
+  "figures": [
+    "/Users/midna/Documents/work/sp_validation_unified_comparison/papers/tomographic/3x2pt/theory/unified_comparison/results/fig1_lcdm_precision_ladder.png",
+    "/Users/midna/Documents/work/sp_validation_unified_comparison/papers/tomographic/3x2pt/theory/unified_comparison/results/fig2_lcdm_om_s8_contours.png",
+    "/Users/midna/Documents/work/sp_validation_unified_comparison/papers/tomographic/3x2pt/theory/unified_comparison/results/fig3_beyond_lcdm_vs_planck_desy6.png"
+  ]
+}
