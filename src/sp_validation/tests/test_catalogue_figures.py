@@ -72,6 +72,10 @@ def _make_synthetic_dataset(tmp_path: Path):
         "MAG_GAAP_r": mag,
         "MAG_GAAP_i": mag - rng.uniform(0.1, 1.2, n),
     }
+    for k in range(1, 13):
+        cols[f"EXP_ID_{k}"] = np.full(n, 1000 + k, dtype=np.int64)
+        cols[f"CCD_{k}"] = np.zeros(n, dtype=np.int64)
+        cols[f"HSM_FLAG_PSF_{k}"] = np.zeros(n, dtype=np.int64)
     for b in diag.MAGLIM_BANDS:
         cols[f"MAG_LIM_{b}"] = rng.normal(26.5, 0.25, n)
 
