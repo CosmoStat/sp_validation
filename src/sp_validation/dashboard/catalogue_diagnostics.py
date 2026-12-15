@@ -1912,6 +1912,7 @@ def run_tangential_shear(
     e1_g = e1_g - np.average(e1_g, weights=w_g)
     e2_g = e2_g - np.average(e2_g, weights=w_g)
 
+    centers = _footprint_patch_centers(footprint_path, npatch=npatch)
     sources = treecorr.Catalog(
         ra=ra_g,
         dec=dec_g,
@@ -1920,11 +1921,10 @@ def run_tangential_shear(
         w=w_g,
         ra_units="deg",
         dec_units="deg",
-        npatch=npatch,
+        patch_centers=centers,
         flip_g1=False,
         flip_g2=False,
     )
-    centers = sources.patch_centers
 
     # 2. Load stars -> deduplicated bright/faint stars & exposure centers
     st = _load_stars_for_gammat(stars_path)
@@ -1937,14 +1937,14 @@ def run_tangential_shear(
         st["RA"], st["DEC"], st["EXPOSURE"], st["CCD_NB"], st["X"], st["Y"]
     )
 
-    # 3. Footprint randoms
-    n_rand_stars = min(max(5 * len(star_ra), 1_000_000), 4_000_000)
+    # 3. Footprint randoms, enough that the lenses set the noise
+    n_rand_stars = max(5 * int(bright.sum()), 1_000_000)
     r_ra_s, r_dec_s = _footprint_randoms(footprint_path, n_rand_stars, seed=123)
     rand_stars = treecorr.Catalog(
         ra=r_ra_s, dec=r_dec_s, ra_units="deg", dec_units="deg", patch_centers=centers
     )
 
-    n_rand_exp = min(max(20 * len(exp_ra), 200_000), 1_000_000)
+    n_rand_exp = max(20 * len(exp_ra), 200_000)
     r_ra_e, r_dec_e = _footprint_randoms(footprint_path, n_rand_exp, seed=456)
     rand_exp = treecorr.Catalog(
         ra=r_ra_e, dec=r_dec_e, ra_units="deg", dec_units="deg", patch_centers=centers

@@ -219,7 +219,13 @@ def plot_maglim(sky_maps_path, out):
         ax.set_ylim(0, None)
         ax.set_xlabel(r"$10\sigma$ GAaP limiting magnitude")
         ax.set_ylabel(r"Area-weighted $P(m_{\rm lim})$")
-        ax.legend(loc="upper left", ncol=2, frameon=False, fontsize=8.0)
+        ax.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.0),
+            ncol=3,
+            frameon=False,
+            fontsize=8.0,
+        )
         return S.save(fig, out, "full")
 
 
