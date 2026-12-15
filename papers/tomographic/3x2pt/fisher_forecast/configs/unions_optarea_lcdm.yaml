@@ -1,0 +1,21 @@
+# Survey-design synthesis — AREA lever off the sharp-cut source-binning family.
+# As unions_src4bin (4 sharp equal-n_eff source bins, 4 SPHEREx lens bins) but
+# the footprint is grown to 9800 deg^2 (2x fiducial). Its sigma(S8) ratio to
+# unions_src4bin is the family-consistent area factor for the design-optimized
+# separability check (wiki capstone forecast).
+name: unions_optarea_lcdm
+
+area_deg2: 9800.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin4.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -1,0 +1,20 @@
+# Survey-design synthesis — LENS lever off the sharp-cut source-binning family.
+# Baseline for the synthesis is unions_src4bin (4 sharp equal-n_eff source bins,
+# 4 SPHEREx lens bins, 4900 deg^2). This config flips ONLY the lens tomography
+# to 6 SPHEREx bins, holding the 4-bin sharp-cut source n(z) and 4900 deg^2, so
+# its sigma(S8) ratio to unions_src4bin is the family-consistent lens-binning
+# factor used in the design-optimized separability check (wiki capstone forecast).
+name: unions_optlens_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin4.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

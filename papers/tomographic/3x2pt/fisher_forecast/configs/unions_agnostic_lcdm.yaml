@@ -1,0 +1,29 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior. The FULLY COSMOLOGY-AGNOSTIC Stage-IV forecast: marginalize ALL THREE
+# beyond-LCDM extensions at once -- the dark-energy equation of state (w0, wa),
+# the modified-gravity parameters (growth mu0, lensing sigma0), AND the neutrino
+# mass (m_nu) -- jointly with S8/Omega_m. This is the natural CLOSURE of the
+# cosmology cross-axis triangle (which measured the three extensions pairwise):
+# instead of asking "how much does opening axis A cost axis B", it asks what
+# UNIONS x SPHEREx 3x2pt reaches when it refuses to assume GR, LambdaCDM, and
+# massless neutrinos all together. Fiducial GR/LambdaCDM/minimal: mu0=sigma0=0,
+# w0=-1, wa=0, m_nu=0.06 eV. The pairwise triangle showed mu-Sigma x w0wa is the
+# strongest cross-tax (each quarters the other's FoM); the triple stacks all three
+# competing late-time directions, so this is the conservative floor on every axis.
+name: unions_agnostic_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa, mu0, sigma0, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

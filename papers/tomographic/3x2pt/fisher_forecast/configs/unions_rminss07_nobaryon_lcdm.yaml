@@ -1,0 +1,25 @@
+# UNIONS 3x2pt cosmic-shear cut lever -- BARYONS FIXED control (most-aggressive scale).
+# Identical to unions_rminss* but with baryons NOT marginalized (enabled:false),
+# so the gap to the baryons-on run at the same rmin_ss is the baryon tax on the
+# small-scale shear information. The tax should grow as rmin_ss shrinks (more
+# baryon-sensitive modes enter). No external prior, LCDM, full OTHER systematics.
+name: unions_rminss07_nobaryon_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+scale_cuts:
+  rmin_ss_mpc_h: 0.7
+
+systematics:
+  baryons: {enabled: false, prior_sigma: 1.0}
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

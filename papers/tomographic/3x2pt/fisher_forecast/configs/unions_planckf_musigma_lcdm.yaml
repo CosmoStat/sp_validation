@@ -1,0 +1,22 @@
+# UNIONS 3x2pt + FULL Planck CMB Fisher prior, modified-gravity (mu-Sigma) run.
+# Identical to unions_musigma_lcdm EXCEPT priors.external = planck_fisher: the CMB
+# {S8,Omega_m} block is added (mu0/sigma0 get NO CMB prior -- Planck primary
+# anisotropies do not constrain late-time growth/lensing phenomenology). Pairs
+# with unions_planckf_musigma_shearonly_lcdm to ask whether SPHEREx's FoM(mu0,
+# sigma0) gain survives a realistic CMB combination -- by the growth-vs-geometry
+# logic it should (the CMB cannot pin mu-Sigma), unlike the LambdaCDM Omega_m
+# collapse but like the surviving w0wa FoM.
+name: unions_planckf_musigma_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, mu0, sigma0]
+
+covariance:
+  model: gaussian_ssc_cng

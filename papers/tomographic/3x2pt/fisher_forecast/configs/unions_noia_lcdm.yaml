@@ -1,0 +1,23 @@
+# UNIONS 3x2pt -- INTRINSIC-ALIGNMENT FIXED control (LCDM). Identical to
+# lcdm_no_prior but with IA NOT marginalized (enabled:false), so the gap to
+# lcdm_no_prior (IA marginalized, prior_sigma=1.0) is the IA marginalization
+# tax on S8 -- the cosmic-shear companion to the baryon tax. The IA fiducial
+# amplitude is 0.0 either way, so the data vector is unchanged and the gap is
+# pure marginalization cost. No external prior, full OTHER systematics on.
+name: unions_noia_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+systematics:
+  intrinsic_alignment: {enabled: false, amplitude: 0.0, prior_sigma: 1.0}
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

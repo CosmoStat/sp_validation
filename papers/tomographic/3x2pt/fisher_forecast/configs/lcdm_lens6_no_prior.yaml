@@ -1,0 +1,17 @@
+# As lcdm_no_prior but with the 6-bin SPHEREx-calibrated lens n(z) — finer lens
+# tomography, LCDM (w0,wa fixed), no external prior. Comparable to published
+# LCDM S8/Omega_m constraints.
+name: lcdm_lens6_no_prior
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -6,3 +6,19 @@ shear, galaxy–galaxy lensing and galaxy clustering.
 The scripts, config and notebooks only this paper needs live here, next to
 this README. Code that other papers also need belongs in `src/sp_validation/`
 and `workflow/`; see `papers/README.md` for the boundary.
+
+## Directory layout
+
+| Directory | Contents |
+|---|---|
+| `blinded_validation/` | End-to-end strictly blinded UNIONS v2.0.0 3×2pt validation pipeline (LSx and `frostz` DeepOpt lenses): blinding layer (`blinding.py`), theory & covariance (`theory_3x2pt.py`, `stage_v_and_cov.py`), 24 DES/KiDS/HSC-grade null & internal-consistency tests (`stage_sd_null_tests.py`, `measure_d6_splits.py`), blinded chains (`stage_p_blinded_chains.py`), cross-probe covariance and multi-band `w_sys` systematics closures (`wave3_*.py`, `wave4_*.py`), and figure scripts. |
+| `lens_sample/` | `frostz` DeepOpt lens sample selection & reconnaissance (`frostz_lens_recon.py`), clustering-$z$ / photo-$z$ $n(z)$ calibration (`lens_nz_calibration.py`), and 1-loop EFTofLSS nonlinear-bias validation and JAX benchmarks (`eft_mock_validation.py`, `jax_nlbias.py`, `benchmark_eft.py`, `eft_architecture_memo.md`). |
+| `magnification/` | LSx v0.92 lens magnification slopes (`lsx_bin_slopes.py`, `lsx_full_response.py`, `lsx_type_response.py`, `lsx_zsel_response.py`), UNIONS v2.0.0 source magnification count response (`unions_size_response.py`), and 3×2pt magnification bias & Fisher impact (`forecast_mag.py`, `unions_v2_lsx.yaml`, lightweight JSON summaries in `results/` and `results_nz/`). |
+| `lsx3d/` | 3D / multi-slice LSx clustering + 3×2pt Fisher and MCMC (`fisher3d.py`, `sample3d.py`), non-Limber & Kaiser RSD corrections (`rsd_correction.py`), 1-loop nonlinear truth tests (`nl_truth.py`, `nl_truth2.py`), and plotting scripts. |
+| `ladder/` | Realism ladder rung 1 (`prior_ladder.py`): prior and scale-cut sensitivity sweeps on the CLOE JAX 3×2pt forecast products. |
+| `fisher_forecast/` | Config-driven UNIONS × SPHEREx 4,900 deg² 3×2pt Fisher forecast (`src/`, `scripts/`, `configs/`), covering harmonic and real-space probes and systematic-error budgets. |
+| `inputs/` | Lightweight LSx v0.92 lens metadata (`lens_bins.json`, `wtheta_fit.json`, `RESULT.md`) and UNIONS v2.0.0 source mean-$z$ error covariance (`nz_mean_errors.json`). Binary `.npz` / `.fits` / `.parquet` data products stay on the cluster, not in git. |
+
+## Blinding
+
+All real-data measurements and chains in `blinded_validation/` pass through the repository's blinding wall. Secret blind seeds (`.blind.json`, `.blind_secret.json`) and unblinded real-data cosmology outputs are never committed.
