@@ -154,14 +154,15 @@ def plot_footprint_density(sky_maps_path, out):
             for xs, ys in zip(np.split(x, jumps), np.split(y, jumps)):
                 ax.plot(xs, ys, color=S.INK, ls=ls, lw=lw, alpha=0.85)
 
-        ax.set_xticks(np.deg2rad([-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]))
+        ra_degs = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
+        ax.set_xticks(np.deg2rad(ra_degs))
         ax.set_xticklabels(
-            [
-                f"{int((180 - deg) % 360)}°"
-                for deg in [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150]
-            ],
+            [rf"${int((180 - deg) % 360)}^\circ$" for deg in ra_degs],
             fontsize=7.5,
         )
+        dec_degs = [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75]
+        ax.set_yticks(np.deg2rad(dec_degs))
+        ax.set_yticklabels([rf"${d}^\circ$" for d in dec_degs], fontsize=7.5)
         ax.grid(True, color=S.RULE, lw=0.45, ls=":")
         ax.set_xlabel("Right Ascension")
         ax.set_ylabel("Declination")
@@ -250,6 +251,9 @@ def plot_weight_grid(weight_grid_path, out):
             mesh = ax.pcolormesh(size_edges, snr_edges, vals, cmap=cmap, norm=norm)
             ax.set_xscale("log")
             ax.set_yscale("log")
+            ax.set_xticks([0.8, 1.0, 2.0, 3.0, 5.0, 8.0])
+            ax.set_xticklabels(["0.8", "1", "2", "3", "5", "8"])
+            ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
             ax.set_title(title, fontsize=9.5, pad=4)
             cbar = fig.colorbar(mesh, ax=ax, pad=0.02, fraction=0.048)
             cbar.ax.tick_params(labelsize=7.5)
@@ -509,6 +513,10 @@ def plot_shear_vs_mcal(mcal_path, out):
 
             if q["log_x"]:
                 ax.set_xscale("log")
+                if key == "size_ratio":
+                    ax.set_xticks([0.8, 1.0, 2.0, 3.0, 5.0, 8.0])
+                    ax.set_xticklabels(["0.8", "1", "2", "3", "5", "8"])
+                    ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
             ax.set_xlabel(q["label"])
             ax.legend(loc="upper center", frameon=False, fontsize=6.4, handlelength=1.4)
 
@@ -667,7 +675,15 @@ def plot_rho_scaled(rho_tau_sacc, data_vector_sacc, out):
             frameon=False,
             fontsize=7.2,
         )
-        axes[0, 2].legend(loc="lower left", ncol=2, frameon=False, fontsize=7.2)
+        axes[0, 2].legend(
+            loc="lower left",
+            ncol=2,
+            frameon=True,
+            facecolor=S.RAG,
+            edgecolor="none",
+            framealpha=0.88,
+            fontsize=7.2,
+        )
         return S.save(fig, out, "full")
 
 
@@ -723,20 +739,18 @@ def plot_tau_fit_tomo(rho_tau_sacc, out):
                     ax.set_title(title, fontsize=9.5, pad=4)
                 if bi == nbin - 1:
                     ax.set_xlabel(r"$\theta$ [arcmin]")
-            # Compact bin label and fit summary on left & right margins
+            # Compact bin label on left and fit parameters cleanly above right frame
             axes[bi, 0].set_ylabel(f"Bin {bi + 1}")
             pte_color = S.CINNABAR if fit["pte"] < S.PTE_THRESHOLD else S.INK_MUTED
-            axes[bi, 2].annotate(
-                rf"$\alpha={fit['alpha']:.3f},\ \beta={fit['beta']:.2f},\ \eta={fit['eta']:.1f}$"
-                f"\n"
-                rf"$p = {_fmt_p(fit['pte'])}$",
-                xy=(0.97, 0.94),
-                xycoords="axes fraction",
-                ha="right",
-                va="top",
-                fontsize=6.8,
+            axes[bi, 2].set_title(
+                rf"$\alpha={fit['alpha']:.3f},\ \beta={fit['beta']:.2f},\ \eta={fit['eta']:.1f},\ p={_fmt_p(fit['pte'])}$",
+                loc="right",
+                fontsize=7.2,
                 color=pte_color,
+                pad=3,
             )
+            if bi == 0:
+                axes[0, 2].set_title(cols[2][1], loc="left", fontsize=9.0, pad=3)
         fig.legend(
             handles=[
                 Line2D(
