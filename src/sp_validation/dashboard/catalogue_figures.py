@@ -35,12 +35,12 @@ BIN_COLORS = [C_COBALT, C_SAGE, C_OCHRE, C_CORAL]
 
 def _fmt_p(p):
     if not np.isfinite(p):
-        return "n/a"
+        return r"p = \mathrm{n/a}"
     if p < 1e-4:
-        return r"< 10^{-4}"
+        return r"p < 10^{-4}"
     if p < 0.01:
-        return f"{p:.4f}"
-    return f"{p:.2f}"
+        return f"p = {p:.4f}"
+    return f"p = {p:.2f}"
 
 
 # --------------------------------------------------------------------------- #
@@ -480,7 +480,7 @@ def plot_shear_vs_mcal(mcal_path, mocks_path, out):
                     0.0,
                     y_text,
                     rf"$\gamma_{c}$: slope ${mock['mock_sigma']:+.1f}\sigma$, "
-                    rf"shape $p = {_fmt_p(mock['chi2_pte'])}$",
+                    rf"shape ${_fmt_p(mock['chi2_pte'])}$",
                     transform=ax.transAxes,
                     color=color,
                     fontsize=8,
@@ -706,7 +706,7 @@ def plot_tau_fit_tomo(fit_path, inputs_path, out):
             )
             axes[b, 2].set_title(
                 rf"${values},\ r_{{\alpha\eta}}={_alpha_eta_correlation(fit):.2f},"
-                rf"\ p={_fmt_p(fit['pte'])}$",
+                rf"\ {_fmt_p(fit['pte'])}$",
                 loc="right",
                 fontsize=7.4,
                 pad=3,
@@ -753,7 +753,7 @@ def plot_tangential_shear(gammat_path, out):
             ms=3.2,
             color=C_CORAL,
             elinewidth=0.9,
-            label=rf"$r < {split:.1f}$ ($p = {_fmt_p(bs['pte_t'])}$)",
+            label=rf"$r < {split:.1f}$ (${_fmt_p(bs['pte_t'])}$)",
         )
         axes[0].errorbar(
             th_f * 1.03,
@@ -763,7 +763,7 @@ def plot_tangential_shear(gammat_path, out):
             ms=3.2,
             color=C_TEAL,
             elinewidth=0.9,
-            label=rf"$r > {split:.1f}$ ($p = {_fmt_p(fs['pte_t'])}$)",
+            label=rf"$r > {split:.1f}$ (${_fmt_p(fs['pte_t'])}$)",
         )
         axes[0].set_ylabel(r"$\gamma_t\ [10^{-5}]$")
         axes[0].legend(loc="lower right", frameon=False, fontsize=8.5)
@@ -778,7 +778,7 @@ def plot_tangential_shear(gammat_path, out):
             ms=3.2,
             color=C_SAGE,
             elinewidth=0.9,
-            label=rf"Exposure centers ($p = {_fmt_p(fc['pte_t'])}$)",
+            label=rf"Exposure centers (${_fmt_p(fc['pte_t'])}$)",
         )
         axes[1].set_ylabel(r"$\gamma_t\ [10^{-4}]$")
         axes[1].set_xlabel(r"$\theta$ [arcmin]")

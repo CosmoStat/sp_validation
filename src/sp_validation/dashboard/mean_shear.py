@@ -69,9 +69,11 @@ def _weights_worker(args):
         comp_path,
         columns=[*key, "NGMIX_T_PSF_ORIG_NOSHEAR", "MAG_GAAP_r", "MAG_GAAP_i"],
     ).to_pandas()
-    d = cal.merge(comp, on=key, how="inner", validate="one_to_one")
-    if len(d) != len(cal):
-        raise ValueError(f"{len(cal) - len(d)} galaxies of {cal_path} have no match")
+    # Rows of v2.0.0 without a tile identity (NUMBER -1) keep T_psf and r - i NaN.
+    d = cal.merge(comp, on=key, how="left", validate="many_to_one", indicator=True)
+    lost = (d["_merge"] == "left_only") & (d["NUMBER"] >= 0)
+    if lost.any():
+        raise ValueError(f"{lost.sum()} galaxies of {cal_path} have no match")
     w = d["w_des"].to_numpy(float)
     w2e2 = w**2 * (d["e1"].to_numpy(float) ** 2 + d["e2"].to_numpy(float) ** 2)
     sample = d["TOM_BIN_ID"].to_numpy(int)
