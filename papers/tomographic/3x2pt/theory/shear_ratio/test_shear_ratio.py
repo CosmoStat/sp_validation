@@ -154,3 +154,17 @@ def test_mc_ratio_bias_negligible(sr_lsx_frostz):
     assert mc["max_abs_bias_sigma"] < 0.08
     assert 0.95 < mc["min_std_ratio_mc_over_analytic"]
     assert mc["max_std_ratio_mc_over_analytic"] < 1.05
+
+
+@pytest.mark.parametrize("lens_kind", ["lsx", "lsx+frostz"])
+def test_size_split_ratios_non_redundant_and_well_conditioned(lens_kind):
+    """Size-split SR must have at most (n_src - 1) independent ratios/lens bin and cond(cov) < 1e3."""
+    sr_sp = build_sr_likelihood(lens_kind=lens_kind, size_split=True, r_min_mpch=2.0, r_max_mpch=6.0)
+    assert sr_sp.n_ratios <= sr_sp.n_lens * (sr_sp.n_src - 1)
+    # Check per-lens ratio count never exceeds n_src - 1 (= 7 for 8 size-split source bins)
+    counts_per_lens: dict[int, int] = {}
+    for i, _, _, _ in sr_sp.ratio_pairs:
+        counts_per_lens[i] = counts_per_lens.get(i, 0) + 1
+    assert all(c <= sr_sp.n_src - 1 for c in counts_per_lens.values())
+    cond = float(np.linalg.cond(sr_sp.cov_ratios))
+    assert cond < 1e3, f"Ill-conditioned size-split cov_ratios for {lens_kind}: cond={cond:.2e}"

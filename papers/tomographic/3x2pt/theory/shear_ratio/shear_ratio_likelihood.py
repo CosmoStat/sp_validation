@@ -904,10 +904,12 @@ class ShearRatioLikelihood:
 
         # Determine active lens bins and ratio pairs (i, j, k_ref)
         # In standard 4-bin mode: k_ref = config.ref_source_idx (S4 = 3), j in {0, 1, 2}.
-        # In 8-bin size-split mode:
-        #   - 3 redshift ratios per lens bin using S4_small as ref for small bins,
-        #     S4_large as ref for large bins, PLUS 4 same-z size-split ratios (S_j_small / S_j_large)
-        #     where lensing geometry & dz_j cancel to leading order!
+        # In 8-bin size-split mode (strictly non-redundant, at most 7 ratios per lens bin from 8 gamma_t):
+        #   - 4 same-z size-split ratios (S_j_small / S_j_large, j = 0..3) where lensing geometry
+        #     & common dz_j cancel to leading order, PLUS
+        #   - 3 cross-z ratios on the large subsample (S_j_large / S4_large, j = 0..2).
+        #   (Omit S_j_small / S4_small, which are algebraically redundant via
+        #    r_{j,sm/lg} * r_{j,lg/4} = r_{j,sm/4} * r_{4,sm/lg} and would make cov_ratios ill-conditioned.)
         self.ratio_pairs: list[tuple[int, int, int, str]] = []
         self.ref_snr_per_lens: dict[str, float] = {}
 
@@ -939,11 +941,10 @@ class ShearRatioLikelihood:
                         self.ratio_pairs.append(
                             (i, j_sm, j_lg, f"{lb.name}:{self.sources[j_sm].name}/{self.sources[j_lg].name}")
                         )
-                # 2) Cross-z ratios on the large & small subsamples against S4_large / S4_small
+                # 2) Cross-z ratios on the large subsample against S4_large (3 independent ratios;
+                #    small_j / S4_small are omitted because they are algebraically redundant with
+                #    small_j / large_j and large_j / S4_large)
                 for j in range(3):
-                    self.ratio_pairs.append(
-                        (i, j, 3, f"{lb.name}:{self.sources[j].name}/{self.sources[3].name}")
-                    )
                     self.ratio_pairs.append(
                         (i, j + 4, 7, f"{lb.name}:{self.sources[j + 4].name}/{self.sources[7].name}")
                     )
