@@ -12,6 +12,7 @@ import sacc
 from sp_validation import response, sacc_io
 from sp_validation.dashboard import catalogue_diagnostics as diag
 from sp_validation.dashboard import catalogue_figures as figs
+from sp_validation.dashboard import mean_shear as ms
 
 
 def _write_hats(root: Path, table: pa.Table, order: int = 5, pix: int = 100):
@@ -181,79 +182,72 @@ def _make_synthetic_dataset(tmp_path: Path):
     }
 
 
-def _make_synthetic_rho_tau_and_dv(tmp_path: Path):
-    """Build minimal valid rho_tau_part and blinded data_vector_tomo SACC files."""
+def _make_synthetic_leakage_and_dv(tmp_path: Path):
+    """A two-bin leakage fit with its inputs, and a tomographic data vector."""
+    rng = np.random.default_rng(5)
     theta = np.geomspace(1.5, 200.0, 8)
-    s_rt = sacc.Sacc()
-    s_rt.add_tracer("misc", sacc_io.PSF_TRACER)
-    for b in range(2):
-        s_rt.add_tracer(
-            "NZ",
-            sacc_io.source_name(b),
-            z=np.array([0.2, 0.6]),
-            nz=np.array([0.5, 0.5]),
-        )
-
-    rho_vals = {
-        0: 1e-3 * (theta / 10.0) ** -0.2,
-        1: 2e-6 * (theta / 10.0) ** -0.5,
-        2: 1e-6 * (theta / 10.0) ** -0.3,
-        3: 1e-7 * (theta / 10.0) ** -0.3,
-        4: 5e-8 * (theta / 10.0) ** -0.3,
-        5: 5e-6 * (theta / 10.0) ** -0.2,
-    }
-    for k in range(6):
-        s_rt.add_theta_xi(
-            sacc_io.RHO_PLUS.format(k=k),
-            sacc_io.PSF_TRACER,
-            sacc_io.PSF_TRACER,
-            theta,
-            rho_vals[k],
-        )
-    for b, (a, be, et) in enumerate([(0.04, 1.1, 4.0), (0.02, 1.3, 3.0)]):
-        tr = sacc_io.source_name(b)
-        s_rt.add_theta_xi(
-            sacc_io.TAU_PLUS.format(k=0),
-            tr,
-            sacc_io.PSF_TRACER,
-            theta,
-            a * rho_vals[0] + be * rho_vals[2] + et * rho_vals[5],
-        )
-        s_rt.add_theta_xi(
-            sacc_io.TAU_PLUS.format(k=2),
-            tr,
-            sacc_io.PSF_TRACER,
-            theta,
-            a * rho_vals[2] + be * rho_vals[1] + et * rho_vals[4],
-        )
-        s_rt.add_theta_xi(
-            sacc_io.TAU_PLUS.format(k=5),
-            tr,
-            sacc_io.PSF_TRACER,
-            theta,
-            a * rho_vals[5] + be * rho_vals[4] + et * rho_vals[3],
-        )
-    n_rt = len(s_rt.mean)
-    s_rt.add_covariance(np.diag(np.full(n_rt, 1e-12)))
-    rt_path = tmp_path / "rho_tau.sacc"
-    s_rt.save_fits(str(rt_path), overwrite=True)
+    inputs, fits = {}, {}
+    names = ["alpha", "beta", "eta", "c1", "c2"]
+    for b, par in enumerate([(0.02, 1.0, 0.5, 1e-5, 0), (-0.01, 0.9, -0.4, 0, 1e-5)]):
+        design = rng.normal(scale=1e-5, size=(24, 5))
+        root = rng.normal(size=(3, 3, 8))
+        record = {
+            "tau": design @ par,
+            "design": design,
+            "v0": np.eye(24) * 1e-12,
+            "w": np.zeros((3, 3, 24, 24)),
+            "m_cen": 1e-5 * (root + root.transpose(1, 0, 2)),
+        }
+        inputs |= {f"bin{b + 1}__{key}": value for key, value in record.items()}
+        fits[f"bin{b + 1}"] = {
+            **dict(zip(names, par)),
+            **{f"sigma_{name}": 0.01 for name in names},
+            "params": names,
+            "cov": (1e-4 * np.eye(5)).tolist(),
+            "pte": 0.4,
+            "theta": theta.tolist(),
+            "xi_sys_plus": rng.normal(scale=1e-7, size=8).tolist(),
+            "sigma_xi_sys_plus": [1e-8] * 8,
+        }
+    inputs_path, fit_path = tmp_path / "inputs.npz", tmp_path / "leakage_fit.json"
+    np.savez(inputs_path, **inputs)
+    fit_path.write_text(json.dumps({"method": "lsq", "samples": fits}))
 
     s_dv = sacc.Sacc()
-    s_dv.add_tracer(
-        "NZ", sacc_io.source_name(0), z=np.array([0.2, 0.6]), nz=np.array([0.5, 0.5])
-    )
-    s_dv.add_theta_xi(
-        sacc_io.XI_PLUS,
-        sacc_io.source_name(0),
-        sacc_io.source_name(0),
-        theta,
-        5e-5 * (theta / 10.0) ** -0.7,
-    )
-    s_dv.add_covariance(np.diag((1e-5 * (theta / 10.0) ** -0.5) ** 2))
+    for b in range(2):
+        name = sacc_io.source_name(b)
+        s_dv.add_tracer("NZ", name, z=np.array([0.2, 0.6]), nz=np.array([0.5, 0.5]))
+        s_dv.add_theta_xi(
+            sacc_io.XI_PLUS, name, name, theta, 5e-5 * (theta / 10.0) ** -0.7
+        )
+    s_dv.add_covariance(np.diag(np.tile(1e-5 * (theta / 10.0) ** -0.5, 2) ** 2))
     s_dv.metadata["blind"] = "test_blind"
     dv_path = tmp_path / "dv.sacc"
     s_dv.save_fits(str(dv_path), overwrite=True)
-    return rt_path, dv_path
+    return fit_path, inputs_path, dv_path
+
+
+def _make_synthetic_mocks(tmp_path: Path, sky_npz):
+    """Pure-noise mocks on the sky maps' pixels, and the response record."""
+    rng = np.random.default_rng(9)
+    with np.load(sky_npz) as d:
+        pixels = np.flatnonzero(d["sample_w"].sum(axis=0))
+    mocks = tmp_path / "mocks.npz"
+    np.savez(
+        mocks,
+        pixels=pixels,
+        pixel_shear=rng.normal(scale=1e-3, size=(40, 6, 2, len(pixels))),
+        property_shear=rng.normal(scale=1e-3, size=(40, 2, 6, 20, 2)),
+        property_weight=np.full((6, 20), 200.0),
+        property_w2e2=np.full((6, 20), 50.0),
+    )
+    record = {"R": np.diag([0.8, 0.8]).tolist(), "branch_weight_sums": {"ns": 10.0}}
+    part = {"R": np.diag([0.7, 0.7]).tolist(), "branch_weight_sums": {"ns": 2.0}}
+    path = tmp_path / "bin_responses.json"
+    path.write_text(
+        json.dumps(record | {"bins": {"records": {str(b): part for b in range(1, 5)}}})
+    )
+    return mocks, path
 
 
 def test_megacam_layout_covers_all_40_ccds():
@@ -298,7 +292,7 @@ def test_end_to_end_diagnostics_and_figures(tmp_path):
         ds["fp"],
         ds["fp"],
         sky_npz,
-        nside=32,
+        nside=256,
         workers=1,
     )
     for fn, name in (
@@ -353,44 +347,29 @@ def test_end_to_end_diagnostics_and_figures(tmp_path):
         npatch=10,
         workers=1,
     )
+    # The same slopes against mocks, Figs 8 and 13
+    mocks_npz, responses = _make_synthetic_mocks(tmp_path, sky_npz)
+    mcal_mocks = tmp_path / "mcal_mocks.json"
+    ms.run_shear_vs_mcal(mcal_json, mocks_npz, responses, mcal_mocks)
     fig8 = tmp_path / "fig8.png"
-    figs.plot_shear_vs_mcal(mcal_json, fig8)
+    figs.plot_shear_vs_mcal(mcal_json, mcal_mocks, fig8)
     assert fig8.stat().st_size > 1000
-
-    # 8. Scaled Rowe & Tau fit (Figs 9 & 10)
-    rt_path, dv_path = _make_synthetic_rho_tau_and_dv(tmp_path)
-    fig9 = tmp_path / "fig9.png"
-    figs.plot_rho_scaled(rt_path, dv_path, fig9)
-    assert fig9.stat().st_size > 1000
-    fig10 = tmp_path / "fig10.png"
-    figs.plot_tau_fit_tomo(rt_path, fig10)
-    assert fig10.stat().st_size > 1000
-
-    # 9. Shear vs sys & Fig 13 (synthetic small-sky check)
     sys_json = tmp_path / "sys.json"
-    sys_json.write_text(
-        json.dumps(
-            {
-                "observing_conditions": [
-                    {
-                        "key": "maglim_r",
-                        "label": "maglim (r)",
-                        "alpha1_sigma": 0.8,
-                        "alpha2_sigma": -1.1,
-                    },
-                    {
-                        "key": "fwhm",
-                        "label": "PSF FWHM",
-                        "alpha1_sigma": -0.4,
-                        "alpha2_sigma": 0.6,
-                    },
-                ]
-            }
-        )
-    )
+    sys = ms.run_shear_vs_sys(sky_npz, mocks_npz, responses, sys_json, npatch=10)
+    fwhm = next(c for c in sys["observing_conditions"] if c["key"] == "fwhm")
+    assert 0 < fwhm["samples"]["bin2"]["gamma1"]["mock_pte"] <= 1
     fig13 = tmp_path / "fig13.png"
     figs.plot_shear_vs_sys(sys_json, fig13)
     assert fig13.stat().st_size > 1000
+
+    # 8. PSF systematic & tau fit (Figs 9 & 10)
+    fit, inputs, dv = _make_synthetic_leakage_and_dv(tmp_path)
+    fig9 = tmp_path / "fig9.png"
+    figs.plot_xi_sys_tomo(fit, inputs, dv, fig9)
+    assert fig9.stat().st_size > 1000
+    fig10 = tmp_path / "fig10.png"
+    figs.plot_tau_fit_tomo(fit, inputs, fig10)
+    assert fig10.stat().st_size > 1000
 
 
 def test_exposure_center_reconstruction():

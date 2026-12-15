@@ -396,6 +396,44 @@ outputs:
         {inputs.psf_systematics.rho_tau_part} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
+  xi_sys_tomo_figure:
+    label: PSF systematic of each bin against ξ+^{11}
+    type: figure
+    format: png
+    description: >-
+      The additive PSF systematic ξ_sys+ of each tomographic bin from the
+      leakage fit, summed over its six ρ terms with the parameter covariance
+      as its error (top), and the six terms with their fitted signs (bottom),
+      against a third of the analytic error of ξ+^{11}, a tenth of the blinded
+      ξ+^{11} and a tenth of the bin's own blinded ξ+.
+    inputs:
+      - psf_systematics.leakage_fit
+      - psf_systematics.leakage_fit_inputs
+      - data_vector_tomo
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures xi-sys-tomo
+        {inputs.psf_systematics.leakage_fit}
+        --inputs {inputs.psf_systematics.leakage_fit_inputs}
+        --data-vector {inputs.data_vector_tomo} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
+  tau_fit_tomo_figure:
+    label: τ statistics per bin with the leakage fit
+    type: figure
+    format: png
+    description: >-
+      τ_0, θτ_2 and θτ_5 (ξ+ components) of each tomographic bin with the
+      leakage fit's model, its α, β and η, the correlation of α with η, and
+      its PTE. The errors are those of the fit's residuals.
+    inputs: [psf_systematics.leakage_fit, psf_systematics.leakage_fit_inputs]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures tau-fit-tomo
+        {inputs.psf_systematics.leakage_fit}
+        --inputs {inputs.psf_systematics.leakage_fit_inputs} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
   # -------------------------------------------------------------------------
   # Full-sample (2D) data vector, covariances, and diagnostic figures
   # -------------------------------------------------------------------------

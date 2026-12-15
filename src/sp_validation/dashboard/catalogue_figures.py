@@ -16,7 +16,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LogNorm
 from matplotlib.lines import Line2D
-from scipy.stats import chi2 as chi2_dist
 
 from sp_validation import sacc_io
 
@@ -444,346 +443,285 @@ def plot_psf_color(psf_color_path, out):
 # --------------------------------------------------------------------------- #
 # Fig 8: Mean calibrated shear vs Metacalibration quantities
 # --------------------------------------------------------------------------- #
-def _fmt_slope(val, sig):
-    if not np.isfinite(val):
-        return "n/a"
-    if val == 0:
-        return f"0 ({sig:.1f}σ)"
-    exp = int(np.floor(np.log10(abs(val))))
-    mant = val / (10.0**exp)
-    return rf"{mant:.1f}\times 10^{{{exp}}}\ ({sig:+.1f}\sigma)"
-
-
-def plot_shear_vs_mcal(mcal_path, out):
-    d = json.loads(Path(mcal_path).read_text())
-    qs = d["quantities"]
+def plot_shear_vs_mcal(mcal_path, mocks_path, out):
+    """Mean shear in bins of each galaxy and PSF property, with the +-1 sigma
+    scatter of the mocks; significances are read against the mocks."""
+    data = json.loads(Path(mcal_path).read_text())["quantities"]
+    mocks = json.loads(Path(mocks_path).read_text())["quantities"]
     order = ["e1_psf", "e2_psf", "r_minus_i", "snr", "T_psf", "size_ratio"]
-    order = [k for k in order if k in qs]
-
     with S.figure_style():
-        fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.7), sharey=True)
-        for ax, key in zip(axes.flat, order):
-            q = qs[key]
-            x = np.asarray(q["x_mean"], dtype=np.float64)
-            g1 = np.asarray(q["gamma1"], dtype=np.float64) * 1e3
-            e1 = np.asarray(q["gamma1_err"], dtype=np.float64) * 1e3
-            g2 = np.asarray(q["gamma2"], dtype=np.float64) * 1e3
-            e2 = np.asarray(q["gamma2_err"], dtype=np.float64) * 1e3
-
-            ax.axhspan(-0.2, 0.2, color=S.INK, alpha=0.08, lw=0, zorder=0)
+        fig, axes = plt.subplots(2, 3, figsize=(7.4, 5.2), sharey=True)
+        for ax, key in zip(axes.flat, order, strict=True):
+            q = data[key]
+            x = np.asarray(q["x_mean"])
             S.zero_line(ax)
-
-            dx = (
-                np.geomspace(np.nanmin(x), np.nanmax(x), 80)
-                if q["log_x"]
-                else np.linspace(np.nanmin(x), np.nanmax(x), 80)
-            )
-            y1_fit = (q["alpha1"] * dx + q["beta1"]) * 1e3
-            y2_fit = (q["alpha2"] * dx + q["beta2"]) * 1e3
-
-            ax.errorbar(
-                x,
-                g1,
-                yerr=e1,
-                fmt="o",
-                ms=2.6,
-                color=C_CORAL,
-                elinewidth=0.75,
-                zorder=3,
-            )
-            ax.errorbar(
-                x, g2, yerr=e2, fmt="o", ms=2.6, color=C_TEAL, elinewidth=0.75, zorder=3
-            )
-            ax.plot(
-                dx,
-                y1_fit,
-                ls="--",
-                lw=0.9,
-                color=C_CORAL,
-                label=rf"$\alpha^1 = {_fmt_slope(q['alpha1'], q['alpha1_sigma'])}$",
-            )
-            ax.plot(
-                dx,
-                y2_fit,
-                ls="--",
-                lw=0.9,
-                color=C_TEAL,
-                label=rf"$\alpha^2 = {_fmt_slope(q['alpha2'], q['alpha2_sigma'])}$",
-            )
-
+            for c, color, y_text in ((1, C_CORAL, 1.13), (2, C_TEAL, 1.03)):
+                mock = mocks[key][f"gamma{c}"]["full"]
+                band = np.asarray(mock["band"]) * 1e3
+                ax.fill_between(x, -band, band, color=color, alpha=0.14, lw=0)
+                ax.errorbar(
+                    x,
+                    np.asarray(q[f"gamma{c}"]) * 1e3,
+                    yerr=np.asarray(q[f"gamma{c}_err"]) * 1e3,
+                    fmt="o",
+                    ms=2.6,
+                    color=color,
+                    elinewidth=0.75,
+                    zorder=3,
+                )
+                ax.plot(
+                    x,
+                    (q[f"alpha{c}"] * x + q[f"beta{c}"]) * 1e3,
+                    ls="--",
+                    lw=0.9,
+                    color=color,
+                )
+                ax.text(
+                    0.0,
+                    y_text,
+                    rf"$\gamma_{c}$: slope ${mock['mock_sigma']:+.1f}\sigma$, "
+                    rf"shape $p = {_fmt_p(mock['chi2_pte'])}$",
+                    transform=ax.transAxes,
+                    color=color,
+                    fontsize=8,
+                )
             if q["log_x"]:
                 ax.set_xscale("log")
                 if key == "size_ratio":
-                    ax.set_xticks([0.8, 1.0, 2.0, 3.0, 5.0, 8.0])
-                    ax.set_xticklabels(["0.8", "1", "2", "3", "5", "8"])
+                    ticks = [1, 2, 3, 5]
+                    ax.set_xticks(ticks, [str(t) for t in ticks])
                     ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
             ax.set_xlabel(q["label"])
-            ax.legend(loc="upper center", frameon=False, fontsize=6.4, handlelength=1.4)
-
-        axes[0, 0].set_ylabel(r"$\langle \gamma^{1,2} \rangle\ [10^{-3}]$")
-        axes[1, 0].set_ylabel(r"$\langle \gamma^{1,2} \rangle\ [10^{-3}]$")
-        return S.save(fig, out, "full")
-
-
-# --------------------------------------------------------------------------- #
-# Figs 9 & 10: Leakage-scaled Rowe statistics & Tau statistics with model fit
-# --------------------------------------------------------------------------- #
-def fit_tau_lsq(s):
-    """Linear least-squares fit of ``(alpha, beta, eta)`` per tomographic bin
-    from the ``rho_tau_part`` SACC object using its stored ``tau`` covariance."""
-    cov = s.covariance.dense
-    nbin = sum(name.startswith("source_") for name in s.tracers)
-    rhos = {}
-    rho_err = {}
-    for k in range(6):
-        idx = s.indices(sacc_io.RHO_PLUS.format(k=k), (sacc_io.PSF_TRACER,) * 2)
-        rhos[k] = s.mean[idx]
-        rho_err[k] = np.sqrt(np.diag(cov)[idx])
-    idx_rho0 = s.indices(sacc_io.RHO_PLUS.format(k=0), (sacc_io.PSF_TRACER,) * 2)
-    theta = np.array([s.data[i].tags["theta"] for i in idx_rho0], dtype=float)
-
-    M = np.vstack(
-        [
-            np.column_stack([rhos[0], rhos[2], rhos[5]]),
-            np.column_stack([rhos[2], rhos[1], rhos[4]]),
-            np.column_stack([rhos[5], rhos[4], rhos[3]]),
-        ]
-    )
-
-    fits = []
-    for b in range(nbin):
-        tr = (sacc_io.source_name(b), sacc_io.PSF_TRACER)
-        idx0 = s.indices(sacc_io.TAU_PLUS.format(k=0), tr)
-        idx2 = s.indices(sacc_io.TAU_PLUS.format(k=2), tr)
-        idx5 = s.indices(sacc_io.TAU_PLUS.format(k=5), tr)
-        idx = np.concatenate([idx0, idx2, idx5])
-        y = s.mean[idx]
-        C = cov[np.ix_(idx, idx)]
-        CiM = np.linalg.solve(C, M)
-        Ciy = np.linalg.solve(C, y)
-        p_cov = np.linalg.inv(M.T @ CiM)
-        p = p_cov @ (M.T @ Ciy)
-        pe = np.sqrt(np.diag(p_cov))
-        pred = M @ p
-        r = y - pred
-        chi2_v = float(r @ np.linalg.solve(C, r))
-        dof = len(y) - 3
-        pte = float(chi2_dist.sf(chi2_v, dof))
-        n = len(theta)
-        fits.append(
-            {
-                "bin": b + 1,
-                "alpha": float(p[0]),
-                "alpha_err": float(pe[0]),
-                "beta": float(p[1]),
-                "beta_err": float(pe[1]),
-                "eta": float(p[2]),
-                "eta_err": float(pe[2]),
-                "chi2": chi2_v,
-                "dof": int(dof),
-                "pte": pte,
-                "model": {0: pred[:n], 2: pred[n : 2 * n], 5: pred[2 * n :]},
-                "tau": {
-                    0: (s.mean[idx0], np.sqrt(np.diag(cov)[idx0])),
-                    2: (s.mean[idx2], np.sqrt(np.diag(cov)[idx2])),
-                    5: (s.mean[idx5], np.sqrt(np.diag(cov)[idx5])),
-                },
-            }
-        )
-    return theta, rhos, rho_err, fits
-
-
-def plot_rho_scaled(rho_tau_sacc, data_vector_sacc, out):
-    """DECADE Fig 9 equivalent: leakage-scaled Rowe statistics against 10% of
-    blinded xi_+^{11} and 1/3 sigma(xi_+^{11})."""
-    s_rt = sacc_io.load(rho_tau_sacc)
-    s_dv = sacc_io.load(data_vector_sacc)
-    # Require blind stamp on data vector when blinded
-    _ = sacc_io.stamp(s_dv)
-
-    theta, rhos, rho_err, fits = fit_tau_lsq(s_rt)
-
-    # Bin 1 autocorrelation xi_+^{11} (blinded) and its analytic error
-    idx11 = s_dv.indices(
-        sacc_io.XI_PLUS, (sacc_io.source_name(0), sacc_io.source_name(0))
-    )
-    th_dv = np.array([s_dv.data[k].tags["theta"] for k in idx11], dtype=float)
-    xi11 = np.abs(s_dv.mean[idx11])
-    sig11 = np.sqrt(np.diag(s_dv.covariance.dense)[idx11])
-
-    # 68% upper bounds on |alpha|, |beta|, |eta| per bin (DECADE convention)
-    terms = [
-        (0, r"$|\hat{\rho}_0| = |\alpha^2 \rho_0|$", lambda a, b, e: a * a),
-        (1, r"$|\hat{\rho}_1| = |\beta^2 \rho_1|$", lambda a, b, e: b * b),
-        (2, r"$|\hat{\rho}_2| = |\alpha\beta \rho_2|$", lambda a, b, e: a * b),
-        (3, r"$|\hat{\rho}_3| = |\eta^2 \rho_3|$", lambda a, b, e: e * e),
-        (4, r"$|\hat{\rho}_4| = |\beta\eta \rho_4|$", lambda a, b, e: b * e),
-        (5, r"$|\hat{\rho}_5| = |\alpha\eta \rho_5|$", lambda a, b, e: a * e),
-    ]
-
-    with S.figure_style():
-        fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.6), sharex=True, sharey=True)
-        for ax, (k, ylabel, coeff_fn) in zip(axes.flat, terms):
-            ax.fill_between(
-                th_dv, 1e-11, 0.1 * xi11, color=S.INK, alpha=0.10, lw=0, zorder=0
-            )
-            ax.plot(th_dv, sig11 / 3.0, color=S.INK_MUTED, ls="--", lw=1.0, zorder=1)
-            for bi, fit in enumerate(fits):
-                a_hi = abs(fit["alpha"]) + fit["alpha_err"]
-                b_hi = abs(fit["beta"]) + fit["beta_err"]
-                e_hi = abs(fit["eta"]) + fit["eta_err"]
-                c = coeff_fn(a_hi, b_hi, e_hi)
-                y = c * np.abs(rhos[k])
-                ye = c * rho_err[k]
-                shift = 1.0 + (bi - 1.5) * 0.04
-                ax.errorbar(
-                    theta * shift,
-                    y,
-                    yerr=ye,
-                    fmt="o",
-                    ms=2.5,
-                    color=BIN_COLORS[bi % len(BIN_COLORS)],
-                    elinewidth=0.7,
-                    label=f"Bin {bi + 1}" if k == 2 else None,
-                    zorder=3 + bi,
-                )
-            ax.set_xscale("log")
-            ax.set_yscale("log")
-            ax.set_ylim(1e-10, 5e-5)
-            ax.set_ylabel(ylabel, fontsize=8.5)
-        for ax in axes[1, :]:
-            ax.set_xlabel(r"$\theta$ [arcmin]")
-        # Reference handles in top-left panel; bin handles in top-right panel
-        axes[0, 0].legend(
+        for ax in axes[:, 0]:
+            ax.set_ylabel(r"$\langle \gamma_{1,2} \rangle\ [10^{-3}]$")
+        fig.legend(
             handles=[
-                mpl.patches.Patch(
-                    color=S.INK,
-                    alpha=0.12,
-                    lw=0,
-                    label=r"$\frac{1}{10}\,\xi_+^{11}$ (blinded)",
-                ),
-                Line2D(
-                    [],
-                    [],
-                    color=S.INK_MUTED,
-                    ls="--",
-                    lw=1.0,
-                    label=r"$\frac{1}{3}\,\sigma_{\xi_+^{11}}$",
-                ),
+                mpl.patches.Patch(color=S.INK, alpha=0.14, lw=0),
+                Line2D([], [], color=S.INK, marker="o", ms=2.6, ls="none"),
             ],
-            loc="lower left",
-            frameon=False,
-            fontsize=7.2,
-        )
-        axes[0, 2].legend(
-            loc="lower left",
+            labels=[
+                r"$\pm1\sigma$ of the mocks (shear and shape noise)",
+                "catalogue, jackknife errors",
+            ],
+            loc="outside lower center",
             ncol=2,
-            frameon=True,
-            facecolor=S.RAG,
-            edgecolor="none",
-            framealpha=0.88,
-            fontsize=7.2,
+            frameon=False,
         )
         return S.save(fig, out, "full")
 
 
-def plot_tau_fit_tomo(rho_tau_sacc, out):
-    """DECADE Fig 10 equivalent: tomographic tau_{0,2,5,+} with fitted Rowe-template models."""
-    s = sacc_io.load(rho_tau_sacc)
-    theta, _, _, fits = fit_tau_lsq(s)
-    nbin = len(fits)
+# --------------------------------------------------------------------------- #
+# Figs 9 & 10: the PSF systematic per bin, and the tau fit behind it
+# --------------------------------------------------------------------------- #
+# The star fields of the leakage fit, in the order of its parameters.
+LEAKAGE_SYMBOLS = (r"\alpha", r"\beta", r"\eta")
+XI_SYS_TERMS = (
+    ((0, 0), r"$\alpha^2\rho_0$", C_CORAL),
+    ((1, 1), r"$\beta^2\rho_1$", C_COBALT),
+    ((0, 1), r"$2\alpha\beta\rho_2$", C_OCHRE),
+    ((2, 2), r"$\eta^2\rho_3$", C_PLUM),
+    ((1, 2), r"$2\beta\eta\rho_4$", C_SAGE),
+    ((0, 2), r"$2\alpha\eta\rho_5$", C_TEAL),
+)
 
-    cols = [
-        (0, r"$\tau_{0,+}$", False),
-        (2, r"$\theta\,\tau_{2,+}$ [arcmin]", True),
-        (5, r"$\theta\,\tau_{5,+}$ [arcmin]", True),
+
+def _leakage_bins(fit_path, inputs_path):
+    """``[(fit record, fit inputs)]`` of each tomographic bin, from the JSON
+    and the npz of ``sp_validation.leakage_fit``."""
+    fits = json.loads(Path(fit_path).read_text())["samples"]
+    names = sorted(name for name in fits if name.startswith("bin"))
+    with np.load(inputs_path) as d:
+        return [
+            (
+                fits[name],
+                {
+                    key: d[f"{name}__{key}"]
+                    for key in ("tau", "design", "v0", "w", "m_cen")
+                },
+            )
+            for name in names
+        ]
+
+
+def _alpha_eta_correlation(fit):
+    cov = np.asarray(fit["cov"])
+    return cov[0, 2] / np.sqrt(cov[0, 0] * cov[2, 2])
+
+
+def plot_xi_sys_tomo(fit_path, inputs_path, data_vector_sacc, out):
+    """DECADE Fig 9 equivalent: the summed PSF systematic of each bin (top) and
+    its six terms with their fitted signs (bottom), against the blinded
+    xi_+^{11} and its error."""
+    bins = _leakage_bins(fit_path, inputs_path)
+    dv = sacc_io.load(data_vector_sacc)
+    _ = sacc_io.stamp(dv)  # refuses a data vector without its blind's record
+    autos = [
+        dv.indices(sacc_io.XI_PLUS, (sacc_io.source_name(b),) * 2)
+        for b in range(len(bins))
     ]
+    theta11 = np.array([dv.data[k].tags["theta"] for k in autos[0]], dtype=float)
+    xi11 = dv.mean[autos[0]]
+    sigma11 = np.sqrt(np.diag(dv.covariance.dense)[autos[0]])
+
+    def signed(ax, x, y, color, lw):
+        """|y|, dashed where y is negative."""
+        for keep, ls in ((y > 0, "-"), (y < 0, "--")):
+            ax.plot(x, np.where(keep, np.abs(y), np.nan), color=color, lw=lw, ls=ls)
 
     with S.figure_style():
-        fig, axes = plt.subplots(nbin, 3, figsize=(7.2, 1.85 * nbin), sharex=True)
-        if nbin == 1:
-            axes = axes[None, :]
-        for bi, fit in enumerate(fits):
-            for ci, (k, title, mult_theta) in enumerate(cols):
-                ax = axes[bi, ci]
-                y, ye = fit["tau"][k]
-                ym = fit["model"][k]
-                f = theta if mult_theta else np.ones_like(theta)
+        fig, axes = plt.subplots(
+            2, len(bins), figsize=(7.4, 4.6), sharex=True, sharey=True, squeeze=False
+        )
+        for b, (fit, inputs) in enumerate(bins):
+            theta = np.asarray(fit["theta"])
+            total = np.asarray(fit["xi_sys_plus"])
+            error = np.asarray(fit["sigma_xi_sys_plus"])
+            for ax in axes[:, b]:
+                ax.fill_between(
+                    theta11, 1e-12, 0.1 * xi11, color=S.INK, alpha=0.10, lw=0
+                )
+                ax.plot(theta11, sigma11 / 3, color=S.INK_MUTED, ls=":", lw=1.2)
+            axes[0, b].errorbar(
+                theta,
+                np.abs(total),
+                yerr=error,
+                fmt="none",
+                ecolor=BIN_COLORS[b],
+                elinewidth=1.0,
+            )
+            for keep, face in ((total > 0, BIN_COLORS[b]), (total < 0, S.RAG)):
+                axes[0, b].plot(
+                    theta[keep],
+                    np.abs(total[keep]),
+                    "o",
+                    ms=3.2,
+                    color=BIN_COLORS[b],
+                    mfc=face,
+                )
+            if b:
+                own = 0.1 * dv.mean[autos[b]]
+                axes[0, b].plot(
+                    theta11, np.where(own > 0, own, np.nan), color=S.INK_MUTED, lw=0.9
+                )
+            axes[0, b].set_title(f"bin {b + 1}", fontsize=9.5)
+            axes[0, b].text(
+                0.96,
+                0.96,
+                rf"$\alpha = {fit['alpha']:.3f} \pm {fit['sigma_alpha']:.3f}$"
+                "\n"
+                rf"$r_{{\alpha\eta}} = {_alpha_eta_correlation(fit):.2f}$",
+                transform=axes[0, b].transAxes,
+                ha="right",
+                va="top",
+                fontsize=7.4,
+            )
+            par = [fit["alpha"], fit["beta"], fit["eta"]]
+            for (i, j), _, color in XI_SYS_TERMS:
+                term = (1 if i == j else 2) * par[i] * par[j] * inputs["m_cen"][i, j]
+                signed(axes[1, b], theta, term, color, 1.1)
+            axes[1, b].set_xlabel(r"$\theta$ [arcmin]")
+        ax = axes[0, 0]
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_ylim(1e-9, 3e-5)
+        ax.set_xticks([1, 10, 100], ["1", "10", "100"])
+        axes[0, 0].set_ylabel(r"summed $|\xi_+^{\rm sys}|$")
+        axes[1, 0].set_ylabel("its six terms")
+        handles = [
+            mpl.patches.Patch(
+                color=S.INK, alpha=0.12, lw=0, label=r"$\xi_+^{11}/10$ (blinded)"
+            ),
+            Line2D(
+                [],
+                [],
+                color=S.INK_MUTED,
+                ls=":",
+                lw=1.2,
+                label=r"$\sigma(\xi_+^{11})/3$",
+            ),
+            Line2D(
+                [],
+                [],
+                color=S.INK_MUTED,
+                lw=0.9,
+                label=r"the bin's own $\xi_+/10$ (blinded)",
+            ),
+            *(Line2D([], [], color=c, lw=1.2, label=t) for _, t, c in XI_SYS_TERMS),
+            Line2D([], [], color=S.INK, lw=1.1, ls="--", label="negative"),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="outside lower center",
+            ncol=5,
+            frameon=False,
+            fontsize=8,
+        )
+        return S.save(fig, out, "full")
+
+
+def plot_tau_fit_tomo(fit_path, inputs_path, out):
+    """DECADE Fig 10 equivalent: tau_{0,2,5,+} of each bin and the leakage fit.
+
+    The errors are those of the fit's residuals, which carry the noise of the
+    star-star templates as well as that of tau."""
+    bins = _leakage_bins(fit_path, inputs_path)
+    labels = (
+        r"$\tau_{0,+}$",
+        r"$\theta\,\tau_{2,+}$ [arcmin]",
+        r"$\theta\,\tau_{5,+}$ [arcmin]",
+    )
+    with S.figure_style():
+        fig, axes = plt.subplots(
+            len(bins), 3, figsize=(7.2, 1.85 * len(bins)), sharex=True, squeeze=False
+        )
+        for b, (fit, d) in enumerate(bins):
+            theta = np.asarray(fit["theta"])
+            par = np.array([fit[name] for name in fit["params"]])
+            k = len(d["w"])
+            cov = d["v0"] + np.einsum("i,j,ijab->ab", par[:k], par[:k], d["w"])
+            rows = (3, len(theta))
+            tau, model = d["tau"].reshape(rows), (d["design"] @ par).reshape(rows)
+            error = np.sqrt(np.diag(cov)).reshape(rows)
+            for c, ax in enumerate(axes[b]):
+                f = theta if c else 1.0
                 ax.errorbar(
                     theta,
-                    f * y,
-                    yerr=f * ye,
+                    f * tau[c],
+                    yerr=f * error[c],
                     fmt="o",
                     ms=2.8,
                     color=C_CORAL,
                     elinewidth=0.8,
-                    zorder=3,
-                    label=r"Measured $\tau_{k,+}$" if (bi == 0 and ci == 0) else None,
                 )
-                ax.plot(
-                    theta,
-                    f * ym,
-                    color=C_COBALT,
-                    ls="--",
-                    lw=1.1,
-                    zorder=4,
-                    label=r"Fitted $(\alpha,\beta,\eta)$ model"
-                    if (bi == 0 and ci == 0)
-                    else None,
-                )
+                ax.plot(theta, f * model[c], color=C_COBALT, lw=1.2, zorder=4)
                 S.zero_line(ax)
                 ax.set_xscale("log")
-                ax.set_xticks([1, 10, 100])
-                ax.set_xticklabels(["1", "10", "100"])
-                if bi == 0:
-                    ax.set_title(title, fontsize=9.5, pad=16)
-                if bi == nbin - 1:
-                    ax.set_xlabel(r"$\theta$ [arcmin]")
-            # Compact bin label on left and fit parameters cleanly above right frame
-            axes[bi, 0].set_ylabel(f"Bin {bi + 1}")
-            pte_color = S.CINNABAR if fit["pte"] < S.PTE_THRESHOLD else S.INK_MUTED
-            fit_label = (
-                rf"$\alpha={fit['alpha']:.3f},\ \beta={fit['beta']:.2f},"
-                rf"\ \eta={fit['eta']:.1f},\ p={_fmt_p(fit['pte'])}$"
+                ax.set_xticks([1, 10, 100], ["1", "10", "100"])
+                ax.set_ylabel(labels[c] if c else f"bin {b + 1}    {labels[0]}")
+            values = ",\\ ".join(
+                rf"{symbol}={fit[name]:.{p}f}\pm{fit[f'sigma_{name}']:.{p}f}"
+                for symbol, name, p in zip(
+                    LEAKAGE_SYMBOLS, ("alpha", "beta", "eta"), (3, 2, 1), strict=True
+                )
             )
-            if bi == 0:
-                axes[0, 2].text(
-                    1.0,
-                    1.03,
-                    fit_label,
-                    transform=axes[0, 2].transAxes,
-                    ha="right",
-                    va="bottom",
-                    fontsize=7.2,
-                    color=pte_color,
-                )
-            else:
-                axes[bi, 2].set_title(
-                    fit_label,
-                    loc="right",
-                    fontsize=7.2,
-                    color=pte_color,
-                    pad=3,
-                )
+            axes[b, 2].set_title(
+                rf"${values},\ r_{{\alpha\eta}}={_alpha_eta_correlation(fit):.2f},"
+                rf"\ p={_fmt_p(fit['pte'])}$",
+                loc="right",
+                fontsize=7.4,
+                pad=3,
+                color=S.CINNABAR if fit["pte"] < S.PTE_THRESHOLD else S.INK_MUTED,
+            )
+        for ax in axes[-1]:
+            ax.set_xlabel(r"$\theta$ [arcmin]")
         fig.legend(
             handles=[
-                Line2D(
-                    [],
-                    [],
-                    color=C_CORAL,
-                    marker="o",
-                    ms=3.2,
-                    ls="none",
-                    label=r"Measured $\tau_{k,+}$",
-                ),
-                Line2D(
-                    [],
-                    [],
-                    color=C_COBALT,
-                    ls="--",
-                    lw=1.1,
-                    label=r"Fitted $(\alpha,\beta,\eta)$ model",
-                ),
+                Line2D([], [], color=C_CORAL, marker="o", ms=3.2, ls="none"),
+                Line2D([], [], color=C_COBALT, lw=1.2),
+            ],
+            labels=[
+                r"measured $\tau_{k,+}$",
+                r"fit in $\alpha, \beta, \eta, c_1, c_2$",
             ],
             loc="outside upper center",
             ncol=2,
@@ -918,28 +856,51 @@ def plot_survey_property_maps(sky_maps_path, out):
 # Fig 13: Significance of mean shear regression vs survey observing conditions
 # --------------------------------------------------------------------------- #
 def plot_shear_vs_sys(sys_path, out):
+    """Slopes of the mean shear against each survey map, in units of the same
+    slope's scatter in the mocks, for the full sample and each bin."""
     d = json.loads(Path(sys_path).read_text())
     entries = d["observing_conditions"]
-    labels = [e["label"] for e in entries]
-    s1 = np.array([e["alpha1_sigma"] for e in entries], dtype=np.float64)
-    s2 = np.array([e["alpha2_sigma"] for e in entries], dtype=np.float64)
     x = np.arange(len(entries))
-
+    samples = [("full", "full sample", S.INK, "D", 4.6)] + [
+        (f"bin{b + 1}", f"bin {b + 1}", BIN_COLORS[b], "o", 3.6) for b in range(4)
+    ]
     with S.figure_style():
-        fig, axes = plt.subplots(2, 1, figsize=(7.2, 4.6), sharex=True, sharey=True)
-        ymax = max(5.0, float(np.nanmax(np.abs(np.concatenate([s1, s2])))) + 0.8)
-        for ax, vals, ylab, color in (
-            (axes[0], s1, r"$\alpha / \sigma_\alpha\ (\gamma_1)$", C_CORAL),
-            (axes[1], s2, r"$\alpha / \sigma_\alpha\ (\gamma_2)$", C_TEAL),
-        ):
-            ax.axhspan(-3.0, 3.0, color=S.INK, alpha=0.06, lw=0, zorder=0)
-            ax.axhspan(-2.0, 2.0, color=S.INK, alpha=0.10, lw=0, zorder=1)
+        fig, axes = plt.subplots(2, 1, figsize=(7.2, 4.9), sharex=True, sharey=True)
+        largest = 3.0
+        for c, ax in enumerate(axes, start=1):
+            for level, alpha in ((2, 0.07), (1, 0.10)):
+                ax.axhspan(-level, level, color=S.INK, alpha=alpha, lw=0, zorder=0)
             S.zero_line(ax)
-            ax.scatter(x, vals, s=26, color=color, zorder=4)
-            ax.set_ylabel(ylab)
-            ax.set_ylim(-ymax, ymax)
-        axes[1].set_xticks(x)
-        axes[1].set_xticklabels(labels, rotation=35, ha="right", fontsize=8.5)
+            for i, (name, label, color, marker, size) in enumerate(samples):
+                rows = [e["samples"][name][f"gamma{c}"] for e in entries]
+                at = x + 0.15 * (i - 2)
+                value = np.array([row["mock_sigma"] for row in rows])
+                largest = max(largest, np.abs(value).max())
+                ax.plot(at, value, marker, ms=size, color=color, label=label)
+                if name == "full":
+                    jackknife = np.array([row["jackknife_sigma"] for row in rows])
+                    largest = max(largest, np.abs(jackknife).max())
+                    ax.plot(
+                        at,
+                        jackknife,
+                        marker,
+                        ms=size,
+                        mfc="none",
+                        color=S.INK_MUTED,
+                        label="full, in jackknife errors",
+                    )
+            ax.set_ylabel(rf"slope of $\gamma_{c}$ [mock $\sigma$]")
+        axes[0].set_ylim(-largest - 0.5, largest + 0.5)
+        axes[1].set_xticks(x, [e["label"] for e in entries], rotation=35, ha="right")
+        fig.legend(
+            *axes[0].get_legend_handles_labels(),
+            loc="outside upper center",
+            ncol=6,
+            frameon=False,
+            fontsize=8.5,
+            columnspacing=1.1,
+            handletextpad=0.2,
+        )
         return S.save(fig, out, "full")
 
 
@@ -958,8 +919,6 @@ def main(argv=None):
         "psf-focalplane",
         "brighter-fatter",
         "psf-color",
-        "shear-vs-mcal",
-        "tau-fit-tomo",
         "tangential-shear",
         "survey-property-maps",
         "shear-vs-sys",
@@ -968,12 +927,18 @@ def main(argv=None):
         s.add_argument("input", help="diagnostic data product or SACC file")
         s.add_argument("--out", required=True)
 
-    s = sub.add_parser("rho-scaled")
-    s.add_argument("rho_tau", help="rho_tau_part SACC file")
-    s.add_argument(
-        "--data-vector", required=True, help="blinded data_vector_tomo SACC file"
-    )
+    s = sub.add_parser("shear-vs-mcal")
+    s.add_argument("input", help="shear_vs_mcal_data JSON")
+    s.add_argument("--mocks", required=True, help="shear_vs_mcal_mocks JSON")
     s.add_argument("--out", required=True)
+
+    for name in ("xi-sys-tomo", "tau-fit-tomo"):
+        s = sub.add_parser(name)
+        s.add_argument("fit", help="leakage_fit JSON")
+        s.add_argument("--inputs", required=True, help="leakage_fit_inputs npz")
+        s.add_argument("--out", required=True)
+        if name == "xi-sys-tomo":
+            s.add_argument("--data-vector", required=True, help="blinded tomo SACC")
 
     args = p.parse_args(argv)
     if args.figure == "selection-mag":
@@ -991,11 +956,11 @@ def main(argv=None):
     elif args.figure == "psf-color":
         plot_psf_color(args.input, args.out)
     elif args.figure == "shear-vs-mcal":
-        plot_shear_vs_mcal(args.input, args.out)
-    elif args.figure == "rho-scaled":
-        plot_rho_scaled(args.rho_tau, args.data_vector, args.out)
+        plot_shear_vs_mcal(args.input, args.mocks, args.out)
+    elif args.figure == "xi-sys-tomo":
+        plot_xi_sys_tomo(args.fit, args.inputs, args.data_vector, args.out)
     elif args.figure == "tau-fit-tomo":
-        plot_tau_fit_tomo(args.input, args.out)
+        plot_tau_fit_tomo(args.fit, args.inputs, args.out)
     elif args.figure == "tangential-shear":
         plot_tangential_shear(args.input, args.out)
     elif args.figure == "survey-property-maps":

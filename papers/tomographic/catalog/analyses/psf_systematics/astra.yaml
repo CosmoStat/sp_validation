@@ -285,19 +285,71 @@ outputs:
         --footprint {inputs.footprint.footprint} --workers 48 --out {output}
       resources: { cpus: 48, memory: 160GB }
 
+  mean_shear_mocks:
+    label: Mean shear of 500 mock skies through the real galaxies
+    type: data
+    format: npz
+    description: >-
+      500 lognormal GLASS skies (nside 1024, 120 Mpc shells to z = 3, the
+      fiducial cosmology) averaged with the weights of the real galaxies: the
+      mean shear of every nside-256 pixel per tomographic bin, and of every
+      property bin of shear_vs_mcal_data. Each tomographic bin has its own
+      n(z) and response; galaxies in no bin have the full sample's n(z), and
+      a second version shears them as bin 4, which bounds their signal from
+      above. Shape noise is not in the skies: what reads this file draws it
+      from the real weights and ellipticities.
+    inputs:
+      - redshifts.tomographic_sample
+      - redshifts.bin_responses
+      - redshifts.nz_tomo
+      - redshifts.nz_nontomo
+      - catalogue.comprehensive_catalogue
+      - shear_vs_mcal_data
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.mean_shear mocks
+        --calibrated {inputs.redshifts.tomographic_sample}
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --shear-vs-mcal {inputs.shear_vs_mcal_data}
+        --bin-responses {inputs.redshifts.bin_responses}
+        --nz-tomo {inputs.redshifts.nz_tomo}
+        --nz-full {inputs.redshifts.nz_nontomo}
+        --seeds 500 --workers 192 --out {output}
+      resources: { cpus: 192, memory: 600GB }
+
+  shear_vs_mcal_mocks:
+    label: Mean shear vs Metacalibration quantities, against the mocks
+    type: data
+    format: json
+    description: >-
+      Each slope of shear_vs_mcal_data against the same slope in
+      mean_shear_mocks with shape noise added: its significance and empirical
+      PTE, the scatter from cosmic shear and from shape noise, and the χ² of
+      the 20 mean shears with the mocks' covariance.
+    inputs: [shear_vs_mcal_data, mean_shear_mocks, redshifts.bin_responses]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.mean_shear shear-vs-mcal
+        --shear-vs-mcal {inputs.shear_vs_mcal_data}
+        --mocks {inputs.mean_shear_mocks}
+        --bin-responses {inputs.redshifts.bin_responses} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
   shear_vs_mcal_figure:
     label: Mean shear vs Metacalibration quantities
     type: figure
     format: png
     description: >-
-      Six-panel plot of response-calibrated mean shear <γ_{1,2}> across 20
-      percentile bins of e1_psf, e2_psf, r − i, SNR, T_psf and T/T_psf with
-      linear fits and ±2 × 10⁻⁴ reference bands.
-    inputs: [shear_vs_mcal_data]
+      Response-calibrated mean shear ⟨γ1⟩ and ⟨γ2⟩ in 20 percentile bins of
+      e1_psf, e2_psf, r − i, S/N, T_psf and T/T_psf with linear fits, over the
+      ±1σ scatter of the mocks; each slope's significance and each shape's PTE
+      are read against the mocks.
+    inputs: [shear_vs_mcal_data, shear_vs_mcal_mocks]
     recipe:
       command: >-
         python -m sp_validation.dashboard.catalogue_figures shear-vs-mcal
-        {inputs.shear_vs_mcal_data} --out {output}
+        {inputs.shear_vs_mcal_data} --mocks {inputs.shear_vs_mcal_mocks}
+        --out {output}
       resources: { cpus: 1, memory: 4GB }
 
   tangential_shear_data:
@@ -340,23 +392,33 @@ outputs:
     type: data
     format: json
     description: >-
-      Weighted linear regression slopes and 150-patch spatial jackknife
-      significances (α/σ_α) of mean calibrated γ_1 and γ_2 against every survey
-      observing condition map available in the release.
-    inputs: [footprint.sky_maps_data]
+      Weighted linear regressions of the mean shear of nside-256 pixels on
+      every survey observing-condition map of the release, for the full sample
+      and each tomographic bin. Each slope has its 150-patch jackknife error
+      and its place among the same slopes in mean_shear_mocks with shape noise
+      added (scatter, significance, empirical PTE), and the largest trend of
+      each sample has a PTE that counts every map. The joint regression on
+      star density, |b|, declination, mean PSF ellipticity and mean
+      star-minus-PSF ellipticity says which of them carries a trend.
+    inputs:
+      [footprint.sky_maps_data, mean_shear_mocks, redshifts.bin_responses]
     recipe:
       command: >-
-        python -m sp_validation.dashboard.catalogue_diagnostics shear-vs-sys
-        --sky-maps {inputs.footprint.sky_maps_data} --out {output}
-      resources: { cpus: 4, memory: 16GB }
+        python -m sp_validation.dashboard.mean_shear shear-vs-sys
+        --sky-maps {inputs.footprint.sky_maps_data}
+        --mocks {inputs.mean_shear_mocks}
+        --bin-responses {inputs.redshifts.bin_responses} --out {output}
+      resources: { cpus: 16, memory: 64GB }
 
   shear_vs_sys_figure:
-    label: Mean shear significance vs survey observing conditions
+    label: Mean shear vs survey observing conditions
     type: figure
     format: png
     description: >-
-      Linear regression significance α/σ_α of mean γ_1 (top) and γ_2 (bottom)
-      against release survey-property maps with ±2σ and ±3σ reference bands.
+      Slope of mean γ1 (top) and γ2 (bottom) against each survey-property map,
+      in units of the same slope's scatter in the mocks, for the full sample
+      and each tomographic bin, with the full sample's slopes in jackknife
+      errors beside them.
     inputs: [shear_vs_sys_data]
     recipe:
       command: >-

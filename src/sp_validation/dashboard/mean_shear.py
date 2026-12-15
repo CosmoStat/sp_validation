@@ -390,7 +390,8 @@ def run_shear_vs_sys(sky_maps, mocks_path, bin_responses, out, *, npatch=150):
             ("star_density", "star density"),
         )
     ]
-    l_gal, b_gal = hp.Rotator(coord=["C", "G"])(lon, lat, lonlat=True)
+    maps = [m for m in maps if np.isfinite(m[2]).any()]
+    _, b_gal = hp.Rotator(coord=["C", "G"])(lon, lat, lonlat=True)
     position = {
         "star_density": d["star_density"][pix],
         "abs_b": np.abs(b_gal),
