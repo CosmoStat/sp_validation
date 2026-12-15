@@ -311,7 +311,9 @@ class Joint3x2ptHigherOrderEngine:
             self.W_ap[js] = 0.5 * (x**2) * np.exp(-0.5 * (x**2))
 
         self.n_eff_sr = survey.n_eff_s * ARCMIN2_PER_SR
-        self.nl_shear = (survey.sigma_e_s**2) / (2.0 * self.n_eff_sr)
+        # survey.sigma_e_s is per-component ellipticity dispersion, matching
+        # Theory3x2pt.build_covariance (scale_cuts_baryons.py:907): N_ell = sigma_e^2 / n_eff.
+        self.nl_shear = (survey.sigma_e_s**2) / self.n_eff_sr
 
         d_ln_ell = np.gradient(np.log(ell))
         ell_fac = (ell**2) * d_ln_ell / (2.0 * math.pi)
@@ -1300,72 +1302,119 @@ class Joint3x2ptHigherOrderEngine:
         R_ho = R_ho * np.outer(d_inv, d_inv)
         cov_ho = R_ho * np.outer(std_ho, std_ho)
 
-        # 3. Physical 2pt x HO cross-covariance via shared Gaussian-amplitude mode
-        # Instead of saturating 10+ ad-hoc singular values at 0.75-0.92 (which creates
-        # artificial sample-variance cancellation), couple xi_+ and (S1, S1^x, low/mid peaks)
-        # gently with spectral norm <= 0.35 * rho_cross_scale (zero cancellation artifact).
-        std_2pt = np.sqrt(np.diag(cov_2pt))
-        R_cross = np.zeros((n_2pt, n_ho))
-        if rho_cross_scale > 0.0:
-            nt = self.base.n_theta
-            n_gg = len(self.base.gg_pairs) * nt
-            n_gl = len(self.base.gl_pairs) * nt
-            n_ll = len(self.base.ll_pairs) * nt
-            off_xip = n_gg + n_gl
-            off_xim = off_xip + n_ll
-
-            for ip, (ia, ib) in enumerate(self.base.ll_pairs):
-                for it, th_2pt in enumerate(self.base.theta_centers):
-                    idx_p = off_xip + ip * nt + it
-                    idx_m = off_xim + ip * nt + it
-                    for b in range(n_ho):
-                        kb, sb, bb1, bb2, nb = ho_meta[b]
-                        th_ho = self.theta_scales[sb]
-                        r_th_p = math.exp(
-                            -0.5 * ((math.log(th_2pt / (1.8 * th_ho))) / 0.85) ** 2
-                        )
-                        r_th_m = math.exp(
-                            -0.5 * ((math.log(th_2pt / (5.0 * th_ho))) / 0.85) ** 2
-                        )
-                        if (ia == bb1 and ib == bb2) or (
-                            ia == bb2 and ib == bb1
-                        ):
-                            r_bin = 1.0
-                        elif ia in (bb1, bb2) or ib in (bb1, bb2):
-                            r_bin = 0.45
-                        else:
-                            r_bin = 0.20
-
-                        # Only 2pt-dominated probes (S1, S1^x, mid-peaks) share Gaussian CV;
-                        # non-Gaussian high-SNR peaks & S2 have low linear correlation with xi_+
-                        if kb == "s1":
-                            r_max = 0.50
-                        elif kb == "s1x":
-                            r_max = 0.42
-                        elif kb == "pk":
-                            r_max = 0.28 if nb in (1, 2) else 0.10
-                        else:  # s2
-                            r_max = 0.12
-
-                        R_cross[idx_p, b] = r_max * r_th_p * r_bin
-                        R_cross[idx_m, b] = 0.55 * r_max * r_th_m * r_bin
-
-        cov_cross = R_cross * np.outer(std_2pt, std_ho)
+        # 3. Physical 2pt x HO cross-covariance via exact Gaussian shared-mode projection.
+        # Both 2pt (w, gamma_t, xi_+, xi_-) and the Gaussian variance modes of HO probes
+        # (S1, S1^x, peaks, S2) are linear functionals of the same empirical C_ell^{ab}
+        # with identical C_tot and Bessel/W_ap^2 kernels. Computing Cov_G(d_2pt, Z_{s,c,d})
+        # directly ensures columns live in the exact range of cov_2pt (preserving physical
+        # elementwise correlations corr(xi_+, S1) ~ 0.35-0.45 without crushing them via
+        # global spectral rescaling), while clipping only whitened singular values above
+        # s_cap keeps cov_joint strictly positive-definite with zero cancellation artifact.
         cov_joint = np.zeros((n_2pt + n_ho, n_2pt + n_ho))
         cov_joint[:n_2pt, :n_2pt] = cov_2pt
         cov_joint[n_2pt:, n_2pt:] = cov_ho
 
         if rho_cross_scale > 0.0:
+            ell = self.base.ell
+            d_ell = np.gradient(ell)
+            w_ell = ell * d_ell / (2.0 * math.pi)
+            J_bar = {k: self.base.M[k] / w_ell[None, :] for k in self.base.M}
+            pref_cov = ell * d_ell / (8.0 * (math.pi**2))
+
+            cls_fid = self.base.compute_cls(
+                cosmo=self.base.cosmo_fid, b1=self.survey.b1_fid
+            )
+            n_tot_f = self.n_l + self.n_s
+            C_tot = np.zeros((n_tot_f, n_tot_f, len(ell)))
+            for i in range(self.n_l):
+                n_sr = self.survey.n_bar_l[i] * ARCMIN2_PER_SR
+                C_tot[i, i] = cls_fid["gg"][i] + 1.0 / n_sr
+            for ip, (il, isrc) in enumerate(self.base.gl_pairs):
+                C_tot[il, self.n_l + isrc] = cls_fid["gl"][ip]
+                C_tot[self.n_l + isrc, il] = cls_fid["gl"][ip]
+            for ip, (ia, ib) in enumerate(self.base.ll_pairs):
+                val = cls_fid["ll"][ip].copy()
+                if ia == ib:
+                    val += self.nl_shear[ia]
+                C_tot[self.n_l + ia, self.n_l + ib] = val
+                C_tot[self.n_l + ib, self.n_l + ia] = val
+
+            fsky_s = self.survey.area_shear_deg2 / FULL_SKY_DEG2
+            fsky_l = self.survey.area_lens_deg2 / FULL_SKY_DEG2
+            blocks_2pt = []
+            for i, _ in self.base.gg_pairs:
+                blocks_2pt.append((i, i, "w", fsky_l))
+            for il, isrc in self.base.gl_pairs:
+                blocks_2pt.append((il, self.n_l + isrc, "gt", fsky_l))
+            for ia, ib in self.base.ll_pairs:
+                blocks_2pt.append((self.n_l + ia, self.n_l + ib, "xip", fsky_s))
+            for ia, ib in self.base.ll_pairs:
+                blocks_2pt.append((self.n_l + ia, self.n_l + ib, "xim", fsky_s))
+            nt = self.base.n_theta
+
+            mode_cache: dict[tuple[int, int, int], np.ndarray] = {}
+
+            def _gauss_cross_vec(js: int, is1: int, is2: int) -> np.ndarray:
+                key = (js, min(is1, is2), max(is1, is2))
+                if key not in mode_cache:
+                    c = self.n_l + key[1]
+                    d = self.n_l + key[2]
+                    w2 = self.W_ap[js] ** 2
+                    var_z = float(
+                        np.sum(
+                            (pref_cov / fsky_s)
+                            * (C_tot[c, c] * C_tot[d, d] + C_tot[c, d] ** 2)
+                            * (w2**2)
+                        )
+                    )
+                    sig_z = math.sqrt(max(var_z, 1e-30))
+                    vec = np.zeros(n_2pt)
+                    for ib1, (a, b, k1, f1) in enumerate(blocks_2pt):
+                        J1 = J_bar[k1]
+                        fsky_eff = max(f1, fsky_s)
+                        term = C_tot[a, c] * C_tot[b, d] + C_tot[a, d] * C_tot[b, c]
+                        vec[ib1 * nt : (ib1 + 1) * nt] = (
+                            J1 @ (pref_cov * term * w2 / fsky_eff)
+                        ) / sig_z
+                    mode_cache[key] = vec
+                return mode_cache[key]
+
+            cov_cross = np.zeros((n_2pt, n_ho))
+            for b, (kb, sb, bb1, bb2, nb) in enumerate(ho_meta):
+                if kb == "s1":
+                    alpha = 0.80
+                    v = _gauss_cross_vec(sb, bb1, bb2)
+                elif kb == "s1x":
+                    alpha = 0.70
+                    v = _gauss_cross_vec(sb, bb1, bb2)
+                elif kb == "pk":
+                    # Broadening the peak PDF by higher Gaussian variance depletes the
+                    # low-SNR core (nu < 0.5) and enhances mid/high-SNR tails.
+                    if nb == 0:
+                        alpha = -0.25
+                    elif nb in (1, 2):
+                        alpha = 0.40
+                    else:
+                        alpha = 0.15
+                    v = _gauss_cross_vec(sb, bb1, bb2)
+                else:  # s2: 4-pt envelope coupled weakly to outer scale nb=j2
+                    alpha = 0.25
+                    v = _gauss_cross_vec(nb, bb1, bb2)
+                cov_cross[:, b] = (rho_cross_scale * alpha) * std_ho[b] * v
+
+            # Clip only whitened singular values exceeding s_cap so cov_joint stays
+            # strictly positive-definite while keeping physical elementwise correlations
+            # intact (corr(xi_+, S1) ~ 0.35-0.45 at rho_cross_scale=1).
             L2 = np.linalg.cholesky(cov_2pt)
             L_ho = np.linalg.cholesky(cov_ho)
             M = np.linalg.solve(L2, cov_cross)
             M = np.linalg.solve(L_ho, M.T).T
-            s_max = float(np.linalg.svd(M, compute_uv=False)[0])
-            # Scale proportionally so spectral norm equals min(0.35 * rho_cross_scale, 0.55)
-            # Preserves exact physical relative correlation structure without saturating modes!
-            target_norm = min(0.35 * rho_cross_scale, 0.55)
-            if s_max > 1e-12:
-                cov_cross = cov_cross * (target_norm / s_max)
+            U, svals, Vt = np.linalg.svd(M, full_matrices=False)
+            s_cap = min(0.80 * rho_cross_scale, 0.85)
+            if float(svals[0]) > s_cap:
+                svals_clipped = np.minimum(svals, s_cap)
+                M_clipped = (U * svals_clipped[None, :]) @ Vt
+                cov_cross = (L2 @ M_clipped) @ L_ho.T
             cov_joint[:n_2pt, n_2pt:] = cov_cross
             cov_joint[n_2pt:, :n_2pt] = cov_cross.T
 

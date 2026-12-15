@@ -57,13 +57,27 @@ def make_figures(summary_json: Path, out_dir: Path) -> None:
                 rotation=0,
             )
 
+    ax.axhline(
+        0.0130,
+        color="#444444",
+        ls="--",
+        lw=1.3,
+        label=r"Planck 2018/PR4 CMB ($\sigma(S_8)=0.0130$)",
+    )
+    ax.axhline(
+        0.0104,
+        color="#2ca02c",
+        ls=":",
+        lw=1.5,
+        label=r"DES Y6-like 2D 3×2pt ($\sigma(S_8)=0.0104$)",
+    )
     ax.set_xticks(x)
     ax.set_xticklabels(labels, fontsize=8.5)
     ax.set_ylabel(r"Marginalized $\sigma(S_8)$ (with Cheb-1 blue-IA free)", fontsize=10)
     ax.set_title("Recovery of the ~70% Baryonic PCA2 Penalty", fontsize=11, fontweight="bold")
-    ax.set_ylim(0, 0.032)
+    ax.set_ylim(0, 0.038)
     ax.grid(axis="y", alpha=0.25)
-    ax.legend(frameon=False, fontsize=9)
+    ax.legend(frameon=False, fontsize=8.0, loc="upper right")
 
     # Panel B: Probe ablation (FoM boost over 2pt PCA2+Cheb1)
     ax = axes[1]
@@ -92,7 +106,7 @@ def make_figures(summary_json: Path, out_dir: Path) -> None:
     ax.set_yticklabels([lbl for _, lbl in ab_keys], fontsize=8.5)
     ax.set_xlabel(r"$(\Omega_m, S_8)$ FoM Boost over 2pt (PCA2 + Cheb-1 IA)", fontsize=10)
     ax.set_title("Higher-Order Probe Ablation", fontsize=11, fontweight="bold")
-    ax.set_xlim(0, 4.1)
+    ax.set_xlim(0, 2.05)
     ax.grid(axis="x", alpha=0.25)
     ax.legend(frameon=False, fontsize=9, loc="lower right")
 

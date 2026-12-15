@@ -15,7 +15,7 @@ from higher_order_3x2pt_theory import (
     build_joint_jacobian_and_priors,
     eval_joint_fisher,
 )
-from scale_cuts_baryons import FULL_SKY_DEG2, build_survey, make_ccl_cosmo
+from scale_cuts_baryons import ARCMIN2_PER_SR, FULL_SKY_DEG2, build_survey, make_ccl_cosmo
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +35,42 @@ def test_2pt_block_matches_wave1_exactly(lsx_engine):
     np.testing.assert_allclose(
         dv_fid[engine.slices.sl_2pt], dv_base, rtol=1e-12, atol=1e-15
     )
+
+
+def test_shape_noise_matches_theory3x2pt(lsx_engine):
+    """Per-component sigma_e_s must yield N_ell = sigma_e^2 / n_eff (no factor-of-2 bug)."""
+    engine, _, _ = lsx_engine
+    expected_nl = (engine.survey.sigma_e_s**2) / (
+        engine.survey.n_eff_s * ARCMIN2_PER_SR
+    )
+    np.testing.assert_allclose(engine.nl_shear, expected_nl, rtol=1e-12, atol=1e-20)
+
+
+def test_2pt_ho_cross_correlation_physical_magnitude(lsx_engine):
+    """Gaussian shared-mode 2pt x HO cross-covariance must preserve physical correlations."""
+    engine, _, cov_1 = lsx_engine
+    n_2pt = engine.slices.n_2pt
+    std = np.sqrt(np.diag(cov_1))
+    R_cross = cov_1[:n_2pt, n_2pt:] / np.outer(std[:n_2pt], std[n_2pt:])
+
+    sl_pk = slice(0, engine.slices.n_peaks)
+    sl_s1 = slice(engine.slices.n_peaks, engine.slices.n_peaks + engine.slices.n_s1)
+    sl_s2 = slice(sl_s1.stop, sl_s1.stop + engine.slices.n_s2)
+    sl_s1x = slice(sl_s2.stop, engine.slices.n_ho)
+
+    max_s1 = float(np.max(np.abs(R_cross[:, sl_s1])))
+    max_s1x = float(np.max(np.abs(R_cross[:, sl_s1x])))
+    max_pk = float(np.max(np.abs(R_cross[:, sl_pk])))
+    assert 0.25 <= max_s1 <= 0.70, f"Unphysical max |corr(2pt, S1)| = {max_s1:.4f}"
+    assert 0.20 <= max_s1x <= 0.65, f"Unphysical max |corr(2pt, S1x)| = {max_s1x:.4f}"
+    assert 0.10 <= max_pk <= 0.50, f"Unphysical max |corr(2pt, peaks)| = {max_pk:.4f}"
+
+    L2 = np.linalg.cholesky(cov_1[:n_2pt, :n_2pt])
+    L_ho = np.linalg.cholesky(cov_1[n_2pt:, n_2pt:])
+    M = np.linalg.solve(L2, cov_1[:n_2pt, n_2pt:])
+    M = np.linalg.solve(L_ho, M.T).T
+    s_max = float(np.linalg.svd(M, compute_uv=False)[0])
+    assert s_max < 0.90, f"Whitened cross-cov spectral norm too high: {s_max:.4f}"
 
 
 _trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
