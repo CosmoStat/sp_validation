@@ -4817,6 +4817,7 @@ wheels = [
 name = "sp-validation"
 version = "0.6.0"
 source = { editable = "." }
+default-groups = ["lightcone"]
 dependencies = [
     { name = "adjusttext" },
     { name = "astropy" },
@@ -4910,6 +4911,11 @@ workflow = [
     { name = "mpi4py" },
 ]
 
+[package.dev-dependencies]
+lightcone = [
+    { name = "sp-validation", extra = ["glass"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "adjusttext" },
@@ -4981,6 +4987,9 @@ requires-dist = [
     { name = "uncertainties" },
 ]
 provides-extras = ["test", "docs", "glass", "cloe", "workflow", "develop"]
+
+[package.metadata.requires-dev]
+lightcone = [{ name = "sp-validation", extras = ["glass"] }]
 
 [[package]]
 name = "sphinx"
@@ -5271,7 +5280,7 @@ name = "terminado"
 version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "os_name != 'nt'" },
     { name = "tornado" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/80/1f/d0c49992ee34a211110ff0e1b3fbfbea52dac0a43774bf54690375fdf102/terminado-0.19.0.tar.gz", hash = "sha256:735bfd8122589505f79e3a4f4145b980bbcc2217fe8355afb07f157507e549a4", size = 46854, upload-time = "2026-12-09T19:03:55.263Z" }
