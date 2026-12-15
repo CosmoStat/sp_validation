@@ -137,6 +137,46 @@ def apply_blind_atomic(
     return blinded, stamp
 
 
+def reblind_dv_atomic(
+    blinded_dv: dict[str, np.ndarray],
+    engine_old: ThreeByTwoEngine,
+    masks_old: dict[str, np.ndarray],
+    engine_new: ThreeByTwoEngine,
+    masks_new: dict[str, np.ndarray],
+    secret_path: Path = SECRET_PATH,
+    throwaway_point: tuple[float, float] | None = None,
+) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """Atomically update an already-blinded 3x2pt data vector when lens calibration
+    (e.g. n(z) or alpha_mag) changes under the additive Muir blind.
+
+    Adds ONLY the differential shift `shift(engine_new) - shift(engine_old)` in memory,
+    never exposing unblinded spectra or the hidden blind point, and preserving exact
+    invariance `dv_raw + shift(engine_new)` to machine precision.
+    """
+    if throwaway_point is not None:
+        om_b, s8_b = throwaway_point
+        blind_id = "throwaway-mock-test"
+        sha = "throwaway"
+    else:
+        draw_blind(secret_path)
+        blind_id, om_b, s8_b, sha = _hidden_point_from_secret(secret_path)
+
+    shift_old = compute_muir_shift(engine_old, om_b, s8_b, masks_old)
+    shift_new = compute_muir_shift(engine_new, om_b, s8_b, masks_new)
+    reblinded = {
+        "xi_p": np.asarray(blinded_dv["xi_p"], dtype=np.float64) + (shift_new["xi_p"] - shift_old["xi_p"]),
+        "xi_m": np.asarray(blinded_dv["xi_m"], dtype=np.float64) + (shift_new["xi_m"] - shift_old["xi_m"]),
+        "gt": np.asarray(blinded_dv["gt"], dtype=np.float64) + (shift_new["gt"] - shift_old["gt"]),
+        "w": np.asarray(blinded_dv["w"], dtype=np.float64),  # zero shift
+    }
+    stamp = {
+        "BLIND_ID": blind_id,
+        "BLIND_SHA256": sha,
+        "BLIND_MODE": "muir-3x2pt-w-invariant",
+    }
+    return reblinded, stamp
+
+
 def require_blind_stamp(meta: dict) -> None:
     """Enforce HARD BLINDING WALL on any real-data product loaded for inference."""
     if not meta.get("BLIND_ID") or meta.get("BLIND_ID") == "none":
