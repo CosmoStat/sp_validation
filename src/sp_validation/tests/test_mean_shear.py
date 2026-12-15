@@ -51,25 +51,29 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
     tom = rng.integers(0, 5, n)
     mag_i = rng.uniform(20, 23, n)
     mag_i[:50] = 99.0  # no r - i
+    t_psf = rng.uniform(0.1, 0.2, n)
     x = {
         "e1_psf": rng.normal(size=n),
         "e2_psf": rng.normal(size=n),
         "r_minus_i": np.where(mag_i < 30, 22 - mag_i, np.nan),
         "snr": rng.uniform(10, 100, n),
-        "T_psf": rng.uniform(0.1, 0.2, n),
+        "T_psf": t_psf.copy(),
         "size_ratio": rng.uniform(1, 4, n),
     }
     e = rng.normal(scale=0.3, size=(2, n))
     key = {"TILE_ID": np.full(n, 200.25), "NUMBER": np.arange(n)}
+    lost = {"TILE_ID": key["TILE_ID"].copy(), "NUMBER": key["NUMBER"].copy()}
+    lost["TILE_ID"][-2:], lost["NUMBER"][-2:] = np.nan, -1  # no tile identity
+    x["r_minus_i"][-2:] = x["T_psf"][-2:] = np.nan
     cal = {"RA": ra, "Dec": dec, "e1": e[0], "e2": e[1], "w_des": w}
     cal |= {"TOM_BIN_ID": tom, "SNR": x["snr"], "SIZE_RATIO": x["size_ratio"]}
     cal |= {"e1_PSF": x["e1_psf"], "e2_PSF": x["e2_psf"]}
-    comp = {"NGMIX_T_PSF_ORIG_NOSHEAR": x["T_psf"], "MAG_GAAP_i": mag_i}
+    comp = {"NGMIX_T_PSF_ORIG_NOSHEAR": t_psf, "MAG_GAAP_i": mag_i}
     comp["MAG_GAAP_r"] = np.full(n, 22.0)
     shuffle = rng.permutation(n)
     paths = []
     for name, columns, order in (
-        ("cal", key | cal, slice(None)),
+        ("cal", lost | cal, slice(None)),
         ("comp", key | comp, shuffle),
     ):
         (tmp_path / name).mkdir()
