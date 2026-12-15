@@ -246,8 +246,14 @@ SELECTION_GROUPS = [
     ("se_overlap", "SE flags & tile overlap", ("FLAGS", "overlap")),
     (
         "masks",
-        "Masks (star, manual, MaxiMask, r-band)",
-        ("MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"),
+        "Masks",
+        (
+            "MASK_4_Stars",
+            "MASK_8_Manual",
+            "MASK_1024_Maximask",
+            "MASK_64_r",
+            "MASK_PSF_CCD",
+        ),
     ),
     (
         "epochs_mag",
