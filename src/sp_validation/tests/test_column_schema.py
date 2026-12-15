@@ -33,6 +33,7 @@ READING_CODE = [
 NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
     "XLA_FLAGS",
     # cloe tracer families (galaxy, lensing, magnification)
     "G",
@@ -48,6 +49,7 @@ NOT_COLUMNS = {
     "DEFAULT",
     "FITS_FILE",
     "SCRATCH",
+    "R{}",
     # FITS header keywords and extensions of DES weight tables
     "DESMERGE",
     "DESNMIN",
