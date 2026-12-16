@@ -158,7 +158,8 @@ class Kernel:
 
     def __init__(self, path=KERNEL):
         with np.load(path) as z:
-            self.log_size, self.root = z["log_size"], z["root"].astype(float)
+            self.log_size, root = z["log_size"], z["root"].astype(float)
+        self.root = [r[:, r.any(0)] for r in root]
 
     def index(self, size):
         step = self.log_size[1] - self.log_size[0]
@@ -253,7 +254,7 @@ class Exposure:
             shift = self._interpolation(ccd, uv) - stamps
         star = np.full(len(ccd), -1)
         index = star if size is None else self.kernel.index(size)
-        response = self.kernel.root[2, index, :1]
+        response = self.kernel.root[2][index]
         noise = []
         for root, rms in zip(self.kernel.root, self.rms):
             terms = zip(root[index].T, root[-1])
