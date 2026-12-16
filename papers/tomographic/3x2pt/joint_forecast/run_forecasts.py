@@ -15,9 +15,9 @@ Lens options, per shear survey:
   lsx_mlhi  LSx L1-L5 + MagLim-type M3-M6 (z > 0.55): no sky-and-redshift overlap worth counting
   lsx_ml6   LSx L1-L5 + all six MagLim-type bins, shared galaxies and cross-covariance included
 Each is evaluated with the lensing amplitude X fixed, free per MagLim-type bin, and free per lens bin.
-The UNIONS MagLim-type density is measured on the shape catalogue, which lacks many bright galaxies;
-``parent="full"`` gives it the DES Y6 densities instead, as a complete photometric parent would, and
-``parent="gaap"`` the density when the cut is made on the GAaP magnitude, uncorrected to total.
+The UNIONS sample is ``parent=UNIONS_LENS_SAMPLE``, measured on every UNIONS detection with stars removed and i on DES's scale.
+Other values of ``parent`` are the other samples of results/unions_lens_samples.json ("shape_const" is this forecast's first
+UNIONS sample, from the shape catalogue); ``parent="des"`` gives UNIONS the DES Y6 densities, as a reference.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from fisher_engine import (
     compute_region_fisher,
     make_bandpowers,
 )
-from surveys import UNIONS_MAGLIM_JSON, join_lenses, load_all_surveys, select_bins, shared_density
+from surveys import UNIONS_LENS_SAMPLE, join_lenses, load_all_surveys, load_unions_lens, select_bins, shared_density
 
 OUT_DIR = Path(__file__).resolve().parent / "results"
 MHI = ("M3", "M4", "M5", "M6")
@@ -67,23 +67,22 @@ PIECE = {
 }
 
 
-def lenses(piece: str, opt: str, *, share: bool = True, old_s: bool = False, parent: str = "shape"):
+def lenses(piece: str, opt: str, *, share: bool = True, old_s: bool = False, parent: str = UNIONS_LENS_SAMPLE):
     lsx, ml = S[PIECE[piece][1]], S[PIECE[piece][2]]
     overlap = PIECE[piece][3]
-    if parent == "full" and piece == "u":
+    if piece == "u" and parent == "des":
         ml, overlap = replace(ml, n_gal=S["des_maglim"].n_gal.copy()), "des"
-    if parent == "gaap" and piece == "u":
-        bins = json.loads(UNIONS_MAGLIM_JSON.read_text())["gaap"]["bins"]
-        ml = replace(ml, n_gal=np.array([b["density_arcmin2"] for b in bins]))
-        share = False
-    sh = shared_density(overlap) * (1.0 if share else 0.0)
+    elif piece == "u":
+        ml = load_unions_lens(S["des_maglim"], parent)
+    sh = (shared_density("unions", parent) if overlap == "unions" else shared_density("des")) * (1.0 if share else 0.0)
+    have = lambda want: tuple(m for m in want if m in ml.labels)
     out = {
         "shear": lambda: None,
         "lsx": lambda: lsx,
-        "ml": lambda: select_bins(ml, NOB2 if piece == "des" else M6),
-        "ml6": lambda: select_bins(ml, M6),
-        "mlhi": lambda: select_bins(ml, MHI),
-        "lsx_mlhi": lambda: join_lenses(lsx, select_bins(ml, MHI), sh),
+        "ml": lambda: select_bins(ml, have(NOB2 if piece == "des" else M6)),
+        "ml6": lambda: select_bins(ml, have(M6)),
+        "mlhi": lambda: select_bins(ml, have(MHI)),
+        "lsx_mlhi": lambda: join_lenses(lsx, select_bins(ml, have(MHI)), sh),
         "lsx_ml6": lambda: join_lenses(lsx, ml, sh),
     }[opt]()
     if old_s and out is not None:  # round one's slope conversion, s = (alpha + 2) / 5
@@ -93,7 +92,7 @@ def lenses(piece: str, opt: str, *, share: bool = True, old_s: bool = False, par
 
 @lru_cache(maxsize=None)
 def region(area_key: str, opt: str, ell=(20.0, 2000.0), ia: bool = False, share: bool = True, old_s: bool = False,
-           parent: str = "shape"):
+           parent: str = UNIONS_LENS_SAMPLE):
     piece = {"u_in": "u", "u_out": "u", "des": "des"}.get(area_key, area_key[:2])
     src, _, _, _, sp, lp = PIECE[piece]
     t = time.time()
@@ -201,10 +200,10 @@ def main() -> None:
         "decade": ("DECADE", decade, ("shear", "lsx", "ml6", "lsx_mlhi", "lsx_ml6")),
         "all": ("UNIONS + DES + DECADE", lambda o: everything(o, o, o), ("shear", "lsx", "ml6", "lsx_mlhi", "lsx_ml6")),
     }
-    full_parent = ("ml6", "lsx_mlhi", "lsx_ml6")
-    sets["unions_full"] = ("UNIONS v2, full parent", lambda o: unions(o, parent="full"), full_parent)
-    sets["all_full"] = ("UNIONS (full parent) + DES + DECADE",
-                        lambda o: unions(o, parent="full") + des(o) + decade(o, indep=True), full_parent)
+    other = ("ml6", "lsx_mlhi", "lsx_ml6")
+    for p, label in (("shape_const", "shape catalogue, constant shift (first version)"), ("maglim", "cut on UNIONS's own i"), ("deepopt", "DeepOpt"), ("des", "DES Y6 densities")):
+        sets[f"unions_{p}"] = (f"UNIONS v2, {label}", lambda o, p=p: unions(o, parent=p), other)
+        sets[f"all_{p}"] = (f"UNIONS ({label}) + DES + DECADE", lambda o, p=p: unions(o, parent=p) + des(o) + decade(o, indep=True), other)
     for sk, (name, fn, opts) in sets.items():
         lens[sk] = {}
         for o in opts:
@@ -250,8 +249,6 @@ def main() -> None:
     print("[4/5] Sensitivities", flush=True)
     ablate(sens, "old_mag_slope", "Round one's magnification slopes", everything("lsx", "lsx_mlhi", "lsx", old_s=True), combos["full_3x2"])
     ablate(sens, "fix_lens_width", "Lens n(z) widths fixed (as in round one)", full, combos["full_3x2"], fix_prefixes=["stretch_G_"])
-    ablate(sens, "unions_gaap_density", "UNIONS: MagLim-type cut on GAaP magnitudes", unions("lsx_mlhi", parent="gaap"),
-           lens["unions"]["lsx_mlhi"]["X=1"])
     for sk, fn in (("unions", unions), ("des", des), ("decade", decade)):
         b = lens[sk]["lsx_ml6"]["X=1"]
         ablate(sens, f"{sk}_ignore_shared", f"{sk}: shared galaxies' shot noise ignored", fn("lsx_ml6", share=False), b)

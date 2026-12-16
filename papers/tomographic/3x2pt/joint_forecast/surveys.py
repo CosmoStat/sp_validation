@@ -48,8 +48,8 @@ LSX_BUILD_JSON = Path(
 )
 LSX_DES_CENSUS = Path("/project/6001537/cmurray/lsx_x_desy6/census.json")
 LSX_DES_SHARED = Path("/project/6001537/cmurray/lsx_x_desy6/nz/nz_lsx.json")
-UNIONS_MAGLIM_JSON = Path(__file__).resolve().parent / "results" / "unions_maglim.json"
-UNIONS_MAGLIM_CUT = "total"  # i corrected from GAaP to total, as DES cuts on a total magnitude
+UNIONS_LENS_JSON = Path(__file__).resolve().parent / "results" / "unions_lens_samples.json"
+UNIONS_LENS_SAMPLE = "maglim_des"  # full parent, stars removed, i on DES Y6's scale (measure_unions_lens_samples.py)
 
 # Common redshift grid for all tracers (matches unions_v2_lsx.yaml)
 Z_GRID = np.arange(0.005, 3.005, 0.01)
@@ -369,21 +369,22 @@ def load_decade_maglim(des: LensSample) -> LensSample:
     )
 
 
-def load_unions_maglim(des: LensSample) -> LensSample:
-    """MagLim-type selection on UNIONS ugriz with frostz redshifts (measure_unions_maglim.py)."""
-    res = json.loads(UNIONS_MAGLIM_JSON.read_text())
-    npz = np.load(UNIONS_MAGLIM_JSON.with_name("unions_maglim_nz.npz"))
-    bins = res[UNIONS_MAGLIM_CUT]["bins"]
+def load_unions_lens(des: LensSample, sample: str = UNIONS_LENS_SAMPLE) -> LensSample:
+    """One of the UNIONS photometric lens samples with frostz redshifts (measure_unions_lens_samples.py), in the DES bins it reaches."""
+    res = json.loads(UNIONS_LENS_JSON.read_text())
+    bins = res["samples"][sample]["bins"]
+    npz = np.load(UNIONS_LENS_JSON.with_name("unions_lens_samples_nz.npz"))
+    k = np.array([b["bin"] - 1 for b in bins])
     return LensSample(
-        name="unions_maglim", area_deg2=res["area_deg2"],
+        name=f"unions_{sample}", area_deg2=res["area_deg2"],
         n_gal=np.array([b["density_arcmin2"] for b in bins]),
-        nz=np.array([_interp_nz(npz["z"], row, Z_GRID) for row in npz[f"nz_{UNIONS_MAGLIM_CUT}"]]),
-        bias=des.bias.copy(), s_mag=des.s_mag.copy(), sigma_s_mag=np.full(6, 0.08),
-        sigma_dz=np.full(6, 0.015), sigma_width=np.full(6, 0.10),
-        labels=des.labels,
+        nz=np.array([_interp_nz(npz["z"], row, Z_GRID) for row in npz[f"nz_{sample}"]]),
+        bias=des.bias[k], s_mag=des.s_mag[k], sigma_s_mag=np.full(len(k), 0.08),
+        sigma_dz=np.full(len(k), 0.015), sigma_width=np.full(len(k), 0.10),
+        labels=tuple(des.labels[i] for i in k),
         provenance={
             "area_deg2": "measured (UNIONS v2 tomographic footprint)",
-            "n_gal": "measured (17.5 < i < 18 + 4 z on the v2 shape catalogue; results/unions_maglim.json)",
+            "n_gal": f"measured (sample {sample}; results/unions_lens_samples.json)",
             "nz": "measured (stack of frostz posteriors, checked on held-out spectra)",
             "bias": "assumed (DES Y6 MagLim++ in the same bins)",
             "s_mag": "assumed (DES Y6 MagLim++ slopes, prior 0.2 in alpha)",
@@ -422,11 +423,13 @@ def join_lenses(lsx: LensSample, ml: LensSample, shared: np.ndarray) -> LensSamp
     )
 
 
-def shared_density(region: str) -> np.ndarray:
+def shared_density(region: str, sample: str = UNIONS_LENS_SAMPLE) -> np.ndarray:
     """Density of galaxies in both a MagLim-type bin (6 rows) and an LSx bin (5 columns), arcmin^-2."""
     if region == "unions":
-        res = json.loads(UNIONS_MAGLIM_JSON.read_text())
-        n = np.array([b["shared_by_lsx_shell"] for b in res[UNIONS_MAGLIM_CUT]["bins"]], dtype=float)
+        res = json.loads(UNIONS_LENS_JSON.read_text())
+        n = np.zeros((6, 10))
+        for b in res["samples"][sample]["bins"]:
+            n[b["bin"] - 1] = b["shared_by_lsx_shell"]
         n /= res["area_deg2"] * 3600.0  # the area n_gal uses, so shared <= n_gal
     else:  # DES Y6 x LSx, 1 arcsec match; reused for DECADE
         sh = json.loads(LSX_DES_SHARED.read_text())["shared_with_maglim"]
@@ -503,7 +506,7 @@ def load_all_surveys() -> dict:
         "lsx": lsx,
         "lsx_south": lsx_s,
         "decade_maglim": load_decade_maglim(des_maglim),
-        "unions_maglim": load_unions_maglim(des_maglim),
+        "unions_maglim": load_unions_lens(des_maglim),
         "overlaps": overlap_accounting(),
     }
 

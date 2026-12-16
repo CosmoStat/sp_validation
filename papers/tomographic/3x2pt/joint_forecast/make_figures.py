@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
 import numpy as np
 
-from surveys import Z_GRID, load_all_surveys
+from surveys import UNIONS_LENS_SAMPLE, Z_GRID, load_all_surveys
 
 HERE = Path(__file__).resolve().parent
 RES_DIR = HERE / "results"
@@ -102,13 +102,13 @@ def fig_unions_maglim() -> None:
     """The measured UNIONS MagLim-type sample: n(z) against LSx and held-out spectra, and density against DES."""
     s = load_all_surveys()
     u, d, lsx = s["unions_maglim"], s["des_maglim"], s["lsx"]
-    raw = np.load(RES_DIR / "unions_maglim_nz.npz")
+    raw = np.load(RES_DIR / "unions_lens_samples_nz.npz")
     fig, (a, b) = plt.subplots(1, 2, figsize=(13.2, 4.8), gridspec_kw={"width_ratios": [1.9, 1]})
     for i in range(5):
         a.fill_between(Z_GRID, lsx.n_gal[i] * lsx.nz[i], color="#c9c9c9", alpha=0.6, lw=0, label="LSx L1–L5" if i == 0 else None)
     for i in range(6):
         a.plot(Z_GRID, u.n_gal[i] * u.nz[i], color=SERIES[0], lw=2, label="MagLim-type on UNIONS" if i == 0 else None)
-        h = raw[f"deep_total_{i + 1}"].astype(float)
+        h = raw[f"deep_{UNIONS_LENS_SAMPLE}_{i + 1}"].astype(float)
         zc, hh = raw["z"][: 300 // 5 * 5].reshape(-1, 5).mean(1), h[: 300 // 5 * 5].reshape(-1, 5).sum(1)
         a.step(zc, u.n_gal[i] * hh / hh.sum() / 0.05, where="mid", color=SERIES[1], lw=1, alpha=0.8,
                label="same cut, true z of held-out deep spectra" if i == 0 else None)
@@ -117,7 +117,7 @@ def fig_unions_maglim() -> None:
     a.set(xlim=(0, 1.6), ylim=(0, None), xlabel="redshift", ylabel=r"galaxies arcmin$^{-2}$ per unit $z$")
     a.legend(frameon=False)
     x = np.arange(6)
-    b.bar(x - 0.2, u.n_gal, 0.38, color=SERIES[0], label="UNIONS, measured on the shape catalogue")
+    b.bar(x - 0.2, u.n_gal, 0.38, color=SERIES[0], label="UNIONS, every usable detection")
     b.bar(x + 0.2, d.n_gal, 0.38, color=SERIES[1], label="DES Y6 MagLim++")
     b.set_xticks(x, d.labels)
     b.set(ylabel=r"galaxies arcmin$^{-2}$", ylim=(0, 0.175))

@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=8G
-#SBATCH --time=01:00:00
+#SBATCH --mem=12G
+#SBATCH --time=02:00:00
 #SBATCH --job-name=joint3x2pt
-#SBATCH --output=/project/6001537/cmurray/holiday_watershed/sp_validation-joint-forecast/papers/tomographic/3x2pt/joint_forecast/logs/%x-%j.out
+#SBATCH --output=/project/6001537/cmurray/holiday_watershed/sp_validation-dense-lens/papers/tomographic/3x2pt/joint_forecast/logs/%x-%j.out
 set -eo pipefail
 
-WORKDIR=/project/6001537/cmurray/holiday_watershed/sp_validation-joint-forecast
+WORKDIR=/project/6001537/cmurray/holiday_watershed/sp_validation-dense-lens
 JFDIR=${WORKDIR}/papers/tomographic/3x2pt/joint_forecast
 mkdir -p "${JFDIR}/logs" "${JFDIR}/results"
 
@@ -25,7 +25,7 @@ scale = 3.0 * (100.0 / 299792.458) ** 2
 omega_r = float((d["photon"][-1] + d["neutrino"][-1]) / scale)
 nu_table = np.asarray(d["nu"], dtype=float) / scale
 np.savez(
-    "/project/6001537/cmurray/holiday_watershed/sp_validation-joint-forecast/papers/tomographic/3x2pt/joint_forecast/results/camb_density_table.npz",
+    "/project/6001537/cmurray/holiday_watershed/sp_validation-dense-lens/papers/tomographic/3x2pt/joint_forecast/results/camb_density_table.npz",
     omega_r=omega_r, nu_table=nu_table,
 )
 print(f"Saved camb_density_table.npz: omega_r={omega_r:.6e}, nu(a=1)={nu_table[-1]:.6e}")
