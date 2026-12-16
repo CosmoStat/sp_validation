@@ -358,8 +358,12 @@ def calibrated(gal, ep):
 
     Each shape is divided by the mean response of the shapes in its cell of the
     galaxy's joint S/N (8 quantiles) and size ratio (3). A galaxy's weight ``w``
-    is shared over its exposures by inverse variance. Galaxies with fewer than
-    two shapes drop out; the weighted mean shear is subtracted.
+    is shared over its exposures in proportion to the depth of each CCD-exposure:
+    the mean over its galaxies of their inverse variance there relative to their
+    other exposures. A fit's own variance must not set its weight: it depends on
+    the fitted shape, and a weight that follows it gives all faint galaxies of an
+    exposure a common shear. Galaxies with fewer than two shapes drop out; the
+    weighted mean shear is subtracted.
     """
     galaxy = pd.Series(np.arange(len(gal)), index=gal["OBJECT_ID"].to_numpy())
     galaxy = galaxy.reindex(ep["OBJECT_ID"].to_numpy()).to_numpy()
@@ -375,7 +379,18 @@ def calibrated(gal, ep):
     count = np.maximum(np.bincount(cell, minlength=24), 1)
     R = (np.bincount(cell, ep["R"].to_numpy(), 24) / count)[cell]
     iv = R**2 / ep["VAR"].to_numpy()
-    w = gal["w"].to_numpy()[galaxy] * iv / np.bincount(galaxy, iv, len(gal))[galaxy]
+
+    def share(x):
+        return x / np.bincount(galaxy, x, len(gal))[galaxy]
+
+    n = np.bincount(galaxy, minlength=len(gal))[galaxy]
+    w = gal["w"].to_numpy()[galaxy] * share(iv)
+    _, unit = np.unique(
+        ep["EXPOSURE"].to_numpy(np.int64) * 100 + ep["CCD"].to_numpy(np.int64),
+        return_inverse=True,
+    )
+    depth = np.bincount(unit, w * share(iv) * n) / np.bincount(unit, w)
+    w = gal["w"].to_numpy()[galaxy] * share(depth[unit])
     g1, g2 = (ep[c].to_numpy() / R for c in ("G1", "G2"))
     return dict(
         galaxy=galaxy,
