@@ -3,9 +3,11 @@
 import json
 
 import numpy as np
+import pytest
 import treecorr
 
 from sp_validation.correlation import (
+    SingleExposureShapes,
     measure_with_patches,
     measurement_matches,
     process_gg,
@@ -138,3 +140,103 @@ def test_unpatched_gg_matches_direct_measurement():
     measured = process_gg(config, cat)
     for name in ("xip", "xim", "meanr", "meanlogr", "weight", "npairs", "cov"):
         np.testing.assert_array_equal(getattr(measured, name), getattr(direct, name))
+
+
+def _shapes(rng, ngal=400, nexp=6, size=1.0):
+    """Galaxies in a ``size`` degree box on 2-4 of ``nexp`` exposures each."""
+    ra, dec = 150 + rng.random(ngal) * size, 30 + rng.random(ngal) * size
+    rows = [
+        (i, a) for i in range(ngal) for a in rng.choice(nexp, rng.integers(2, 5), False)
+    ]
+    galaxy, exposure = np.array(rows).T
+    return ra, dec, galaxy, exposure
+
+
+EXACT = dict(
+    min_sep=2, max_sep=40, nbins=5, sep_units="arcmin", bin_slop=0, angle_slop=0
+)
+
+
+@pytest.mark.parametrize("cross", [False, True])
+@pytest.mark.parametrize("npatch", [1, 4])
+def test_different_exposure_pairs_match_direct_sum(cross, npatch):
+    """ξ±, its weights and its jackknife equal a sum over every pair of shapes."""
+    rng = np.random.default_rng(3)
+    ra, dec, galaxy, exposure = _shapes(rng)
+    w, g1, g2 = rng.random(len(galaxy)), *rng.normal(size=(2, len(galaxy)))
+    label = np.arange(len(ra)) % 2 if cross else np.zeros(len(ra), int)
+    centres = treecorr.Catalog(
+        ra=ra, dec=dec, ra_units="deg", dec_units="deg", npatch=npatch, rng=rng
+    ).patch_centers
+    regions = {} if npatch == 1 else dict(patch_centers=centres)
+
+    def sample(k):
+        m = label[galaxy] == k
+        return SingleExposureShapes(
+            ra, dec, galaxy[m], exposure[m], w[m], g1[m], g2[m], **regions
+        )
+
+    var = "shot" if npatch == 1 else "jackknife"
+    config = dict(EXACT, var_method=var)
+    gg = process_gg(config, *([sample(0), sample(1)] if cross else [sample(0)]))
+
+    one = treecorr.Catalog(ra=ra, dec=dec, ra_units="deg", dec_units="deg", **regions)
+    patch = np.zeros(len(ra), int) if npatch == 1 else one.patch
+
+    def direct(use):
+        """Sum over pairs of different exposures, cross-correlated one by one."""
+        total = treecorr.GGCorrelation(EXACT)
+
+        def part(a, k):
+            m = use & (exposure == a) & (label[galaxy] == k)
+            return treecorr.Catalog(
+                ra=ra[galaxy[m]],
+                dec=dec[galaxy[m]],
+                ra_units="deg",
+                dec_units="deg",
+                w=w[m],
+                g1=g1[m],
+                g2=g2[m],
+            )
+
+        for a in range(6):
+            for b in range(6) if cross else range(a):
+                if a != b:
+                    total.process_cross(part(a, 0), part(b, 1 if cross else 0))
+        total.finalize(1.0, 1.0)
+        return total
+
+    truth = direct(np.ones(len(galaxy), bool))
+    for name in ("xip", "xim", "weight", "meanr"):
+        np.testing.assert_allclose(
+            getattr(gg, name), getattr(truth, name), rtol=1e-6, atol=1e-8
+        )
+    if npatch > 1:
+        draws = [direct(patch[galaxy] != k) for k in range(npatch)]
+        draws = np.array([np.r_[g.xip, g.xim] for g in draws])
+        d = draws - draws.mean(0)
+        cov = (npatch - 1) / npatch * d.T @ d
+        np.testing.assert_allclose(gg.cov, cov, rtol=1e-5, atol=1e-10)
+
+
+def test_different_exposures_drop_an_exposure_error_and_keep_the_sky():
+    """A shear new on each exposure leaves ξ₊; a shear of the sky does not."""
+    rng = np.random.default_rng(4)
+    ra, dec, galaxy, exposure = _shapes(rng, ngal=3000)
+    error, sky = rng.normal(0, 0.05, (2, 6)), 0.03
+    g1, g2 = sky + error[0][exposure], error[1][exposure]
+    w = np.ones(len(galaxy))
+    shapes = SingleExposureShapes(ra, dec, galaxy, exposure, w, g1, g2)
+    config = dict(EXACT, bin_slop=0.1)
+    different = process_gg(config, shapes)
+    everything = process_gg(config, shapes.coadd)
+    e = error[0] + sky + 1j * error[1]
+    truth = (abs(e.sum()) ** 2 - (abs(e) ** 2).sum()) / 30
+    np.testing.assert_allclose(different.xip, truth, atol=2e-4)
+    same = everything.xip - different.xip
+    assert np.all(same * np.sign((abs(e) ** 2).mean() - truth) > 0)
+
+
+def test_one_shape_per_galaxy_and_exposure():
+    with pytest.raises(ValueError, match="two shapes on one exposure"):
+        SingleExposureShapes([1.0], [2.0], [0, 0], [7, 7], [1, 1], [0, 0], [0, 0])
