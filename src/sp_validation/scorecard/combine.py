@@ -180,6 +180,31 @@ def bin_pairs(docs):
     return out
 
 
+def bright(docs):
+    """The union's B and EB of galaxies above ``measure.BRIGHT_SNR``
+    (:func:`score.bright`), the columns of :func:`bin_pairs`: a run counts by
+    its bright pairs per area, the inverse of its shape-noise variance."""
+    d = [x["bright"] for x in docs]
+    one = lambda x: x["value"][0]  # noqa: E731
+    v = {
+        f"{k} {c}": np.array([one(get(x)[k]) for x in d])
+        for k in ("bb", "eb")
+        for c, get in (
+            ("old", lambda x: x["old"]),
+            ("new", lambda x: x["new"]),
+            ("matched new - old", lambda x: x["matched"]["delta"]),
+        )
+    }
+    v["bb new - old"] = v["bb new"] - v["bb old"]
+    w = np.array([x["bright"]["n_old"] ** 2 / _area(x) for x in docs], float)
+    n, out = len(d), {}
+    for c, x in v.items():
+        y = w * x
+        loo = (y.sum() - y) / (w.sum() - w)
+        out[c] = [float(y.sum() / w.sum()), math.sqrt((n - 1) * loo.var())]
+    return out
+
+
 def table(comb, sample="all"):
     """Markdown: one row per statistic, one column per side."""
     sides = [s for s in ("cat", "old", "new", "paired") if sample in comb.get(s, {})]

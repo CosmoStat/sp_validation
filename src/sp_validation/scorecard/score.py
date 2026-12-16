@@ -231,6 +231,47 @@ def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096, stars=None):
     return out
 
 
+# Mean metacal response of v2.0.1's whole sample over that of its galaxies above
+# BRIGHT_SNR: a bright sample's shapes, calibrated with the whole sample's, times this.
+BRIGHT_SCALE_OLD = 0.7869 / 0.8817
+
+
+def bright(old, new, nrot=20):
+    """:func:`measure.bin_pair_bb` of galaxies above ``measure.BRIGHT_SNR``, any
+    tomographic bin or none: each catalogue on its own galaxies, and ``matched``
+    on galaxies above it in both (weight √(w_old w_new)).
+    Shapes carry the bright sample's own mean shear response."""
+    m = new["SNR"] >= measure.BRIGHT_SNR
+    mean_r = lambda g: np.average(g["R_DIAG"], weights=g["w"])  # noqa: E731
+    scale = dict(old=BRIGHT_SCALE_OLD, new=mean_r(new) / mean_r(new[m]))
+    old, new = old[old["SNR"] >= measure.BRIGHT_SNR], new[m]
+
+    def get(g, *cats, w=None):
+        w = g["w"].to_numpy(float) if w is None else w
+        return measure.bin_pair_bb(
+            g["RA"].to_numpy(float),
+            g["Dec"].to_numpy(float),
+            w,
+            np.ones(len(g), int),
+            {k: scale[k] * c[["e1", "e2"]].to_numpy(float).T for k, c in cats},
+            nrot,
+            pairs=((1, 1),),
+        )
+
+    o = old[old["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
+    n = new[new["OBJECT_ID"] >= 0].set_index("OBJECT_ID")
+    ids = o.index.intersection(n.index)
+    o, n = o.loc[ids], n.loc[ids]
+    w = np.sqrt(o["w"].to_numpy(float) * n["w"].to_numpy(float))
+    return dict(
+        n_old=len(old),
+        n_new=len(new),
+        old=get(old, ("old", old))["old"],
+        new=get(new, ("new", new))["new"],
+        matched=get(o, ("old", o), ("new", n), w=w),
+    )
+
+
 def bin_pairs(old, new, nrot=20):
     """:func:`measure.bin_pair_bb` of each catalogue on its own galaxies, and
     ``matched`` on the galaxies with a tomographic bin in both (the release's
@@ -375,6 +416,7 @@ def main(argv=None):
         stars={k: c[1] for k, c in cats.items() if c[1] is not None},
     )
     score["bin_pairs"] = bin_pairs(cats["old"][0], cats["new"][0])
+    score["bright"] = bright(cats["old"][0], cats["new"][0])
     corrections(score)
     if a.hscz:
         score["hscz"] = hscz.score(

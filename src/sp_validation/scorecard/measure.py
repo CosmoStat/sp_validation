@@ -84,6 +84,8 @@ CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3
 PAIR_EDGES = (100, 300, 450, 650, 1000, 1300, 1600, 2048)
 PAIR_RANGE = (300, 1600)
 BIN_PAIRS = tuple((a, b) for a in range(1, 5) for b in range(a, 5))
+# Galaxies that carry B in v2.0.1 whatever their tomographic bin.
+BRIGHT_SNR = 45
 CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
 # Neighbour radii (arcsec) of the close-pair BB floor; at ~11 galaxies per
 # arcmin² nearly every galaxy has a neighbour within 15″.
@@ -1023,9 +1025,9 @@ def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
     return out
 
 
-def bin_pair_bb(ra, dec, w, tom, shapes, nrot=20):
-    """Pseudo-Cℓ BB and EB of each of :data:`BIN_PAIRS`, averaged over
-    :data:`PAIR_RANGE` by number of modes: a small B shared by many points
+def bin_pair_bb(ra, dec, w, tom, shapes, nrot=20, pairs=BIN_PAIRS):
+    """Pseudo-Cℓ BB and EB of each of ``pairs`` of values of ``tom``, averaged
+    over :data:`PAIR_RANGE` by number of modes: a small B shared by many points
     shows in an amplitude where a χ² against zero passes.
 
     ``shapes`` maps a name to ``(g1, g2)`` of the same galaxies, whose weights
@@ -1041,26 +1043,30 @@ def bin_pair_bb(ra, dec, w, tom, shapes, nrot=20):
     use = (lo >= PAIR_RANGE[0]) & (hi <= PAIR_RANGE[1])
     modes = np.where(use, hi**2 - lo**2, 0.0)
     modes /= modes.sum()
-    idx = [np.flatnonzero(tom == k) for k in range(1, 5)]
+    idx = {k: np.flatnonzero(tom == k) for k in sorted({k for p in pairs for k in p})}
     th, ph = np.radians(90.0 - dec), np.radians(ra)
     centred = [
-        [e[:, m] - np.average(e[:, m], axis=1, weights=w[m])[:, None] for m in idx]
+        {
+            k: e[:, m] - np.average(e[:, m], axis=1, weights=w[m])[:, None]
+            for k, m in idx.items()
+        }
         for e in (np.asarray(x, float) for x in shapes.values())
     ]
     ws = {}
 
     def spectra(turn=None):
         """(shapes, [BB, EB], pair)"""
-        out = np.empty((len(centred), 2, len(BIN_PAIRS)))
+        out = np.empty((len(centred), 2, len(pairs)))
         for i, sets in enumerate(centred):
-            f = []
-            for m, x in zip(idx, sets):
+            f = {}
+            for k, x in sets.items():
+                m = idx[k]
                 if turn is not None:
                     c, s = turn[0][m], turn[1][m]
                     x = c * x[0] - s * x[1], s * x[0] + c * x[1]
-                f.append(_cl_field(th[m], ph[m], w[m], *x, b.lmax))
-            for j, (p, q) in enumerate(BIN_PAIRS):
-                fp, fq = f[p - 1], f[q - 1]
+                f[k] = _cl_field(th[m], ph[m], w[m], *x, b.lmax)
+            for j, (p, q) in enumerate(pairs):
+                fp, fq = f[p], f[q]
                 if (p, q) not in ws:
                     ws[p, q] = nmt.NmtWorkspace.from_fields(fp, fq, b)
                 cl = ws[p, q].decouple_cell(nmt.compute_coupled_cell(fp, fq))
