@@ -769,3 +769,41 @@ def test_cosebis_operator_converges_for_20_modes_and_restores_sympy():
     assert op.shape == (40, 2000)
     assert np.all(np.isfinite(op))
     assert sympy.nroots is before
+
+
+def test_wigner_bin_means_match_the_jacobi_polynomials():
+    from scipy.special import eval_jacobi
+
+    from sp_validation.b_modes import wigner_d_bin_means
+
+    edges = np.geomspace(1.0, 600.0, 2001)
+    theta = np.radians(np.sqrt(edges[1:] * edges[:-1]) / 60)
+    got = wigner_d_bin_means(edges, 900)
+    for ell in (2, 3, 4, 50, 900):
+        plus = np.cos(theta / 2) ** 4 * eval_jacobi(ell - 2, 0, 4, np.cos(theta))
+        minus = np.sin(theta / 2) ** 4 * eval_jacobi(ell - 2, 4, 0, np.cos(theta))
+        np.testing.assert_allclose(got[0, ell], plus, atol=2e-3)
+        np.testing.assert_allclose(got[1, ell], minus, atol=2e-3)
+
+
+def test_bandpower_operator_separates_e_and_b():
+    """ξ± of a falling spectrum give back its band means in E and none in B,
+    the halves swap for a B sky, and the window predicts both."""
+    from sp_validation.b_modes import bandpower_operator, wigner_d_bin_means
+
+    edges, lmax = np.geomspace(0.08, 300.0, 601), 6000
+    bands = np.array([300, 450, 650, 1000, 1500])
+    ell = np.arange(lmax + 1)
+    cl = 1e-9 * (1 + ell / 300.0) ** -1.5
+    cl[:2] = 0
+    operator, window = bandpower_operator(
+        edges, bands, (0.08, 300.0), lmax_window=lmax
+    )
+    d = wigner_d_bin_means(edges, lmax)
+    xip, xim = (2 * ell + 1) / (4 * np.pi) * cl @ d[0], (2 * ell + 1) / (4 * np.pi) * cl @ d[1]
+    truth = np.array([cl[a:b].mean() for a, b in zip(bands[:-1], bands[1:])])
+    e_sky = operator @ np.r_[xip, xim]
+    np.testing.assert_allclose(e_sky, window @ cl, rtol=1e-10)
+    np.testing.assert_allclose(e_sky[:4], truth, rtol=0.03)
+    assert np.all(abs(e_sky[4:]) < 0.02 * truth)
+    np.testing.assert_allclose(operator @ np.r_[xip, -xim], np.roll(e_sky, 4), rtol=1e-10)

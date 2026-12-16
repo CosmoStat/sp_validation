@@ -417,18 +417,28 @@ def wigner_d_bin_means(edges, lmax, nsub=12):
     a full sky are ``Σ_ℓ (2ℓ+1)/4π (C^EE ± C^BB) d^ℓ_{2,±2}``. Returns a pair of
     ``(lmax + 1, n_bins)`` arrays; ℓ < 2 is zero.
     """
-    from scipy.special import eval_jacobi
-
     edges = np.radians(np.asarray(edges, float) / 60)
     fine = edges[:-1, None] + np.diff(edges)[:, None] * (np.arange(nsub) + 0.5) / nsub
     weight = np.sin(fine)
     weight /= weight.sum(1, keepdims=True)
-    x, half = np.cos(fine), fine / 2
+    x = np.cos(fine)
     out = np.zeros((2, lmax + 1, len(edges) - 1))
-    for ell in range(2, lmax + 1):
-        plus = np.cos(half) ** 4 * eval_jacobi(ell - 2, 0, 4, x)
-        minus = np.sin(half) ** 4 * eval_jacobi(ell - 2, 4, 0, x)
-        out[:, ell] = (plus * weight).sum(1), (minus * weight).sum(1)
+    # d^ℓ_{2,±2} is a half-angle power times a Jacobi polynomial P_{ℓ-2}, by recurrence
+    for k, (a, b, half) in enumerate(
+        [(0, 4, np.cos(fine / 2) ** 4), (4, 0, np.sin(fine / 2) ** 4)]
+    ):
+        before, now = np.zeros_like(x), half
+        for n in range(lmax - 1):
+            out[k, n + 2] = (now * weight).sum(1)
+            m = 2 * (n + 1) + 4
+            if n == 0:
+                after = (a + 1 - 3 * (1 - x)) * half
+            else:
+                after = (
+                    (m - 1) * (m * (m - 2) * x + a**2 - b**2) * now
+                    - 2 * (n + a) * (n + b) * m * before
+                ) / (2 * (n + 1) * (n + 5) * (m - 2))
+            before, now = now, after
     return out
 
 
