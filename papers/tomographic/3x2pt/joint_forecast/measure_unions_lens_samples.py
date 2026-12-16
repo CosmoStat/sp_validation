@@ -9,6 +9,7 @@ Samples, in the DES Y6 lens-bin edges with z = frostz z50:
   shape_total   shape catalogue, a total magnitude per object
   maglim        full parent, stars removed, 17.5 < i < 18 + 4 z with i as UNIONS measures it (Pan-STARRS filter)
   maglim_des    the same cut with i put on DES Y6's scale (filter and total-magnitude definition), so the same galaxies DES would pick
+  maglim_des_near  the same with the step between the surveys' magnitudes as measured 0.35-0.6 mag above the limit, not carried to it: an upper value
   deepopt       River 2's: 17.5 < i_GAaP < 22.5, posterior width <= 0.035 (1 + z), odds >= 0.7, 0.2 < z < 0.85, stars removed
   deepopt_shape the same on the shape catalogue, without the star cut
 Density is N / (footprint area), the convention of the forecast, so masked sky counts as empty.  `usable` is the share of LSx
@@ -59,7 +60,7 @@ def stats(z, zt):
 foot = np.nan_to_num(hp.read_map(FOOT, dtype=np.float32)) > 0
 area = float(foot.sum() * hp.nside2pixarea(4096, degrees=True))
 usable = json.loads((ZU / "data/lens_parent_deep/area.json").read_text())
-cols = ["ra", "dec", "mask", "ext_r", "lim_i", "shape_row", "m_i", "i_tot", "i_des", "odds", "star_score", "in_foot", "spec_z_true", "spec_pop", "spec_split", "lsx_shell", "lsx_z", *Q]
+cols = ["ra", "dec", "mask", "ext_r", "lim_i", "shape_row", "m_i", "i_tot", "i_des", "i_des_near", "odds", "star_score", "in_foot", "spec_z_true", "spec_pop", "spec_split", "lsx_shell", "lsx_z", *Q]
 t = pq.read_table(CAND, columns=cols, filters=[("in_foot", "==", True)]).to_pandas()
 print("candidates in the footprint", len(t), "area", area, flush=True)
 z = t.z50.to_numpy()
@@ -76,6 +77,7 @@ SAMPLES = {
     "shape_total": (maglim(t.i_tot.to_numpy()), shape),
     "maglim": (maglim(t.i_tot.to_numpy()), ~star),
     "maglim_des": (maglim(t.i_des.to_numpy()), ~star),
+    "maglim_des_near": (maglim(t.i_des_near.to_numpy()), ~star),
     "deepopt": (deep, ~star),
     "deepopt_shape": (deep, shape),
 }
@@ -87,9 +89,9 @@ p32 = hp.ang2pix(NS, t.ra.to_numpy(), t.dec.to_numpy(), lonlat=True)
 good = np.flatnonzero(a32 > 1.0)
 code = np.full(len(a32), -1); code[good] = np.arange(len(good))
 pc = code[p32]
-med = t[["lim_i", "ext_r"]].groupby(p32).median().reindex(good)
+med = t[["lim_i", "ext_r", "dec"]].groupby(p32).median().reindex(good)
 gl, gb = hp.Rotator(coord=["C", "G"])(*hp.pix2ang(NS, good, lonlat=True), lonlat=True)
-prop = dict(depth_i=med.lim_i.to_numpy(), extinction_r=med.ext_r.to_numpy(), abs_b=np.abs(gb))
+prop = dict(depth_i=med.lim_i.to_numpy(), extinction_r=med.ext_r.to_numpy(), abs_b=np.abs(gb), dec=med.dec.to_numpy())
 quint = {k: np.digitize(v, np.nanquantile(v, [0.2, 0.4, 0.6, 0.8])) for k, v in prop.items()}
 
 res = dict(definition=__doc__, argv=sys.argv, area_deg2=area, edges=EDGES.tolist(), star_score_max=STAR, usable=usable["all"], usable_by_shell=usable["by_shell"],
@@ -126,11 +128,11 @@ for name, (cut, keep) in SAMPLES.items():
         save[f"deep_{name}_{b + 1}"] = np.histogram(zt[dp], ZH)[0]
         save[f"desi_{name}_{b + 1}"] = np.histogram(zt[v & (pop == "desi")], ZH)[0]
     tot = sum(b["density_arcmin2"] for b in bins)
-    res["samples"][name] = dict(density_total=tot, bins=bins)
+    res["samples"][name] = dict(density_total=tot, density_usable=tot / usable["all"]["usable"], bins=bins)
     save[f"nz_{name}"] = np.array(nz)
-    print(f"{name:14s} {tot:.4f}", [round(b["density_arcmin2"], 4) for b in bins], "alpha", [round(b["alpha_fluxlimit"], 2) for b in bins],
+    print(f"{name:14s} {tot:.4f} per usable area {tot / usable['all']['usable']:.4f}", [round(b["density_arcmin2"], 4) for b in bins], "alpha", [round(b["alpha_fluxlimit"], 2) for b in bins],
           "\n    nmad deep", [(b["spec"]["deep"].get("n"), round(b["spec"]["deep"].get("sigma_nmad", np.nan), 4), round(b["spec"]["deep"].get("outliers", np.nan), 3)) for b in bins],
           "\n    <z> stack / posterior on deep / true deep", [(round(b["mean_z"], 3), b["posterior_on_deep"] and round(b["posterior_on_deep"], 3), round(b["spec"]["deep"].get("mean_ztrue", np.nan), 3)) for b in bins],
-          "\n    |b| quintiles", [[round(x, 4) for x in b["density_by"]["abs_b"]] for b in bins], flush=True)
+          "\n    max/min over fifths of the sky", {p: [round(max(b["density_by"][p]) / min(b["density_by"][p]), 3) for b in bins] for p in prop}, flush=True)
 (OUT / "unions_lens_samples.json").write_text(json.dumps(res, indent=1))
 np.savez(OUT / "unions_lens_samples_nz.npz", **save)

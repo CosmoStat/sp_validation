@@ -379,7 +379,7 @@ def load_unions_lens(des: LensSample, sample: str = UNIONS_LENS_SAMPLE) -> LensS
         name=f"unions_{sample}", area_deg2=res["area_deg2"],
         n_gal=np.array([b["density_arcmin2"] for b in bins]),
         nz=np.array([_interp_nz(npz["z"], row, Z_GRID) for row in npz[f"nz_{sample}"]]),
-        bias=des.bias[k], s_mag=des.s_mag[k], sigma_s_mag=np.full(len(k), 0.08),
+        bias=des.bias[k], s_mag=alpha_to_s(np.array([b["alpha_fluxlimit"] for b in bins])), sigma_s_mag=np.full(len(k), 0.08),
         sigma_dz=np.full(len(k), 0.015), sigma_width=np.full(len(k), 0.10),
         labels=tuple(des.labels[i] for i in k),
         provenance={
@@ -387,7 +387,7 @@ def load_unions_lens(des: LensSample, sample: str = UNIONS_LENS_SAMPLE) -> LensS
             "n_gal": f"measured (sample {sample}; results/unions_lens_samples.json)",
             "nz": "measured (stack of frostz posteriors, checked on held-out spectra)",
             "bias": "assumed (DES Y6 MagLim++ in the same bins)",
-            "s_mag": "assumed (DES Y6 MagLim++ slopes, prior 0.2 in alpha)",
+            "s_mag": "measured (response of the counts to a flux change at fixed redshift posterior, prior 0.2 in alpha)",
             "sigma_dz": "assumed (0.015; a frostz lens sample's SOM spread is 0.006-0.023, river2/lens_nz_calibration.json)",
             "sigma_width": "assumed (0.10)",
         },
