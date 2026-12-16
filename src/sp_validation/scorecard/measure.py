@@ -1035,14 +1035,22 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
     and weights shared): ``old`` and ``new`` each catalogue's own, ``delta``
     is C^BB(new) − C^BB(old), the power a
     change of catalogue removes (negative) or adds; ``diff_field`` is
-    C^BB of the field new − old, the power of the change itself. ``old``,
-    ``new``: ``(e1, e2)``. Errors come from rotating both catalogues'
-    shapes by the same random angles, so the shape noise the two share
-    cancels in both; the sky's E→B leakage, common to both, cancels too.
+    C^BB of the field d = new − old, the power of the change itself. ``old``,
+    ``new``: ``(e1, e2)``. The sky's E→B leakage, common to both, cancels.
     With ``s`` the weighted slope of new shapes on old, ``delta_scaled`` is
     C^BB(new) − s² C^BB(old) and ``diff_field_scaled`` C^BB of new − s·old:
     the same two with a uniform rescaling of shapes (a change of response)
-    taken out, since the mask leaks E into B in proportion to s²."""
+    taken out, since the mask leaks E into B in proportion to s².
+
+    ``sigma_noise_only`` rotates both catalogues' shapes by the same random
+    angles, which scrambles d too: it is the scatter when d has no coherent
+    pattern, so it tests for a change against none. The error on a removal is
+    ``sigma`` of ``delta`` and ``delta_scaled`` (their ``bands`` use it;
+    ``bands_noise_only`` keep the other). It includes the chance overlap of
+    d's pattern with the shape noise: C(new) − C(old) = C(new + old, d), so
+    the sum's rotations against d held fixed give the variance N_sum(N_d +
+    C_d)/modes; the part from the noise the sum shares with d (correlation
+    ``rho``) is ρ²/(1 + ρ²) of the joint rotations' variance."""
     import pymaster as nmt
 
     th, ph = np.radians(90.0 - dec), np.radians(ra)
@@ -1056,25 +1064,48 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
         fd = _cl_field(th, ph, w, en[0] - eo[0], en[1] - eo[1], b.lmax)
         fs = _cl_field(th, ph, w, en[0] - s * eo[0], en[1] - s * eo[1], b.lmax)
         ws = _cl_workspace(fo, b, cache)
-        bb = [ws.decouple_cell(nmt.compute_coupled_cell(f, f))[3] for f in (fo, fn, fd, fs)]
-        return bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]
+        bb = [cross(ws, f, f) for f in (fo, fn, fd, fs)]
+        return (bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]), (fo, fn, fd, fs)
+
+    def cross(ws, f, g):
+        return ws.decouple_cell(nmt.compute_coupled_cell(f, g))[3]
 
     cache = {}
-    cls = spectra(do, dn)
+    cls, (_, _, fd, fs) = spectra(do, dn)
+    ws = cache["ws"]
     rot = np.empty((nrot, len(cls), len(cls[0])))
+    held = np.empty((nrot, 2, len(cls[0])))
     for i, (c, s_) in enumerate(_rotations(do.shape[1], nrot)):
-        rot[i] = spectra(
+        rot[i], (ro, rn, _, _) = spectra(
             (c * do[0] - s_ * do[1], s_ * do[0] + c * do[1]),
             (c * dn[0] - s_ * dn[1], s_ * dn[0] + c * dn[1]),
         )
+        held[i] = (
+            cross(ws, ro, fd) + cross(ws, rn, fd),
+            s * cross(ws, ro, fs) + cross(ws, rn, fs),
+        )
     lo = _bin_lo(b)
     keys = ("old", "new", "delta", "diff_field", "delta_scaled", "diff_field_scaled")
-    return dict(
+    out = dict(
         ell=b.get_effective_ells().tolist(),
         ell_lo=lo.tolist(),
         shape_slope=s,
         **{k: _cl_summary(lo, cls[i], rot[:, i]) for i, k in enumerate(keys)},
     )
+    for j, (k, a) in enumerate((("delta", 1.0), ("delta_scaled", s))):
+        u, d = dn + a * do, dn - a * do
+        dot = lambda x, y: np.sum(w**2 * (x * y).sum(0))
+        rho2 = float(dot(u, d) ** 2 / (dot(u, u) * dot(d, d)))
+        x = out[k]
+        null = np.array(x["sigma_noise_only"])
+        sig = np.sqrt(held[:, j].var(axis=0, ddof=1) + null**2 * rho2 / (1 + rho2))
+        x.update(
+            rho=math.sqrt(rho2),
+            sigma=sig.tolist(),
+            bands_noise_only=x["bands"],
+            bands=bands(lo, cls[keys.index(k)], sig),
+        )
+    return out
 
 
 def diff_star_cross(ra, dec, w, d, stars, lmax, nrot):

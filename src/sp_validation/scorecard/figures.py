@@ -119,9 +119,9 @@ def bmodes(sc, path, labels, s="all"):
                 d = cl[key]
                 ax[1, 2].errorbar(
                     ell * (1 + (0.03 if key == "diff_field" else 0)), np.array(d["cl"]) * 1e11,
-                    np.array(d["sigma_noise_only"]) * 1e11, fmt=mk, color=cc, label=name,
+                    np.array(d.get("sigma", d["sigma_noise_only"])) * 1e11, fmt=mk, color=cc, label=name,
                 )
-    for a_, t in ((ax[1, 1], "pseudo-Cℓ^BB"), (ax[1, 2], "paired pseudo-Cℓ^BB (errors: noise-only lower bounds)")):
+    for a_, t in ((ax[1, 1], "pseudo-Cℓ^BB"), (ax[1, 2], "paired pseudo-Cℓ^BB")):
         a_.set_xscale("log")
         a_.set_xlabel("ℓ")
         a_.set_ylabel("Cℓ × 10¹¹")
@@ -657,8 +657,8 @@ def bmode_rows(sc, labels, s="all"):
     rows = [
         "",
         f"B modes at all scales, {s} galaxies (paired: new − old on matched galaxies; "
-        "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations; paired Cℓ errors from joint rotations are "
-        "noise-only lower bounds: they omit the sample variance of the new − old field, which paired mock twins supply):",
+        "ξ_B ×10⁷, Cℓ ×10¹¹; Cℓ errors noise-only from rotations; a difference of two Cℓ^BB also carries the chance overlap of "
+        "the new − old field with the shape noise, and in brackets the error without it, which tests for no change at all):",
         "",
         f"| statistic | {labels['old']} | {labels['new']} | paired Δ | Cℓ^BB of (new − old) | Cℓ^BB(new) − s²Cℓ^BB(old) | Cℓ^BB of (new − s·old) |",
         "|---|---|---|---|---|---|---|",
@@ -678,6 +678,11 @@ def bmode_rows(sc, labels, s="all"):
         )
     po, pn = bo.get("pseudo_cl"), bn.get("pseudo_cl")
     pc = _get(pb, "pseudo_cl")
+
+    def null(key, band):
+        v = _get(pc, key, "bands_noise_only", band)
+        return f" ({v['sigma'] * 1e11:.2f})" if v else ""
+
     if po and pn:
         for band, v in po.get("bands", {}).items():
             vn = _get(pn, "bands", band) or {}
@@ -687,8 +692,8 @@ def bmode_rows(sc, labels, s="all"):
             vfs = _get(pc, "diff_field_scaled", "bands", band) or {}
             rows.append(
                 f"| Cℓ^BB ℓ {band.replace('_', '–')} | {fmt(v['value'], v['sigma'], 1e11, 2)} | "
-                f"{fmt(vn.get('value'), vn.get('sigma'), 1e11, 2)} | {fmt(vd.get('value'), vd.get('sigma'), 1e11, 2)} | "
-                f"{fmt(vf.get('value'), vf.get('sigma'), 1e11, 3)} | {fmt(vds.get('value'), vds.get('sigma'), 1e11, 2)} | "
+                f"{fmt(vn.get('value'), vn.get('sigma'), 1e11, 2)} | {fmt(vd.get('value'), vd.get('sigma'), 1e11, 2)}{null('delta', band)} | "
+                f"{fmt(vf.get('value'), vf.get('sigma'), 1e11, 3)} | {fmt(vds.get('value'), vds.get('sigma'), 1e11, 2)}{null('delta_scaled', band)} | "
                 f"{fmt(vfs.get('value'), vfs.get('sigma'), 1e11, 3)} |"
             )
         if "eb" in po and "eb" in pn:

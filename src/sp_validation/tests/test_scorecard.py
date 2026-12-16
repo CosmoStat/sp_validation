@@ -120,3 +120,27 @@ def test_intra_ccd_paired_difference():
     b = single_epoch.amplitude(exp, ccd, x, y, w, *noise, "poly", [2, 3, 4], nrot=5)
     assert a["delta_A"] == pytest.approx(a["A"] - b["A"])
     assert a["delta_A"] > 5 * a["se_delta"]
+
+
+def test_paired_removal_error_includes_overlap_with_shape_noise():
+    """new = old less a coherent B field: the removal's scatter over shape
+    noise is ``sigma``, several times the joint rotations' error."""
+    import healpy as hp
+
+    rng = np.random.default_rng(1)
+    n, nside, lmax = 20000, 512, 1000
+    ra, dec, w = rng.uniform(150, 160, n), rng.uniform(30, 38, n), np.ones(n)
+    cl = np.zeros((4, lmax + 1))
+    cl[2, 2:] = 1e-9
+    np.random.seed(2)
+    _, q, u = hp.synfast(cl, nside, new=True, pol=True, lmax=lmax)
+    pix = hp.ang2pix(nside, ra, dec, lonlat=True)
+    f = np.array([q[pix], -u[pix]])
+    runs = []
+    for _ in range(40):
+        noise = rng.normal(0, 0.2, (2, n))
+        runs.append(measure.paired_pseudo_cl(ra, dec, w, noise + f, noise, lmax, 2 if runs else 40))
+    d = runs[0]["delta"]
+    scatter = np.std([r["delta"]["cl"] for r in runs], axis=0, ddof=1)
+    assert 0.8 < np.mean(d["sigma"] / scatter) < 1.25
+    assert np.mean(np.array(d["sigma_noise_only"]) / scatter) < 0.6

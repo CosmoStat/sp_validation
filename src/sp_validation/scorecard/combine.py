@@ -8,7 +8,8 @@ catalogue's ``bmodes.json`` (side ``cat``). Patches are independent sky, so
 per side and sample: COSEBIs combine by inverse covariance (Hartlap-corrected
 jackknife), with the χ² of the combined B_n; pure ξ_B signal bins,
 pseudo-Cℓ bands and the paired shear ratio by inverse variance. Errors are each patch's own (jackknife
-for configuration space, noise-only rotations for Cℓ).
+for configuration space; for Cℓ noise-only rotations, and for a paired
+C(new) − C(old) the removal error of :func:`measure.paired_pseudo_cl`).
 """
 
 import argparse
@@ -215,7 +216,7 @@ def diff_rows(names, docs, comb):
     blabel = " / ".join(b.replace("_", "–") for b in DIFF_BANDS)
     rows = [
         f"Difference field d = new − old on matched galaxies, all galaxies, ℓ {blabel}; ×10¹¹ (BB of d) and ×10¹² (crosses); "
-        "errors noise-only from rotations, lower bounds until paired mock twins exist.",
+        "errors noise-only from rotations.",
         "",
         "| patch | deg² | exposures | seeing ″ | stars/deg² (old, new) | BB of d | d × δe_old BB | d × δe_new BB | d × δe_old EE | d × δe_new EE |",
         "|---|---|---|---|---|---|---|---|---|---|",
