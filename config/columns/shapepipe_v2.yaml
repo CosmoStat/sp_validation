@@ -163,6 +163,9 @@ star:
     HSM_M4_1_STAR: Stellar fourth-moment component 1.
     HSM_M4_2_STAR: Stellar fourth-moment component 2.
     MAG: Star magnitude.
+    X: Star position on the CCD, x [pixel].
+    Y: Star position on the CCD, y [pixel].
+    ACCEPTED: Whether PSFEx kept the star in the PSF model fit.
     EXPOSURE: Exposure ID of the single-exposure star detection.
     CCD_NB: MegaCam CCD number of the single-exposure star detection.
 

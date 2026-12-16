@@ -102,6 +102,22 @@ NOT_COLUMNS = {
     # in-memory tables sp_validation builds itself
     "SIZE_RATIO",
     "SNR",
+    # the scorecard's patch galaxy table (galaxies.parquet)
+    "HAS_PHOTOMETRY",
+    "OBJECT_ID",
+    "ON_LISTED",
+    "R_DIAG",
+    "TILE_KEY",
+    # the scorecard's single-exposure shape table (epochs.parquet)
+    "CCD",
+    "G1",
+    "G2",
+    "P1",
+    "P2",
+    "PO1",
+    "PO2",
+    "S2N",
+    "VAR",
     # NaMaster field/workspace dicts keyed by bin; cosmology parameter dicts
     "W{}",
     "A_IA",
