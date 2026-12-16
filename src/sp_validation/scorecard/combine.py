@@ -142,13 +142,16 @@ PAIR_GROUPS = {
 
 def bin_pairs(docs):
     """The union's B and EB per tomographic bin pair and group of pairs
-    (:func:`score.bin_pairs`): area-weighted means over the runs, errors
-    jackknifed over runs. The pairs of a group are weighted by v2.0.1's
-    shape-noise errors in every column. ``{row: {column: [value, sigma]}}``."""
+    (:func:`score.bin_pairs`): means over runs and over the pairs of a group,
+    weighted by the inverse variance of v2.0.1's shape noise in every column.
+    Between runs that variance follows the number of galaxies in the two bins,
+    so a run counts by the galaxies that have a tomographic bin and not by its
+    area; between pairs it is the median over runs of the rotation errors,
+    which are too noisy to weight single runs. Errors are jackknifed over runs.
+    ``{row: {column: [value, sigma]}}``."""
     from .measure import BIN_PAIRS
 
     d = [x["bin_pairs"] for x in docs]
-    area = np.array([_area(x) for x in docs])
     v = {
         f"{k} {c}": np.array([get(x)[k]["value"] for x in d])
         for k in ("bb", "eb")
@@ -159,21 +162,21 @@ def bin_pairs(docs):
         )
     }
     v["bb new - old"] = v["bb new"] - v["bb old"]
-    noise = np.array([x["old"]["bb"]["sigma"] for x in d])
-    iv = 1 / (area[:, None] ** 2 * noise**2).sum(axis=0)
+    n_gal = np.array([[x["old"]["catalogue"]["bin_counts"][str(b)] for b in range(1, 5)] for x in docs], float)
+    # N_a N_b over the area with bins, which goes as the number of binned galaxies
+    iv = np.array([n_gal[:, a - 1] * n_gal[:, b - 1] / n_gal.sum(axis=1) for a, b in BIN_PAIRS]).T
+    iv /= np.median(iv * np.array([x["old"]["bb"]["sigma"] for x in d]) ** 2, axis=0)
     rows = {f"{a}{b}": np.array([p == (a, b) for p in BIN_PAIRS], float) for a, b in BIN_PAIRS}
-    for name, has in PAIR_GROUPS.items():
-        g = iv * [has(*p) for p in BIN_PAIRS]
-        rows[name] = g / g.sum()
+    rows |= {name: np.array([has(*p) for p in BIN_PAIRS], float) for name, has in PAIR_GROUPS.items()}
     n = len(d)
     out = {}
     for name, g in rows.items():
         out[name] = {}
+        w = iv @ g
         for c, x in v.items():
-            y = x @ g
-            loo = np.array([np.average(np.delete(y, i), weights=np.delete(area, i)) for i in range(n)])
-            sd = math.sqrt((n - 1) * loo.var())
-            out[name][c] = [float(np.average(y, weights=area)), sd]
+            y = (iv * x) @ g
+            loo = (y.sum() - y) / (w.sum() - w)
+            out[name][c] = [float(y.sum() / w.sum()), math.sqrt((n - 1) * loo.var())]
     return out
 
 
