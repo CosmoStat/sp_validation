@@ -14,7 +14,7 @@ from pathlib import Path
 import camb
 import numpy as np
 
-from surveys import LensSample, SourceSample, Z_GRID, load_all_surveys
+from surveys import LensSample, SourceSample, Z_GRID, join_lenses, load_all_surveys, select_bins, shared_density
 
 HERE = Path(__file__).resolve().parent
 OUT_DIR = HERE / "results"
@@ -170,33 +170,6 @@ def _limber_cl_for_region(
     return out
 
 
-def _concat_lenses(a: LensSample, b: LensSample, name: str, area_deg2: float) -> LensSample:
-    return LensSample(
-        name=name,
-        area_deg2=area_deg2,
-        n_gal=np.concatenate([a.n_gal, b.n_gal]),
-        nz=np.vstack([a.nz, b.nz]),
-        bias=np.concatenate([a.bias, b.bias]),
-        s_mag=np.concatenate([a.s_mag, b.s_mag]),
-        sigma_s_mag=np.concatenate([a.sigma_s_mag, b.sigma_s_mag]),
-        sigma_dz=np.concatenate([a.sigma_dz, b.sigma_dz]),
-    )
-
-
-def _slice_lens(L: LensSample, indices: list[int], name: str) -> LensSample:
-    idx = np.array(indices, dtype=int)
-    return LensSample(
-        name=name,
-        area_deg2=L.area_deg2,
-        n_gal=L.n_gal[idx],
-        nz=L.nz[idx],
-        bias=L.bias[idx],
-        s_mag=L.s_mag[idx],
-        sigma_s_mag=L.sigma_s_mag[idx],
-        sigma_dz=L.sigma_dz[idx],
-    )
-
-
 def main() -> None:
     t0 = time.time()
     print("[w0-wa] Running 5 CAMB mead2020_feedback evaluations (fid, w0+/-0.03, wa+/-0.08)...", flush=True)
@@ -209,26 +182,36 @@ def main() -> None:
     print(f"  CAMB evaluations done in {time.time() - t0:.1f}s.", flush=True)
 
     s = load_all_surveys()
-    des_ml3456 = _slice_lens(s["des_maglim"], [1, 2, 3, 4], "des_ml3456")
-    des_lsx_ml = _concat_lenses(s["lsx"], des_ml3456, "des_lsx_ml", s["des_sources"].area_deg2)
-
-    region_tracers = {
-        "unions_shear": (s["unions"], None),
-        "unions_lsx": (s["unions"], s["lsx"]),
-        "unions_outer_shear": (s["unions"], None),
-        "des_3x2_maglim": (s["des_sources"], s["des_maglim"]),
-        "des_lsx_3x2": (s["des_sources"], des_lsx_ml),
-        "dec_ngc_indep_lsx": (s["decade_ngc"], s["lsx"]),
-        "dec_sgc_indep_lsx": (s["decade_sgc"], s["lsx"]),
+    pieces = {
+        "u_in": ("unions", "lsx", "unions_maglim", "unions"),
+        "u_out": ("unions", "lsx", "unions_maglim", "unions"),
+        "des": ("des_sources", "lsx_south", "des_maglim", "des"),
+        "dn_ind": ("decade_ngc", "lsx_south", "decade_maglim", "des"),
+        "ds_ind": ("decade_sgc", "lsx_south", "decade_maglim", "des"),
     }
+    mhi = ("M3", "M4", "M5", "M6")
+
+    def _tracers(rname):
+        """Rebuild the (sources, lenses) run_forecasts.py used for a region called area__option."""
+        area, opt = rname.split("__")
+        src, lsx, ml, ov = pieces[area]
+        lens = {
+            "shear": lambda: None,
+            "lsx": lambda: s[lsx],
+            "ml": lambda: select_bins(s[ml], ("M1", *mhi)),
+            "mlhi": lambda: select_bins(s[ml], mhi),
+            "lsx_mlhi": lambda: join_lenses(s[lsx], select_bins(s[ml], mhi), shared_density(ov)),
+        }[opt]()
+        return s[src], lens
 
     rf_data = np.load(OUT_DIR / "region_fishers.npz", allow_pickle=True)
-    assump = json.loads((OUT_DIR / "survey_assumptions.json").read_text())
+    nuisance = json.loads((OUT_DIR / "nuisance_priors.json").read_text())
     l_eff = rf_data["l_eff"]
 
     # Build extended regional Fisher matrices with (w0, wa) appended
     ext_regions = {}
-    for rname, (src, lens) in region_tracers.items():
+    for rname in sorted(k[: -len("__area")] for k in rf_data.files if k.endswith("__area")):
+        src, lens = _tracers(rname)
         pnames = list(rf_data[f"{rname}__param_names"])
         J_lcdm = rf_data[f"{rname}__jacobian"]
         cov = rf_data[f"{rname}__cov_tot"]
@@ -259,37 +242,6 @@ def main() -> None:
             "area_deg2": float(rf_data[f"{rname}__area"][0]),
         }
 
-    # Reconstruct nuisance priors from survey_assumptions.json
-    def _nuisance_prior(pname: str) -> float | None:
-        if pname in PRIOR_SIGMA:
-            return PRIOR_SIGMA[pname]
-        if "__bias_" in pname:
-            return (3.0 - 0.5) / np.sqrt(12.0)
-        if "__delta_z_G_" in pname:
-            if pname.startswith("des_ml__"):
-                return 0.007
-            if pname.startswith("des_lsxml__"):
-                idx = int(pname.split("_")[-1])
-                return 0.008 if idx < 5 else 0.007
-            return 0.008
-        if "__mag_slope_" in pname:
-            if pname.startswith("des_ml__"):
-                idx = int(pname.split("_")[-1])
-                return float(assump["surveys"]["des_maglim"]["sigma_s_mag"][idx])
-            if pname.startswith("des_lsxml__"):
-                idx = int(pname.split("_")[-1])
-                if idx < 5:
-                    return 0.2
-                return float(assump["surveys"]["des_maglim"]["sigma_s_mag"][idx - 4])
-            return 0.2
-        if "__delta_z_L_" in pname or "__m_" in pname:
-            pre, rest = pname.split("__", 1)
-            idx = int(rest.split("_")[-1])
-            smap = {"u": "unions", "des": "des_sources", "dec_n": "decade_ngc", "dec_s": "decade_sgc"}
-            field = "sigma_dz" if rest.startswith("delta_z_L_") else "sigma_m"
-            return float(assump["surveys"][smap[pre]][field][idx])
-        return None
-
     def _combine(rnames: list[str], label: str, extra_priors: dict[str, float] | None = None) -> dict:
         all_p = []
         seen = set()
@@ -304,7 +256,7 @@ def main() -> None:
             idx = [pidx[p] for p in ext_regions[rn]["param_names"]]
             F[np.ix_(idx, idx)] += ext_regions[rn]["fisher"]
         for p in all_p:
-            sig = _nuisance_prior(p)
+            sig = PRIOR_SIGMA.get(p, nuisance.get(p))
             if sig is not None and sig > 0:
                 F[pidx[p], pidx[p]] += 1.0 / (sig**2)
         if extra_priors:
@@ -340,28 +292,21 @@ def main() -> None:
     # (representative Planck 2018 compressed widths on early-universe parameters)
     planck_prior = {"omch2": 0.0012, "ombh2": 0.00015, "n_s": 0.0042, "logA": 0.014}
 
+    u, dec = ["u_in__lsx", "u_out__shear"], ["dn_ind__lsx", "ds_ind__lsx"]
+    combos = {
+        "unions_lsx": (u, "UNIONS v2 + LSx"),
+        "des_3x2": (["des__ml"], "DES Y6 3x2pt (MagLim++)"),
+        "des_lsx": (["des__lsx_mlhi"], "DES Y6 + LSx + MagLim z>0.55"),
+        "unions_des_lsx": (u + ["des__lsx_mlhi"], "UNIONS + DES + LSx"),
+        "full_3x2": (u + ["des__lsx_mlhi"] + dec, "UNIONS + DES + DECADE + LSx"),
+        "full_3x2_ml": (
+            ["u_in__lsx_mlhi", "u_out__mlhi", "des__lsx_mlhi", "dn_ind__lsx_mlhi", "ds_ind__lsx_mlhi"],
+            "UNIONS + DES + DECADE + LSx + MagLim z>0.55",
+        ),
+    }
     results = {
-        "standalone": {
-            "unions_lsx": _combine(["unions_lsx", "unions_outer_shear"], "UNIONS v2 + LSx 3x2pt"),
-            "des_3x2": _combine(["des_3x2_maglim"], "DES Y6 3x2pt (MagLim++)"),
-            "des_lsx": _combine(["des_lsx_3x2"], "DES Y6 + LSx 3x2pt"),
-            "unions_des_lsx": _combine(["unions_lsx", "unions_outer_shear", "des_lsx_3x2"], "UNIONS + DES + LSx"),
-            "full_3x2": _combine(
-                ["unions_lsx", "unions_outer_shear", "des_lsx_3x2", "dec_ngc_indep_lsx", "dec_sgc_indep_lsx"],
-                "UNIONS + DES + DECADE + LSx",
-            ),
-        },
-        "with_planck_early_prior": {
-            "unions_lsx": _combine(["unions_lsx", "unions_outer_shear"], "UNIONS v2 + LSx + CMB prior", planck_prior),
-            "des_3x2": _combine(["des_3x2_maglim"], "DES Y6 3x2pt + CMB prior", planck_prior),
-            "des_lsx": _combine(["des_lsx_3x2"], "DES Y6 + LSx + CMB prior", planck_prior),
-            "unions_des_lsx": _combine(["unions_lsx", "unions_outer_shear", "des_lsx_3x2"], "UNIONS + DES + LSx + CMB prior", planck_prior),
-            "full_3x2": _combine(
-                ["unions_lsx", "unions_outer_shear", "des_lsx_3x2", "dec_ngc_indep_lsx", "dec_sgc_indep_lsx"],
-                "UNIONS + DES + DECADE + LSx + CMB prior",
-                planck_prior,
-            ),
-        },
+        "standalone": {k: _combine(r, lab) for k, (r, lab) in combos.items()},
+        "with_planck_early_prior": {k: _combine(r, lab + " + CMB prior", planck_prior) for k, (r, lab) in combos.items()},
         "elapsed_sec": round(time.time() - t0, 1),
     }
 

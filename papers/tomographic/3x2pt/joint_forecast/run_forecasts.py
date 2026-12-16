@@ -1,23 +1,36 @@
-"""Run the complete UNIONS + DES Y6 + DECADE + LSx joint 3x2pt Fisher forecast suite.
+"""Run the UNIONS + DES Y6 + DECADE + LSx + MagLim-type joint 3x2pt Fisher forecasts.
 
 Produces:
-  results/lcdm_forecasts.json       — Validation benchmarks, all survey combinations,
-                                      and full systematics / scale-cut ablations.
-  results/survey_assumptions.json   — Full provenance-tagged survey & overlap table.
-  results/region_fishers.npz        — Saved regional Fisher matrices and Jacobians
-                                      (reused by camb_w0wa_derivs.py for w0-wa).
+  results/lcdm_forecasts.json       survey combinations (``combos``), lens-sample comparison
+                                    (``lens_samples``), the same without cosmic shear (``lens_samples_2x2``),
+                                    the bias from wrongly assuming X = 1 (``x_deficit``), systematics
+                                    ablation and sensitivities
+  results/survey_assumptions.json   provenance-tagged survey and overlap table
+  results/region_fishers.npz        Jacobians, covariances and priors for camb_w0wa_derivs.py
+
+Lens options, per shear survey:
+  lsx       LSx L1-L5 (0.05 < z < 0.55)
+  ml        MagLim-type bins alone (DES: without bin 2, its fiducial choice)
+  ml6       all six MagLim-type bins alone
+  lsx_mlhi  LSx L1-L5 + MagLim-type M3-M6 (z > 0.55): no sky-and-redshift overlap worth counting
+  lsx_ml6   LSx L1-L5 + all six MagLim-type bins, shared galaxies and cross-covariance included
+Each is evaluated with the lensing amplitude X fixed, free per MagLim-type bin, and free per lens bin.
+The UNIONS MagLim-type density is measured on the shape catalogue, which lacks many bright galaxies;
+``parent="full"`` gives it the DES Y6 densities instead, as a complete photometric parent would, and
+``parent="gaap"`` the density when the cut is made on the GAaP magnitude, uncorrected to total.
 """
 
 from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 from fisher_engine import (
-    COSMO_PARAM_NAMES,
     COSMO_PRIOR_SIGMA,
     FIDUCIAL_COSMO,
     RegionSpec,
@@ -25,506 +38,263 @@ from fisher_engine import (
     compute_region_fisher,
     make_bandpowers,
 )
-from surveys import LensSample, load_all_surveys
+from surveys import UNIONS_MAGLIM_JSON, join_lenses, load_all_surveys, select_bins, shared_density
 
-HERE = Path(__file__).resolve().parent
-OUT_DIR = HERE / "results"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+OUT_DIR = Path(__file__).resolve().parent / "results"
+MHI = ("M3", "M4", "M5", "M6")
+M6 = ("M1", "M2", "M3", "M4", "M5", "M6")
+NOB2 = ("M1", "M3", "M4", "M5", "M6")
+X_MODES = {"X=1": (), "X free on MagLim": ("M",), "X free on all lenses": ("L", "M")}
+
+S = load_all_surveys()
+OV = S["overlaps"]
+BP = make_bandpowers()
+AREA = {
+    "u_in": OV["unions_x_lsx"]["area_deg2"],
+    "u_out": OV["unions_only_no_lsx"]["area_deg2"],
+    "des": OV["des_y6_x_lsx"]["area_deg2"],
+    "dn": OV["decade_ngc_full"]["area_deg2"],
+    "ds": OV["decade_sgc_full"]["area_deg2"],
+    "dn_ind": OV["decade_ngc_indep"]["area_deg2"],
+    "ds_ind": OV["decade_sgc_indep"]["area_deg2"],
+}
+#        sources, LSx, MagLim-type, overlap table, source prefix, lens prefix
+PIECE = {
+    "u": ("unions", "lsx", "unions_maglim", "unions", "u", "u_lens"),
+    "des": ("des_sources", "lsx_south", "des_maglim", "des", "des", "des_lens"),
+    "dn": ("decade_ngc", "lsx_south", "decade_maglim", "des", "dec_n", "dec_lens"),
+    "ds": ("decade_sgc", "lsx_south", "decade_maglim", "des", "dec_s", "dec_lens"),
+}
 
 
-def _concat_lenses(a: LensSample, b: LensSample, name: str, area_deg2: float) -> LensSample:
-    """Concatenate two disjoint-in-redshift lens samples on the same footprint."""
-    return LensSample(
-        name=name,
-        area_deg2=area_deg2,
-        n_gal=np.concatenate([a.n_gal, b.n_gal]),
-        nz=np.vstack([a.nz, b.nz]),
-        bias=np.concatenate([a.bias, b.bias]),
-        s_mag=np.concatenate([a.s_mag, b.s_mag]),
-        sigma_s_mag=np.concatenate([a.sigma_s_mag, b.sigma_s_mag]),
-        sigma_dz=np.concatenate([a.sigma_dz, b.sigma_dz]),
-        provenance={"combined_from": f"{a.name} + {b.name}"},
+def lenses(piece: str, opt: str, *, share: bool = True, old_s: bool = False, parent: str = "shape"):
+    lsx, ml = S[PIECE[piece][1]], S[PIECE[piece][2]]
+    overlap = PIECE[piece][3]
+    if parent == "full" and piece == "u":
+        ml, overlap = replace(ml, n_gal=S["des_maglim"].n_gal.copy()), "des"
+    if parent == "gaap" and piece == "u":
+        bins = json.loads(UNIONS_MAGLIM_JSON.read_text())["gaap"]["bins"]
+        ml = replace(ml, n_gal=np.array([b["density_arcmin2"] for b in bins]))
+        share = False
+    sh = shared_density(overlap) * (1.0 if share else 0.0)
+    out = {
+        "shear": lambda: None,
+        "lsx": lambda: lsx,
+        "ml": lambda: select_bins(ml, NOB2 if piece == "des" else M6),
+        "ml6": lambda: select_bins(ml, M6),
+        "mlhi": lambda: select_bins(ml, MHI),
+        "lsx_mlhi": lambda: join_lenses(lsx, select_bins(ml, MHI), sh),
+        "lsx_ml6": lambda: join_lenses(lsx, ml, sh),
+    }[opt]()
+    if old_s and out is not None:  # round one's slope conversion, s = (alpha + 2) / 5
+        out = replace(out, s_mag=(2.5 * out.s_mag + 2.0) / 5.0)
+    return out
+
+
+@lru_cache(maxsize=None)
+def region(area_key: str, opt: str, ell=(20.0, 2000.0), ia: bool = False, share: bool = True, old_s: bool = False,
+           parent: str = "shape"):
+    piece = {"u_in": "u", "u_out": "u", "des": "des"}.get(area_key, area_key[:2])
+    src, _, _, _, sp, lp = PIECE[piece]
+    t = time.time()
+    rf = compute_region_fisher(
+        RegionSpec(
+            name=f"{area_key}__{opt}",
+            area_deg2=AREA[area_key],
+            sources=S[src],
+            lenses=lenses(piece, opt, share=share, old_s=old_s, parent=parent),
+            source_prefix=sp,
+            lens_prefix=lp,
+            ia_prefix=f"{piece[0] if piece in ('dn', 'ds') else piece}_ia" if ia else "",
+            shear_ell_range=ell,
+        ),
+        *BP,
     )
+    print(f"    region {area_key:7s} {opt:9s} n_data={rf.n_data:5d} {time.time() - t:5.1f}s", flush=True)
+    return rf
 
 
-def _slice_lens(L: LensSample, indices: list[int], name: str) -> LensSample:
-    idx = np.array(indices, dtype=int)
-    return LensSample(
-        name=name,
-        area_deg2=L.area_deg2,
-        n_gal=L.n_gal[idx],
-        nz=L.nz[idx],
-        bias=L.bias[idx],
-        s_mag=L.s_mag[idx],
-        sigma_s_mag=L.sigma_s_mag[idx],
-        sigma_dz=L.sigma_dz[idx],
-        provenance=dict(L.provenance),
-    )
+OUTER = {"shear": "shear", "lsx": "shear", "ml": "ml", "ml6": "ml6", "lsx_mlhi": "mlhi", "lsx_ml6": "ml6"}
 
 
-def _summarize(res: dict, label: str, area_deg2: float, notes: str = "") -> dict:
+def unions(opt, **k):
+    return [region("u_in", opt, **k), region("u_out", OUTER[opt], **k)]
+
+
+def des(opt, **k):
+    return [region("des", opt, **k)]
+
+
+def decade(opt, indep=False, **k):
+    sfx = "_ind" if indep else ""
+    return [region(f"dn{sfx}", opt, **k), region(f"ds{sfx}", opt, **k)]
+
+
+def everything(u, d, c, **k):
+    return unions(u, **k) + des(d, **k) + decade(c, indep=True, **k)
+
+
+def summarize(res, label, regs, notes=""):
     return {
         "label": label,
-        "area_deg2": round(float(area_deg2), 1),
+        "area_deg2": round(float(sum(r.area_deg2 for r in regs)), 1),
         "n_data": res["n_data"],
         "n_params_free": res["n_params_free"],
-        "S8_fid": round(float(res["S8_fid"]), 5),
-        "Omega_m_fid": round(float(res["Omega_m_fid"]), 5),
-        "sigma_S8": round(float(res["sigma_S8"]), 5),
-        "sigma_Omega_m": round(float(res["sigma_Omega_m"]), 5),
-        "sigma_sigma8": round(float(res["sigma_sigma8"]), 5),
+        "S8_fid": round(res["S8_fid"], 5),
+        "Omega_m_fid": round(res["Omega_m_fid"], 5),
+        "sigma_S8": round(res["sigma_S8"], 5),
+        "sigma_Omega_m": round(res["sigma_Omega_m"], 5),
+        "sigma_sigma8": round(res["sigma_sigma8"], 5),
         "rel_S8_pct": round(100.0 * res["sigma_S8"] / res["S8_fid"], 3),
         "rel_Om_pct": round(100.0 * res["sigma_Omega_m"] / res["Omega_m_fid"], 3),
-        "corr_S8_Omega_m": round(float(res["corr_S8_Omega_m"]), 4),
+        "corr_S8_Omega_m": round(res["corr_S8_Omega_m"], 4),
         "cov_S8_Omega_m": res["cov_S8_Omega_m"],
-        "FoM_S8_Omega_m": round(float(res["FoM_S8_Omega_m"]), 1),
+        "FoM_S8_Omega_m": round(res["FoM_S8_Omega_m"], 1),
         "notes": notes,
     }
 
 
-def main() -> None:
-    t0 = time.time()
-    s = load_all_surveys()
-    ov = s["overlaps"]
-    W, l_eff, n_modes = make_bandpowers()
-
-    unions = s["unions"]
-    des_src = s["des_sources"]
-    des_maglim = s["des_maglim"]  # bins 1, 3, 4, 5, 6 (nob2)
-    # MagLim++ bins 3, 4, 5, 6 (disjoint in z from LSx L1-L5)
-    des_maglim_3456 = _slice_lens(des_maglim, [1, 2, 3, 4], "des_y6_maglim_3456")
-    lsx = s["lsx"]
-    dec_ngc = s["decade_ngc"]
-    dec_sgc = s["decade_sgc"]
-
-    # Combined DES + LSx disjoint 9-bin lens sample: LSx L1-L5 (0.05-0.55) + MagLim++ 3,4,5,6 (0.55-1.05)
-    des_lsx_maglim = _concat_lenses(lsx, des_maglim_3456, "lsx_plus_maglim3456", des_src.area_deg2)
-
-    # ------------------------------------------------------------------
-    # 1. Build reusable RegionFishers (baseline wide shear cut 20<ell<2000)
-    # ------------------------------------------------------------------
-    print("[1/4] Computing regional CLOE-JAX Fisher matrices (20 < ell < 2000)...", flush=True)
-
-    # Validation benchmark: UNIONS v2 x LSx with first-release shear cut (300 < ell < 1600)
-    rf_u_lsx_first = compute_region_fisher(
-        RegionSpec(
-            name="unions_lsx_first",
-            area_deg2=ov["unions_x_lsx"]["area_deg2"],
-            sources=unions,
-            lenses=lsx,
-            source_prefix="u",
-            lens_prefix="lsx_n",
-            shear_ell_range=(300.0, 1600.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_u_only_first = compute_region_fisher(
-        RegionSpec(
-            name="unions_only_first",
-            area_deg2=ov["unions_only_no_lsx"]["area_deg2"],
-            sources=unions,
-            lenses=None,
-            source_prefix="u",
-            shear_ell_range=(300.0, 1600.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_u_shear_first = compute_region_fisher(
-        RegionSpec(
-            name="unions_shear_first",
-            area_deg2=ov["unions_total"]["area_deg2"],
-            sources=unions,
-            lenses=None,
-            source_prefix="u",
-            shear_ell_range=(300.0, 1600.0),
-        ),
-        W, l_eff, n_modes,
-    )
-
-    # Uniform wide shear cut (20 < ell < 2000) for apples-to-apples multi-survey comparison
-    rf_u_shear = compute_region_fisher(
-        RegionSpec(
-            name="unions_shear",
-            area_deg2=ov["unions_total"]["area_deg2"],
-            sources=unions,
-            lenses=None,
-            source_prefix="u",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_u_lsx = compute_region_fisher(
-        RegionSpec(
-            name="unions_lsx",
-            area_deg2=ov["unions_x_lsx"]["area_deg2"],
-            sources=unions,
-            lenses=lsx,
-            source_prefix="u",
-            lens_prefix="lsx_n",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_u_outer = compute_region_fisher(
-        RegionSpec(
-            name="unions_outer_shear",
-            area_deg2=ov["unions_only_no_lsx"]["area_deg2"],
-            sources=unions,
-            lenses=None,
-            source_prefix="u",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-
-    # DES Y6: shear-only, MagLim++ 3x2pt, and DES + LSx (LSx L1-L5 + MagLim 3,4,5,6)
-    rf_des_shear = compute_region_fisher(
-        RegionSpec(
-            name="des_shear",
-            area_deg2=ov["des_y6_x_lsx"]["area_deg2"],
-            sources=des_src,
-            lenses=None,
-            source_prefix="des",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_des_3x2 = compute_region_fisher(
-        RegionSpec(
-            name="des_3x2_maglim",
-            area_deg2=ov["des_y6_x_lsx"]["area_deg2"],
-            sources=des_src,
-            lenses=des_maglim,
-            source_prefix="des",
-            lens_prefix="des_ml",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_des_lsx_3x2 = compute_region_fisher(
-        RegionSpec(
-            name="des_lsx_3x2",
-            area_deg2=ov["des_y6_x_lsx"]["area_deg2"],
-            sources=des_src,
-            lenses=des_lsx_maglim,
-            source_prefix="des",
-            lens_prefix="des_lsxml",  # LSx L1-5 (0..4) + MagLim 3-6 (5..8)
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-
-    # DECADE NGC & SGC: full footprints (for standalone DECADE and DES+DECADE)
-    rf_dec_ngc_full_shear = compute_region_fisher(
-        RegionSpec(
-            name="dec_ngc_full_shear",
-            area_deg2=ov["decade_ngc_full"]["area_deg2"],
-            sources=dec_ngc,
-            lenses=None,
-            source_prefix="dec_n",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_sgc_full_shear = compute_region_fisher(
-        RegionSpec(
-            name="dec_sgc_full_shear",
-            area_deg2=ov["decade_sgc_full"]["area_deg2"],
-            sources=dec_sgc,
-            lenses=None,
-            source_prefix="dec_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_ngc_full_lsx = compute_region_fisher(
-        RegionSpec(
-            name="dec_ngc_full_lsx",
-            area_deg2=ov["decade_ngc_full"]["area_deg2"],
-            sources=dec_ngc,
-            lenses=lsx,
-            source_prefix="dec_n",
-            lens_prefix="lsx_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_sgc_full_lsx = compute_region_fisher(
-        RegionSpec(
-            name="dec_sgc_full_lsx",
-            area_deg2=ov["decade_sgc_full"]["area_deg2"],
-            sources=dec_sgc,
-            lenses=lsx,
-            source_prefix="dec_s",
-            lens_prefix="lsx_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-
-    # DECADE NGC & SGC independent of UNIONS (overlap subtracted so ZERO double-counting!)
-    rf_dec_ngc_indep_shear = compute_region_fisher(
-        RegionSpec(
-            name="dec_ngc_indep_shear",
-            area_deg2=ov["decade_ngc_indep"]["area_deg2"],
-            sources=dec_ngc,
-            lenses=None,
-            source_prefix="dec_n",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_sgc_indep_shear = compute_region_fisher(
-        RegionSpec(
-            name="dec_sgc_indep_shear",
-            area_deg2=ov["decade_sgc_indep"]["area_deg2"],
-            sources=dec_sgc,
-            lenses=None,
-            source_prefix="dec_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_ngc_indep_lsx = compute_region_fisher(
-        RegionSpec(
-            name="dec_ngc_indep_lsx",
-            area_deg2=ov["decade_ngc_indep"]["area_deg2"],
-            sources=dec_ngc,
-            lenses=lsx,
-            source_prefix="dec_n",
-            lens_prefix="lsx_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-    rf_dec_sgc_indep_lsx = compute_region_fisher(
-        RegionSpec(
-            name="dec_sgc_indep_lsx",
-            area_deg2=ov["decade_sgc_indep"]["area_deg2"],
-            sources=dec_sgc,
-            lenses=lsx,
-            source_prefix="dec_s",
-            lens_prefix="lsx_s",
-            shear_ell_range=(20.0, 2000.0),
-        ),
-        W, l_eff, n_modes,
-    )
-
-    # LSx outer clustering-only region (outside all 3 shear footprints)
-    rf_lsx_outer = compute_region_fisher(
-        RegionSpec(
-            name="lsx_outer_gg",
-            area_deg2=ov["lsx_outer_clustering_only"]["area_deg2"],
-            sources=None,
-            lenses=lsx,
-            lens_prefix="lsx_s",
-        ),
-        W, l_eff, n_modes,
-    )
-
-    print(f"  Core regions computed in {time.time() - t0:.1f}s.", flush=True)
-
-    # ------------------------------------------------------------------
-    # 2. Evaluate all survey combinations
-    # ------------------------------------------------------------------
-    print("[2/4] Evaluating survey combinations...", flush=True)
-    combos = {}
-
-    def _add(key, label, regs, notes="", **kw):
-        res = combine_regions(regs, **kw)
-        area = sum(r.area_deg2 for r in regs)
-        combos[key] = _summarize(res, label, area, notes)
-        print(
-            f"  {key:28s}: s(S8)={res['sigma_S8']:.4f} ({100*res['sigma_S8']/res['S8_fid']:.2f}%), "
-            f"s(Om)={res['sigma_Omega_m']:.4f}, FoM={res['FoM_S8_Omega_m']:6.0f}  [A={area:.0f}]",
-            flush=True,
-        )
-        return res
-
-    # Validation benchmarks
-    _add("bench_unions_shear_first", "UNIONS v2 shear (300<l<1600)", [rf_u_shear_first], "First-release shear cut benchmark")
-    _add("bench_unions_lsx_first", "UNIONS v2 + LSx 3x2pt (300<l<1600)", [rf_u_lsx_first, rf_u_only_first], "Benchmark vs unions-3x2pt-forecast (Fisher 0.0196, 0.034)")
-
-    # Single surveys (uniform 20 < ell < 2000)
-    _add("unions_shear", "UNIONS v2 shear", [rf_u_shear], "4582 deg2, 4 bins")
-    _add("unions_lsx", "UNIONS v2 + LSx 3x2pt", [rf_u_lsx, rf_u_outer], "4099 deg2 3x2pt + 483 deg2 shear")
-    _add("des_shear", "DES Y6 shear", [rf_des_shear], "4031 deg2, 4 bins")
-    _add("des_3x2", "DES Y6 3x2pt (MagLim++)", [rf_des_3x2], "4031 deg2, MagLim++ nob2 (5 bins)")
-    _add("des_lsx", "DES Y6 + LSx 3x2pt", [rf_des_lsx_3x2], "4031 deg2, LSx L1-5 + MagLim 3-6 (9 disjoint bins)")
-    _add("decade_ngc_shear", "DECADE NGC shear", [rf_dec_ngc_full_shear], "5412 deg2 (arXiv:2502.17674)")
-    _add("decade_shear", "DECADE (NGC+SGC) shear", [rf_dec_ngc_full_shear, rf_dec_sgc_full_shear], "8768 deg2 (NGC 5412 + SGC 3356)")
-    _add("decade_lsx", "DECADE + LSx 3x2pt", [rf_dec_ngc_full_lsx, rf_dec_sgc_full_lsx], "8768 deg2 DECADE x LSx L1-5")
-
-    # Pairwise combinations (overlap handled!)
-    _add("unions_des_3x2", "UNIONS + DES Y6 (3x2pt)", [rf_u_shear, rf_des_3x2], "UNIONS shear + DES Y6 3x2pt (overlap 11 deg2 negligible)")
-    _add("unions_des_lsx", "UNIONS + DES Y6 + LSx", [rf_u_lsx, rf_u_outer, rf_des_lsx_3x2], "UNIONS x LSx + DES x (LSx+MagLim3-6)")
-    _add("unions_decade_shear", "UNIONS + DECADE (shear)", [rf_u_shear, rf_dec_ngc_indep_shear, rf_dec_sgc_indep_shear], "Overlap upper bound 949 deg2 subtracted from DECADE")
-    _add("unions_decade_lsx", "UNIONS + DECADE + LSx", [rf_u_lsx, rf_u_outer, rf_dec_ngc_indep_lsx, rf_dec_sgc_indep_lsx], "Overlap 949 deg2 subtracted from DECADE")
-    _add("des_decade_shear", "DES Y6 + DECADE (shear)", [rf_des_shear, rf_dec_ngc_full_shear, rf_dec_sgc_full_shear], "DECam 12.8k shear (zero overlap by construction)")
-    _add("des_decade_3x2", "DES Y6 (3x2pt) + DECADE (shear)", [rf_des_3x2, rf_dec_ngc_full_shear, rf_dec_sgc_full_shear], "Zero overlap by construction")
-    _add("des_decade_lsx", "DES Y6 + DECADE + LSx", [rf_des_lsx_3x2, rf_dec_ngc_full_lsx, rf_dec_sgc_full_lsx], "DECam 12.8k + LSx + MagLim 3-6")
-
-    # Full 3-survey shear-only and full 4-survey 3x2pt!
-    _add("all_shear", "UNIONS + DES + DECADE (shear)", [rf_u_shear, rf_des_shear, rf_dec_ngc_indep_shear, rf_dec_sgc_indep_shear], "16,433 deg2 unique shear sky")
-    full_regs = [rf_u_lsx, rf_u_outer, rf_des_lsx_3x2, rf_dec_ngc_indep_lsx, rf_dec_sgc_indep_lsx]
-    _add("full_3x2", "UNIONS + DES + DECADE + LSx", full_regs, "16,433 deg2 unique sky (UNIONS-DECADE 949 deg2 subtracted)")
-    _add("full_3x2_plus_outer_lsx", "Full + outer LSx gg", full_regs + [rf_lsx_outer], "Adds ~3345 deg2 outer LSx-only clustering")
-    _add(
-        "full_3x2_no_ov_sub",
-        "Full (no UNIONS-DECADE sub)",
-        [rf_u_lsx, rf_u_outer, rf_des_lsx_3x2, rf_dec_ngc_full_lsx, rf_dec_sgc_full_lsx],
-        "Sensitivity check if UNIONS-DECADE overlap = 0",
-    )
-
-    # ------------------------------------------------------------------
-    # 3. Systematics ablation on the full combination
-    # ------------------------------------------------------------------
-    print("[3/4] Running systematics ablation on full combination...", flush=True)
-    ablation = {}
-
-    def _ablate(key, label, **kw):
-        res = combine_regions(full_regs, **kw)
-        ablation[key] = _summarize(res, label, sum(r.area_deg2 for r in full_regs))
-        base_s8 = combos["full_3x2"]["sigma_S8"]
-        base_om = combos["full_3x2"]["sigma_Omega_m"]
-        base_fom = combos["full_3x2"]["FoM_S8_Omega_m"]
-        ablation[key]["gain_S8_pct"] = round(100.0 * (1.0 - res["sigma_S8"] / base_s8), 2)
-        ablation[key]["gain_Om_pct"] = round(100.0 * (1.0 - res["sigma_Omega_m"] / base_om), 2)
-        ablation[key]["fom_ratio"] = round(res["FoM_S8_Omega_m"] / base_fom, 3)
-        print(
-            f"  {key:24s}: s(S8)={res['sigma_S8']:.4f} ({ablation[key]['gain_S8_pct']:+.1f}%), "
-            f"s(Om)={res['sigma_Omega_m']:.4f} ({ablation[key]['gain_Om_pct']:+.1f}%), "
-            f"FoM x{ablation[key]['fom_ratio']:.2f}",
-            flush=True,
-        )
-
-    _ablate("baseline", "Baseline (all systematics free)")
-    _ablate("fix_baryons", "Fix baryons (log10 T_AGN)", fix_params=["HMCode_logT_AGN"])
-    _ablate("fix_ia", "Fix IA (A_IA, eta_IA)", fix_params=["A_IA", "eta_IA"])
-    _ablate("fix_source_dz", "Fix source photo-z (Delta z_L)", fix_prefixes=["delta_z_L_"])
-    _ablate("fix_m", "Fix shear calibration (m_i)", fix_prefixes=["__m_"])
-    _ablate("fix_lens_bias", "Fix lens bias (b_i)", fix_prefixes=["bias_"])
-    _ablate("fix_lens_dz_mag", "Fix lens dz + magnification", fix_prefixes=["delta_z_G_", "mag_slope_"])
-    _ablate("fix_baryons_and_ia", "Fix baryons + IA", fix_params=["HMCode_logT_AGN", "A_IA", "eta_IA"])
-    _ablate(
-        "fix_all_sys",
-        "Fix all systematics (stat floor)",
-        fix_params=["HMCode_logT_AGN", "A_IA", "eta_IA"],
-        fix_prefixes=["delta_z_L_", "__m_", "bias_", "delta_z_G_", "mag_slope_"],
-    )
-
-    # Extra stress tests: independent per-survey IA, conservative shear lmax=1000, UNIONS first-release cut
-    print("[4/4] Running independent-IA and scale-cut stress tests...", flush=True)
-    full_indep_ia = [
-        compute_region_fisher(
-            RegionSpec(
-                name="u_lsx_indep_ia", area_deg2=ov["unions_x_lsx"]["area_deg2"],
-                sources=unions, lenses=lsx, source_prefix="u", lens_prefix="lsx_n",
-                ia_prefix="u_ia", shear_ell_range=(20.0, 2000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="u_out_indep_ia", area_deg2=ov["unions_only_no_lsx"]["area_deg2"],
-                sources=unions, lenses=None, source_prefix="u",
-                ia_prefix="u_ia", shear_ell_range=(20.0, 2000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="des_indep_ia", area_deg2=ov["des_y6_x_lsx"]["area_deg2"],
-                sources=des_src, lenses=des_lsx_maglim, source_prefix="des", lens_prefix="des_lsxml",
-                ia_prefix="des_ia", shear_ell_range=(20.0, 2000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="dec_n_indep_ia", area_deg2=ov["decade_ngc_indep"]["area_deg2"],
-                sources=dec_ngc, lenses=lsx, source_prefix="dec_n", lens_prefix="lsx_s",
-                ia_prefix="dec_ia", shear_ell_range=(20.0, 2000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="dec_s_indep_ia", area_deg2=ov["decade_sgc_indep"]["area_deg2"],
-                sources=dec_sgc, lenses=lsx, source_prefix="dec_s", lens_prefix="lsx_s",
-                ia_prefix="dec_ia", shear_ell_range=(20.0, 2000.0),
-            ), W, l_eff, n_modes,
-        ),
-    ]
-    res_indep_ia = combine_regions(full_indep_ia)
-    ablation["indep_survey_ia"] = _summarize(
-        res_indep_ia, "Independent per-survey IA (3x NLA)", sum(r.area_deg2 for r in full_indep_ia)
-    )
-    ablation["indep_survey_ia"]["gain_S8_pct"] = round(
-        100.0 * (1.0 - res_indep_ia["sigma_S8"] / combos["full_3x2"]["sigma_S8"]), 2
-    )
-    ablation["indep_survey_ia"]["gain_Om_pct"] = round(
-        100.0 * (1.0 - res_indep_ia["sigma_Omega_m"] / combos["full_3x2"]["sigma_Omega_m"]), 2
-    )
-    ablation["indep_survey_ia"]["fom_ratio"] = round(
-        res_indep_ia["FoM_S8_Omega_m"] / combos["full_3x2"]["FoM_S8_Omega_m"], 3
-    )
+def show(key, c):
     print(
-        f"  {'indep_survey_ia':24s}: s(S8)={res_indep_ia['sigma_S8']:.4f} "
-        f"({ablation['indep_survey_ia']['gain_S8_pct']:+.1f}%), "
-        f"s(Om)={res_indep_ia['sigma_Omega_m']:.4f} ({ablation['indep_survey_ia']['gain_Om_pct']:+.1f}%)",
+        f"  {key:44s}: s(S8)={c['sigma_S8']:.4f} ({c['rel_S8_pct']:.2f}%), s(Om)={c['sigma_Omega_m']:.4f}, "
+        f"FoM={c['FoM_S8_Omega_m']:7.0f}  [A={c['area_deg2']:.0f}]",
         flush=True,
     )
 
-    # Conservative shear scale cut (ell_max = 1000)
-    full_lmax1000 = [
-        compute_region_fisher(
-            RegionSpec(
-                name="u_lsx_l1000", area_deg2=ov["unions_x_lsx"]["area_deg2"],
-                sources=unions, lenses=lsx, source_prefix="u", lens_prefix="lsx_n",
-                shear_ell_range=(20.0, 1000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="u_out_l1000", area_deg2=ov["unions_only_no_lsx"]["area_deg2"],
-                sources=unions, lenses=None, source_prefix="u",
-                shear_ell_range=(20.0, 1000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="des_l1000", area_deg2=ov["des_y6_x_lsx"]["area_deg2"],
-                sources=des_src, lenses=des_lsx_maglim, source_prefix="des", lens_prefix="des_lsxml",
-                shear_ell_range=(20.0, 1000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="dec_n_l1000", area_deg2=ov["decade_ngc_indep"]["area_deg2"],
-                sources=dec_ngc, lenses=lsx, source_prefix="dec_n", lens_prefix="lsx_s",
-                shear_ell_range=(20.0, 1000.0),
-            ), W, l_eff, n_modes,
-        ),
-        compute_region_fisher(
-            RegionSpec(
-                name="dec_s_l1000", area_deg2=ov["decade_sgc_indep"]["area_deg2"],
-                sources=dec_sgc, lenses=lsx, source_prefix="dec_s", lens_prefix="lsx_s",
-                shear_ell_range=(20.0, 1000.0),
-            ), W, l_eff, n_modes,
-        ),
-    ]
-    res_l1000 = combine_regions(full_lmax1000)
-    ablation["shear_lmax_1000"] = _summarize(
-        res_l1000, "Conservative shear cut (ell_max=1000)", sum(r.area_deg2 for r in full_lmax1000)
-    )
-    ablation["shear_lmax_1000"]["gain_S8_pct"] = round(
-        100.0 * (1.0 - res_l1000["sigma_S8"] / combos["full_3x2"]["sigma_S8"]), 2
-    )
-    ablation["shear_lmax_1000"]["gain_Om_pct"] = round(
-        100.0 * (1.0 - res_l1000["sigma_Omega_m"] / combos["full_3x2"]["sigma_Omega_m"]), 2
-    )
-    ablation["shear_lmax_1000"]["fom_ratio"] = round(
-        res_l1000["FoM_S8_Omega_m"] / combos["full_3x2"]["FoM_S8_Omega_m"], 3
-    )
 
-    # Save survey assumptions manifest
+def main() -> None:
+    t0 = time.time()
+    combos, lens, ablation, sens = {}, {}, {}, {}
+
+    def add(key, label, regs, notes="", **kw):
+        combos[key] = summarize(combine_regions(regs, **kw), label, regs, notes)
+        show(key, combos[key])
+
+    print("[1/5] Survey combinations", flush=True)
+    first = dict(ell=(300.0, 1600.0))
+    add("bench_unions_shear_first", "UNIONS v2 shear (300<l<1600)", unions("shear", **first))
+    add("bench_unions_lsx_first", "UNIONS v2 + LSx (300<l<1600)", unions("lsx", **first), "Against unions-3x2pt-forecast: 0.0196, 0.034")
+    add("unions_shear", "UNIONS v2 shear", unions("shear"))
+    add("unions_lsx", "UNIONS v2 + LSx", unions("lsx"), "4099 deg2 3x2pt + 483 deg2 shear")
+    add("des_shear", "DES Y6 shear", des("shear"))
+    add("des_3x2", "DES Y6 3x2pt (MagLim++)", des("ml"), "bin 2 dropped, as DES does")
+    add("des_lsx", "DES Y6 + LSx + MagLim z>0.55", des("lsx_mlhi"), "LSx L1-L5 + MagLim++ 3-6")
+    add("decade_ngc_shear", "DECADE NGC shear", [region("dn", "shear")])
+    add("decade_shear", "DECADE (NGC+SGC) shear", decade("shear"))
+    add("decade_lsx", "DECADE + LSx", decade("lsx"))
+    add("unions_des_3x2", "UNIONS shear + DES Y6 3x2pt", unions("shear") + des("ml"))
+    add("unions_des_lsx", "UNIONS + DES Y6 + LSx", unions("lsx") + des("lsx_mlhi"))
+    add("unions_decade_shear", "UNIONS + DECADE (shear)", unions("shear") + decade("shear", True), "949 deg2 overlap taken from DECADE")
+    add("unions_decade_lsx", "UNIONS + DECADE + LSx", unions("lsx") + decade("lsx", True), "949 deg2 overlap taken from DECADE")
+    add("des_decade_shear", "DES Y6 + DECADE (shear)", des("shear") + decade("shear"))
+    add("des_decade_3x2", "DES Y6 (3x2pt) + DECADE (shear)", des("ml") + decade("shear"))
+    add("des_decade_lsx", "DES Y6 + DECADE + LSx", des("lsx_mlhi") + decade("lsx"))
+    add("all_shear", "UNIONS + DES + DECADE (shear)", everything("shear", "shear", "shear"))
+    full = everything("lsx", "lsx_mlhi", "lsx")
+    add("full_3x2", "UNIONS + DES + DECADE + LSx", full, "round one's headline combination")
+    add("full_3x2_no_ov_sub", "Full (UNIONS-DECADE overlap not removed)", unions("lsx") + des("lsx_mlhi") + decade("lsx"))
+
+    print("[2/5] What each lens sample is worth", flush=True)
+    sets = {
+        "unions": ("UNIONS v2", unions, ("shear", "lsx", "ml6", "lsx_mlhi", "lsx_ml6")),
+        "des": ("DES Y6", des, ("shear", "lsx", "ml", "ml6", "lsx_mlhi", "lsx_ml6")),
+        "decade": ("DECADE", decade, ("shear", "lsx", "ml6", "lsx_mlhi", "lsx_ml6")),
+        "all": ("UNIONS + DES + DECADE", lambda o: everything(o, o, o), ("shear", "lsx", "ml6", "lsx_mlhi", "lsx_ml6")),
+    }
+    full_parent = ("ml6", "lsx_mlhi", "lsx_ml6")
+    sets["unions_full"] = ("UNIONS v2, full parent", lambda o: unions(o, parent="full"), full_parent)
+    sets["all_full"] = ("UNIONS (full parent) + DES + DECADE",
+                        lambda o: unions(o, parent="full") + des(o) + decade(o, indep=True), full_parent)
+    for sk, (name, fn, opts) in sets.items():
+        lens[sk] = {}
+        for o in opts:
+            regs = fn(o)
+            lens[sk][o] = {}
+            for xk, fx in X_MODES.items():
+                if o == "shear" and fx:
+                    continue
+                r = combine_regions(regs, free_x=fx)
+                lens[sk][o][xk] = summarize(r, f"{name} {o}", regs)
+                show(f"{sk} {o} {xk}", lens[sk][o][xk])
+                if fx:
+                    lens[sk][o][xk]["sigma_X"] = {p: v for p, v in r["param_sigmas"].items() if "__Xlens_" in p}
+
+    print("[3/5] Systematics ablation", flush=True)
+    best = everything("lsx_mlhi", "lsx_mlhi", "lsx_mlhi")
+
+    def ablate(store, key, label, regs, base, **kw):
+        c = summarize(combine_regions(regs, **kw), label, regs)
+        c["gain_S8_pct"] = round(100.0 * (1.0 - c["sigma_S8"] / base["sigma_S8"]), 2)
+        c["gain_Om_pct"] = round(100.0 * (1.0 - c["sigma_Omega_m"] / base["sigma_Omega_m"]), 2)
+        c["fom_ratio"] = round(c["FoM_S8_Omega_m"] / base["FoM_S8_Omega_m"], 3)
+        store[key] = c
+        print(f"  {key:30s}: S8 {c['sigma_S8']:.4f} ({c['gain_S8_pct']:+.1f}%), Om {c['sigma_Omega_m']:.4f} ({c['gain_Om_pct']:+.1f}%), FoM x{c['fom_ratio']:.2f}", flush=True)
+
+    baryons, ia = ["HMCode_logT_AGN"], ["A_IA", "eta_IA"]
+    nzl = ["delta_z_G_", "stretch_G_", "mag_slope_"]
+    for tag, regs, base in (("", full, combos["full_3x2"]), ("ml__", best, lens["all"]["lsx_mlhi"]["X=1"])):
+        ablate(ablation, tag + "baseline", "Baseline", regs, base)
+        ablate(ablation, tag + "fix_baryons", "Fix baryons", regs, base, fix_params=baryons)
+        ablate(ablation, tag + "fix_ia", "Fix IA", regs, base, fix_params=ia)
+        ablate(ablation, tag + "fix_source_dz", "Fix source photo-z", regs, base, fix_prefixes=["delta_z_L_"])
+        ablate(ablation, tag + "fix_m", "Fix shear calibration", regs, base, fix_prefixes=["__m_"])
+        ablate(ablation, tag + "fix_lens_bias", "Fix lens bias", regs, base, fix_prefixes=["bias_"])
+        ablate(ablation, tag + "fix_lens_dz_mag", "Fix lens n(z) and magnification", regs, base, fix_prefixes=nzl)
+        ablate(ablation, tag + "fix_baryons_and_ia", "Fix baryons + IA", regs, base, fix_params=baryons + ia)
+        ablate(ablation, tag + "fix_all_sys", "Fix all systematics", regs, base, fix_params=baryons + ia,
+               fix_prefixes=["delta_z_L_", "__m_", "bias_", *nzl])
+        args = ("lsx_mlhi",) * 3 if tag else ("lsx", "lsx_mlhi", "lsx")
+        ablate(ablation, tag + "indep_survey_ia", "Independent IA per survey", everything(*args, ia=True), base)
+        ablate(ablation, tag + "shear_lmax_1000", "Shear l_max = 1000", everything(*args, ell=(20.0, 1000.0)), base)
+
+    print("[4/5] Sensitivities", flush=True)
+    ablate(sens, "old_mag_slope", "Round one's magnification slopes", everything("lsx", "lsx_mlhi", "lsx", old_s=True), combos["full_3x2"])
+    ablate(sens, "fix_lens_width", "Lens n(z) widths fixed (as in round one)", full, combos["full_3x2"], fix_prefixes=["stretch_G_"])
+    ablate(sens, "unions_gaap_density", "UNIONS: MagLim-type cut on GAaP magnitudes", unions("lsx_mlhi", parent="gaap"),
+           lens["unions"]["lsx_mlhi"]["X=1"])
+    for sk, fn in (("unions", unions), ("des", des), ("decade", decade)):
+        b = lens[sk]["lsx_ml6"]["X=1"]
+        ablate(sens, f"{sk}_ignore_shared", f"{sk}: shared galaxies' shot noise ignored", fn("lsx_ml6", share=False), b)
+        lp = PIECE["u" if sk == "unions" else "des" if sk == "des" else "dn"][5]
+        spec = {f"{lp}__delta_z_G_L{i}": 0.0015 for i in range(1, 6)}
+        ablate(sens, f"{sk}_lsx_spec_prior", f"{sk}: LSx mean z to 0.0015", fn("lsx"), lens[sk]["lsx"]["X=1"], extra_priors=spec)
+        loose = {f"{lp}__{p}_{m}": v for m in M6 for p, v in (("delta_z_G", 0.03), ("stretch_G", 0.2))}
+        ablate(sens, f"{sk}_ml_loose_nz", f"{sk}: MagLim-type n(z) priors 0.03, 20%", fn("lsx_mlhi"), lens[sk]["lsx_mlhi"]["X=1"], extra_priors=loose)
+        x10 = {f"{lp}__Xlens_{m}": 0.1 for m in M6}
+        ablate(sens, f"{sk}_x10pct", f"{sk}: X known to 10% per MagLim bin", fn("lsx_mlhi"), lens[sk]["lsx_mlhi"]["X=1"], free_x=("M",), extra_priors=x10)
+
+    print("[5/5] Lensing-clustering consistency", flush=True)
+    no_shear = dict(ell=(1e5, 2e5))  # no bandpower there: galaxy-galaxy lensing + clustering only
+    two = {
+        "unions": lambda o: [region("u_in", o, **no_shear)] + ([] if o == "lsx" else [region("u_out", OUTER[o], **no_shear)]),
+        "des": lambda o: des(o, **no_shear),
+        "decade": lambda o: decade(o, **no_shear),
+    }
+    two_by_two, deficit = {}, {}
+    for sk, fn in two.items():
+        two_by_two[sk] = {}
+        for o in ("lsx", "ml6", "lsx_mlhi"):
+            regs = fn(o)
+            two_by_two[sk][o] = {xk: summarize(combine_regions(regs, free_x=fx), f"{sets[sk][0]} {o}, no shear", regs)
+                                 for xk, fx in X_MODES.items()}
+            for xk in X_MODES:
+                show(f"2x2pt {sk} {o} {xk}", two_by_two[sk][o][xk])
+    for sk in ("unions", "des", "decade", "all"):
+        deficit[sk] = {}
+        for o, case, x in (
+            ("lsx", "LSx L1-L5", {f"L{i}": 0.9 for i in range(1, 6)}),
+            ("ml6", "MagLim M1-M6", {m: 0.9 for m in M6}),
+            ("ml6", "MagLim M2 alone", {"M2": 0.9}),
+            ("lsx_mlhi", "MagLim M3-M6", {m: 0.9 for m in MHI}),
+        ):
+            r = combine_regions(sets[sk][1](o), x_true=x)
+            q = dict(lenses=o, X_true=0.9, bins=case, shift_S8=r["shift_S8"], shift_Omega_m=r["shift_Omega_m"],
+                     shift_S8_sigma=r["shift_S8"] / r["sigma_S8"], shift_Omega_m_sigma=r["shift_Omega_m"] / r["sigma_Omega_m"],
+                     chi2=r["chi2_x_true"])
+            deficit[sk][f"{o}: {case}"] = q
+            print(f"  X=0.9 taken as 1, {sk:7s} {o:9s} {case:16s}: dS8 {q['shift_S8']:+.4f} ({q['shift_S8_sigma']:+.2f} sigma), "
+                  f"dOm {q['shift_Omega_m']:+.4f} ({q['shift_Omega_m_sigma']:+.2f} sigma), chi2 {q['chi2']:.1f}", flush=True)
+
     assumptions = {
         "fiducial_cosmology": FIDUCIAL_COSMO,
         "cosmo_prior_sigma": COSMO_PRIOR_SIGMA,
@@ -536,68 +306,40 @@ def main() -> None:
             "lens_k_max_gl_h_Mpc": 0.15,
             "lens_source_rule": "<z_lens> < <z_source> - 0.05",
         },
-        "overlaps": ov,
+        "overlaps": OV,
+        "shared_galaxies_arcmin2": {k: shared_density(k).tolist() for k in ("unions", "des")},
         "surveys": {},
     }
-    for k in ["unions", "des_sources", "decade_ngc", "decade_sgc"]:
-        obj = s[k]
-        assumptions["surveys"][k] = {
-            "type": "source",
-            "area_deg2": obj.area_deg2,
-            "n_eff": obj.n_eff.tolist(),
-            "n_eff_total": float(obj.n_eff.sum()),
-            "sigma_e": obj.sigma_e.tolist(),
-            "mean_z": np.round(obj.mean_z, 4).tolist(),
-            "sigma_dz": np.round(obj.sigma_dz, 5).tolist(),
-            "sigma_m": np.round(obj.sigma_m, 5).tolist(),
-            "provenance": obj.provenance,
-        }
-    for k in ["des_maglim", "lsx"]:
-        obj = s[k]
-        assumptions["surveys"][k] = {
-            "type": "lens",
-            "area_deg2": obj.area_deg2,
-            "n_gal": obj.n_gal.tolist(),
-            "n_gal_total": float(obj.n_gal.sum()),
-            "mean_z": np.round(obj.mean_z, 4).tolist(),
-            "bias": np.round(obj.bias, 4).tolist(),
-            "s_mag": np.round(obj.s_mag, 4).tolist(),
-            "sigma_s_mag": np.round(obj.sigma_s_mag, 4).tolist(),
-            "sigma_dz": np.round(obj.sigma_dz, 5).tolist(),
-            "provenance": obj.provenance,
-        }
-
+    r = lambda x: np.round(x, 5).tolist()
+    for k in ("unions", "des_sources", "decade_ngc", "decade_sgc"):
+        o = S[k]
+        assumptions["surveys"][k] = dict(
+            type="source", area_deg2=o.area_deg2, n_eff=r(o.n_eff), n_eff_total=float(o.n_eff.sum()), sigma_e=r(o.sigma_e),
+            mean_z=r(o.mean_z), sigma_dz=r(o.sigma_dz), sigma_m=r(o.sigma_m), provenance=o.provenance)
+    for k in ("lsx", "lsx_south", "des_maglim", "unions_maglim", "decade_maglim"):
+        o = S[k]
+        assumptions["surveys"][k] = dict(
+            type="lens", area_deg2=o.area_deg2, labels=o.labels, n_gal=r(o.n_gal), n_gal_total=float(o.n_gal.sum()),
+            mean_z=r(o.mean_z), bias=r(o.bias), s_mag=r(o.s_mag), sigma_s_mag=r(o.sigma_s_mag), sigma_dz=r(o.sigma_dz),
+            sigma_width=r(o.sigma_width), provenance=o.provenance)
     (OUT_DIR / "survey_assumptions.json").write_text(json.dumps(assumptions, indent=2))
-    (OUT_DIR / "lcdm_forecasts.json").write_text(
-        json.dumps(
-            {
-                "combos": combos,
-                "ablation": ablation,
-                "elapsed_sec": round(time.time() - t0, 1),
-            },
-            indent=2,
-        )
-    )
+    (OUT_DIR / "lcdm_forecasts.json").write_text(json.dumps(
+        dict(combos=combos, lens_samples=lens, lens_samples_2x2=two_by_two, x_deficit=deficit, ablation=ablation, sensitivity=sens, elapsed_sec=round(time.time() - t0, 1)), indent=2))
 
-    # Save regional matrices needed by camb_w0wa_derivs.py
-    save_dict = {}
-    for rf in [
-        rf_u_lsx, rf_u_outer, rf_des_3x2, rf_des_lsx_3x2,
-        rf_dec_ngc_indep_lsx, rf_dec_sgc_indep_lsx, rf_u_shear,
-    ]:
-        pre = rf.name
-        save_dict[f"{pre}__param_names"] = np.array(rf.param_names, dtype=object)
-        save_dict[f"{pre}__jacobian"] = rf.jacobian
-        save_dict[f"{pre}__cov_tot"] = rf.cov_g + rf.cov_ssc
-        save_dict[f"{pre}__pair_meta"] = np.array(rf.pair_meta, dtype=object)
-        save_dict[f"{pre}__area"] = np.array([rf.area_deg2])
-        save_dict[f"{pre}__cl_fid"] = rf.cl_fid
-    save_dict["l_eff"] = l_eff
-    save_dict["W_bp"] = W
-    save_dict["derived_S8_jac"] = rf_u_lsx.derived_jac["S8"]
-    save_dict["derived_Om_jac"] = rf_u_lsx.derived_jac["Omega_m"]
-    np.savez_compressed(OUT_DIR / "region_fishers.npz", **save_dict)
-    print(f"Done in {time.time() - t0:.1f}s. Saved to {OUT_DIR}", flush=True)
+    # For camb_w0wa_derivs.py
+    save, priors = {}, {}
+    for rf in {id(q): q for q in full + best + des("ml") + unions("shear")}.values():
+        keep = [i for i, p in enumerate(rf.param_names) if "__Xlens_" not in p]
+        priors.update(rf.param_priors)
+        save[f"{rf.name}__param_names"] = np.array([rf.param_names[i] for i in keep], dtype=object)
+        save[f"{rf.name}__jacobian"] = rf.jacobian[:, keep]
+        save[f"{rf.name}__cov_tot"] = rf.cov_g + rf.cov_ssc
+        save[f"{rf.name}__pair_meta"] = np.array(rf.pair_meta, dtype=object)
+        save[f"{rf.name}__area"] = np.array([rf.area_deg2])
+        save[f"{rf.name}__cl_fid"] = rf.cl_fid
+    (OUT_DIR / "nuisance_priors.json").write_text(json.dumps(priors, indent=1))
+    np.savez_compressed(OUT_DIR / "region_fishers.npz", l_eff=BP[1], W_bp=BP[0], **save)
+    print(f"Done in {time.time() - t0:.1f}s", flush=True)
 
 
 if __name__ == "__main__":

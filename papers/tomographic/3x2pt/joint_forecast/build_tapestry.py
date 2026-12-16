@@ -1,563 +1,336 @@
-"""Build self-contained tapestry.html for ocarina/coordinator-nibi/joint-3x2pt-forecast.
+"""Build the self-contained tapestry.html of the joint 3x2pt forecast.
 
-Inlines all 4 PNG figures as base64 data URIs, includes Calum's global click-to-zoom
-lightbox, and renders all tables directly from results/*.json so numbers never drift.
+Figures are inlined and every forecast number on the page is read from results/*.json.
 """
 
 from __future__ import annotations
 
 import base64
+import html
 import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RES_DIR = HERE / "results"
-FIG_DIR = HERE / "figures"
-TAPESTRY_OUT = Path(
-    "/home/cmurray/pando/.felt/ocarina/coordinator-nibi/joint-3x2pt-forecast/tapestry.html"
-)
+RES = HERE / "results"
+OUT = Path("/home/cmurray/pando/.felt/ocarina/coordinator-nibi/joint-3x2pt-forecast/tapestry.html")
+X1, XM, XA = "X=1", "X free on MagLim", "X free on all lenses"
+
+D = json.loads((RES / "lcdm_forecasts.json").read_text())
+W = json.loads((RES / "w0wa_forecasts.json").read_text())
+A = json.loads((RES / "survey_assumptions.json").read_text())
+U = json.loads((RES / "unions_maglim.json").read_text())
+C, L, T2, XD, AB, SE = (D[k] for k in ("combos", "lens_samples", "lens_samples_2x2", "x_deficit", "ablation", "sensitivity"))
 
 
-def _b64_img(name: str) -> str:
-    raw = (FIG_DIR / name).read_bytes()
-    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+def fom(s, o, x=X1):
+    return L[s][o][x]["FoM_S8_Omega_m"]
 
 
-def main() -> None:
-    lcdm = json.loads((RES_DIR / "lcdm_forecasts.json").read_text())
-    w0wa = json.loads((RES_DIR / "w0wa_forecasts.json").read_text())
-    assump = json.loads((RES_DIR / "survey_assumptions.json").read_text())
+def s8(s, o, x=X1):
+    return L[s][o][x]["sigma_S8"]
 
-    combos = lcdm["combos"]
-    ab = lcdm["ablation"]
-    ov = assump["overlaps"]
-    surv = assump["surveys"]
 
-    img1 = _b64_img("fig1_survey_footprints_nz.png")
-    img2 = _b64_img("fig2_constraints_ladder.png")
-    img3 = _b64_img("fig3_systematics_budget.png")
-    img4 = _b64_img("fig4_w0wa_forecast.png")
+def om(s, o, x=X1):
+    return L[s][o][x]["sigma_Omega_m"]
 
-    # Build main comparison table rows
-    table_keys = [
-        ("bench_unions_lsx_first", "UNIONS v2 + LSx 3×2pt (300&lt;ℓ&lt;1600) <em>[benchmark]</em>", "First-release shear cut; matches <code>unions-3x2pt-forecast</code> Fisher (0.0196, 0.034) to 1.5%"),
-        ("unions_shear", "UNIONS v2 shear", "4,582 deg² tomo footprint, 4 bins (20&lt;ℓ&lt;2000)"),
-        ("unions_lsx", "UNIONS v2 + LSx 3×2pt", "4,099 deg² 3×2pt + 483 deg² outer shear; cuts σ(Ωₘ) by 44%"),
-        ("des_shear", "DES Y6 shear", "4,031 deg² Metadetection, 4 bins (n_eff = 8.60)"),
-        ("des_3x2", "DES Y6 3×2pt (MagLim++)", "4,031 deg², MagLim++ nob2 (5 bins: 1, 3–6)"),
-        ("des_lsx", "DES Y6 + LSx 3×2pt", "LSx L1–L5 replaces MagLim bin 1 &amp; fills dropped bin 2; keeps MagLim 3–6 (9 disjoint bins)"),
-        ("decade_ngc_shear", "DECADE NGC shear", "5,412 deg² (arXiv:2502.17674), 4 bins"),
-        ("decade_shear", "DECADE (NGC + SGC) shear", "8,768 deg² (NGC 5,412 + SGC 3,356; arXiv:2509.03582)"),
-        ("decade_lsx", "DECADE + LSx 3×2pt", "8,768 deg² DECADE × LSx L1–L5; matches DES Y6 3×2pt on S₈"),
-        ("unions_des_3x2", "UNIONS + DES Y6 (3×2pt)", "UNIONS shear + DES Y6 MagLim++ 3×2pt (overlap 11 deg² negligible)"),
-        ("unions_des_lsx", "UNIONS + DES Y6 + LSx", "8,613 deg² combined 3×2pt (LSx + MagLim 3–6)"),
-        ("unions_decade_lsx", "UNIONS + DECADE + LSx", "12,402 deg² (949 deg² UNIONS∩DECADE upper bound subtracted)"),
-        ("des_decade_lsx", "DES Y6 + DECADE + LSx", "12,799 deg² DECam sky (zero DES–DECADE overlap by construction)"),
-        ("all_shear", "UNIONS + DES + DECADE (shear only)", "16,433 deg² unique shear sky, no lenses"),
-        ("full_3x2", "<strong>Full UNIONS + DES + DECADE + LSx 3×2pt</strong>", "<strong>16,433 deg² unique sky; 949 deg² overlap subtracted; zero double-counting</strong>"),
-        ("full_3x2_plus_outer_lsx", "Full + outer LSx-only clustering", "Adds 3,345 deg² outer LSx w(θ) (+2.5% FoM)"),
-        ("full_3x2_no_ov_sub", "Full (sensitivity: no UNIONS∩DECADE subtraction)", "17,381 deg² (+3.2% FoM vs conservative subtraction)"),
-    ]
-    u_fom = combos["unions_shear"]["FoM_S8_Omega_m"]
-    combo_rows_html = []
-    for k, lbl, note in table_keys:
-        c = combos[k]
-        hl = ' class="highlight-row"' if k == "full_3x2" else ""
-        ratio = c["FoM_S8_Omega_m"] / u_fom
-        combo_rows_html.append(
-            f"<tr{hl}>"
-            f"<td>{lbl}</td>"
-            f"<td class='num'>{c['area_deg2']:,.0f}</td>"
-            f"<td class='num'>{c['sigma_S8']:.4f} <span class='muted'>({c['rel_S8_pct']:.2f}%)</span></td>"
-            f"<td class='num'>{c['sigma_Omega_m']:.4f} <span class='muted'>({c['rel_Om_pct']:.1f}%)</span></td>"
-            f"<td class='num'>{c['FoM_S8_Omega_m']:,.0f}</td>"
-            f"<td class='num'>×{ratio:.2f}</td>"
-            f"<td class='note'>{note}</td>"
-            f"</tr>"
-        )
 
-    # Systematics table rows
-    sys_keys = [
-        ("baseline", "Baseline (all systematics free)", "Reference: 97 free parameters across 16,433 deg²"),
-        ("fix_baryons", "Fix baryonic feedback (log₁₀ T_AGN)", "<strong>#1 limiter on S₈</strong> (+37.1% tightening; FoM ×1.65)"),
-        ("fix_lens_bias", "Fix linear galaxy bias (bᵢ)", "<strong>#1 limiter on Ωₘ</strong> (+69.7% tightening; FoM ×6.23)"),
-        ("fix_source_dz", "Fix source photo-z shifts (Δz_L)", "<strong>#3 limiter on S₈</strong> (+12.6% tightening; FoM ×1.20)"),
-        ("fix_ia", "Fix intrinsic alignments (A_IA, η_IA)", "Subdominant (+2.5% S₈): multi-survey 3×2pt self-calibrates NLA"),
-        ("fix_m", "Fix multiplicative shear bias (mᵢ)", "Subdominant (+2.4% S₈): tight DES/DECADE priors + 3 independent pipelines"),
-        ("fix_lens_dz_mag", "Fix lens Δz_G + magnification s_mag", "Minor (+0.7% S₈, +4.7% Ωₘ)"),
-        ("fix_all_sys", "Fix ALL systematics (statistical floor)", "Cosmology-only floor: σ(S₈)=0.0031, σ(Ωₘ)=0.0031 (FoM ×13.7)"),
-        ("indep_survey_ia", "Stress test: 3× independent per-survey IA", "Freeing separate (A_IA, η_IA) for UNIONS/DES/DECADE costs only 1.0% on S₈"),
-        ("shear_lmax_1000", "Stress test: conservative shear ℓ_max = 1000", "Dropping 1000&lt;ℓ&lt;2000 degrades σ(S₈) by 13.9% (loses baryon-breaking leverage)"),
-    ]
-    sys_rows_html = []
-    for k, lbl, note in sys_keys:
-        a = ab[k]
-        g_s8 = a.get("gain_S8_pct", 0.0)
-        g_om = a.get("gain_Om_pct", 0.0)
-        fr = a.get("fom_ratio", 1.0)
-        sys_rows_html.append(
-            f"<tr>"
-            f"<td>{lbl}</td>"
-            f"<td class='num'>{a['sigma_S8']:.4f}</td>"
-            f"<td class='num'>{g_s8:+.1f}%</td>"
-            f"<td class='num'>{a['sigma_Omega_m']:.4f}</td>"
-            f"<td class='num'>{g_om:+.1f}%</td>"
-            f"<td class='num'>×{fr:.2f}</td>"
-            f"<td class='note'>{note}</td>"
-            f"</tr>"
-        )
+def figure(name, caption, alt):
+    src = base64.b64encode((HERE / "figures" / name).read_bytes()).decode()
+    return f'<figure><img src="data:image/png;base64,{src}" alt="{alt}"><figcaption>{caption}</figcaption></figure>'
 
-    # w0-wa table rows
-    w_rows_html = []
-    for k, lbl in [
-        ("unions_lsx", "UNIONS v2 + LSx 3×2pt"),
-        ("des_3x2", "DES Y6 3×2pt (MagLim++)"),
-        ("des_lsx", "DES Y6 + LSx 3×2pt"),
-        ("unions_des_lsx", "UNIONS + DES + LSx"),
-        ("full_3x2", "<strong>Full UNIONS + DES + DECADE + LSx</strong>"),
-    ]:
-        ws = w0wa["standalone"][k]
-        wp = w0wa["with_planck_early_prior"][k]
-        hl = ' class="highlight-row"' if k == "full_3x2" else ""
-        w_rows_html.append(
-            f"<tr{hl}>"
-            f"<td>{lbl}</td>"
-            f"<td class='num'>{ws['sigma_w0']:.3f}</td>"
-            f"<td class='num'>{ws['sigma_wa']:.3f}</td>"
-            f"<td class='num'>{ws['sigma_wp']:.3f} <span class='muted'>(zₚ={ws['z_pivot']:.2f})</span></td>"
-            f"<td class='num'>{ws['FoM_DETF']:.1f}</td>"
-            f"<td class='num'>{wp['sigma_wp']:.3f} <span class='muted'>(zₚ={wp['z_pivot']:.2f})</span></td>"
-            f"<td class='num'><strong>{wp['FoM_DETF']:.1f}</strong></td>"
-            f"</tr>"
-        )
 
-    full_c = combos["full_3x2"]
-    u_lsx_c = combos["unions_lsx"]
-    des_c = combos["des_3x2"]
-    dec_lsx_c = combos["decade_lsx"]
+def table(head, rows, num_from=1):
+    th = "".join(f'<th{" class=n" if i >= num_from else ""}>{h}</th>' for i, h in enumerate(head))
+    return f'<div class="scroll"><table><thead><tr>{th}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
 
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Joint 3×2pt Forecast: UNIONS + DES Y6 + DECADE + LSx</title>
-<style>
-:root {{
-  --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
-  --line: #e2e8f0; --accent: #1d4ed8; --teal: #0f766e; --amber: #b45309; --red: #b91c1c;
-  --hi: #eff6ff;
-}}
-@media (prefers-color-scheme: dark) {{
-  :root {{
-    --bg: #0b1120; --card: #111827; --ink: #f1f5f9; --muted: #94a3b8;
-    --line: #1f2937; --accent: #60a5fa; --teal: #2dd4bf; --amber: #fbbf24; --red: #f87171;
-    --hi: #172554;
-  }}
-}}
-* {{ box-sizing: border-box; }}
-body {{
-  margin: 0; padding: 20px 24px 56px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg); color: var(--ink); line-height: 1.5;
-}}
-.wrap {{ max-width: 1220px; margin: 0 auto; }}
-header.hero {{
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-  padding: 20px 24px; margin-bottom: 18px;
-}}
-.eyebrow {{ font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }}
-h1 {{ margin: 4px 0 8px; font-size: 1.65rem; line-height: 1.2; }}
-.lede {{ margin: 0 0 14px; font-size: 1.02rem; color: var(--ink); max-width: 98ch; }}
-.kpi-grid {{
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
-}}
-.kpi {{
-  background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
-}}
-.kpi .k-lbl {{ font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
-.kpi .k-val {{ font-size: 1.48rem; font-weight: 700; margin: 2px 0; }}
-.kpi .k-sub {{ font-size: 0.82rem; color: var(--muted); }}
-.kpi.primary {{ border-color: var(--accent); background: var(--hi); }}
-.hero-split {{ display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; align-items: stretch; }}
-.plate {{
-  background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
-}}
-.plate h3 {{ margin: 0 0 6px; font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }}
-.plate ul {{ margin: 0; padding-left: 18px; font-size: 0.9rem; }}
-.plate li {{ margin-bottom: 4px; }}
-section {{
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-  padding: 18px 22px; margin-bottom: 18px;
-}}
-h2 {{ margin: 0 0 10px; font-size: 1.22rem; border-bottom: 1px solid var(--line); padding-bottom: 6px; }}
-figure {{ margin: 12px 0; }}
-figure img {{
-  width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line);
-  background: #ffffff; cursor: zoom-in;
-}}
-figcaption {{ font-size: 0.88rem; color: var(--muted); margin-top: 6px; }}
-table {{ width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-top: 8px; }}
-th, td {{ padding: 7px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }}
-th {{ font-weight: 600; color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }}
-td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
-td.note {{ color: var(--muted); font-size: 0.83rem; }}
-tr.highlight-row {{ background: var(--hi); }}
-.muted {{ color: var(--muted); font-size: 0.82em; }}
-.badge {{
-  display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 0.73rem;
-  font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em;
-}}
-.b-meas {{ background: #dcfce7; color: #166534; }}
-.b-paper {{ background: #dbeafe; color: #1e40af; }}
-.b-assump {{ background: #fef3c7; color: #92400e; }}
-details {{ margin-top: 10px; }}
-summary {{ cursor: pointer; font-weight: 600; color: var(--accent); font-size: 0.92rem; }}
-code {{ font-size: 0.85em; background: var(--bg); padding: 1px 4px; border-radius: 4px; }}
-@media (max-width: 900px) {{
-  .kpi-grid {{ grid-template-columns: repeat(2, 1fr); }}
-  .hero-split {{ grid-template-columns: 1fr; }}
-}}
-#lb {{
-  position: fixed; inset: 0; z-index: 50; background: rgba(10, 12, 16, .92);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; padding: max(16px, env(safe-area-inset-top, 0px)) 16px 16px; cursor: zoom-out;
-}}
-#lb[hidden] {{ display: none; }}
-#lb img {{ max-width: 100%; max-height: 85vh; object-fit: contain; background: #fff; border-radius: 4px; }}
-#lb p {{ color: #dde3ec; max-width: 90ch; font-size: .9rem; margin: 0; }}
-#lb button {{
-  position: absolute; top: max(10px, env(safe-area-inset-top, 0px)); right: 14px;
-  font-size: 28px; background: none; border: 0; color: #fff; cursor: pointer;
-}}
-</style>
-</head>
-<body>
-<div class="wrap">
 
-<!-- FIRST SCREEN: GLANCEABLE EXECUTIVE DASHBOARD -->
-<header class="hero">
-  <div class="eyebrow">Joint 3×2pt Cosmology Forecast · CLOE-JAX (HMcode-2020 + Feedback) &amp; CAMB · As of 14 Dec 2026</div>
-  <h1>UNIONS + DES Y6 + DECADE + LSx 3×2pt reaches sub-percent S₈ over 16,433 deg²</h1>
-  <p class="lede">
-    Combining UNIONS v2, DES Y6, DECADE (NGC+SGC), and LSx v0.92 lenses across <strong>16,433 deg²</strong> of
-    non-overlapping sky forecasts <strong>σ(S₈) = {full_c['sigma_S8']:.4f} ({full_c['rel_S8_pct']:.2f}%)</strong> and
-    <strong>σ(Ωₘ) = {full_c['sigma_Omega_m']:.4f}</strong> (FoM = <strong>{full_c['FoM_S8_Omega_m']:,.0f}</strong>) —
-    <strong>{full_c['FoM_S8_Omega_m']/u_lsx_c['FoM_S8_Omega_m']:.1f}×</strong> UNIONS+LSx alone and
-    <strong>{full_c['FoM_S8_Omega_m']/des_c['FoM_S8_Omega_m']:.1f}×</strong> DES Y6 3×2pt.
-    Baryonic feedback (+37% on S₈) and linear galaxy bias (+70% on Ωₘ) dominate the systematic error budget;
-    shear calibration m and NLA intrinsic alignments are subdominant (&lt;3%).
-  </p>
+def row(cells, cls="", num_from=1):
+    return f'<tr class="{cls}">' + "".join(f'<td{" class=n" if i >= num_from else ""}>{c}</td>' for i, c in enumerate(cells)) + "</tr>"
 
-  <div class="kpi-grid">
-    <div class="kpi primary">
-      <div class="k-lbl">Full 4-survey 3×2pt S₈</div>
-      <div class="k-val">σ(S₈) = {full_c['sigma_S8']:.4f}</div>
-      <div class="k-sub">{full_c['rel_S8_pct']:.2f}% precision · 2.1× tighter than UNIONS+LSx</div>
-    </div>
-    <div class="kpi primary">
-      <div class="k-lbl">Full 4-survey 3×2pt Ωₘ</div>
-      <div class="k-val">σ(Ωₘ) = {full_c['sigma_Omega_m']:.4f}</div>
-      <div class="k-sub">{full_c['rel_Om_pct']:.1f}% precision · FoM = {full_c['FoM_S8_Omega_m']:,.0f}</div>
-    </div>
-    <div class="kpi">
-      <div class="k-lbl">Unique Non-Overlapping Sky</div>
-      <div class="k-val">16,433 deg²</div>
-      <div class="k-sub">UNIONS 4,582 · DES 4,031 · DECADE 7,819*</div>
-    </div>
-    <div class="kpi">
-      <div class="k-lbl">Top Systematics Wall</div>
-      <div class="k-val">Baryons (+37% S₈)</div>
-      <div class="k-sub">Bias (+70% Ωₘ) · Source Δz (+13% S₈)</div>
-    </div>
-  </div>
 
-  <div class="hero-split">
-    <div class="plate">
-      <h3>Figure-of-Merit ladder (S₈, Ωₘ) — what each piece buys</h3>
-      <svg viewBox="0 0 560 158" width="100%" height="auto" role="img" aria-label="FoM progression bar chart">
-        <style>
-          .lbl {{ font: 11px -apple-system,sans-serif; fill: currentColor; }}
-          .val {{ font: 700 11px -apple-system,sans-serif; fill: currentColor; }}
-        </style>
-        <text x="0" y="17" class="lbl">UNIONS shear</text>
-        <rect x="155" y="6" width="36" height="14" rx="3" fill="#60a5fa"/>
-        <text x="197" y="17" class="val">1,067</text>
+def hero_bars():
+    """FoM per survey: shear, what LSx adds, what MagLim at z > 0.55 adds; tick where X is free on every lens."""
+    out, w, top = [], 520.0, fom("all", "lsx_mlhi") * 1.02
+    for i, (k, name) in enumerate((("unions", "UNIONS"), ("decade", "DECADE"), ("des", "DES Y6"), ("all", "All three"))):
+        y = 26 + 44 * i
+        x = [fom(k, o) / top * w for o in ("shear", "lsx", "lsx_mlhi")]
+        t = fom(k, "lsx_mlhi", XA) / top * w
+        out.append(f'<text x="92" y="{y + 17}" text-anchor="end" class="b">{name}</text>')
+        for a, b, c in ((0, x[0], "s1"), (x[0] + 2, x[1], "s2"), (x[1] + 2, x[2], "s3")):
+            out.append(f'<rect x="{104 + a:.1f}" y="{y}" width="{b - a:.1f}" height="24" class="{c}"/>')
+        out.append(f'<line x1="{104 + t:.1f}" x2="{104 + t:.1f}" y1="{y - 5}" y2="{y + 29}" class="tick"/>')
+        out.append(f'<text x="{112 + x[2]:.1f}" y="{y + 17}">{fom(k, "lsx_mlhi"):,.0f}</text>')
+    return (
+        '<svg viewBox="0 0 690 212" role="img" aria-label="Figure of merit per survey, split by lens sample">'
+        '<rect x="104" y="2" width="12" height="12" class="s1"/><text x="121" y="12">shear</text>'
+        '<rect x="176" y="2" width="12" height="12" class="s2"/><text x="193" y="12">+ LSx</text>'
+        '<rect x="250" y="2" width="12" height="12" class="s3"/><text x="267" y="12">+ MagLim, z &gt; 0.55</text>'
+        '<line x1="408" x2="408" y1="0" y2="16" class="tick"/><text x="415" y="12">total if X is free in every lens bin</text>'
+        + "".join(out) + "</svg>")
 
-        <text x="0" y="40" class="lbl">UNIONS + LSx 3×2pt</text>
-        <rect x="155" y="29" width="72" height="14" rx="3" fill="#2563eb"/>
-        <text x="233" y="40" class="val">2,153 (×2.0)</text>
 
-        <text x="0" y="63" class="lbl">DECADE + LSx 3×2pt</text>
-        <rect x="155" y="52" width="150" height="14" rx="3" fill="#d97706"/>
-        <text x="311" y="63" class="val">4,485 (×4.2)</text>
+def main_table():
+    head = ["Combination", "deg²", "σ(S₈)", "σ(Ωₘ)", "FoM", "FoM over LSx alone",
+            "σ(S₈), X free on MagLim", "FoM, X free on MagLim", "FoM, X free on all"]
+    rows = []
 
-        <text x="0" y="86" class="lbl">DES Y6 3×2pt (MagLim)</text>
-        <rect x="155" y="75" width="156" height="14" rx="3" fill="#dc2626"/>
-        <text x="317" y="86" class="val">4,666 (×4.4)</text>
+    def lens_row(s, o, name, cls=""):
+        c = L[s][o]
+        base = "unions" if s.startswith("unions") else "all" if s.startswith("all") else s
+        has_ml, has_lsx = "ml" in o, "lsx" in o
+        rows.append(row([
+            name, f'{c[X1]["area_deg2"]:,.0f}', f'{s8(s, o):.4f}', f'{om(s, o):.4f}', f'{fom(s, o):,.0f}',
+            "reference" if o == "lsx" else "–" if o == "shear" else f'×{fom(s, o) / fom(base, "lsx"):.2f}',
+            f'{s8(s, o, XM):.4f}' if has_ml else "–", f'{fom(s, o, XM):,.0f}' if has_ml else "–",
+            f'{fom(s, o, XA):,.0f}' if has_lsx or has_ml else "–"], cls))
 
-        <text x="0" y="109" class="lbl">All 3 shear only</text>
-        <rect x="155" y="98" width="152" height="14" rx="3" fill="#64748b"/>
-        <text x="313" y="109" class="val">4,533 (×4.3)</text>
+    def combo_row(k, name):
+        c = C[k]
+        rows.append(row([name, f'{c["area_deg2"]:,.0f}', f'{c["sigma_S8"]:.4f}', f'{c["sigma_Omega_m"]:.4f}',
+                         f'{c["FoM_S8_Omega_m"]:,.0f}', "–", "–", "–", "–"]))
 
-        <text x="0" y="132" class="lbl">DES + DECADE + LSx</text>
-        <rect x="155" y="121" width="307" height="14" rx="3" fill="#7c3aed"/>
-        <text x="468" y="132" class="val">9,169 (×8.6)</text>
+    def group(name):
+        rows.append(f'<tr class="g"><td colspan="{len(head)}">{name}</td></tr>')
 
-        <text x="0" y="153" class="lbl" font-weight="700">Full 4-survey 3×2pt</text>
-        <rect x="155" y="142" width="350" height="14" rx="3" fill="#0f766e"/>
-        <text x="511" y="153" class="val">10,440</text>
-      </svg>
-    </div>
-    <div class="plate">
-      <h3>Status &amp; decisions</h3>
-      <ul>
-        <li><strong>Complete &amp; validated:</strong> UNIONS+LSx benchmark matches <code>unions-3x2pt-forecast</code> Fisher (0.0196, 0.034) to 1.5% after area scaling.</li>
-        <li><strong>Overlap safe:</strong> UNIONS∩DES is 11 deg² (measured); 949 deg² UNIONS∩DECADE upper bound is subtracted from DECADE; LSx replaces DES MagLim bin 1.</li>
-        <li><strong>Code landed:</strong> <code>papers/tomographic/3x2pt/joint_forecast/</code> on branch <code>feat/joint-3x2pt-forecast</code> of <code>CosmoStat/sp_validation</code>.</li>
-        <li><strong>Decision needed:</strong> None blocking — safe to accept and close. Next natural follow-up is adding a broad-band high-z (0.6–1.05) lens sample for UNIONS/DECADE or running a full Nautilus noiseless chain.</li>
-      </ul>
-    </div>
-  </div>
-</header>
+    group("UNIONS v2")
+    lens_row("unions", "shear", "shear")
+    lens_row("unions", "lsx", "LSx")
+    lens_row("unions", "ml6", "MagLim-type, 6 bins")
+    lens_row("unions", "lsx_mlhi", "LSx + MagLim-type z &gt; 0.55", "hi")
+    lens_row("unions", "lsx_ml6", "LSx + MagLim-type, 6 bins")
+    lens_row("unions_full", "lsx_mlhi", "LSx + MagLim-type z &gt; 0.55, at DES density")
+    group("DES Y6")
+    lens_row("des", "shear", "shear")
+    lens_row("des", "lsx", "LSx")
+    lens_row("des", "ml", "MagLim++ without bin 2 (DES’s own choice)")
+    lens_row("des", "ml6", "MagLim++, 6 bins")
+    lens_row("des", "lsx_mlhi", "LSx + MagLim++ z &gt; 0.55", "hi")
+    lens_row("des", "lsx_ml6", "LSx + MagLim++, 6 bins")
+    group("DECADE (north + south)")
+    lens_row("decade", "shear", "shear")
+    lens_row("decade", "lsx", "LSx")
+    lens_row("decade", "ml6", "DES-like MagLim, 6 bins")
+    lens_row("decade", "lsx_mlhi", "LSx + DES-like MagLim z &gt; 0.55", "hi")
+    lens_row("decade", "lsx_ml6", "LSx + DES-like MagLim, 6 bins")
+    group("Pairs (LSx everywhere; MagLim z &gt; 0.55 in DES only)")
+    combo_row("unions_des_lsx", "UNIONS + DES")
+    combo_row("unions_decade_lsx", "UNIONS + DECADE")
+    combo_row("des_decade_lsx", "DES + DECADE")
+    group("All three shear surveys")
+    lens_row("all", "shear", "shear")
+    lens_row("all", "lsx", "LSx")
+    combo_row("full_3x2", "LSx, MagLim z &gt; 0.55 in DES only")
+    lens_row("all", "ml6", "MagLim-type, 6 bins")
+    lens_row("all", "lsx_mlhi", "LSx + MagLim-type z &gt; 0.55 everywhere", "hi")
+    lens_row("all", "lsx_ml6", "LSx + MagLim-type, 6 bins")
+    return table(head, rows)
 
-<!-- SECTION 1: HEADLINE COMPARISON -->
-<section>
-  <h2>1. What each survey and lens addition buys (ΛCDM)</h2>
-  <p>
-    Every forecast uses exact JAX forward-mode derivatives of the CLOE-JAX harmonic 3×2pt likelihood
-    (<code>sp_validation.cloe.theory</code>, CosmoPower-JAX HMcode-2020 + baryon feedback) with full multi-probe
-    Gaussian + Takada–Hu super-sample covariance (SSC) across uniform shear cuts (<code>20 &lt; ℓ &lt; 2000</code>)
-    and linear lens cuts (<code>ℓ_min = 20</code>, <code>k_max = 0.20 / 0.15 h/Mpc</code> for <code>gg / gκ</code>).
-    Note: Fisher widths are ~10% narrower than full Nautilus chains on UNIONS+LSx (0.0196 vs 0.022) due to non-Gaussianity.
-  </p>
-  <figure>
-    <img src="{img2}" alt="68% CL contours and relative uncertainty ladder for S8 and Omega_m">
-    <figcaption>
-      <strong>Full 4-survey 3×2pt reaches σ(S₈) = 0.0083 (0.99%) and σ(Ωₘ) = 0.0133 (FoM = 10,440), more than doubling
-      all-3-survey cosmic shear alone (FoM = 4,533) and DES Y6 3×2pt (FoM = 4,666).</strong> Adding LSx lenses to DECADE
-      nearly doubles DECADE's FoM (2,353 → 4,485), bringing DECADE+LSx to parity with DES Y6 3×2pt on S₈.
-    </figcaption>
-  </figure>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Combination</th>
-        <th class="num">Area [deg²]</th>
-        <th class="num">σ(S₈) (%)</th>
-        <th class="num">σ(Ωₘ) (%)</th>
-        <th class="num">FoM</th>
-        <th class="num">vs UNIONS</th>
-        <th>Key takeaway</th>
-      </tr>
-    </thead>
-    <tbody>
-      {"".join(combo_rows_html)}
-    </tbody>
-  </table>
-</section>
+def two_by_two_table():
+    rows = []
+    for s, name in (("unions", "UNIONS"), ("des", "DES Y6"), ("decade", "DECADE")):
+        for o, lab in (("lsx", "LSx"), ("ml6", "MagLim, 6 bins"), ("lsx_mlhi", "LSx + MagLim z &gt; 0.55")):
+            a, b = T2[s][o], L[s][o]
+            rows.append(row([f"{name}, {lab}", f'{a[X1]["sigma_S8"]:.3f}', f'{a[XA]["sigma_S8"]:.3f}',
+                             f'{b[X1]["sigma_S8"]:.4f}', f'{b[XA]["sigma_S8"]:.4f}']))
+    return table(["σ(S₈)", "no shear, X = 1", "no shear, X free", "with shear, X = 1", "with shear, X free"], rows)
 
-<!-- SECTION 2: SYSTEMATICS BUDGET -->
-<section>
-  <h2>2. What limits the full combination (systematics &amp; scale-cut ablation)</h2>
-  <p>
-    At 16,433 deg² of 3×2pt, statistical noise shrinks to σ(S₈) = 0.0031, so astrophysics and redshift calibration set
-    the ceiling. Fixing each nuisance family one by one on the full combination isolates three clear tiers:
-    <strong>baryons (+37% S₈) and galaxy bias (+70% Ωₘ, +33% S₈)</strong> dominate; <strong>source photo-z (+13% S₈)</strong>
-    is second; <strong>shear calibration m (+2.4%) and NLA intrinsic alignments (+2.5%)</strong> are subdominant.
-    Notably, freeing 3 completely independent per-survey NLA models (UNIONS, DES, DECADE) degrades σ(S₈) by only 1.0%.
-  </p>
-  <figure>
-    <img src="{img3}" alt="Systematics ablation on the full 4-survey 3x2pt combination">
-    <figcaption>
-      <strong>Baryonic feedback (log₁₀ T_AGN) is the single strongest limiter on S₈ (+37.1% when fixed), while linear
-      galaxy bias limits Ωₘ (+69.7%, FoM ×6.23).</strong> Cutting small-scale shear at ℓ_max = 1000 degrades σ(S₈) by
-      13.9% because 1000 &lt; ℓ &lt; 2000 modes break the S₈–baryon degeneracy.
-    </figcaption>
-  </figure>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Ablation / Stress Test</th>
-        <th class="num">σ(S₈)</th>
-        <th class="num">Δσ(S₈)</th>
-        <th class="num">σ(Ωₘ)</th>
-        <th class="num">Δσ(Ωₘ)</th>
-        <th class="num">FoM ratio</th>
-        <th>Interpretation</th>
-      </tr>
-    </thead>
-    <tbody>
-      {"".join(sys_rows_html)}
-    </tbody>
-  </table>
-</section>
+def deficit_table():
+    rows = []
+    for s, name in (("unions", "UNIONS"), ("des", "DES Y6"), ("decade", "DECADE"), ("all", "All three")):
+        for key, lab in (("lsx: LSx L1-L5", "LSx lenses, all five bins low"), ("ml6: MagLim M1-M6", "MagLim, all six bins low"),
+                         ("ml6: MagLim M2 alone", "MagLim, bin 2 alone low"), ("lsx_mlhi: MagLim M3-M6", "LSx + MagLim z &gt; 0.55, MagLim low")):
+            q = XD[s][key]
+            rows.append(row([f"{name}: {lab}", f'{q["shift_S8"]:+.4f}', f'{q["shift_S8_sigma"]:+.2f}σ', f'{q["shift_Omega_m"]:+.4f}',
+                             f'{q["shift_Omega_m_sigma"]:+.2f}σ', f'{q["chi2"]:.0f}']))
+    return table(["True X = 0.9, fitted as 1", "ΔS₈", "", "ΔΩₘ", "", "Δχ² left in the fit"], rows)
 
-<!-- SECTION 3: DARK ENERGY w0-wa -->
-<section>
-  <h2>3. Dynamical dark energy extension (w₀–wₐ CDM)</h2>
-  <p>
-    Extending the CLOE-JAX Fisher matrix with exact CAMB (<code>mead2020_feedback</code>, PPF dark energy) central-difference
-    derivatives in (w₀, wₐ) shows steady gains from sky area and lens tomography: standalone DETF FoM more than doubles
-    from UNIONS+LSx (3.7) to the full 4-survey 3×2pt (8.2, σ(wₚ) = 0.131 at zₚ = 0.31). Adding a compressed Planck
-    early-universe prior (ω_c, ω_b, n_s, ln A_s) lifts the full combination to <strong>DETF FoM = 16.4</strong>
-    (σ(wₚ) = 0.082 at zₚ = 0.46). Because LSx lenses stop at z = 0.55 and shear kernels are broad, 3×2pt alone remains
-    degeneracy-limited along w₀–wₐ without BAO/SNe.
-  </p>
-  <figure>
-    <img src="{img4}" alt="w0-wa 68% CL forecast contours standalone and with Planck early-universe prior">
-    <figcaption>
-      <strong>Full 4-survey 3×2pt achieves DETF FoM = 8.2 standalone (σ(wₚ) = 0.131) and 16.4 with a Planck early-universe
-      prior (σ(wₚ) = 0.082).</strong> Replacing DES MagLim bin 1 with thin LSx L1–L5 shells improves DES Y6's DETF FoM
-      by 12–16% by anchoring the low-z expansion and growth history.
-    </figcaption>
-  </figure>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Combination</th>
-        <th class="num">σ(w₀) alone</th>
-        <th class="num">σ(wₐ) alone</th>
-        <th class="num">σ(wₚ) alone</th>
-        <th class="num">FoM alone</th>
-        <th class="num">σ(wₚ) + CMB</th>
-        <th class="num">FoM + CMB</th>
-      </tr>
-    </thead>
-    <tbody>
-      {"".join(w_rows_html)}
-    </tbody>
-  </table>
-</section>
+def sample_table():
+    s = A["surveys"]
+    rows = []
+    tags = {"lsx": ("LSx on UNIONS", "measured", "measured", "0.008, 3%"), "des_maglim": ("DES Y6 MagLim++", "measured", "measured", "0.006–0.013, 3–10% (paper)"),
+            "unions_maglim": ("MagLim-type on UNIONS", "measured", "measured", "0.015, 10% (assumed)"),
+            "decade_maglim": ("MagLim on DECADE", "assumed = DES", "DES, 0.02(1+z) broader", "0.010–0.020, 7–15% (assumed)")}
+    for k, (name, dn, nz, pr) in tags.items():
+        v = s[k]
+        rows.append(row([name, " ".join(f"{x:.3f}" for x in v["n_gal"]), f'{v["n_gal_total"]:.2f}', dn, nz, pr], num_from=9))
+    return table(["Lens sample", "density per bin, arcmin⁻²", "total", "density is", "n(z) is", "prior on mean z, width"], rows, 9)
 
-<!-- SECTION 4: SURVEY ASSUMPTIONS & OVERLAP ACCOUNTING -->
-<section>
-  <h2>4. Survey inputs, overlap accounting &amp; provenance</h2>
-  <p>
-    Every survey input below is tagged as <span class="badge b-meas">Measured</span> (read directly from a file on nibi),
-    <span class="badge b-paper">Paper</span> (read directly from the cited arXiv paper table), or
-    <span class="badge b-assump">Assumed</span> (explicit modelling choice or reconstruction).
-    Overlaps are handled explicitly so zero square degrees and zero galaxies are double-counted:
-    UNIONS∩DES Y6 is <strong>11.0 deg²</strong> (measured directly from nside=4096 masks, negligible);
-    DECADE NGC and SGC exclude DES by construction; the <strong>948.8 deg²</strong> of UNIONS v2 at Dec &lt; 33°
-    (455.9 deg² NGC + 492.9 deg² SGC, measured from UNIONS's mask) is conservatively subtracted from DECADE's
-    independent area; and inside DES Y6, LSx L1–L5 replaces MagLim++ bin 1 (100% overlap) and fills dropped bin 2,
-    keeping MagLim++ bins 3–6 (&lt;5% overlap).
-  </p>
-  <figure>
-    <img src="{img1}" alt="Survey sky-area accounting and normalized tomographic n(z) distributions">
-    <figcaption>
-      <strong>Non-overlapping sky partition (16,433 deg² unique shear sky; left) and tomographic n(z) distributions (right).</strong>
-      LSx v0.92 L1–L5 (0.05–0.55) sits cleanly in front of all four source bins across UNIONS, DES Y6, and DECADE, while
-      DES MagLim++ bins 3–6 extend the DES lens ladder to z ≈ 1.05 with &lt;5% overlap with LSx.
-    </figcaption>
-  </figure>
 
-  <table>
-    <thead>
-      <tr>
-        <th>Survey / Sample</th>
-        <th>Quantity</th>
-        <th>Values used</th>
-        <th>Provenance</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><strong>UNIONS v2</strong><br><span class="muted">Sources (4 bins)</span></td>
-        <td>Area, n_eff, σ_e<br>&lt;z&gt;, n(z)<br>σ(Δz), σ(m)</td>
-        <td>4,582.4 deg² tomo (5,223.4 full); n_eff = [0.75, 0.94, 1.02, 1.38] (Σ=4.08); σ_e = [0.288, 0.286, 0.287, 0.274]<br>
-            &lt;z&gt; = [0.283, 0.451, 0.618, 0.923]<br>
-            σ(Δz) = 0.024/bin; σ(m) = 0.010/bin</td>
-        <td><span class="badge b-meas">Measured</span> <code>survey_tomo.json</code><br>
-            <span class="badge b-meas">Measured</span> <code>nz-v2/2026-11-13/nz_tomo.txt</code><br>
-            <span class="badge b-assump">Assumed</span> <code>unions_v2_lsx.yaml</code> baseline</td>
-      </tr>
-      <tr>
-        <td><strong>DES Y6</strong><br><span class="muted">Sources (4 bins)</span></td>
-        <td>Area, n_eff, σ_e<br>&lt;z&gt;, n(z)<br>σ(Δz), σ(m)</td>
-        <td>4,031.0 deg²; n_eff = [2.05, 2.10, 2.14, 2.32] (Σ=8.60); σ_e = [0.266, 0.287, 0.282, 0.347]<br>
-            &lt;z&gt; = [0.410, 0.536, 0.845, 1.156]<br>
-            σ(Δz) = [0.0121, 0.0088, 0.0089, 0.0246]; σ(m) = [0.0058, 0.0066, 0.0059, 0.0122]</td>
-        <td><span class="badge b-meas">Measured</span> <code>y6_jointmask</code> / <code>cov_onecov.py</code><br>
-            <span class="badge b-meas">Measured</span> <code>3x2pt_..._nob2.fits</code> (<code>nz_source</code>)<br>
-            <span class="badge b-meas">Measured</span> <code>y6key_products/covmat_mdz.asc</code></td>
-      </tr>
-      <tr>
-        <td><strong>DES Y6 MagLim++</strong><br><span class="muted">Lenses (5 nob2 bins)</span></td>
-        <td>n_gal, &lt;z&gt;, bias<br>s_mag, σ(Δz)</td>
-        <td>Bins 1,3,4,5,6 (bin 2 dropped): n_gal = [0.128, 0.097, 0.123, 0.096, 0.097]; &lt;z&gt; = [0.306, 0.624, 0.778, 0.903, 1.011]; b = [1.55, 2.08, 2.10, 2.01, 2.24]<br>
-            s_mag = [0.716, 0.808, 0.842, 0.890, 0.884]; σ(Δz) = 0.007/bin</td>
-        <td><span class="badge b-meas">Measured</span> <code>3x2pt_..._nob2.fits</code> &amp; <code>bias_maxpost.ascii</code><br>
-            <span class="badge b-meas">Measured</span> <code>lsx_x_desy6/priors.ini</code>; <span class="badge b-assump">Assumed</span> σ(Δz)=0.007</td>
-      </tr>
-      <tr>
-        <td><strong>DECADE NGC</strong><br><span class="muted">Sources (4 bins)</span></td>
-        <td>Area, n_eff, σ_e<br>σ(Δz), σ(m)<br>&lt;z&gt;, n(z)</td>
-        <td>5,412 deg² (4,956.1 deg² indep. of UNIONS); n_eff = [1.239, 1.150, 1.169, 1.153] (H12); σ_e = [0.233, 0.259, 0.248, 0.289]<br>
-            σ(Δz) = [0.0163, 0.0139, 0.0101, 0.0117]; σ(m) = [0.0030, 0.0042, 0.0043, 0.0046]<br>
-            &lt;z&gt; = [0.333, 0.501, 0.706, 0.906]</td>
-        <td><span class="badge b-paper">Paper</span> arXiv:2502.17674 Table 2 &amp; 4<br>
-            <span class="badge b-paper">Paper</span> arXiv:2502.17677 Table 2<br>
-            <span class="badge b-paper">Paper</span> 2502.17675 T2 &lt;z&gt;; <span class="badge b-assump">Assumed</span> DES-stretched n(z) shape</td>
-      </tr>
-      <tr>
-        <td><strong>DECADE SGC</strong><br><span class="muted">Sources (4 bins)</span></td>
-        <td>Area, n_eff, σ_e<br>σ(Δz), σ(m)<br>&lt;z&gt;, n(z)</td>
-        <td>3,356 deg² (2,863.1 deg² indep. of UNIONS); n_eff = [1.174, 1.084, 1.102, 1.089] (H12); σ_e = [0.234, 0.262, 0.251, 0.292]<br>
-            σ(Δz) = [0.0161, 0.0140, 0.0100, 0.0116]; σ(m) = [0.0047, 0.0066, 0.0070, 0.0080]<br>
-            Same SOMPZ binning as NGC</td>
-        <td><span class="badge b-paper">Paper</span> arXiv:2509.03582 Table 4<br>
-            <span class="badge b-paper">Paper</span> arXiv:2509.03582 Table 1<br>
-            <span class="badge b-assump">Assumed</span> NGC SOMPZ n(z) shape</td>
-      </tr>
-      <tr>
-        <td><strong>LSx v0.92 (r2)</strong><br><span class="muted">Lenses (5 bins L1–L5)</span></td>
-        <td>Area, n_gal, bias<br>&lt;z&gt;, n(z)<br>s_mag, σ(Δz)</td>
-        <td>19,295 deg² total (4,099.3 deg² in UNIONS; 100% of DES); n_gal = [0.081, 0.155, 0.158, 0.121, 0.062]; b = [1.05, 1.19, 1.37, 1.35, 1.53]<br>
-            &lt;z&gt; = [0.114, 0.204, 0.301, 0.396, 0.491] (0.05 ≤ z_est &lt; 0.55; stops before z=0.8 interloper wall)<br>
-            s_mag = [0.52, 0.53, 0.58, 0.71, 0.86] (±0.2); σ(Δz) = 0.008/bin</td>
-        <td><span class="badge b-meas">Measured</span> <code>LSx_v0.92/build.json</code> &amp; <code>3x2pt-first/lens_bins.json</code><br>
-            <span class="badge b-meas">Measured</span> <code>LSx_v0.92_nz_r2.csv</code><br>
-            <span class="badge b-meas">Measured</span> <code>lsx_x_desy6/priors.ini</code>; <span class="badge b-assump">Assumed</span> σ(Δz)=0.008</td>
-      </tr>
-    </tbody>
-  </table>
+def spec_table():
+    rows = []
+    for b in U["total"]["bins"]:
+        d, e = b["spec"]["deep"], b["spec"]["desi"]
+        rows.append(row([f'M{b["bin"]}', f'{b["density_arcmin2"]:.3f}', f'{A["surveys"]["des_maglim"]["n_gal"][b["bin"] - 1]:.3f}',
+                         f'{b["mean_z"]:.3f}', f'{d["sigma_nmad"]:.3f} / {d["outliers"]:.0%} ({d["n"]})',
+                         f'{e["sigma_nmad"]:.3f} / {e["outliers"]:.0%} ({e["n"]:,})', f'{b["shared_share"]:.1%}']))
+    return table(["Bin", "UNIONS density", "DES density", "⟨z⟩", "deep spectra: scatter / outliers (N)",
+                  "DESI spectra: scatter / outliers (N)", "also in LSx"], rows)
 
-  <details>
-    <summary>Model choices, fiducial cosmology, and Slurm provenance</summary>
-    <ul>
-      <li><strong>Fiducial cosmology</strong> (matches <code>unions_v2_lsx.yaml</code>): <code>logA = 3.044</code>, <code>omch2 = 0.12057</code>, <code>ombh2 = 0.0219961</code>, <code>h = 0.67</code>, <code>n_s = 0.96</code>, <code>m_nu = 0.06 eV</code>, <code>HMCode_logT_AGN = 7.7</code>, <code>A_IA = 0.83</code>, <code>eta_IA = 0.0</code> → <code>S_8 = 0.8387</code>, <code>Omega_m = 0.3190</code>, <code>sigma_8 = 0.8133</code>.</li>
-      <li><strong>Priors</strong>: BBN <code>σ(ombh2) = 0.00055</code>, <code>σ(n_s) = 0.042</code>, <code>σ(A_IA) = 0.78</code>; box-matched Gaussian widths <code>(b−a)/√12</code> on flat parameters (<code>logA, omch2, h, logT_AGN, eta_IA, b_i</code>).</li>
-      <li><strong>LSx bias split</strong>: Separate linear bias sets for DR9-north (UNIONS) vs DR10-south (DES+DECADE), matching LSx's photometric region boundary.</li>
-      <li><strong>Compute</strong>: Slurm job <code>30367701</code> on nibi (<code>def-waerbeke</code>, 4 CPUs, 5m08s wall time). Code in <code>CosmoStat/sp_validation</code> branch <code>feat/joint-3x2pt-forecast</code>, directory <code>papers/tomographic/3x2pt/joint_forecast/</code>.</li>
-    </ul>
-  </details>
-</section>
 
-</div>
+def systematics_table():
+    rows = []
+    for k, n in (("fix_baryons", "baryonic feedback"), ("fix_lens_bias", "linear lens bias"), ("fix_source_dz", "source mean redshifts"),
+                 ("fix_m", "shear calibration"), ("fix_ia", "intrinsic alignments"), ("fix_lens_dz_mag", "lens n(z) and magnification"),
+                 ("fix_all_sys", "all of them")):
+        a = AB["ml__" + k]
+        rows.append(row([n, f'{a["gain_S8_pct"]:.0f}%', f'{a["gain_Om_pct"]:.0f}%', f'×{a["fom_ratio"]:.2f}']))
+    return table(["Known perfectly", "σ(S₈) shrinks by", "σ(Ωₘ) shrinks by", "FoM"], rows)
 
-<!-- Global click-to-zoom lightbox -->
-<div id="lb" hidden role="dialog" aria-modal="true"><button aria-label="Close">×</button><img alt=""><p></p></div>
-<script>
-(()=>{{const lb=document.getElementById('lb'),im=lb.querySelector('img'),cap=lb.querySelector('p');
-const open=i=>{{im.src=i.currentSrc||i.src;im.alt=i.alt;
-  cap.textContent=i.closest('figure')?.querySelector('figcaption')?.textContent||'';lb.hidden=false;lb.querySelector('button').focus()}};
-document.querySelectorAll('figure img').forEach(i=>{{i.tabIndex=0;
-  i.addEventListener('click',()=>open(i));i.addEventListener('keydown',e=>{{if(e.key==='Enter')open(i)}})}});
-lb.addEventListener('click',()=>lb.hidden=true);
-addEventListener('keydown',e=>{{if(e.key==='Escape')lb.hidden=true}})}})();
-</script>
-</body>
-</html>
+
+def w_table():
+    rows = []
+    for k, n in (("unions_lsx", "UNIONS + LSx"), ("des_3x2", "DES Y6 3×2pt"), ("des_lsx", "DES Y6 + LSx + MagLim z &gt; 0.55"),
+                 ("full_3x2", "All three, LSx, MagLim in DES only"), ("full_3x2_ml", "All three, LSx + MagLim z &gt; 0.55")):
+        a, b = W["standalone"][k], W["with_planck_early_prior"][k]
+        rows.append(row([n, f'{a["sigma_wp"]:.3f}', f'{a["FoM_DETF"]:.1f}', f'{b["sigma_wp"]:.3f}', f'{b["FoM_DETF"]:.1f}']))
+    return table(["", "σ(w_p)", "DETF FoM", "σ(w_p), CMB prior", "DETF FoM, CMB prior"], rows)
+
+
+def provenance_table():
+    names = dict(unions="UNIONS v2 sources", des_sources="DES Y6 sources", decade_ngc="DECADE north sources", decade_sgc="DECADE south sources",
+                 lsx="LSx v0.92 lenses", des_maglim="DES Y6 MagLim++", unions_maglim="MagLim-type on UNIONS", decade_maglim="MagLim on DECADE")
+    what = dict(area_deg2="area", n_eff_sigma_e="n_eff, σ_e", nz="n(z)", sigma_dz="prior on mean z", sigma_m="prior on m", n_gal="density",
+                bias="bias", s_mag="magnification slope", sigma_width="prior on n(z) width")
+    rows = []
+    for k, n in names.items():
+        v = A["surveys"][k]
+        rows.append(f'<tr class="g"><td colspan="3">{n}: {v["area_deg2"]:,.0f} deg², {v.get("n_eff_total", v.get("n_gal_total")):.2f} arcmin⁻²</td></tr>')
+        for q, p in v["provenance"].items():
+            tag, _, rest = p.partition(" ")
+            rows.append(row([what[q], f'<span class="t {tag.split("/")[0]}">{tag}</span>', html.escape(rest[1:-1] if rest.startswith("(") else rest)], num_from=9))
+    return table(["Input", "Origin", "Where from"], rows, 9)
+
+
+CSS = """
+:root{--bg:#f9f9f9;--card:#fff;--ink:#191919;--mut:#666;--line:#e7e7e7;--hi:#eaf2fd;--s1:#84b9f3;--s2:#338ced;--s3:#1757ac}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--card:#191919;--ink:#efefef;--mut:#9c9c9c;--line:#303030;--hi:#14263b;--s1:#9dc8f7;--s2:#338ced;--s3:#1757ac}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:22px 24px 60px}h1{font-size:1.7rem;line-height:1.2;margin:.1em 0 .4em}h2{font-size:1.25rem;margin:2.2em 0 .5em}
+p,li{max-width:88ch}.mut,figcaption{color:var(--mut)}figcaption{font-size:.92rem;max-width:100ch}figure{margin:16px 0}
+figure img{width:100%;background:#fff;border:1px solid var(--line);border-radius:6px;cursor:zoom-in}
+.first{display:grid;grid-template-columns:1.5fr 1fr;gap:22px;align-items:start}.plate{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 18px}
+.plate h3{margin:.1em 0 .4em;font-size:1rem}.plate ul{margin:0;padding-left:18px}.plate li{margin:.35em 0}
+svg{width:100%;height:auto}svg text{font:13px system-ui,sans-serif;fill:var(--ink)}svg .b{font-weight:600}.s1{fill:var(--s1)}.s2{fill:var(--s2)}.s3{fill:var(--s3)}
+.tick{stroke:var(--ink);stroke-width:2}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;margin:10px 0}
+th,td{padding:5px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
+.n{text-align:right;font-variant-numeric:tabular-nums}.g td{font-weight:600;padding-top:14px}.hi{background:var(--hi)}
+.t{padding:1px 7px;border-radius:9px;border:1px solid var(--line);font-size:.8rem}.assumed{border-style:dashed}
+@media(max-width:820px){.first{grid-template-columns:1fr}}
+#lb{position:fixed;inset:0;z-index:50;background:rgba(10,12,16,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;cursor:zoom-out}
+#lb[hidden]{display:none}#lb img{max-width:100%;max-height:85vh;object-fit:contain;background:#fff;border-radius:4px}#lb p{color:#dde3ec;max-width:90ch;font-size:.9rem;margin:0}
+#lb button{position:absolute;top:10px;right:14px;font-size:28px;background:none;border:0;color:#fff;cursor:pointer}
 """
 
-    TAPESTRY_OUT.write_text(html)
-    print(f"Wrote {TAPESTRY_OUT} ({TAPESTRY_OUT.stat().st_size / 1024:.1f} KB)")
+JS = """
+(()=>{const lb=document.getElementById('lb'),im=lb.querySelector('img'),cap=lb.querySelector('p');
+const open=i=>{im.src=i.src;im.alt=i.alt;cap.textContent=i.closest('figure')?.querySelector('figcaption')?.textContent||'';lb.hidden=false;lb.querySelector('button').focus()};
+document.querySelectorAll('figure img').forEach(i=>{i.tabIndex=0;i.addEventListener('click',()=>open(i));i.addEventListener('keydown',e=>{if(e.key==='Enter')open(i)})});
+lb.addEventListener('click',()=>lb.hidden=true);addEventListener('keydown',e=>{if(e.key==='Escape')lb.hidden=true})})();
+"""
+
+
+def page(body):
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f"<title>What a MagLim-type sample adds to UNIONS + DES + DECADE + LSx</title><style>{CSS}</style></head><body><main>{body}</main>"
+            f'<div id="lb" hidden role="dialog" aria-modal="true"><button aria-label="Close">×</button><img alt=""><p></p></div><script>{JS}</script></body></html>')
+
+
+def body():
+    g = {k: fom(k, "lsx_mlhi") / fom(k, "lsx") for k in ("unions", "des", "decade", "all")}
+    d_om = {k: 100 * (1 - om(k, "lsx_mlhi") / om(k, "lsx")) for k in g}
+    d_s8 = {k: 100 * (1 - s8(k, "lsx_mlhi") / s8(k, "lsx")) for k in g}
+    loss = {k: 100 * (1 - fom(k, "lsx_mlhi", XA) / fom(k, "lsx_mlhi")) for k in g}
+    ml = {k: fom(k, "ml6") / fom(k, "lsx") for k in g}
+    lsx_on_ml = {k: fom(k, "lsx_ml6") / fom(k, "ml6") for k in g}
+    six = {k: 100 * (fom(k, "lsx_ml6") / fom(k, "lsx_mlhi") - 1) for k in g}
+    t = U["total"]["bins"]
+    dens = sum(b["density_arcmin2"] for b in t)
+    des_n = A["surveys"]["des_maglim"]["n_gal"]
+    sh = [sum(r) / n for r, n in zip(A["shared_galaxies_arcmin2"]["des"], des_n)]
+    share = U["lsx_in_shape_catalogue"]["share_by_r"]
+    full = fom("unions_full", "lsx_mlhi") / fom("unions", "lsx")
+    now = 100 * (fom("all", "lsx_mlhi") / C["full_3x2"]["FoM_S8_Omega_m"] - 1)
+    ratio = [T2[k][o][XA]["sigma_S8"] / T2[k][o][X1]["sigma_S8"] for k in T2 for o in T2[k]]
+    worst = XD["all"]["lsx: LSx L1-L5"]
+    m2 = XD["des"]["ml6: MagLim M2 alone"]
+    return f"""
+<div class="mut">Forecast, 16 December 2026</div>
+<h1>Building MagLim-type lens samples above z = 0.55 for UNIONS and DECADE would add {now:.0f}% to the joint 3×2pt figure of merit</h1>
+<div class="first"><div>{hero_bars()}
+<p class="mut">Figure of merit in (S₈, Ωₘ) of a 3×2pt analysis, per shear survey, split by what each lens sample adds.</p></div>
+<div class="plate"><h3>Where it stands</h3><ul>
+<li><b>Best case, 16,433 deg²:</b> σ(S₈) = {s8("all", "lsx_mlhi"):.4f}, σ(Ωₘ) = {om("all", "lsx_mlhi"):.4f}. With LSx alone: {s8("all", "lsx"):.4f} and {om("all", "lsx"):.4f}.</li>
+<li><b>MagLim at z &gt; 0.55 adds {100 * (g["all"] - 1):.0f}% over LSx alone.</b> DES’s existing sample brings {100 * (C["full_3x2"]["FoM_S8_Omega_m"] / fom("all", "lsx") - 1):.0f}%; the other {now:.0f}% on top of that needs UNIONS and DECADE samples that do not exist yet.</li>
+<li><b>The gain is mostly Ωₘ</b> ({d_om["all"]:.0f}% tighter); S₈ gains {d_s8["all"]:.0f}%.</li>
+<li><b>Freeing the lensing amplitude X in every lens bin costs {min(loss.values()):.0f}–{max(loss.values()):.0f}%</b> of the figure of merit. Assuming X = 1 when it is 0.9 can move S₈ by {abs(worst["shift_S8_sigma"]):.1f}σ. So free it.</li>
+<li><b>The UNIONS shape catalogue cannot be the parent:</b> it misses 35–60% of bright galaxies.</li>
+</ul><h3 style="margin-top:.9em">What it needs from you</h3><ul><li>No decision is blocking. If you want the UNIONS gain, the next job is frostz on a complete UNIONS photometric catalogue to i ≈ 22.2.</li></ul></div></div>
+
+<h2>What each lens sample is worth</h2>
+<p>LSx covers 0.05 &lt; z &lt; 0.55 in five bins. The MagLim-type sample is 17.5 &lt; i &lt; 18 + 4z in the six DES Y6 bins, 0.20 &lt; z &lt; 1.05.
+The last three columns drop the assumption that lensing and clustering see the same galaxies in the same way: a free amplitude X multiplies a bin’s galaxy–shear signal, with no prior.</p>
+{main_table()}
+<ul>
+<li><b>Adding MagLim above z = 0.55 to LSx</b> multiplies the figure of merit by {g["unions"]:.2f} (UNIONS), {g["des"]:.2f} (DES) and {g["decade"]:.2f} (DECADE).</li>
+<li><b>Six MagLim bins alone beat LSx alone</b> in every survey, by ×{ml["unions"]:.2f}, ×{ml["des"]:.2f} and ×{ml["decade"]:.2f}: on linear scales the extra volume at z &gt; 0.55 counts for more than LSx’s density and narrow n(z). Adding LSx to them is worth a further ×{lsx_on_ml["unions"]:.2f}, ×{lsx_on_ml["des"]:.2f} and ×{lsx_on_ml["decade"]:.2f}.</li>
+<li><b>MagLim bins 1 and 2 add little once LSx is there</b> ({six["all"]:.0f}% over all three surveys): they trace the same volume. That small gain leans on linear bias and on a perfect cross-covariance, so the highlighted rows leave them out.</li>
+</ul>
+{figure("fig_lens_samples.png", "In every survey most of the gain in Ωₘ (lower row) survives with X free. In UNIONS about half of what MagLim adds to S₈ beyond LSx relies on X = 1. Dashed line: shear + LSx.", "sigma S8 and sigma Omega_m per survey and lens sample, for three treatments of X")}
+
+<h2>What it costs not to trust the lens samples</h2>
+<p>DES found galaxy–galaxy lensing too weak for the clustering in redMaGiC (Y3, X ≈ 0.87–0.9, arXiv:2105.13545) and in MagLim bin 2 (Y6, dropped from the fiducial analysis, arXiv:2601.14559). LSx has its own spectroscopic n(z), but its X has not been shown to be 1 either, so the table frees it too.</p>
+<p><b>With cosmic shear in the fit, the price is small.</b> Shear fixes the amplitude, and the data then measure X for each bin. Without shear the price is severe: σ(S₈) grows {min(ratio):.1f} to {max(ratio):.1f} times, because X and the galaxy bias together absorb the amplitude.</p>
+{two_by_two_table()}
+<p><b>Assuming X = 1 wrongly is the larger risk.</b> If every LSx bin had X = 0.9, the joint fit would shift S₈ by {worst["shift_S8"]:+.4f} ({worst["shift_S8_sigma"]:+.1f}σ).
+The misfit would usually show: the last column is the χ² left over. For comparison, a 10% deficit in DES bin 2 alone gives ΔS₈ = {m2["shift_S8"]:+.4f}, ΔΩₘ = {m2["shift_Omega_m"]:+.4f} and Δχ² = {m2["chi2"]:.0f}; DES found −0.002, +0.011 and an excess of about 26 when it restored that bin.</p>
+{deficit_table()}
+<p class="mut">In UNIONS and DECADE, MagLim bins 5 and 6 sit too close to the sources to have a galaxy–shear signal under our rule (mean lens redshift at least 0.05 below the source’s), so they contribute clustering only and have no X.</p>
+
+<h2>The MagLim-type samples</h2>
+{sample_table()}
+<h3>UNIONS: measured, but not yet a usable sample</h3>
+<p>We applied the DES cut to the v2 shape catalogue with frostz redshifts. It yields {dens:.2f} galaxies arcmin⁻², against {sum(des_n):.2f} for DES: {100 * t[0]["density_arcmin2"] / des_n[0]:.0f}% of the DES density in bin 1 and {100 * t[5]["density_arcmin2"] / des_n[5]:.0f}% in bin 6.
+The main reason is the parent. The shape catalogue holds only {100 * min(share):.0f}–{100 * max(share):.0f}% of LSx galaxies, depending on magnitude, and selection on shape quality would imprint itself on the clustering. A real sample needs a complete photometric catalogue, which should reach the DES density; the forecast gain over LSx alone then rises from ×{g["unions"]:.2f} to ×{full:.2f}.</p>
+{figure("fig_unions_maglim.png", "Left: the frostz n(z) of the UNIONS sample (blue) follows the true redshifts of held-out deep spectra under the same cut (orange); bins 1 and 2 lie entirely under LSx (grey). Right: its density is a half to a third of DES’s.", "UNIONS MagLim-type n(z) and density against DES")}
+{spec_table()}
+<p class="mut">Scatter is σ_NMAD of Δz/(1+z); outliers have |Δz|/(1+z) &gt; 0.15. The DES cut uses total magnitudes and UNIONS has GAaP ones, which are fainter by {U["total"]["i_offset"]:.2f} mag at r ≈ 20.3; we apply that shift everywhere, though it shrinks with magnitude and is untested beyond r = 20.5. With no shift at all, σ(Ωₘ) of UNIONS + LSx + MagLim is {abs(SE["unions_gaap_density"]["gain_Om_pct"]):.0f}% larger.</p>
+<h3>DECADE: what a MagLim would look like</h3>
+<p>No lens sample exists for DECADE. Its S/N = 10 depth is i = 23.2 (arXiv:2502.17674), and the cut reaches only i = 22.2 at z = 1.05, so counts should match DES. We therefore assume the DES Y6 densities, bias and magnification, broaden n(z) by 0.02(1+z) for the shallower griz photometry, and loosen the redshift priors. Every DECADE + MagLim number rests on that assumption. The sample would also need its own correction for observing conditions over 8,768 deg².</p>
+
+<h2>How overlaps are handled</h2>
+<ul>
+<li><b>Same sky, same redshift.</b> In DES, LSx contains {100 * sh[0]:.0f}% of MagLim++ bin 1, {100 * sh[1]:.0f}% of bin 2 and {100 * sh[2]:.0f}% of bin 3 (measured by matching), and essentially none of bins 4–6. The highlighted combinations therefore use LSx below z = 0.55 and MagLim above it.</li>
+<li><b>When all six bins are used with LSx,</b> the covariance includes every cross-spectrum between the two samples, so shared cosmic variance is counted once, and the shared galaxies add a common shot noise n_shared/(n_i n_j). That shot-noise term changes the errors by less than 0.1%; the shared volume is what matters.</li>
+<li><b>Shear surveys.</b> UNIONS and DES share 11 deg². DECADE excludes DES by construction. Up to 949 deg² of UNIONS could lie inside DECADE, and we remove all of it from DECADE in joint fits; keeping it would raise the figure of merit by {100 * (C["full_3x2_no_ov_sub"]["FoM_S8_Omega_m"] / C["full_3x2"]["FoM_S8_Omega_m"] - 1):.0f}%.</li>
+</ul>
+{figure("fig1_survey_footprints_nz.png", "Left: the 16,433 deg² of unique shear sky, with the possible UNIONS–DECADE overlap (hatched) removed. Right: source n(z) per survey, and the lenses, LSx below z = 0.55 and MagLim above.", "Survey areas and redshift distributions")}
+
+<h2>All combinations, and what limits them</h2>
+{figure("fig2_constraints_ladder.png", "Combining the three shear surveys shrinks S₈; adding lenses shrinks Ωₘ. The MagLim-type sample tightens the full combination further (green against black).", "Contours and error ladder for the survey combinations")}
+<p>Baryonic feedback limits S₈ and lens bias limits Ωₘ, with or without MagLim. Source redshifts come next. Shear calibration and intrinsic alignments matter little under the priors used here.</p>
+{systematics_table()}
+{figure("fig3_systematics_budget.png", "All three surveys with LSx + MagLim z &gt; 0.55. The two lower bars are stress tests: separate alignment amplitudes per survey cost almost nothing, and cutting shear at ℓ = 1000 widens S₈ by " + f"{abs(AB['ml__shear_lmax_1000']['gain_S8_pct']):.0f}%.", "Systematics budget")}
+<h3>Dark energy</h3>
+<p>3×2pt alone constrains w₀–wₐ weakly. MagLim on UNIONS and DECADE raises the DETF figure of merit from {W["standalone"]["full_3x2"]["FoM_DETF"]:.1f} to {W["standalone"]["full_3x2_ml"]["FoM_DETF"]:.1f}, or from {W["with_planck_early_prior"]["full_3x2"]["FoM_DETF"]:.1f} to {W["with_planck_early_prior"]["full_3x2_ml"]["FoM_DETF"]:.1f} with a CMB prior on the early-universe parameters.</p>
+{w_table()}
+{figure("fig4_w0wa_forecast.png", "The degeneracy direction is the same for every combination, so more lenses shrink the contour without turning it.", "w0-wa contours")}
+
+<h2>Method, and what could change the numbers</h2>
+<p>Fisher matrices from the CLOE-JAX likelihood in <code>sp_validation</code>: HMcode-2020 with feedback, linear bias, NLA alignments, magnification, Gaussian plus super-sample covariance. Shear uses 20 &lt; ℓ &lt; 2000; lenses stop at k = 0.20 h/Mpc (clustering) and 0.15 h/Mpc (galaxy–shear), where we take linear bias to hold. A Fisher matrix takes minutes and lets each choice be varied; with UNIONS + LSx and 300 &lt; ℓ &lt; 1600 it gives σ(S₈) = {C["bench_unions_lsx_first"]["sigma_S8"]:.4f}, against 0.0196 from the earlier UNIONS forecast’s Fisher and 0.022 from its full chain, so read every error here as about 10% optimistic.</p>
+<ul>
+<li><b>Looser MagLim redshift priors</b> (0.03 on the mean, 20% on the width) widen σ(Ωₘ) by {abs(SE["unions_ml_loose_nz"]["gain_Om_pct"]):.0f}% in UNIONS, {abs(SE["des_ml_loose_nz"]["gain_Om_pct"]):.0f}% in DES and {abs(SE["decade_ml_loose_nz"]["gain_Om_pct"]):.0f}% in DECADE.</li>
+<li><b>Tighter LSx redshifts</b> (0.0015 on the mean, as its spectra could allow) narrow σ(Ωₘ) with LSx alone by {SE["unions_lsx_spec_prior"]["gain_Om_pct"]:.0f}–{SE["decade_lsx_spec_prior"]["gain_Om_pct"]:.0f}%. On linear scales the narrow n(z) buys little precision; its value is in not being wrong.</li>
+<li><b>Not included:</b> clustering systematics from observing conditions, nonlinear bias, bias evolution inside a bin, cross-correlations between lens bins as data, and one LSx calibration shared across surveys (each survey has its own lens nuisances).</li>
+<li><b>X-deficit shifts are linear estimates.</b></li>
+</ul>
+<details><summary>Where every survey number comes from</summary>{provenance_table()}</details>
+<p class="mut">Code: <code>papers/tomographic/3x2pt/joint_forecast/</code> on branch <code>feat/joint-3x2pt-forecast</code> of CosmoStat/sp_validation.</p>
+"""
 
 
 if __name__ == "__main__":
-    main()
+    OUT.write_text(page(body()))
+    print("wrote", OUT, f"{OUT.stat().st_size / 1e6:.1f} MB")

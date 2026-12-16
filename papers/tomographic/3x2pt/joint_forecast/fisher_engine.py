@@ -303,10 +303,8 @@ def _compute_ssc_covariance(
         lnk_val = np.log(k_val)
         wa = kernels[ta]
         wb = kernels[tb]
-        # Subtract 2 from R1 for galaxy-density estimator mean-density normalization (each g factor subtracts ~1)
-        n_g_fac = (1 if tracer_info[ta]["kind"] == "G" else 0) + (
-            1 if tracer_info[tb]["kind"] == "G" else 0
-        )
+        # Counts are normalised by the survey's own mean density, (1 + b delta_b): each g factor subtracts b
+        n_g_fac = sum(tracer_info[t]["bias"] for t in (ta, tb) if tracer_info[t]["kind"] == "G")
         for iz in range(len(z_int)):
             if wa[iz] == 0.0 or wb[iz] == 0.0:
                 continue
@@ -371,16 +369,18 @@ def compute_region_fisher(
             }
             local_fixed[f"bias_{i}"] = float(L.bias[i])
             local_fixed[f"delta_z_G_{i}"] = 0.0
+            local_fixed[f"stretch_G_{i}"] = 1.0
             local_fixed[f"mag_slope_{i}"] = float(L.s_mag[i])
 
             lp = f"{spec.lens_prefix}__" if spec.lens_prefix else ""
-            local_to_global[f"bias_{i}"] = f"{lp}bias_{i}"
-            local_to_global[f"delta_z_G_{i}"] = f"{lp}delta_z_G_{i}"
-            local_to_global[f"mag_slope_{i}"] = f"{lp}mag_slope_{i}"
-
-            global_priors[f"{lp}bias_{i}"] = (3.0 - 0.5) / np.sqrt(12.0)
-            global_priors[f"{lp}delta_z_G_{i}"] = float(L.sigma_dz[i])
-            global_priors[f"{lp}mag_slope_{i}"] = float(L.sigma_s_mag[i])
+            for p, sig in (
+                ("bias", (3.0 - 0.5) / np.sqrt(12.0)),
+                ("delta_z_G", float(L.sigma_dz[i])),
+                ("stretch_G", float(L.sigma_width[i])),
+                ("mag_slope", float(L.sigma_s_mag[i])),
+            ):
+                local_to_global[f"{p}_{i}"] = f"{lp}{p}_{L.labels[i]}"
+                global_priors[f"{lp}{p}_{L.labels[i]}"] = sig
 
     if spec.sources is not None:
         S = spec.sources
@@ -456,7 +456,7 @@ def compute_region_fisher(
     if n_src > 0:
         varied_local += ["A_IA", "eta_IA"]
     for i in range(n_lens):
-        varied_local += [f"bias_{i}", f"delta_z_G_{i}", f"mag_slope_{i}"]
+        varied_local += [f"bias_{i}", f"delta_z_G_{i}", f"stretch_G_{i}", f"mag_slope_{i}"]
     for i in range(n_src):
         varied_local += [f"delta_z_L_{i}", f"m_{i}"]
 
@@ -489,7 +489,14 @@ def compute_region_fisher(
 
     bp_all_fid = np.asarray(_eval_all_bp(x0), dtype=float)
     cl_fid = bp_all_fid[[r[0] for r in active_rows], [r[3] for r in active_rows]]
-    jac_active = np.asarray(jax.jit(jax.jacfwd(_eval_active))(x0), dtype=float)
+    jac_active = np.array(jax.jit(jax.jacfwd(_eval_active))(x0), dtype=float)
+    # n(z) shifts and stretches: CLOE moves n(z) by linear interpolation, and at zero shift every sample
+    # sits on a knot, where autodiff returns a one-sided slope. It is wrong by order one for the
+    # galaxy auto-spectra, which go as n^2. The central difference cancels that term.
+    step = 0.003
+    for i, name in enumerate(varied_local):
+        if name.startswith(("delta_z_", "stretch_")):
+            jac_active[:, i] = np.asarray(_eval_active(x0.at[i].add(step)) - _eval_active(x0.at[i].add(-step))) / (2.0 * step)
 
     derived_vals = np.asarray(_eval_derived(x0), dtype=float)
     derived_fid = dict(zip(DERIVED, derived_vals.tolist()))
@@ -509,6 +516,11 @@ def compute_region_fisher(
         c_ab = bp_all_fid[p_idx].copy()
         if ta == tb:
             c_ab = c_ab + tracer_info[ta]["noise"]
+        elif ta[0] == tb[0] == "G" and spec.lenses.n_shared is not None:
+            # Galaxies in both bins: common shot noise n_shared / (n_a n_b)
+            i, j = int(ta[1:]), int(tb[1:])
+            L = spec.lenses
+            c_ab = c_ab + L.n_shared[i, j] / (L.n_gal[i] * L.n_gal[j] * ARCMIN2_PER_SR)
         pair_lookup[(ta, tb)] = c_ab
         pair_lookup[(tb, ta)] = c_ab
 
@@ -543,6 +555,19 @@ def compute_region_fisher(
     else:
         cov_ssc = np.zeros_like(cov_g)
 
+    # Lensing amplitude X per lens bin: scales that bin's galaxy-shear spectra and nothing else.
+    # X = 1 unless combine_regions frees it.
+    x_names = []
+    if n_lens and n_src:
+        lp = f"{spec.lens_prefix}__" if spec.lens_prefix else ""
+        x_cols = np.zeros((n_data, n_lens))
+        for r_idx, (_, ta, tb, _) in enumerate(active_rows):
+            if ta[0] == "G" and tb[0] == "L":
+                x_cols[r_idx, int(ta[1:])] = cl_fid[r_idx]
+        used = [i for i in range(n_lens) if np.any(x_cols[:, i])]
+        x_names = [f"{lp}Xlens_{spec.lenses.labels[i]}" for i in used]
+        jac_active = np.column_stack([jac_active, x_cols[:, used]])
+
     cov_tot = cov_g + cov_ssc
     # Solve C^-1 J cleanly via Cholesky
     L_chol = np.linalg.cholesky(cov_tot)
@@ -550,7 +575,7 @@ def compute_region_fisher(
     fisher = whitened_J.T @ whitened_J
     fisher = 0.5 * (fisher + fisher.T)
 
-    global_names = [local_to_global[k] for k in varied_local]
+    global_names = [local_to_global[k] for k in varied_local] + x_names
     return RegionFisher(
         name=spec.name,
         area_deg2=spec.area_deg2,
@@ -574,8 +599,18 @@ def combine_regions(
     fix_prefixes: Sequence[str] = (),
     fix_params: Sequence[str] = (),
     extra_priors: dict[str, float] | None = None,
+    free_x: Sequence[str] = (),
+    x_true: dict[str, float] | None = None,
 ) -> dict:
-    """Sum disjoint regional Fisher matrices, add priors, and extract marginalized constraints."""
+    """Sum disjoint regional Fisher matrices, add priors, and extract marginalized constraints.
+
+    ``free_x`` frees the lensing amplitude X, without a prior, of lens bins whose label starts with
+    one of its entries: ("M",) for MagLim-type bins, ("L", "M") for every bin.
+
+    ``x_true`` maps lens-bin labels to a true X that the fit wrongly holds at 1. The linear parameter
+    shift F^-1 F[:, X] (X_true - 1) is projected onto shift_S8 and shift_Omega_m; chi2_x_true is the
+    chi^2 the best fit is left with.
+    """
     # Collect union of all global parameters
     all_params: list[str] = []
     seen = set()
@@ -614,7 +649,7 @@ def combine_regions(
     # Apply parameter fixing (ablation) by dropping fixed rows/columns
     keep_mask = np.ones(n_p, dtype=bool)
     for i, p in enumerate(all_params):
-        if p in fix_params:
+        if p in fix_params or ("__Xlens_" in p and not p.split("__Xlens_")[1].startswith(tuple(free_x))):
             keep_mask[i] = False
         else:
             for pre in fix_prefixes:
@@ -627,6 +662,10 @@ def combine_regions(
     cov_p = np.linalg.inv(F_sub)
     cov_p = 0.5 * (cov_p + cov_p.T)
     kept_idx = {p: i for i, p in enumerate(kept_params)}
+    dx = np.array([(x_true or {}).get(p.split("__Xlens_")[-1], 1.0) - 1.0 if "__Xlens_" in p else 0.0 for p in all_params])
+    pull = F_tot[np.ix_(keep_mask, ~keep_mask)] @ dx[~keep_mask]
+    shift_p = cov_p @ pull
+    chi2_x = float(dx @ F_tot @ dx - pull @ shift_p)
 
     # Project onto derived parameters (sigma8, S8, Omega_m)
     ref = regions[0]
@@ -657,6 +696,9 @@ def combine_regions(
         "sigma_sigma8": sig_sig8,
         "corr_S8_Omega_m": float(cov_s8_om[0, 1] / (sig_s8 * sig_om)),
         "cov_S8_Omega_m": cov_s8_om.tolist(),
+        "shift_S8": float(grads["S8"] @ shift_p),
+        "shift_Omega_m": float(grads["Omega_m"] @ shift_p),
+        "chi2_x_true": chi2_x,
         "FoM_S8_Omega_m": fom_s8_om,
         "param_sigmas": {
             p: float(np.sqrt(cov_p[i, i])) for i, p in enumerate(kept_params)

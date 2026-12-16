@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=16G
-#SBATCH --time=00:45:00
+#SBATCH --mem=8G
+#SBATCH --time=01:00:00
 #SBATCH --job-name=joint3x2pt
 #SBATCH --output=/project/6001537/cmurray/holiday_watershed/sp_validation-joint-forecast/papers/tomographic/3x2pt/joint_forecast/logs/%x-%j.out
 set -eo pipefail

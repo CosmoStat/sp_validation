@@ -88,27 +88,117 @@
       "source": "derived (4582.4 + 4031.0 + 4956.1 + 2863.1 = 16432.6 deg^2)"
     }
   },
+  "shared_galaxies_arcmin2": {
+    "unions": [
+      [
+        0.0003702566305817723,
+        0.018185613897804986,
+        0.03101487278718388,
+        0.014076480594391986,
+        0.0006678925271365368
+      ],
+      [
+        5.055566959810054e-05,
+        0.0002484138297518177,
+        0.0017609012543827608,
+        0.01435847696725813,
+        0.01750117257234677
+      ],
+      [
+        4.164477819411879e-05,
+        9.983835470991797e-05,
+        6.328551446093161e-05,
+        7.722772550117517e-05,
+        0.0015977167669030405
+      ],
+      [
+        1.0729440670100474e-05,
+        1.0729440670100474e-05,
+        1.78217828079635e-05,
+        1.418468427572605e-05,
+        2.6065872814368383e-05
+      ],
+      [
+        1.1820570229771708e-05,
+        1.3275409642666689e-05,
+        5.819357651579918e-06,
+        2.909678825789959e-06,
+        3.0309154435312073e-06
+      ],
+      [
+        1.1941806847512957e-05,
+        1.2608608245089822e-05,
+        6.00121257819179e-06,
+        2.4853506636955896e-06,
+        1.212366177412483e-06
+      ]
+    ],
+    "des": [
+      [
+        0.001639225692297905,
+        0.033657325037258136,
+        0.05664762386421533,
+        0.02856840717318768,
+        0.003557742696639
+      ],
+      [
+        0.00015670082496575734,
+        0.0028731240967995986,
+        0.010356174221989364,
+        0.02900942972366299,
+        0.03346541131802787
+      ],
+      [
+        3.4110337888324494e-05,
+        0.0004589390915883659,
+        0.0006903381110408783,
+        0.00014967202806755718,
+        0.0017740132092869205
+      ],
+      [
+        4.134586410705999e-06,
+        1.047428557378853e-05,
+        2.322259367346536e-05,
+        2.5910074840424257e-05,
+        2.894210487494199e-05
+      ],
+      [
+        1.4471052437470997e-06,
+        3.100939808029499e-06,
+        4.479135278264832e-06,
+        4.203496184217766e-06,
+        1.4471052437470997e-06
+      ],
+      [
+        9.64736829164733e-07,
+        8.958270556529664e-07,
+        1.3092856967235664e-06,
+        1.0336466026764998e-06,
+        3.4454886755883323e-07
+      ]
+    ]
+  },
   "surveys": {
     "unions": {
       "type": "source",
       "area_deg2": 4582.408065107405,
       "n_eff": [
-        0.7467611261683387,
-        0.9384329181335215,
-        1.015497772113448,
-        1.3797702168789165
+        0.74676,
+        0.93843,
+        1.0155,
+        1.37977
       ],
       "n_eff_total": 4.080462033294224,
       "sigma_e": [
-        0.28783916991940034,
-        0.28593195162353563,
-        0.2874425806945281,
-        0.2735531664497229
+        0.28784,
+        0.28593,
+        0.28744,
+        0.27355
       ],
       "mean_z": [
         0.2833,
-        0.4508,
-        0.618,
+        0.45082,
+        0.61797,
         0.9228
       ],
       "sigma_dz": [
@@ -148,10 +238,10 @@
         0.3474
       ],
       "mean_z": [
-        0.4099,
-        0.5357,
-        0.8446,
-        1.1556
+        0.40994,
+        0.53571,
+        0.84462,
+        1.15562
       ],
       "sigma_dz": [
         0.01211,
@@ -190,10 +280,10 @@
         0.289
       ],
       "mean_z": [
-        0.3334,
-        0.5013,
-        0.7064,
-        0.9056
+        0.33343,
+        0.50129,
+        0.70636,
+        0.90558
       ],
       "sigma_dz": [
         0.0163,
@@ -232,10 +322,10 @@
         0.292
       ],
       "mean_z": [
-        0.3334,
-        0.5013,
-        0.7064,
-        0.9056
+        0.33343,
+        0.50129,
+        0.70636,
+        0.90558
       ],
       "sigma_dz": [
         0.0161,
@@ -257,92 +347,44 @@
         "sigma_m": "paper (arXiv:2509.03582 Table 1: [0.00472, 0.00657, 0.00697, 0.00804])"
       }
     },
-    "des_maglim": {
-      "type": "lens",
-      "area_deg2": 4031.036,
-      "n_gal": [
-        0.1276,
-        0.0974,
-        0.1228,
-        0.0959,
-        0.097
-      ],
-      "n_gal_total": 0.5407,
-      "mean_z": [
-        0.3059,
-        0.6235,
-        0.7777,
-        0.9027,
-        1.0111
-      ],
-      "bias": [
-        1.5527,
-        2.0777,
-        2.1003,
-        2.0079,
-        2.2386
-      ],
-      "s_mag": [
-        0.716,
-        0.808,
-        0.842,
-        0.89,
-        0.884
-      ],
-      "sigma_s_mag": [
-        0.008,
-        0.016,
-        0.016,
-        0.028,
-        0.026
-      ],
-      "sigma_dz": [
-        0.007,
-        0.007,
-        0.007,
-        0.007,
-        0.007
-      ],
-      "provenance": {
-        "area_deg2": "measured (y6_jointmask_frac_n4096_ring.fits: 4031.0 deg^2)",
-        "n_gal": "measured (DES Y6 MagLim++ bins 1,3,4,5,6; bin 2 dropped per nob2)",
-        "nz": "measured (3x2pt_2025-07-28-20h_UNBLINDED_wmask_nob2.fits: nz_lens bins 1,3,4,5,6)",
-        "bias": "measured (bias_maxpost.ascii)",
-        "s_mag": "measured (DES Y6 MagLim++ magnification alpha in lsx_x_desy6/like/full/priors.ini)",
-        "sigma_dz": "assumed (0.007/bin, representative DES Y6 SOMPZ+WZ MagLim++ uncertainty)"
-      }
-    },
     "lsx": {
       "type": "lens",
       "area_deg2": 19294.733347618,
+      "labels": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
       "n_gal": [
-        0.08083528123630766,
-        0.15485248557564366,
-        0.15840722187999515,
-        0.12127223416836032,
-        0.06223853091899612
+        0.08084,
+        0.15485,
+        0.15841,
+        0.12127,
+        0.06224
       ],
       "n_gal_total": 0.5776057537793029,
       "mean_z": [
-        0.1137,
-        0.2044,
-        0.3005,
-        0.3955,
-        0.4906
+        0.11368,
+        0.20442,
+        0.30054,
+        0.39551,
+        0.49062
       ],
       "bias": [
-        1.0534,
-        1.1875,
-        1.3669,
+        1.05344,
+        1.18747,
+        1.36688,
         1.3511,
-        1.532
+        1.53203
       ],
       "s_mag": [
-        0.5223,
-        0.5331,
-        0.5803,
-        0.7016,
-        0.8538
+        0.24468,
+        0.26622,
+        0.36068,
+        0.60313,
+        0.90767
       ],
       "sigma_s_mag": [
         0.2,
@@ -358,13 +400,324 @@
         0.008,
         0.008
       ],
+      "sigma_width": [
+        0.03,
+        0.03,
+        0.03,
+        0.03,
+        0.03
+      ],
       "provenance": {
         "area_deg2": "measured (build.json randoms / lens_bins.json density: 19295 deg^2)",
-        "n_gal": "measured (lens_bins.json L1-L5 weighted densities)",
+        "n_gal": "measured (lens_bins.json in UNIONS; lsx_x_desy6/census.json in DES, reused for DECADE)",
+        "sigma_width": "measured (lsx_x_desy6 priors: 0.020-0.067 per 0.05 shell; 0.03 used)",
         "nz": "measured (LSx_v0.92_nz_r2.csv, 10 shells paired into L1-L5)",
         "bias": "measured (lens_bins.json w(theta) linear bias)",
-        "s_mag": "measured (lsx_x_desy6/like/full/priors.ini magnification alpha paired into L1-L5)",
+        "s_mag": "measured (lsx_x_desy6/like/full/priors.ini alpha paired into L1-L5; s = 2 alpha / 5)",
         "sigma_dz": "measured/assumed (0.008/bin, matching unions_v2_lsx.yaml and WZ error 0.005-0.011)"
+      }
+    },
+    "lsx_south": {
+      "type": "lens",
+      "area_deg2": 19294.733347618,
+      "labels": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "n_gal": [
+        0.10152,
+        0.16998,
+        0.1703,
+        0.12888,
+        0.06757
+      ],
+      "n_gal_total": 0.6382460078661223,
+      "mean_z": [
+        0.11368,
+        0.20442,
+        0.30054,
+        0.39551,
+        0.49062
+      ],
+      "bias": [
+        1.05344,
+        1.18747,
+        1.36688,
+        1.3511,
+        1.53203
+      ],
+      "s_mag": [
+        0.24468,
+        0.26622,
+        0.36068,
+        0.60313,
+        0.90767
+      ],
+      "sigma_s_mag": [
+        0.2,
+        0.2,
+        0.2,
+        0.2,
+        0.2
+      ],
+      "sigma_dz": [
+        0.008,
+        0.008,
+        0.008,
+        0.008,
+        0.008
+      ],
+      "sigma_width": [
+        0.03,
+        0.03,
+        0.03,
+        0.03,
+        0.03
+      ],
+      "provenance": {
+        "area_deg2": "measured (build.json randoms / lens_bins.json density: 19295 deg^2)",
+        "n_gal": "measured (lens_bins.json in UNIONS; lsx_x_desy6/census.json in DES, reused for DECADE)",
+        "sigma_width": "measured (lsx_x_desy6 priors: 0.020-0.067 per 0.05 shell; 0.03 used)",
+        "nz": "measured (LSx_v0.92_nz_r2.csv, 10 shells paired into L1-L5)",
+        "bias": "measured (lens_bins.json w(theta) linear bias)",
+        "s_mag": "measured (lsx_x_desy6/like/full/priors.ini alpha paired into L1-L5; s = 2 alpha / 5)",
+        "sigma_dz": "measured/assumed (0.008/bin, matching unions_v2_lsx.yaml and WZ error 0.005-0.011)"
+      }
+    },
+    "des_maglim": {
+      "type": "lens",
+      "area_deg2": 4031.036,
+      "labels": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "n_gal": [
+        0.1276,
+        0.092,
+        0.0974,
+        0.1228,
+        0.0959,
+        0.097
+      ],
+      "n_gal_total": 0.6327,
+      "mean_z": [
+        0.30589,
+        0.43522,
+        0.62352,
+        0.7777,
+        0.90268,
+        1.01112
+      ],
+      "bias": [
+        1.55272,
+        1.8152,
+        2.07768,
+        2.1003,
+        2.00792,
+        2.23863
+      ],
+      "s_mag": [
+        0.632,
+        0.552,
+        0.816,
+        0.884,
+        0.98,
+        0.968
+      ],
+      "sigma_s_mag": [
+        0.016,
+        0.044,
+        0.032,
+        0.032,
+        0.056,
+        0.052
+      ],
+      "sigma_dz": [
+        0.0063,
+        0.0077,
+        0.0073,
+        0.0065,
+        0.0062,
+        0.0131
+      ],
+      "sigma_width": [
+        0.03405,
+        0.04367,
+        0.03471,
+        0.03035,
+        0.04636,
+        0.09899
+      ],
+      "provenance": {
+        "area_deg2": "measured (y6_jointmask_frac_n4096_ring.fits: 4031.0 deg^2)",
+        "n_gal": "measured (DES Y6 MagLim++ bins 1-6 counts / area)",
+        "nz": "measured (3x2pt_2025-07-28-20h_UNBLINDED_wmask_nob2.fits: nz_lens)",
+        "bias": "measured (bias_maxpost.ascii)",
+        "s_mag": "paper (DES Y6 MagLim++ alpha, lsx_x_desy6/like/full/priors.ini; s = 2 alpha / 5)",
+        "sigma_dz": "paper (arXiv:2509.07964, SOMPZ+WZ uncertainty on <z>)",
+        "sigma_width": "paper (arXiv:2509.07964, SOMPZ+WZ uncertainty on sigma_68 / sigma_68)"
+      }
+    },
+    "unions_maglim": {
+      "type": "lens",
+      "area_deg2": 4582.407245484704,
+      "labels": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "n_gal": [
+        0.06868,
+        0.04219,
+        0.04573,
+        0.04697,
+        0.03004,
+        0.02785
+      ],
+      "n_gal_total": 0.2614681644220333,
+      "mean_z": [
+        0.30365,
+        0.46721,
+        0.62718,
+        0.77808,
+        0.90263,
+        1.005
+      ],
+      "bias": [
+        1.55272,
+        1.8152,
+        2.07768,
+        2.1003,
+        2.00792,
+        2.23863
+      ],
+      "s_mag": [
+        0.632,
+        0.552,
+        0.816,
+        0.884,
+        0.98,
+        0.968
+      ],
+      "sigma_s_mag": [
+        0.08,
+        0.08,
+        0.08,
+        0.08,
+        0.08,
+        0.08
+      ],
+      "sigma_dz": [
+        0.015,
+        0.015,
+        0.015,
+        0.015,
+        0.015,
+        0.015
+      ],
+      "sigma_width": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ],
+      "provenance": {
+        "area_deg2": "measured (UNIONS v2 tomographic footprint)",
+        "n_gal": "measured (17.5 < i < 18 + 4 z on the v2 shape catalogue; results/unions_maglim.json)",
+        "nz": "measured (stack of frostz posteriors, checked on held-out spectra)",
+        "bias": "assumed (DES Y6 MagLim++ in the same bins)",
+        "s_mag": "assumed (DES Y6 MagLim++ slopes, prior 0.2 in alpha)",
+        "sigma_dz": "assumed (0.015; a frostz lens sample's SOM spread is 0.006-0.023, river2/lens_nz_calibration.json)",
+        "sigma_width": "assumed (0.10)"
+      }
+    },
+    "decade_maglim": {
+      "type": "lens",
+      "area_deg2": 8768.0,
+      "labels": [
+        "M1",
+        "M2",
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "n_gal": [
+        0.1276,
+        0.092,
+        0.0974,
+        0.1228,
+        0.0959,
+        0.097
+      ],
+      "n_gal_total": 0.6327,
+      "mean_z": [
+        0.30588,
+        0.43521,
+        0.62352,
+        0.7777,
+        0.90268,
+        1.01111
+      ],
+      "bias": [
+        1.55272,
+        1.8152,
+        2.07768,
+        2.1003,
+        2.00792,
+        2.23863
+      ],
+      "s_mag": [
+        0.632,
+        0.552,
+        0.816,
+        0.884,
+        0.98,
+        0.968
+      ],
+      "sigma_s_mag": [
+        0.08,
+        0.08,
+        0.08,
+        0.08,
+        0.08,
+        0.08
+      ],
+      "sigma_dz": [
+        0.01,
+        0.01155,
+        0.01095,
+        0.01,
+        0.01,
+        0.01965
+      ],
+      "sigma_width": [
+        0.07,
+        0.07,
+        0.07,
+        0.07,
+        0.07,
+        0.14848
+      ],
+      "provenance": {
+        "n_gal": "assumed (DES Y6 MagLim++ densities; DECADE 10-sigma depth i = 23.2, arXiv:2502.17674)",
+        "nz": "assumed (DES Y6 n(z) convolved with 0.02 (1 + z))",
+        "bias": "assumed (DES Y6 MagLim++)",
+        "s_mag": "assumed (DES Y6 MagLim++ slopes, prior 0.2 in alpha)",
+        "sigma_dz": "assumed (1.5 x DES Y6, at least 0.010)",
+        "sigma_width": "assumed (1.5 x DES Y6, at least 0.07)"
       }
     }
   }

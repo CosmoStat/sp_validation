@@ -1,4 +1,4 @@
-"""Generate publication-grade figures for the UNIONS + DES Y6 + DECADE + LSx 3x2pt forecast.
+"""Figures for the UNIONS + DES Y6 + DECADE + LSx + MagLim-type 3x2pt forecast.
 
 Reads results/lcdm_forecasts.json, results/w0wa_forecasts.json, and
 results/survey_assumptions.json, and writes PNGs to figures/.
@@ -21,6 +21,13 @@ HERE = Path(__file__).resolve().parent
 RES_DIR = HERE / "results"
 FIG_DIR = HERE / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
+SERIES = ("#257de0", "#f47230", "#00b894")
+INK, INK2, GRID = "#191919", "#666666", "#e7e7e7"
+X_MODES = (("X=1", "consistency assumed (X = 1)", "o"),
+           ("X free on MagLim", "X free for each MagLim bin", "s"),
+           ("X free on all lenses", "X free for every lens bin, LSx too", "D"))
+OPTS = (("shear", "shear only"), ("lsx", "+ LSx"), ("ml6", "+ MagLim, 6 bins"),
+        ("lsx_mlhi", "+ LSx + MagLim z > 0.55"), ("lsx_ml6", "+ LSx + MagLim, 6 bins"))
 
 plt.rcParams.update({
     "font.family": "sans-serif",
@@ -59,6 +66,68 @@ def _plot_ellipse(ax, mean_x, mean_y, cov2, nsigma=1.0, **kwargs):
     ell = Ellipse((mean_x, mean_y), w, h, angle=theta, **kwargs)
     ax.add_patch(ell)
     return ell
+
+
+def fig_lens_samples(lcdm: dict) -> None:
+    """sigma(S8) and sigma(Omega_m) per shear survey and lens sample, with X fixed and free."""
+    L = lcdm["lens_samples"]
+    cols = (("unions", "UNIONS"), ("des", "DES Y6"), ("decade", "DECADE"), ("all", "All three"))
+    fig, axes = plt.subplots(2, 4, figsize=(14.0, 6.6), sharey=True, sharex="row")
+    y = np.arange(len(OPTS))[::-1]
+    for j, (sk, title) in enumerate(cols):
+        for i, (q, lab) in enumerate((("sigma_S8", r"$\sigma(S_8)$"), ("sigma_Omega_m", r"$\sigma(\Omega_m)$"))):
+            ax = axes[i, j]
+            ax.axvline(L[sk]["lsx"]["X=1"][q], color=INK2, lw=1.0, ls=(0, (4, 3)), zorder=1)
+            for m, (xk, xl, mk) in enumerate(X_MODES):
+                pts = [(L[sk][o][xk][q], yy + 0.2 * (1 - m)) for (o, _), yy in zip(OPTS, y)
+                       if xk in L[sk][o] and not (o == "lsx" and m == 1) and not (o == "ml6" and m == 2)]
+                ax.plot(*zip(*pts), mk, ms=8, color=SERIES[m], mec="white", mew=1.2, label=xl, zorder=3)
+            ax.set_yticks(y, [t for _, t in OPTS])
+            ax.grid(axis="x", color=GRID, lw=0.8)
+            ax.set_axisbelow(True)
+            ax.tick_params(length=0)
+            ax.set_xlabel(lab)
+            ax.set_xlim(*((0.0065, 0.0215) if i == 0 else (0.008, 0.055)))
+            ax.set_xticks((0.01, 0.015, 0.02) if i == 0 else (0.01, 0.03, 0.05))
+            if i == 0:
+                ax.set_title(title, loc="left", fontweight="bold")
+    h, lab = axes[0, 0].get_legend_handles_labels()
+    fig.legend(h, lab, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.04))
+    fig.tight_layout()
+    fig.savefig(FIG_DIR / "fig_lens_samples.png")
+    plt.close(fig)
+
+
+def fig_unions_maglim() -> None:
+    """The measured UNIONS MagLim-type sample: n(z) against LSx and held-out spectra, and density against DES."""
+    s = load_all_surveys()
+    u, d, lsx = s["unions_maglim"], s["des_maglim"], s["lsx"]
+    raw = np.load(RES_DIR / "unions_maglim_nz.npz")
+    fig, (a, b) = plt.subplots(1, 2, figsize=(13.2, 4.8), gridspec_kw={"width_ratios": [1.9, 1]})
+    for i in range(5):
+        a.fill_between(Z_GRID, lsx.n_gal[i] * lsx.nz[i], color="#c9c9c9", alpha=0.6, lw=0, label="LSx L1–L5" if i == 0 else None)
+    for i in range(6):
+        a.plot(Z_GRID, u.n_gal[i] * u.nz[i], color=SERIES[0], lw=2, label="MagLim-type on UNIONS" if i == 0 else None)
+        h = raw[f"deep_total_{i + 1}"].astype(float)
+        zc, hh = raw["z"][: 300 // 5 * 5].reshape(-1, 5).mean(1), h[: 300 // 5 * 5].reshape(-1, 5).sum(1)
+        a.step(zc, u.n_gal[i] * hh / hh.sum() / 0.05, where="mid", color=SERIES[1], lw=1, alpha=0.8,
+               label="same cut, true z of held-out deep spectra" if i == 0 else None)
+        k = np.argmax(u.nz[i])
+        a.annotate(f"M{i + 1}", (Z_GRID[k], u.n_gal[i] * u.nz[i][k]), xytext=(0, 5), textcoords="offset points", ha="center", color=INK)
+    a.set(xlim=(0, 1.6), ylim=(0, None), xlabel="redshift", ylabel=r"galaxies arcmin$^{-2}$ per unit $z$")
+    a.legend(frameon=False)
+    x = np.arange(6)
+    b.bar(x - 0.2, u.n_gal, 0.38, color=SERIES[0], label="UNIONS, measured on the shape catalogue")
+    b.bar(x + 0.2, d.n_gal, 0.38, color=SERIES[1], label="DES Y6 MagLim++")
+    b.set_xticks(x, d.labels)
+    b.set(ylabel=r"galaxies arcmin$^{-2}$", ylim=(0, 0.175))
+    b.legend(frameon=False, loc="upper center")
+    for ax in (a, b):
+        ax.grid(axis="y", color=GRID, lw=0.8)
+        ax.set_axisbelow(True)
+    fig.tight_layout()
+    fig.savefig(FIG_DIR / "fig_unions_maglim.png")
+    plt.close(fig)
 
 
 def fig1_surveys_and_nz(assump: dict) -> None:
@@ -118,7 +187,7 @@ def fig1_surveys_and_nz(assump: dict) -> None:
     ax1.set_yticks(y)
     ax1.set_yticklabels(labels)
     ax1.set_xlabel("Footprint area [deg²]")
-    ax1.set_xlim(0, 23200)
+    ax1.set_xlim(0, 25500)
     ax1.set_title("Sky-area accounting (16,433 deg² unique shear sky)")
     # Custom compact legend
     from matplotlib.patches import Patch
@@ -127,7 +196,7 @@ def fig1_surveys_and_nz(assump: dict) -> None:
         Patch(facecolor="#4b5563", alpha=0.35, hatch="//", edgecolor="#4b5563", label="Single-probe outer region"),
         Patch(facecolor="#d1d5db", hatch="xx", edgecolor="#6b7280", label="Subtracted UNIONS∩DECADE (949 deg²)"),
     ]
-    ax1.legend(handles=handles, loc="center right", bbox_to_anchor=(0.99, 0.56), frameon=True, framealpha=0.92, fontsize=8.3)
+    ax1.legend(handles=handles, loc="center right", bbox_to_anchor=(1.0, 0.61), frameon=True, framealpha=0.92, fontsize=7.8)
     ax1.grid(axis="x", alpha=0.25)
 
     # Right panel: tomographic n(z) stacked by survey
@@ -144,7 +213,7 @@ def fig1_surveys_and_nz(assump: dict) -> None:
             nz_norm = nz / max(nz.max(), 1e-9) * scale_h
             ax2.fill_between(Z_GRID, y0, y0 + nz_norm, color=col, alpha=0.22)
             ax2.plot(Z_GRID, y0 + nz_norm, color=col, lw=1.35)
-        ax2.text(1.78, y0 + 0.58, lbl, color=col, fontsize=8.8, fontweight="bold", ha="right")
+        ax2.text(2.95, y0 + 0.58, lbl, color=col, fontsize=8.8, fontweight="bold", ha="right")
 
     # Lenses: LSx L1-L5 (green) + DES MagLim++ 3,4,5,6 (dark red dashed)
     y0 = offsets["lenses"]
@@ -153,14 +222,14 @@ def fig1_surveys_and_nz(assump: dict) -> None:
         nz_norm = nz / max(nz.max(), 1e-9) * scale_h
         ax2.fill_between(Z_GRID, y0, y0 + nz_norm, color=PALETTE["lsx"], alpha=0.24)
         ax2.plot(Z_GRID, y0 + nz_norm, color=PALETTE["lsx"], lw=1.3)
-    for bi in [1, 2, 3, 4]:  # MagLim++ bins 3, 4, 5, 6
+    for bi in range(2, 6):  # MagLim++ bins 3, 4, 5, 6
         nz = s["des_maglim"].nz[bi]
         nz_norm = nz / max(nz.max(), 1e-9) * scale_h * 0.85
         ax2.plot(Z_GRID, y0 + nz_norm, color="#991b1b", lw=1.35, ls="--")
-    ax2.text(1.78, y0 + 0.65, "LSx v0.92 L1–L5 (solid) + DES MagLim 3–6 (dashed)",
+    ax2.text(2.95, y0 + 0.65, "LSx L1–L5 (solid), DES MagLim 3–6 (dashed)",
              color="#166534", fontsize=8.6, fontweight="bold", ha="right")
 
-    ax2.set_xlim(0.0, 1.82)
+    ax2.set_xlim(0.0, 3.0)
     ax2.set_ylim(-0.05, 4.75)
     ax2.set_yticks([])
     ax2.set_xlabel("Redshift $z$")
@@ -174,7 +243,7 @@ def fig1_surveys_and_nz(assump: dict) -> None:
 
 def fig2_constraints_ladder(lcdm: dict) -> None:
     """Main headline figure: (left) 68% (Omega_m, S8) ellipses; (right) sigma(S8) & sigma(Omega_m) ladder."""
-    combos = lcdm["combos"]
+    combos = {**lcdm["combos"], "full_ml": lcdm["lens_samples"]["all"]["lsx_mlhi"]["X=1"]}
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.2), gridspec_kw={"width_ratios": [1.05, 1.25]})
 
     # Left: 68% confidence ellipses in (Omega_m, S8)
@@ -185,7 +254,8 @@ def fig2_constraints_ladder(lcdm: dict) -> None:
         ("decade_lsx", "DECADE + LSx 3×2pt", PALETTE["decade"], "-.", 1.9, 0.07),
         ("unions_des_lsx", "UNIONS + DES + LSx", PALETTE["pair"], "-", 1.9, 0.08),
         ("all_shear", "UNIONS + DES + DECADE (shear)", PALETTE["shear"], "--", 1.6, 0.0),
-        ("full_3x2", "Full UNIONS + DES + DECADE + LSx", PALETTE["full"], "-", 2.5, 0.16),
+        ("full_3x2", "UNIONS + DES + DECADE + LSx", PALETTE["full"], "-", 2.5, 0.16),
+        ("full_ml", "… + MagLim z > 0.55 on all three", "#00b894", "-", 2.0, 0.0),
     ]
     ref = combos["full_3x2"]
     om0, s80 = ref["Omega_m_fid"], ref["S8_fid"]
@@ -204,7 +274,7 @@ def fig2_constraints_ladder(lcdm: dict) -> None:
     ax1.set_ylabel(r"$S_8 = \sigma_8 \sqrt{\Omega_m / 0.3}$")
     ax1.set_title(r"68% CL forecast contours ($\Lambda$CDM, $20 < \ell < 2000$)")
     ax1.set_xlim(om0 - 0.125, om0 + 0.125)
-    ax1.set_ylim(s80 - 0.048, s80 + 0.048)
+    ax1.set_ylim(s80 - 0.04, s80 + 0.095)
     ax1.legend(loc="upper right", frameon=True, framealpha=0.92, fontsize=8.4)
     ax1.grid(alpha=0.25)
 
@@ -213,14 +283,15 @@ def fig2_constraints_ladder(lcdm: dict) -> None:
         ("unions_shear", "UNIONS shear"),
         ("unions_lsx", "UNIONS + LSx 3×2pt"),
         ("des_3x2", "DES Y6 3×2pt (MagLim)"),
-        ("des_lsx", "DES Y6 + LSx 3×2pt"),
+        ("des_lsx", "DES Y6 + LSx + MagLim z>0.55"),
         ("decade_shear", "DECADE (N+S) shear"),
         ("decade_lsx", "DECADE + LSx 3×2pt"),
         ("unions_des_lsx", "UNIONS + DES + LSx"),
         ("unions_decade_lsx", "UNIONS + DECADE + LSx"),
         ("des_decade_lsx", "DES + DECADE + LSx"),
         ("all_shear", "All 3 shear only"),
-        ("full_3x2", "Full 4-survey 3×2pt"),
+        ("full_3x2", "All three + LSx"),
+        ("full_ml", "All three + LSx + MagLim z>0.55"),
     ]
     y = np.arange(len(order))[::-1]
     sig_s8 = [combos[k]["sigma_S8"] for k, _ in order]
@@ -235,7 +306,7 @@ def fig2_constraints_ladder(lcdm: dict) -> None:
 
     for i, (k, _) in enumerate(order):
         x_txt = max(100.0 * sig_s8[i] / s80, 100.0 * sig_om[i] / om0) + 0.6
-        fw = "bold" if k == "full_3x2" else "normal"
+        fw = "bold" if k == "full_ml" else "normal"
         ax2.text(
             x_txt, y[i],
             f"σ(S₈)={sig_s8[i]:.4f}  σ(Ωₘ)={sig_om[i]:.3f}  FoM={foms[i]:,.0f}",
@@ -256,15 +327,15 @@ def fig2_constraints_ladder(lcdm: dict) -> None:
 
 
 def fig3_systematics_budget(lcdm: dict) -> None:
-    """Systematics ablation on the full UNIONS + DES + DECADE + LSx 3x2pt combination."""
-    ab = lcdm["ablation"]
+    """Systematics ablation on UNIONS + DES + DECADE + LSx + MagLim z>0.55."""
+    ab = {**lcdm["ablation"], **{k[4:]: v for k, v in lcdm["ablation"].items() if k.startswith("ml__")}}
     items = [
         ("fix_baryons", "Fix baryons (log₁₀ T_AGN)"),
         ("fix_ia", "Fix IA (A_IA, η_IA)"),
         ("fix_source_dz", "Fix source photo-z (Δz_L)"),
         ("fix_m", "Fix shear bias (m_i)"),
         ("fix_lens_bias", "Fix lens bias (b_i)"),
-        ("fix_lens_dz_mag", "Fix lens Δz + mag"),
+        ("fix_lens_dz_mag", "Fix lens n(z) + magnification"),
         ("fix_baryons_and_ia", "Fix baryons + IA"),
         ("fix_all_sys", "Fix ALL systematics (stat floor)"),
         ("indep_survey_ia", "Stress: 3× independent IA"),
@@ -291,8 +362,8 @@ def fig3_systematics_budget(lcdm: dict) -> None:
     ax1.set_yticks(y)
     ax1.set_yticklabels([lbl for _, lbl in items])
     ax1.set_xlabel("Tightening (+) or degradation (−) vs full baseline [%]")
-    ax1.set_xlim(-22, max(max(g_s8), max(g_om)) + 28)
-    ax1.set_title("Systematics budget on full 4-survey 3×2pt")
+    ax1.set_xlim(-22, max(max(g_s8), max(g_om)) + 42)
+    ax1.set_title("Systematics budget, all three surveys with LSx + MagLim z>0.55")
     ax1.legend(loc="lower right", frameon=True, framealpha=0.92, fontsize=8.6)
     ax1.grid(axis="x", alpha=0.25)
 
@@ -323,7 +394,8 @@ def fig4_w0wa(w0wa: dict) -> None:
         ("des_3x2", "DES Y6 3×2pt (MagLim++)", PALETTE["des"], "--", 1.8, 0.06),
         ("des_lsx", "DES Y6 + LSx 3×2pt", "#b91c1c", "-.", 1.8, 0.05),
         ("unions_des_lsx", "UNIONS + DES + LSx", PALETTE["pair"], "-", 1.9, 0.08),
-        ("full_3x2", "Full UNIONS + DES + DECADE + LSx", PALETTE["full"], "-", 2.4, 0.16),
+        ("full_3x2", "UNIONS + DES + DECADE + LSx", PALETTE["full"], "-", 2.4, 0.16),
+        ("full_3x2_ml", "… + MagLim z > 0.55", "#00b894", "-", 2.0, 0.0),
     ]
 
     for ax, mode, title in [
@@ -356,11 +428,13 @@ def main() -> None:
     assump = json.loads((RES_DIR / "survey_assumptions.json").read_text())
     lcdm = json.loads((RES_DIR / "lcdm_forecasts.json").read_text())
     w0wa = json.loads((RES_DIR / "w0wa_forecasts.json").read_text())
+    fig_lens_samples(lcdm)
+    fig_unions_maglim()
     fig1_surveys_and_nz(assump)
     fig2_constraints_ladder(lcdm)
     fig3_systematics_budget(lcdm)
     fig4_w0wa(w0wa)
-    print("Wrote 4 figures to", FIG_DIR)
+    print("Wrote 6 figures to", FIG_DIR)
 
 
 if __name__ == "__main__":
