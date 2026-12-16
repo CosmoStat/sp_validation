@@ -39,6 +39,7 @@ def build_multitracer_param_spec(
     eng_fr: ThreeByTwoEngine,
     cfg: dict,
     use_eft: bool = True,
+    marg_alpha_fr_bins: tuple[int, ...] = (),
 ) -> tuple[list[str], dict[str, float], dict[str, float], np.ndarray, np.ndarray]:
     """Build parameter specification for (4 src + N_lsx + N_fr) 2D 3x2pt (matches Wave 6/7 priors)."""
     fid = cfg["fiducial_cosmology"]
@@ -95,6 +96,19 @@ def build_multitracer_param_spec(
             p_sig[f"dz_{tag}_{k}"] = float(eng.lens_meta["dz_sigma"][k])
             lo.append(-0.15)
             hi.append(0.15)
+
+    if marg_alpha_fr_bins:
+        a_means = eng_fr.lens_meta["alpha_mag"]
+        a_sigs = eng_fr.lens_meta.get("alpha_mag_sigma", [0.2] * n_l2)
+        for k in marg_alpha_fr_bins:
+            nm = f"alpha_fr_{k}"
+            mu_a = float(a_means[k])
+            sig_a = float(a_sigs[k])
+            pnames.append(nm)
+            p_mean[nm] = mu_a
+            p_sig[nm] = sig_a
+            lo.append(max(mu_a - 5.0 * sig_a, -2.0))
+            hi.append(min(mu_a + 5.0 * sig_a, 12.0))
 
     return pnames, p_mean, p_sig, np.array(lo, dtype=np.float64), np.array(hi, dtype=np.float64)
 
@@ -184,6 +198,7 @@ def build_jit_2d_exact_and_table_predictors(
     i_b1_l2 = [idx[f"b1_fr_{k}"] for k in range(n_l2)]
     i_b2_l2 = [idx[f"b2_fr_{k}"] for k in range(n_l2)]
     i_dz_l2 = [idx[f"dz_fr_{k}"] for k in range(n_l2)]
+    alpha_fr_free = [(k, idx[f"alpha_fr_{k}"]) for k in range(n_l2) if f"alpha_fr_{k}" in idx]
 
     z_grid = jnp.asarray(eng_lsx.z_grid, dtype=jnp.float64)
     k_grid = jnp.asarray(eng_lsx.k_grid, dtype=jnp.float64)
@@ -270,7 +285,10 @@ def build_jit_2d_exact_and_table_predictors(
         W_l1_mag = (2.0 * (alpha1[None, :] - 1.0)) * (
             pref[:, None] * jnp.einsum("ij,jk,j->ik", chi_ratio, nz_l1_g, dz_w)
         )
-        W_l2_mag = (2.0 * (alpha2[None, :] - 1.0)) * (
+        alpha2_eff = alpha2
+        for k_bin, i_param in alpha_fr_free:
+            alpha2_eff = alpha2_eff.at[k_bin].set(theta[i_param])
+        W_l2_mag = (2.0 * (alpha2_eff[None, :] - 1.0)) * (
             pref[:, None] * jnp.einsum("ij,jk,j->ik", chi_ratio, nz_l2_g, dz_w)
         )
         W_g1 = nz_l1_g * dz_dchi[:, None]
@@ -704,6 +722,7 @@ def run_exact_nonlinear_mcmc(
     make_grad_predict_jax: Callable[[np.ndarray, np.ndarray], Callable[[jax.Array], jax.Array]] | None = None,
     check_nl_samples: int = 24,
     compare_linearized: bool = True,
+    rhat_target_max: float = 1.020,
 ) -> dict[str, Any]:
     """Converged exact nonlinear MAP + 100% exact nonlinear Preconditioned Surrogate-Gradient HMC.
 
@@ -1091,7 +1110,7 @@ def run_exact_nonlinear_mcmc(
             acc_list.append(float(np.mean(acc_h)))
         chains_all = np.concatenate(prod_th_list, axis=1)
         rhat_vec, ess_vec = compute_split_rhat_and_ess(chains_all)
-        if float(np.max(rhat_vec[:2])) < 1.007 and float(np.max(rhat_vec)) < 1.020:
+        if float(np.max(rhat_vec[:2])) < 1.007 and float(np.max(rhat_vec)) < float(rhat_target_max):
             break
 
     lp_prop_all = np.concatenate(prod_lp_th_list, axis=1)

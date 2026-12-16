@@ -83,10 +83,14 @@ def compute_joint_multitracer_covariance(
     n_fr_arcmin2: list[float],
     include_ssc: bool = True,
     include_cng: bool = True,
+    area_fr_per_bin: list[float] | np.ndarray | None = None,
+    area_fr_gt_per_bin: list[float] | np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Physically-exact (4 + N_lsx + N_fr)-tracer joint 3x2pt analytic covariance.
 
-    Supports arbitrary N_fr (e.g. 5 for clean_5b / depth_stratified_q70, 4 for opt_4bin_strat_q70).
+    Supports arbitrary N_fr (e.g. 5 for clean_5b / depth_stratified_q70 / L5_unwise_bright,
+    4 for opt_4bin_strat_q70) and exact multi-footprint hybrid geometry when `area_fr_per_bin`
+    is provided (nested-footprint Gram scaling for Gaussian, redshift-resolved SSC, and cNG).
     Returns cov_total, cov_gaussian, and block metadata for exact 2D x 3D cross-covariance.
     """
     n_s = 4
@@ -171,22 +175,38 @@ def compute_joint_multitracer_covariance(
         N_noi[n_s + n_l1 + k, n_s + n_l1 + k] = 1.0 / (n_l2_bar[k] * ARCMIN2_PER_SR)
 
     pairs_ss = [(i, j) for i in range(n_s) for j in range(i, n_s)]
+    use_hybrid_fp = area_fr_per_bin is not None
+    if use_hybrid_fp:
+        a_fr_w = np.asarray(area_fr_per_bin, dtype=np.float64)
+        if a_fr_w.shape != (n_l2,):
+            raise ValueError(f"area_fr_per_bin length {len(a_fr_w)} != n_l2 ({n_l2})")
+        a_fr_gt = (
+            np.minimum(float(area_cs), a_fr_w)
+            if area_fr_gt_per_bin is None
+            else np.asarray(area_fr_gt_per_bin, dtype=np.float64)
+        )
+        if a_fr_gt.shape != (n_l2,):
+            raise ValueError(f"area_fr_gt_per_bin length {len(a_fr_gt)} != n_l2 ({n_l2})")
+    else:
+        a_fr_w = np.full(n_l2, float(area_fr), dtype=np.float64)
+        a_fr_gt = np.full(n_l2, min(float(area_cs), float(area_fr)), dtype=np.float64)
+
     area_ov_fr = min(area_cs, area_fr)
     blocks = []
     for i, j in pairs_ss:
-        blocks.append(("xi_p", i, j, "xi_p", area_cs))
+        blocks.append(("xi_p", i, j, "xi_p", float(area_cs)))
     for i, j in pairs_ss:
-        blocks.append(("xi_m", i, j, "xi_m", area_cs))
+        blocks.append(("xi_m", i, j, "xi_m", float(area_cs)))
     for k in range(n_l1):
         for j in range(n_s):
-            blocks.append(("gt", n_s + k, j, "gt", area_lsx))
+            blocks.append(("gt", n_s + k, j, "gt", float(area_lsx)))
     for k in range(n_l1):
-        blocks.append(("w", n_s + k, n_s + k, "w", area_lsx))
+        blocks.append(("w", n_s + k, n_s + k, "w", float(area_lsx)))
     for k in range(n_l2):
         for j in range(n_s):
-            blocks.append(("gt", n_s + n_l1 + k, j, "gt", area_ov_fr))
+            blocks.append(("gt", n_s + n_l1 + k, j, "gt", float(a_fr_gt[k])))
     for k in range(n_l2):
-        blocks.append(("w", n_s + n_l1 + k, n_s + n_l1 + k, "w", area_fr))
+        blocks.append(("w", n_s + n_l1 + k, n_s + n_l1 + k, "w", float(a_fr_w[k])))
 
     n_blk = len(blocks)
     n_dim = n_blk * n_th
@@ -239,7 +259,89 @@ def compute_joint_multitracer_covariance(
 
     cov_ssc = np.zeros((n_dim, n_dim), dtype=np.float64)
     cov_cng = np.zeros((n_dim, n_dim), dtype=np.float64)
-    if include_ssc or include_cng:
+    if (include_ssc or include_cng) and use_hybrid_fp:
+        # Exact nested-footprint Gram SSC + cNG (matches River 2 Wave 6 hybrid_footprint_cov.py)
+        uniq_areas = sorted(set(round(float(b[4]), 6) for b in blocks))
+        area_to_fp = {a: idx for idx, a in enumerate(uniq_areas)}
+        n_fp = len(uniq_areas)
+        areas_fp = np.asarray(uniq_areas, dtype=np.float64)
+        ov_fp = np.minimum(areas_fp[:, None], areas_fp[None, :])
+        f_fp = areas_fp / FULL_SKY_DEG2
+        f_ov_fp = ov_fp / FULL_SKY_DEG2
+        G_mode = 0.5 * (
+            f_ov_fp / np.maximum(np.outer(f_fp, f_fp), 1e-18)
+            + (f_ov_fp / np.maximum(np.outer(f_fp, f_fp), 1e-18)).T
+        )
+        C_ov = 0.5 * (
+            f_ov_fp / np.maximum(np.sqrt(np.outer(f_fp, f_fp)), 1e-18)
+            + (f_ov_fp / np.maximum(np.sqrt(np.outer(f_fp, f_fp)), 1e-18)).T
+        )
+        blk_fp = np.array([area_to_fp[round(float(b[4]), 6)] for b in blocks], dtype=np.int32)
+        dim_fp = np.repeat(blk_fp, n_th)
+
+        if include_ssc:
+            theta_s_fp = np.sqrt(4.0 * f_fp)
+            k_perp_hmpc = np.geomspace(1e-4, 0.5, 120)
+            k_perp = k_perp_hmpc * h
+            dk_perp = np.gradient(k_perp)
+            pk_lin_np = np.asarray(pk_lin_zk, dtype=np.float64) / (h**3)
+            k_hmpc_np = np.asarray(k_hmpc, dtype=np.float64)
+            sigma_b2_z_fp = np.zeros((len(z_np), n_fp, n_fp), dtype=np.float64)
+            for zi in range(len(z_np)):
+                if chi_np[zi] < 10.0:
+                    continue
+                pk_lin_z = np.interp(k_perp_hmpc, k_hmpc_np, pk_lin_np[zi])
+                w_disk = np.empty((n_fp, len(k_perp)), dtype=np.float64)
+                for p in range(n_fp):
+                    x_w = k_perp * chi_np[zi] * theta_s_fp[p]
+                    w_disk[p] = np.where(x_w > 1e-6, 2.0 * j1(x_w) / np.maximum(x_w, 1e-12), 1.0)
+                wt_k = k_perp * dk_perp * pk_lin_z / (2.0 * np.pi)
+                S_disk = (w_disk * wt_k[None, :]) @ w_disk.T
+                sigma_b2_z_fp[zi] = C_ov * S_disk
+
+            D_ssc = np.zeros((n_dim, len(z_np)), dtype=np.float64)
+            R_mm = 2.0 + 0.7 / (1.0 + (0.2 / np.maximum(k_grid, 1e-4)) ** 1.5)
+            R_gm = 1.6 + 0.5 / (1.0 + (0.2 / np.maximum(k_grid, 1e-4)) ** 1.5)
+            R_gg = 1.2 + 0.4 / (1.0 + (0.2 / np.maximum(k_grid, 1e-4)) ** 1.5)
+            inv_chi2 = 1.0 / np.maximum(chi_np**2, 1.0)
+            for b_i, (btype, a, b, k_bes, _) in enumerate(blocks):
+                s = slice(b_i * n_th, (b_i + 1) * n_th)
+                M_b = M_map[k_bes]
+                R_b = R_mm if btype in ("xi_p", "xi_m") else (R_gm if btype == "gt" else R_gg)
+                kern_zl = (W_eff[:, a] * W_eff[:, b] * inv_chi2)[:, None] * R_b * P_nl
+                D_ssc[s, :] = M_b @ kern_zl.T
+
+            for zi in range(len(z_np)):
+                if dchi_np[zi] <= 0.0:
+                    continue
+                evals, evecs = np.linalg.eigh(sigma_b2_z_fp[zi])
+                evals = np.maximum(evals, 0.0)
+                d_z = D_ssc[:, zi]
+                for r in range(n_fp):
+                    if evals[r] <= 0.0:
+                        continue
+                    v_r = d_z * evecs[dim_fp, r] * np.sqrt(dchi_np[zi] * evals[r])
+                    cov_ssc += np.outer(v_r, v_r)
+
+        if include_cng:
+            D_cng = np.zeros((n_dim, len(z_np)), dtype=np.float64)
+            f_1h = 0.08 * (k_grid / (k_grid + 0.3)) ** 1.5
+            inv_chi2 = 1.0 / np.maximum(chi_np**2, 1.0)
+            for b_i, (btype, a, b, k_bes, _) in enumerate(blocks):
+                s = slice(b_i * n_th, (b_i + 1) * n_th)
+                M_b = M_map[k_bes]
+                kern_zl = (W_eff[:, a] * W_eff[:, b] * inv_chi2)[:, None] * f_1h * P_nl
+                D_cng[s, :] = M_b @ kern_zl.T
+            w_cng_base_z = dchi_np / np.maximum(4.0 * np.pi * np.maximum(chi_np**2, 1.0), 1.0) * 1.5e4
+            evals_g, evecs_g = np.linalg.eigh(G_mode)
+            evals_g = np.maximum(evals_g, 0.0)
+            for r in range(n_fp):
+                if evals_g[r] <= 0.0:
+                    continue
+                scale_i = evecs_g[dim_fp, r] * np.sqrt(evals_g[r])
+                D_r = D_cng * scale_i[:, None]
+                cov_cng += (D_r * w_cng_base_z[None, :]) @ D_r.T
+    elif include_ssc or include_cng:
         f_sky_ref = area_ov_fr / FULL_SKY_DEG2
         theta_s = np.sqrt(4.0 * f_sky_ref)
         k_perp_hmpc = np.geomspace(1e-4, 0.5, 120)
