@@ -48,7 +48,7 @@ def data_vector():
 def test_ptes_are_the_data_vectors_own(data_vector):
     """With a diagonal covariance each χ² is the sum of squared pulls; the
     pure-mode tests keep the 7 reporting bins nearest 12–83 arcmin."""
-    table = bmode_ptes.ptes(data_vector, REPORTING, (12, 83))
+    table = bmode_ptes.ptes(data_vector, REPORTING, (12, 83), (300, 1600))
     assert set(table["pairs"]) == {"1x1", "1x2", "2x2"}
     rows = data_vector.indices(sacc_io.CL_BB, ("source_0", "source_1"))
     chi2 = np.sum((data_vector.mean[rows] / 1e-6) ** 2)
@@ -61,10 +61,37 @@ def test_ptes_are_the_data_vectors_own(data_vector):
     assert table["joint"]["xi_b"]["chi2"] == pytest.approx(sum(parts))
 
 
+def test_an_offset_shared_by_one_group_shows_in_its_amplitude(data_vector):
+    """An offset of 0.8σ in every BB point is found by the amplitude of the low
+    bins; the mocks give its distribution without it."""
+    s = data_vector.copy()
+    rng = np.random.default_rng(4)
+    mocks = 1e-6 * rng.normal(size=(400, len(s.mean)))
+    rows = [
+        i
+        for pair in s.get_tracer_combinations(sacc_io.CL_BB)
+        for i in s.indices(sacc_io.CL_BB, pair)
+    ]
+    for i in rows:
+        s.data[i].value = 0.8e-6
+    table = bmode_ptes.amplitudes(s, (300, 1600), mocks)
+    assert set(table) == {"all", "low"}  # two bins: no high pair
+    found = table["low"]["cl_bb"]
+    used = 4 * 3  # bandpowers with 300 < ℓ < 1600, in three pairs
+    assert found["value"] == pytest.approx(0.8e-6)
+    assert found["sigma"] == pytest.approx(1e-6 / np.sqrt(used))
+    assert found["pte"] == pytest.approx(2 * stats.norm.sf(0.8 * np.sqrt(used)))
+    assert found["mocks"]["scatter"] == pytest.approx(found["sigma"], rel=0.1)
+    assert found["mocks"]["at_or_above"] <= 3
+    assert abs(table["low"]["cl_eb"]["value"]) < 4 * found["sigma"]
+
+
 @pytest.mark.parametrize("figure", tomography.FIGURES)
 def test_every_figure_draws_from_the_files(data_vector, tmp_path, figure):
     path, ptes, out = (tmp_path / n for n in ("dv.sacc", "ptes.json", "figure.png"))
     data_vector.save_fits(str(path))
-    ptes.write_text(json.dumps(bmode_ptes.ptes(data_vector, REPORTING, (12, 83))))
+    ptes.write_text(
+        json.dumps(bmode_ptes.ptes(data_vector, REPORTING, (12, 83), (300, 1600)))
+    )
     tomography.main([figure, str(path), "--ptes", str(ptes), "--out", str(out)])
     assert out.stat().st_size > 5000
