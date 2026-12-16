@@ -265,6 +265,7 @@ def test_scorecard_calibration_shares_the_galaxy_weight():
         dict(
             OBJECT_ID=gal["OBJECT_ID"].to_numpy()[row],
             EXPOSURE=np.r_[np.tile([1, 2, 3], n - 1), 1],
+            CCD=1,
             G1=response * shear[0][row],
             G2=response * shear[1][row],
             R=response,

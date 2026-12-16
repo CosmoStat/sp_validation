@@ -144,3 +144,34 @@ def test_paired_removal_error_includes_overlap_with_shape_noise():
     scatter = np.std([r["delta"]["cl"] for r in runs], axis=0, ddof=1)
     assert 0.8 < np.mean(d["sigma"] / scatter) < 1.25
     assert np.mean(np.array(d["sigma_noise_only"]) / scatter) < 0.6
+
+
+def test_single_exposure_weights_ignore_a_fits_own_variance():
+    """Variances that follow the fitted shapes must not select them: the weighted
+    shear of one exposure stays zero, and a deeper exposure still weighs more."""
+    from sp_validation.scorecard.single_epoch import calibrated
+
+    rng = np.random.default_rng(3)
+    n, nexp = 20_000, 3
+    gal = pd.DataFrame(
+        dict(OBJECT_ID=np.arange(n), SNR=rng.uniform(10, 50, n), SIZE_RATIO=rng.uniform(0.5, 2, n), w=1.0)
+    )
+    g1 = rng.normal(0, 0.3, (n, nexp))
+    depth = np.array([2.0, 1.0, 1.0])
+    ep = pd.DataFrame(
+        dict(
+            OBJECT_ID=np.repeat(np.arange(n), nexp),
+            EXPOSURE=np.tile(np.arange(nexp), n),
+            CCD=1,
+            G1=g1.ravel(),
+            G2=rng.normal(0, 0.3, n * nexp),
+            R=1.0,
+            VAR=(np.exp(g1 * [1, 1, -1]) / depth).ravel(),
+        )
+    )
+    c = calibrated(gal, ep)
+    np.testing.assert_allclose(np.bincount(c["galaxy"], c["w"]), 1)
+    W = np.bincount(c["exposure"], c["w"])
+    assert W[0] == pytest.approx(2 * W[1], rel=0.1)
+    mean = np.bincount(c["exposure"], c["w"] * c["g1"]) / W
+    assert np.all(np.abs(mean) < 4 * 0.3 / np.sqrt(n))
