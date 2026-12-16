@@ -80,6 +80,10 @@ COSEBIS_CUTS = (
 # Pseudo-Cℓ bandpower edges: square-root-like spacing whose unions are the
 # B-mode bands of v2.0.1's survey-wide budget (unions/v2-1-0-run/bmode-targets).
 CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3072, 3584, 4096)
+#: Bandpower edges of the tomographic spectra, the range their amplitude averages, and the bin pairs.
+PAIR_EDGES = (100, 300, 450, 650, 1000, 1300, 1600, 2048)
+PAIR_RANGE = (300, 1600)
+BIN_PAIRS = tuple((a, b) for a in range(1, 5) for b in range(a, 5))
 CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
 # Neighbour radii (arcsec) of the close-pair BB floor; at ~11 galaxies per
 # arcmin² nearly every galaxy has a neighbour within 15″.
@@ -1017,6 +1021,75 @@ def pseudo_cl_bb(ra, dec, w, e1, e2, lmax, nrot, keep_e=False, workspace=None):
     if keep_e:
         out["cl_ee"] = cl[0].tolist()
     return out
+
+
+def bin_pair_bb(ra, dec, w, tom, shapes, nrot=20):
+    """Pseudo-Cℓ BB and EB of each of :data:`BIN_PAIRS`, averaged over
+    :data:`PAIR_RANGE` by number of modes: a small B shared by many points
+    shows in an amplitude where a χ² against zero passes.
+
+    ``shapes`` maps a name to ``(g1, g2)`` of the same galaxies, whose weights
+    and tomographic bins ``tom`` are shared; with two, ``delta`` is the second
+    minus the first. Every name carries ``bb`` and ``eb``, each ``value`` and
+    ``sigma`` per pair and ``all``, the mean over pairs weighted by the first
+    shapes' BB errors. ``sigma`` is the scatter of ``nrot`` random rotations,
+    common to all shapes: noise only."""
+    import pymaster as nmt
+
+    b = nmt.NmtBin.from_edges(PAIR_EDGES[:-1], PAIR_EDGES[1:])
+    lo, hi = np.array(PAIR_EDGES[:-1]), np.array(PAIR_EDGES[1:])
+    use = (lo >= PAIR_RANGE[0]) & (hi <= PAIR_RANGE[1])
+    modes = np.where(use, hi**2 - lo**2, 0.0)
+    modes /= modes.sum()
+    idx = [np.flatnonzero(tom == k) for k in range(1, 5)]
+    th, ph = np.radians(90.0 - dec), np.radians(ra)
+    centred = [
+        [e[:, m] - np.average(e[:, m], axis=1, weights=w[m])[:, None] for m in idx]
+        for e in (np.asarray(x, float) for x in shapes.values())
+    ]
+    ws = {}
+
+    def spectra(turn=None):
+        """(shapes, [BB, EB], pair)"""
+        out = np.empty((len(centred), 2, len(BIN_PAIRS)))
+        for i, sets in enumerate(centred):
+            f = []
+            for m, x in zip(idx, sets):
+                if turn is not None:
+                    c, s = turn[0][m], turn[1][m]
+                    x = c * x[0] - s * x[1], s * x[0] + c * x[1]
+                f.append(_cl_field(th[m], ph[m], w[m], *x, b.lmax))
+            for j, (p, q) in enumerate(BIN_PAIRS):
+                fp, fq = f[p - 1], f[q - 1]
+                if (p, q) not in ws:
+                    ws[p, q] = nmt.NmtWorkspace.from_fields(fp, fq, b)
+                cl = ws[p, q].decouple_cell(nmt.compute_coupled_cell(fp, fq))
+                out[i, :, j] = cl[3] @ modes, 0.5 * (cl[1] + cl[2]) @ modes
+        return out
+
+    names = list(shapes)
+    cl = spectra()
+    rot = np.array([spectra(t) for t in _rotations(len(ra), nrot)])
+    if len(names) == 2:
+        names.append("delta")
+        cl = np.concatenate([cl, cl[1:] - cl[:1]])
+        rot = np.concatenate([rot, rot[:, 1:] - rot[:, :1]], axis=1)
+    iv = rot[:, 0, 0].std(axis=0, ddof=1) ** -2
+    iv /= iv.sum()
+    return {
+        n: {
+            k: dict(
+                value=cl[i, j].tolist(),
+                sigma=rot[:, i, j].std(axis=0, ddof=1).tolist(),
+                all=dict(
+                    value=float(cl[i, j] @ iv),
+                    sigma=float((rot[:, i, j] @ iv).std(ddof=1)),
+                ),
+            )
+            for j, k in enumerate(("bb", "eb"))
+        }
+        for i, n in enumerate(names)
+    }
 
 
 def has_neighbour(ra, dec, radius_arcsec):

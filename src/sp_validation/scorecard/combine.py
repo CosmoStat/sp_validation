@@ -14,6 +14,7 @@ C(new) − C(old) the removal error of :func:`measure.paired_pseudo_cl`).
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -128,6 +129,51 @@ def combine(docs):
                     if all(rad in c for c in cp)
                 }
             out[side][smp] = r
+    return out
+
+
+PAIR_GROUPS = {
+    "all ten pairs": lambda a, b: True,
+    "bins 1, 2": lambda a, b: b <= 2,
+    "a low bin with a high bin": lambda a, b: a <= 2 < b,
+    "bins 3, 4": lambda a, b: a >= 3,
+}
+
+
+def bin_pairs(docs):
+    """The union's B and EB per tomographic bin pair and group of pairs
+    (:func:`score.bin_pairs`): area-weighted means over the runs, errors
+    jackknifed over runs. The pairs of a group are weighted by v2.0.1's
+    shape-noise errors in every column. ``{row: {column: [value, sigma]}}``."""
+    from .measure import BIN_PAIRS
+
+    d = [x["bin_pairs"] for x in docs]
+    area = np.array([_area(x) for x in docs])
+    v = {
+        f"{k} {c}": np.array([get(x)[k]["value"] for x in d])
+        for k in ("bb", "eb")
+        for c, get in (
+            ("old", lambda x: x["old"]),
+            ("new", lambda x: x["new"]),
+            ("matched new - old", lambda x: x["matched"]["delta"]),
+        )
+    }
+    v["bb new - old"] = v["bb new"] - v["bb old"]
+    noise = np.array([x["old"]["bb"]["sigma"] for x in d])
+    iv = 1 / (area[:, None] ** 2 * noise**2).sum(axis=0)
+    rows = {f"{a}{b}": np.array([p == (a, b) for p in BIN_PAIRS], float) for a, b in BIN_PAIRS}
+    for name, has in PAIR_GROUPS.items():
+        g = iv * [has(*p) for p in BIN_PAIRS]
+        rows[name] = g / g.sum()
+    n = len(d)
+    out = {}
+    for name, g in rows.items():
+        out[name] = {}
+        for c, x in v.items():
+            y = x @ g
+            loo = np.array([np.average(np.delete(y, i), weights=np.delete(area, i)) for i in range(n)])
+            sd = math.sqrt((n - 1) * loo.var())
+            out[name][c] = [float(np.average(y, weights=area)), sd]
     return out
 
 

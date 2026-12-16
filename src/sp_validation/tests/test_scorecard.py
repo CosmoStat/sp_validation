@@ -175,3 +175,27 @@ def test_single_exposure_weights_ignore_a_fits_own_variance():
     assert W[0] == pytest.approx(2 * W[1], rel=0.1)
     mean = np.bincount(c["exposure"], c["w"] * c["g1"]) / W
     assert np.all(np.abs(mean) < 4 * 0.3 / np.sqrt(n))
+
+
+def test_bin_pair_bb_finds_a_b_mode_in_the_pairs_that_carry_it():
+    """A pure-B field on bins 1 and 2 shows in their three pairs and no other."""
+    hp = pytest.importorskip("healpy")
+    pytest.importorskip("pymaster")
+    rng = np.random.default_rng(3)
+    n = 200_000
+    ra, dec = rng.uniform(150, 157, n), rng.uniform(30, 36, n)
+    tom = rng.integers(1, 5, n)
+    nside, power = 1024, 2e-9
+    ell = np.arange(2049)
+    cl = np.where(ell >= 2, power, 0.0)
+    b = hp.synalm(cl, lmax=2048)
+    q, u = hp.alm2map_spin([0 * b, b], nside, 2, 2048)
+    pix = hp.ang2pix(nside, ra, dec, lonlat=True)
+    g = rng.normal(0, 0.02, (2, n))
+    g += np.where(tom <= 2, [q[pix], -u[pix]], 0.0)
+    r = measure.bin_pair_bb(ra, dec, np.ones(n), tom, {"x": g}, nrot=8)["x"]
+    bb, sigma = np.array(r["bb"]["value"]), np.array(r["bb"]["sigma"])
+    low = np.array([p[1] <= 2 for p in measure.BIN_PAIRS])
+    assert np.all(np.abs(bb[low] / power - 0.85) < 0.2)  # nside 1024 pixels smooth the field
+    assert np.all(np.abs(bb[~low]) < 5 * sigma[~low] + 0.05 * power)
+    assert np.all(np.abs(r["eb"]["value"]) < 0.1 * power)

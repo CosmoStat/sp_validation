@@ -231,6 +231,37 @@ def delta_bmodes(o, n, cols, w, threads, nrot=20, lmax=4096, stars=None):
     return out
 
 
+def bin_pairs(old, new, nrot=20):
+    """:func:`measure.bin_pair_bb` of each catalogue on its own galaxies, and
+    ``matched`` on the galaxies with a tomographic bin in both (the release's
+    bins, weight √(w_old w_new)). ``None`` where a catalogue lacks a bin."""
+
+    def get(g, *cats, w=None):
+        w = g["w"].to_numpy(float) if w is None else w
+        return measure.bin_pair_bb(
+            g["RA"].to_numpy(float),
+            g["Dec"].to_numpy(float),
+            w,
+            g["TOM_BIN_ID"].to_numpy(),
+            {k: c[["g1", "g2"]].to_numpy(float).T for k, c in cats},
+            nrot,
+        )
+
+    if not all({1, 2, 3, 4} <= set(g["TOM_BIN_ID"]) for g in (old, new)):
+        return None
+    o = old[old["TOM_BIN_ID"] > 0].set_index("OBJECT_ID")
+    n = new[(new["OBJECT_ID"] >= 0) & (new["TOM_BIN_ID"] > 0)].set_index("OBJECT_ID")
+    ids = o.index.intersection(n.index)
+    o, n = o.loc[ids], n.loc[ids]
+    return dict(
+        old=get(old, ("old", old))["old"],
+        new=get(new, ("new", new))["new"],
+        matched=get(
+            o, ("old", o), ("new", n), w=np.sqrt(o["w"].to_numpy(float) * n["w"].to_numpy(float))
+        ),
+    )
+
+
 def corrections(score):
     """Read the paired Δα through the star-side terms: with v2.0.1's
     full-survey β, η, ``Δα_corr = Δα − β Δs_de|p − η Δs_q|p`` (Δ = new − old
@@ -343,6 +374,7 @@ def main(argv=None):
         cats["old"][0], cats["new"][0], cats["old"][2], cats["new"][2], a.threads,
         stars={k: c[1] for k, c in cats.items() if c[1] is not None},
     )
+    score["bin_pairs"] = bin_pairs(cats["old"][0], cats["new"][0])
     corrections(score)
     if a.hscz:
         score["hscz"] = hscz.score(
