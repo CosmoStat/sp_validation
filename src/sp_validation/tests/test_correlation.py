@@ -237,6 +237,31 @@ def test_different_exposures_drop_an_exposure_error_and_keep_the_sky():
     assert np.all(same * np.sign((abs(e) ** 2).mean() - truth) > 0)
 
 
+def test_cross_bins_match_exposures_by_name():
+    """Two samples seen on partly different exposures: a pair is left out when
+    its shapes share the exposure, whatever else each sample holds."""
+    rng = np.random.default_rng(6)
+    n = 300
+    ra, dec = 150 + rng.random((2, n)) * 0.5, 30 + rng.random((2, n)) * 0.5
+    one = np.arange(n)
+    ones, g = np.ones(n), np.full(n, 0.1)
+    first = SingleExposureShapes(ra[0], dec[0], one, np.where(one % 2, 11, 12), ones, g, g)
+    for exposure, shared in ((12, 12), (13, None)):
+        second = SingleExposureShapes(
+            ra[1], dec[1], one, np.full(n, exposure), ones, g, g
+        )
+        config = dict(EXACT, var_method="shot")
+        kept = process_gg(config, first, second).weight
+        every = process_gg(config, first.coadd, second.coadd).weight
+        use = np.where(one % 2, 11, 12) != shared
+        left = treecorr.Catalog(
+            ra=ra[0][use], dec=dec[0][use], ra_units="deg", dec_units="deg", g1=g[use], g2=g[use]
+        )
+        truth = process_gg(config, left, second.coadd).weight
+        np.testing.assert_allclose(kept, truth, atol=1e-8)
+        assert (kept < every).any() == (shared is not None)
+
+
 def test_one_shape_per_galaxy_and_exposure():
     with pytest.raises(ValueError, match="two shapes on one exposure"):
         SingleExposureShapes([1.0], [2.0], [0, 0], [7, 7], [1, 1], [0, 0], [0, 0])

@@ -410,6 +410,73 @@ def _nroots_maxsteps(maxsteps=200):
         sympy.nroots = original
 
 
+def wigner_d_bin_means(edges, lmax, nsub=12):
+    """Means over θ bins of the Wigner functions d^ℓ_{2,2} and d^ℓ_{2,-2}.
+
+    ``edges`` in arcmin; the mean over each bin is weighted by sin θ dθ. ξ± of
+    a full sky are ``Σ_ℓ (2ℓ+1)/4π (C^EE ± C^BB) d^ℓ_{2,±2}``. Returns a pair of
+    ``(lmax + 1, n_bins)`` arrays; ℓ < 2 is zero.
+    """
+    from scipy.special import eval_jacobi
+
+    edges = np.radians(np.asarray(edges, float) / 60)
+    fine = edges[:-1, None] + np.diff(edges)[:, None] * (np.arange(nsub) + 0.5) / nsub
+    weight = np.sin(fine)
+    weight /= weight.sum(1, keepdims=True)
+    x, half = np.cos(fine), fine / 2
+    out = np.zeros((2, lmax + 1, len(edges) - 1))
+    for ell in range(2, lmax + 1):
+        plus = np.cos(half) ** 4 * eval_jacobi(ell - 2, 0, 4, x)
+        minus = np.sin(half) ** 4 * eval_jacobi(ell - 2, 4, 0, x)
+        out[:, ell] = (plus * weight).sum(1), (minus * weight).sum(1)
+    return out
+
+
+def bandpower_operator(edges, ell_edges, theta_range, taper=0.5, lmax_window=None):
+    """Band powers of ξ±: the map from fine-grid ``[ξ+; ξ−]`` to ``[C_E; C_B]``.
+
+    ``C_{E/B}(ℓ) = π ∫ dθ sin θ T(θ) [ξ+ d^ℓ_{2,2} ± ξ− d^ℓ_{2,-2}]``, averaged with
+    equal weight over the integers ``ell_edges[b] <= ℓ < ell_edges[b + 1]``, so
+    that a band means what it means for pseudo-Cℓ. ``T`` is one inside
+    ``theta_range`` (arcmin) with Hann edges of width ``taper`` in ln θ inside it
+    (Joachimi et al. 2021, with the sum over ℓ and the curved sky exact).
+
+    Parameters
+    ----------
+    edges : array_like
+        Fine θ bin edges [arcmin].
+    ell_edges : array_like of int
+        Band edges; the last is exclusive.
+    theta_range : (float, float)
+        Range of θ used [arcmin].
+    taper : float
+        Width of each Hann edge in ln θ.
+    lmax_window : int, optional
+        Also return the window: ``(2 * n_band, lmax_window + 1)``, the response
+        of ``[C_E; C_B]`` to ``C^EE_ℓ``. The response to ``C^BB`` swaps the halves.
+    """
+    edges = np.asarray(edges, float)
+    ell_edges = np.asarray(ell_edges, int)
+    log_mid = 0.5 * np.log(edges[1:] * edges[:-1])
+    lo, hi = np.log(theta_range)
+    depth = np.clip(np.minimum(log_mid - lo, hi - log_mid) / taper, 0, 1)
+    measure = np.sin(0.5 * np.pi * depth) ** 2 * np.pi
+    measure = measure * -np.diff(np.cos(np.radians(edges / 60)))
+
+    d = wigner_d_bin_means(edges, max(ell_edges[-1] - 1, lmax_window or 0))
+    plus, minus = (
+        np.array([x[a:b].mean(0) for a, b in zip(ell_edges[:-1], ell_edges[1:])])
+        * measure
+        for x in d
+    )
+    operator = np.block([[plus, minus], [plus, -minus]])
+    if lmax_window is None:
+        return operator
+    ell = np.arange(lmax_window + 1)
+    sky = (2 * ell + 1) / (4 * np.pi) * np.hstack(d[:, : lmax_window + 1]).T
+    return operator, operator @ sky
+
+
 def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     """COSEBIs map from full-grid ``[ξ+; ξ−]`` to ``[En; Bn]``.
 

@@ -24,7 +24,7 @@ class SingleExposureShapes:
 
     def __init__(self, ra, dec, galaxy, exposure, w, g1, g2, **regions):
         galaxy = np.asarray(galaxy)
-        _, exposure = np.unique(exposure, return_inverse=True)
+        exposure = np.asarray(exposure)
         order = np.lexsort((galaxy, exposure))
         galaxy, exposure = galaxy[order], exposure[order]
         if np.any((np.diff(galaxy) == 0) & (np.diff(exposure) == 0)):
