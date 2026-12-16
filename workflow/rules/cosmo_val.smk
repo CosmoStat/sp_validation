@@ -641,7 +641,8 @@ rule assemble_sacc:
 
 
 rule cv_bmode_ptes_tomo:
-    """χ² and PTE of every B-mode null test, per bin pair and jointly."""
+    """χ² and PTE of every B-mode null test, per bin pair and jointly, and the
+    mean Cℓ^BB and Cℓ^EB of each group of pairs."""
     input:
         sacc=cv_analysis_sacc("{version}", "_tomo"),
     output:
@@ -649,6 +650,7 @@ rule cv_bmode_ptes_tomo:
     params:
         reporting=(CV["theta_min"], CV["theta_max"], CV["nbins"]),
         scale_cut=CV["fiducial_scale_cut"],
+        ell_range=(config["cl"]["fiducial_ell_min"], config["cl"]["fiducial_ell_max"]),
     resources:
         mem_mb=8000,
         runtime=10,
