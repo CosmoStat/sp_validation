@@ -352,6 +352,40 @@ def residuals(ep):
     return ep, r1, r2, 1 / (var + 1 / Wo), gi, float(np.mean(R))
 
 
+def calibrated(gal, ep):
+    """The single-exposure shears of the galaxies ``gal``, as the arguments of
+    :class:`sp_validation.correlation.SingleExposureShapes`.
+
+    Each shape is divided by the mean response of the shapes in its cell of the
+    galaxy's joint S/N (8 quantiles) and size ratio (3). A galaxy's weight ``w``
+    is shared over its exposures by inverse variance. Galaxies with fewer than
+    two shapes drop out; the weighted mean shear is subtracted.
+    """
+    galaxy = pd.Series(np.arange(len(gal)), index=gal["OBJECT_ID"].to_numpy())
+    galaxy = galaxy.reindex(ep["OBJECT_ID"].to_numpy()).to_numpy()
+    keep = np.isfinite(galaxy) & (ep["VAR"].to_numpy() > 0)
+    keep[keep] = np.bincount(galaxy[keep].astype(int))[galaxy[keep].astype(int)] >= 2
+    ep, galaxy = ep[keep], galaxy[keep].astype(int)
+
+    def quantile_cell(x, n):
+        return np.digitize(x, np.quantile(x, np.linspace(0, 1, n + 1)[1:-1]))
+
+    cell = quantile_cell(gal["SNR"].to_numpy(), 8) * 3
+    cell = (cell + quantile_cell(gal["SIZE_RATIO"].to_numpy(), 3))[galaxy]
+    count = np.maximum(np.bincount(cell, minlength=24), 1)
+    R = (np.bincount(cell, ep["R"].to_numpy(), 24) / count)[cell]
+    iv = R**2 / ep["VAR"].to_numpy()
+    w = gal["w"].to_numpy()[galaxy] * iv / np.bincount(galaxy, iv, len(gal))[galaxy]
+    g1, g2 = (ep[c].to_numpy() / R for c in ("G1", "G2"))
+    return dict(
+        galaxy=galaxy,
+        exposure=ep["EXPOSURE"].to_numpy(),
+        w=w,
+        g1=g1 - np.average(g1, weights=w),
+        g2=g2 - np.average(g2, weights=w),
+    )
+
+
 def _unit_means(key, w, cols):
     """Weighted means of ``cols`` per unit ``key`` and, for the first two
     columns, the variance of each mean from the weighted scatter inside the

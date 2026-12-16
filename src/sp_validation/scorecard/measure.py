@@ -735,6 +735,18 @@ def bmodes(
     return out
 
 
+FINE_XI = dict(
+    min_sep=0.5,
+    max_sep=300.0,
+    nbins=1000,
+    sep_units="arcmin",
+    var_method="jackknife",
+    cross_patch_weight="match",
+    min_top=6,
+    bin_slop=min(1.0, 0.01 / (math.log(600.0) / 1000)),
+)
+
+
 def fine_xi(ra, dec, w, e1, e2, npatch, threads, patch_centers=None):
     """ξ± on the fine 0.5–300′ grid the B-mode transforms integrate over,
     with jackknife regions (seeded k-means, or ``patch_centers``)."""
@@ -746,20 +758,38 @@ def fine_xi(ra, dec, w, e1, e2, npatch, threads, patch_centers=None):
     cat = treecorr.Catalog(
         ra=ra, dec=dec, w=w, g1=e1, g2=e2, ra_units="deg", dec_units="deg", **regions
     )
-    gg = treecorr.GGCorrelation(
-        min_sep=0.5,
-        max_sep=300.0,
-        nbins=1000,
-        sep_units="arcmin",
-        var_method="jackknife",
-        cross_patch_weight="match",
-        min_top=6,
-        num_threads=threads,
-        bin_slop=min(1.0, 0.01 / (math.log(600.0) / 1000)),
-    )
+    gg = treecorr.GGCorrelation(FINE_XI, num_threads=threads)
     gg.process(cat)
     gg.patch_centers = cat.patch_centers
     return gg
+
+
+def single_exposure_bmodes(gal, epochs, npatch, threads):
+    """Configuration-space B modes (:func:`config_bmodes`, blind) of the
+    single-exposure shapes of ``gal``: from all pairs (``all_pairs``) and from
+    pairs of shapes of different exposures (``different_exposures``), on the
+    same galaxies, weights and jackknife regions."""
+    from sp_validation.correlation import SingleExposureShapes, different_exposures
+
+    from .single_epoch import calibrated
+
+    shapes = SingleExposureShapes(
+        gal["RA"].to_numpy(float),
+        gal["Dec"].to_numpy(float),
+        **calibrated(gal, epochs),
+        npatch=npatch,
+        rng=np.random.default_rng(JACKKNIFE_SEED),
+    )
+    out = dict(n_galaxies=int(shapes.coadd.nobj), n_shapes=len(shapes))
+    config = dict(FINE_XI, num_threads=threads)
+    every = treecorr.GGCorrelation(config)
+    every.process(shapes.coadd)
+    for name, gg in (
+        ("all_pairs", every),
+        ("different_exposures", different_exposures(config, shapes)),
+    ):
+        out[name] = config_bmodes(gg.meanr, gg.xip, gg.xim, gg.weight, gg.cov, npatch)
+    return out
 
 
 # Scales of the paired shear ratio (arcmin): where ξ₊ is signal at patch
@@ -1340,6 +1370,9 @@ def main(argv=None):
         seeing = single_epoch.exposure_seeing(st) if st is not None else None
         if epochs.exists():
             m["single_epoch"] = single_epoch.intra_ccd(pd.read_parquet(epochs), seeing)
+            m["bmodes_single_exposure"] = single_exposure_bmodes(
+                gal, pd.read_parquet(epochs), npatch, a.threads
+            )
         if st is not None:
             m.setdefault("single_epoch", {})["stars"] = single_epoch.star_modes(st, seeing)
     inputs = {

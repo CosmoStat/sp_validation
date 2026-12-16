@@ -48,6 +48,9 @@ class SingleExposureShapes:
         row = (np.cumsum(seen) - 1)[galaxy]
         self._shapes = dict(row=row, exposure=exposure, w=w, g1=g1, g2=g2)
 
+    def __len__(self):
+        return len(self._shapes["row"])
+
     @property
     def npatch(self):
         return self.coadd.npatch
@@ -86,7 +89,7 @@ class SingleExposureShapes:
         return out
 
 
-def _different_exposures(config, cat1, cat2=None):
+def different_exposures(config, cat1, cat2=None):
     """ξ± of pairs of shapes from different exposures: the pair sums of the
     coadded shapes less those of each exposure on its own. ``weight``, ``meanr``
     and the jackknife describe these pairs; ``npairs`` counts pairs of galaxies."""
@@ -210,7 +213,7 @@ def process_gg(config, cat1, cat2=None):
         if all(cat.npatch == 1 for cat in cats.values()):
             cfg["var_method"] = "shot"
         if isinstance(cats["cat1"], SingleExposureShapes):
-            return _different_exposures(cfg, cats["cat1"], cats.get("cat2"))
+            return different_exposures(cfg, cats["cat1"], cats.get("cat2"))
         gg = treecorr.GGCorrelation(cfg)
         gg.process(cats["cat1"], cat2=cats.get("cat2"))
         return gg

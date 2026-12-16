@@ -240,3 +240,41 @@ def test_different_exposures_drop_an_exposure_error_and_keep_the_sky():
 def test_one_shape_per_galaxy_and_exposure():
     with pytest.raises(ValueError, match="two shapes on one exposure"):
         SingleExposureShapes([1.0], [2.0], [0, 0], [7, 7], [1, 1], [0, 0], [0, 0])
+
+
+def test_scorecard_calibration_shares_the_galaxy_weight():
+    """Each galaxy's shapes are calibrated by its cell's mean response and
+    their weights sum to its own; one-shape galaxies drop out."""
+    import pandas as pd
+
+    from sp_validation.scorecard.single_epoch import calibrated
+
+    rng = np.random.default_rng(5)
+    n, response = 2000, 0.7
+    gal = pd.DataFrame(
+        dict(
+            OBJECT_ID=np.arange(n) + 10**12,
+            SNR=rng.uniform(10, 100, n),
+            SIZE_RATIO=rng.uniform(0.5, 2, n),
+            w=rng.uniform(1, 2, n),
+        )
+    )
+    row = np.r_[np.repeat(np.arange(n - 1), 3), n - 1]
+    shear = rng.normal(0, 0.1, (2, n))
+    ep = pd.DataFrame(
+        dict(
+            OBJECT_ID=gal["OBJECT_ID"].to_numpy()[row],
+            EXPOSURE=np.r_[np.tile([1, 2, 3], n - 1), 1],
+            G1=response * shear[0][row],
+            G2=response * shear[1][row],
+            R=response,
+            VAR=rng.uniform(0.01, 0.02, len(row)),
+        )
+    )
+    out = calibrated(gal, ep)
+    assert set(out["galaxy"]) == set(range(n - 1))
+    total = np.bincount(out["galaxy"], out["w"])
+    np.testing.assert_allclose(total, gal["w"][: n - 1])
+    for name, g in zip(("g1", "g2"), shear):
+        truth = g[out["galaxy"]] - np.average(g[out["galaxy"]], weights=out["w"])
+        np.testing.assert_allclose(out[name], truth, atol=1e-12)
