@@ -6,24 +6,26 @@ exposure correlate, equally in E and B. This module computes that correlation
 from each exposure's stars: their positions, S/N and weights in the fit. Nothing
 is fitted to galaxies.
 
-The PSF model's ellipticity at x is ``a(x)·s``: ``s`` the stars' ellipticities,
-``a(x) = ψ(x) M H`` with ψ the six Legendre modes of the fit, H its least squares
-and M the regulariser's linear map over the exposure's CCDs (:func:`focal_plane_map`).
-Its error is ``a(x)·s - t(x)``, t the true PSF, and ``s`` at each star is t plus
+The PSF model at x is a weighted sum of the stars' stamps, ``a(x)·stamps``, and
+under ShapePipe's ``joint_stars`` a shift of its ellipticity too, ``b(x)·s`` with
+``s`` the stars' ellipticities. Both weights follow from the stars' positions and
+S/N (:data:`MODELS`). ``s`` at each star is the true PSF t plus
 
 - ``white``, the pixel noise of the sky, and ``shot``, that of the star's photons,
   from the star's S/N;
-- ``floor``, an error of its own that does not depend on S/N.
+- ``floor``, an error of its own that does not depend on S/N;
 
-The field t has covariance C(r) = Σ A exp(-r/θ), plus six modes of each CCD's own
-(:data:`TRUTH`, fitted to pairs of reserve stars on 40 patches of v2.1.0). It is
-the fourth part, ``field``.
+and the model's error at x is ``(a(x) + b(x))·s - t(x)``. The field t has
+covariance C(r) = Σ A exp(-r/θ), plus six modes of each CCD's own (:data:`TRUTH`,
+fitted to pairs of reserve stars on 40 patches of v2.1.0). What the model misses
+of t is the fourth part, ``field``.
 
 A galaxy turns the PSF's error into a shear error that depends on its size and on
 the part: pixel noise in the PSF's wings moves a large galaxy and not the PSF's
-ellipticity. ``KERNEL`` holds the covariance of the errors of two galaxies of
-sizes s and s' (T_galaxy/T_PSF) per unit variance of PSF ellipticity, from noise-free
-galaxies put through ShapePipe's metacalibration and Gaussian fit.
+ellipticity. ``KERNEL`` holds, for maps of each kind added to the PSF, the errors
+of galaxies of every size T_galaxy/T_PSF, and of a star's own ellipticity, per unit
+rms of the latter. They come from noise-free galaxies put through ShapePipe's
+metacalibration and Gaussian fit.
 
 :func:`exposure_pairs` sums the predicted product of shear errors over a random
 sample of one exposure's galaxies; :func:`template` adds the exposures and divides
@@ -88,25 +90,49 @@ def legendre(uv):
     )
 
 
-def focal_plane_map(stars, fp_degree=6, lambda_lin=40.0, lambda_quad=120.0):
+def _unit_modes(stars):
+    """Each CCD's six modes as unit vectors of all CCDs' modes."""
+    n = 6 * len(stars)
+    return {ccd: np.eye(n)[6 * i : 6 * i + 6] for i, (ccd, *_) in enumerate(stars)}
+
+
+def fp_global(stars, fp_degree=6, lambda_lin=40.0, lambda_quad=120.0):
     """ShapePipe's ``fp_global`` regulariser as a matrix: the models' modes from the
-    raw fits' modes, over all CCDs. ``stars`` is a list of ``(ccd, ψ)``, one per
-    CCD. Needs ShapePipe, whose own functions it applies to unit vectors."""
+    raw fits' modes, over all CCDs. ``stars`` lists ``(ccd, ψ, S/N)``, one per CCD."""
     from shapepipe.modules.psfex_reg_package import psfex_reg as reg
 
-    n = len(stars)
-    raw = {c: np.eye(6 * n)[6 * i : 6 * i + 6, None] for i, (c, _) in enumerate(stars)}
+    raw = {ccd: modes[:, None] for ccd, modes in _unit_modes(stars).items()}
     prior = reg.fit_global_focal_plane_prior(
-        raw, {c: len(psi) for c, psi in stars}, fp_degree=fp_degree
+        raw, {ccd: len(snr) for ccd, _, snr in stars}, fp_degree=fp_degree
     )
     return np.concatenate(
         [
             reg.gram_ridge_regularize(
-                raw[c], psi.T @ psi, prior[c], lambda_quad, lambda_lin
+                raw[ccd], psi.T @ psi, prior[ccd], lambda_quad, lambda_lin
             )[:, 0]
-            for c, psi in stars
+            for ccd, psi, _ in stars
         ]
     )
+
+
+def joint(stars):
+    """The same for ShapePipe's ``joint`` estimate of all CCDs."""
+    from shapepipe.modules.psfex_reg_package import psfex_reg as reg
+
+    stamp = np.array([[1.0, -1.0], [-1.0, 1.0]])  # has an ellipticity's symmetry
+    raw = {c: m[..., None, None] * stamp for c, m in _unit_modes(stars).items()}
+    models = reg.fit_exposure_jointly(raw, {ccd: (p, s) for ccd, p, s in stars})
+    return np.concatenate([models[ccd][..., 0, 0] for ccd, *_ in stars])
+
+
+# ShapePipe's ``psfex_reg_prior``: the map of the raw fits' modes. ``joint_stars``
+# is the joint estimate and the interpolation of the stars on top of it.
+MODELS = {
+    "raw": lambda stars: np.eye(6 * len(stars)),
+    "fp_global": fp_global,
+    "joint": joint,
+    "joint_stars": joint,
+}
 
 
 def sky_share(mag, snr):
@@ -125,112 +151,171 @@ def sky_share(mag, snr):
     return design[:, 1] * b / (design @ (a, b))
 
 
-def _distance(a, b):
-    return np.sqrt(np.maximum(((a[:, None] - b[None]) ** 2).sum(-1), 0))
-
-
-def _field(r, truth):
-    return sum(a * np.exp(-r / t) for t, a in truth["field"].items())
-
-
-class Exposure:
-    """The PSF fits of one exposure: ``stars`` holds arrays ``ccd, x, y, snr, sky``
-    of the stars of the fit (``sky`` from :func:`sky_share`). ``model_map`` takes
-    the list of ``(ccd, ψ)`` and returns M; None is PSFEx's fits as they are."""
-
-    def __init__(self, stars, model_map=focal_plane_map, truth=TRUTH):
-        self.truth = truth
-        ccd = np.asarray(stars["ccd"], int)
-        self.ccds = np.unique(ccd)
-        uv, self.position = focal_plane(ccd, stars["x"], stars["y"])
-        psi, snr, sky = legendre(uv), np.asarray(stars["snr"]), np.asarray(stars["sky"])
-        n = 6 * len(self.ccds)
-        fit, modes = np.zeros((n, len(ccd))), []
-        # PSFEx's weight of a star, at a pixel of its core
-        weight = snr**2 / (1 + (0.01 * 0.36 * snr) ** 2)
-        for i, c in enumerate(self.ccds):
-            m = np.flatnonzero(ccd == c)
-            wpsi = (psi[m] * weight[m, None]).T
-            fit[6 * i : 6 * i + 6, m] = np.linalg.solve(wpsi @ psi[m], wpsi)
-            modes.append((int(c), psi[m]))
-        regulariser = np.eye(n) if model_map is None else model_map(modes)
-        self.from_stars = regulariser @ fit
-        self.from_modes = regulariser - np.eye(n)
-        self.variance = (
-            STAR_NOISE[0] ** 2 * sky / snr**2,
-            STAR_NOISE[1] ** 2 * (1 - sky) / snr**2,
-            np.full(len(snr), truth["floor"]),
-        )
-
-    def _modes_at(self, ccd, x, y):
-        uv, position = focal_plane(ccd, x, y)
-        out = np.zeros((len(uv), 6 * len(self.ccds)))
-        column = 6 * np.searchsorted(self.ccds, ccd)[:, None] + np.arange(6)
-        np.put_along_axis(out, column, legendre(uv), 1)
-        return out, position
-
-    def covariance(self, ccd, x, y):
-        """``(4, n, n)``: covariance per component of the PSF ellipticity's error
-        at n places on the exposure's CCDs, by part, and their distances."""
-        psi, position = self._modes_at(ccd, x, y)
-        a = psi @ self.from_stars
-        out = [(a * v) @ a.T for v in self.variance]
-        cross = a @ _field(_distance(self.position, position), self.truth)
-        r = _distance(position, position)
-        b = psi @ self.from_modes
-        out.append(
-            a @ _field(_distance(self.position, self.position), self.truth) @ a.T
-            - cross
-            - cross.T
-            + _field(r, self.truth)
-            + (b * np.tile(self.truth["modes"], len(self.ccds))) @ b.T
-        )
-        return np.array(out), r
-
-    def draw(self, ccd, x, y, rng, size=1):
-        """``size`` realisations of the same error, ``(4, size, n, 2)``."""
-        psi, position = self._modes_at(ccd, x, y)
-        a, b = psi @ self.from_stars, psi @ self.from_modes
-        (n, nstar), nmode = a.shape, b.shape[1]
-
-        def normal(k):
-            return rng.normal(size=(k, 2 * size))
-
-        out = [a @ (np.sqrt(v)[:, None] * normal(nstar)) for v in self.variance]
-        places = np.vstack((self.position, position))
-        cov = _field(_distance(places, places), self.truth)
-        root = np.linalg.cholesky(cov + 1e-6 * cov[0, 0] * np.eye(len(cov)))
-        t = root @ normal(len(cov))
-        own = np.sqrt(np.tile(self.truth["modes"], len(self.ccds)))[:, None]
-        out.append(a @ t[:nstar] - t[nstar:] + b @ (own * normal(nmode)))
-        return np.moveaxis(np.reshape(out, (4, n, size, 2)), 2, 1)
-
-
 class Kernel:
-    """Covariance of two galaxies' shear errors per unit variance of PSF
-    ellipticity, by part and size."""
+    """Shear errors of galaxies, by size, from a map added to the PSF, as a root of
+    their covariance: ``root[part]`` is ``(size, rank)``, its last row the
+    ellipticity of the map itself, of unit variance."""
 
     def __init__(self, path=KERNEL):
         with np.load(path) as z:
-            self.log_size, self.table = z["log_size"], z["kernel"]
+            self.log_size, self.root = z["log_size"], z["root"].astype(float)
 
     def index(self, size):
         step = self.log_size[1] - self.log_size[0]
         i = np.rint((np.log(np.maximum(size, 1e-3)) - self.log_size[0]) / step)
         return np.clip(i, 0, len(self.log_size) - 1).astype(int)
 
-    def __call__(self, part, i, j):
-        return self.table[min(PARTS.index(part), 2)][np.ix_(i, j)]
+
+def _distance(a, b):
+    return np.sqrt(np.maximum(((a[:, None] - b[None]) ** 2).sum(-1), 0))
 
 
-def exposure_pairs(exposure, galaxies, edges, nbins, kernel, rng, sample=2000):
+class Exposure:
+    """The PSF models of one exposure.
+
+    ``stars`` holds arrays ``ccd, x, y, snr, sky`` (``sky`` from :func:`sky_share`)
+    and optionally ``fit``, False for reserve stars, which only ``joint_stars``
+    uses. ``model`` is a key of :data:`MODELS`."""
+
+    def __init__(self, stars, model="fp_global", truth=TRUTH, kernel=None):
+        self.truth, self.model, self.kernel = truth, model, kernel or Kernel()
+        self.ccd, self.snr = np.asarray(stars["ccd"], int), np.asarray(stars["snr"])
+        self.uv, self.position = focal_plane(self.ccd, stars["x"], stars["y"])
+        fit, sky = stars.get("fit", np.ones(len(self.ccd), bool)), stars["sky"]
+        self.ccds = np.unique(self.ccd[fit])
+        psi, raw, modes = (
+            legendre(self.uv),
+            np.zeros((6 * len(self.ccds), len(fit))),
+            [],
+        )
+        # PSFEx's weight of a star, at a pixel of its core
+        weight = self.snr**2 / (1 + (0.01 * 0.36 * self.snr) ** 2)
+        for i, c in enumerate(self.ccds):
+            m = np.flatnonzero(fit & (self.ccd == c))
+            wpsi = (psi[m] * weight[m, None]).T
+            raw[6 * i : 6 * i + 6, m] = np.linalg.solve(wpsi @ psi[m], wpsi)
+            modes.append((int(c), psi[m], self.snr[m]))
+        self.from_stars = MODELS[model](modes) @ raw
+        self.rms = np.sqrt(
+            (
+                STAR_NOISE[0] ** 2 * sky / self.snr**2,
+                STAR_NOISE[1] ** 2 * (1 - sky) / self.snr**2,
+                np.full(len(fit), truth["floor"]),
+            )
+        )
+
+    def _modes_at(self, ccd, uv):
+        """Each place's six modes in its CCD's columns, zero on a CCD without a fit."""
+        same = np.asarray(ccd)[:, None] == self.ccds
+        return (same[..., None] * legendre(uv)[:, None]).reshape(len(uv), -1)
+
+    def _interpolation(self, ccd, uv):
+        """Weights of the stars' ellipticities in ShapePipe's ``star_field``: the
+        stars less the exposure's mean PSF, interpolated, plus that mean."""
+        from shapepipe.modules.psfex_reg_package import psfex_reg as reg
+        from shapepipe.modules.psfex_reg_package import star_field
+
+        centre = np.array([reg.ccd_center_fp(c) for c in range(40)])
+
+        def points(ccd, uv):
+            xy = centre[ccd] + uv * (reg.LX, reg.LY)
+            return {
+                "ccd": ccd,
+                "xy": xy * star_field.ARCMIN,
+                "modes": legendre(uv),
+                "poly": reg.focal_plane_poly(*xy.T) * reg.JOINT_FP_RMS,
+            }
+
+        (weights,) = star_field.interpolate(
+            points(self.ccd, self.uv),
+            np.eye(len(self.ccd)),
+            self.snr,
+            [points(ccd, uv)],
+            star_field.SCALES["shape"],
+        )
+        mean = self.from_stars[::6].mean(0)
+        return weights + (1 - weights.sum(1))[:, None] * mean
+
+    def maps(self, ccd, x, y, size=None):
+        """The shear errors, per component, of galaxies of ``size`` (T_galaxy/T_PSF)
+        on the exposure's CCDs as linear maps; without ``size``, the PSF's own
+        ellipticity error.
+
+        Returns ``noise, field, modes, response``: for each of white, shot and
+        floor a ``(galaxy, k)`` map of k unit normals; the maps of t at the stars
+        and of the CCDs' own modes; and the response to t at the galaxy."""
+        ccd = np.asarray(ccd, int)
+        uv, _ = focal_plane(ccd, x, y)
+        psi = self._modes_at(ccd, uv)
+        stamps = psi @ self.from_stars
+        shift = np.zeros_like(stamps)
+        if self.model == "joint_stars":
+            shift = self._interpolation(ccd, uv) - stamps
+        star = np.full(len(ccd), -1)
+        index = star if size is None else self.kernel.index(size)
+        response = self.kernel.root[2, index, :1]
+        noise = []
+        for root, rms in zip(self.kernel.root, self.rms):
+            terms = zip(root[index].T, root[-1])
+            noise.append(
+                np.hstack(
+                    [
+                        (stamps * g[:, None] + shift * response * s) * rms
+                        for g, s in terms
+                    ]
+                )
+            )
+        field = response * (stamps + shift)
+        modes = field @ self._modes_at(self.ccd, self.uv) - response * psi
+        return noise, field, modes, response[:, 0]
+
+    def field_covariance(self, a, b):
+        """C(r) between two sets of positions."""
+        r = _distance(a, b)
+        return sum(v * np.exp(-r / t) for t, v in self.truth["field"].items())
+
+    def covariance(self, ccd, x, y, size=None):
+        """``(4, n, n)``: covariance per component of the errors of :meth:`maps`, by
+        part, and the places' distances."""
+        noise, field, modes, response = self.maps(ccd, x, y, size)
+        _, position = focal_plane(ccd, x, y)
+        cross = field @ self.field_covariance(self.position, position) * response
+        out = [m @ m.T for m in noise]
+        out.append(
+            field @ self.field_covariance(self.position, self.position) @ field.T
+            - cross
+            - cross.T
+            + np.outer(response, response) * self.field_covariance(position, position)
+            + (modes * np.tile(self.truth["modes"], len(self.ccds))) @ modes.T
+        )
+        return np.array(out), _distance(position, position)
+
+    def draw(self, ccd, x, y, rng, size=None, n=1):
+        """``n`` realisations of the same errors, ``(4, n, galaxy, 2)``."""
+        noise, field, modes, response = self.maps(ccd, x, y, size)
+        places = np.vstack((self.position, focal_plane(ccd, x, y)[1]))
+        cov = self.field_covariance(places, places)
+        cov[np.diag_indices(len(cov))] *= 1 + 1e-6
+        t = np.linalg.cholesky(cov) @ rng.normal(size=(len(cov), 2 * n))
+        own = np.sqrt(np.tile(self.truth["modes"], len(self.ccds)))[:, None]
+        nstar = len(self.position)
+        out = [m @ rng.normal(size=(m.shape[1], 2 * n)) for m in noise]
+        out.append(
+            field @ t[:nstar]
+            - response[:, None] * t[nstar:]
+            + modes @ (own * rng.normal(size=(len(own), 2 * n)))
+        )
+        return np.moveaxis(np.reshape(out, (4, -1, n, 2)), 2, 1)
+
+
+def exposure_pairs(exposure, galaxies, edges, nbins, rng, sample=2000):
     """Sums over pairs of one exposure's galaxies, estimated from ``sample`` of them.
 
     ``galaxies`` holds arrays ``ccd, x, y`` (detector pixels), ``w`` (the fit's
     weight in its galaxy's shape), ``size`` (T_galaxy/T_PSF) and ``bin`` (0 to
-    ``nbins`` - 1); those on CCDs without a fit or with a negative bin are left out. Returns ``(2, nbins,
-    nbins, theta, 5)``: pairs on one CCD and across CCDs; bin a <= bin b; the pair
-    weight and the summed ``w w' ⟨γ·γ'⟩`` of each part.
+    ``nbins`` - 1); those on CCDs without a fit or with a negative bin are left
+    out. Returns ``(2, nbins, nbins, theta, 5)``: pairs on one CCD and across CCDs;
+    bin a <= bin b; the pair weight and the summed ``w w' ⟨γ·γ'⟩`` of each part.
     """
     ntheta = len(edges) - 1
     out = np.zeros((2, nbins, nbins, ntheta, 5))
@@ -241,7 +326,7 @@ def exposure_pairs(exposure, galaxies, edges, nbins, kernel, rng, sample=2000):
     pick = rng.permutation(keep)[:sample]
     g = {k: np.asarray(v)[pick] for k, v in galaxies.items()}
     n = len(pick)
-    cov, r = exposure.covariance(g["ccd"], g["x"], g["y"])
+    cov, r = exposure.covariance(g["ccd"], g["x"], g["y"], g["size"])
     i, j = np.triu_indices(n, 1)
     t = np.searchsorted(edges, r[i, j], side="right") - 1
     m = (t >= 0) & (t < ntheta)
@@ -250,10 +335,7 @@ def exposure_pairs(exposure, galaxies, edges, nbins, kernel, rng, sample=2000):
     cell = ((g["ccd"][i] != g["ccd"][j]) * nbins + a) * nbins + b
     cell = cell * ntheta + t
     w = g["w"][i] * g["w"][j] * len(keep) * (len(keep) - 1) / (n * (n - 1))
-    size = kernel.index(g["size"])
-    values = [w]
-    for part, c in zip(PARTS, cov):
-        values.append(2 * w * (c * kernel(part, size, size))[i, j])
+    values = [w, *(2 * w * c[i, j] for c in cov)]
     flat = [np.bincount(cell, v, 2 * nbins**2 * ntheta) for v in values]
     return np.stack(flat, -1).reshape(out.shape)
 
