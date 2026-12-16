@@ -258,16 +258,16 @@ def body():
     m2 = XD["des"]["ml6: MagLim M2 alone"]
     return f"""
 <div class="mut">Forecast, 16 December 2026</div>
-<h1>Building MagLim-type lens samples above z = 0.55 for UNIONS and DECADE would add {now:.0f}% to the joint 3×2pt figure of merit</h1>
+<h1>MagLim-type lenses above z = 0.55 on UNIONS and DECADE would add {now:.0f}% to the joint 3×2pt figure of merit</h1>
 <div class="first"><div>{hero_bars()}
 <p class="mut">Figure of merit in (S₈, Ωₘ) of a 3×2pt analysis, per shear survey, split by what each lens sample adds.</p></div>
 <div class="plate"><h3>Where it stands</h3><ul>
 <li><b>Best case, 16,433 deg²:</b> σ(S₈) = {s8("all", "lsx_mlhi"):.4f}, σ(Ωₘ) = {om("all", "lsx_mlhi"):.4f}. With LSx alone: {s8("all", "lsx"):.4f} and {om("all", "lsx"):.4f}.</li>
-<li><b>MagLim at z &gt; 0.55 adds {100 * (g["all"] - 1):.0f}% over LSx alone.</b> DES’s existing sample brings {100 * (C["full_3x2"]["FoM_S8_Omega_m"] / fom("all", "lsx") - 1):.0f}%; the other {now:.0f}% on top of that needs UNIONS and DECADE samples that do not exist yet.</li>
+<li><b>MagLim at z &gt; 0.55 adds {100 * (g["all"] - 1):.0f}% over LSx alone.</b> DES’s existing sample brings {100 * (C["full_3x2"]["FoM_S8_Omega_m"] / fom("all", "lsx") - 1):.0f}%; the other {now:.0f}% on top of that needs the same on UNIONS and DECADE.</li>
 <li><b>The gain is mostly Ωₘ</b> ({d_om["all"]:.0f}% tighter); S₈ gains {d_s8["all"]:.0f}%.</li>
 <li><b>Freeing the lensing amplitude X in every lens bin costs {min(loss.values()):.0f}–{max(loss.values()):.0f}%</b> of the figure of merit. Assuming X = 1 when it is 0.9 can move S₈ by {abs(worst["shift_S8_sigma"]):.1f}σ. So free it.</li>
-<li><b>The UNIONS shape catalogue cannot be the parent:</b> it misses 35–60% of bright galaxies.</li>
-</ul><h3 style="margin-top:.9em">What it needs from you</h3><ul><li>No decision is blocking. If you want the UNIONS gain, the next job is frostz on a complete UNIONS photometric catalogue to i ≈ 22.2.</li></ul></div></div>
+<li><b>Neither sample is ready.</b> DECADE has no lens sample. On UNIONS the cut gives {100 * dens / sum(des_n):.0f}% of the DES density, because the shape catalogue misses 35–60% of bright galaxies.</li>
+</ul><h3 style="margin-top:.9em">What it needs from you</h3><ul><li>Nothing is blocking. The next step for UNIONS is to check the campaign’s existing frostz lens bins above z = 0.55 against a complete photometric catalogue.</li></ul></div></div>
 
 <h2>What each lens sample is worth</h2>
 <p>LSx covers 0.05 &lt; z &lt; 0.55 in five bins. The MagLim-type sample is 17.5 &lt; i &lt; 18 + 4z in the six DES Y6 bins, 0.20 &lt; z &lt; 1.05.
@@ -291,9 +291,10 @@ The misfit would usually show: the last column is the χ² left over. For compar
 
 <h2>The MagLim-type samples</h2>
 {sample_table()}
-<h3>UNIONS: measured, but not yet a usable sample</h3>
+<h3>UNIONS: measured on the shape catalogue</h3>
 <p>We applied the DES cut to the v2 shape catalogue with frostz redshifts. It yields {dens:.2f} galaxies arcmin⁻², against {sum(des_n):.2f} for DES: {100 * t[0]["density_arcmin2"] / des_n[0]:.0f}% of the DES density in bin 1 and {100 * t[5]["density_arcmin2"] / des_n[5]:.0f}% in bin 6.
-The main reason is the parent. The shape catalogue holds only {100 * min(share):.0f}–{100 * max(share):.0f}% of LSx galaxies, depending on magnitude, and selection on shape quality would imprint itself on the clustering. A real sample needs a complete photometric catalogue, which should reach the DES density; the forecast gain over LSx alone then rises from ×{g["unions"]:.2f} to ×{full:.2f}.</p>
+The main reason is the parent. The shape catalogue holds only {100 * min(share):.0f}–{100 * max(share):.0f}% of LSx galaxies, depending on magnitude, so a sample cut from a complete photometric catalogue should come close to the DES density. Precision hardly depends on it: the gain over LSx alone rises from ×{g["unions"]:.2f} to ×{full:.2f}. The reason to fix the parent is the clustering itself, which inherits whatever the shape cuts imprint on the sky.</p>
+<p>The watershed campaign already has a UNIONS frostz lens sample with fainter, quality-based cuts, denser than this one and drawn from the same shape catalogue. Its clustering passes internal tests after imaging weights. It is not a MagLim cut and is not forecast here, but since density adds little, the UNIONS rows above are a fair guide to what its bins above z = 0.55 would bring.</p>
 {figure("fig_unions_maglim.png", "Left: the frostz n(z) of the UNIONS sample (blue) follows the true redshifts of held-out deep spectra under the same cut (orange); bins 1 and 2 lie entirely under LSx (grey). Right: its density is a half to a third of DES’s.", "UNIONS MagLim-type n(z) and density against DES")}
 {spec_table()}
 <p class="mut">Scatter is σ_NMAD of Δz/(1+z); outliers have |Δz|/(1+z) &gt; 0.15. The DES cut uses total magnitudes and UNIONS has GAaP ones, which are fainter by {U["total"]["i_offset"]:.2f} mag at r ≈ 20.3; we apply that shift everywhere, though it shrinks with magnitude and is untested beyond r = 20.5. With no shift at all, σ(Ωₘ) of UNIONS + LSx + MagLim is {abs(SE["unions_gaap_density"]["gain_Om_pct"]):.0f}% larger.</p>
@@ -303,7 +304,7 @@ The main reason is the parent. The shape catalogue holds only {100 * min(share):
 <h2>How overlaps are handled</h2>
 <ul>
 <li><b>Same sky, same redshift.</b> In DES, LSx contains {100 * sh[0]:.0f}% of MagLim++ bin 1, {100 * sh[1]:.0f}% of bin 2 and {100 * sh[2]:.0f}% of bin 3 (measured by matching), and essentially none of bins 4–6. The highlighted combinations therefore use LSx below z = 0.55 and MagLim above it.</li>
-<li><b>When all six bins are used with LSx,</b> the covariance includes every cross-spectrum between the two samples, so shared cosmic variance is counted once, and the shared galaxies add a common shot noise n_shared/(n_i n_j). That shot-noise term changes the errors by less than 0.1%; the shared volume is what matters.</li>
+<li><b>When all six bins are used with LSx,</b> the covariance includes every cross-spectrum between the two samples, so shared cosmic variance is counted once. On real data this is fragile: the campaign’s blinded LSx + frostz fit had a 3.1σ pull in Ωₘ from the one LSx bin that shares its volume with a frostz bin, and dropping that bin’s clustering removed it. In the same covariance the shared galaxies add a common shot noise n_shared/(n_i n_j). This term changes the errors by less than 0.1%; the shared volume is what matters.</li>
 <li><b>Shear surveys.</b> UNIONS and DES share 11 deg². DECADE excludes DES by construction. Up to 949 deg² of UNIONS could lie inside DECADE, and we remove all of it from DECADE in joint fits; keeping it would raise the figure of merit by {100 * (C["full_3x2_no_ov_sub"]["FoM_S8_Omega_m"] / C["full_3x2"]["FoM_S8_Omega_m"] - 1):.0f}%.</li>
 </ul>
 {figure("fig1_survey_footprints_nz.png", "Left: the 16,433 deg² of unique shear sky, with the possible UNIONS–DECADE overlap (hatched) removed. Right: source n(z) per survey, and the lenses, LSx below z = 0.55 and MagLim above.", "Survey areas and redshift distributions")}
