@@ -18,7 +18,6 @@ import math
 from pathlib import Path
 
 import numpy as np
-from scipy import stats
 
 
 def _sides(doc):
@@ -52,12 +51,12 @@ def _cosebis(cs, npatches):
         F, b = F + Ci, b + Ci @ B
     C = np.linalg.inv(F)
     B = C @ b
-    chi2 = float(B @ F @ B)
+    # The per-mode S/N of the union is calibrated against mock twins; its χ² is not
+    # χ²(6) (twin mean 12–13 at 1–250′), so no analytic PTE is formed from it.
     return dict(
         Bn=B.tolist(),
         snr=(B / np.sqrt(np.diag(C))).tolist(),
-        chi2=chi2,
-        pte=float(stats.chi2.sf(chi2, len(B))),
+        chi2=float(B @ F @ B),
         n=len(cs),
     )
 
@@ -219,9 +218,9 @@ def table(comb, sample="all"):
     ]
     for cut in head[sides[0]]["cosebis"]:
         rows.append(
-            f"| COSEBIs B_1–6 {cut.replace('_', '–')}′ χ² (PTE) | "
+            f"| COSEBIs B_1–6 {cut.replace('_', '–')}′ S/N per mode (χ²) | "
             + " | ".join(
-                f"{h['cosebis'][cut]['chi2']:.1f} ({h['cosebis'][cut]['pte']:.3f})"
+                " ".join(f"{x:+.1f}" for x in h["cosebis"][cut]["snr"]) + f" ({h['cosebis'][cut]['chi2']:.1f})"
                 if cut in h["cosebis"]
                 else "–"
                 for h in head.values()
