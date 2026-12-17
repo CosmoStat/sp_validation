@@ -20,12 +20,10 @@ well as the intrinsic scatter, and the window removes the matching mask shot
 noise. The window of each
 spectrum, :func:`windows`, is binning x NaMaster's coupling of its two masks
 over their normalisation; it depends on positions, weights and the lens mask
-only, so a mock ensemble on fixed geometry computes it once.
+only.
 
-    python -m sp_validation.measure_3x2pt windows RECIPE --sources S --lenses L \
-        --lens-mask M --out windows.npz
-    python -m sp_validation.measure_3x2pt measure RECIPE --sources S --lenses L \
-        --lens-mask M --windows W [--covariance C --ssc X] --out vector.sacc
+    python -m sp_validation.measure_3x2pt RECIPE --sources S --lenses L \
+        --lens-mask M [--covariance C --ssc X] --out vector.sacc
 
 Catalogues are npz files of arrays: sources ``ra, dec, e1, e2, w, bin`` (bin
 0..n_source-1, shears calibrated), lenses ``ra, dec, w, bin``. The lens mask is
@@ -144,44 +142,45 @@ def bands(survey, nmt_fields, norm):
     return np.array(out)
 
 
-def measure(survey, sources, lenses, lens_mask, norm, pol_factor=POL_FACTOR):
-    """(n_pair, n_band) bandpowers of one set of catalogues."""
-    return bands(survey, fields(survey, sources, lenses, lens_mask, pol_factor), norm)
+def write_sacc(survey, nmt_fields, out, covariance=None, ssc=None, origin=""):
+    """Measure ``nmt_fields`` and save their bands, windows and (when given)
+    the forecast's covariance (``covariance`` npz ``gauss``, plus ``ssc`` npz
+    ``ssc``) as an unblinded SACC at ``out``."""
+    from sp_validation import blinding, sacc_io
+
+    op, norm = windows(survey, nmt_fields)
+    x = bands(survey, nmt_fields, norm)
+    cov = None
+    if covariance:
+        cov = np.load(covariance)["gauss"]
+        if ssc:
+            cov = cov + np.load(ssc)["ssc"]
+    meta = dict(origin=origin, bandpowers="coupled", estimator=__name__)
+    sacc_io.save(survey.sacc(x, op, cov, meta), out, blind=blinding.NONE)
 
 
 def main(argv=None):
-    from sp_validation import blinding, sacc_io
+    import healpy as hp
+
     from sp_validation.cloe.survey import Survey
 
     ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
-    ap.add_argument("step", choices=("windows", "measure"))
     ap.add_argument("recipe")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens_mask", "windows"):
-        ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
+    for name in ("nz", "survey", "sources", "lenses", "lens_mask"):
+        ap.add_argument(
+            f"--{name.replace('_', '-')}",
+            dest=name,
+            required=name in ("sources", "lenses", "lens_mask"),
+        )
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
     ap.add_argument("--origin", default="catalogues")
     a = ap.parse_args(argv)
-    import healpy as hp
-
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
-    sources, lenses = load(a.sources), load(a.lenses)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
-    if a.step == "windows":
-        op, norm = windows(survey, fields(survey, sources, lenses, lens_mask))
-        np.savez(a.out, op=op, norm=norm)
-        return
-    w = np.load(a.windows)
-    x = measure(survey, sources, lenses, lens_mask, w["norm"])
-    cov = None
-    if a.covariance:
-        cov = np.load(a.covariance)["gauss"]
-        if a.ssc:
-            cov = cov + np.load(a.ssc)["ssc"]
-    meta = dict(origin=a.origin, bandpowers="coupled", estimator=__name__)
-    s = survey.sacc(x, w["op"], cov, meta)
-    sacc_io.save(s, a.out, blind=blinding.NONE)
+    f = fields(survey, load(a.sources), load(a.lenses), lens_mask)
+    write_sacc(survey, f, a.out, a.covariance, a.ssc, a.origin)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,11 @@ core of :mod:`sp_validation.mocks.glass`, configured by :func:`config`: the
 survey's input cosmology by its ``As``, shells 0.01 wide in z (narrow lens bins
 need them), Limber shell spectra, and every pair of shells correlated.
 
+Lens fields are clipped where ``1 + delta`` is negative, so a lens spectrum
+of the catalogues falls below the field spectrum the sky realises by up to 2%
+at l = 2000 (the most biased bins); the expectation of the catalogue mocks is
+the field spectra less that.
+
 Steps, each reading the survey recipe and the products named (``COVARIANCE``
 is the forecast's windows and noise, ``papers/tomographic/3x2pt/forecast.py``)::
 
@@ -52,27 +57,32 @@ is the forecast's windows and noise, ``papers/tomographic/3x2pt/forecast.py``)::
         --gls gls.npz --masks MASKS --covariance COVARIANCE --seeds 10 --out mocks.npz
     python -m sp_validation.mocks.glass_3x2pt sources RECIPE --catalogue CAL \
         --out sources.npz
-    python -m sp_validation.mocks.glass_3x2pt lens-geometry RECIPE \
-        --mask-out lens_mask.fits --out randoms.npz
-    python -m sp_validation.mocks.glass_3x2pt sky RECIPE --shells shells.npz \
-        --gls gls.npz --seed S --out sky.npz
-    python -m sp_validation.mocks.glass_3x2pt catalogues RECIPE --sky sky.npz \
-        --sources sources.npz --seed S --out sources_S.npz --lenses-out lenses_S.npz
+    python -m sp_validation.mocks.glass_3x2pt lens-mask RECIPE --out lens_mask.fits
+    python -m sp_validation.mocks.glass_3x2pt randoms RECIPE --out randoms.npz
+    python -m sp_validation.mocks.glass_3x2pt vector RECIPE --shells shells.npz \
+        --gls gls.npz --sources sources.npz --lens-mask lens_mask.fits --seed S \
+        [--covariance COVARIANCE --ssc SSC] --out mock_S.sacc
     python -m sp_validation.mocks.glass_3x2pt ensemble RECIPE --shells shells.npz \
         --gls gls.npz --sources sources.npz --lens-mask lens_mask.fits \
-        --windows windows.npz --seeds 1:100 --out ensemble.npz
+        --seeds 1:100 --workers 8 --out ensemble.npz
+    python -m sp_validation.mocks.glass_3x2pt catalogues RECIPE --shells shells.npz \
+        --gls gls.npz --sources sources.npz --seed S --out sources_S.npz \
+        --lenses-out lenses_S.npz
 
 ``mock`` writes the map mocks' bands of seeds 1 to ``--seeds`` with and without
 noise, ``cl`` and ``cl_signal`` (n_seed, n_pair, n_band); :func:`as_sacc` puts
 one seed's bands into the forecast's SACC. ``sources`` takes the real galaxies
-from the calibrated catalogue (``CAL``, the release's ``catalogs/calibrated``),
-each bin calibrated with its own response. ``lens-geometry`` writes the lens
-mask the estimator reads and the randoms. ``catalogues`` writes one seed's
-source and lens catalogues in the estimator's format; ``ensemble`` makes and
-measures the catalogues of a range of seeds in memory and writes their bands
-(``cl``, n_seed x n_pair x n_band) with the commit and configuration that made
-them. ``--nz`` and ``--survey`` name the sources' n(z) and survey statistics in
-place of the recipe's paths.
+from the calibrated catalogue (``CAL``, the release's tomographic sample, a
+directory or its tar), each bin calibrated with its own response.
+``lens-mask`` writes the lens mask the estimator reads, ``randoms`` ten
+uniform points per lens in it. ``vector`` makes one seed's catalogues and
+writes their measured SACC, with windows and, when given, the forecast's
+covariance; ``ensemble`` measures the catalogues of a range of seeds in memory
+and writes their bands (``cl``, n_seed x n_pair x n_band) with the commit and
+configuration that made them, ``--workers`` processes sharing the CPUs;
+``catalogues`` writes one seed's source and lens catalogues in the
+estimator's format. ``--nz``, ``--survey`` and ``--footprint`` name the
+sources' n(z), survey statistics and footprint in place of the recipe's paths.
 """
 
 import argparse
@@ -511,9 +521,69 @@ def _seeds(text):
     return np.arange(int(lo), int(hi or lo) + 1)
 
 
+def catalogues(survey, gls, mix, galaxies, footprint, seed):
+    """One seed's sky sampled as catalogues: ``(sources, lenses, over)``."""
+    alms = sky(survey, gls, mix, seed)
+    lens, over = lenses(survey, alms, footprint, seed)
+    return sources(survey, alms, galaxies, seed), lens, over
+
+
+def ensemble(survey, gls, mix, galaxies, lens_mask, seeds):
+    """The catalogue mocks of ``seeds``, measured: bands (n_seed, n_pair,
+    n_band), wall time a seed, and the lens candidates over the thinning bound."""
+    from sp_validation import measure_3x2pt as m3
+
+    footprint = survey.lens_footprint()
+    cl, wall, over = [], [], []
+    for s in seeds:
+        start = time.time()
+        src, lens, n_over = catalogues(survey, gls, mix, galaxies, footprint, int(s))
+        f = m3.fields(survey, src, lens, lens_mask)
+        del src, lens
+        norm = m3.norms(survey, f)
+        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs]))
+        wall.append(time.time() - start)
+        over.append(n_over)
+        print(f"seed {s}: {wall[-1]:.0f} s", flush=True)
+    return np.array(cl), np.array(wall), np.array(over)
+
+
+def _parallel_ensemble(argv, seeds, workers, out):
+    """Run ``ensemble`` on ``workers`` slices of ``seeds`` as separate
+    processes, each with its share of the CPUs, and merge their bands."""
+    import os
+    import subprocess
+    import sys
+    import tempfile
+
+    threads = max(1, len(os.sched_getaffinity(0)) // workers)
+    env = dict(os.environ, OMP_NUM_THREADS=str(threads))
+    with tempfile.TemporaryDirectory(dir=Path(out).parent) as tmp:
+        parts, procs = [], []
+        for k, chunk in enumerate(np.array_split(seeds, workers)):
+            if len(chunk) == 0:
+                continue
+            part = Path(tmp) / f"part{k}.npz"
+            cmd = [sys.executable, "-m", "sp_validation.mocks.glass_3x2pt", *argv]
+            cmd += ["--workers", "1"]
+            cmd += ["--seeds", f"{chunk[0]}:{chunk[-1]}", "--out", str(part)]
+            procs.append(subprocess.Popen(cmd, env=env))
+            parts.append(part)
+        if any(p.wait() for p in procs):
+            raise RuntimeError("an ensemble worker failed")
+        loaded = [np.load(p) for p in parts]
+        return {
+            k: np.concatenate([d[k] for d in loaded])
+            for k in ("seeds", "cl", "wall", "over")
+        }
+
+
 def main(argv=None):
+    import sys
+
     from sp_validation.cloe.survey import Survey
 
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="python -m sp_validation.mocks.glass_3x2pt")
     ap.add_argument(
         "step",
@@ -522,9 +592,10 @@ def main(argv=None):
             "gls",
             "mock",
             "sources",
-            "lens-geometry",
-            "sky",
+            "lens-mask",
+            "randoms",
             "catalogues",
+            "vector",
             "ensemble",
         ),
     )
@@ -533,24 +604,24 @@ def main(argv=None):
     for name in (
         "nz",
         "survey",
+        "footprint",
         "shells",
         "gls",
         "masks",
         "covariance",
+        "ssc",
         "catalogue",
-        "sky",
         "sources",
         "lens_mask",
-        "windows",
-        "mask_out",
         "lenses_out",
     ):
         ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
     ap.add_argument("--seeds", default="1")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
+    ap.add_argument("--workers", type=int, default=1)
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
     if a.step == "shells":
         cfg = config(survey)
         params = build_camb_params(cfg)
@@ -558,17 +629,35 @@ def main(argv=None):
         mix, zeff = mixing(survey, params, windows)
         cls = shell_spectra(cfg, params, windows, zeff)
         np.savez(a.out, cls=cls, mixing=mix, zeff=zeff)
-    elif a.step == "gls":
+        return
+    if a.step == "gls":
         d = np.load(a.shells)
         gls, realised = gaussian_spectra(d["cls"], a.processes)
         cl = field_spectra(survey, realised, d["mixing"])
         op = np.load(a.covariance)["op"]
         np.savez(a.out, gls=gls, field_cl=cl, expectation=bands(survey, cl, op))
-    elif a.step == "mock":
+        return
+    if a.step == "sources":
+        from sp_validation import bundle
+
+        with bundle.reading(a.catalogue) as d:
+            path = d / "catalogs" / "calibrated" if (d / "catalogs").is_dir() else d
+            np.savez(a.out, **source_galaxies(path, survey.n_source))
+        return
+    if a.step == "lens-mask":
+        import healpy as hp
+
+        mask = hp.ud_grade(survey.lens_footprint(), survey["mock"]["nside"])
+        hp.write_map(a.out, mask.astype(float), dtype=np.float64, overwrite=True)
+        return
+    if a.step == "randoms":
+        np.savez(a.out, **randoms(survey, survey.lens_footprint()))
+        return
+    gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
+    if a.step == "mock":
         masks = dict(np.load(a.masks))
         cov = np.load(a.covariance)
         noise = dict(zip(survey.fields, cov["noise"]))
-        gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
         seeds = np.arange(1, int(a.seeds) + 1)
         start = time.time()
         out = [
@@ -589,55 +678,40 @@ def main(argv=None):
             cl_signal=np.array([signal for _, signal in out]),
             wall=time.time() - start,
         )
-    elif a.step == "sources":
-        np.savez(a.out, **source_galaxies(a.catalogue, survey.n_source))
-    elif a.step == "lens-geometry":
-        import healpy as hp
+        return
+    import healpy as hp
 
-        footprint = survey.lens_footprint()
-        mask = hp.ud_grade(footprint, survey["mock"]["nside"]).astype(float)
-        hp.write_map(a.mask_out, mask, dtype=np.float64, overwrite=True)
-        np.savez(a.out, **randoms(survey, footprint))
-    elif a.step == "sky":
-        gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
-        np.savez(a.out, alm=sky(survey, gls, mix, a.seed), seed=a.seed)
-    elif a.step == "catalogues":
-        from sp_validation.measure_3x2pt import load
+    from sp_validation import measure_3x2pt as m3
 
-        alms = np.load(a.sky)["alm"]
-        lens, over = lenses(survey, alms, survey.lens_footprint(), a.seed)
-        np.savez(a.lenses_out, **lens, over=over)
-        np.savez(a.out, **sources(survey, alms, load(a.sources), a.seed))
-    else:
-        import healpy as hp
-
-        from sp_validation.measure_3x2pt import load, measure
-
-        gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
-        galaxies = load(a.sources)
-        footprint = survey.lens_footprint()
-        lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
-        norm = np.load(a.windows)["norm"]
-        seeds = _seeds(a.seeds)
-        cl, wall, over = [], [], []
-        for s in seeds:
-            start = time.time()
-            alms = sky(survey, gls, mix, int(s))
-            lens, n_over = lenses(survey, alms, footprint, int(s))
-            src = sources(survey, alms, galaxies, int(s))
-            del alms
-            cl.append(measure(survey, src, lens, lens_mask, norm))
-            wall.append(time.time() - start)
-            over.append(n_over)
-            print(f"seed {s}: {wall[-1]:.0f} s", flush=True)
-        np.savez(
-            a.out,
-            seeds=seeds,
-            cl=np.array(cl),
-            wall=np.array(wall),
-            over=np.array(over),
-            manifest=manifest(survey, a.recipe, seeds),
+    galaxies = m3.load(a.sources)
+    if a.step == "catalogues":
+        src, lens, over = catalogues(
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
         )
+        np.savez(a.lenses_out, **lens, over=over)
+        np.savez(a.out, **src)
+        return
+    lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
+    if a.step == "vector":
+        src, lens, _ = catalogues(
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
+        )
+        m3.write_sacc(
+            survey,
+            m3.fields(survey, src, lens, lens_mask),
+            a.out,
+            covariance=a.covariance,
+            ssc=a.ssc,
+            origin=f"GLASS 3x2pt catalogue mock, seed {a.seed}",
+        )
+        return
+    seeds = _seeds(a.seeds)
+    if a.workers > 1:
+        out = _parallel_ensemble(argv, seeds, a.workers, a.out)
+    else:
+        cl, wall, over = ensemble(survey, gls, mix, galaxies, lens_mask, seeds)
+        out = dict(seeds=seeds, cl=cl, wall=wall, over=over)
+    np.savez(a.out, **out, manifest=manifest(survey, a.recipe, out["seeds"]))
 
 
 if __name__ == "__main__":

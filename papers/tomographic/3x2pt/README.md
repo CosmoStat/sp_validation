@@ -20,6 +20,21 @@ set takes about an hour on 96 cores; the 3×2pt chain is ten minutes of it.
 Decisions: the lens sample (`lens_sample`), coupled or decoupled bandpowers
 (`bandpower_form`, coupled in the baseline) and the scale cut (`scale_cut`).
 
+## Mocks
+
+One GLASS sky per seed (`sp_validation.mocks.glass_3x2pt`: lognormal matter
+shells combined into every lens density and source convergence, kept as
+harmonic coefficients) is sampled two ways. The **map mocks** (`glass_mocks`)
+put it on the forecast's coverage maps with Poisson counts and Gaussian shape
+noise and measure it with the forecast's estimator: cheap, for checking the
+forecast and its chains. The **catalogue mocks** (`mock_vector`,
+`mock_ensemble`) are digital twins of the data: shear painted on the
+release's galaxies with their weights, bins and shape noise, lenses drawn by
+thinning inside the lens mask, measured by the estimator that will measure the
+data (`sp_validation.measure_3x2pt`). The catalogue mocks' sources sit at real
+positions, so they carry no clustering of sources with lenses (no boost factor,
+no source magnification), and every field is band-limited at ℓ = 2600.
+
 ## Directory layout
 
 | Directory | Contents |

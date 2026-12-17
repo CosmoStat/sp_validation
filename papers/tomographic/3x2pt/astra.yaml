@@ -213,6 +213,103 @@ outputs:
         --seeds 10 --out {output}
       resources: { cpus: 96, memory: 200GB }
 
+  mock_source_galaxies:
+    label: Source galaxies of the catalogue mocks
+    type: data
+    format: npz
+    description: >-
+      The release's tomographic sample as the catalogue mocks' sources: RA,
+      Dec, weight w_des and bin of each of its 85 million galaxies, and its
+      shape calibrated with its bin's response, whose modulus the mocks keep
+      and whose angle they draw anew.
+    inputs: [catalog.redshifts.tomographic_sample, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt sources config/unions_v2_lsx.yaml
+        --catalogue {inputs.catalog.redshifts.tomographic_sample}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 8, memory: 64GB }
+
+  mock_lens_mask:
+    label: Lens mask of the catalogue mocks
+    type: data
+    format: fits
+    description: >-
+      The lens footprint at nside 2048 (the source footprint above the
+      galactic latitude that leaves the lens sample's area), inside which the
+      mocks draw lenses and against which the estimator measures them.
+    inputs: [catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt lens-mask config/unions_v2_lsx.yaml
+        --footprint {inputs.catalog.footprint.footprint_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  mock_randoms:
+    label: Randoms of the catalogue mocks
+    type: data
+    format: npz
+    description: >-
+      Ten uniform points per lens in the lens footprint, for real-space
+      estimators; the harmonic estimator reads the lens mask instead.
+    inputs: [catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt randoms config/unions_v2_lsx.yaml
+        --footprint {inputs.catalog.footprint.footprint_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 1, memory: 32GB }
+
+  mock_vector:
+    label: Catalogue mock seed 1, measured
+    type: data
+    format: sacc
+    description: >-
+      One GLASS sky sampled as catalogues (shear painted on the release's
+      galaxies, lenses drawn by thinning in the lens mask) and measured by
+      the data's estimator (sp_validation.measure_3x2pt: NaMaster catalogue
+      fields, coupled bandpowers), with its windows and the forecast's
+      Gaussian plus super-sample covariance. About nine minutes on 32 cores.
+    inputs:
+      [glass_shells, glass_gaussian_spectra, mock_source_galaxies,
+       mock_lens_mask, covariance, super_sample_covariance,
+       catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt vector config/unions_v2_lsx.yaml
+        --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
+        --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
+        --covariance {inputs.covariance} --ssc {inputs.super_sample_covariance}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --seed 1 --out {output}
+      resources: { cpus: 32, memory: 120GB }
+
+  mock_ensemble:
+    label: One hundred catalogue mocks, measured
+    type: data
+    format: npz
+    description: >-
+      The bandpowers of catalogue mock seeds 1 to 100 (cl, seed x pair x
+      band, pairs and bands in mock_vector's order), each seed's wall time
+      and lens candidates over the thinning bound, and a manifest of the
+      commit, recipe and seeds. About seven minutes a seed on eight cores,
+      24 seeds at a time on a node.
+    inputs:
+      [glass_shells, glass_gaussian_spectra, mock_source_galaxies,
+       mock_lens_mask, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.mocks.glass_3x2pt ensemble config/unions_v2_lsx.yaml
+        --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
+        --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
+        --nz {inputs.catalog.redshifts.nz_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo}
+        --seeds 1:100 --workers 24 --out {output}
+      resources: { cpus: 192, memory: 700GB }
+
   chain_3x2pt:
     label: Chain on the noiseless 3x2pt vector
     type: data

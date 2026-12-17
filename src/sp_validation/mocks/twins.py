@@ -196,7 +196,10 @@ def painted(gal, rotations, sky_file, seed, threads):
         np.stack([np.zeros_like(b_alm), b_alm]), ra_r, dec_r, nthreads=threads
     )
     b = (b[0] + 1j * b[1]) * turn
-    convention = lambda z: (z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
+
+    def convention(z):
+        return (z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
+
     return convention(gamma), convention(b)
 
 
