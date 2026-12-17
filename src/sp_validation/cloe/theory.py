@@ -28,11 +28,13 @@ from cloelib.observables.photo import PositionsTracer, ShearTracer
 from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
 
 from .. import theory as fiducial_theory
-from . import operators
+from . import networks, operators
 from .data import STATISTICS, ZERO_COSMO_TYPES, Block, DataVector, tracer_label
 from .systematics import NzShiftModel
 
 jax.config.update("jax_enable_x64", True)
+# cloelib reads the pinned emulator networks (networks.py), wherever it is installed.
+networks.use_pinned()
 
 #: Engine name -> (P(k) backend, nonlinear model) in cloelib.
 ENGINES: dict[str, tuple[str, str]] = {
