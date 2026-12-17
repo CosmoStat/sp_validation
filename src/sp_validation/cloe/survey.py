@@ -10,7 +10,8 @@ coverage fraction. Lenses are given by their total count, area, bin edges, linea
 biases and relative counts per bin; their n(z) is a top hat in estimated redshift
 times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by a Gaussian scatter
 ``sigma_z (1 + z)``; their footprint is the source footprint above the galactic
-latitude that leaves ``area_deg2``.
+latitude that leaves ``area_deg2``. ``mock`` configures the catalogue mocks
+(:mod:`sp_validation.mocks.glass_3x2pt`).
 
 Fields are ordered lenses then sources, ``g0..g4, l0..l3``, and spectra are the
 upper triangle of that order (:attr:`Survey.pairs`).
@@ -142,26 +143,39 @@ class Survey:
         return 1.0 if field[0] == "g" else self.sigma_e[int(field[1:])] ** 2
 
     # ---- footprints ------------------------------------------------------- #
-    def masks(self):
-        """{"g": lens, "l": source} coverage-fraction maps at ``nside``."""
+    def lens_footprint(self):
+        """The lenses' binary footprint at the source footprint's resolution:
+        the source footprint above the galactic latitude that leaves the lens
+        sample's ``area_deg2``."""
         import healpy as hp
 
-        nside = self["nside"]
-        binary = hp.read_map(self["sources"]["footprint"], dtype=np.float32)
-        source = hp.ud_grade(binary, nside).astype(float)
-        theta, phi = hp.pix2ang(nside, np.arange(len(source)))
+        source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
+        nside = hp.npix2nside(len(source))
+        inside = np.flatnonzero(source)
+        theta, phi = hp.pix2ang(nside, inside)
         theta_g, _ = hp.Rotator(coord=["C", "G"])(theta, phi)
         b = np.abs(90 - np.degrees(theta_g))
-
-        def area(m):
-            return 4 * np.pi * SR_TO_DEG2 * m.mean()
-
+        pixel = hp.nside2pixarea(nside, degrees=True)
         cut = next(
             c
             for c in np.arange(10, 60, 0.25)
-            if area(source * (b > c)) <= self["lenses"]["area_deg2"]
+            if np.sum(b > c) * pixel <= self["lenses"]["area_deg2"]
         )
-        return {"g": source * (b > cut), "l": source}
+        out = np.zeros(len(source), dtype=np.float32)
+        out[inside[b > cut]] = 1
+        return out
+
+    def masks(self, nside=None):
+        """{"g": lens, "l": source} coverage-fraction maps at ``nside`` (the
+        recipe's by default)."""
+        import healpy as hp
+
+        nside = nside or self["nside"]
+        source = hp.read_map(self["sources"]["footprint"], dtype=np.float32)
+        return {
+            "g": hp.ud_grade(self.lens_footprint(), nside).astype(float),
+            "l": hp.ud_grade(source, nside).astype(float),
+        }
 
     # ---- bands ------------------------------------------------------------ #
     @cached_property
@@ -180,6 +194,29 @@ class Survey:
             s = slice(e[i], e[i + 1])
             out[i, s] = (2 * ell[s] + 1) / np.sum(2 * ell[s] + 1)
         return out
+
+    # ---- data vector ------------------------------------------------------ #
+    def sacc(self, bands, op, cov=None, metadata=None):
+        """A SACC of ``bands`` (n_pair, n_band) in :attr:`pairs` order, with
+        windows ``op`` (n_pair, n_band, lmax + 1), covariance ``cov`` if given,
+        and the survey's n(z) as its lens and source tracers."""
+        lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
+        source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
+        s = sacc_io.new_sacc(source, metadata, lens)
+        ell = np.arange(self["lmax"] + 1.0)
+        leff = self.binning @ ell
+        for (a, b), x, w in zip(self.pairs, bands, op):
+            kinds = a[0] + b[0]
+            dtype = {"gg": sacc_io.CL_GG, "gl": sacc_io.CL_GE, "ll": sacc_io.CL_EE}
+            tracers = (self.sacc_name(b), self.sacc_name(a))
+            if kinds != "gl":
+                tracers = tracers[::-1]
+            sacc_io.add_cl(
+                s, dtype[kinds], tracers, leff, x, window_ells=ell, window_weights=w.T
+            )
+        if cov is not None:
+            s.add_covariance(cov)
+        return s
 
     # ---- parameters ------------------------------------------------------- #
     @property

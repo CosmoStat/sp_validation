@@ -357,18 +357,20 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
 
 
 def shear_alm(kappa_alm):
-    """Shear E-mode alm of a convergence alm.
+    """Shear E-mode alm of a convergence alm, in healpy's (E, B) convention.
 
-    The spherical spin factor ``-sqrt((l+2)(l-1)/(l(l+1)))``, as GLASS's
-    ``from_convergence(..., shear=True)`` applies it. The shear maps and the
-    painted catalogue both derive from this function.
+    The spherical spin factor ``sqrt((l+2)(l-1)/(l(l+1)))``: through
+    ``healpy.alm2map_spin`` or :func:`evaluate_alm` the shear around a peak of
+    convergence is tangential, as lensing makes it (GLASS's
+    ``from_convergence`` writes the same field as a spin-2 alm, ``-(E + iB)``).
+    The shear maps and the painted catalogues all derive from this function.
     """
     import healpy as hp
 
     lmax = hp.Alm.getlmax(len(kappa_alm))
     ell = np.arange(lmax + 1, dtype=float)
     factor = np.zeros_like(ell)
-    factor[2:] = -np.sqrt((ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1)))
+    factor[2:] = np.sqrt((ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1)))
     return hp.almxfl(kappa_alm, factor)
 
 

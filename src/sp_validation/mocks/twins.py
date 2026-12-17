@@ -46,8 +46,14 @@ def glass_config(seed, nz_path):
     from sp_validation.mocks.glass import GlassMockConfig
 
     return GlassMockConfig(
-        nside=NSIDE, harmonic_lmax=LMAX, seed=seed, dx=120.0, zmax=3.0,
-        limber=True, nbins=5, nz_path=str(nz_path),
+        nside=NSIDE,
+        harmonic_lmax=LMAX,
+        seed=seed,
+        dx=120.0,
+        zmax=3.0,
+        limber=True,
+        nbins=5,
+        nz_path=str(nz_path),
     )
 
 
@@ -70,7 +76,9 @@ def sky(seed, nz_dir, cache, out, threads):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     config = glass_config(seed, sky_nz(nz_dir, out.with_suffix(".nz.txt")))
-    pars, shells, spectra, cache_file = prepare_lensing_spectra(config, Path(cache), workers=threads)
+    pars, shells, spectra, cache_file = prepare_lensing_spectra(
+        config, Path(cache), workers=threads
+    )
     kappa = draw_convergence(config, pars, shells, spectra)
     alm = np.array([hp.map2alm(k, lmax=LMAX, pol=False, iter=3) for k in kappa])
     del kappa
@@ -82,8 +90,12 @@ def sky(seed, nz_dir, cache, out, threads):
         theory_kk=np.array([spectra["cl_kk"][i, i] for i in range(len(alm))]),
     )
     temporary.replace(out)
-    meta = dict(seed=seed, cache=str(cache_file), solver_residual=float(spectra["solver_residual"]),
-                seconds=time.perf_counter() - start)
+    meta = dict(
+        seed=seed,
+        cache=str(cache_file),
+        solver_residual=float(spectra["solver_residual"]),
+        seconds=time.perf_counter() - start,
+    )
     out.with_suffix(".json").write_text(json.dumps(meta, indent=1))
     print(meta, flush=True)
 
@@ -123,8 +135,11 @@ def rotated(ra, dec, rotations):
     from sp_validation.mocks.painted import rotate_positions
 
     moved = [rotate_positions(ra, dec, r) for r in rotations]
-    return (np.concatenate([m[0] for m in moved]), np.concatenate([m[1] for m in moved]),
-            np.exp(-2j * np.concatenate([m[2] for m in moved])))
+    return (
+        np.concatenate([m[0] for m in moved]),
+        np.concatenate([m[1] for m in moved]),
+        np.exp(-2j * np.concatenate([m[2] for m in moved])),
+    )
 
 
 def shear_at(alm, rows, ra, dec, turn, threads):
@@ -136,7 +151,9 @@ def shear_at(alm, rows, ra, dec, turn, threads):
     for r in np.unique(rows):
         pick = rows == r
         elm = shear_alm(alm[r])
-        g = evaluate_alm(np.stack([elm, np.zeros_like(elm)]), ra[pick], dec[pick], nthreads=threads)
+        g = evaluate_alm(
+            np.stack([elm, np.zeros_like(elm)]), ra[pick], dec[pick], nthreads=threads
+        )
         gamma[pick] = (g[0] + 1j * g[1]) * turn[pick]
     return gamma
 
@@ -160,13 +177,24 @@ def painted(gal, rotations, sky_file, seed, threads):
     from sp_validation.mocks.painted import evaluate_alm
 
     n, size = len(rotations), len(gal)
-    ra_r, dec_r, turn = rotated(gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), rotations)
+    ra_r, dec_r, turn = rotated(
+        gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), rotations
+    )
     with np.load(sky_file) as saved:
         alm = saved["alm"]
-    gamma = shear_at(alm, np.tile(sky_rows(gal["TOM_BIN_ID"].to_numpy(int)), n), ra_r, dec_r, turn, threads)
+    gamma = shear_at(
+        alm,
+        np.tile(sky_rows(gal["TOM_BIN_ID"].to_numpy(int)), n),
+        ra_r,
+        dec_r,
+        turn,
+        threads,
+    )
     del alm
     b_alm = draw_b(seed)
-    b = evaluate_alm(np.stack([np.zeros_like(b_alm), b_alm]), ra_r, dec_r, nthreads=threads)
+    b = evaluate_alm(
+        np.stack([np.zeros_like(b_alm), b_alm]), ra_r, dec_r, nthreads=threads
+    )
     b = (b[0] + 1j * b[1]) * turn
     convention = lambda z: (z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
     return convention(gamma), convention(b)
@@ -178,9 +206,14 @@ def save_twins(out, shear, b, phi, rotations, patch):
     temporary = out.with_name(f".{out.name}")
     np.savez(
         temporary,
-        s1=shear.real.astype(np.float32), s2=shear.imag.astype(np.float32),
-        b1=b.real.astype(np.float32), b2=b.imag.astype(np.float32),
-        phi=phi.astype(np.float32), rotations=rotations, b_amplitude=B_AMPLITUDE, patch=str(patch),
+        s1=shear.real.astype(np.float32),
+        s2=shear.imag.astype(np.float32),
+        b1=b.real.astype(np.float32),
+        b2=b.imag.astype(np.float32),
+        phi=phi.astype(np.float32),
+        rotations=rotations,
+        b_amplitude=B_AMPLITUDE,
+        patch=str(patch),
     )
     temporary.replace(out)
 
@@ -194,12 +227,17 @@ def paint(patch, sky_file, seed, n, out, threads):
     """
     start = time.perf_counter()
     gal = load_patch(patch)
-    rotations, radius = placements(gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), n, seed)
+    rotations, radius = placements(
+        gal["RA"].to_numpy(float), gal["Dec"].to_numpy(float), n, seed
+    )
     shear, b = painted(gal, rotations, sky_file, seed, threads)
     rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(1,)))
     save_twins(out, shear, b, rng.uniform(0, np.pi, (n, len(gal))), rotations, patch)
-    print(f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies, "
-          f"patch radius {radius:.2f} deg", flush=True)
+    print(
+        f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies, "
+        f"patch radius {radius:.2f} deg",
+        flush=True,
+    )
 
 
 def paint_partner(patch, partner, sky_file, seed, out, threads):
@@ -232,8 +270,11 @@ def paint_partner(patch, partner, sky_file, seed, out, threads):
     b[:, hit] = tw["b1"][:, j] + 1j * tw["b2"][:, j]
     phi[:, hit] = tw["phi"][:, j]
     save_twins(out, shear, b, phi, rotations, patch)
-    print(f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies paired with "
-          f"{partner} on {hit.sum()} shared", flush=True)
+    print(
+        f"[{time.perf_counter() - start:6.0f}s] {n} twins of {len(gal)} galaxies paired with "
+        f"{partner} on {hit.sum()} shared",
+        flush=True,
+    )
 
 
 def draw_b(seed):
@@ -287,7 +328,10 @@ def main():
     p.add_argument("--sky", required=True)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--placements", type=int, default=40)
-    p.add_argument("--partner", help="painted twins of another catalogue of the same tiles to pair with")
+    p.add_argument(
+        "--partner",
+        help="painted twins of another catalogue of the same tiles to pair with",
+    )
     p.add_argument("--out", required=True)
     args = parser.parse_args()
     threads = int(os.environ.get("OMP_NUM_THREADS", 1))

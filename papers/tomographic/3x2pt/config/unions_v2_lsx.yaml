@@ -17,6 +17,7 @@ sources:
   nz: ${unions_v2}/v2.0.0/nz/nz_tomo.txt
   survey: ${unions_v2}/v2.0.0/catalogs/survey_tomo.json    # n_eff, sigma_e per bin
   footprint: ${unions_v2}/v2.0.0/masks/footprint-tomo-nside4096-ring.fits
+  catalogue: ${unions_v2}/v2.0.0/catalogs/calibrated     # the catalogue mocks' galaxies
 
 # @sc [decision:lens_sample]
 lenses:
@@ -29,6 +30,12 @@ lenses:
   mag_slope: 0.4                 # magnification slope s of every bin
   dndz_z0: 0.165                 # ESTIMATED dN/dz ∝ z^2 exp(-(z/z0)^1.5)
   sigma_z: 0.012                 # ESTIMATED redshift scatter / (1 + z)
+
+# The catalogue mocks (sp_validation.mocks.glass_3x2pt): shells drawn and the
+# lens mask kept at nside 2048, and ten randoms per lens.
+mock:
+  nside: 2048
+  randoms_per_lens: 10
 
 # The input cosmology of the noiseless vector and of the mocks.
 cosmology:

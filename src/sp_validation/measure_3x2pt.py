@@ -1,0 +1,188 @@
+"""The 3x2pt pseudo-C_ell of catalogues: lens positions and source shears.
+
+One estimator for the data and for every catalogue mock
+(:mod:`sp_validation.mocks.glass_3x2pt`). Each tracer of a
+:class:`~sp_validation.cloe.survey.Survey` is a NaMaster catalogue field, so no
+pixel window enters: a source bin is an ``NmtFieldCatalog`` of its galaxies'
+calibrated shears (spin 2; catalogue e2 is ``pol_factor`` times HEALPix
+gamma2, as in cosmo_val), weighted, its mask the galaxies themselves; a lens
+bin is an ``NmtFieldCatalogClustering`` of its positions against the lens
+mask map.
+
+The bandpowers are those of :mod:`sp_validation.cloe.covariance`: the coupled
+pseudo-spectrum, E modes, over the normalisation of the two masks, binned
+(:attr:`Survey.binning`), less the noise bias on autos. The normalisation is
+the mean of the masks' product, from their harmonic coefficients with the
+mask shot noise of a source bin's auto removed; the noise bias, which NaMaster
+removes from a catalogue field's auto, is ``Nf``: for shears sum (w e)^2 / 4 pi
+from the shapes themselves, so it holds the shear variance at the galaxies as
+well as the intrinsic scatter, and the window removes the matching mask shot
+noise. The window of each
+spectrum, :func:`windows`, is binning x NaMaster's coupling of its two masks
+over their normalisation; it depends on positions, weights and the lens mask
+only, so a mock ensemble on fixed geometry computes it once.
+
+    python -m sp_validation.measure_3x2pt windows RECIPE --sources S --lenses L \
+        --lens-mask M --out windows.npz
+    python -m sp_validation.measure_3x2pt measure RECIPE --sources S --lenses L \
+        --lens-mask M --windows W [--covariance C --ssc X] --out vector.sacc
+
+Catalogues are npz files of arrays: sources ``ra, dec, e1, e2, w, bin`` (bin
+0..n_source-1, shears calibrated), lenses ``ra, dec, w, bin``. The lens mask is
+a HEALPix coverage map; its resolution sets ``lmax_mask`` for every field.
+The command line writes unblinded vectors and so measures mocks only: a vector
+of the real catalogues must leave through the blinding path
+(:mod:`sp_validation.blinding`), whose blinds do not yet shift lens spectra.
+"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+POL_FACTOR = -1  # catalogue e2 = -HEALPix gamma2, as in cosmo_val
+
+
+def _spin(field):
+    return 2 if field[0] == "l" else 0
+
+
+def load(path):
+    """A catalogue npz as a dict of arrays."""
+    with np.load(path) as d:
+        return {k: d[k] for k in d.files}
+
+
+def fields(survey, sources, lenses, lens_mask, pol_factor=POL_FACTOR):
+    """{field: NaMaster catalogue field} of every tracer of ``survey``."""
+    import healpy as hp
+    import pymaster as nmt
+
+    lmax = survey["lmax"]
+    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+    out = {}
+    for f in survey.fields:
+        i = int(f[1:])
+        if f[0] == "g":
+            rows = lenses["bin"] == i
+            out[f] = nmt.NmtFieldCatalogClustering(
+                [lenses["ra"][rows], lenses["dec"][rows]],
+                lenses["w"][rows],
+                None,
+                None,
+                lmax,
+                mask=lens_mask,
+                lonlat=True,
+            )
+        else:
+            rows = sources["bin"] == i
+            out[f] = nmt.NmtFieldCatalog(
+                [sources["ra"][rows], sources["dec"][rows]],
+                sources["w"][rows],
+                [sources["e1"][rows], pol_factor * sources["e2"][rows]],
+                lmax,
+                lmax_mask=lmax_mask,
+                spin=2,
+                lonlat=True,
+            )
+    return out
+
+
+def _mask_key(survey, field):
+    """Fields that share a mask share its couplings: the lens bins all use one."""
+    return "g" if field[0] == "g" else field
+
+
+def norms(survey, nmt_fields):
+    """{(a, b): <W_a W_b>} of every pair, from the masks' harmonic coefficients,
+    the mask shot noise removed where a field meets itself."""
+    import healpy as hp
+
+    alms = {f: x.get_mask_alms() for f, x in nmt_fields.items()}
+    out = {}
+    for a, b in survey.pairs:
+        cl = hp.alm2cl(alms[a], alms[b])
+        if a == b:
+            cl = cl - nmt_fields[a].Nw
+        ell = np.arange(len(cl))
+        out[a, b] = float(np.sum((2 * ell + 1) * cl) / (4 * np.pi))
+    return out
+
+
+def windows(survey, nmt_fields):
+    """``(op, norm)``: op (n_pair, n_band, lmax + 1) the bandpower window of
+    each spectrum, norm (n_pair,) its mask normalisation."""
+    import pymaster as nmt
+
+    lmax, B = survey["lmax"], survey.binning
+    bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
+    norm = norms(survey, nmt_fields)
+    done = {}
+    op = []
+    for a, b in survey.pairs:
+        # lens bins share one mask: their couplings with a given field are equal
+        key = (_mask_key(survey, a), _mask_key(survey, b), a == b)
+        if key not in done:
+            w = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
+            m = w.get_coupling_matrix()
+            n = m.shape[0] // (lmax + 1)
+            done[key] = m[0::n, 0::n]
+        op.append(B @ done[key] / norm[a, b])
+    return np.array(op), np.array([norm[p] for p in survey.pairs])
+
+
+def bands(survey, nmt_fields, norm):
+    """(n_pair, n_band) coupled bandpowers of the fields, noise bias removed."""
+    import pymaster as nmt
+
+    B = survey.binning
+    out = []
+    for (a, b), n in zip(survey.pairs, norm):
+        # NaMaster removes the noise bias Nf of a catalogue field's auto
+        cl = nmt.compute_coupled_cell(nmt_fields[a], nmt_fields[b])[0]
+        out.append(B @ cl / n)
+    return np.array(out)
+
+
+def measure(survey, sources, lenses, lens_mask, norm, pol_factor=POL_FACTOR):
+    """(n_pair, n_band) bandpowers of one set of catalogues."""
+    return bands(survey, fields(survey, sources, lenses, lens_mask, pol_factor), norm)
+
+
+def main(argv=None):
+    from sp_validation import blinding, sacc_io
+    from sp_validation.cloe.survey import Survey
+
+    ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
+    ap.add_argument("step", choices=("windows", "measure"))
+    ap.add_argument("recipe")
+    ap.add_argument("--out", type=Path, required=True)
+    for name in ("nz", "survey", "sources", "lenses", "lens_mask", "windows"):
+        ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
+    ap.add_argument("--covariance", help="the forecast's covariance npz")
+    ap.add_argument("--ssc", help="the super-sample covariance npz")
+    ap.add_argument("--origin", default="catalogues")
+    a = ap.parse_args(argv)
+    import healpy as hp
+
+    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    sources, lenses = load(a.sources), load(a.lenses)
+    lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
+    if a.step == "windows":
+        op, norm = windows(survey, fields(survey, sources, lenses, lens_mask))
+        np.savez(a.out, op=op, norm=norm)
+        return
+    w = np.load(a.windows)
+    x = measure(survey, sources, lenses, lens_mask, w["norm"])
+    cov = None
+    if a.covariance:
+        cov = np.load(a.covariance)["gauss"]
+        if a.ssc:
+            cov = cov + np.load(a.ssc)["ssc"]
+    meta = dict(origin=a.origin, bandpowers="coupled", estimator=__name__)
+    s = survey.sacc(x, w["op"], cov, meta)
+    sacc_io.save(s, a.out, blind=blinding.NONE)
+
+
+if __name__ == "__main__":
+    main()

@@ -72,27 +72,6 @@ def spectra(survey):
     )
 
 
-def data_vector(survey, bands, op, cov, metadata):
-    """A SACC of ``bands`` (n_pair, n_band) with windows ``op`` and covariance
-    ``cov``, its tracers the survey's n(z)."""
-    lens = [survey.nz[f"g{i}"] for i in range(survey.n_lens)]
-    source = [survey.nz[f"l{i}"] for i in range(survey.n_source)]
-    s = sacc_io.new_sacc(
-        [(survey.z, n) for n in source], metadata, [(survey.z, n) for n in lens]
-    )
-    ell = np.arange(survey["lmax"] + 1.0)
-    leff = survey.binning @ ell
-    for (a, b), x, w in zip(survey.pairs, bands, op):
-        kinds = a[0] + b[0]
-        dtype = {"gg": sacc_io.CL_GG, "gl": sacc_io.CL_GE, "ll": sacc_io.CL_EE}[kinds]
-        tracers = (survey.sacc_name(b), survey.sacc_name(a))
-        if kinds != "gl":
-            tracers = tracers[::-1]
-        sacc_io.add_cl(s, dtype, tracers, leff, x, window_ells=ell, window_weights=w.T)
-    s.add_covariance(cov)
-    return s
-
-
 def fisher(survey, s, cut, families=FAMILIES):
     """Fisher widths of sigma8, S8 and Omega_m from SACC ``s`` under the recipe's
     cut ``cut``, with the priors' widths (flat: (max - min) / sqrt 12) added."""
@@ -262,7 +241,7 @@ def main(argv=None):
             covariance="Gaussian iNKA + SSC",
             bandpowers=str(g["bandpowers"]),
         )
-        s = data_vector(survey, bands, g["op"], cov, meta)
+        s = survey.sacc(bands, g["op"], cov, meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
         s = sacc_io.load(a.sacc, blind="none")
