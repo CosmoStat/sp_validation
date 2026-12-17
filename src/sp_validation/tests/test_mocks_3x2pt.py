@@ -113,3 +113,33 @@ def test_shear_is_tangential_around_a_convergence_peak():
     )
     assert np.all(g1 < 0)
     assert np.abs(g2).max() < 1e-3 * np.abs(g1).max()
+
+
+def test_catalogue_shear_is_in_the_data_convention():
+    """Around a convergence peak at the pole, painted catalogue shears are
+    tangential in the data's convention: e1 > 0 (along RA) on a ring about the
+    pole, and e1 = -Q, e2 = U of the HEALPix shear everywhere."""
+    import healpy as hp
+
+    from sp_validation import measure_3x2pt as m3
+    from sp_validation.mocks import glass_3x2pt as g3
+    from sp_validation.mocks.painted import evaluate_alm, shear_alm
+
+    theta, phi = hp.pix2ang(64, np.arange(hp.nside2npix(64)))
+    kappa = hp.map2alm(np.exp(-(theta**2) / (2 * 0.05**2)), lmax=128)
+    rng = np.random.default_rng(1)
+    n = 2000
+    ra = rng.uniform(0, 360, n)
+    dec = 90 - np.degrees(rng.uniform(0.08, 0.12, n))
+    zero = np.zeros(n, np.float32)
+    galaxies = dict(
+        ra=ra, dec=dec, e1=zero, e2=zero, w=zero + 1, bin=zero.astype(np.int8)
+    )
+    sv = type("S", (), {"n_source": 1, "fields": ["l0"]})()
+    src = g3.sources(sv, kappa[None], galaxies, seed=1)
+    assert np.all(src["e1"] > 0)
+    e = shear_alm(kappa)
+    q, u = evaluate_alm(np.stack([e, 0 * e]), ra, dec)
+    np.testing.assert_allclose(
+        m3.healpix_shear(src["e1"], src["e2"]), (q, u), atol=1e-6
+    )

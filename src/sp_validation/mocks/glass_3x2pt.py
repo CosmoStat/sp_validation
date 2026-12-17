@@ -458,8 +458,9 @@ def source_galaxies(path, n_source):
 def sources(survey, alms, galaxies, seed, block=8_000_000):
     """One seed's source catalogue: ``galaxies`` (:func:`source_galaxies`)
     with each shape turned to a random angle and the sky's shear of its bin
-    composed onto it (:func:`sp_validation.mocks.painted.paint_shear`,
-    catalogue convention)."""
+    composed onto it (:func:`sp_validation.mocks.painted.paint_shear`), in the
+    data's convention: HEALPix (Q, U) is (-e1, e2)
+    (:func:`sp_validation.measure_3x2pt.healpix_shear`)."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
@@ -476,7 +477,11 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
                 eb, galaxies["ra"][r], galaxies["dec"][r], nthreads=_threads()
             )
             p = paint_shear(
-                galaxies["e1"][r], galaxies["e2"][r], (np.zeros(len(r)), g1, g2), rng
+                galaxies["e1"][r],
+                galaxies["e2"][r],
+                (np.zeros(len(r)), -g1, g2),
+                rng,
+                pol_factor=1,
             )
             e1[r], e2[r] = p["e1"], p["e2"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}

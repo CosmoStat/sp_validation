@@ -4,10 +4,15 @@ One estimator for the data and for every catalogue mock
 (:mod:`sp_validation.mocks.glass_3x2pt`). Each tracer of a
 :class:`~sp_validation.cloe.survey.Survey` is a NaMaster catalogue field, so no
 pixel window enters: a source bin is an ``NmtFieldCatalog`` of its galaxies'
-calibrated shears (spin 2; catalogue e2 is ``pol_factor`` times HEALPix
-gamma2, as in cosmo_val), weighted, its mask the galaxies themselves; a lens
+calibrated shears (spin 2), weighted, its mask the galaxies themselves; a lens
 bin is an ``NmtFieldCatalogClustering`` of its positions against the lens
 mask map.
+
+Catalogue shears are in the data's convention, e1 > 0 along RA and e2 > 0
+along RA = Dec, in which TreeCorr (g1 = e1, g2 = e2) finds positive tangential
+shear around lenses: the HEALPix shear is ``(Q, U) = (-e1, e2)``
+(:func:`healpix_shear`). The ``[e1, -e2]`` map of cosmo_val is minus this,
+which shear autos cannot see and a lens-shear spectrum can.
 
 The bandpowers are those of :mod:`sp_validation.cloe.covariance`: the coupled
 pseudo-spectrum, E modes, over the normalisation of the two masks, binned
@@ -38,7 +43,10 @@ from pathlib import Path
 
 import numpy as np
 
-POL_FACTOR = -1  # catalogue e2 = -HEALPix gamma2, as in cosmo_val
+
+def healpix_shear(e1, e2):
+    """HEALPix (Q, U) of catalogue shears (e1 along RA, e2 along RA = Dec)."""
+    return -e1, e2
 
 
 def _spin(field):
@@ -51,7 +59,7 @@ def load(path):
         return {k: d[k] for k in d.files}
 
 
-def fields(survey, sources, lenses, lens_mask, pol_factor=POL_FACTOR):
+def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``."""
     import healpy as hp
     import pymaster as nmt
@@ -77,7 +85,7 @@ def fields(survey, sources, lenses, lens_mask, pol_factor=POL_FACTOR):
             out[f] = nmt.NmtFieldCatalog(
                 [sources["ra"][rows], sources["dec"][rows]],
                 sources["w"][rows],
-                [sources["e1"][rows], pol_factor * sources["e2"][rows]],
+                healpix_shear(sources["e1"][rows], sources["e2"][rows]),
                 lmax,
                 lmax_mask=lmax_mask,
                 spin=2,
