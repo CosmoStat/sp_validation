@@ -4,7 +4,8 @@ and measured by the data's estimator give the windows times the sky's spectra.
 A Gaussian sky with known spectra (one lens bin, one source bin, correlated)
 is sampled as catalogues by :mod:`sp_validation.mocks.glass_3x2pt` (lenses by
 thinning, sources painted on fixed galaxies with random-angle shapes) and
-measured by :mod:`sp_validation.measure_3x2pt`. The mean over seeds of each
+measured by :mod:`sp_validation.measure_3x2pt`, the lenses against a coverage
+that is not binary. The mean over seeds of each
 spectrum's bands must agree with ``op @ C_ell`` within its error, which pins the
 sampling, the shear sign and spin factor, the noise bias, the normalisation and
 the windows together.
@@ -28,13 +29,23 @@ def _survey(tmp_path):
     footprint = (theta < 1.3).astype(float)
     path = tmp_path / "footprint.fits"
     hp.write_map(path, footprint, dtype=np.float32)
+    # the lenses cover all of the source footprint at phi < pi, half of it beyond
+    _, phi = hp.pix2ang(16, np.arange(hp.nside2npix(16)))
+    cover = hp.ud_grade(footprint, 16) * np.where(phi < np.pi, 1.0, 0.5)
+    hp.write_map(tmp_path / "cover.fits", cover, dtype=np.float32)
     sv = Survey(
         dict(
             nside=NSIDE,
             lmax=LMAX,
             bands=dict(ell_min=8, ell_max=60, n=4),
             sources=dict(footprint=str(path)),
-            lenses=dict(count=4e5, area_deg2=41253.0, bias=[1.0], fractions=[1.0]),
+            lenses=dict(
+                count=4e5,
+                area_deg2=41253.0,
+                mask=str(tmp_path / "cover.fits"),
+                bias=[1.0],
+                fractions=[1.0],
+            ),
             mock=dict(nside=64),
         )
     )

@@ -6,11 +6,15 @@ sources with LSx lenses) names each input with its source, its paths through
 :mod:`sp_validation.data_roots`. Sources are read from a release: n(z) on its
 nodes (linear between them), ``n_eff`` and ``sigma_e`` per component from
 ``survey_tomo.json``, and the binary footprint, averaged onto ``nside`` as a
-coverage fraction. Lenses are given by their total count, area, bin edges, linear
-biases and relative counts per bin; their n(z) is a top hat in estimated redshift
-times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by a Gaussian scatter
-``sigma_z (1 + z)``; their footprint is the source footprint above the galactic
-latitude that leaves ``area_deg2``. ``mock`` configures the catalogue mocks
+coverage fraction. Lenses are given by their total count, area, linear biases
+and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
+column per bin, as the sources' table) or, without one, a top hat in estimated
+redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is the coverage map
+``mask`` (the fraction of each pixel inside the sample and the source
+footprint, at any resolution) carried onto the source footprint or, without
+one, the source footprint above the galactic latitude that leaves
+``area_deg2``. ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.glass_3x2pt`).
 
 Fields are ordered lenses then sources, ``g0..g4, l0..l3``, and spectra are the
@@ -92,11 +96,16 @@ class Survey:
 
         z, lens = self.z, self["lenses"]
         out = {}
-        edges = lens["edges"]
-        width = lens["sigma_z"] * (1 + z) * np.sqrt(2)
-        for i in range(self.n_lens):
-            top = erf((edges[i + 1] - z) / width) - erf((edges[i] - z) / width)
-            out[f"g{i}"] = self.dndz(z) * 0.5 * top
+        if "nz" in lens:
+            table = np.loadtxt(lens["nz"])
+            for i in range(self.n_lens):
+                out[f"g{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+        else:
+            edges = lens["edges"]
+            width = lens["sigma_z"] * (1 + z) * np.sqrt(2)
+            for i in range(self.n_lens):
+                top = erf((edges[i + 1] - z) / width) - erf((edges[i] - z) / width)
+                out[f"g{i}"] = self.dndz(z) * 0.5 * top
         table = np.loadtxt(self["sources"]["nz"])
         for i in range(self.n_source):
             out[f"l{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
@@ -144,14 +153,26 @@ class Survey:
 
     # ---- footprints ------------------------------------------------------- #
     def lens_footprint(self):
-        """The lenses' binary footprint at the source footprint's resolution:
-        the source footprint above the galactic latitude that leaves the lens
-        sample's ``area_deg2``."""
+        """The lenses' coverage at the source footprint's resolution. With a
+        ``mask``, each source-footprint pixel takes the share of its mask
+        pixel's source-footprint part that the sample covers, so the map sums
+        to the mask's area; otherwise it is the binary source footprint above
+        the galactic latitude that leaves the sample's ``area_deg2``."""
         import healpy as hp
 
         source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
         nside = hp.npix2nside(len(source))
         inside = np.flatnonzero(source)
+        out = np.zeros(len(source), dtype=np.float32)
+        if "mask" in self["lenses"]:
+            cover = hp.read_map(self["lenses"]["mask"], dtype=np.float64)
+            coarse = hp.npix2nside(len(cover))
+            parent = hp.nest2ring(
+                coarse, hp.ring2nest(nside, inside) // (nside // coarse) ** 2
+            )
+            share = np.bincount(parent, minlength=len(cover)) * (coarse / nside) ** 2
+            out[inside] = cover[parent] / share[parent]
+            return out
         theta, phi = hp.pix2ang(nside, inside)
         theta_g, _ = hp.Rotator(coord=["C", "G"])(theta, phi)
         b = np.abs(90 - np.degrees(theta_g))
@@ -161,7 +182,6 @@ class Survey:
             for c in np.arange(10, 60, 0.25)
             if np.sum(b > c) * pixel <= self["lenses"]["area_deg2"]
         )
-        out = np.zeros(len(source), dtype=np.float32)
         out[inside[b > cut]] = 1
         return out
 

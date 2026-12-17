@@ -4,9 +4,8 @@
 #
 # Sources: the v2.0.0 release; the analysis's recipes name the three source
 # files as inputs, and the paths below are the same files in the release tree.
-# Lenses: Calum Murray's LSx v0.92 SPHEREx-selected sample as the first 3x2pt
-# work recorded it (lens/RESULT.md, on nibi). Entries marked ESTIMATED stand in
-# for lens files that are only on nibi.
+# Lenses: Calum Murray's LSx v0.92 SPHEREx-selected sample cut to the source
+# footprint (the product lsx/v0.92, from Nibi; inputs/lens_lsx_v092/RESULT.md).
 
 nside: 1024
 lmax: 2600                       # band limit of fields, couplings and spectra
@@ -21,15 +20,13 @@ sources:
 
 # @sc [decision:lens_sample]
 lenses:
-  count: 8530000                 # LSx v0.92 total
-  area_deg2: 4099.0              # its area; the lens mask is ESTIMATED as the source
-                                 # footprint above the galactic latitude leaving it
-  edges: [0.05, 0.15, 0.25, 0.35, 0.45, 0.55]
+  count: 8534860                 # galaxies in the overlap with the source footprint
+  area_deg2: 4099.28             # the overlap: the mask's area
+  mask: ${unions_products}/lsx/v0.92/lens_mask_nside512.fits  # coverage, from the randoms
+  nz: inputs/lens_lsx_v092/nz_lens.txt   # n_photoz_fit_fine of each bin
   bias: [1.05, 1.19, 1.37, 1.35, 1.53]           # linear bias from w(theta)
-  fractions: [0.092, 0.154, 0.152, 0.118, 0.061] # relative counts, v0.92 shell counts
+  fractions: [1182991, 2292362, 2343694, 1796419, 919394]  # galaxies per bin
   mag_slope: 0.4                 # magnification slope s of every bin
-  dndz_z0: 0.165                 # ESTIMATED dN/dz ∝ z^2 exp(-(z/z0)^1.5)
-  sigma_z: 0.012                 # ESTIMATED redshift scatter / (1 + z)
 
 # The catalogue mocks (sp_validation.mocks.glass_3x2pt): shells drawn and the
 # lens mask kept at nside 2048, and ten randoms per lens.

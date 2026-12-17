@@ -19,8 +19,9 @@ The sky is sampled in one of two ways.
   are the real galaxies of the release (positions, weights, bins and the
   modulus of each calibrated shape, turned to a random angle) with the sky's
   shear composed onto them; lenses are a Poisson process of intensity
-  ``n (1 + delta)`` clipped at zero inside the lens footprint, drawn by
-  thinning uniform points; randoms are uniform in the same footprint. They are
+  ``n (1 + delta)`` clipped at zero times the lens coverage
+  (:meth:`~sp_validation.cloe.survey.Survey.lens_footprint`), drawn by
+  thinning; randoms follow the same coverage. They are
   measured by the data's estimator (:mod:`sp_validation.measure_3x2pt`).
   Sources sit at real positions, so they do not cluster with the lenses: the
   catalogues carry no boost factor and no source magnification.
@@ -74,9 +75,9 @@ noise, ``cl`` and ``cl_signal`` (n_seed, n_pair, n_band); :func:`as_sacc` puts
 one seed's bands into the forecast's SACC. ``sources`` takes the real galaxies
 from the calibrated catalogue (``CAL``, the release's tomographic sample, a
 directory or its tar), each bin calibrated with its own response.
-``lens-mask`` writes the lens mask the estimator reads, ``randoms`` ten
-uniform points per lens in it. ``vector`` makes one seed's catalogues and
-writes their measured SACC, with windows and, when given, the forecast's
+``lens-mask`` writes the lens coverage at ``mock.nside``, the mask the
+estimator reads, and ``randoms`` ten points per lens following it. ``vector``
+makes one seed's catalogues and writes their measured SACC, with windows and, when given, the forecast's
 covariance; ``ensemble`` measures the catalogues of a range of seeds in memory
 and writes their bands (``cl``, n_seed x n_pair x n_band) with the commit and
 configuration that made them, ``--workers`` processes sharing the CPUs;
@@ -374,28 +375,31 @@ def as_sacc(forecast, bands, origin):
 
 # ---- catalogues ---------------------------------------------------------------- #
 def uniform_points(footprint, n, rng, depth=6):
-    """``(ra, dec)`` of ``n`` points uniform inside a binary HEALPix (RING)
-    footprint: a footprint pixel at random, then one of its 4^depth sub-pixels."""
+    """``(ra, dec)`` of ``n`` points of density proportional to a HEALPix (RING)
+    coverage map: a pixel drawn with probability proportional to its coverage,
+    then one of its 4^depth sub-pixels."""
     import healpy as hp
 
     nside = hp.npix2nside(len(footprint))
     inside = np.flatnonzero(footprint > 0)
-    parent = hp.ring2nest(nside, rng.choice(inside, n))
+    p = footprint[inside].astype(np.float64)
+    parent = hp.ring2nest(nside, rng.choice(inside, n, p=p / p.sum()))
     sub = parent.astype(np.int64) * 4**depth + rng.integers(0, 4**depth, n)
     return hp.pix2ang(nside * 2**depth, sub, nest=True, lonlat=True)
 
 
 def lenses(survey, alms, footprint, seed):
     """One seed's lens catalogue: in each bin a Poisson process of intensity
-    ``n (1 + delta)`` clipped at zero inside ``footprint``, drawn by thinning
-    uniform candidates at ``c n`` with ``c`` above the field's maximum. Also
-    returns, per bin, the candidates where ``1 + delta`` exceeded ``c``."""
+    ``n (1 + delta)`` clipped at zero times the coverage ``footprint``, drawn
+    by thinning candidates at ``c n`` times the coverage, with ``c`` above the
+    field's maximum. Also returns, per bin, the candidates where ``1 + delta``
+    exceeded ``c``."""
     import healpy as hp
 
     from .painted import evaluate_alm
 
     rng = np.random.default_rng([seed, 1])
-    area = np.sum(footprint > 0) * hp.nside2pixarea(hp.npix2nside(len(footprint)))
+    area = np.sum(footprint) * hp.nside2pixarea(hp.npix2nside(len(footprint)))
     out = dict(ra=[], dec=[], bin=[])
     over = []
     for alm, f in zip(alms, survey.fields):
@@ -418,8 +422,8 @@ def lenses(survey, alms, footprint, seed):
 
 
 def randoms(survey, footprint, seed=0):
-    """Uniform points in the lens footprint, ``mock.randoms_per_lens`` times
-    the lens count."""
+    """Points following the lens coverage, ``mock.randoms_per_lens`` times the
+    lens count."""
     rng = np.random.default_rng([seed, 2])
     n = int(survey["mock"]["randoms_per_lens"] * survey["lenses"]["count"])
     ra, dec = uniform_points(footprint, n, rng)

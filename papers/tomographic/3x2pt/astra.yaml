@@ -37,8 +37,8 @@ outputs:
     format: npz
     description: >-
       Coverage-fraction maps at nside 1024: the tomographic footprint
-      averaged down for the sources (l), and for the lenses (g) the same map
-      above the galactic latitude that leaves the lens sample's area.
+      averaged down for the sources (l), and for the lenses (g) the LSx
+      v0.92 coverage carried onto it.
     inputs: [catalog.footprint.footprint_tomo]
     decisions: [lens_sample]
     recipe:
@@ -235,9 +235,10 @@ outputs:
     type: data
     format: fits
     description: >-
-      The lens footprint at nside 2048 (the source footprint above the
-      galactic latitude that leaves the lens sample's area), inside which the
-      mocks draw lenses and against which the estimator measures them.
+      The lens coverage at nside 2048 (LSx v0.92's coverage, from its
+      randoms at nside 512, carried onto the source footprint), which the
+      mocks' lens density follows and against which the estimator measures
+      them.
     inputs: [catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
     decisions: [lens_sample]
     recipe:
@@ -252,7 +253,7 @@ outputs:
     type: data
     format: npz
     description: >-
-      Ten uniform points per lens in the lens footprint, for real-space
+      Ten points per lens following the lens coverage, for real-space
       estimators; the harmonic estimator reads the lens mask instead.
     inputs: [catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
     decisions: [lens_sample]
@@ -385,20 +386,19 @@ decisions:
     label: Lens sample
     rationale: >-
       The lenses are LSx galaxies selected for SPHEREx (Calum Murray's
-      sample), whose final catalogue, redshift distributions and mask are
-      not yet delivered. The forecast needs their counts, bins, biases and
-      footprint, so it takes them from the first 3x2pt measurement and
-      estimates what that did not record.
+      sample). The forecast and the mocks take their counts, bins, n(z),
+      biases and coverage from the v0.92 sample cut to the source footprint
+      (the product lsx/v0.92, inputs/lens_lsx_v092/RESULT.md).
     options:
-      lsx_v0_92_estimated:
-        label: LSx v0.92 counts and biases, estimated n(z) and mask
+      lsx_v0_92:
+        label: LSx v0.92 in five bins
         description: >-
-          config/unions_v2_lsx.yaml `lenses`: 8.53 million galaxies on 4,099
+          config/unions_v2_lsx.yaml `lenses`: 8,534,860 galaxies on 4,099
           deg² in five bins of estimated redshift from 0.05 to 0.55, with
-          linear biases from w(θ). Each bin's n(z) is a top hat in estimated
-          redshift times dN/dz ∝ z² exp[−(z/0.165)^1.5], smoothed by a
-          scatter 0.012 (1 + z); the mask is the source footprint above the
-          galactic latitude that leaves the sample's area.
+          linear biases from w(θ). Each bin's n(z) is the photo-z expectation
+          with the shift and width scale its clustering redshifts prefer
+          (n_photoz_fit_fine); the coverage is the sample's randoms per
+          nside-512 pixel, carried onto the source footprint.
 
   bandpower_form:
     label: Coupled or decoupled bandpowers
