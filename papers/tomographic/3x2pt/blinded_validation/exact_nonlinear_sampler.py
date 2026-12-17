@@ -40,6 +40,8 @@ def build_multitracer_param_spec(
     cfg: dict,
     use_eft: bool = True,
     marg_alpha_fr_bins: tuple[int, ...] = (),
+    use_tatt: bool = False,
+    log10_T_AGN_prior: tuple[float, float, float, float] | None = None,
 ) -> tuple[list[str], dict[str, float], dict[str, float], np.ndarray, np.ndarray]:
     """Build parameter specification for (4 src + N_lsx + N_fr) 2D 3x2pt (matches Wave 6/7 priors)."""
     fid = cfg["fiducial_cosmology"]
@@ -47,21 +49,32 @@ def build_multitracer_param_spec(
     n_l1 = int(eng_lsx.nz_l.shape[1])
     n_l2 = int(eng_fr.nz_l.shape[1])
 
+    if log10_T_AGN_prior is None:
+        t_mean, t_sig, t_lo, t_hi = float(fid["log10_T_AGN"]), 0.35, 7.3, 8.3
+    else:
+        t_mean, t_sig, t_lo, t_hi = [float(x) for x in log10_T_AGN_prior]
+
     pnames: list[str] = ["omega_m", "S_8", "A_IA", "log10_T_AGN"]
     p_mean: dict[str, float] = {
         "omega_m": float(fid["omega_m"]),
         "S_8": float(fid["S_8"]),
         "A_IA": 0.0,
-        "log10_T_AGN": float(fid["log10_T_AGN"]),
+        "log10_T_AGN": t_mean,
     }
     p_sig: dict[str, float] = {
         "omega_m": 0.5,
         "S_8": 0.5,
         "A_IA": 2.0,
-        "log10_T_AGN": 0.35,
+        "log10_T_AGN": t_sig,
     }
-    lo: list[float] = [0.15, 0.50, -4.0, 7.3]
-    hi: list[float] = [0.55, 1.15, 4.0, 8.3]
+    lo: list[float] = [0.15, 0.50, -4.0, t_lo]
+    hi: list[float] = [0.55, 1.15, 4.0, t_hi]
+    if use_tatt:
+        pnames += ["A2_TATT", "b_TA"]
+        p_mean["A2_TATT"], p_sig["A2_TATT"] = 0.0, 2.0
+        p_mean["b_TA"], p_sig["b_TA"] = 1.0, 1.0
+        lo += [-5.0, -2.0]
+        hi += [5.0, 4.0]
 
     for i in range(4):
         pnames.append(f"m_{i}")
@@ -190,6 +203,8 @@ def build_jit_2d_exact_and_table_predictors(
     i_s8 = idx["S_8"]
     i_aia = idx["A_IA"]
     i_tagn = idx["log10_T_AGN"]
+    i_a2_tatt = idx.get("A2_TATT", None)
+    i_b_ta = idx.get("b_TA", None)
     i_m = [idx[f"m_{i}"] for i in range(n_s)]
     i_dzs = [idx[f"dz_s_{i}"] for i in range(n_s)]
     i_b1_l1 = [idx[f"b1_lsx_{k}"] for k in range(n_l1)]
@@ -295,10 +310,22 @@ def build_jit_2d_exact_and_table_predictors(
         W_g2 = nz_l2_g * dz_dchi[:, None]
 
         f_IA = -a_ia * 0.0134 * om / jnp.maximum(D_z, 1e-4)
-        W_src = W_s + nz_s_g * dz_dchi[:, None] * f_IA[:, None]
+        if i_b_ta is not None:
+            b_ta = theta[i_b_ta]
+            W_IA = nz_s_g * dz_dchi[:, None] * (f_IA[:, None] * (1.0 + 0.25 * b_ta))
+        else:
+            W_IA = nz_s_g * dz_dchi[:, None] * f_IA[:, None]
+        W_src = W_s + W_IA
+
+        if i_a2_tatt is not None:
+            a2_tatt = theta[i_a2_tatt]
+            f_IA_tatt = 5.0 * a2_tatt * 0.0134 * om / jnp.maximum(D_z**2, 1e-4)
+            P_ss_zl = P_nl_zl + (f_IA_tatt[:, None] ** 2) * P_loop_zl * 0.15
+        else:
+            P_ss_zl = P_nl_zl
 
         W_ss = W_src[:, p_i] * W_src[:, p_j] * limber_w[:, None]
-        C_ss = ((1.0 + m_s[p_i]) * (1.0 + m_s[p_j]))[:, None] * jnp.einsum("zp,zl->pl", W_ss, P_nl_zl)
+        C_ss = ((1.0 + m_s[p_i]) * (1.0 + m_s[p_j]))[:, None] * jnp.einsum("zp,zl->pl", W_ss, P_ss_zl)
         xi_p = jnp.einsum("tl,pl->pt", M_p, C_ss)
         xi_m = jnp.einsum("tl,pl->pt", M_m, C_ss)
 
@@ -993,11 +1020,17 @@ def run_exact_nonlinear_mcmc(
             M_rp[k_idx, k_idx] = th_c[i_s8_rp]
             M_rp[k_idx, i_s8_rp] = th_c[k_idx]
     P_cov_a = M_rp @ P_cov @ M_rp.T
-    p_c = np.clip((a_c - a_lo_np) / a_span_np, 1e-4, 1.0 - 1e-4)
+    # Keep initial affine preconditioner (z_c, L_z) strictly in the smooth interior of the
+    # logit map even when a weakly constrained MAP hits a box boundary (target log-posterior
+    # and detailed balance are 100% unchanged).
+    p_c = np.clip((a_c - a_lo_np) / a_span_np, 0.02, 0.98)
     z_c_cur_np = np.log(p_c / (1.0 - p_c))
-    jac_c = a_span_np * p_c * (1.0 - p_c)  # d(a)/d(z) at MAP
+    jac_c = a_span_np * p_c * (1.0 - p_c)  # d(a)/d(z) at interior preconditioning point
     inv_jac_c = 1.0 / np.maximum(jac_c, 1e-8)
     P_cov_z = (P_cov_a * inv_jac_c[:, None]) * inv_jac_c[None, :]
+    std_z = np.sqrt(np.maximum(np.diag(P_cov_z), 1e-12))
+    cap_z = np.minimum(1.0, 1.5 / std_z)
+    P_cov_z = (P_cov_z * cap_z[:, None]) * cap_z[None, :]
     P_cov_z = 0.5 * (P_cov_z + P_cov_z.T)
     min_ez = float(np.linalg.eigvalsh(P_cov_z)[0])
     if min_ez <= 0.0:
