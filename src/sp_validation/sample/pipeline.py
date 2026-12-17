@@ -1,7 +1,10 @@
 """Build a calibrated shear sample from a recipe through LSDB.
 
 A recipe (``config/calibration/sample/``) names the snapshot, its shape
-catalogue, the selection config and the output directory. ``run`` makes two
+catalogue, the selection config and the output directory; its optional
+``without_cuts`` lists selection columns whose cut is not applied. A Lightcone
+recipe lays the settings of the universe's options (``--options``,
+``--select``) over it. ``run`` makes two
 LSDB passes over the shape catalogue's HEALPix pixels:
 
 1. Select each pixel's galaxies and accumulate per-(tile, cell) sums
@@ -29,7 +32,7 @@ import yaml
 from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
-from .. import bundle, ccds, fetch, io, masks, response
+from .. import astra_options, bundle, ccds, fetch, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
@@ -435,23 +438,28 @@ def calibration_property(record):
     return blob
 
 
-def run(recipe, output=None, *, workers=1, inputs=None):
+def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
     """Build the calibrated sample of ``recipe`` under ``output`` (refusing overwrite).
 
-    ``inputs`` replaces recipe entries naming what is read (``snapshot``,
-    ``catalogue``) with local paths.
+    ``settings`` (the settings of the selected ASTRA options) are laid over
+    the recipe, and ``inputs`` replaces recipe entries naming what is read
+    (``snapshot``, ``catalogue``) with local paths.
 
     @sc [decision:catalogue.snapshot_record] sample-is-the-whole-snapshot
     The catalogue read is the snapshot's: it declares the manifest's SHA-256
     as its source, and holds exactly the manifest's object count of every
     tile. The sample then records that snapshot.
     """
-    config = {**load_yaml(recipe), **(inputs or {})}
+    config = {**load_yaml(recipe), **(settings or {}), **(inputs or {})}
     output = Path(output or config["output"])
     target = output / "catalogs" / "calibrated"
     if (target / "hats.properties").exists() or (target / "dataset").exists():
         raise FileExistsError(f"{target} exists; a sample is built in a new place")
     selection = yaml.safe_load((ROOT / config["selection"]).read_text())
+    # @sc [decision:catalogue.psf_ccd_cut]
+    # Universe v2_0_0 (option none) builds without the MASK_PSF_CCD cut.
+    for column in config.get("without_cuts", []):
+        selection = masks.without_cut(selection, column)
     metacal = selection["metacal"]
     edges = response.table_edges(
         response.Cuts.from_config(metacal), metacal.get("des_num_bins", 20)
@@ -575,11 +583,25 @@ def main(argv=None):
         "(default: the recipe's directory)",
     )
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--options", help="the section's options.yaml")
+    parser.add_argument(
+        "--select",
+        action="append",
+        default=[],
+        metavar="DECISION=OPTION",
+        help="a decision's selected option (repeat)",
+    )
     input_arguments(parser)
     args = parser.parse_args(argv)
+    selected = dict(item.split("=", 1) for item in args.select)
+    settings = astra_options.settings(args.options, selected) if args.options else {}
     with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as output:
         result = run(
-            args.recipe, output, workers=args.workers, inputs=given_inputs(args)
+            args.recipe,
+            output,
+            workers=args.workers,
+            inputs=given_inputs(args),
+            settings=settings,
         )
     print(json.dumps({k: result[k] for k in ("selected_rows", "raw_rows")}))
 

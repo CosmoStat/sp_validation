@@ -45,7 +45,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from sp_validation import ccds, response
+from sp_validation import ccds, masks, response
 from sp_validation.assembly.object_id import object_id
 from sp_validation.nz.inputs import MAGS
 from sp_validation.sample import bins as spbins
@@ -215,8 +215,7 @@ def stack_selection(release, size_min):
     """The release's selection with the stack's size cut; the run-1 broken-PSF
     CCD list is dropped (the stack's own per-CCD PSF gate replaces it)."""
     sel = yaml.safe_load((release / "catalogs/config_mask.yaml").read_text())
-    sel["dat"] = [c for c in sel["dat"] if c["col_name"] != "MASK_PSF_CCD"]
-    sel.pop("ccds", None)
+    sel = masks.without_cut(sel, "MASK_PSF_CCD")
     sel["metacal"]["gal_rel_size_min"] = size_min
     return sel
 
@@ -458,7 +457,9 @@ def psf_ccds_new(runs, exposures):
         exp, ccd = (int(x) for x in k.split("-"))
         return exp * 100 + ccd if exp in exposures else None
 
-    rows = {key(k): v for k, v in rows.items() if key(k) is not None and isinstance(v, dict)}
+    rows = {
+        key(k): v for k, v in rows.items() if key(k) is not None and isinstance(v, dict)
+    }
     declined = {key(k): v for k, v in declined.items() if key(k) is not None}
     acc = np.array([v.get("ACCEPTED") or 0 for v in rows.values()], float)
     reasons = pd.Series(list(declined.values()), dtype=object)
@@ -479,7 +480,11 @@ def psf_ccds_old(release, exposures):
     without one."""
     sel = yaml.safe_load((release / "catalogs/config_mask.yaml").read_text())
     path = (sel.get("ccds") or {}).get("MASK_PSF_CCD")
-    t = pd.read_csv(REPO_ROOT / path, comment="#") if path else pd.DataFrame(columns=["exp", "ccd"])
+    t = (
+        pd.read_csv(REPO_ROOT / path, comment="#")
+        if path
+        else pd.DataFrame(columns=["exp", "ccd"])
+    )
     t = t[t["exp"].isin(list(exposures))]
     keys = [
         e * 100 + c
@@ -577,7 +582,9 @@ def build_old(tiles, out, release, epochs=None):
         keep=lambda t: np.isin(t["TILE_KEY"].to_numpy(), tkeys),
     )
     gal = t.to_pandas().rename(columns={"w_des": "w"})
-    gal["OBJECT_ID"] = np.asarray(object_id(gal["TILE_ID"], gal["NUMBER"]).fill_null(-1))
+    gal["OBJECT_ID"] = np.asarray(
+        object_id(gal["TILE_ID"], gal["NUMBER"]).fill_null(-1)
+    )
     gal["ON_LISTED"] = (
         on_listed_old(gal, tiles, epochs) if epochs else np.zeros(len(gal), bool)
     )
