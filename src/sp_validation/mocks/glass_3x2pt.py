@@ -312,7 +312,7 @@ def map_mock(survey, alms, masks, transform, noise, seed):
 
     from .painted import shear_alm
 
-    rng = np.random.default_rng([seed, 0])
+    rng = np.random.default_rng([seed, 4])
     nside, lmax = survey["nside"], survey["lmax"]
     pix = hp.nside2pixarea(nside)
     maps = {}
@@ -479,9 +479,8 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
             p = paint_shear(
                 galaxies["e1"][r],
                 galaxies["e2"][r],
-                (np.zeros(len(r)), -g1, g2),
+                (np.zeros(len(r)), g1, g2),
                 rng,
-                pol_factor=1,
             )
             e1[r], e2[r] = p["e1"], p["e2"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}

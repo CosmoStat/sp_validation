@@ -37,7 +37,7 @@ import numpy as np
 
 LMAX = 8192
 NSIDE = 4096
-POL_FACTOR = -1  # catalogue e2 = -HEALPix gamma2, as in cosmo_val
+POL_FACTOR = -1  # cosmo_val's: HEALPix (Q, U) = (-e1, e2), the data's convention
 B_AMPLITUDE = 1e-9
 
 
@@ -198,7 +198,7 @@ def painted(gal, rotations, sky_file, seed, threads):
     b = (b[0] + 1j * b[1]) * turn
 
     def convention(z):
-        return (z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
+        return -(z.real + 1j * POL_FACTOR * z.imag).reshape(n, size)
 
     return convention(gamma), convention(b)
 

@@ -276,7 +276,8 @@ outputs:
     inputs:
       [glass_shells, glass_gaussian_spectra, mock_source_galaxies,
        mock_lens_mask, covariance, super_sample_covariance,
-       catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+       catalog.redshifts.nz_tomo, catalog.footprint.footprint_tomo,
+       catalog.footprint.survey_tomo]
     recipe:
       command: >-
         python -m sp_validation.mocks.glass_3x2pt vector config/unions_v2_lsx.yaml
@@ -284,6 +285,7 @@ outputs:
         --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
         --covariance {inputs.covariance} --ssc {inputs.super_sample_covariance}
         --nz {inputs.catalog.redshifts.nz_tomo}
+        --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo} --seed 1 --out {output}
       resources: { cpus: 32, memory: 120GB }
 
@@ -299,13 +301,15 @@ outputs:
       24 seeds at a time on a node.
     inputs:
       [glass_shells, glass_gaussian_spectra, mock_source_galaxies,
-       mock_lens_mask, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
+       mock_lens_mask, catalog.redshifts.nz_tomo,
+       catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
     recipe:
       command: >-
         python -m sp_validation.mocks.glass_3x2pt ensemble config/unions_v2_lsx.yaml
         --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
         --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
         --nz {inputs.catalog.redshifts.nz_tomo}
+        --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
         --seeds 1:100 --workers 24 --out {output}
       resources: { cpus: 192, memory: 700GB }

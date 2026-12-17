@@ -28,8 +28,10 @@ Two stages, each with its own CLI and workflow rule:
 
 Skies are kept as alms in npz: they are inputs to painting, not data vectors.
 Anything measured on a painted catalogue goes through cosmo_val to SACC.
-Maps follow HEALPix; catalogue e2 is ``pol_factor`` times HEALPix gamma2
-(``-1`` for UNIONS, as in cosmo_val), and every output records it.
+Maps follow HEALPix. A catalogue is written for cosmo_val's ``pol_factor``
+(``-1`` for UNIONS): its map ``(e1, pol_factor * e2)`` is minus the HEALPix
+shear, so for UNIONS the catalogue is HEALPix ``(Q, U) = (-e1, e2)``, the
+data's convention. Every output records ``pol_factor``.
 ``glass`` and ``ducc0`` are imported inside the functions that use them.
 """
 
@@ -625,7 +627,9 @@ def paint_shear(
     as ``g1_true/g2_true`` in either case.
     ``e_noise`` is the intrinsic rotated epsilon, not e_mock minus g, because
     ellipticity composition is nonlinear. ``e_injected`` is added afterwards.
-    Catalogue e2 is ``pol_factor`` times the HEALPix component.
+    The catalogue is ``-(gamma1 + i pol_factor gamma2)``: cosmo_val's map
+    ``(e1, pol_factor * e2)`` of it is minus the HEALPix shear, and for
+    ``pol_factor=-1`` HEALPix ``(Q, U) = (-e1, e2)``, the data's convention.
     """
     kap, gamma1, gamma2 = (np.asarray(v, dtype=float) for v in signal)
     e1, e2 = np.asarray(e1), np.asarray(e2)
@@ -640,7 +644,7 @@ def paint_shear(
         raise ValueError("pol_factor must be 1 or -1")
     if shear == "reduced" and np.any(np.abs(1 - kap) < 1e-8):
         raise ValueError("Reduced shear is singular at kappa=1")
-    g = gamma1 + 1j * pol_factor * gamma2
+    g = -(gamma1 + 1j * pol_factor * gamma2)
     if shear == "reduced":
         g /= 1 - kap
     noise = np.hypot(e1, e2) * np.exp(2j * rng.uniform(0, np.pi, size))
@@ -653,7 +657,7 @@ def paint_shear(
     if b_signal is not None:
         if any(np.shape(v) != (size,) for v in b_signal):
             raise ValueError("B-mode signal and row counts differ")
-        injection += b_signal[0] + 1j * pol_factor * np.asarray(b_signal[1])
+        injection -= b_signal[0] + 1j * pol_factor * np.asarray(b_signal[1])
     mock += injection
     return dict(
         e1=mock.real,
@@ -733,8 +737,8 @@ def paint_catalogue(
     so a measured shape passed through (``e*_uncal``, say) would reach
     cosmo_val outside the data blind; the allowlist is what prevents that, and
     it gives the mock a fixed schema. ``e1_col/e2_col`` and ``e*_leak_corrected`` hold the
-    mock shapes. Catalogue e2 is ``pol_factor`` times HEALPix gamma2 (``-1``
-    for UNIONS). Output is atomic; the HDF5 attributes and a JSON sidecar
+    mock shapes, in the data's convention for ``pol_factor=-1``
+    (:func:`paint_shear`). Output is atomic; the HDF5 attributes and a JSON sidecar
     record the injection and ``pol_factor``.
     """
     import json
@@ -802,7 +806,7 @@ def paint_catalogue(
         ),
         kept=list(keep),
         pol_factor=pol_factor,
-        convention="catalogue e2 = pol_factor * HEALPix gamma2",
+        convention="cosmo_val map (e1, pol_factor * e2) = -HEALPix shear",
         shear=shear,
         shape_composition="(g+e_noise)/(1+conj(g)*e_noise)+e_injected",
     )

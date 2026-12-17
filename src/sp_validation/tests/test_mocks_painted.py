@@ -55,7 +55,7 @@ def test_rotation_preserves_amplitude_and_reduced_shear_inverse(mock_maps):
     g = result["g1_true"] + 1j * result["g2_true"]
     e = result["e1"] + 1j * result["e2"]
     np.testing.assert_allclose(np.abs(noise), np.hypot(e1, e2), atol=1e-15)
-    np.testing.assert_allclose(g, (0.02 + 0.01j) / 0.9)
+    np.testing.assert_allclose(g, -(0.02 + 0.01j) / 0.9)
     np.testing.assert_allclose((e - g) / (1 - np.conj(g) * e), noise, atol=1e-15)
 
 
@@ -73,9 +73,9 @@ def test_gamma_default_and_reduced_switch(mock_maps):
     inputs = [np.zeros(1000)] * 2
     gamma = paint_shear(*inputs, mock_maps, np.random.default_rng(1))
     reduced = paint_shear(*inputs, mock_maps, np.random.default_rng(1), shear="reduced")
-    np.testing.assert_allclose(gamma["g1_true"], 0.02)
-    np.testing.assert_allclose(reduced["g1_true"], 0.02 / 0.8)
-    np.testing.assert_allclose(gamma["g2_true"], 0.01)
+    np.testing.assert_allclose(gamma["g1_true"], -0.02)
+    np.testing.assert_allclose(reduced["g1_true"], -0.02 / 0.8)
+    np.testing.assert_allclose(gamma["g2_true"], -0.01)
     with pytest.raises(ValueError, match="shear must"):
         paint_shear(*inputs, mock_maps, np.random.default_rng(1), shear="invalid")
 
@@ -234,8 +234,8 @@ def test_paint_injections_share_noise_and_save_realized_b_truth(tmp_path):
     )
     b_alm = draw_b_mode_alm(cl, 401)
     b1, b2 = evaluate_alm([np.zeros_like(b_alm), b_alm], source["RA"], source["Dec"])
-    np.testing.assert_allclose(b["e1_injected"], b1, atol=1e-7)
-    np.testing.assert_allclose(b["e2_injected"], -b2, atol=1e-7)
+    np.testing.assert_allclose(b["e1_injected"], -b1, atol=1e-7)
+    np.testing.assert_allclose(b["e2_injected"], b2, atol=1e-7)
     with np.load(tmp_path / "b.h5.bmode_spectra.npz") as spectra:
         np.testing.assert_array_equal(spectra["target_bb"], cl)
         assert int(spectra["seed"]) == 401
@@ -282,8 +282,8 @@ def test_sign_convention_through_pipeline_namaster(pol_factor):
     )
     assert np.sum(np.abs(cls[3])) / np.sum(cls[0]) < 1e-8
     assert np.sum(wrong[3]) / np.sum(cls[0]) > 0.1
-    np.testing.assert_allclose(result["e1"], gamma1, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(result["e2"], pol_factor * gamma2, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(result["e1"], -gamma1, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(result["e2"], -pol_factor * gamma2, rtol=0, atol=1e-12)
     assert np.all(ell > 0)
 
 
@@ -508,12 +508,12 @@ def test_painted_catalogue_shear_is_the_alm_not_the_nearest_pixel(tmp_path):
     gamma1, gamma2 = evaluate_alm([elm, 0 * elm], source["RA"], source["Dec"])
     kappa = evaluate_alm(alm, source["RA"], source["Dec"])[0]
     scale = np.std(gamma1)
-    np.testing.assert_allclose(mock["g1_true"], gamma1, rtol=0, atol=1e-6 * scale)
-    np.testing.assert_allclose(mock["g2_true"], -gamma2, rtol=0, atol=1e-6 * scale)
+    np.testing.assert_allclose(mock["g1_true"], -gamma1, rtol=0, atol=1e-6 * scale)
+    np.testing.assert_allclose(mock["g2_true"], gamma2, rtol=0, atol=1e-6 * scale)
     np.testing.assert_allclose(mock["kappa_true"], kappa, rtol=0, atol=1e-6 * scale)
     map1, _ = hp.alm2map_spin([elm, 0 * elm], nside, 2, lmax)
     nearest = map1[hp.ang2pix(nside, source["RA"], source["Dec"], lonlat=True)]
-    assert np.std(nearest - mock["g1_true"]) > 0.1 * scale
+    assert np.std(nearest + mock["g1_true"]) > 0.1 * scale
 
 
 def test_painted_spectrum_is_the_alm_spectrum_without_pixel_window(tmp_path):
@@ -534,7 +534,7 @@ def test_painted_spectrum_is_the_alm_spectrum_without_pixel_window(tmp_path):
     paint_catalogue(tmp_path / "source.h5", tmp_path / "mock.h5", tmp_path, 1)
     mock = read_catalogue(tmp_path / "mock.h5")
     zero = np.zeros(len(ra))
-    g1, g2 = np.asarray(mock["g1_true"], float), -np.asarray(mock["g2_true"], float)
+    g1, g2 = -np.asarray(mock["g1_true"], float), np.asarray(mock["g2_true"], float)
     measured = hp.anafast([zero, g1, g2], lmax=lmax, pol=True, iter=3)
     ratio = measured[1, 2:] / known[2:]
     np.testing.assert_allclose(ratio, 1, atol=1e-4)
