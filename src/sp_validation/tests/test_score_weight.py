@@ -101,7 +101,7 @@ def test_sums_add_over_chunks_and_floor_flattens_w():
         np.testing.assert_allclose(getattr(parts, k), getattr(whole, k), atol=1e-9)
     assert whole.n.sum() == np.sum(sel[0] & (group == 0))
     table = sw.fit(whole)
-    assert table.knots[0] == 0.05 and len(table.knots) == len(sw.KNOTS) - 3
+    assert table.knots[0] == 0.05 and len(table.knots) == len(sw.KNOTS) - 1
     W = table.weight(np.array([0.0, 0.02, 0.05]), np.zeros(3, int))
     np.testing.assert_allclose(W, W[0])
     _, w_score = sw.evaluate(table, g[0], snr[0], size[0], group)

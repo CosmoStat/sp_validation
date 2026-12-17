@@ -19,6 +19,11 @@ R . a / n`` the mean response of ``psi`` in its cell, so the weighted mean
 ``(e_score, w_score)`` are calibrated shapes and weights. A cell with fewer
 than ``min_count`` galaxies gets ``a = 0`` and zero weight.
 
+``W`` is constant below ``|e| = 0.03`` (the floor ``r0``, the first knot).
+Too few galaxies sit there to fit it: a ``W`` fitted down to ``|e| = 0`` swings
+with noise in the brightest cells, carries no cross-validated information,
+and makes ``psi`` respond non-linearly to shears as small as the sky's.
+
 Cells are each branch's own: the shear response is ``psi`` of the sheared
 branches' shapes in the no-shear cell over the no-shear selection, and the
 selection response is ``psi`` of the no-shear shapes in each sheared branch's
@@ -42,8 +47,6 @@ from .response import BRANCHES, branch_columns, select
 
 KNOTS = np.array(
     [
-        0,
-        0.015,
         0.03,
         0.05,
         0.075,
@@ -64,7 +67,7 @@ KNOTS = np.array(
 PAIRS = ((1, 2), (3, 4))
 
 
-def knots_from(r0=0.0):
+def knots_from(r0=KNOTS[0]):
     """The hat knots with the first at ``r0``: ``W`` is constant below it."""
     return np.r_[r0, KNOTS[KNOTS > r0]]
 
@@ -179,7 +182,7 @@ class Sums:
     __radd__ = __add__
 
 
-def accumulate(g, snr, size, sel, group, edges, r0=0.0, step=0.01):
+def accumulate(g, snr, size, sel, group, edges, r0=KNOTS[0], step=0.01):
     """Reduce galaxies to :class:`Sums`.
 
     ``g`` (5, 2, n), ``snr``, ``size`` and ``sel`` (5, n) are per branch in
