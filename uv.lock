@@ -4824,6 +4824,7 @@ wheels = [
 name = "sp-validation"
 version = "0.6.0"
 source = { editable = "." }
+default-groups = ["lightcone"]
 dependencies = [
     { name = "adjusttext" },
     { name = "astropy" },
@@ -4917,6 +4918,11 @@ workflow = [
     { name = "mpi4py" },
 ]
 
+[package.dev-dependencies]
+lightcone = [
+    { name = "sp-validation", extra = ["cloe", "glass"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "adjusttext" },
@@ -4988,6 +4994,9 @@ requires-dist = [
     { name = "uncertainties" },
 ]
 provides-extras = ["test", "docs", "glass", "cloe", "workflow", "develop"]
+
+[package.metadata.requires-dev]
+lightcone = [{ name = "sp-validation", extras = ["glass", "cloe"] }]
 
 [[package]]
 name = "sphinx"

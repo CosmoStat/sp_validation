@@ -121,6 +121,13 @@ spv-container = "sp_validation.container:main"
 # CPython only: jaxlib ships no PyPy wheels.
 environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
 
+# `lc` installs the core dependencies and the default groups: the 3x2pt
+# analysis's recipes draw GLASS skies and evaluate the CLOE model.
+default-groups = ["lightcone"]
+
+[dependency-groups]
+lightcone = ["sp_validation[glass,cloe]"]
+
 [project.optional-dependencies]
 test = [
     "pytest",
