@@ -63,8 +63,11 @@ outputs:
         --footprint {inputs.footprint.footprint_tomo}
         --stars {inputs.catalogue.star_catalogue}
         --masks {inputs.footprint.structural_masks} --blind {inputs.paper.blind}
-        --config ../../../../../cosmo_val/config/v2.0.0.yaml --options ../../options.yaml
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml
+        --options ../../options.yaml --options options.yaml
         --select reporting_grid={decisions.paper.reporting_grid}
+        --select star_size_residual_cut={decisions.star_size_residual_cut}
+        --select rho_sky_weighting={decisions.rho_sky_weighting}
         --tau-covariance {decisions.tau_covariance} --tomo --out {output}
       resources: { cpus: 96, memory: 400GB }
 

@@ -4,7 +4,11 @@
 # a universe selects (--options, --select). An option astra.yaml lists and this
 # file does not is not implemented.
 
+# release: the release whose star and PSF catalogues the universe reads
+# (sp_validation.fetch), built outside this repository.
 psf_ccd_cut:
   none:
     without_cuts: [MASK_PSF_CCD]
-  any_used_epoch: {}
+    release: {root: "${unions_v2}/v2.0.0", version: v2.0.0}
+  any_used_epoch:
+    release: {root: "${unions_v2}/v2.0.1", version: v2.0.1}

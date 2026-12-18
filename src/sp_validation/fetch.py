@@ -16,6 +16,14 @@ copy included) is an error.
 
     python -m sp_validation.fetch '${unions_v2}/v2.0.0/nz' --version v2.0.0 \
         --md5sums '${unions_v2}/v2.0.0/MD5SUMS' --out nz.json
+
+A product of a release that an ASTRA universe chooses is named by its path
+inside the release; the options a recipe selects (``--options``,
+``--select``) give the ``release`` (``root`` and ``version``), whose
+``MD5SUMS`` it is checked against:
+
+    python -m sp_validation.fetch catalogs/stars --options options.yaml \
+        --select psf_ccd_cut=any_used_epoch --out stars.json
 """
 
 import argparse
@@ -25,7 +33,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from sp_validation import data_roots
+from sp_validation import astra_options, data_roots
 
 CHUNK = 1 << 24
 
@@ -106,12 +114,28 @@ def product(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("source", help="data-root path of the product")
-    parser.add_argument("--version", required=True, help="the product's version")
+    parser.add_argument(
+        "source", help="data-root path of the product, or its path in the release"
+    )
+    parser.add_argument("--version", help="the product's version")
     parser.add_argument("--md5sums", help="data-root path of an md5sum list to check")
+    parser.add_argument("--options", help="an options.yaml giving the release")
+    parser.add_argument(
+        "--select",
+        action="append",
+        default=[],
+        metavar="DECISION=OPTION",
+        help="a decision's selected option (repeat)",
+    )
     parser.add_argument("--out", required=True, help="where to write the manifest")
     args = parser.parse_args(argv)
-    record = manifest(args.source, args.version, args.md5sums)
+    source, version, md5sums = args.source, args.version, args.md5sums
+    if args.options:
+        selected = dict(item.split("=", 1) for item in args.select)
+        release = astra_options.settings(args.options, selected)["release"]
+        source = f"{release['root']}/{args.source}"
+        version, md5sums = release["version"], f"{release['root']}/MD5SUMS"
+    record = manifest(source, version, md5sums)
     Path(args.out).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
 
 

@@ -165,16 +165,19 @@ outputs:
     type: data
     format: json
     description: >-
-      The 5,565,959 stars of the snapshot's shape catalogue with the PSF
-      model's ellipticity and size at each, HATS at order 5: the release's
-      catalogs/psf/. It is extracted from the shape catalogue and converted
-      to HATS outside this repository, so it is fetched and checked against
-      the release's MD5SUMS.
+      The stars of the snapshot's shape catalogue with the PSF model's
+      ellipticity and size at each, HATS at order 5: the catalogs/psf/ of
+      the release psf_ccd_cut chooses in options.yaml (v2.0.0: 5,565,959;
+      v2.0.1: 5,397,429, without stars on the listed CCDs and with
+      overlapping batches deduplicated). It is extracted from the shape
+      catalogue and converted to HATS outside this repository, so it is
+      fetched and checked against that release's MD5SUMS.
     inputs: [paper.shapepipe_run1]
+    decisions: [psf_ccd_cut]
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/psf'
-        --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
+        python -m sp_validation.fetch catalogs/psf --options options.yaml
+        --select psf_ccd_cut={decisions.psf_ccd_cut} --out {output}
       resources: { cpus: 1, memory: 2GB }
 
   star_catalogue:
@@ -182,16 +185,19 @@ outputs:
     type: data
     format: json
     description: >-
-      ShapePipe's full_starcat_latest.hdf5 (11,194,784 stars, held-out and
-      training, with star and PSF-model moments per CCD, by EXPOSURE) as a
-      HATS catalogue at order 5: the release's catalogs/stars/. Converted
-      outside this repository, so it is fetched and checked against the
-      release's MD5SUMS.
+      ShapePipe's full_starcat_latest.hdf5 (held-out and training stars,
+      with star and PSF-model moments per CCD, by EXPOSURE) as a HATS
+      catalogue at order 5: the catalogs/stars/ of the release psf_ccd_cut
+      chooses in options.yaml (v2.0.0: 11,194,784; v2.0.1: 11,184,287,
+      without the stars on the listed CCDs). Converted outside this
+      repository, so it is fetched and checked against that release's
+      MD5SUMS.
     inputs: [paper.shapepipe_run1]
+    decisions: [psf_ccd_cut]
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/catalogs/stars'
-        --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
+        python -m sp_validation.fetch catalogs/stars --options options.yaml
+        --select psf_ccd_cut={decisions.psf_ccd_cut} --out {output}
       resources: { cpus: 1, memory: 2GB }
 
 decisions:

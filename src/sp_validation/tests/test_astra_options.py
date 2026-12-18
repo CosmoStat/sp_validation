@@ -156,3 +156,40 @@ def test_resolve_rejects_unknown_universe_decision_or_retired_option():
             SHEAR_CAL_OPTIONS,
             overrides={"psf_model": "moffat_ccd_stars"},
         )
+
+
+@pytest.mark.parametrize(
+    "universe, entry", [("v2_0_0", "SP_v2.0.0"), ("v2_0_1", "SP_v2.0.1")]
+)
+def test_a_universes_star_cuts_reach_the_catalogue_entry(universe, entry, tmp_path):
+    """ρ/τ's recipe runs entry SP_v2.0.0 for every universe; the psf_systematics
+    options it selects give that entry the star cuts of the universe's own
+    catalogue-config entry."""
+    from argparse import Namespace
+
+    from sp_validation import blinding
+    from sp_validation.cosmo_val import recipe
+
+    psf = REPO / "papers/tomographic/catalog/analyses/psf_systematics"
+    spec = yaml.safe_load((REPO / "astra.yaml").read_text())
+    chosen = astra_options.decisions(spec["universes"], universe)
+    select = [
+        f"{name}={chosen[f'catalog.psf_systematics.{name}']}"
+        for name in ("star_size_residual_cut", "rho_sky_weighting")
+    ]
+    blind = tmp_path / "unions.blind.json"
+    blind.write_text("{}")
+    args = Namespace(
+        version="SP_v2.0.0",
+        catalogue=str(tmp_path),
+        nz=str(blind),
+        blind=str(blind),
+        cat_config=str(blinding.REPO_CAT_CONFIG),
+        options=[str(psf / "options.yaml")],
+        select=select,
+    )
+    with recipe.catalogue_entry(args) as (path, _):
+        got = yaml.safe_load(path.read_text())["SP_v2.0.0"]["psf"]
+    want = yaml.safe_load(blinding.REPO_CAT_CONFIG.read_text())[entry]["psf"]
+    assert got.get("max_size_residual") == want.get("max_size_residual")
+    assert got["match_rho_sky"] == want.get("match_rho_sky", False)

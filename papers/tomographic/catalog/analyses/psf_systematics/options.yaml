@@ -1,0 +1,17 @@
+# The concrete settings of each option of the decisions in astra.yaml, keyed
+# decision -> option. A recipe passes them with --options/--select;
+# sp_validation.cosmo_val.recipe lays their `catalogue` block over the
+# catalogue-config entry (cosmo_val/cat_config.yaml). An option astra.yaml
+# lists and this file does not is not implemented.
+
+star_size_residual_cut:
+  none:
+    catalogue: {psf: {max_size_residual: null}}
+  abs_lt_0p3:
+    catalogue: {psf: {max_size_residual: 0.3}}
+
+rho_sky_weighting:
+  unweighted:
+    catalogue: {psf: {match_rho_sky: false}}
+  galaxy_matched:
+    catalogue: {psf: {match_rho_sky: true}}

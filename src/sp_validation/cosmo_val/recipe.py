@@ -5,7 +5,8 @@ sample, its n(z), the blind, the star catalogue. The measurement functions
 read a catalogue-config entry. :func:`catalogue_entry` writes the repository's
 entry with its paths replaced by the recipe's products, so both runners call
 the same function. :func:`suite` gives the settings the same way: the workflow
-config's ``cosmo_val`` block with the selected ASTRA options laid over it.
+config's ``cosmo_val`` block with the selected ASTRA options laid over it; the
+options' ``catalogue`` settings are laid over the entry.
 """
 
 import copy
@@ -45,10 +46,23 @@ def add_settings_arguments(parser):
     )
 
 
+def selected(args):
+    """``{decision: option}`` of the arguments' ``--select``."""
+    return dict(item.split("=", 1) for item in getattr(args, "select", []))
+
+
 def suite(args):
     """The ``cosmo_val`` settings the arguments of :func:`add_settings_arguments` give."""
-    selected = dict(item.split("=", 1) for item in args.select)
-    return suite_settings(args.config, args.options, selected)
+    return suite_settings(args.config, args.options, selected(args))
+
+
+def entry_settings(args):
+    """The ``catalogue`` settings of the selected options, laid over the entry
+    (none without ``--options``)."""
+    options = getattr(args, "options", None)
+    if not options:
+        return {}
+    return astra_options.settings(options, selected(args)).get("catalogue", {})
 
 
 def suite_settings(config_path, options_path, selected):
@@ -71,7 +85,8 @@ def catalogue_entry(args, stars=None, masks=None, footprint=None):
     """
     cat_config = Path(args.cat_config)
     config = copy.deepcopy(yaml.safe_load(cat_config.read_text()))
-    entry = config[args.version]
+    entry = astra_options.deep_merge(config[args.version], entry_settings(args))
+    config[args.version] = entry
     with (
         bundle.reading(args.catalogue) as catalogue,
         tempfile.TemporaryDirectory(prefix="cosmo-val-") as tmp,

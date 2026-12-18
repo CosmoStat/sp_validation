@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 
 import pytest
 
@@ -82,3 +83,31 @@ def test_product_reads_a_manifest_and_passes_a_blind_record_through(tmp_path):
     manifest.write_text(json.dumps({"source": str(record)}))
     assert str(fetch.product(manifest)) == str(record)
     assert str(fetch.product(record)) == str(record)
+
+
+def test_the_selected_option_names_the_release(release, tmp_path):
+    """A universe's option gives the release a product is fetched from and
+    checked against (catalogue options.yaml: psf_ccd_cut chooses v2.0.0 or
+    v2.0.1's star catalogues)."""
+    other = tmp_path / "v8"
+    shutil.copytree(release, other)
+    (other / "nz" / "a.txt").write_text("ALPHA")
+    md5 = hashlib.md5(b"ALPHA").hexdigest()
+    sums = (other / "MD5SUMS").read_text().splitlines()
+    sums[0] = f"{md5}  ./nz/a.txt"
+    (other / "MD5SUMS").write_text("\n".join(sums) + "\n")
+    options = tmp_path / "options.yaml"
+    options.write_text(
+        "cut:\n"
+        f"  old: {{release: {{root: {other}, version: v8}}}}\n"
+        f"  new: {{release: {{root: {release}, version: v9}}}}\n"
+    )
+    for option, version, alpha in (("old", "v8", b"ALPHA"), ("new", "v9", b"alpha")):
+        out = tmp_path / f"{option}.json"
+        fetch.main(
+            ["nz", "--options", str(options), "--select", f"cut={option}"]
+            + ["--out", str(out)]
+        )
+        record = json.loads(out.read_text())
+        assert record["version"] == version
+        assert record["files"]["a.txt"]["sha256"] == hashlib.sha256(alpha).hexdigest()
