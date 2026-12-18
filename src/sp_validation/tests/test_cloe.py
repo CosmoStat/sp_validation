@@ -1125,6 +1125,35 @@ def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
         npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
 
 
+def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey, tmp_path):
+    """Masks given per field (``l0``) enter windows and covariance where the
+    kind's (``l``) did: the same map either way gives the same result, and a
+    given noise bias replaces the survey's."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    theta, _ = hp.pix2ang(16, np.arange(12 * 16**2))
+    cap = (theta < 1.2).astype(float)
+    ell = np.arange(sv["lmax"] + 1.0)
+    cl = np.array([1e-7 * 10 / (ell + 10)] * len(sv.pairs))
+    out = []
+    for masks in ({"g": cap, "l": cap}, {"g": cap, "l0": cap}):
+        couplings = cv.Couplings(masks, sv["lmax"], tmp_path / str(len(out)))
+        noise = cv.noise(sv, masks)
+        cov = cv.gaussian(sv, masks, cl, couplings, 1, noise)
+        out.append((cv.operators(sv, masks, couplings), cov, noise))
+    npt.assert_allclose(out[0][0], out[1][0])
+    npt.assert_allclose(out[0][1], out[1][1])
+    assert out[0][2] == out[1][2]
+    double = {f: 2 * n for f, n in out[0][2].items()}
+    masks = {"g": cap, "l": cap}
+    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "0")
+    doubled = cv.gaussian(sv, masks, cl, couplings, 1, double)
+    assert not np.allclose(doubled, out[0][1], rtol=0.1, atol=0)
+
+
 def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
     """Decoupled bandpowers of a spectrum constant within each band are its band
     values, and chi^2 is the same in either form."""
