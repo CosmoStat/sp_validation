@@ -5,7 +5,7 @@ Each step reads the survey recipe (``config/unions_v2_lsx.yaml``, a
 :class:`sp_validation.cloe.survey.Survey`) and the products of the steps before
 it, and writes one file::
 
-    python forecast.py masks      RECIPE [--sources SOURCES] --out masks.npz
+    python forecast.py masks      RECIPE [--sources SOURCES --lens-mask L] --out masks.npz
     python forecast.py spectra    RECIPE --out spectra.npz
     python forecast.py covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python forecast.py ssc        RECIPE --masks M --covariance C --out ssc.npz
@@ -18,7 +18,8 @@ it, and writes one file::
 statistics and footprint in place of the recipe's paths.
 
 ``masks`` writes the lens and source coverage maps or, with ``--sources``
-(the catalogue mocks' galaxies), the masks and noise bias of the catalogue
+(the catalogue mocks' galaxies) and ``--lens-mask`` (their lens mask), the
+masks, noise-variance maps, noise bias and normalisation of the catalogue
 estimator (:func:`sp_validation.cloe.covariance.catalogue_masks`), whose
 covariance is then that of the catalogue mocks' measurement.
 ``spectra`` is the CLOE JAX theory at the input cosmology at every ell.
@@ -179,7 +180,7 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "footprint", "masks", "spectra", "covariance"):
         ap.add_argument(f"--{name}")
-    for name in ("ssc", "sacc", "mocks", "cut", "sources"):
+    for name in ("ssc", "sacc", "mocks", "cut", "sources", "lens-mask"):
         ap.add_argument(f"--{name}")
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -207,8 +208,18 @@ def main(argv=None):
             from sp_validation import measure_3x2pt
             from sp_validation.cloe.covariance import catalogue_masks
 
-            masks, bias = catalogue_masks(survey, measure_3x2pt.load(a.sources))
-            np.savez(a.out, **masks, noise=[bias[f] for f in survey.fields])
+            import healpy as hp
+
+            masks, bias, norm, shot = catalogue_masks(
+                survey, measure_3x2pt.load(a.sources), hp.read_map(a.lens_mask)
+            )
+            np.savez(
+                a.out,
+                **masks,
+                noise=[bias[f] for f in survey.fields],
+                norm=[norm[p] for p in survey.pairs],
+                shot=json.dumps(shot),
+            )
         else:
             np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
@@ -219,15 +230,18 @@ def main(argv=None):
         from sp_validation.cloe import covariance as cv
 
         masks = dict(np.load(a.masks))
-        given = masks.pop("noise", None)
+        given, norm = masks.pop("noise", None), masks.pop("norm", None)
+        shot = json.loads(str(masks.pop("shot", "{}")))
         noise = cv.noise(survey, masks)
         if given is not None:
             noise = dict(zip(survey.fields, given))
+        if norm is not None:
+            norm = dict(zip(survey.pairs, norm))
         cl = np.load(a.spectra)["cl"]
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
-            couplings = cv.Couplings(masks, survey["lmax"], tmp)
+            couplings = cv.Couplings(masks, survey["lmax"], tmp, shot)
             op = cv.operators(survey, masks, couplings)
-            gauss = cv.gaussian(survey, masks, cl, couplings, a.processes, noise)
+            gauss = cv.gaussian(survey, masks, cl, couplings, a.processes, noise, norm)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":
             t = cv.decoupling(survey, op)

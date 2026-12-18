@@ -1154,6 +1154,57 @@ def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey, tmp_
     assert not np.allclose(doubled, out[0][1], rtol=0.1, atol=0)
 
 
+def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey, tmp_path):
+    """A source noise-variance map equal to its noise bias times the squared
+    mask gives the covariance of the noise bias on that mask; given estimator
+    norms divide it in place of the mask means."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    theta, phi = hp.pix2ang(16, np.arange(12 * 16**2))
+    cap = (theta < 1.2) * (1 + 0.3 * np.cos(3 * phi))
+    ell = np.arange(sv["lmax"] + 1.0)
+    cl = np.array([1e-7 * 10 / (ell + 10)] * len(sv.pairs))
+    masks = {"g": cap, "l": cap}
+    noise = cv.noise(sv, masks)
+    plain = cv.gaussian(sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1)
+    leg = dict(masks, vl0=noise["l0"] * cap**2)
+    split = cv.gaussian(sv, leg, cl, cv.Couplings(leg, sv["lmax"], tmp_path / "b"), 1)
+    npt.assert_allclose(split, plain, rtol=1e-5, atol=1e-6 * np.abs(plain).max())
+    means = cv.mask_means(masks)
+    norm = {(a, b): 2 * means[a[0], b[0]] for a, b in sv.pairs}
+    halved = cv.gaussian(
+        sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1, norm=norm
+    )
+    nb = len(sv.binning)
+    i = sv.pairs.index(("l0", "l0"))
+    block = np.s_[i * nb : (i + 1) * nb]
+    npt.assert_allclose(halved[block, block], plain[block, block] / 4, rtol=1e-10)
+
+
+def test_a_galaxy_map_couples_without_its_shot_noise(tmp_path):
+    """Galaxies scattered uniformly over the sky make a map whose coupling,
+    its shot noise removed, is that of its mean: (n / 4 pi)^2 summed along a
+    row. With the shot noise left in, the row holds n / 4 pi times the power
+    of every multipole it reaches as well."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    nside, n, lmax = 16, 5000, 40
+    rng = np.random.default_rng(3)
+    pix = hp.ang2pix(nside, np.arccos(rng.uniform(-1, 1, n)), rng.uniform(0, 2 * np.pi, n))
+    v = np.bincount(pix, minlength=12 * nside**2) / hp.nside2pixarea(nside)
+    with_shot = cv.Couplings({"v": v}, lmax, tmp_path / "a")(("v",), ("v",), 2, 2)
+    without = cv.Couplings({"v": v}, lmax, tmp_path / "b", {"v": n / (4 * np.pi)})
+    rows = without(("v",), ("v",), 2, 2)[5:15].sum(1)
+    expect = (n / (4 * np.pi)) ** 2
+    npt.assert_allclose(rows, expect, rtol=0.02)
+    assert np.all(with_shot[5:15].sum(1) > 1.1 * expect)
+
+
 def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
     """Decoupled bandpowers of a spectrum constant within each band are its band
     values, and chi^2 is the same in either form."""

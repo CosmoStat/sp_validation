@@ -88,17 +88,24 @@ def fields(survey, sources, lenses, lens_mask):
                 lonlat=True,
             )
         else:
-            rows = sources["bin"] == i
-            out[f] = nmt.NmtFieldCatalog(
-                [sources["ra"][rows], sources["dec"][rows]],
-                sources["w"][rows],
-                healpix_shear(sources["e1"][rows], sources["e2"][rows]),
-                lmax,
-                lmax_mask=lmax_mask,
-                spin=2,
-                lonlat=True,
-            )
+            out[f] = source_field(survey, sources, i, lmax_mask)
     return out
+
+
+def source_field(survey, sources, i, lmax_mask):
+    """The NaMaster catalogue field of source bin ``i``."""
+    import pymaster as nmt
+
+    rows = sources["bin"] == i
+    return nmt.NmtFieldCatalog(
+        [sources["ra"][rows], sources["dec"][rows]],
+        sources["w"][rows],
+        healpix_shear(sources["e1"][rows], sources["e2"][rows]),
+        survey["lmax"],
+        lmax_mask=lmax_mask,
+        spin=2,
+        lonlat=True,
+    )
 
 
 def region_densities(survey, ra, dec, w, lens_mask):

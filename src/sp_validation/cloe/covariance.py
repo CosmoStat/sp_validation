@@ -14,15 +14,19 @@ band-space map from these to decoupled bandpowers, for a data vector in that
 form.
 
 Gaussian covariance (iNKA, Garcia-Garcia et al. 2019): for bands of spectra ab and
-cd,
+cd, with N_ab the estimator's normalisation (<W_a W_b> for a map estimator),
 
-    Cov = [T(ac, bd) + T(ad, bc)] / (<W_a W_b> <W_c W_d>),
-    T(ac, bd) = 1/2 B [Xi(W_a W_c, W_b W_d) * (u v^T + v u^T)] B^T,
+    Cov = [T(ac, bd) + T(ad, bc)] / (N_ab N_cd),
+    T(ac, bd) = 1/2 B [sum_legs Xi(P, Q) * (u v^T + v u^T)] B^T,
 
-with u, v the coupled spectra (plus noise) of ac and bd at each ell, divided by
-their mask means, and Xi the coupling matrix of the two mask products over
-(2l+1) (EE for two shear legs, spin-0 otherwise). White shape noise needs no E-B
-term: its pseudo-E covariance is the ++ coupling of the squared mask.
+summed over the legs (P, u) of the two-point function ac and (Q, v) of bd. The
+signal leg of ac has window P = W_a W_c and u its coupled spectrum over the
+mask mean; noise on an auto is a leg of its own whose window is the
+noise-variance map, unit spectrum (Nicola et al. 2021), or, without such a
+map, rides on the signal's as the noise bias. Xi is the coupling matrix of the
+two windows over (2l+1) (EE for two shear legs, spin-0 otherwise). White shape
+noise needs no E-B term: its pseudo-E covariance is the ++ coupling of its
+window.
 
 Super-sample covariance: pyccl's ``angular_cl_cov_SSC`` with a halo-model
 response (``halomod_Tk3D_SSC_linear_bias``, linear lens bias and the number-counts
@@ -42,57 +46,48 @@ def _spin(field):
 
 
 class Couplings:
-    """NaMaster EE coupling matrices of mask products, cached as npz in ``cache``.
+    """EE coupling matrices of mask products, from the masks' cross-spectra,
+    cached as npz in ``cache``.
 
-    ``masks``: {"g": lens map, "l": source map}. A window is a tuple of those keys
-    (``("g", "l")`` is their product)."""
+    ``masks``: {key: map}. A window is a tuple of keys, the product of their
+    maps (``("g", "l")``); ``shot``: {key: white power} of maps that are sums
+    over galaxies, removed from a window's spectrum with itself so the coupling
+    holds distinct galaxies only."""
 
-    def __init__(self, masks, lmax, cache):
-        self.masks, self.lmax = masks, lmax
+    def __init__(self, masks, lmax, cache, shot=None):
+        self.masks, self.lmax, self.shot = masks, lmax, shot or {}
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
-        self._fields = {}
+        nside = int(np.sqrt(len(next(iter(masks.values()))) / 12))
+        self.lmax_mask = min(2 * lmax, 3 * nside - 1)
+        self._alms = {}
 
-    def field(self, window, spin):
-        import pymaster as nmt
+    def alm(self, window):
+        import healpy as hp
 
-        key = (tuple(sorted(window)), spin)
-        if key not in self._fields:
-            m = np.prod([self.masks[w] for w in key[0]], axis=0)
-            nside = int(np.sqrt(len(m) / 12))
-            self._fields[key] = nmt.NmtField(
-                m,
-                None,
-                spin=spin,
-                lmax=self.lmax,
-                lmax_mask=min(2 * self.lmax, 3 * nside - 1),
-                n_iter=0,
-            )
-        return self._fields[key]
+        if window not in self._alms:
+            m = np.prod([self.masks[w] for w in window], axis=0)
+            self._alms[window] = hp.map2alm(m, lmax=self.lmax_mask, iter=3)
+        return self._alms[window]
 
     def __call__(self, wa, wb, sa, sb):
-        """(EE <- EE, EE <- BB or None) coupling of windows ``wa``, ``wb`` at spins
-        ``sa``, ``sb``; the second only for two spin-2 fields."""
+        """The EE <- EE coupling of windows ``wa``, ``wb`` at spins ``sa``, ``sb``."""
+        import healpy as hp
         import pymaster as nmt
 
         wa, wb = tuple(sorted(wa)), tuple(sorted(wb))
         if (wb, sb) < (wa, sa):
             wa, wb, sa, sb = wb, wa, sb, sa
-        path = self.cache / f"{''.join(wa)}_{''.join(wb)}_{sa}{sb}.npz"
+        path = self.cache / f"{'.'.join(wa)}_{'.'.join(wb)}_{sa}{sb}.npz"
         if not path.exists():
-            w = nmt.NmtWorkspace()
-            b = nmt.NmtBin.from_lmax_linear(self.lmax, self.lmax // 4)
-            w.compute_coupling_matrix(self.field(wa, sa), self.field(wb, sb), b)
-            m = w.get_coupling_matrix()
-            n = m.shape[0] // (self.lmax + 1)
-            out = dict(ee=m[0::n, 0::n].astype(np.float32))
-            if n == 4:
-                out["bb"] = m[0::4, 3::4].astype(np.float32)
+            cl = hp.alm2cl(self.alm(wa), self.alm(wb))
+            if wa == wb and len(wa) == 1:
+                cl = cl - self.shot.get(wa[0], 0.0)
+            m = nmt.get_general_coupling_matrix(cl, sa, sb, sa, sb, parity="even")
             tmp = path.with_suffix(".tmp.npz")
-            np.savez(tmp, **out)
+            np.savez(tmp, ee=m[: self.lmax + 1, : self.lmax + 1].astype(np.float32))
             os.replace(tmp, path)
-        d = np.load(path)
-        return d["ee"], d["bb"] if "bb" in d else None
+        return np.load(path)["ee"]
 
 
 def _key(masks, field):
@@ -125,7 +120,7 @@ def operators(survey, masks, couplings):
     out = []
     for a, b in survey.pairs:
         ka, kb = _key(masks, a), _key(masks, b)
-        m = couplings((ka,), (kb,), _spin(a), _spin(b))[0]
+        m = couplings((ka,), (kb,), _spin(a), _spin(b))
         out.append(B @ m / means[ka, kb])
     return np.array(out)
 
@@ -151,60 +146,79 @@ def transform(t, cov):
     return out.reshape(n * nb, n * nb)
 
 
-def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None):
+def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None, norm=None):
     """The Gaussian (iNKA) covariance of the bands, (n_pair n_band)^2 in pair-major
     order. ``cl``: (n_pair, lmax + 1) true spectra in :attr:`Survey.pairs` order;
-    ``noise_bias``: {field: noise bias}, :func:`noise` by default."""
+    ``noise_bias``: {field: noise bias}, :func:`noise` by default; ``norm``:
+    {pair: the estimator's normalisation}, the mask means by default.
+
+    Each two-point function of the fields is a sum of legs, a window and a
+    spectrum: the signal on the product of the two masks, and on an auto the
+    noise. A field with a noise-variance map in ``masks`` (``v`` + field, the
+    white power per unit area at each point) has its noise leg on that map
+    with unit spectrum; otherwise the noise bias rides on the squared mask."""
     pairs, B = survey.pairs, survey.binning
     edges, lmax = survey.edges, survey["lmax"]
     means, nb = mask_means(masks), noise_bias or noise(survey, masks)
     mk = {f: _key(masks, f) for f in survey.fields}
+    norm = norm or {(a, b): means[mk[a], mk[b]] for a, b in pairs}
     ell = np.arange(lmax + 1)
     index = {p: i for i, p in enumerate(pairs)}
+    lo, hi = int(edges[0]), int(edges[-1])
 
     def spectrum(a, b):
         return cl[index[(a, b)] if (a, b) in index else index[(b, a)]]
 
-    # coupled spectra plus noise, over the mask means
-    eff = {}
-    for a in survey.fields:
-        for b in survey.fields:
-            m = couplings((mk[a],), (mk[b],), _spin(a), _spin(b))[0]
-            eff[a, b] = m @ spectrum(a, b) / means[mk[a], mk[b]]
-            eff[a, b] = eff[a, b] + (nb[a] if a == b else 0.0)
-
     def kind(a, c):
         return 2 if _spin(a) == 2 and _spin(c) == 2 else 0
 
-    def key(a, c, b, d):
-        x = (tuple(sorted((mk[a], mk[c]))), kind(a, c))
-        y = (tuple(sorted((mk[b], mk[d]))), kind(b, d))
+    # legs of each two-point function: (window, kind, spectrum), the signal's
+    # coupled spectrum over its mask mean
+    legs = {}
+    for a in survey.fields:
+        for c in survey.fields:
+            m = couplings((mk[a],), (mk[c],), _spin(a), _spin(c))
+            u = m @ spectrum(a, c) / means[mk[a], mk[c]]
+            window = tuple(sorted((mk[a], mk[c])))
+            legs[a, c] = [(window, u)]
+            if a == c and "v" + a in masks:
+                legs[a, c].append((("v" + a,), np.ones(lmax + 1)))
+            elif a == c:
+                legs[a, c] = [(window, u + nb[a])]
+            legs[a, c] = [(w, kind(a, c), x[lo:hi]) for w, x in legs[a, c]]
+
+    def key(x, y):
         return (x, y) if x <= y else (y, x)
 
     need = set()
     for i, (a, b) in enumerate(pairs):
         for c, d in pairs[i:]:
-            need |= {key(a, c, b, d), key(a, d, b, c)}
-    lo, hi = int(edges[0]), int(edges[-1])
+            for p, q in ((a, c), (b, d)), ((a, d), (b, c)):
+                for x in legs[p]:
+                    for y in legs[q]:
+                        need.add(key(x[:2], y[:2]))
     starts = np.array(edges[:-1]) - lo
     w = np.concatenate([B[i, edges[i] : edges[i + 1]] for i in range(len(B))])
     xi = {}
     for (p, s), (q, t) in sorted(need):
-        ee = couplings(p, q, s, t)[0] / (2 * ell + 1)
+        ee = couplings(p, q, s, t) / (2 * ell + 1)
         xi[(p, s), (q, t)] = np.asarray(ee[lo:hi, lo:hi], float) * w[:, None] * w
 
     def rebin(m):
         return np.add.reduceat(np.add.reduceat(m, starts, 0), starts, 1)
 
     def term(a, c, b, d):
-        u, v = eff[a, c][lo:hi], eff[b, d][lo:hi]
-        return 0.5 * rebin(xi[key(a, c, b, d)] * (u[:, None] * v + v[:, None] * u))
+        out = 0.0
+        for x in legs[a, c]:
+            for y in legs[b, d]:
+                u, v = x[2], y[2]
+                out = out + xi[key(x[:2], y[:2])] * (u[:, None] * v + v[:, None] * u)
+        return 0.5 * rebin(out)
 
     def row(i):
         a, b = pairs[i]
         return [
-            (term(a, c, b, d) + term(a, d, b, c))
-            / (means[mk[a], mk[b]] * means[mk[c], mk[d]])
+            (term(a, c, b, d) + term(a, d, b, c)) / (norm[a, b] * norm[c, d])
             for c, d in pairs[i:]
         ]
 
@@ -227,17 +241,26 @@ def _call_row(i):
     return _row(i)
 
 
-def catalogue_masks(survey, sources, nside=None, coarse=256):
-    """The masks and noise of the catalogue estimator
+def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
+    """The masks, noise and normalisation of the catalogue estimator
     (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
-    default): ``({"g": lens coverage, "l<i>": source bin i's weighted density},
-    {field: noise bias})``. A source bin's map is the source footprint's
-    coverage times its galaxies' sum of w per nside-``coarse`` pixel over the
-    covered area there, which keeps the galaxies' shot noise out of the mask;
-    its noise bias is sum w^2 (e1^2 + e2^2) / 2 over 4 pi <W^2>, the white
-    power of the weighted shapes on that mask. ``sources``: the catalogue
-    mocks' galaxies (``ra, dec, e1, e2, w, bin``)."""
+    default): ``(masks, noise, norm, shot)`` for :class:`Couplings` and
+    :func:`gaussian`.
+
+    ``masks``: ``g`` the lens coverage; ``l<i>`` source bin i's weighted
+    density, the source footprint's coverage times its galaxies' sum of w per
+    nside-``coarse`` pixel over the covered area there, which keeps the
+    galaxies' shot noise out of the mask; ``vl<i>`` its noise-variance map,
+    sum w^2 (e1^2 + e2^2) / 2 per area, whose own shot noise ``shot`` holds.
+    ``norm``: the estimator's normalisation of each pair
+    (:func:`measure_3x2pt.norms` on the catalogue fields and ``lens_mask``);
+    ``noise``: each field's noise bias, a source bin's its mean noise variance
+    over its normalisation.
+    ``sources``: the catalogue mocks' galaxies (``ra, dec, e1, e2, w, bin``)."""
     import healpy as hp
+    import pymaster as nmt
+
+    from sp_validation import measure_3x2pt
 
     masks = survey.masks(nside)
     nside = hp.npix2nside(len(masks["l"]))
@@ -247,17 +270,31 @@ def catalogue_masks(survey, sources, nside=None, coarse=256):
     )
     area = np.bincount(parent, footprint, minlength=12 * coarse**2)
     area = area * hp.nside2pixarea(nside)
-    bias = {}
+    shot = {}
     for i in range(survey.n_source):
         rows = sources["bin"] == i
+        ra, dec = sources["ra"][rows], sources["dec"][rows]
         w = sources["w"][rows].astype(float)
-        pix = hp.ang2pix(coarse, sources["ra"][rows], sources["dec"][rows], lonlat=True)
+        pix = hp.ang2pix(coarse, ra, dec, lonlat=True)
         density = np.bincount(pix, w, minlength=len(area)) / np.where(area > 0, area, 1)
-        m = footprint * density[parent]
-        masks[f"l{i}"] = m
-        e2 = (sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2) / 2
-        bias[f"l{i}"] = float(np.sum(w**2 * e2) / (4 * np.pi * np.mean(m**2)))
-    return masks, {**noise(survey, masks), **bias}
+        masks[f"l{i}"] = footprint * density[parent]
+        v = w**2 * (sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2) / 2
+        pix = hp.ang2pix(nside, ra, dec, lonlat=True)
+        masks[f"vl{i}"] = np.bincount(pix, v, minlength=len(footprint))
+        masks[f"vl{i}"] /= hp.nside2pixarea(nside)
+        shot[f"vl{i}"] = float(np.sum(v**2) / (4 * np.pi))
+
+    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+    lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
+    fields = {f: lens for f in survey.fields if f[0] == "g"}
+    for i in range(survey.n_source):
+        fields[f"l{i}"] = measure_3x2pt.source_field(survey, sources, i, lmax_mask)
+    norm = measure_3x2pt.norms(survey, fields)
+    bias = noise(survey, {k: m for k, m in masks.items() if k[0] != "v"})
+    for i in range(survey.n_source):
+        f = f"l{i}"
+        bias[f] = float(np.mean(masks["v" + f]) / norm[f, f])
+    return masks, bias, norm, shot
 
 
 def super_sample(survey, masks, op, processes=24):
