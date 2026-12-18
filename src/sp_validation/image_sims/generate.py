@@ -46,16 +46,18 @@ from narcissus.contracts import (
     EllipticityType,
     ExposureMetadata,
     ExposureTable,
-    InstrumentConfig,
     MorphType,
-    NoiseCancellation,
     ObjectType,
     Reddening,
     Spin2Convention,
     TruthCatalog,
 )
 from narcissus.images.coaddition import _build_tile_swarp_head
-from narcissus.images.injection import default_gsparams, inject_arms
+from narcissus.images.injection import (
+    NoiseCancellation,
+    default_gsparams,
+    inject_arms,
+)
 from narcissus.images.sampling import ab_mag_to_nanomaggies
 from narcissus.survey.surveys.unions_conditions import (
     BAND_R,
@@ -66,6 +68,7 @@ from narcissus.survey.surveys.unions_conditions import (
     OVERSCAN_X,
     PSFEX_PATTERN,
     UNIONS_SATURATION_ADU,
+    InstrumentConfig,
     PsfExField,
     UnionsTileConditions,
     build_exposure_table,
