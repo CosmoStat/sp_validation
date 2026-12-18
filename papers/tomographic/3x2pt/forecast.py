@@ -9,7 +9,7 @@ it, and writes one file::
     python forecast.py spectra    RECIPE --out spectra.npz
     python forecast.py covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python forecast.py ssc        RECIPE --masks M --covariance C --out ssc.npz
-    python forecast.py sacc       RECIPE --spectra S --covariance C --ssc X --out forecast.sacc
+    python forecast.py sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
     python forecast.py fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
     python forecast.py chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
     python forecast.py constraints --out constraints.json NAME=FILE ...
@@ -29,10 +29,15 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample term (run it with ``OMP_NUM_THREADS=1``: its worker processes fork
 after pyccl has run). ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
-covariance, stamped unblinded. ``fisher`` and ``chain`` read that SACC under the
+covariance, stamped unblinded; ``--windows`` takes the windows from a measured
+SACC instead. A chain on the catalogue mocks needs that: the covariance on their
+masks smooths each source bin's density (:func:`catalogue_masks`), which moves
+its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all);
 with ``--mocks`` a chain fits one seed of the GLASS mocks
-(:mod:`sp_validation.mocks.glass_3x2pt`) in place of the noiseless vector. A
+(:mod:`sp_validation.mocks.glass_3x2pt`: the map mocks with the forecast's
+SACC, the catalogue mocks with one that has their measured windows) in place of the noiseless vector. ``recovery.py`` reads
+an ensemble of such chains. A
 chain is cloerun's nested sampling (nautilus) on :mod:`sp_validation.cloe.probe`:
 its samples, columns, run configuration, wall time and a summary.
 ``constraints`` collects the widths and posteriors of the named Fisher and
@@ -75,6 +80,13 @@ def spectra(survey):
         magnification=survey["probe"]["magnification"],
         engine=survey["probe"]["engine"],
     )
+
+
+def measured_windows(survey, s):
+    """(n_pair, n_band, lmax + 1) bandpower windows of SACC ``s``."""
+    n = survey["bands"]["n"]
+    rows = np.arange(len(survey.pairs) * n).reshape(-1, n)
+    return np.array([s.get_bandpower_windows(r).weight.T for r in rows])
 
 
 def fisher(survey, s, cut, families=FAMILIES):
@@ -180,7 +192,7 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "footprint", "masks", "spectra", "covariance"):
         ap.add_argument(f"--{name}")
-    for name in ("ssc", "sacc", "mocks", "cut", "sources", "lens-mask"):
+    for name in ("ssc", "sacc", "mocks", "cut", "sources", "lens-mask", "windows"):
         ap.add_argument(f"--{name}")
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -262,14 +274,17 @@ def main(argv=None):
     elif a.step == "sacc":
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
-        bands = np.einsum("pbl,pl->pb", g["op"], cl)
+        op = g["op"]
+        if a.windows:
+            op = measured_windows(survey, sacc_io.load(a.windows, blind="none"))
+        bands = np.einsum("pbl,pl->pb", op, cl)
         cov = g["gauss"] + np.load(a.ssc)["ssc"]
         meta = dict(
             origin="noiseless forecast",
             covariance="Gaussian iNKA + SSC",
             bandpowers=str(g["bandpowers"]),
         )
-        s = survey.sacc(bands, g["op"], cov, meta)
+        s = survey.sacc(bands, op, cov, meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
         s = sacc_io.load(a.sacc, blind="none")
