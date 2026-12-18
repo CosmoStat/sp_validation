@@ -63,7 +63,20 @@ def photometry(n, rng):
 def release(tmp_path_factory):
     """The sample of shapes with photometry, a few without object IDs, and the
     n(z) stage's products installed in its release directory."""
-    root = tmp_path_factory.mktemp("bins")
+    return binned(tmp_path_factory.mktemp("bins"))
+
+
+@pytest.fixture(scope="module")
+def release_without_psf_ccd_cut(tmp_path_factory):
+    """The same, its sample built without the MASK_PSF_CCD cut, as universe
+    v2_0_0 builds it (``catalogue.psf_ccd_cut: none``)."""
+    settings = dict(without_cuts=["MASK_PSF_CCD"])
+    return binned(tmp_path_factory.mktemp("bins_uncut"), settings)
+
+
+def binned(root, settings=None):
+    """Build the sample under ``root`` (``settings`` laid over its recipe), run
+    the n(z) stage on it, and measure its bins."""
     rng = np.random.default_rng(7)
     data = shapes()
     data["NUMBER"][rng.choice(len(data), 60, replace=False)] = -1
@@ -75,7 +88,7 @@ def release(tmp_path_factory):
         [*mag.T.astype(np.float32), photoz, np.zeros(len(data), np.int16), ids],
         usemask=False,
     )
-    built = build(root, data)
+    built = build(root, data, settings)
 
     cal_mag, cal_z, cal_photoz = photometry(800, rng)
     cal_mag = nz.z_magnitudes(cal_mag, OFFSET)[0]
@@ -272,6 +285,17 @@ def mutated(release, tmp_path, change):
     shutil.copytree(out / "catalogs/calibrated", tmp_path / "catalogs/calibrated")
     change(tmp_path)
     return bins.run(release["recipe"], tmp_path)
+
+
+def test_bins_follow_a_sample_built_without_a_cut(release, release_without_psf_ccd_cut):
+    """Binning a sample built without the MASK_PSF_CCD cut keeps its galaxies
+    on listed CCDs, which the recipe's selection config would cut."""
+    cut, uncut = release["sample"], release_without_psf_ccd_cut["sample"]
+    assert len(uncut[OBJECT_ID]) > len(cut[OBJECT_ID])
+    written = catalogue(release_without_psf_ccd_cut["root"] / "release")
+    ids = written[OBJECT_ID]
+    on_listed_ccds = np.isfinite(ids) & ~np.isin(ids, cut[OBJECT_ID])
+    assert (written["TOM_BIN_ID"][on_listed_ccds] > 0).any()
 
 
 def test_a_galaxy_in_another_bin_fails(release, tmp_path):
