@@ -59,6 +59,6 @@ simulation_weight_table:
   other_grids_table: {}
 
 generator:
-  unions_twin:
-    generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: 84b93c1bf0ace929b110c9239ac44fa4b1659334
+  narcissus:
+    generator_repository: https://github.com/cailmdaley/narcissus.git
+    generator_commit: fc29437ffb129cb53f80ee8047a35bf14ea5f1ac

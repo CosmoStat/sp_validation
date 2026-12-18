@@ -1,7 +1,7 @@
 """Choose a real CFIS field's tiles and stage its tiles and exposures from CADC.
 
-Produces the ``campaign_dir`` layout expected by ``unions-twin``
-(``UNIONS-WL/MultiBand_ImSim``)::
+Produces the ``campaign_dir`` layout expected by
+``sp_validation.image_sims.generate`` (backed by ``narcissus``)::
 
     tiles.txt                         XXX.YYY, one per line
     tiles/CFIS.XXX.YYY.r.fits         coadd (HISTORY names its exposures)
