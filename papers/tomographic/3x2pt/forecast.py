@@ -219,9 +219,10 @@ def main(argv=None):
         from sp_validation.cloe import covariance as cv
 
         masks = dict(np.load(a.masks))
+        given = masks.pop("noise", None)
         noise = cv.noise(survey, masks)
-        if "noise" in masks:
-            noise = dict(zip(survey.fields, masks.pop("noise")))
+        if given is not None:
+            noise = dict(zip(survey.fields, given))
         cl = np.load(a.spectra)["cl"]
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
             couplings = cv.Couplings(masks, survey["lmax"], tmp)
