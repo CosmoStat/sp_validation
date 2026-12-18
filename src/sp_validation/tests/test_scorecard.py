@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sp_validation.scorecard import hscz, measure
+from sp_validation.scorecard import catalogues, hscz, measure
 
 
 def test_one_point_alpha_recovers_injected_slope():
@@ -199,3 +199,12 @@ def test_bin_pair_bb_finds_a_b_mode_in_the_pairs_that_carry_it():
     assert np.all(np.abs(bb[low] / power - 0.85) < 0.2)  # nside 1024 pixels smooth the field
     assert np.all(np.abs(bb[~low]) < 5 * sigma[~low] + 0.05 * power)
     assert np.all(np.abs(r["eb"]["value"]) < 0.1 * power)
+
+
+def test_bins_on_a_few_tiles_are_not_measured():
+    tiles = np.repeat(np.arange(20), 3)
+    tom = np.tile(np.array([0, 1, 2], np.int16), 20)
+    tom[(tom == 2) & (tiles > 0)] = 0
+    out = catalogues.measurable_bins(tom, tiles)
+    assert set(out) == {0, 1}
+    np.testing.assert_array_equal(out == 1, tom == 1)
