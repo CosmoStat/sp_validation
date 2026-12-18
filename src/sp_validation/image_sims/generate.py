@@ -358,28 +358,58 @@ def _exposure_hulls(
 def _in_hulls(hulls: list[np.ndarray], x: np.ndarray, y: np.ndarray) -> np.ndarray:
     keep = np.zeros(np.size(x), dtype=bool)
     for h in hulls:
-        keep |= np.all([a * x + b * y + c <= 0 for a, b, c in h], axis=0)
+        inside = np.ones(np.size(x), dtype=bool)
+        for a, b, c in h:
+            inside &= a * x + b * y + c <= 0
+        keep |= inside
     return keep
 
 
 def _transplant(
     run: Run, ra: np.ndarray, dec: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Transplant SKiLLS tangent-plane offsets onto the campaign centre."""
+    """Transplant SKiLLS tangent-plane offsets onto the campaign centre.
+
+    Returns ``(ra_on, dec_on, on_mask)`` where ``ra_on`` and ``dec_on`` are the
+    transplanted coordinates of the rows with ``on_mask == True``.
+    """
     lat, *_ = _footprint(run, 1.0 / 3600.0)
+    hulls, lo, hi = _exposure_hulls(run, lat)
     src = lat.deepcopy()
     patch_centre = run.cfg.get("patch_centre")
     if patch_centre is not None:
-        src.wcs.crval = [float(patch_centre[0]), float(patch_centre[1])]
+        ra0, dec0 = float(patch_centre[0]), float(patch_centre[1])
     else:
-        src.wcs.crval = [
-            _circular_mean_ra_deg(ra),
-            0.5 * float(dec.min() + dec.max()),
-        ]
-    x, y = src.all_world2pix(ra, dec, 1)
-    ra2, dec2 = lat.all_pix2world(x, y, 1)
-    hulls, *_ = _exposure_hulls(run, lat)
-    return ra2, dec2, _in_hulls(hulls, x, y)
+        ra0 = _circular_mean_ra_deg(ra)
+        dec0 = 0.5 * float(dec.min() + dec.max())
+    src.wcs.crval = [ra0, dec0]
+
+    max_r_deg = (
+        float(np.hypot(max(abs(lo[0]), abs(hi[0])), max(abs(lo[1]), abs(hi[1]))))
+        / 3600.0
+        + 0.5
+    )
+    cos_dec = max(float(np.cos(np.radians(min(abs(dec0) + max_r_deg, 89.0)))), 0.05)
+    dra = np.abs((ra - ra0 + 180.0) % 360.0 - 180.0)
+    cand = np.flatnonzero(
+        (np.abs(dec - dec0) <= max_r_deg) & (dra * cos_dec <= max_r_deg)
+    )
+
+    on = np.zeros(ra.size, dtype=bool)
+    ra2 = np.empty(0, dtype=np.float64)
+    dec2 = np.empty(0, dtype=np.float64)
+    if cand.size > 0:
+        x, y = src.all_world2pix(ra[cand], dec[cand], 1)
+        in_box = (x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1])
+        box_idx = cand[in_box]
+        if box_idx.size > 0:
+            xb, yb = x[in_box], y[in_box]
+            hit = _in_hulls(hulls, xb, yb)
+            sel = box_idx[hit]
+            on[sel] = True
+            if sel.size > 0:
+                ra2, dec2 = lat.all_pix2world(xb[hit], yb[hit], 1)
+    return ra2, dec2, on
 
 
 def _read_skills(cfg: dict[str, Any], cols: list[str]) -> pd.DataFrame:
@@ -421,7 +451,7 @@ def make_truth(run: Run) -> Table:
         ra, dec, on = _transplant(
             run, skills["ra"].to_numpy(), skills["dec"].to_numpy()
         )
-        pick, ra, dec = skills[on], ra[on], dec[on]
+        pick = skills[on]
         pa_deg = pick["PA_random"].to_numpy()
     else:
         raise ValueError(f"Unsupported layout {layout!r}; expected 'skills' or 'grid'")
