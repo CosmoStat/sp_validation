@@ -25,7 +25,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.stats import chi2 as chi2_dist
 
-from narcissus import theory as ntheory
+from narcissus.cosmology import theory as ntheory
 from narcissus.fullshape import eft as feft
 from narcissus.fullshape import window as fwin
 

@@ -35,7 +35,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.special import j1
 
-from narcissus import theory
+from narcissus.cosmology import theory
 from theory_3x2pt import (
     ARCMIN2_PER_SR,
     FULL_SKY_DEG2,

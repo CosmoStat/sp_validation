@@ -27,7 +27,7 @@ DATA_DIR = R4_DIR / "data"
 TMP_DIR = Path("/scratch/cmurray/river4_w3_tmp")
 sys.path.insert(0, str(R4_DIR))
 
-from narcissus import theory  # noqa: E402
+from narcissus.cosmology import theory  # noqa: E402
 from stage_v_and_cov import make_keep_flat  # noqa: E402
 from theory_3x2pt import (
     ThreeByTwoEngine,

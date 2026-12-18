@@ -59,7 +59,7 @@ def build_custom_scale_mask(
     om = float(cfg["fiducial_cosmology"]["omega_m"])
     # Approximate comoving distance chi(z) in Mpc/h (same LCDM as theory_3x2pt)
     from theory_3x2pt import make_cosmology
-    from narcissus import theory
+    from narcissus.cosmology import theory
 
     cosmo = make_cosmology(om, float(cfg["fiducial_cosmology"]["S_8"]), cfg)
     chi_hmpc = np.asarray(theory.comoving_distance(cosmo, jnp.asarray(z_l_means)) * h, dtype=np.float64)

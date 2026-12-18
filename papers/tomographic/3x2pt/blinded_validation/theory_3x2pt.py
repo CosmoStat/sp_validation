@@ -34,7 +34,7 @@ if importlib.util.find_spec("narcissus.fullshape") is None:
                 sys.path.insert(0, _narc_src)
             break
 
-from narcissus import theory  # noqa: E402
+from narcissus.cosmology import theory  # noqa: E402
 
 ANALYSIS_CFG_PATH = Path(
     "/project/6001537/cmurray/holiday_watershed/river4/analysis_cosmology.json"

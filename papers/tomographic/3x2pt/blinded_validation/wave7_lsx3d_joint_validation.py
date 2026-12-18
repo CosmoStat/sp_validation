@@ -59,7 +59,7 @@ from wave6_internal_consistency_matrix import (  # noqa: E402
     lw_regularize_cov_inv,
 )
 
-from narcissus import theory as ntheory  # noqa: E402
+from narcissus.cosmology import theory as ntheory  # noqa: E402
 from narcissus.fullshape import covariance as fcov  # noqa: E402
 from narcissus.fullshape import eft as feft  # noqa: E402
 from narcissus.fullshape import window as fwin  # noqa: E402

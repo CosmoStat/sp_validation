@@ -31,7 +31,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.special import j1
 
-from narcissus import theory as ntheory
+from narcissus.cosmology import theory as ntheory
 from narcissus.fullshape import covariance as fcov
 
 from theory_3x2pt import (
