@@ -26,7 +26,7 @@ SHAPE_FITS = Path(
     "/project/6001537/cdaley/cosmo-val-v2-tomo-alltiles/catalogue/shape_catalog_tomo.fits"
 )
 
-sys.path.insert(0, str(R4_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from blinding import apply_blind_atomic  # noqa: E402
 from theory_3x2pt import (  # noqa: E402
     ThreeByTwoEngine,

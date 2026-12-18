@@ -22,7 +22,7 @@ from scipy.stats import chi2 as chi2_dist
 
 R4_DIR = Path("/project/6001537/cmurray/holiday_watershed/river4")
 DATA_DIR = R4_DIR / "data"
-sys.path.insert(0, str(R4_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from blinding import require_blind_stamp  # noqa: E402
 from theory_3x2pt import (  # noqa: E402
