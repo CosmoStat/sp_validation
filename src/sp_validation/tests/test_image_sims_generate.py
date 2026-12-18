@@ -11,7 +11,6 @@ import pyarrow.feather as feather
 import pytest
 from astropy.io import fits
 from astropy.table import Table
-from astropy.wcs import WCS
 
 narcissus = pytest.importorskip("narcissus")
 galsim = pytest.importorskip("galsim")
@@ -21,16 +20,25 @@ from sp_validation.image_sims import load_stars, load_truth  # noqa: E402
 
 
 def _tan_header(ra0: float, dec0: float, nx: int, ny: int, scale_arcsec: float = 0.187):
-    w = WCS(naxis=2)
-    w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-    w.wcs.crval = [ra0, dec0]
-    w.wcs.crpix = [(nx + 1) / 2.0, (ny + 1) / 2.0]
     cd = scale_arcsec / 3600.0
-    w.wcs.cd = [[-cd, 0.0], [0.0, cd]]
-    hdr = w.to_header()
+    hdr = fits.Header()
     hdr["NAXIS"] = 2
     hdr["NAXIS1"] = nx
     hdr["NAXIS2"] = ny
+    hdr["CTYPE1"] = "RA---TAN"
+    hdr["CTYPE2"] = "DEC--TAN"
+    hdr["CUNIT1"] = "deg"
+    hdr["CUNIT2"] = "deg"
+    hdr["CRVAL1"] = ra0
+    hdr["CRVAL2"] = dec0
+    hdr["CRPIX1"] = (nx + 1) / 2.0
+    hdr["CRPIX2"] = (ny + 1) / 2.0
+    hdr["CD1_1"] = -cd
+    hdr["CD1_2"] = 0.0
+    hdr["CD2_1"] = 0.0
+    hdr["CD2_2"] = cd
+    hdr["EQUINOX"] = 2000.0
+    hdr["RADESYS"] = "ICRS"
     hdr["PHOTZP"] = 30.0
     hdr["FSCALE"] = 1.0
     hdr["GAIN"] = 1.6
