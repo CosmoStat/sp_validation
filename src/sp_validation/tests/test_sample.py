@@ -226,9 +226,10 @@ def built(tmp_path_factory):
     return build(tmp_path_factory.mktemp("sample"), shapes())
 
 
-def build(root, data):
+def build(root, data, settings=None):
     """Write a snapshot of ``data``, its shapes as HATS (``root/shapes``) and a
-    recipe under ``root``, and build the sample into ``root/release``."""
+    recipe under ``root``, and build the sample into ``root/release`` (with
+    ``settings`` laid over the recipe)."""
     snap = root / "snap"
     snap.mkdir()
     counts = {t: int((data["TILE_ID"] == float(t)).sum()) for t in TILES}
@@ -257,7 +258,7 @@ def build(root, data):
             )
         )
     )
-    result = pipeline.run(recipe, workers=2)
+    result = pipeline.run(recipe, workers=2, settings=settings)
     return dict(root=root, data=data, recipe=recipe, result=result, sha=sha)
 
 
