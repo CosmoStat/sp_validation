@@ -95,6 +95,12 @@ class Couplings:
         return d["ee"], d["bb"] if "bb" in d else None
 
 
+def _key(masks, field):
+    """The mask of ``field``: its own (``l0``) where ``masks`` holds one, else
+    that of its kind (``l``)."""
+    return field if field in masks else field[0]
+
+
 def mask_means(masks):
     """<W_x W_y> for every pair of mask keys."""
     return {(x, y): float(np.mean(masks[x] * masks[y])) for x in masks for y in masks}
@@ -106,7 +112,7 @@ def noise(survey, masks):
     means = mask_means(masks)
     out = {}
     for f in survey.fields:
-        w = f[0]
+        w = _key(masks, f)
         ratio = float(np.mean(masks[w])) / means[w, w]
         out[f] = ratio * survey.variance(f) / survey.density(f)
     return out
@@ -118,8 +124,9 @@ def operators(survey, masks, couplings):
     B = survey.binning
     out = []
     for a, b in survey.pairs:
-        m = couplings((a[0],), (b[0],), _spin(a), _spin(b))[0]
-        out.append(B @ m / means[a[0], b[0]])
+        ka, kb = _key(masks, a), _key(masks, b)
+        m = couplings((ka,), (kb,), _spin(a), _spin(b))[0]
+        out.append(B @ m / means[ka, kb])
     return np.array(out)
 
 
@@ -144,12 +151,14 @@ def transform(t, cov):
     return out.reshape(n * nb, n * nb)
 
 
-def gaussian(survey, masks, cl, couplings, processes=48):
+def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None):
     """The Gaussian (iNKA) covariance of the bands, (n_pair n_band)^2 in pair-major
-    order. ``cl``: (n_pair, lmax + 1) true spectra in :attr:`Survey.pairs` order."""
+    order. ``cl``: (n_pair, lmax + 1) true spectra in :attr:`Survey.pairs` order;
+    ``noise_bias``: {field: noise bias}, :func:`noise` by default."""
     pairs, B = survey.pairs, survey.binning
     edges, lmax = survey.edges, survey["lmax"]
-    means, nb = mask_means(masks), noise(survey, masks)
+    means, nb = mask_means(masks), noise_bias or noise(survey, masks)
+    k = {f: _key(masks, f) for f in survey.fields}
     ell = np.arange(lmax + 1)
     index = {p: i for i, p in enumerate(pairs)}
 
@@ -160,16 +169,16 @@ def gaussian(survey, masks, cl, couplings, processes=48):
     eff = {}
     for a in survey.fields:
         for b in survey.fields:
-            m = couplings((a[0],), (b[0],), _spin(a), _spin(b))[0]
-            eff[a, b] = m @ spectrum(a, b) / means[a[0], b[0]]
+            m = couplings((k[a],), (k[b],), _spin(a), _spin(b))[0]
+            eff[a, b] = m @ spectrum(a, b) / means[k[a], k[b]]
             eff[a, b] = eff[a, b] + (nb[a] if a == b else 0.0)
 
     def kind(a, c):
         return 2 if _spin(a) == 2 and _spin(c) == 2 else 0
 
     def key(a, c, b, d):
-        x = (tuple(sorted((a[0], c[0]))), kind(a, c))
-        y = (tuple(sorted((b[0], d[0]))), kind(b, d))
+        x = (tuple(sorted((k[a], k[c]))), kind(a, c))
+        y = (tuple(sorted((k[b], k[d]))), kind(b, d))
         return (x, y) if x <= y else (y, x)
 
     need = set()
@@ -195,7 +204,7 @@ def gaussian(survey, masks, cl, couplings, processes=48):
         a, b = pairs[i]
         return [
             (term(a, c, b, d) + term(a, d, b, c))
-            / (means[a[0], b[0]] * means[c[0], d[0]])
+            / (means[k[a], k[b]] * means[k[c], k[d]])
             for c, d in pairs[i:]
         ]
 
@@ -216,6 +225,39 @@ _row = None
 
 def _call_row(i):
     return _row(i)
+
+
+def catalogue_masks(survey, sources, nside=None, coarse=256):
+    """The masks and noise of the catalogue estimator
+    (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
+    default): ``({"g": lens coverage, "l<i>": source bin i's weighted density},
+    {field: noise bias})``. A source bin's map is the source footprint's
+    coverage times its galaxies' sum of w per nside-``coarse`` pixel over the
+    covered area there, which keeps the galaxies' shot noise out of the mask;
+    its noise bias is sum w^2 (e1^2 + e2^2) / 2 over 4 pi <W^2>, the white
+    power of the weighted shapes on that mask. ``sources``: the catalogue
+    mocks' galaxies (``ra, dec, e1, e2, w, bin``)."""
+    import healpy as hp
+
+    masks = survey.masks(nside)
+    nside = hp.npix2nside(len(masks["l"]))
+    footprint = masks.pop("l")
+    parent = hp.nest2ring(
+        coarse, hp.ring2nest(nside, np.arange(len(footprint))) // (nside // coarse) ** 2
+    )
+    area = np.bincount(parent, footprint, minlength=12 * coarse**2)
+    area = area * hp.nside2pixarea(nside)
+    bias = {}
+    for i in range(survey.n_source):
+        rows = sources["bin"] == i
+        w = sources["w"][rows].astype(float)
+        pix = hp.ang2pix(coarse, sources["ra"][rows], sources["dec"][rows], lonlat=True)
+        density = np.bincount(pix, w, minlength=len(area)) / np.where(area > 0, area, 1)
+        m = footprint * density[parent]
+        masks[f"l{i}"] = m
+        e2 = (sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2) / 2
+        bias[f"l{i}"] = float(np.sum(w**2 * e2) / (4 * np.pi * np.mean(m**2)))
+    return masks, {**noise(survey, masks), **bias}
 
 
 def super_sample(survey, masks, op, processes=24):

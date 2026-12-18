@@ -5,7 +5,7 @@ Each step reads the survey recipe (``config/unions_v2_lsx.yaml``, a
 :class:`sp_validation.cloe.survey.Survey`) and the products of the steps before
 it, and writes one file::
 
-    python forecast.py masks      RECIPE --out masks.npz
+    python forecast.py masks      RECIPE [--sources SOURCES] --out masks.npz
     python forecast.py spectra    RECIPE --out spectra.npz
     python forecast.py covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python forecast.py ssc        RECIPE --masks M --covariance C --out ssc.npz
@@ -17,6 +17,10 @@ it, and writes one file::
 ``--nz``, ``--survey`` and ``--footprint`` name the sources' n(z), survey
 statistics and footprint in place of the recipe's paths.
 
+``masks`` writes the lens and source coverage maps or, with ``--sources``
+(the catalogue mocks' galaxies), the masks and noise bias of the catalogue
+estimator (:func:`sp_validation.cloe.covariance.catalogue_masks`), whose
+covariance is then that of the catalogue mocks' measurement.
 ``spectra`` is the CLOE JAX theory at the input cosmology at every ell.
 ``covariance`` holds the bandpower windows and their Gaussian covariance
 (:mod:`sp_validation.cloe.covariance`), for ``coupled`` bandpowers or, mapped
@@ -175,7 +179,7 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "footprint", "masks", "spectra", "covariance"):
         ap.add_argument(f"--{name}")
-    for name in ("ssc", "sacc", "mocks", "cut"):
+    for name in ("ssc", "sacc", "mocks", "cut", "sources"):
         ap.add_argument(f"--{name}")
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -199,7 +203,14 @@ def main(argv=None):
     families = a.families.split(",")
 
     if a.step == "masks":
-        np.savez(a.out, **survey.masks())
+        if a.sources:
+            from sp_validation import measure_3x2pt
+            from sp_validation.cloe.covariance import catalogue_masks
+
+            masks, bias = catalogue_masks(survey, measure_3x2pt.load(a.sources))
+            np.savez(a.out, **masks, noise=[bias[f] for f in survey.fields])
+        else:
+            np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
         cl, derived = spectra(survey)
         np.savez(a.out, cl=cl, **derived)
@@ -208,15 +219,17 @@ def main(argv=None):
         from sp_validation.cloe import covariance as cv
 
         masks = dict(np.load(a.masks))
+        noise = cv.noise(survey, masks)
+        if "noise" in masks:
+            noise = dict(zip(survey.fields, masks.pop("noise")))
         cl = np.load(a.spectra)["cl"]
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
             couplings = cv.Couplings(masks, survey["lmax"], tmp)
             op = cv.operators(survey, masks, couplings)
-            gauss = cv.gaussian(survey, masks, cl, couplings, a.processes)
+            gauss = cv.gaussian(survey, masks, cl, couplings, a.processes, noise)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":
             t = cv.decoupling(survey, op)
-        noise = cv.noise(survey, masks)
         np.savez(
             a.out,
             op=np.einsum("pab,pbl->pal", t, op),
