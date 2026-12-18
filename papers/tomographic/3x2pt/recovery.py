@@ -206,6 +206,8 @@ def joint(s, bands):
     for point, value in zip(out.data, (s.mean + bands.ravel()) / 2):
         point.value = float(value)
     out.add_covariance(s.covariance.dense / 2, overwrite=True)
+    out.metadata["origin"] = "noiseless vector and a mock, averaged"
+    out.metadata.pop(sacc_io.STAMP_KEY, None)
     return out
 
 
