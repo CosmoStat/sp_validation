@@ -240,7 +240,7 @@ def main(argv=None):
         cl = np.load(a.spectra)["cl"]
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
             couplings = cv.Couplings(masks, survey["lmax"], tmp, shot)
-            op = cv.operators(survey, masks, couplings)
+            op = cv.operators(survey, masks, couplings, norm)
             gauss = cv.gaussian(survey, masks, cl, couplings, a.processes, noise, norm)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":

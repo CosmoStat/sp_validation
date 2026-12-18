@@ -113,15 +113,16 @@ def noise(survey, masks):
     return out
 
 
-def operators(survey, masks, couplings):
-    """(n_pair, n_band, lmax + 1): the bandpower window of each spectrum."""
+def operators(survey, masks, couplings, norm=None):
+    """(n_pair, n_band, lmax + 1): the bandpower window of each spectrum, over
+    ``norm`` (:func:`gaussian`'s; the mask means by default)."""
     means = mask_means(masks)
     B = survey.binning
     out = []
     for a, b in survey.pairs:
         ka, kb = _key(masks, a), _key(masks, b)
         m = couplings((ka,), (kb,), _spin(a), _spin(b))
-        out.append(B @ m / means[ka, kb])
+        out.append(B @ m / (norm[a, b] if norm else means[ka, kb]))
     return np.array(out)
 
 

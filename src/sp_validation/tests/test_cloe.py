@@ -1182,6 +1182,12 @@ def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey, tmp_path):
     i = sv.pairs.index(("l0", "l0"))
     block = np.s_[i * nb : (i + 1) * nb]
     npt.assert_allclose(halved[block, block], plain[block, block] / 4, rtol=1e-10)
+    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "a")
+    npt.assert_allclose(
+        cv.operators(sv, masks, couplings, norm),
+        cv.operators(sv, masks, couplings) / 2,
+        rtol=1e-12,
+    )
 
 
 def test_a_galaxy_map_couples_without_its_shot_noise(tmp_path):
