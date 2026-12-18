@@ -145,7 +145,7 @@ RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
 # Installed with --no-deps into /app/.venv because galsim and shapepipe come from
 # the base image and the remaining Python deps live in uv.lock above.
 ARG NARCISSUS_REPO=https://github.com/cailmdaley/narcissus.git
-ARG NARCISSUS_REF=fc29437ffb129cb53f80ee8047a35bf14ea5f1ac
+ARG NARCISSUS_REF=0fc687f125adf72981152a2df1254fdffc7e5989
 RUN uv pip install --no-deps "git+${NARCISSUS_REPO}@${NARCISSUS_REF}" && \
     /app/.venv/bin/python -c "import narcissus.images.injection, narcissus.survey.surveys.unions_conditions"
 

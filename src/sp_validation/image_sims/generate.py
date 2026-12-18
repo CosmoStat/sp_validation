@@ -24,7 +24,9 @@ import os
 import pickle
 import re
 import shutil
+import socket
 import subprocess
+import uuid
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import get_context
@@ -94,6 +96,14 @@ STAMP_MAX = 256
 def branch_shear(name: str, shear: float) -> tuple[float, float]:
     """Return ``(g1, g2)`` of a branch named ``1{z,p,m}2{z,p,m}``."""
     sign = {"z": 0.0, "p": 1.0, "m": -1.0}
+    if (
+        len(name) != 4
+        or name[0] != "1"
+        or name[2] != "2"
+        or name[1] not in sign
+        or name[3] not in sign
+    ):
+        raise ValueError(f"Invalid branch name {name!r}; expected 1{{z,p,m}}2{{z,p,m}}")
     return sign[name[1]] * shear, sign[name[3]] * shear
 
 
@@ -217,7 +227,9 @@ class Run:
         sim_num = str(cfg["sim_num"])
         tag = f"{layout}_{sim_num}" if layout and layout != "none" else sim_num
         self.shared = self.root / f"{tag}_shared"
-        self.work_id = f"run-{os.getpid()}"
+        self.work_id = (
+            f"run-{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        )
         self.branches = parse_branches(cfg)
         self.sim = {b: self.root / f"{b}_{tag}" for b in self.branches}
 
@@ -244,6 +256,14 @@ class Run:
 # --- truth and star catalogues --------------------------------------------
 
 
+def _circular_mean_ra_deg(ra_deg: np.ndarray) -> float:
+    """Return the circular mean of right ascensions in degrees, in ``[0, 360)``."""
+    ra_rad = np.radians(np.asarray(ra_deg, dtype=float))
+    return float(
+        np.degrees(np.arctan2(np.mean(np.sin(ra_rad)), np.mean(np.cos(ra_rad)))) % 360.0
+    )
+
+
 def _footprint(
     run: Run, scale: float
 ) -> tuple[WCS, dict[str, tuple[WCS, int, int]], np.ndarray, np.ndarray]:
@@ -259,7 +279,7 @@ def _footprint(
     lat = WCS(naxis=2)
     lat.wcs.ctype = ["RA---TAN", "DEC--TAN"]
     lat.wcs.crval = [
-        float(np.median(centres_arr[:, 0])),
+        _circular_mean_ra_deg(centres_arr[:, 0]),
         float(np.median(centres_arr[:, 1])),
     ]
     lat.wcs.crpix = [0.0, 0.0]
@@ -353,7 +373,7 @@ def _transplant(
         src.wcs.crval = [float(patch_centre[0]), float(patch_centre[1])]
     else:
         src.wcs.crval = [
-            0.5 * float(ra.min() + ra.max()),
+            _circular_mean_ra_deg(ra),
             0.5 * float(dec.min() + dec.max()),
         ]
     x, y = src.all_world2pix(ra, dec, 1)
@@ -369,9 +389,18 @@ def _read_skills(cfg: dict[str, Any], cols: list[str]) -> pd.DataFrame:
     lo_m, hi_m = float(cfg["mag_range"][0]), float(cfg["mag_range"][1])
     parts = []
     for path in paths:
-        t = feather.read_table(path, columns=cols).to_pandas()
+        t = feather.read_table(path, columns=cols, use_threads=False).to_pandas()
         mag = t[cfg["mag_column"]]
-        parts.append(t[(mag >= lo_m) & (mag < hi_m)])
+        keep = (
+            np.isfinite(mag)
+            & (mag >= lo_m)
+            & (mag < hi_m)
+            & np.isfinite(t["Re_arcsec"])
+            & (t["Re_arcsec"] > 0.0)
+            & np.isfinite(t["BA"])
+            & np.isfinite(t["shape/sersic_n"])
+        )
+        parts.append(t[keep])
     return pd.concat(parts, ignore_index=True)
 
 
@@ -381,18 +410,21 @@ def make_truth(run: Run) -> Table:
     z_col = cfg.get("z_column", "zobs")
     cols = ["index", "Re_arcsec", "BA", "shape/sersic_n", cfg["mag_column"], z_col]
     rng = np.random.default_rng([int(cfg["seed"]), 0])
-    if cfg["layout"] == "grid":
+    layout = cfg.get("layout")
+    if layout == "grid":
         ra, dec = _lattice(run)
         skills = _read_skills(cfg, cols)
         pick = skills.iloc[rng.choice(len(skills), size=ra.size, replace=False)]
         pa_deg = rng.uniform(0.0, 180.0, ra.size)
-    else:
+    elif layout == "skills":
         skills = _read_skills(cfg, cols + ["ra", "dec", "PA_random"])
         ra, dec, on = _transplant(
             run, skills["ra"].to_numpy(), skills["dec"].to_numpy()
         )
         pick, ra, dec = skills[on], ra[on], dec[on]
         pa_deg = pick["PA_random"].to_numpy()
+    else:
+        raise ValueError(f"Unsupported layout {layout!r}; expected 'skills' or 'grid'")
 
     q = np.clip(pick["BA"].to_numpy(), Q_MIN, Q_MAX)
     g = (1.0 - q) / (1.0 + q)
@@ -447,7 +479,7 @@ def _load_star_catalogues(
     lo_m, hi_m = float(cfg["mag_range"][0]), float(cfg["mag_range"][1])
     cats = []
     for p in paths:
-        df = feather.read_table(p).to_pandas()
+        df = feather.read_table(p, use_threads=False).to_pandas()
         m_area = re.search(r"_([\d.]+)deg2_", Path(p).name)
         if not m_area:
             raise ValueError(
@@ -703,14 +735,15 @@ def _measure_psf_hsm(stamp: np.ndarray, header: fits.Header) -> dict[str, float]
 
         return _hsm_columns(_hsm_row(stamp, mom, local), "PSF")
     except ImportError:
-        e1 = float(mom.observed_shape.e1) if mom.moments_status == 0 else np.nan
-        e2 = float(mom.observed_shape.e2) if mom.moments_status == 0 else np.nan
-        t_val = float(2.0 * mom.moments_sigma**2) if mom.moments_status == 0 else np.nan
+        ok = mom.moments_status == 0 and not mom.error_message
+        g1 = float(mom.observed_shape.g1) if ok else np.nan
+        g2 = float(mom.observed_shape.g2) if ok else np.nan
+        t_val = float(2.0 * mom.moments_sigma**2) if ok else np.nan
         return {
             "HSM_T_PSF": t_val,
-            "HSM_G1_PSF": e1,
-            "HSM_G2_PSF": e2,
-            "HSM_FLAG_PSF": float(mom.moments_status),
+            "HSM_G1_PSF": g1,
+            "HSM_G2_PSF": g2,
+            "HSM_FLAG_PSF": int(bool(mom.error_message or mom.moments_status != 0)),
         }
 
 
@@ -783,8 +816,6 @@ def _worker_inject_ccd(row_idx: int) -> dict[str, Any]:
     }
     first_cat = next(iter(sub_arms.values()))
     obj_types = first_cat["object_type"]
-    n_gal = int(np.count_nonzero(obj_types == int(ObjectType.GALAXY)))
-    n_star = int(np.count_nonzero(obj_types == int(ObjectType.STAR)))
 
     cond = UnionsTileConditions(
         tile_id="campaign",
@@ -800,9 +831,14 @@ def _worker_inject_ccd(row_idx: int) -> dict[str, Any]:
     )
     imsets = inject_arms(sub_arms, cond, **_G_INJECT_KW)
 
+    first_imset = next(iter(imsets.values()))
+    injected = first_imset.injected
+    n_gal = int(np.count_nonzero(injected & (obj_types == int(ObjectType.GALAXY))))
+    n_star = int(np.count_nonzero(injected & (obj_types == int(ObjectType.STAR))))
+
     model = _G_PSF.get_model(exp_id, ccd_id)
     centre_stamp = _G_PSF.center_stamp(exp_id, ccd_id)
-    first_ccd = next(iter(imsets.values())).get_ccd(exp_id, ccd_id, BAND_R)
+    first_ccd = first_imset.get_ccd(exp_id, ccd_id, BAND_R)
     hdr = fits.Header.fromstring(first_ccd.header, sep="\n")
     shapes = _measure_psf_hsm(centre_stamp, hdr)
 
@@ -876,9 +912,18 @@ def _assemble_exposure(
             hdus.append(
                 fits.ImageHDU(np.load(work / f"{ccd:02d}-{part}.npy"), header=h)
             )
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp = path.with_name(f"{path.name}.{run.work_id}.tmp")
         fits.HDUList(hdus).writeto(tmp, overwrite=True)
         os.replace(tmp, path)
+
+    psf_pkl = run.shared / "psf" / f"{exp}.pickle"
+    if not psf_pkl.exists():
+        tmp = psf_pkl.with_name(f"{psf_pkl.name}.{run.work_id}.tmp")
+        with open(tmp, "wb") as f:
+            pickle.dump(
+                [{k: v for k, v in r.items() if k != "HEADER"} for r in ordered], f
+            )
+        os.replace(tmp, psf_pkl)
 
     shared_exp = run.shared / "SP_exp"
     shared_exp.mkdir(parents=True, exist_ok=True)
@@ -891,22 +936,13 @@ def _assemble_exposure(
     for b, sim in run.sim.items():
         d = sim / "images" / "SP_exp"
         d.mkdir(parents=True, exist_ok=True)
-        write(d / exp_file("image", exp), b)
         if dynamic_weight:
             write(d / exp_file("weight", exp), f"{b}-weight")
             _link(shared_exp / exp_file("flag", exp), d / exp_file("flag", exp))
         else:
             for kind in ("weight", "flag"):
                 _link(shared_exp / exp_file(kind, exp), d / exp_file(kind, exp))
-
-    psf_pkl = run.shared / "psf" / f"{exp}.pickle"
-    if not psf_pkl.exists():
-        tmp = psf_pkl.with_suffix(f".{os.getpid()}.tmp")
-        with open(tmp, "wb") as f:
-            pickle.dump(
-                [{k: v for k, v in r.items() if k != "HEADER"} for r in ordered], f
-            )
-        os.replace(tmp, psf_pkl)
+        write(d / exp_file("image", exp), b)
     shutil.rmtree(work)
 
 
@@ -981,8 +1017,8 @@ def _coadd_tile(task: tuple[Run, str, str, int, bool]) -> str:
             h.add_history(
                 re.sub(r"(\d{7})p\.fits", r"simu_image-\1.fits", str(line).strip())
             )
-    os.replace(wht, out / wht.name)
     os.replace(img, out / img.name)
+    os.replace(wht, out / wht.name)
     shutil.rmtree(tmp)
     return f"{tile}:{branch}"
 
@@ -991,19 +1027,25 @@ def _coadd_tile(task: tuple[Run, str, str, int, bool]) -> str:
 
 
 def _done_exposure(run: Run, exp: str) -> bool:
+    if not (run.shared / "psf" / f"{exp}.pickle").exists():
+        return False
     return all(
-        (s / "images" / "SP_exp" / exp_file("image", exp)).exists()
+        (s / "images" / "SP_exp" / exp_file(kind, exp)).exists()
         for s in run.sim.values()
+        for kind in ("image", "weight", "flag")
     )
+
+
+def _done_tile_branch(run: Run, tile: str, branch: str) -> bool:
+    sp_tiles = run.sim[branch] / "images" / "SP_tiles"
+    tag = tile_name(tile)
+    return (sp_tiles / f"CFIS_simu_image-{tag}.fits").exists() and (
+        sp_tiles / f"CFIS_simu_weight-{tag}.fits"
+    ).exists()
 
 
 def _done_tile(run: Run, tile: str) -> bool:
-    return all(
-        (
-            s / "images" / "SP_tiles" / f"CFIS_simu_weight-{tile_name(tile)}.fits"
-        ).exists()
-        for s in run.sim.values()
-    )
+    return all(_done_tile_branch(run, tile, b) for b in run.branches)
 
 
 def _parallel(func: Any, tasks: list[Any], jobs: int):
@@ -1034,7 +1076,7 @@ def finish(run: Run) -> None:
         }
         psf_dict_path = Path(run.cfg["psf_dict"])
         psf_dict_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = psf_dict_path.with_suffix(f".{os.getpid()}.tmp")
+        tmp = psf_dict_path.with_name(f"{psf_dict_path.name}.{run.work_id}.tmp")
         with open(tmp, "wb") as f:
             pickle.dump(psf_dict, f)
         os.replace(tmp, psf_dict_path)
@@ -1050,7 +1092,7 @@ def finish(run: Run) -> None:
                 for r in rows
             ]
         )
-        tmp_pq = run.shared / f"ccds.{os.getpid()}.parquet.tmp"
+        tmp_pq = run.shared / f"ccds.{run.work_id}.parquet.tmp"
         table.to_parquet(tmp_pq)
         os.replace(tmp_pq, run.shared / "ccds.parquet")
 
@@ -1106,8 +1148,9 @@ def run_campaign(
 
     truth_path = run.shared / "truth.fits"
     if not truth_path.exists():
-        make_truth(run).write(str(truth_path) + ".tmp", format="fits")
-        os.replace(str(truth_path) + ".tmp", truth_path)
+        tmp_truth = truth_path.with_name(f"{truth_path.name}.{run.work_id}.tmp")
+        make_truth(run).write(str(tmp_truth), format="fits", overwrite=True)
+        os.replace(tmp_truth, truth_path)
     truth_table = Table.read(truth_path)
     print(f"truth: {len(truth_table)} galaxies", flush=True)
 
@@ -1115,8 +1158,9 @@ def run_campaign(
     if "star_population" in run.cfg:
         stars_path = run.shared / "stars.fits"
         if not stars_path.exists():
-            make_stars(run).write(str(stars_path) + ".tmp", format="fits")
-            os.replace(str(stars_path) + ".tmp", stars_path)
+            tmp_stars = stars_path.with_name(f"{stars_path.name}.{run.work_id}.tmp")
+            make_stars(run).write(str(tmp_stars), format="fits", overwrite=True)
+            os.replace(tmp_stars, stars_path)
         stars_table = Table.read(stars_path)
         print(f"stars: {len(stars_table)}", flush=True)
 
@@ -1200,26 +1244,31 @@ def run_campaign(
         _G_INSTR = instr
         _G_INJECT_KW = inject_kw
 
-        rows_by_exp: dict[str, list[dict[str, Any]]] = {e: [] for e in todo_exps}
-        indices = list(range(len(exposures)))
-        iterator = (
-            (_worker_inject_ccd(i) for i in indices)
-            if n_jobs == 1
-            else _parallel(_worker_inject_ccd, indices, n_jobs)
-        )
-        for r in iterator:
-            e = f"{r['EXPOSURE']:07d}"
-            rows_by_exp[e].append(r)
-            print(
-                f"drew {r['EXPOSURE']}-{r['CCD']}: {r['N_GAL']} galaxies, "
-                f"{r['N_STAR']} stars, rms {r['RMS']:.2f}",
-                flush=True,
+        try:
+            rows_by_exp: dict[str, list[dict[str, Any]]] = {e: [] for e in todo_exps}
+            indices = list(range(len(exposures)))
+            iterator = (
+                (_worker_inject_ccd(i) for i in indices)
+                if n_jobs == 1
+                else _parallel(_worker_inject_ccd, indices, n_jobs)
             )
-            if len(rows_by_exp[e]) == expected_ccds[e]:
-                _assemble_exposure(
-                    run, e, rows_by_exp.pop(e), dynamic_weight=dynamic_wht
+            for r in iterator:
+                e = f"{r['EXPOSURE']:07d}"
+                rows_by_exp[e].append(r)
+                print(
+                    f"drew {r['EXPOSURE']}-{r['CCD']}: {r['N_GAL']} galaxies, "
+                    f"{r['N_STAR']} stars, rms {r['RMS']:.2f}",
+                    flush=True,
                 )
-        print(f"exposures written: {todo_exps}", flush=True)
+                if len(rows_by_exp[e]) == expected_ccds[e]:
+                    _assemble_exposure(
+                        run, e, rows_by_exp.pop(e), dynamic_weight=dynamic_wht
+                    )
+            print(f"exposures written: {todo_exps}", flush=True)
+        finally:
+            _G_RUN = _G_ARMS = _G_RA = _G_DEC = None
+            _G_EXPOSURES = _G_PSF = _G_INSTR = _G_INJECT_KW = None
+            shutil.rmtree(run.shared / "work" / run.work_id, ignore_errors=True)
 
     if shard is not None:
         return run
@@ -1227,8 +1276,8 @@ def run_campaign(
     todo_tiles = [
         (run, t, b, min(4, n_jobs), subtract_back)
         for t in build_tiles
-        if not _done_tile(run, t)
         for b in run.branches
+        if not _done_tile_branch(run, t, b)
     ]
     if todo_tiles:
         coadd_workers = max(1, n_jobs // min(4, n_jobs))

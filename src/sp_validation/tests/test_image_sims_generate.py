@@ -86,6 +86,8 @@ def test_parse_branches_constant_and_zslices():
         gen.parse_branches({**cfg, "slice_background": "bogus"})
     with pytest.raises(ValueError, match="z_lo < z_hi"):
         gen.parse_branches({**cfg, "z_slices": [[0.6, 0.4]]})
+    with pytest.raises(ValueError, match="Invalid branch name"):
+        gen.branch_shear("bad", 0.025)
 
 
 def test_resolve_inject_kwargs_modes():
@@ -121,6 +123,9 @@ def test_near_bbox_handles_ra_wrap():
     # Standard box near RA=0 whose pad crosses 0
     m2 = gen._near_bbox(ra, dec, ra_min=0.01, ra_max=0.04, dec_min=9.95, dec_max=10.05)
     assert list(m2) == [True, True, False]
+    # Circular mean RA across 0/360 stays near 0, not 180
+    mean_ra = gen._circular_mean_ra_deg(np.array([359.5, 0.5]))
+    assert min(mean_ra, 360.0 - mean_ra) < 1e-6
 
 
 def test_build_branch_truths_shared_ids_and_zslice_shears():
@@ -304,3 +309,37 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
         assert coadd_img.exists()
         hist = "\n".join(str(x) for x in fits.getheader(coadd_img)["HISTORY"])
         assert f"simu_image-{exp_id}.fits" in hist
+
+    # Resume idempotence: second run skips completed exposure and leaves data unchanged
+    gen.run_campaign(cfg, jobs=1, shard=(0, 1) if not has_swarp else None)
+    img_p_again = fits.getdata(
+        out_root / "1p2z_grid_1/images/SP_exp" / f"simu_image-{exp_id}.fits", 1
+    )
+    np.testing.assert_array_equal(img_p, img_p_again)
+
+    # Skills layout + vary=True + real-sky Balrog (bg='real', dynamic weights)
+    out_balrog = tmp_path / "sims_balrog"
+    cfg_balrog = {
+        **cfg,
+        "output_root": str(out_balrog),
+        "layout": "skills",
+        "branches": ["1z2z", "1p2z"],
+        "bg": "real",
+        "physics": "native",
+        "psf": {"model": "psfex", "psfex_models": str(psf_dir), "vary": True},
+        "psf_dict": str(out_balrog / "psf_dict_skills_1.pickle"),
+    }
+    cfg_balrog.pop("grid_spacing_arcsec")
+    run_b = gen.run_campaign(
+        cfg_balrog, jobs=1, shard=(0, 1) if not has_swarp else None
+    )
+    if not has_swarp:
+        gen.finish(run_b)
+    wht_z = fits.getdata(
+        out_balrog / "1z2z_skills_1/images/SP_exp" / f"simu_weight-{exp_id}.fits", 1
+    )
+    wht_p = fits.getdata(
+        out_balrog / "1p2z_skills_1/images/SP_exp" / f"simu_weight-{exp_id}.fits", 1
+    )
+    assert wht_z.shape == (ny, nx) and wht_p.shape == (ny, nx)
+    assert float(wht_z.min()) < 1.0  # shot-noise variance updated dynamic weights
