@@ -176,3 +176,131 @@ def test_catalogue_shear_is_in_the_data_convention():
     np.testing.assert_allclose(
         m3.healpix_shear(src["e1"], src["e2"]), (q, u), atol=1e-6
     )
+
+
+def _nz_survey(tmp_path):
+    """Minimal self-contained Survey (2 lens bins, 2 source bins) for parameter tests."""
+    import json
+
+    z = np.linspace(0.01, 2.0, 200)
+    lens_nz = np.column_stack(
+        [z, np.exp(-((z - 0.35) ** 2) / 0.008), np.exp(-((z - 0.65) ** 2) / 0.010)]
+    )
+    src_nz = np.column_stack(
+        [z, np.exp(-((z - 0.55) ** 2) / 0.015), np.exp(-((z - 0.95) ** 2) / 0.020)]
+    )
+    lens_path = tmp_path / "lens_nz.txt"
+    src_path = tmp_path / "src_nz.txt"
+    survey_path = tmp_path / "survey.json"
+    np.savetxt(lens_path, lens_nz)
+    np.savetxt(src_path, src_nz)
+    survey_path.write_text(
+        json.dumps(
+            {
+                "samples": {
+                    "bin1": {"n_eff": 1.0, "sigma_e_per_component": 0.25},
+                    "bin2": {"n_eff": 1.0, "sigma_e_per_component": 0.25},
+                }
+            }
+        )
+    )
+    return Survey(
+        dict(
+            nside=NSIDE,
+            lmax=LMAX,
+            z_grid=[0.01, 2.0, 0.01],
+            cosmology=dict(
+                h=0.67,
+                omch2=0.12,
+                ombh2=0.022,
+                n_s=0.965,
+                logA=3.044,
+                m_nu=0.06,
+                HMCode_logT_AGN=7.7,
+                A_IA=0.5,
+                eta_IA=0.0,
+            ),
+            probe=dict(ia_z_pivot=0.3),
+            sources=dict(nz=str(src_path), survey=str(survey_path)),
+            lenses=dict(nz=str(lens_path), bias=[1.2, 1.5], mag_slope=0.4),
+        )
+    )
+
+
+def test_survey_at_updates_input_point(tmp_path):
+    """Survey.at moves cosmology and per-bin nuisances without mutating the base."""
+    sv = _nz_survey(tmp_path)
+    base = dict(sv.truth)
+    assert base["delta_z_G_0"] == 0.0 and base["m_1"] == 0.0
+    assert base["mag_slope_0"] == 0.4 and base["mag_slope_1"] == 0.4
+
+    updates = {
+        "h": 0.72,
+        "bias_1": 1.8,
+        "mag_slope_0": 0.6,
+        "delta_z_G_0": 0.03,
+        "delta_z_L_1": -0.04,
+        "m_0": 0.05,
+    }
+    moved = sv.at(updates)
+    for key, val in updates.items():
+        assert moved.truth[key] == pytest.approx(val)
+    assert moved.truth["bias_0"] == pytest.approx(base["bias_0"])
+    assert moved.truth["mag_slope_1"] == pytest.approx(base["mag_slope_1"])
+    assert moved.truth["m_1"] == 0.0
+    assert sv.truth == base
+
+    with pytest.raises(ValueError, match="not input parameters"):
+        sv.at({"unknown_param": 1.0})
+
+
+def test_mixing_applies_shifts_and_nuisances(tmp_path):
+    """glass_3x2pt.mixing propagates m, bias, mag_slope and NzShiftModel delta_z."""
+    pytest.importorskip("camb")
+    glass = pytest.importorskip("glass")
+
+    from sp_validation.cloe.systematics import NzShiftModel
+    from sp_validation.mocks import glass_3x2pt as g3
+    from sp_validation.mocks.glass import build_camb_params
+
+    sv = _nz_survey(tmp_path)
+    params = build_camb_params(g3.config(sv))
+    windows = glass.linear_windows(np.linspace(0.0, 2.05, 22), dz=1e-3)
+    base, zeff = g3.mixing(sv, params, windows)
+
+    # multiplicative shear bias scales source rows by (1 + m) and leaves lenses alone
+    m_vals = {"m_0": 0.1, "m_1": -0.05}
+    w_m, _ = g3.mixing(sv.at(m_vals), params, windows)
+    np.testing.assert_allclose(w_m[:2], base[:2], atol=1e-12)
+    np.testing.assert_allclose(w_m[2], 1.1 * base[2], rtol=1e-12)
+    np.testing.assert_allclose(w_m[3], 0.95 * base[3], rtol=1e-12)
+
+    # with mag_slope = 0.4 (5s - 2 = 0), lens rows scale purely with bias;
+    # raising mag_slope adds positive foreground lensing weight
+    w_b, _ = g3.mixing(sv.at({"bias_0": 2.4}), params, windows)
+    np.testing.assert_allclose(w_b[0], 2.0 * base[0], rtol=1e-12)
+    w_mag, _ = g3.mixing(sv.at({"mag_slope_1": 0.8}), params, windows)
+    assert np.all(w_mag[1, zeff < 0.35] > base[1, zeff < 0.35])
+
+    # delta_z shifts each bin's n(z) identically to NzShiftModel and moves mean z
+    dz = {"delta_z_G_0": 0.08, "delta_z_L_1": -0.08}
+    sv_dz = sv.at(dz)
+    w_dz, _ = g3.mixing(sv_dz, params, windows)
+
+    def mean_z(row):
+        return float((row @ zeff) / row.sum())
+
+    assert mean_z(w_dz[0]) - mean_z(base[0]) == pytest.approx(0.08, abs=0.015)
+
+    # compare against manually pre-shifted n(z) with delta_z = 0
+    shifts = NzShiftModel(sv.fields, {f: (sv.z, n) for f, n in sv.nz.items()}, sv.z)
+    manual = sv.at({})
+    manual_nz = dict(manual.nz)
+    for f, d in (("g0", 0.08), ("l1", -0.08)):
+        i = sv.fields.index(f)
+        manual_nz[f] = np.asarray(
+            shifts.shift_one(shifts.nz[i], shifts.nz_mean[i], d, 1.0)[0]
+        )
+    manual.__dict__["nz"] = manual_nz
+    w_manual, _ = g3.mixing(manual, params, windows)
+    np.testing.assert_allclose(w_dz, w_manual, rtol=1e-12, atol=1e-12)
