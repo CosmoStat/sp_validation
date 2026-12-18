@@ -130,11 +130,14 @@
 </ul>
 </li>
 <li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.dashboard.html">sp_validation.dashboard<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.catalogue_diagnostics.html">sp_validation.dashboard.catalogue_diagnostics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.catalogue_figures.html">sp_validation.dashboard.catalogue_figures</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.correlations.html">sp_validation.dashboard.correlations</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.cosebis_grid.html">sp_validation.dashboard.cosebis_grid</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.covariance.html">sp_validation.dashboard.covariance</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.data_vectors.html">sp_validation.dashboard.data_vectors</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.field_maps.html">sp_validation.dashboard.field_maps</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.mean_shear.html">sp_validation.dashboard.mean_shear</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.object_bias.html">sp_validation.dashboard.object_bias</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.position_shear.html">sp_validation.dashboard.position_shear</a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.products.html">sp_validation.dashboard.products</a></li>
@@ -283,7 +286,9 @@ Maps follow HEALPix; catalogue e2 is <code class="docutils literal notranslate">
 <dt class="sig sig-object py" id="sp_validation.mocks.painted.projected_theory">
 <span class="sig-name descname"><span class="pre">projected_theory</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">transfer</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lmax</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ncorr</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/mocks/painted.html#projected_theory"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.mocks.painted.projected_theory" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.mocks.painted.projected_theory'">¶</a></dt>
 <dd><p>Exact shell-ensemble convergence and shear-E spectra.</p>
-<p>The source partition and the finite <code class="docutils literal notranslate"><span class="pre">ncorr</span></code> covariance are identical to
+<p><code class="docutils literal notranslate"><span class="pre">transfer</span></code> is <code class="docutils literal notranslate"><span class="pre">(nbins,</span> <span class="pre">nshells)</span></code>; <code class="docutils literal notranslate"><span class="pre">cl_kk</span></code> and <code class="docutils literal notranslate"><span class="pre">cl_ee</span></code> are
+<code class="docutils literal notranslate"><span class="pre">(nbins,</span> <span class="pre">nbins,</span> <span class="pre">lmax</span> <span class="pre">+</span> <span class="pre">1)</span></code>.
+The source partition and the finite <code class="docutils literal notranslate"><span class="pre">ncorr</span></code> covariance are identical to
 the map generator’s. The spin-2 / convergence conversion is spherical,
 including its low-ell factor (not the flat-sky approximation).</p>
 </dd></dl>
@@ -305,16 +310,31 @@ spectrum keeps it finite where a cross-spectrum crosses zero, which is
 where GLASS’s own convergence flag misfires.</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.mocks.painted.positive_correlations">
+<span class="sig-name descname"><span class="pre">positive_correlations</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gaussian</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/mocks/painted.html#positive_correlations"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.mocks.painted.positive_correlations" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.mocks.painted.positive_correlations'">¶</a></dt>
+<dd><p>Shell spectra whose correlation matrix is positive definite at every ell.</p>
+<p>Thin nearby shells are strongly lognormal on small scales, and there their
+Gaussianised neighbour correlations can exceed what any set of fields
+allows. At each multipole where the smallest eigenvalue of the correlation
+matrix is below <code class="docutils literal notranslate"><span class="pre">CORRELATION_FLOOR</span></code>, every cross-spectrum is shrunk by
+the one factor that raises it to the floor; auto-spectra never change.
+Returns the spectra and that factor per multipole.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.mocks.painted.prepare_lensing_spectra">
 <span class="sig-name descname"><span class="pre">prepare_lensing_spectra</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cache_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/mocks/painted.html#prepare_lensing_spectra"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.mocks.painted.prepare_lensing_spectra" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.mocks.painted.prepare_lensing_spectra'">¶</a></dt>
 <dd><p>Cache seed-independent matter/Gaussian spectra and source theory.</p>
-<p>A lock serializes writers. The key includes cosmology, shell geometry,
+<p>The n(z) file holds redshifts and one column per source bin. <code class="docutils literal notranslate"><span class="pre">weights</span></code>
+and <code class="docutils literal notranslate"><span class="pre">transfer</span></code> are <code class="docutils literal notranslate"><span class="pre">(nbins,</span> <span class="pre">nshells)</span></code>, <code class="docutils literal notranslate"><span class="pre">cl_kk</span></code> and <code class="docutils literal notranslate"><span class="pre">cl_ee</span></code>
+<code class="docutils literal notranslate"><span class="pre">(nbins,</span> <span class="pre">nbins,</span> <span class="pre">lmax</span> <span class="pre">+</span> <span class="pre">1)</span></code>.
+A lock serializes writers. The key includes cosmology, shell geometry,
 resolution, n(z) contents, GLASS version and the correlation truncation.
 No seed enters the key. Cache files contain numeric arrays only.
 The spectra are unwindowed: the shells are sampled at pixel centres,
 never averaged over pixels, so the map’s alm carries no pixel window.
 Every call checks the cached solve (<code class="docutils literal notranslate"><span class="pre">check_gaussian_solve</span></code>) and returns
-its worst residual as <code class="docutils literal notranslate"><span class="pre">spectra["solver_residual"]</span></code>.</p>
+its worst residual as <code class="docutils literal notranslate"><span class="pre">spectra["solver_residual"]</span></code>;
+<code class="docutils literal notranslate"><span class="pre">cross_shrinkage</span></code> is <code class="docutils literal notranslate"><span class="pre">positive_correlations</span></code>’s factor per multipole.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.mocks.painted.shear_alm">
@@ -344,10 +364,18 @@ threads, ~75 s on one) and a negligible per-point cost (16M points in
 under 5 s on 28 threads), so callers pass millions of positions at a time.</p>
 </dd></dl>
 <dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.mocks.painted.draw_convergence">
+<span class="sig-name descname"><span class="pre">draw_convergence</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pars</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shells</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">spectra</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/mocks/painted.html#draw_convergence"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.mocks.painted.draw_convergence" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.mocks.painted.draw_convergence'">¶</a></dt>
+<dd><p>One seeded lognormal sky as <code class="docutils literal notranslate"><span class="pre">(nbins,</span> <span class="pre">npix)</span></code> source-bin convergence maps.</p>
+<p>Every bin is projected from the same matter shells, so the bins carry their
+mutual correlations. The other arguments are <code class="docutils literal notranslate"><span class="pre">prepare_lensing_spectra</span></code>’s.</p>
+</dd></dl>
+<dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.mocks.painted.generate_lensing_maps">
 <span class="sig-name descname"><span class="pre">generate_lensing_maps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cache_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/mocks/painted.html#generate_lensing_maps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.mocks.painted.generate_lensing_maps" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.mocks.painted.generate_lensing_maps'">¶</a></dt>
 <dd><p>Save the projected convergence alm, its maps, and its spectra.</p>
-<p>Matter shells are lognormal, with three neighbouring cross-correlations.
+<p>For one source n(z).
+Matter shells are lognormal, with three neighbouring cross-correlations.
 Source-plane convergence is integrated before the linear shear transform,
 avoiding a spherical transform for every source shell.
 <code class="docutils literal notranslate"><span class="pre">kappa_alm.npz</span></code> (complex128 healpy-ordered <code class="docutils literal notranslate"><span class="pre">alm</span></code> of the convergence
@@ -449,10 +477,12 @@ record the injection and <code class="docutils literal notranslate"><span class=
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.projected_theory'" class="reference internal" href="#sp_validation.mocks.painted.projected_theory"><code class="docutils literal notranslate"><span class="pre">projected_theory()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.solve_shell_spectra'" class="reference internal" href="#sp_validation.mocks.painted.solve_shell_spectra"><code class="docutils literal notranslate"><span class="pre">solve_shell_spectra()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.check_gaussian_solve'" class="reference internal" href="#sp_validation.mocks.painted.check_gaussian_solve"><code class="docutils literal notranslate"><span class="pre">check_gaussian_solve()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.mocks.painted.positive_correlations'" class="reference internal" href="#sp_validation.mocks.painted.positive_correlations"><code class="docutils literal notranslate"><span class="pre">positive_correlations()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.prepare_lensing_spectra'" class="reference internal" href="#sp_validation.mocks.painted.prepare_lensing_spectra"><code class="docutils literal notranslate"><span class="pre">prepare_lensing_spectra()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.shear_alm'" class="reference internal" href="#sp_validation.mocks.painted.shear_alm"><code class="docutils literal notranslate"><span class="pre">shear_alm()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.read_sky'" class="reference internal" href="#sp_validation.mocks.painted.read_sky"><code class="docutils literal notranslate"><span class="pre">read_sky()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.evaluate_alm'" class="reference internal" href="#sp_validation.mocks.painted.evaluate_alm"><code class="docutils literal notranslate"><span class="pre">evaluate_alm()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.mocks.painted.draw_convergence'" class="reference internal" href="#sp_validation.mocks.painted.draw_convergence"><code class="docutils literal notranslate"><span class="pre">draw_convergence()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.generate_lensing_maps'" class="reference internal" href="#sp_validation.mocks.painted.generate_lensing_maps"><code class="docutils literal notranslate"><span class="pre">generate_lensing_maps()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.draw_b_mode_alm'" class="reference internal" href="#sp_validation.mocks.painted.draw_b_mode_alm"><code class="docutils literal notranslate"><span class="pre">draw_b_mode_alm()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.mocks.painted.b_mode_cl'" class="reference internal" href="#sp_validation.mocks.painted.b_mode_cl"><code class="docutils literal notranslate"><span class="pre">b_mode_cl()</span></code></a></li>
@@ -466,7 +496,7 @@ record the injection and <code class="docutils literal notranslate"><span class=
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 15 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 18 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

@@ -1,0 +1,7 @@
+sp\_validation.dashboard.mean\_shear
+------------------------------------
+
+.. automodule:: sp_validation.dashboard.mean_shear
+   :members:
+   :show-inheritance:
+   :undoc-members:

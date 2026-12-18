@@ -1,0 +1,7 @@
+sp\_validation.dashboard.catalogue\_diagnostics
+-----------------------------------------------
+
+.. automodule:: sp_validation.dashboard.catalogue_diagnostics
+   :members:
+   :show-inheritance:
+   :undoc-members:

@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+
+<html :class="{ 'dark' : darkMode === true }" data-content_root="./" lang="en" x-data="{ darkMode: $persist(window.matchMedia('(prefers-color-scheme: dark)').matches), activeSection: ''}">
+<head>
+<script>
+    (function () {
+      // Set initial color scheme
+      if ((localStorage.getItem("_x_darkMode") === "true") || (window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+
+      // Watch for media preference changes
+      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
+        localStorage.setItem("_x_darkMode", event.matches);
+        document.documentElement.classList.toggle("dark", event.matches);
+      });
+    })();
+  </script>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<meta charset="utf-8"/>
+<meta content="#ffffff" media="(prefers-color-scheme: light)" name="theme-color"/>
+<meta content="#030711" media="(prefers-color-scheme: dark)" name="theme-color"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>sp_validation.dashboard.catalogue_diagnostics | sp_validation v0.6.0</title>
+<meta content="sp_validation.dashboard.catalogue_diagnostics | sp_validation v0.6.0" property="og:title"/>
+<meta content="sp_validation.dashboard.catalogue_diagnostics | sp_validation v0.6.0" name="twitter:title"/>
+<link href="_static/pygments.css?v=b86133f3" rel="stylesheet" type="text/css"/>
+<link href="_static/theme.css?v=009055c6" rel="stylesheet" type="text/css"/>
+<link href="search.html" rel="search" title="Search"/>
+<link href="genindex.html" rel="index" title="Index"/>
+<link href="sp_validation.dashboard.catalogue_figures.html" rel="next" title="sp_validation.dashboard.catalogue_figures"/>
+<link href="sp_validation.dashboard.html" rel="prev" title="sp_validation.dashboard"/>
+</head>
+<body :class="{ 'overflow-hidden': showSidebar }" @scroll.window="showScrollTop = pageYOffset &gt; 100" class="min-h-screen font-sans antialiased bg-background text-foreground" x-data="{ showSidebar: false, showScrollTop: false }">
+<div @click.self="showSidebar = false" class="fixed inset-0 z-50 overflow-hidden bg-background/80 backdrop-blur-sm md:hidden" x-cloak="" x-show="showSidebar"></div><div class="relative flex flex-col min-h-screen" id="page"><a class="absolute top-0 left-0 z-[100] block bg-background p-4 text-xl transition -translate-x-full opacity-0 focus:translate-x-0 focus:opacity-100" href="#content">
+      Skip to content
+    </a><header class="sticky top-0 z-40 w-full border-b shadow-xs border-border bg-background/90 backdrop-blur"><div class="container flex items-center h-14">
+<div class="hidden mr-4 md:flex">
+<a class="flex items-center mr-6" href="index.html"><span class="hidden font-bold sm:inline-block text-clip whitespace-nowrap">sp_validation v0.6.0</span>
+</a></div><button @click="showSidebar = true" class="inline-flex items-center justify-center h-10 px-0 py-2 mr-2 text-base font-medium transition-colors rounded-md hover:text-accent-foreground hover:bg-transparent md:hidden" type="button">
+<svg aria-hidden="true" fill="currentColor" height="24" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M152.587 825.087q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440Zm0-203.587q-19.152 0-32.326-13.174T107.087 576q0-19.152 13.174-32.326t32.326-13.174h320q19.152 0 32.326 13.174T518.087 576q0 19.152-13.174 32.326T472.587 621.5h-320Zm0-203.587q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440ZM708.913 576l112.174 112.174q12.674 12.674 12.674 31.826t-12.674 31.826Q808.413 764.5 789.261 764.5t-31.826-12.674l-144-144Q600 594.391 600 576t13.435-31.826l144-144q12.674-12.674 31.826-12.674t31.826 12.674q12.674 12.674 12.674 31.826t-12.674 31.826L708.913 576Z"></path>
+</svg>
+<span class="sr-only">Toggle navigation menu</span>
+</button>
+<div class="flex items-center justify-between flex-1 gap-2 sm:gap-4 md:justify-end">
+<div class="flex-1 w-full md:w-auto md:flex-none"><form @keydown.k.window.meta="$refs.search.focus()" action="search.html" class="relative flex items-center group" id="searchbox" method="get">
+<input aria-label="Search the docs" class="inline-flex items-center font-medium transition-colors bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background border border-input hover:bg-accent focus:bg-accent hover:text-accent-foreground focus:text-accent-foreground hover:placeholder-accent-foreground py-2 px-4 relative h-9 w-full justify-start rounded-[0.5rem] text-sm text-muted-foreground sm:pr-12 md:w-40 lg:w-64" id="search-input" name="q" placeholder="Search ..." type="search" x-ref="search"/>
+<kbd class="pointer-events-none absolute right-1.5 top-2 hidden h-5 select-none text-muted-foreground items-center gap-1 rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium opacity-100 sm:flex group-hover:bg-accent group-hover:text-accent-foreground">
+<span class="text-xs">⌘</span>
+    K
+  </kbd>
+</form>
+</div>
+<nav class="flex items-center gap-1">
+<button @click="darkMode = !darkMode" class="relative inline-flex items-center justify-center px-0 text-sm font-medium transition-colors rounded-md hover:bg-accent hover:text-accent-foreground h-9 w-9" title="Toggle color scheme" type="button">
+<svg class="absolute transition-all scale-100 rotate-0 dark:-rotate-90 dark:scale-0" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 685q45.456 0 77.228-31.772Q589 621.456 589 576q0-45.456-31.772-77.228Q525.456 467 480 467q-45.456 0-77.228 31.772Q371 530.544 371 576q0 45.456 31.772 77.228Q434.544 685 480 685Zm0 91q-83 0-141.5-58.5T280 576q0-83 58.5-141.5T480 376q83 0 141.5 58.5T680 576q0 83-58.5 141.5T480 776ZM80 621.5q-19.152 0-32.326-13.174T34.5 576q0-19.152 13.174-32.326T80 530.5h80q19.152 0 32.326 13.174T205.5 576q0 19.152-13.174 32.326T160 621.5H80Zm720 0q-19.152 0-32.326-13.174T754.5 576q0-19.152 13.174-32.326T800 530.5h80q19.152 0 32.326 13.174T925.5 576q0 19.152-13.174 32.326T880 621.5h-80Zm-320-320q-19.152 0-32.326-13.174T434.5 256v-80q0-19.152 13.174-32.326T480 130.5q19.152 0 32.326 13.174T525.5 176v80q0 19.152-13.174 32.326T480 301.5Zm0 720q-19.152 0-32.326-13.17Q434.5 995.152 434.5 976v-80q0-19.152 13.174-32.326T480 850.5q19.152 0 32.326 13.174T525.5 896v80q0 19.152-13.174 32.33-13.174 13.17-32.326 13.17ZM222.174 382.065l-43-42Q165.5 327.391 166 308.239t13.174-33.065q13.435-13.674 32.587-13.674t32.065 13.674l42.239 43q12.674 13.435 12.555 31.706-.12 18.272-12.555 31.946-12.674 13.674-31.445 13.413-18.772-.261-32.446-13.174Zm494 494.761-42.239-43q-12.674-13.435-12.674-32.087t12.674-31.565Q686.609 756.5 705.38 757q18.772.5 32.446 13.174l43 41.761Q794.5 824.609 794 843.761t-13.174 33.065Q767.391 890.5 748.239 890.5t-32.065-13.674Zm-42-494.761Q660.5 369.391 661 350.62q.5-18.772 13.174-32.446l41.761-43Q728.609 261.5 747.761 262t33.065 13.174q13.674 13.435 13.674 32.587t-13.674 32.065l-43 42.239q-13.435 12.674-31.706 12.555-18.272-.12-31.946-12.555Zm-495 494.761Q165.5 863.391 165.5 844.239t13.674-32.065l43-42.239q13.435-12.674 32.087-12.674t31.565 12.674Q299.5 782.609 299 801.38q-.5 18.772-13.174 32.446l-41.761 43Q231.391 890.5 212.239 890t-33.065-13.174ZM480 576Z"></path>
+</svg>
+<svg class="absolute transition-all scale-0 rotate-90 dark:rotate-0 dark:scale-100" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 936q-151 0-255.5-104.5T120 576q0-138 90-239.5T440 218q25-3 39 18t-1 44q-17 26-25.5 55t-8.5 61q0 90 63 153t153 63q31 0 61.5-9t54.5-25q21-14 43-1.5t19 39.5q-14 138-117.5 229T480 936Zm0-80q88 0 158-48.5T740 681q-20 5-40 8t-40 3q-123 0-209.5-86.5T364 396q0-20 3-40t8-40q-78 32-126.5 102T200 576q0 116 82 198t198 82Zm-10-270Z"></path>
+</svg>
+</button>
+</nav>
+</div>
+</div>
+</header>
+<div class="flex-1"><div class="container md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10"><aside :aria-hidden="!showSidebar" :class="{ 'translate-x-0': showSidebar }" class="fixed inset-y-0 left-0 md:top-14 z-50 md:z-30 bg-background md:bg-transparent transition-all duration-100 -translate-x-full md:translate-x-0 ml-0 p-6 md:p-0 md:-ml-2 md:h-[calc(100vh-3.5rem)] w-5/6 md:w-full overflow-y-auto border-r border-border md:sticky" id="left-sidebar">
+<a class="justify-start text-sm md:!hidden bg-background" href="index.html"><span class="font-bold text-clip whitespace-nowrap">sp_validation v0.6.0</span>
+</a>
+<div class="relative overflow-hidden md:overflow-auto my-4 md:my-0">
+<div class="overflow-y-auto h-full w-full relative pr-6"><nav class="table w-full min-w-full my-6 lg:my-8">
+<p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="about.html">About</a></li>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="repository_structure.html">Repository structure</a></li>
+<li class="toctree-l1"><a class="reference internal" href="stages.html">Stages</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="using_the_catalogues.html">Using the weak-lensing catalogues</a></li>
+<li class="toctree-l1"><a class="reference internal" href="run_validation.html">Running shear validation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="catalogue_columns.html">Catalogue columns</a></li>
+<li class="toctree-l1"><a class="reference internal" href="post_processing.html">Post-processing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="Leakage_object_Tutorial.html">Leakage_object Tutorial</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul class="current">
+<li class="toctree-l1 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.html">sp_validation<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.assembly.html">sp_validation.assembly<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.hats_collection.html">sp_validation.assembly.hats_collection</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.object_id.html">sp_validation.assembly.object_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.photopipe_merge.html">sp_validation.assembly.photopipe_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.specz_merge.html">sp_validation.assembly.specz_merge</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.assembly.stars.html">sp_validation.assembly.stars</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cloe.html">sp_validation.cloe<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.data.html">sp_validation.cloe.data</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html">sp_validation.cloe.likelihood</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.networks.html">sp_validation.cloe.networks</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.operators.html">sp_validation.cloe.operators</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.priors.html">sp_validation.cloe.priors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.probe.html">sp_validation.cloe.probe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.systematics.html">sp_validation.cloe.systematics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.theory.html">sp_validation.cloe.theory</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.cosmo_val.html">sp_validation.cosmo_val<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.assemble.html">sp_validation.cosmo_val.assemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.bmode_ptes.html">sp_validation.cosmo_val.bmode_ptes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.catalog_characterization.html">sp_validation.cosmo_val.catalog_characterization</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cl.html">sp_validation.cosmo_val.cl</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.core.html">sp_validation.cosmo_val.core</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.cosebis.html">sp_validation.cosmo_val.cosebis</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived.html">sp_validation.cosmo_val.derived</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.derived_covariance.html">sp_validation.cosmo_val.derived_covariance</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_plots.html">sp_validation.cosmo_val.diagnostic_plots</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.diagnostic_products.html">sp_validation.cosmo_val.diagnostic_products</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pseudo_cl.html">sp_validation.cosmo_val.pseudo_cl</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.psf_systematics.html">sp_validation.cosmo_val.psf_systematics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.pure_eb.html">sp_validation.cosmo_val.pure_eb</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.real_space.html">sp_validation.cosmo_val.real_space</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.recipe.html">sp_validation.cosmo_val.recipe</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.rho_tau.html">sp_validation.cosmo_val.rho_tau</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.sacc_writers.html">sp_validation.cosmo_val.sacc_writers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cosmo_val.xi.html">sp_validation.cosmo_val.xi</a></li>
+</ul>
+</li>
+<li class="toctree-l2 current" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.dashboard.html">sp_validation.dashboard<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul class="current" x-show="expanded">
+<li class="toctree-l3 current"><a class="current reference internal" href="#">sp_validation.dashboard.catalogue_diagnostics</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.catalogue_figures.html">sp_validation.dashboard.catalogue_figures</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.correlations.html">sp_validation.dashboard.correlations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.cosebis_grid.html">sp_validation.dashboard.cosebis_grid</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.covariance.html">sp_validation.dashboard.covariance</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.data_vectors.html">sp_validation.dashboard.data_vectors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.field_maps.html">sp_validation.dashboard.field_maps</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.mean_shear.html">sp_validation.dashboard.mean_shear</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.object_bias.html">sp_validation.dashboard.object_bias</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.position_shear.html">sp_validation.dashboard.position_shear</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.products.html">sp_validation.dashboard.products</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.psf.html">sp_validation.dashboard.psf</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.ptes.html">sp_validation.dashboard.ptes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.render.html">sp_validation.dashboard.render</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.scale_cuts.html">sp_validation.dashboard.scale_cuts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.selection_hist.html">sp_validation.dashboard.selection_hist</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.sky.html">sp_validation.dashboard.sky</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.star_residuals.html">sp_validation.dashboard.star_residuals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.style.html">sp_validation.dashboard.style</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tangential.html">sp_validation.dashboard.tangential</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.tomography.html">sp_validation.dashboard.tomography</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.versions.html">sp_validation.dashboard.versions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.dashboard.weights.html">sp_validation.dashboard.weights</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.mocks.html">sp_validation.mocks<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.mocks.glass.html">sp_validation.mocks.glass</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.mocks.painted.html">sp_validation.mocks.painted</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.nz.html">sp_validation.nz<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.calibration.html">sp_validation.nz.calibration</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.ensemble.html">sp_validation.nz.ensemble</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.inputs.html">sp_validation.nz.inputs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.modes.html">sp_validation.nz.modes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.nz.pipeline.html">sp_validation.nz.pipeline</a></li>
+</ul>
+</li>
+<li class="toctree-l2" x-data="{ expanded: $el.classList.contains('current') ? true : false }"><a :class="{ 'expanded' : expanded }" @click="expanded = !expanded" class="reference internal expandable" href="sp_validation.sample.html">sp_validation.sample<button @click.prevent.stop="expanded = !expanded" type="button" x-cloak=""><span class="sr-only"></span><svg fill="currentColor" height="18px" stroke="none" viewbox="0 0 24 24" width="18px" xmlns="http://www.w3.org/2000/svg"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path></svg></button></a><ul x-cloak="" x-show="expanded">
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.bins.html">sp_validation.sample.bins</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.compare.html">sp_validation.sample.compare</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.export.html">sp_validation.sample.export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.footprint.html">sp_validation.sample.footprint</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.pipeline.html">sp_validation.sample.pipeline</a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.sample.snapshot.html">sp_validation.sample.snapshot</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.astra_options.html">sp_validation.astra_options</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.b_modes.html">sp_validation.b_modes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.blinding.html">sp_validation.blinding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.bundle.html">sp_validation.bundle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.calibration.html">sp_validation.calibration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog.html">sp_validation.catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalog_builders.html">sp_validation.catalog_builders</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.catalogue_match.html">sp_validation.catalogue_match</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.container.html">sp_validation.container</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.correlation.html">sp_validation.correlation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.data_roots.html">sp_validation.data_roots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.fetch.html">sp_validation.fetch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.format.html">sp_validation.format</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.galaxy.html">sp_validation.galaxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.grammar.html">sp_validation.grammar</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.hats.html">sp_validation.hats</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.io.html">sp_validation.io</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.masks.html">sp_validation.masks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.onecovariance.html">sp_validation.onecovariance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.plot_style.html">sp_validation.plot_style</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.plots.html">sp_validation.plots</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.pseudo_cl.html">sp_validation.pseudo_cl</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.response.html">sp_validation.response</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.rho_tau.html">sp_validation.rho_tau</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.sacc_io.html">sp_validation.sacc_io</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.statistics.html">sp_validation.statistics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey.html">sp_validation.survey</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.survey_record.html">sp_validation.survey_record</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.tables.html">sp_validation.tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.theory.html">sp_validation.theory</a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.version.html">sp_validation.version</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="z_ref.html">References</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Guidelines</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contributing.html">Contributing</a></li>
+</ul>
+</nav>
+</div>
+</div>
+<button @click="showSidebar = false" class="absolute md:hidden right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100" type="button">
+<svg class="h-4 w-4" fill="currentColor" height="24" stroke="none" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
+<path d="M480 632 284 828q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536 576l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480 632Z"></path>
+</svg>
+</button>
+</aside>
+<main class="relative py-6 lg:gap-10 lg:py-8 xl:grid xl:grid-cols-[1fr_300px]">
+<div class="w-full min-w-0 mx-auto">
+<nav aria-label="breadcrumbs" class="flex items-center mb-4 space-x-1 text-sm text-muted-foreground">
+<a class="overflow-hidden text-ellipsis whitespace-nowrap hover:text-foreground" href="index.html">
+<span class="hidden md:inline">sp_validation v0.6.0</span>
+<svg aria-label="Home" class="md:hidden" fill="currentColor" height="18" stroke="none" viewbox="0 96 960 960" width="18" xmlns="http://www.w3.org/2000/svg">
+<path d="M240 856h120V616h240v240h120V496L480 316 240 496v360Zm-80 80V456l320-240 320 240v480H520V696h-80v240H160Zm320-350Z"></path>
+</svg>
+</a>
+<div class="mr-1">/</div><a class="hover:text-foreground overflow-hidden text-ellipsis whitespace-nowrap" href="sp_validation.html">sp_validation</a>
+<div class="mr-1">/</div><a class="hover:text-foreground overflow-hidden text-ellipsis whitespace-nowrap" href="sp_validation.dashboard.html">sp_validation.dashboard</a>
+<div class="mr-1">/</div><span aria-current="page" class="font-medium text-foreground overflow-hidden text-ellipsis whitespace-nowrap">sp_validation.dashboard.catalogue_diagnostics</span>
+</nav>
+<div id="content" role="main">
+<section id="module-sp_validation.dashboard.catalogue_diagnostics">
+<span id="sp-validation-dashboard-catalogue-diagnostics"></span><h1>sp_validation.dashboard.catalogue_diagnostics<a class="headerlink" href="#module-sp_validation.dashboard.catalogue_diagnostics" title="Link to this heading">¶</a></h1>
+<p>Catalogue-level diagnostic products for the UNIONS catalogue paper.</p>
+<p>Computes compact, reusable summary products (JSON / NPZ) from the HATS
+catalogues, footprint maps, and response records, so figure recipes stay pure
+renderers and rerun unchanged on any universe:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">selection</span></code></dt><dd><p>Single-cut and cumulative galaxy counts and r-band magnitude histograms
+across the selection cuts (DECADE Fig. 1 &amp; Table 1).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">weight-grid</span></code></dt><dd><p>2D (T/T_PSF, SNR) cell counts, mean shear response &lt;R&gt;, shape noise
+sigma_e, and DES shear weights (DECADE Fig. 4).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">sample-summary</span></code></dt><dd><p>Per-bin and full-sample number densities, responses, H12 &amp; C13 n_eff and
+sigma_e, and mean shear (DECADE Table 2).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">sky-maps</span></code></dt><dd><p>nside-256 RING maps of galaxy density, 10-sigma GAaP limiting magnitudes
+(u g r i z z2), PSF FWHM seeing, exposure counts, extinction, star density,
+mean PSF ellipticity and star-minus-PSF ellipticity, and the weighted shear
+and shape-noise sums per tomographic bin (DECADE Figs. 2, 3, 12 and input
+to Fig. 13).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">psf-focalplane</span></code></dt><dd><p>Mean PSF ellipticity and fractional size residuals across the 40 MegaCam
+CCDs oriented North-up, East-left (DECADE Fig. 5).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">brighter-fatter</span></code></dt><dd><p>Star-minus-PSF size, fractional size, and ellipticity residuals vs star
+r-band magnitude with spatial jackknife errors (DECADE Fig. 6).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">psf-color</span></code></dt><dd><p>PSF size and residuals vs PhotoPipe (r - i) color matched to the
+comprehensive catalogue, plus the calibrated galaxy (r - i) distribution
+(DECADE Fig. 7).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">shear-vs-mcal</span></code></dt><dd><p>Bin-by-bin calibrated mean shear (with full R_gamma + R_S response) in 20
+percentile bins of e1_psf, e2_psf, r-i, SNR, T_psf, and T/T_psf, with
+150-patch jackknife linear regressions (DECADE Fig. 8).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">tangential-shear</span></code></dt><dd><p>Random-subtracted tangential shear around bright/faint PSF stars and
+reconstructed exposure (field) centers with jackknife covariance and PTEs
+(DECADE Fig. 11).</p>
+</dd>
+</dl>
+<p>The mean shear against survey conditions (DECADE Fig. 13) and its mock twin are
+in <a class="reference internal" href="sp_validation.dashboard.mean_shear.html#module-sp_validation.dashboard.mean_shear" title="sp_validation.dashboard.mean_shear"><code class="xref py py-mod docutils literal notranslate"><span class="pre">sp_validation.dashboard.mean_shear</span></code></a>.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_rc">
+<span class="sig-name descname"><span class="pre">megacam_ccd_rc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ccd_nb</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#megacam_ccd_rc"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_rc" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_rc'">¶</a></dt>
+<dd><p>Return <code class="docutils literal notranslate"><span class="pre">(row,</span> <span class="pre">col)</span></code> of MegaCam CCD <code class="docutils literal notranslate"><span class="pre">ccd_nb</span></code> in the 4x11 focal plane.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_to_fp">
+<span class="sig-name descname"><span class="pre">megacam_ccd_to_fp</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ccd_nb</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">x</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">y</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#megacam_ccd_to_fp"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_to_fp" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_to_fp'">¶</a></dt>
+<dd><p>Map raw CCD pixel coordinates <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> to North-up, East-left focal
+plane coordinates in arcsec relative to the mosaic center.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._hats_dir">
+<span class="sig-name descname"><span class="pre">_hats_dir</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_hats_dir"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._hats_dir" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._hats_dir'">¶</a></dt>
+<dd><p>Yield the directory holding a HATS <code class="docutils literal notranslate"><span class="pre">dataset/</span></code> from a directory, fetch
+manifest <code class="docutils literal notranslate"><span class="pre">.json</span></code>, or <code class="docutils literal notranslate"><span class="pre">.tar</span></code> bundle.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._parquet_files">
+<span class="sig-name descname"><span class="pre">_parquet_files</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hats_root</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_parquet_files"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._parquet_files" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._parquet_files'">¶</a></dt>
+<dd><p>Sorted list of HATS parquet partition paths.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._partition_map">
+<span class="sig-name descname"><span class="pre">_partition_map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hats_root</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_partition_map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._partition_map" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._partition_map'">¶</a></dt>
+<dd><p>Map <code class="docutils literal notranslate"><span class="pre">Npix=...parquet</span></code> filename to full path.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._read_struct">
+<span class="sig-name descname"><span class="pre">_read_struct</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_read_struct"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._read_struct" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._read_struct'">¶</a></dt>
+<dd><p>Read parquet columns into a numpy structured array compatible with
+<a class="reference internal" href="sp_validation.sample.pipeline.html#sp_validation.sample.pipeline.with_derived" title="sp_validation.sample.pipeline.with_derived"><code class="xref py py-func docutils literal notranslate"><span class="pre">sp_validation.sample.pipeline.with_derived()</span></code></a> and <code class="xref py py-mod docutils literal notranslate"><span class="pre">response</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._unit_xyz">
+<span class="sig-name descname"><span class="pre">_unit_xyz</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_unit_xyz"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._unit_xyz" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._unit_xyz'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._make_patch_centers">
+<span class="sig-name descname"><span class="pre">_make_patch_centers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">42</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_make_patch_centers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._make_patch_centers" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._make_patch_centers'">¶</a></dt>
+<dd><p>Build deterministic spatial jackknife patch centers on the unit sphere.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._assign_patches">
+<span class="sig-name descname"><span class="pre">_assign_patches</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">centers</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_assign_patches"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._assign_patches" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._assign_patches'">¶</a></dt>
+<dd><p>Assign each <code class="docutils literal notranslate"><span class="pre">(ra,</span> <span class="pre">dec)</span></code> to its nearest patch center.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers">
+<span class="sig-name descname"><span class="pre">_footprint_patch_centers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">42</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_footprint_patch_centers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers'">¶</a></dt>
+<dd><p>Build spatial jackknife centers from occupied pixels of a footprint map.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._jk_mean_err">
+<span class="sig-name descname"><span class="pre">_jk_mean_err</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">patch_sum</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">patch_count</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_jk_mean_err"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err'">¶</a></dt>
+<dd><p>Delete-one-patch jackknife mean and standard error from per-patch sums.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>patch_sum</strong> (ndarray, shape <code class="docutils literal notranslate"><span class="pre">(npatch,</span> <span class="pre">nbin)</span></code>)</p></li>
+<li><p><strong>patch_count</strong> (ndarray, shape <code class="docutils literal notranslate"><span class="pre">(npatch,</span> <span class="pre">nbin)</span></code>)</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._workers">
+<span class="sig-name descname"><span class="pre">_workers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_workers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._workers" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._workers'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._pmap">
+<span class="sig-name descname"><span class="pre">_pmap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fn</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tasks</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_pmap"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._pmap" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._pmap'">¶</a></dt>
+<dd><p>Map <code class="docutils literal notranslate"><span class="pre">fn</span></code> over <code class="docutils literal notranslate"><span class="pre">tasks</span></code>, running in-process when <code class="docutils literal notranslate"><span class="pre">workers</span> <span class="pre">==</span> <span class="pre">1</span></code> and
+using a <code class="docutils literal notranslate"><span class="pre">spawn</span></code> process pool otherwise to avoid fork-with-threads deadlocks.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._selection_worker">
+<span class="sig-name descname"><span class="pre">_selection_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_selection_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._selection_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._selection_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_selection">
+<span class="sig-name descname"><span class="pre">run_selection</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">snapshot_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">expected</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_selection"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_selection" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_selection'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._weight_grid_worker">
+<span class="sig-name descname"><span class="pre">_weight_grid_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_weight_grid_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._weight_grid_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._weight_grid_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_weight_grid">
+<span class="sig-name descname"><span class="pre">run_weight_grid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">snapshot_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weight_table_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_weight_grid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_weight_grid" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_weight_grid'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._c13_worker">
+<span class="sig-name descname"><span class="pre">_c13_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_c13_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._c13_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._c13_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._c13_neff_worker">
+<span class="sig-name descname"><span class="pre">_c13_neff_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_c13_neff_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._c13_neff_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._c13_neff_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_sample_summary">
+<span class="sig-name descname"><span class="pre">run_sample_summary</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomographic_sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bin_responses_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">survey_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">survey_tomo_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_sample_summary"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_sample_summary" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_sample_summary'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._skymap_cal_worker">
+<span class="sig-name descname"><span class="pre">_skymap_cal_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_skymap_cal_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_cal_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._skymap_cal_worker'">¶</a></dt>
+<dd><p>Per-pixel sums of one partition, split by <code class="docutils literal notranslate"><span class="pre">TOM_BIN_ID</span></code> (0: no bin).</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._skymap_comp_worker">
+<span class="sig-name descname"><span class="pre">_skymap_comp_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_skymap_comp_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_comp_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._skymap_comp_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._skymap_star_worker">
+<span class="sig-name descname"><span class="pre">_skymap_star_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_skymap_star_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_star_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._skymap_star_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_sky_maps">
+<span class="sig-name descname"><span class="pre">run_sky_maps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tomographic_sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_tomo_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">snapshot_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nside</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">256</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_sky_maps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_sky_maps" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_sky_maps'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._focalplane_worker">
+<span class="sig-name descname"><span class="pre">_focalplane_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_focalplane_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._focalplane_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._focalplane_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_psf_focalplane">
+<span class="sig-name descname"><span class="pre">run_psf_focalplane</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">nx_bins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">24</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ny_bins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">54</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_psf_focalplane"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_psf_focalplane" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_psf_focalplane'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._bf_worker">
+<span class="sig-name descname"><span class="pre">_bf_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_bf_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._bf_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._bf_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_brighter_fatter">
+<span class="sig-name descname"><span class="pre">run_brighter_fatter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_brighter_fatter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_brighter_fatter" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_brighter_fatter'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._psf_color_worker">
+<span class="sig-name descname"><span class="pre">_psf_color_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_psf_color_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._psf_color_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._psf_color_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_psf_color">
+<span class="sig-name descname"><span class="pre">run_psf_color</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibrated_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_psf_color"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_psf_color" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_psf_color'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.r_minus_i">
+<span class="sig-name descname"><span class="pre">r_minus_i</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">r</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">i</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#r_minus_i"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.r_minus_i" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.r_minus_i'">¶</a></dt>
+<dd><p>GAaP r - i, NaN where either magnitude is not a measurement.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._extract_mcal_x">
+<span class="sig-name descname"><span class="pre">_extract_mcal_x</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">branch_cols</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">qname</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_extract_mcal_x"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._extract_mcal_x" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._extract_mcal_x'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._mcal_quantile_worker">
+<span class="sig-name descname"><span class="pre">_mcal_quantile_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_mcal_quantile_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_quantile_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._mcal_quantile_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._mcal_accum_worker">
+<span class="sig-name descname"><span class="pre">_mcal_accum_worker</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">args</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_mcal_accum_worker"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_accum_worker" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._mcal_accum_worker'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._mcal_calibrated_bin_means">
+<span class="sig-name descname"><span class="pre">_mcal_calibrated_bin_means</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">arr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_mcal_calibrated_bin_means"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_calibrated_bin_means" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._mcal_calibrated_bin_means'">¶</a></dt>
+<dd><p>Compute calibrated <code class="docutils literal notranslate"><span class="pre">(x_mean,</span> <span class="pre">gamma1,</span> <span class="pre">gamma2,</span> <span class="pre">R1,</span> <span class="pre">R2)</span></code> from <code class="docutils literal notranslate"><span class="pre">(14,</span> <span class="pre">nbin)</span></code> sums.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_shear_vs_mcal">
+<span class="sig-name descname"><span class="pre">run_shear_vs_mcal</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">comprehensive</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">snapshot_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weight_table_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_shear_vs_mcal"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_shear_vs_mcal" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_shear_vs_mcal'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._load_stars_for_gammat">
+<span class="sig-name descname"><span class="pre">_load_stars_for_gammat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_load_stars_for_gammat"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._load_stars_for_gammat" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._load_stars_for_gammat'">¶</a></dt>
+<dd><p>Load valid HSM stars across all partitions: RA, DEC, MAG, EXPOSURE, CCD_NB, X, Y.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._deduplicate_stars">
+<span class="sig-name descname"><span class="pre">_deduplicate_stars</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mag</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sep_arcsec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.5</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_deduplicate_stars"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._deduplicate_stars" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._deduplicate_stars'">¶</a></dt>
+<dd><p>Merge multi-exposure detections of the same star within <code class="docutils literal notranslate"><span class="pre">sep_arcsec</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._reconstruct_exposure_centers">
+<span class="sig-name descname"><span class="pre">_reconstruct_exposure_centers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">exposure</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ccd_nb</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">x</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">y</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_stars</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">20</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_ccds</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_reconstruct_exposure_centers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._reconstruct_exposure_centers" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._reconstruct_exposure_centers'">¶</a></dt>
+<dd><p>Reconstruct MegaCam exposure optical centers <code class="docutils literal notranslate"><span class="pre">(RA_0,</span> <span class="pre">Dec_0)</span></code> by affine
+tangent-plane regression of star sky coordinates against physical MegaCam
+focal-plane coordinates <code class="docutils literal notranslate"><span class="pre">(x_fp,</span> <span class="pre">y_fp)</span></code>.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._footprint_randoms">
+<span class="sig-name descname"><span class="pre">_footprint_randoms</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_random</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">123</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_footprint_randoms"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._footprint_randoms" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._footprint_randoms'">¶</a></dt>
+<dd><p>Draw <code class="docutils literal notranslate"><span class="pre">n_random</span></code> uniform sky points inside occupied nside-4096 pixels.</p>
+</dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._hartlap_pte">
+<span class="sig-name descname"><span class="pre">_hartlap_pte</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">vals</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cov</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_hartlap_pte"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._hartlap_pte" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._hartlap_pte'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.run_tangential_shear">
+<span class="sig-name descname"><span class="pre">run_tangential_shear</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">calibrated_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stars_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">footprint_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">npatch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">150</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_sep</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_sep</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">250.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nbins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">20</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#run_tangential_shear"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.run_tangential_shear" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.run_tangential_shear'">¶</a></dt>
+<dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics.main">
+<span class="sig-name descname"><span class="pre">main</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">argv</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#main"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics.main" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics.main'">¶</a></dt>
+<dd></dd></dl>
+</section>
+</div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
+<div class="mr-auto">
+<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.dashboard.html">
+<svg class="mr-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<polyline points="15 18 9 12 15 6"></polyline>
+</svg>
+        sp_validation.dashboard
+      </a>
+</div>
+<div class="ml-auto">
+<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="sp_validation.dashboard.catalogue_figures.html">
+        sp_validation.dashboard.catalogue_figures
+        <svg class="ml-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
+<polyline points="9 18 15 12 9 6"></polyline>
+</svg>
+</a>
+</div>
+</div></div><aside class="hidden text-sm xl:block" id="right-sidebar">
+<div class="sticky top-16 -mt-10 max-h-[calc(100vh-5rem)] h-full overflow-y-auto pt-6 space-y-2"><p class="font-medium">On this page</p>
+<ul>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_rc'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_rc"><code class="docutils literal notranslate"><span class="pre">megacam_ccd_rc()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_to_fp'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.megacam_ccd_to_fp"><code class="docutils literal notranslate"><span class="pre">megacam_ccd_to_fp()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._hats_dir'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._hats_dir"><code class="docutils literal notranslate"><span class="pre">_hats_dir()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._parquet_files'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._parquet_files"><code class="docutils literal notranslate"><span class="pre">_parquet_files()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._partition_map'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._partition_map"><code class="docutils literal notranslate"><span class="pre">_partition_map()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._read_struct'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._read_struct"><code class="docutils literal notranslate"><span class="pre">_read_struct()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._unit_xyz'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._unit_xyz"><code class="docutils literal notranslate"><span class="pre">_unit_xyz()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._make_patch_centers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._make_patch_centers"><code class="docutils literal notranslate"><span class="pre">_make_patch_centers()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._assign_patches'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._assign_patches"><code class="docutils literal notranslate"><span class="pre">_assign_patches()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers"><code class="docutils literal notranslate"><span class="pre">_footprint_patch_centers()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err"><code class="docutils literal notranslate"><span class="pre">_jk_mean_err()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._workers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._workers"><code class="docutils literal notranslate"><span class="pre">_workers()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._pmap'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._pmap"><code class="docutils literal notranslate"><span class="pre">_pmap()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._selection_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._selection_worker"><code class="docutils literal notranslate"><span class="pre">_selection_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_selection'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_selection"><code class="docutils literal notranslate"><span class="pre">run_selection()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._weight_grid_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._weight_grid_worker"><code class="docutils literal notranslate"><span class="pre">_weight_grid_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_weight_grid'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_weight_grid"><code class="docutils literal notranslate"><span class="pre">run_weight_grid()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._c13_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._c13_worker"><code class="docutils literal notranslate"><span class="pre">_c13_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._c13_neff_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._c13_neff_worker"><code class="docutils literal notranslate"><span class="pre">_c13_neff_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_sample_summary'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_sample_summary"><code class="docutils literal notranslate"><span class="pre">run_sample_summary()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._skymap_cal_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_cal_worker"><code class="docutils literal notranslate"><span class="pre">_skymap_cal_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._skymap_comp_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_comp_worker"><code class="docutils literal notranslate"><span class="pre">_skymap_comp_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._skymap_star_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._skymap_star_worker"><code class="docutils literal notranslate"><span class="pre">_skymap_star_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_sky_maps'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_sky_maps"><code class="docutils literal notranslate"><span class="pre">run_sky_maps()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._focalplane_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._focalplane_worker"><code class="docutils literal notranslate"><span class="pre">_focalplane_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_psf_focalplane'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_psf_focalplane"><code class="docutils literal notranslate"><span class="pre">run_psf_focalplane()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._bf_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._bf_worker"><code class="docutils literal notranslate"><span class="pre">_bf_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_brighter_fatter'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_brighter_fatter"><code class="docutils literal notranslate"><span class="pre">run_brighter_fatter()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._psf_color_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._psf_color_worker"><code class="docutils literal notranslate"><span class="pre">_psf_color_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_psf_color'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_psf_color"><code class="docutils literal notranslate"><span class="pre">run_psf_color()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.r_minus_i'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.r_minus_i"><code class="docutils literal notranslate"><span class="pre">r_minus_i()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._extract_mcal_x'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._extract_mcal_x"><code class="docutils literal notranslate"><span class="pre">_extract_mcal_x()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._mcal_quantile_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_quantile_worker"><code class="docutils literal notranslate"><span class="pre">_mcal_quantile_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._mcal_accum_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_accum_worker"><code class="docutils literal notranslate"><span class="pre">_mcal_accum_worker()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._mcal_calibrated_bin_means'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._mcal_calibrated_bin_means"><code class="docutils literal notranslate"><span class="pre">_mcal_calibrated_bin_means()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_shear_vs_mcal'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_shear_vs_mcal"><code class="docutils literal notranslate"><span class="pre">run_shear_vs_mcal()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._load_stars_for_gammat'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._load_stars_for_gammat"><code class="docutils literal notranslate"><span class="pre">_load_stars_for_gammat()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._deduplicate_stars'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._deduplicate_stars"><code class="docutils literal notranslate"><span class="pre">_deduplicate_stars()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._reconstruct_exposure_centers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._reconstruct_exposure_centers"><code class="docutils literal notranslate"><span class="pre">_reconstruct_exposure_centers()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._footprint_randoms'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._footprint_randoms"><code class="docutils literal notranslate"><span class="pre">_footprint_randoms()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._hartlap_pte'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._hartlap_pte"><code class="docutils literal notranslate"><span class="pre">_hartlap_pte()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_tangential_shear'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_tangential_shear"><code class="docutils literal notranslate"><span class="pre">run_tangential_shear()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.main'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.main"><code class="docutils literal notranslate"><span class="pre">main()</span></code></a></li>
+</ul>
+</div>
+</aside>
+</main>
+</div>
+</div><footer class="py-6 border-t border-border md:py-0">
+<div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
+<div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 18 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+</div>
+</div>
+</footer>
+</div><button :class="{'opacity-0 invisible' : !showScrollTop}" @click="window.scrollTo({top: 0, behavior: 'smooth'})" class="fixed bottom-8 right-8 p-2 z-10 rounded-sm bg-gray-700 text-xs text-white transition-all duration-1000 hover:bg-gray-950 focus:bg-gray-950" id="scrolltop" x-cloak="">
+<svg aria-hidden="true" class="inline fill-current mb-[2px]" height="14" viewbox="0 96 960 960" width="14" xmlns="http://www.w3.org/2000/svg">
+<path d="M450 896V370L202 618l-42-42 320-320 320 320-42 42-248-248v526h-60Z"></path>
+</svg>
+  Back to top
+</button>
+<script src="_static/documentation_options.js?v=5929fcd5"></script>
+<script src="_static/doctools.js?v=fd6eb6e6"></script>
+<script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+<script defer="defer" src="_static/theme.js?v=49cc6205"></script>
+</body>
+</html>

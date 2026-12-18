@@ -1,0 +1,7 @@
+sp\_validation.dashboard.catalogue\_figures
+-------------------------------------------
+
+.. automodule:: sp_validation.dashboard.catalogue_figures
+   :members:
+   :show-inheritance:
+   :undoc-members:

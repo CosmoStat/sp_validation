@@ -13,11 +13,14 @@ Submodules
 .. toctree::
    :maxdepth: 4
 
+   sp_validation.dashboard.catalogue_diagnostics
+   sp_validation.dashboard.catalogue_figures
    sp_validation.dashboard.correlations
    sp_validation.dashboard.cosebis_grid
    sp_validation.dashboard.covariance
    sp_validation.dashboard.data_vectors
    sp_validation.dashboard.field_maps
+   sp_validation.dashboard.mean_shear
    sp_validation.dashboard.object_bias
    sp_validation.dashboard.position_shear
    sp_validation.dashboard.products
