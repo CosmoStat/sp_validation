@@ -10,10 +10,9 @@ coverage fraction. Lenses are given by their total count, area, linear biases
 and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
 column per bin, as the sources' table) or, without one, a top hat in estimated
 redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
-a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is the coverage map
-``mask`` (the fraction of each pixel inside the sample and the source
-footprint, at any resolution) carried onto the source footprint or, without
-one, the source footprint above the galactic latitude that leaves
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
+source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
+or, without them, the source footprint above the galactic latitude that leaves
 ``area_deg2``. ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.glass_3x2pt`).
 
@@ -153,25 +152,41 @@ class Survey:
 
     # ---- footprints ------------------------------------------------------- #
     def lens_footprint(self):
-        """The lenses' coverage at the source footprint's resolution. With a
-        ``mask``, each source-footprint pixel takes the share of its mask
-        pixel's source-footprint part that the sample covers, so the map sums
-        to the mask's area; otherwise it is the binary source footprint above
-        the galactic latitude that leaves the sample's ``area_deg2``."""
+        """The lenses' coverage at the source footprint's resolution.
+
+        With ``randoms`` (an npz of ``ra``, ``dec`` and ``density`` per deg²)
+        and ``coverage: [k, j]``, a source-footprint pixel is covered where its
+        nside-k pixel holds a random, by the randoms' density over the
+        expected in the covered part of its nside-j pixel: the sample's
+        exclusions down to nside k, and the share lost to holes smaller than
+        that, averaged at nside j where the randoms' shot noise is small. The
+        map sums to the randoms' area. Without randoms it is the binary source
+        footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
         source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
         nside = hp.npix2nside(len(source))
         inside = np.flatnonzero(source)
         out = np.zeros(len(source), dtype=np.float32)
-        if "mask" in self["lenses"]:
-            cover = hp.read_map(self["lenses"]["mask"], dtype=np.float64)
-            coarse = hp.npix2nside(len(cover))
-            parent = hp.nest2ring(
-                coarse, hp.ring2nest(nside, inside) // (nside // coarse) ** 2
+        lens = self["lenses"]
+        if "randoms" in lens:
+            r = np.load(lens["randoms"])
+            nest = hp.ring2nest(nside, inside)
+
+            def parent(k):
+                return hp.nest2ring(k, nest // (nside // k) ** 2)
+
+            def counts(k):
+                pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
+                return np.bincount(pix, minlength=12 * k**2)
+
+            k, j = lens["coverage"]
+            covered = counts(k)[parent(k)] > 0
+            coarse = parent(j)[covered]
+            area = np.bincount(coarse, minlength=12 * j**2) * hp.nside2pixarea(
+                nside, degrees=True
             )
-            share = np.bincount(parent, minlength=len(cover)) * (coarse / nside) ** 2
-            out[inside] = cover[parent] / share[parent]
+            out[inside[covered]] = counts(j)[coarse] / (r["density"] * area[coarse])
             return out
         theta, phi = hp.pix2ang(nside, inside)
         theta_g, _ = hp.Rotator(coord=["C", "G"])(theta, phi)

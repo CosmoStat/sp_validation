@@ -29,10 +29,14 @@ def _survey(tmp_path):
     footprint = (theta < 1.3).astype(float)
     path = tmp_path / "footprint.fits"
     hp.write_map(path, footprint, dtype=np.float32)
-    # the lenses cover all of the source footprint at phi < pi, half of it beyond
-    _, phi = hp.pix2ang(16, np.arange(hp.nside2npix(16)))
-    cover = hp.ud_grade(footprint, 16) * np.where(phi < np.pi, 1.0, 0.5)
-    hp.write_map(tmp_path / "cover.fits", cover, dtype=np.float32)
+    # the lens randoms cover the source footprint at RA < 180, half of it beyond
+    rng = np.random.default_rng(2)
+    ra = rng.uniform(0, 360, 4_000_000)
+    dec = np.degrees(np.arcsin(rng.uniform(-1, 1, ra.size)))
+    keep = footprint[hp.ang2pix(64, ra, dec, lonlat=True)] > 0
+    keep &= (ra < 180) | (rng.uniform(size=ra.size) < 0.5)
+    density = ra.size / (4 * np.pi * (180 / np.pi) ** 2)
+    np.savez(tmp_path / "randoms.npz", ra=ra[keep], dec=dec[keep], density=density)
     sv = Survey(
         dict(
             nside=NSIDE,
@@ -42,7 +46,8 @@ def _survey(tmp_path):
             lenses=dict(
                 count=4e5,
                 area_deg2=41253.0,
-                mask=str(tmp_path / "cover.fits"),
+                randoms=str(tmp_path / "randoms.npz"),
+                coverage=[64, 8],
                 bias=[1.0],
                 fractions=[1.0],
             ),

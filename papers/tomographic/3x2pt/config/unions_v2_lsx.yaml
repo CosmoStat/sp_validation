@@ -22,7 +22,9 @@ sources:
 lenses:
   count: 8534860                 # galaxies in the overlap with the source footprint
   area_deg2: 4099.28             # the overlap: the mask's area
-  mask: ${unions_products}/lsx/v0.92/lens_mask_nside512.fits  # coverage, from the randoms
+  randoms: ${unions_products}/lsx/v0.92/randoms.npz  # the footprint is built from them:
+  coverage: [512, 64]            # pixels holding a random at nside 512, times the
+                                 # randoms' share of them at nside 64
   nz: inputs/lens_lsx_v092/nz_lens.txt   # n_photoz_fit_fine of each bin
   bias: [1.05, 1.19, 1.37, 1.35, 1.53]           # linear bias from w(theta)
   fractions: [1182991, 2292362, 2343694, 1796419, 919394]  # galaxies per bin

@@ -37,8 +37,8 @@ outputs:
     format: npz
     description: >-
       Coverage-fraction maps at nside 1024: the tomographic footprint
-      averaged down for the sources (l), and for the lenses (g) the LSx
-      v0.92 coverage carried onto it.
+      averaged down for the sources (l), and for the lenses (g) its coverage
+      by the LSx v0.92 randoms.
     inputs: [catalog.footprint.footprint_tomo]
     decisions: [lens_sample]
     recipe:
@@ -235,10 +235,10 @@ outputs:
     type: data
     format: fits
     description: >-
-      The lens coverage at nside 2048 (LSx v0.92's coverage, from its
-      randoms at nside 512, carried onto the source footprint), which the
-      mocks' lens density follows and against which the estimator measures
-      them.
+      The lens coverage at nside 2048 (the source footprint where LSx
+      v0.92's randoms occupy nside-512 pixels, times their share of it at
+      nside 64), which the mocks' lens density follows and against which
+      the estimator measures them.
     inputs: [catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
     decisions: [lens_sample]
     recipe:
@@ -397,8 +397,12 @@ decisions:
           deg² in five bins of estimated redshift from 0.05 to 0.55, with
           linear biases from w(θ). Each bin's n(z) is the photo-z expectation
           with the shift and width scale its clustering redshifts prefer
-          (n_photoz_fit_fine); the coverage is the sample's randoms per
-          nside-512 pixel, carried onto the source footprint.
+          (n_photoz_fit_fine). The coverage is the source footprint where
+          the randoms occupy nside-512 pixels (the sample's exclusions are
+          whole nside-256 pixels, 5.5% of the footprint), times the randoms'
+          share of that at nside 64 (holes smaller than a pixel, about 5%);
+          its power matches the randoms' own within 2% to ℓ = 800 and falls
+          short above ℓ ≈ 2000, where the unresolved holes sit.
 
   bandpower_form:
     label: Coupled or decoupled bandpowers
