@@ -12,6 +12,8 @@ description: >-
   noise from here.
 
 analyses:
+  paper:
+    path: ../..
   catalogue:
     path: ../catalogue
   redshifts:
@@ -102,6 +104,103 @@ outputs:
         cp "$(python -c 'from sp_validation import data_roots as r;
         print(r.local(r.expand("${{unions_v2}}/v2.0.0/catalogs/survey_tomo.json")))')"
         {output}
+
+  sample_summary_table:
+    label: Sample summary table (n, R, H12/C13 n_eff and σ_e, mean shear)
+    type: data
+    format: json
+    description: >-
+      Per-bin (1–4), tomographic-union, and full-sample raw number density,
+      shear/selection/total response components, Heymans et al. (2012) and
+      Chang et al. (2013) effective number density and shape noise, and
+      pre-subtraction weighted mean shear.
+    inputs:
+      - catalogue.comprehensive_catalogue
+      - redshifts.tomographic_sample
+      - catalogue.response
+      - redshifts.bin_responses
+      - survey
+      - survey_tomo
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics sample-summary
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --tomographic-sample {inputs.redshifts.tomographic_sample}
+        --response {inputs.catalogue.response}
+        --bin-responses {inputs.redshifts.bin_responses}
+        --survey {inputs.survey} --survey-tomo {inputs.survey_tomo}
+        --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  sky_maps_data:
+    label: Sky maps of galaxy density, depth, seeing, coverage and shear
+    type: data
+    format: npz
+    description: >-
+      nside-256 RING maps over the footprint: raw and effective galaxy number
+      density, area-weighted 10σ GAaP limiting magnitudes (u g r i z z2), PSF
+      FWHM seeing, valid-PSF exposure counts, Galactic extinction E(B-V), PSF
+      star density, mean PSF ellipticity and star-minus-PSF ellipticity, and
+      the weighted calibrated shear and its shape noise per tomographic bin.
+    inputs:
+      - catalogue.comprehensive_catalogue
+      - redshifts.tomographic_sample
+      - catalogue.star_catalogue
+      - footprint
+      - footprint_tomo
+      - paper.shapepipe_run1
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics sky-maps
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --tomographic-sample {inputs.redshifts.tomographic_sample}
+        --stars {inputs.catalogue.star_catalogue}
+        --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  footprint_density_figure:
+    label: Full-sky galaxy number-density map
+    type: figure
+    format: png
+    description: >-
+      Mollweide map of raw galaxy number density (galaxies / arcmin²) across
+      the UNIONS footprint with the Galactic plane (b = 0°, ±10°).
+    inputs: [sky_maps_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures footprint-density
+        {inputs.sky_maps_data} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
+  maglim_figure:
+    label: Limiting magnitude distributions across the footprint
+    type: figure
+    format: png
+    description: >-
+      Area-weighted distributions of 10σ GAaP limiting magnitudes in u, g, r,
+      i, z and z2 across the UNIONS footprint, with vertical median lines.
+    inputs: [sky_maps_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures maglim
+        {inputs.sky_maps_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  survey_property_maps_figure:
+    label: Survey observing condition maps
+    type: figure
+    format: png
+    description: >-
+      Equal-area sky maps over the UNIONS footprint of r-band 10σ limiting
+      magnitude, r-band PSF FWHM seeing, and mean valid-PSF exposure count.
+    inputs: [sky_maps_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures survey-property-maps
+        {inputs.sky_maps_data} --out {output}
+      resources: { cpus: 1, memory: 8GB }
 
 decisions:
   footprint_definition:
