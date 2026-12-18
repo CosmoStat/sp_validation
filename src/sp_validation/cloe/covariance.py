@@ -158,7 +158,7 @@ def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None):
     pairs, B = survey.pairs, survey.binning
     edges, lmax = survey.edges, survey["lmax"]
     means, nb = mask_means(masks), noise_bias or noise(survey, masks)
-    k = {f: _key(masks, f) for f in survey.fields}
+    mk = {f: _key(masks, f) for f in survey.fields}
     ell = np.arange(lmax + 1)
     index = {p: i for i, p in enumerate(pairs)}
 
@@ -169,16 +169,16 @@ def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None):
     eff = {}
     for a in survey.fields:
         for b in survey.fields:
-            m = couplings((k[a],), (k[b],), _spin(a), _spin(b))[0]
-            eff[a, b] = m @ spectrum(a, b) / means[k[a], k[b]]
+            m = couplings((mk[a],), (mk[b],), _spin(a), _spin(b))[0]
+            eff[a, b] = m @ spectrum(a, b) / means[mk[a], mk[b]]
             eff[a, b] = eff[a, b] + (nb[a] if a == b else 0.0)
 
     def kind(a, c):
         return 2 if _spin(a) == 2 and _spin(c) == 2 else 0
 
     def key(a, c, b, d):
-        x = (tuple(sorted((k[a], k[c]))), kind(a, c))
-        y = (tuple(sorted((k[b], k[d]))), kind(b, d))
+        x = (tuple(sorted((mk[a], mk[c]))), kind(a, c))
+        y = (tuple(sorted((mk[b], mk[d]))), kind(b, d))
         return (x, y) if x <= y else (y, x)
 
     need = set()
@@ -204,7 +204,7 @@ def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None):
         a, b = pairs[i]
         return [
             (term(a, c, b, d) + term(a, d, b, c))
-            / (means[k[a], k[b]] * means[k[c], k[d]])
+            / (means[mk[a], mk[b]] * means[mk[c], mk[d]])
             for c, d in pairs[i:]
         ]
 
