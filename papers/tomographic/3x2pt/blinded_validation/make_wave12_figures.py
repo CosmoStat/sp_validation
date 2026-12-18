@@ -154,9 +154,9 @@ def make_figure_1(mcmc: dict, a1a2: dict, mocks: dict) -> Path:
     ax2.set_yticklabels([r[0] for r in rows], fontsize=9.8)
     ax2.set_xlabel(r"$X_{\mathrm{lens}} \equiv b_g^{(\gamma_t)} / b_g^{(w)}$", fontsize=11.5)
     ax2.set_title("B. DES Y3-Style $X_{\\rm lens}$ Profile (Exact-NL 3x2pt HMC)", fontsize=12, fontweight="bold")
-    ax2.set_xlim(0.58, 1.56)
+    ax2.set_xlim(0.58, 1.66)
     ax2.grid(axis="x", alpha=0.25)
-    ax2.legend(loc="lower right", fontsize=8.5, framealpha=0.92)
+    ax2.legend(loc="upper right", fontsize=8.5, framealpha=0.92)
 
     fig.suptitle(
         "River 4 Wave 12: Blinded 5-Bin CS vs 2x2pt Tension Forensics — Mock PTE, Blinding Check & $X_{\\rm lens}$ Detection\n"
