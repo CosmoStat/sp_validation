@@ -13,7 +13,11 @@ redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
 a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
 source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
 or, without them, the source footprint above the galactic latitude that leaves
-``area_deg2``. ``mock`` configures the catalogue mocks
+``area_deg2``. With randoms, ``regions`` gives each bin's density in each
+imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
+over its mean, a step the mock lenses carry, and ``region_weights: true`` has
+the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
+``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.glass_3x2pt`).
 
 Fields are ordered lenses then sources, ``g0..g4, l0..l3``, and spectra are the
@@ -199,6 +203,22 @@ class Survey:
         )
         out[inside[b > cut]] = 1
         return out
+
+    @cached_property
+    def lens_regions(self):
+        """The imaging region of each nside-k pixel (k the first ``coverage``
+        nside, RING): the ``region`` most of the sample's randoms there carry,
+        -1 where there are none. Every pixel of :meth:`lens_footprint` has
+        one."""
+        import healpy as hp
+
+        r = np.load(self["lenses"]["randoms"])
+        k = self["lenses"]["coverage"][0]
+        n = int(r["region"].max()) + 1
+        pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
+        counts = np.bincount(pix * n + r["region"], minlength=12 * k**2 * n)
+        counts = counts.reshape(-1, n)
+        return np.where(counts.sum(1) > 0, counts.argmax(1), -1)
 
     def masks(self, nside=None):
         """{"g": lens, "l": source} coverage-fraction maps at ``nside`` (the

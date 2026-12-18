@@ -20,8 +20,9 @@ The sky is sampled in one of two ways.
   modulus of each calibrated shape, turned to a random angle) with the sky's
   shear composed onto them; lenses are a Poisson process of intensity
   ``n (1 + delta)`` clipped at zero times the lens coverage
-  (:meth:`~sp_validation.cloe.survey.Survey.lens_footprint`), drawn by
-  thinning; randoms follow the same coverage. They are
+  (:meth:`~sp_validation.cloe.survey.Survey.lens_footprint`) and times the
+  sample's density step between imaging regions (``lenses.regions``), drawn
+  by thinning; randoms follow the coverage. They are
   measured by the data's estimator (:mod:`sp_validation.measure_3x2pt`).
   Sources sit at real positions, so they do not cluster with the lenses: the
   catalogues carry no boost factor and no source magnification.
@@ -390,27 +391,34 @@ def uniform_points(footprint, n, rng, depth=6):
 
 def lenses(survey, alms, footprint, seed):
     """One seed's lens catalogue: in each bin a Poisson process of intensity
-    ``n (1 + delta)`` clipped at zero times the coverage ``footprint``, drawn
-    by thinning candidates at ``c n`` times the coverage, with ``c`` above the
-    field's maximum. Also returns, per bin, the candidates where ``1 + delta``
-    exceeded ``c``."""
+    ``n (1 + delta)`` clipped at zero times the coverage ``footprint``, and
+    times the bin's density in each imaging region over its mean where the
+    recipe gives ``lenses.regions``; drawn by thinning candidates at ``c n``
+    times the coverage, with ``c`` above the intensity's maximum. Also
+    returns, per bin, the candidates where the intensity exceeded ``c``."""
     import healpy as hp
 
     from .painted import evaluate_alm
 
     rng = np.random.default_rng([seed, 1])
     area = np.sum(footprint) * hp.nside2pixarea(hp.npix2nside(len(footprint)))
+    regions = survey["lenses"].get("regions")
     out = dict(ra=[], dec=[], bin=[])
     over = []
     for alm, f in zip(alms, survey.fields):
         if f[0] != "g":
             continue
-        top = 1.2 * (
-            1 + hp.alm2map(alm, survey["mock"]["nside"], lmax=survey["lmax"]).max()
+        step = np.ones(1) if regions is None else np.asarray(regions[int(f[1:])])
+        top = (
+            1.2
+            * step.max()
+            * (1 + hp.alm2map(alm, survey["mock"]["nside"], lmax=survey["lmax"]).max())
         )
         n = rng.poisson(top * survey.density(f) * area)
         ra, dec = uniform_points(footprint, n, rng)
         mu = 1 + evaluate_alm(alm[None], ra, dec, nthreads=_threads())[0]
+        if regions is not None:
+            mu = mu * step[_region(survey, ra, dec)]
         keep = rng.uniform(0, top, n) < mu
         over.append(int(np.sum(mu > top)))
         out["ra"].append(ra[keep])
@@ -419,6 +427,13 @@ def lenses(survey, alms, footprint, seed):
     out = {k: np.concatenate(v) for k, v in out.items()}
     out["w"] = np.ones(len(out["ra"]), np.float32)
     return out, np.array(over)
+
+
+def _region(survey, ra, dec):
+    import healpy as hp
+
+    regions = survey.lens_regions
+    return regions[hp.ang2pix(hp.npix2nside(len(regions)), ra, dec, lonlat=True)]
 
 
 def randoms(survey, footprint, seed=0):

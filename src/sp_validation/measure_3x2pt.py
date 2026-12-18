@@ -5,8 +5,10 @@ One estimator for the data and for every catalogue mock
 :class:`~sp_validation.cloe.survey.Survey` is a NaMaster catalogue field, so no
 pixel window enters: a source bin is an ``NmtFieldCatalog`` of its galaxies'
 calibrated shears (spin 2), weighted, its mask the galaxies themselves; a lens
-bin is an ``NmtFieldCatalogClustering`` of its positions against the lens
-mask map.
+bin is an ``NmtFieldCatalogClustering`` of its positions inside the lens
+mask map against that map, weighted, and with ``lenses.region_weights`` in the recipe each
+weight divided by its imaging region's density over the bin's mean
+(:func:`region_weights`).
 
 Catalogue shears are in the data's convention, e1 > 0 along RA and e2 > 0
 along RA = Dec, in which TreeCorr (g1 = e1, g2 = e2) finds positive tangential
@@ -65,15 +67,20 @@ def fields(survey, sources, lenses, lens_mask):
     import pymaster as nmt
 
     lmax = survey["lmax"]
-    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+    nside = hp.npix2nside(len(lens_mask))
+    lmax_mask = 3 * nside - 1
+    covered = lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
     out = {}
     for f in survey.fields:
         i = int(f[1:])
         if f[0] == "g":
-            rows = lenses["bin"] == i
+            rows = (lenses["bin"] == i) & covered
+            ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
+            if survey["lenses"].get("region_weights"):
+                w = w * region_weights(survey, ra, dec, w, lens_mask)
             out[f] = nmt.NmtFieldCatalogClustering(
-                [lenses["ra"][rows], lenses["dec"][rows]],
-                lenses["w"][rows],
+                [ra, dec],
+                w,
                 None,
                 None,
                 lmax,
@@ -92,6 +99,32 @@ def fields(survey, sources, lenses, lens_mask):
                 lonlat=True,
             )
     return out
+
+
+def region_densities(survey, ra, dec, w, lens_mask):
+    """(region of each lens, weighted density of each imaging region over the
+    mean): sum w over the lens mask's area in each region of
+    :attr:`Survey.lens_regions`."""
+    import healpy as hp
+
+    regions = survey.lens_regions
+    k, nside = hp.npix2nside(len(regions)), hp.npix2nside(len(lens_mask))
+    inside = np.flatnonzero(lens_mask > 0)
+    parent = hp.nest2ring(k, hp.ring2nest(nside, inside) // (nside // k) ** 2)
+    n = int(regions.max()) + 1
+    area = np.bincount(regions[parent], lens_mask[inside], minlength=n)
+    gal = regions[hp.ang2pix(k, ra, dec, lonlat=True)]
+    sw = np.bincount(gal, w, minlength=n)
+    return gal, (sw / area) / (sw.sum() / area.sum())
+
+
+def region_weights(survey, ra, dec, w, lens_mask):
+    """Per lens, the inverse of its region's weighted density over the mean
+    (:func:`region_densities`): weights that take a density step between
+    imaging regions out of the lens field, estimated from the lenses
+    themselves."""
+    gal, density = region_densities(survey, ra, dec, w, lens_mask)
+    return 1 / density[gal]
 
 
 def _mask_key(survey, field):

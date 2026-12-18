@@ -5,7 +5,8 @@ A Gaussian sky with known spectra (one lens bin, one source bin, correlated)
 is sampled as catalogues by :mod:`sp_validation.mocks.glass_3x2pt` (lenses by
 thinning, sources painted on fixed galaxies with random-angle shapes) and
 measured by :mod:`sp_validation.measure_3x2pt`, the lenses against a coverage
-that is not binary. The mean over seeds of each
+that is not binary and a density step between two imaging regions that
+the estimator's region weights take out. The mean over seeds of each
 spectrum's bands must agree with ``op @ C_ell`` within its error, which pins the
 sampling, the shear sign and spin factor, the noise bias, the normalisation and
 the windows together.
@@ -20,6 +21,9 @@ pytest.importorskip("ducc0")
 from sp_validation.cloe.survey import Survey  # noqa: E402
 
 NSIDE, LMAX = 32, 64
+#: Lens density in the two imaging regions over the mean: a step the mock
+#: lenses carry and the estimator's region weights take out.
+REGIONS = [0.9, 1.5]
 
 
 def _survey(tmp_path):
@@ -36,7 +40,14 @@ def _survey(tmp_path):
     keep = footprint[hp.ang2pix(64, ra, dec, lonlat=True)] > 0
     keep &= (ra < 180) | (rng.uniform(size=ra.size) < 0.5)
     density = ra.size / (4 * np.pi * (180 / np.pi) ** 2)
-    np.savez(tmp_path / "randoms.npz", ra=ra[keep], dec=dec[keep], density=density)
+    region = (ra[keep] > 270).astype(np.int64)
+    np.savez(
+        tmp_path / "randoms.npz",
+        ra=ra[keep],
+        dec=dec[keep],
+        region=region,
+        density=density,
+    )
     sv = Survey(
         dict(
             nside=NSIDE,
@@ -50,6 +61,8 @@ def _survey(tmp_path):
                 coverage=[64, 8],
                 bias=[1.0],
                 fractions=[1.0],
+                regions=[REGIONS],
+                region_weights=True,
             ),
             mock=dict(nside=64),
         )
@@ -97,6 +110,10 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
         alms = np.array(hp.synalm([gg, gk, kk], lmax=LMAX, new=False))
         lens, over = g3.lenses(sv, alms, footprint, seed)
         assert over.sum() == 0
+        if seed == 1:
+            ones = np.ones(len(lens["ra"]))
+            _, step = m3.region_densities(sv, lens["ra"], lens["dec"], ones, lens_mask)
+            np.testing.assert_allclose(step, REGIONS, rtol=0.05)
         src = g3.sources(sv, alms, galaxies, seed)
         nmt_fields = m3.fields(sv, src, lens, lens_mask)
         if seed == 1:
