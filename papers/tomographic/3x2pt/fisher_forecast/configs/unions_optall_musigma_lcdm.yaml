@@ -1,0 +1,24 @@
+# Design-optimized UNIONS x SPHEREx 3x2pt, MODIFIED-GRAVITY axis. Takes the
+# same design-optimized corner as unions_optall_lcdm (9800 deg^2, 6 sharp
+# equal-n_eff source bins, 6 SPHEREx lens bins, density fiducial) but marginalizes
+# the mu-Sigma parameters jointly with S8/Omega_m. Measures whether pushing the
+# affordable survey-design knobs lifts the modified-gravity reach -- i.e. does the
+# design-optimized survey (the S8/FoM capstone) also buy growth-vs-geometry reach?
+# Compared against the fiducial-survey unions_musigma_lcdm. Full 26-param
+# systematics, full Gaussian+SSC+cNG cov, no external prior, LCDM background.
+name: unions_optall_musigma_lcdm
+
+area_deg2: 9800.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, mu0, sigma0]
+
+covariance:
+  model: gaussian_ssc_cng

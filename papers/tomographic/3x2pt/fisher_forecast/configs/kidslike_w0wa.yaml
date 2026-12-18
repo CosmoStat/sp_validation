@@ -1,0 +1,45 @@
+# As kidslike_lcdm but marginalized in w0waCDM (companion w0wa row). Cosmic
+# shear alone with no prior constrains the dark-energy plane only weakly. NOTE:
+# KiDS-Legacy itself FIXES w0=-1, wa=0 (Table 3) -- this row is a "what if KiDS
+# floated dark energy?" companion, not a reproduction. Background (h, n_s,
+# Omega_b) is floated with the same Table 3 flat priors as kidslike_lcdm, and
+# m_nu is held at the KiDS value 0.06 eV.
+name: kidslike_w0wa
+
+area_deg2: 967.0
+
+cosmology:
+  m_nu: 0.06   # KiDS-Legacy fixes Sum m_nu = 0.06 eV (Table 3)
+
+samples:
+  source: {nz_file: data/nz/source_kids_legacy_6bin.json}
+  lens:   {nz_file: data/nz/lens_unions_1bin.json}   # unused (shear-only)
+
+probes:
+  clustering: false
+  ggl: false
+  cosmic_shear: true
+
+systematics:
+  intrinsic_alignment: {enabled: true, amplitude: 0.0, prior_sigma: 1.0}
+  magnification:       {enabled: false}
+  baryons:             {enabled: true, prior_sigma: 1.0}
+  shear_calibration:   {enabled: true, prior_sigma: 0.006}
+  source_photoz_shift: {enabled: true}
+  lens_photoz_shift:   {enabled: false}
+  lens_galaxy_bias:    {enabled: false}
+  lens_nonlinear_bias: {enabled: false}
+
+priors:
+  external: none
+  flat_priors:
+    Omega_m: [0.16, 0.61]
+    h:       [0.64, 0.82]
+    n_s:     [0.84, 1.10]
+    Omega_b: [0.0418, 0.0572]
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa, h, n_s, Omega_b]
+
+covariance:
+  model: gaussian_ssc_cng

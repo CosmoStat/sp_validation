@@ -1,0 +1,17 @@
+# UNIONS 3x2pt source tomographic-BINNING sweep (6 source bins), marginalized
+# in w0waCDM — the dark-energy reach of source tomography (cf. lens-binning DE
+# sweep). Same setup as unions_src6bin_lcdm but with w0,wa opened.
+name: unions_src6bin_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

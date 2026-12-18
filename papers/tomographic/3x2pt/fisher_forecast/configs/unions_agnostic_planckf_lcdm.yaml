@@ -1,0 +1,29 @@
+# UNIONS 3x2pt + Planck (full off-diagonal CMB Fisher), fully cosmology-agnostic.
+# Identical to unions_agnostic_lcdm -- 4 SPHEREx lens bins, full 26-param
+# systematics, full Gaussian+SSC+cNG cov, the same 7 agnostic parameters
+# [S8, Omega_m, w0, wa, mu0, sigma0, m_nu] -- but ADD the calibrated CAMB CMB
+# Fisher (data/external/planck_fisher.json) as the external prior. Because w0/wa
+# are varied, the prior contributes the off-diagonal {S8, Omega_m, w0, wa} block
+# (the CMB geometric leg); mu0, sigma0, m_nu get NO direct CMB prior (the correct
+# treatment -- the calibrated CMB Fisher was built in a GR+w0wa basis and carries
+# no late-time growth-modification or neutrino-mass information). This asks the
+# decision-relevant question: when UNIONS x SPHEREx refuses to assume GR/LambdaCDM/
+# massless neutrinos all at once, does adding the CMB rescue the reach? It is the
+# agnostic counterpart of the four-axis Planck-Fisher study.
+name: unions_agnostic_planckf_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa, mu0, sigma0, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

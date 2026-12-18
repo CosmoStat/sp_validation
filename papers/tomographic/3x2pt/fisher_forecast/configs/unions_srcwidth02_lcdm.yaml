@@ -1,0 +1,20 @@
+# UNIONS 3x2pt SOURCE-redshift-PRECISION (n(z) WIDTH) sweep (LCDM): replace the
+# UNIONS source n(z) with a version broadened by sigma_z/(1+z)+=0.02, modelling
+# degraded source photo-z precision (extra per-object scatter / bin width). This
+# is the SOURCE-side mirror of the lens WIDTH sweep (unions_lenswidth*) and the
+# width-channel complement to the source mean-z SHIFT sweep (unions_srcz*). Base =
+# lcdm_no_prior (4900 deg2, 4 lens bins, full systematics, no prior, full cov).
+name: unions_srcwidth02_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin_broad020.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng
