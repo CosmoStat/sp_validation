@@ -24,7 +24,7 @@ jax.config.update("jax_enable_x64", True)
 R4_DIR = Path("/project/6001537/cmurray/holiday_watershed/river4")
 DATA_DIR = R4_DIR / "data"
 HW_DATA_DIR = Path("/project/6001537/cmurray/holiday_watershed/data")
-sys.path.insert(0, str(R4_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from blinding import require_blind_stamp  # noqa: E402
 from theory_3x2pt import ThreeByTwoEngine, build_scale_cut_mask, load_analysis_config  # noqa: E402

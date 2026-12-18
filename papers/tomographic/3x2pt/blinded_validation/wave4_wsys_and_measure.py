@@ -32,7 +32,7 @@ import importlib.util
 
 R4_DIR = Path("/project/6001537/cmurray/holiday_watershed/river4")
 if str(R4_DIR) not in sys.path:
-    sys.path.insert(0, str(R4_DIR))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # Load narcissus.wsys directly from feat/frostz-multiband-wsys worktree (avoiding theory_3x2pt's R2_SRC shadow)
 _wsys_spec = importlib.util.spec_from_file_location(

@@ -25,7 +25,7 @@ jax.config.update("jax_enable_x64", True)
 R4_DIR = Path("/project/6001537/cmurray/holiday_watershed/river4")
 DATA_DIR = R4_DIR / "data"
 TMP_DIR = Path("/scratch/cmurray/river4_w3_tmp")
-sys.path.insert(0, str(R4_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from narcissus.cosmology import theory  # noqa: E402
 from stage_v_and_cov import make_keep_flat  # noqa: E402

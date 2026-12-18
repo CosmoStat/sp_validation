@@ -38,7 +38,7 @@ HW_DATA_DIR = Path("/project/6001537/cmurray/holiday_watershed/data")
 TMP_DIR = Path("/scratch/cmurray/river4_w5_tmp")
 SHAPE_FITS = Path("/project/6001537/cdaley/cosmo-val-v2-tomo-alltiles/catalogue/shape_catalog_tomo.fits")
 R2_LENS_CAL_JSON = Path("/project/6001537/cmurray/holiday_watershed/river2/lens_nz_calibration.json")
-sys.path.insert(0, str(R4_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 _wsys_spec = importlib.util.spec_from_file_location(
     "narcissus_wsys",

@@ -27,7 +27,7 @@ from astropy.io import fits
 
 R4_DIR = Path("/project/6001537/cmurray/holiday_watershed/river4")
 if str(R4_DIR) not in sys.path:
-    sys.path.insert(0, str(R4_DIR))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from blinding import apply_blind_atomic, require_blind_stamp  # noqa: E402
 from theory_3x2pt import (  # noqa: E402
