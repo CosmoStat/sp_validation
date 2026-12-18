@@ -150,7 +150,8 @@ def mixing(survey, params, windows):
     contrasts: lens density b X + (5s - 2) X W (linear bias and magnification),
     source convergence X W + X F(z) (X the n(z) partition into shells, W GLASS's
     multi-plane lensing matrix, F the NLA factor with its (1 + z) power about the
-    probe's pivot). The shells must reach the top of every n(z)."""
+    probe's pivot), times 1 + m. Each n(z) is shifted by its ``delta_z`` as the
+    theory shifts it. The shells must reach the top of every n(z)."""
     import camb
     import glass
     from scipy.interpolate import Akima1DInterpolator
@@ -165,28 +166,41 @@ def mixing(survey, params, windows):
         p = lin.P(np.atleast_1d(z), [1e-4]).ravel()
         return np.sqrt(p / lin.P([0.0], [1e-4]).ravel())
 
+    from sp_validation.cloe.systematics import NzShiftModel
     from sp_validation.cloe.theory import C1_RHO_CRIT
+
+    truth = survey.truth
+    shifts = NzShiftModel(
+        survey.fields, {f: (survey.z, n) for f, n in survey.nz.items()}, survey.z
+    )
+
+    def shifted(f):
+        dz = truth[f"delta_z_{survey.label(f)[0]}_{f[1:]}"]
+        if dz == 0:
+            return survey.nz[f]
+        i = survey.fields.index(f)
+        return np.asarray(shifts.shift_one(shifts.nz[i], shifts.nz_mean[i], dz, 1.0)[0])
 
     c, pivot = survey["cosmology"], survey["probe"]["ia_z_pivot"]
     nla = -c["A_IA"] * C1_RHO_CRIT * float(cosmo.Omega_m0) / growth(zeff)
     nla = nla * ((1 + zeff) / (1 + pivot)) ** c["eta_IA"]
     lensing = np.asarray(glass.multi_plane_matrix(windows, cosmo))
-    magnification = 5 * survey["lenses"]["mag_slope"] - 2
     out = np.zeros((len(survey.fields), len(windows)))
     for a, f in enumerate(survey.fields):
-        if np.any(survey.nz[f][survey.z > ZNODES[-1]] > 0):
+        nz = shifted(f)
+        if np.any(nz[survey.z > ZNODES[-1]] > 0):
             raise ValueError(
                 f"n(z) of {f} reaches above the top shell, z = {ZNODES[-1]}"
             )
-        n = np.nan_to_num(Akima1DInterpolator(survey.z, survey.nz[f])(Z_FINE))
+        n = np.nan_to_num(Akima1DInterpolator(survey.z, nz)(Z_FINE))
         n[(Z_FINE < survey.z[0]) | (Z_FINE > survey.z[-1])] = 0
         x = np.asarray(glass.partition(Z_FINE, n / np.trapezoid(n, Z_FINE), windows))
         x = x / x.sum()
         if f[0] == "g":
-            out[a] = survey["lenses"]["bias"][int(f[1:])] * x
-            out[a] = out[a] + magnification * (x @ lensing)
+            out[a] = truth[f"bias_{f[1:]}"] * x
+            out[a] = out[a] + (5 * truth[f"mag_slope_{f[1:]}"] - 2) * (x @ lensing)
         else:
-            out[a] = x @ lensing + x * nla
+            out[a] = (1 + truth[f"m_{f[1:]}"]) * (x @ lensing + x * nla)
     return out, zeff
 
 

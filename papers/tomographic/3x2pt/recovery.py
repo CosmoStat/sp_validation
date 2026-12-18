@@ -7,6 +7,9 @@ and :mod:`sp_validation.mocks.glass_3x2pt`::
         --expectation E --cut first [--families LL] [--noiseless N] --out predict.json
     python recovery.py collect     RECIPE --spectra S CHAIN ... --out chains.npz
     python recovery.py score       RECIPE --spectra S --chains chains.npz --out score.json
+    python recovery.py draw        RECIPE --noiseless N --seed k --out draw_k.json \\
+        --recipe-out draw_k.yaml
+    python recovery.py joint       RECIPE --sacc F --mock M --out joint_k.sacc
 
 ``expectation`` is the catalogue mocks' mean vector through the windows of SACC
 ``F``: the spectra their fields realise, lens fields clipped at zero (``clip``,
@@ -33,6 +36,17 @@ the input (``rank``), with the smallest chi2 sampled, the effective sample size
 and the wall time. ``score`` is the ensemble's verdict: the mean offset in
 posterior widths with its error, coverage of the central 68% and 95%
 intervals, and the scatter of the posterior means over the mean width.
+
+``draw`` and ``joint`` are a calibration whose coverage should be 68% and 95%
+in every parameter, which a fixed input inside informative priors does not
+give (posterior simulation-based calibration, Sailynoja et al. 2025). ``draw``
+takes one input from the posterior of the noiseless vector ``F``, the chain
+``N``, and writes it with the recipe of a mock made there. ``joint`` pairs that
+mock's bands ``M`` (``glass_3x2pt ensemble``, one seed) with ``F``: the input is a draw from ``F``'s posterior, so
+the posterior given both holds it as often as it claims. Both have the same
+model and covariance ``C``, so their joint likelihood is that of their mean
+with covariance ``C / 2``, the SACC written here for ``forecast.py chain``.
+``collect --truths`` then scores each chain against its own draw.
 """
 
 import argparse
@@ -42,7 +56,7 @@ from pathlib import Path
 import numpy as np
 from forecast import DERIVED, measured_windows
 
-from sp_validation import sacc_io
+from sp_validation import blinding, sacc_io
 from sp_validation.cloe.survey import Survey
 
 QUANTILES = (0.025, 0.16, 0.5, 0.84, 0.975)
@@ -109,7 +123,9 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     volume = np.zeros(len(names))
     if noiseless is not None:
         at = [list(noiseless["names"]).index(n) for n in names]
-        volume = ((noiseless["mean"][0] - noiseless["truth"]) / noiseless["sd"][0])[at]
+        volume = ((noiseless["mean"][0] - noiseless["truth"][0]) / noiseless["sd"][0])[
+            at
+        ]
     total = shift + volume
 
     def covered(level, spread):
@@ -164,16 +180,33 @@ def reduce(path, truth):
     )
 
 
-def collect(survey, spectra, paths):
-    truth = truths(survey, spectra)
-    rows = [reduce(p, truth) for p in paths]
+def collect(paths, inputs):
+    """Every chain's row against its own input, the dicts ``inputs``."""
+    rows = [reduce(p, t) for p, t in zip(paths, inputs, strict=True)]
     out = {k: np.array([r[k] for r in rows]) for k in rows[0]}
-    return dict(
-        out,
-        names=rows[0]["names"],
-        truth=rows[0]["truth"],
-        chains=list(map(str, paths)),
-    )
+    return dict(out, names=rows[0]["names"], chains=list(map(str, paths)))
+
+
+def draw(survey, chain, seed):
+    """``(point, survey there)``: one posterior sample of ``chain``, with its
+    derived parameters."""
+    columns, samples = list(chain["columns"]), chain["samples"]
+    lw = samples[:, columns.index("logweight")]
+    w = np.exp(lw - lw.max())
+    row = samples[np.random.default_rng([seed, 5]).choice(len(w), p=w / w.sum())]
+    point = {n: float(row[k]) for k, n in enumerate(columns)}
+    point = {n: v for n, v in point.items() if n in survey.truth or n in DERIVED}
+    return point, survey.at({n: v for n, v in point.items() if n not in DERIVED})
+
+
+def joint(s, bands):
+    """``s``'s SACC with the mean of its vector and the mock's ``bands``
+    (n_pair, n_band), covariance halved."""
+    out = s.copy()
+    for point, value in zip(out.data, (s.mean + bands.ravel()) / 2):
+        point.value = float(value)
+    out.add_covariance(s.covariance.dense / 2, overwrite=True)
+    return out
 
 
 def score(c):
@@ -183,18 +216,18 @@ def score(c):
     q = c["quantiles"]
     out = dict(n_seed=n, chi2=float(np.mean(c["chi2"])), parameters={})
     for k, name in enumerate(c["names"]):
-        t = c["truth"][k]
+        t = c["truth"][:, k]
         inside = {
             "cov68": (q[:, k, 1] < t) & (t < q[:, k, 3]),
             "cov95": (q[:, k, 0] < t) & (t < q[:, k, 4]),
         }
         out["parameters"][str(name)] = dict(
-            input=float(t),
+            input=float(t.mean()),
             mean=float(c["mean"][:, k].mean()),
             width=float(c["sd"][:, k].mean()),
             offset=float(pull[:, k].mean()),
             offset_err=float(pull[:, k].std(ddof=1) / np.sqrt(n)),
-            scatter=float(c["mean"][:, k].std(ddof=1) / c["sd"][:, k].mean()),
+            scatter=float((c["mean"][:, k] - t).std(ddof=1) / c["sd"][:, k].mean()),
             **{a: float(b.mean()) for a, b in inside.items()},
         )
     return out
@@ -202,14 +235,18 @@ def score(c):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python recovery.py")
-    ap.add_argument("step", choices=("expectation", "predict", "collect", "score"))
+    steps = ("expectation", "predict", "collect", "score", "draw", "joint")
+    ap.add_argument("step", choices=steps)
     ap.add_argument("recipe")
     ap.add_argument("files", nargs="*", help="collect: the chains")
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "sacc", "gls", "clip", "covariance", "ssc"):
         ap.add_argument(f"--{name}")
-    for name in ("expectation", "noiseless", "spectra", "chains"):
+    for name in ("expectation", "noiseless", "spectra", "chains", "mock"):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--recipe-out", type=Path)
+    ap.add_argument("--truths", nargs="+", help="collect: each chain's draw")
+    ap.add_argument("--seed", type=int)
     ap.add_argument("--cut", default="first")
     ap.add_argument("--families", default="GG,GL,LL")
     a = ap.parse_args(argv)
@@ -231,7 +268,20 @@ def main(argv=None):
         )
         a.out.write_text(json.dumps(result, indent=1))
     elif a.step == "collect":
-        np.savez(a.out, **collect(survey, np.load(a.spectra), a.files))
+        if a.truths:
+            inputs = [json.loads(Path(t).read_text()) for t in a.truths]
+        else:
+            inputs = [truths(survey, np.load(a.spectra))] * len(a.files)
+        np.savez(a.out, **collect(a.files, inputs))
+    elif a.step == "draw":
+        import yaml
+
+        point, there = draw(survey, np.load(a.noiseless), a.seed)
+        a.out.write_text(json.dumps(point, indent=1))
+        a.recipe_out.write_text(yaml.safe_dump(there.recipe))
+    elif a.step == "joint":
+        s = joint(sacc_io.load(a.sacc, blind="none"), np.load(a.mock)["cl"][0])
+        sacc_io.save(s, a.out, blind=blinding.NONE)
     else:
         a.out.write_text(json.dumps(score(np.load(a.chains)), indent=1))
 

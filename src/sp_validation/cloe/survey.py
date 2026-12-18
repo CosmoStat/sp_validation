@@ -20,10 +20,17 @@ the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.glass_3x2pt`).
 
+The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
+(one, or one per bin) and, zero where the recipe has none, ``delta_z`` of
+lenses and sources and ``m`` of the sources, per bin. :meth:`Survey.at` is the
+same survey at another input, :attr:`Survey.truth` the input by the
+likelihood's parameter names; the mocks carry all of it.
+
 Fields are ordered lenses then sources, ``g0..g4, l0..l3``, and spectra are the
 upper triangle of that order (:attr:`Survey.pairs`).
 """
 
+import copy
 import json
 from dataclasses import dataclass
 from functools import cached_property
@@ -276,16 +283,40 @@ class Survey:
     # ---- parameters ------------------------------------------------------- #
     @property
     def truth(self):
-        """The input point: cosmology, lens biases and slopes, zero shifts and m."""
+        """The input point: cosmology, lens biases and slopes, shifts and m."""
+
+        def per_bin(sample, key, n):
+            return np.broadcast_to(self[sample].get(key, 0.0), n).tolist()
+
         out = dict(self["cosmology"])
-        for i in range(self.n_lens):
-            out[f"bias_{i}"] = self["lenses"]["bias"][i]
-            out[f"mag_slope_{i}"] = self["lenses"]["mag_slope"]
-            out[f"delta_z_G_{i}"] = 0.0
-        for i in range(self.n_source):
-            out[f"m_{i}"] = 0.0
-            out[f"delta_z_L_{i}"] = 0.0
+        for name, sample, key, n in self._nuisances:
+            values = per_bin(sample, key, n)
+            out.update({f"{name}_{i}": v for i, v in enumerate(values)})
         return out
+
+    @property
+    def _nuisances(self):
+        """(parameter, recipe section, its key, number of bins)."""
+        return (
+            ("bias", "lenses", "bias", self.n_lens),
+            ("mag_slope", "lenses", "mag_slope", self.n_lens),
+            ("delta_z_G", "lenses", "delta_z", self.n_lens),
+            ("m", "sources", "m", self.n_source),
+            ("delta_z_L", "sources", "delta_z", self.n_source),
+        )
+
+    def at(self, values):
+        """This survey with the input point ``values`` ({parameter: value} by
+        :attr:`truth`'s names; the rest as they are)."""
+        point = dict(self.truth, **values)
+        unknown = sorted(set(values) - set(self.truth))
+        if unknown:
+            raise ValueError(f"not input parameters: {unknown}")
+        recipe = copy.deepcopy(self.recipe)
+        recipe["cosmology"] = {k: float(point[k]) for k in self["cosmology"]}
+        for name, sample, key, n in self._nuisances:
+            recipe[sample][key] = [float(point[f"{name}_{i}"]) for i in range(n)]
+        return Survey(recipe)
 
     @property
     def reference(self):
