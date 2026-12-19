@@ -638,7 +638,7 @@ def build_wz_operators(
     z_lo: np.ndarray,
     z_hi: np.ndarray,
     z_grid: np.ndarray,
-    sub_r_edges: np.ndarray,
+    sub_r_edges: np.ndarray | list[np.ndarray],
     *,
     scale_unit: str = "Mpc/h",
     r_power: float = -1.0,
@@ -657,16 +657,38 @@ def build_wz_operators(
     n_s = len(z_mid)
     n_g = len(z_g)
 
-    weights = radial_bin_weights(sub_r_edges, r_power=r_power)
+    if isinstance(sub_r_edges, list):
+        if len(sub_r_edges) != n_s:
+            raise ValueError(
+                f"Per-slice sub_r_edges length {len(sub_r_edges)} != n_slice {n_s}"
+            )
+        slice_r_edges = [np.asarray(e, dtype=np.float64) for e in sub_r_edges]
+    else:
+        arr_e = np.asarray(sub_r_edges, dtype=np.float64)
+        slice_r_edges = [arr_e for _ in range(n_s)]
 
-    # Angular annulus edges for each reference slice i: shape (n_s, n_rad + 1)
-    theta_slices = physical_to_angular_rad(
-        cosmo, z_mid[:, None], sub_r_edges[None, :], scale_unit=scale_unit
-    )
+    slice_weights = [radial_bin_weights(e, r_power=r_power) for e in slice_r_edges]
+    theta_slices = [
+        physical_to_angular_rad(
+            cosmo, z_mid[i], slice_r_edges[i], scale_unit=scale_unit
+        )
+        for i in range(n_s)
+    ]
 
     # w_mm(z_i): diagonal clustering kernel at each slice's own angular annulus
-    w_mm = matter_kernel_at_angles(
-        cosmo, z_mid, theta_slices, weights, nonlinear=nonlinear, n_k=n_k
+    w_mm = np.array(
+        [
+            matter_kernel_at_angles(
+                cosmo,
+                np.array([z_mid[i]]),
+                theta_slices[i],
+                slice_weights[i],
+                nonlinear=nonlinear,
+                n_k=n_k,
+            )[0]
+            for i in range(n_s)
+        ],
+        dtype=np.float64,
     )
 
     # Exact piecewise-linear slice average operator R_mat (n_s, n_g)
@@ -753,7 +775,7 @@ def build_wz_operators(
             j0b = _j0_bar(k_grid, r_m[:-1], r_m[1:])
             integ = (k_grid[None, :] ** 2 / (2.0 * np.pi)) * pk_knots[m][None, :] * j0b
             w_bins = hz_c_k[m] * np.trapezoid(integ, ln_k, axis=1)
-            K_knots[m] = float(np.sum(weights * w_bins))
+            K_knots[m] = float(np.sum(slice_weights[i] * w_bins))
         K_grid_i = np.interp(z_g, z_knots, K_knots, left=0.0, right=0.0)
         K_grid_i = np.where(z_g > 1e-4, K_grid_i, 0.0)
 
@@ -830,6 +852,7 @@ def assemble_joint_measurement(
     z_grid: np.ndarray,
     annulus: tuple[float, float] = (1.5, 5.0),
     *,
+    tracer_annuli: dict[str, tuple[float, float]] | None = None,
     r_power: float = -1.0,
     cosmo: Any = None,
     nonlinear: bool = True,
@@ -839,7 +862,9 @@ def assemble_joint_measurement(
 
     Concatenates nominal slices of every tracer into one unified measurement
     vector per sample, preserving shared jackknife patch indices across all
-    tracers, lens bins, and source bins.
+    tracers, lens bins, and source bins. Optional ``tracer_annuli`` overrides
+    ``annulus`` per tracer (e.g. restricting DESI ELGs to ``r_p >= 2.5 Mpc/h``
+    outside the LRG-on-ELG fiber-assignment patrol radius).
     """
     cosmo = make_cosmology(cosmo)
     if not raw_tracers:
@@ -848,20 +873,28 @@ def assemble_joint_measurement(
     samples = raw_tracers[0].samples[1:]
     scale_unit = raw_tracers[0].scale_unit
     r_edges = raw_tracers[0].r_edges
-    sel_r, sub_edges = select_annulus_bins(r_edges, annulus)
-    r_weights = radial_bin_weights(sub_edges, r_power=r_power)
+    _, default_sub_edges = select_annulus_bins(r_edges, annulus)
 
     # First compute per-tracer integrated w_rr and w_ur (on ALL slices for overlap checks)
     per_tracer: dict[str, dict[str, Any]] = {}
     z_lo_all, z_hi_all, tracer_all, mag_c_all = [], [], [], []
     w_rr_all, w_rr_jk_all = [], []
     w_ur_all, w_ur_jk_all = [], []
+    slice_sub_edges_all: list[np.ndarray] = []
 
     for rt in raw_tracers:
         if rt.samples[1:] != samples:
             raise ValueError(
                 f"Sample mismatch in tracer {rt.tracer}: {rt.samples[1:]} vs {samples}"
             )
+        tr_ann = (
+            tracer_annuli[rt.tracer]
+            if tracer_annuli is not None and rt.tracer in tracer_annuli
+            else annulus
+        )
+        sel_r, sub_edges_t = select_annulus_bins(r_edges, tr_ann)
+        r_weights = radial_bin_weights(sub_edges_t, r_power=r_power)
+
         # Weighted average over selected radial bins
         w_full = np.sum(
             rt.xi[..., sel_r] * r_weights[None, None, :], axis=-1
@@ -875,7 +908,7 @@ def assemble_joint_measurement(
         z_mid = 0.5 * (z_lo + z_hi)
         dz = z_hi - z_lo
         th_sl = physical_to_angular_rad(
-            cosmo, z_mid[:, None], sub_edges[None, :], scale_unit=scale_unit
+            cosmo, z_mid[:, None], sub_edges_t[None, :], scale_unit=scale_unit
         )
         w_mm_t = matter_kernel_at_angles(
             cosmo, z_mid, th_sl, r_weights, nonlinear=nonlinear
@@ -914,7 +947,9 @@ def assemble_joint_measurement(
 
         z_lo_all.append(z_lo[nom])
         z_hi_all.append(z_hi[nom])
-        tracer_all.extend([rt.tracer] * int(np.count_nonzero(nom)))
+        n_nom = int(np.count_nonzero(nom))
+        tracer_all.extend([rt.tracer] * n_nom)
+        slice_sub_edges_all.extend([sub_edges_t] * n_nom)
         mc = np.zeros(len(z_lo)) if rt.mag_c is None else rt.mag_c
         mag_c_all.append(mc[nom])
         w_rr_all.append(w_rr_t[nom])
@@ -937,7 +972,7 @@ def assemble_joint_measurement(
         z_lo,
         z_hi,
         z_grid,
-        sub_edges,
+        slice_sub_edges_all if tracer_annuli else default_sub_edges,
         scale_unit=scale_unit,
         r_power=r_power,
         nonlinear=nonlinear,
@@ -1007,7 +1042,7 @@ def assemble_joint_measurement(
             )
 
     return JointClusteringMeasurement(
-        annulus=(float(sub_edges[0]), float(sub_edges[-1])),
+        annulus=(float(default_sub_edges[0]), float(default_sub_edges[-1])),
         scale_unit=scale_unit,
         r_power=r_power,
         samples=samples,

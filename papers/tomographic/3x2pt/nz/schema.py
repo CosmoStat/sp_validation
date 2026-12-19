@@ -441,7 +441,7 @@ class CombineConfig:
 
     source_alpha_prior: tuple[float, float] = (1.0, 1.0)
     lens_alpha_prior: tuple[float, float] = (0.0, 1.0)
-    alpha_grid: tuple[float, float, float] = (-3.0, 5.0, 0.1)
+    alpha_grid: tuple[float, float, float] = (-3.0, 5.0, 0.2)
     source_mag_c_sigma: float = 0.5
     lens_mag_c_sigma: float = 0.3
     ref_mag_c_sigma: float = 0.5

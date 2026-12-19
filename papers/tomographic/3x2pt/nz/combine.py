@@ -52,6 +52,8 @@ def shift_stretch_draws(
     n_draw: int,
     rng: np.random.Generator,
     include_fiducial: bool = True,
+    shift_mean: float = 0.0,
+    ln_stretch_mean: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Generate shift-and-stretch draws ``n((z - zbar - delta) / s + zbar)``.
 
@@ -62,11 +64,12 @@ def shift_stretch_draws(
     tmpl = tmpl / np.maximum(np.trapezoid(tmpl, z), 1e-30)
     centre = float(np.trapezoid(tmpl * z, z))
 
-    delta = rng.normal(0.0, shift_sigma, size=n_draw)
-    stretch = np.exp(rng.normal(0.0, ln_stretch_sigma, size=n_draw))
+    delta = rng.normal(shift_mean, shift_sigma, size=n_draw)
+    ln_s = rng.normal(ln_stretch_mean, ln_stretch_sigma, size=n_draw)
+    stretch = np.exp(ln_s)
     if include_fiducial and n_draw > 0:
-        delta[0] = 0.0
-        stretch[0] = 1.0
+        delta[0] = shift_mean
+        stretch[0] = float(np.exp(ln_stretch_mean))
 
     draws = np.empty((n_draw, len(z)), dtype=np.float64)
     for i in range(n_draw):
@@ -215,6 +218,7 @@ def wz_log_likelihood_batch(
     use_magnification: bool = True,
     b0_prior: tuple[float, float] | None = None,
     z_pivot: float | None = None,
+    log_prior_offset: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Evaluate marginalised clustering-z log-likelihood for a batch of ``n(z)`` draws.
 
@@ -224,13 +228,16 @@ def wz_log_likelihood_batch(
     - Over smooth bias-evolution slope ``alpha`` on ``alphas`` with Gaussian prior.
     - Over unknown and reference magnification responses via 3-point Gauss-Hermite
       quadrature when ``use_magnification`` is True and ``sigma > 0``.
+    - Optional ``log_prior_offset`` applies exact importance-sampling weight
+      correction ``log(p_prior / q_proposal)`` per draw.
     """
     if alphas is None:
-        alphas = np.round(np.arange(-3.0, 5.001, 0.1), 3)
+        alphas = np.round(np.arange(-3.0, 5.001, 0.2), 3)
     if z_pivot is None:
         z_pivot = float(0.5 * (ops.z_mid[0] + ops.z_mid[-1]))
 
-    n_draw = len(draws)
+    draws_arr = np.asarray(draws, dtype=np.float64)
+    n_draw = len(draws_arr)
     n_alpha = len(alphas)
     tau_b = 0.0 if b0_prior is None else 1.0 / (float(b0_prior[1]) ** 2)
     mu_b = 0.0 if b0_prior is None else float(b0_prior[0])
@@ -250,24 +257,39 @@ def wz_log_likelihood_batch(
     chi2_grid = np.full((n_draw, n_alpha), np.inf, dtype=np.float64)
     b0_grid = np.zeros((n_draw, n_alpha), dtype=np.float64)
 
+    # Precompute alpha- and magnification-independent projections once
+    z_ratio = (1.0 + ops.z_grid) / (1.0 + z_pivot)
+    inv_wmm = 1.0 / np.maximum(ops.w_mm, 1e-30)
+    inv_br = 1.0 / np.maximum(b_r, 1e-6)
+    r_mat_t = ops.R_mat.T
+    if use_magnification:
+        m_u2r_t = ops.M_u_to_r.T
+        base_ru = (draws_arr @ ops.M_r_to_u.T) * inv_wmm[None, :]
+        base_kk = (draws_arr @ ops.M_kk.T) * (inv_br * inv_wmm)[None, :]
+    else:
+        m_u2r_t = None
+        base_ru = None
+        base_kk = None
+
     for ia, alpha in enumerate(alphas):
+        bn = draws_arr * (z_ratio ** float(alpha))[None, :]
+        r_lin = bn @ r_mat_t
+        u2r_scaled = (
+            (bn @ m_u2r_t) * (inv_br * inv_wmm)[None, :] if use_magnification else None
+        )
         logl_mag = []
         for node, lw in zip(gh_nodes, gh_logw):
-            cu = mag_c_u + node * mag_c_u_sigma
-            cr = ref_mag_c + node * ref_mag_c_sigma
-            t_lin, t_const = forward_design_terms(
-                draws,
-                ops,
-                b_r,
-                cr,
-                alpha=float(alpha),
-                z_pivot=z_pivot,
-                mag_c_u=cu,
-                use_magnification=use_magnification,
-            )
-            r = y[None, :] - t_const  # (n_draw, n_s)
-            pr = r @ precision  # (n_draw, n_s)
-            pt = t_lin @ precision  # (n_draw, n_s)
+            if use_magnification:
+                cu = mag_c_u + node * mag_c_u_sigma
+                cr = ref_mag_c + node * ref_mag_c_sigma
+                t_lin = r_lin + u2r_scaled * cr[None, :]
+                t_const = base_ru * cu + base_kk * (cu * cr)[None, :]
+            else:
+                t_lin = r_lin
+                t_const = 0.0
+            r = y[None, :] - t_const
+            pr = r @ precision
+            pt = t_lin @ precision
             a_val = np.sum(t_lin * pt, axis=1) + tau_b
             b_val = np.sum(t_lin * pr, axis=1) + tau_b * mu_b
             b0_hat = np.clip(b_val / np.maximum(a_val, 1e-30), 0.0, None)
@@ -283,6 +305,8 @@ def wz_log_likelihood_batch(
         logl_draw_alpha[:, ia] = logsumexp(np.stack(logl_mag, axis=0), axis=0)
 
     joint_log = logl_draw_alpha + log_prior_alpha[None, :]
+    if log_prior_offset is not None:
+        joint_log = joint_log + np.asarray(log_prior_offset, dtype=np.float64)[:, None]
     log_w = logsumexp(joint_log, axis=1)
     log_w -= logsumexp(log_w)
     weights = np.exp(log_w)
@@ -321,6 +345,170 @@ def wz_log_likelihood_batch(
     )
 
 
+def adaptive_shift_stretch_wz(
+    z_grid: np.ndarray,
+    template_nz: np.ndarray,
+    y: np.ndarray,
+    precision: np.ndarray,
+    ops: WzOperators,
+    b_r: np.ndarray,
+    ref_mag_c: np.ndarray,
+    *,
+    shift_sigma: float = 0.05,
+    ln_stretch_sigma: float = 0.25,
+    n_draw: int = 4000,
+    alpha_prior: tuple[float, float] = (1.0, 1.0),
+    alphas: np.ndarray | None = None,
+    mag_c_u: float = 0.0,
+    mag_c_u_sigma: float = 0.0,
+    ref_mag_c_sigma: float = 0.0,
+    use_magnification: bool = True,
+    b0_prior: tuple[float, float] | None = None,
+    z_pivot: float | None = None,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Exact 2-step adaptive importance sampling for shift-and-stretch clustering-z.
+
+    Pass 1 draws from the prior ``(shift_sigma, ln_stretch_sigma)`` to locate
+    the posterior region; Pass 2 samples an inflated Gaussian proposal centered
+    on Pass 1 and applies the exact importance correction ``log(p / q)``,
+    preserving the exact prior target while boosting ESS into the thousands.
+    """
+    rng = np.random.default_rng(seed)
+    n_coarse = min(2000, max(1000, n_draw // 2))
+    c_draws, c_delta, c_stretch = shift_stretch_draws(
+        z_grid,
+        template_nz,
+        shift_sigma=shift_sigma,
+        ln_stretch_sigma=ln_stretch_sigma,
+        n_draw=n_coarse,
+        rng=rng,
+    )
+    c_res = wz_log_likelihood_batch(
+        c_draws,
+        y,
+        precision,
+        ops,
+        b_r,
+        ref_mag_c,
+        alpha_prior=alpha_prior,
+        alphas=alphas,
+        mag_c_u=mag_c_u,
+        mag_c_u_sigma=mag_c_u_sigma,
+        ref_mag_c_sigma=ref_mag_c_sigma,
+        use_magnification=use_magnification,
+        b0_prior=b0_prior,
+        z_pivot=z_pivot,
+    )
+    cw = c_res["weights"]
+    c_lns = np.log(np.maximum(c_stretch, 1e-6))
+    d_mu, d_sd = _weighted_moments(c_delta, cw)
+    s_mu, s_sd = _weighted_moments(c_lns, cw)
+
+    # If the coarse prior pass collapsed onto very few draws (ultra-tight likelihood),
+    # run one fast intermediate pass around the MAP before the final AIS draw.
+    if c_res["ess"] < 30.0:
+        mid_d_mu = float(c_delta[c_res["best_draw_idx"]])
+        mid_s_mu = float(c_lns[c_res["best_draw_idx"]])
+        mid_d_sd = min(shift_sigma, max(3.0 * d_sd, 0.006))
+        mid_s_sd = min(ln_stretch_sigma, max(3.0 * s_sd, 0.06))
+        m_draws, m_delta, m_stretch = shift_stretch_draws(
+            z_grid,
+            template_nz,
+            shift_sigma=mid_d_sd,
+            ln_stretch_sigma=mid_s_sd,
+            n_draw=min(800, max(400, n_draw // 2)),
+            rng=rng,
+            shift_mean=mid_d_mu,
+            ln_stretch_mean=mid_s_mu,
+        )
+        m_lns = np.log(np.maximum(m_stretch, 1e-6))
+        m_log_off = (
+            -0.5 * (m_delta / shift_sigma) ** 2
+            - 0.5 * (m_lns / ln_stretch_sigma) ** 2
+            + 0.5 * ((m_delta - mid_d_mu) / mid_d_sd) ** 2
+            + 0.5 * ((m_lns - mid_s_mu) / mid_s_sd) ** 2
+        )
+        m_res = wz_log_likelihood_batch(
+            m_draws,
+            y,
+            precision,
+            ops,
+            b_r,
+            ref_mag_c,
+            alpha_prior=alpha_prior,
+            alphas=alphas,
+            mag_c_u=mag_c_u,
+            mag_c_u_sigma=mag_c_u_sigma,
+            ref_mag_c_sigma=ref_mag_c_sigma,
+            use_magnification=use_magnification,
+            b0_prior=b0_prior,
+            z_pivot=z_pivot,
+            log_prior_offset=m_log_off,
+        )
+        d_mu, d_sd = _weighted_moments(m_delta, m_res["weights"])
+        s_mu, s_sd = _weighted_moments(m_lns, m_res["weights"])
+
+    # Inflated Gaussian proposal covering the posterior tails comfortably (~0.35*N ESS in 2D)
+    q_d_sd = min(shift_sigma, max(2.0 * d_sd, 0.0005))
+    q_s_sd = min(ln_stretch_sigma, max(2.0 * s_sd, 0.008))
+    if q_d_sd >= 0.9 * shift_sigma and q_s_sd >= 0.9 * ln_stretch_sigma:
+        # Prior is already comparable to posterior: sample directly from prior
+        q_d_mu, q_s_mu = 0.0, 0.0
+        q_d_sd, q_s_sd = shift_sigma, ln_stretch_sigma
+        draws, delta, stretch = shift_stretch_draws(
+            z_grid,
+            template_nz,
+            shift_sigma=shift_sigma,
+            ln_stretch_sigma=ln_stretch_sigma,
+            n_draw=n_draw,
+            rng=rng,
+        )
+        log_offset = np.zeros(n_draw, dtype=np.float64)
+    else:
+        q_d_mu, q_s_mu = d_mu, s_mu
+        draws, delta, stretch = shift_stretch_draws(
+            z_grid,
+            template_nz,
+            shift_sigma=q_d_sd,
+            ln_stretch_sigma=q_s_sd,
+            n_draw=n_draw,
+            rng=rng,
+            shift_mean=q_d_mu,
+            ln_stretch_mean=q_s_mu,
+        )
+        lns = np.log(np.maximum(stretch, 1e-6))
+        log_p = -0.5 * (delta / shift_sigma) ** 2 - 0.5 * (lns / ln_stretch_sigma) ** 2
+        log_q = (
+            -0.5 * ((delta - q_d_mu) / q_d_sd) ** 2
+            - 0.5 * ((lns - q_s_mu) / q_s_sd) ** 2
+        )
+        log_offset = log_p - log_q
+
+    res = wz_log_likelihood_batch(
+        draws,
+        y,
+        precision,
+        ops,
+        b_r,
+        ref_mag_c,
+        alpha_prior=alpha_prior,
+        alphas=alphas,
+        mag_c_u=mag_c_u,
+        mag_c_u_sigma=mag_c_u_sigma,
+        ref_mag_c_sigma=ref_mag_c_sigma,
+        use_magnification=use_magnification,
+        b0_prior=b0_prior,
+        z_pivot=z_pivot,
+        log_prior_offset=log_offset,
+    )
+    res["draws"] = draws
+    res["delta"] = delta
+    res["stretch"] = stretch
+    res["log_prior_offset"] = log_offset
+    return res
+
+
 def _auto_core_window(
     z: np.ndarray, nz_fid: np.ndarray, pad: float = 0.15
 ) -> tuple[float, float]:
@@ -347,6 +535,7 @@ def combine_single_bin(
     wz: JointClusteringMeasurement,
     sample_name: str,
     *,
+    fiducial_nz: np.ndarray | None = None,
     window: tuple[float, float] | None = None,
     alpha_prior: tuple[float, float] = (1.0, 1.0),
     alphas: np.ndarray | None = None,
@@ -355,6 +544,8 @@ def combine_single_bin(
     ref_mag_c_sigma: float = 0.0,
     use_magnification: bool = True,
     b0_prior: tuple[float, float] | None = None,
+    adaptive_shift_stretch_prior: tuple[float, float] | None = None,
+    adaptive_draws: int = 4000,
     compute_wz_only: bool = True,
     wz_only_shift_sigma: float = 0.08,
     wz_only_ln_stretch_sigma: float = 0.25,
@@ -363,9 +554,15 @@ def combine_single_bin(
 ) -> dict[str, Any]:
     """Combine prior ``n(z)`` realisations with clustering-z for one lens or source bin."""
     s_idx = wz.samples.index(sample_name)
-    prior_mean_nz = prior_draws.mean(axis=0)
+    if fiducial_nz is not None:
+        fid_nz = np.maximum(np.asarray(fiducial_nz, dtype=np.float64), 0.0)
+        fid_nz = fid_nz / np.maximum(np.trapezoid(fid_nz, z_grid), 1e-30)
+    else:
+        fid_nz = np.maximum(prior_draws.mean(axis=0), 0.0)
+        fid_nz = fid_nz / np.maximum(np.trapezoid(fid_nz, z_grid), 1e-30)
+
     if window is None:
-        window = _auto_core_window(z_grid, prior_mean_nz)
+        window = _auto_core_window(z_grid, fid_nz)
 
     mask = (
         (wz.z_lo >= window[0] - 1e-6)
@@ -386,32 +583,69 @@ def combine_single_bin(
     b_r_m = wz.b_r[mask]
     c_r_m = wz.ref_mag_c[mask]
 
-    prior_means, prior_widths = nz_moments(z_grid, prior_draws)
-    z_pivot = float(np.mean(prior_means))
+    fid_mean_arr, fid_width_arr = nz_moments(z_grid, fid_nz)
+    fid_mean = float(fid_mean_arr)
+    fid_width = float(fid_width_arr)
+    z_pivot = fid_mean
 
-    comb = wz_log_likelihood_batch(
-        prior_draws,
-        y,
-        prec,
-        ops_m,
-        b_r_m,
-        c_r_m,
-        alpha_prior=alpha_prior,
-        alphas=alphas,
-        mag_c_u=mag_c_u,
-        mag_c_u_sigma=mag_c_u_sigma,
-        ref_mag_c_sigma=ref_mag_c_sigma,
-        use_magnification=use_magnification,
-        b0_prior=b0_prior,
-        z_pivot=z_pivot,
-    )
+    if adaptive_shift_stretch_prior is not None:
+        shift_sig, lns_sig = adaptive_shift_stretch_prior
+        comb = adaptive_shift_stretch_wz(
+            z_grid,
+            fid_nz,
+            y,
+            prec,
+            ops_m,
+            b_r_m,
+            c_r_m,
+            shift_sigma=shift_sig,
+            ln_stretch_sigma=lns_sig,
+            n_draw=adaptive_draws,
+            alpha_prior=alpha_prior,
+            alphas=alphas,
+            mag_c_u=mag_c_u,
+            mag_c_u_sigma=mag_c_u_sigma,
+            ref_mag_c_sigma=ref_mag_c_sigma,
+            use_magnification=use_magnification,
+            b0_prior=b0_prior,
+            z_pivot=z_pivot,
+            seed=seed,
+        )
+        eval_draws = comb["draws"]
+        eval_log_offset = comb["log_prior_offset"]
+        pm_mean, pm_std = fid_mean, float(shift_sig)
+        pw_mean = fid_width
+        pw_std = float(fid_width * lns_sig)
+    else:
+        eval_draws = prior_draws
+        eval_log_offset = np.zeros(len(prior_draws), dtype=np.float64)
+        prior_means_raw, prior_widths_raw = nz_moments(z_grid, prior_draws)
+        _, pm_std = _weighted_moments(prior_means_raw, np.ones(len(prior_means_raw)))
+        _, pw_std = _weighted_moments(prior_widths_raw, np.ones(len(prior_widths_raw)))
+        pm_mean, pw_mean = fid_mean, fid_width
+        comb = wz_log_likelihood_batch(
+            eval_draws,
+            y,
+            prec,
+            ops_m,
+            b_r_m,
+            c_r_m,
+            alpha_prior=alpha_prior,
+            alphas=alphas,
+            mag_c_u=mag_c_u,
+            mag_c_u_sigma=mag_c_u_sigma,
+            ref_mag_c_sigma=ref_mag_c_sigma,
+            use_magnification=use_magnification,
+            b0_prior=b0_prior,
+            z_pivot=z_pivot,
+        )
+
+    eval_means, eval_widths = nz_moments(z_grid, eval_draws)
     w = comb["weights"]
-    post_nz = w @ prior_draws
+    post_nz = w @ eval_draws
     post_nz = post_nz / np.maximum(np.trapezoid(post_nz, z_grid), 1e-30)
-    pm_mean, pm_std = _weighted_moments(prior_means, np.ones(len(prior_means)))
-    post_mean, post_std = _weighted_moments(prior_means, w)
-    pw_mean, pw_std = _weighted_moments(prior_widths, np.ones(len(prior_widths)))
-    post_w_mean, post_w_std = _weighted_moments(prior_widths, w)
+    post_mean, post_std = _weighted_moments(eval_means, w)
+    post_w_mean, post_w_std = _weighted_moments(eval_widths, w)
 
     # Best-fit forward prediction on ALL slices (for plotting clustering + magnification!)
     t_lin_all, t_const_all = forward_design_terms(
@@ -440,7 +674,7 @@ def combine_single_bin(
     # Leave-one-patch-out posterior <z> for exact cross-bin WZ covariance propagation!
     # Fix alpha at posterior mean and marginalise b0 per patch using precomputed design terms.
     t_lin_m, t_const_m = forward_design_terms(
-        prior_draws,
+        eval_draws,
         ops_m,
         b_r_m,
         wz.ref_mag_c[mask],
@@ -463,40 +697,41 @@ def combine_single_bin(
         chi2_p = np.sum(res_p * (res_p @ prec), axis=1)
         if tau_b > 0:
             chi2_p = chi2_p + tau_b * (b0_p - mu_b) ** 2
-        lw_p = -0.5 * chi2_p - 0.5 * np.log(np.maximum(a_val, 1e-30))
+        lw_p = -0.5 * chi2_p - 0.5 * np.log(np.maximum(a_val, 1e-30)) + eval_log_offset
         lw_p -= logsumexp(lw_p)
-        jk_post_mean_z[p] = float(np.sum(np.exp(lw_p) * prior_means))
+        jk_post_mean_z[p] = float(np.sum(np.exp(lw_p) * eval_means))
 
-    # Optional clustering-only shift-and-stretch fit (independent of SOM width!)
+    # Clustering-only shift-and-stretch fit around fiducial_nz via exact AIS
     wz_only_res = None
     jk_wz_only_mean_z = jk_post_mean_z.copy()
+    gauss_fusion = None
     if compute_wz_only:
-        rng = np.random.default_rng(seed + s_idx * 17)
-        ss_draws, ss_delta, ss_stretch = shift_stretch_draws(
+        wzo = adaptive_shift_stretch_wz(
             z_grid,
-            prior_mean_nz,
-            shift_sigma=wz_only_shift_sigma,
-            ln_stretch_sigma=wz_only_ln_stretch_sigma,
-            n_draw=wz_only_draws,
-            rng=rng,
-        )
-        ss_means, ss_widths = nz_moments(z_grid, ss_draws)
-        wzo = wz_log_likelihood_batch(
-            ss_draws,
+            fid_nz,
             y,
             prec,
             ops_m,
             b_r_m,
             c_r_m,
+            shift_sigma=wz_only_shift_sigma,
+            ln_stretch_sigma=wz_only_ln_stretch_sigma,
+            n_draw=wz_only_draws,
             alpha_prior=alpha_prior,
             alphas=alphas,
             mag_c_u=mag_c_u,
             mag_c_u_sigma=mag_c_u_sigma,
             ref_mag_c_sigma=ref_mag_c_sigma,
             use_magnification=use_magnification,
-            b0_prior=b0_prior,
+            b0_prior=None,
             z_pivot=z_pivot,
+            seed=seed + s_idx * 17 + 1000,
         )
+        ss_draws = wzo["draws"]
+        ss_delta = wzo["delta"]
+        ss_stretch = wzo["stretch"]
+        ss_log_offset = wzo["log_prior_offset"]
+        ss_means, ss_widths = nz_moments(z_grid, ss_draws)
         ww = wzo["weights"]
         wz_nz = ww @ ss_draws
         wz_nz = wz_nz / np.maximum(np.trapezoid(wz_nz, z_grid), 1e-30)
@@ -517,17 +752,15 @@ def combine_single_bin(
             use_magnification=use_magnification,
         )
         pt_ss = tl_ss @ prec
-        a_ss = np.sum(tl_ss * pt_ss, axis=1) + tau_b
+        a_ss = np.sum(tl_ss * pt_ss, axis=1)
         for p in range(wz.n_patch):
             yp = rows_jk[p]
             rp = yp[None, :] - tc_ss
-            bv = np.sum(tl_ss * (rp @ prec), axis=1) + tau_b * mu_b
+            bv = np.sum(tl_ss * (rp @ prec), axis=1)
             b0p = np.clip(bv / np.maximum(a_ss, 1e-30), 0.0, None)
             resp = rp - b0p[:, None] * tl_ss
             x2p = np.sum(resp * (resp @ prec), axis=1)
-            if tau_b > 0:
-                x2p = x2p + tau_b * (b0p - mu_b) ** 2
-            lwp = -0.5 * x2p - 0.5 * np.log(np.maximum(a_ss, 1e-30))
+            lwp = -0.5 * x2p - 0.5 * np.log(np.maximum(a_ss, 1e-30)) + ss_log_offset
             lwp -= logsumexp(lwp)
             jk_wz_only_mean_z[p] = float(np.sum(np.exp(lwp) * ss_means))
 
@@ -550,12 +783,22 @@ def combine_single_bin(
             ess=wzo["ess"],
         )
 
+        # Analytic Gaussian mean-shift fusion of prior + high-ESS WZ-only (cross-check!)
+        tau_p = 1.0 / max(pm_std**2, 1e-12)
+        tau_w = 1.0 / max(wzs**2, 1e-12)
+        gf_var = 1.0 / (tau_p + tau_w)
+        gauss_fusion = dict(
+            mean_z=float((tau_p * pm_mean + tau_w * wzm) * gf_var),
+            mean_z_std=float(np.sqrt(gf_var)),
+        )
+
     return dict(
         sample=sample_name,
         window=list(window),
         slice_mask=mask,
-        prior_nz=prior_mean_nz,
+        prior_nz=fid_nz,
         posterior_nz=post_nz,
+        eval_draws=eval_draws,
         weights=w,
         ess=comb["ess"],
         prior_mean_z=pm_mean,
@@ -581,6 +824,7 @@ def combine_single_bin(
         jk_post_mean_z=jk_post_mean_z,
         jk_wz_only_mean_z=jk_wz_only_mean_z,
         wz_only=wz_only_res,
+        gaussian_fusion=gauss_fusion,
     )
 
 
@@ -706,6 +950,7 @@ def run_joint_combination(
                 lens_prior["realisations"][:, k, :],
                 wz,
                 fname,
+                fiducial_nz=lens_prior["photoz_nz"][k],
                 window=win,
                 alpha_prior=cfg.lens_alpha_prior,
                 alphas=alphas,
@@ -714,6 +959,11 @@ def run_joint_combination(
                 ref_mag_c_sigma=cfg.ref_mag_c_sigma,
                 use_magnification=use_magnification,
                 b0_prior=b0p,
+                adaptive_shift_stretch_prior=(
+                    cfg.lens_shift_prior,
+                    cfg.lens_ln_stretch_prior,
+                ),
+                adaptive_draws=cfg.lens_prior_draws,
                 compute_wz_only=True,
                 wz_only_shift_sigma=cfg.lens_shift_prior,
                 wz_only_ln_stretch_sigma=cfg.lens_ln_stretch_prior,
@@ -721,7 +971,7 @@ def run_joint_combination(
                 seed=cfg.seed + k,
             )
             lens_bins.append(res_k)
-            lens_draws_list.append(lens_prior["realisations"][:, k, :])
+            lens_draws_list.append(res_k["eval_draws"])
             lens_weights_list.append(res_k["weights"])
 
     source_fields: list[str] = []
@@ -746,6 +996,7 @@ def run_joint_combination(
                 som.realisations[:, k, :],
                 wz,
                 fname,
+                fiducial_nz=som.nz[k],
                 window=win,
                 alpha_prior=cfg.source_alpha_prior,
                 alphas=alphas,
@@ -758,7 +1009,7 @@ def run_joint_combination(
                 seed=cfg.seed + 100 + k,
             )
             source_bins.append(res_k)
-            source_draws_list.append(som.realisations[:, k, :])
+            source_draws_list.append(res_k["eval_draws"])
             source_weights_list.append(res_k["weights"])
 
     all_fields = lens_fields + source_fields
@@ -857,8 +1108,10 @@ def run_joint_combination(
             ),
             shift_from_photoz=float(b["delta_z_from_prior"]),
             mean_z=float(b["posterior_mean_z"]),
+            mean_z_photoz=float(b["prior_mean_z"]),
             width_z=float(b["posterior_width_z"]),
             width_z_std=float(b["posterior_width_z_std"]),
+            width_z_photoz=float(b["prior_width_z"]),
             stretch=float(b["wz_only"]["stretch"]) if b["wz_only"] else 1.0,
             stretch_std=float(b["wz_only"]["stretch_std"]) if b["wz_only"] else 0.0,
             bias_b0=float(b["b0_mean"]),
@@ -869,6 +1122,7 @@ def run_joint_combination(
             chi2=float(b["chi2"]),
             dof=int(b["dof"]),
             ess=float(b["ess"]),
+            wz_only_ess=float(b["wz_only"]["ess"]) if b["wz_only"] else float("nan"),
         )
     for k, b in enumerate(source_bins):
         cloe_priors["sources"][f"l{k}"] = dict(
@@ -883,6 +1137,7 @@ def run_joint_combination(
             mean_z_wz_std=float(b["wz_only"]["mean_z_std"])
             if b["wz_only"]
             else float("nan"),
+            gaussian_fusion=b["gaussian_fusion"],
             width_z=float(b["posterior_width_z"]),
             width_z_std=float(b["posterior_width_z_std"]),
             bias_b0=float(b["b0_mean"]),
@@ -893,6 +1148,7 @@ def run_joint_combination(
             chi2=float(b["chi2"]),
             dof=int(b["dof"]),
             ess=float(b["ess"]),
+            wz_only_ess=float(b["wz_only"]["ess"]) if b["wz_only"] else float("nan"),
         )
 
     return JointCombinationResult(

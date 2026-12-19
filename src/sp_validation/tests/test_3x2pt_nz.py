@@ -394,9 +394,13 @@ def test_som_wz_combination_recovery_and_cloe_export(tmp_path):
         lens_bin_edges=l_cat.bin_edges,
         use_magnification=True,
     )
-    # Check exact recovery of the injected +0.02 and -0.015 lens shifts!
-    assert abs(comb.lens_bins[0]["delta_z_from_prior"] - 0.02) < 0.01
-    assert abs(comb.lens_bins[1]["delta_z_from_prior"] - (-0.015)) < 0.01
+    # Check exact recovery of the injected +0.02 and -0.015 lens shifts, unit stretch, and high AIS ESS!
+    assert abs(comb.lens_bins[0]["delta_z_from_prior"] - 0.02) < 0.005
+    assert abs(comb.lens_bins[1]["delta_z_from_prior"] - (-0.015)) < 0.005
+    assert abs(comb.lens_bins[0]["wz_only"]["stretch"] - 1.0) < 0.15
+    assert abs(comb.lens_bins[1]["wz_only"]["stretch"] - 1.0) < 0.15
+    assert comb.lens_bins[0]["ess"] > 100
+    assert comb.lens_bins[1]["ess"] > 100
     assert comb.joint_realisations.shape == (500, 4, len(z_grid))
     assert comb.all_fields == ["g0", "g1", "l0", "l1"]
 
@@ -614,3 +618,50 @@ def test_jackknife_precision_handles_inactive_patches():
     p_active = nz.jackknife_precision(active_rows)
     p_padded = nz.jackknife_precision(padded)
     np.testing.assert_allclose(p_padded, p_active, rtol=1e-12)
+
+
+def test_per_tracer_annuli_override():
+    """assemble_joint_measurement applies tracer_annuli overrides cleanly per tracer."""
+    cosmo = nz.make_cosmology(
+        dict(h=0.6736, Omega_c=0.264, Omega_b=0.049, sigma8=0.811, n_s=0.965)
+    )
+    z_grid = np.round(np.arange(0.01, 1.50, 0.02), 4)
+    r_edges = np.geomspace(0.45, 50.0 / 3.0, 19)
+    rng = np.random.default_rng(19)
+
+    def _make_raw(name, z_edges):
+        n_s = len(z_edges) - 1
+        xi = np.full((n_s, 2, len(r_edges) - 1), 0.05)
+        xi_jk = xi[None, ...] + rng.normal(
+            0.0, 1e-3, size=(12, n_s, 2, len(r_edges) - 1)
+        )
+        return nz.RawTracerPairs(
+            tracer=name,
+            z_edges=z_edges,
+            r_edges=r_edges,
+            scale_unit="Mpc/h",
+            samples=["auto", "l0"],
+            estimators=["LS", "DP"],
+            xi=xi,
+            xi_jk=xi_jk,
+            n_ref_dat=np.full(n_s, 1000, dtype=np.int64),
+            n_ref_ran=np.full(n_s, 5000, dtype=np.int64),
+            nominal_range=(float(z_edges[0]), float(z_edges[-1])),
+            mag_c=np.full(n_s, 0.5),
+        )
+
+    rt_a = _make_raw("LRG", np.array([0.4, 0.6, 0.8]))
+    rt_b = _make_raw("ELG_LOPnotqso", np.array([0.8, 1.0, 1.2]))
+
+    wz_mix = nz.assemble_joint_measurement(
+        [rt_a, rt_b],
+        z_grid,
+        annulus=(1.5, 5.0),
+        tracer_annuli={"ELG_LOPnotqso": (2.5, 10.0)},
+        cosmo=cosmo,
+    )
+    wz_b_only = nz.assemble_joint_measurement(
+        [rt_b], z_grid, annulus=(2.5, 10.0), cosmo=cosmo
+    )
+    np.testing.assert_allclose(wz_mix.w_mm[2:], wz_b_only.w_mm, rtol=1e-10)
+    np.testing.assert_allclose(wz_mix.nb[0, 2:], wz_b_only.nb[0], rtol=1e-10)

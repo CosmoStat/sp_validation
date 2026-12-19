@@ -387,7 +387,7 @@ def fig_stability_and_systematics(report: dict, out_path: Path) -> None:
             continue
         vals = np.asarray(sens[key]["mean_z"]) - fid
         ax.plot(vals, y_pos + dy, mk, color=col, ms=6.0, label=lbl)
-    # Also show LRG-to-0.80 vs LRG-to-1.10 shift!
+    # Also show LRG-to-0.80 vs LRG-to-1.10 and veto-safe ELG scale cut shifts!
     lt = report.get("lrg_transition", {})
     if "lrg_to_0p80_wz_only" in lt:
         d_lrg = np.asarray(lt["lrg_to_0p80_wz_only"]) - np.asarray(
@@ -395,11 +395,21 @@ def fig_stability_and_systematics(report: dict, out_path: Path) -> None:
         )
         ax.plot(
             d_lrg,
-            y_pos + 0.34,
+            y_pos + 0.30,
             "P",
             color="#7F8C8D",
             ms=5.5,
-            label="Legacy LRG<0.8 (WZ)",
+            label="LRG<0.8 + ELG≥0.8 (WZ)",
+        )
+    if "elg_veto_safe_combined" in lt:
+        d_vs = np.asarray(lt["elg_veto_safe_combined"]) - fid
+        ax.plot(
+            d_vs,
+            y_pos - 0.32,
+            "*",
+            color="#27AE60",
+            ms=7.0,
+            label="Veto-safe ELG (2.5–10 Mpc/h)",
         )
     ax.axhline(4.5, color="#CBD5E1", lw=1.0, ls=":")
     ax.set_xlabel("$\\Delta \\langle z \\rangle_{\\mathrm{combined}}$ vs fiducial")
@@ -546,6 +556,166 @@ def fig_som_budget_and_gates(som_summary: dict, report: dict, out_path: Path) ->
     plt.close(fig)
 
 
+def fig_desi_systematics_and_veto(
+    veto_prof: dict | None, report: dict, out_path: Path
+) -> None:
+    """3-panel DESI systematics figure:
+    (a) Smoking-gun 1.48' DESI fiber-assignment priority-veto radial profile w_ur(r_p),
+    (b) LRG vs ELG_LOPnotqso overlap (0.80-1.10) across physical scales,
+    (c) Source Landy-Szalay vs Davis-Peebles & DESI spectroscopic completeness checks.
+    """
+    fig, axes = plt.subplots(
+        1, 3, figsize=(16.5, 4.9), gridspec_kw={"width_ratios": [1.25, 1.05, 1.1]}
+    )
+
+    # Panel A: Radial profile of g4, l2, l3 cross-correlated with ELG (1.1-1.6) vs LRG (0.8-1.1) & QSO (1.6-2.8)
+    ax = axes[0]
+    if veto_prof is not None:
+        r_mid = veto_prof["r_mid"]
+        # At z = 1.3, chi(z) = 2784 Mpc/h -> 1.48 arcmin = 1.20 Mpc/h, 2.96 arcmin = 2.40 Mpc/h
+        r_patrol = 1.20
+        ax.axvspan(
+            0.4,
+            r_patrol,
+            color="#FADBD8",
+            alpha=0.45,
+            label="DESI patrol $\\theta < 1.48'$",
+        )
+        ax.axvspan(
+            r_patrol,
+            2.0 * r_patrol,
+            color="#FDEBD0",
+            alpha=0.45,
+            label="2× patrol ($1.48'$–$2.96'$)",
+        )
+        ax.axvline(r_patrol, color=C_RED, ls="--", lw=1.1)
+        ax.axvline(2.0 * r_patrol, color=C_WZ, ls=":", lw=1.1)
+        ax.axhline(0.0, color="#94A3B8", lw=0.9)
+        curves_cfg = [
+            ("elg_g4", "LSx L5 (g4) × ELG (1.1–1.6)", C_RED, "o-"),
+            ("elg_l2", "UNIONS l2 × ELG (1.1–1.6)", "#E67E22", "s-"),
+            ("elg_l3", "UNIONS l3 × ELG (1.1–1.6)", "#27AE60", "^-"),
+            ("lrg_g4", "LSx L5 (g4) × LRG (0.8–1.1)", C_COMB, "D--"),
+            ("qso_g4", "LSx L5 (g4) × QSO (1.6–2.8)", C_MAG, "v:"),
+        ]
+        for prefix, lbl, col, fmt in curves_cfg:
+            mk = f"{prefix}_mean"
+            ek = f"{prefix}_err"
+            if mk in veto_prof:
+                ax.errorbar(
+                    r_mid,
+                    veto_prof[mk],
+                    yerr=veto_prof[ek],
+                    fmt=fmt,
+                    color=col,
+                    ms=4,
+                    lw=1.3,
+                    label=lbl,
+                )
+        ax.set_xscale("log")
+        ax.set_xlim(0.42, 18.0)
+        ax.set_ylim(-0.105, 0.045)
+        ax.set_xlabel("Projected separation $r_p$ [Mpc/$h$]")
+        ax.set_ylabel("Mean $w_{ur}(r_p)$ across background slices")
+        ax.set_title("(a) DESI LRG→ELG Fiber-Assignment Priority Veto")
+        ax.legend(frameon=False, fontsize=7.0, loc="lower right", ncol=1)
+
+    # Panel B: LRG - ELG overlap difference on [0.80, 1.10] across scales
+    ax = axes[1]
+    ms_ov = report.get("lrg_transition", {}).get("multiscale_overlaps", {})
+    ov_samples = ["g3", "g4", "l2", "l3"]
+    x_ov = np.arange(len(ov_samples))
+    scale_ov_cfg = [
+        ("small_0p45_1p5", "0.45–1.5 Mpc/h", C_RED, "v", -0.22),
+        ("fiducial_1p5_5p0", "1.5–5.0 Mpc/h", C_COMB, "o", 0.0),
+        ("large_5p0_16p7", "5.0–16.7 Mpc/h", C_ALT, "^", +0.22),
+    ]
+    ax.axhline(0.0, color="#94A3B8", ls="--", lw=0.9)
+    for skey, lbl, col, mk, dx in scale_ov_cfg:
+        ov_s = ms_ov.get(skey, {}).get("samples", {})
+        if not ov_s:
+            continue
+        means, errs = [], []
+        for s in ov_samples:
+            info = ov_s.get(s)
+            if info:
+                diff = np.asarray(info["diff"])
+                derr = np.asarray(info["diff_err"])
+                w_iv = 1.0 / np.maximum(derr**2, 1e-6)
+                means.append(float(np.sum(diff * w_iv) / np.sum(w_iv)))
+                errs.append(float(1.0 / np.sqrt(np.sum(w_iv))))
+            else:
+                means.append(np.nan)
+                errs.append(0.0)
+        ax.errorbar(
+            x_ov + dx, means, yerr=errs, fmt=mk, color=col, ms=6, lw=1.4, label=lbl
+        )
+    ax.set_xticks(x_ov)
+    ax.set_xticklabels(
+        ["LSx L4\n(g3)", "LSx L5\n(g4)", "UNIONS\nS3 (l2)", "UNIONS\nS4 (l3)"]
+    )
+    ax.set_ylabel(
+        "Mean $\\Delta(nb) = nb_{\\mathrm{LRG}} - nb_{\\mathrm{ELG}}$ on $z \\in [0.8, 1.1]$"
+    )
+    ax.set_title("(b) LRG − ELG Overlap Consistency vs Scale")
+    ax.legend(frameon=False, fontsize=7.8, loc="upper right")
+
+    # Panel C: Source Landy-Szalay vs Davis-Peebles + DESI LRG spectroscopic completeness
+    ax = axes[2]
+    fields = report["priors"]["fields"]
+    fid_wz = np.array([r["wz_mean_z"] for r in report["agreement"]])
+    y_pos = np.arange(len(fields))
+    ax.axvline(0.0, color="#94A3B8", ls="--", lw=0.9)
+
+    # DESI completeness checks (on all 9 bins)
+    comp = report.get("desi_completeness", {})
+    comp_cfg = [
+        ("unweighted", "LRG unweighted ($w=1$)", C_WZ, "s", -0.22),
+        ("ntile_high", "LRG NTILE ≥ 3", C_COMB, "o", 0.0),
+        ("ntile_low", "LRG NTILE ≤ 2", C_ALT, "^", +0.22),
+    ]
+    for ckey, lbl, col, mk, dy in comp_cfg:
+        if ckey in comp and "wz_only" in comp[ckey]:
+            dw = np.asarray(comp[ckey]["wz_only"]) - fid_wz
+            ew = np.asarray(comp[ckey]["wz_only_std"])
+            ax.errorbar(
+                dw, y_pos + dy, xerr=ew, fmt=mk, color=col, ms=4.5, lw=1.1, label=lbl
+            )
+
+    # Source Landy-Szalay vs Davis-Peebles (on l0..l3)
+    sls = report.get("source_ls_vs_dp", {})
+    if "ls_wz_only" in sls:
+        src_y = np.arange(5, 9)
+        dw_ls = np.asarray(sls["ls_wz_only"]) - fid_wz[5:9]
+        ew_ls = np.asarray(sls["ls_wz_std"])
+        ax.errorbar(
+            dw_ls,
+            src_y + 0.34,
+            xerr=ew_ls,
+            fmt="D",
+            color=C_MAG,
+            ms=5,
+            lw=1.2,
+            label="Sources Landy–Szalay",
+        )
+    ax.axhline(4.5, color="#CBD5E1", lw=1.0, ls=":")
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(
+        [
+            f"L{i + 1} ({f})" if i < 5 else f"S{i - 4} ({f})"
+            for i, f in enumerate(fields)
+        ]
+    )
+    ax.set_xlabel("$\\Delta \\langle z \\rangle_{\\mathrm{WZ}}$ vs fiducial")
+    ax.set_xlim(-0.045, 0.045)
+    ax.set_title("(c) DESI Completeness & Source LS vs DP")
+    ax.legend(frameon=False, fontsize=7.5, loc="lower left")
+
+    fig.tight_layout()
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--work-dir", required=True)
@@ -562,12 +732,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     report = json.loads((work_dir / "combined" / "full_report.json").read_text())
     som_summary = json.loads((work_dir / "som" / "som_summary.json").read_text())
+    veto_p = work_dir / "combined" / "elg_veto_profile.npz"
+    veto_prof = dict(np.load(veto_p, allow_pickle=False)) if veto_p.exists() else None
 
     fig_joint_nz_curves(curves, report, fig_dir / "joint_nz_curves.png")
     fig_bias_mag_and_delta_z(curves, report, fig_dir / "bias_mag_delta_z.png")
     fig_stability_and_systematics(report, fig_dir / "stability_systematics.png")
     fig_som_budget_and_gates(som_summary, report, fig_dir / "som_budget_gates.png")
-    print(f"[make_figures] Wrote 4 figures to {fig_dir}", flush=True)
+    fig_desi_systematics_and_veto(
+        veto_prof, report, fig_dir / "desi_systematics_veto.png"
+    )
+    print(f"[make_figures] Wrote 5 figures to {fig_dir}", flush=True)
     return 0
 
 

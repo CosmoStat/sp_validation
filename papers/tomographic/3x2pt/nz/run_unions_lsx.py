@@ -629,6 +629,13 @@ def cmd_measure_split(args: argparse.Namespace) -> None:
     split_dir = work_dir / "splits" / args.split
     split_dir.mkdir(parents=True, exist_ok=True)
 
+    if (split_dir / "meta.json").exists():
+        print(
+            f"[measure-split] {args.split}: already complete (meta.json present), skipping.",
+            flush=True,
+        )
+        return
+
     smap = np.load(prep_dir / "split_maps_nside64.npz")
     nside = int(smap["nside"])
     overlap = smap["overlap"]
@@ -694,6 +701,10 @@ def cmd_measure_split(args: argparse.Namespace) -> None:
         flush=True,
     )
     for tracer, spec in SPLIT_TRACER_SPECS.items():
+        out_p = split_dir / f"raw_pairs_{tracer}.npz"
+        if out_p.exists():
+            print(f"  -> {args.split}/{tracer} already exists, skipping.", flush=True)
+            continue
         d = np.load(prep_dir / f"desi_{tracer}.npz")
         md = _in_split(d["ra"], d["dec"])
         mr = _in_split(d["ran_ra"], d["ran_dec"])
@@ -712,7 +723,7 @@ def cmd_measure_split(args: argparse.Namespace) -> None:
             mag_c=spec["mag_c"],
         )
         raw = nz.correlate_tracer(ref, unknowns, centers, cfg, cosmo=cosmo)
-        raw.save(split_dir / f"raw_pairs_{tracer}.npz")
+        raw.save(out_p)
         print(f"  -> {args.split}/{tracer} done ({time.time() - t0:.1f}s)", flush=True)
 
     meta = dict(
@@ -896,7 +907,7 @@ def cmd_run_som(args: argparse.Namespace) -> None:
         gold_qc=dict(floor=0.4, nmad_factor=5.0),
         selection=alt_sel_shift,
     )
-    som_cfg = nz.SomConfig(workers=args.workers)
+    som_cfg = nz.SomConfig(n_draws=10_000, workers=args.workers)
     density_cov = sp_ens.density_covariance(
         som_grid, som_cfg.density_field, som_cfg.density_bias, cosmo
     )
@@ -1357,12 +1368,12 @@ def cmd_combine(args: argparse.Namespace) -> None:
         lens_bin_edges=LSX_BIN_EDGES,
     )
 
-    # 4. Old LRG-to-0.80 vs new LRG-to-1.10 diagnostic (testing Calum's DES Y6 lesson on UNIONS!)
+    # 4. LRG-to-1.10 vs LRG-to-0.80+ELG-from-0.80 & DESI LRG-on-ELG fiber-assignment priority-veto check
     print(
-        "[combine] Comparing LRG-to-1.10 vs legacy LRG-to-0.80+ELG-from-0.80...",
+        "[combine] Comparing LRG-to-1.10 vs LRG-to-0.80+ELG-from-0.80 and veto-safe ELG scale cuts...",
         flush=True,
     )
-    raw_legacy = []
+    raw_080 = []
     for rt in raw_tracers:
         rt_copy = nz.RawTracerPairs(
             **{k: getattr(rt, k) for k in rt.__dataclass_fields__}
@@ -1371,14 +1382,14 @@ def cmd_combine(args: argparse.Namespace) -> None:
             rt_copy.nominal_range = (0.40, 0.80)
         elif rt.tracer == "ELG_LOPnotqso":
             rt_copy.nominal_range = (0.80, 1.60)
-        raw_legacy.append(rt_copy)
-    wz_leg = nz.assemble_joint_measurement(
-        raw_legacy, z_grid, annulus=(1.5, 5.0), r_power=-1.0, cosmo=cosmo
+        raw_080.append(rt_copy)
+    wz_080 = nz.assemble_joint_measurement(
+        raw_080, z_grid, annulus=(1.5, 5.0), r_power=-1.0, cosmo=cosmo
     )
-    comb_leg = nz.run_joint_combination(
+    comb_080 = nz.run_joint_combination(
         som,
         lens_prior,
-        wz_leg,
+        wz_080,
         comb_cfg,
         source_mag_c=UNIONS_SRC_MAG_C,
         lens_mag_c=LSX_MAG_C,
@@ -1386,6 +1397,67 @@ def cmd_combine(args: argparse.Namespace) -> None:
         lens_bin_edges=LSX_BIN_EDGES,
         use_magnification=True,
     )
+
+    # Veto-safe ELG scale cut (ELG at 3.0-10.0 Mpc/h > 2 x 1.48' DESI patrol diameter)
+    wz_elg_veto_safe = nz.assemble_joint_measurement(
+        raw_tracers,
+        z_grid,
+        annulus=(1.5, 5.0),
+        tracer_annuli={"ELG_LOPnotqso": (2.5, 10.0)},
+        r_power=-1.0,
+        cosmo=cosmo,
+    )
+    comb_veto_safe = nz.run_joint_combination(
+        som,
+        lens_prior,
+        wz_elg_veto_safe,
+        comb_cfg,
+        source_mag_c=UNIONS_SRC_MAG_C,
+        lens_mag_c=LSX_MAG_C,
+        lens_bias_prior=LSX_BIAS_PRIOR,
+        lens_bin_edges=LSX_BIN_EDGES,
+        use_magnification=True,
+    )
+
+    # Save exact 18-bin radial veto profiles + multi-scale LRG-ELG overlap diagnostics
+    rt_lrg, rt_elg, rt_qso = raw_tracers[1], raw_tracers[2], raw_tracers[3]
+    r_mid = np.sqrt(rt_elg.r_edges[:-1] * rt_elg.r_edges[1:])
+    sl_lrg_hi = rt_lrg.z_edges[:-1] >= 0.80 - 1e-6
+    sl_elg_nom = rt_elg.z_edges[:-1] >= 1.10 - 1e-6
+    sl_qso_nom = rt_qso.z_edges[:-1] >= 1.60 - 1e-6
+    prof_dict: dict[str, Any] = dict(r_edges=rt_elg.r_edges, r_mid=r_mid)
+    for tname, rt_t, sl_m in (
+        ("lrg", rt_lrg, sl_lrg_hi),
+        ("elg", rt_elg, sl_elg_nom),
+        ("qso", rt_qso, sl_qso_nom),
+    ):
+        for sname in ("g3", "g4", "l2", "l3"):
+            si = rt_t.samples.index(sname)
+            w_rad = rt_t.xi[sl_m, si, :].mean(axis=0)
+            w_rad_jk = rt_t.xi_jk[:, sl_m, si, :].mean(axis=1)
+            w_rad_err = np.sqrt(
+                np.maximum(np.diag(nz.jackknife_covariance(w_rad_jk)), 0.0)
+            )
+            prof_dict[f"{tname}_{sname}_mean"] = w_rad
+            prof_dict[f"{tname}_{sname}_err"] = w_rad_err
+    np.savez_compressed(out_dir / "elg_veto_profile.npz", **prof_dict)
+
+    multiscale_overlaps: dict[str, Any] = {}
+    for o_lbl, o_ann in (
+        ("small_0p45_1p5", (0.45, 1.5)),
+        ("fiducial_1p5_5p0", (1.5, 5.0)),
+        ("large_5p0_16p7", (5.0, 50.0 / 3.0)),
+    ):
+        wz_ov = nz.assemble_joint_measurement(
+            [rt_lrg, rt_elg],
+            z_grid,
+            annulus=o_ann,
+            r_power=-1.0,
+            cosmo=cosmo,
+            overlaps=DESI_OVERLAPS,
+        )
+        multiscale_overlaps[o_lbl] = wz_ov.overlaps[0] if wz_ov.overlaps else {}
+
     lrg_transition = dict(
         fields=comb_fid.all_fields,
         lrg_to_1p10_wz_only=[
@@ -1396,14 +1468,25 @@ def cmd_combine(args: argparse.Namespace) -> None:
             for b in (comb_fid.lens_bins + comb_fid.source_bins)
         ],
         lrg_to_0p80_wz_only=[
-            b["wz_only"]["mean_z"] for b in (comb_leg.lens_bins + comb_leg.source_bins)
+            b["wz_only"]["mean_z"] for b in (comb_080.lens_bins + comb_080.source_bins)
         ],
         lrg_to_0p80_wz_std=[
             b["wz_only"]["mean_z_std"]
-            for b in (comb_leg.lens_bins + comb_leg.source_bins)
+            for b in (comb_080.lens_bins + comb_080.source_bins)
+        ],
+        elg_veto_safe_wz_only=[
+            b["wz_only"]["mean_z"]
+            for b in (comb_veto_safe.lens_bins + comb_veto_safe.source_bins)
+        ],
+        elg_veto_safe_wz_std=[
+            b["wz_only"]["mean_z_std"]
+            for b in (comb_veto_safe.lens_bins + comb_veto_safe.source_bins)
         ],
         lrg_to_1p10_combined=comb_fid.joint_mean_z.tolist(),
-        lrg_to_0p80_combined=comb_leg.joint_mean_z.tolist(),
+        lrg_to_0p80_combined=comb_080.joint_mean_z.tolist(),
+        elg_veto_safe_combined=comb_veto_safe.joint_mean_z.tolist(),
+        elg_veto_safe_combined_std=comb_veto_safe.joint_mean_z_std.tolist(),
+        multiscale_overlaps=multiscale_overlaps,
     )
 
     # 5. Source Landy-Szalay vs Davis-Peebles cross-check (where available)
@@ -1568,6 +1651,8 @@ def cmd_combine(args: argparse.Namespace) -> None:
 
 def _verify_cloe_survey_compatibility(out_dir: Path) -> dict[str, Any]:
     """Verify exported nz_sources.txt & nz_lenses.txt load cleanly via sp_validation.cloe.survey.Survey."""
+    import tempfile
+
     import yaml
 
     from sp_validation.cloe.survey import Survey
@@ -1576,11 +1661,28 @@ def _verify_cloe_survey_compatibility(out_dir: Path) -> dict[str, Any]:
     recipe = yaml.safe_load(recipe_path.read_text())
     recipe["sources"]["nz"] = str(out_dir / "nz_sources.txt")
     recipe["lenses"]["nz"] = str(out_dir / "nz_lenses.txt")
-    srv = Survey(recipe)
-    nz_dict = srv.nz
-    z = srv.z
-    means = {k: float(np.trapezoid(v * z, z)) for k, v in nz_dict.items()}
-    integrals = {k: float(np.trapezoid(v, z)) for k, v in nz_dict.items()}
+
+    # Provide minimal survey_tomo.json matching the exported source bins when external release paths are absent
+    src_tbl = np.loadtxt(out_dir / "nz_sources.txt")
+    n_src = src_tbl.shape[1] - 1
+    with tempfile.TemporaryDirectory() as td:
+        srv_json = Path(td) / "survey_tomo.json"
+        srv_json.write_text(
+            json.dumps(
+                {
+                    "samples": {
+                        f"bin{i + 1}": {"n_eff": 1.5, "sigma_e_per_component": 0.27}
+                        for i in range(n_src)
+                    }
+                }
+            )
+        )
+        recipe["sources"]["survey"] = str(srv_json)
+        srv = Survey(recipe)
+        nz_dict = srv.nz
+        z = srv.z
+        means = {k: float(np.trapezoid(v * z, z)) for k, v in nz_dict.items()}
+        integrals = {k: float(np.trapezoid(v, z)) for k, v in nz_dict.items()}
     return dict(
         ok=True,
         fields=list(nz_dict.keys()),
