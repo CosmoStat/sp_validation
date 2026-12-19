@@ -1,0 +1,344 @@
+"""Unit and end-to-end consistency tests for the 3x2pt redshift pipeline forward simulation.
+
+Verifies:
+1. Survey geometry, stratified randoms, and zero-point injection invariants.
+2. Physical 5-band SED colour-redshift tracks, template photo-z, and outlier confusion.
+3. SOM direct calibration unbiasedness on baseline & expected shift under spec-z incompleteness.
+4. Joint SOM + clustering-z combination rescuing a biased SOM and flagging tension via chi2/PTE.
+5. Clustering-z matter kernel consistency under the lightcone harmonic band limit.
+6. End-to-end catalogue -> n(z) -> 3x2pt SACC -> CLOE-JAX likelihood consistency.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+# Allow running pytest directly on this file without installing papers/
+_ROOT_3X2PT = Path(__file__).resolve().parent.parent
+if str(_ROOT_3X2PT) not in sys.path:
+    sys.path.insert(0, str(_ROOT_3X2PT))
+
+from nz_sim.calibration import (  # noqa: E402
+    build_wz_slices,
+    combine_som_and_wz,
+    common_z_grid,
+    compute_matter_kernel,
+    nz_mean_std,
+    slice_matrix,
+    som_calibrate_sample,
+    true_nz_from_catalogue,
+)
+from nz_sim.catalogues import (  # noqa: E402
+    DEFAULT_SOURCE_ZPHOT_EDGES,
+    _generate_spec_calibrator,
+)
+from nz_sim.config import INJECTIONS, SimConfig  # noqa: E402
+from nz_sim.geometry import build_geometry, write_survey_footprint_and_randoms  # noqa: E402
+from nz_sim.sed import (  # noqa: E402
+    SEDModel,
+    apply_outlier_colour_confusion,
+    lens_dndz_pdf,
+    sample_lens_properties,
+    sample_source_properties,
+)
+
+
+def test_geometry_and_randoms_consistency(tmp_path):
+    """Footprint hits ~4,150 deg^2, stratified randoms have zero holes, and ZP injection behaves cleanly."""
+    from sp_validation.cloe.survey import Survey
+
+    cfg = SimConfig(nside_mask=128, nside_prop=64)
+    geom_base = build_geometry(cfg, INJECTIONS["baseline"])
+    geom_zp = build_geometry(cfg, INJECTIONS["inj2_depth_zp_gradient"])
+
+    assert 3900.0 < geom_base.area_deg2 < 4400.0
+    assert np.allclose(geom_base.zp_offset, 0.0)
+    assert np.max(np.abs(geom_zp.zp_offset)) > 0.04
+
+    fp = tmp_path / "footprint.fits"
+    ran = tmp_path / "randoms.npz"
+    info = write_survey_footprint_and_randoms(geom_base, fp, ran, per_pix_cov=2)
+    assert 0.80 < info["dr9n_frac"] < 0.92
+    assert 0.08 < info["dr10s_frac"] < 0.20
+
+    # Verify Survey.lens_footprint() matches geom.footprint identically (zero Poisson holes)
+    z = common_z_grid(cfg)
+    nz_s = tmp_path / "nz_s.txt"
+    nz_l = tmp_path / "nz_l.txt"
+    dummy_s = np.column_stack([z] + [np.exp(-0.5 * ((z - 0.3 * (i + 1)) / 0.1) ** 2) for i in range(4)])
+    dummy_l = np.column_stack([z] + [np.exp(-0.5 * ((z - 0.1 * (i + 1)) / 0.04) ** 2) for i in range(5)])
+    np.savetxt(nz_s, dummy_s)
+    np.savetxt(nz_l, dummy_l)
+    surv_json = tmp_path / "survey.json"
+    import json
+
+    surv_json.write_text(
+        json.dumps(
+            {
+                "samples": {
+                    f"bin{i + 1}": {"n_eff": 1.0, "sigma_e_per_component": 0.27}
+                    for i in range(4)
+                }
+            }
+        )
+    )
+    rec = cfg.build_survey_recipe(
+        source_nz_path=nz_s,
+        lens_nz_path=nz_l,
+        source_survey_path=surv_json,
+        footprint_path=fp,
+        lens_randoms_path=ran,
+        area_deg2=geom_base.area_deg2,
+        lens_counts=[1000] * 5,
+    )
+    rec_path = tmp_path / "recipe.yaml"
+    rec_path.write_text(yaml.safe_dump(rec))
+    survey = Survey.load(rec_path)
+    lf = survey.lens_footprint()
+    assert np.all((lf > 0) == (geom_base.footprint > 0))
+    assert np.isclose(np.sum(lf), np.sum(geom_base.footprint), rtol=1e-2)
+
+
+def test_sed_photometry_photoz_and_outliers():
+    """SED colours evolve realistically, template photo-z recovers z, and Inj 5 injects real outliers."""
+    sed = SEDModel.build()
+    rng = np.random.default_rng(123)
+
+    # Check 4000 A break shifts g-r redward from z=0.1 to z=0.45 for elliptical template
+    iz1 = int(np.argmin(np.abs(sed.z_table - 0.10)))
+    iz2 = int(np.argmin(np.abs(sed.z_table - 0.45)))
+    gr_z01 = float(sed.colors_rel_r[iz1, 0, 0, 1])  # g - r
+    gr_z045 = float(sed.colors_rel_r[iz2, 0, 0, 1])
+    assert gr_z045 > gr_z01 + 0.5
+
+    # Baseline template photo-z recovery on lenses
+    zl_grid = np.linspace(0.05, 0.55, 400)
+    pl = lens_dndz_pdf(zl_grid)
+    pl /= pl.sum()
+    zl = rng.choice(zl_grid, 8000, p=pl).astype(np.float32)
+    tl, el, mrl = sample_lens_properties(zl, rng)
+    m_true = sed.true_magnitudes(zl, tl, el, mrl, rng, intrinsic_scatter=0.015)
+    depth = np.tile([23.8, 24.7, 24.4, 24.0, 23.4], (len(zl), 1)).astype(np.float32)
+    m_obs, m_err, _ = sed.observe_photometry(m_true, depth, np.zeros_like(depth), rng)
+    zp = sed.estimate_photoz(m_obs, m_err, is_lens=True)
+    nmad = float(1.4826 * np.median(np.abs(zp - zl) / (1.0 + zl)))
+    assert nmad < 0.05
+    assert abs(float(np.median(zp - zl))) < 0.025
+
+    # Injection 5 outlier confusion creates high-z interlopers inside low-z photo-z bins
+    z_hi = rng.uniform(0.98, 1.45, 2000).astype(np.float32)
+    ts, es, mrs, _ = sample_source_properties(z_hi, rng, INJECTIONS["inj5_photoz_outliers"])
+    z_sed, mrs_out, flag = apply_outlier_colour_confusion(
+        z_hi, mrs, ts, rng, INJECTIONS["inj5_photoz_outliers"], is_lens=False, is_spec_cal=False
+    )
+    assert np.mean(flag) > 0.10
+    assert np.mean(z_sed[flag]) < 0.45
+
+
+def test_som_unbiased_on_baseline_and_biased_under_inj1():
+    """SOM direct calibration recovers true <z> on baseline and shifts low under spec-z incompleteness."""
+    cfg = SimConfig(som_side=25, som_epochs=25)
+    z_grid = common_z_grid(cfg)
+    sed = SEDModel.build()
+    rng = np.random.default_rng(7)
+
+    # Generate clean wide sample and clean vs incomplete deep spec-z calibrators
+    wide_base = _generate_spec_calibrator(
+        sed,
+        cfg,
+        INJECTIONS["baseline"],
+        rng,
+        is_lens=False,
+        n_target=30_000,
+        z_phot_edges=DEFAULT_SOURCE_ZPHOT_EDGES,
+    )
+    wide_base["z_true"] = wide_base["z_spec"]
+    cal_base = _generate_spec_calibrator(
+        sed,
+        cfg,
+        INJECTIONS["baseline"],
+        rng,
+        is_lens=False,
+        n_target=20_000,
+        z_phot_edges=DEFAULT_SOURCE_ZPHOT_EDGES,
+    )
+    cal_inj1 = _generate_spec_calibrator(
+        sed,
+        cfg,
+        INJECTIONS["inj1_specz_incompleteness"],
+        rng,
+        is_lens=False,
+        n_target=20_000,
+        z_phot_edges=DEFAULT_SOURCE_ZPHOT_EDGES,
+    )
+
+    nz_true = true_nz_from_catalogue(wide_base, 4, z_grid)
+    som_clean = som_calibrate_sample(
+        wide_base, cal_base, 4, z_grid, side=25, epochs=25, n_boot=50, seed=11
+    )
+    som_inc = som_calibrate_sample(
+        wide_base, cal_inj1, 4, z_grid, side=25, epochs=25, n_boot=50, seed=11
+    )
+
+    # On clean baseline, SOM recovers <z> to < 0.015 in every bin
+    for b in range(4):
+        mt, _ = nz_mean_std(z_grid, nz_true[b])
+        ms_c, _ = nz_mean_std(z_grid, som_clean["nz"][b])
+        assert abs(ms_c - mt) < 0.015, f"Baseline SOM bin {b}: {ms_c:.4f} vs {mt:.4f}"
+
+    # Under spec-z incompleteness, high-z bins 3 & 4 shift significantly LOW
+    mt3, _ = nz_mean_std(z_grid, nz_true[2])
+    mt4, _ = nz_mean_std(z_grid, nz_true[3])
+    ms3_i, _ = nz_mean_std(z_grid, som_inc["nz"][2])
+    ms4_i, _ = nz_mean_std(z_grid, som_inc["nz"][3])
+    assert (ms3_i - mt3) < -0.02 or (ms4_i - mt4) < -0.03
+
+
+def test_combine_som_and_wz_rescues_biased_som():
+    """Known-answer test: clustering-z flags a -0.06 biased SOM (PTE << 0.01) and rescues <z>."""
+    cfg = SimConfig()
+    z_grid = common_z_grid(cfg)
+    z_lo, z_hi = build_wz_slices()
+    z_mid = 0.5 * (z_lo + z_hi)
+    S = slice_matrix(z_grid, z_lo, z_hi)
+
+    # True n(z): 4 bins; biased SOM shifted by -0.06 in bins 3 & 4
+    centers_true = [0.30, 0.48, 0.70, 0.96]
+    widths = [0.10, 0.11, 0.12, 0.16]
+    biases_som = [0.0, -0.01, -0.055, -0.070]
+    nz_true = np.zeros((4, len(z_grid)))
+    nz_som = np.zeros((4, len(z_grid)))
+    for b in range(4):
+        nt = np.exp(-0.5 * ((z_grid - centers_true[b]) / widths[b]) ** 2)
+        ns = np.exp(-0.5 * ((z_grid - (centers_true[b] + biases_som[b])) / widths[b]) ** 2)
+        nz_true[b] = nt / np.trapezoid(nt, z_grid)
+        nz_som[b] = ns / np.trapezoid(ns, z_grid)
+
+    rng = np.random.default_rng(42)
+    n_patch = 64
+    sigma_y = 0.03
+    nb, nb_jk, cov_nb = {}, {}, {}
+    for b in range(4):
+        y_true = 1.2 * (S @ nz_true[b])
+        y_obs = y_true + rng.normal(0.0, sigma_y, len(z_mid))
+        nb[f"l{b}"] = y_obs
+        cov_nb[f"l{b}"] = np.eye(len(z_mid)) * (sigma_y**2)
+        nb_jk[f"l{b}"] = y_obs[None, :] + rng.normal(
+            0.0, sigma_y / np.sqrt(n_patch - 1), (n_patch, len(z_mid))
+        )
+
+    som_res = dict(nz=nz_som, mean_z=np.array([c + d for c, d in zip(centers_true, biases_som)]))
+    wz_res = dict(
+        z_lo=z_lo,
+        z_hi=z_hi,
+        z_mid=z_mid,
+        valid=np.ones(len(z_mid), dtype=bool),
+        n_patch=n_patch,
+        nb=nb,
+        nb_jk=nb_jk,
+        cov_nb=cov_nb,
+    )
+    comb = combine_som_and_wz(
+        z_grid, som_res, wz_res, is_lens=False, alpha_prior=(0.0, 0.8), n_draws=2000, seed=9
+    )
+
+    # Bin 3 & 4 biased SOM should be flagged by som_vs_wz_pte < 0.01 and rescued to within 0.015 of truth!
+    assert comb["som_vs_wz_pte"][2] < 0.01
+    assert comb["som_vs_wz_pte"][3] < 0.01
+    for b in range(4):
+        mt, _ = nz_mean_std(z_grid, nz_true[b])
+        mc = comb["mean_z_comb"][b]
+        assert abs(mc - mt) < 0.015, f"Rescued bin {b}: comb={mc:.4f} vs truth={mt:.4f}"
+
+
+def test_matter_kernel_bandlimit_agreement():
+    """On r_p in [3.0, 24] Mpc/h, lmax=2600 band-limited M(z) tracks full M(z) within < 5%."""
+    cfg = SimConfig()
+    z_lo = np.array([0.10, 0.30, 0.60, 1.00, 1.50])
+    z_hi = z_lo + 0.02
+    r_edges = np.geomspace(cfg.wz_rmin_mpch, cfg.wz_rmax_mpch, cfg.wz_n_rbins + 1)
+    m_lim = compute_matter_kernel(cfg, z_lo, z_hi, r_edges, lmax_cut=cfg.lmax)
+    m_full = compute_matter_kernel(cfg, z_lo, z_hi, r_edges, lmax_cut=None)
+    assert np.all(m_lim > 0) and np.all(m_full > 0)
+    rel_diff = np.abs(m_lim - m_full) / m_full
+    assert np.all(rel_diff < 0.05), f"Band-limit diff exceeded 5%: {rel_diff}"
+
+
+def test_cloe_theory_as_data_chi2_zero(tmp_path):
+    """Verify noiseless SACC built by our survey config yields chi2 == 0 at truth in CLOE-JAX."""
+    from nz_sim.pipeline import FAMILIES_3X2PT, compute_fisher, write_nz_table
+    from sp_validation import blinding, cloe, sacc_io
+    from sp_validation.cloe.survey import Survey
+
+    cfg = SimConfig(nside_mask=64, nside_prop=32, lmax=2000, ell_max=1600, n_bands=20)
+    geom = build_geometry(cfg, INJECTIONS["baseline"])
+    fp = tmp_path / "fp.fits"
+    ran = tmp_path / "ran.npz"
+    write_survey_footprint_and_randoms(geom, fp, ran, per_pix_cov=1)
+
+    z = common_z_grid(cfg)
+    nz_s = np.stack([np.exp(-0.5 * ((z - m) / 0.12) ** 2) for m in (0.30, 0.46, 0.66, 0.94)])
+    nz_l = np.stack([np.exp(-0.5 * ((z - m) / 0.04) ** 2) for m in (0.11, 0.20, 0.30, 0.40, 0.49)])
+    nz_s = nz_s / np.trapezoid(nz_s, z, axis=1)[:, None]
+    nz_l = nz_l / np.trapezoid(nz_l, z, axis=1)[:, None]
+    ps, pl = tmp_path / "nz_s.txt", tmp_path / "nz_l.txt"
+    write_nz_table(ps, z, nz_s)
+    write_nz_table(pl, z, nz_l)
+
+    import json
+
+    sj = tmp_path / "survey.json"
+    sj.write_text(
+        json.dumps(
+            {
+                "samples": {
+                    f"bin{i + 1}": {"n_eff": 1.0, "sigma_e_per_component": 0.27}
+                    for i in range(4)
+                }
+            }
+        )
+    )
+    rec = cfg.build_survey_recipe(
+        source_nz_path=ps,
+        lens_nz_path=pl,
+        source_survey_path=sj,
+        footprint_path=fp,
+        lens_randoms_path=ran,
+        area_deg2=geom.area_deg2,
+        lens_counts=[1_000_000] * 5,
+    )
+    rp = tmp_path / "recipe.yaml"
+    rp.write_text(yaml.safe_dump(rec))
+    survey = Survey.load(rp)
+
+    labels = [tuple(map(survey.label, p)) for p in survey.pairs]
+    nz_dict = {survey.label(f): (survey.z, n) for f, n in survey.nz.items()}
+    cl, derived = cloe.predict_cl(
+        survey.truth,
+        labels,
+        nz_dict,
+        survey["lmax"],
+        ia_z_pivot=survey["probe"]["ia_z_pivot"],
+        magnification=survey["probe"]["magnification"],
+        engine=survey["probe"]["engine"],
+    )
+    assert 0.80 < float(derived["S8"]) < 0.87
+    assert 0.30 < float(derived["Omega_m"]) < 0.34
+
+    # Identity bandpower binning operator -> noiseless SACC -> chi2 at truth MUST be ~0
+    op = np.broadcast_to(survey.binning[None, :, :], (len(survey.pairs),) + survey.binning.shape).copy()
+    bands = np.einsum("pbl,pl->pb", op, cl)
+    n_pts = bands.size
+    cov = np.eye(n_pts) * 1e-12
+    s = survey.sacc(bands, op, cov, {"origin": "unit test"})
+    sacc_p = tmp_path / "test.sacc"
+    sacc_io.save(s, sacc_p, blind=blinding.NONE)
+    s_loaded = sacc_io.load(sacc_p, blind="none")
+    fish = compute_fisher(survey, s_loaded, "first", FAMILIES_3X2PT)
+    assert fish["chi2_at_truth"] < 1e-8
+    assert fish["bands"] > 50
+    assert fish["S8"] > 0 and fish["Omega_m"] > 0
