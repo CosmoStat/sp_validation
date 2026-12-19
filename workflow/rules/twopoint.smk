@@ -36,6 +36,7 @@ rule xi:
         output_dir=str(COSMO_VAL),
         grid=lambda w: grid_of(XI_GRIDS, w),
         b_target=config.get("cosmo_val", {}).get("b_target", 0.01),
+        full_sample=full_sample(config),
         blind=lambda w: blind_of(w.version),
     resources:
         # The fine integration grid needs more memory and wall time than the

@@ -22,7 +22,7 @@ import pyarrow.parquet as pq
 import tqdm
 from astropy.io import fits
 
-from sp_validation import grammar
+from sp_validation import grammar, survey_record
 from sp_validation.tables import (
     MAX_READ_THREADS,
     ConcatTable,
@@ -364,11 +364,16 @@ def open_entry(entry):
     """Return the catalogue a config block names (e.g. a cat_config ``shear``).
 
     The block's ``path``, optional ``hdu`` and optional ``column_map`` go to
-    ``open_catalogue``.
+    ``open_catalogue``. A shear block whose ``full_sample`` is the union of its
+    tomographic bins gives its rows in a bin, in catalogue order
+    (:func:`sp_validation.survey_record.select_full_sample`).
     """
-    return open_catalogue(
+    catalogue = open_catalogue(
         entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
     )
+    if survey_record.measures_union(entry):
+        return catalogue[np.asarray(catalogue[entry["tomo_bin_col"]]) > 0]
+    return catalogue
 
 
 def _properties(path):
