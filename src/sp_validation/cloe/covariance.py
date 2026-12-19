@@ -434,10 +434,14 @@ def super_sample(survey, masks, op, processes=24):
     global _block
     _block = block
     todo = [(i, j) for i in range(n) for j in range(i, n)]
-    with mp.get_context("fork").Pool(processes) as pool:
-        for i, j, m in pool.imap_unordered(_call_block, todo, chunksize=4):
-            out[i, :, j, :] = m
-            out[j, :, i, :] = m.T
+    if processes > 1 and "jax" not in __import__("sys").modules:
+        with mp.get_context("fork").Pool(processes) as pool:
+            results = list(pool.imap_unordered(_call_block, todo, chunksize=4))
+    else:
+        results = [block(ij) for ij in todo]
+    for i, j, m in results:
+        out[i, :, j, :] = m
+        out[j, :, i, :] = m.T
     out = out.reshape(n * nb, n * nb)
     return 0.5 * (out + out.T)
 
@@ -763,10 +767,14 @@ def real_space_ssc(survey, masks, *, lmax_cov=None, processes=24, real_ops=None)
         for j in range(i, len(unique_pairs))
     ]
     pair_cov = {}
-    with mp.get_context("fork").Pool(processes) as pool:
-        for i, j, m in pool.imap_unordered(_call_block, todo, chunksize=4):
-            pair_cov[i, j] = m
-            pair_cov[j, i] = m.T
+    if processes > 1 and "jax" not in __import__("sys").modules:
+        with mp.get_context("fork").Pool(processes) as pool:
+            results = list(pool.imap_unordered(_call_block, todo, chunksize=4))
+    else:
+        results = [ssc_pair(ij) for ij in todo]
+    for i, j, m in results:
+        pair_cov[i, j] = m
+        pair_cov[j, i] = m.T
 
     n_blk = len(blocks)
     n_th = len(survey.theta_nom)
