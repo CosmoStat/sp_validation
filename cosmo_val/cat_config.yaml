@@ -1416,6 +1416,7 @@ SP_v2.0.1:
     star_size: HSM_T_STAR
     PSF_flag: HSM_FLAG_PSF
     star_flag: HSM_FLAG_STAR
+    max_size_residual: 0.3
     mask_config: ../config/calibration/mask_v2.0.yaml
     mask_cuts:
     - MASK_8_Manual
