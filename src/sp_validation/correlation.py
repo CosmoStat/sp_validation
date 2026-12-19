@@ -165,15 +165,19 @@ def _unpatched_catalog(cat):
     )
 
 
-def measure_with_patches(measure, catalogs, config, means=None):
+def measure_with_patches(
+    measure, catalogs, config, means=None, unpatched_catalogs=None
+):
     """Return means and a patched measurement with distinct TreeCorr settings.
 
     ``measure(catalogs, config)`` must return a fresh measurement of the
     supplied catalogue mapping. ``config`` describes the means pass, including
     its explicit ``bin_slop``. The patched pass omits ``bin_slop`` so TreeCorr
     uses its standard default. A cached ``means`` can be reused for repeated
-    covariance draws of the same catalogue. With no patches, one means-config
-    measurement supplies both products.
+    covariance draws of the same catalogue. ``unpatched_catalogs``, when
+    provided, supplies prebuilt unpatched counterparts for ``catalogs`` so
+    TreeCorr reuses their internal trees across bin pairs. With no patches,
+    one means-config measurement supplies both products.
     """
     configs = _measurement_configs(config)
     if all(cat.npatch == 1 for cat in catalogs.values()):
@@ -182,18 +186,21 @@ def measure_with_patches(measure, catalogs, config, means=None):
 
     patched = measure(catalogs, configs["patched"])
     if means is None:
-        unpatched = {}
-        # Preserve aliases, including an auto-correlation passed as a cross-pair.
-        copies = {}
-        for key, cat in catalogs.items():
-            if id(cat) not in copies:
-                copies[id(cat)] = _unpatched_catalog(cat)
-            unpatched[key] = copies[id(cat)]
+        if unpatched_catalogs is not None:
+            unpatched = unpatched_catalogs
+        else:
+            unpatched = {}
+            # Preserve aliases, including an auto-correlation passed as a cross-pair.
+            copies = {}
+            for key, cat in catalogs.items():
+                if id(cat) not in copies:
+                    copies[id(cat)] = _unpatched_catalog(cat)
+                unpatched[key] = copies[id(cat)]
         means = measure(unpatched, configs["means"])
     return means, patched
 
 
-def process_gg(config, cat1, cat2=None):
+def process_gg(config, cat1, cat2=None, *, unpatched1=None, unpatched2=None):
     """Measure GG means with ``config`` and patched resampling at TreeCorr's default.
 
     The shared two-pass mechanism omits ``bin_slop`` only from the patched
@@ -202,11 +209,18 @@ def process_gg(config, cat1, cat2=None):
     weights, separations and complex correlations come from the means pass.
 
     Given :class:`SingleExposureShapes` in place of Catalogs, only pairs of
-    shapes from different exposures are measured.
+    shapes from different exposures are measured. Optional ``unpatched1`` /
+    ``unpatched2`` reuse prebuilt unpatched catalogues (and their ball-trees)
+    across tomographic pairs.
     """
     catalogs = {"cat1": cat1}
     if cat2 is not None:
         catalogs["cat2"] = cat2
+    unpatched = None
+    if unpatched1 is not None and (cat2 is None or unpatched2 is not None):
+        unpatched = {"cat1": unpatched1}
+        if cat2 is not None:
+            unpatched["cat2"] = unpatched2
 
     def measure(cats, measurement_config):
         cfg = dict(measurement_config)
@@ -218,7 +232,9 @@ def process_gg(config, cat1, cat2=None):
         gg.process(cats["cat1"], cat2=cats.get("cat2"))
         return gg
 
-    means, gg = measure_with_patches(measure, catalogs, config)
+    means, gg = measure_with_patches(
+        measure, catalogs, config, unpatched_catalogs=unpatched
+    )
     if means is not gg:
         # TreeCorr estimates covariance lazily from fields that the means pass
         # replaces below, so freeze the patched-pass estimates first.

@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import treecorr
 
-from sp_validation.correlation import process_gg
+from sp_validation.correlation import _unpatched_catalog, process_gg
 from sp_validation.statistics import jackknife_patch_centers
 
 from .. import sacc_io
@@ -99,18 +99,37 @@ class RealSpaceMixin:
             cols = self._shear_columns(ver, compute_tomography)
             patch_centers = self._patch_centers(cols, npatch)
 
+            # Build patched and unpatched TreeCorr catalogues once per unique
+            # bin so patch assignment and ball-tree construction are reused
+            # across all tomographic pairs.
+            unique_bins = list(
+                dict.fromkeys(b for pair in tomo_bin_pairs for b in pair)
+            )
+            bin_cats = {
+                b: self._bin_catalog(cols, b, npatch, patch_centers)
+                for b in unique_bins
+            }
+            unpatched_cats = (
+                {b: _unpatched_catalog(cat) for b, cat in bin_cats.items()}
+                if jackknife
+                else {}
+            )
+            del cols
+
             measured = []
             for bin1, bin2 in tomo_bin_pairs:
-                cat_gal1 = self._bin_catalog(cols, bin1, npatch, patch_centers)
-                cat_gal2 = (
-                    self._bin_catalog(cols, bin2, npatch, patch_centers)
-                    if bin1 != bin2
-                    else None
-                )
+                cat_gal1 = bin_cats[bin1]
+                cat_gal2 = bin_cats[bin2] if bin1 != bin2 else None
 
                 # Unpatched means; patched covariance at TreeCorr's default
                 # tolerance (sp_validation.correlation.process_gg).
-                gg = process_gg(gg_config, cat_gal1, cat_gal2)
+                gg = process_gg(
+                    gg_config,
+                    cat_gal1,
+                    cat_gal2,
+                    unpatched1=unpatched_cats.get(bin1),
+                    unpatched2=unpatched_cats.get(bin2) if bin1 != bin2 else None,
+                )
                 measured.append(((index[bin1], index[bin2]), gg))
 
             nz = self.sacc_nz(ver, tomography=compute_tomography)
@@ -181,6 +200,45 @@ class RealSpaceMixin:
         """
         with self.results[ver].temporarily_read_data(psf=False):
             dat = self.results[ver].dat_shear
+            shear = self.cc[ver]["shear"]
+            need = ["RA", "Dec", shear["e1_col"], shear["e2_col"]]
+            if shear["w_col"] != "one":
+                need.append(shear["w_col"])
+            if (
+                compute_tomography
+                or "tomo_bin_col" in shear
+                and shear.get("full_sample") == "union_of_bins"
+            ):
+                need.append(shear["tomo_bin_col"])
+            if "R11" in shear and getattr(dat, "record", None) is None:
+                need.extend([shear["R11"], shear["R22"]])
+            if hasattr(dat, "read") and hasattr(dat, "row_major"):
+                raw = dat.read(list(dict.fromkeys(need)))
+
+                class _ColMap(dict):
+                    pass
+
+                col_view = _ColMap(raw)
+                col_view.record = getattr(dat, "record", None)
+                g1, g2 = self._calibrated_g(ver, col_view, compute_tomography)
+                w = (
+                    np.ones(len(col_view["RA"]))
+                    if shear["w_col"] == "one"
+                    else np.asarray(col_view[shear["w_col"]])
+                )
+                return {
+                    "ra": np.asarray(col_view["RA"]),
+                    "dec": np.asarray(col_view["Dec"]),
+                    "g1": np.asarray(g1),
+                    "g2": np.asarray(g2),
+                    "w": w,
+                    "tomo_bin": (
+                        np.asarray(col_view[shear["tomo_bin_col"]])
+                        if compute_tomography
+                        else None
+                    ),
+                }
+
             g1, g2 = self._calibrated_g(ver, dat, compute_tomography)
             return {
                 "ra": np.asarray(dat["RA"]),
@@ -189,7 +247,7 @@ class RealSpaceMixin:
                 "g2": np.asarray(g2),
                 "w": np.asarray(self._read_shear_cols(ver, "w_col")),
                 "tomo_bin": (
-                    np.asarray(dat[self.cc[ver]["shear"]["tomo_bin_col"]])
+                    np.asarray(dat[shear["tomo_bin_col"]])
                     if compute_tomography
                     else None
                 ),
@@ -199,14 +257,31 @@ class RealSpaceMixin:
         """Seeded patch centres from the full catalogue of one version."""
         if int(npatch) <= 1:
             return None
-        cat = treecorr.Catalog(
-            ra=cols["ra"],
-            dec=cols["dec"],
-            w=cols["w"],
-            ra_units=self.treecorr_config["ra_units"],
-            dec_units=self.treecorr_config["dec_units"],
+        ra, dec, w = cols["ra"], cols["dec"], cols["w"]
+        n = len(ra)
+        key = (
+            int(npatch),
+            n,
+            float(ra[0]) if n else 0.0,
+            float(ra[-1]) if n else 0.0,
+            float(dec[0]) if n else 0.0,
+            float(w[0]) if n else 0.0,
         )
-        return jackknife_patch_centers(cat, int(npatch))
+        cache = getattr(self, "_patch_centers_cache", None)
+        if cache is None:
+            cache = self._patch_centers_cache = {}
+        centers = cache.get(key)
+        if centers is None:
+            cat = treecorr.Catalog(
+                ra=ra,
+                dec=dec,
+                w=w,
+                ra_units=self.treecorr_config["ra_units"],
+                dec_units=self.treecorr_config["dec_units"],
+            )
+            centers = jackknife_patch_centers(cat, int(npatch))
+            cache[key] = centers
+        return centers
 
     def _bin_catalog(self, cols, tomo_bin_id, npatch, patch_centers=None):
         """TreeCorr catalogue of one tomographic bin (``"all"``: every row)."""

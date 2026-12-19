@@ -610,21 +610,14 @@ class TestCosmologyValidation:
         monkeypatch.setattr(cv, "_bin_catalog", recording_bin_catalog)
         cv.calculate_2pcf_version(version, npatch=4, compute_tomography=True)
 
-        assert len(catalogs) == 4
-        cross_pair_catalogs = catalogs[1:3]
-        assert [entry[0] for entry in cross_pair_catalogs] == [1, 2]
-        np.testing.assert_array_equal(
-            cross_pair_catalogs[0][1], cross_pair_catalogs[1][1]
-        )
-        np.testing.assert_array_equal(
-            cross_pair_catalogs[0][2], cross_pair_catalogs[1][2]
-        )
-        np.testing.assert_allclose(
-            cross_pair_catalogs[0][2], expected_centers, rtol=0, atol=1e-14
-        )
-        np.testing.assert_allclose(
-            cross_pair_catalogs[1][2], expected_centers, rtol=0, atol=1e-14
-        )
+        # Each unique tomographic bin builds its TreeCorr catalogue once and
+        # reuses it across auto and cross pairs, sharing full-sample centres.
+        assert len(catalogs) == 2
+        assert [entry[0] for entry in catalogs] == [1, 2]
+        np.testing.assert_array_equal(catalogs[0][1], catalogs[1][1])
+        np.testing.assert_array_equal(catalogs[0][2], catalogs[1][2])
+        np.testing.assert_allclose(catalogs[0][2], expected_centers, rtol=0, atol=1e-14)
+        np.testing.assert_allclose(catalogs[1][2], expected_centers, rtol=0, atol=1e-14)
 
     @pytest.mark.parametrize("b_target", [0.01, 0.02])
     def test_bin_slop_follows_the_grid(self, tmp_path, b_target):

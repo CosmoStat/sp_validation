@@ -727,6 +727,22 @@ class CosmologyValidation(
         """
         shear = self.cc[ver]["shear"]
         per_bin = tomography or survey_record.measures_union(shear)
+        if hasattr(catalog, "read") and hasattr(catalog, "row_major"):
+            need = [shear["e1_col"], shear["e2_col"]]
+            if shear["w_col"] != "one":
+                need.append(shear["w_col"])
+            if per_bin:
+                need.append(shear["tomo_bin_col"])
+            if "R11" in shear and getattr(catalog, "record", None) is None:
+                need.extend([shear["R11"], shear["R22"]])
+            raw = catalog.read(list(dict.fromkeys(need)))
+
+            class _ColMap(dict):
+                pass
+
+            col_view = _ColMap(raw)
+            col_view.record = getattr(catalog, "record", None)
+            catalog = col_view
         e = np.array([catalog[shear["e1_col"]], catalog[shear["e2_col"]]], float)
         w = (
             np.ones(e.shape[1])
@@ -844,12 +860,25 @@ class CosmologyValidation(
         tomo_bin_pairs : list of tuples or None
             List of unique pairs of tomographic bin IDs (including self-pairs) for the version, or None if no tomography is available
         """
-        if "tomo_bin_col" in self.cc[version]["shear"]:
+        shear = self.cc[version]["shear"]
+        if "tomo_bin_col" in shear:
+            cache = getattr(self, "_tomo_bins_cache", None)
+            if cache is None:
+                cache = self._tomo_bins_cache = {}
+            key = (
+                version,
+                shear.get("path"),
+                shear.get("tomo_bin_col"),
+                shear.get("full_sample"),
+            )
+            cached = cache.get(key)
+            if cached is not None:
+                return cached
             self.print_cyan(
                 f"Extracting tomography information from version {version}."
             )
-            cat_gal = io.open_entry(self.cc[version]["shear"])
-            tomo_bin = cat_gal[self.cc[version]["shear"]["tomo_bin_col"]]
+            cat_gal = io.open_entry(shear)
+            tomo_bin = cat_gal[shear["tomo_bin_col"]]
             tomo_bin_ids = np.unique(tomo_bin)
             tomo_bin_ids = tomo_bin_ids[
                 tomo_bin_ids > 0
@@ -861,7 +890,9 @@ class CosmologyValidation(
             tomo_bin_pairs = list(
                 itertools.combinations_with_replacement(tomo_bin_ids, 2)
             )
-            return tomo_bin_ids, tomo_bin_pairs
+            result = (tomo_bin_ids, tomo_bin_pairs)
+            cache[key] = result
+            return result
         else:
             self.print_cyan(f"Version {version} does not have tomography information.")
             return None, None

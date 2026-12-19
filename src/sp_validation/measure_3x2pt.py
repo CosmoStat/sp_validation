@@ -61,6 +61,23 @@ def load(path):
         return {k: d[k] for k in d.files}
 
 
+def _bin_indices(bin_ids, n_bins, valid=None):
+    """Single-pass O(N) bucket of row indices for bins ``0..n_bins-1``."""
+    b = np.asarray(bin_ids)
+    in_range = (b >= 0) & (b < n_bins)
+    if valid is not None:
+        in_range = in_range & valid
+    idx = np.flatnonzero(in_range)
+    if idx.size == 0:
+        return [np.empty(0, dtype=np.intp) for _ in range(n_bins)]
+    b_keep = b[idx].astype(np.intp, copy=False)
+    order = np.argsort(b_keep, kind="stable")
+    idx_sorted = idx[order]
+    counts = np.bincount(b_keep, minlength=n_bins)
+    splits = np.cumsum(counts[:-1])
+    return list(np.split(idx_sorted, splits))
+
+
 def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``."""
     import healpy as hp
@@ -72,11 +89,13 @@ def fields(survey, sources, lenses, lens_mask):
     covered = lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
     use_rw = bool(survey["lenses"].get("region_weights"))
     area_cache = _region_area(survey, lens_mask) if use_rw else None
+    lens_rows = _bin_indices(lenses["bin"], survey.n_lens, valid=covered)
+    src_rows = _bin_indices(sources["bin"], survey.n_source)
     out = {}
     for f in survey.fields:
         i = int(f[1:])
         if f[0] == "g":
-            rows = (lenses["bin"] == i) & covered
+            rows = lens_rows[i]
             ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
             if use_rw:
                 w = w * region_weights(survey, ra, dec, w, lens_mask, _area=area_cache)
@@ -90,15 +109,15 @@ def fields(survey, sources, lenses, lens_mask):
                 lonlat=True,
             )
         else:
-            out[f] = source_field(survey, sources, i, lmax_mask)
+            out[f] = source_field(survey, sources, i, lmax_mask, _rows=src_rows[i])
     return out
 
 
-def source_field(survey, sources, i, lmax_mask):
+def source_field(survey, sources, i, lmax_mask, *, _rows=None):
     """The NaMaster catalogue field of source bin ``i``."""
     import pymaster as nmt
 
-    rows = sources["bin"] == i
+    rows = (sources["bin"] == i) if _rows is None else _rows
     return nmt.NmtFieldCatalog(
         [sources["ra"][rows], sources["dec"][rows]],
         sources["w"][rows],
@@ -149,41 +168,75 @@ def _mask_key(survey, field):
     return "g" if field[0] == "g" else field
 
 
+def _pair_mask_key(survey, nmt_fields, a, b):
+    """Canonical coupling cache key for field pair ``(a, b)``."""
+    nw = float(getattr(nmt_fields[a], "Nw", 0.0)) if a == b else 0.0
+    return (_mask_key(survey, a), _mask_key(survey, b), nw)
+
+
+def _mask_cls_and_norms(survey, nmt_fields):
+    """Compute unique mask cross-spectra (shot-noise subtracted on autos) and
+    pair normalisations ``<W_a W_b>`` in one pass."""
+    import healpy as hp
+
+    alms = {}
+    for f, x in nmt_fields.items():
+        mk = _mask_key(survey, f)
+        if mk not in alms:
+            alms[mk] = x.get_mask_alms()
+    cl_by_key = {}
+    norm = {}
+    for a, b in survey.pairs:
+        ma, mb, nw = _pair_mask_key(survey, nmt_fields, a, b)
+        key = (ma, mb, nw)
+        cl = cl_by_key.get(key)
+        if cl is None:
+            cl = hp.alm2cl(alms[ma], alms[mb])
+            if nw:
+                cl = cl - nw
+            cl_by_key[key] = cl
+        ell = np.arange(len(cl))
+        norm[a, b] = float(np.sum((2 * ell + 1) * cl) / (4 * np.pi))
+    return cl_by_key, norm
+
+
 def norms(survey, nmt_fields):
     """{(a, b): <W_a W_b>} of every pair, from the masks' harmonic coefficients,
     the mask shot noise removed where a field meets itself."""
-    import healpy as hp
-
-    alms = {f: x.get_mask_alms() for f, x in nmt_fields.items()}
-    out = {}
-    for a, b in survey.pairs:
-        cl = hp.alm2cl(alms[a], alms[b])
-        if a == b:
-            cl = cl - nmt_fields[a].Nw
-        ell = np.arange(len(cl))
-        out[a, b] = float(np.sum((2 * ell + 1) * cl) / (4 * np.pi))
-    return out
+    _, norm = _mask_cls_and_norms(survey, nmt_fields)
+    return norm
 
 
 def windows(survey, nmt_fields):
     """``(op, norm)``: op (n_pair, n_band, lmax + 1) the bandpower window of
-    each spectrum, norm (n_pair,) its mask normalisation."""
+    each spectrum, norm (n_pair,) its mask normalisation.
+
+    Uses a single-band ``NmtBin`` workspace per unique mask pair so NaMaster
+    computes the exact ``(lmax + 1)`` mode-coupling matrix without inverting a
+    ``(4 * lmax) x (4 * lmax)`` binned matrix, immediately bins ``B @ M_ee``,
+    and releases the workspace to keep peak memory small.
+    """
     import pymaster as nmt
 
     lmax, B = survey["lmax"], survey.binning
-    bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
     norm = norms(survey, nmt_fields)
+    # Two-band binning skips the O((4*lmax)^3) workspace inversion while
+    # producing the identical unbinned coupling matrix.
+    bins = nmt.NmtBin.from_lmax_linear(lmax, max(1, (lmax - 1) // 2))
     done = {}
     op = []
     for a, b in survey.pairs:
-        # lens bins share one mask: their couplings with a given field are equal
-        key = (_mask_key(survey, a), _mask_key(survey, b), a == b)
-        if key not in done:
-            w = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
-            m = w.get_coupling_matrix()
-            n = m.shape[0] // (lmax + 1)
-            done[key] = m[0::n, 0::n]
-        op.append(B @ done[key] / norm[a, b])
+        key = _pair_mask_key(survey, nmt_fields, a, b)
+        bm = done.get(key)
+        if bm is None:
+            wsp = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
+            m = wsp.get_coupling_matrix()
+            n_cl = m.shape[0] // (lmax + 1)
+            m_ee = m.reshape(lmax + 1, n_cl, lmax + 1, n_cl)[:, 0, :, 0]
+            bm = B @ m_ee
+            del wsp, m, m_ee
+            done[key] = bm
+        op.append(bm / norm[a, b])
     return np.array(op), np.array([norm[p] for p in survey.pairs])
 
 
@@ -316,21 +369,20 @@ def measure_real(
             max_randoms=max_randoms,
         )
 
-    # Source catalogues (one per tomographic bin)
-    src_cats = []
-    for i in range(survey.n_source):
-        rows = sources["bin"] == i
-        src_cats.append(
-            treecorr.Catalog(
-                ra=sources["ra"][rows],
-                dec=sources["dec"][rows],
-                g1=sources["e1"][rows],
-                g2=sources["e2"][rows],
-                w=sources["w"][rows],
-                ra_units="deg",
-                dec_units="deg",
-            )
+    # Source catalogues (one per tomographic bin, single-pass bucketed)
+    src_rows = _bin_indices(sources["bin"], survey.n_source)
+    src_cats = [
+        treecorr.Catalog(
+            ra=sources["ra"][rows],
+            dec=sources["dec"][rows],
+            g1=sources["e1"][rows],
+            g2=sources["e2"][rows],
+            w=sources["w"][rows],
+            ra_units="deg",
+            dec_units="deg",
         )
+        for rows in src_rows
+    ]
 
     # Lens catalogues (masked and region-weighted identically to harmonic fields)
     if lens_mask is not None:
@@ -342,9 +394,9 @@ def measure_real(
         covered = np.ones(len(lenses["ra"]), dtype=bool)
     use_rw = bool(survey["lenses"].get("region_weights") and lens_mask is not None)
     area_cache = _region_area(survey, lens_mask) if use_rw else None
+    lens_rows = _bin_indices(lenses["bin"], survey.n_lens, valid=covered)
     lens_cats = []
-    for i in range(survey.n_lens):
-        rows = (lenses["bin"] == i) & covered
+    for rows in lens_rows:
         ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
         if use_rw:
             w = w * region_weights(survey, ra, dec, w, lens_mask, _area=area_cache)
