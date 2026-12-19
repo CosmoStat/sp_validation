@@ -179,13 +179,17 @@ def iter_lightcone_shells(
     cfg: SimConfig,
     cache: dict[str, np.ndarray],
     seed: int,
-) -> Iterator[tuple[int, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
-    """Stream correlated shells (s, z_eff, delta_map, delta_alm, kappa_alm, shear_e_alm).
+) -> Iterator[
+    tuple[int, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+]:
+    """Stream correlated shells ``(s, z_eff, delta_map, delta_alm, kappa_alm, shear_lens_alm, shear_ia_alm)``.
 
     Every shell is drawn from GLASS's correlated lognormal generator using seed ``seed``
     (independent of any downstream photometry/injection RNG so paired seeds share the
-    exact same dark-matter lightcone!). Multi-plane convergence and spin-2 shear E-mode
-    alms are accumulated exactly in harmonic space with zero pixel window.
+    exact same dark-matter lightcone). Multi-plane convergence and spin-2 shear E-mode
+    alms are accumulated in harmonic space with zero pixel window; lensing and NLA IA
+    spin-2 alms are yielded separately so clustered source catalogues can de-weight IA
+    by local source density to realise linear NLA (``b_TA = 0``).
     """
     gcfg = build_glass_config(cfg, seed=seed)
     windows = build_tophat_shells(cache["znodes"])
@@ -199,7 +203,7 @@ def iter_lightcone_shells(
     rng = np.random.default_rng(seed)
     matter = generate_matter(gcfg, windows, gls, ncorr=None, rng=rng)
 
-    # Keep delta_alms in complex128 for exact multi-plane projection (70 shells * 3.4M * 16B ~ 3.8 GB at lmax=2600)
+    # Keep delta_alms in complex128 for exact multi-plane projection (71 shells * 3.4M * 16B ~ 3.8 GB at lmax=2600)
     delta_alms: list[np.ndarray] = []
     for s, delta_s in enumerate(matter):
         delta_alm = hp.map2alm(delta_s, lmax=lmax, iter=1)
@@ -212,6 +216,15 @@ def iter_lightcone_shells(
             if w_sp != 0.0:
                 kappa_alm += w_sp * delta_alms[sp]
 
-        # Spin-2 shear E-mode alm = spin_factor * (kappa + NLA_IA)
-        shear_e_alm = hp.almxfl(kappa_alm + nla[s] * delta_alm, s_fac)
-        yield s, float(zeff[s]), delta_s, delta_alm, kappa_alm, shear_e_alm
+        # Separate spin-2 lensing and NLA IA E-mode alms
+        shear_lens_alm = hp.almxfl(kappa_alm, s_fac)
+        shear_ia_alm = hp.almxfl(nla[s] * delta_alm, s_fac)
+        yield (
+            s,
+            float(zeff[s]),
+            delta_s,
+            delta_alm,
+            kappa_alm,
+            shear_lens_alm,
+            shear_ia_alm,
+        )

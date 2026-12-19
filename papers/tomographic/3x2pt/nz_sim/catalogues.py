@@ -34,6 +34,10 @@ def _lens_bias_at_z(z: float, cfg: SimConfig, inj: InjectionSpec) -> float:
         # Smooth steep bias evolution across the entire lens redshift range
         b = 0.85 * ((1.0 + z) / 1.15) ** inj.lens_intra_bin_alpha
         return float(np.clip(b, 0.6, 2.8))
+    if z > float(centers[-1]):
+        # Extrapolate linearly above top bin centre so photo-z scattering preserves bin-5 effective bias
+        slope = (cfg.lens_bias[-1] - cfg.lens_bias[-2]) / (centers[-1] - centers[-2])
+        return float(min(cfg.lens_bias[-1] + slope * (z - float(centers[-1])), 2.2))
     return float(np.interp(z, centers, cfg.lens_bias))
 
 
@@ -186,8 +190,8 @@ def _build_envelope(
     mu = np.clip(1.0 + b_raw * delta_in, 0.0, None) / mean_g
     if mag_coef != 0.0 and kappa_in is not None:
         mu = np.clip(mu + mag_coef * kappa_in, 0.0, None)
-    # 1.45x local max + 0.65 margin handles continuous band-limited overshoot smoothly
-    return (step_max * (1.45 * np.max(mu, axis=1) + 0.65)).astype(np.float64)
+    # 1.75x local max + 0.85 margin prevents clipping of high-delta lognormal peaks
+    return (step_max * (1.75 * np.max(mu, axis=1) + 0.85)).astype(np.float64)
 
 
 def _generate_spec_calibrator(
@@ -414,9 +418,15 @@ def generate_correlated_catalogues(
     over_counts = dict(sources=0, lenses=0, desi=0)
 
     # Stream through correlated dark-matter shells
-    for s, z_s, delta_s, delta_alm, kappa_alm, shear_e_alm in iter_lightcone_shells(
-        cfg, cache, seed
-    ):
+    for (
+        s,
+        z_s,
+        delta_s,
+        delta_alm,
+        kappa_alm,
+        shear_lens_alm,
+        shear_ia_alm,
+    ) in iter_lightcone_shells(cfg, cache, seed):
         za, zb = float(z_lo_arr[s]), float(z_hi_arr[s])
 
         n_src_s = n_src_parent_tot * src_shell_w[s]
@@ -530,11 +540,28 @@ def generate_correlated_catalogues(
             z_k = _draw_uniform_z(za, zb, len(ra_k), rng_pos)
 
             if pop == "sources":
-                # Evaluate exact spin-2 shear E-mode (zero pixel window!) at kept source positions
-                eb = np.stack([shear_e_alm, np.zeros_like(shear_e_alm)])
-                g1_hp, g2_hp = evaluate_alm(
-                    eb, ra_k, dec_k, epsilon=1e-5, nthreads=nthreads
+                # Evaluate exact spin-2 lensing and NLA IA fields separately (zero pixel window).
+                # De-weight NLA IA by local source density mu_p (floored at 0.05) so the
+                # number-weighted catalogue shear field realises linear NLA (b_TA = 0) while
+                # preserving full source clustering for DESI w_ur.
+                z_alm = np.zeros_like(shear_lens_alm)
+                g1_l, g2_l = evaluate_alm(
+                    np.stack([shear_lens_alm, z_alm]),
+                    ra_k,
+                    dec_k,
+                    epsilon=1e-5,
+                    nthreads=nthreads,
                 )
+                g1_ia, g2_ia = evaluate_alm(
+                    np.stack([shear_ia_alm, z_alm]),
+                    ra_k,
+                    dec_k,
+                    epsilon=1e-5,
+                    nthreads=nthreads,
+                )
+                inv_mu = 1.0 / np.maximum(mu_p[keep], 0.05)
+                g1_hp = g1_l + g1_ia * inv_mu
+                g2_hp = g2_l + g2_ia * inv_mu
                 src_parts["ra"].append(ra_k.astype(np.float64))
                 src_parts["dec"].append(dec_k.astype(np.float64))
                 src_parts["z_true"].append(z_k)
