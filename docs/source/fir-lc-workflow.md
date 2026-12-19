@@ -9,7 +9,7 @@ cd "$UNIONS_ROOT/analyses/sp_validation-lc" && git switch -c lc/v2_0_0
 lc init    # commit what it creates; see the caveats below for cluster runs
 ```
 
-- **CLI:** install the `read-roots` branch of `LightconeResearch/lightcone-cli` into a local venv (`$UNIONS_ROOT/code/lightcone-cli-readroots/.venv/bin`) so recipes can read survey data roots named in `LC_READ_ROOTS`.
+- **CLI:** install the `daley/read-roots` branch of `LightconeResearch/lightcone-cli` into a local venv (`$UNIONS_ROOT/code/lightcone-cli-readroots/.venv/bin`) so recipes can read survey data roots named in `LC_READ_ROOTS`.
 - **Container image:** compute clusters without local image builds reuse an existing Apptainer archive whose `[tool.lightcone.image]` matches this repository: register the image with `git annex setkey <key> <hardlink>` and `git annex fromkey --force <key> .datalad/environments/<env-id>/image`, add the matching `datalad.containers.<tag>` entry in `.datalad/config`, and hardlink the SIF into `.lightcone/images/`.
 - **Local caveats:** `lc` refuses a `url:` sub-analysis (drop the remote ShapePipe pin in the run clone) and the Snakemake `results/` ignore lines (`lc init` reports them).
 - **Slurm execution:** run inside a single Slurm allocation, never on a login node; `lc`'s local cluster takes the job's CPUs and memory:
