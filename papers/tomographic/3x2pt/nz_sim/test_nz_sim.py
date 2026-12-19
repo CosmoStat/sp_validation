@@ -408,3 +408,46 @@ def test_extract_jackknife_counts_matches_treecorr() -> None:
     cov_dp = ((n_p - 1.0) / n_p) * (dy2.T @ dy2)
     assert np.allclose(cov_dp, ud.cov, rtol=1e-6, atol=1e-12)
 
+
+def test_clustering_calibrate_all_runs() -> None:
+    """End-to-end smoke test of clustering_calibrate_all verifying shapes and finite JK cov."""
+    from nz_sim.calibration import clustering_calibrate_all
+
+    rng = np.random.default_rng(19)
+    cfg = SimConfig(wz_npatch=12, wz_n_rbins=4)
+    n_u = 3000
+    sources = dict(
+        ra=rng.uniform(130.0, 160.0, n_u),
+        dec=rng.uniform(30.0, 50.0, n_u),
+        w=np.ones(n_u, dtype=np.float32),
+        bin=rng.integers(0, cfg.n_source_bins, n_u, dtype=np.int8),
+    )
+    lenses = dict(
+        ra=rng.uniform(130.0, 160.0, n_u),
+        dec=rng.uniform(30.0, 50.0, n_u),
+        w=np.ones(n_u, dtype=np.float32),
+        bin=rng.integers(0, len(cfg.lens_bias), n_u, dtype=np.int8),
+    )
+    # Place DESI points in 5 narrow slices (z in 0.2..0.3) so 5 slices are valid != 9 samples
+    desi_ref = dict(
+        ra=rng.uniform(130.0, 160.0, 2000),
+        dec=rng.uniform(30.0, 50.0, 2000),
+        z=rng.uniform(0.20, 0.30, 2000).astype(np.float32),
+        w=np.ones(2000, dtype=np.float32),
+    )
+    desi_ran = dict(
+        ra=rng.uniform(130.0, 160.0, 6000),
+        dec=rng.uniform(30.0, 50.0, 6000),
+        z=rng.uniform(0.20, 0.30, 6000).astype(np.float32),
+        w=np.ones(6000, dtype=np.float32),
+    )
+    res = clustering_calibrate_all(
+        cfg, sources, lenses, desi_ref, desi_ran, threads=1, seed=42
+    )
+    assert len(res["sample_names"]) == len(cfg.lens_bias) + cfg.n_source_bins
+    for name in res["sample_names"]:
+        assert np.all(np.isfinite(res["nb"][name]))
+        assert np.all(np.isfinite(res["cov_nb"][name]))
+        assert res["cov_nb"][name].shape == (len(res["z_mid"]), len(res["z_mid"]))
+
+

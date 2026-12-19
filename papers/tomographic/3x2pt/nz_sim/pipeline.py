@@ -413,14 +413,8 @@ def run_seed_pipeline(
         "som_wz": (
             cal["comb_sources"]["nz_comb"],
             cal["comb_lenses"]["nz_comb"],
-            [
-                float(max(0.012, min(0.028, s)))
-                for s in cal["comb_sources"]["sigma_z_comb"]
-            ],
-            [
-                float(max(0.006, min(0.015, s)))
-                for s in cal["comb_lenses"]["sigma_z_comb"]
-            ],
+            [float(max(0.012, s)) for s in cal["comb_sources"]["sigma_z_comb"]],
+            [float(max(0.006, s)) for s in cal["comb_lenses"]["sigma_z_comb"]],
         ),
     }
     if injection_name == "inj3_bias_evolution":

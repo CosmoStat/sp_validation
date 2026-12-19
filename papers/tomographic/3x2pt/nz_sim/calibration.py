@@ -660,12 +660,15 @@ def clustering_calibrate_all(
     nb = np.zeros((n_samp, n_slices), dtype=np.float64)
     nb[:, pos_rr] = w_ur[:, pos_rr] / denom[None, pos_rr]
 
-    # Jackknife realizations of nb (accounting for correlated noise in BOTH w_ur and w_rr!)
+    # Jackknife realizations of nb (accounting for correlated noise in BOTH w_ur and w_rr)
     nb_jk = np.zeros((n_patch, n_samp, n_slices), dtype=np.float64)
-    for p in range(n_patch):
-        rr_p = np.where(w_rr_jk[p] > 1e-8, w_rr_jk[p], w_rr)
-        den_p = np.where(pos_rr, np.sqrt(np.maximum(rr_p, 1e-8) * dz_arr * M), 1.0)
-        nb_jk[p, :, pos_rr] = w_ur_jk[p, :, pos_rr] / den_p[None, pos_rr]
+    rr_jk_safe = np.where(w_rr_jk > 1e-8, w_rr_jk, w_rr[None, :])
+    den_jk = np.where(
+        pos_rr[None, :],
+        np.sqrt(np.maximum(rr_jk_safe, 1e-8) * dz_arr[None, :] * M[None, :]),
+        1.0,
+    )
+    nb_jk[:, :, pos_rr] = w_ur_jk[:, :, pos_rr] / den_jk[:, None, pos_rr]
 
     # Per-sample jackknife covariance across slices: C = ((N_p - 1)/N_p) sum_p (y_p - y_bar)(y_p - y_bar)^T
     cov_nb: dict[str, np.ndarray] = {}
@@ -780,10 +783,9 @@ def combine_som_and_wz(
     alphas = np.round(np.arange(-3.5, 5.01, 0.1), 3)
     rng = np.random.default_rng(seed)
 
-    # Prior shift/stretch envelope broad enough for w_ur to rescue biased SOM (Inj 1)
-    # while anchoring noisy far tails (exact sp_validation.nz.combination pattern)
-    shift_prior_sigma = 0.025 if is_lens else 0.055
-    stretch_prior_sigma = 0.16 if is_lens else 0.18
+    # Shift/stretch prior width matched to realistic SOM uncertainty (0.024 sources, 0.025 lenses)
+    shift_prior_sigma = 0.025 if is_lens else 0.028
+    stretch_prior_sigma = 0.14 if is_lens else 0.16
 
     nz_comb = np.zeros((n_bins, len(z_grid)), dtype=np.float64)
     nz_comb_flat = np.zeros((n_bins, len(z_grid)), dtype=np.float64)
