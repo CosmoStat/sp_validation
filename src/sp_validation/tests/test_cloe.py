@@ -1520,7 +1520,53 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     except ImportError:
         pass
 
-    # 3. 1-loop NL bias + TATT combined: finite jax.grad matching central FD
+    # 3. 1-loop NL bias coevolution matches explicit FAST-PT b3nl = b1 - 1, bs2 = -4/7 (b1 - 1)
+    cl_coev, _ = cloe.predict_cl(
+        dict(base, b2_0=-0.4),
+        pairs,
+        nz,
+        500,
+        magnification=True,
+        nonlinear_bias=True,
+        nlbias_coevolution=True,
+    )
+    cl_expl, _ = cloe.predict_cl(
+        dict(
+            base,
+            b2_0=-0.4,
+            bs2_0=(-4.0 / 7.0) * (base["bias_0"] - 1.0),
+            b3nl_0=base["bias_0"] - 1.0,
+        ),
+        pairs,
+        nz,
+        500,
+        magnification=True,
+        nonlinear_bias=True,
+        nlbias_coevolution=False,
+    )
+    npt.assert_allclose(cl_coev, cl_expl, rtol=1e-12, atol=1e-18)
+
+    # 4. Real-space TATT adds +C_BB to xi_+ and -C_BB to xi_- with A_0B_0B = 9 A_B2_B2, D_0B_B2 = 3 A_B2_B2
+    op_dummy = np.ones((1, 501))
+    vec_xi_tatt = cloe.DataVector(
+        [
+            cloe.Block(sacc_io.CL_EE, [("L0", "L0")], op_dummy),
+            cloe.Block(sacc_io.XI_PLUS, [("L0", "L0")], op_dummy),
+            cloe.Block(sacc_io.XI_MINUS, [("L0", "L0")], op_dummy),
+        ],
+        nz,
+        ia_model="TATT",
+    )
+    th_xi = CloeTheory(vec_xi_tatt, m_nu=0.06)
+    cls_xi, _ = th_xi.spectra(lambda n, d: p_tatt.get(n, d))
+    cls_xi = np.asarray(cls_xi)
+    # xi_+ - EE == +(EE - xi_-) == +C_BB > 0
+    bb_from_plus = cls_xi[1] - cls_xi[0]
+    bb_from_minus = cls_xi[0] - cls_xi[2]
+    npt.assert_allclose(bb_from_plus, bb_from_minus, rtol=1e-12, atol=1e-18)
+    assert np.all(bb_from_plus[1:] > 0.0)
+
+    # 5. 1-loop NL bias + TATT combined: finite jax.grad matching central FD
     vec_both = cloe.DataVector(
         [cloe.Block("cl", pairs, np.ones((1, 501)))],
         nz,

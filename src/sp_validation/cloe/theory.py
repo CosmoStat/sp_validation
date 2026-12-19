@@ -353,6 +353,15 @@ class CloeTheory:
             if a[0] + b[0] == "LG":
                 a, b = b, a
             self._slots.append((a[0] + b[0], column[a], column[b]))
+        # Sign with which shear B-modes (e.g. TATT II-BB) enter each slot:
+        # +1 for xi_+, -1 for xi_-, 0 for harmonic EE / GL / GG / gammat / w.
+        self._bb_sign = [
+            1.0
+            if k.startswith(f"{sacc_io.XI_PLUS}:")
+            else (-1.0 if k.startswith(f"{sacc_io.XI_MINUS}:") else 0.0)
+            for k in data_vector.keys
+        ]
+        self._has_bb_slots = any(s != 0.0 for s in self._bb_sign)
 
         self._operators = np.asarray(data_vector.operators, float)
         if self._operators.shape[2] != len(self.ells):
@@ -609,7 +618,7 @@ class CloeTheory:
             [
                 get_param(
                     f"b3nl_{names[j][1:]}",
-                    (32.0 / 315.0) * (b1[k] - 1.0) if self.nlbias_coevolution else 0.0,
+                    (b1[k] - 1.0) if self.nlbias_coevolution else 0.0,
                 )
                 for k, j in enumerate(self._g_idx)
             ]
@@ -772,6 +781,21 @@ class CloeTheory:
             :, None, None
         ]
 
+        dcl_ll_bb = None
+        if self._has_bb_slots:
+            t_0b0b = _interp_k(ker["A_0B_0B"])
+            t_b2b2 = _interp_k(ker["A_B2_B2"])
+            t_d0bb2 = _interp_k(ker["D_0B_B2"])
+            dp_ii_bb = (
+                (c1d**2 * d4)[None, :] * t_0b0b
+                + (c2**2 * d4)[None, :] * t_b2b2
+                + (2.0 * c1d * c2 * d4)[None, :] * t_d0bb2
+            )
+            dcl_ll_bb = (
+                jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, dp_ii_bb)
+                * (spin2**2)[:, None, None]
+            )
+
         dcl_gl = None
         if self._g_idx:
             b1 = jnp.stack(
@@ -790,9 +814,11 @@ class CloeTheory:
                 )
 
         extra = []
-        for family, i, j in self._slots:
+        for (family, i, j), bb_sign in zip(self._slots, self._bb_sign):
             if family == "LL":
                 val = dcl_ll[:, i, j]
+                if dcl_ll_bb is not None and bb_sign != 0.0:
+                    val = val + bb_sign * dcl_ll_bb[:, i, j]
             elif family == "GL":
                 val = dcl_gl[:, i, j]
             else:

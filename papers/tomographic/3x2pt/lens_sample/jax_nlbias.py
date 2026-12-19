@@ -165,9 +165,9 @@ class JaxOneLoopBias:
 
 
 def coevolution_bias(b1: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Local Lagrangian coevolution relations (Saito+2014 / Pandey+2020 / DES Y3-Y6)."""
+    """Local Lagrangian coevolution relations in FAST-PT sig3nl normalisation (Pandey+2020 / DES Y3)."""
     bs2 = -(4.0 / 7.0) * (b1 - 1.0)
-    b3nl = (32.0 / 315.0) * (b1 - 1.0)
+    b3nl = b1 - 1.0
     return bs2, b3nl
 
 

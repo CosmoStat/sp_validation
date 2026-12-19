@@ -1,8 +1,9 @@
 """Pure-JAX one-loop TATT (Tidal Alignment and Tidal Torquing) intrinsic-alignment kernels.
 
-Computes the seven E-mode one-loop TATT power-spectrum kernels
-(``A_0_0E``, ``C_0_0E``, ``A_0E_0E``, ``A_E2_E2``, ``A_0_E2``, ``B_0_E2``, ``D_0E_E2``;
-Blazek et al. 2019; Navarro-Girones et al. 2026 Eqs. 9–16) from a linear matter
+Computes all ten one-loop TATT power-spectrum kernels — seven E-mode
+(``A_0_0E``, ``C_0_0E``, ``A_0E_0E``, ``A_E2_E2``, ``A_0_E2``, ``B_0_E2``,
+``D_0E_E2``) and three B-mode (``A_0B_0B``, ``A_B2_B2``, ``D_0B_B2``; Blazek
+et al. 2019; Navarro-Girones et al. 2026 Eqs. 9–16) — from a linear matter
 power spectrum ``P_lin(k, z=0)`` on a fixed log-spaced wavenumber grid using
 FAST-PT FFTLog tensor convolutions and exact Toeplitz contraction.
 
@@ -86,6 +87,44 @@ _L_MAT_DEE = np.array(
     ],
     dtype=float,
 )
+_L_MAT_0B0B = np.array(
+    [
+        [0, 0, 0, 0, 0, 2.0 / 45.0],
+        [0, 0, 2, 0, 0, -44.0 / 63.0],
+        [0, 0, 2, 2, 0, -8.0 / 9.0],
+        [0, 0, 0, 4, 0, -16.0 / 35.0],
+        [0, 0, 1, 1, 1, 2.0],
+    ],
+    dtype=float,
+)
+_L_MAT_B = np.array(
+    [
+        [0, 0, 0, 0, 0, -41.0 / 405.0],
+        [0, 0, 2, 0, 0, -298.0 / 567.0],
+        [0, 0, 4, 0, 0, -32.0 / 315.0],
+        [0, 0, 2, 2, 0, -40.0 / 81.0],
+        [0, 0, 1, 1, 1, 59.0 / 45.0],
+        [0, 0, 3, 1, 1, 16.0 / 15.0],
+        [0, 0, 0, 0, 2, -2.0 / 9.0],
+        [0, 0, 2, 0, 2, -20.0 / 27.0],
+        [0, 0, 2, 2, 2, -16.0 / 27.0],
+        [0, 0, 1, 1, 3, 2.0 / 5.0],
+    ],
+    dtype=float,
+)
+_L_MAT_DBB = np.array(
+    [
+        [0, 0, 0, 0, 0, 13.0 / 135.0],
+        [0, 0, 2, 0, 0, 86.0 / 189.0],
+        [0, 0, 4, 0, 0, 16.0 / 105.0],
+        [0, 0, 0, 0, 2, 2.0 / 9.0],
+        [0, 0, 2, 0, 2, 4.0 / 9.0],
+        [0, 0, 1, 1, 1, -13.0 / 15.0],
+        [0, 0, 3, 1, 1, -4.0 / 5.0],
+        [0, 0, 2, 2, 0, 8.0 / 27.0],
+    ],
+    dtype=float,
+)
 
 # (kernel_name, l_mat, overall_prefactor)
 _TENSOR_KERNELS = (
@@ -94,6 +133,9 @@ _TENSOR_KERNELS = (
     ("A_E2_E2", _L_MAT_E, 2.0),
     ("A_0_E2", _L_MAT_IAA, 2.0),
     ("D_0E_E2", _L_MAT_DEE, 2.0),
+    ("A_0B_0B", _L_MAT_0B0B, 1.0),
+    ("A_B2_B2", _L_MAT_B, 2.0),
+    ("D_0B_B2", _L_MAT_DBB, 2.0),
 )
 
 
@@ -436,12 +478,13 @@ class TATTEngine:
         return jnp.concatenate(parts)
 
     def kernels(self, p_lin_z0) -> dict:
-        """Compute the seven E-mode TATT one-loop kernels on :attr:`k_in` from
-        ``P_lin(k, z=0)``.
+        """Compute all ten E- and B-mode TATT one-loop kernels on :attr:`k_in`
+        from ``P_lin(k, z=0)``.
 
         Requires JAX 64-bit mode (``jax_enable_x64``) to be enabled by the caller.
         Returns a dict with keys ``A_0_0E``, ``C_0_0E``, ``A_0E_0E``, ``A_E2_E2``,
-        ``A_0_E2``, ``B_0_E2``, and ``D_0E_E2`` (each shape ``(len(k_in),)``).
+        ``A_0_E2``, ``B_0_E2``, ``D_0E_E2``, ``A_0B_0B``, ``A_B2_B2``, and
+        ``D_0B_B2`` (each shape ``(len(k_in),)``).
         """
         import jax.numpy as jnp
 
@@ -495,4 +538,7 @@ class TATTEngine:
             "A_0_E2": stacked[3],
             "B_0_E2": b_0e2,
             "D_0E_E2": stacked[4],
+            "A_0B_0B": stacked[5],
+            "A_B2_B2": stacked[6],
+            "D_0B_B2": stacked[7],
         }
