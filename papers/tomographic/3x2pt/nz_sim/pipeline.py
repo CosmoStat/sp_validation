@@ -169,32 +169,29 @@ def build_fiducial_assets(
         np.savez(paths["spectra"], cl=cl, **{k: float(v) for k, v in derived.items()})
         print(f"[fiducial] Input cosmology derived truth: {derived}", flush=True)
 
-        # Catalogue-mask Gaussian iNKA covariance (saved separately before SSC to avoid OpenMP fork)
-        print("[fiducial] Computing catalogue-mask Gaussian iNKA covariance...", flush=True)
+        # Catalogue-mask Gaussian iNKA + SSC covariance in a clean OMP_NUM_THREADS=1 subprocess
+        # (fork-safe after pyccl and NaMaster OpenMP!)
+        print("[fiducial] Extracting catalogue masks and measured windows...", flush=True)
         masks_cat, bias, norm, shot = cv.catalogue_masks(
             survey, cat_fid["sources"], lens_mask
         )
         nmt_f = measure_3x2pt.fields(survey, cat_fid["sources"], cat_fid["lenses"], lens_mask)
-        op_meas, norm_meas = measure_3x2pt.windows(survey, nmt_f)
+        op_meas, _ = measure_3x2pt.windows(survey, nmt_f)
         del nmt_f, cat_fid
 
-        tmp_root = os.environ.get("SLURM_TMPDIR") or str(fid_dir)
-        with tempfile.TemporaryDirectory(dir=tmp_root) as tmp:
-            couplings = cv.Couplings(masks_cat, survey["lmax"], tmp, shot)
-            op_cov = cv.operators(survey, masks_cat, couplings, norm)
-            gauss = cv.gaussian(
-                survey, masks_cat, cl, couplings, processes=processes, noise_bias=bias, norm=norm
-            )
-
-        # Compute super-sample covariance in a clean OMP_NUM_THREADS=1 subprocess (fork-safe after pyccl!)
-        print("[fiducial] Computing super-sample covariance (SSC) in fork-safe subprocess...", flush=True)
-        ssc_path = fid_dir / "ssc_only.npz"
-        op_tmp_path = fid_dir / "op_cov_tmp.npz"
-        np.savez(op_tmp_path, op_cov=op_cov)
+        masks_tmp = fid_dir / "masks_cat_tmp.npz"
+        np.savez(
+            masks_tmp,
+            **masks_cat,
+            noise=np.array([bias[f] for f in survey.fields]),
+            norm=np.array([norm[p] for p in survey.pairs]),
+            shot=json.dumps(shot),
+        )
         import subprocess
         import sys
 
-        env_ssc = dict(
+        print("[fiducial] Computing Gaussian iNKA + SSC covariance (OMP=1 fork-safe)...", flush=True)
+        env_cov = dict(
             os.environ,
             OMP_NUM_THREADS="1",
             OPENBLAS_NUM_THREADS="1",
@@ -205,33 +202,28 @@ def build_fiducial_assets(
                 sys.executable,
                 "-m",
                 "nz_sim.run_sim",
-                "fiducial-ssc",
+                "fiducial-cov",
                 "--recipe",
                 str(paths["recipe"]),
-                "--op",
-                str(op_tmp_path),
+                "--masks",
+                str(masks_tmp),
+                "--spectra",
+                str(paths["spectra"]),
                 "--out",
-                str(ssc_path),
+                str(paths["cov"]),
                 "--processes",
-                str(min(processes, 24)),
+                str(processes),
             ],
-            env=env_ssc,
+            env=env_cov,
             check=True,
         )
-        ssc = np.load(ssc_path)["ssc"]
-        op_tmp_path.unlink(missing_ok=True)
-        cov_total = gauss + ssc
-
-        np.savez(
-            paths["cov"],
-            gauss=gauss,
-            ssc=ssc,
-            cov=cov_total,
-            op_cov=op_cov,
-            op_meas=op_meas,
-            norm=np.array([norm[p] for p in survey.pairs]),
-            noise=np.array([bias[f] for f in survey.fields]),
-        )
+        masks_tmp.unlink(missing_ok=True)
+        # Attach op_meas into fiducial_cov.npz cleanly
+        with np.load(paths["cov"]) as d:
+            cov_data = {k: d[k] for k in d.files}
+        cov_data["op_meas"] = op_meas
+        np.savez(paths["cov"], **cov_data)
+        cov_total = cov_data["cov"]
 
         # Save noiseless fiducial SACC (exact theory-as-data check)
         bands_nl = np.einsum("pbl,pl->pb", op_meas, cl)

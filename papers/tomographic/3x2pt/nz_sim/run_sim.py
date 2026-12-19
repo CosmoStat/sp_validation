@@ -25,11 +25,12 @@ def main(argv: list[str] | None = None) -> None:
     p_shells.add_argument("--processes", type=int, default=32)
     p_shells.add_argument("--nside-sim", type=int, default=2048)
 
-    p_ssc = sub.add_parser("fiducial-ssc", help="Compute SSC matrix in fork-safe OMP=1 subprocess")
-    p_ssc.add_argument("--recipe", type=Path, required=True)
-    p_ssc.add_argument("--op", type=Path, required=True)
-    p_ssc.add_argument("--out", type=Path, required=True)
-    p_ssc.add_argument("--processes", type=int, default=24)
+    p_cov = sub.add_parser("fiducial-cov", help="Compute Gaussian iNKA + SSC covariance in OMP=1 subprocess")
+    p_cov.add_argument("--recipe", type=Path, required=True)
+    p_cov.add_argument("--masks", type=Path, required=True)
+    p_cov.add_argument("--spectra", type=Path, required=True)
+    p_cov.add_argument("--out", type=Path, required=True)
+    p_cov.add_argument("--processes", type=int, default=32)
 
     p_fid = sub.add_parser("fiducial", help="Build shells cache, footprint, and fiducial covariance")
     p_fid.add_argument("--work-dir", type=Path, required=True)
@@ -74,17 +75,49 @@ def main(argv: list[str] | None = None) -> None:
         out = a.work_dir / "fiducial" / "shells_gls.npz"
         prepare_lightcone_cache(cfg, out, processes=a.processes)
         print(f"Shells cache ready: {out}", flush=True)
-    elif a.cmd == "fiducial-ssc":
+    elif a.cmd == "fiducial-cov":
+        import os
+        import tempfile
+
         import numpy as np
 
         from sp_validation.cloe import covariance as cv
         from sp_validation.cloe.survey import Survey
 
         survey = Survey.load(a.recipe)
-        op_cov = np.load(a.op)["op_cov"]
-        ssc = cv.super_sample(survey, survey.masks(), op_cov, processes=a.processes)
-        np.savez(a.out, ssc=ssc)
-        print(f"SSC written: {a.out}", flush=True)
+        masks_d = dict(np.load(a.masks))
+        noise_arr = masks_d.pop("noise")
+        norm_arr = masks_d.pop("norm")
+        shot = json.loads(str(masks_d.pop("shot")))
+        bias = dict(zip(survey.fields, noise_arr))
+        norm = dict(zip(survey.pairs, norm_arr))
+        cl = np.load(a.spectra)["cl"]
+        tmp_root = os.environ.get("SLURM_TMPDIR") or str(a.out.parent)
+        with tempfile.TemporaryDirectory(dir=tmp_root) as tmp:
+            couplings = cv.Couplings(masks_d, survey["lmax"], tmp, shot)
+            op_cov = cv.operators(survey, masks_d, couplings, norm)
+            gauss = cv.gaussian(
+                survey,
+                masks_d,
+                cl,
+                couplings,
+                processes=a.processes,
+                noise_bias=bias,
+                norm=norm,
+            )
+        ssc = cv.super_sample(
+            survey, survey.masks(), op_cov, processes=min(a.processes, 24)
+        )
+        np.savez(
+            a.out,
+            gauss=gauss,
+            ssc=ssc,
+            cov=gauss + ssc,
+            op_cov=op_cov,
+            norm=norm_arr,
+            noise=noise_arr,
+        )
+        print(f"Gaussian + SSC covariance written: {a.out}", flush=True)
     elif a.cmd == "fiducial":
         cfg = SimConfig(density_scale=a.density_scale, nside_sim=a.nside_sim)
         paths = build_fiducial_assets(cfg, a.work_dir, processes=a.processes)
