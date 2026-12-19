@@ -29,7 +29,8 @@ def select_full_sample(entry, option):
     ``every_calibrated_galaxy`` is the whole catalogue on the entry's ``mask``,
     with the whole sample's response. ``union_of_bins`` is the galaxies in a
     tomographic bin, each bin with its own response, on the bins' footprint
-    ``cov_th.tomo.mask``: the galaxies the bins' summed n(z) describes. The
+    ``cov_th.tomo.mask`` (the entry's ``mask`` when it names none, as for a
+    tomographic covariance): the galaxies the bins' summed n(z) describes. The
     choice is kept as ``shear.full_sample``, which :func:`measures_union` reads.
     An entry without tomographic bins has one sample and is returned as it is.
 
@@ -41,8 +42,9 @@ def select_full_sample(entry, option):
         return entry
     entry = copy.deepcopy(entry)
     entry["shear"]["full_sample"] = option
-    if option == "union_of_bins":
-        entry["mask"] = entry["cov_th"]["tomo"]["mask"]
+    tomo = (entry.get("cov_th") or {}).get("tomo") or {}
+    if option == "union_of_bins" and "mask" in tomo:
+        entry["mask"] = tomo["mask"]
     return entry
 
 

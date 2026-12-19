@@ -148,6 +148,20 @@ def test_full_sample_of_an_entry_without_bins_is_the_entry():
     assert survey_record.select_full_sample(entry, "union_of_bins") == entry
 
 
+@pytest.mark.parametrize("option", survey_record.FULL_SAMPLES)
+def test_every_catalogue_entry_takes_either_full_sample(option):
+    """The workflow selects the full sample of every catalogue-config entry, so
+    an entry with bins but no ``cov_th.tomo.mask`` keeps its own ``mask``."""
+    entries = yaml.safe_load((ROOT / "cosmo_val" / "cat_config.yaml").read_text())
+    for entry in entries.values():
+        selected = survey_record.select_full_sample(entry, option)
+        tomo = (entry.get("cov_th") or {}).get("tomo") or {}
+        if option == "union_of_bins" and "mask" in tomo:
+            assert selected["mask"] == tomo["mask"]
+        else:
+            assert selected.get("mask") == entry.get("mask")
+
+
 def test_explicit_survey_path_in_cov_th(tmp_path):
     survey_file = tmp_path / "release" / "survey.json"
     _write_json(
