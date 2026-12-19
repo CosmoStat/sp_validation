@@ -1,7 +1,9 @@
+import os
 import sys
 import types
 from pathlib import Path
 
+import pytest
 import yaml
 
 from sp_validation import data_roots
@@ -18,6 +20,46 @@ def test_first_existing_directory_wins(tmp_path):
     here.mkdir()
     roots = _roots_file(tmp_path, data=[str(tmp_path / "absent"), str(here)])
     assert data_roots.expand("${data}/nz.txt", roots) == f"{here}/nz.txt"
+
+
+def test_unreadable_parent_or_dir_falls_through(tmp_path):
+    """An unreadable parent or candidate directory must skip to the next entry."""
+    if os.geteuid() == 0:
+        pytest.skip("root bypasses POSIX chmod 000 permissions")
+    locked_parent = tmp_path / "locked_parent"
+    hidden_child = locked_parent / "data"
+    hidden_child.mkdir(parents=True)
+    locked_dir = tmp_path / "locked_dir"
+    locked_dir.mkdir()
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    locked_parent.chmod(0o000)
+    locked_dir.chmod(0o000)
+    try:
+        roots = _roots_file(
+            tmp_path,
+            imsim=[str(hidden_child), str(locked_dir), str(fallback)],
+        )
+        assert data_roots.expand("${imsim}/exp_psf", roots) == f"{fallback}/exp_psf"
+    finally:
+        locked_parent.chmod(0o700)
+        locked_dir.chmod(0o700)
+
+
+def test_inaccessible_candidate_falls_through_when_access_denied(tmp_path, monkeypatch):
+    """Even under root (e.g. Docker CI), os.access denial skips to the next root."""
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    real_access = os.access
+    monkeypatch.setattr(
+        os,
+        "access",
+        lambda p, mode: False if str(p) == str(first) else real_access(p, mode),
+    )
+    roots = _roots_file(tmp_path, imsim=[str(first), str(second)])
+    assert data_roots.expand("${imsim}/fields", roots) == f"{second}/fields"
 
 
 def test_environment_overrides_file(tmp_path, monkeypatch):

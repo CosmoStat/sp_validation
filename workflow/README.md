@@ -70,8 +70,9 @@ snakemake --profile workflow/profiles/candide \
     <target> --configfile <run config>
 ```
 
-For example, the image-sim m-bias chain end to end (`im_mbias` fans out one
-SLURM job per branch × tile, MPI-free):
+For example, the image-sim m-bias chain end to end (see
+`workflow/image_sims/README.md` and `workflow/image_sims/examples/`; swap
+`candide` for `fir`, `nibi`, or `default` as needed):
 
 ```bash
 snakemake --profile workflow/profiles/candide \
