@@ -18,7 +18,25 @@ from typing import Any
 
 
 def _b64_png(path: Path) -> str:
-    data = path.read_bytes()
+    """Read PNG and quantize to an optimised 256-colour palette when PIL is available."""
+    try:
+        import io
+
+        from PIL import Image
+
+        im = Image.open(path).convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[3])
+        q = bg.quantize(
+            colors=256,
+            method=Image.Quantize.FASTOCTREE,
+            dither=Image.Dither.NONE,
+        )
+        buf = io.BytesIO()
+        q.save(buf, format="PNG", optimize=True)
+        data = buf.getvalue()
+    except Exception:
+        data = path.read_bytes()
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
