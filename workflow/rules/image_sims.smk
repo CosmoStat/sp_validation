@@ -1,7 +1,7 @@
 """End-to-end image-simulation orchestration: twin generation -> ShapePipe -> m(z).
 
 Three entry points under ``config["image_sims"]``:
-1. End-to-end (``generate:`` set): ``unions-twin`` + ``swarp`` -> ``sp run`` -> ``im_mbias``.
+1. End-to-end (``generate:`` set): ``narcissus`` (``sp_validation.image_sims.generate``) + ``swarp`` -> ``sp run`` -> ``im_mbias``.
 2. Pre-built tiles (``sims_dir:`` only): ``sp run`` -> ``im_mbias``.
 3. Pre-merged catalogues (``catalogues:`` set): HDF5 or HATS -> ``im_mbias``.
 
@@ -289,7 +289,7 @@ if _FIELD_STAGE is not None:
             "python -m sp_validation.image_sims.stage fetch {params.field} {params.args}"
 
 
-# --- image generation (`unions-twin`) -------------------------------------
+# --- image generation (`narcissus`) ---------------------------------------
 if GENERATE is not None:
     _twin_cfg = dict(
         _local_cfg["generate"],
@@ -318,10 +318,10 @@ if GENERATE is not None:
                 fh.write(params.content)
 
     rule im_generate:
-        """Generate simulated exposures, SWarp coadds, truth.fits, and psf_dict.
+        """Generate simulated exposures, SWarp coadds, truth.fits, and psf_dict via narcissus.
 
-        ``unions-twin`` skips existing FITS files for resume; bump ``num`` when
-        changing ``generate:`` parameters.
+        Skips existing FITS files for resume; bump ``num`` when changing
+        ``generate:`` parameters.
         """
         input:
             cfg=f"{OUTPUT_DIR}/twin_config.yaml",
@@ -336,7 +336,7 @@ if GENERATE is not None:
         container:
             SIF
         shell:
-            "OMP_NUM_THREADS=1 unions-twin {input.cfg} -j {threads}"
+            "OMP_NUM_THREADS=1 python -m sp_validation.image_sims.generate {input.cfg} -j {threads}"
 
 
 # --- manifest, ShapePipe, calibration, and m-bias -------------------------

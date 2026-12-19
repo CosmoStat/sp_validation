@@ -4,8 +4,8 @@
 #
 # The single-source-of-truth workflow is `workflow/image_sims/Snakefile`
 # (starter configs in `workflow/image_sims/examples/`, operational defaults in
-# `workflow/image_sims/config.yaml`), running `unions-twin` (from
-# `UNIONS-WL/MultiBand_ImSim`) + `swarp` + ShapePipe `sp run` +
+# `workflow/image_sims/config.yaml`), running `sp_validation.image_sims.generate`
+# (backed by `cailmdaley/narcissus`) + `swarp` + ShapePipe `sp run` +
 # `sp_validation.response` inside the `sp_validation` container.
 
 spec_version: "0.1.0"
@@ -68,7 +68,7 @@ outputs:
     description: >-
       m₁, c₁, m₂, c₂ with their delete-one-tile jackknife covariance (and
       optional per-true-redshift-bin mᵢ, cᵢ), built end-to-end by
-      workflow/image_sims/Snakefile (unions-twin + baked-in SWarp -> ShapePipe
+      workflow/image_sims/Snakefile (narcissus + baked-in SWarp -> ShapePipe
       sp run -> im_calibrate -> im_mbias): each branch selected with
       config/calibration/mask_v2.0_im_sim.yaml, weighted with the data's table
       and calibrated with its own response, giving m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1

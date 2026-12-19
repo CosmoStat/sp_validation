@@ -426,6 +426,8 @@ def test_dag_astra_cli_decisions_match_lc_recipe(tmp_path):
     assert "im_mbias" in rules
     gen_job = next(j for j in jobs if j.rule == "im_generate")
     assert any("_skills_1/basic_info.txt" in o for o in gen_job.output)
+    assert "sp_validation.image_sims.generate" in proc.stdout
+    assert "unions-twin" not in proc.stdout
 
 
 @pytest.mark.parametrize("layout_opt", ["lattice_10arcsec", "skills_positions"])

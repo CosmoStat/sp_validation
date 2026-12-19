@@ -20,6 +20,6 @@ image_sims:
     galaxy_layout: lattice_10arcsec
     magnitude_range: r15p0_27p0
     psf_model: psfex_stamps
-  generate: true              # enable `unions-twin` using the resolved ASTRA options
+  generate: true              # enable `narcissus` generation using the resolved ASTRA options
   z_bin_edges: [0.10, 0.38, 0.55, 0.75, 1.20]
   z_match: brightest

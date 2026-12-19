@@ -1,7 +1,7 @@
 """True-redshift matching and per-bin response accumulation for image sims.
 
 Matches simulated detections to the input ``truth.fits`` catalogue written by
-``unions-twin`` within a sky radius (default 1 arcsec), assigns detections to
+``sp_validation.image_sims.generate`` within a sky radius (default 1 arcsec), assigns detections to
 true-redshift bins ``[z_lo, z_hi)``, and delegates single-pass HDF5/HATS
 accumulation to :func:`sp_validation.sample.pipeline.accumulate_catalogue`.
 """
