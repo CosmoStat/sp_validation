@@ -261,7 +261,9 @@ class Survey:
     @cached_property
     def theta_edges(self):
         """Log-spaced angular bin edges (arcmin) for real-space 3x2pt."""
-        th = self.recipe.get("theta", {"min_arcmin": 1.0, "max_arcmin": 250.0, "nbins": 20})
+        th = self.recipe.get(
+            "theta", {"min_arcmin": 1.0, "max_arcmin": 250.0, "nbins": 20}
+        )
         return np.geomspace(
             float(th["min_arcmin"]), float(th["max_arcmin"]), int(th["nbins"]) + 1
         )

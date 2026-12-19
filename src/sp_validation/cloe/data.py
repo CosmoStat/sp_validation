@@ -203,9 +203,10 @@ def _prepare_cl_predict(s, rows, **_):
 def _apply_cl_predict(s, state, cl, pair_index, out, **_):
     groups, windows = state
     for key, idx in groups.items():
-        _, pair, _ = key
+        dt, pair, _ = key
         w = windows[key]
-        out[idx] = w.weight.T @ cl[pair_index[pair], w.values.astype(int)]
+        slot = pair_index.get((dt, pair), pair_index.get(pair))
+        out[idx] = w.weight.T @ cl[slot, w.values.astype(int)]
 
 
 def _select_xi(
@@ -336,7 +337,8 @@ def _apply_xi_predict(
     for (dt, pair, _), idx in groups.items():
         pts = [s.data[i] for i in idx]
         op = operators.xi_points(XI_STAT[dt], pts, int(xi_lmax), xi_operator)
-        out[idx] = op @ cl[pair_index[pair], : op.shape[1]]
+        slot = pair_index.get((dt, pair), pair_index.get(pair))
+        out[idx] = op @ cl[slot, : op.shape[1]]
 
 
 def _select_cosebis(s, *, dropped, scale_cut=None, modes=None):
@@ -448,7 +450,8 @@ def _apply_cosebis_predict(
             xi_operator=xi_operator,
         )
         op = full_op[[m - 1 for m in modes]]
-        out[idx] = op @ cl[pair_index[pair], : op.shape[1]]
+        slot = pair_index.get((sacc_io.COSEBI_EE, pair), pair_index.get(pair))
+        out[idx] = op @ cl[slot, : op.shape[1]]
 
 
 STATISTICS: dict[str, StatisticSpec] = {

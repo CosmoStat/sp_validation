@@ -237,7 +237,9 @@ def main(argv=None):
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
-    ap.add_argument("--xi-operator", choices=("angular", "hankel", "points"), default="angular")
+    ap.add_argument(
+        "--xi-operator", choices=("angular", "hankel", "points"), default="angular"
+    )
     ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -302,7 +304,11 @@ def main(argv=None):
         pv = None
         if a.pair_variances:
             pv_d = np.load(a.pair_variances)
-            pv = pv_d["var_noise"].mean(0) if pv_d["var_noise"].ndim == 3 else pv_d["var_noise"]
+            pv = (
+                pv_d["var_noise"].mean(0)
+                if pv_d["var_noise"].ndim == 3
+                else pv_d["var_noise"]
+            )
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
         gauss = cv.real_space_gaussian(
             survey,
@@ -340,18 +346,6 @@ def main(argv=None):
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
         lmax_cov = int(g["lmax_cov"]) if "lmax_cov" in g else (cl.shape[1] - 1)
-        real_ops = {
-            st: g[f"op_{st}"]
-            for st in ("xip", "xim", "gammat", "w")
-            if f"op_{st}" in g
-        } or real_space_operators(survey, lmax=lmax_cov)
-        pair_idx = {p: k for k, p in enumerate(survey.pairs)}
-        vals = np.array(
-            [
-                real_ops[st] @ cl[pair_idx[(a_, b_)], : lmax_cov + 1]
-                for _, st, a_, b_ in survey.real_blocks
-            ]
-        )
         cov = g["gauss"] + (np.load(a.ssc)["ssc"] if a.ssc else 0.0)
         meta = dict(
             origin="noiseless real-space forecast",
@@ -359,6 +353,36 @@ def main(argv=None):
             space="real",
             lmax_cov=lmax_cov,
         )
+        p_cfg = survey["probe"]
+        if p_cfg.get("nonlinear_bias", False) or p_cfg.get("ia_model", "NLA") != "NLA":
+            from sp_validation import cloe
+
+            n_blk, n_th = len(survey.real_blocks), len(survey.theta_nom)
+            tmpl = survey.sacc_real(np.zeros((n_blk, n_th)), cov=cov, metadata=meta)
+            vals = cloe.predict(
+                survey.truth,
+                tmpl,
+                ia_z_pivot=p_cfg["ia_z_pivot"],
+                ia_model=p_cfg.get("ia_model", "NLA"),
+                magnification=p_cfg.get("magnification", False),
+                nonlinear_bias=p_cfg.get("nonlinear_bias", False),
+                nlbias_coevolution=p_cfg.get("nlbias_coevolution", False),
+                xi_operator="angular",
+                xi_lmax=lmax_cov,
+            ).reshape(n_blk, n_th)
+        else:
+            real_ops = {
+                st: g[f"op_{st}"]
+                for st in ("xip", "xim", "gammat", "w")
+                if f"op_{st}" in g
+            } or real_space_operators(survey, lmax=lmax_cov)
+            pair_idx = {p: k for k, p in enumerate(survey.pairs)}
+            vals = np.array(
+                [
+                    real_ops[st] @ cl[pair_idx[(a_, b_)], : lmax_cov + 1]
+                    for _, st, a_, b_ in survey.real_blocks
+                ]
+            )
         s = survey.sacc_real(vals, cov=cov, metadata=meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "covariance":

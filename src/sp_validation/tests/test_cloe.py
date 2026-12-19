@@ -1169,7 +1169,9 @@ def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey, tmp_path):
     cl = np.array([1e-7 * 10 / (ell + 10)] * len(sv.pairs))
     masks = {"g": cap, "l": cap}
     noise = cv.noise(sv, masks)
-    plain = cv.gaussian(sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1)
+    plain = cv.gaussian(
+        sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1
+    )
     leg = dict(masks, vl0=noise["l0"] * cap**2)
     split = cv.gaussian(sv, leg, cl, cv.Couplings(leg, sv["lmax"], tmp_path / "b"), 1)
     npt.assert_allclose(split, plain, rtol=1e-5, atol=1e-6 * np.abs(plain).max())
@@ -1201,7 +1203,9 @@ def test_a_galaxy_map_couples_without_its_shot_noise(tmp_path):
 
     nside, n, lmax = 16, 5000, 40
     rng = np.random.default_rng(3)
-    pix = hp.ang2pix(nside, np.arccos(rng.uniform(-1, 1, n)), rng.uniform(0, 2 * np.pi, n))
+    pix = hp.ang2pix(
+        nside, np.arccos(rng.uniform(-1, 1, n)), rng.uniform(0, 2 * np.pi, n)
+    )
     v = np.bincount(pix, minlength=12 * nside**2) / hp.nside2pixarea(nside)
     with_shot = cv.Couplings({"v": v}, lmax, tmp_path / "a")(("v",), ("v",), 2, 2)
     without = cv.Couplings({"v": v}, lmax, tmp_path / "b", {"v": n / (4 * np.pi)})
@@ -1319,7 +1323,9 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     ell = np.arange(sv["lmax"] + 1, dtype=float)
     cl = np.zeros((len(sv.pairs), len(ell)))
     for k, (a, b) in enumerate(sv.pairs):
-        amp = 1e-4 if (a[0] == "g" and b[0] == "g") else (1e-6 if a[0] != b[0] else 1e-8)
+        amp = (
+            1e-4 if (a[0] == "g" and b[0] == "g") else (1e-6 if a[0] != b[0] else 1e-8)
+        )
         cl[k, 2:] = amp * (30.0 / (ell[2:] + 30.0)) ** 1.5
     theta_p, _ = hp.pix2ang(16, np.arange(12 * 16**2))
     masks = {"g": (theta_p < 1.0).astype(float), "l": (theta_p < 1.2).astype(float)}
@@ -1343,9 +1349,7 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     # SACC roundtrip and real-space scale cuts (including lens_r_min)
     real_ops = cv.real_space_operators(sv, lmax=sv["lmax"])
     pidx = {p: k for k, p in enumerate(sv.pairs)}
-    vals = np.array(
-        [real_ops[st] @ cl[pidx[(a, b)]] for _, st, a, b in sv.real_blocks]
-    )
+    vals = np.array([real_ops[st] @ cl[pidx[(a, b)]] for _, st, a, b in sv.real_blocks])
     s = sv.sacc_real(vals, cov=cov, metadata={"origin": "unit test"})
     th_g, gt = sacc_io.get_gammat(s, 0, 1)
     npt.assert_allclose(th_g, sv.theta_nom)
@@ -1414,7 +1418,9 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     )
 
     # 1. TATT with A2_IA = 0, b_TA = 0 reduces identically to NLA
-    cl_nla, _ = cloe.predict_cl(base, pairs, nz, 1200, ia_model="NLA", magnification=True)
+    cl_nla, _ = cloe.predict_cl(
+        base, pairs, nz, 1200, ia_model="NLA", magnification=True
+    )
     cl_tatt0, _ = cloe.predict_cl(
         dict(base, A2_IA=0.0, eta2_IA=0.0, b_TA=0.0),
         pairs,
@@ -1566,7 +1572,68 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     npt.assert_allclose(bb_from_plus, bb_from_minus, rtol=1e-12, atol=1e-18)
     assert np.all(bb_from_plus[1:] > 0.0)
 
-    # 5. 1-loop NL bias + TATT combined: finite jax.grad matching central FD
+    # 5. cloe.predict() on a real-space SACC with TATT + NL bias matches Likelihood.model()
+    sv_mini = _mini_real_survey(tmp_path)
+    n_blk, n_th = len(sv_mini.real_blocks), len(sv_mini.theta_nom)
+    s_real = sv_mini.sacc_real(np.zeros((n_blk, n_th)), cov=np.eye(n_blk * n_th) * 1e-6)
+    p_full = dict(
+        sv_mini.truth, b2_0=-0.4, b2_1=-0.3, A2_IA=-1.1, eta2_IA=0.5, b_TA=1.0
+    )
+    pred_vec = cloe.predict(
+        p_full,
+        s_real,
+        ia_z_pivot=sv_mini["probe"]["ia_z_pivot"],
+        ia_model="TATT",
+        magnification=True,
+        nonlinear_bias=True,
+        nlbias_coevolution=True,
+        xi_operator="angular",
+        xi_lmax=600,
+    )
+    dv_real = cloe.DataVector.from_sacc(
+        s_real,
+        statistic="xi",
+        xi_operator="angular",
+        xi_lmax=600,
+        ia_z_pivot=sv_mini["probe"]["ia_z_pivot"],
+        ia_model="TATT",
+        magnification=True,
+        nonlinear_bias=True,
+        nlbias_coevolution=True,
+    )
+    like_real = cloe.Likelihood(
+        dv_real,
+        ["logA"],
+        fixed={k: v for k, v in p_full.items() if k != "logA"},
+    )
+    npt.assert_allclose(
+        pred_vec[dv_real.rows],
+        np.asarray(like_real.model(jnp.array([p_full["logA"]]))),
+        rtol=1e-6,
+        atol=1e-13,
+    )
+
+    # 6. Exact closed-form annulus pure noise in real_space_gaussian (no lmax truncation)
+    from sp_validation.cloe import covariance as cv
+    from sp_validation.cloe import operators as cloe_ops
+
+    masks_full = {"g": np.ones(12 * 16**2), "l": np.ones(12 * 16**2)}
+    cl_zero = np.zeros((len(sv_mini.pairs), 601))
+    nb_mini = cv.noise(sv_mini, masks_full)
+    cov_n = cv.real_space_gaussian(
+        sv_mini, masks_full, cl_zero, lmax_cov=600, noise_bias=nb_mini
+    )
+    edges_rad = sv_mini.theta_edges * cloe_ops.ARCMIN
+    d_omega = 2.0 * np.pi * (np.cos(edges_rad[:-1]) - np.cos(edges_rad[1:]))
+    diag_n = np.diag(cov_n).reshape(n_blk, n_th)
+    for b_i, (_, st, a, b) in enumerate(sv_mini.real_blocks):
+        c_fac = (2.0 if st in ("xip", "xim") else 1.0) * (2.0 if a == b else 1.0)
+        expect = c_fac * nb_mini[a] * nb_mini[b] / (4.0 * np.pi * d_omega)
+        npt.assert_allclose(diag_n[b_i], expect, rtol=1e-12)
+    # Off-diagonal blocks vanish for pure noise
+    npt.assert_allclose(cov_n - np.diag(np.diag(cov_n)), 0.0, atol=1e-30)
+
+    # 7. 1-loop NL bias + TATT combined: finite jax.grad matching central FD
     vec_both = cloe.DataVector(
         [cloe.Block("cl", pairs, np.ones((1, 501)))],
         nz,
@@ -1580,7 +1647,9 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     sampled = ["logA", "bias_0", "b2_0", "A2_IA", "b_TA"]
     fixed = {k: v for k, v in p_tatt.items() if k not in sampled}
     like = cloe.Likelihood(vec_both, sampled, fixed=fixed)
-    theta = jnp.array([p_tatt["logA"], p_tatt["bias_0"], 0.4, p_tatt["A2_IA"], p_tatt["b_TA"]])
+    theta = jnp.array(
+        [p_tatt["logA"], p_tatt["bias_0"], 0.4, p_tatt["A2_IA"], p_tatt["b_TA"]]
+    )
     grad = np.asarray(jax.grad(like.loglike)(theta))
     assert np.all(np.isfinite(grad))
     for k in range(len(sampled)):

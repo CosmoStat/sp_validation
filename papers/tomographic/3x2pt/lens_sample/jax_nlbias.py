@@ -192,7 +192,7 @@ def eft_galaxy_power_spectra(
         D_z: linear growth factor D(z) normalized to D(0)=1, shape (nz,).
         k: wavenumbers (same units as P_dd and kernels), shape (nk,).
         b1, b2, bs2, b3nl, bk2, P_shot: scalar or shape (nz,) bias / EFT parameters.
-        coevolution: if True, set bs2 = -4/7 (b1 - 1) and b3nl = 32/315 (b1 - 1).
+        coevolution: if True, set bs2 = -4/7 (b1 - 1) and b3nl = b1 - 1 (FAST-PT sig3nl normalisation).
 
     Returns:
         (P_gg, P_gm) each of shape (nz, nk).

@@ -754,6 +754,7 @@ def main(argv=None):
     ap.add_argument("--processes", type=int, default=96)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--bin-slop", type=float, default=0.1)
+    ap.add_argument("--bin-slop-nn", type=float, default=0.0)
     ap.add_argument("--max-randoms", type=int, default=None)
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
@@ -852,7 +853,7 @@ def main(argv=None):
             lens_mask,
             bin_slop_gg=a.bin_slop,
             bin_slop_ng=a.bin_slop,
-            bin_slop_nn=a.bin_slop,
+            bin_slop_nn=a.bin_slop_nn,
             num_threads=_threads(),
             max_randoms=a.max_randoms,
         )
@@ -873,7 +874,15 @@ def main(argv=None):
                 seeds,
                 a.workers,
                 a.out,
-                keys=("seeds", "values", "theta", "var_noise", "gammax", "wall", "over"),
+                keys=(
+                    "seeds",
+                    "values",
+                    "theta",
+                    "var_noise",
+                    "gammax",
+                    "wall",
+                    "over",
+                ),
             )
         else:
             out = ensemble_real(
@@ -885,6 +894,7 @@ def main(argv=None):
                 m3.load(a.randoms),
                 seeds,
                 bin_slop=a.bin_slop,
+                bin_slop_nn=a.bin_slop_nn,
                 num_threads=_threads(),
                 max_randoms=a.max_randoms,
             )

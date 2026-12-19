@@ -384,15 +384,17 @@ class CloeTheory:
         self._tatt_engine = (
             TATTEngine(k_pt) if (self.ia_model == "TATT" and self._l_idx) else None
         )
-        # Subtract the k-independent sig4 shot-noise floor in harmonic space (C_ell^gg)
-        # per McDonald & Roy (2009); in real-space w(theta > 0) a constant C_ell offset
-        # transforms to delta_D(theta) = 0 while truncating it at finite lmax creates
-        # Gibbs ringing, so leave sig4 unsubtracted for real-space w(theta).
-        self._nlbias_subtract_sig4 = (
-            (not any(k.startswith(f"{sacc_io.W_THETA}:") for k in data_vector.keys))
+        # Subtract the k-independent sig4 shot-noise floor per slot: enabled on
+        # harmonic C_ell^gg per McDonald & Roy (2009), disabled on real-space
+        # w(theta > 0) where a constant C_ell offset transforms to delta_D(theta) = 0
+        # and finite-lmax truncation would create Gibbs ringing.
+        self._slot_subtract_sig4 = [
+            (not k.startswith(f"{sacc_io.W_THETA}:"))
             if subtract_sig4 is None
             else bool(subtract_sig4)
-        )
+            for k in data_vector.keys
+        ]
+        self._nlbias_subtract_sig4 = all(self._slot_subtract_sig4)
 
         self.correction_reference = None
         if not self.feedback:
@@ -593,12 +595,11 @@ class CloeTheory:
             flat = jnp.interp(lnk_lz.ravel(), lnk_grid, arr, left=0.0, right=0.0)
             return flat.reshape(k_lz.shape)
 
-        sig4 = ker["sig4"] if self._nlbias_subtract_sig4 else 0.0
         p_d1d2 = _interp_k(ker["Pd1d2"])
-        p_d2d2_sub = _interp_k(ker["Pd2d2"] - 2.0 * sig4)
+        p_d2d2_raw = _interp_k(ker["Pd2d2"])
         p_d1s2 = _interp_k(ker["Pd1s2"])
-        p_d2s2_sub = _interp_k(ker["Pd2s2"] - (4.0 / 3.0) * sig4)
-        p_s2s2_sub = _interp_k(ker["Ps2s2"] - (8.0 / 9.0) * sig4)
+        p_d2s2_raw = _interp_k(ker["Pd2s2"])
+        p_s2s2_raw = _interp_k(ker["Ps2s2"])
         p_s3nl = _interp_k(ker["sig3nl"])
         k2_pnl = (k_lz**2) * pert.limber_matter_power_spectrum(k_lz, z)
 
@@ -633,14 +634,6 @@ class CloeTheory:
         def _gg_int(pk_lz, w1_weighted, w2):
             return jnp.einsum("iz,jz,lz->lij", w1_weighted, w2, pk_lz)
 
-        gg_d1d2 = _gg_int(p_d1d2, w_g_d4, w_g)
-        gg_d2d2 = _gg_int(p_d2d2_sub, w_g_d4, w_g)
-        gg_d1s2 = _gg_int(p_d1s2, w_g_d4, w_g)
-        gg_d2s2 = _gg_int(p_d2s2_sub, w_g_d4, w_g)
-        gg_s2s2 = _gg_int(p_s2s2_sub, w_g_d4, w_g)
-        gg_s3nl = _gg_int(p_s3nl, w_g_d4, w_g)
-        gg_k2 = _gg_int(k2_pnl, w_g_nl, w_g)
-
         c_d1d2 = 0.5 * (b1[:, None] * b2[None, :] + b2[:, None] * b1[None, :])
         c_d2d2 = 0.25 * (b2[:, None] * b2[None, :])
         c_d1s2 = 0.5 * (b1[:, None] * bs2[None, :] + bs2[:, None] * b1[None, :])
@@ -649,14 +642,42 @@ class CloeTheory:
         c_s3nl = 0.5 * (b1[:, None] * b3nl[None, :] + b3nl[:, None] * b1[None, :])
         c_k2 = 0.5 * (b1[:, None] * bk2[None, :] + bk2[:, None] * b1[None, :])
 
-        dcl_gg = (
-            c_d1d2[None, :, :] * gg_d1d2
-            + c_d2d2[None, :, :] * gg_d2d2
-            + c_d1s2[None, :, :] * gg_d1s2
-            + c_d2s2[None, :, :] * gg_d2s2
-            + c_s2s2[None, :, :] * gg_s2s2
-            + c_s3nl[None, :, :] * gg_s3nl
-            + c_k2[None, :, :] * gg_k2
+        dcl_gg_common = (
+            c_d1d2[None, :, :] * _gg_int(p_d1d2, w_g_d4, w_g)
+            + c_d1s2[None, :, :] * _gg_int(p_d1s2, w_g_d4, w_g)
+            + c_s3nl[None, :, :] * _gg_int(p_s3nl, w_g_d4, w_g)
+            + c_k2[None, :, :] * _gg_int(k2_pnl, w_g_nl, w_g)
+        )
+
+        need_sub = any(
+            sub
+            for (fam, _, _), sub in zip(self._slots, self._slot_subtract_sig4)
+            if fam == "GG"
+        )
+        need_raw = any(
+            not sub
+            for (fam, _, _), sub in zip(self._slots, self._slot_subtract_sig4)
+            if fam == "GG"
+        )
+        sig4 = ker["sig4"]
+        dcl_gg_sub = (
+            dcl_gg_common
+            + c_d2d2[None, :, :]
+            * _gg_int(_interp_k(ker["Pd2d2"] - 2.0 * sig4), w_g_d4, w_g)
+            + c_d2s2[None, :, :]
+            * _gg_int(_interp_k(ker["Pd2s2"] - (4.0 / 3.0) * sig4), w_g_d4, w_g)
+            + c_s2s2[None, :, :]
+            * _gg_int(_interp_k(ker["Ps2s2"] - (8.0 / 9.0) * sig4), w_g_d4, w_g)
+            if need_sub
+            else None
+        )
+        dcl_gg_raw = (
+            dcl_gg_common
+            + c_d2d2[None, :, :] * _gg_int(p_d2d2_raw, w_g_d4, w_g)
+            + c_d2s2[None, :, :] * _gg_int(p_d2s2_raw, w_g_d4, w_g)
+            + c_s2s2[None, :, :] * _gg_int(p_s2s2_raw, w_g_d4, w_g)
+            if need_raw
+            else None
         )
 
         # Cross terms against shear lensing (no NLA) and magnification
@@ -695,9 +716,9 @@ class CloeTheory:
             dcl_gm = _cross_delta(w_mag) * kappa[:, None, None]
 
         extra = []
-        for family, i, j in self._slots:
+        for (family, i, j), sub in zip(self._slots, self._slot_subtract_sig4):
             if family == "GG":
-                val = dcl_gg[:, i, j]
+                val = dcl_gg_sub[:, i, j] if sub else dcl_gg_raw[:, i, j]
                 if dcl_gm is not None:
                     val = val + dcl_gm[:, i, j] + dcl_gm[:, j, i]
             elif family == "GL":
@@ -802,9 +823,9 @@ class CloeTheory:
                 [get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx]
             )
             w_g = nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :] * b1[:, None]
-            dcl_gl = jnp.einsum("iz,jz,lz->lij", w_g, w_ia_m, dp_di) * spin2[
-                :, None, None
-            ]
+            dcl_gl = (
+                jnp.einsum("iz,jz,lz->lij", w_g, w_ia_m, dp_di) * spin2[:, None, None]
+            )
             if self.include_mag_bias:
                 kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
                 w_mag = tracers["M"].get_window_magnification(z)
@@ -987,7 +1008,7 @@ def predict(
     out = np.zeros(len(s.mean), dtype=float)
     dtype_to_spec = {dt: spec for spec in STATISTICS.values() for dt in spec.data_types}
     rows_by_stat: dict[str, list[int]] = {}
-    unique_pairs: dict[tuple[str, str], int] = {}
+    unique_slots: dict[tuple[str, tuple[str, str]], int] = {}
 
     for i, dp in enumerate(s.data):
         dt = dp.data_type
@@ -998,9 +1019,9 @@ def predict(
             raise ValueError(f"cloe.predict has no theory for data type {dt!r}")
         rows_by_stat.setdefault(spec.name, []).append(i)
         pair = tuple(map(tracer_label, dp.tracers))
-        unique_pairs.setdefault(pair, len(unique_pairs))
+        unique_slots.setdefault((dt, pair), len(unique_slots))
 
-    if not unique_pairs:
+    if not unique_slots:
         return out
 
     op_kw = dict(
@@ -1021,26 +1042,39 @@ def predict(
         for n, t in s.tracers.items()
         if getattr(t, "nz", None) is not None
     }
-    has_w_theta = any(
-        s.data[i].data_type == sacc_io.W_THETA for i in rows_by_stat.get("xi", ())
+    pivot = (
+        float(params.get("z_pivot_IA", 0.62))
+        if ia_z_pivot is None
+        else float(ia_z_pivot)
     )
-    cl, _ = predict_cl(
-        params,
-        list(unique_pairs),
+    dummy_op = np.ones((1, int(lmax) + 1))
+    blocks = [Block(dt, [pair], dummy_op) for dt, pair in unique_slots]
+    vec = DataVector(
+        blocks,
         nz,
-        lmax,
         engine=engine,
-        ia_z_pivot=ia_z_pivot,
+        ia_z_pivot=pivot,
         ia_model=ia_model,
         magnification=magnification,
         nonlinear_bias=nonlinear_bias,
         nlbias_coevolution=nlbias_coevolution,
-        subtract_sig4=not has_w_theta,
-        enforce_box=enforce_box,
-        correction_reference=correction_reference,
     )
+    fixed = _fixed_params_for(params, vec)
+    kw = {}
+    if correction_reference is not None:
+        kw["correction_reference"] = correction_reference
+    theory = CloeTheory(vec, s8_basis="S8" in fixed, m_nu=fixed["m_nu"], **kw)
+    cls_nodes, status = jax.jit(
+        lambda: theory.spectra(lambda n, d: jnp.asarray(fixed.get(n, d), dtype=float))
+    )()
+    if enforce_box and not bool(status["in_box"]):
+        raise ValueError(
+            "cosmology is outside the CosmoPower-JAX emulator training box"
+        )
+    interp = operators.interpolation_matrix(vec.ells, int(lmax))
+    cl = np.asarray(cls_nodes, dtype=float) @ interp.T
 
     for name, state in prepared.items():
-        STATISTICS[name].apply_predict(s, state, cl, unique_pairs, out, **op_kw)
+        STATISTICS[name].apply_predict(s, state, cl, unique_slots, out, **op_kw)
 
     return out

@@ -207,7 +207,7 @@ def _coeff_b(l1: int, l2: int, ell: int, j1: int, j2: int, jk: int) -> float:
 
 
 def _expand_j_terms():
-    """Expand all five E-mode tensor kernel tables and deduplicate ``(a, b, J1, J2, J)``."""
+    """Expand all eight E- and B-mode tensor kernel tables and deduplicate ``(a, b, J1, J2, J)``."""
     term_map: dict[tuple[int, int, int, int, int], int] = {}
     terms: list[tuple[int, int, int, int, int]] = []
     weights_raw: list[dict[int, float]] = []
@@ -303,13 +303,7 @@ def _toeplitz_ia_b(n: int, dl: float) -> np.ndarray:
             (
                 2.0
                 * r
-                * (
-                    225.0
-                    - 600.0 * r**2
-                    + 1198.0 * r**4
-                    - 600.0 * r**6
-                    + 225.0 * r**8
-                )
+                * (225.0 - 600.0 * r**2 + 1198.0 * r**4 - 600.0 * r**6 + 225.0 * r**8)
                 + 225.0
                 * (r**2 - 1.0) ** 4
                 * (r**2 + 1.0)
@@ -358,7 +352,7 @@ def _toeplitz_ia_b(n: int, dl: float) -> np.ndarray:
 
 
 class TATTEngine:
-    """Pure-JAX one-loop TATT E-mode kernel engine on a fixed log-spaced k-grid.
+    """Pure-JAX one-loop TATT E- and B-mode kernel engine on a fixed log-spaced k-grid.
 
     Matches ``fastpt.FASTPT.IA_ta``, ``IA_tt``, and ``IA_mix`` (with power-law
     edge extrapolation, zero-padding, and Fourier ``C_window`` filtering) to
@@ -514,7 +508,7 @@ class TATTEngine:
         a_k = jnp.fft.ifft(c_ord, axis=-1) * float(c_ord.shape[-1])
         terms_k = jnp.real(a_k[:, ::2])[:, self._pad_slice][:, self._ext_slice]
 
-        # Combine into the 5 FFTLog kernels and multiply by k^p = 1/k
+        # Combine into the 8 FFTLog kernels (5 E-mode + 3 B-mode) and multiply by k^p = 1/k
         stacked = (jnp.asarray(self._comb, dtype=jnp.float64) @ terms_k) * jnp.asarray(
             self._inv_k_in, dtype=jnp.float64
         )[None, :]
