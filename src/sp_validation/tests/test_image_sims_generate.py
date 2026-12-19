@@ -351,3 +351,29 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
     )
     assert wht_z.shape == (ny, nx) and wht_p.shape == (ny, nx)
     assert float(wht_z.min()) < 1.0  # shot-noise variance updated dynamic weights
+
+
+def test_sky_bbox_index_matches_near_bbox_exactly():
+    """Dec-sorted _SkyBBoxIndex reproduces _near_bbox indices bit-for-bit."""
+    rng = np.random.default_rng(7)
+    n = 50_000
+    ra = rng.uniform(0.0, 360.0, n)
+    dec = rng.uniform(-10.0, 85.0, n)
+    # Include exact boundary points
+    dec[0], ra[0] = 35.0 - 0.06, 150.0
+    dec[1], ra[1] = 35.5 + 0.06, 150.2
+    idx = gen._SkyBBoxIndex(ra, dec)
+    boxes = [
+        (150.0, 150.4, 35.0, 35.5),  # interior
+        (0.02, 0.4, 20.0, 20.5),  # lo < 0 wrap
+        (359.7, 359.99, 20.0, 20.5),  # hi > 360 wrap
+        (359.8, 0.2, 45.0, 45.5),  # ra_min > ra_max wrap
+        (120.0, 121.0, 80.0, 81.0),  # high dec (large cos_d pad)
+        (10.0, 10.2, -25.0, -24.5),  # empty box
+    ]
+    for ra_min, ra_max, dec_min, dec_max in boxes:
+        expected = np.flatnonzero(
+            gen._near_bbox(ra, dec, ra_min, ra_max, dec_min, dec_max)
+        )
+        got = idx.query(ra_min, ra_max, dec_min, dec_max)
+        np.testing.assert_array_equal(got, expected)

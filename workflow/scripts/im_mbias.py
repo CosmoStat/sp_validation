@@ -11,15 +11,15 @@ true-redshift bin under the shared ``weight_table``.
 
 import argparse
 import hashlib
+import json
 import os
-import re
 import subprocess
 import sys
 
 import numpy as np
 import yaml
 
-from sp_validation import data_roots, response
+from sp_validation import container, data_roots, response
 
 
 def git(repo, *args):
@@ -36,19 +36,19 @@ def git(repo, *args):
 
 def image_revision():
     """``org.opencontainers.image.revision`` of the mounted image."""
+    labels_path = "/.singularity.d/labels.json"
+    if os.path.isfile(labels_path):
+        try:
+            with open(labels_path) as fh:
+                rev = json.load(fh).get("org.opencontainers.image.revision")
+            if rev:
+                return str(rev)
+        except (OSError, ValueError):
+            pass
     path = os.environ.get("APPTAINER_CONTAINER")
     if not path or not os.path.isfile(path):
         return None
-    pattern = re.compile(
-        rb'org\.opencontainers\.image\.revision"?[:=]"?([0-9a-f]{7,40})'
-    )
-    tail = b""
-    with open(path, "rb") as fh:
-        while chunk := fh.read(8 << 20):
-            if match := pattern.search(tail + chunk):
-                return match.group(1).decode()
-            tail = chunk[-128:]
-    return None
+    return container.image_revision(path)
 
 
 def repository(repo):
