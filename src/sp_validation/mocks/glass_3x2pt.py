@@ -402,6 +402,23 @@ def as_sacc(forecast, bands, origin):
     return s
 
 
+def as_sacc_real(forecast, values, origin, theta=None):
+    """The real-space forecast SACC holding mock ``values`` ``(n_block, n_theta)``,
+    optionally updating each point's ``theta`` tag to the measured ``meanr``."""
+    from sp_validation import sacc_io
+
+    s = forecast.copy()
+    flat_v = np.ravel(values)
+    flat_th = None if theta is None else np.ravel(theta)
+    for idx, point in enumerate(s.data):
+        point.value = float(flat_v[idx])
+        if flat_th is not None:
+            point.tags["theta"] = float(flat_th[idx])
+    s.metadata["origin"] = origin
+    s.metadata.pop(sacc_io.STAMP_KEY, None)
+    return s
+
+
 # ---- catalogues ---------------------------------------------------------------- #
 def uniform_points(footprint, n, rng, depth=6):
     """``(ra, dec)`` of ``n`` points of density proportional to a HEALPix (RING)
@@ -599,7 +616,69 @@ def ensemble(survey, gls, mix, galaxies, lens_mask, seeds):
     return np.array(cl), np.array(wall), np.array(over)
 
 
-def _parallel_ensemble(argv, seeds, workers, out):
+def ensemble_real(
+    survey,
+    gls,
+    mix,
+    galaxies,
+    lens_mask,
+    randoms_dict,
+    seeds,
+    *,
+    bin_slop=0.1,
+    bin_slop_nn=0.0,
+    num_threads=None,
+    max_randoms=None,
+):
+    """The real-space catalogue mocks of ``seeds``, measured with TreeCorr on the
+    exact same skies as :func:`ensemble`: ``values``, ``theta``, ``var_noise``,
+    ``gammax``, ``wall``, ``over``."""
+    from sp_validation import measure_3x2pt as m3
+
+    footprint = survey.lens_footprint()
+    rand_cat, rr_cache = m3.prepare_real_randoms(
+        survey,
+        randoms_dict,
+        bin_slop=bin_slop_nn,
+        num_threads=num_threads,
+        max_randoms=max_randoms,
+    )
+    vals, thetas, vnoise, gxs, wall, over = [], [], [], [], [], []
+    for s in seeds:
+        start = time.time()
+        src, lens, n_over = catalogues(survey, gls, mix, galaxies, footprint, int(s))
+        meas = m3.measure_real(
+            survey,
+            src,
+            lens,
+            lens_mask=lens_mask,
+            bin_slop_gg=bin_slop,
+            bin_slop_ng=bin_slop,
+            bin_slop_nn=bin_slop_nn,
+            num_threads=num_threads,
+            rand_cat=rand_cat,
+            rr_cache=rr_cache,
+        )
+        del src, lens
+        vals.append(meas["values"])
+        thetas.append(meas["theta"])
+        vnoise.append(meas["var_noise"])
+        gxs.append(meas["gammax"])
+        wall.append(time.time() - start)
+        over.append(n_over)
+        print(f"real seed {s}: {wall[-1]:.0f} s", flush=True)
+    return dict(
+        values=np.array(vals),
+        theta=np.array(thetas),
+        theta_nom=survey.theta_nom,
+        var_noise=np.array(vnoise),
+        gammax=np.array(gxs),
+        wall=np.array(wall),
+        over=np.array(over),
+    )
+
+
+def _parallel_ensemble(argv, seeds, workers, out, keys=("seeds", "cl", "wall", "over")):
     """Run ``ensemble`` on ``workers`` slices of ``seeds`` as separate
     processes, each with its share of the CPUs, and merge their bands."""
     import os
@@ -623,10 +702,10 @@ def _parallel_ensemble(argv, seeds, workers, out):
         if any(p.wait() for p in procs):
             raise RuntimeError("an ensemble worker failed")
         loaded = [np.load(p) for p in parts]
-        return {
-            k: np.concatenate([d[k] for d in loaded])
-            for k in ("seeds", "cl", "wall", "over")
-        }
+        merged = {k: np.concatenate([d[k] for d in loaded]) for k in keys}
+        if "theta_nom" in loaded[0]:
+            merged["theta_nom"] = loaded[0]["theta_nom"]
+        return merged
 
 
 def main(argv=None):
@@ -647,7 +726,9 @@ def main(argv=None):
             "randoms",
             "catalogues",
             "vector",
+            "vector-real",
             "ensemble",
+            "ensemble-real",
         ),
     )
     ap.add_argument("recipe")
@@ -664,6 +745,7 @@ def main(argv=None):
         "catalogue",
         "sources",
         "lens_mask",
+        "randoms",
         "lenses_out",
     ):
         ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
@@ -671,6 +753,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--bin-slop", type=float, default=0.1)
+    ap.add_argument("--max-randoms", type=int, default=None)
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
     if a.step == "shells":
@@ -756,7 +840,57 @@ def main(argv=None):
             origin=f"GLASS 3x2pt catalogue mock, seed {a.seed}",
         )
         return
+    if a.step == "vector-real":
+        src, lens, _ = catalogues(
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
+        )
+        meas = m3.measure_real(
+            survey,
+            src,
+            lens,
+            m3.load(a.randoms),
+            lens_mask,
+            bin_slop_gg=a.bin_slop,
+            bin_slop_ng=a.bin_slop,
+            bin_slop_nn=a.bin_slop,
+            num_threads=_threads(),
+            max_randoms=a.max_randoms,
+        )
+        m3.write_real_sacc(
+            survey,
+            meas,
+            a.out,
+            covariance=a.covariance,
+            ssc=a.ssc,
+            origin=f"GLASS 3x2pt real-space catalogue mock, seed {a.seed}",
+        )
+        return
     seeds = _seeds(a.seeds)
+    if a.step == "ensemble-real":
+        if a.workers > 1:
+            out = _parallel_ensemble(
+                argv,
+                seeds,
+                a.workers,
+                a.out,
+                keys=("seeds", "values", "theta", "var_noise", "gammax", "wall", "over"),
+            )
+        else:
+            out = ensemble_real(
+                survey,
+                gls,
+                mix,
+                galaxies,
+                lens_mask,
+                m3.load(a.randoms),
+                seeds,
+                bin_slop=a.bin_slop,
+                num_threads=_threads(),
+                max_randoms=a.max_randoms,
+            )
+            out = dict(seeds=seeds, **out)
+        np.savez(a.out, **out, manifest=manifest(survey, a.recipe, out["seeds"]))
+        return
     if a.workers > 1:
         out = _parallel_ensemble(argv, seeds, a.workers, a.out)
     else:

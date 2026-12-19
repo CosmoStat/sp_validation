@@ -1244,3 +1244,300 @@ def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
         d @ np.linalg.solve(cov, d),
         rtol=1e-8,
     )
+
+
+# --------------------------------------------------------------------------- #
+# Real-space 3x2pt, 1-loop NL bias, and pure-JAX TATT IA
+# --------------------------------------------------------------------------- #
+def _mini_real_survey(tmp_path):
+    z = np.arange(0.005, 2.0, 0.01)
+    lens_nz = np.column_stack(
+        [z, np.exp(-((z - 0.30) ** 2) / 0.004), np.exp(-((z - 0.50) ** 2) / 0.006)]
+    )
+    src_nz = np.column_stack(
+        [z, np.exp(-((z - 0.55) ** 2) / 0.015), np.exp(-((z - 0.90) ** 2) / 0.020)]
+    )
+    lp, sp, jp = tmp_path / "l.txt", tmp_path / "s.txt", tmp_path / "sv.json"
+    np.savetxt(lp, lens_nz)
+    np.savetxt(sp, src_nz)
+    jp.write_text(
+        json.dumps(
+            {
+                "samples": {
+                    "bin1": {"n_eff": 1.5, "sigma_e_per_component": 0.25},
+                    "bin2": {"n_eff": 1.5, "sigma_e_per_component": 0.25},
+                }
+            }
+        )
+    )
+    return Survey(
+        dict(
+            nside=16,
+            lmax=1200,
+            z_grid=[0.005, 1.995, 0.01],
+            theta=dict(min_arcmin=10.0, max_arcmin=120.0, nbins=6),
+            cosmology=dict(
+                logA=3.044,
+                omch2=0.12057,
+                ombh2=0.022,
+                h=0.67,
+                n_s=0.96,
+                HMCode_logT_AGN=7.7,
+                m_nu=0.06,
+                A_IA=0.7,
+                eta_IA=-0.5,
+            ),
+            probe=dict(
+                engine="cosmopower_mead2020_feedback",
+                ia_z_pivot=0.62,
+                magnification=True,
+            ),
+            sources=dict(nz=str(sp), survey=str(jp)),
+            lenses=dict(
+                count=2e6,
+                area_deg2=4000.0,
+                nz=str(lp),
+                bias=[1.2, 1.5],
+                fractions=[0.5, 0.5],
+                mag_slope=0.4,
+            ),
+        )
+    )
+
+
+def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
+    """Real-space 3x2pt SACC roundtrip, lens_r_min scale cuts, and Gaussian cov."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    sv = _mini_real_survey(tmp_path)
+    n_blk, n_th = len(sv.real_blocks), len(sv.theta_nom)
+    assert n_blk == 3 * 2 + 2 * 2 + 2  # 3 shear pairs x2 + 4 GGL + 2 lens autos
+
+    # Synthetic smooth spectra and binary cap masks
+    ell = np.arange(sv["lmax"] + 1, dtype=float)
+    cl = np.zeros((len(sv.pairs), len(ell)))
+    for k, (a, b) in enumerate(sv.pairs):
+        amp = 1e-4 if (a[0] == "g" and b[0] == "g") else (1e-6 if a[0] != b[0] else 1e-8)
+        cl[k, 2:] = amp * (30.0 / (ell[2:] + 30.0)) ** 1.5
+    theta_p, _ = hp.pix2ang(16, np.arange(12 * 16**2))
+    masks = {"g": (theta_p < 1.0).astype(float), "l": (theta_p < 1.2).astype(float)}
+
+    cov = cv.real_space_gaussian(sv, masks, cl)
+    assert cov.shape == (n_blk * n_th, n_blk * n_th)
+    npt.assert_allclose(cov, cov.T, atol=1e-18)
+    eigvals = np.linalg.eigvalsh(cov)
+    assert eigvals.min() > 0
+
+    # Pure-noise xi+ x xi- cross vanishes identically when signal = 0
+    cov_zero_sig = cv.real_space_gaussian(sv, masks, np.zeros_like(cl))
+    xip_x_xim = cov_zero_sig[:n_th, n_th : 2 * n_th]
+    npt.assert_allclose(xip_x_xim, 0.0, atol=1e-22)
+
+    # pair_variances replaces pure-noise diagonal cleanly
+    pv = np.full((n_blk, n_th), 1e-10)
+    cov_pv = cv.real_space_gaussian(sv, masks, np.zeros_like(cl), pair_variances=pv)
+    npt.assert_allclose(np.diag(cov_pv), pv.ravel(), rtol=1e-12)
+
+    # SACC roundtrip and real-space scale cuts (including lens_r_min)
+    real_ops = cv.real_space_operators(sv, lmax=sv["lmax"])
+    pidx = {p: k for k, p in enumerate(sv.pairs)}
+    vals = np.array(
+        [real_ops[st] @ cl[pidx[(a, b)]] for _, st, a, b in sv.real_blocks]
+    )
+    s = sv.sacc_real(vals, cov=cov, metadata={"origin": "unit test"})
+    th_g, gt = sacc_io.get_gammat(s, 0, 1)
+    npt.assert_allclose(th_g, sv.theta_nom)
+    npt.assert_allclose(gt, vals[6 + 1])
+    th_w, wv = sacc_io.get_w(s, (1, 1))
+    npt.assert_allclose(th_w, sv.theta_nom)
+    npt.assert_allclose(wv, vals[-1])
+
+    kept = cloe.cut(
+        s,
+        statistic="xi",
+        families=("GG", "GL", "LL"),
+        xi_plus=(12.0, 83.0),
+        xi_minus=(12.0, 83.0),
+        gammat=(10.0, 120.0),
+        w=(10.0, 120.0),
+        lens_r_min={"GG": 8.0, "GL": 6.0},
+        lens_source_pairs=[(0, 0), (0, 1), (1, 1)],
+        lens_autos_only=True,
+        reference=sv.reference,
+    )
+    assert len(kept.mean) > 0 and len(kept.mean) < len(s.mean)
+    # Lens 1 x Source 0 was excluded by lens_source_pairs
+    assert len(kept.indices(sacc_io.GAMMA_T, ("source_0", "lens_1"))) == 0
+
+
+def test_nlbias_and_tatt_pure_jax(tmp_path):
+    """Pure-JAX 1-loop NL bias and TATT IA: NLA limit, cloelib TATT parity, and jax.grad."""
+    jax = pytest.importorskip("jax")
+    jnp = pytest.importorskip("jax.numpy")
+    cloelib = pytest.importorskip("cloelib")
+    del cloelib
+
+    from sp_validation.cloe.theory import CloeTheory
+
+    z = np.arange(0.005, 2.2, 0.01)
+    nz = {
+        "G0": (z, np.exp(-0.5 * ((z - 0.30) / 0.05) ** 2)),
+        "L0": (z, np.exp(-0.5 * ((z - 0.55) / 0.12) ** 2)),
+        "L1": (z, np.exp(-0.5 * ((z - 0.90) / 0.15) ** 2)),
+    }
+    pairs = [
+        ("G0", "G0"),
+        ("G0", "L0"),
+        ("G0", "L1"),
+        ("L0", "L0"),
+        ("L0", "L1"),
+        ("L1", "L1"),
+    ]
+    base = dict(
+        logA=3.044,
+        omch2=0.12057,
+        ombh2=0.022,
+        h=0.67,
+        n_s=0.96,
+        HMCode_logT_AGN=7.7,
+        m_nu=0.06,
+        bias_0=1.35,
+        mag_slope_0=0.8,
+        A_IA=0.7,
+        eta_IA=-1.2,
+        m_0=0.02,
+        m_1=-0.03,
+    )
+
+    # 1. TATT with A2_IA = 0, b_TA = 0 reduces identically to NLA
+    cl_nla, _ = cloe.predict_cl(base, pairs, nz, 1200, ia_model="NLA", magnification=True)
+    cl_tatt0, _ = cloe.predict_cl(
+        dict(base, A2_IA=0.0, eta2_IA=0.0, b_TA=0.0),
+        pairs,
+        nz,
+        1200,
+        ia_model="TATT",
+        magnification=True,
+    )
+    npt.assert_allclose(cl_tatt0, cl_nla, atol=1e-18, rtol=1e-12)
+
+    # 2. Nonzero TATT shifts LL and GL while leaving GG untouched, and matches
+    #    cloelib's ShearTracer(ia_model="TATT", PBJTATTLoopComputer) when fastpt is available
+    p_tatt = dict(base, A2_IA=-1.2, eta2_IA=1.3, b_TA=1.1)
+    cl_tatt, _ = cloe.predict_cl(
+        p_tatt, pairs, nz, 1200, ia_model="TATT", magnification=True
+    )
+    npt.assert_allclose(cl_tatt[0], cl_nla[0], atol=1e-18)
+    assert np.max(np.abs(cl_tatt[3, 50:500] - cl_nla[3, 50:500])) > 1e-10
+
+    try:
+        np.row_stack = np.vstack  # NumPy 2 compatibility shim for fastpt 3.2
+        from cloelib.cosmology.cosmopower_jax_cosmology import (
+            CosmoPowerJAXLCDMPerturbations,
+        )
+        from cloelib.observables.photo import PositionsTracer, ShearTracer
+        from cloelib.observables.photo.shear import PBJTATTLoopComputer
+        from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
+
+        from sp_validation.cloe.theory import C1_RHO_CRIT, _make_background
+
+        vec = cloe.DataVector(
+            [cloe.Block("cl", pairs, np.ones((1, 1201)))],
+            nz,
+            ia_model="TATT",
+            magnification=True,
+        )
+        th = CloeTheory(vec, m_nu=0.06)
+        cosmo = dict(
+            omch2=p_tatt["omch2"],
+            ombh2=p_tatt["ombh2"],
+            h=p_tatt["h"],
+            n_s=p_tatt["n_s"],
+            logT=p_tatt["HMCode_logT_AGN"],
+            logA=p_tatt["logA"],
+        )
+        bg = _make_background(cosmo, 0.06)
+        pert = th._make_perturbations(bg, cosmo)
+        pert.linearperturbations = CosmoPowerJAXLCDMPerturbations.Linear(bg, th.z_tab)
+        nz_arr, _ = th.nz_model.evaluate(lambda n, d: 0.0)
+        pos = {
+            "b1_photo_bin0": 1.35,
+            "dz_pos_1": 0.0,
+            "width_pos_1": 1.0,
+            "magnification_bias_1": 0.0,
+        }
+        mag = {
+            "b1_photo_bin0": 0.0,
+            "dz_pos_1": 0.0,
+            "width_pos_1": 1.0,
+            "magnification_bias_1": 5 * 0.8 - 2,
+        }
+        she = {
+            "AIA": p_tatt["A_IA"],
+            "CIA": C1_RHO_CRIT,
+            "EtaIA": p_tatt["eta_IA"],
+            "z0IA": 0.62,
+            "A2IA": p_tatt["A2_IA"],
+            "Eta2IA": p_tatt["eta2_IA"],
+            "bTA": p_tatt["b_TA"],
+            "multiplicative_bias_1": p_tatt["m_0"],
+            "dz_shear_1": 0.0,
+            "width_shear_1": 1.0,
+            "multiplicative_bias_2": p_tatt["m_1"],
+            "dz_shear_2": 0.0,
+            "width_shear_2": 1.0,
+        }
+        G = PositionsTracer(pert, nz_arr[:1], th.z, "per_bin", pos)
+        M = PositionsTracer(pert, nz_arr[:1], th.z, "per_bin", mag)
+        L = ShearTracer(
+            pert,
+            nz_arr[1:],
+            th.z,
+            she,
+            ia_model="TATT",
+            tatt_loop_computer=PBJTATTLoopComputer(pert),
+        )
+        ells = np.array([30, 100, 300, 700, 1100], dtype=float)
+        kappa = ells * (ells + 1) / (ells + 0.5) ** 2
+        cl_ll = np.asarray(AngularTwoPoint(L, L).get_Cl_tensor(ells, 0, pert.k))
+        cl_gl = (
+            np.asarray(AngularTwoPoint(G, L).get_Cl_tensor(ells, 0, pert.k))
+            + np.asarray(AngularTwoPoint(M, L).get_Cl_tensor(ells, 0, pert.k))
+            * kappa[:, None, None]
+        )
+        for p_idx, ref_arr in (
+            (1, cl_gl[:, 0, 0]),
+            (2, cl_gl[:, 0, 1]),
+            (3, cl_ll[:, 0, 0]),
+            (4, cl_ll[:, 0, 1]),
+            (5, cl_ll[:, 1, 1]),
+        ):
+            npt.assert_allclose(cl_tatt[p_idx, ells.astype(int)], ref_arr, rtol=1e-3)
+    except ImportError:
+        pass
+
+    # 3. 1-loop NL bias + TATT combined: finite jax.grad matching central FD
+    vec_both = cloe.DataVector(
+        [cloe.Block("cl", pairs, np.ones((1, 501)))],
+        nz,
+        data=np.zeros(len(pairs)),
+        cov=1e-10 * np.eye(len(pairs)),
+        ia_model="TATT",
+        magnification=True,
+        nonlinear_bias=True,
+        nlbias_coevolution=True,
+    )
+    sampled = ["logA", "bias_0", "b2_0", "A2_IA", "b_TA"]
+    fixed = {k: v for k, v in p_tatt.items() if k not in sampled}
+    like = cloe.Likelihood(vec_both, sampled, fixed=fixed)
+    theta = jnp.array([p_tatt["logA"], p_tatt["bias_0"], 0.4, p_tatt["A2_IA"], p_tatt["b_TA"]])
+    grad = np.asarray(jax.grad(like.loglike)(theta))
+    assert np.all(np.isfinite(grad))
+    for k in range(len(sampled)):
+        eps = 1e-4
+        tp = theta.at[k].add(eps)
+        tm = theta.at[k].add(-eps)
+        fd = float(like.loglike(tp) - like.loglike(tm)) / (2 * eps)
+        npt.assert_allclose(grad[k], fd, rtol=1e-3, atol=1e-5)

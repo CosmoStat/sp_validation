@@ -257,6 +257,37 @@ class Survey:
             out[i, s] = (2 * ell[s] + 1) / np.sum(2 * ell[s] + 1)
         return out
 
+    # ---- real-space angular binning --------------------------------------- #
+    @cached_property
+    def theta_edges(self):
+        """Log-spaced angular bin edges (arcmin) for real-space 3x2pt."""
+        th = self.recipe.get("theta", {"min_arcmin": 1.0, "max_arcmin": 250.0, "nbins": 20})
+        return np.geomspace(
+            float(th["min_arcmin"]), float(th["max_arcmin"]), int(th["nbins"]) + 1
+        )
+
+    @cached_property
+    def theta_nom(self):
+        """Nominal geometric bin centres (arcmin) of :attr:`theta_edges`."""
+        e = self.theta_edges
+        return np.sqrt(e[:-1] * e[1:])
+
+    @property
+    def real_blocks(self):
+        """Ordered ``(sacc_dtype, stat_key, field_a, field_b)`` blocks for real-space 3x2pt:
+        shear ``xi_+, xi_-`` (pair-major), then ``gamma_t`` (lens x source), then lens-auto ``w``."""
+        out = []
+        for i in range(self.n_source):
+            for j in range(i, self.n_source):
+                out.append((sacc_io.XI_PLUS, "xip", f"l{i}", f"l{j}"))
+                out.append((sacc_io.XI_MINUS, "xim", f"l{i}", f"l{j}"))
+        for i in range(self.n_lens):
+            for j in range(self.n_source):
+                out.append((sacc_io.GAMMA_T, "gammat", f"g{i}", f"l{j}"))
+        for i in range(self.n_lens):
+            out.append((sacc_io.W_THETA, "w", f"g{i}", f"g{i}"))
+        return out
+
     # ---- data vector ------------------------------------------------------ #
     def sacc(self, bands, op, cov=None, metadata=None):
         """A SACC of ``bands`` (n_pair, n_band) in :attr:`pairs` order, with
@@ -276,6 +307,84 @@ class Survey:
             sacc_io.add_cl(
                 s, dtype[kinds], tracers, leff, x, window_ells=ell, window_weights=w.T
             )
+        if cov is not None:
+            s.add_covariance(cov)
+        return s
+
+    def sacc_real(
+        self,
+        values,
+        theta=None,
+        cov=None,
+        metadata=None,
+        *,
+        theta_nom=None,
+        npairs=None,
+        weight=None,
+        grid="reporting",
+    ):
+        """A real-space 3x2pt SACC of ``values`` ``(n_block, n_theta)`` in
+        :attr:`real_blocks` order, with angular separations ``theta`` (either
+        ``(n_theta,)`` or ``(n_block, n_theta)``), nominal centres ``theta_nom``,
+        optional TreeCorr ``npairs``/``weight``, and covariance ``cov``."""
+        lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
+        source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
+        s = sacc_io.new_sacc(source, metadata, lens)
+        values = np.asarray(values, float)
+        rnom = self.theta_nom if theta_nom is None else np.asarray(theta_nom, float)
+        if theta is None:
+            th_arr = np.broadcast_to(rnom, values.shape)
+        else:
+            th_arr = np.broadcast_to(np.asarray(theta, float), values.shape)
+
+        def _row(arr, idx):
+            return None if arr is None else np.asarray(arr, float)[idx]
+
+        blocks = self.real_blocks
+        k = 0
+        while k < len(blocks):
+            dtype, _, a, b = blocks[k]
+            if dtype == sacc_io.XI_PLUS:
+                i, j = int(a[1:]), int(b[1:])
+                sacc_io.add_xi(
+                    s,
+                    (i, j),
+                    th_arr[k],
+                    values[k],
+                    values[k + 1],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 2
+            elif dtype == sacc_io.GAMMA_T:
+                sacc_io.add_gammat(
+                    s,
+                    int(a[1:]),
+                    int(b[1:]),
+                    th_arr[k],
+                    values[k],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 1
+            elif dtype == sacc_io.W_THETA:
+                sacc_io.add_w(
+                    s,
+                    (int(a[1:]), int(b[1:])),
+                    th_arr[k],
+                    values[k],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 1
+            else:
+                raise ValueError(f"unsupported real-space block dtype {dtype!r}")
         if cov is not None:
             s.add_covariance(cov)
         return s

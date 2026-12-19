@@ -106,6 +106,9 @@ CL_EB = "galaxy_shear_cl_eb"
 # Galaxy-density (lens) spectra: lens auto/cross, and galaxy-shear (source, lens).
 CL_GG = "galaxy_density_cl"
 CL_GE = "galaxy_shearDensity_cl_e"
+# Real-space galaxy-galaxy lensing (tangential shear) and galaxy angular clustering.
+GAMMA_T = "galaxy_shearDensity_xi_t"
+W_THETA = "galaxy_density_xi"
 COSEBI_EE = "galaxy_shear_cosebi_ee"
 COSEBI_BB = "galaxy_shear_cosebi_bb"
 
@@ -263,6 +266,60 @@ def add_xi(
                 **{key: float(arr[n]) for key, arr in extras.items()},
             }
             s.add_data_point(dtype, tracers, float(xi[n]), **tags)
+
+
+def add_gammat(
+    s,
+    lens_bin,
+    source_bin,
+    theta,
+    gammat,
+    *,
+    grid="reporting",
+    theta_nom=None,
+    npairs=None,
+    weight=None,
+):
+    """Add real-space galaxy-galaxy lensing (tangential shear ``gamma_t``) for one
+    ``(lens_bin, source_bin)`` pair. Tracers are stored as ``(source_j, lens_i)``
+    to match SACC's ``galaxy_shearDensity_xi_t`` convention."""
+    _check_ascending("theta", theta)
+    tracers = (source_name(int(source_bin)), lens_name(int(lens_bin)))
+    optional = {"theta_nom": theta_nom, "npairs": npairs, "weight": weight}
+    extras = {key: arr for key, arr in optional.items() if arr is not None}
+    for n, th in enumerate(theta):
+        tags = {
+            "theta": float(th),
+            "grid": grid,
+            **{key: float(arr[n]) for key, arr in extras.items()},
+        }
+        s.add_data_point(GAMMA_T, tracers, float(gammat[n]), **tags)
+
+
+def add_w(
+    s,
+    lens_bins,
+    theta,
+    w,
+    *,
+    grid="reporting",
+    theta_nom=None,
+    npairs=None,
+    weight=None,
+):
+    """Add real-space galaxy angular clustering ``w(theta)`` for lens bin pair ``(i, j)``."""
+    _check_ascending("theta", theta)
+    i, j = sorted(int(b) for b in lens_bins)
+    tracers = (lens_name(i), lens_name(j))
+    optional = {"theta_nom": theta_nom, "npairs": npairs, "weight": weight}
+    extras = {key: arr for key, arr in optional.items() if arr is not None}
+    for n, th in enumerate(theta):
+        tags = {
+            "theta": float(th),
+            "grid": grid,
+            **{key: float(arr[n]) for key, arr in extras.items()},
+        }
+        s.add_data_point(W_THETA, tracers, float(w[n]), **tags)
 
 
 def add_pseudo_cl(
@@ -613,6 +670,25 @@ def _get_pm(s, dtype_p, dtype_m, tracers, **tags):
 def get_xi(s, bins, *, grid):
     """Return ``(theta, xip, xim)`` for one tracer pair and grid."""
     return _get_pm(s, XI_PLUS, XI_MINUS, _pair(bins), grid=grid)
+
+
+def get_gammat(s, lens_bin, source_bin, *, grid="reporting"):
+    """Return ``(theta, gammat)`` for one ``(lens_bin, source_bin)`` pair and grid."""
+    tracers = (source_name(int(source_bin)), lens_name(int(lens_bin)))
+    return (
+        _tag(s, GAMMA_T, tracers, "theta", grid=grid),
+        _mean(s, GAMMA_T, tracers, grid=grid),
+    )
+
+
+def get_w(s, lens_bins, *, grid="reporting"):
+    """Return ``(theta, w)`` for one lens bin pair and grid."""
+    i, j = sorted(int(b) for b in lens_bins)
+    tracers = (lens_name(i), lens_name(j))
+    return (
+        _tag(s, W_THETA, tracers, "theta", grid=grid),
+        _mean(s, W_THETA, tracers, grid=grid),
+    )
 
 
 class _XiView(types.SimpleNamespace):

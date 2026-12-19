@@ -10,6 +10,7 @@
 nside: 1024
 lmax: 2600                       # band limit of fields, couplings and spectra
 bands: {ell_min: 10, ell_max: 2000, n: 40}   # uniform in sqrt(ell), (2l+1)-weighted
+theta: {min_arcmin: 1.0, max_arcmin: 250.0, nbins: 20}   # real-space log angular grid
 z_grid: [0.005, 3.995, 0.01]     # the common n(z) grid [first, last, step]
 
 sources:
@@ -92,3 +93,43 @@ cuts:
   first: {shear: [300, 1600], <<: *lens}   # the first-release shear cut
   mid: {shear: [100, 1600], <<: *lens}
   wide: {shear: [20, 2000], <<: *lens}
+  conservative:
+    shear: [300, 1200]
+    lens_ell_min: 30
+    lens_k_max: {GG: 0.12, GL: 0.10}
+    lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                        [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+  aggressive:
+    shear: [100, 2000]
+    lens_ell_min: 20
+    lens_k_max: {GG: 0.30, GL: 0.25}
+    lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                        [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+
+real_lens_cuts: &real_lens
+  gammat: [2.0, 250.0]
+  w: [2.0, 250.0]
+  lens_r_min: {GG: 8.0, GL: 6.0}
+  lens_autos_only: true
+  lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                      [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+real_cuts:
+  first: {xi_plus: [12.0, 83.0], xi_minus: [12.0, 83.0], <<: *real_lens}
+  conservative:
+    xi_plus: [12.0, 83.0]
+    xi_minus: [25.0, 83.0]
+    gammat: [2.0, 250.0]
+    w: [2.0, 250.0]
+    lens_r_min: {GG: 12.0, GL: 10.0}
+    lens_autos_only: true
+    lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                        [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+  aggressive:
+    xi_plus: [2.5, 250.0]
+    xi_minus: [12.0, 250.0]
+    gammat: [2.0, 250.0]
+    w: [2.0, 250.0]
+    lens_r_min: {GG: 4.0, GL: 4.0}
+    lens_autos_only: true
+    lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                        [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]

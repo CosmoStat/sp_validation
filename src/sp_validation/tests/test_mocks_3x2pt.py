@@ -304,3 +304,68 @@ def test_mixing_applies_shifts_and_nuisances(tmp_path):
     manual.__dict__["nz"] = manual_nz
     w_manual, _ = g3.mixing(manual, params, windows)
     np.testing.assert_allclose(w_dz, w_manual, rtol=1e-12, atol=1e-12)
+
+
+def test_real_space_catalogue_mock_recovers_its_sky(tmp_path):
+    """Real-space 3x2pt TreeCorr estimator on catalogue mocks (with a 67% lens
+    density step removed by region weights) recovers the annulus-averaged Wigner
+    transform of the sky's known spectra in xi_+, xi_-, gamma_t, and w(theta)."""
+    pytest.importorskip("treecorr")
+    import healpy as hp
+
+    from sp_validation import measure_3x2pt as m3
+    from sp_validation.cloe import covariance as cv
+    from sp_validation.mocks import glass_3x2pt as g3
+
+    sv = _survey(tmp_path)
+    sv.recipe["lenses"]["count"] = 4e4
+    sv.recipe["theta"] = dict(min_arcmin=120.0, max_arcmin=600.0, nbins=4)
+    sv.recipe["mock"]["randoms_per_lens"] = 4
+    footprint = sv.lens_footprint()
+    lens_mask = hp.ud_grade(footprint, sv["mock"]["nside"]).astype(float)
+    rng = np.random.default_rng(7)
+    ra, dec = g3.uniform_points(hp.read_map(sv["sources"]["footprint"]), 25_000, rng)
+    e = 0.08 * rng.standard_normal((2, len(ra)))
+    galaxies = dict(
+        ra=ra,
+        dec=dec,
+        e1=e[0].astype(np.float32),
+        e2=e[1].astype(np.float32),
+        w=rng.uniform(0.5, 1.5, len(ra)).astype(np.float32),
+        bin=np.zeros(len(ra), np.int8),
+    )
+    rand = g3.randoms(sv, footprint, seed=0)
+    rand_cat, rr_cache = m3.prepare_real_randoms(sv, rand, bin_slop=0.0, num_threads=4)
+    gg, gk, kk = _spectra()
+    vals = []
+    for seed in range(1, 13):
+        np.random.seed(seed)
+        alms = np.array(hp.synalm([gg, gk, kk], lmax=LMAX, new=False))
+        lens, over = g3.lenses(sv, alms, footprint, seed)
+        assert over.sum() == 0
+        src = g3.sources(sv, alms, galaxies, seed)
+        meas = m3.measure_real(
+            sv,
+            src,
+            lens,
+            lens_mask=lens_mask,
+            bin_slop_gg=0.15,
+            bin_slop_ng=0.15,
+            bin_slop_nn=0.0,
+            num_threads=4,
+            rand_cat=rand_cat,
+            rr_cache=rr_cache,
+        )
+        vals.append(meas["values"])
+    vals = np.array(vals)  # (12, 4, 4): [xip, xim, gammat, w]
+    real_ops = cv.real_space_operators(sv, lmax=LMAX)
+    spin = g3.spin_factor(LMAX)
+    truth = {("g0", "g0"): gg, ("g0", "l0"): spin * gk, ("l0", "l0"): spin**2 * kk}
+    for b_idx, (_, st, a, b) in enumerate(sv.real_blocks):
+        model = real_ops[st] @ truth[(a, b)]
+        mean = vals[:, b_idx].mean(0)
+        err = vals[:, b_idx].std(0, ddof=1) / np.sqrt(len(vals))
+        pull = (mean - model) / err
+        assert np.all(np.abs(pull) < 4.5), (st, (a, b), pull, mean, model)
+        if st in ("xip", "gammat", "w"):
+            assert model[0] > 0 and mean[0] > 0, (st, mean, model)

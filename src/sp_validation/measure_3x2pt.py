@@ -207,6 +207,243 @@ def write_sacc(survey, nmt_fields, out, covariance=None, ssc=None, origin=""):
     sacc_io.save(survey.sacc(x, op, cov, meta), out, blind=blinding.NONE)
 
 
+# ---- real-space 3x2pt (TreeCorr) ------------------------------------------ #
+def prepare_real_randoms(
+    survey,
+    randoms,
+    *,
+    bin_slop=0.0,
+    num_threads=None,
+    max_randoms=None,
+):
+    """Build a TreeCorr random catalogue and precompute its ``RR`` pair counts
+    once, to be reused across all lens bins and mock seeds.
+
+    Defaults to ``bin_slop=0.0`` (exact bin assignment): Landy-Szalay
+    ``(DD - 2DR + RR) / RR`` subtracts O(1) pair counts to isolate O(1e-3)
+    clustering, so nonzero tree slop induces an O((bin_slop * bin_size)^2)
+    partition mismatch between D and R trees."""
+    import treecorr
+
+    ra, dec = randoms["ra"], randoms["dec"]
+    w = randoms.get("w")
+    if max_randoms is not None and len(ra) > int(max_randoms):
+        idx = np.linspace(0, len(ra) - 1, int(max_randoms), dtype=np.int64)
+        ra, dec = ra[idx], dec[idx]
+        w = None if w is None else w[idx]
+    rcat = treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
+    edges = survey.theta_edges
+    kw = dict(
+        min_sep=float(edges[0]),
+        max_sep=float(edges[-1]),
+        nbins=len(edges) - 1,
+        sep_units="arcmin",
+        bin_slop=float(bin_slop),
+    )
+    if num_threads is not None:
+        kw["num_threads"] = int(num_threads)
+    rr = treecorr.NNCorrelation(**kw)
+    rr.process(rcat)
+    return rcat, rr
+
+
+def measure_real(
+    survey,
+    sources,
+    lenses,
+    randoms=None,
+    lens_mask=None,
+    *,
+    bin_slop_gg=0.1,
+    bin_slop_ng=0.1,
+    bin_slop_nn=0.0,
+    num_threads=None,
+    rand_cat=None,
+    rr_cache=None,
+    max_randoms=None,
+    subtract_randoms=True,
+):
+    """Measure real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) on catalogues
+    with TreeCorr in :attr:`Survey.real_blocks` order.
+
+    Shear sign matches :mod:`sp_validation.cosmo_val.real_space` (``g1 = e1,
+    g2 = e2`` gives positive tangential shear around overdensities). Lens
+    galaxies are filtered to ``lens_mask > 0`` when ``lens_mask`` is supplied,
+    and multiplied by :func:`region_weights` when ``lenses.region_weights`` is
+    enabled in the recipe.
+
+    Returns a dict with ``values``, ``theta`` (TreeCorr ``meanr``),
+    ``theta_nom``, ``npairs``, ``weight``, ``var_noise`` (all shape
+    ``(n_block, n_theta)`` except ``theta_nom``), and ``gammax``
+    ``(n_lens * n_source, n_theta)``.
+    """
+    import healpy as hp
+    import treecorr
+
+    edges = survey.theta_edges
+    rnom = survey.theta_nom
+    n_th = len(rnom)
+    base_kw = dict(
+        min_sep=float(edges[0]),
+        max_sep=float(edges[-1]),
+        nbins=n_th,
+        sep_units="arcmin",
+    )
+    if num_threads is not None:
+        base_kw["num_threads"] = int(num_threads)
+    kw_gg = dict(base_kw, bin_slop=float(bin_slop_gg))
+    kw_ng = dict(base_kw, bin_slop=float(bin_slop_ng))
+    kw_nn = dict(base_kw, bin_slop=float(bin_slop_nn))
+
+    if rand_cat is None or rr_cache is None:
+        if randoms is None:
+            raise ValueError("measure_real requires randoms or (rand_cat, rr_cache)")
+        rand_cat, rr_cache = prepare_real_randoms(
+            survey,
+            randoms,
+            bin_slop=bin_slop_nn,
+            num_threads=num_threads,
+            max_randoms=max_randoms,
+        )
+
+    # Source catalogues (one per tomographic bin)
+    src_cats = []
+    for i in range(survey.n_source):
+        rows = sources["bin"] == i
+        src_cats.append(
+            treecorr.Catalog(
+                ra=sources["ra"][rows],
+                dec=sources["dec"][rows],
+                g1=sources["e1"][rows],
+                g2=sources["e2"][rows],
+                w=sources["w"][rows],
+                ra_units="deg",
+                dec_units="deg",
+            )
+        )
+
+    # Lens catalogues (masked and region-weighted identically to harmonic fields)
+    if lens_mask is not None:
+        nside = hp.npix2nside(len(lens_mask))
+        covered = (
+            lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
+        )
+    else:
+        covered = np.ones(len(lenses["ra"]), dtype=bool)
+    use_rw = bool(survey["lenses"].get("region_weights") and lens_mask is not None)
+    lens_cats = []
+    for i in range(survey.n_lens):
+        rows = (lenses["bin"] == i) & covered
+        ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
+        if use_rw:
+            w = w * region_weights(survey, ra, dec, w, lens_mask)
+        lens_cats.append(
+            treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
+        )
+
+    n_blk = len(survey.real_blocks)
+    values = np.zeros((n_blk, n_th), dtype=float)
+    theta = np.zeros((n_blk, n_th), dtype=float)
+    npairs = np.zeros((n_blk, n_th), dtype=float)
+    weight = np.zeros((n_blk, n_th), dtype=float)
+    var_noise = np.zeros((n_blk, n_th), dtype=float)
+    gammax = np.zeros((survey.n_lens * survey.n_source, n_th), dtype=float)
+
+    # 1. Cosmic shear xi+, xi- (pair-major)
+    idx = 0
+    for i in range(survey.n_source):
+        for j in range(i, survey.n_source):
+            gg = treecorr.GGCorrelation(**kw_gg)
+            if i == j:
+                gg.process(src_cats[i])
+            else:
+                gg.process(src_cats[i], src_cats[j])
+            mr = np.where(gg.npairs > 0, gg.meanr, rnom)
+            for off, xi, var in ((0, gg.xip, gg.varxip), (1, gg.xim, gg.varxim)):
+                values[idx + off] = xi
+                theta[idx + off] = mr
+                npairs[idx + off] = gg.npairs
+                weight[idx + off] = gg.weight
+                var_noise[idx + off] = var
+            idx += 2
+
+    # 2. Galaxy-galaxy lensing gamma_t (with optional random subtraction NG - RG)
+    rg_list = []
+    if subtract_randoms:
+        for j in range(survey.n_source):
+            rg = treecorr.NGCorrelation(**kw_ng)
+            rg.process(rand_cat, src_cats[j])
+            rg_list.append(rg)
+
+    gx_idx = 0
+    for i in range(survey.n_lens):
+        for j in range(survey.n_source):
+            ng = treecorr.NGCorrelation(**kw_ng)
+            ng.process(lens_cats[i], src_cats[j])
+            mr = np.where(ng.npairs > 0, ng.meanr, rnom)
+            if subtract_randoms:
+                values[idx] = ng.xi - rg_list[j].xi
+                gammax[gx_idx] = ng.xi_im - rg_list[j].xi_im
+                var_noise[idx] = ng.varxi + rg_list[j].varxi
+            else:
+                values[idx] = ng.xi
+                gammax[gx_idx] = ng.xi_im
+                var_noise[idx] = ng.varxi
+            theta[idx] = mr
+            npairs[idx] = ng.npairs
+            weight[idx] = ng.weight
+            idx += 1
+            gx_idx += 1
+
+    # 3. Galaxy angular clustering w(theta) via Landy-Szalay (DD - 2DR + RR) / RR
+    for i in range(survey.n_lens):
+        dd = treecorr.NNCorrelation(**kw_nn)
+        dr = treecorr.NNCorrelation(**kw_nn)
+        dd.process(lens_cats[i])
+        dr.process(lens_cats[i], rand_cat)
+        xi_w, var_w = dd.calculateXi(rr=rr_cache, dr=dr)
+        mr = np.where(dd.npairs > 0, dd.meanr, rnom)
+        values[idx] = xi_w
+        theta[idx] = mr
+        npairs[idx] = dd.npairs
+        weight[idx] = dd.weight
+        var_noise[idx] = var_w
+        idx += 1
+
+    return dict(
+        values=values,
+        theta=theta,
+        theta_nom=rnom,
+        npairs=npairs,
+        weight=weight,
+        var_noise=var_noise,
+        gammax=gammax,
+    )
+
+
+def write_real_sacc(survey, meas, out, covariance=None, ssc=None, origin=""):
+    """Save a real-space 3x2pt measurement dict (from :func:`measure_real`) and
+    optional covariance (``gauss`` + ``ssc``) as an unblinded SACC at ``out``."""
+    from sp_validation import blinding, sacc_io
+
+    cov = None
+    if covariance:
+        cov = np.load(covariance)["gauss"]
+        if ssc:
+            cov = cov + np.load(ssc)["ssc"]
+    meta = dict(origin=origin, space="real", estimator=__name__)
+    s = survey.sacc_real(
+        meas["values"],
+        meas["theta"],
+        cov=cov,
+        metadata=meta,
+        theta_nom=meas["theta_nom"],
+        npairs=meas["npairs"],
+        weight=meas["weight"],
+    )
+    sacc_io.save(s, out, blind=blinding.NONE)
+
+
 def main(argv=None):
     import healpy as hp
 
@@ -215,7 +452,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
     ap.add_argument("recipe")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens_mask"):
+    ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
+    for name in ("nz", "survey", "sources", "lenses", "lens_mask", "randoms"):
         ap.add_argument(
             f"--{name.replace('_', '-')}",
             dest=name,
@@ -223,12 +461,33 @@ def main(argv=None):
         )
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
+    ap.add_argument("--bin-slop", type=float, default=0.1)
+    ap.add_argument("--bin-slop-nn", type=float, default=0.0)
+    ap.add_argument("--threads", type=int, default=None)
+    ap.add_argument("--max-randoms", type=int, default=None)
     ap.add_argument("--origin", default="catalogues")
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
-    f = fields(survey, load(a.sources), load(a.lenses), lens_mask)
-    write_sacc(survey, f, a.out, a.covariance, a.ssc, a.origin)
+    if a.space == "real":
+        if not a.randoms:
+            raise SystemExit("--randoms is required for --space real")
+        meas = measure_real(
+            survey,
+            load(a.sources),
+            load(a.lenses),
+            load(a.randoms),
+            lens_mask,
+            bin_slop_gg=a.bin_slop,
+            bin_slop_ng=a.bin_slop,
+            bin_slop_nn=a.bin_slop_nn,
+            num_threads=a.threads,
+            max_randoms=a.max_randoms,
+        )
+        write_real_sacc(survey, meas, a.out, a.covariance, a.ssc, a.origin)
+    else:
+        f = fields(survey, load(a.sources), load(a.lenses), lens_mask)
+        write_sacc(survey, f, a.out, a.covariance, a.ssc, a.origin)
 
 
 if __name__ == "__main__":

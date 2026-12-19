@@ -25,6 +25,8 @@ _EXPORTS = {
     "DataVector": ".data",
     "cut": ".data",
     "GaussianTransform": ".priors",
+    "NonlinearBiasEngine": ".nlbias",
+    "TATTEngine": ".tatt",
     "PsfLeakage": ".systematics",
     "CloeTheory": ".theory",
     "in_emulator_box": ".theory",

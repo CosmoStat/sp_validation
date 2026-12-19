@@ -64,7 +64,7 @@ FAMILIES = ("GG", "GL", "LL")
 DERIVED = ("sigma8", "S8", "Omega_m")
 
 
-def spectra(survey):
+def spectra(survey, *, lmax=None):
     """(n_pair, lmax + 1) C_ell of :attr:`Survey.pairs` at :attr:`Survey.truth`, with
     every prefactor (spin-2, magnification), as the likelihood predicts them."""
     from sp_validation import cloe
@@ -75,9 +75,12 @@ def spectra(survey):
         survey.truth,
         labels,
         nz,
-        survey["lmax"],
+        int(survey["lmax"] if lmax is None else lmax),
         ia_z_pivot=survey["probe"]["ia_z_pivot"],
+        ia_model=survey["probe"].get("ia_model", "NLA"),
         magnification=survey["probe"]["magnification"],
+        nonlinear_bias=survey["probe"].get("nonlinear_bias", False),
+        nlbias_coevolution=survey["probe"].get("nlbias_coevolution", False),
         engine=survey["probe"]["engine"],
     )
 
@@ -89,7 +92,34 @@ def measured_windows(survey, s):
     return np.array([s.get_bandpower_windows(r).weight.T for r in rows])
 
 
-def fisher(survey, s, cut, families=FAMILIES):
+def _cut_config(survey, cut, families, space="harmonic"):
+    key = "real_cuts" if space == "real" else "cuts"
+    cfg = dict(survey[key][cut], families=list(families))
+    if space == "real":
+        cfg.setdefault("statistic", "xi")
+    return cfg
+
+
+def _probe_config(survey, space="harmonic", xi_operator="angular", xi_lmax=None):
+    kw = {}
+    if space == "real":
+        kw["statistic"] = "xi"
+        kw["xi_operator"] = xi_operator
+        if xi_lmax is not None:
+            kw["xi_lmax"] = int(xi_lmax)
+    return survey.probe(**kw)
+
+
+def fisher(
+    survey,
+    s,
+    cut,
+    families=FAMILIES,
+    *,
+    space="harmonic",
+    xi_operator="angular",
+    xi_lmax=None,
+):
     """Fisher widths of sigma8, S8 and Omega_m from SACC ``s`` under the recipe's
     cut ``cut``, with the priors' widths (flat: (max - min) / sqrt 12) added."""
     import jax
@@ -99,8 +129,8 @@ def fisher(survey, s, cut, families=FAMILIES):
 
     priors = survey.priors
     model = build(
-        survey.probe(),
-        dict(survey["cuts"][cut], families=list(families)),
+        _probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
+        _cut_config(survey, cut, families, space),
         s,
         list(priors),
         dict(m_nu=survey["cosmology"]["m_nu"]),
@@ -124,6 +154,9 @@ def chain(
     cut,
     families=FAMILIES,
     *,
+    space="harmonic",
+    xi_operator="angular",
+    xi_lmax=None,
     n_eff=4000,
     n_live=2000,
     seed=1,
@@ -139,9 +172,9 @@ def chain(
 
     tmp = Path(sacc_path).parent
     cfg = dict(
-        probe=survey.probe(),
+        probe=_probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
         data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind="none"),
-        scale_cuts=dict(survey["cuts"][cut], families=list(families)),
+        scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
         fixed_parameters=dict(m_nu=survey["cosmology"]["m_nu"]),
         sampled_parameters=survey.priors,
@@ -192,8 +225,20 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "footprint", "masks", "spectra", "covariance"):
         ap.add_argument(f"--{name}")
-    for name in ("ssc", "sacc", "mocks", "cut", "sources", "lens-mask", "windows"):
+    for name in (
+        "ssc",
+        "sacc",
+        "mocks",
+        "cut",
+        "sources",
+        "lens-mask",
+        "windows",
+        "pair-variances",
+    ):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
+    ap.add_argument("--xi-operator", choices=("angular", "hankel", "points"), default="angular")
+    ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
     ap.add_argument("--processes", type=int, default=48)
@@ -217,10 +262,10 @@ def main(argv=None):
 
     if a.step == "masks":
         if a.sources:
+            import healpy as hp
+
             from sp_validation import measure_3x2pt
             from sp_validation.cloe.covariance import catalogue_masks
-
-            import healpy as hp
 
             masks, bias, norm, shot = catalogue_masks(
                 survey, measure_3x2pt.load(a.sources), hp.read_map(a.lens_mask)
@@ -235,9 +280,87 @@ def main(argv=None):
         else:
             np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
-        cl, derived = spectra(survey)
+        cl, derived = spectra(survey, lmax=a.lmax)
         np.savez(a.out, cl=cl, **derived)
         print("derived at the input point", derived)
+    elif a.step == "covariance-real":
+        from sp_validation.cloe import covariance as cv
+
+        masks = dict(np.load(a.masks))
+        given = masks.pop("noise", None)
+        masks.pop("norm", None)
+        masks.pop("shot", None)
+        noise_bias = (
+            dict(zip(survey.fields, given))
+            if given is not None
+            else cv.noise(
+                survey, {k: m for k, m in masks.items() if not k.startswith("v")}
+            )
+        )
+        cl = np.load(a.spectra)["cl"]
+        lmax_cov = int(cl.shape[1] - 1 if a.lmax is None else a.lmax)
+        pv = None
+        if a.pair_variances:
+            pv_d = np.load(a.pair_variances)
+            pv = pv_d["var_noise"].mean(0) if pv_d["var_noise"].ndim == 3 else pv_d["var_noise"]
+        real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
+        gauss = cv.real_space_gaussian(
+            survey,
+            masks,
+            cl,
+            lmax_cov=lmax_cov,
+            noise_bias=noise_bias,
+            pair_variances=pv,
+            real_ops=real_ops,
+        )
+        np.savez(
+            a.out,
+            gauss=gauss,
+            lmax_cov=lmax_cov,
+            theta_edges=survey.theta_edges,
+            theta_nom=survey.theta_nom,
+            **{f"op_{k}": v for k, v in real_ops.items()},
+        )
+    elif a.step == "ssc-real":
+        from sp_validation.cloe.covariance import real_space_ssc
+
+        masks = dict(np.load(a.masks))
+        masks.pop("noise", None)
+        masks.pop("norm", None)
+        masks.pop("shot", None)
+        lmax_cov = int(survey["lmax"] if a.lmax is None else a.lmax)
+        np.savez(
+            a.out,
+            ssc=real_space_ssc(survey, masks, lmax_cov=lmax_cov, processes=a.processes),
+            lmax_cov=lmax_cov,
+        )
+    elif a.step == "sacc-real":
+        from sp_validation.cloe.covariance import real_space_operators
+
+        g = np.load(a.covariance)
+        cl = np.load(a.spectra)["cl"]
+        lmax_cov = int(g["lmax_cov"]) if "lmax_cov" in g else (cl.shape[1] - 1)
+        real_ops = {
+            st: g[f"op_{st}"]
+            for st in ("xip", "xim", "gammat", "w")
+            if f"op_{st}" in g
+        } or real_space_operators(survey, lmax=lmax_cov)
+        pair_idx = {p: k for k, p in enumerate(survey.pairs)}
+        vals = np.array(
+            [
+                real_ops[st] @ cl[pair_idx[(a_, b_)], : lmax_cov + 1]
+                for _, st, a_, b_ in survey.real_blocks
+            ]
+        )
+        cov = g["gauss"] + (np.load(a.ssc)["ssc"] if a.ssc else 0.0)
+        meta = dict(
+            origin="noiseless real-space forecast",
+            covariance="Gaussian real-space + SSC" if a.ssc else "Gaussian real-space",
+            space="real",
+            lmax_cov=lmax_cov,
+        )
+        s = survey.sacc_real(vals, cov=cov, metadata=meta)
+        sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "covariance":
         from sp_validation.cloe import covariance as cv
 
@@ -288,19 +411,36 @@ def main(argv=None):
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
         s = sacc_io.load(a.sacc, blind="none")
-        result = fisher(survey, s, a.cut, families)
+        result = fisher(
+            survey,
+            s,
+            a.cut,
+            families,
+            space=a.space,
+            xi_operator=a.xi_operator,
+            xi_lmax=a.lmax,
+        )
         a.out.write_text(json.dumps(result))
         print(result)
     elif a.step == "chain":
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
             path = a.sacc
             if a.mocks:
-                from sp_validation.mocks.glass_3x2pt import as_sacc
+                from sp_validation.mocks.glass_3x2pt import as_sacc, as_sacc_real
 
                 mocks = np.load(a.mocks)
-                bands = mocks["cl"][list(mocks["seeds"]).index(a.mock_seed)]
-                origin = f"GLASS 3x2pt mock, seed {a.mock_seed}"
-                s = as_sacc(sacc_io.load(a.sacc, blind="none"), bands, origin)
+                seed_idx = list(mocks["seeds"]).index(a.mock_seed)
+                if a.space == "real":
+                    vals = mocks["values"][seed_idx]
+                    th = mocks["theta"][seed_idx] if "theta" in mocks else None
+                    origin = f"GLASS 3x2pt real-space mock, seed {a.mock_seed}"
+                    s = as_sacc_real(
+                        sacc_io.load(a.sacc, blind="none"), vals, origin, theta=th
+                    )
+                else:
+                    bands = mocks["cl"][seed_idx]
+                    origin = f"GLASS 3x2pt mock, seed {a.mock_seed}"
+                    s = as_sacc(sacc_io.load(a.sacc, blind="none"), bands, origin)
                 path = Path(tmp) / "mock.sacc"
                 sacc_io.save(s, path, blind=blinding.NONE)
             else:
@@ -311,6 +451,9 @@ def main(argv=None):
                 path,
                 a.cut,
                 families,
+                space=a.space,
+                xi_operator=a.xi_operator,
+                xi_lmax=a.lmax,
                 n_eff=a.n_eff,
                 n_live=a.n_live,
                 cores=a.cores,
