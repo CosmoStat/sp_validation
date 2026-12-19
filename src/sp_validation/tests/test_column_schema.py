@@ -118,10 +118,20 @@ NOT_COLUMNS = {
     "PO2",
     "S2N",
     "VAR",
-    # NaMaster field/workspace dicts keyed by bin; cosmology parameter dicts
+    # NaMaster field/workspace dicts keyed by bin; cosmology & TATT kernel dicts
     "W{}",
     "A_IA",
     "S8",
+    "A_0_0E",
+    "C_0_0E",
+    "A_0E_0E",
+    "A_E2_E2",
+    "A_0_E2",
+    "B_0_E2",
+    "D_0E_E2",
+    "A_0B_0B",
+    "A_B2_B2",
+    "D_0B_B2",
     # GLASS mock catalogues, which are not ShapePipe products
     "TOM_BIN_ID",
 }

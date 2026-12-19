@@ -368,6 +368,7 @@ class TATTEngine:
         high_extrap: float = 3.0,
         c_window: float = 0.75,
         n_pad: int | None = None,
+        include_bmodes: bool = True,
     ):
         k_in = np.asarray(k_in, dtype=float)
         if k_in.ndim != 1 or k_in.size < 4:
@@ -429,23 +430,60 @@ class TATTEngine:
         )
 
         terms, comb = _expand_j_terms()
+        self.include_bmodes = bool(include_bmodes)
+        comb_active = comb if self.include_bmodes else comb[:5]
         # Unique nu values: nu = -2 - alpha for alpha in {-1, 0, 1} -> {-1, -2, -3}
         unique_nu = sorted({-2 - t[0] for t in terms} | {-2 - t[1] for t in terms})
         nu_to_idx = {nu: i for i, nu in enumerate(unique_nu)}
         self._k_ext_pow = np.stack([k_ext ** (-float(nu)) for nu in unique_nu])
-        self._nu1_idx = np.array([nu_to_idx[-2 - t[0]] for t in terms], dtype=int)
-        self._nu2_idx = np.array([nu_to_idx[-2 - t[1]] for t in terms], dtype=int)
 
+        # Deduplicate unique (nu_idx, J) forward-FFT inputs and unique unordered
+        # (pa, pb) convolution products.
         q_m = -0.5 + 1j * eta_m
         q_l = -0.5 - 1j * tau_l
-        g_m = np.stack([_g_m_vals(t[2] + 0.5, q_m) for t in terms])
-        g_n = np.stack([_g_m_vals(t[3] + 0.5, q_m) for t in terms])
-        h_l = np.stack([_g_m_vals(t[4] + 0.5, q_l) for t in terms])
+        pair_map: dict[tuple[int, int], int] = {}
+        pair_nu: list[int] = []
+        pair_j: list[int] = []
+        ab_map: dict[tuple[int, int], int] = {}
+        ab_a: list[int] = []
+        ab_b: list[int] = []
+        term_ab: list[int] = []
+        for t in terms:
+            p1 = (nu_to_idx[-2 - t[0]], t[2])
+            p2 = (nu_to_idx[-2 - t[1]], t[3])
+            for p in (p1, p2):
+                if p not in pair_map:
+                    pair_map[p] = len(pair_nu)
+                    pair_nu.append(p[0])
+                    pair_j.append(p[1])
+            i1, i2 = pair_map[p1], pair_map[p2]
+            ab_key = (i1, i2) if i1 <= i2 else (i2, i1)
+            if ab_key not in ab_map:
+                ab_map[ab_key] = len(ab_a)
+                ab_a.append(ab_key[0])
+                ab_b.append(ab_key[1])
+            term_ab.append(ab_map[ab_key])
 
-        self._g_m = g_m
-        self._g_n = g_n
-        self._h_l = h_l
-        self._comb = comb
+        self._pair_nu_idx = np.array(pair_nu, dtype=int)
+        self._pair_g = np.stack([_g_m_vals(j + 0.5, q_m) for j in pair_j])
+        self._ab_a_idx = np.array(ab_a, dtype=int)
+        self._ab_b_idx = np.array(ab_b, dtype=int)
+
+        # Fuse comb @ h_l across terms sharing each unique (pa, pb) on the
+        # Hermitian-symmetric non-negative frequency half (ell = 0..n_total-1
+        # plus Nyquist ell = -n_total) so final synthesis uses real irfft on
+        # the active rows (5 for E-only, 8 for E+B).
+        self._n_ord = int(self._l_pos.size + self._l_neg.size)
+        self._half_idx = np.concatenate([self._l_pos, self._l_neg[:1]])
+        h_l_half = np.stack([_g_m_vals(t[4] + 0.5, q_l[self._half_idx]) for t in terms])
+        n_out = comb_active.shape[0]
+        n_ab = len(ab_a)
+        comb_h_half = np.zeros((n_out, n_ab, self._half_idx.size), dtype=complex)
+        for t_idx, ab_idx in enumerate(term_ab):
+            comb_h_half[:, ab_idx, :] += (
+                comb_active[:, t_idx][:, None] * h_l_half[t_idx][None, :]
+            )
+        self._comb_h_half = comb_h_half
         self._inv_k_in = 1.0 / k_in
         self._conv_len = n_l
         self._conv_fft_len = _next_fast_len(n_l)
@@ -472,13 +510,13 @@ class TATTEngine:
         return jnp.concatenate(parts)
 
     def kernels(self, p_lin_z0) -> dict:
-        """Compute all ten E- and B-mode TATT one-loop kernels on :attr:`k_in`
-        from ``P_lin(k, z=0)``.
+        """Compute the TATT one-loop kernels on :attr:`k_in` from ``P_lin(k, z=0)``.
 
         Requires JAX 64-bit mode (``jax_enable_x64``) to be enabled by the caller.
-        Returns a dict with keys ``A_0_0E``, ``C_0_0E``, ``A_0E_0E``, ``A_E2_E2``,
-        ``A_0_E2``, ``B_0_E2``, ``D_0E_E2``, ``A_0B_0B``, ``A_B2_B2``, and
-        ``D_0B_B2`` (each shape ``(len(k_in),)``).
+        Returns a dict with the seven E-mode keys ``A_0_0E``, ``C_0_0E``,
+        ``A_0E_0E``, ``A_E2_E2``, ``A_0_E2``, ``B_0_E2``, ``D_0E_E2`` (plus
+        B-mode keys ``A_0B_0B``, ``A_B2_B2``, ``D_0B_B2`` when
+        ``self.include_bmodes`` is True), each of shape ``(len(k_in),)``.
         """
         import jax.numpy as jnp
 
@@ -495,23 +533,22 @@ class TATTEngine:
         c_m = jnp.concatenate([c_neg, c_pos], axis=-1) / float(self._n_total)
         c_m = c_m * jnp.asarray(self._c_win)[None, :]
 
-        # Batched FFTLog tensor convolution across all deduplicated terms
-        a_f = jnp.fft.fft(
-            c_m[self._nu1_idx] * jnp.asarray(self._g_m), n=self._conv_fft_len, axis=-1
+        # Deduplicated forward FFTs over unique (nu, J) pairs and deduplicated
+        # convolution IFFTs over unique unordered products.
+        u_f = jnp.fft.fft(
+            c_m[self._pair_nu_idx] * jnp.asarray(self._pair_g),
+            n=self._conv_fft_len,
+            axis=-1,
         )
-        b_f = jnp.fft.fft(
-            c_m[self._nu2_idx] * jnp.asarray(self._g_n), n=self._conv_fft_len, axis=-1
+        c_l_ab = jnp.fft.ifft(u_f[self._ab_a_idx] * u_f[self._ab_b_idx], axis=-1)[
+            :, self._half_idx
+        ]
+        c_half = jnp.einsum("kal,al->kl", jnp.asarray(self._comb_h_half), c_l_ab)
+        a_k = jnp.fft.irfft(c_half, n=self._n_ord, axis=-1) * float(self._n_ord)
+        stacked = (
+            a_k[:, ::2][:, self._pad_slice][:, self._ext_slice]
+            * jnp.asarray(self._inv_k_in, dtype=jnp.float64)[None, :]
         )
-        c_l = jnp.fft.ifft(a_f * b_f, axis=-1)[:, : self._conv_len]
-        c_l = c_l * jnp.asarray(self._h_l)
-        c_ord = jnp.concatenate([c_l[:, self._l_pos], c_l[:, self._l_neg]], axis=-1)
-        a_k = jnp.fft.ifft(c_ord, axis=-1) * float(c_ord.shape[-1])
-        terms_k = jnp.real(a_k[:, ::2])[:, self._pad_slice][:, self._ext_slice]
-
-        # Combine into the 8 FFTLog kernels (5 E-mode + 3 B-mode) and multiply by k^p = 1/k
-        stacked = (jnp.asarray(self._comb, dtype=jnp.float64) @ terms_k) * jnp.asarray(
-            self._inv_k_in, dtype=jnp.float64
-        )[None, :]
 
         c_00e = (
             jnp.asarray(self._pref_c00e, dtype=jnp.float64)
@@ -524,7 +561,7 @@ class TATTEngine:
             * (jnp.asarray(self._mat_b0e2, dtype=jnp.float64) @ p_in)
         )
 
-        return {
+        out = {
             "A_0_0E": stacked[0],
             "C_0_0E": c_00e,
             "A_0E_0E": stacked[1],
@@ -532,7 +569,13 @@ class TATTEngine:
             "A_0_E2": stacked[3],
             "B_0_E2": b_0e2,
             "D_0E_E2": stacked[4],
-            "A_0B_0B": stacked[5],
-            "A_B2_B2": stacked[6],
-            "D_0B_B2": stacked[7],
         }
+        if self.include_bmodes:
+            out.update(
+                {
+                    "A_0B_0B": stacked[5],
+                    "A_B2_B2": stacked[6],
+                    "D_0B_B2": stacked[7],
+                }
+            )
+        return out

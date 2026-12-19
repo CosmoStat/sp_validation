@@ -37,6 +37,8 @@ multipole nodes, interpolated in ln ell and projected with :func:`operators`.
 import multiprocessing as mp
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -192,61 +194,75 @@ def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None, norm=N
     def key(x, y):
         return (x, y) if x <= y else (y, x)
 
-    need = set()
-    for i, (a, b) in enumerate(pairs):
-        for c, d in pairs[i:]:
-            for p, q in ((a, c), (b, d)), ((a, d), (b, c)):
-                for x in legs[p]:
-                    for y in legs[q]:
-                        need.add(key(x[:2], y[:2]))
     starts = np.array(edges[:-1]) - lo
     w = np.concatenate([B[i, edges[i] : edges[i + 1]] for i in range(len(B))])
-    xi = {}
-    for (p, s), (q, t) in sorted(need):
-        ee = couplings(p, q, s, t) / (2 * ell + 1)
-        xi[(p, s), (q, t)] = np.asarray(ee[lo:hi, lo:hi], float) * w[:, None] * w
-
-    def rebin(m):
-        return np.add.reduceat(np.add.reduceat(m, starts, 0), starts, 1)
-
-    def term(a, c, b, d):
-        out = 0.0
-        for x in legs[a, c]:
-            for y in legs[b, d]:
-                u, v = x[2], y[2]
-                out = out + xi[key(x[:2], y[:2])] * (u[:, None] * v + v[:, None] * u)
-        return 0.5 * rebin(out)
-
-    def row(i):
-        a, b = pairs[i]
-        return [
-            (term(a, c, b, d) + term(a, d, b, c)) / (norm[a, b] * norm[c, d])
-            for c, d in pairs[i:]
-        ]
-
+    inv_2l1 = 1.0 / (2 * ell[lo:hi] + 1)
     n, k = len(pairs), len(B)
-    cov = np.zeros((n, k, n, k))
-    global _row
-    _row = row
-    if processes > 1 and "jax" not in sys.modules:
-        with mp.get_context("fork").Pool(processes) as pool:
-            for i, blocks in enumerate(pool.imap(_call_row, range(n))):
-                for j, m in enumerate(blocks):
-                    cov[i, :, i + j, :] = m
-                    cov[i + j, :, i, :] = m.T
+
+    # Group all pair-block contributions by unique coupling matrix key so each
+    # (n_ell x n_ell) Xi matrix is loaded once, factored over the legs that
+    # touch it via O(n_ell^2) column reductions, and immediately freed.
+    by_xi = {}
+    for i, (a, b) in enumerate(pairs):
+        for j, (c, d) in enumerate(pairs[i:]):
+            scale = 0.5 / (norm[a, b] * norm[c, d])
+            for p, q in ((a, c), (b, d)), ((a, d), (b, c)):
+                for ix, x in enumerate(legs[p]):
+                    for iy, y in enumerate(legs[q]):
+                        xk = key(x[:2], y[:2])
+                        by_xi.setdefault(xk, []).append((i, i + j, p, ix, q, iy, scale))
+
+    lock = threading.Lock()
+    items = sorted(by_xi.items())
+
+    def _accumulate_one_xi(ee, entries, local_cov):
+        xi_mat = (
+            np.asarray(ee[lo:hi, lo:hi], dtype=float)
+            * (inv_2l1 * w)[None, :]
+            * w[:, None]
+        )
+        t_cache = {}
+
+        def get_t(tag, vec):
+            res = t_cache.get(tag)
+            if res is None:
+                res = np.add.reduceat(xi_mat * vec[None, :], starts, axis=1)
+                t_cache[tag] = res
+            return res
+
+        for i, j, lp, ix, lq, iy, scale in entries:
+            u = legs[lp][ix][2]
+            v = legs[lq][iy][2]
+            tv = get_t((lq, iy), v)
+            tu = get_t((lp, ix), u)
+            blk = scale * (
+                np.add.reduceat(u[:, None] * tv, starts, axis=0)
+                + np.add.reduceat(v[:, None] * tu, starts, axis=0)
+            )
+            local_cov[i, :, j, :] += blk
+
+    def _accumulate_xi(chunk_items):
+        local_cov = np.zeros((n, k, n, k))
+        for ((p_win, s), (q_win, t)), entries in chunk_items:
+            with lock:
+                ee = couplings(p_win, q_win, s, t)
+            _accumulate_one_xi(ee, entries, local_cov)
+        return local_cov
+
+    n_workers = min(max(1, int(processes)), 4, len(items)) if items else 1
+    if n_workers > 1:
+        buckets = [items[idx::n_workers] for idx in range(n_workers)]
+        with ThreadPoolExecutor(max_workers=n_workers) as pool:
+            partials = list(pool.map(_accumulate_xi, buckets))
+        cov = sum(partials)
     else:
-        for i in range(n):
-            for j, m in enumerate(row(i)):
-                cov[i, :, i + j, :] = m
-                cov[i + j, :, i, :] = m.T
+        cov = _accumulate_xi(items)
+
+    # Mirror strict upper triangle to lower triangle
+    for i in range(n):
+        for j in range(i + 1, n):
+            cov[j, :, i, :] = cov[i, :, j, :].T
     return cov.reshape(n * k, n * k)
-
-
-_row = None
-
-
-def _call_row(i):
-    return _row(i)
 
 
 def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
@@ -273,34 +289,35 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     masks = survey.masks(nside)
     nside = hp.npix2nside(len(masks["l"]))
     footprint = masks.pop("l")
-    parent = hp.nest2ring(
-        coarse, hp.ring2nest(nside, np.arange(len(footprint))) // (nside // coarse) ** 2
-    )
-    area = np.bincount(parent, footprint, minlength=12 * coarse**2)
-    area = area * hp.nside2pixarea(nside)
+    pixarea = hp.nside2pixarea(nside)
+    ratio = (nside // coarse) ** 2
+    fp_nest = hp.reorder(footprint, r2n=True)
+    area_nest = np.add.reduceat(fp_nest, np.arange(0, len(fp_nest), ratio)) * pixarea
+    safe_area = np.where(area_nest > 0, area_nest, 1.0)
+    src_rows = measure_3x2pt._bin_indices(sources["bin"], survey.n_source)
     shot = {}
-    for i in range(survey.n_source):
-        rows = sources["bin"] == i
+    for i, rows in enumerate(src_rows):
         ra, dec = sources["ra"][rows], sources["dec"][rows]
         w = sources["w"][rows].astype(float)
-        pix = hp.ang2pix(coarse, ra, dec, lonlat=True)
-        density = np.bincount(pix, w, minlength=len(area)) / np.where(area > 0, area, 1)
-        masks[f"l{i}"] = footprint * density[parent]
-        v = (
-            w**2
-            * (sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2)
-            / 2
-        )
-        pix = hp.ang2pix(nside, ra, dec, lonlat=True)
-        masks[f"vl{i}"] = np.bincount(pix, v, minlength=len(footprint))
-        masks[f"vl{i}"] /= hp.nside2pixarea(nside)
+        # Single NESTED ang2pix gives both nside and coarse parent pixels
+        pix_nest = hp.ang2pix(nside, ra, dec, nest=True, lonlat=True)
+        coarse_nest = pix_nest // ratio
+        density_nest = np.bincount(coarse_nest, w, minlength=len(area_nest)) / safe_area
+        masks[f"l{i}"] = hp.reorder(fp_nest * np.repeat(density_nest, ratio), n2r=True)
+        e1 = sources["e1"][rows].astype(float)
+        e2 = sources["e2"][rows].astype(float)
+        v = 0.5 * (w**2) * (e1**2 + e2**2)
+        vl_nest = np.bincount(pix_nest, v, minlength=len(footprint)) / pixarea
+        masks[f"vl{i}"] = hp.reorder(vl_nest, n2r=True)
         shot[f"vl{i}"] = float(np.sum(v**2) / (4 * np.pi))
 
     lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
     lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
     fields = {f: lens for f in survey.fields if f[0] == "g"}
-    for i in range(survey.n_source):
-        fields[f"l{i}"] = measure_3x2pt.source_field(survey, sources, i, lmax_mask)
+    for i, rows in enumerate(src_rows):
+        fields[f"l{i}"] = measure_3x2pt.source_field(
+            survey, sources, i, lmax_mask, _rows=rows
+        )
     norm = measure_3x2pt.norms(survey, fields)
     bias = noise(survey, {k: m for k, m in masks.items() if k[0] != "v"})
     for i in range(survey.n_source):

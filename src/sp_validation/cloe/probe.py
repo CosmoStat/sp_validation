@@ -47,6 +47,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from .. import device as spv_device
 from .. import sacc_io
 from .data import DataVector, cut
 from .likelihood import Likelihood, reads
@@ -154,17 +155,16 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
 
 
 def build_likelihood(cfg):
-    threads = cfg.probe["threads"]
-    os.environ["XLA_FLAGS"] = (
-        f"--xla_cpu_multi_thread_eigen={str(threads > 1).lower()} "
-        f"intra_op_parallelism_threads={threads}"
+    threads = int(cfg.probe.get("threads", 1))
+    backend = spv_device.configure_jax_runtime(
+        cfg.probe.get("device", "auto"), threads=threads
     )
-    os.environ["OMP_NUM_THREADS"] = str(threads)
-    worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
-    if worker:
-        cores = sorted(os.sched_getaffinity(0))
-        first = (worker[-1] - 1) * threads % len(cores)
-        os.sched_setaffinity(0, cores[first : first + threads])
+    if backend == "cpu":
+        worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
+        if worker:
+            cores = sorted(os.sched_getaffinity(0))
+            first = (worker[-1] - 1) * threads % len(cores)
+            os.sched_setaffinity(0, cores[first : first + threads])
     s = sacc_io.load(cfg.data.sacc, blind=cfg.data.expect_blind)
     model = build_model(
         cfg.probe,
@@ -178,10 +178,14 @@ def build_likelihood(cfg):
         raise ValueError(
             f"sampled parameters {unread} are not read: set prune_parameters: true"
         )
+    chunk_cfg = cfg.probe.get("chunk", "auto")
+    chunk = model._resolve_chunk(chunk_cfg, device=backend)
+    model.device = backend
+    model.chunk = chunk
     model.scalar = jax.jit(model.loglike)
     model.scalar_derived = jax.jit(model.derived)
-    model.batch = model._batched(model.loglike, cfg.probe["chunk"])
-    model.batch_derived = model._batched(model.derived, cfg.probe["chunk"])
+    model.batch = model._batched(model.loglike, chunk)
+    model.batch_derived = model._batched(model.derived, chunk)
     return model
 
 

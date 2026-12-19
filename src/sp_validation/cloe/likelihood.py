@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 
+from ..device import recommended_cloe_chunk
 from .data import DataVector
 from .priors import GaussianTransform
 from .theory import DERIVED, CloeTheory, _is_conditional_parameter
@@ -182,6 +183,8 @@ class Likelihood:
         self.data = np.asarray(data_vector.data, float)
         self.cov = np.asarray(data_vector.cov, float)
         self.icov = np.asarray(data_vector.icov, float)
+        self._data_j = jnp.asarray(self.data, dtype=float)
+        self._icov_j = jnp.asarray(self.icov, dtype=float)
         self._jit_chi2 = jax.jit(self._chi2_with_status)
 
     @property
@@ -214,8 +217,8 @@ class Likelihood:
 
     def _chi2_with_status(self, theta):
         vec, status = self.theory.predict_vector(self.space.getter(theta))
-        delta = vec - self.data
-        chi2 = delta @ (self.icov @ delta)
+        delta = vec - self._data_j
+        chi2 = delta @ (self._icov_j @ delta)
         valid = (status["residual"] < 1e-9) & jnp.isfinite(chi2)
         if self.enforce_box:
             valid = valid & status["in_box"]
@@ -261,8 +264,19 @@ class Likelihood:
     def fill(self, theta) -> np.ndarray:
         """Set :attr:`data` to the model at ``theta`` (noiseless Rung-1 check)."""
         self.data = np.asarray(jax.jit(self.model)(jnp.asarray(theta, float)))
+        self._data_j = jnp.asarray(self.data, dtype=float)
         self._jit_chi2 = jax.jit(self._chi2_with_status)
         return self.data
+
+    def _resolve_chunk(
+        self, chunk: int | str | None, device: str | None = None
+    ) -> int | None:
+        if chunk == "auto":
+            nonlinear = bool(
+                self.theory.include_nl_bias or self.theory.ia_model == "TATT"
+            )
+            return recommended_cloe_chunk(device, nonlinear=nonlinear)
+        return None if chunk is None else int(chunk)
 
     @staticmethod
     def _batched(single, chunk: int | None):
@@ -282,11 +296,17 @@ class Likelihood:
 
         return chunked
 
-    def batched_loglike(self, *, chunk: int | None = None):
-        return self._batched(self._loglike_with_box, chunk)
+    def batched_loglike(
+        self, *, chunk: int | str | None = None, device: str | None = None
+    ):
+        return self._batched(
+            self._loglike_with_box, self._resolve_chunk(chunk, device=device)
+        )
 
-    def batched_derived(self, *, chunk: int | None = None):
-        return self._batched(self.derived, chunk)
+    def batched_derived(
+        self, *, chunk: int | str | None = None, device: str | None = None
+    ):
+        return self._batched(self.derived, self._resolve_chunk(chunk, device=device))
 
 
 def box_edge_fraction(

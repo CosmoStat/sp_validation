@@ -241,9 +241,14 @@ class NonlinearBiasEngine:
             h_mul[i] = h_l * two_part
             scale[i] = pf * self.k_pad ** (-p_i - 2.0)
 
-        self._g_m = g_m
-        self._g_n = g_n
-        self._h_mul = h_mul
+        # Deduplicate forward-FFT factors (rows 0..2 have alpha=beta=0 so g_m == g_n)
+        # and keep only the Hermitian-symmetric half of h_mul for real irfft.
+        self._n_ord = int(self._l_pos.size + self._l_neg.size)
+        self._half_idx = np.concatenate([self._l_pos, self._l_neg[:1]])
+        self._g_unique = np.vstack([g_m, g_n[3:]])  # 7 unique forward factors
+        self._a_idx = np.array([0, 1, 2, 3, 4], dtype=int)
+        self._b_idx = np.array([0, 1, 2, 5, 6], dtype=int)
+        self._h_mul_half = h_mul[:, self._half_idx]
         self._scale = scale
         self._conv_len = n_l
         self._conv_fft_len = _next_fast_len(n_l)
@@ -297,18 +302,15 @@ class NonlinearBiasEngine:
         c_m = jnp.concatenate([c_neg, c_pos]) / float(self._n_total)
         c_m = c_m * jnp.asarray(self._c_win)
 
-        # Batched 1-D linear convolution across the 5 scalar terms
-        a_f = jnp.fft.fft(
-            c_m[None, :] * jnp.asarray(self._g_m), n=self._conv_fft_len, axis=-1
+        # Batched 1-D linear convolution across the 5 scalar terms (7 unique FFTs + real irfft)
+        u_f = jnp.fft.fft(
+            c_m[None, :] * jnp.asarray(self._g_unique), n=self._conv_fft_len, axis=-1
         )
-        b_f = jnp.fft.fft(
-            c_m[None, :] * jnp.asarray(self._g_n), n=self._conv_fft_len, axis=-1
-        )
-        c_l = jnp.fft.ifft(a_f * b_f, axis=-1)[:, : self._conv_len]
-        c_l = c_l * jnp.asarray(self._h_mul)
-        c_ord = jnp.concatenate([c_l[:, self._l_pos], c_l[:, self._l_neg]], axis=-1)
-        a_k = jnp.fft.ifft(c_ord, axis=-1) * float(c_ord.shape[-1])
-        mat = jnp.real(a_k[:, ::2]) * jnp.asarray(self._scale)
+        c_half = jnp.fft.ifft(u_f[self._a_idx] * u_f[self._b_idx], axis=-1)[
+            :, self._half_idx
+        ] * jnp.asarray(self._h_mul_half)
+        a_k = jnp.fft.irfft(c_half, n=self._n_ord, axis=-1) * float(self._n_ord)
+        mat = a_k[:, ::2] * jnp.asarray(self._scale)
         mat = mat[:, self._pad_slice]
 
         c_pos_win = c_m[self._m_nonneg].at[-1].multiply(2.0)
