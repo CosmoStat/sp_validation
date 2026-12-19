@@ -119,111 +119,167 @@ def build_fiducial_assets(
 
     # 3. Dedicated fiducial baseline catalogue to establish fiducial n(z), densities & catalogue masks
     if not paths["cov"].exists():
-        print(f"[fiducial] Generating dedicated fiducial catalogue (seed={fiducial_seed})...", flush=True)
-        cat_fid = generate_correlated_catalogues(
-            cfg, inj_base, geom, cache, seed=fiducial_seed, nthreads=processes
-        )
-        z_grid = common_z_grid(cfg)
-        from .calibration import true_nz_from_catalogue
-
-        nz_src_fid = true_nz_from_catalogue(cat_fid["sources"], cfg.n_source_bins, z_grid)
-        nz_lens_fid = true_nz_from_catalogue(
-            cat_fid["lenses"], len(cfg.lens_bias), z_grid
-        )
-        write_nz_table(paths["nz_src"], z_grid, nz_src_fid)
-        write_nz_table(paths["nz_lens"], z_grid, nz_lens_fid)
-        write_source_survey_json(
-            paths["survey_json"], cat_fid["sources"], geom, cfg.n_source_bins
-        )
-        lens_counts = cat_fid["meta"]["lens_counts_per_bin"]
-        recipe = cfg.build_survey_recipe(
-            source_nz_path=paths["nz_src"],
-            lens_nz_path=paths["nz_lens"],
-            source_survey_path=paths["survey_json"],
-            footprint_path=paths["footprint"],
-            lens_randoms_path=paths["lens_randoms"],
-            area_deg2=geom.area_deg2,
-            lens_counts=lens_counts,
-            region_weights=True,
-        )
-        paths["recipe"].write_text(yaml.safe_dump(recipe, sort_keys=False))
-        survey = Survey.load(paths["recipe"])
-
-        # Write lens mask at mock nside (exact match to glass_3x2pt.py lens-mask)
-        lens_mask = hp.ud_grade(geom.footprint.astype(float), cfg.nside_sim)
-        hp.write_map(str(paths["lens_mask"]), lens_mask, dtype=np.float64, overwrite=True)
-
-        # Fiducial theory spectra from CLOE-JAX
-        print("[fiducial] Computing CLOE-JAX theory spectra...", flush=True)
-        labels = [tuple(map(survey.label, p)) for p in survey.pairs]
-        nz_dict = {survey.label(f): (survey.z, n) for f, n in survey.nz.items()}
-        cl, derived = cloe.predict_cl(
-            survey.truth,
-            labels,
-            nz_dict,
-            survey["lmax"],
-            ia_z_pivot=survey["probe"]["ia_z_pivot"],
-            magnification=survey["probe"]["magnification"],
-            engine=survey["probe"]["engine"],
-        )
-        np.savez(paths["spectra"], cl=cl, **{k: float(v) for k, v in derived.items()})
-        print(f"[fiducial] Input cosmology derived truth: {derived}", flush=True)
-
-        # Catalogue-mask Gaussian iNKA + SSC covariance in a clean OMP_NUM_THREADS=1 subprocess
-        # (fork-safe after pyccl and NaMaster OpenMP!)
-        print("[fiducial] Extracting catalogue masks and measured windows...", flush=True)
-        masks_cat, bias, norm, shot = cv.catalogue_masks(
-            survey, cat_fid["sources"], lens_mask
-        )
-        nmt_f = measure_3x2pt.fields(survey, cat_fid["sources"], cat_fid["lenses"], lens_mask)
-        op_meas, _ = measure_3x2pt.windows(survey, nmt_f)
-        del nmt_f, cat_fid
-
         masks_tmp = fid_dir / "masks_cat_tmp.npz"
-        np.savez(
-            masks_tmp,
-            **masks_cat,
-            noise=np.array([bias[f] for f in survey.fields]),
-            norm=np.array([norm[p] for p in survey.pairs]),
-            shot=json.dumps(shot),
-        )
+        op_meas_tmp = fid_dir / "op_meas_tmp.npz"
+        if not (
+            masks_tmp.exists()
+            and paths["recipe"].exists()
+            and paths["spectra"].exists()
+            and paths["lens_mask"].exists()
+        ):
+            print(f"[fiducial] Generating dedicated fiducial catalogue (seed={fiducial_seed})...", flush=True)
+            cat_fid = generate_correlated_catalogues(
+                cfg, inj_base, geom, cache, seed=fiducial_seed, nthreads=processes
+            )
+            z_grid = common_z_grid(cfg)
+            from .calibration import true_nz_from_catalogue
+
+            nz_src_fid = true_nz_from_catalogue(cat_fid["sources"], cfg.n_source_bins, z_grid)
+            nz_lens_fid = true_nz_from_catalogue(
+                cat_fid["lenses"], len(cfg.lens_bias), z_grid
+            )
+            write_nz_table(paths["nz_src"], z_grid, nz_src_fid)
+            write_nz_table(paths["nz_lens"], z_grid, nz_lens_fid)
+            write_source_survey_json(
+                paths["survey_json"], cat_fid["sources"], geom, cfg.n_source_bins
+            )
+            lens_counts = cat_fid["meta"]["lens_counts_per_bin"]
+            recipe = cfg.build_survey_recipe(
+                source_nz_path=paths["nz_src"],
+                lens_nz_path=paths["nz_lens"],
+                source_survey_path=paths["survey_json"],
+                footprint_path=paths["footprint"],
+                lens_randoms_path=paths["lens_randoms"],
+                area_deg2=geom.area_deg2,
+                lens_counts=lens_counts,
+                region_weights=True,
+            )
+            paths["recipe"].write_text(yaml.safe_dump(recipe, sort_keys=False))
+            survey = Survey.load(paths["recipe"])
+
+            # Write lens mask at mock nside (exact match to glass_3x2pt.py lens-mask)
+            lens_mask = hp.ud_grade(geom.footprint.astype(float), cfg.nside_sim)
+            hp.write_map(str(paths["lens_mask"]), lens_mask, dtype=np.float64, overwrite=True)
+
+            # Fiducial theory spectra from CLOE-JAX
+            print("[fiducial] Computing CLOE-JAX theory spectra...", flush=True)
+            labels = [tuple(map(survey.label, p)) for p in survey.pairs]
+            nz_dict = {survey.label(f): (survey.z, n) for f, n in survey.nz.items()}
+            cl, derived = cloe.predict_cl(
+                survey.truth,
+                labels,
+                nz_dict,
+                survey["lmax"],
+                ia_z_pivot=survey["probe"]["ia_z_pivot"],
+                magnification=survey["probe"]["magnification"],
+                engine=survey["probe"]["engine"],
+            )
+            np.savez(paths["spectra"], cl=cl, **{k: float(v) for k, v in derived.items()})
+            print(f"[fiducial] Input cosmology derived truth: {derived}", flush=True)
+
+            print("[fiducial] Extracting catalogue masks and measured windows...", flush=True)
+            masks_cat, bias, norm, shot = cv.catalogue_masks(
+                survey, cat_fid["sources"], lens_mask
+            )
+            nmt_f = measure_3x2pt.fields(survey, cat_fid["sources"], cat_fid["lenses"], lens_mask)
+            op_meas, _ = measure_3x2pt.windows(survey, nmt_f)
+            del nmt_f, cat_fid
+
+            np.savez(
+                masks_tmp,
+                **masks_cat,
+                noise=np.array([bias[f] for f in survey.fields]),
+                norm=np.array([norm[p] for p in survey.pairs]),
+                shot=json.dumps(shot),
+            )
+            np.savez(op_meas_tmp, op_meas=op_meas)
+        else:
+            print("[fiducial] Reusing cached fiducial masks & theory spectra.", flush=True)
+            survey = Survey.load(paths["recipe"])
+            cl = np.load(paths["spectra"])["cl"]
+
         import subprocess
         import sys
 
-        print("[fiducial] Computing Gaussian iNKA + SSC covariance (OMP=1 fork-safe)...", flush=True)
-        env_cov = dict(
-            os.environ,
-            OMP_NUM_THREADS="1",
-            OPENBLAS_NUM_THREADS="1",
-            MKL_NUM_THREADS="1",
-        )
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "nz_sim.run_sim",
-                "fiducial-cov",
-                "--recipe",
-                str(paths["recipe"]),
-                "--masks",
-                str(masks_tmp),
-                "--spectra",
-                str(paths["spectra"]),
-                "--out",
-                str(paths["cov"]),
-                "--processes",
-                str(processes),
-            ],
-            env=env_cov,
-            check=True,
+        gauss_path = fid_dir / "gauss_only.npz"
+        if not gauss_path.exists():
+            print(
+                f"[fiducial] Computing Gaussian iNKA covariance (OMP={processes} for Couplings)...",
+                flush=True,
+            )
+            env_g = dict(
+                os.environ,
+                OMP_NUM_THREADS=str(processes),
+                OPENBLAS_NUM_THREADS="1",
+                MKL_NUM_THREADS="1",
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "nz_sim.run_sim",
+                    "fiducial-gauss",
+                    "--recipe",
+                    str(paths["recipe"]),
+                    "--masks",
+                    str(masks_tmp),
+                    "--spectra",
+                    str(paths["spectra"]),
+                    "--out",
+                    str(gauss_path),
+                    "--processes",
+                    str(processes),
+                ],
+                env=env_g,
+                check=True,
+            )
+
+        ssc_path = fid_dir / "ssc_only.npz"
+        if not ssc_path.exists():
+            print("[fiducial] Computing SSC covariance (OMP=1 fork-safe)...", flush=True)
+            env_s = dict(
+                os.environ,
+                OMP_NUM_THREADS="1",
+                OPENBLAS_NUM_THREADS="1",
+                MKL_NUM_THREADS="1",
+            )
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "nz_sim.run_sim",
+                    "fiducial-ssc",
+                    "--recipe",
+                    str(paths["recipe"]),
+                    "--gauss",
+                    str(gauss_path),
+                    "--out",
+                    str(ssc_path),
+                    "--processes",
+                    str(min(processes, 24)),
+                ],
+                env=env_s,
+                check=True,
+            )
+
+        g_data = dict(np.load(gauss_path))
+        ssc = np.load(ssc_path)["ssc"]
+        op_meas = np.load(op_meas_tmp)["op_meas"] if op_meas_tmp.exists() else g_data["op_cov"]
+        cov_total = g_data["gauss"] + ssc
+        np.savez(
+            paths["cov"],
+            gauss=g_data["gauss"],
+            ssc=ssc,
+            cov=cov_total,
+            op_cov=g_data["op_cov"],
+            op_meas=op_meas,
+            norm=g_data["norm"],
+            noise=g_data["noise"],
         )
         masks_tmp.unlink(missing_ok=True)
-        # Attach op_meas into fiducial_cov.npz cleanly
-        with np.load(paths["cov"]) as d:
-            cov_data = {k: d[k] for k in d.files}
-        cov_data["op_meas"] = op_meas
-        np.savez(paths["cov"], **cov_data)
-        cov_total = cov_data["cov"]
+        op_meas_tmp.unlink(missing_ok=True)
+        gauss_path.unlink(missing_ok=True)
+        ssc_path.unlink(missing_ok=True)
 
         # Save noiseless fiducial SACC (exact theory-as-data check)
         bands_nl = np.einsum("pbl,pl->pb", op_meas, cl)

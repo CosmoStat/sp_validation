@@ -342,7 +342,7 @@ def generate_correlated_catalogues(
     nthreads = default_threads() if nthreads is None else int(nthreads)
     sed = SEDModel.build()
     env = _precompute_footprint_env(
-        geom, nside_sim=cfg.nside_sim, nside_env=min(256, cfg.nside_sim, cfg.nside_mask)
+        geom, nside_sim=cfg.nside_sim, nside_env=min(512, cfg.nside_sim, cfg.nside_mask)
     )
     sim_ring = env["sim_ring_inside"]
 
@@ -499,10 +499,14 @@ def generate_correlated_catalogues(
 
         all_ra = np.concatenate(cand_ra)
         all_dec = np.concatenate(cand_dec)
-        # Single non-uniform SHT evaluation of delta_alm (zero pixel window!)
-        delta_all = evaluate_alm(delta_alm[None], all_ra, all_dec, nthreads=nthreads)[0]
+        # Single non-uniform SHT evaluation of delta_alm (zero pixel window; eps=1e-5 >> float32)
+        delta_all = evaluate_alm(
+            delta_alm[None], all_ra, all_dec, epsilon=1e-5, nthreads=nthreads
+        )[0]
         kappa_all = (
-            evaluate_alm(kappa_alm[None], all_ra, all_dec, nthreads=nthreads)[0]
+            evaluate_alm(
+                kappa_alm[None], all_ra, all_dec, epsilon=1e-5, nthreads=nthreads
+            )[0]
             if need_kappa
             else np.zeros_like(delta_all)
         )
@@ -530,7 +534,9 @@ def generate_correlated_catalogues(
             if pop == "sources":
                 # Evaluate exact spin-2 shear E-mode (zero pixel window!) at kept source positions
                 eb = np.stack([shear_e_alm, np.zeros_like(shear_e_alm)])
-                g1_hp, g2_hp = evaluate_alm(eb, ra_k, dec_k, nthreads=nthreads)
+                g1_hp, g2_hp = evaluate_alm(
+                    eb, ra_k, dec_k, epsilon=1e-5, nthreads=nthreads
+                )
                 src_parts["ra"].append(ra_k.astype(np.float64))
                 src_parts["dec"].append(dec_k.astype(np.float64))
                 src_parts["z_true"].append(z_k)
@@ -582,7 +588,7 @@ def generate_correlated_catalogues(
     src_ra, src_dec, src_zt = src_ra[s_keep], src_dec[s_keep], src_zt[s_keep]
     src_g1, src_g2, src_kap = src_g1[s_keep], src_g2[s_keep], src_kap[s_keep]
     s_mobs, s_merr = s_mobs[s_keep], s_merr[s_keep]
-    s_zphot = sed.estimate_photoz(s_mobs, s_merr, is_lens=False)
+    s_zphot = sed.estimate_photoz(s_mobs, s_merr, is_lens=False, nthreads=nthreads)
 
     # Assign source tomographic bins [0..3] using fixed photo-z edges
     in_s = (s_zphot >= source_zphot_edges[0]) & (s_zphot < source_zphot_edges[-1])
@@ -662,7 +668,7 @@ def generate_correlated_catalogues(
     l_keep = (l_snr >= 12.0) & (l_mobs[:, 2] >= 16.5) & (l_mobs[:, 2] <= 21.8)
     lens_ra, lens_dec, lens_zt = lens_ra[l_keep], lens_dec[l_keep], lens_zt[l_keep]
     l_mobs, l_merr, l_reg = l_mobs[l_keep], l_merr[l_keep], l_reg[l_keep]
-    l_zphot = sed.estimate_photoz(l_mobs, l_merr, is_lens=True)
+    l_zphot = sed.estimate_photoz(l_mobs, l_merr, is_lens=True, nthreads=nthreads)
 
     in_l = (l_zphot >= cfg.lens_edges[0]) & (l_zphot < cfg.lens_edges[-1])
     lens_ra, lens_dec, lens_zt = lens_ra[in_l], lens_dec[in_l], lens_zt[in_l]

@@ -242,47 +242,66 @@ class SEDModel:
         *,
         is_lens: bool = False,
         chunk: int = 200_000,
+        nthreads: int = 1,
     ) -> np.ndarray:
-        """Fast vectorized MAP template-fitting photo-z (BPZ/zsed-like) from 5-band photometry."""
+        """Fast multithreaded vectorized MAP template-fitting photo-z (BPZ/zsed-like)."""
+        from concurrent.futures import ThreadPoolExecutor
+
         n = len(mag_obs)
         z_phot = np.empty(n, dtype=np.float32)
-        T = self.tpl_flux.astype(np.float64)  # (K, 5)
+        T = self.tpl_flux.astype(np.float32)  # (K, 5)
         T2 = T * T  # (K, 5)
-        tz = self.tpl_z.astype(np.float64)  # (K,)
-        coef = 2.5 / np.log(10.0)
+        tz = self.tpl_z.astype(np.float32)  # (K,)
+        coef = np.float32(2.5 / np.log(10.0))
 
-        # Mild apparent-magnitude luminosity prior P(z | m_r) like BPZ
-        # Prevents noisy faint galaxies from jumping to implausible z ~ 0.02 or z ~ 1.9
-        for s in range(0, n, chunk):
-            e = min(s + chunk, n)
-            m = mag_obs[s:e].astype(np.float64)
-            me = np.maximum(mag_err[s:e].astype(np.float64), 0.015)
-            # Work relative to r-band flux to keep dynamic range O(1)
+        def _worker(bounds: tuple[int, int]) -> None:
+            s, e = bounds
+            m = mag_obs[s:e].astype(np.float32, copy=False)
+            me = np.maximum(mag_err[s:e].astype(np.float32, copy=False), np.float32(0.015))
             mr = m[:, 2]
-            f = 10.0 ** (-0.4 * (m - mr[:, None]))  # (B, 5), f[:, 2] == 1
-            sf = np.maximum(f * (me / coef), 0.015)
-            ivar = 1.0 / (sf * sf)  # (B, 5)
+            f = np.power(np.float32(10.0), np.float32(-0.4) * (m - mr[:, None]))
+            sf = np.maximum(f * (me / coef), np.float32(0.015))
+            ivar = np.float32(1.0) / (sf * sf)
 
-            f_ivar = f * ivar  # (B, 5)
-            num = f_ivar @ T.T  # (B, K)
-            den = ivar @ T2.T  # (B, K)
-            f2_ivar = np.sum(f * f_ivar, axis=1, keepdims=True)  # (B, 1)
-            chi2 = f2_ivar - (np.maximum(num, 0.0) ** 2) / np.maximum(den, 1e-12)
+            f_ivar = f * ivar
+            num = f_ivar @ T.T
+            den = ivar @ T2.T
+            f2_ivar = np.sum(f * f_ivar, axis=1, keepdims=True)
+            chi2 = f2_ivar - (np.maximum(num, np.float32(0.0)) ** 2) / np.maximum(
+                den, np.float32(1e-12)
+            )
 
-            # Luminosity prior: expected median z_m(m_r)
             if is_lens:
-                z_med = np.clip(0.06 + 0.145 * np.maximum(mr - 17.8, 0.0), 0.05, 0.65)
-                sig_p = 0.14
+                z_med = np.clip(
+                    np.float32(0.06)
+                    + np.float32(0.145) * np.maximum(mr - np.float32(17.8), np.float32(0.0)),
+                    np.float32(0.05),
+                    np.float32(0.65),
+                )
+                inv_sig2 = np.float32(1.0 / (0.14 * 0.14))
             else:
-                z_med = np.clip(0.18 + 0.21 * np.maximum(mr - 20.4, 0.0), 0.12, 1.25)
-                sig_p = 0.32
-            prior_pen = ((tz[None, :] - z_med[:, None]) / sig_p) ** 2
-            logp = -0.5 * (chi2 + prior_pen)
+                z_med = np.clip(
+                    np.float32(0.18)
+                    + np.float32(0.21) * np.maximum(mr - np.float32(20.4), np.float32(0.0)),
+                    np.float32(0.12),
+                    np.float32(1.25),
+                )
+                inv_sig2 = np.float32(1.0 / (0.32 * 0.32))
+            dz = tz[None, :] - z_med[:, None]
+            logp = np.float32(-0.5) * (chi2 + (dz * dz) * inv_sig2)
             logp -= np.max(logp, axis=1, keepdims=True)
-            w = np.exp(np.clip(logp, -40.0, 0.0))
+            w = np.exp(np.clip(logp, np.float32(-40.0), np.float32(0.0)))
             w_sum = np.sum(w, axis=1)
-            # Posterior mean z_phot (smooth, continuous, no grid quantization!)
-            z_phot[s:e] = ((w @ tz) / np.maximum(w_sum, 1e-30)).astype(np.float32)
+            z_phot[s:e] = (w @ tz) / np.maximum(w_sum, np.float32(1e-30))
+
+        ranges = [(s, min(s + chunk, n)) for s in range(0, n, chunk)]
+        workers = min(max(int(nthreads), 1), 16, len(ranges))
+        if workers <= 1:
+            for r in ranges:
+                _worker(r)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                list(ex.map(_worker, ranges))
         return z_phot
 
 
