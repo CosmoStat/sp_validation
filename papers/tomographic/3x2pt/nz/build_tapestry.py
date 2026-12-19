@@ -387,7 +387,6 @@ def build_tapestry_html(
 
     # Dynamically compute every number cited in prose from live JSON (never stale!)
     lens_scales = [priors["lenses"][f"g{k}"]["delta_z_G"]["scale"] for k in range(5)]
-    src_scales = [priors["sources"][f"l{k}"]["delta_z_L"]["scale"] for k in range(4)]
     l1_shift = priors["lenses"]["g0"]["shift_from_photoz"]
     l1_stretch = priors["lenses"]["g0"]["stretch"]
     l2_5_max_shift = max(
@@ -455,8 +454,6 @@ def build_tapestry_html(
     l2_gf = priors["sources"]["l2"].get("gaussian_fusion") or {}
     l2_wz = priors["sources"]["l2"]["mean_z_wz"]
     l2_wz_e = priors["sources"]["l2"]["mean_z_wz_std"]
-    l2_som = priors["sources"]["l2"]["mean_z_som"]
-    l2_som_e = priors["sources"]["l2"]["mean_z_som_std"]
 
     html_doc = f"""<!doctype html>
 <html lang="en">
