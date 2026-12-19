@@ -473,9 +473,12 @@ def test_tophat_shell_weights_non_uniform_and_zero_shell0() -> None:
         ]
     )
     assert sw[0] == 0.0 and lw[0] == 0.0
-    assert sw.max() / np.median(sw[sw > 0]) > 3.0
-    assert 0.30 < 0.5 * (z_arr[np.argmax(sw)] + z_arr[np.argmax(sw) + 1]) < 0.65
-    assert 0.20 < 0.5 * (z_arr[np.argmax(lw)] + z_arr[np.argmax(lw) + 1]) < 0.40
+    dz = np.diff(z_arr)
+    sw_dens = sw / dz
+    assert sw_dens.max() / sw_dens[65] > 50.0
+    assert 0.30 < 0.5 * (z_arr[np.argmax(sw_dens)] + z_arr[np.argmax(sw_dens) + 1]) < 0.65
+    lw_dens = lw / dz
+    assert 0.20 < 0.5 * (z_arr[np.argmax(lw_dens)] + z_arr[np.argmax(lw_dens) + 1]) < 0.40
 
 
 
