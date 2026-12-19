@@ -751,6 +751,10 @@ def build_tapestry(
     plot_systematic_matrix(matrix, f_mat)
     plot_datavector_residuals(work, f_dv)
 
+    # Load optional production papers/tomographic/3x2pt/nz/ cross-validation results
+    xval_path = work / "narval_nz_crossval" / "crossval_summary.json"
+    xval = _load_json(xval_path) or {}
+
     # Save machine-readable summary JSON beside work_dir
     report_json = dict(
         generated_utc=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -759,6 +763,7 @@ def build_tapestry(
         fisher=data["fisher"],
         baseline=base_summary,
         injections=matrix,
+        production_nz_crossval=xval,
     )
     (work / "summary_report.json").write_text(json.dumps(report_json, indent=2))
 
@@ -791,14 +796,18 @@ def build_tapestry(
 
         pte = m["worst_som_vs_wz_pte"]
         dchi2 = cs_cmb3.get("dchi2_mean", 0.0)
+        tail_snr = m.get("max_far_tail_snr", 0.0)
+        flags = []
+        if pte < 0.01:
+            flags.append(f'<span class="flag">PTE {pte:.1e}</span>')
+        if tail_snr >= 3.0:
+            flags.append(f'<span class="flag">tail {tail_snr:+.1f}σ</span>')
+        if abs(dchi2) > 15:
+            flags.append(f'<span class="warn">Δχ² {dchi2:+.1f}</span>')
         flag_str = (
-            f'<span class="flag">PTE {pte:.1e}</span>'
-            if pte < 0.01
-            else (
-                f'<span class="warn">Δχ² {dchi2:+.1f}</span>'
-                if abs(dchi2) > 15
-                else f'<span class="muted">PTE {pte:.2f}, Δχ² {dchi2:+.1f}</span>'
-            )
+            " · ".join(flags)
+            if flags
+            else f'<span class="muted">PTE {pte:.2f}, tail {tail_snr:.1f}σ, Δχ² {dchi2:+.1f}</span>'
         )
         rows_html.append(
             f"<tr>"
@@ -812,6 +821,72 @@ def build_tapestry(
             f"<td>{fmt_sig(cs_som_sh, 'S8')} → {fmt_sig(cs_cmb_sh, 'S8')}</td>"
             f"</tr>"
         )
+
+    # Optional production papers/tomographic/3x2pt/nz/ cross-validation section
+    xval_section_html = ""
+    if xval:
+        x_labels = {
+            "baseline_magOFF": "Baseline (clean, mag OFF)",
+            "inj1_specz_incompleteness_magOFF": "Inj 1: Spec-z incompleteness",
+            "inj4_magnification_magOFF": "Inj 4: Magnification (model OFF)",
+            "inj4_magnification_magON": "Inj 4: Magnification (model ON)",
+        }
+        x_rows = []
+        for xk in (
+            "baseline_magOFF",
+            "inj1_specz_incompleteness_magOFF",
+            "inj4_magnification_magOFF",
+            "inj4_magnification_magON",
+        ):
+            if xk not in xval:
+                continue
+            xv = xval[xk]
+            src = xv.get("sources", {})
+            lns = xv.get("lenses", {})
+            s_som = max((abs(s["som_dz_gold"]) for s in src.values()), default=0.0)
+            s_cmb = max((abs(s["comb_dz_gold"]) for s in src.values()), default=0.0)
+            l3 = src.get("l3", {})
+            l3_txt = (
+                f"{l3['som_dz_gold']:+.4f} → <strong>{l3['comb_dz_gold']:+.4f} ± {l3['sigma_comb']:.4f}</strong>"
+                if l3
+                else "—"
+            )
+            g_b0 = ", ".join(
+                f"{lns[f'g{i}']['bias_b0']:.2f}" for i in range(5) if f"g{i}" in lns
+            )
+            g_max = max(
+                (abs(lns[f"g{i}"]["comb_dz"]) for i in range(4) if f"g{i}" in lns),
+                default=0.0,
+            )
+            x_rows.append(
+                f"<tr>"
+                f"<td><strong>{x_labels.get(xk, xk)}</strong></td>"
+                f"<td>{s_som:.4f} → <strong>{s_cmb:.4f}</strong></td>"
+                f"<td>{l3_txt}</td>"
+                f"<td>{g_max:.4f}</td>"
+                f"<td><code>[{g_b0}]</code></td>"
+                f"</tr>"
+            )
+        xval_section_html = f"""
+<section>
+  <h2>Production <code>papers/tomographic/3x2pt/nz/</code> Cross-Validation</h2>
+  <p>The 34-seed, 140-chain matrix above exercises <code>nz_sim.calibration</code> (standalone shift+stretch SOM+w<sub>ur</sub> without a magnification forward term). To benchmark the production calibration code directly on the exact same correlated GLASS lightcone catalogues, we routed Baseline, Injection 1, and Injection 4 (magnification forward model OFF vs ON) through sibling branch <code>feat/3x2pt-joint-nz-calibration</code> (<code>nz.run_joint_nz_calibration</code> via <code>nz_sim.nz_bridge</code>, 64 shared jackknife patches, 3–24 Mpc/h).</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Production <code>nz/</code> Case</th>
+        <th>Src max |Δ⟨z⟩| (SOM → comb)</th>
+        <th>Src bin 4 Δ⟨z⟩ (SOM → comb)</th>
+        <th>Lens g0–g3 max |Δ⟨z⟩|</th>
+        <th>Recovered lens b₀ (g0..g4)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {"".join(x_rows)}
+    </tbody>
+  </table>
+</section>
+"""
 
     s8_pull_txt = (
         f"{b3_s8.get('pull_mean', 0):+.2f} ± {b3_s8.get('pull_se', 0):.2f}σ"
@@ -908,10 +983,10 @@ def build_tapestry(
     <!-- Stage boxes -->
     <rect x="8" y="18" width="165" height="122" rx="10" fill="#0f766e" fill-opacity="0.10" stroke="#0f766e" stroke-width="1.6"/>
     <text x="90" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">1. GLASS Lightcone</text>
-    <text x="90" y="62" text-anchor="middle" font-size="10.5" fill="#475569">70 lognormal shells</text>
+    <text x="90" y="62" text-anchor="middle" font-size="10.5" fill="#475569">71 top-hat shells</text>
     <text x="90" y="78" text-anchor="middle" font-size="10.5" fill="#475569">δ_m, multi-plane κ, γ</text>
-    <text x="90" y="94" text-anchor="middle" font-size="10.5" fill="#475569">NLA IA · lmax 2600</text>
-    <text x="90" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#0f766e">4,151 deg² · paired seeds</text>
+    <text x="90" y="94" text-anchor="middle" font-size="10.5" fill="#475569">De-weighted NLA IA · lmax 2600</text>
+    <text x="90" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#0f766e">4,162 deg² · paired seeds</text>
 
     <line x1="173" y1="79" x2="205" y2="79" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
@@ -981,9 +1056,10 @@ def build_tapestry(
   </table>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_mat)}" alt="Systematic injection matrix figure">
-    <figcaption>Controlled systematic-injection matrix across all six failure modes: max bin-mean redshift error under SOM vs SOM+w<sub>ur</sub>, internal SOM-vs-w<sub>ur</sub> tension PTE and 3×2pt Δχ², and resulting paired cosmological shifts ΔS₈/σ and ΔΩ_m/σ in full 3×2pt versus cosmic shear alone.</figcaption>
+    <figcaption>Controlled systematic-injection matrix across all six failure modes (<code>nz_sim.calibration</code>): max bin-mean redshift error under SOM vs SOM+w<sub>ur</sub>, internal SOM-vs-w<sub>ur</sub> tension PTE, far-tail S/N, and 3×2pt Δχ², and resulting paired cosmological shifts ΔS₈/σ and ΔΩ_m/σ in full 3×2pt versus cosmic shear alone.</figcaption>
   </figure>
 </section>
+{xval_section_html}
 
 <section>
   <h2>Baseline End-to-End Cosmological Recovery and Data-Vector Closure</h2>
@@ -1008,7 +1084,7 @@ def build_tapestry(
 
 <section>
   <h2>Reproducibility &amp; Code Surface</h2>
-  <p>Code lives on branch <code>feat/3x2pt-nz-pipeline-sim</code> in <code>papers/tomographic/3x2pt/nz_sim/</code> with unit tests in <code>test_nz_sim.py</code> covering geometry, SED photometry, SOM unbiasedness, SOM+w<sub>ur</sub> rescue, band-limited clustering-z kernel, and CLOE-JAX theory-as-data χ² = 0 closure. No real blinded UNIONS data or <code>unions.blind.json</code> files were touched.</p>
+  <p>Code lives on branch <code>feat/3x2pt-nz-pipeline-sim</code> in <code>papers/tomographic/3x2pt/nz_sim/</code> with 9 unit tests in <code>test_nz_sim.py</code> covering geometry, SED photometry, top-hat shell weights, SOM unbiasedness, SOM+w<sub>ur</sub> rescue, exact delete-one-patch jackknife counts, end-to-end <code>clustering_calibrate_all</code>, band-limited clustering-z kernel, and CLOE-JAX theory-as-data χ² = 0 closure. No real blinded UNIONS data or <code>unions.blind.json</code> files were touched.</p>
 </section>
 </body>
 </html>
