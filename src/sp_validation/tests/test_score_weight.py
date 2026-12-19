@@ -116,3 +116,44 @@ def test_table_round_trip(tmp_path):
     back = sw.read_table(tmp_path / "score.fits")
     for k in sw.Table._fields:
         np.testing.assert_array_equal(getattr(back, k), getattr(table, k))
+
+
+def test_nonfinite_noshear_shape_and_coordinates_do_not_crash_or_weight():
+    e = mixture(2_000)
+    g, snr, size, sel = population(e, cut=0.6)
+    g = g.copy()
+    snr = snr.copy()
+    size = size.copy()
+    sel = sel.copy()
+    # Row 0: NaN no-shear shape, deselected in ns but selected in 1P (triggered IndexError)
+    g[0, :, 0] = np.nan
+    sel[0, 0] = False
+    sel[1, 0] = True
+    # Row 1: non-finite S/N; Row 2: non-finite size
+    snr[0, 1] = np.nan
+    size[0, 2] = np.inf
+    group = np.zeros(e.shape[1], int)
+    edges = edges_2x2(1)
+    sums = sw.accumulate(g, snr, size, sel, group, edges)
+    assert np.all(np.isfinite(sums.C))
+    assert np.all(np.isfinite(sums.R_shear))
+    assert np.all(np.isfinite(sums.R_selection))
+    table = sw.fit(sums)
+    e_score, w_score = sw.evaluate(table, g[0], snr[0], size[0], group)
+    assert w_score[0] == 0.0 and w_score[1] == 0.0 and w_score[2] == 0.0
+    assert np.all(e_score[:, 0] == 0.0)
+    assert np.all(e_score[:, 1] == 0.0) and np.all(e_score[:, 2] == 0.0)
+
+
+def test_sums_add_rejects_mismatched_edges_or_knots():
+    e = mixture(1_000)
+    g, snr, size, sel = population(e)
+    group = np.zeros(e.shape[1], int)
+    s1 = sw.accumulate(g, snr, size, sel, group, edges_2x2(1), r0=0.03)
+    s2 = sw.accumulate(g, snr, size, sel, group, edges_2x2(1), r0=0.05)
+    try:
+        _ = s1 + s2
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Adding Sums with different knots must raise ValueError")
