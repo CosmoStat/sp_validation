@@ -657,14 +657,19 @@ def cmd_measure_split(args: argparse.Namespace) -> None:
     def _in_split(ra, dec):
         return mask64[hp.ang2pix(nside, ra, dec, lonlat=True)]
 
-    # Build dedicated k-means patches inside this sky half (50 patches -> well-populated even in 465 deg2 South!)
+    # Build or reuse dedicated k-means patches inside this sky half
     n_patch_split = 40 if args.split == "south" else 60
-    lrg = np.load(prep_dir / "desi_LRG.npz")
-    mr_lrg = _in_split(lrg["ran_ra"], lrg["ran_dec"])
-    centers = nz.build_patch_centers(
-        lrg["ran_ra"][mr_lrg], lrg["ran_dec"][mr_lrg], n_patch_split, seed=11
-    )
-    np.savez(split_dir / "patch_centers.npz", centers=centers)
+    pc_path = split_dir / "patch_centers.npz"
+    if pc_path.exists():
+        centers = np.load(pc_path)["centers"]
+        n_patch_split = len(centers)
+    else:
+        lrg = np.load(prep_dir / "desi_LRG.npz")
+        mr_lrg = _in_split(lrg["ran_ra"], lrg["ran_dec"])
+        centers = nz.build_patch_centers(
+            lrg["ran_ra"][mr_lrg], lrg["ran_dec"][mr_lrg], n_patch_split, seed=11
+        )
+        np.savez(pc_path, centers=centers)
 
     # Filter lenses, lens randoms, and sources to this sky half
     lns = np.load(prep_dir / "lenses.npz")
@@ -1489,7 +1494,40 @@ def cmd_combine(args: argparse.Namespace) -> None:
         multiscale_overlaps=multiscale_overlaps,
     )
 
-    # 5. Source Landy-Szalay vs Davis-Peebles cross-check (where available)
+    # 5. Matched BGS+LRG baseline (z <= 1.10) for apples-to-apples LS vs DP & LRG completeness checks
+    bgs_lrg_cfg = nz.CombineConfig(
+        source_alpha_prior=(1.0, 1.0),
+        lens_alpha_prior=(0.0, 1.0),
+        source_mag_c_sigma=0.5,
+        lens_mag_c_sigma=0.25,
+        ref_mag_c_sigma=0.5,
+        lens_shift_prior=0.05,
+        lens_ln_stretch_prior=0.25,
+        lens_prior_draws=4000,
+        source_core_windows=[(0.05, 0.55), (0.20, 0.75), (0.35, 1.00), (0.55, 1.10)],
+        lens_window_pad=0.125,
+        n_joint_draws=500,
+        seed=42,
+    )
+    wz_bl = nz.assemble_joint_measurement(
+        [raw_tracers[0], raw_tracers[1]],
+        z_grid,
+        annulus=(1.5, 5.0),
+        r_power=-1.0,
+        cosmo=cosmo,
+    )
+    comb_bl = nz.run_joint_combination(
+        som,
+        lens_prior,
+        wz_bl,
+        bgs_lrg_cfg,
+        source_mag_c=UNIONS_SRC_MAG_C,
+        lens_mag_c=LSX_MAG_C,
+        lens_bias_prior=LSX_BIAS_PRIOR,
+        lens_bin_edges=LSX_BIN_EDGES,
+    )
+
+    # Source Landy-Szalay vs Davis-Peebles cross-check on matched BGS + LRG
     src_ls_check: dict[str, Any] = {}
     if (res_dir / "raw_pairs_BGS_BRIGHT_srcLS.npz").exists() and (
         res_dir / "raw_pairs_LRG_srcLS.npz"
@@ -1505,32 +1543,41 @@ def cmd_combine(args: argparse.Namespace) -> None:
             som,
             None,
             wz_ls,
-            nz.CombineConfig(
-                source_core_windows=[
-                    (0.05, 0.55),
-                    (0.20, 0.75),
-                    (0.35, 1.00),
-                    (0.55, 1.10),
-                ]
-            ),
+            bgs_lrg_cfg,
             source_mag_c=UNIONS_SRC_MAG_C,
         )
         src_ls_check = dict(
             fields=comb_ls.source_fields,
+            dp_bgs_lrg_wz_only=[b["wz_only"]["mean_z"] for b in comb_bl.source_bins],
+            dp_bgs_lrg_wz_std=[b["wz_only"]["mean_z_std"] for b in comb_bl.source_bins],
             ls_wz_only=[b["wz_only"]["mean_z"] for b in comb_ls.source_bins],
             ls_wz_std=[b["wz_only"]["mean_z_std"] for b in comb_ls.source_bins],
             ls_combined=comb_ls.joint_mean_z.tolist(),
             ls_combined_std=comb_ls.joint_mean_z_std.tolist(),
         )
 
-    # 6. DESI spectroscopic completeness check (unweighted / NTILE high vs low on LRG)
-    completeness_check: dict[str, Any] = {}
+    # 6. DESI spectroscopic completeness check (unweighted / NTILE high vs low on matched BGS + LRG)
+    completeness_check: dict[str, Any] = dict(
+        baseline_bgs_lrg=dict(
+            fields=comb_bl.all_fields,
+            mean_z=comb_bl.joint_mean_z.tolist(),
+            mean_z_std=comb_bl.joint_mean_z_std.tolist(),
+            wz_only=[
+                b["wz_only"]["mean_z"]
+                for b in (comb_bl.lens_bins + comb_bl.source_bins)
+            ],
+            wz_only_std=[
+                b["wz_only"]["mean_z_std"]
+                for b in (comb_bl.lens_bins + comb_bl.source_bins)
+            ],
+        )
+    )
     for tag in ("unweighted", "ntile_high", "ntile_low"):
         p_c = res_dir / f"raw_pairs_LRG_{tag}.npz"
         if p_c.exists():
             rt_c = nz.RawTracerPairs.load(p_c)
-            # Combine with nominal BGS + ELG + QSO to compare LRG completeness shift cleanly
-            rt_mix = [raw_tracers[0], rt_c, raw_tracers[2], raw_tracers[3]]
+            # Combine with nominal BGS on z <= 1.10 (no unmatched full-sky ELG mixing!)
+            rt_mix = [raw_tracers[0], rt_c]
             wz_c = nz.assemble_joint_measurement(
                 rt_mix, z_grid, annulus=(1.5, 5.0), r_power=-1.0, cosmo=cosmo
             )
@@ -1538,7 +1585,7 @@ def cmd_combine(args: argparse.Namespace) -> None:
                 som,
                 lens_prior,
                 wz_c,
-                comb_cfg,
+                bgs_lrg_cfg,
                 source_mag_c=UNIONS_SRC_MAG_C,
                 lens_mag_c=LSX_MAG_C,
                 lens_bias_prior=LSX_BIAS_PRIOR,

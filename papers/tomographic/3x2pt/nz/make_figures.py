@@ -245,6 +245,25 @@ def fig_bias_mag_and_delta_z(curves: dict, report: dict, out_path: Path) -> None
         lw=1.8,
         label="Combined posterior",
     )
+    # Also overlay analytic Gaussian SOM+WZ fusion for source bins l0..l3
+    gf_x, gf_e, gf_y = [], [], []
+    for k in range(4):
+        gf = report["priors"]["sources"][f"l{k}"].get("gaussian_fusion")
+        if gf:
+            gf_x.append(gf["mean_z"] - comb_z[5 + k])
+            gf_e.append(gf["mean_z_std"])
+            gf_y.append(5 + k - 0.34)
+    if gf_x:
+        ax.errorbar(
+            gf_x,
+            gf_y,
+            xerr=gf_e,
+            fmt="D",
+            color=C_ALT,
+            ms=4.5,
+            lw=1.2,
+            label="Gaussian SOM+WZ fusion",
+        )
     ax.axhline(4.5, color="#CBD5E1", lw=1.0, ls=":")
     ax.set_yticks(y_pos)
     ax.set_yticklabels(
@@ -510,6 +529,21 @@ def fig_som_budget_and_gates(som_summary: dict, report: dict, out_path: Path) ->
     ax.plot(
         x, comb_src_std, "D-", color=C_COMB, lw=2.0, ms=6.5, label="Combined SOM+WZ"
     )
+    gf_stds = [
+        report["priors"]["sources"][f"l{k}"]["gaussian_fusion"]["mean_z_std"]
+        for k in range(4)
+        if report["priors"]["sources"][f"l{k}"].get("gaussian_fusion")
+    ]
+    if len(gf_stds) == 4:
+        ax.plot(
+            x,
+            gf_stds,
+            "s:",
+            color=C_ALT,
+            lw=1.7,
+            ms=6,
+            label="Gaussian SOM+WZ fusion",
+        )
     ax.set_xticks(x)
     ax.set_xticklabels([f"Source Bin {k + 1} (l{k})" for k in range(4)])
     ax.set_ylabel("$\\sigma(\\langle z \\rangle)$")
@@ -661,14 +695,18 @@ def fig_desi_systematics_and_veto(
     ax.legend(frameon=False, fontsize=7.8, loc="upper right")
 
     # Panel C: Source Landy-Szalay vs Davis-Peebles + DESI LRG spectroscopic completeness
+    # Compare apples-to-apples against matched BGS+LRG baseline (z <= 1.10)
     ax = axes[2]
     fields = report["priors"]["fields"]
-    fid_wz = np.array([r["wz_mean_z"] for r in report["agreement"]])
+    comp = report.get("desi_completeness", {})
+    base_wz = np.asarray(
+        comp.get("baseline_bgs_lrg", {}).get(
+            "wz_only", [r["wz_mean_z"] for r in report["agreement"]]
+        )
+    )
     y_pos = np.arange(len(fields))
     ax.axvline(0.0, color="#94A3B8", ls="--", lw=0.9)
 
-    # DESI completeness checks (on all 9 bins)
-    comp = report.get("desi_completeness", {})
     comp_cfg = [
         ("unweighted", "LRG unweighted ($w=1$)", C_WZ, "s", -0.22),
         ("ntile_high", "LRG NTILE ≥ 3", C_COMB, "o", 0.0),
@@ -676,17 +714,18 @@ def fig_desi_systematics_and_veto(
     ]
     for ckey, lbl, col, mk, dy in comp_cfg:
         if ckey in comp and "wz_only" in comp[ckey]:
-            dw = np.asarray(comp[ckey]["wz_only"]) - fid_wz
+            dw = np.asarray(comp[ckey]["wz_only"]) - base_wz
             ew = np.asarray(comp[ckey]["wz_only_std"])
             ax.errorbar(
                 dw, y_pos + dy, xerr=ew, fmt=mk, color=col, ms=4.5, lw=1.1, label=lbl
             )
 
-    # Source Landy-Szalay vs Davis-Peebles (on l0..l3)
+    # Source Landy-Szalay vs Davis-Peebles (matched BGS+LRG on l0..l3)
     sls = report.get("source_ls_vs_dp", {})
     if "ls_wz_only" in sls:
         src_y = np.arange(5, 9)
-        dw_ls = np.asarray(sls["ls_wz_only"]) - fid_wz[5:9]
+        dp_base = np.asarray(sls.get("dp_bgs_lrg_wz_only", base_wz[5:9]))
+        dw_ls = np.asarray(sls["ls_wz_only"]) - dp_base
         ew_ls = np.asarray(sls["ls_wz_std"])
         ax.errorbar(
             dw_ls,
@@ -706,7 +745,9 @@ def fig_desi_systematics_and_veto(
             for i, f in enumerate(fields)
         ]
     )
-    ax.set_xlabel("$\\Delta \\langle z \\rangle_{\\mathrm{WZ}}$ vs fiducial")
+    ax.set_xlabel(
+        "$\\Delta \\langle z \\rangle_{\\mathrm{WZ}}$ vs matched BGS+LRG baseline"
+    )
     ax.set_xlim(-0.045, 0.045)
     ax.set_title("(c) DESI Completeness & Source LS vs DP")
     ax.legend(frameon=False, fontsize=7.5, loc="lower left")

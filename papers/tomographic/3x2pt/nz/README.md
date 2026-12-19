@@ -55,13 +55,17 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
 2. **Joint Clustering Redshifts (`clustering.py`)**: multi-scale TreeCorr pair counting
    (`0.45–16.67` Mpc/$h$ in 18 log bins with exact sub-edges at `0.45, 1.5, 5.0, 16.67` Mpc/$h$)
    for all lens bins and source bins on shared k-means spatial patches, using exact
-   delete-one-patch pair-count jackknife (`extract_jackknife_counts`), Landy–Szalay when
-   unknown randoms exist (reusing shared random–reference counts across bins) and
-   Davis–Peebles otherwise. Forward model includes exact nonlinear Limber dark-matter
-   kernels and exact angular-scale magnification operators $(M_{r\to u}, M_{u\to r}, M_{\kappa\kappa})$.
+   delete-one-patch pair-count jackknife (`extract_jackknife_counts`), active-patch Hartlap
+   precision, optional per-tracer `tracer_annuli` overrides (e.g. placing DESI ELGs outside the
+   `1.48′` LRG-on-ELG fiber-assignment patrol radius), Landy–Szalay when unknown randoms exist
+   (reusing shared random–reference counts across bins), and Davis–Peebles otherwise. Forward
+   model includes exact nonlinear Limber dark-matter kernels and exact angular-scale
+   magnification operators $(M_{r\to u}, M_{u\to r}, M_{\kappa\kappa})$.
 3. **Combination & CLOE Export (`combine.py`)**: analytic marginalisation over bias amplitude
    $b_0$, grid marginalisation over smooth bias evolution $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$,
-   Gauss–Hermite marginalisation over magnification response uncertainties, cross-bin
-   jackknife covariance propagation across all lens and source bins, and Gaussian-copula
-   correlated joint realisations ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports
-   `nz_sources.txt`, `nz_lenses.txt`, `realisations_joint.npz`, and `priors.json`.
+   Gauss–Hermite marginalisation over magnification response uncertainties, exact two-step
+   adaptive importance sampling (`adaptive_shift_stretch_wz`) for lens and clustering-only
+   posteriors around explicit `fiducial_nz`, cross-bin jackknife covariance propagation across
+   all lens and source bins, and Gaussian-copula correlated joint realisations ordered
+   `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`, `nz_lenses.txt`,
+   `realisations_joint.npz`, and `priors.json`.
