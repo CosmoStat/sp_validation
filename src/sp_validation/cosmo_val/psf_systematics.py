@@ -287,10 +287,17 @@ class PSFSystematicsMixin:
 
             # Get the selection for stars
             mask_star = self._get_star_mask(ver)
-            # Each source sample's own calibrated shear
-            shear = self._calibrated_g(
-                ver, open_entry(self.cc[ver]["shear"]), tomography
+            # Read shear & bin labels once per version and slice per bin.
+            shear_entry = self.cc[ver]["shear"]
+            cat_gal = open_entry(shear_entry)
+            shear = self._calibrated_g(ver, cat_gal, tomography)
+            tomo_col_arr = (
+                np.asarray(cat_gal[shear_entry["tomo_bin_col"]])
+                if tomography and cat_gal is not None
+                else None
             )
+            n_gal_rows = len(cat_gal) if cat_gal is not None else None
+            del cat_gal
 
             th_nz = (
                 self.sacc_nz(ver, tomography=tomography)
@@ -311,8 +318,17 @@ class PSFSystematicsMixin:
                 base_rho = self.basename(ver)
                 base_tau = self.basename(ver, tomo_bin_a=tomo_bin_id)
 
-                # Get the selection for galaxies
-                mask_gal = self._get_galaxy_mask(ver, tomo_bin_id)
+                # Get the selection for galaxies without re-opening the catalogue
+                if tomo_bin_id != "all":
+                    mask_gal = (
+                        tomo_col_arr == tomo_bin_id
+                        if tomo_col_arr is not None
+                        else self._get_galaxy_mask(ver, tomo_bin_id)
+                    )
+                elif n_gal_rows is not None:
+                    mask_gal = np.ones(n_gal_rows, dtype=bool)
+                else:
+                    mask_gal = self._get_galaxy_mask(ver, tomo_bin_id)
 
                 th_kwargs = (
                     {

@@ -187,6 +187,25 @@ def _reporting_binning(weight_int, edges_int, reporting_edges):
     return binning / weight[:, None], edges_int[snap]
 
 
+@functools.lru_cache(maxsize=16)
+def _fixed_quadrature_operator_cached(n_fine: int, edge_lo: float, edge_hi: float):
+    from cosmo_numba.B_modes.schneider2022 import get_pure_EB_operator
+
+    log_edges = np.linspace(np.log(edge_lo), np.log(edge_hi), n_fine + 1)
+    nodes = np.exp(0.5 * (log_edges[:-1] + log_edges[1:]))
+    op = np.stack(
+        get_pure_EB_operator(
+            nodes,
+            nodes,
+            tmin=nodes[0] * (1 - 1e-9),
+            tmax=nodes[-1] * (1 + 1e-9),
+            local_from_int=True,
+        )
+    )
+    op.setflags(write=False)
+    return op
+
+
 def _fixed_quadrature_operator(edges_int):
     """The Schneider (2022) transform on the fine grid, ``_EB_KEYS`` order.
 
@@ -199,24 +218,16 @@ def _fixed_quadrature_operator(edges_int):
     stack of the six matrices acting on ``[xi_+; xi_-]``; rows whose
     integration support is too small near the grid edges are NaN.
     """
-    from cosmo_numba.B_modes.schneider2022 import get_pure_EB_operator
-
-    log_edges = np.log(np.asarray(edges_int, dtype=float))
+    edges = np.asarray(edges_int, dtype=float)
+    log_edges = np.log(edges)
     step = np.diff(log_edges)
     if np.ptp(step) > 1e-10 * np.mean(step):
         raise ValueError(
             "the pure-E/B transform needs log-uniform fine-grid edges (TreeCorr "
             f"Log binning); their log spacing varies by {np.ptp(step):.3e}"
         )
-    nodes = np.exp(0.5 * (log_edges[:-1] + log_edges[1:]))
-    return np.stack(
-        get_pure_EB_operator(
-            nodes,
-            nodes,
-            tmin=nodes[0] * (1 - 1e-9),
-            tmax=nodes[-1] * (1 + 1e-9),
-            local_from_int=True,
-        )
+    return _fixed_quadrature_operator_cached(
+        len(edges) - 1, float(edges[0]), float(edges[-1])
     )
 
 
@@ -487,27 +498,71 @@ def bandpower_operator(edges, ell_edges, theta_range, taper=0.5, lmax_window=Non
     return operator, operator @ sky
 
 
+def _simpson_weights(x):
+    """Exact O(N) quadrature weights of ``scipy.integrate.simpson(y, x=x)``."""
+    x = np.asarray(x, dtype=float)
+    n = len(x)
+    if n < 2:
+        return np.zeros(n, dtype=float)
+    if n == 2:
+        h = 0.5 * (x[1] - x[0])
+        return np.array([h, h], dtype=float)
+
+    def _basic(xs):
+        h = np.diff(xs)
+        h0, h1 = h[0::2], h[1::2]
+        hsum = h0 + h1
+        hprod = h0 * h1
+        ratio = h0 / h1
+        w = np.zeros(len(xs), dtype=float)
+        w[0:-2:2] += (hsum / 6.0) * (2.0 - 1.0 / ratio)
+        w[1:-1:2] += (hsum / 6.0) * (hsum * hsum / hprod)
+        w[2::2] += (hsum / 6.0) * (2.0 - ratio)
+        return w
+
+    if n % 2 == 1:
+        return _basic(x)
+    w = np.zeros(n, dtype=float)
+    w[:-1] = _basic(x[:-1])
+    h0 = x[-2] - x[-3]
+    h1 = x[-1] - x[-2]
+    w[-1] += (2.0 * h1**2 + 3.0 * h0 * h1) / (6.0 * (h0 + h1))
+    w[-2] += (h1**2 + 3.0 * h0 * h1) / (6.0 * h0)
+    w[-3] -= h1**3 / (6.0 * h0 * (h0 + h1))
+    return w
+
+
+@functools.lru_cache(maxsize=64)
+def _cosebis_kernel(
+    theta_min: float, theta_max: float, nmodes: int, precision: int = 120
+):
+    """Cached ``cosmo_numba`` COSEBIs filter roots/normalisations."""
+    from cosmo_numba.B_modes.cosebis import COSEBIS
+
+    with _nroots_maxsteps():
+        return COSEBIS(
+            theta_min=theta_min,
+            theta_max=theta_max,
+            N_max=nmodes,
+            precision=precision,
+        )
+
+
 def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     """COSEBIs map from full-grid ``[ξ+; ξ−]`` to ``[En; Bn]``.
 
     The covariance convention sets all E×B blocks to zero after propagation,
     matching cosmo_numba's single-pair covariance convention.
     """
-    from cosmo_numba.B_modes.cosebis import COSEBIS
-    from scipy.integrate import simpson
-
     theta = np.asarray(theta)
     start, stop = bins_from_edges(left_edges, right_edges, *scale_cut)
     inds = np.arange(start, stop)
     cut = theta[inds]
-    with _nroots_maxsteps():
-        kernel = COSEBIS(
-            theta_min=cut.min(), theta_max=cut.max(), N_max=nmodes, precision=120
-        )
-        rad = np.deg2rad(cut / 60)
-        weights = simpson(np.eye(len(cut)), x=rad, axis=1) * rad / 2
-        plus = kernel.get_Tp_log(cut) * weights
-        minus = kernel.get_Tm_log(cut) * weights
+    kernel = _cosebis_kernel(float(cut.min()), float(cut.max()), int(nmodes), 120)
+    rad = np.deg2rad(cut / 60)
+    weights = _simpson_weights(rad) * rad / 2
+    plus = kernel.get_Tp_log(cut) * weights
+    minus = kernel.get_Tm_log(cut) * weights
     operator = np.zeros((2 * nmodes, 2 * len(theta)))
     operator[:nmodes, inds] = plus
     operator[nmodes:, inds] = plus
@@ -590,8 +645,6 @@ def cosebis_scan_from_xi(
 
     Returns the ``{scale_cut: result}`` mapping :func:`calculate_cosebis` returns.
     """
-    from cosmo_numba.B_modes.cosebis import COSEBIS
-
     theta, xip, xim = (np.asarray(a) for a in (theta, xip, xim))
     cov_xipm = np.asarray(cov_xipm)
     if scale_cuts is None:
@@ -614,13 +667,10 @@ def cosebis_scan_from_xi(
 
         # Calculate COSEBIs E/B modes using actual theta range (per Axel's recommendation)
         # Use precision=120 and raised sympy.nroots maxsteps for high-mode convergence.
+        cosebis = _cosebis_kernel(
+            float(np.min(theta_cut)), float(np.max(theta_cut)), int(nmodes), 120
+        )
         with _nroots_maxsteps():
-            cosebis = COSEBIS(
-                theta_min=np.min(theta_cut),
-                theta_max=np.max(theta_cut),
-                N_max=nmodes,
-                precision=120,
-            )
             En, Bn = cosebis.cosebis_from_xipm(
                 theta_cut, xip_cut, xim_cut, parallel=True
             )

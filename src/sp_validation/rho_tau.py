@@ -1,3 +1,4 @@
+import contextlib
 import gc
 import os
 import time
@@ -8,7 +9,7 @@ import numpy as np
 from astropy.io import fits
 from astropy.table import Table
 from shear_psf_leakage.rho_tau_cov import CovTauTh
-from shear_psf_leakage.rho_tau_stat import RhoStat, TauStat
+from shear_psf_leakage.rho_tau_stat import Catalogs, RhoStat, TauStat
 
 from sp_validation import io, survey_record
 from sp_validation.correlation import (
@@ -80,37 +81,57 @@ def _compute_stats_with_patches(
     return means
 
 
-class _CatalogueLoader:
-    """Supply FITS paths to the file-based rho/tau readers.
+_SPL_IN_MEMORY_SUPPORTED = None
 
-    The rho/tau consumers (``shear_psf_leakage``) read FITS HDU 1 from a path.
-    A catalogue that already is exactly that, with no column renamed by the
-    grammar or the entry's ``column_map``, passes through unchanged. Any other
-    (another HDU, HDF5, a v1 or foreign naming convention) is read through
-    ``io.Catalogue``, keeping only the configured columns, into a temporary
-    FITS file. So is a shear block whose full sample is the union of its bins,
-    keeping its rows in a bin (:func:`io.open_entry`). ``shear``, when given, is the calibrated shear (2, n) of the
-    shear block's rows in :func:`io.open_entry` order, written in place of its
-    ``e1_col``, ``e2_col``.
+
+def _spl_accepts_tables():
+    """Return True when the installed ``shear_psf_leakage`` accepts in-memory tables."""
+    global _SPL_IN_MEMORY_SUPPORTED
+    if _SPL_IN_MEMORY_SUPPORTED is None:
+        try:
+            probe = Table({"x": [0.0]})
+            _SPL_IN_MEMORY_SUPPORTED = (
+                Catalogs().read_shear_cat(path_gal=probe, path_psf=None) is probe
+            )
+        except Exception:
+            _SPL_IN_MEMORY_SUPPORTED = False
+    return _SPL_IN_MEMORY_SUPPORTED
+
+
+class _CatalogueLoader:
+    """Supply catalogues to the rho/tau readers without redundant disk I/O.
+
+    When ``in_memory=True`` (used by the rho/tau drivers whenever the installed
+    ``shear_psf_leakage`` accepts in-memory tables directly), columns are read
+    in one streaming pass via :func:`sp_validation.io.read_entry_columns` and
+    handed over as an astropy ``Table`` with zero temporary FITS writes. When
+    ``in_memory=False``, a native HDU-1 FITS file passes through unchanged and
+    any transformed/HATS/HDF5 catalogue stages to a temporary FITS file.
     """
 
-    def __init__(self, info, params, shear=None, mask_gal=None):
+    def __init__(self, info, params, shear=None, mask_gal=None, *, in_memory=False):
         self._info = info
         self._params = params
         self._shear = shear
         self._mask_gal = mask_gal
+        self._in_memory = bool(in_memory)
         self._cache = {}
         self._temporary_directory = None
 
     def __enter__(self):
         if self._temporary_directory is not None:
             raise RuntimeError("catalogue loader is already open")
-        self._temporary_directory = TemporaryDirectory(prefix="sp-validation-rho-tau-")
+        if not self._in_memory:
+            self._temporary_directory = TemporaryDirectory(
+                prefix="sp-validation-rho-tau-"
+            )
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self._temporary_directory.cleanup()
-        self._temporary_directory = None
+        if self._temporary_directory is not None:
+            self._temporary_directory.cleanup()
+            self._temporary_directory = None
+        self._cache.clear()
 
     def _columns(self, block):
         if block == "psf":
@@ -159,45 +180,66 @@ class _CatalogueLoader:
     def __call__(self, block):
         if block not in self._cache:
             entry = self._info[block]
-            with io.Catalogue(
-                entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
-            ) as catalogue:
-                calibrated = block == "shear" and self._shear is not None
-                masked = block == "shear" and self._mask_gal is not None
-                union = survey_record.measures_union(entry)
-                if (
-                    catalogue.hdu == 1
-                    and not catalogue.table().renames
-                    and not calibrated
-                    and not masked
-                    and not union
-                ):
-                    self._cache[block] = catalogue.path
+            calibrated = block == "shear" and self._shear is not None
+            masked = block == "shear" and self._mask_gal is not None
+            union = survey_record.measures_union(entry)
+            if self._in_memory:
+                cols = list(self._columns(block))
+                if calibrated:
+                    # e1/e2 are replaced by calibrated shear; skip reading raw ones
+                    skip = {self._params["e1_col"], self._params["e2_col"]}
+                    read_cols = [c for c in cols if c not in skip]
                 else:
-                    if self._temporary_directory is None:
-                        raise RuntimeError(
-                            "use the catalogue loader inside a with block"
-                        )
-                    table = catalogue.read(columns=self._columns(block))
-                    if union:
-                        table = table[
-                            np.asarray(catalogue.table()[entry["tomo_bin_col"]]) > 0
-                        ]
+                    read_cols = cols
+                data, _ = io.read_entry_columns(entry, read_cols)
+                if masked:
+                    data = {k: v[self._mask_gal] for k, v in data.items()}
+                if calibrated:
+                    g1, g2 = self._shear[0], self._shear[1]
                     if masked:
-                        table = table[self._mask_gal]
-                    if calibrated:
-                        table = Table(table, copy=False)
-                        g1, g2 = self._shear[0], self._shear[1]
+                        g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
+                    data[self._params["e1_col"]] = np.asarray(g1)
+                    data[self._params["e2_col"]] = np.asarray(g2)
+                self._cache[block] = Table(data, copy=False)
+            else:
+                with io.Catalogue(
+                    entry["path"],
+                    hdu=entry.get("hdu"),
+                    column_map=entry.get("column_map"),
+                ) as catalogue:
+                    if (
+                        catalogue.hdu == 1
+                        and not catalogue.table().renames
+                        and not calibrated
+                        and not masked
+                        and not union
+                    ):
+                        self._cache[block] = catalogue.path
+                    else:
+                        if self._temporary_directory is None:
+                            raise RuntimeError(
+                                "use the catalogue loader inside a with block"
+                            )
+                        table = catalogue.read(columns=self._columns(block))
+                        if union:
+                            table = table[
+                                np.asarray(catalogue.table()[entry["tomo_bin_col"]]) > 0
+                            ]
                         if masked:
-                            g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
-                        table[self._params["e1_col"]] = g1
-                        table[self._params["e2_col"]] = g2
-                    output = Path(self._temporary_directory.name) / f"{block}.fits"
-                    with fits.HDUList(
-                        [fits.PrimaryHDU(), fits.BinTableHDU(data=table)]
-                    ) as hdus:
-                        hdus.writeto(output)
-                    self._cache[block] = os.fspath(output)
+                            table = table[self._mask_gal]
+                        if calibrated:
+                            table = Table(table, copy=False)
+                            g1, g2 = self._shear[0], self._shear[1]
+                            if masked:
+                                g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
+                            table[self._params["e1_col"]] = g1
+                            table[self._params["e2_col"]] = g2
+                        output = Path(self._temporary_directory.name) / f"{block}.fits"
+                        with fits.HDUList(
+                            [fits.PrimaryHDU(), fits.BinTableHDU(data=table)]
+                        ) as hdus:
+                            hdus.writeto(output)
+                        self._cache[block] = os.fspath(output)
         return self._cache[block]
 
 
@@ -301,35 +343,45 @@ def get_rho_tau_w_cov(
     takes it.
     """
     if method == "th":
-        rho_stat_handler, tau_stat_handler = get_rho_tau(
-            config,
-            version,
-            treecorr_config,
-            outdir,
-            base_rho,
-            base_tau,
-            cov_rho=cov_rho,
-            mask_star=mask_star,
+        params = get_params_rho_tau(config[version], calibrated=shear is not None)
+        with _CatalogueLoader(
+            config[version],
+            params,
+            shear,
             mask_gal=mask_gal,
-            shear=shear,
-        )
-        get_theory_cov(
-            config,
-            version,
-            treecorr_config,
-            outdir,
-            base_tau,
-            mask_star=mask_star,
-            mask_gal=mask_gal,
-            shear=shear,
-            xi_plus=kwargs.get("xi_plus"),
-            xi_minus=kwargs.get("xi_minus"),
-            cosmo=kwargs.get("cosmo"),
-            nz=kwargs.get("nz"),
-            use_data_xi_pm=kwargs.get("use_data_xi_pm", False),
-            match_rho_sky=kwargs.get("match_rho_sky", False),
-            nside=kwargs.get("nside", 128),
-        )
+            in_memory=_spl_accepts_tables(),
+        ) as shared_loader:
+            rho_stat_handler, tau_stat_handler = get_rho_tau(
+                config,
+                version,
+                treecorr_config,
+                outdir,
+                base_rho,
+                base_tau,
+                cov_rho=cov_rho,
+                mask_star=mask_star,
+                mask_gal=mask_gal,
+                shear=shear,
+                _loader=shared_loader,
+            )
+            get_theory_cov(
+                config,
+                version,
+                treecorr_config,
+                outdir,
+                base_tau,
+                mask_star=mask_star,
+                mask_gal=mask_gal,
+                shear=shear,
+                xi_plus=kwargs.get("xi_plus"),
+                xi_minus=kwargs.get("xi_minus"),
+                cosmo=kwargs.get("cosmo"),
+                nz=kwargs.get("nz"),
+                use_data_xi_pm=kwargs.get("use_data_xi_pm", False),
+                match_rho_sky=kwargs.get("match_rho_sky", False),
+                nside=kwargs.get("nside", 128),
+                _loader=shared_loader,
+            )
         return rho_stat_handler, tau_stat_handler
     elif method == "jk":
         npatch = kwargs.get("npatch", 100)
@@ -384,6 +436,8 @@ def get_rho_tau(
     cov_rho=False,
     force_run=False,
     shear=None,
+    *,
+    _loader=None,
 ):
     """
     Compute rho and tau statistics for a given version of the catalogue.
@@ -435,7 +489,18 @@ def get_rho_tau(
     # Pre-slice galaxy rows before handing the catalogue to shear_psf_leakage
     # so per-bin centring runs on the selected bin alone (avoiding NaNs from
     # unbinned rows and CosmoStat/shear_psf_leakage#52).
-    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
+    loader_ctx = (
+        contextlib.nullcontext(_loader)
+        if _loader is not None
+        else _CatalogueLoader(
+            config[version],
+            params,
+            shear,
+            mask_gal=mask_gal,
+            in_memory=_spl_accepts_tables(),
+        )
+    )
+    with loader_ctx as load:
         rho_stats_exists = measurement_matches(rho_path, treecorr_config)
         cov_exists = True if not cov_rho else cov_rho_path.exists()
         need_compute = (not rho_stats_exists) or (not cov_exists) or force_run
@@ -506,6 +571,7 @@ def get_theory_cov(
     use_data_xi_pm=False,
     match_rho_sky=False,
     nside=128,
+    _loader=None,
 ):
     """
     Compute the semi-analytical Gaussian covariance of the tau statistics.
@@ -557,7 +623,18 @@ def get_theory_cov(
     print("Computing the covariance matrix for the version: ", version)
     start_time = time.time()
 
-    with _CatalogueLoader(info, params, shear, mask_gal=mask_gal) as load:
+    loader_ctx = (
+        contextlib.nullcontext(_loader)
+        if _loader is not None
+        else _CatalogueLoader(
+            info,
+            params,
+            shear,
+            mask_gal=mask_gal,
+            in_memory=_spl_accepts_tables(),
+        )
+    )
+    with loader_ctx as load:
         cov_tau_th = CovTauTh(
             path_gal=load("shear"),
             path_psf=load("psf"),
@@ -607,6 +684,7 @@ def get_jackknife_cov(
     mask_gal=None,
     force_run=False,
     shear=None,
+    _loader=None,
 ):
     """
     Compute the covariance matrix of rho and tau-statistics using the jackknife method.
@@ -681,7 +759,18 @@ def get_jackknife_cov(
         ]
 
     rho_means = tau_means = None
-    with _CatalogueLoader(config[version], params, shear, mask_gal=mask_gal) as load:
+    loader_ctx = (
+        contextlib.nullcontext(_loader)
+        if _loader is not None
+        else _CatalogueLoader(
+            config[version],
+            params,
+            shear,
+            mask_gal=mask_gal,
+            in_memory=_spl_accepts_tables(),
+        )
+    )
+    with loader_ctx as load:
         for i in range(ncov):
             if not all(os.path.exists(chunk) for chunk in chunks(i)):
                 print(f"Computing rho-statistics for {version} (patch {i + 1}/{ncov})")
