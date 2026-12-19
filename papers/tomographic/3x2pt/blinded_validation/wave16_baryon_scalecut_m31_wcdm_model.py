@@ -84,8 +84,13 @@ R1_W22_SUMMARY_JSON = Path(
     "/project/6001537/cmurray/holiday_watershed/river1/r1_w22_higher_order_psf_mitigation_summary.json"
 )
 
-VALID_BARYON_MODES: tuple[str, ...] = ("dmo", "amod", "hmcode", "s19")
+VALID_BARYON_MODES: tuple[str, ...] = ("dmo", "amod", "hmcode", "hmcode_lsx_prior", "s19")
 VALID_SCALECUT_MODES: tuple[str, ...] = ("conservative", "fiducial", "aggressive")
+
+# 100% shear-independent LSx GGL + ACT/Planck kSZ + CIB-deprojected tSZ baryon feedback prior
+# (zero cosmic-shear / S_8 circularity; paper-draft-desy6-lsx-baryon-feedback-s8)
+LSX_BARYON_TAGN_MEAN: float = 7.70
+LSX_BARYON_TAGN_SIGMA: float = 0.12
 
 # Strictly forbidden unshifted real-data cosmology keys (includes w0 / w_0!)
 FORBIDDEN_W16: frozenset[str] = frozenset(
@@ -322,8 +327,12 @@ def build_w16_2d_param_spec(
     lo = list(lo_arr)
     hi = list(hi_arr)
 
-    # Remove default `log10_T_AGN` when using non-HMcode baryon models
-    if baryon_mode != "hmcode":
+    # Remove default `log10_T_AGN` when using non-HMcode baryon models;
+    # tighten to the 100% shear-independent LSx GGL+kSZ+tSZ prior when requested
+    if baryon_mode == "hmcode_lsx_prior":
+        p_mean["log10_T_AGN"] = LSX_BARYON_TAGN_MEAN
+        p_sig["log10_T_AGN"] = LSX_BARYON_TAGN_SIGMA
+    elif baryon_mode != "hmcode":
         idx_t = pnames.index("log10_T_AGN")
         pnames.pop(idx_t)
         p_mean.pop("log10_T_AGN")
@@ -542,7 +551,7 @@ def build_w16_2d_exact_and_table_predictors(
             return P_nl_dmo_zl
         if baryon_mode == "amod":
             return amod_matter_power(P_lin_zl, P_nl_dmo_zl, theta[i_amod])
-        if baryon_mode == "hmcode":
+        if baryon_mode in ("hmcode", "hmcode_lsx_prior"):
             # Evaluate HMcode suppression directly on the 2D (z_grid, ell_grid) k_eval_hmpc
             # (matches baryon_suppression(k, z, log10_T_AGN) identically)
             log_tagn = theta[i_tagn]

@@ -458,7 +458,9 @@ class ThreeByTwoEngine:
 
         P_nl_zl = jnp.exp(interp_pk(pk_nl_mpc))  # (Nz, Nell)
         P_loop_zl = jnp.exp(interp_pk(jnp.maximum(pk_loop_base, 1e-30)))  # (Nz, Nell)
-        # TATT extra small-scale power term
+        # TATT extra small-scale power term (phenomenological E-mode proxy; omits separate
+        # B-mode C_BB splitting +/-C_BB into xi_+- — use sp_validation.cloe.tatt on edge
+        # for exact 10-kernel E+B real-space TATT inference)
         P_tatt_zl = P_nl_zl + (f_IA_tatt[:, None] ** 2) * P_loop_zl * 0.15
 
         # Limber integration weights: dchi / chi^2 = (dz / dz_dchi) / chi^2
