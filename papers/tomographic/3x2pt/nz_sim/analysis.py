@@ -14,6 +14,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 
 from .config import INJECTIONS
@@ -32,10 +33,20 @@ SHORT_LABELS = {
     "baseline": "Baseline (clean)",
     "inj1_specz_incompleteness": "1. Spec-z incompleteness",
     "inj2_depth_zp_gradient": "2. Depth & ZP gradients",
-    "inj3_bias_evolution": "3. Unmodelled b_u(z)",
-    "inj4_magnification": "4. Magnification (a_u, a_r)",
+    "inj3_bias_evolution": r"3. Unmodelled $b_u(z)$",
+    "inj4_magnification": r"4. Magnification ($\alpha_u, \alpha_r$)",
     "inj5_photoz_outliers": "5. Photo-z outliers",
-    "inj6_blending_mz_nz": "6. Blending m(z)-n(z)",
+    "inj6_blending_mz_nz": r"6. Blending $m(z)$–$n(z)$",
+}
+
+HTML_LABELS = {
+    "baseline": "Baseline (clean)",
+    "inj1_specz_incompleteness": "1. Spec-z incompleteness",
+    "inj2_depth_zp_gradient": "2. Depth &amp; ZP gradients",
+    "inj3_bias_evolution": "3. Unmodelled b<sub>u</sub>(z)",
+    "inj4_magnification": "4. Magnification (α<sub>u</sub>, α<sub>r</sub>)",
+    "inj5_photoz_outliers": "5. Photo-z outliers",
+    "inj6_blending_mz_nz": "6. Blending m(z)–n(z)",
 }
 
 
@@ -429,17 +440,17 @@ def plot_nz_showcase(work_dir: Path, out_path: Path) -> None:
     _style_mpl()
     fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.0))
     panels = [
-        ("baseline", "sources", "Baseline — UNIONS-like source bins (S1–S4)"),
-        ("baseline", "lenses", "Baseline — LSx-like lens bins (L1–L5)"),
+        ("baseline", "sources", "Baseline: UNIONS-like source bins (S1–S4)"),
+        ("baseline", "lenses", "Baseline: LSx-like lens bins (L1–L5)"),
         (
             "inj1_specz_incompleteness",
             "sources",
-            "Injection 1 (Spec-z incompleteness) — w_ur rescues biased SOM",
+            "Injection 1 (Spec-z incompleteness): biased SOM and partial w_ur pull",
         ),
         (
             "inj5_photoz_outliers",
             "lenses",
-            "Injection 5 (Catastrophic outliers) — w_ur detects high-z tail",
+            "Injection 5 (Catastrophic outliers): bimodal high-z lens tail",
         ),
     ]
     colors_src = ["#2563eb", "#0f766e", "#d97706", "#dc2626"]
@@ -543,36 +554,44 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
     ax.legend(loc="lower right", fontsize=7.8)
     ax.grid(axis="x", alpha=0.25)
 
-    # Panel 2: Internal pipeline diagnostic detection (-log10 PTE of SOM-vs-w_ur & 3x2pt Delta chi2)
+    # Panel 2: Internal pipeline diagnostic detection (far-tail w_ur S/N, SOM-vs-w_ur PTE, 3x2pt chi2)
     ax = axes[1]
     neglogp = [
-        min(10.0, -np.log10(max(matrix[k]["worst_som_vs_wz_pte"], 1e-10)))
+        min(8.0, -np.log10(max(matrix[k]["worst_som_vs_wz_pte"], 1e-8)))
         for k in injs
     ]
-    dchi2_3x = [
-        matrix[k]["cosmo_shifts"].get("som_wz_3x2pt", {}).get("dchi2_mean", 0.0)
+    tail_snr = [min(8.0, matrix[k].get("max_far_tail_snr", 0.0)) for k in injs]
+    chi2_3x = [
+        matrix[k]["cosmo_shifts"].get("som_wz_3x2pt", {}).get("chi2_mean", np.nan)
         for k in injs
     ]
-    ax.barh(y - 0.16, neglogp, height=0.30, color="#7c3aed", alpha=0.85, label=r"$-\log_{10}(\mathrm{PTE}_{\mathrm{SOM\ vs\ wz}})$")
-    ax.axvline(2.0, color="#7c3aed", ls="--", lw=1.0, alpha=0.6)
-    ax.set_xlabel(r"$-\log_{10}(\mathrm{PTE})$  (dashed = 1% flag)")
-    ax.set_title("Internal Flag (SOM vs w_ur)", fontweight="bold")
-    for yi, dc in zip(y, dchi2_3x):
-        ax.text(
-            max(neglogp[int(yi)] + 0.2, 0.3),
-            yi + 0.18,
-            f"3x2 Δχ²={dc:+.1f}",
-            fontsize=8.0,
-            color="#374151",
-            va="center",
-        )
-    ax.set_xlim(0, 11.8)
+    ax.barh(y - 0.17, tail_snr, height=0.30, color="#d97706", alpha=0.88, label=r"Max far-tail $w_{ur}$ S/N ($\sigma$)")
+    ax.barh(y + 0.17, neglogp, height=0.30, color="#7c3aed", alpha=0.80, label=r"$-\log_{10}(\mathrm{PTE}_{\mathrm{SOM\ vs\ wz}})$")
+    ax.axvline(3.0, color="#d97706", ls="--", lw=1.0, alpha=0.65)
+    ax.set_xlabel(r"Detection significance ($\sigma$ or $-\log_{10}\mathrm{PTE}$)")
+    ax.set_title("Internal Diagnostics", fontweight="bold")
+    for yi, c2 in zip(y, chi2_3x):
+        if np.isfinite(c2):
+            x_txt = max(tail_snr[int(yi)], neglogp[int(yi)]) + 0.25
+            col_txt = "#b91c1c" if c2 > 450 else "#374151"
+            fw = "bold" if c2 > 450 else "normal"
+            ax.text(
+                min(x_txt, 5.4),
+                yi,
+                f"χ²={c2:.0f}",
+                fontsize=8.2,
+                color=col_txt,
+                fontweight=fw,
+                va="center",
+            )
+    ax.set_xlim(0, 8.2)
+    ax.legend(loc="lower right", fontsize=7.6)
     ax.grid(axis="x", alpha=0.25)
 
     # Panels 3 & 4: Paired cosmological shift Delta S8 / sigma and Delta Omega_m / sigma
-    for ax, pname, plabel in (
-        (axes[2], "S8", r"$\Delta S_8 / \sigma_{S_8}$"),
-        (axes[3], "Omega_m", r"$\Delta \Omega_m / \sigma_{\Omega_m}$"),
+    for ax, pname, plabel, ptitle in (
+        (axes[2], "S8", r"$\Delta S_8 / \sigma_{S_8}$", r"Cosmology Shift: $S_8$"),
+        (axes[3], "Omega_m", r"$\Delta \Omega_m / \sigma_{\Omega_m}$", r"Cosmology Shift: $\Omega_m$"),
     ):
         ax.axvspan(-0.3, 0.3, color="#10b981", alpha=0.14, label="±0.3σ target" if pname == "S8" else None)
         ax.axvspan(-1.0, 1.0, color="#94a3b8", alpha=0.10)
@@ -624,10 +643,19 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
                     label="3×2pt (w_ur α=0 fixed)" if pname == "S8" else None,
                 )
         ax.set_xlabel(plabel)
-        ax.set_title(f"Cosmology Shift: {pname.replace('_', ' ')}", fontweight="bold")
+        ax.set_title(ptitle, fontweight="bold")
         ax.grid(axis="x", alpha=0.25)
 
-    axes[2].legend(loc="lower left", fontsize=7.6)
+    handles, leg_labels = axes[2].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        leg_labels,
+        loc="lower center",
+        bbox_to_anchor=(0.74, -0.04),
+        ncol=3,
+        fontsize=8.3,
+        frameon=False,
+    )
     axes[0].set_yticks(y)
     axes[0].set_yticklabels(labels, fontsize=9.5)
     axes[0].invert_yaxis()
@@ -637,7 +665,7 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
         fontweight="bold",
         y=1.01,
     )
-    fig.tight_layout()
+    fig.tight_layout(rect=(0.0, 0.06, 1.0, 0.98))
     fig.savefig(out_path, dpi=175, bbox_inches="tight")
     plt.close(fig)
 
@@ -702,6 +730,13 @@ def plot_datavector_residuals(work_dir: Path, out_path: Path) -> None:
             label="Mean residual / σ",
         )
         ax.set_xscale("log")
+        if fname in ("GG", "GL"):
+            ax.set_xticks([20, 40, 70, 100, 150, 220])
+            ax.set_xticklabels(["20", "40", "70", "100", "150", "220"])
+        else:
+            ax.set_xticks([300, 500, 800, 1200, 1600])
+            ax.set_xticklabels(["300", "500", "800", "1200", "1600"])
+        ax.xaxis.set_minor_formatter(mticker.NullFormatter())
         ax.set_xlabel(r"Multipole $\ell$")
         ax.set_ylabel(r"$(C_\ell^{\rm mock} - C_\ell^{\rm CLOE}) / \sigma$")
         ax.set_title(
@@ -795,23 +830,24 @@ def build_tapestry(
             return f'<span class="{cls}">{v:+.2f} ± {e:.2f}σ</span>'
 
         pte = m["worst_som_vs_wz_pte"]
-        dchi2 = cs_cmb3.get("dchi2_mean", 0.0)
+        chi2_m = cs_cmb3.get("chi2_mean", np.nan)
         tail_snr = m.get("max_far_tail_snr", 0.0)
         flags = []
         if pte < 0.01:
             flags.append(f'<span class="flag">PTE {pte:.1e}</span>')
         if tail_snr >= 3.0:
             flags.append(f'<span class="flag">tail {tail_snr:+.1f}σ</span>')
-        if abs(dchi2) > 15:
-            flags.append(f'<span class="warn">Δχ² {dchi2:+.1f}</span>')
+        if np.isfinite(chi2_m) and chi2_m > 450:
+            flags.append(f'<span class="bad">χ² {chi2_m:.0f}</span>')
+        chi2_txt_row = f"χ² {chi2_m:.0f}" if np.isfinite(chi2_m) else "χ² —"
         flag_str = (
             " · ".join(flags)
             if flags
-            else f'<span class="muted">PTE {pte:.2f}, tail {tail_snr:.1f}σ, Δχ² {dchi2:+.1f}</span>'
+            else f'<span class="muted">PTE {pte:.2f}, tail {tail_snr:.1f}σ, {chi2_txt_row}</span>'
         )
         rows_html.append(
             f"<tr>"
-            f"<td><strong>{m['label']}</strong></td>"
+            f"<td><strong>{HTML_LABELS.get(k, m['label'])}</strong></td>"
             f"<td>{m['src_som_max_dz']:.3f} → <strong>{m['src_comb_max_dz']:.3f}</strong></td>"
             f"<td>{m['lens_som_max_dz']:.3f} → <strong>{m['lens_comb_max_dz']:.3f}</strong></td>"
             f"<td>{flag_str}</td>"
@@ -1070,7 +1106,7 @@ def build_tapestry(
   </figure>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_dv)}" alt="Baseline 3x2pt data vector closure">
-    <figcaption>Baseline 3×2pt coupled pseudo-C<sub>ℓ</sub> residuals against CLOE-JAX theory across galaxy clustering (GG), galaxy–galaxy lensing (GL), and cosmic shear (LL), normalized by the fiducial catalogue-mask Gaussian + SSC standard deviation.</figcaption>
+    <figcaption>Baseline 3×2pt coupled pseudo-C<sub>ℓ</sub> residuals against fixed-truth CLOE-JAX theory across galaxy clustering (GG), galaxy–galaxy lensing (GL), and cosmic shear (LL), normalized by the fiducial catalogue-mask Gaussian + SSC standard deviation. GL and LL close on zero with scatter/σ = 0.93–0.98; the small fixed-truth GG offset reflects the 2–3% difference between photo-z-scattered effective lens bias and nominal bin values, absorbed by the free b<sub>0..4</sub> parameters during inference (best-fit χ² / dof<sub>eff</sub> = 1.01).</figcaption>
   </figure>
 </section>
 
@@ -1078,7 +1114,7 @@ def build_tapestry(
   <h2>Redshift Distribution Calibration Showcase (Sources &amp; Lenses)</h2>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_nz)}" alt="Calibrated n(z) showcase">
-    <figcaption>Ground-truth n(z) (shaded solid), SOM-only direct calibration (dashed), and joint SOM + DESI clustering-z calibration (dash-dot) across baseline source and lens bins, spectroscopic incompleteness (where w<sub>ur</sub> rescues the negatively biased SOM), and catastrophic high-z lens outliers (where w<sub>ur</sub> detects the far tail).</figcaption>
+    <figcaption>Ground-truth n(z) (shaded solid), SOM-only direct calibration (dashed), and joint SOM + DESI clustering-z calibration (dash-dot) across baseline source and lens bins, spectroscopic incompleteness (biased SOM with partial w<sub>ur</sub> pull under free α), and catastrophic high-z lens outliers (where bimodal interlopers sit outside a unimodal shift/stretch deformation while w<sub>ur</sub> detects excess high-z correlation).</figcaption>
   </figure>
 </section>
 
