@@ -16,6 +16,8 @@ import math
 import jax
 import jax.numpy as jnp
 import numpy as np
+from cloelib.auxiliary.math_utils import simpsons_weights_avg
+from cloelib.auxiliary.units import SPEED_OF_LIGHT
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 from cloelib.cosmology.cosmopower_jax_traced import (
     MEAD2020_LOG_T_AGN,
@@ -23,13 +25,18 @@ from cloelib.cosmology.cosmopower_jax_traced import (
     TracedNonLinearPerturbations,
     density_tables,
 )
+from cloelib.cosmology.cosmopower_jax_traced import (
+    _linear as _cloelib_linear,
+)
 from cloelib.cosmology.cosmopower_jax_traced import sigma8 as _cloelib_sigma8
 from cloelib.observables.photo import PositionsTracer, ShearTracer
 from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
 
+from .. import sacc_io
 from .. import theory as fiducial_theory
 from . import operators
 from .data import STATISTICS, ZERO_COSMO_TYPES, Block, DataVector, tracer_label
+from .nlbias import NonlinearBiasEngine
 from .systematics import NzShiftModel
 
 jax.config.update("jax_enable_x64", True)
@@ -292,9 +299,9 @@ class CloeTheory:
 
     Supports both ``logA`` and ``S8`` amplitude parameterisations natively,
     realized-mean ``n(z)`` shifts via :class:`~.systematics.NzShiftModel`, NLA
-    intrinsic alignments, multiplicative shear bias, linear galaxy bias,
-    magnification bias, and any :class:`~.systematics.AdditiveSystematic`
-    attached to ``data_vector``.
+    intrinsic alignments, multiplicative shear bias, linear and one-loop
+    Eulerian nonlinear galaxy bias, magnification bias, and any
+    :class:`~.systematics.AdditiveSystematic` attached to ``data_vector``.
     """
 
     def __init__(
@@ -307,6 +314,7 @@ class CloeTheory:
         newton_steps: int = 16,
         shift_bracket: float | None = None,
         limber_precision: str = "double",
+        subtract_sig4: bool | None = None,
     ):
         self.vector = data_vector
         self.s8_basis = bool(s8_basis)
@@ -318,6 +326,7 @@ class CloeTheory:
         self.nonlinear_model = self.grid.nonlinear_model
         self.feedback = self.nonlinear_model == "mead2020_feedback"
         self.include_mag_bias = bool(data_vector.include_mag_bias)
+        self.include_nl_bias = bool(data_vector.include_nl_bias)
         self.gc_bins = list(data_vector.gc_bins)
         self.wl_bins = list(data_vector.wl_bins)
         self.ells = np.asarray(data_vector.ells, dtype=float)
@@ -352,6 +361,20 @@ class CloeTheory:
             newton_steps=newton_steps,
             shift_bracket=shift_bracket,
         )
+        self._nlbias_engine = (
+            NonlinearBiasEngine(np.geomspace(*K_RANGE, 600))
+            if self.include_nl_bias
+            else None
+        )
+        # Subtract the k-independent sig4 shot-noise floor in harmonic space (C_ell^gg)
+        # per McDonald & Roy (2009); in real-space w(theta > 0) a constant C_ell offset
+        # transforms to delta_D(theta) = 0 while truncating it at finite lmax creates
+        # Gibbs ringing, so leave sig4 unsubtracted for real-space w(theta).
+        self._nlbias_subtract_sig4 = (
+            (not any(k.startswith(f"{sacc_io.W_THETA}:") for k in data_vector.keys))
+            if subtract_sig4 is None
+            else bool(subtract_sig4)
+        )
 
         self.correction_reference = None
         if not self.feedback:
@@ -377,6 +400,12 @@ class CloeTheory:
         if data_vector.include_mag_bias:
             required |= {f"mag_slope_{i}" for i in data_vector.gc_bins}
         allowed = set(required)
+        if data_vector.include_nl_bias:
+            allowed |= {
+                f"{p}_{i}"
+                for p in ("b2", "bs2", "b3nl", "bk2")
+                for i in data_vector.gc_bins
+            }
         if feedback:
             allowed.add("HMCode_logT_AGN")
         allowed |= {
@@ -494,7 +523,137 @@ class CloeTheory:
                     val = val + tensor("MM")[:, i, j] * kappa**2
                 extra.append(val)
             cls = cls + jnp.stack(extra)
+        if self.include_nl_bias:
+            cls = cls + self._nlbias_delta(get_param, pert, nz, tracers, ells)
         return cls
+
+    def _nlbias_delta(self, get_param, pert, nz, tracers, ells):
+        """Pure-JAX one-loop McDonald & Roy (2009) nonlinear galaxy-bias delta-C_ell."""
+        z = self.z
+        bg = pert.background
+        c_0 = SPEED_OF_LIGHT / 1000.0
+        dz = float(z[1] - z[0])
+        h_z = bg.hubble_parameter(z, units="km/s/Mpc")
+        chi = bg.comoving_distance(z)
+        weights = jnp.asarray(simpsons_weights_avg(len(z)), dtype=float)
+        measure = c_0 * dz * weights / (h_z * chi**2)
+
+        k_nl = self._nlbias_engine.k_in
+        lin = _cloelib_linear(bg)
+        p_lin_z0 = jnp.asarray(
+            lin.matter_power_spectrum(jnp.array([0.0]), jnp.asarray(k_nl)),
+            dtype=float,
+        ).reshape(-1)
+        ker = self._nlbias_engine.kernels(p_lin_z0)
+
+        d_raw = jnp.asarray(pert.growth_factor(z, pert.k), dtype=float)
+        d_z = d_raw[:, 1] if d_raw.ndim == 2 else d_raw.reshape(-1)
+        d4 = d_z**4
+
+        k_lz = (ells[:, None] + 0.5) / chi[None, :]
+        lnk_grid = jnp.asarray(np.log(k_nl), dtype=float)
+        lnk_lz = jnp.log(k_lz)
+
+        def _interp_k(arr):
+            flat = jnp.interp(lnk_lz.ravel(), lnk_grid, arr, left=0.0, right=0.0)
+            return flat.reshape(k_lz.shape)
+
+        sig4 = ker["sig4"] if self._nlbias_subtract_sig4 else 0.0
+        p_d1d2 = _interp_k(ker["Pd1d2"])
+        p_d2d2_sub = _interp_k(ker["Pd2d2"] - 2.0 * sig4)
+        p_d1s2 = _interp_k(ker["Pd1s2"])
+        p_d2s2_sub = _interp_k(ker["Pd2s2"] - (4.0 / 3.0) * sig4)
+        p_s2s2_sub = _interp_k(ker["Ps2s2"] - (8.0 / 9.0) * sig4)
+        p_s3nl = _interp_k(ker["sig3nl"])
+        k2_pnl = (k_lz**2) * pert.limber_matter_power_spectrum(k_lz, z)
+
+        names = self.tracers
+        b1 = jnp.stack([get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx])
+        b2 = jnp.stack([get_param(f"b2_{names[j][1:]}", 0.0) for j in self._g_idx])
+        bs2 = jnp.stack([get_param(f"bs2_{names[j][1:]}", 0.0) for j in self._g_idx])
+        b3nl = jnp.stack([get_param(f"b3nl_{names[j][1:]}", 0.0) for j in self._g_idx])
+        bk2 = jnp.stack([get_param(f"bk2_{names[j][1:]}", 0.0) for j in self._g_idx])
+
+        # Unit-bias galaxy density kernel: n_i(z) * H(z) / c
+        w_g = nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :]
+        w_g_d4 = w_g * (measure * d4)[None, :]
+        w_g_nl = w_g * measure[None, :]
+
+        def _gg_int(pk_lz, w1_weighted, w2):
+            return jnp.einsum("iz,jz,lz->lij", w1_weighted, w2, pk_lz)
+
+        gg_d1d2 = _gg_int(p_d1d2, w_g_d4, w_g)
+        gg_d2d2 = _gg_int(p_d2d2_sub, w_g_d4, w_g)
+        gg_d1s2 = _gg_int(p_d1s2, w_g_d4, w_g)
+        gg_d2s2 = _gg_int(p_d2s2_sub, w_g_d4, w_g)
+        gg_s2s2 = _gg_int(p_s2s2_sub, w_g_d4, w_g)
+        gg_s3nl = _gg_int(p_s3nl, w_g_d4, w_g)
+        gg_k2 = _gg_int(k2_pnl, w_g_nl, w_g)
+
+        c_d1d2 = 0.5 * (b1[:, None] * b2[None, :] + b2[:, None] * b1[None, :])
+        c_d2d2 = 0.25 * (b2[:, None] * b2[None, :])
+        c_d1s2 = 0.5 * (b1[:, None] * bs2[None, :] + bs2[:, None] * b1[None, :])
+        c_d2s2 = 0.25 * (b2[:, None] * bs2[None, :] + bs2[:, None] * b2[None, :])
+        c_s2s2 = 0.25 * (bs2[:, None] * bs2[None, :])
+        c_s3nl = 0.5 * (b1[:, None] * b3nl[None, :] + b3nl[:, None] * b1[None, :])
+        c_k2 = 0.5 * (b1[:, None] * bk2[None, :] + bk2[:, None] * b1[None, :])
+
+        dcl_gg = (
+            c_d1d2[None, :, :] * gg_d1d2
+            + c_d2d2[None, :, :] * gg_d2d2
+            + c_d1s2[None, :, :] * gg_d1s2
+            + c_d2s2[None, :, :] * gg_d2s2
+            + c_s2s2[None, :, :] * gg_s2s2
+            + c_s3nl[None, :, :] * gg_s3nl
+            + c_k2[None, :, :] * gg_k2
+        )
+
+        # Cross terms against shear lensing (no NLA) and magnification
+        gm_d1d2_w = 0.5 * b2[:, None] * w_g_d4
+        gm_d1s2_w = 0.5 * bs2[:, None] * w_g_d4
+        gm_s3nl_w = 0.5 * b3nl[:, None] * w_g_d4
+        gm_k2_w = 0.5 * bk2[:, None] * w_g_nl
+
+        def _cross_delta(w_other):
+            return (
+                jnp.einsum("iz,jz,lz->lij", gm_d1d2_w, w_other, p_d1d2)
+                + jnp.einsum("iz,jz,lz->lij", gm_d1s2_w, w_other, p_d1s2)
+                + jnp.einsum("iz,jz,lz->lij", gm_s3nl_w, w_other, p_s3nl)
+                + jnp.einsum("iz,jz,lz->lij", gm_k2_w, w_other, k2_pnl)
+            )
+
+        dcl_gl = None
+        if self._l_idx:
+            m_arr = jnp.stack(
+                [get_param(f"m_{names[j][1:]}", 0.0) for j in self._l_idx]
+            )
+            w_lens = tracers["L"].get_window_lensing(z) * (1.0 + m_arr)[:, None]
+            spin2 = (
+                jnp.sqrt(
+                    jnp.clip((ells + 2.0) * (ells + 1.0) * ells * (ells - 1.0), 0.0)
+                )
+                / (ells + 0.5) ** 2
+            )
+            dcl_gl = _cross_delta(w_lens) * spin2[:, None, None]
+
+        dcl_gm = None
+        if self.include_mag_bias:
+            kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
+            w_mag = tracers["M"].get_window_magnification(z)
+            dcl_gm = _cross_delta(w_mag) * kappa[:, None, None]
+
+        extra = []
+        for family, i, j in self._slots:
+            if family == "GG":
+                val = dcl_gg[:, i, j]
+                if dcl_gm is not None:
+                    val = val + dcl_gm[:, i, j] + dcl_gm[:, j, i]
+            elif family == "GL":
+                val = dcl_gl[:, i, j]
+            else:
+                val = jnp.zeros_like(ells)
+            extra.append(val)
+        return jnp.stack(extra)
 
     def spectra(self, get_param, *, lnp=None):
         """``(C_ell_nodes, status)`` where ``status`` holds ``residual`` and ``in_box``."""
@@ -545,7 +704,7 @@ def _is_conditional_parameter(name: str) -> bool:
         return True
     return bool(
         re.fullmatch(
-            r"(bias|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
+            r"(bias|b2|bs2|b3nl|bk2|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
             name,
         )
     )
@@ -583,6 +742,8 @@ def predict_cl(
     engine: str = "cosmopower_mead2020_feedback",
     ia_z_pivot: float | None = None,
     magnification: bool = False,
+    nonlinear_bias: bool = False,
+    subtract_sig4: bool = True,
     enforce_box: bool = True,
     correction_reference: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, dict[str, float]]:
@@ -598,9 +759,10 @@ def predict_cl(
         engine=engine,
         ia_z_pivot=pivot,
         magnification=magnification,
+        nonlinear_bias=nonlinear_bias,
     )
     fixed = _fixed_params_for(params, vec)
-    kw = {}
+    kw = {"subtract_sig4": subtract_sig4}
     if correction_reference is not None:
         kw["correction_reference"] = correction_reference
     theory = CloeTheory(vec, s8_basis=("S8" in fixed), m_nu=fixed["m_nu"], **kw)
@@ -627,6 +789,7 @@ def predict(
     engine: str = "cosmopower_mead2020_feedback",
     ia_z_pivot: float | None = None,
     magnification: bool = False,
+    nonlinear_bias: bool = False,
     xi_operator: str = "hankel",
     xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
     cosebis_n_fine: int = operators.DEFAULT_COSEBIS_NFINE,
@@ -677,6 +840,9 @@ def predict(
         for n, t in s.tracers.items()
         if getattr(t, "nz", None) is not None
     }
+    has_w_theta = any(
+        s.data[i].data_type == sacc_io.W_THETA for i in rows_by_stat.get("xi", ())
+    )
     cl, _ = predict_cl(
         params,
         list(unique_pairs),
@@ -685,6 +851,8 @@ def predict(
         engine=engine,
         ia_z_pivot=ia_z_pivot,
         magnification=magnification,
+        nonlinear_bias=nonlinear_bias,
+        subtract_sig4=not has_w_theta,
         enforce_box=enforce_box,
         correction_reference=correction_reference,
     )

@@ -1,6 +1,8 @@
 """Known-answer checks of sp_validation.cloe: operators, data vectors, scale cuts,
 systematics, pure-JAX theory, likelihood, and sampler probe."""
 
+import json
+
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -9,6 +11,7 @@ from scipy.special import eval_legendre
 from sp_validation import cloe, sacc_io
 from sp_validation.cloe import data as cloe_data
 from sp_validation.cloe import operators as ops
+from sp_validation.cloe.survey import Survey
 
 
 # --------------------------------------------------------------------------- #
@@ -1006,3 +1009,407 @@ def test_per_bin_psf_alpha_beta_eta_and_correlated_prior_equivalence():
         "psf_alpha_0",
         "psf_beta_0",
     )
+
+
+# --------------------------------------------------------------------------- #
+# coupled bandpowers on the full sky (#532)
+# --------------------------------------------------------------------------- #
+@pytest.fixture
+def full_sky_survey(tmp_path):
+    z = np.linspace(0, 2, 41)
+    np.savetxt(tmp_path / "nz.txt", np.c_[z, np.exp(-((z - 0.7) ** 2) / 0.05)])
+    samples = {"bin1": {"n_eff": 2.0, "sigma_e_per_component": 0.3}}
+    (tmp_path / "survey.json").write_text(json.dumps({"samples": samples}))
+    return Survey(
+        dict(
+            nside=16,
+            lmax=47,
+            bands=dict(ell_min=4, ell_max=40, n=4),
+            z_grid=[0.01, 1.99, 0.01],
+            sources=dict(
+                nz=str(tmp_path / "nz.txt"), survey=str(tmp_path / "survey.json")
+            ),
+            lenses=dict(
+                count=1e6,
+                area_deg2=41253.0,
+                edges=[0.1, 0.3],
+                bias=[1.0],
+                fractions=[1.0],
+                mag_slope=0.4,
+                dndz_z0=0.2,
+                sigma_z=0.01,
+            ),
+        )
+    )
+
+
+def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
+    """On the full sky the window is the binning, and white noise N alone gives
+    Var(band) = sum_l w_l^2 2 N^2 / (2l + 1) for an auto (N^2 for counts x shear)."""
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    npix = 12 * 16**2
+    masks = {"g": np.ones(npix), "l": np.ones(npix)}
+    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "couplings")
+    op = cv.operators(sv, masks, couplings)
+    for o in op:
+        npt.assert_allclose(o, sv.binning, rtol=1e-4, atol=1e-7)
+    cl = np.zeros((len(sv.pairs), sv["lmax"] + 1))
+    cov = cv.gaussian(sv, masks, cl, couplings, processes=1)
+    noise = cv.noise(sv, masks)
+    ell = np.arange(sv["lmax"] + 1)
+    nb = len(sv.binning)
+    for p, (a, b) in enumerate(sv.pairs):
+        block = cov[p * nb : (p + 1) * nb, p * nb : (p + 1) * nb]
+        factor = 2 if a == b else 1
+        expect = sv.binning**2 @ (factor * noise[a] * noise[b] / (2 * ell + 1))
+        npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
+
+
+def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
+    """Decoupled bandpowers of a spectrum constant within each band are its band
+    values, and chi^2 is the same in either form."""
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    recipe = dict(nside=16, lmax=47, bands=dict(ell_min=4, ell_max=40, n=4))
+    sv = Survey(dict(recipe, lenses=dict(bias=[1.0]), sources={}))
+    sv.__dict__["source_survey"] = [{}]
+    theta, _ = hp.pix2ang(16, np.arange(12 * 16**2))
+    cap = (theta < 1.2).astype(float)
+    masks = {"g": cap, "l": cap}
+    op = cv.operators(sv, masks, cv.Couplings(masks, sv["lmax"], tmp_path))
+    t = cv.decoupling(sv, op)
+    values = np.array([4.0, 3.0, 2.0, 1.0])
+    cl = np.zeros(sv["lmax"] + 1)
+    for i, value in enumerate(values):
+        cl[sv.edges[i] : sv.edges[i + 1]] = value
+    for o, ti in zip(op, t):
+        npt.assert_allclose(ti @ o @ cl, values, rtol=1e-10)
+
+    rng = np.random.default_rng(0)
+    n = op.shape[0] * op.shape[1]
+    a = rng.standard_normal((n, n))
+    cov = a @ a.T + n * np.eye(n)
+    d = rng.standard_normal(n)
+    td = np.einsum("pab,pb->pa", t, d.reshape(len(t), -1)).ravel()
+    npt.assert_allclose(
+        td @ np.linalg.solve(cv.transform(t, cov), td),
+        d @ np.linalg.solve(cov, d),
+        rtol=1e-8,
+    )
+
+
+# --------------------------------------------------------------------------- #
+# real-space 3x2pt (xi_pm + gamma_t + w) and pure-JAX nonlinear galaxy bias
+# --------------------------------------------------------------------------- #
+def _realspace_3x2pt_sacc(*, with_psf: bool = False, w_first: bool = False):
+    """A 2-lens, 2-source real-space 3x2pt SACC with xi_pm, gamma_t, w(theta), and optional PSF."""
+    rng = np.random.default_rng(42)
+    z = np.arange(0.01, 2.01, 0.02)
+    src_nz = [
+        (z, np.exp(-((z - 0.5) ** 2) / 0.02)),
+        (z, np.exp(-((z - 0.9) ** 2) / 0.03)),
+    ]
+    lens_nz = [
+        (z, np.exp(-((z - 0.25) ** 2) / 0.005)),
+        (z, np.exp(-((z - 0.45) ** 2) / 0.005)),
+    ]
+    s = sacc_io.new_sacc(src_nz, lens_nz=lens_nz)
+    edges = np.geomspace(2.0, 200.0, 9)
+    theta_nom = np.sqrt(edges[:-1] * edges[1:])
+    theta = theta_nom * 1.005
+
+    def _add_xi():
+        for pair in [(0, 0), (0, 1), (1, 1)]:
+            sacc_io.add_xi(
+                s,
+                pair,
+                theta,
+                rng.normal(scale=1e-5, size=len(theta)),
+                rng.normal(scale=1e-5, size=len(theta)),
+                grid="reporting",
+                theta_nom=theta_nom,
+            )
+
+    def _add_gg_gl():
+        for pair in [(0, 0), (0, 1), (1, 1)]:
+            sacc_io.add_w(
+                s,
+                pair,
+                theta,
+                rng.normal(scale=1e-3, size=len(theta)),
+                grid="reporting",
+                theta_nom=theta_nom,
+            )
+        for lb in (0, 1):
+            for sb in (0, 1):
+                sacc_io.add_gammat(
+                    s,
+                    lb,
+                    sb,
+                    theta,
+                    rng.normal(scale=1e-4, size=len(theta)),
+                    grid="reporting",
+                    theta_nom=theta_nom,
+                )
+
+    if w_first:
+        _add_gg_gl()
+        _add_xi()
+    else:
+        _add_xi()
+        _add_gg_gl()
+
+    if with_psf:
+        for k in range(6):
+            sacc_io.add_rho(
+                s,
+                k,
+                theta,
+                (k + 1) * 1e-6 * (theta / 10.0) ** (-0.5),
+                (k + 1) * 2e-6 * (theta / 10.0) ** (-0.5),
+                grid="reporting",
+            )
+        for b in (0, 1):
+            for k in (0, 2, 5):
+                sacc_io.add_tau(
+                    s,
+                    (b, 0),
+                    k,
+                    theta,
+                    rng.normal(scale=1e-6, size=len(theta)),
+                    rng.normal(scale=1e-6, size=len(theta)),
+                    grid="reporting",
+                )
+
+    n = len(s.data)
+    a = rng.normal(size=(n, n))
+    s.add_covariance(1e-10 * (a @ a.T + n * np.eye(n)))
+    return s
+
+
+def test_realspace_3x2pt_sacc_cut_and_datavector():
+    """Real-space 3x2pt SACC roundtrip, family/pair/R_min cuts, and DataVector."""
+    s = _realspace_3x2pt_sacc()
+    th_g, gt = sacc_io.get_gammat(s, 0, 1)
+    th_w, w0 = sacc_io.get_w(s, (0, 0))
+    assert len(th_g) == 8 and len(gt) == 8 and len(th_w) == 8 and len(w0) == 8
+    assert cloe_data.detect_statistics(s) == ["xi"]
+
+    reference = dict(Omega_c=0.26, Omega_b=0.05, h=0.7, n_s=0.96, A_s=2.1e-9, m_nu=0.06)
+    kept = cloe.cut(
+        s,
+        statistic="xi",
+        families=("GG", "GL", "LL"),
+        xi_plus=(5.0, 150.0),
+        xi_minus=(15.0, 150.0),
+        gammat=(5.0, 150.0),
+        w=(5.0, 150.0),
+        lens_r_min={"GG": 8.0, "GL": 6.0},
+        lens_source_pairs=[(0, 0), (0, 1), (1, 1)],
+        lens_autos_only=True,
+        reference=reference,
+    )
+    dtypes = {d.data_type for d in kept.data}
+    assert dtypes == {
+        sacc_io.XI_PLUS,
+        sacc_io.XI_MINUS,
+        sacc_io.GAMMA_T,
+        sacc_io.W_THETA,
+    }
+    # Cross-lens w(theta) and dropped (lens_1, source_0) pair must be excluded
+    for d in kept.data:
+        if d.data_type == sacc_io.W_THETA:
+            assert d.tracers[0] == d.tracers[1]
+        if d.data_type == sacc_io.GAMMA_T:
+            assert d.tracers != ("source_0", "lens_1")
+
+    for op_kind in ("hankel", "points", "angular"):
+        vec = cloe.DataVector.from_sacc(
+            kept, statistic="xi", xi_operator=op_kind, xi_lmax=500, magnification=True
+        )
+        assert vec.gc_bins == [0, 1] and vec.wl_bins == [0, 1]
+        assert len(vec.data) == len(kept.data)
+        npt.assert_allclose(vec.icov @ vec.cov, np.eye(len(vec.data)), atol=1e-9)
+
+    shear_only = cloe.cut(s, statistic="xi", families=("LL",), theta=(5.0, 150.0))
+    assert {d.data_type for d in shear_only.data} == {sacc_io.XI_PLUS, sacc_io.XI_MINUS}
+    vec_sh = cloe.DataVector.from_sacc(
+        shear_only, statistic="xi", xi_lmax=500, nonlinear_bias=True
+    )
+    assert not vec_sh.include_nl_bias
+    assert not cloe.reads(vec_sh, "b2_0")
+
+    # PSF leakage on real-space 3x2pt with w/gammat preceding xi_pm (vec_pos != pos),
+    # and psf=True safely ignored when LL is excluded.
+    s_psf = _realspace_3x2pt_sacc(with_psf=True, w_first=True)
+    kept_psf = cloe.cut(
+        s_psf,
+        statistic="xi",
+        families=("GG", "GL", "LL"),
+        theta=(10.0, 150.0),
+        lens_autos_only=True,
+        include_psf=True,
+    )
+    vec_psf = cloe.DataVector.from_sacc(kept_psf, statistic="xi", xi_lmax=500, psf=True)
+    assert len(vec_psf.systematics) == 1
+    psf_sys = vec_psf.systematics[0]
+    xi_rows = {
+        pos
+        for pos, r in enumerate(vec_psf.rows)
+        if kept_psf.data[int(r)].data_type in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
+    }
+    assert set(psf_sys.xi_indices.tolist()) == xi_rows
+    assert min(psf_sys.xi_indices.tolist()) > 0
+
+    for fam in (("GG",), ("GG", "GL")):
+        kept_no_ll = cloe.cut(
+            s_psf,
+            statistic="xi",
+            families=fam,
+            theta=(10.0, 150.0),
+            lens_autos_only=True,
+            include_psf=True,
+        )
+        vec_no_ll = cloe.DataVector.from_sacc(
+            kept_no_ll, statistic="xi", xi_lmax=500, psf=True, nonlinear_bias=True
+        )
+        assert vec_no_ll.systematics == ()
+        assert vec_no_ll.include_nl_bias
+        if fam == ("GG",):
+            assert vec_no_ll.wl_bins == []
+
+    # NonlinearBiasEngine extrapolation clamps cleanly when k_in exceeds bounds
+    from sp_validation.cloe.nlbias import NonlinearBiasEngine
+
+    k_wide = np.geomspace(1e-6, 1e4, 600)
+    eng_wide = NonlinearBiasEngine(k_wide, low_extrap=-5.0, high_extrap=3.0)
+    assert eng_wide.k_low.size == 0 and eng_wide.k_high.size == 0
+
+
+@pytest.mark.slow
+def test_realspace_3x2pt_likelihood_and_nonlinear_bias(monkeypatch):
+    """Real-space 3x2pt Rung-1 chi^2=0, finite gradients, and pure-JAX 1-loop bias."""
+    import jax
+    import jax.numpy as jnp
+
+    jax.config.update("jax_enable_x64", True)
+    from sp_validation.cloe.nlbias import NonlinearBiasEngine
+
+    # 1. Verify NonlinearBiasEngine matches fastpt if installed
+    k = np.geomspace(1e-4, 50.0, 600)
+    q = k / 0.015
+    p_lin = (
+        3e4
+        * (k / 0.05) ** 0.96
+        / (1.0 + (q + (1.5 * q) ** 1.5 + (0.6 * q) ** 2) ** 1.1) ** (2.0 / 1.1)
+    )
+    eng = NonlinearBiasEngine(k)
+    got = jax.jit(eng.kernels)(jnp.asarray(p_lin))
+    for name in ("Pd1d2", "Pd2d2", "Pd1s2", "Pd2s2", "Ps2s2", "sig3nl"):
+        assert np.all(np.isfinite(np.asarray(got[name])))
+    assert np.isfinite(float(got["sig4"])) and float(got["sig4"]) > 0.0
+    try:
+        import fastpt
+
+        if not hasattr(np, "trapz"):
+            monkeypatch.setattr(np, "trapz", np.trapezoid, raising=False)
+        fpt = fastpt.FASTPT(
+            k, to_do=["dd_bias"], low_extrap=-5.0, high_extrap=3.0, n_pad=len(k)
+        )
+        _, _, pd1d2, pd2d2, pd1s2, pd2s2, ps2s2, sig4, sig3nl = (
+            fpt.one_loop_dd_bias_b3nl(p_lin, P_window=None, C_window=0.75)
+        )
+        for name, ref in [
+            ("Pd1d2", pd1d2),
+            ("Pd2d2", pd2d2),
+            ("Pd1s2", pd1s2),
+            ("Pd2s2", pd2s2),
+            ("Ps2s2", ps2s2),
+            ("sig3nl", sig3nl),
+            ("sig4", sig4),
+        ]:
+            # Exact Toeplitz Y1 contraction avoids fastpt's ~1e-6 fftconvolve cancellation floor
+            peak = float(np.max(np.abs(ref)))
+            npt.assert_allclose(
+                np.asarray(got[name]), ref, rtol=1e-5, atol=1e-5 * max(peak, 1e-12)
+            )
+    except ImportError:
+        pass
+
+    # 2. Real-space 3x2pt Likelihood (linear vs nonlinear bias collapse & autodiff)
+    s = _realspace_3x2pt_sacc()
+    kept = cloe.cut(
+        s,
+        statistic="xi",
+        families=("GG", "GL", "LL"),
+        theta=(10.0, 150.0),
+        lens_source_pairs=[(0, 0), (0, 1), (1, 1)],
+        lens_autos_only=True,
+    )
+    fixed = dict(
+        m_nu=0.06,
+        ombh2=0.0224,
+        n_s=0.965,
+        HMCode_logT_AGN=7.8,
+        mag_slope_0=0.4,
+        mag_slope_1=0.6,
+    )
+    vec_lin = cloe.DataVector.from_sacc(
+        kept, statistic="xi", xi_lmax=2000, magnification=True, nonlinear_bias=False
+    )
+    vec_nl = cloe.DataVector.from_sacc(
+        kept, statistic="xi", xi_lmax=2000, magnification=True, nonlinear_bias=True
+    )
+    assert cloe.reads(vec_nl, "b2_0") and not cloe.reads(vec_lin, "b2_0")
+
+    base_names = ["S8", "omch2", "h", "A_IA", "bias_0", "bias_1"]
+    mod_lin = cloe.Likelihood(vec_lin, base_names, fixed=fixed)
+    mod_nl = cloe.Likelihood(
+        vec_nl, base_names + ["b2_0", "bs2_0", "b3nl_0", "bk2_0"], fixed=fixed
+    )
+    th_lin = jnp.array([0.82, 0.12, 0.67, 0.5, 1.3, 1.5])
+    th_nl0 = jnp.array([0.82, 0.12, 0.67, 0.5, 1.3, 1.5, 0.0, 0.0, 0.0, 0.0])
+    v_lin = np.asarray(jax.jit(mod_lin.model)(th_lin))
+    v_nl0 = np.asarray(jax.jit(mod_nl.model)(th_nl0))
+    npt.assert_allclose(v_nl0, v_lin, rtol=1e-13, atol=1e-16)
+
+    th_nl = jnp.array([0.82, 0.12, 0.67, 0.5, 1.3, 1.5, 0.4, -0.2, 0.1, 0.05])
+    mod_nl.fill(th_nl)
+    assert float(mod_nl.chi2(th_nl)) == pytest.approx(0.0, abs=1e-6)
+    v_nl = np.asarray(jax.jit(mod_nl.model)(th_nl))
+    assert not np.allclose(v_nl, v_lin)
+
+    # Check autodiff gradient vs finite differences on b2_0 and bias_0
+    pt = th_nl + jnp.array([0.005, 0, 0, 0, 0.02, 0, 0.05, 0, 0, 0])
+    grad = np.asarray(jax.jit(jax.grad(mod_nl.loglike))(pt))
+    assert np.all(np.isfinite(grad))
+    eps = 1e-6
+    for idx in (4, 6, 7):
+        fd = (
+            float(jax.jit(mod_nl.loglike)(pt.at[idx].add(eps)))
+            - float(jax.jit(mod_nl.loglike)(pt.at[idx].add(-eps)))
+        ) / (2.0 * eps)
+        npt.assert_allclose(grad[idx], fd, rtol=1e-4)
+
+    # 3. cloe.predict matches Likelihood.model for real-space 3x2pt
+    params = dict(
+        **fixed,
+        S8=0.82,
+        omch2=0.12,
+        h=0.67,
+        A_IA=0.5,
+        bias_0=1.3,
+        bias_1=1.5,
+        b2_0=0.4,
+        bs2_0=-0.2,
+        b3nl_0=0.1,
+        bk2_0=0.05,
+    )
+    pred = cloe.predict(
+        params, kept, xi_lmax=2000, magnification=True, nonlinear_bias=True
+    )
+    npt.assert_allclose(pred[vec_nl.rows], v_nl, rtol=1e-12, atol=1e-16)

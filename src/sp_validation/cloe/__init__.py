@@ -3,6 +3,7 @@
 Modules form a strict one-way dependency DAG:
 
 - :mod:`.networks`: checksum-verified CosmoPower-JAX emulator weights.
+- :mod:`.nlbias`: pure-JAX one-loop Eulerian nonlinear galaxy bias kernels.
 - :mod:`.operators`: pure-NumPy linear ``C_ell`` maps (splines, Wigner-d, Hankel, COSEBIs).
 - :mod:`.priors`: correlated Gaussian prior transforms (:class:`~.priors.GaussianTransform`).
 - :mod:`.systematics`: redshift shifts (:class:`~.systematics.NzShiftModel`) and
@@ -14,6 +15,8 @@ Modules form a strict one-way dependency DAG:
 - :mod:`.likelihood`: :class:`~.likelihood.Likelihood`, :class:`~.likelihood.ParameterSpace`,
   :func:`~.likelihood.reads`, and :func:`~.likelihood.box_edge_fraction`.
 - :mod:`.probe`: ``cloerun`` external-probe interface for nested sampling.
+- :mod:`.survey`: harmonic 3x2pt forecast survey specification.
+- :mod:`.covariance`: NaMaster Gaussian and ``pyccl`` SSC harmonic 3x2pt covariance.
 """
 
 from importlib import import_module
