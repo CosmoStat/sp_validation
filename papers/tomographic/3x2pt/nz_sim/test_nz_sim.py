@@ -451,3 +451,31 @@ def test_clustering_calibrate_all_runs() -> None:
         assert res["cov_nb"][name].shape == (len(res["z_mid"]), len(res["z_mid"]))
 
 
+def test_tophat_shell_weights_non_uniform_and_zero_shell0() -> None:
+    """Top-hat shell integration of parent dndz must put zero mass in z<0.02 and peak near z~0.3-0.5."""
+    from nz_sim.config import ZNODES
+    from nz_sim.sed import lens_dndz_pdf, source_dndz_pdf
+
+    z_arr = np.asarray(ZNODES, dtype=np.float64)
+    z_fine = np.linspace(0.0, float(z_arr[-1]), 8000)
+    sp = source_dndz_pdf(z_fine)
+    lp = lens_dndz_pdf(z_fine)
+    sw = np.array(
+        [
+            np.trapezoid(np.interp(np.linspace(a, b, 33), z_fine, sp), np.linspace(a, b, 33))
+            for a, b in zip(z_arr[:-1], z_arr[1:])
+        ]
+    )
+    lw = np.array(
+        [
+            np.trapezoid(np.interp(np.linspace(a, b, 33), z_fine, lp), np.linspace(a, b, 33))
+            for a, b in zip(z_arr[:-1], z_arr[1:])
+        ]
+    )
+    assert sw[0] < 1e-6 and lw[0] < 1e-6
+    assert sw.max() / np.median(sw[sw > 0]) > 3.0
+    assert 0.30 < 0.5 * (z_arr[np.argmax(sw)] + z_arr[np.argmax(sw) + 1]) < 0.65
+    assert 0.20 < 0.5 * (z_arr[np.argmax(lw)] + z_arr[np.argmax(lw) + 1]) < 0.40
+
+
+

@@ -366,16 +366,20 @@ def generate_correlated_catalogues(
         sum(cfg.lens_densities_arcmin2) * area_arcmin2 * cfg.density_scale * 1.18
     )
 
-    # Exact top-hat GLASS shell partition weights: shell s spans [z_lo[s], z_hi[s]]
+    # Exact top-hat GLASS shell partition weights: evaluate normalized parent pdfs ONCE on the
+    # full redshift domain before integrating over each shell [z_lo[s], z_hi[s]]
     z_lo_arr = cache["z_lo"]
     z_hi_arr = cache["z_hi"]
+    z_fine = np.linspace(0.0, float(z_hi_arr[-1]), 8000)
+    src_pdf_full = source_dndz_pdf(z_fine)
+    lens_pdf_full = lens_dndz_pdf(z_fine)
     src_shell_w = np.zeros(n_shells)
     lens_shell_w = np.zeros(n_shells)
     for s in range(n_shells):
         za, zb = float(z_lo_arr[s]), float(z_hi_arr[s])
         z_sub = np.linspace(za, zb, 33)
-        src_shell_w[s] = np.trapezoid(source_dndz_pdf(z_sub), z_sub)
-        lens_shell_w[s] = np.trapezoid(lens_dndz_pdf(z_sub), z_sub)
+        src_shell_w[s] = np.trapezoid(np.interp(z_sub, z_fine, src_pdf_full), z_sub)
+        lens_shell_w[s] = np.trapezoid(np.interp(z_sub, z_fine, lens_pdf_full), z_sub)
     src_shell_w /= max(src_shell_w.sum(), 1e-12)
     lens_shell_w /= max(lens_shell_w.sum(), 1e-12)
 
