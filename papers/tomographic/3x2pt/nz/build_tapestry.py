@@ -157,7 +157,7 @@ def _build_first_screen_svg(
   <a href="#agreement-cov">
     <rect x="40" y="432" width="350" height="110" rx="4" fill="var(--rag)" stroke="var(--teal)" stroke-width="1.5"/>
     <text x="58" y="454" font-family="var(--mono)" font-size="11" letter-spacing="1.4" fill="var(--teal)">3 · JOINT COMBINATION &amp; CLOE EXPORT</text>
-    <text x="58" y="478" font-family="var(--serif)" font-size="16.5" fill="var(--ink)">Analytic b₀ + α grid + 3-pt Gauss–Hermite mag.</text>
+    <text x="58" y="478" font-family="var(--serif)" font-size="16.5" fill="var(--ink)">Analytic b₀ + α grid + 9-pt (c_u, c_r) GH mag.</text>
     <text x="58" y="500" font-family="var(--serif)" font-size="16.5" fill="var(--ink)">Exact 2-step AIS lenses + 9×9 cross-bin copula</text>
     <text x="58" y="524" font-family="var(--mono)" font-size="11" fill="var(--teal)">
       CLOE Survey loader: {"VERIFIED" if cloe_ok else "CHECK"} · {n_splits}/6 sky splits · commit {git_sha}
@@ -193,7 +193,7 @@ def _build_first_screen_svg(
     • LSx v0.92 lenses (L1–L5) calibrated to σ(⟨z⟩) = {min(lens_scales):.4f}–{max(lens_scales):.4f} (3×–6× tighter than the 0.008 forecast prior); L2–L5 match photo-z within 0.004.
   </text>
   <text x="62" y="645" font-family="var(--serif)" font-size="17.5" fill="var(--ink)">
-    • UNIONS v2 sources (S1–S4) calibrated jointly with DESI DR1 to σ(⟨z⟩) = {min(src_scales):.4f}–{max(src_scales):.4f}; code &amp; 9/9 unit tests shipped on feat/3x2pt-joint-nz-calibration.
+    • UNIONS v2 sources (S1–S4) calibrated jointly with DESI DR1 to σ(⟨z⟩) = {min(src_scales):.4f}–{max(src_scales):.4f}; code &amp; 10/10 unit tests shipped on feat/3x2pt-joint-nz-calibration.
   </text>
   <text x="62" y="671" font-family="var(--serif)" font-size="17.5" fill="var(--ink)">
     • Real-data discovery: DESI LRG→ELG fiber-assignment priority veto creates a −8.3% trough in g4×ELG inside θ &lt; 1.48′ that vanishes above r_p ≈ 2.5 Mpc/h.
@@ -584,7 +584,7 @@ def build_tapestry_html(
 
   <section id="state">
     <div class="section-mark">§ State</div>
-    <p>The joint 3×2pt redshift calibration package now sits in <code>papers/tomographic/3x2pt/nz/</code> on <code>CosmoStat/sp_validation</code> branch <code>{html.escape(branch)}</code>, leaving <code>src/sp_validation/nz/</code>, <code>sp_validation#486</code>, and <code>develop</code> untouched. Nine unit tests and <code>ruff</code> pass, and the catalogue-agnostic entry point <code>nz.run_joint_nz_calibration</code> is synced with the Rorqual lightcone validation thread (<code>unions/3x2pt/end-to-end-redshift-pipeline-simulation</code>).</p>
+    <p>The joint 3×2pt redshift calibration package now sits in <code>papers/tomographic/3x2pt/nz/</code> on <code>CosmoStat/sp_validation</code> branch <code>{html.escape(branch)}</code>, leaving <code>src/sp_validation/nz/</code>, <code>sp_validation#486</code>, and <code>develop</code> untouched. Ten unit tests and <code>ruff</code> pass, and the catalogue-agnostic entry point <code>nz.run_joint_nz_calibration</code> is synced with the Rorqual lightcone validation thread (<code>unions/3x2pt/end-to-end-redshift-pipeline-simulation</code>).</p>
     <p>On real UNIONS v2 sources, LSx v0.92 lenses, and DESI DR1 v1.5 spectroscopic tracers ({overlap_deg2:,.1f} deg² overlap, 100% blind to galaxy shear), DESI clustering redshifts tighten all five lens mean-redshift priors to σ(⟨z⟩) = {min(lens_scales):.4f}–{max(lens_scales):.4f} (3×–6× tighter than the 0.008 forecast placeholder) and jointly calibrate all four source bins with full 9×9 cross-bin covariance. {cloe_str} <strong>No action blocks progress;</strong> two analysis-choice proposals for the 3×2pt paper appear in § Open.</p>
   </section>
 
@@ -593,7 +593,7 @@ def build_tapestry_html(
   <section id="calibrated-nz">
     <div class="section-mark">§ Calibrated Distributions</div>
     <h2>All nine 3×2pt bins calibrate cleanly into CLOE-ready n(z) tables and joint realisations</h2>
-    <p>Each unknown bin combines its photometric prior (stacked per-galaxy Gaussian photo-z probability distributions for LSx lenses <code>g0</code>–<code>g4</code>, and Self-Organising Map (SOM) direct calibration realisations for UNIONS sources <code>l0</code>–<code>l3</code>) with DESI DR1 clustering redshifts (WZ, measured over 1.5–5.0 Mpc/h on 100 shared spatial k-means patches). The forward model marginalises analytically over linear galaxy bias amplitude b₀, on a grid over smooth bias evolution b_u(z) ∝ [(1+z)/(1+z_p)]^α, and via 3-point Gauss–Hermite quadrature over measured unknown and reference magnification responses c = d ln n / dκ. Exact two-step adaptive importance sampling (AIS) keeps effective sample sizes (ESS) above 1,000 for all five lenses and nearly all WZ-only fits.</p>
+    <p>Each unknown bin combines its photometric prior (stacked per-galaxy Gaussian photo-z probability distributions for LSx lenses <code>g0</code>–<code>g4</code>, and Self-Organising Map (SOM) direct calibration realisations for UNIONS sources <code>l0</code>–<code>l3</code>) with DESI DR1 clustering redshifts (WZ, measured over 1.5–5.0 Mpc/h on 100 shared spatial k-means patches). The forward model marginalises analytically over linear galaxy bias amplitude b₀, on a grid over smooth bias evolution b_u(z) ∝ [(1+z)/(1+z_p)]^α, and via a 9-node independent Gauss–Hermite product grid over measured unknown and reference magnification responses c = d ln n / dκ. Exact two-step adaptive importance sampling (AIS) keeps effective sample sizes (ESS) above 1,000 for all five lenses and nearly all WZ-only fits. Note that the "DESI WZ only" column fits a shift and stretch of each bin's fiducial SOM or photo-z template rather than a template-free spline, so agreement tests mean and width consistency conditioned on the fiducial shape; Gaussian fusion and the 9×9 cross-bin correlation matrix deconvolve the internal shift prior first to avoid double-counting.</p>
 
     <div class="table-wrap">
       <table>
@@ -698,7 +698,7 @@ def build_tapestry_html(
   <section class="depth">
     <div class="section-mark">§ Depth</div>
     <ul>
-      <li><strong>Package &amp; tests:</strong> <code>CosmoStat/sp_validation</code> branch <code>{html.escape(branch)}</code> @ <code>{html.escape(git_sha)}</code> — <code>papers/tomographic/3x2pt/nz/</code> and <code>src/sp_validation/tests/test_3x2pt_nz.py</code> (9/9 passing, <code>ruff</code> clean).</li>
+      <li><strong>Package &amp; tests:</strong> <code>CosmoStat/sp_validation</code> branch <code>{html.escape(branch)}</code> @ <code>{html.escape(git_sha)}</code> — <code>papers/tomographic/3x2pt/nz/</code> and <code>src/sp_validation/tests/test_3x2pt_nz.py</code> (10/10 passing, <code>ruff</code> clean).</li>
       <li><strong>CLOE-ready real-data exports on Narval:</strong> <code>/scratch/cdaley/3x2pt-nz-data/run/combined/{{nz_sources.txt,nz_lenses.txt,realisations_joint.npz,priors.json,full_report.json}}</code>.</li>
       <li><strong>Coupled simulation thread:</strong> <code>unions/3x2pt/end-to-end-redshift-pipeline-simulation</code> (Rorqual), bridged to our exact API via <code>papers/tomographic/3x2pt/nz_sim/nz_bridge.py</code>.</li>
     </ul>

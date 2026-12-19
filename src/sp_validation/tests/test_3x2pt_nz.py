@@ -611,13 +611,105 @@ def test_run_joint_nz_calibration_end_to_end_and_roundtrip(tmp_path):
 
 
 def test_jackknife_precision_handles_inactive_patches():
-    """Inactive patches (identical delete-one-out rows) are excluded from Hartlap n_eff."""
+    """Inactive patches (equal to full vector or repeated identically) are excluded from Hartlap n_eff."""
     rng = np.random.default_rng(55)
-    active_rows = rng.normal(0.0, 0.1, size=(40, 4))
-    padded = np.vstack([active_rows, np.zeros((10, 4))])
-    p_active = nz.jackknife_precision(active_rows)
-    p_padded = nz.jackknife_precision(padded)
-    np.testing.assert_allclose(p_padded, p_active, rtol=1e-12)
+    for trial in range(20):
+        full_vec = rng.normal(1.0, 0.5, size=8)
+        active_rows = full_vec[None, :] + rng.normal(0.0, 0.1, size=(80, 8))
+        # Empty patches yield delete-one rows equal to the full-sample vector
+        padded_20 = np.vstack([active_rows, np.tile(full_vec, (20, 1))])
+        padded_1 = np.vstack([active_rows, full_vec[None, :]])
+        p_active = nz.jackknife_precision(active_rows, full=full_vec)
+        np.testing.assert_allclose(
+            nz.jackknife_precision(padded_20, full=full_vec), p_active, rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            nz.jackknife_precision(padded_20), p_active, rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            nz.jackknife_precision(padded_1, full=full_vec), p_active, rtol=1e-12
+        )
+
+
+def test_independent_magnification_gh_product_grid_and_deconvolved_fusion():
+    """9-node (c_u, c_r) GH quadrature runs cleanly and gaussian_fusion deconvolves wz_only's shift prior."""
+    cosmo = nz.make_cosmology(
+        dict(h=0.6736, Omega_c=0.264, Omega_b=0.049, sigma8=0.811, n_s=0.965)
+    )
+    z_grid = np.round(np.arange(0.01, 1.50, 0.01), 4)
+    z_edges = np.round(np.arange(0.20, 0.901, 0.05), 4)
+    ops = nz.build_wz_operators(
+        cosmo, z_edges[:-1], z_edges[1:], z_grid, np.geomspace(1.5, 5.0, 7), n_k=256
+    )
+    fid = np.exp(-0.5 * ((z_grid - 0.55) / 0.08) ** 2)
+    fid /= np.trapezoid(fid, z_grid)
+    b_r = np.full(len(ops.z_mid), 1.8)
+    ref_c = np.full(len(ops.z_mid), 2.0)
+    nb = nz.forward_predict_nb(
+        fid, ops, b_r, ref_c, b0=1.2, alpha=0.5, mag_c_u=-0.8, use_magnification=True
+    )
+    rng = np.random.default_rng(7)
+    n_p = 40
+    noise = rng.normal(0.0, 0.15, size=(n_p, len(ops.z_mid)))
+    noise -= noise.mean(axis=0, keepdims=True)
+    nb_jk = nb[None, :] + noise / np.sqrt(n_p - 1)
+    prec = nz.jackknife_precision(nb_jk, full=nb)
+    draws, _, _ = nz.shift_stretch_draws(
+        z_grid, fid, shift_sigma=0.03, ln_stretch_sigma=0.1, n_draw=120, rng=rng
+    )
+    res_ind = nz.wz_log_likelihood_batch(
+        draws,
+        nb,
+        prec,
+        ops,
+        b_r,
+        ref_c,
+        mag_c_u=-0.8,
+        mag_c_u_sigma=0.5,
+        ref_mag_c_sigma=0.5,
+        use_magnification=True,
+    )
+    assert np.isfinite(res_ind["ess"]) and res_ind["ess"] > 1.0
+    # Verify deconvolved pure likelihood std exceeds wz_only posterior std when shift prior is finite
+    w_rr = b_r**2 * ops.w_mm / ops.dz
+    wz_m = nz.JointClusteringMeasurement(
+        annulus=(1.5, 5.0),
+        scale_unit="Mpc/h",
+        r_power=-1.0,
+        samples=["l0"],
+        z_lo=ops.z_lo,
+        z_hi=ops.z_hi,
+        z_mid=ops.z_mid,
+        dz=ops.dz,
+        tracer=["T"] * len(ops.z_mid),
+        ref_mag_c=ref_c,
+        w_mm=ops.w_mm,
+        w_rr=w_rr,
+        w_rr_jk=np.broadcast_to(w_rr, (n_p, len(ops.z_mid))).copy(),
+        b_r=b_r,
+        b_r_err=np.full_like(b_r, 0.05),
+        w_ur=(nb * np.sqrt(w_rr * ops.dz * ops.w_mm))[None, :],
+        w_ur_jk=(nb_jk * np.sqrt(w_rr * ops.dz * ops.w_mm)[None, :])[:, None, :],
+        nb=nb[None, :],
+        nb_jk=nb_jk[:, None, :],
+        nb_err=np.full((1, len(ops.z_mid)), 0.15),
+        joint_cov=nz.jackknife_covariance(nb_jk),
+        operators=ops,
+    )
+    out = nz.combine_single_bin(
+        z_grid,
+        draws,
+        wz_m,
+        "l0",
+        fiducial_nz=fid,
+        window=(0.20, 0.90),
+        mag_c_u=-0.8,
+        mag_c_u_sigma=0.5,
+        ref_mag_c_sigma=0.5,
+        wz_only_shift_sigma=0.05,
+        wz_only_draws=600,
+    )
+    assert out["wz_only"]["lik_mean_z_std"] > out["wz_only"]["mean_z_std"]
 
 
 def test_per_tracer_annuli_override():

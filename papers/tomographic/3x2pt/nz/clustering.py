@@ -229,19 +229,27 @@ def jackknife_covariance(rows: np.ndarray) -> np.ndarray:
     return ((n - 1.0) / n) * (diff.T @ diff)
 
 
-def jackknife_precision(rows: np.ndarray, ridge: float = 0.0) -> np.ndarray:
+def jackknife_precision(
+    rows: np.ndarray,
+    ridge: float = 0.0,
+    *,
+    full: np.ndarray | None = None,
+) -> np.ndarray:
     """Hartlap-corrected inverse jackknife covariance for ``(n_patch, p)`` rows.
 
     Automatically detects inactive (empty) patches whose delete-one-out rows
-    are identical across every fitted slice (e.g. bright-time-only patches in a
-    dark-time tracer) and computes the Hartlap factor from the active patch
-    count ``n_active``.
+    equal the full-sample vector ``full`` (or repeat identically when ``full``
+    is omitted) and computes the Hartlap factor from the active patch count
+    ``n_active``.
     """
     arr = np.asarray(rows, dtype=np.float64)
     n_tot, p = arr.shape
-    # Identify active patches: rows that differ from the median row by > 1e-12
-    med = np.nanmedian(arr, axis=0, keepdims=True)
-    active = np.any(np.abs(arr - med) > 1e-12, axis=1)
+    if full is not None:
+        ref = np.asarray(full, dtype=np.float64)[None, :]
+        active = np.any(np.abs(arr - ref) > 1e-12, axis=1)
+    else:
+        same = np.all(np.abs(arr[:, None, :] - arr[None, :, :]) <= 1e-12, axis=2)
+        active = same.sum(axis=1) == 1
     n_eff = int(np.count_nonzero(active))
     if n_eff < 2:
         n_eff = n_tot
@@ -1017,7 +1025,7 @@ def assemble_joint_measurement(
                     continue
                 diff_g = diff[good]
                 d_jk_g = d_jk[:, good]
-                prec = jackknife_precision(d_jk_g)
+                prec = jackknife_precision(d_jk_g, full=diff_g)
                 stat = float(diff_g @ prec @ diff_g)
                 dof = int(len(diff_g))
                 pte = float(chi2_dist.sf(stat, dof))

@@ -242,13 +242,22 @@ def wz_log_likelihood_batch(
     tau_b = 0.0 if b0_prior is None else 1.0 / (float(b0_prior[1]) ** 2)
     mu_b = 0.0 if b0_prior is None else float(b0_prior[0])
 
-    # Gauss-Hermite nodes/weights for magnification uncertainty
-    if use_magnification and (mag_c_u_sigma > 0 or ref_mag_c_sigma > 0):
-        gh_nodes = np.array([-np.sqrt(3.0), 0.0, np.sqrt(3.0)])
-        gh_logw = np.log(np.array([1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0]))
+    # Independent 2D Gauss-Hermite product grid for independent (c_u, c_r) uncertainties
+    gh_3 = np.array([-np.sqrt(3.0), 0.0, np.sqrt(3.0)])
+    gh_3_lw = np.log(np.array([1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0]))
+    if use_magnification and mag_c_u_sigma > 0:
+        u_nodes, u_logw = gh_3, gh_3_lw
     else:
-        gh_nodes = np.array([0.0])
-        gh_logw = np.array([0.0])
+        u_nodes, u_logw = np.array([0.0]), np.array([0.0])
+    if use_magnification and ref_mag_c_sigma > 0:
+        r_nodes, r_logw = gh_3, gh_3_lw
+    else:
+        r_nodes, r_logw = np.array([0.0]), np.array([0.0])
+    gh_pairs = [
+        (float(nu), float(nr), float(lwu + lwr))
+        for nu, lwu in zip(u_nodes, u_logw)
+        for nr, lwr in zip(r_nodes, r_logw)
+    ]
 
     log_prior_alpha = -0.5 * ((alphas - alpha_prior[0]) / alpha_prior[1]) ** 2
     log_prior_alpha -= logsumexp(log_prior_alpha)
@@ -278,10 +287,10 @@ def wz_log_likelihood_batch(
             (bn @ m_u2r_t) * (inv_br * inv_wmm)[None, :] if use_magnification else None
         )
         logl_mag = []
-        for node, lw in zip(gh_nodes, gh_logw):
+        for nu, nr, lw in gh_pairs:
             if use_magnification:
-                cu = mag_c_u + node * mag_c_u_sigma
-                cr = ref_mag_c + node * ref_mag_c_sigma
+                cu = mag_c_u + nu * mag_c_u_sigma
+                cr = ref_mag_c + nr * ref_mag_c_sigma
                 t_lin = r_lin + u2r_scaled * cr[None, :]
                 t_const = base_ru * cu + base_kk * (cu * cr)[None, :]
             else:
@@ -299,7 +308,7 @@ def wz_log_likelihood_batch(
                 chi2_s = chi2_s + tau_b * (b0_hat - mu_b) ** 2
             logl_s = -0.5 * chi2_s - 0.5 * np.log(np.maximum(a_val, 1e-30)) + lw
             logl_mag.append(logl_s)
-            if node == 0.0:
+            if nu == 0.0 and nr == 0.0:
                 chi2_grid[:, ia] = chi2_s
                 b0_grid[:, ia] = b0_hat
         logl_draw_alpha[:, ia] = logsumexp(np.stack(logl_mag, axis=0), axis=0)
@@ -578,7 +587,7 @@ def combine_single_bin(
 
     y = wz.nb[s_idx, mask]
     rows_jk = wz.nb_jk[:, s_idx, mask]
-    prec = jackknife_precision(rows_jk)
+    prec = jackknife_precision(rows_jk, full=y)
     ops_m = _slice_operators(wz.operators, mask)
     b_r_m = wz.b_r[mask]
     c_r_m = wz.ref_mag_c[mask]
@@ -764,10 +773,25 @@ def combine_single_bin(
             lwp -= logsumexp(lwp)
             jk_wz_only_mean_z[p] = float(np.sum(np.exp(lwp) * ss_means))
 
+        # Deconvolve wz_only's internal shift prior so downstream fusion & target_corr
+        # use the pure clustering-z likelihood without double-counting the prior.
+        tau_wzo = 1.0 / max(wzs**2, 1e-12)
+        tau_shift_prior = 1.0 / max(wz_only_shift_sigma**2, 1e-12)
+        if tau_wzo > 1.01 * tau_shift_prior:
+            tau_lik = tau_wzo - tau_shift_prior
+            wzm_lik = float((tau_wzo * wzm - tau_shift_prior * fid_mean) / tau_lik)
+            wzs_lik = float(1.0 / np.sqrt(tau_lik))
+        else:
+            tau_lik = max(tau_wzo - 0.5 * tau_shift_prior, 1e-6)
+            wzm_lik = wzm
+            wzs_lik = float(1.0 / np.sqrt(tau_lik))
+
         wz_only_res = dict(
             nz=wz_nz,
             mean_z=wzm,
             mean_z_std=wzs,
+            lik_mean_z=wzm_lik,
+            lik_mean_z_std=wzs_lik,
             delta_z=wzd,
             delta_z_std=wzds,
             stretch=wzst,
@@ -783,12 +807,11 @@ def combine_single_bin(
             ess=wzo["ess"],
         )
 
-        # Analytic Gaussian mean-shift fusion of prior + high-ESS WZ-only (cross-check!)
+        # Analytic Gaussian mean-shift fusion of prior + deconvolved WZ likelihood
         tau_p = 1.0 / max(pm_std**2, 1e-12)
-        tau_w = 1.0 / max(wzs**2, 1e-12)
-        gf_var = 1.0 / (tau_p + tau_w)
+        gf_var = 1.0 / (tau_p + tau_lik)
         gauss_fusion = dict(
-            mean_z=float((tau_p * pm_mean + tau_w * wzm) * gf_var),
+            mean_z=float((tau_p * pm_mean + tau_lik * wzm_lik) * gf_var),
             mean_z_std=float(np.sqrt(gf_var)),
         )
 
@@ -1038,10 +1061,10 @@ def run_joint_combination(
     if n_src > 0 and som is not None:
         prior_cov[n_lens:, n_lens:] = som.mean_z_cov
 
-    # WZ covariance with diagonal matched to each bin's marginalised WZ-only variance
+    # WZ covariance with diagonal matched to each bin's pure-likelihood WZ variance
     wz_std_marg = np.array(
         [
-            b["wz_only"]["mean_z_std"]
+            b["wz_only"]["lik_mean_z_std"]
             if b["wz_only"] is not None
             else b["posterior_mean_z_std"]
             for b in all_bins

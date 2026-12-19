@@ -63,9 +63,10 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    magnification operators $(M_{r\to u}, M_{u\to r}, M_{\kappa\kappa})$.
 3. **Combination & CLOE Export (`combine.py`)**: analytic marginalisation over bias amplitude
    $b_0$, grid marginalisation over smooth bias evolution $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$,
-   Gauss–Hermite marginalisation over magnification response uncertainties, exact two-step
-   adaptive importance sampling (`adaptive_shift_stretch_wz`) for lens and clustering-only
-   posteriors around explicit `fiducial_nz`, cross-bin jackknife covariance propagation across
-   all lens and source bins, and Gaussian-copula correlated joint realisations ordered
-   `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`, `nz_lenses.txt`,
-   `realisations_joint.npz`, and `priors.json`.
+   independent 9-node Gauss–Hermite product quadrature over $(c_u, c_r)$ magnification
+   response uncertainties, exact two-step adaptive importance sampling (`adaptive_shift_stretch_wz`)
+   for lens and template-conditioned clustering-only posteriors around explicit `fiducial_nz`
+   (with the internal shift prior deconvolved before Gaussian fusion and cross-bin correlation
+   propagation), cross-bin jackknife covariance propagation across all lens and source bins,
+   and Gaussian-copula correlated joint realisations ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`.
+   Exports `nz_sources.txt`, `nz_lenses.txt`, `realisations_joint.npz`, and `priors.json`.

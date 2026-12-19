@@ -215,7 +215,7 @@ def known_answer_tracer_gate(
     n_est = wz.nb[0] / wz.b_r
     n_jk = wz.nb_jk[:, 0, :] / b_r_jk
     cov = jackknife_covariance(n_jk)
-    prec = jackknife_precision(n_jk)
+    prec = jackknife_precision(n_jk, full=n_est)
 
     z_b, w_b = tracer.z[half], tracer.w[half]
     in_range = (z_b >= tracer.z_edges[0]) & (z_b <= tracer.z_edges[-1])
