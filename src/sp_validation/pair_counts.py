@@ -63,46 +63,50 @@ def measure(
         w_col = w_col or f"w_{cat.record['weights']}"
         data = cat.read([ra_col, dec_col, w_col, *labels])
     if tomo_bin_col:
-        ids = np.unique(data[tomo_bin_col])
-        samples = [data[data[tomo_bin_col] == i] for i in ids[ids > 0]]
+        bin_col = data[tomo_bin_col]
+        ids = np.unique(bin_col)
+        masks = [bin_col == i for i in ids[ids > 0]]
     else:
-        samples = [data]
-    del data
-    by_power = [
-        [
+        masks = [slice(None)]
+    cats = []
+    for mask in masks:
+        w = np.asarray(data[w_col][mask], dtype=float)
+        cats.append(
             treecorr.Catalog(
-                ra=sample[ra_col],
-                dec=sample[dec_col],
-                w=np.asarray(sample[w_col], dtype=float) ** power,
+                ra=data[ra_col][mask],
+                dec=data[dec_col][mask],
+                w=w,
+                k=w,
                 ra_units="deg",
                 dec_units="deg",
             )
-            for sample in samples
-        ]
-        for power in (1, 2)
-    ]
-    del samples
+        )
+    del data
 
+    threads = num_threads or len(os.sched_getaffinity(0))
     pairs = []
-    for i in range(len(by_power[0])):
-        for j in range(i, len(by_power[0])):
-            weights = []
-            for cats in by_power:
-                nn = treecorr.NNCorrelation(
-                    min_sep=min_sep,
-                    max_sep=max_sep,
-                    nbins=nbins,
-                    sep_units="arcmin",
-                    min_top=6,
-                    num_threads=num_threads or len(os.sched_getaffinity(0)),
-                )
-                nn.process(cats[i], None if i == j else cats[j])
-                weights.append(nn.weight)
-            W, Q = weights
+    rnom = None
+    for i in range(len(cats)):
+        for j in range(i, len(cats)):
+            # A single KKCorrelation with k=w and w=w yields both
+            # W = sum(w_i w_j) in kk.weight and Q = sum((w_i w_j)^2) in
+            # kk.xi * kk.weight from one tree traversal.
+            kk = treecorr.KKCorrelation(
+                min_sep=min_sep,
+                max_sep=max_sep,
+                nbins=nbins,
+                sep_units="arcmin",
+                min_top=6,
+                num_threads=threads,
+            )
+            kk.process(cats[i], None if i == j else cats[j])
+            W = kk.weight
+            Q = kk.xi * W
+            rnom = kk.rnom
             pairs.append(
                 {
                     "bins": [i + 1, j + 1],
-                    "npairs": nn.npairs.tolist(),
+                    "npairs": kk.npairs.tolist(),
                     "weight": W.tolist(),
                     "weight_squared": Q.tolist(),
                     "effective": ((2 if i == j else 1) * W**2 / Q).tolist(),
@@ -111,7 +115,7 @@ def measure(
             print(f"Counted the pairs of bins {i + 1} and {j + 1}", flush=True)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"theta": nn.rnom.tolist(), "pairs": pairs}))
+    out.write_text(json.dumps({"theta": rnom.tolist(), "pairs": pairs}))
 
 
 def main(argv=None):
