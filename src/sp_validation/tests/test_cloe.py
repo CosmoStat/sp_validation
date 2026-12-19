@@ -1370,6 +1370,8 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     assert len(kept.mean) > 0 and len(kept.mean) < len(s.mean)
     # Lens 1 x Source 0 was excluded by lens_source_pairs
     assert len(kept.indices(sacc_io.GAMMA_T, ("source_0", "lens_1"))) == 0
+    # Survey.probe overrides keys that also appear in the recipe's probe section
+    assert sv.probe(magnification=False)["magnification"] is False
 
 
 def test_nlbias_and_tatt_pure_jax(tmp_path):

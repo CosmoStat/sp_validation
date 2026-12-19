@@ -454,11 +454,12 @@ class Survey:
 
     def probe(self, **kw):
         """The probe section of a cloerun run (:mod:`.probe`)."""
-        return dict(
+        out = dict(
             kind="sp_validation.cloe.probe",
             reference=self.reference,
             threads=1,
             chunk=1,
             **self["probe"],
-            **kw,
         )
+        out.update(kw)
+        return out
