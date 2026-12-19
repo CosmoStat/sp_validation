@@ -118,7 +118,7 @@ def get_pixels(ra, dec, nside):
     idx_rep : np.ndarray
         Inverse map: pixel-group index for each input object.
     """
-    pixels = hp.ang2pix(nside, theta=np.radians(90 - dec), phi=np.radians(ra))
+    pixels = hp.ang2pix(nside, ra, dec, lonlat=True)
 
     unique_pix, idx, idx_rep = np.unique(pixels, return_index=True, return_inverse=True)
     return unique_pix, idx, idx_rep
@@ -138,10 +138,14 @@ def get_n_gal_map(
     n_gal : np.ndarray
         Map of summed weights (or counts) per pixel, shape ``(npix,)``.
     """
-    if unique_pix is None or idx is None or idx_rep is None:
-        unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
+    npix = hp.nside2npix(nside)
+    if unique_pix is None or idx_rep is None:
+        pixels = hp.ang2pix(nside, ra, dec, lonlat=True)
+        return np.bincount(pixels, weights=weights, minlength=npix).astype(
+            np.float64, copy=False
+        )
 
-    n_gal = np.zeros(hp.nside2npix(nside))
+    n_gal = np.zeros(npix, dtype=np.float64)
     n_gal[unique_pix] = np.bincount(idx_rep, weights=weights)
     return n_gal
 
@@ -164,20 +168,30 @@ def get_shear_map(
     e2_map : np.ndarray
         Weighted sum of E2 per pixel, shape ``(npix,)``.
     """
-    if unique_pix is None or idx is None or idx_rep is None:
-        unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
-
-    if n_gal_map is None:
-        n_gal_map = get_n_gal_map(
-            nside, ra, dec, weights=w, unique_pix=unique_pix, idx=idx, idx_rep=idx_rep
-        )
-
     npix = hp.nside2npix(nside)
-    e1_map = np.zeros(npix)
-    e2_map = np.zeros(npix)
-
-    e1_map[unique_pix] = np.bincount(idx_rep, weights=e1 * w)
-    e2_map[unique_pix] = np.bincount(idx_rep, weights=e2 * w)
+    if unique_pix is None or idx_rep is None:
+        pixels = hp.ang2pix(nside, ra, dec, lonlat=True)
+        if n_gal_map is None:
+            n_gal_map = np.bincount(pixels, weights=w, minlength=npix).astype(
+                np.float64, copy=False
+            )
+        e1_map = np.bincount(pixels, weights=e1 * w, minlength=npix)
+        e2_map = np.bincount(pixels, weights=e2 * w, minlength=npix)
+    else:
+        if n_gal_map is None:
+            n_gal_map = get_n_gal_map(
+                nside,
+                ra,
+                dec,
+                weights=w,
+                unique_pix=unique_pix,
+                idx=idx,
+                idx_rep=idx_rep,
+            )
+        e1_map = np.zeros(npix, dtype=np.float64)
+        e2_map = np.zeros(npix, dtype=np.float64)
+        e1_map[unique_pix] = np.bincount(idx_rep, weights=e1 * w)
+        e2_map[unique_pix] = np.bincount(idx_rep, weights=e2 * w)
 
     non_zero = n_gal_map > 0
     e1_map[non_zero] /= n_gal_map[non_zero]
@@ -198,16 +212,14 @@ def get_variance_map(
     variance_map : np.ndarray
         Variance map of the shear components, shape ``(npix,)``.
     """
-    if unique_pix is None or idx is None or idx_rep is None:
-        unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
-
     npix = hp.nside2npix(nside)
-    variance_map = np.zeros(npix)
+    weights = 0.5 * (e1**2 + e2**2) * w**2
+    if unique_pix is None or idx_rep is None:
+        pixels = hp.ang2pix(nside, ra, dec, lonlat=True)
+        return np.bincount(pixels, weights=weights, minlength=npix)
 
-    variance_map[unique_pix] = np.bincount(
-        idx_rep, weights=0.5 * (e1**2 + e2**2) * w**2
-    )
-
+    variance_map = np.zeros(npix, dtype=np.float64)
+    variance_map[unique_pix] = np.bincount(idx_rep, weights=weights)
     return variance_map
 
 
@@ -258,9 +270,16 @@ def apply_random_rotation(e1, e2, rng=None):
     """
     if rng is None:
         rng = np.random.default_rng()
-    rot_angle = rng.random(len(e1)) * 2 * np.pi
-    e1_out = e1 * np.cos(rot_angle) + e2 * np.sin(rot_angle)
-    e2_out = -e1 * np.sin(rot_angle) + e2 * np.cos(rot_angle)
+    dtype = np.result_type(e1, e2, np.float32)
+    rot_angle = rng.random(len(e1), dtype=dtype)
+    rot_angle *= np.asarray(2.0 * np.pi, dtype=dtype)
+    cos_a = np.cos(rot_angle)
+    sin_a = np.sin(rot_angle)
+    del rot_angle
+    e1_out = e1 * cos_a
+    e1_out += e2 * sin_a
+    e2_out = e2 * cos_a
+    e2_out -= e1 * sin_a
     return e1_out, e2_out
 
 
@@ -383,10 +402,15 @@ def get_noise_bias_from_gaussian_real(
 
     rng = np.random.default_rng(seed)
 
-    if unique_pix is None or idx is None or idx_rep is None:
-        unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
-
-    if n_gal_map is None:
+    npix = hp.nside2npix(nside)
+    use_direct = unique_pix is None or idx_rep is None
+    if use_direct:
+        pixels = hp.ang2pix(nside, ra, dec, lonlat=True)
+        if n_gal_map is None:
+            n_gal_map = np.bincount(pixels, weights=w, minlength=npix).astype(
+                np.float64, copy=False
+            )
+    elif n_gal_map is None:
         n_gal_map = get_n_gal_map(
             nside, ra, dec, weights=w, unique_pix=unique_pix, idx=idx, idx_rep=idx_rep
         )
@@ -394,35 +418,35 @@ def get_noise_bias_from_gaussian_real(
     if wsp is None:
         _, _, wsp = get_field_and_workspace_from_map(b, mask_a=n_gal_map)
 
+    we1 = e1 * w
+    we2 = e2 * w
+    non_zero = n_gal_map > 0
+    inv_n_gal = np.empty(int(np.count_nonzero(non_zero)), dtype=np.float64)
+    inv_n_gal[...] = 1.0 / n_gal_map[non_zero]
+
     for _ in range(nrandom_cell):
-        noise_map_e1, noise_map_e2 = get_noise_realisation(
-            ra,
-            dec,
-            e1,
-            e2,
-            w,
-            nside,
-            unique_pix=unique_pix,
-            idx=idx,
-            idx_rep=idx_rep,
-            n_gal_map=n_gal_map,
-            rng=rng,
-        )
+        we1_rot, we2_rot = apply_random_rotation(we1, we2, rng=rng)
+        if use_direct:
+            noise_map_e1 = np.bincount(pixels, weights=we1_rot, minlength=npix)
+            noise_map_e2 = np.bincount(pixels, weights=we2_rot, minlength=npix)
+        else:
+            noise_map_e1 = np.zeros(npix, dtype=np.float64)
+            noise_map_e2 = np.zeros(npix, dtype=np.float64)
+            noise_map_e1[unique_pix] = np.bincount(idx_rep, weights=we1_rot)
+            noise_map_e2[unique_pix] = np.bincount(idx_rep, weights=we2_rot)
+        del we1_rot, we2_rot
+        noise_map_e1[non_zero] *= inv_n_gal
+        noise_map_e2[non_zero] *= inv_n_gal
 
-        noise_map = noise_map_e1 + 1j * noise_map_e2
-        del noise_map_e1, noise_map_e2
-
-        _, cl_noise_, _ = get_pseudo_cls_map(
-            noise_map,
+        field_a, field_b, _ = get_field_and_workspace_from_map(
+            b,
             n_gal_map,
-            nside,
-            binning,
-            ell_step=ell_step,
-            n_ell_bins=n_ell_bins,
-            power=power,
-            wsp=wsp,
+            e1_map_a=noise_map_e1,
+            e2_map_a=noise_map_e2,
+            return_wsp=False,
         )
-
+        del noise_map_e1, noise_map_e2
+        _, cl_noise_ = compute_cl_from_field_and_workspace(field_a, field_b, wsp, b)
         noise_bias_cl += cl_noise_
 
     noise_bias_cl /= nrandom_cell
@@ -494,8 +518,6 @@ def get_noise_bias(
         power=power,
     )
 
-    unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
-
     if noise_bias_method == "analytic":
         noise_bias_cl = get_noise_bias_analytical(
             ra,
@@ -505,9 +527,6 @@ def get_noise_bias(
             w,
             lmax,
             nside,
-            unique_pix=unique_pix,
-            idx=idx,
-            idx_rep=idx_rep,
         )
 
     elif noise_bias_method == "randoms":
@@ -523,9 +542,6 @@ def get_noise_bias(
             ell_step=ell_step,
             n_ell_bins=n_ell_bins,
             power=power,
-            unique_pix=unique_pix,
-            idx=idx,
-            idx_rep=idx_rep,
             seed=seed,
         )
 

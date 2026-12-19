@@ -132,8 +132,8 @@ def _parquet_files(hats_root):
 
 
 def _partition_map(hats_root):
-    """Map ``Npix=...parquet`` filename to full path."""
-    return {p.name: p for p in _parquet_files(hats_root)}
+    """Map ``(Norder=..., Npix=...parquet)`` pair to full path."""
+    return {(p.parent.parent.name, p.name): p for p in _parquet_files(hats_root)}
 
 
 def _read_struct(path, columns):
@@ -229,14 +229,21 @@ def _workers(n):
     return max(1, min(int(os.environ.get("SLURM_CPUS_PER_TASK", 8)), 64))
 
 
+def _ipmap(fn, tasks, workers):
+    """Stream ``fn`` over ``tasks``, yielding results as partitions complete."""
+    n = _workers(workers)
+    if n <= 1 or len(tasks) <= 1:
+        for t in tasks:
+            yield fn(t)
+        return
+    with ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
+        yield from ex.map(fn, tasks)
+
+
 def _pmap(fn, tasks, workers):
     """Map ``fn`` over ``tasks``, running in-process when ``workers == 1`` and
     using a ``spawn`` process pool otherwise to avoid fork-with-threads deadlocks."""
-    n = _workers(workers)
-    if n <= 1 or len(tasks) <= 1:
-        return [fn(t) for t in tasks]
-    with ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
-        return list(ex.map(fn, tasks))
+    return list(_ipmap(fn, tasks, workers))
 
 
 # --------------------------------------------------------------------------- #
@@ -885,16 +892,24 @@ def run_sky_maps(
     npix = hp.nside2npix(nside)
     pix_area_arcmin2 = hp.nside2pixarea(nside, degrees=True) * 3600.0
 
-    # Exact fractional coverage per nside-256 pixel from nside-4096 footprint
-    fp_hi = hp.read_map(str(footprint_path)).astype(np.float64)
-    fp_tomo_hi = hp.read_map(str(footprint_tomo_path)).astype(np.float64)
-    f_sky = hp.ud_grade(fp_hi, nside, order_in="RING", order_out="RING")
-    f_sky_tomo = hp.ud_grade(fp_tomo_hi, nside, order_in="RING", order_out="RING")
+    # Exact fractional coverage per nside-256 pixel from nside-4096 footprint.
+    # Binary 0/1 maps averaged over (4096/256)^2 = 256 subpixels are exact in
+    # float32; degrade and release each full-sky map in turn to keep peak RSS low.
+    fp_hi = hp.read_map(str(footprint_path), dtype=np.float32)
+    f_sky = hp.ud_grade(fp_hi, nside, order_in="RING", order_out="RING").astype(
+        np.float64
+    )
+    del fp_hi
+    fp_tomo_hi = hp.read_map(str(footprint_tomo_path), dtype=np.float32)
+    f_sky_tomo = hp.ud_grade(
+        fp_tomo_hi, nside, order_in="RING", order_out="RING"
+    ).astype(np.float64)
+    del fp_tomo_hi
 
     sums = np.zeros((9, N_SAMPLES, npix))
     with _hats_dir(tomographic_sample) as cal_dir:
         tasks = [(f, nside) for f in _parquet_files(cal_dir)]
-        for upix, part in _pmap(_skymap_cal_worker, tasks, workers):
+        for upix, part in _ipmap(_skymap_cal_worker, tasks, workers):
             sums[..., upix] += part
     n_gal_k, sample_w, sample_w2, we1, we2, sample_w2e2, wp1, wp2, ne = sums
     n_gal = n_gal_k.sum(axis=0).astype(np.int64)
@@ -910,7 +925,7 @@ def run_sky_maps(
 
     with _hats_dir(comprehensive) as comp_dir:
         tasks = [(f, nside) for f in _parquet_files(comp_dir)]
-        for upix, fs, fn, es, en, ms, mn in _pmap(_skymap_comp_worker, tasks, workers):
+        for upix, fs, fn, es, en, ms, mn in _ipmap(_skymap_comp_worker, tasks, workers):
             fwhm_s[upix] += fs
             fwhm_n[upix] += fn
             ext_s[upix] += es
@@ -922,7 +937,7 @@ def run_sky_maps(
     star_residual = np.zeros((2, npix))
     with _hats_dir(stars_path) as star_dir:
         tasks = [(f, nside) for f in _parquet_files(star_dir)]
-        for upix, cnt, residual in _pmap(_skymap_star_worker, tasks, workers):
+        for upix, cnt, residual in _ipmap(_skymap_star_worker, tasks, workers):
             n_stars[upix] += cnt
             star_residual[:, upix] += residual
 
@@ -1666,7 +1681,7 @@ def run_shear_vs_mcal(
 
         # Pass 2: full catalogue 5-branch bin-by-bin sums across 150 patches
         a_tasks = [(f, selection, tiles, table, edges_map, centers) for f in files]
-        acc = sum(_pmap(_mcal_accum_worker, a_tasks, workers))
+        acc = sum(_ipmap(_mcal_accum_worker, a_tasks, workers))
 
     # Jackknife errors & linear regressions
     results = {}

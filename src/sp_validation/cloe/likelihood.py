@@ -224,9 +224,31 @@ class Likelihood:
     def chi2(self, theta):
         return self._jit_chi2(jnp.asarray(theta, dtype=float))[0]
 
+    def _loglike_with_box(self, theta):
+        def _chi2_only(t):
+            chi2, valid, in_box = self._chi2_with_status(t)
+            return chi2, (valid, in_box)
+
+        @jax.custom_vjp
+        def _eval(t):
+            chi2, (valid, in_box) = _chi2_only(t)
+            return jnp.where(valid, -0.5 * chi2, -1e300), in_box
+
+        def _fwd(t):
+            chi2, vjp_fn, (valid, in_box) = jax.vjp(_chi2_only, t, has_aux=True)
+            return (jnp.where(valid, -0.5 * chi2, -1e300), in_box), (valid, vjp_fn)
+
+        def _bwd(res, g):
+            valid, vjp_fn = res
+            g_ll, _ = g
+            (g_t,) = vjp_fn(-0.5 * jnp.where(valid, g_ll, 0.0))
+            return (jnp.where(valid, g_t, 0.0),)
+
+        _eval.defvjp(_fwd, _bwd)
+        return _eval(theta)
+
     def loglike(self, theta):
-        chi2, valid, _ = self._chi2_with_status(theta)
-        return jnp.where(valid, -0.5 * chi2, -1e300)
+        return self._loglike_with_box(theta)[0]
 
     def derived(self, theta):
         get_param = self.space.getter(theta)
@@ -261,11 +283,7 @@ class Likelihood:
         return chunked
 
     def batched_loglike(self, *, chunk: int | None = None):
-        def single(theta):
-            chi2, valid, in_box = self._chi2_with_status(theta)
-            return jnp.where(valid, -0.5 * chi2, -1e300), in_box
-
-        return self._batched(single, chunk)
+        return self._batched(self._loglike_with_box, chunk)
 
     def batched_derived(self, *, chunk: int | None = None):
         return self._batched(self.derived, chunk)
