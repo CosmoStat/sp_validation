@@ -1077,11 +1077,12 @@ _NMT_EE = 0
 
 
 def bandpower_window_from_workspace(wsp, nside=None):
-    """Extract the bandpower window matrix ``W`` for a spin-2×spin-2 workspace.
+    """Bandpower windows of a spin-2×spin-2 workspace, up to its own band limit.
 
     For HEALPix-map spectra, supply ``nside`` to include the pixel window
-    ``pw²(ℓ)`` in the measured spectrum. Catalogue-based spectra have no pixel
-    window and must leave ``nside`` unset.
+    ``pw²(ℓ)`` in the measured spectrum. These windows leave out the power the
+    mask brings down from above the band limit; for catalogue spectra,
+    :func:`bandpower_window_from_catalog` includes it.
 
     NaMaster's ``get_bandpower_windows()`` returns a four-index array
     ``(n_cl_out, n_bpw, n_cl_in, n_ell)`` describing how each output bandpower
@@ -1107,3 +1108,44 @@ def bandpower_window_from_workspace(wsp, nside=None):
         pixwin = hp.pixwin(nside, lmax=diagonal.shape[1] - 1)
         diagonal = diagonal * pixwin**2
     return window_ells, diagonal.T
+
+
+def bandpower_window_from_catalog(wsp, catalog_a, catalog_b=None):
+    """Bandpower windows of catalogue spectra, up to four times their band limit.
+
+    The mask moves shear power between multipoles, so a catalogue's pseudo-Cℓ
+    below the band limit of ``wsp`` hold power from above it. The windows are
+    the bandpowers ``wsp`` decouples from the pseudo-Cℓ of a unit EE power at
+    each multipole, coupled with every mask multipole that links the two. At
+    ``nside = 1024`` the two copies of the coupling matrix take 17 GB.
+
+    Parameters
+    ----------
+    wsp : nmt.NmtWorkspace
+        The spin-2×spin-2 workspace that decouples the measured spectra.
+    catalog_a, catalog_b : tuple of np.ndarray
+        Right ascension and declination in degrees, and weight, of the sources
+        in each field. Leave ``catalog_b`` unset for an auto-spectrum.
+
+    Returns
+    -------
+    window_ells, window_weights : np.ndarray
+        As :func:`bandpower_window_from_workspace`.
+    """
+    n_ell = wsp.wsp.lmax + 1
+    lmax = 4 * n_ell - 1
+
+    def mask(ra, dec, w):
+        return nmt.NmtFieldCatalog(
+            [ra, dec], w, None, lmax=lmax, lmax_mask=lmax + n_ell, spin=2, lonlat=True
+        )
+
+    mask_a = mask(*catalog_a)
+    mask_b = mask_a if catalog_b is None else mask(*catalog_b)
+    # NaMaster needs bandpowers up to lmax here; only the coupling is used.
+    bins = nmt.NmtBin.from_lmax_linear(lmax, n_ell)
+    wide = nmt.NmtWorkspace.from_fields(mask_a, mask_b, bins)
+    coupling = wide.get_coupling_matrix().reshape(lmax + 1, 4, lmax + 1, 4)
+    from_ee = coupling[:n_ell, :, :, _NMT_EE].transpose(2, 1, 0)
+    weights = np.array([wsp.decouple_cell(cl)[_NMT_EE] for cl in from_ee])
+    return np.arange(lmax + 1, dtype=float), weights
