@@ -777,14 +777,12 @@ def combine_single_bin(
         # use the pure clustering-z likelihood without double-counting the prior.
         tau_wzo = 1.0 / max(wzs**2, 1e-12)
         tau_shift_prior = 1.0 / max(wz_only_shift_sigma**2, 1e-12)
+        tau_lik = max(tau_wzo - tau_shift_prior, 1e-6)
         if tau_wzo > 1.01 * tau_shift_prior:
-            tau_lik = tau_wzo - tau_shift_prior
             wzm_lik = float((tau_wzo * wzm - tau_shift_prior * fid_mean) / tau_lik)
-            wzs_lik = float(1.0 / np.sqrt(tau_lik))
         else:
-            tau_lik = max(tau_wzo - 0.5 * tau_shift_prior, 1e-6)
             wzm_lik = wzm
-            wzs_lik = float(1.0 / np.sqrt(tau_lik))
+        wzs_lik = float(1.0 / np.sqrt(tau_lik))
 
         wz_only_res = dict(
             nz=wz_nz,
