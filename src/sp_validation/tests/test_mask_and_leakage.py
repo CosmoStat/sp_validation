@@ -188,3 +188,39 @@ def test_compute_psf_leakage_raises_on_unbinnable_catalogue(tied):
 
     with pytest.raises(ValueError, match="Bin edges must be unique"):
         catalog_builders.compute_PSF_leakage(cat_gal, e, dat, np.arange(400))
+
+
+def test_binned_wls_slope_matches_statsmodels_exactly():
+    """Vectorized closed-form WLS matches statsmodels.WLS in slope and std err."""
+    import statsmodels.api as sm
+
+    rng = np.random.default_rng(7)
+    n = 6000
+    n_groups = 12
+    codes = rng.integers(0, n_groups, size=n)
+    x = rng.normal(0.0, 0.04, size=n)
+    w = rng.uniform(0.5, 5.0, size=n)
+    true_slopes = rng.uniform(-0.1, 0.1, size=n_groups)
+    y = rng.normal(0.0, 0.01, size=n) + true_slopes[codes] * x + 0.005 * codes
+
+    n_bin = np.bincount(codes, minlength=n_groups)
+    w_sum = np.bincount(codes, weights=w, minlength=n_groups)
+    slopes, errs = calibration._binned_wls_slope(codes, n_groups, x, y, w, w_sum, n_bin)
+
+    for g in range(n_groups):
+        m = codes == g
+        res = sm.WLS(y[m], sm.add_constant(x[m]), weights=w[m]).fit()
+        np.testing.assert_allclose(slopes[g], res.params[1], rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(
+            errs[g], np.sqrt(res.cov_params()[1, 1]), rtol=1e-12, atol=1e-14
+        )
+
+
+def test_get_alpha_leakage_rejects_nonfinite_inputs():
+    """Non-finite SNR or size_ratio raises instead of silently returning NaN."""
+    cat_gal, e, dat = _leaky_catalogue(np.random.default_rng(1), 0.02, -0.01, n=800)
+    cat = {**cat_gal, "e1": e[0], "e2": e[1], **dat}
+    cat["snr"] = cat["snr"].copy()
+    cat["snr"][5] = np.nan
+    with pytest.raises(ValueError, match="Non-finite"):
+        calibration.get_alpha_leakage_per_object(cat, num_bins=4)
