@@ -9,7 +9,6 @@
 
 import os
 
-import healpy as hp
 import numpy as np
 
 
@@ -137,34 +136,6 @@ def missing_tiles(
         n_missing = -1
 
     return n_found, n_missing
-
-
-def area_from_coords(ra, dec, nside):
-    """Survey area from galaxy coordinates via HEALPix pixel counting.
-
-    Bins the galaxy positions onto a HEALPix grid at resolution ``nside`` and
-    sums the area of every occupied pixel. This ignores partial-pixel coverage
-    and so overestimates the true observed area, but needs no external mask.
-
-    Parameters
-    ----------
-    ra : array of float
-        Right-ascension coordinates in degrees.
-    dec : array of float
-        Declination coordinates in degrees.
-    nside : int
-        HEALPix resolution parameter.
-
-    Returns
-    -------
-    float
-        Area in square degrees.
-    """
-    theta = np.radians(90.0 - np.asarray(dec, dtype=float))
-    phi = np.radians(np.asarray(ra, dtype=float))
-    pix = hp.ang2pix(nside, theta, phi, lonlat=False)
-    unique_pix = np.unique(pix)
-    return float(unique_pix.size * hp.nside2pixarea(nside, degrees=True))
 
 
 def n_eff_density(w, area_deg2):

@@ -20,7 +20,7 @@ from matplotlib.colors import to_rgb
 
 import sp_validation.pseudo_cl as spv_pseudo_cl
 
-from .. import sacc_io
+from .. import sacc_io, theory
 from ..io import open_entry
 from ..rho_tau import get_params_rho_tau
 from ..statistics import cov_from_one_covariance
@@ -89,6 +89,217 @@ def plot_pseudo_cl_spectrum(datasets, spectrum, output_path):
     plt.legend()
     plt.savefig(output_path)
     plt.close(fig)
+
+
+def plot_pseudo_cl_grid(
+    spectra,
+    tomo_bins,
+    versions,
+    styles,
+    pol_list,
+    color_for_pol=None,
+    grouped_legend=None,
+    ell_factor="ell",
+    offset=0.15,
+    tomography=True,
+    savefig=None,
+    show=True,
+    axs=None,
+    sigma_units=False,
+    pol_style=None,
+    pol_offset=0.0,
+    pair_label=True,
+    ell_range=None,
+    minor_ticks=None,
+    zero_line=None,
+):
+    """
+    Draw pseudo-C_ell spectra in a grid of tomographic bin pairs.
+
+    Parameters
+    ----------
+    spectra : dict
+        ``spectra[ver][(tomo_bin_a, tomo_bin_b)]`` holds ``"ell"`` and, for
+        each polarisation in ``pol_list``, ``(C_ell, sigma)``.
+    tomo_bins : dict
+        ``{ver: {"ids": ..., "pairs": ...}}`` as
+        ``_get_tomo_bins_for_versions`` returns it.
+    versions : list
+        Versions to draw, in jitter order.
+    styles : dict
+        ``{ver: (label, colour)}``.
+    pol_list : list
+        Polarisations to draw (e.g. ``["EE", "BB"]``).
+    color_for_pol : callable, optional
+        ``(version colour, pol, pol_list) -> colour``; the version colour
+        if None.
+    grouped_legend : callable, optional
+        ``(fig, fmt_dict) -> legend axes``; no legend if None.
+    ell_factor : {"None", "ell", "ell(ell+1)"}
+        Factor to multiply the C_ell by.
+    offset : float
+        Jitter between versions, in units of the bandpower spacing.
+    tomography : bool
+        Whether the spectra are tomographic (a grid) or one panel.
+    savefig : str, optional
+        Path to save the figure.
+    show : bool
+        Whether to show the figure.
+    axs : array of Axes, optional
+        Grid to draw into (row ``tomo_bin_b - 1``, column ``tomo_bin_a - 1``);
+        a 12-inch grid with shared axes and no spacing if None.
+    sigma_units : bool
+        Draw each C_ell divided by its sigma, without error bars.
+    pol_style : dict, optional
+        ``{pol: errorbar kwargs}`` overriding the marker, colour and caps.
+    pol_offset : float
+        Jitter between polarisations, in units of the bandpower spacing.
+    pair_label : bool
+        Write the bin pair inside each panel.
+    ell_range : tuple, optional
+        x limits; the first and last bandpower if None.
+    minor_ticks : list, optional
+        Minor ell ticks; every 10 below 100 and every 100 above if None.
+    zero_line : dict, optional
+        axhline kwargs of the zero line; black dashed if None.
+
+    Returns
+    -------
+    fig, axs, legend_ax
+    """
+
+    def get_ell_factor(ell):
+        """Given some ell, return the ell_factor for the plot."""
+        if ell_factor == "None":
+            return 1
+        elif ell_factor == "ell":
+            return ell
+        elif ell_factor == "ell(ell+1)":
+            return ell * (ell + 1)
+
+    fmt_dict = {"EE": "o", "BB": "s", "EB": "^", "BE": "v"}
+    max_key = max(tomo_bins, key=lambda k: len(tomo_bins[k]["ids"]))
+    n_tomo_bins_plot = len(tomo_bins[max_key]["ids"])
+    reference_tomo_bin_pairs = tomo_bins[max_key]["pairs"]
+
+    own_axes = axs is None
+    if own_axes:
+        fig, axs = plt.subplots(
+            n_tomo_bins_plot,
+            n_tomo_bins_plot,
+            figsize=(12, 12),
+            sharex=True,
+            sharey=True,
+        )
+    else:
+        fig = np.ravel(axs)[0].figure
+    pol_style = pol_style or {}
+
+    for j, ver in enumerate(versions):
+        # Plot the pseudo-cl for each tomo bin of the considered version
+        for tomo_bin_a, tomo_bin_b in tomo_bins[ver]["pairs"]:
+            if tomography:
+                ax = axs[tomo_bin_b - 1, tomo_bin_a - 1]
+            else:
+                ax = axs
+            spectrum = spectra[ver][(tomo_bin_a, tomo_bin_b)]
+            ver_label, ver_color = styles[ver]
+
+            ell = spectrum["ell"]
+
+            ell_widths = np.diff(ell)
+            ell_widths = np.append(
+                ell_widths, ell_widths[-1]
+            )  # Assume last bin width is same as second last
+
+            # Better jittering: symmetric around original ell values
+            jitter_fraction = (j - (len(versions) - 1) / 2) * offset
+            jittered_ell = ell + jitter_fraction * ell_widths
+            ell_factor_ = get_ell_factor(ell)
+
+            for i_pol, pol in enumerate(pol_list):
+                pol_color = (
+                    ver_color
+                    if color_for_pol is None
+                    else color_for_pol(ver_color, pol, pol_list)
+                )
+                pol_jitter = (i_pol - (len(pol_list) - 1) / 2) * pol_offset
+                value, sigma = spectrum[pol]
+                ax.errorbar(
+                    jittered_ell + pol_jitter * ell_widths,
+                    value / sigma if sigma_units else ell_factor_ * value,
+                    yerr=None if sigma_units else sigma * ell_factor_,
+                    **{
+                        "fmt": fmt_dict[pol],
+                        "label": ver_label + f" {pol}",
+                        "color": pol_color,
+                        "capsize": 2,
+                        **pol_style.get(pol, {}),
+                    },
+                )
+
+    # Draw to extract the yaxis text offset
+    fig.canvas.draw()
+
+    if sigma_units:
+        ell_label = r"$C_\ell / \sigma_\ell$"
+    elif ell_factor == "None":
+        ell_label = r"$C_\ell$"
+    elif ell_factor == "ell":
+        ell_label = r"$\ell C_\ell$"
+    else:
+        ell_label = r"$\ell(\ell+1) C_\ell$"
+
+    for tomo_bin_a, tomo_bin_b in reference_tomo_bin_pairs:
+        if tomography:
+            ax = axs[tomo_bin_b - 1, tomo_bin_a - 1]
+        else:
+            ax = axs
+        if pair_label:
+            ax.text(
+                0.8,
+                0.95,
+                f"{tomo_bin_a}-{tomo_bin_b}",
+                transform=ax.transAxes,
+                verticalalignment="top",
+            )
+        ax.axhline(0, **(zero_line or {"color": "black", "ls": "--"}))
+        ax.set_xlim(*(ell_range or (ell.min(), ell.max())))
+        ax.set_xscale("squareroot")
+        ax.set_xticks(np.array([100, 400, 900, 1600]))
+        ax.minorticks_on()
+        ax.xaxis.set_ticks(
+            minor_ticks
+            if minor_ticks is not None
+            else [i * 10 for i in range(1, 10)] + [i * 100 for i in range(1, 21)],
+            minor=True,
+        )
+        ax.tick_params(axis="both", which="both", direction="in")
+        if tomo_bin_b == 6 or tomo_bin_b == "all":
+            ax.set_xlabel(r"$\ell$")
+        if tomo_bin_a == 1 or tomo_bin_a == "all":
+            text_offset = ax.yaxis.get_offset_text().get_text()
+            ax.yaxis.get_offset_text().set_visible(False)
+            unit = text_offset.replace(r"\times", "")
+            ax.set_ylabel(f"{ell_label} [{unit}]" if unit else ell_label)
+        else:
+            ax.yaxis.get_offset_text().set_visible(False)
+        if tomo_bin_a != tomo_bin_b:
+            ax = axs[tomo_bin_a - 1, tomo_bin_b - 1]
+            ax.set_visible(False)
+
+    # Setup the legend
+    if own_axes:
+        plt.subplots_adjust(hspace=0.0, wspace=0.0)  # Remove space between subplots
+
+    legend_ax = None if grouped_legend is None else grouped_legend(fig, fmt_dict)
+
+    if savefig is not None:
+        plt.savefig(savefig, dpi=300, bbox_inches="tight")
+    if show:
+        plt.show()
+
+    return fig, axs, legend_ax
 
 
 def _spectra(part, bins=(0, 0)):
@@ -1115,7 +1326,7 @@ class PseudoClMixin:
 
         z, dndz = self.read_redshift_distribution(ver, is_tomography)
 
-        fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, self.cosmo)
+        fiducial_cl = spv_pseudo_cl.get_fiducial_cl(z, dndz, lmax, self.cosmo_params)
 
         # If non-tomographic, change the key to 'WallxWall'
         if not is_tomography:
@@ -1206,7 +1417,7 @@ class PseudoClMixin:
         config["redshift"]["z_directory"] = redshift_distr_folder
         config["redshift"]["zlens_file"] = redshift_distr_base
 
-        self._update_onecov_cosmo_params(config, self.cosmo)
+        self._update_onecov_cosmo_params(config, self.cosmo_params)
 
         # Update output directory
         config["output settings"]["directory"] = out_dir
@@ -1215,46 +1426,11 @@ class PseudoClMixin:
         with open(config_path, "w") as f:
             config.write(f)
 
-    def _update_onecov_cosmo_params(self, config, cosmo):
-        """
-        Update the cosmological parameters in the OneCovariance configuration.
-
-        Parameters
-        ----------
-        config : configparser.ConfigParser
-            The configuration object to update.
-        cosmo
-            The cosmology object containing the parameters to set.
-        """
-        # Update cosmo params section
-        config["cosmo"]["h"] = str(cosmo["H0"] / 100.0)
-        config["cosmo"]["omega_m"] = str(cosmo["Omega_m"])
-        config["cosmo"]["omega_b"] = str(cosmo["Omega_b"])
-        config["cosmo"]["omega_de"] = str(cosmo["Omega_l"])
-        config["cosmo"]["sigma8"] = str(cosmo.sigma8())
-        config["cosmo"]["ns"] = str(cosmo["n_s"])
-        config["cosmo"]["w0"] = str(cosmo["w0"])
-        config["cosmo"]["wa"] = str(cosmo["wa"])
-        config["cosmo"]["neff"] = str(cosmo["Neff"])
-        config["cosmo"]["m_nu"] = str(
-            np.sum(
-                cosmo["m_nu"]
-            )  # cosmo["m_nu"] is an array of neutrino masses in eV. OneCovariance expects the sum of neutrino masses in eV.
-        )
-
-        # Update powspec evaluation section
-        cosmo_dict = cosmo.to_dict()
-
-        config["powspec evaluation"]["non_linear_model"] = str(
-            cosmo_dict.get("extra_parameters", {})
-            .get("camb", {})
-            .get("halofit_version", "mead2020_feedback")  # Default to mead2020 feedback
-        )  # TODO: check what would be the default if not provided as input to align with this
-        config["powspec evaluation"]["HMCode_logT_AGN"] = str(
-            cosmo_dict.get("extra_parameters", {})
-            .get("camb", {})
-            .get("HMCode_logT_AGN", 7.8)  # OneCovariance default
-        )
+    def _update_onecov_cosmo_params(self, config, params):
+        """Write the analysis cosmology ``params`` into a OneCovariance config."""
+        for section, values in theory.onecovariance(params).items():
+            for key, value in values.items():
+                config[section][key] = str(value)
 
     def _load_onecovariance_cov(self, out_dir, ver, tomography):
         self.print_cyan(f"Loading OneCovariance results from {out_dir}")
@@ -1467,15 +1643,6 @@ class PseudoClMixin:
                 f"Invalid ell_factor: {ell_factor}. Valid options are: ['None', 'ell', 'ell(ell+1)']"
             )
 
-        def get_ell_factor(ell):
-            """Given some ell, return the ell_factor for the plot."""
-            if ell_factor == "None":
-                return 1
-            elif ell_factor == "ell":
-                return ell
-            elif ell_factor == "ell(ell+1)":
-                return ell * (ell + 1)
-
         # Check that all items in the list are valid polarisation
         valid_pols = ["EE", "BB", "EB", "BE"]
         for pol in pol_list:
@@ -1484,120 +1651,49 @@ class PseudoClMixin:
                     f"Invalid polarization type: {pol}. Valid options are: {valid_pols}"
                 )
 
-        fmt_dict = {"EE": "o", "BB": "s", "EB": "^", "BE": "v"}
-        # From all the versions, get the maximum number of tomo_bin_ids
         tomo_bins = self._get_tomo_bins_for_versions(versions, tomography=tomography)
-
-        max_key = max(tomo_bins, key=lambda k: len(tomo_bins[k]["ids"]))
-        n_tomo_bins_plot = len(tomo_bins[max_key]["ids"])
-        reference_tomo_bin_pairs = tomo_bins[max_key]["pairs"]
-
-        fig, axs = plt.subplots(
-            n_tomo_bins_plot,
-            n_tomo_bins_plot,
-            figsize=(12, 12),
-            sharex=True,
-            sharey=True,
-        )
-
-        for j, ver in enumerate(versions):
-            # Plot the pseudo-cl for each tomo bin of the considered version
+        spectra = {}
+        for ver in versions:
+            spectra[ver] = {}
             for tomo_bin_a, tomo_bin_b in tomo_bins[ver]["pairs"]:
-                if tomography:
-                    ax = axs[tomo_bin_b - 1, tomo_bin_a - 1]
-                else:
-                    ax = axs
                 ver_tomo_info = self._pseudo_cls[ver][
                     f"tomo_bin_{tomo_bin_a}_tomo_bin_{tomo_bin_b}"
                 ]
-                ver_label = self.cc[ver]["label"] if "label" in self.cc[ver] else ver
-                ver_color = (
-                    self.cc[ver]["colour"] if "colour" in self.cc[ver] else "black"
-                )
-
                 pseudo_cls = ver_tomo_info["pseudo_cl"]
                 cov = ver_tomo_info["cov"]
-
-                ell = pseudo_cls["ELL"]
-
-                ell_widths = np.diff(ell)
-                ell_widths = np.append(
-                    ell_widths, ell_widths[-1]
-                )  # Assume last bin width is same as second last
-
-                # Better jittering: symmetric around original ell values
-                jitter_fraction = (j - (len(versions) - 1) / 2) * offset
-                jittered_ell = ell + jitter_fraction * ell_widths
-                ell_factor_ = get_ell_factor(ell)
-
-                for pol in pol_list:
-                    pol_color = self.get_pol_color(ver_color, pol, pol_list)
-                    ax.errorbar(
-                        jittered_ell,
-                        ell_factor_ * pseudo_cls[pol],
-                        yerr=np.sqrt(np.diag(cov[f"COVAR_{pol}_{pol}"].data))
-                        * ell_factor_,
-                        fmt=fmt_dict[pol],
-                        label=ver_label + f" {pol}",
-                        color=pol_color,
-                        capsize=2,
-                    )
-
-        # Draw to extract the yaxis text offset
-        fig.canvas.draw()
-
-        if ell_factor == "None":
-            ell_label = r"$C_\ell$"
-        elif ell_factor == "ell":
-            ell_label = r"$\ell C_\ell$"
-        else:
-            ell_label = r"$\ell(\ell+1) C_\ell$"
-
-        for tomo_bin_a, tomo_bin_b in reference_tomo_bin_pairs:
-            if tomography:
-                ax = axs[tomo_bin_b - 1, tomo_bin_a - 1]
-            else:
-                ax = axs
-            ax.text(
-                0.8,
-                0.95,
-                f"{tomo_bin_a}-{tomo_bin_b}",
-                transform=ax.transAxes,
-                verticalalignment="top",
+                spectra[ver][(tomo_bin_a, tomo_bin_b)] = {
+                    "ell": pseudo_cls["ELL"],
+                    **{
+                        pol: (
+                            pseudo_cls[pol],
+                            np.sqrt(np.diag(cov[f"COVAR_{pol}_{pol}"].data)),
+                        )
+                        for pol in pol_list
+                    },
+                }
+        styles = {
+            ver: (
+                self.cc[ver]["label"] if "label" in self.cc[ver] else ver,
+                self.cc[ver]["colour"] if "colour" in self.cc[ver] else "black",
             )
-            ax.axhline(0, color="black", ls="--")
-            ax.set_xlim(ell.min(), ell.max())
-            ax.set_xscale("squareroot")
-            ax.set_xticks(np.array([100, 400, 900, 1600]))
-            ax.minorticks_on()
-            minor_ticks = [i * 10 for i in range(1, 10)] + [
-                i * 100 for i in range(1, 21)
-            ]
-            ax.xaxis.set_ticks(minor_ticks, minor=True)
-            ax.tick_params(axis="both", which="both", direction="in")
-            if tomo_bin_b == 6 or tomo_bin_b == "all":
-                ax.set_xlabel(r"$\ell$")
-            if tomo_bin_a == 1 or tomo_bin_a == "all":
-                text_offset = ax.yaxis.get_offset_text().get_text()
-                ax.yaxis.get_offset_text().set_visible(False)
-                ax.set_ylabel(f"{ell_label}{text_offset}")
-            else:
-                ax.yaxis.get_offset_text().set_visible(False)
-            if tomo_bin_a != tomo_bin_b:
-                ax = axs[tomo_bin_a - 1, tomo_bin_b - 1]
-                ax.set_visible(False)
-
-        # Setup the legend
-        plt.subplots_adjust(hspace=0.0, wspace=0.0)  # Remove space between subplots
-
-        legend_ax = self._add_grouped_legend(fig, versions, self.cc, pol_list, fmt_dict)
-
-        if savefig is not None:
-            plt.savefig(savefig, dpi=300, bbox_inches="tight")
-        if show:
-            plt.show()
-
-        return fig, axs, legend_ax
+            for ver in versions
+        }
+        return plot_pseudo_cl_grid(
+            spectra,
+            tomo_bins,
+            versions,
+            styles,
+            pol_list,
+            self.get_pol_color,
+            lambda fig, fmt_dict: self._add_grouped_legend(
+                fig, versions, self.cc, pol_list, fmt_dict
+            ),
+            ell_factor=ell_factor,
+            offset=offset,
+            tomography=tomography,
+            savefig=savefig,
+            show=show,
+        )
 
     def _add_grouped_legend(
         self,

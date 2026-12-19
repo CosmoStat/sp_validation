@@ -38,8 +38,9 @@ name: Lint
 # `uvx --no-config` ignores any `uv.toml`/`[tool.uv]` in the tree so a PR can't
 # redirect ruff's download. The checkout drops its git credentials; the autofix
 # push authenticates explicitly with the workflow token and pushes only ruff's
-# own diff. A GITHUB_TOKEN push triggers no new workflow run, which is why the
-# gate re-lints the fixed tree in this run.
+# own diff. A GITHUB_TOKEN push does not trigger push-based workflows (and any
+# pull_request runs triggered under github-actions[bot] wait in action_required
+# until approved), so the gate re-lints the fixed tree in this run.
 
 on:
   push:
@@ -124,9 +125,10 @@ jobs:
       # ── Autofix (same-repo PRs only) ──────────────────────────────────────────
       # The first pass found something on a branch we can push to: apply ruff's
       # own fixes (safe lint fixes + formatting), commit the diff as the bot, and
-      # push it back. Then re-lint the FIXED tree in this same run: a GITHUB_TOKEN
-      # push doesn't trigger a new workflow, so the residual pass/fail computed
-      # here is what the gate reports.
+      # push it back. Then re-lint the FIXED tree in this same run: a
+      # GITHUB_TOKEN push does not trigger push-based workflows (and any
+      # pull_request runs wait in action_required until approved), so the
+      # residual pass/fail computed here is what the gate reports.
       - name: Ruff autofix + push (same-repo PR)
         id: autofix
         if: >-

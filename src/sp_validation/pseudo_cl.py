@@ -16,7 +16,8 @@ triple so the binning and the fields stay in lockstep.
 import healpy as hp
 import numpy as np
 import pymaster as nmt
-from cs_util.cosmo import get_theo_c_ell
+
+from . import theory
 
 # Lowest multipole retained by the pseudo-Cl estimators.
 LMIN = 8
@@ -977,16 +978,25 @@ def get_pseudo_cls_catalog(
 
 
 # ---------------------- Covariance computation functions ----------------------
-def get_fiducial_cl(z, dndz, lmax, cosmo, backend="camb"):
-    """
-    Get the fiducial Cl's using the redshift distribution.
-    Cosmology is determined by the input cosmo object.
+def get_fiducial_cl(z, dndz, lmax, params=None, backend="camb"):
+    """Compute fiducial weak-lensing C_ell from plain cosmology parameters.
+
+    Parameters
+    ----------
+    z : array-like
+        1D redshift grid.
+    dndz : array-like
+        Redshift distributions of shape ``(n_z,)`` or ``(n_z, n_bins)``.
+    lmax : int
+        Maximum multipole (computes ``ell = 1..lmax``).
+    params : theory.AnalysisCosmology, mapping, or None
+        Plain cosmology parameters (defaults to
+        :func:`sp_validation.theory.load_analysis_cosmology`).
+    backend : {"camb", "ccl"}, default="camb"
+        Theory engine forwarded to :func:`sp_validation.theory.c_ell`.
     """
     ell = np.arange(1, lmax + 1)
-
-    fiducial_cl = get_theo_c_ell(ell=ell, z=z, nz=dndz, backend=backend, cosmo=cosmo)
-
-    return fiducial_cl
+    return theory.c_ell(params, z, dndz, ell, backend=backend)
 
 
 def get_pseudo_cl_iNKA_covariance(

@@ -43,6 +43,58 @@ Decision-record tests (`test_catalogue_match.py`, `test_nz_record.py`,
 against the specs, so run `pytest -m "not slow"` inside the container after
 editing or moving them.
 
+A recipe calls a package entry point (`python -m sp_validation.<module>`) with
+its inputs as arguments, and the Snakemake rule for the same product calls the
+same entry point. A delivered product too large to commit is an output whose
+recipe records a manifest (`sp_validation.fetch`); what reads it takes the
+manifest and finds the bytes (`fetch.product`). A product that is a directory
+is a `format: tar` result (`sp_validation.bundle`); entry points take the
+directory or its tar. Settings an option stands for live in an `options.yaml`
+beside the section's `astra.yaml`: a recipe passes `{decisions.<id>}` to
+`sp_validation.astra_options`, and a Snakemake config's `astra:` block overlays
+the same settings for a universe (`workflow/common.py` `apply_astra`).
+
+### Running with lc on Fir
+
+Results are commits, so run in a clone of your own, never on `develop`:
+
+```bash
+U=/project/rrg-kyi/cdaley/unions
+git clone git@github.com:CosmoStat/sp_validation.git $U/analyses/sp_validation-lc
+cd $U/analyses/sp_validation-lc && git switch -c lc/v2_0_0
+lc init    # then commit what it made; see below for what it cannot do on Fir
+```
+
+- **lc:** the `daley/read-roots` branch of LightconeResearch/lightcone-cli
+  (`$U/code/lightcone-cli-readroots/.venv/bin`), which lets every recipe read
+  the UNIONS data roots named in `LC_READ_ROOTS`.
+- **Image:** Fir cannot build one. Reuse Paper II's archive, whose
+  `[tool.lightcone.image]` table is this one's: `git annex setkey <key>
+  <hardlink>` and `git annex fromkey --force <key>
+  .datalad/environments/lc-env-70e38df2b0328135/image`, plus the
+  `datalad.containers.<tag>` entry in `.datalad/config`; hardlink its SIF into
+  `.lightcone/images/`.
+- **What lc refuses:** a `url:` sub-analysis (drop the ShapePipe pin in the
+  clone) and the Snakemake `results/` ignore lines (`lc init` names them).
+- **Run** from inside one Slurm job, never on a login node; lc's local
+  cluster takes the job's CPUs and memory:
+
+  ```bash
+  #SBATCH --account=rrg-kyi_cpu --cpus-per-task=32 --mem=64G --time=12:00:00
+  module load apptainer/1.4.5
+  export PATH=$U/code/lightcone-cli-readroots/.venv/bin:$PATH
+  export LC_READ_ROOTS=$U/data:/project/6033482/cdaley/unions/data
+  export LC_COMPUTE_CONFIG=$SLURM_TMPDIR/compute.yaml; echo "offers: []" > $LC_COMPUTE_CONFIG
+  mkdir -m 700 $SLURM_TMPDIR/tmp; export TMPDIR=$SLURM_TMPDIR/tmp
+  cd $U/analyses/sp_validation-lc
+  lc compute launch --name node --wait
+  lc materialize node <target ...>    # e.g. catalog.data_vectors.xi_tomo
+  lc compute down node
+  ```
+
+  Each run builds its own environment from `uv.lock` (about 6 minutes).
+  `lc status` shows where each result stands.
+
 ## Development Commands
 
 ### Testing
@@ -60,9 +112,12 @@ CI runs this same suite inside the freshly-built image before publishing it
 - Auto-fix issues: `ruff check --fix`
 - Line length limit: 88 characters
 - On a same-repo PR, the lint gate pushes ruff's fixes back to the branch with
-  `GITHUB_TOKEN`, which triggers no workflows: that commit has no image build or
-  test run, so read CI from its parent (`gh run list --branch <b>`), and pull
-  before pushing again.
+  `GITHUB_TOKEN`: that commit does not trigger the `push`-based Docker
+  build/test run, and any `pull_request` workflows triggered under
+  `github-actions[bot]` sit in `action_required` until approved (via the UI or
+  `gh api -X POST repos/CosmoStat/sp_validation/actions/runs/<id>/approve`).
+  Read the image build/test status from its parent commit
+  (`gh run list --branch <b>`), and pull before pushing again.
 
 ### Installation
 The package is managed with `uv` (see `uv.lock`); the primary runtime environment
@@ -74,6 +129,7 @@ is the container (full scientific stack pre-built). For a local dev environment:
 
 ### Core Package Structure (`src/sp_validation/`)
 - `b_modes.py`: Pure E-/B-mode decomposition (COSEBIS, pseudo-Cℓ)
+- `cloe/`: pure-JAX CLOE theory and likelihood (`operators.py`, `systematics.py`, `data.py`, `theory.py`, `likelihood.py`, `probe.py`, `networks.py`)
 - `calibration.py`: Shear calibration — the `metacal` response class, galaxy selection masks (size/SNR), and m/c calibration routines
 - `cat.py`: Catalogue handling and manipulation
 - `cosmo_val.py`: Cosmology validation routines

@@ -33,11 +33,18 @@ READING_CODE = [
 NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "XLA_FLAGS",
+    # cloe tracer families (galaxy, lensing, magnification)
+    "G",
+    "L",
+    "M",
     # cat_config and other configuration keys
     "A",
     "R",
     "R11",
     "R22",
+    "R{}",
     # CosmoSIS INI interpolation keys
     "CSL_DIR",
     "DEFAULT",
@@ -93,7 +100,6 @@ NOT_COLUMNS = {
     "SNR",
     # NaMaster field/workspace dicts keyed by bin; cosmology parameter dicts
     "W{}",
-    "H0",
     "A_IA",
     "S8",
     # GLASS mock catalogues, which are not ShapePipe products

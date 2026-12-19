@@ -5,11 +5,10 @@ import inspect
 from pathlib import Path
 
 import numpy as np
-import pyccl as ccl
 import pytest
 
 import sp_validation
-from sp_validation.cosmo_val import CosmologyValidation
+from sp_validation.cosmo_val import CosmologyValidation, cl
 
 
 def _scripts():
@@ -77,7 +76,7 @@ def test_pseudo_cl_cov_does_not_multiply_fiducial_dictionary(tmp_path, monkeypat
         force_run=True,
         versions=["v"],
         cc={"v": {"shear": {"redshift_path": str(zpath)}}},
-        cosmo=ccl.CosmologyVanillaLCDM(),
+        cosmo_params={},
         noise_bias_method="analytic",
         _output_path=lambda name: str(tmp_path / name),
         _output_path_pseudo_cl_cov=lambda *args, **kwargs: str(tmp_path / "cov.fits"),
@@ -96,7 +95,7 @@ def test_generate_pseudo_cl_cov_does_not_call_removed_methods():
 
     Existence is required before Python can produce any covariance.
     """
-    script = _scripts() / "generate_pseudo_cl_cov.py"
+    script = Path(cl.__file__)
     missing = [
         name
         for name, _, _ in _cv_method_calls(script)

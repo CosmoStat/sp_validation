@@ -39,14 +39,9 @@ def test_cached_plot_dag_has_no_compute_jobs(tmp_path, monkeypatch, pseudo_cl):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("COSMO_VAL", str(tmp_path / "products"))
     monkeypatch.setenv("COSMO_INFERENCE", str(tmp_path / "inference"))
+    monkeypatch.setenv("SPV_ROOT_CANDIDE_N17", str(tmp_path / "candide_n17"))
+    monkeypatch.setenv("SPV_ROOT_CANDIDE_GUERRINI", str(tmp_path / "candide_guerrini"))
     monkeypatch.setenv("PYTHONUNBUFFERED", "1")
-    # common.configure expects this fixed relative cosmology file at parse time.
-    cosmology = tmp_path / "results/cosmology/planck18.json"
-    cosmology.parent.mkdir(parents=True)
-    shutil.copy(
-        ROOT / "cosmo_val/results/cosmology/planck18.json",
-        cosmology,
-    )
     config = yaml.safe_load((ROOT / "cosmo_val/config/config.yaml").read_text())
     config["versions"] = [
         "SP_v1.4.6.3"

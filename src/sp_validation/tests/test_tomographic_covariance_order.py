@@ -1,8 +1,5 @@
 """Independent checks of tomographic covariance ordering."""
 
-import runpy
-from pathlib import Path
-
 import numpy as np
 
 from sp_validation import sacc_io as sio
@@ -32,8 +29,8 @@ def test_onecov_assembly_matches_written_point_labels(tmp_path):
     source = a + a.T
     cov_path = tmp_path / "onecov.dat"
     np.savetxt(cov_path, source, header="OneCovariance covariance matrix")
-    script = Path(__file__).resolve().parents[3] / "workflow/scripts/assemble_sacc.py"
-    assemble = runpy.run_path(str(script))["assemble_sacc"]
+    from sp_validation.cosmo_val.assemble import assemble_sacc as assemble
+
     output = tmp_path / "assembled.sacc"
     assemble("v", {"xi_reporting": part_path}, output, blind="none", xi_cov=cov_path)
     written = sio.load(output, blind="none")
@@ -214,8 +211,8 @@ def test_full_tomographic_assembly_covariance_blocks(tmp_path):
             part.add_covariance(expected[name])
         paths[name] = tmp_path / f"{name}.sacc"
         sio.save(part, paths[name], blind=Blind("none"))
-    script = Path(__file__).resolve().parents[3] / "workflow/scripts/assemble_sacc.py"
-    assemble = runpy.run_path(str(script))["assemble_sacc"]
+    from sp_validation.cosmo_val.assemble import assemble_sacc as assemble
+
     out = tmp_path / "assembled.sacc"
     assemble("v", paths, out, blind="none", xi_cov=xi_path, pseudo_cl_cov=cl_path)
     s = sio.load(out, blind="none")

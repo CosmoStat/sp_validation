@@ -33,13 +33,14 @@ outputs:
   nz_calibration:
     label: SOM direct calibration
     type: data
-    format: dir
+    format: tar
     description: >-
       Everything sp_validation.nz.pipeline writes: nz_tomo.txt, nz_nontomo.txt,
       tom_bin.parquet, realisations.npz, ensemble_inputs.npz, calibrators.npz,
       som_model.npz, calibration_arrays.npz, summary.json and recipe.yaml (the
-      recipe, byte for byte). The recipe names the sources (the released
-      calibrated catalogue) and the collection by data-root path.
+      recipe, byte for byte), packed as one uncompressed tar
+      (sp_validation.bundle). The sources are the calibrated catalogue and
+      the photometry of sources and calibrators the collection.
     inputs:
       [catalogue.calibrated_catalogue, catalogue.collection,
        paper.photopipe_specz]
@@ -49,10 +50,12 @@ outputs:
        grid_step, ensemble_terms, sp.fiducial_cosmology]
     recipe:
       command: >-
-        python ../../../../../scripts/calibration/calibrate_nz.py
+        python -m sp_validation.nz.pipeline
         ../../../../../config/calibration/nz/v2.yaml
+        --sources {inputs.catalogue.calibrated_catalogue}
+        --collection {inputs.catalogue.collection}
         --output {output} --workers 32
-      resources: { cpus: 32, memory: 256GB, time_limit: 4h }
+      resources: { cpus: 32, memory: 256GB }
 
   nz_tomo:
     label: Tomographic n(z)
@@ -64,7 +67,7 @@ outputs:
       (cosmo_val's shear.redshift_path).
     inputs: [nz_calibration]
     recipe:
-      command: cp {inputs.nz_calibration}/nz_tomo.txt {output}
+      command: python -m sp_validation.bundle {inputs.nz_calibration} nz_tomo.txt {output}
 
   nz_nontomo:
     label: Non-tomographic n(z)
@@ -73,7 +76,7 @@ outputs:
     description: The sum of the bins, the n(z) of every TOM_BIN_ID > 0 galaxy.
     inputs: [nz_calibration]
     recipe:
-      command: cp {inputs.nz_calibration}/nz_nontomo.txt {output}
+      command: python -m sp_validation.bundle {inputs.nz_calibration} nz_nontomo.txt {output}
 
   tom_bin:
     label: Each galaxy's bin
@@ -84,7 +87,7 @@ outputs:
       row-aligned with the calibrated catalogue.
     inputs: [nz_calibration]
     recipe:
-      command: cp {inputs.nz_calibration}/tom_bin.parquet {output}
+      command: python -m sp_validation.bundle {inputs.nz_calibration} tom_bin.parquet {output}
 
   realisations:
     label: n(z) realisations
@@ -95,7 +98,7 @@ outputs:
       integral and recentred on the delivered n(z).
     inputs: [nz_calibration]
     recipe:
-      command: cp {inputs.nz_calibration}/realisations.npz {output}
+      command: python -m sp_validation.bundle {inputs.nz_calibration} realisations.npz {output}
 
   nz_summary:
     label: Calibration summary
@@ -107,12 +110,12 @@ outputs:
       sources by shear weight; and the retention after the BPZ range and gold.
     inputs: [nz_calibration]
     recipe:
-      command: cp {inputs.nz_calibration}/summary.json {output}
+      command: python -m sp_validation.bundle {inputs.nz_calibration} summary.json {output}
 
   tomographic_sample:
     label: Calibrated sample with its bins
     type: data
-    format: dir
+    format: tar
     description: >-
       The calibrated sample with each row's TOM_BIN_ID attached through LSDB,
       and each bin's response record (R, its shear and selection parts, c_e
@@ -124,20 +127,22 @@ outputs:
       stay calibrated with the whole sample's R and c_e, and cosmo_val
       recalibrates each bin at measurement (response.recalibrate). The run
       verifies that the bins match tom_bin and that their sums add to the
-      whole sample's, stopping on any mismatch.
-    inputs: [catalogue.calibrated_catalogue, nz_calibration]
+      whole sample's, stopping on any mismatch. The release layout (with
+      nz/tom_bin.parquet and the SOM provenance), packed as one uncompressed
+      tar.
+    inputs:
+      [catalogue.calibrated_catalogue, nz_calibration, paper.shapepipe_run1,
+       catalogue.collection]
     decisions: [sample_calibration]
     recipe:
       command: >-
-        cp -r {inputs.catalogue.calibrated_catalogue} {output}
-        && mkdir -p {output}/nz {output}/provenance
-        && cp {inputs.nz_calibration}/tom_bin.parquet {output}/nz/
-        && cp {inputs.nz_calibration}/som_model.npz {output}/provenance/nz_som_model.npz
-        && cp {inputs.nz_calibration}/calibration_arrays.npz {output}/provenance/nz_calibration_arrays.npz
-        && cp {inputs.nz_calibration}/recipe.yaml {output}/provenance/nz_recipe.yaml
-        && python ../../../../../scripts/calibration/bin_responses.py
-        ../../../../../config/calibration/sample/v2.yaml --output {output} --workers 64
-      resources: { cpus: 64, memory: 256GB, time_limit: 1h }
+        python -m sp_validation.sample.bins
+        ../../../../../config/calibration/sample/v2.yaml
+        --sample {inputs.catalogue.calibrated_catalogue} --nz {inputs.nz_calibration}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --catalogue {inputs.catalogue.collection}
+        --output {output} --workers 64
+      resources: { cpus: 64, memory: 256GB }
 
   bin_responses:
     label: Response of each bin
@@ -150,9 +155,8 @@ outputs:
     inputs: [tomographic_sample]
     recipe:
       command: >-
-        python -c "import json, sys; from sp_validation import io;
-        json.dump(io.open_catalogue(sys.argv[1]).record, open(sys.argv[2], 'w'), indent=2)"
-        {inputs.tomographic_sample}/catalogs/calibrated {output}
+        python -m sp_validation.sample.export record
+        {inputs.tomographic_sample} {output}
 
 decisions:
   source_photometry_join:

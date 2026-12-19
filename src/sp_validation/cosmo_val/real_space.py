@@ -179,7 +179,7 @@ class RealSpaceMixin:
         ``compute_tomography`` each tomographic bin. The bin labels are ``None``
         unless ``compute_tomography``.
         """
-        with self.results[ver].temporarily_read_data():
+        with self.results[ver].temporarily_read_data(psf=False):
             dat = self.results[ver].dat_shear
             g1, g2 = self._calibrated_g(ver, dat, compute_tomography)
             return {

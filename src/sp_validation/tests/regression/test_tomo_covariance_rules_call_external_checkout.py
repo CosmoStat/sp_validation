@@ -84,12 +84,11 @@ from pathlib import Path
 import json
 COSMO_INFERENCE = Path({str(tmp_path / "cosmo_inference")!r})
 COSMO_VAL = Path({str(tmp_path / "cosmo_val")!r})
-COSMOLOGY_PARAMS = str(COSMO_INFERENCE / "cosmology.json")
 GLASS_MOCK_DIR = str(Path({str(tmp_path / "glass_mock")!r}))
 GLASS_MOCK_SUITE = "glass_mock_v1.4.6"
-PLANCK18 = dict.fromkeys(
-    ["Omega_m", "Omega_v", "sigma_8", "n_s", "h", "Omega_b"], 0.0
-)
+COSMOLOGY = None
+class theory:
+    onecovariance = staticmethod(lambda cosmology: {{}})
 DEFAULT_MASK_SUFFIX = ""
 FIDUCIAL = dict.fromkeys([
     "mock_version", "version", "blind", "min_sep", "max_sep", "nbins",

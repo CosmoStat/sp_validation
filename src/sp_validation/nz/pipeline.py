@@ -23,12 +23,14 @@ themselves, and writes:
 import argparse
 import json
 import shutil
+from contextlib import ExitStack
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from .. import bundle, fetch
 from ..assembly.object_id import OBJECT_ID
 from ..data_roots import load_yaml
 from . import calibration as nz
@@ -42,12 +44,20 @@ def output_grid(config):
     )
 
 
-def run(recipe, output=None, *, workers=1):
+def run(recipe, output=None, *, workers=1, sources=None, collection=None):
     """Calibrate the catalogue of the recipe file ``recipe``.
 
     Products go to the recipe's ``output`` directory, or to ``output``.
+    ``sources`` (the calibrated catalogue) and ``collection`` (the photometry
+    of sources and calibrators) replace the recipe's paths with local ones.
     """
     config = load_yaml(recipe)
+    given = config["inputs"]
+    if sources:
+        given["sources"]["catalogue"] = sources
+    if collection:
+        given["sources"]["photometry"] = collection
+        given["calibrators"]["photometry"] = collection
     output = Path(output or config["output"])
     cal = inputs.calibrators(
         **config["inputs"]["calibrators"], offset=config["z2_offset"], workers=workers
@@ -198,10 +208,38 @@ def calibrate(config, cal, src, output, *, workers=1):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recipe")
-    parser.add_argument("--output", help="write here, not to the recipe's release")
+    parser.add_argument(
+        "--output",
+        help="write here, or pack into this .tar, not to the recipe's release",
+    )
+    parser.add_argument(
+        "--sources",
+        help="the calibrated sample (a release directory or its .tar), "
+        "not the recipe's catalogue",
+    )
+    parser.add_argument(
+        "--collection",
+        help="the v2 collection (fetch manifest or data-root path), "
+        "not the recipe's photometry",
+    )
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
-    run(args.recipe, args.output, workers=args.workers)
+    collection = fetch.product(args.collection) if args.collection else None
+    with ExitStack() as stack:
+        sources = None
+        if args.sources:
+            release = stack.enter_context(bundle.reading(args.sources))
+            sources = str(release / "catalogs" / "calibrated")
+        output = stack.enter_context(
+            bundle.writing(args.output or load_yaml(args.recipe)["output"])
+        )
+        run(
+            args.recipe,
+            output,
+            workers=args.workers,
+            sources=sources,
+            collection=collection,
+        )
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/image-sims/fields/{decisions.field}'
         --version {decisions.field} --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 2h }
+      resources: { cpus: 1, memory: 2GB }
 
   skills:
     label: SKiLLS input galaxies
@@ -61,7 +61,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/image-sims/skills'
         --version v07Ds --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   swarp:
     label: SWarp 2.41.5
@@ -75,7 +75,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/image-sims/tools/swarp'
         --version 2.41.5 --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   truth:
     label: Input galaxies
@@ -247,7 +247,7 @@ outputs:
         python ../../../../../workflow/scripts/im_mbias.py
         --weight-table {inputs.catalogue.weight_table}
         --out {output}
-      resources: { cpus: 8, memory: 64GB, time_limit: 2h }
+      resources: { cpus: 8, memory: 64GB }
 
 decisions:
   field:

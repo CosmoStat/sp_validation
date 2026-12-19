@@ -26,7 +26,9 @@ def test_des_additive_bias_producer_to_consumer():
         R22=np.full(2, 0.7),
     )
     obj._results = {
-        "DES": SimpleNamespace(dat_shear=data, temporarily_read_data=nullcontext)
+        "DES": SimpleNamespace(
+            dat_shear=data, temporarily_read_data=lambda **_: nullcontext()
+        )
     }
     obj.print_start = obj.print_done = obj.print_magenta = lambda *args: None
     obj.calculate_additive_bias()

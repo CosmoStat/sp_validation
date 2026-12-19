@@ -28,10 +28,8 @@ dependencies = [
     "clmm",
     "colorama",
     # Track cs_util's develop branch directly (git dependency) rather than a
-    # PyPI pin: the two repos are iterating together heavily and cs_util
-    # releases are infrequent. This PR's cosmology repoint needs get_cosmo /
-    # get_theo_c_ell / get_theo_xi / PLANCK18 in cs_util.cosmo, which land via
-    # CosmoStat/cs_util#76 — so this goes green once #76 merges into develop.
+    # PyPI pin: cs_util.cat mask/area helpers and sp_validation co-evolve
+    # closely and cs_util releases are infrequent.
     "cs_util @ git+https://github.com/CosmoStat/cs_util.git@develop",
     # Fast numba B-mode kernels (Schneider et al. 2022): the fixed-quadrature
     # pure-E/B operator (schneider2022) and COSEBIS live here, imported
@@ -57,6 +55,7 @@ dependencies = [
     # SHA-pinned snapshot of getdist branch `upper_triangle_whisker`.
     "getdist @ git+https://github.com/benabed/getdist.git@113cd22a9a0d013b6f72fe734be81f260f3d3be5",
     "h5py",
+    "hats-import",
     "healpy",
     "healsparse",
     "importlib_metadata",
@@ -68,6 +67,7 @@ dependencies = [
     # Sacha's fork of OneCovariance with the bug fix for numpy>2
     "levin @ git+https://github.com/sachaguer/OneCovariance.git@main",
     "lmfit",
+    "lsdb",
     "numpy>=2.0",
     "opencv-python-headless",
     # pyccl 3.3.5 is the first release that runs boltzmann_camb on camb 2
@@ -97,6 +97,12 @@ dependencies = [
     "uncertainties"
 ]
 
+[build-system]
+# Packaged, so `uv sync` installs sp_validation (editable) and its
+# [project.scripts]: Lightcone gives each run the checkout it launched.
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
 [project.urls]
 Homepage = "https://github.com/CosmoStat/sp_validation"
 
@@ -112,15 +118,18 @@ spv-container = "sp_validation.container:main"
 # (mirrors shapepipe) so `uv lock` resolves the linux-centric stack (pymaster,
 # mpi4py) without hunting for macOS/Windows wheels. macOS dev installs still
 # work via `uv pip install -e .` (unlocked), just not `uv sync` from the lock.
-environments = ["sys_platform == 'linux'"]
+# CPython only: jaxlib ships no PyPy wheels.
+environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
+
+# `lc` installs the core dependencies and the default groups: its recipes draw
+# GLASS skies (sp_validation.dashboard.mean_shear).
+default-groups = ["lightcone"]
+
+[dependency-groups]
+lightcone = ["sp_validation[glass]"]
 
 [project.optional-dependencies]
 test = [
-    # Writes the HATS catalogues the reader tests read. The image ships it, so
-    # cross-matches and cone searches on HATS catalogues work there too.
-    "lsdb",
-    # Builds the v2 collection's OBJECT_ID index (scripts/assembly/).
-    "hats-import",
     "pytest",
     "pytest-cov",
     "ruff"
@@ -148,6 +157,21 @@ glass = [
     "fitsio",
     # ducc0: paint_catalogue evaluates the sky alm at each galaxy position.
     "ducc0",
+]
+# The CLOE JAX likelihood (sp_validation.cloe): cloelib's traced theory (Cail's
+# fork, cmbx branch), the CosmoPower-JAX networks (fetched by checksum,
+# sp_validation.cloe.networks), and cloerun (CLOE's chain runner, Cail's fork with
+# external probes) driving nautilus. cloelib runs on the camb >= 2 above (its camb
+# extra pins 1.6.5, so it is not requested). interpax 0.3.16 is the first to allow
+# numpy 2.5.
+cloe = [
+    "jax==0.12.1",
+    "jaxlib==0.12.1",
+    "cloelib[cosmopower-jax] @ git+https://github.com/cailmdaley/cloelib@8e18608b5913576c82d9ff514a79e35bbd8e41b9",
+    "cosmopower-jax==0.5.8",
+    "interpax==0.3.16",
+    "nautilus-sampler==1.0.6",
+    "cloerun @ git+https://github.com/cailmdaley/cloerun@726d9e2c2678c1f3716cbc45639cb8ad7e4f2526",
 ]
 # Cosmo-inference workflow runners (workflow/scripts/*). Kept optional: the core
 # library resolves without them, but the container installs this extra so the
@@ -229,3 +253,15 @@ ignore = [
 "scratch/*" = ["E402", "F403", "F405"]
 "cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)
 
+
+[tool.lightcone.image]
+# The system layer Lightcone runs every recipe in (Python packages come from
+# uv.lock): this repository's CI image, develop at fefaf005 (#341; OS
+# libraries, TinyTeX, the CosmoSIS standard library), plus
+# CosmoCov. Its archive is committed under .datalad/environments/; Fir has
+# no builder, so changing this table needs `lc build` on a machine with
+# podman or docker.
+base = "ghcr.io/cosmostat/sp_validation@sha256:d136a922242ab48bd15a1cf281058852cfb96288adfd4253f471831c006a4ff0"
+run-commands = [
+    "git clone -q https://github.com/CosmoLike/CosmoCov.git /opt/CosmoCov && git -C /opt/CosmoCov checkout -q a341942edec0dbe2a4f4a1ea54c81a2a1c888b93 && make -C /opt/CosmoCov/covs cov_curved",
+]

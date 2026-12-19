@@ -271,3 +271,173 @@ def test_entry_reads_a_shipped_blind_record(tmp_path):
     assert bd.entry_blind(catalogues, "Y3") == bd.Blind("y3", record)
     with pytest.raises(bd.BlindingError, match="cannot read blind y3"):
         bd.entry_blind(catalogues, "TWIN")
+
+
+# Pre-refactor reference outputs of blinding.shear on a deterministic 2-bin SACC
+# (Planck 2018 fiducial with logT_AGN=7.5, A_IA=0, and an S8+0.04 / Om-0.03 offset).
+_PINNED_FIDUCIAL = {
+    "S8": 0.8231408713507062,
+    "Omega_m": 0.30966,
+    "Omega_b": 0.04897,
+    "h": 0.6766,
+    "n_s": 0.9665,
+    "m_nu": 0.06,
+    "w0": -1.0,
+    "wa": 0.0,
+    "logT_AGN": 7.5,
+    "A_IA": 0.0,
+}
+
+_PINNED_V_FID = np.array(
+    [
+        3.476151308958442e-05,
+        9.280132584827477e-06,
+        2.333393552289363e-06,
+        3.81535184197836e-07,
+        6.997850520303184e-06,
+        4.918923133668296e-06,
+        1.5136285967827577e-06,
+        5.517380890773055e-07,
+        5.624693646825173e-09,
+        7.679441334924018e-10,
+        2.0077756349274224e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        5.744436328785318e-05,
+        1.5065069783724229e-05,
+        3.7380325943962906e-06,
+        5.191669145401708e-07,
+        1.288221771364527e-05,
+        8.330373444346008e-06,
+        2.464478997228124e-06,
+        9.248358360115054e-07,
+        8.778684032940417e-09,
+        1.2737153510656098e-09,
+        3.2265888133338813e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.00013023093135721144,
+        3.490359246458501e-05,
+        7.951401971190695e-06,
+        7.819583336250324e-07,
+        3.586835638871266e-05,
+        1.921318849478198e-05,
+        5.772450094350671e-06,
+        2.1686356829948808e-06,
+        1.804392366332208e-08,
+        3.0699156508269076e-09,
+        7.129397465023968e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+)
+
+_PINNED_V_OFF = np.array(
+    [
+        3.8105263444620104e-05,
+        1.0192364776408181e-05,
+        2.5600730057821194e-06,
+        4.6344925662675905e-07,
+        7.333017394344241e-06,
+        5.34019040198159e-06,
+        1.670305012468046e-06,
+        5.895044018253849e-07,
+        6.292030334661014e-09,
+        8.347150364466884e-10,
+        2.2407416699068513e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        6.363348530175183e-05,
+        1.6555563484227465e-05,
+        4.1693611408907215e-06,
+        6.502452083669944e-07,
+        1.3589033750566654e-05,
+        9.186200262150472e-06,
+        2.714213208379994e-06,
+        9.992209770362143e-07,
+        9.952126327880841e-09,
+        1.3823130163689724e-09,
+        3.625578862816935e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.00014719098258468325,
+        3.862987226641701e-05,
+        9.204333704433974e-06,
+        1.0429302367481116e-06,
+        3.859136995548484e-05,
+        2.179546775000808e-05,
+        6.354094690275733e-06,
+        2.41387341685327e-06,
+        2.105847519730696e-08,
+        3.350786230331329e-09,
+        8.06230303192472e-10,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+)
+
+
+def _pinned_two_bin_sacc():
+    z = np.linspace(0.0, 3.0, 151)
+    nz0 = np.exp(-0.5 * ((z - 0.5) / 0.15) ** 2)
+    nz1 = np.exp(-0.5 * ((z - 1.0) / 0.20) ** 2)
+    s = sio.new_sacc({0: (z, nz0), 1: (z, nz1)})
+    theta = np.array([2.0, 10.0, 50.0, 200.0])
+    ell = np.array([50.0, 200.0, 600.0])
+    w_ell = np.arange(2, 801, dtype=float)
+    window = np.exp(-0.5 * ((w_ell[:, None] - ell) / 30.0) ** 2)
+    window /= window.sum(axis=0)
+    for pair in ((0, 0), (0, 1), (1, 1)):
+        sio.add_xi(s, pair, theta, 0 * theta, 0 * theta, grid="reporting")
+        sio.add_pseudo_cl(
+            s,
+            pair,
+            ell,
+            0 * ell,
+            0 * ell,
+            0 * ell,
+            window_ells=w_ell,
+            window_weights=window,
+        )
+    return s
+
+
+def test_blinding_shear_pinned_values():
+    """Frozen blind reference and blind shift stay numerically invariant."""
+    fid = bd.fiducial()
+    assert fid == _PINNED_FIDUCIAL
+
+    offset = {**fid, "S8": fid["S8"] + 0.04, "Omega_m": fid["Omega_m"] - 0.03}
+    s = _pinned_two_bin_sacc()
+    v_fid = bd.shear(fid, s)
+    v_off = bd.shear(offset, s)
+
+    np.testing.assert_allclose(v_fid, _PINNED_V_FID, rtol=1e-13, atol=0.0)
+    np.testing.assert_allclose(v_off, _PINNED_V_OFF, rtol=1e-13, atol=0.0)
+    np.testing.assert_allclose(
+        v_off - v_fid, _PINNED_V_OFF - _PINNED_V_FID, rtol=1e-13, atol=0.0
+    )

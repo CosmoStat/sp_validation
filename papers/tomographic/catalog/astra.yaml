@@ -70,7 +70,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3'
         --version run1-snap3 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 4h }
+      resources: { cpus: 8, memory: 8GB }
 
   photopipe_dr6:
     label: PhotoPipe DR6 photometry and photo-z
@@ -87,7 +87,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-extract'
         --version dr6 --out {output}
-      resources: { cpus: 1, memory: 4GB, time_limit: 2h }
+      resources: { cpus: 8, memory: 8GB }
 
   photopipe_specz:
     label: PhotoPipe DR6 spec-z matches
@@ -102,7 +102,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/photopipe-dr6-specz-all'
         --version 2026-10-19 --out {output}
-      resources: { cpus: 1, memory: 2GB, time_limit: 1h }
+      resources: { cpus: 1, memory: 2GB }
 
   blind:
     label: The UNIONS blind
@@ -157,3 +157,15 @@ findings:
         quote: { exact: "\"pte\": 0.0025183236218070336" }
       - artifact: psf_systematics.leakage_fit#v2_0_0
         quote: { exact: "\"pte\": 0.021297311557925382" }
+
+decisions:
+  reporting_grid:
+    label: Reporting grid of ξ±
+    rationale: >-
+      The angular bins ξ±, ρ and τ are reported on, and the jackknife patches
+      their empirical errors come from (options.yaml). ρ and τ describe the
+      PSF's contribution to ξ±, so the data vectors and the PSF systematics
+      read the one grid.
+    options:
+      log_20_bins_1_250:
+        label: 20 logarithmic bins, 1–250 arcmin, 100 patches

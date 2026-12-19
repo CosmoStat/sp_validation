@@ -112,7 +112,7 @@ def test_weights_roundtrip_and_overwrite(tmp_path):
         versions = ["synthetic"]
         results = {
             "synthetic": SimpleNamespace(
-                temporarily_read_data=lambda: __import__("contextlib").nullcontext()
+                temporarily_read_data=lambda **_: __import__("contextlib").nullcontext()
             )
         }
 

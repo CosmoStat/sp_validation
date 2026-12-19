@@ -187,6 +187,7 @@ CV_STYLES = {
     for v in CV_VERSIONS
 }
 CV_PLOT_CODE = str(REPO_ROOT / "src/sp_validation/cosmo_val/diagnostic_plots.py")
+CV_TOMO_FIGURES = ("xi", "cl_ee", "cl_b", "xi_b", "cosebis_b", "ptes", "tau", "rho")
 CV_REGIONS = ("NGC", "SGC", "fullsky")
 CV_PSF_PRODUCTS = [str(COSMO_VAL / f"psf_fit_{v}_{CV_BINNING}.npz") for v in CV_VERSIONS]
 CV_FOOTPRINT_MAPS = [str(COSMO_VAL / f"footprint_{v}.npz") for v in CV_VERSIONS]
@@ -637,6 +638,46 @@ rule assemble_sacc:
         runtime=20,
     script:
         "../scripts/assemble_sacc.py"
+
+
+rule cv_bmode_ptes_tomo:
+    """χ² and PTE of every B-mode null test, per bin pair and jointly."""
+    input:
+        sacc=cv_analysis_sacc("{version}", "_tomo"),
+    output:
+        ptes=str(COSMO_VAL / "{version}_tomo_bmode_ptes.json"),
+    params:
+        reporting=(CV["theta_min"], CV["theta_max"], CV["nbins"]),
+        scale_cut=CV["fiducial_scale_cut"],
+    resources:
+        mem_mb=8000,
+        runtime=10,
+    script:
+        "../scripts/cv_bmode_ptes_tomo.py"
+
+
+rule cv_plot_tomo:
+    """One figure of the tomographic data vector (sp_validation.dashboard.tomography)."""
+    input:
+        sacc=cv_analysis_sacc("{version}", "_tomo"),
+        ptes=rules.cv_bmode_ptes_tomo.output.ptes,
+        plot_code=str(REPO_ROOT / "src/sp_validation/dashboard/tomography.py"),
+    output:
+        figure=str(COSMO_VAL / "{version}_tomo_figure_{figure}.png"),
+    wildcard_constraints:
+        figure="|".join(CV_TOMO_FIGURES),
+    resources:
+        mem_mb=8000,
+        runtime=10,
+    shell:
+        "python -m sp_validation.dashboard.tomography {wildcards.figure} "
+        "{input.sacc:q} --ptes {input.ptes:q} --out {output.figure:q}"
+
+
+rule cosmo_val_tomo_plots:
+    """Every tomographic figure, for every version."""
+    input:
+        [str(COSMO_VAL / f"{v}_tomo_figure_{f}.png") for v in CV_VERSIONS for f in CV_TOMO_FIGURES],
 
 
 rule assemble_sacc_all:

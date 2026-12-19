@@ -127,6 +127,10 @@ star:
     HSM_M4_1_STAR: Stellar fourth-moment component 1.
     HSM_M4_2_STAR: Stellar fourth-moment component 2.
     MAG: Star magnitude.
+    CCD_NB: MegaCam CCD index (0–39) on which the star was measured.
+    EXPOSURE: Exposure identifier.
+    X: Star pixel x coordinate on its CCD.
+    Y: Star pixel y coordinate on its CCD.
 
 shear:
   about: >-

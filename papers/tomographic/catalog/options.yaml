@@ -1,0 +1,7 @@
+# The concrete settings of each option of the decisions in this folder's
+# astra.yaml, which several sections read; analyses/<section>/options.yaml
+# holds each section's own, in the same form.
+
+reporting_grid:
+  log_20_bins_1_250:
+    cosmo_val: {theta_min: 1.0, theta_max: 250.0, nbins: 20, npatch: 100}
