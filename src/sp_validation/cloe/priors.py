@@ -16,6 +16,20 @@ from scipy.linalg import solve_triangular
 
 _DICT_KEYS = frozenset({"parameters", "mean", "cov", "latent"})
 
+#: 100% shear-independent LSx GGL + ACT/Planck kSZ + CIB-deprojected tSZ prior on
+#: HMCode-2020 ``log10(T_AGN / K)`` (zero cosmic-shear / S_8 circularity).
+LSX_BARYON_PRIOR: dict[str, object] = {
+    "dist": "norm",
+    "loc": 7.70,
+    "scale": 0.12,
+}
+
+#: Pre-registered selectable HMCode-2020 baryon-feedback prior presets.
+BARYON_PRIOR_PRESETS: dict[str, dict[str, object]] = {
+    "uninformative": {"dist": "flat", "min": 7.3, "max": 8.5},
+    "lsx_ggl_ksz_tsz": dict(LSX_BARYON_PRIOR),
+}
+
 
 class GaussianTransform:
     """Affine map from unit-Gaussian latent variables ``u ~ N(0, I)`` to

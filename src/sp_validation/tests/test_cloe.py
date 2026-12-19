@@ -1658,3 +1658,96 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
         tm = theta.at[k].add(-eps)
         fd = float(like.loglike(tp) - like.loglike(tm)) / (2 * eps)
         npt.assert_allclose(grad[k], fd, rtol=1e-3, atol=1e-5)
+
+
+def test_real_space_point_mass_marginalization_and_lsx_baryon_prior(tmp_path):
+    """Analytic real-space gamma_t point-mass marginalization (MacCrann+20) null-space
+    invariance, finite-sigma Schur-complement equivalence, probe/DataVector wiring,
+    and selectable 100% shear-independent LSx baryon prior preset."""
+    from sp_validation.cloe import probe as cloe_probe
+
+    sv = _mini_real_survey(tmp_path)
+    n_blk, n_th = len(sv.real_blocks), len(sv.theta_nom)
+    rng = np.random.default_rng(31)
+    n_tot = n_blk * n_th
+    a = rng.normal(size=(n_tot, n_tot))
+    cov = 1e-8 * ((a @ a.T) / n_tot + 0.5 * np.eye(n_tot))
+    vals = rng.normal(scale=1e-4, size=(n_blk, n_th))
+    s_real = sv.sacc_real(vals, cov=cov)
+
+    for mode, expected_rank in (
+        ("geometric", sv.n_lens),
+        ("per_pair", sv.n_lens * sv.n_source),
+        ("uniform_per_lens", sv.n_lens),
+    ):
+        dv = cloe.DataVector.from_sacc(
+            s_real,
+            statistic="xi",
+            xi_operator="angular",
+            xi_lmax=600,
+            point_mass=mode,
+            point_mass_reference=sv.reference,
+        )
+        assert dv.point_mass_mode == mode
+        u = dv.point_mass_templates
+        assert u is not None and u.shape == (n_tot, expected_rank)
+        # Exact null-space invariance in the uninformative limit
+        rel_null = np.max(np.abs(dv.icov @ u)) / np.max(np.abs(dv.icov_raw @ u))
+        assert rel_null < 1e-13
+        npt.assert_allclose(dv.icov, dv.icov.T, atol=1e-14)
+        # Injected point-mass perturbation leaves chi2 strictly invariant
+        b_inj = np.linspace(0.5, 1.5, expected_rank) * (5e-3 / np.max(np.abs(u)))
+        chi2_0 = float(dv.data @ dv.icov @ dv.data)
+        d_inj = dv.data + u @ b_inj
+        chi2_raw = float(d_inj @ dv.icov_raw @ d_inj)
+        chi2_1 = float(d_inj @ dv.icov @ d_inj)
+        assert chi2_raw > chi2_0 + 100.0
+        assert abs(chi2_1 - chi2_0) / max(abs(chi2_0), 1.0) < 1e-10
+        assert abs(chi2_1 - chi2_0) / max(chi2_raw, 1.0) < 1e-14
+
+        # Finite prior_sigma (O(10x) cov scale so direct inv is well-conditioned) matches (C + sigma^2 U U^T)^{-1}
+        sig = 5e-4 / np.max(np.abs(u))
+        icov_fin = cloe.point_mass_icov(dv.icov_raw, u, prior_sigma=sig)
+        icov_direct = np.linalg.inv(dv.cov + (sig**2) * (u @ u.T))
+        npt.assert_allclose(icov_fin, icov_direct, rtol=1e-10, atol=1e-6)
+
+    # probe.build_model passes point_mass through; shear-only (LL) is a clean no-op
+    mod_pm = cloe_probe.build_model(
+        sv.probe(statistic="xi", xi_operator="angular", xi_lmax=600, point_mass=True),
+        {"statistic": "xi", "families": ["GG", "GL", "LL"]},
+        s_real,
+        ["logA"],
+        {k: v for k, v in sv.truth.items() if k != "logA"},
+    )
+    assert mod_pm.vector.point_mass_mode == "geometric"
+    assert mod_pm.vector.point_mass_templates.shape[1] == sv.n_lens
+
+    mod_ll = cloe_probe.build_model(
+        sv.probe(statistic="xi", xi_operator="angular", xi_lmax=600, point_mass=True),
+        {"statistic": "xi", "families": ["LL"]},
+        s_real,
+        ["logA"],
+        {k: v for k, v in sv.truth.items() if k != "logA"},
+    )
+    assert mod_ll.vector.point_mass_templates.shape[1] == 0
+    npt.assert_allclose(mod_ll.icov, mod_ll.vector.icov_raw, rtol=1e-14)
+
+    # Harmonic statistic rejects point_mass cleanly
+    with pytest.raises(
+        ValueError, match="point_mass is only supported for statistic='xi'"
+    ):
+        cloe.DataVector.from_sacc(s_real, statistic="cl", point_mass=True)
+
+    # Pre-registered 100% shear-independent LSx baryon prior preset
+    sv.recipe["priors"] = {
+        "cosmology": {"HMCode_logT_AGN": {"dist": "flat", "min": 7.3, "max": 8.5}},
+        "lenses": {},
+        "sources": {},
+    }
+    assert cloe.LSX_BARYON_PRIOR == {"dist": "norm", "loc": 7.70, "scale": 0.12}
+    p_lsx = sv.priors_with_baryon("lsx_ggl_ksz_tsz")
+    assert p_lsx["HMCode_logT_AGN"] == {"dist": "norm", "loc": 7.70, "scale": 0.12}
+    p_flat = sv.priors_with_baryon("uninformative")
+    assert p_flat["HMCode_logT_AGN"] == {"dist": "flat", "min": 7.3, "max": 8.5}
+    with pytest.raises(ValueError, match="unknown baryon prior preset"):
+        sv.priors_with_baryon("nonexistent_preset")

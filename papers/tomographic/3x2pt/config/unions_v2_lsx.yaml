@@ -81,6 +81,13 @@ priors:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
     m_{i}: {dist: norm, loc: 0.0, scale: 0.01}
 
+# Pre-registered selectable HMCode-2020 baryon-feedback priors.
+# lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +
+# CIB-deprojected tSZ on identical LSx halos; zero cosmic-shear/S_8 circularity).
+baryon_priors:
+  uninformative: {dist: flat, min: 7.3, max: 8.5}
+  lsx_ggl_ksz_tsz: {dist: norm, loc: 7.70, scale: 0.12}
+
 # @sc [decision:scale_cut]
 # Scale cuts (sp_validation.cloe.cut). Lenses: 20 < ell < k_max h chi(<z>),
 # galaxy autos only, and the lens-source pairs with the lens in front of the source.

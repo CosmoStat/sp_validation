@@ -133,6 +133,9 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         psf=probe.get("psf", False),
         psf_use_eta=probe.get("psf_use_eta", True),
         psf_include_tau=psf_include_tau,
+        point_mass=probe.get("point_mass", False),
+        point_mass_sigma=probe.get("point_mass_sigma"),
+        point_mass_reference=reference,
     )
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}
