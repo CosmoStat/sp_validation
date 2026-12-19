@@ -23,6 +23,7 @@ from .geometry import SurveyGeometry, build_geometry, write_survey_footprint_and
 from .lightcone import prepare_lightcone_cache
 
 FAMILIES_3X2PT = ("GG", "GL", "LL")
+FAMILIES_2X2PT = ("GL", "LL")
 FAMILIES_SHEAR = ("LL",)
 DERIVED = ("sigma8", "S8", "Omega_m")
 QUANTILES = (0.025, 0.16, 0.50, 0.84, 0.975)

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .config import INJECTIONS, SimConfig
 from .pipeline import (
+    FAMILIES_2X2PT,
     FAMILIES_3X2PT,
     FAMILIES_SHEAR,
     build_fiducial_assets,
@@ -58,7 +59,7 @@ def main(argv: list[str] | None = None) -> None:
     p_ch.add_argument("--injection", choices=list(INJECTIONS.keys()), required=True)
     p_ch.add_argument("--seed", type=int, required=True)
     p_ch.add_argument("--variant", choices=("oracle", "som", "som_wz", "som_wz_flat"), required=True)
-    p_ch.add_argument("--probe", choices=("3x2pt", "shear"), required=True)
+    p_ch.add_argument("--probe", choices=("3x2pt", "2x2pt", "shear"), required=True)
     p_ch.add_argument("--cut", default="first")
     p_ch.add_argument("--n-live", type=int, default=1500)
     p_ch.add_argument("--n-eff", type=int, default=3000)
@@ -155,7 +156,12 @@ def main(argv: list[str] | None = None) -> None:
         recipe = run_dir / f"recipe_{a.variant}.yaml"
         sacc_p = run_dir / f"vector_{a.variant}.sacc"
         out_p = run_dir / f"chain_{a.variant}_{a.probe}.npz"
-        fams = FAMILIES_3X2PT if a.probe == "3x2pt" else FAMILIES_SHEAR
+        fams = (
+            FAMILIES_3X2PT
+            if a.probe == "3x2pt"
+            else (FAMILIES_2X2PT if a.probe == "2x2pt" else FAMILIES_SHEAR)
+        )
+        probe_offset = {"3x2pt": 1, "shear": 2, "2x2pt": 3}[a.probe]
         summary = run_inference_chain(
             recipe,
             sacc_p,
@@ -165,7 +171,7 @@ def main(argv: list[str] | None = None) -> None:
             n_live=a.n_live,
             n_eff=a.n_eff,
             cores=a.cores,
-            sampler_seed=a.seed * 10 + (1 if a.probe == "3x2pt" else 2),
+            sampler_seed=a.seed * 10 + probe_offset,
             truth_spectra_path=a.work_dir / "fiducial" / "theory_spectra.npz",
         )
         s8 = summary["params"]["S8"]

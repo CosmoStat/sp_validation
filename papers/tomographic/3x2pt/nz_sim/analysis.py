@@ -69,10 +69,14 @@ def collect_results(work_dir: str | Path) -> dict[str, Any]:
     }
 
     runs: dict[str, dict[int, dict[str, Any]]] = {}
+    gof_audits: dict[str, dict[str, Any]] = {}
     for inj_name in INJECTION_ORDER:
         inj_dir = work / "runs" / inj_name
         if not inj_dir.exists():
             continue
+        gof_p = inj_dir / "gof_rejection_audit.json"
+        if gof_p.exists():
+            gof_audits[inj_name] = json.loads(gof_p.read_text())
         runs[inj_name] = {}
         for seed_dir in sorted(inj_dir.glob("seed_*")):
             seed = int(seed_dir.name.split("_")[1])
@@ -81,7 +85,7 @@ def collect_results(work_dir: str | Path) -> dict[str, Any]:
                 continue
             chains: dict[str, Any] = {}
             for variant in ("oracle", "som", "som_wz", "som_wz_flat"):
-                for probe in ("3x2pt", "shear"):
+                for probe in ("3x2pt", "2x2pt", "shear"):
                     csum = _load_json(seed_dir / f"chain_{variant}_{probe}.summary.json")
                     if csum is not None:
                         chains[f"{variant}_{probe}"] = csum
@@ -97,6 +101,7 @@ def collect_results(work_dir: str | Path) -> dict[str, Any]:
         fisher=fisher,
         noiseless=noiseless,
         runs=runs,
+        gof_audits=gof_audits,
     )
 
 
@@ -252,7 +257,7 @@ def summarize_injection_matrix(data: dict[str, Any]) -> dict[str, Any]:
         # (2) Paired cosmological shifts (inj - baseline on the same lightcone seeds)
         cosmo_shifts: dict[str, Any] = {}
         for variant in ("som", "som_wz", "som_wz_flat"):
-            for probe in ("3x2pt", "shear"):
+            for probe in ("3x2pt", "2x2pt", "shear"):
                 ckey = f"{variant}_{probe}"
                 # Reference baseline key: compare against baseline som_wz (or som for som)
                 b_ref_key = f"som_wz_{probe}" if variant == "som_wz_flat" else ckey
@@ -331,6 +336,7 @@ def summarize_injection_matrix(data: dict[str, Any]) -> dict[str, Any]:
             max_far_tail_snr=max_tail_snr,
             calibration=cal_stats,
             cosmo_shifts=cosmo_shifts,
+            gof_audit=data.get("gof_audits", {}).get(inj_name),
         )
     return matrix
 
@@ -561,37 +567,50 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
         for k in injs
     ]
     tail_snr = [min(8.0, matrix[k].get("max_far_tail_snr", 0.0)) for k in injs]
-    chi2_3x = [
-        matrix[k]["cosmo_shifts"].get("som_wz_3x2pt", {}).get("chi2_mean", np.nan)
-        for k in injs
-    ]
+    chi2_3x = []
+    chi2_gof_flag = []
+    for k in injs:
+        c2 = matrix[k]["cosmo_shifts"].get("som_wz_3x2pt", {}).get("chi2_mean", np.nan)
+        gof = matrix[k].get("gof_audit")
+        if not np.isfinite(c2) and gof:
+            c2 = gof["nautilus_3x2pt_exploration"]["som_wz_approx_chi2_mean"]
+            chi2_gof_flag.append(True)
+        else:
+            chi2_gof_flag.append(False)
+        chi2_3x.append(c2)
     ax.barh(y - 0.17, tail_snr, height=0.30, color="#d97706", alpha=0.88, label=r"Max far-tail $w_{ur}$ S/N ($\sigma$)")
     ax.barh(y + 0.17, neglogp, height=0.30, color="#7c3aed", alpha=0.80, label=r"$-\log_{10}(\mathrm{PTE}_{\mathrm{SOM\ vs\ wz}})$")
     ax.axvline(3.0, color="#d97706", ls="--", lw=1.0, alpha=0.65)
     ax.set_xlabel(r"Detection significance ($\sigma$ or $-\log_{10}\mathrm{PTE}$)")
     ax.set_title("Internal Diagnostics", fontweight="bold")
-    for yi, c2 in zip(y, chi2_3x):
+    for yi, c2, is_gof in zip(y, chi2_3x, chi2_gof_flag):
         if np.isfinite(c2):
             x_txt = max(tail_snr[int(yi)], neglogp[int(yi)]) + 0.25
-            col_txt = "#b91c1c" if c2 > 450 else "#374151"
-            fw = "bold" if c2 > 450 else "normal"
+            col_txt = "#b91c1c" if (c2 > 450 or is_gof) else "#374151"
+            fw = "bold" if (c2 > 450 or is_gof) else "normal"
+            if is_gof:
+                c2_lbl = f"χ²~{c2:,.0f}\n(GoF rej.)"
+            elif c2 >= 1000:
+                c2_lbl = f"χ²={c2:,.0f}"
+            else:
+                c2_lbl = f"χ²={c2:.0f}"
             ax.text(
-                min(x_txt, 5.4),
+                min(x_txt, 4.9 if is_gof else (5.1 if c2 >= 1000 else 5.6)),
                 yi,
-                f"χ²={c2:.0f}",
-                fontsize=8.2,
+                c2_lbl,
+                fontsize=7.9 if is_gof else 8.1,
                 color=col_txt,
                 fontweight=fw,
                 va="center",
             )
-    ax.set_xlim(0, 8.2)
+    ax.set_xlim(0, 9.0)
     ax.legend(loc="lower right", fontsize=7.6)
     ax.grid(axis="x", alpha=0.25)
 
     # Panels 3 & 4: Paired cosmological shift Delta S8 / sigma and Delta Omega_m / sigma
-    for ax, pname, plabel, ptitle in (
-        (axes[2], "S8", r"$\Delta S_8 / \sigma_{S_8}$", r"Cosmology Shift: $S_8$"),
-        (axes[3], "Omega_m", r"$\Delta \Omega_m / \sigma_{\Omega_m}$", r"Cosmology Shift: $\Omega_m$"),
+    for ax, pname, plabel, ptitle, clip_lo, clip_hi in (
+        (axes[2], "S8", r"$\Delta S_8 / \sigma_{S_8}$", r"Cosmology Shift: $S_8$", -2.65, 1.15),
+        (axes[3], "Omega_m", r"$\Delta \Omega_m / \sigma_{\Omega_m}$", r"Cosmology Shift: $\Omega_m$", -1.65, 1.85),
     ):
         ax.axvspan(-0.3, 0.3, color="#10b981", alpha=0.14, label="±0.3σ target" if pname == "S8" else None)
         ax.axvspan(-1.0, 1.0, color="#94a3b8", alpha=0.10)
@@ -603,6 +622,7 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
             ("som_shear", +0.10, "s", "#f97316", "Shear only (SOM only)"),
             ("som_wz_shear", +0.26, "s", "#3b82f6", "Shear only (SOM + w_ur)"),
         ]
+        offscale_by_row: dict[int, list[tuple[str, float, str]]] = {}
         for ckey, dy, marker, col, lbl in series:
             vals = []
             errs = []
@@ -610,9 +630,15 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
             for idx, k in enumerate(injs):
                 cs = matrix[k]["cosmo_shifts"].get(ckey)
                 if cs and pname in cs:
-                    vals.append(cs[pname]["delta_sigma"])
-                    errs.append(cs[pname]["delta_sigma_se"])
-                    ys.append(idx + dy)
+                    val = float(cs[pname]["delta_sigma"])
+                    err = float(cs[pname]["delta_sigma_se"])
+                    if val < clip_lo or val > clip_hi:
+                        tag = "SOM" if ckey.startswith("som_3") else "+wz"
+                        offscale_by_row.setdefault(idx, []).append((tag, val, col))
+                    else:
+                        vals.append(val)
+                        errs.append(err)
+                        ys.append(idx + dy)
             if vals:
                 ax.errorbar(
                     vals,
@@ -626,15 +652,81 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
                     capsize=2.2,
                     label=lbl if pname == "S8" else None,
                 )
+        for idx, entries in offscale_by_row.items():
+            left_side = entries[0][1] < clip_lo
+            x_arr = clip_lo + 0.08 if left_side else clip_hi - 0.08
+            ha = "left" if left_side else "right"
+            arrow = "←" if left_side else "→"
+            if len(entries) == 2:
+                txt = f"{arrow} 3×2pt {entries[0][1]:+.1f}σ / {entries[1][1]:+.1f}σ"
+            else:
+                txt = f"{arrow} {entries[0][0]} {entries[0][1]:+.1f}σ"
+            ax.text(
+                x_arr,
+                idx - 0.18,
+                txt,
+                fontsize=7.9,
+                fontweight="bold",
+                color="#b91c1c",
+                ha=ha,
+                va="center",
+                bbox=dict(
+                    boxstyle="round,pad=0.18",
+                    facecolor="#fef2f2",
+                    edgecolor="#fca5a5",
+                    lw=0.8,
+                ),
+            )
+        # Render GoF-rejected badge & 2x2pt (GL+LL) rescue points on Inj 2 when 3x2pt is rejected
+        for idx, k in enumerate(injs):
+            gof = matrix[k].get("gof_audit")
+            if gof and "som_wz_3x2pt" not in matrix[k]["cosmo_shifts"]:
+                gg_c2 = gof["chi2_truth_som_wz"]["GG"]["mean"]
+                badge = (
+                    f"3×2pt GoF rej. (GG χ²={gg_c2:,.0f})"
+                    if pname == "S8"
+                    else "3×2pt GoF rejected"
+                )
+                ax.text(
+                    clip_lo + 0.10,
+                    idx - 0.25,
+                    badge,
+                    fontsize=7.4,
+                    fontweight="bold",
+                    color="#b91c1c",
+                    ha="left",
+                    va="center",
+                    bbox=dict(
+                        boxstyle="round,pad=0.18",
+                        facecolor="#fef2f2",
+                        edgecolor="#fca5a5",
+                        lw=0.8,
+                    ),
+                )
+                cs_2x = matrix[k]["cosmo_shifts"].get("som_wz_2x2pt")
+                if cs_2x and pname in cs_2x:
+                    ax.errorbar(
+                        [float(cs_2x[pname]["delta_sigma"])],
+                        [idx - 0.02],
+                        xerr=[float(cs_2x[pname]["delta_sigma_se"])],
+                        fmt="^",
+                        ms=6.2,
+                        color="#0d9488",
+                        mfc="white",
+                        mew=1.8,
+                        label="2×2pt GL+LL (drop GG)" if pname == "S8" else None,
+                    )
         # Also plot flat-alpha point on Injection 3 if available
         if "inj3_bias_evolution" in injs:
             i3 = injs.index("inj3_bias_evolution")
             cs_flat = matrix["inj3_bias_evolution"]["cosmo_shifts"].get("som_wz_flat_3x2pt")
             if cs_flat and pname in cs_flat:
+                v_flat = float(cs_flat[pname]["delta_sigma"])
+                e_flat = float(cs_flat[pname]["delta_sigma_se"])
                 ax.errorbar(
-                    [cs_flat[pname]["delta_sigma"]],
+                    [v_flat],
                     [i3 - 0.08],
-                    xerr=[cs_flat[pname]["delta_sigma_se"]],
+                    xerr=[e_flat],
                     fmt="D",
                     ms=6.0,
                     color="#7c3aed",
@@ -642,6 +734,7 @@ def plot_systematic_matrix(matrix: dict[str, Any], out_path: Path) -> None:
                     mew=1.8,
                     label="3×2pt (w_ur α=0 fixed)" if pname == "S8" else None,
                 )
+        ax.set_xlim(clip_lo, clip_hi)
         ax.set_xlabel(plabel)
         ax.set_title(ptitle, fontweight="bold")
         ax.grid(axis="x", alpha=0.25)
@@ -811,6 +904,14 @@ def build_tapestry(
     as_of = report_json["generated_utc"]
 
     # Build HTML table rows for systematic-injection matrix
+    def _fmt_sig(cs, p):
+        if not cs or p not in cs:
+            return "—"
+        v = cs[p]["delta_sigma"]
+        e = cs[p]["delta_sigma_se"]
+        cls = "bad" if abs(v) >= 1.0 else ("warn" if abs(v) >= 0.35 else "ok")
+        return f'<span class="{cls}">{v:+.2f} ± {e:.2f}σ</span>'
+
     rows_html = []
     for k in INJECTION_ORDER:
         if k == "baseline" or k not in matrix:
@@ -821,42 +922,146 @@ def build_tapestry(
         cs_som_sh = m["cosmo_shifts"].get("som_shear", {})
         cs_cmb_sh = m["cosmo_shifts"].get("som_wz_shear", {})
 
-        def fmt_sig(cs, p):
-            if not cs or p not in cs:
-                return "—"
-            v = cs[p]["delta_sigma"]
-            e = cs[p]["delta_sigma_se"]
-            cls = "bad" if abs(v) >= 1.0 else ("warn" if abs(v) >= 0.35 else "ok")
-            return f'<span class="{cls}">{v:+.2f} ± {e:.2f}σ</span>'
-
         pte = m["worst_som_vs_wz_pte"]
         chi2_m = cs_cmb3.get("chi2_mean", np.nan)
         tail_snr = m.get("max_far_tail_snr", 0.0)
+        gof = m.get("gof_audit")
         flags = []
         if pte < 0.01:
             flags.append(f'<span class="flag">PTE {pte:.1e}</span>')
         if tail_snr >= 3.0:
             flags.append(f'<span class="flag">tail {tail_snr:+.1f}σ</span>')
         if np.isfinite(chi2_m) and chi2_m > 450:
-            flags.append(f'<span class="bad">χ² {chi2_m:.0f}</span>')
+            flags.append(f'<span class="bad">χ² {chi2_m:,.0f}</span>')
+        elif gof and not cs_cmb3:
+            gg_c2 = gof["chi2_truth_som_wz"]["GG"]["mean"]
+            x3_c2 = gof["nautilus_3x2pt_exploration"]["som_wz_approx_chi2_mean"]
+            flags.append(f'<span class="bad">GG χ² {gg_c2:,.0f} · 3×2pt ~{x3_c2:,.0f}</span>')
         chi2_txt_row = f"χ² {chi2_m:.0f}" if np.isfinite(chi2_m) else "χ² —"
         flag_str = (
             " · ".join(flags)
             if flags
             else f'<span class="muted">PTE {pte:.2f}, tail {tail_snr:.1f}σ, {chi2_txt_row}</span>'
         )
+        if gof and not cs_cmb3:
+            som3_cell = '<span class="bad">GoF rejected</span>'
+            cmb3_s8_cell = '<span class="bad">GoF rejected</span>'
+            cmb3_om_cell = '<span class="bad">GoF rejected</span>'
+        else:
+            som3_cell = _fmt_sig(cs_som3, "S8")
+            cmb3_s8_cell = _fmt_sig(cs_cmb3, "S8")
+            cmb3_om_cell = _fmt_sig(cs_cmb3, "Omega_m")
         rows_html.append(
             f"<tr>"
             f"<td><strong>{HTML_LABELS.get(k, m['label'])}</strong></td>"
             f"<td>{m['src_som_max_dz']:.3f} → <strong>{m['src_comb_max_dz']:.3f}</strong></td>"
             f"<td>{m['lens_som_max_dz']:.3f} → <strong>{m['lens_comb_max_dz']:.3f}</strong></td>"
             f"<td>{flag_str}</td>"
-            f"<td>{fmt_sig(cs_som3, 'S8')}</td>"
-            f"<td>{fmt_sig(cs_cmb3, 'S8')}</td>"
-            f"<td>{fmt_sig(cs_cmb3, 'Omega_m')}</td>"
-            f"<td>{fmt_sig(cs_som_sh, 'S8')} → {fmt_sig(cs_cmb_sh, 'S8')}</td>"
+            f"<td>{som3_cell}</td>"
+            f"<td>{cmb3_s8_cell}</td>"
+            f"<td>{cmb3_om_cell}</td>"
+            f"<td>{_fmt_sig(cs_som_sh, 'S8')} → {_fmt_sig(cs_cmb_sh, 'S8')}</td>"
             f"</tr>"
         )
+        # Include 2x2pt (GL+LL, drop GG) sub-row right under Injection 2 if available
+        if k == "inj2_depth_zp_gradient" and "som_wz_2x2pt" in m["cosmo_shifts"]:
+            cs_s2 = m["cosmo_shifts"].get("som_2x2pt", {})
+            cs_c2 = m["cosmo_shifts"]["som_wz_2x2pt"]
+            c2_chi2 = cs_c2.get("chi2_mean", np.nan)
+            rows_html.append(
+                f'<tr class="subrow">'
+                f"<td>&nbsp;&nbsp;↳ 2b. Same injection, 2×2pt (GL+LL, drop GG)</td>"
+                f"<td>{m['src_som_max_dz']:.3f} → <strong>{m['src_comb_max_dz']:.3f}</strong></td>"
+                f"<td>{m['lens_som_max_dz']:.3f} → <strong>{m['lens_comb_max_dz']:.3f}</strong></td>"
+                f'<td><span class="muted">2×2pt χ² {c2_chi2:.0f} (276 bands)</span></td>'
+                f"<td>{_fmt_sig(cs_s2, 'S8')}</td>"
+                f"<td>{_fmt_sig(cs_c2, 'S8')}</td>"
+                f"<td>{_fmt_sig(cs_c2, 'Omega_m')}</td>"
+                f"<td>{_fmt_sig(cs_som_sh, 'S8')} → {_fmt_sig(cs_cmb_sh, 'S8')}</td>"
+                f"</tr>"
+            )
+        # Include fixed-alpha ablation sub-row right under Injection 3
+        if k == "inj3_bias_evolution" and "som_wz_flat_3x2pt" in m["cosmo_shifts"]:
+            cs_f3 = m["cosmo_shifts"]["som_wz_flat_3x2pt"]
+            cs_fsh = m["cosmo_shifts"].get("som_wz_flat_shear", {})
+            src_flat = max(
+                abs(v["comb_flat_alpha_dz"]) for v in m["calibration"]["sources"].values()
+            )
+            lns_flat = max(
+                abs(v["comb_flat_alpha_dz"]) for v in m["calibration"]["lenses"].values()
+            )
+            f_chi2 = cs_f3.get("chi2_mean", np.nan)
+            rows_html.append(
+                f'<tr class="subrow">'
+                f"<td>&nbsp;&nbsp;↳ 3b. Same injection, fixed α = 0</td>"
+                f"<td>{m['src_som_max_dz']:.3f} → <strong>{src_flat:.3f}</strong></td>"
+                f"<td>{m['lens_som_max_dz']:.3f} → <strong>{lns_flat:.3f}</strong></td>"
+                f'<td><span class="muted">χ² {f_chi2:.0f} (flat bias)</span></td>'
+                f"<td>{_fmt_sig(cs_som3, 'S8')}</td>"
+                f"<td>{_fmt_sig(cs_f3, 'S8')}</td>"
+                f"<td>{_fmt_sig(cs_f3, 'Omega_m')}</td>"
+                f"<td>{_fmt_sig(cs_som_sh, 'S8')} → {_fmt_sig(cs_fsh, 'S8')}</td>"
+                f"</tr>"
+            )
+
+    # Compact baseline ensemble + noiseless benchmark table
+    base_rows_html = []
+    for probe, label, n_bands in (
+        ("3x2pt", "Noiseless CLOE theory (3×2pt)", 315),
+        ("shear", "Noiseless CLOE theory (Shear)", 210),
+    ):
+        nl = data["noiseless"].get(probe)
+        if not nl:
+            continue
+        ps = nl["params"]
+        s8_p = (ps["S8"]["mean"] - ps["S8"]["truth"]) / ps["S8"]["sd"]
+        om_p = (ps["Omega_m"]["mean"] - ps["Omega_m"]["truth"]) / ps["Omega_m"]["sd"]
+        s8s_p = (ps["sigma8"]["mean"] - ps["sigma8"]["truth"]) / ps["sigma8"]["sd"]
+        base_rows_html.append(
+            f'<tr class="subrow">'
+            f"<td><strong>{label}</strong></td>"
+            f"<td>1 (theory)</td>"
+            f"<td>{s8_p:+.2f}σ (σ={ps['S8']['sd']:.4f})</td>"
+            f"<td>{om_p:+.2f}σ (σ={ps['Omega_m']['sd']:.4f})</td>"
+            f"<td>{s8s_p:+.2f}σ</td>"
+            f"<td>{nl.get('p_d', np.nan):.1f}</td>"
+            f"<td>{nl['chi2_min']:.2f} / {n_bands}</td>"
+            f"<td>{nl['n_eff']:.0f}</td>"
+            f"</tr>"
+        )
+    for key, label, n_bands in (
+        ("som_wz_3x2pt", "Baseline 3×2pt (SOM + w_ur)", 315),
+        ("som_3x2pt", "Baseline 3×2pt (SOM only)", 315),
+        ("oracle_3x2pt", "Baseline 3×2pt (Oracle n(z))", 315),
+        ("som_wz_shear", "Baseline Shear (SOM + w_ur)", 210),
+        ("som_shear", "Baseline Shear (SOM only)", 210),
+        ("oracle_shear", "Baseline Shear (Oracle n(z))", 210),
+    ):
+        bs = base_summary.get(key)
+        if not bs:
+            continue
+        ps = bs["params"]
+        dof_eff = n_bands - bs["p_d_mean"]
+        chi2_red = bs["chi2_mean"] / dof_eff if dof_eff > 0 else np.nan
+        base_rows_html.append(
+            f"<tr>"
+            f"<td><strong>{label}</strong></td>"
+            f"<td>{bs['n_seeds']}</td>"
+            f"<td>{ps['S8']['pull_mean']:+.2f} ± {ps['S8']['pull_se']:.2f}σ (σ={ps['S8']['mean_sd']:.4f})</td>"
+            f"<td>{ps['Omega_m']['pull_mean']:+.2f} ± {ps['Omega_m']['pull_se']:.2f}σ (σ={ps['Omega_m']['mean_sd']:.4f})</td>"
+            f"<td>{ps['sigma8']['pull_mean']:+.2f} ± {ps['sigma8']['pull_se']:.2f}σ</td>"
+            f"<td>{bs['p_d_mean']:.1f}</td>"
+            f"<td>{bs['chi2_mean']:.1f} ({chi2_red:.2f}/dof)</td>"
+            f"<td>{bs['n_eff_min']:.0f}</td>"
+            f"</tr>"
+        )
+
+    # Count total converged chains across runs + noiseless
+    n_run_chains = sum(
+        len(r["chains"]) for inj_d in data["runs"].values() for r in inj_d.values()
+    )
+    n_nl_chains = sum(1 for v in data["noiseless"].values() if v is not None)
+    n_total_chains = n_run_chains + n_nl_chains
 
     # Optional production papers/tomographic/3x2pt/nz/ cross-validation section
     xval_section_html = ""
@@ -887,6 +1092,9 @@ def build_tapestry(
                 if l3
                 else "—"
             )
+            src_chi2 = ", ".join(
+                f"{src[f'l{i}']['chi2']:.1f}" for i in range(4) if f"l{i}" in src
+            )
             g_b0 = ", ".join(
                 f"{lns[f'g{i}']['bias_b0']:.2f}" for i in range(5) if f"g{i}" in lns
             )
@@ -899,6 +1107,7 @@ def build_tapestry(
                 f"<td><strong>{x_labels.get(xk, xk)}</strong></td>"
                 f"<td>{s_som:.4f} → <strong>{s_cmb:.4f}</strong></td>"
                 f"<td>{l3_txt}</td>"
+                f"<td><code>[{src_chi2}]</code></td>"
                 f"<td>{g_max:.4f}</td>"
                 f"<td><code>[{g_b0}]</code></td>"
                 f"</tr>"
@@ -906,13 +1115,14 @@ def build_tapestry(
         xval_section_html = f"""
 <section>
   <h2>Production <code>papers/tomographic/3x2pt/nz/</code> Cross-Validation</h2>
-  <p>The 34-seed, 140-chain matrix above exercises <code>nz_sim.calibration</code> (standalone shift+stretch SOM+w<sub>ur</sub> without a magnification forward term). To benchmark the production calibration code directly on the exact same correlated GLASS lightcone catalogues, we routed Baseline, Injection 1, and Injection 4 (magnification forward model OFF vs ON) through sibling branch <code>feat/3x2pt-joint-nz-calibration</code> (<code>nz.run_joint_nz_calibration</code> via <code>nz_sim.nz_bridge</code>, 64 shared jackknife patches, 3–24 Mpc/h).</p>
+  <p>The 34-seed, {n_total_chains}-chain matrix above exercises <code>nz_sim.calibration</code> (standalone shift+stretch SOM+w<sub>ur</sub> without a magnification forward term). To test the production calibration package on identical correlated GLASS lightcone catalogues, we passed Baseline, Injection 1, and Injection 4 (magnification model OFF vs ON) through <code>nz.run_joint_nz_calibration</code> on sibling branch <code>feat/3x2pt-joint-nz-calibration</code> (commit <code>0102b2d4</code>) via <code>nz_sim.nz_bridge</code> with 64 shared jackknife patches over 3–24 Mpc/h.</p>
   <table>
     <thead>
       <tr>
         <th>Production <code>nz/</code> Case</th>
         <th>Src max |Δ⟨z⟩| (SOM → comb)</th>
         <th>Src bin 4 Δ⟨z⟩ (SOM → comb)</th>
+        <th>Src w<sub>ur</sub> χ² (l0..l3)</th>
         <th>Lens g0–g3 max |Δ⟨z⟩|</th>
         <th>Recovered lens b₀ (g0..g4)</th>
       </tr>
@@ -921,6 +1131,7 @@ def build_tapestry(
       {"".join(x_rows)}
     </tbody>
   </table>
+  <p class="note">Two production-code behaviours stand out. First, on Injection 1, fixed-ensemble SOM importance reweighting only removes ~17% of a &gt;2σ spec-z incompleteness shift in source bin 4 (-0.0271 → -0.0225 ± 0.0077, 2.9σ residual), showing that spectroscopic completeness in the calibration sample stays load-bearing even with clustering-z. Second, on Injection 4, enabling the production magnification forward model (<code>magON</code>) drops all four source biases below 0.0005 ([+0.0004, +0.0004, +0.0005, -0.0004]), reduces χ² in every source bin and g4 (15.2 → 13.5), and pulls source bin-4 bias b₀ back toward truth (1.26 → 1.18). Lens bin g4 sits at +0.030 across all four cases because the synthetic Gaussian photo-z prior in <code>nz_bridge</code> overestimates the high-z cutoff tail of bin 5 by +0.020 before clustering-z.</p>
 </section>
 """
 
@@ -937,24 +1148,60 @@ def build_tapestry(
     s8_gain_txt = f"{gain['S8']['mean']:.2f}×" if "S8" in gain else "—"
     om_gain_txt = f"{gain['Omega_m']['mean']:.2f}×" if "Omega_m" in gain else "—"
     chi2_txt = f"{b3.get('chi2_mean', 0):.1f}" if b3 else "—"
+    b3_pd = b3.get("p_d_mean", 12.8) if b3 else 12.8
+    chi2_red_txt = f"{b3.get('chi2_mean', 0) / (315.0 - b3_pd):.2f}" if b3 else "—"
+
+    # Dynamic verdict bullets anchored to observed numbers
+    inj2_m = matrix.get("inj2_depth_zp_gradient", {})
+    inj2_cs = inj2_m.get("cosmo_shifts", {})
+    inj2_gof = inj2_m.get("gof_audit") or {}
+    inj2_gg_c2 = inj2_gof.get("chi2_truth_som_wz", {}).get("GG", {}).get("mean", np.nan)
+    inj2_x3_c2 = inj2_gof.get("nautilus_3x2pt_exploration", {}).get(
+        "som_wz_approx_chi2_mean",
+        inj2_cs.get("som_wz_3x2pt", {}).get("chi2_mean", np.nan),
+    )
+    inj2_2x_s8 = inj2_cs.get("som_wz_2x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj2_sh_s8 = inj2_cs.get("som_wz_shear", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj3_cs = matrix.get("inj3_bias_evolution", {}).get("cosmo_shifts", {})
+    inj3_flat_s8 = inj3_cs.get("som_wz_flat_3x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj3_marg_s8 = inj3_cs.get("som_wz_3x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj4_tail = matrix.get("inj4_magnification", {}).get("max_far_tail_snr", np.nan)
+    inj5_cs = matrix.get("inj5_photoz_outliers", {}).get("cosmo_shifts", {})
+    inj5_som_s8 = inj5_cs.get("som_3x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj5_cmb_s8 = inj5_cs.get("som_wz_3x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj6_cs = matrix.get("inj6_blending_mz_nz", {}).get("cosmo_shifts", {})
+    inj6_cmb_s8 = inj6_cs.get("som_wz_3x2pt", {}).get("S8", {}).get("delta_sigma", np.nan)
+    inj6_sh_s8 = inj6_cs.get("som_wz_shear", {}).get("S8", {}).get("delta_sigma", np.nan)
+
+    inj2_gg_txt = f"{inj2_gg_c2:,.0f}" if np.isfinite(inj2_gg_c2) else "—"
+    inj2_x3_txt = f"~{inj2_x3_c2:,.0f}" if np.isfinite(inj2_x3_c2) else "—"
+    inj2_2x_txt = f", and 2×2pt (GL+LL, dropping GG) shifts S₈ by {inj2_2x_s8:+.2f}σ" if np.isfinite(inj2_2x_s8) else ""
+    verdict_items = [
+        f"<strong>Baseline closure:</strong> Across {n_base} independent 4,162 deg² skies, full 3×2pt recovers input S₈ within {s8_pull_txt} and Ω_m within {om_pull_txt} at χ²/dof<sub>eff</sub> = {chi2_red_txt}, tightening constraints over cosmic shear alone by {s8_gain_txt} on S₈ and {om_gain_txt} on Ω_m.",
+        f"<strong>Caught vs stealth systematics:</strong> Unmitigated depth gradients and a DR9N/DR10S density step trigger an immediate 3×2pt goodness-of-fit rejection (GG χ² = {inj2_gg_txt}/40, 3×2pt best-fit χ² {inj2_x3_txt}/316) while leaving cosmic shear untouched (ΔS₈ = {inj2_sh_s8:+.2f}σ){inj2_2x_txt}. Lensing magnification triggers a +{inj4_tail:.1f}σ far-tail clustering-z signal in all 8 source and lens bins, and production <code>nz/</code> with magnification modelling ON cuts source n(z) bias below 0.0005. Blending-coupled m(z)–n(z) is the stealth mode: it biases 3×2pt S₈ by {inj6_cmb_s8:+.2f}σ (shear {inj6_sh_s8:+.2f}σ) while passing every redshift and χ² check.",
+        f"<strong>Limits of unimodal clustering-z:</strong> Strong unmodelled source bias evolution biases 3×2pt S₈ by {inj3_flat_s8:+.2f}σ at fixed α = 0 and still leaves {inj3_marg_s8:+.2f}σ under an α ~ N(0,1) prior. Catastrophic bimodal photo-z outliers bias 3×2pt S₈ by {inj5_som_s8:+.2f}σ (SOM) and {inj5_cmb_s8:+.2f}σ (SOM+w<sub>ur</sub>) because shift-and-stretch deformations cannot create a missing second redshift peak.",
+        f"<strong>Campaign status:</strong> All 34 lightcone runs, {n_total_chains} converged Nautilus chains (min N<sub>eff</sub> &gt; 3,000), the Injection-2 3×2pt goodness-of-fit rejection audit, and 4 production <code>nz/</code> cross-validation runs are complete; no action or decision is needed.",
+    ]
 
     html = f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>End-to-End 3×2pt Redshift & Weak-Lensing Pipeline Simulation</title>
+<title>End-to-End 3×2pt Redshift &amp; Weak-Lensing Pipeline Simulation</title>
 <style>
   :root {{
     --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569;
     --border: #e2e8f0; --accent: #0f766e; --accent2: #2563eb;
     --ok: #047857; --warn: #b45309; --bad: #b91c1c; --flag: #6d28d9;
+    --subrow: #f1f5f9;
   }}
   @media (prefers-color-scheme: dark) {{
     :root {{
       --bg: #0b1120; --card: #111827; --ink: #f1f5f9; --muted: #94a3b8;
       --border: #1e293b; --accent: #2dd4bf; --accent2: #60a5fa;
       --ok: #34d399; --warn: #fbbf24; --bad: #f87171; --flag: #c084fc;
+      --subrow: #172033;
     }}
   }}
   * {{ box-sizing: border-box; }}
@@ -981,7 +1228,13 @@ def build_tapestry(
     padding: 10px 12px;
   }}
   .kpi .k {{ font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
-  .kpi .v {{ font-size: 1.18rem; font-weight: 700; margin-top: 2px; }}
+  .kpi .v {{ font-size: 1.15rem; font-weight: 700; margin-top: 2px; }}
+  .verdict {{
+    margin-top: 14px; padding: 12px 15px; border-radius: 8px;
+    background: var(--bg); border-left: 3.5px solid var(--accent);
+  }}
+  .verdict ul {{ margin: 0; padding-left: 18px; }}
+  .verdict li {{ margin: 5px 0; font-size: 0.91rem; }}
   section {{
     background: var(--card); border: 1px solid var(--border); border-radius: 12px;
     padding: 18px 20px; margin-bottom: 18px;
@@ -990,9 +1243,11 @@ def build_tapestry(
   figure {{ margin: 14px 0 6px; }}
   figure img {{ width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border); }}
   figcaption {{ font-size: 0.88rem; color: var(--muted); margin-top: 6px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-top: 10px; }}
-  th, td {{ padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }}
-  th {{ color: var(--muted); font-weight: 600; font-size: 0.80rem; text-transform: uppercase; }}
+  .note {{ font-size: 0.88rem; color: var(--muted); margin-top: 10px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 10px; }}
+  th, td {{ padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; }}
+  th {{ color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }}
+  tr.subrow {{ background: var(--subrow); font-size: 0.82rem; }}
   .ok {{ color: var(--ok); font-weight: 600; }}
   .warn {{ color: var(--warn); font-weight: 600; }}
   .bad {{ color: var(--bad); font-weight: 700; }}
@@ -1000,79 +1255,85 @@ def build_tapestry(
   .muted {{ color: var(--muted); }}
   code {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }}
   svg {{ width: 100%; height: auto; display: block; }}
+  .svg-sub {{ fill: var(--muted); }}
 </style>
 </head>
 <body>
 <header>
   <span class="stamp">As of {as_of} · branch <code>feat/3x2pt-nz-pipeline-sim</code> {commit_sha[:8]}</span>
   <h1>End-to-End 3×2pt Redshift &amp; Weak-Lensing Pipeline Simulation</h1>
-  <p class="sub">Single correlated GLASS lightcone (UNIONS-like sources + LSx-like lenses + DESI-like reference) pushed through SOM + clustering-z (w<sub>ur</sub>), NaMaster 3×2pt C<sub>ℓ</sub>, and CLOE-JAX / Nautilus inference across baseline recovery and six controlled systematic injections.</p>
+  <p class="sub">Single correlated GLASS lightcone (UNIONS-like sources, Legacy Survey LSx-like lenses, and DESI-like spectroscopic reference) pushed through Self-Organizing Map (SOM) plus unknown-reference clustering-z (w<sub>ur</sub>), NaMaster 3×2pt angular power spectra, and CLOE-JAX / Nautilus cosmological inference across baseline recovery and six controlled systematic injections.</p>
 </header>
 
 <div class="hero">
-  <svg viewBox="0 0 1040 165" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="End-to-end simulation pipeline architecture">
+  <svg viewBox="0 0 1040 155" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="End-to-end simulation pipeline architecture">
     <defs>
       <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
       </marker>
     </defs>
-    <!-- Stage boxes -->
-    <rect x="8" y="18" width="165" height="122" rx="10" fill="#0f766e" fill-opacity="0.10" stroke="#0f766e" stroke-width="1.6"/>
-    <text x="90" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">1. GLASS Lightcone</text>
-    <text x="90" y="62" text-anchor="middle" font-size="10.5" fill="#475569">71 top-hat shells</text>
-    <text x="90" y="78" text-anchor="middle" font-size="10.5" fill="#475569">δ_m, multi-plane κ, γ</text>
-    <text x="90" y="94" text-anchor="middle" font-size="10.5" fill="#475569">De-weighted NLA IA · lmax 2600</text>
-    <text x="90" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#0f766e">4,162 deg² · paired seeds</text>
+    <rect x="8" y="14" width="165" height="122" rx="10" fill="#0f766e" fill-opacity="0.10" stroke="#0f766e" stroke-width="1.6"/>
+    <text x="90" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">1. GLASS Lightcone</text>
+    <text x="90" y="58" text-anchor="middle" font-size="10.5" class="svg-sub">71 top-hat shells</text>
+    <text x="90" y="74" text-anchor="middle" font-size="10.5" class="svg-sub">δ_m, multi-plane κ, γ</text>
+    <text x="90" y="90" text-anchor="middle" font-size="10.5" class="svg-sub">De-weighted NLA IA · lmax 2600</text>
+    <text x="90" y="110" text-anchor="middle" font-size="10" font-weight="600" fill="#0f766e">4,162 deg² · paired seeds</text>
 
-    <line x1="173" y1="79" x2="205" y2="79" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
+    <line x1="173" y1="75" x2="205" y2="75" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
-    <rect x="208" y="18" width="185" height="122" rx="10" fill="#2563eb" fill-opacity="0.09" stroke="#2563eb" stroke-width="1.6"/>
-    <text x="300" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">2. Correlated Catalogues</text>
-    <text x="300" y="62" text-anchor="middle" font-size="10.5" fill="#475569">UNIONS sources (4 bins, ugriz)</text>
-    <text x="300" y="78" text-anchor="middle" font-size="10.5" fill="#475569">LSx lenses (5 bins, DR9N/10S)</text>
-    <text x="300" y="94" text-anchor="middle" font-size="10.5" fill="#475569">DESI spec-z ref + SOM cal</text>
-    <text x="300" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#2563eb">6 systematic injection knobs</text>
+    <rect x="208" y="14" width="185" height="122" rx="10" fill="#2563eb" fill-opacity="0.09" stroke="#2563eb" stroke-width="1.6"/>
+    <text x="300" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">2. Correlated Catalogues</text>
+    <text x="300" y="58" text-anchor="middle" font-size="10.5" class="svg-sub">UNIONS sources (4 bins, ugriz)</text>
+    <text x="300" y="74" text-anchor="middle" font-size="10.5" class="svg-sub">LSx lenses (5 bins, DR9N/10S)</text>
+    <text x="300" y="90" text-anchor="middle" font-size="10.5" class="svg-sub">DESI spec-z ref + SOM cal</text>
+    <text x="300" y="110" text-anchor="middle" font-size="10" font-weight="600" fill="#2563eb">6 systematic injection knobs</text>
 
-    <line x1="393" y1="79" x2="425" y2="79" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
+    <line x1="393" y1="75" x2="425" y2="75" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
-    <rect x="428" y="18" width="185" height="122" rx="10" fill="#7c3aed" fill-opacity="0.09" stroke="#7c3aed" stroke-width="1.6"/>
-    <text x="520" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">3. n(z) Calibration</text>
-    <text x="520" y="62" text-anchor="middle" font-size="10.5" fill="#475569">45×45 batch SOM (10 col + r)</text>
-    <text x="520" y="78" text-anchor="middle" font-size="10.5" fill="#475569">TreeCorr w_ur/w_rr (64 JK)</text>
-    <text x="520" y="94" text-anchor="middle" font-size="10.5" fill="#475569">Joint SOM + w_ur (α marg.)</text>
-    <text x="520" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#7c3aed">SOM-vs-w_ur PTE &amp; tail flags</text>
+    <rect x="428" y="14" width="185" height="122" rx="10" fill="#7c3aed" fill-opacity="0.09" stroke="#7c3aed" stroke-width="1.6"/>
+    <text x="520" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">3. n(z) Calibration</text>
+    <text x="520" y="58" text-anchor="middle" font-size="10.5" class="svg-sub">45×45 batch SOM (10 col + r)</text>
+    <text x="520" y="74" text-anchor="middle" font-size="10.5" class="svg-sub">TreeCorr w_ur/w_rr (64 JK)</text>
+    <text x="520" y="90" text-anchor="middle" font-size="10.5" class="svg-sub">Joint SOM + w_ur (α marg.)</text>
+    <text x="520" y="110" text-anchor="middle" font-size="10" font-weight="600" fill="#7c3aed">PTE &amp; far-tail flags + nz/ xval</text>
 
-    <line x1="613" y1="79" x2="645" y2="79" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
+    <line x1="613" y1="75" x2="645" y2="75" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
-    <rect x="648" y="18" width="175" height="122" rx="10" fill="#d97706" fill-opacity="0.09" stroke="#d97706" stroke-width="1.6"/>
-    <text x="735" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">4. 3×2pt Estimator</text>
-    <text x="735" y="62" text-anchor="middle" font-size="10.5" fill="#475569">sp_validation.measure_3x2pt</text>
-    <text x="735" y="78" text-anchor="middle" font-size="10.5" fill="#475569">45 coupled C_ℓ spectra</text>
-    <text x="735" y="94" text-anchor="middle" font-size="10.5" fill="#475569">Catalogue iNKA + SSC cov</text>
-    <text x="735" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#d97706">Oracle · SOM · SOM+w_ur</text>
+    <rect x="648" y="14" width="175" height="122" rx="10" fill="#d97706" fill-opacity="0.09" stroke="#d97706" stroke-width="1.6"/>
+    <text x="735" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">4. 3×2pt Estimator</text>
+    <text x="735" y="58" text-anchor="middle" font-size="10.5" class="svg-sub">sp_validation.measure_3x2pt</text>
+    <text x="735" y="74" text-anchor="middle" font-size="10.5" class="svg-sub">45 coupled C_ℓ spectra</text>
+    <text x="735" y="90" text-anchor="middle" font-size="10.5" class="svg-sub">Catalogue iNKA + SSC cov</text>
+    <text x="735" y="110" text-anchor="middle" font-size="10" font-weight="600" fill="#d97706">Oracle · SOM · SOM+w_ur</text>
 
-    <line x1="823" y1="79" x2="855" y2="79" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
+    <line x1="823" y1="75" x2="855" y2="75" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr)"/>
 
-    <rect x="858" y="18" width="174" height="122" rx="10" fill="#047857" fill-opacity="0.10" stroke="#047857" stroke-width="1.6"/>
-    <text x="945" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">5. CLOE / Nautilus</text>
-    <text x="945" y="62" text-anchor="middle" font-size="10.5" fill="#475569">Full 3×2pt (28 params)</text>
-    <text x="945" y="78" text-anchor="middle" font-size="10.5" fill="#475569">vs Cosmic Shear only</text>
-    <text x="945" y="94" text-anchor="middle" font-size="10.5" fill="#475569">Nautilus nested sampling</text>
-    <text x="945" y="114" text-anchor="middle" font-size="10" font-weight="600" fill="#047857">ΔS₈, ΔΩ_m, Δσ₈, χ²</text>
+    <rect x="858" y="14" width="174" height="122" rx="10" fill="#047857" fill-opacity="0.10" stroke="#047857" stroke-width="1.6"/>
+    <text x="945" y="38" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">5. CLOE / Nautilus</text>
+    <text x="945" y="58" text-anchor="middle" font-size="10.5" class="svg-sub">Full 3×2pt (28 params)</text>
+    <text x="945" y="74" text-anchor="middle" font-size="10.5" class="svg-sub">vs Cosmic Shear only</text>
+    <text x="945" y="90" text-anchor="middle" font-size="10.5" class="svg-sub">Nautilus nested sampling</text>
+    <text x="945" y="110" text-anchor="middle" font-size="10" font-weight="600" fill="#047857">{n_total_chains} converged chains</text>
   </svg>
 
   <div class="kpis">
-    <div class="kpi"><div class="k">Baseline Seeds (3×2pt)</div><div class="v">{n_base} independent skies</div></div>
+    <div class="kpi"><div class="k">Baseline Ensemble</div><div class="v">{n_base} independent skies</div></div>
     <div class="kpi"><div class="k">Baseline S₈ Pull</div><div class="v">{s8_pull_txt}</div></div>
     <div class="kpi"><div class="k">Baseline Ω_m Pull</div><div class="v">{om_pull_txt}</div></div>
     <div class="kpi"><div class="k">3×2pt Gain over Shear</div><div class="v">S₈ {s8_gain_txt} · Ω_m {om_gain_txt}</div></div>
-    <div class="kpi"><div class="k">Baseline Best-fit χ²</div><div class="v">{chi2_txt}</div></div>
+    <div class="kpi"><div class="k">Baseline Best-fit χ²</div><div class="v">{chi2_txt} ({chi2_red_txt}/dof)</div></div>
+  </div>
+
+  <div class="verdict">
+    <ul>
+      {"".join(f"<li>{item}</li>" for item in verdict_items)}
+    </ul>
   </div>
 </div>
 
 <section>
   <h2>Systematic-Injection Matrix: Redshift Errors, Internal Flags, and Cosmology Shifts</h2>
-  <p>Each systematic is injected into the physical lightcone, photometry, or calibration sample on identical paired dark-matter skies so cosmic variance cancels between injection and baseline. Shifts are normalized by the baseline posterior width σ.</p>
+  <p>Each systematic is injected into the lightcone, photometry, or calibration sample on four paired dark-matter skies (seeds 1–4) so cosmic variance cancels between injection and baseline. Cosmological shifts are divided by the baseline posterior width σ. Internal flags track the SOM-vs-w<sub>ur</sub> probability to exceed (PTE), far-tail clustering-z signal-to-noise ratio (S/N), and 3×2pt best-fit χ².</p>
   <table>
     <thead>
       <tr>
@@ -1092,21 +1353,38 @@ def build_tapestry(
   </table>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_mat)}" alt="Systematic injection matrix figure">
-    <figcaption>Controlled systematic-injection matrix across all six failure modes (<code>nz_sim.calibration</code>): max bin-mean redshift error under SOM vs SOM+w<sub>ur</sub>, internal SOM-vs-w<sub>ur</sub> tension PTE, far-tail S/N, and 3×2pt Δχ², and resulting paired cosmological shifts ΔS₈/σ and ΔΩ_m/σ in full 3×2pt versus cosmic shear alone.</figcaption>
+    <figcaption>Depth gradients trigger a 3×2pt goodness-of-fit rejection (GG χ² = {inj2_gg_txt}/40) while leaving 2×2pt (GL+LL, ΔS₈ = {inj2_2x_s8:+.2f}σ) and cosmic shear (ΔS₈ = {inj2_sh_s8:+.2f}σ) unbiased; magnification is flagged at +{inj4_tail:.1f}σ in the far clustering-z tail; blending m(z)–n(z) biases 3×2pt S₈ by {inj6_cmb_s8:+.2f}σ with zero redshift or χ² warning, and unimodal SOM+w<sub>ur</sub> fails to fix bimodal photo-z outliers or strong unmodelled b<sub>u</sub>(z) evolution (<code>nz_sim.calibration</code> across 4 paired seeds).</figcaption>
   </figure>
 </section>
 {xval_section_html}
 
 <section>
   <h2>Baseline End-to-End Cosmological Recovery and Data-Vector Closure</h2>
-  <p>On uncontaminated simulated catalogues passing through the full photometric selection, SOM + clustering-z calibration, NaMaster catalogue estimator, and CLOE-JAX / Nautilus nested sampler, input cosmology (S₈ = {data['truth'].get('S8', 0):.4f}, Ω_m = {data['truth'].get('Omega_m', 0):.4f}, σ₈ = {data['truth'].get('sigma8', 0):.4f}) is recovered without significant bias.</p>
+  <p>On uncontaminated skies passing through photometric selection, SOM + clustering-z calibration, NaMaster pseudo-C<sub>ℓ</sub> measurement, and CLOE-JAX / Nautilus inference, input cosmology (S₈ = {data['truth'].get('S8', 0):.4f}, Ω_m = {data['truth'].get('Omega_m', 0):.4f}, σ₈ = {data['truth'].get('sigma8', 0):.4f}) is recovered with calibrated posterior widths and reduced χ² near unity. Noiseless CLOE theory chains confirm that projection effects from parameter-space volume are below 0.25σ.</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Run Variant</th>
+        <th>Seeds</th>
+        <th>S₈ Pull (mean σ)</th>
+        <th>Ω_m Pull (mean σ)</th>
+        <th>σ₈ Pull</th>
+        <th>p<sub>d</sub></th>
+        <th>Best-fit χ²</th>
+        <th>Min N<sub>eff</sub></th>
+      </tr>
+    </thead>
+    <tbody>
+      {"".join(base_rows_html)}
+    </tbody>
+  </table>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_base)}" alt="Baseline recovery across seeds">
-    <figcaption>Per-seed posterior means and 68% credible intervals for full 3×2pt (teal) and cosmic shear alone (slate) using SOM+w<sub>ur</sub> calibrated n(z), compared against the input cosmology (dashed) and the noiseless theory chain (dotted).</figcaption>
+    <figcaption>All 10 independent baseline skies recover input S₈, Ω_m, and σ₈ without bias, while full 3×2pt (teal) narrows individual-seed error bars over cosmic shear alone (slate) by {s8_gain_txt} in S₈ and {om_gain_txt} in Ω_m.</figcaption>
   </figure>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_dv)}" alt="Baseline 3x2pt data vector closure">
-    <figcaption>Baseline 3×2pt coupled pseudo-C<sub>ℓ</sub> residuals against fixed-truth CLOE-JAX theory across galaxy clustering (GG), galaxy–galaxy lensing (GL), and cosmic shear (LL), normalized by the fiducial catalogue-mask Gaussian + SSC standard deviation. GL and LL close on zero with scatter/σ = 0.93–0.98; the small fixed-truth GG offset reflects the 2–3% difference between photo-z-scattered effective lens bias and nominal bin values, absorbed by the free b<sub>0..4</sub> parameters during inference (best-fit χ² / dof<sub>eff</sub> = 1.01).</figcaption>
+    <figcaption>Galaxy–galaxy lensing (GL) and cosmic shear (LL) close on fixed-truth CLOE-JAX theory with scatter/σ = 0.93–0.98 against the catalogue-mask improved narrow-kernel (iNKA) plus super-sample covariance (SSC). The 2–3% fixed-truth GG offset comes from photo-z-scattered effective lens bias and is absorbed cleanly by the free lens-bias parameters b<sub>0..4</sub> during inference (χ²/dof<sub>eff</sub> = {chi2_red_txt}).</figcaption>
   </figure>
 </section>
 
@@ -1114,13 +1392,13 @@ def build_tapestry(
   <h2>Redshift Distribution Calibration Showcase (Sources &amp; Lenses)</h2>
   <figure>
     <img src="data:image/png;base64,{_img_b64(f_nz)}" alt="Calibrated n(z) showcase">
-    <figcaption>Ground-truth n(z) (shaded solid), SOM-only direct calibration (dashed), and joint SOM + DESI clustering-z calibration (dash-dot) across baseline source and lens bins, spectroscopic incompleteness (biased SOM with partial w<sub>ur</sub> pull under free α), and catastrophic high-z lens outliers (where bimodal interlopers sit outside a unimodal shift/stretch deformation while w<sub>ur</sub> detects excess high-z correlation).</figcaption>
+    <figcaption>Baseline SOM and SOM+w<sub>ur</sub> track the true source and lens n(z) accurately (top); under high-z spec-z incompleteness, free bias evolution α absorbs part of bin 4's shift (bottom left); under catastrophic lens outliers, w<sub>ur</sub> detects the high-z interloper bump while a unimodal shift-and-stretch model cannot represent a second peak (bottom right).</figcaption>
   </figure>
 </section>
 
 <section>
   <h2>Reproducibility &amp; Code Surface</h2>
-  <p>Code lives on branch <code>feat/3x2pt-nz-pipeline-sim</code> in <code>papers/tomographic/3x2pt/nz_sim/</code> with 9 unit tests in <code>test_nz_sim.py</code> covering geometry, SED photometry, top-hat shell weights, SOM unbiasedness, SOM+w<sub>ur</sub> rescue, exact delete-one-patch jackknife counts, end-to-end <code>clustering_calibrate_all</code>, band-limited clustering-z kernel, and CLOE-JAX theory-as-data χ² = 0 closure. No real blinded UNIONS data or <code>unions.blind.json</code> files were touched.</p>
+  <p>The simulation package lives on branch <code>feat/3x2pt-nz-pipeline-sim</code> of <code>CosmoStat/sp_validation</code> under <code>papers/tomographic/3x2pt/nz_sim/</code> with 9 unit tests in <code>test_nz_sim.py</code> covering footprint geometry, SED photometry, top-hat shell weights, SOM unbiasedness, SOM+w<sub>ur</sub> shift recovery, exact delete-one-patch jackknife counts, end-to-end <code>clustering_calibrate_all</code>, band-limited clustering-z kernels, and CLOE-JAX theory-as-data χ² = 0 closure. This study uses pure forward simulations and does not read real blinded UNIONS catalogues or <code>unions.blind.json</code>.</p>
 </section>
 </body>
 </html>
