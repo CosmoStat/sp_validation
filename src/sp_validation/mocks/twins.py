@@ -79,10 +79,10 @@ def sky(seed, nz_dir, cache, out, threads):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     config = sky_config(seed, sky_nz(nz_dir, out.with_suffix(".nz.txt")))
-    pars, shells, spectra, cache_file = prepare_lensing_spectra(
+    _, _, spectra, cache_file = prepare_lensing_spectra(
         config, Path(cache), workers=threads
     )
-    alm = draw_convergence_alms(config, pars, shells, spectra, nthreads=threads)
+    alm = draw_convergence_alms(config, spectra, nthreads=threads)
     temporary = out.with_name(f".{out.name}")
     np.savez(
         temporary,

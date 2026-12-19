@@ -153,6 +153,9 @@ class Sky:
 
         self.number = args.number
         self.n_sim = str(args.number).zfill(5)
+        self.sky_seed = int(
+            np.random.SeedSequence([self.config.seed, self.number]).generate_state(1)[0]
+        )
         self.rng = np.random.default_rng([self.config.seed, self.number])
 
         self.path_mask = self.config.mask_path
@@ -248,13 +251,31 @@ class Sky:
             self.bin_nz.append(dndz_b)
 
     def galaxies_simulation(self):
-        """Create a source catalogue from narcissus mock maps."""
+        """Create a source catalogue from unwindowed narcissus mock maps.
+
+        Matter shells are drawn with a sky seed derived from ``[seed, number]``
+        from unwindowed total-matter ``delta_tot`` spectra; spin-2 shear is
+        transformed at full HEALPix map bandwidth (``lmax = 3 * nside - 1``) so
+        ``gamma`` and ``kappa`` carry consistent small-scale power inside
+        reduced shear ``gamma / (1 - kappa)``.
+        """
         import jax
         import jax.numpy as jnp
         from narcissus.fields.lensing import kappa_to_shear
         from narcissus.galaxies.clustering import sample_galaxies
 
         config = self.config
+        sky_seed = getattr(
+            self,
+            "sky_seed",
+            int(
+                np.random.SeedSequence(
+                    [config.seed, getattr(self, "number", 0)]
+                ).generate_state(1)[0]
+            ),
+        )
+        sky_config = dataclasses.replace(config, seed=sky_seed)
+        shear_lmax = 3 * config.nside - 1
         nthreads = default_threads()
 
         mask = self.read_mask()
@@ -295,7 +316,7 @@ class Sky:
         for i, (delta_i, kappa_i) in tqdm(
             enumerate(
                 generate_convergence(
-                    config, self.pars, shells, gls, ncorr=3, nthreads=nthreads
+                    sky_config, self.pars, shells, gls, ncorr=3, nthreads=nthreads
                 )
             )
         ):
@@ -304,7 +325,7 @@ class Sky:
             gamma_i = np.asarray(
                 kappa_to_shear(
                     jnp.asarray(kappa_i),
-                    lmax=config.lmax,
+                    lmax=shear_lmax,
                     nside=config.nside,
                     nthreads=nthreads,
                 ),

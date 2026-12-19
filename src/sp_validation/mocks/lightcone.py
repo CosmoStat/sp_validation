@@ -4,8 +4,8 @@ Provides the cosmology setup (CAMB with HMCode2020 AGN feedback, normalized by
 ``sigma8`` or by ``As``), matter shells on comoving-distance or redshift-node
 grids, total-matter ``delta_tot`` CAMB shell spectra, lognormal Gaussian
 spectrum solving/regularization, and streaming Gauss-Legendre / HEALPix
-lightcone synthesis via ``cailmdaley/narcissus`` (CPU ``ducc0`` or zero-dep
-NVRTC CUDA GPU).
+lightcone synthesis via ``cailmdaley/narcissus`` (CPU ``ducc0`` or NVRTC CUDA
+GPU).
 
 This module also holds the reusable two-point, mask, and PSF-leakage helpers
 shared by mock post-processing runners in ``scripts/glass_mock/``.
@@ -50,7 +50,7 @@ __all__ = [
     "realised_spectra",
     "ensure_positive_definite",
     "clip_gaussian_spectra",
-    "resolve_device_and_backend",
+    "resolve_device",
     "default_threads",
     "stream_projected_alms",
     "stream_matter_shells",
@@ -110,7 +110,6 @@ class MockConfig:
     grid: str = "gl"  # "gl" (Gauss-Legendre) or "healpix"
     gl_oversample: float = 1.5
     device: str = "auto"  # "auto", "cpu", or "gpu"
-    sht_backend: str = "auto"  # "auto", "ducc0", or "nvrtc"
     # --- galaxy population (downstream of map generation) ---
     n_arcmin2: float | list = 6.0905
     sigma_e: float | list = 0.2684
@@ -190,19 +189,11 @@ def _enable_jax_x64() -> None:
         jax.config.update("jax_enable_x64", True)
 
 
-def resolve_device_and_backend(
-    device: str = "auto",
-    sht_backend: str = "auto",
-) -> tuple[str, str]:
-    """Resolve ``(device, sht_backend)`` into concrete ``('cpu'|'gpu', 'ducc0'|'nvrtc'|'shtns')``."""
+def resolve_device(device: str = "auto") -> str:
+    """Resolve ``device`` into concrete ``'cpu'`` or ``'gpu'``."""
     dev_key = str(device).lower()
     if dev_key not in ("auto", "cpu", "gpu"):
         raise ValueError(f"device must be 'auto', 'cpu', or 'gpu', got {device!r}")
-    be_key = str(sht_backend).lower()
-    if be_key not in ("auto", "ducc0", "nvrtc", "shtns"):
-        raise ValueError(
-            f"sht_backend must be 'auto', 'ducc0', 'nvrtc', or 'shtns', got {sht_backend!r}"
-        )
 
     has_gpu = False
     if dev_key in ("auto", "gpu"):
@@ -215,14 +206,7 @@ def resolve_device_and_backend(
         if dev_key == "gpu" and not has_gpu:
             raise RuntimeError("device='gpu' requested, but no JAX GPU device found")
 
-    resolved_dev = (
-        "gpu" if (dev_key == "gpu" or (dev_key == "auto" and has_gpu)) else "cpu"
-    )
-    if be_key == "auto":
-        resolved_be = "nvrtc" if resolved_dev == "gpu" else "ducc0"
-    else:
-        resolved_be = be_key
-    return resolved_dev, resolved_be
+    return "gpu" if (dev_key == "gpu" or (dev_key == "auto" and has_gpu)) else "cpu"
 
 
 def build_camb_params(config: MockConfig):
@@ -348,10 +332,9 @@ def shell_weights(
 ) -> np.ndarray:
     """Partition ``nz(z)`` onto ``shells`` via ``narcissus.cosmology.theory.partition_nz``.
 
-    Defaults to ``method="nnls"`` (integral-constrained non-negative least
-    squares onto the unit-normalised shell basis), avoiding the ``~1.3–2.9%``
-    ``int n(z)^2 dz`` broadening bias of direct restriction on overlapping
-    triangular shells.
+    Uses ``method="nnls"`` (integral-constrained non-negative least squares onto
+    the unit-normalised shell basis) by default so ``int n(z)^2 dz`` is
+    preserved on overlapping triangular shells.
     """
     from narcissus.cosmology.theory import partition_nz
 
@@ -376,8 +359,8 @@ def matter_shell_cls(
 ) -> np.ndarray:
     """Symmetric ``(S, S, lmax + 1)`` CAMB matter shell spectra via ``narcissus``.
 
-    Defaults to ``target="delta_tot"`` (total matter), removing CAMB counts'
-    CDM-only ``+0.8–1.1%`` lensing bias.
+    Uses ``target="delta_tot"`` (total matter density contrast, including
+    baryons and massive neutrinos) by default.
     """
     from narcissus.fields.lensing import camb_matter_shell_cls
 
@@ -391,8 +374,19 @@ def matter_shell_cls(
     )
 
 
-def born_matrix(pars, shells, *, quadrature: bool = True) -> np.ndarray:
-    """``(S, S)`` Born lensing transfer matrix via ``narcissus.fields.lensing.born_weights``."""
+def born_matrix(
+    pars,
+    shells,
+    *,
+    quadrature: bool = True,
+    chi_edges: np.ndarray | None = None,
+) -> np.ndarray:
+    """``(S, S)`` Born lensing transfer matrix via ``narcissus.fields.lensing.born_weights``.
+
+    Optional ``chi_edges`` ``(S + 1,)`` gives dimensionless comoving cell
+    boundaries ``D_M / D_H`` for cell quadrature (defaults to midpoint cells
+    between shell centres).
+    """
     from narcissus.fields.lensing import born_weights
 
     z_eff, w_lens, chi, h_over_h0, omega_m0 = camb_shell_geometry(pars, shells)
@@ -404,6 +398,7 @@ def born_matrix(pars, shells, *, quadrature: bool = True) -> np.ndarray:
         h_over_h0,
         omega_m0,
         quadrature=quadrature,
+        chi_edges=chi_edges,
     )
     return np.asarray(w_mat, dtype=np.float64)
 
@@ -543,6 +538,11 @@ def _ensure_cholesky_safe(gls_use: np.ndarray) -> np.ndarray:
                     break
                 except np.linalg.LinAlgError:
                     ridge *= 10.0
+            else:
+                raise np.linalg.LinAlgError(
+                    f"Shell covariance at ell={el} is not Cholesky-factorisable "
+                    f"even after relative ridge {ridge / scale:.1e}"
+                )
             idx = np.flatnonzero(active)
             mat[el, idx, idx] += ridge
             changed = True
@@ -562,26 +562,22 @@ def stream_projected_alms(
     shell_transform: str = "lognormal",
     grid: str = "gl",
     gl_oversample: float = 1.5,
-    niter: int = 3,
     dtype=np.float64,
     nthreads: int | None = None,
     device: str = "auto",
-    sht_backend: str = "auto",
     return_maps: bool = False,
-    verbose: bool = False,
 ):
     """Stream correlated matter shells directly into ``(K, nalm)`` projected alms.
 
     Delegates directly to ``narcissus.fields.lensing.stream_born_convergence_from_key``
     with an ``O(ncorr + 1)`` ring buffer, oversampled Gauss-Legendre SHTs
-    (``gl_oversample=1.5`` default), and automatic CPU (zero-temp multi-threaded
-    ``ducc0`` with overlapped RNG) or zero-dependency NVRTC CUDA GPU execution.
+    (``gl_oversample=1.5`` default), and automatic CPU (multi-threaded ``ducc0``)
+    or NVRTC CUDA GPU execution.
     """
     import jax
     import jax.numpy as jnp
-    from narcissus.fields import lensing, lognormal
+    from narcissus.fields import lensing, lognormal, sht
 
-    del verbose
     _enable_jax_x64()
     if shell_transform not in ("lognormal", "gaussian"):
         raise ValueError("shell_transform must be 'lognormal' or 'gaussian'")
@@ -594,7 +590,7 @@ def stream_projected_alms(
         raise ValueError("nside is required when grid='healpix'")
 
     nthreads = default_threads() if nthreads is None else max(1, int(nthreads))
-    resolved_dev, _ = resolve_device_and_backend(device, sht_backend)
+    resolved_dev = resolve_device(device)
     rdtype = np.dtype(dtype)
     jdtype = jnp.float32 if rdtype == np.float32 else jnp.float64
 
@@ -632,7 +628,6 @@ def stream_projected_alms(
         if not return_maps:
             return out_alms[0] if single_out else out_alms
         import ducc0
-        from narcissus.fields import sht
 
         if grid_key == "healpix":
             sht_info = ducc0.healpix.Healpix_Base(int(nside), "RING").sht_info()
@@ -709,34 +704,28 @@ def stream_projected_alms(
         device=resolved_dev,
     )
     acc_maps = np.asarray(maps_j, dtype=rdtype)
-    import ducc0
-
     n_out = acc_maps.shape[0]
     if grid_key == "gl":
         out_alms = np.stack(
             [
-                ducc0.sht.analysis_2d(
-                    map=acc_maps[k : k + 1],
-                    spin=0,
-                    lmax=lmax,
-                    mmax=lmax,
-                    geometry="GL",
-                    nthreads=nthreads,
-                )[0]
+                np.asarray(
+                    sht.map2alm_gl(
+                        jnp.asarray(acc_maps[k]), lmax, spin=0, nthreads=nthreads
+                    ),
+                    dtype=np.complex128,
+                )
                 for k in range(n_out)
             ],
             axis=0,
-        ).astype(np.complex128, copy=False)
+        )
     else:
-        import healpy as hp
-
         out_alms = np.stack(
             [
-                hp.map2alm(
-                    np.asarray(acc_maps[k], dtype=np.float64),
-                    lmax=lmax,
-                    pol=False,
-                    iter=int(niter),
+                np.asarray(
+                    sht.map2alm(
+                        jnp.asarray(acc_maps[k]), lmax, spin=0, nthreads=nthreads
+                    ),
+                    dtype=np.complex128,
                 )
                 for k in range(n_out)
             ],
@@ -760,7 +749,6 @@ def stream_matter_shells(
     dtype=np.float64,
     nthreads: int | None = None,
     device: str = "auto",
-    sht_backend: str = "auto",
 ):
     """Yield ``delta_i`` shell maps one at a time via ``narcissus.fields.lognormal.iter_lognormal_shells``."""
     import jax.numpy as jnp
@@ -774,10 +762,13 @@ def stream_matter_shells(
         raise ValueError("nside is required when grid='healpix'")
 
     nthreads = default_threads() if nthreads is None else max(1, int(nthreads))
-    resolved_dev, _ = resolve_device_and_backend(device, sht_backend)
+    resolved_dev = resolve_device(device)
     rdtype = np.dtype(dtype)
     jdtype = jnp.float32 if rdtype == np.float32 else jnp.float64
     gls_use = np.asarray(gls, dtype=np.float64)[:, :, : int(lmax) + 1]
+    n_shells = gls_use.shape[0]
+    if ncorr is None or int(ncorr) >= n_shells - 1:
+        gls_use = _ensure_cholesky_safe(gls_use)
     grid_arg = "GL" if grid_key == "gl" else "healpix"
 
     for _, delta_i in lognormal.iter_lognormal_shells(
@@ -798,7 +789,6 @@ def stream_matter_shells(
 
 def generate_matter(
     config: MockConfig,
-    shells,
     gls,
     ncorr: int | None = 3,
     *,
@@ -806,7 +796,6 @@ def generate_matter(
     nthreads: int | None = None,
 ):
     """Yield correlated lognormal matter overdensity maps ``delta_i`` shell by shell."""
-    del shells
     return stream_matter_shells(
         gls,
         seed=config.seed,
@@ -817,8 +806,30 @@ def generate_matter(
         gl_oversample=config.gl_oversample,
         nthreads=nthreads,
         device=config.device,
-        sht_backend=config.sht_backend,
     )
+
+
+def _separable_born_coeffs(
+    w_born: np.ndarray, chi: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Factor strictly lower-triangular flat Born weights ``w_born[i, j] = a[j] - b[j] / chi[i]``."""
+    n_shells = w_born.shape[0]
+    a = np.zeros(n_shells, dtype=np.float64)
+    b = np.zeros(n_shells, dtype=np.float64)
+    for j in range(n_shells - 1):
+        if j == n_shells - 2:
+            a[j] = w_born[n_shells - 1, j]
+        else:
+            inv_next = 1.0 / chi[j + 1]
+            inv_last = 1.0 / chi[n_shells - 1]
+            b[j] = (w_born[n_shells - 1, j] - w_born[j + 1, j]) / (inv_next - inv_last)
+            a[j] = w_born[n_shells - 1, j] + b[j] * inv_last
+    recon = np.tril(a[None, :] - b[None, :] / chi[:, None], -1) + np.diag(
+        np.diag(w_born)
+    )
+    if np.allclose(recon, w_born, rtol=1e-11, atol=1e-13):
+        return a, b
+    return None
 
 
 def generate_convergence(
@@ -829,15 +840,40 @@ def generate_convergence(
     *,
     ncorr: int | None = 3,
     quadrature: bool = True,
+    chi_edges: np.ndarray | None = None,
     nthreads: int | None = None,
 ):
-    """Yield ``(delta_i, kappa_i)`` HEALPix maps shell by shell via Born accumulation."""
-    w_born = born_matrix(pars, shells, quadrature=quadrature)
+    """Yield ``(delta_i, kappa_i)`` HEALPix maps shell by shell in O(1) map memory.
+
+    Uses the exact separable flat-Born prefix sums ``kappa_i = A_i - B_i / chi_i + w_ii delta_i``
+    (holding two running accumulator maps instead of all ``S`` shells).
+    """
+    _, _, chi, _, _ = camb_shell_geometry(pars, shells)
+    w_born = born_matrix(pars, shells, quadrature=quadrature, chi_edges=chi_edges)
+    n_shells = w_born.shape[0]
+    coeffs = _separable_born_coeffs(w_born, chi)
+    if coeffs is not None:
+        a, b = coeffs
+        acc_a = None
+        acc_b = None
+        for i, delta_i in enumerate(
+            generate_matter(config, gls, ncorr=ncorr, grid="healpix", nthreads=nthreads)
+        ):
+            if acc_a is None:
+                acc_a = np.zeros_like(delta_i)
+                acc_b = np.zeros_like(delta_i)
+            kappa_i = acc_a - acc_b / chi[i]
+            if w_born[i, i] != 0.0:
+                kappa_i = kappa_i + w_born[i, i] * delta_i
+            yield delta_i, kappa_i
+            if i < n_shells - 1:
+                acc_a += a[i] * delta_i
+                acc_b += b[i] * delta_i
+        return
+
     deltas = []
     for i, delta_i in enumerate(
-        generate_matter(
-            config, shells, gls, ncorr=ncorr, grid="healpix", nthreads=nthreads
-        )
+        generate_matter(config, gls, ncorr=ncorr, grid="healpix", nthreads=nthreads)
     ):
         deltas.append(delta_i)
         kappa_i = np.zeros_like(delta_i)
@@ -866,13 +902,14 @@ def generate_matter_maps(
     nthreads = default_threads() if workers is None else max(1, int(workers))
     gls = solve_gaussian_spectra(cls, ncorr=ncorr, workers=nthreads)
     gls, _ = ensure_positive_definite(gls)
+    shear_lmax = 3 * config.nside - 1
     for delta_i, kappa_i in generate_convergence(
         config, pars, shells, gls, ncorr=ncorr, quadrature=quadrature, nthreads=nthreads
     ):
         gamma_i = np.asarray(
             kappa_to_shear(
                 jnp.asarray(kappa_i),
-                lmax=config.lmax,
+                lmax=shear_lmax,
                 nside=config.nside,
                 nthreads=nthreads,
             ),

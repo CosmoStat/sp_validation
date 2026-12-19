@@ -10,7 +10,7 @@
 #
 # Its first outputs are the harmonic 3x2pt forecast of UNIONS v2 sources with
 # LSx lenses, on the CLOE JAX likelihood (sp_validation.cloe): the noiseless
-# data vector with its windows and covariance, GLASS 3x2pt mocks of it, and
+# data vector with its windows and covariance, narcissus 3x2pt mocks of it, and
 # Fisher widths and nested-sampling chains on both. forecast.py holds the
 # steps and config/unions_v2_lsx.yaml the survey; recipes run in this folder,
 # inside the image with the `cloe` and `narcissus` extras.
@@ -157,13 +157,13 @@ outputs:
       resources: { cpus: 16, memory: 32GB }
 
   glass_shells:
-    label: Shell spectra and mixing of the GLASS mocks
+    label: Shell spectra and mixing of the narcissus mocks
     type: data
     format: npz
     description: >-
-      CAMB's Limber spectra of the mocks' 101 matter shells, rescaled from
-      cold to total matter, and the weights that combine the shells into
-      each lens density and source convergence field.
+      CAMB's total-matter (delta_tot) Limber spectra of the mocks' 101 matter
+      shells, and the NNLS weights that combine the shells into each lens
+      density and source convergence field.
     inputs: [catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     decisions: [lens_sample]
     recipe:
@@ -174,7 +174,7 @@ outputs:
       resources: { cpus: 16, memory: 64GB }
 
   glass_gaussian_spectra:
-    label: Gaussian spectra and expectation of the GLASS mocks
+    label: Gaussian spectra and expectation of the narcissus mocks
     type: data
     format: npz
     description: >-
@@ -184,7 +184,7 @@ outputs:
     inputs: [glass_shells, covariance, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        OMP_NUM_THREADS=1 python -m sp_validation.mocks.threextwopt gls
+        python -m sp_validation.mocks.threextwopt gls
         config/unions_v2_lsx.yaml --shells {inputs.glass_shells}
         --covariance {inputs.covariance}
         --nz {inputs.catalog.redshifts.nz_tomo}
@@ -193,7 +193,7 @@ outputs:
       resources: { cpus: 96, memory: 200GB }
 
   glass_mocks:
-    label: Ten GLASS 3x2pt mocks, measured
+    label: Ten narcissus 3x2pt mocks, measured
     type: data
     format: npz
     description: >-
@@ -269,7 +269,7 @@ outputs:
     type: data
     format: sacc
     description: >-
-      One GLASS sky sampled as catalogues (shear painted on the release's
+      One narcissus sky sampled as catalogues (shear painted on the release's
       galaxies, lenses drawn by thinning in the lens mask) and measured by
       the data's estimator (sp_validation.measure_3x2pt: NaMaster catalogue
       fields, coupled bandpowers), with its windows and the forecast's
@@ -350,11 +350,11 @@ outputs:
       resources: { cpus: 64, memory: 200GB }
 
   chain_glass:
-    label: Chain on GLASS mock seed 1
+    label: Chain on narcissus mock seed 1
     type: data
     format: npz
     description: >-
-      The 3x2pt chain on the first GLASS mock in place of the noiseless
+      The 3x2pt chain on the first narcissus mock in place of the noiseless
       vector, with the forecast's windows and covariance.
     inputs: [forecast_data_vector, glass_mocks, catalog.footprint.survey_tomo]
     decisions: [scale_cut]

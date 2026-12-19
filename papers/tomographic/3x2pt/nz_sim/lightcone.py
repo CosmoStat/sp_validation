@@ -28,6 +28,12 @@ from sp_validation.mocks.threextwopt import (
 
 from .config import ZNODES, SimConfig
 
+# Speed of light in km/s for dimensionless comoving distance D_M / D_H.
+_C_KMS = 299792.458
+
+# Cache format version for prepare_lightcone_cache (guards against older layouts).
+LIGHTCONE_CACHE_SCHEMA = 2
+
 
 def build_lightcone_config(cfg: SimConfig, seed: int = 0) -> MockConfig:
     """Build a MockConfig matching SimConfig's cosmology, shells, and lmax."""
@@ -87,12 +93,14 @@ def prepare_lightcone_cache(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if out_path.exists():
         with np.load(out_path) as d:
-            return {k: d[k] for k in d.files}
+            if "schema" in d.files and int(d["schema"]) == LIGHTCONE_CACHE_SCHEMA:
+                return {k: d[k] for k in d.files}
 
     t0 = time.time()
     mcfg = build_lightcone_config(cfg, seed=0)
     params = build_camb_params(mcfg)
-    windows = build_tophat_shells(ZNODES)
+    znodes = np.asarray(ZNODES, dtype=np.float64)
+    windows = build_tophat_shells(znodes)
     zeff = np.array([float(w.zeff) for w in windows], dtype=np.float64)
     z_lo = np.array([float(w.za[0]) for w in windows], dtype=np.float64)
     z_hi = np.array([float(w.za[-1]) for w in windows], dtype=np.float64)
@@ -103,7 +111,11 @@ def prepare_lightcone_cache(
     gls, realised = gaussian_spectra(cls, processes=processes)
 
     # Exact Born lensing matrix W[s_src, s_lens] via narcissus 16-node quadrature
-    lensing_matrix = born_matrix(params, windows, quadrature=True)
+    # integrated over the exact top-hat comoving shell edges (handling the dz step at z=1).
+    bg = camb.get_background(params)
+    d_h = _C_KMS / float(params.H0)
+    chi_edges = np.asarray(bg.comoving_radial_distance(znodes), dtype=np.float64) / d_h
+    lensing_matrix = born_matrix(params, windows, quadrature=True, chi_edges=chi_edges)
 
     # Exact NLA intrinsic alignment factor per shell
     lin = camb.get_matter_power_interpolator(
@@ -120,11 +132,11 @@ def prepare_lightcone_cache(
         / growth
         * ((1.0 + zeff) / (1.0 + pivot)) ** c["eta_IA"]
     )
-    bg = camb.get_background(params)
     chi_mpch = bg.comoving_radial_distance(zeff) * c["h"]
 
     payload = dict(
-        znodes=np.asarray(ZNODES, dtype=np.float64),
+        schema=np.array(LIGHTCONE_CACHE_SCHEMA, dtype=np.int32),
+        znodes=znodes,
         zeff=zeff,
         z_lo=z_lo,
         z_hi=z_hi,
@@ -151,6 +163,7 @@ def stein_raw_bias(delta_map: np.ndarray, b_target: float) -> float:
     """
     if b_target <= 1.0:
         return float(b_target)
+    # Subsample map evenly for <2 ms evaluation
     step = max(1, len(delta_map) // 250_000)
     d = delta_map[::step].astype(np.float64)
 
@@ -160,6 +173,7 @@ def stein_raw_bias(delta_map: np.ndarray, b_target: float) -> float:
         den = float(np.mean(np.where(pos, x, 0.0)))
         if den <= 0.0:
             return br
+        # Mild 0.85 damping accounts for the small O(1%) quadratic term at ell ~ 100-250
         raw_lin = br * float(np.mean((1.0 + d) * pos)) / den
         return br + 0.85 * (raw_lin - br)
 

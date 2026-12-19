@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m nz_sim.run_sim")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p_shells = sub.add_parser("shells", help="Compute seed-independent GLASS shells & Gaussian spectra (OMP=1)")
+    p_shells = sub.add_parser("shells", help="Compute seed-independent narcissus shells & Gaussian spectra")
     p_shells.add_argument("--work-dir", type=Path, required=True)
     p_shells.add_argument("--processes", type=int, default=32)
     p_shells.add_argument("--nside-sim", type=int, default=2048)

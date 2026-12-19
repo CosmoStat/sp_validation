@@ -70,7 +70,6 @@ __all__ = [
     "rotate_positions",
     "evaluate_rotated",
     "draw_convergence_alms",
-    "draw_convergence",
     "generate_lensing_maps",
     "draw_b_mode_alm",
     "b_mode_cl",
@@ -106,9 +105,8 @@ def projected_convergence_weights(
 ) -> np.ndarray:
     """Linear response ``(S,)`` of the n(z)-averaged convergence to matter shells.
 
-    Uses ``narcissus`` 16-node Gauss-Legendre Born cell quadrature by default
-    (halving thin-shell discretization bias vs point weights); pass
-    ``quadrature=False`` for point-sampled multi-plane weights.
+    Uses ``narcissus`` 16-node Gauss-Legendre Born cell quadrature by default;
+    pass ``quadrature=False`` for point-sampled multi-plane weights.
     """
     w_mat = born_matrix(pars, shells, quadrature=quadrature)
     w_src = np.asarray(weights, dtype=np.float64)
@@ -352,6 +350,12 @@ def evaluate_alm(alm, ra, dec, *, epsilon=1e-10, nthreads=1):
     ``alm`` has shape ``(1, nalm)`` for a scalar field or ``(2, nalm)`` for the
     ``(E, B)`` pair of a spin-2 field, in healpy ordering. Returns ``(1, N)``
     or HEALPix-convention ``(Q, U)`` = ``(gamma1, gamma2)`` of shape ``(2, N)``.
+    This is ``ducc0.sht.experimental.synthesis_general``: the band-limited sum
+    at each position to relative accuracy ``epsilon``, with no pixel window
+    (a nearest-pixel lookup of a map would add one). Each call
+    has a fixed setup of about one full-sky synthesis (~4 s at lmax 8192 on 28
+    threads, ~75 s on one) and a negligible per-point cost (16M points in
+    under 5 s on 28 threads), so callers pass millions of positions at a time.
     """
     import ducc0
     import healpy as hp
@@ -390,7 +394,15 @@ def _unit_vectors(ra, dec):
 
 
 def rotate_positions(ra, dec, rotation):
-    """Where a rotation carries sky positions, and how it turns their frames."""
+    """Where a rotation carries sky positions, and how it turns their frames.
+
+    ``rotation`` is a 3x3 rotation matrix ``R``. Returns ``(ra', dec', psi)``
+    with ``(ra', dec')`` the position ``R p`` and ``psi`` the angle from
+    ``e_theta(R p)`` to ``R e_theta(p)``, towards ``e_phi(R p)``. A spin-2 field
+    read at ``R p`` and multiplied by ``exp(-2i psi)`` (``evaluate_rotated``) is,
+    at ``p``, the field of the sky rotated by ``R^-1``: one sky gives as many
+    independent footprints as fit on the sphere far enough apart.
+    """
     vec, e_theta, _ = _unit_vectors(ra, dec)
     rotation = np.asarray(rotation, dtype=float)
     moved = vec @ rotation.T
@@ -405,7 +417,13 @@ def rotate_positions(ra, dec, rotation):
 
 
 def evaluate_rotated(alm, ra, dec, rotation, **kwargs):
-    """``evaluate_alm`` of the sky rotated by ``rotation^-1``, at ``(ra, dec)``."""
+    """``evaluate_alm`` of the sky rotated by ``rotation^-1``, at ``(ra, dec)``.
+
+    Equal to rotating ``alm`` and evaluating at the given positions, without the
+    cost of rotating an alm: the sky is read at the rotated positions and a
+    spin-2 field is turned back into each position's own frame. Returns what
+    ``evaluate_alm`` returns.
+    """
     ra_r, dec_r, psi = rotate_positions(ra, dec, rotation)
     values = evaluate_alm(alm, ra_r, dec_r, **kwargs)
     if values.shape[0] == 1:
@@ -416,28 +434,23 @@ def evaluate_rotated(alm, ra, dec, rotation, **kwargs):
 
 def draw_convergence_alms(
     config,
-    pars,
-    shells,
     spectra,
     *,
     grid: str | None = None,
     gl_oversample: float | None = None,
     shell_transform: str = "lognormal",
     ncorr: int = 3,
-    niter: int = 3,
     dtype=np.float64,
     nthreads: int | None = None,
     device: str | None = None,
-    sht_backend: str | None = None,
 ):
     """Stream correlated matter shells directly into ``(nbins, nalm)`` convergence alms.
 
-    Keeps only ``ncorr + 1`` white-noise harmonic latents in memory at once and
-    synthesizes on an oversampled Gauss-Legendre grid (``gl_oversample=1.5``
-    default) with exact single-pass analysis, eliminating high-ell thin-shell
-    aliasing while cutting SHT time and peak RAM dramatically.
+    Every bin is projected from the same matter shells, so the bins carry their
+    mutual correlations. Keeps ``ncorr + 1`` white-noise harmonic latents live
+    at once and synthesizes on an oversampled Gauss-Legendre grid
+    (``gl_oversample=1.5`` default) with exact single-pass harmonic analysis.
     """
-    del pars, shells
     return stream_projected_alms(
         spectra["gaussian_cls"],
         spectra["transfer"],
@@ -445,46 +458,15 @@ def draw_convergence_alms(
         lmax=config.lmax,
         nside=config.nside,
         ncorr=ncorr,
-        shifts=spectra.get("shifts", 1.0),
         shell_transform=shell_transform,
         grid=config.grid if grid is None else grid,
         gl_oversample=(
             config.gl_oversample if gl_oversample is None else gl_oversample
         ),
-        niter=niter,
         dtype=dtype,
         nthreads=nthreads,
         device=config.device if device is None else device,
-        sht_backend=config.sht_backend if sht_backend is None else sht_backend,
     )
-
-
-def draw_convergence(
-    config,
-    pars,
-    shells,
-    spectra,
-    *,
-    ncorr: int = 3,
-    nthreads: int | None = None,
-):
-    """One seeded lognormal sky as ``(nbins, npix)`` HEALPix source-bin convergence maps."""
-    del pars, shells
-    _, kappa_maps = stream_projected_alms(
-        spectra["gaussian_cls"],
-        spectra["transfer"],
-        seed=config.seed,
-        lmax=config.lmax,
-        nside=config.nside,
-        ncorr=ncorr,
-        shifts=spectra.get("shifts", 1.0),
-        grid="healpix",
-        nthreads=nthreads,
-        device=config.device,
-        sht_backend="ducc0",
-        return_maps=True,
-    )
-    return kappa_maps
 
 
 def generate_lensing_maps(
@@ -497,9 +479,24 @@ def generate_lensing_maps(
     gl_oversample: float | None = None,
     nthreads: int | None = None,
     device: str | None = None,
-    sht_backend: str | None = None,
 ):
-    """Save the projected convergence alm, its HEALPix maps, and its spectra."""
+    """Save the projected convergence alm, its HEALPix maps, and its spectra.
+
+    For one source n(z). Matter shells are lognormal, with three neighbouring
+    cross-correlations. Source-plane convergence is accumulated in real space
+    before the single harmonic analysis and linear shear transform.
+    ``kappa_alm.npz`` (complex128 healpy-ordered ``alm`` of the convergence
+    field up to ``lmax``, and ``nside``) is the sky that ``paint_catalogue``
+    evaluates. The float32 ``kappa``, ``gamma1`` and ``gamma2`` maps are
+    synthesised on the HEALPix grid from ``kappa_alm`` and ``shear_alm``. The
+    ``realization_*`` spectra are the alm's own full-sky power (KK, EE, KE;
+    gamma has no B mode), what a catalogue painted with ``shear='gamma'``
+    carries; ``cl_kk``/``cl_ee`` are the shell-ensemble theory they scatter
+    around, with no pixel window. A statistic measured on a footprint scatters
+    around the realisation by that footprint's sample variance; the same
+    statistic of the noise-free ``g*_true`` columns is the exact answer for one
+    footprint. Reduced shear adds its own EE and BB.
+    """
     import json
     import time
     from pathlib import Path
@@ -512,19 +509,14 @@ def generate_lensing_maps(
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     eff_threads = default_threads() if nthreads is None else int(nthreads)
-    pars, shells, spectra, cache = prepare_lensing_spectra(
-        config, cache_dir, workers=workers
-    )
+    _, _, spectra, cache = prepare_lensing_spectra(config, cache_dir, workers=workers)
     (kappa_alm,) = draw_convergence_alms(
         config,
-        pars,
-        shells,
         spectra,
         grid=grid,
         gl_oversample=gl_oversample,
         nthreads=eff_threads,
         device=device,
-        sht_backend=sht_backend,
     )
     elm = shear_alm(kappa_alm)
     kappa = hp.alm2map(kappa_alm, config.nside, lmax=config.lmax)
@@ -566,7 +558,12 @@ def generate_lensing_maps(
 
 
 def draw_b_mode_alm(cl_bb, seed):
-    """Seeded Gaussian B-mode alm with power spectrum ``cl_bb``."""
+    """Seeded Gaussian B-mode alm with power spectrum ``cl_bb``.
+
+    Painting evaluates the alm at each galaxy, so ``cl_bb`` is the injected
+    spectrum with no pixel window.
+    This uses a local Generator, not healpy's process-global RNG.
+    """
     import healpy as hp
 
     cl_bb = np.asarray(cl_bb, dtype=float)
@@ -585,7 +582,11 @@ def draw_b_mode_alm(cl_bb, seed):
 
 
 def b_mode_cl(lmax, amplitude=0.0, path=None):
-    """Injected C_BB on ``ell = 0..lmax``, or ``None`` when nothing is injected."""
+    """Injected C_BB on ``ell = 0..lmax``, or ``None`` when nothing is injected.
+
+    ``amplitude`` gives ``A exp[-(ell/2000)^2]``; ``path`` names a two-column
+    ``ell C_BB`` text file, interpolated linearly and zero outside its range.
+    """
     if not (amplitude or path):
         return None
     ell = np.arange(lmax + 1)
@@ -611,7 +612,21 @@ def paint_shear(
     shear="gamma",
     pol_factor=-1,
 ):
-    """Paint one block of rows, with all returned components in catalogue convention."""
+    """Paint one block of rows, with all returned components in catalogue convention.
+
+    ``signal=(kappa, gamma1, gamma2)`` and ``b_signal=(b1, b2)`` are the
+    HEALPix-convention fields at the rows' positions (``evaluate_alm``).
+    The calibrated input |e| is preserved by the uniform spin-2 rotation, one
+    ``rng.uniform`` draw per row in row order.
+    ``shear='gamma'`` applies gamma directly for pure-E unit-test skies;
+    ``shear='reduced'`` applies gamma/(1-kappa). The selected signal is stored
+    as ``g1_true/g2_true`` in either case.
+    ``e_noise`` is the intrinsic rotated epsilon, not e_mock minus g, because
+    ellipticity composition is nonlinear. ``e_injected`` is added afterwards.
+    The catalogue is ``-(gamma1 + i pol_factor gamma2)``: cosmo_val's map
+    ``(e1, pol_factor * e2)`` of it is minus the HEALPix shear, and for
+    ``pol_factor=-1`` HEALPix ``(Q, U) = (-e1, e2)``, the data's convention.
+    """
     kap, gamma1, gamma2 = (np.asarray(v, dtype=float) for v in signal)
     e1, e2 = np.asarray(e1), np.asarray(e2)
     size = len(kap)
@@ -685,7 +700,34 @@ def paint_catalogue(
     pol_factor=-1,
     keep=(),
 ):
-    """Stream a FITS/HDF5 catalogue into an HDF5 mock (root ``data`` table)."""
+    """Stream a FITS/HDF5 catalogue into an HDF5 mock (root ``data`` table).
+
+    Uses the same lazy ``Catalogue`` reader as ``read_catalogue`` with bounded
+    row slices, including single-dataset 138M-row HDF5 catalogues.
+    The sky is the convergence alm in ``maps_dir`` (``kappa_alm.npz``). Its
+    convergence, shear E mode (``shear_alm``) and any injected B mode are
+    evaluated at each galaxy position (``evaluate_alm``), so the sky's
+    ``realization_*`` spectra and the B alm's power are what the catalogue
+    carries (see ``generate_lensing_maps``).
+    Rotation angles come from ``SeedSequence(seed, spawn_key=(1,))``, a stream
+    independent of the sky's PRNG seed, one uniform per row in row
+    order, so a seed gives the same noise whatever the chunk and block sizes.
+    Rows are read in ``chunk_size`` slices of the needed columns and evaluated
+    in blocks of ``block_size`` rows on ``nthreads`` threads (default
+    ``default_threads()``): each evaluation pays a fixed setup of about one
+    full-sky synthesis (~4 s at lmax 8192 on 28 threads) and almost nothing
+    per row; memory grows by a few hundred bytes per block row on top of an
+    lmax-dependent constant (~7 GB at lmax 8192).
+    The mock carries an allowlist of input columns, in the reader's canonical
+    grammar: position, weight, PSF ellipticities and any ``keep`` names. Every
+    other column is dropped. A mock is measured under its own throwaway blind,
+    so a measured shape passed through (``e*_uncal``, say) would reach
+    cosmo_val outside the data blind; the allowlist is what prevents that, and
+    it gives the mock a fixed schema. ``e1_col/e2_col`` and ``e*_leak_corrected`` hold the
+    mock shapes, in the data's convention for ``pol_factor=-1``
+    (:func:`paint_shear`). Output is atomic; the HDF5 attributes and a JSON sidecar
+    record the injection and ``pol_factor``.
+    """
     import json
     import time
     from pathlib import Path

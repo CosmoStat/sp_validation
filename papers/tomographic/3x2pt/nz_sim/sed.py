@@ -310,7 +310,7 @@ def source_dndz_pdf(z: np.ndarray) -> np.ndarray:
     z = np.asarray(z, dtype=np.float64)
     # Smooth Smail-like profile matching UNIONS v2.0.0 total n(z) (mean ~ 0.57, 4 bins ~ 0.29, 0.46, 0.61, 0.92)
     pdf = (z**1.50) * np.exp(-((z / 0.45) ** 1.42))
-    # Smooth cutoff approaching z = 1.95 so 100% of galaxies sit strictly inside GLASS shells (zmax=2.05)
+    # Smooth cutoff approaching z = 1.95 so 100% of galaxies sit strictly inside lightcone shells (zmax=2.05)
     taper = 0.5 * (1.0 - np.tanh((z - 1.72) / 0.08))
     pdf = np.where((z >= 0.02) & (z <= 1.94), pdf * taper, 0.0)
     norm = np.trapezoid(pdf, z)

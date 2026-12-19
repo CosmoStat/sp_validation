@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-#: GLASS shell nodes: dz=0.02 to z=1.00 (resolving narrow LSx lens bins and DESI BGS/LRG slices),
+#: Lightcone shell nodes: dz=0.02 to z=1.00 (resolving narrow LSx lens bins and DESI BGS/LRG slices),
 #: dz=0.05 to z=2.05 (covering high-z UNIONS sources and DESI ELG/QSO).
 ZNODES = np.r_[np.arange(0.0, 1.00, 0.02), np.arange(1.00, 2.05001, 0.05)]
 

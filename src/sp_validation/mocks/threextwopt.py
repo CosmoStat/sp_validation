@@ -59,7 +59,7 @@ ZNODES = np.r_[np.arange(0.0, 0.75, 0.01), np.arange(0.75, 2.10001, 0.05)]
 Z_FINE = np.linspace(0.002, 2.1, 2500)
 
 
-def config(survey, seed=0, nside=None, *, device="auto", sht_backend="auto"):
+def config(survey, seed=0, nside=None, *, device="auto"):
     """Mock configuration for a survey: input cosmology by ``As``, shells
     between :data:`ZNODES`, exact ``delta_tot`` Limber spectra to ``lmax``."""
     import camb
@@ -86,7 +86,6 @@ def config(survey, seed=0, nside=None, *, device="auto", sht_backend="auto"):
         grid="gl",
         gl_oversample=1.5,
         device=device,
-        sht_backend=sht_backend,
         limber=True,
     )
 
@@ -202,7 +201,6 @@ def sky(
     dtype=np.float64,
     nthreads: int | None = None,
     device: str = "auto",
-    sht_backend: str = "auto",
 ):
     """``(n_field, n_alm)`` harmonic coefficients of every field of ``seed`` to ``lmax``.
 
@@ -222,7 +220,6 @@ def sky(
         dtype=dtype,
         nthreads=default_threads() if nthreads is None else nthreads,
         device=device,
-        sht_backend=sht_backend,
     )
 
 
@@ -646,7 +643,7 @@ def main(argv=None):
         return
     if a.step == "gls":
         d = np.load(a.shells)
-        gls, realised = gaussian_spectra(d["cls"], a.processes)
+        gls, realised = gaussian_spectra(d["cls"], a.processes, device=a.device)
         cl = field_spectra(survey, realised, d["mixing"])
         op = np.load(a.covariance)["op"]
         np.savez(a.out, gls=gls, field_cl=cl, expectation=bands(survey, cl, op))

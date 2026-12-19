@@ -402,16 +402,16 @@ def test_tomographic_sky_matches_its_theory_matrix(tmp_path):
     columns = [z < 0.2, np.ones(30), z > 0.2]
     np.savetxt(tmp_path / "tomo.txt", np.column_stack((z, *columns)))
     tomo = replace(config, nz_path=str(tmp_path / "tomo.txt"))
-    pars, shells, spectra, _ = prepare_lensing_spectra(tomo, tmp_path / "cache")
+    _, _, spectra, _ = prepare_lensing_spectra(tomo, tmp_path / "cache")
     single = prepare_lensing_spectra(config, tmp_path / "cache")[2]
     np.testing.assert_allclose(spectra["cl_kk"][1, 1], single["cl_kk"][0, 0])
     np.testing.assert_allclose(
-        draw_convergence_alms(tomo, pars, shells, spectra)[1],
-        draw_convergence_alms(config, pars, shells, single)[0],
+        draw_convergence_alms(tomo, spectra)[1],
+        draw_convergence_alms(config, single)[0],
     )
     realised = []
     for seed in range(24):
-        alm = draw_convergence_alms(replace(tomo, seed=seed), pars, shells, spectra)
+        alm = draw_convergence_alms(replace(tomo, seed=seed), spectra)
         realised.append([[hp.alm2cl(a, b) for b in alm] for a in alm])
     upper = slice(16, 33)
     ratio = np.mean(realised, axis=0)[..., upper].sum(-1) / spectra["cl_kk"][

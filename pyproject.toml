@@ -147,8 +147,6 @@ docs = [
 # (the production container ships it via the ``narcissus`` extra).
 narcissus = [
     "narcissus @ git+https://github.com/cailmdaley/narcissus@1275c467068a03f13b76ef53d3f4de7416b4df71",
-    "jaxbind>=1.3.1",
-    "ducc0>=0.42.0",
     # fitsio: make_glass_sim.py writes the mock catalogue as FITS.
     "fitsio",
 ]

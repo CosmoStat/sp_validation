@@ -257,7 +257,6 @@ def test_survey_at_updates_input_point(tmp_path):
 def test_mixing_applies_shifts_and_nuisances(tmp_path):
     """threextwopt.mixing propagates m, bias, mag_slope and NzShiftModel delta_z."""
     pytest.importorskip("camb")
-    pytest.importorskip("narcissus")
 
     from dataclasses import replace
 
@@ -377,7 +376,6 @@ def test_real_space_catalogue_mock_recovers_its_sky(tmp_path):
 def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
     """End-to-end narcissus shell_spectra -> gaussian_spectra -> GL sky recovers field_spectra."""
     pytest.importorskip("camb")
-    pytest.importorskip("narcissus")
     from dataclasses import replace
 
     import healpy as hp

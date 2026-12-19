@@ -26,17 +26,6 @@ from sp_validation.mocks.lightcone import (
 
 camb = pytest.importorskip("camb")
 
-
-def _have(module):
-    """True if ``module`` is importable."""
-    try:
-        return importlib.util.find_spec(module) is not None
-    except ModuleNotFoundError:
-        return False
-
-
-HAVE_NARCISSUS = _have("narcissus")
-
 REFERENCE = Path(__file__).parent / "data" / "glass_mock_camb_reference.npz"
 
 REF_CONFIG = MockConfig(nside=16)
@@ -112,7 +101,6 @@ def test_config_change_breaks_reference():
 # --- narcissus map-level self-consistency & delta_tot check ----------------
 
 
-@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_matter_maps_are_seed_deterministic_and_delta_tot_removes_cdm_excess():
     """Same config + seed -> bit-identical narcissus maps; delta_tot < delta_cdm."""
     from sp_validation.mocks.lightcone import (
@@ -233,12 +221,37 @@ def test_make_glass_sim_seed_includes_mock_number(monkeypatch, tmp_path):
         )
         return module.Sky()
 
-    s1 = make_sky(1).rng.random(8)
-    s2 = make_sky(2).rng.random(8)
-    s1_repeat = make_sky(1).rng.random(8)
+    sky1 = make_sky(1)
+    sky2 = make_sky(2)
+    sky1_repeat = make_sky(1)
 
-    assert np.array_equal(s1, s1_repeat)
-    assert not np.array_equal(s1, s2)
+    assert sky1.sky_seed == sky1_repeat.sky_seed
+    assert sky1.sky_seed != sky2.sky_seed
+    assert np.array_equal(sky1.rng.random(8), sky1_repeat.rng.random(8))
+    assert not np.array_equal(sky1.rng.random(8), sky2.rng.random(8))
+
+    # Distinct sky_seed produces distinct convergence maps for the same -s.
+    from dataclasses import replace
+
+    from sp_validation.mocks.lightcone import (
+        build_shells,
+        generate_convergence,
+        matter_shell_cls,
+        solve_gaussian_spectra,
+    )
+
+    base = MockConfig(nside=8, dx=400.0, zmax=0.6, seed=42, limber=True)
+    pars = build_camb_params(base)
+    shells = build_shells(base, pars)
+    cls = matter_shell_cls(base, pars, shells)
+    gls = solve_gaussian_spectra(cls, ncorr=3, workers=1)
+    k1 = list(
+        generate_convergence(replace(base, seed=sky1.sky_seed), pars, shells, gls)
+    )[-1][1]
+    k2 = list(
+        generate_convergence(replace(base, seed=sky2.sky_seed), pars, shells, gls)
+    )[-1][1]
+    assert not np.allclose(k1, k2)
 
 
 def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
@@ -270,7 +283,6 @@ def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
     assert np.array_equal(dic["0-0"], raw_cl)
 
 
-@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     """Noise-only ``n2`` uses ``-Im(noise_she)``, matching ``e2 = -Im(gal_she)``."""
     fitsio = pytest.importorskip("fitsio")
@@ -367,7 +379,6 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     assert np.allclose(cat["n2"], cat["e2"])
 
 
-@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_config_takes_As_and_redshift_nodes():
     """With ``As`` set the amplitude is used as given and ``znodes`` define the shells."""
     from sp_validation.mocks.lightcone import build_shells
@@ -380,7 +391,6 @@ def test_config_takes_As_and_redshift_nodes():
     assert [float(s.za[-1]) for s in shells] == pytest.approx([0.2, 0.3])
 
 
-@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_shell_weights_nnls_preserves_narrow_nz_integral_squared():
     """NNLS partitioning onto overlapping triangular shells preserves int n(z)^2 dz."""
     from sp_validation.mocks.lightcone import build_shells, shell_weights
@@ -411,11 +421,11 @@ def test_shell_weights_nnls_preserves_narrow_nz_integral_squared():
     assert float(np.trapezoid(n_rest**2, z)) / ref < 0.99
 
 
-@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_stream_projected_alms_handles_rank_deficient_clipped_psd():
     """Eigenvalue-clipped rank-deficient PSD spectra stream cleanly with ncorr=None."""
     from sp_validation.mocks.lightcone import (
         clip_gaussian_spectra,
+        stream_matter_shells,
         stream_projected_alms,
     )
 
@@ -447,3 +457,111 @@ def test_stream_projected_alms_handles_rank_deficient_clipped_psd():
     )
     assert alms.shape == (2, (lmax + 1) * (lmax + 2) // 2)
     assert np.all(np.isfinite(alms))
+
+    # stream_matter_shells applies the same Cholesky safety net for ncorr=None.
+    shells_out = list(
+        stream_matter_shells(
+            clipped,
+            seed=11,
+            lmax=lmax,
+            nside=8,
+            ncorr=None,
+            grid="healpix",
+            nthreads=1,
+            device="cpu",
+        )
+    )
+    assert len(shells_out) == 3
+    assert all(np.all(np.isfinite(s)) for s in shells_out)
+
+
+def test_generate_convergence_constant_memory_matches_dense_born():
+    """O(1)-memory separable Born recurrence matches dense W @ delta to 1e-12."""
+    from sp_validation.mocks.lightcone import (
+        born_matrix,
+        build_shells,
+        generate_convergence,
+        matter_shell_cls,
+        solve_gaussian_spectra,
+    )
+
+    cfg = MockConfig(nside=8, dx=350.0, zmax=1.0, seed=19, limber=True)
+    pars = build_camb_params(cfg)
+    shells = build_shells(cfg, pars)
+    cls = matter_shell_cls(cfg, pars, shells)
+    gls = solve_gaussian_spectra(cls, ncorr=3, workers=1)
+
+    for quadrature in (True, False):
+        w_born = born_matrix(pars, shells, quadrature=quadrature)
+        pairs = list(
+            generate_convergence(
+                cfg, pars, shells, gls, ncorr=3, quadrature=quadrature, nthreads=1
+            )
+        )
+        deltas = np.stack([d for d, _ in pairs], axis=0)
+        kappas = np.stack([k for _, k in pairs], axis=0)
+        expected = w_born @ deltas
+        np.testing.assert_allclose(kappas, expected, rtol=1e-12, atol=1e-13)
+
+
+def test_born_matrix_chi_edges_removes_dz_step_kink():
+    """Explicit top-hat chi_edges eliminate the midpoint weight kink across a dz step."""
+    from sp_validation.mocks.lightcone import born_matrix, build_tophat_shells
+
+    # Step from dz=0.02 below z=1.0 to dz=0.05 above z=1.0.
+    znodes = np.array([0.0, 0.94, 0.96, 0.98, 1.00, 1.05, 1.10, 1.20])
+    cfg = MockConfig(nside=8, znodes=tuple(znodes))
+    pars = build_camb_params(cfg)
+    shells = build_tophat_shells(znodes)
+    bg = camb.get_background(pars)
+    chi_edges = bg.comoving_radial_distance(znodes) / (299792.458 / float(pars.H0))
+
+    w_exact = born_matrix(pars, shells, quadrature=True, chi_edges=chi_edges)
+    w_mid = born_matrix(pars, shells, quadrature=True)
+    # Shell 3 spans [0.98, 1.00] (dz=0.02); midpoint cells over-integrate it past z=1.00.
+    # For the final source shell, the midpoint weight exceeds the exact top-hat weight by >25%.
+    assert w_mid[-1, 3] / w_exact[-1, 3] > 1.25
+    # Exact top-hat weights of equal-dz shells [0.96, 0.98] and [0.98, 1.00] vary smoothly.
+    assert 0.85 < w_exact[-1, 3] / w_exact[-1, 2] < 1.0
+
+
+def test_stream_projected_alms_return_maps_consistent():
+    """return_maps=True and return_maps=False produce identical alms on GL and HEALPix."""
+    from sp_validation.mocks.lightcone import stream_projected_alms
+
+    lmax = 16
+    ell = np.arange(lmax + 1, dtype=np.float64)
+    auto = 1e-4 / (1.0 + ell) ** 2
+    auto[0] = 0.0
+    gls = np.zeros((2, 2, lmax + 1), dtype=np.float64)
+    gls[0, 0] = auto
+    gls[1, 1] = auto
+    gls[0, 1] = gls[1, 0] = 0.2 * auto
+    weights = np.array([[0.6, 0.4]])
+
+    for grid in ("gl", "healpix"):
+        alm_only = stream_projected_alms(
+            gls,
+            weights,
+            seed=7,
+            lmax=lmax,
+            nside=8,
+            ncorr=1,
+            grid=grid,
+            nthreads=1,
+            device="cpu",
+            return_maps=False,
+        )
+        alm_with_map, _ = stream_projected_alms(
+            gls,
+            weights,
+            seed=7,
+            lmax=lmax,
+            nside=8,
+            ncorr=1,
+            grid=grid,
+            nthreads=1,
+            device="cpu",
+            return_maps=True,
+        )
+        np.testing.assert_allclose(alm_with_map, alm_only, rtol=1e-12, atol=1e-13)

@@ -107,7 +107,7 @@ def build_fiducial_assets(
         fisher_json=fid_dir / "fisher_fiducial.json",
     )
 
-    # 1. Seed-independent GLASS shell spectra & lognormal Gaussian spectra
+    # 1. Seed-independent narcissus shell spectra & lognormal Gaussian spectra
     cache = prepare_lightcone_cache(cfg, paths["cache"], processes=processes)
 
     # 2. Footprint & LSx-style randoms
@@ -158,7 +158,7 @@ def build_fiducial_assets(
             paths["recipe"].write_text(yaml.safe_dump(recipe, sort_keys=False))
             survey = Survey.load(paths["recipe"])
 
-            # Write lens mask at mock nside (exact match to glass_3x2pt.py lens-mask)
+            # Write lens mask at mock nside (exact match to threextwopt lens-mask)
             lens_mask = hp.ud_grade(geom.footprint.astype(float), cfg.nside_sim)
             hp.write_map(str(paths["lens_mask"]), lens_mask, dtype=np.float64, overwrite=True)
 

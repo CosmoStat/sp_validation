@@ -550,18 +550,19 @@ def test_narcissus_lightcone_cache_and_streaming_shells(tmp_path) -> None:
     import pytest
 
     pytest.importorskip("camb")
-    pytest.importorskip("narcissus")
 
     from nz_sim import lightcone
 
     cfg = SimConfig(nside_sim=16, lmax=24)
-    tiny_znodes = (0.0, 0.2, 0.4, 0.6, 0.8)
+    tiny_znodes = (0.0, 0.2, 0.4, 0.7, 1.0)
     old_znodes = lightcone.ZNODES
     lightcone.ZNODES = tiny_znodes
     try:
-        cache = lightcone.prepare_lightcone_cache(
-            cfg, tmp_path / "lc_cache.npz", processes=2
-        )
+        cache_path = tmp_path / "lc_cache.npz"
+        # Cache file without a matching schema key is regenerated cleanly.
+        np.savez(cache_path, cls=np.zeros((1,)))
+        cache = lightcone.prepare_lightcone_cache(cfg, cache_path, processes=2)
+        assert int(cache["schema"]) == lightcone.LIGHTCONE_CACHE_SCHEMA
         assert cache["cls"].shape == (4, 4, 25)
         assert cache["gls"].shape == (4, 4, 25)
         assert cache["lensing_matrix"].shape == (4, 4)
@@ -570,7 +571,7 @@ def test_narcissus_lightcone_cache_and_streaming_shells(tmp_path) -> None:
         assert len(shells) == 4
         s_idx, z_eff, delta_s, delta_alm, kappa_alm, sh_l, sh_ia = shells[-1]
         assert s_idx == 3
-        assert 0.65 < z_eff < 0.75
+        assert 0.80 < z_eff < 0.90
         assert delta_s.shape == (12 * 16 * 16,)
         assert delta_alm.shape == kappa_alm.shape == sh_l.shape == sh_ia.shape
         assert np.all(np.isfinite(delta_s))

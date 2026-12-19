@@ -193,7 +193,7 @@ def som_calibrate_sample(
         hist, _ = np.histogram(c_z, bins=edges, weights=eff_w)
         # Light smoothing (0.5 grid bin = 0.005) avoids single-spec bin spikes while preserving mean/width
         hist_sm = gaussian_filter1d(hist.astype(np.float64), sigma=0.5)
-        # Enforce strict support inside GLASS shell ceiling z <= 2.04
+        # Enforce strict support inside lightcone shell ceiling z <= 2.04
         hist_sm[z_grid > 2.04] = 0.0
         nz_som[b] = _normalize_nz(z_grid, hist_sm)
         mean_z[b], _ = nz_mean_std(z_grid, nz_som[b])

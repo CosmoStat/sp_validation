@@ -172,7 +172,7 @@ def _draw_candidates_from_envelope(
 def _draw_uniform_z(
     z_lo: float, z_hi: float, n: int, rng: np.random.Generator
 ) -> np.ndarray:
-    """Draw continuous redshifts uniformly inside a top-hat GLASS shell ``[z_lo, z_hi]``."""
+    """Draw continuous redshifts uniformly inside a top-hat shell ``[z_lo, z_hi]``."""
     if n == 0:
         return np.empty(0, dtype=np.float32)
     return rng.uniform(z_lo, z_hi, size=n).astype(np.float32)
@@ -336,7 +336,7 @@ def generate_correlated_catalogues(
     nthreads: int | None = None,
 ) -> dict[str, Any]:
     """Generate correlated sources, lenses, DESI reference (+ randoms), and SOM calibrators
-    from a single GLASS dark-matter lightcone realisation.
+    from a single narcissus dark-matter lightcone realisation.
 
     Paired-seed design: for a fixed ``seed``, the underlying dark-matter shells delta_s,
     multi-plane convergence kappa_s, and spin-2 shear gamma_s are bit-for-bit identical
@@ -370,7 +370,7 @@ def generate_correlated_catalogues(
         sum(cfg.lens_densities_arcmin2) * area_arcmin2 * cfg.density_scale * 1.18
     )
 
-    # Exact top-hat GLASS shell partition weights: evaluate normalized parent pdfs ONCE on the
+    # Exact top-hat shell partition weights: evaluate normalized parent pdfs ONCE on the
     # full redshift domain before integrating over each shell [z_lo[s], z_hi[s]]
     z_lo_arr = cache["z_lo"]
     z_hi_arr = cache["z_hi"]

@@ -55,7 +55,7 @@ decisions:
       The one parameter point every theory evaluation starts from: the n(z)
       line-of-sight density term and modes, the OneCovariance and pseudo-Cℓ
       covariances, CovTauTh's fiducial ξ±, the Gaussian-Cℓ simulations and
-      the GLASS mocks. It covers the cosmology, the baryonic feedback of the
+      the narcissus mocks. It covers the cosmology, the baryonic feedback of the
       matter power spectrum and intrinsic alignments, and lives in
       config/analysis_cosmology.json, read through
       sp_validation.theory.load_analysis_cosmology; a run iterating to a
@@ -76,7 +76,7 @@ decisions:
         description: >-
           How v2.0.0 was made: the Planck 2018 parameters everywhere, with
           the feedback set by each consumer: the OneCovariance ξ± covariance
-          at log T_AGN 7.75, the cosmo_val pseudo-Cℓ covariance and the GLASS
+          at log T_AGN 7.75, the cosmo_val pseudo-Cℓ covariance and the lightcone
           mocks at 7.8, and the workflow's own pseudo-Cℓ rules at cs_util's
           Halofit default, without feedback. A rebuild reads
           config/analysis_cosmology.json, log T_AGN 7.8, throughout.
