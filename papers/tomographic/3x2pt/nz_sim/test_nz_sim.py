@@ -342,3 +342,69 @@ def test_cloe_theory_as_data_chi2_zero(tmp_path):
     assert fish["chi2_at_truth"] < 1e-8
     assert fish["bands"] > 50
     assert fish["S8"] > 0 and fish["Omega_m"] > 0
+
+
+def test_extract_jackknife_counts_matches_treecorr() -> None:
+    """Exact delete-one-patch counts from corr.results match TreeCorr's jackknife cov."""
+    import treecorr
+
+    from nz_sim.calibration import (
+        _combine_dp_xi,
+        _combine_ls_xi,
+        extract_jackknife_counts,
+    )
+
+    rng = np.random.default_rng(7)
+    n_p = 12
+    ra_r = rng.uniform(120.0, 140.0, 4000)
+    dec_r = rng.uniform(25.0, 45.0, 4000)
+    ra_d = rng.uniform(120.0, 140.0, 1500)
+    dec_d = rng.uniform(25.0, 45.0, 1500)
+    ra_u = rng.uniform(120.0, 140.0, 2500)
+    dec_u = rng.uniform(25.0, 45.0, 2500)
+    centers = treecorr.Catalog(
+        ra=ra_r, dec=dec_r, ra_units="deg", dec_units="deg", npatch=n_p, kmeans_alt=True, rng=rng
+    ).patch_centers
+
+    D = treecorr.Catalog(ra=ra_d, dec=dec_d, ra_units="deg", dec_units="deg", patch_centers=centers)
+    R = treecorr.Catalog(ra=ra_r, dec=dec_r, ra_units="deg", dec_units="deg", patch_centers=centers)
+    U = treecorr.Catalog(ra=ra_u, dec=dec_u, ra_units="deg", dec_units="deg", patch_centers=centers)
+    kw = dict(
+        min_sep=10.0,
+        max_sep=120.0,
+        nbins=4,
+        sep_units="arcmin",
+        bin_slop=0.2,
+        var_method="jackknife",
+        num_threads=1,
+    )
+    dd, dr, rr = (treecorr.NNCorrelation(**kw) for _ in range(3))
+    dd.process(D)
+    dr.process(D, R)
+    rr.process(R)
+    dd.calculateXi(rr=rr, dr=dr)
+
+    ud, ur = treecorr.NNCorrelation(**kw), treecorr.NNCorrelation(**kw)
+    ud.process(U, D)
+    ur.process(U, R)
+    ud.calculateXi(rr=ur)
+
+    dd_w, dd_t, dd_jk, ddt_jk = extract_jackknife_counts(dd, n_p, 4)
+    dr_w, dr_t, dr_jk, drt_jk = extract_jackknife_counts(dr, n_p, 4)
+    rr_w, rr_t, rr_jk, rrt_jk = extract_jackknife_counts(rr, n_p, 4)
+    xi_ls = _combine_ls_xi(dd_w, dd_t, dr_w, dr_t, rr_w, rr_t)
+    xi_ls_jk = _combine_ls_xi(dd_jk, ddt_jk, dr_jk, drt_jk, rr_jk, rrt_jk)
+    assert np.allclose(xi_ls, dd.xi, rtol=1e-10, atol=1e-12)
+    dy = xi_ls_jk - xi_ls_jk.mean(axis=0, keepdims=True)
+    cov_ls = ((n_p - 1.0) / n_p) * (dy.T @ dy)
+    assert np.allclose(cov_ls, dd.cov, rtol=1e-6, atol=1e-12)
+
+    ud_w, ud_t, ud_jk, udt_jk = extract_jackknife_counts(ud, n_p, 4)
+    ur_w, ur_t, ur_jk, urt_jk = extract_jackknife_counts(ur, n_p, 4)
+    xi_dp = _combine_dp_xi(ud_w, ud_t, ur_w, ur_t)
+    xi_dp_jk = _combine_dp_xi(ud_jk, udt_jk, ur_jk, urt_jk)
+    assert np.allclose(xi_dp, ud.xi, rtol=1e-10, atol=1e-12)
+    dy2 = xi_dp_jk - xi_dp_jk.mean(axis=0, keepdims=True)
+    cov_dp = ((n_p - 1.0) / n_p) * (dy2.T @ dy2)
+    assert np.allclose(cov_dp, ud.cov, rtol=1e-6, atol=1e-12)
+

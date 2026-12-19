@@ -165,13 +165,13 @@ def _draw_candidates_from_envelope(
     return ra, dec, m_bound
 
 
-def _draw_triangular_z(
-    z_lo: float, z_mid: float, z_hi: float, n: int, rng: np.random.Generator
+def _draw_uniform_z(
+    z_lo: float, z_hi: float, n: int, rng: np.random.Generator
 ) -> np.ndarray:
-    """Draw continuous redshifts inside a triangular GLASS shell window [z_lo, z_mid, z_hi]."""
+    """Draw continuous redshifts uniformly inside a top-hat GLASS shell ``[z_lo, z_hi]``."""
     if n == 0:
         return np.empty(0, dtype=np.float32)
-    return rng.triangular(z_lo, z_mid, z_hi, size=n).astype(np.float32)
+    return rng.uniform(z_lo, z_hi, size=n).astype(np.float32)
 
 
 def _build_envelope(
@@ -354,12 +354,8 @@ def generate_correlated_catalogues(
     rng_ran = np.random.default_rng([seed, 505])
 
     # Precompute shell redshift integrals for parent source and lens populations
-    znodes = cache["znodes"]
     zeff = cache["zeff"]
     n_shells = len(zeff)
-    z_fine = np.linspace(0.0, float(znodes[-1]), 4000)
-    src_pdf = source_dndz_pdf(z_fine)
-    lens_pdf = lens_dndz_pdf(z_fine)
 
     # Parent oversampling factor so after flux/S/N/size selection we hit target UNIONS/LSx densities
     area_arcmin2 = geom.area_deg2 * 3600.0
@@ -370,18 +366,16 @@ def generate_correlated_catalogues(
         sum(cfg.lens_densities_arcmin2) * area_arcmin2 * cfg.density_scale * 1.18
     )
 
-    # Exact triangular GLASS shell partition weights: shell s spans [znodes[s], znodes[s+2]] peaking at znodes[s+1]
+    # Exact top-hat GLASS shell partition weights: shell s spans [z_lo[s], z_hi[s]]
+    z_lo_arr = cache["z_lo"]
+    z_hi_arr = cache["z_hi"]
     src_shell_w = np.zeros(n_shells)
     lens_shell_w = np.zeros(n_shells)
     for s in range(n_shells):
-        za, zb, zc = float(znodes[s]), float(znodes[s + 1]), float(znodes[s + 2])
-        w = np.where(
-            (z_fine >= za) & (z_fine < zb),
-            (z_fine - za) / (zb - za),
-            np.where((z_fine >= zb) & (z_fine <= zc), (zc - z_fine) / (zc - zb), 0.0),
-        )
-        src_shell_w[s] = np.trapezoid(src_pdf * w, z_fine)
-        lens_shell_w[s] = np.trapezoid(lens_pdf * w, z_fine)
+        za, zb = float(z_lo_arr[s]), float(z_hi_arr[s])
+        z_sub = np.linspace(za, zb, 33)
+        src_shell_w[s] = np.trapezoid(source_dndz_pdf(z_sub), z_sub)
+        lens_shell_w[s] = np.trapezoid(lens_dndz_pdf(z_sub), z_sub)
     src_shell_w /= max(src_shell_w.sum(), 1e-12)
     lens_shell_w /= max(lens_shell_w.sum(), 1e-12)
 
@@ -416,18 +410,15 @@ def generate_correlated_catalogues(
     for s, z_s, delta_s, delta_alm, kappa_alm, shear_e_alm in iter_lightcone_shells(
         cfg, cache, seed
     ):
-        # Shell triangular bracket [za, zb, zc] for smooth continuous z_true draws
-        za, zb, zc = float(znodes[s]), float(znodes[s + 1]), float(znodes[s + 2])
+        za, zb = float(z_lo_arr[s]), float(z_hi_arr[s])
 
         n_src_s = n_src_parent_tot * src_shell_w[s]
         n_lens_s = n_lens_parent_tot * (
             lens_shell_w[s] + inj.lens_highz_outlier_frac * lens_outlier_shell_w[s]
         )
-        # Note: triangular shells overlap in width (zc - za) = 2 * dz, so half the bracket width is dz_eff
         tr_name, b_desi, n_desi_s = _desi_shell_counts(
-            max(za, 0.02), min(zc, 1.95), geom.area_deg2, cfg
+            max(za, 0.02), min(zb, 1.95), geom.area_deg2, cfg
         )
-        n_desi_s *= 0.5
 
         if n_src_s < 1.0 and n_lens_s < 1.0 and n_desi_s < 1.0:
             continue
@@ -529,7 +520,7 @@ def generate_correlated_catalogues(
             if not np.any(keep):
                 continue
             ra_k, dec_k, k_k = ra_p[keep], dec_p[keep], k_p[keep]
-            z_k = _draw_triangular_z(za, zb, zc, len(ra_k), rng_pos)
+            z_k = _draw_uniform_z(za, zb, len(ra_k), rng_pos)
 
             if pop == "sources":
                 # Evaluate exact spin-2 shear E-mode (zero pixel window!) at kept source positions

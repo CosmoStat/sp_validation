@@ -346,7 +346,7 @@ def run_seed_pipeline(
     work_dir: str | Path,
     *,
     threads: int = 32,
-    max_unknown_wz: int | None = 4_000_000,
+    max_unknown_wz: int | None = 1_000_000,
 ) -> Path:
     """Run one (injection, seed) end to end:
     correlated lightcone -> catalogues -> SOM + clustering-z calibration ->

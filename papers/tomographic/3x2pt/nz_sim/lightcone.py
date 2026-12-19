@@ -13,7 +13,6 @@ from sp_validation.mocks.glass import (
     Cosmology_from_camb,
     GlassMockConfig,
     build_camb_params,
-    build_shells,
     generate_matter,
 )
 from sp_validation.mocks.glass_3x2pt import (
@@ -51,6 +50,18 @@ def build_glass_config(cfg: SimConfig, seed: int = 0) -> GlassMockConfig:
     )
 
 
+def build_tophat_shells(znodes: tuple[float, ...] | np.ndarray = ZNODES):
+    """Build non-overlapping top-hat GLASS shells spanning ``[znodes[s], znodes[s+1]]``.
+
+    Top-hat shells map 1-to-1 onto DESI clustering-z slices so thin-slice
+    autocorrelations ``w_rr`` and cross-correlations ``w_ur`` share the exact
+    Limber variance ``1 / dz`` with zero inter-shell overlap suppression.
+    """
+    import glass
+
+    return glass.tophat_windows(np.asarray(znodes, dtype=np.float64))
+
+
 def prepare_lightcone_cache(
     cfg: SimConfig,
     out_path: str | Path,
@@ -76,7 +87,7 @@ def prepare_lightcone_cache(
     t0 = time.time()
     gcfg = build_glass_config(cfg, seed=0)
     params = build_camb_params(gcfg)
-    windows = build_shells(gcfg)
+    windows = build_tophat_shells(ZNODES)
     cosmo = Cosmology_from_camb(params)
     zeff = np.array([w.zeff for w in windows], dtype=np.float64)
     z_lo = np.array([w.za[0] for w in windows], dtype=np.float64)
@@ -151,9 +162,11 @@ def stein_raw_bias(delta_map: np.ndarray, b_target: float) -> float:
         return br + 0.85 * (raw_lin - br)
 
     lo, hi = float(b_target), float(b_target) * 2.5
+    while b_lin(hi) < b_target and hi < 12.0:
+        hi *= 1.5
     if b_lin(hi) < b_target:
         return hi
-    for _ in range(18):
+    for _ in range(20):
         mid = 0.5 * (lo + hi)
         if b_lin(mid) < b_target:
             lo = mid
@@ -175,7 +188,7 @@ def iter_lightcone_shells(
     alms are accumulated exactly in harmonic space with zero pixel window.
     """
     gcfg = build_glass_config(cfg, seed=seed)
-    windows = build_shells(gcfg)
+    windows = build_tophat_shells(cache["znodes"])
     gls = list(cache["gls"])
     W = cache["lensing_matrix"]  # (N_shell, N_shell)
     nla = cache["nla"]

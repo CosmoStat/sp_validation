@@ -7,13 +7,16 @@ with a clean, catalogue-agnostic interface so real-data calibration modules
 
 from __future__ import annotations
 
+import multiprocessing as mp
+import os
 import time
+from multiprocessing import shared_memory
 from typing import Any
 
 import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d
 from scipy.spatial import cKDTree
-from scipy.special import j0
+from scipy.special import j1
 from scipy.stats import chi2 as chi2_dist
 
 from .config import SimConfig
@@ -261,6 +264,21 @@ def build_wz_slices() -> tuple[np.ndarray, np.ndarray]:
     return edges[:-1], edges[1:]
 
 
+def _j0_bar(k: np.ndarray, r_lo: np.ndarray, r_hi: np.ndarray) -> np.ndarray:
+    """Area-averaged Bessel function ``<J0(k r)>`` across radial annuli ``[r_lo, r_hi]``."""
+    k_row = k[None, :]
+    r0 = r_lo[:, None]
+    r1 = r_hi[:, None]
+    kr0 = k_row * r0
+    kr1 = k_row * r1
+    den = k_row * (r1 * r1 - r0 * r0)
+    return np.where(
+        den > 1e-18,
+        2.0 * (r1 * j1(kr1) - r0 * j1(kr0)) / np.maximum(den, 1e-18),
+        1.0,
+    )
+
+
 def compute_matter_kernel(
     cfg: SimConfig,
     z_lo: np.ndarray,
@@ -271,10 +289,9 @@ def compute_matter_kernel(
 ) -> np.ndarray:
     """Thin-slice Limber matter clustering kernel M(z_s) = (H(z)/c) <Pi(r_p; z)>_w.
 
-    Uses inverse-r_p weighting across log-spaced comoving bins r_edges_mpch.
-    When ``lmax_cut`` is set, truncates the k-integral at k_max = lmax_cut / chi(z)
-    matching the lightcone band limit (for r_p in [2.5, 20] Mpc/h this agrees with
-    unlimited k_max to <1% across z < 1.8).
+    Uses inverse-r_p weighting across log-spaced comoving bins r_edges_mpch with exact
+    area-averaged Bessel kernels ``<J0(k r)>``. When ``lmax_cut`` is set, truncates
+    the k-integral at ``k_max = lmax_cut / chi(z)`` matching the lightcone band limit.
     """
     import pyccl as ccl
 
@@ -288,7 +305,7 @@ def compute_matter_kernel(
     # k grid in h/Mpc
     k_h = np.geomspace(1e-3, 15.0, 2000)
     k_mpc = k_h * h
-    j0_kr = j0(np.outer(r_mid, k_h))  # (Nr, Nk)
+    j0_kr = _j0_bar(k_h, r_edges_mpch[:-1], r_edges_mpch[1:])  # (Nr, Nk)
 
     M = np.empty(len(z_lo), dtype=np.float64)
     for i, (lo, hi) in enumerate(zip(z_lo, z_hi)):
@@ -302,11 +319,150 @@ def compute_matter_kernel(
         if lmax_cut is not None:
             k_lim = lmax_cut / max(chi_mpch, 1.0)
             pk_h = np.where(k_h <= k_lim, pk_h, 0.0)
-        # Pi(r) = int dk k/(2 pi) P(k) J0(k r) in Mpc/h
+        # Pi(r) = int dk k/(2 pi) P(k) <J0(k r)> in Mpc/h
         integrand = (k_h * pk_h / (2.0 * np.pi))[None, :] * j0_kr
         pi_r = np.trapezoid(integrand, k_h, axis=1)
         M[i] = hz_over_c * float(np.sum(rw * pi_r))
     return M
+
+
+def extract_jackknife_counts(
+    corr: Any, n_patch: int, nbins: int
+) -> tuple[np.ndarray, float, np.ndarray, np.ndarray]:
+    """Exact delete-one-patch pair counts from a TreeCorr ``NNCorrelation``."""
+    excl_w = np.zeros((n_patch, nbins), dtype=np.float64)
+    excl_tot = np.zeros(n_patch, dtype=np.float64)
+    for (i, j), sub in corr.results.items():
+        excl_w[i] += sub.weight
+        excl_tot[i] += sub.tot
+        if j != i:
+            excl_w[j] += sub.weight
+            excl_tot[j] += sub.tot
+    w_tot = np.asarray(corr.weight, dtype=np.float64)
+    tot_all = float(corr.tot)
+    return w_tot, tot_all, w_tot[None, :] - excl_w, tot_all - excl_tot
+
+
+def _combine_ls_xi(
+    dd_w: np.ndarray,
+    dd_t: np.ndarray | float,
+    dr_w: np.ndarray,
+    dr_t: np.ndarray | float,
+    rr_w: np.ndarray,
+    rr_t: np.ndarray | float,
+) -> np.ndarray:
+    with np.errstate(divide="ignore", invalid="ignore"):
+        dd_n = dd_w / (np.asarray(dd_t, dtype=np.float64)[..., None] if np.ndim(dd_t) else float(dd_t))
+        dr_n = dr_w / (np.asarray(dr_t, dtype=np.float64)[..., None] if np.ndim(dr_t) else float(dr_t))
+        rr_n = rr_w / (np.asarray(rr_t, dtype=np.float64)[..., None] if np.ndim(rr_t) else float(rr_t))
+        return (dd_n - 2.0 * dr_n + rr_n) / rr_n
+
+
+def _combine_dp_xi(
+    ud_w: np.ndarray,
+    ud_t: np.ndarray | float,
+    ur_w: np.ndarray,
+    ur_t: np.ndarray | float,
+) -> np.ndarray:
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ud_n = ud_w / (np.asarray(ud_t, dtype=np.float64)[..., None] if np.ndim(ud_t) else float(ud_t))
+        ur_n = ur_w / (np.asarray(ur_t, dtype=np.float64)[..., None] if np.ndim(ur_t) else float(ur_t))
+        return ud_n / ur_n - 1.0
+
+
+# Module-level state for spawned clustering-z slice workers (zero fork-after-OpenMP)
+_WZ_WORKER_STATE: dict[str, Any] = {}
+
+
+def _wz_worker_init(spec: dict[str, Any]) -> None:
+    import treecorr
+
+    os.environ["OMP_NUM_THREADS"] = "1"
+    treecorr.set_omp_threads(1)
+    centers = spec["centers"]
+    shms = []
+    u_cats = {}
+    for name, (shm_name, n_pts) in spec["unknown_shm"].items():
+        shm = shared_memory.SharedMemory(name=shm_name)
+        shms.append(shm)
+        buf = np.ndarray((3, n_pts), dtype=np.float64, buffer=shm.buf)
+        u_cats[name] = treecorr.Catalog(
+            ra=buf[0],
+            dec=buf[1],
+            w=buf[2],
+            ra_units="deg",
+            dec_units="deg",
+            patch_centers=centers,
+        )
+    _WZ_WORKER_STATE.clear()
+    _WZ_WORKER_STATE.update(
+        shms=shms,
+        u_cats=u_cats,
+        centers=centers,
+        sample_names=spec["sample_names"],
+        r_weights=spec["r_weights"],
+        n_rbins=spec["n_rbins"],
+        n_patch=spec["n_patch"],
+        bin_slop=spec["bin_slop"],
+    )
+
+
+def _wz_process_slice(task: tuple[Any, ...]) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
+    import treecorr
+
+    s_idx, th_lo, th_hi, d_ra, d_dec, d_w, r_ra, r_dec, r_w = task
+    st = _WZ_WORKER_STATE
+    centers = st["centers"]
+    n_patch = st["n_patch"]
+    n_rbins = st["n_rbins"]
+    r_weights = st["r_weights"]
+    sample_names = st["sample_names"]
+    u_cats = st["u_cats"]
+
+    kw = dict(
+        min_sep=float(th_lo),
+        max_sep=float(th_hi),
+        nbins=n_rbins,
+        sep_units="arcmin",
+        bin_slop=float(st["bin_slop"]),
+        var_method="jackknife",
+        num_threads=1,
+    )
+    D = treecorr.Catalog(ra=d_ra, dec=d_dec, w=d_w, ra_units="deg", dec_units="deg", patch_centers=centers)
+    R = treecorr.Catalog(ra=r_ra, dec=r_dec, w=r_w, ra_units="deg", dec_units="deg", patch_centers=centers)
+
+    dd = treecorr.NNCorrelation(**kw)
+    dr = treecorr.NNCorrelation(**kw)
+    rr = treecorr.NNCorrelation(**kw)
+    dd.process(D)
+    dr.process(D, R)
+    rr.process(R)
+    dd_w, dd_t, dd_jk, ddt_jk = extract_jackknife_counts(dd, n_patch, n_rbins)
+    dr_w, dr_t, dr_jk, drt_jk = extract_jackknife_counts(dr, n_patch, n_rbins)
+    rr_w, rr_t, rr_jk, rrt_jk = extract_jackknife_counts(rr, n_patch, n_rbins)
+    xi_rr = _combine_ls_xi(dd_w, dd_t, dr_w, dr_t, rr_w, rr_t)
+    xi_rr_jk = _combine_ls_xi(dd_jk, ddt_jk, dr_jk, drt_jk, rr_jk, rrt_jk)
+    w_rr_s = float(np.sum(r_weights * np.nan_to_num(xi_rr, nan=0.0)))
+    w_rr_jk_s = np.sum(r_weights[None, :] * np.where(np.isfinite(xi_rr_jk), xi_rr_jk, xi_rr[None, :]), axis=1)
+
+    w_ur_s = np.zeros(len(sample_names), dtype=np.float64)
+    w_ur_jk_s = np.zeros((n_patch, len(sample_names)), dtype=np.float64)
+    for k, name in enumerate(sample_names):
+        U = u_cats[name]
+        ud = treecorr.NNCorrelation(**kw)
+        ur = treecorr.NNCorrelation(**kw)
+        ud.process(U, D)
+        ur.process(U, R)
+        ud_w, ud_t, ud_jk, udt_jk = extract_jackknife_counts(ud, n_patch, n_rbins)
+        ur_w, ur_t, ur_jk, urt_jk = extract_jackknife_counts(ur, n_patch, n_rbins)
+        xi_ur = _combine_dp_xi(ud_w, ud_t, ur_w, ur_t)
+        xi_ur_jk = _combine_dp_xi(ud_jk, udt_jk, ur_jk, urt_jk)
+        w_ur_s[k] = float(np.sum(r_weights * np.nan_to_num(xi_ur, nan=0.0)))
+        w_ur_jk_s[:, k] = np.sum(
+            r_weights[None, :] * np.where(np.isfinite(xi_ur_jk), xi_ur_jk, xi_ur[None, :]),
+            axis=1,
+        )
+    return s_idx, w_rr_s, w_ur_s, w_rr_jk_s, w_ur_jk_s
 
 
 def clustering_calibrate_all(
@@ -316,14 +472,18 @@ def clustering_calibrate_all(
     desi_ref: dict[str, np.ndarray],
     desi_ran: dict[str, np.ndarray],
     *,
-    max_unknown_per_bin: int | None = 4_000_000,
+    max_unknown_per_bin: int | None = 1_000_000,
+    max_ref_ran_per_slice: int | None = 180_000,
+    bin_slop: float = 0.3,
     threads: int = 16,
     seed: int = 1234,
 ) -> dict[str, Any]:
     """Measure joint DESI clustering redshifts (w_ur, w_rr, JK cov) for all 5 lens + 4 source bins.
 
     Returns per-bin nb(z_s) = n_u(z_s) b_u(z_s), full jackknife covariance across slices,
-    and measured reference bias b_r(z_s).
+    and measured reference bias b_r(z_s). Uses exact delete-one-patch counts from
+    ``corr.results`` and spawned process-level slice parallelism (``num_threads=1`` per
+    slice) when ``threads >= 8`` to avoid TreeCorr's 64-patch OpenMP barrier overhead.
     """
     import pyccl as ccl
     import treecorr
@@ -351,43 +511,36 @@ def clustering_calibrate_all(
         kmeans_alt=True,
         rng=np.random.default_rng(1),
     )
-    centers = patch_cat.patch_centers
+    centers = np.asarray(patch_cat.patch_centers, dtype=np.float64)
 
-    def make_cat(ra, dec, w):
-        return treecorr.Catalog(
-            ra=ra,
-            dec=dec,
-            w=w,
-            ra_units="deg",
-            dec_units="deg",
-            patch_centers=centers,
-        )
-
-    # Build unknown TreeCorr catalogs once (5 lenses + 4 sources)
+    # Extract unknown (ra, dec, w) arrays (5 lenses + 4 sources)
     n_lens = len(cfg.lens_bias)
     n_src = cfg.n_source_bins
     sample_names = [f"g{i}" for i in range(n_lens)] + [f"l{i}" for i in range(n_src)]
-    unknown_cats: dict[str, Any] = {}
+    unknown_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     for i in range(n_lens):
-        m = lenses["bin"] == i
-        idx = np.flatnonzero(m)
+        idx = np.flatnonzero(lenses["bin"] == i)
         if max_unknown_per_bin is not None and len(idx) > max_unknown_per_bin:
             idx = rng.choice(idx, max_unknown_per_bin, replace=False)
-        unknown_cats[f"g{i}"] = make_cat(
-            lenses["ra"][idx], lenses["dec"][idx], lenses["w"][idx]
+        unknown_arrays[f"g{i}"] = (
+            np.asarray(lenses["ra"][idx], dtype=np.float64),
+            np.asarray(lenses["dec"][idx], dtype=np.float64),
+            np.asarray(lenses["w"][idx], dtype=np.float64),
         )
     for i in range(n_src):
-        m = sources["bin"] == i
-        idx = np.flatnonzero(m)
+        idx = np.flatnonzero(sources["bin"] == i)
         if max_unknown_per_bin is not None and len(idx) > max_unknown_per_bin:
             idx = rng.choice(idx, max_unknown_per_bin, replace=False)
-        unknown_cats[f"l{i}"] = make_cat(
-            sources["ra"][idx], sources["dec"][idx], sources["w"][idx]
+        unknown_arrays[f"l{i}"] = (
+            np.asarray(sources["ra"][idx], dtype=np.float64),
+            np.asarray(sources["dec"][idx], dtype=np.float64),
+            np.asarray(sources["w"][idx], dtype=np.float64),
         )
 
     n_slices = len(z_lo)
     n_samp = len(sample_names)
     n_patch = cfg.wz_npatch
+    n_rbins = len(r_edges) - 1
 
     w_rr = np.zeros(n_slices, dtype=np.float64)
     w_ur = np.zeros((n_samp, n_slices), dtype=np.float64)
@@ -395,66 +548,104 @@ def clustering_calibrate_all(
     w_ur_jk = np.zeros((n_patch, n_samp, n_slices), dtype=np.float64)
     valid_slice = np.zeros(n_slices, dtype=bool)
 
+    # Pre-slice DESI data & randoms cleanly before parallel dispatch
+    tasks: list[tuple[Any, ...]] = []
     for s_idx, (lo, hi) in enumerate(zip(z_lo, z_hi)):
-        sd = (desi_ref["z"] >= lo) & (desi_ref["z"] < hi)
-        sr = (desi_ran["z"] >= lo) & (desi_ran["z"] < hi)
-        if int(np.sum(sd)) < 50 or int(np.sum(sr)) < 100:
+        id_d = np.flatnonzero((desi_ref["z"] >= lo) & (desi_ref["z"] < hi))
+        id_r = np.flatnonzero((desi_ran["z"] >= lo) & (desi_ran["z"] < hi))
+        if len(id_d) < 50 or len(id_r) < 100:
             continue
         valid_slice[s_idx] = True
+        if max_ref_ran_per_slice is not None:
+            cap_r = max(max_ref_ran_per_slice, 3 * len(id_d))
+            if len(id_r) > cap_r:
+                id_r = rng.choice(id_r, cap_r, replace=False)
         a = 1.0 / (1.0 + 0.5 * (lo + hi))
         chi = float(ccl.comoving_radial_distance(cosmo, a) * h)
         theta_arcmin = np.degrees(r_edges / chi) * 60.0
-        kw = dict(
-            min_sep=float(theta_arcmin[0]),
-            max_sep=float(theta_arcmin[-1]),
-            nbins=len(r_edges) - 1,
-            sep_units="arcmin",
-            bin_slop=0.1,
-            var_method="jackknife",
-            cross_patch_weight="match",
-            num_threads=threads,
+        tasks.append(
+            (
+                s_idx,
+                float(theta_arcmin[0]),
+                float(theta_arcmin[-1]),
+                np.asarray(desi_ref["ra"][id_d], dtype=np.float64),
+                np.asarray(desi_ref["dec"][id_d], dtype=np.float64),
+                np.asarray(desi_ref["w"][id_d], dtype=np.float64),
+                np.asarray(desi_ran["ra"][id_r], dtype=np.float64),
+                np.asarray(desi_ran["dec"][id_r], dtype=np.float64),
+                np.asarray(desi_ran["w"][id_r], dtype=np.float64),
+            )
         )
-        D = make_cat(desi_ref["ra"][sd], desi_ref["dec"][sd], desi_ref["w"][sd])
-        R = make_cat(desi_ran["ra"][sr], desi_ran["dec"][sr], desi_ran["w"][sr])
 
-        # Reference autocorrelation (Landy-Szalay)
-        dd = treecorr.NNCorrelation(**kw)
-        dr = treecorr.NNCorrelation(**kw)
-        rr = treecorr.NNCorrelation(**kw)
-        dd.process(D)
-        dr.process(D, R)
-        rr.process(R)
-        dd.calculateXi(rr=rr, dr=dr)
-
-        corrs = [dd]
-        for name in sample_names:
-            U = unknown_cats[name]
-            ud = treecorr.NNCorrelation(**kw)
-            ur = treecorr.NNCorrelation(**kw)
-            ud.process(U, D)
-            ur.process(U, R)
-            ud.calculateXi(rr=ur)
-            corrs.append(ud)
-
-        # Extract radial-weighted scalars & exact leave-one-patch-out jackknife design matrix
-        design, _ = treecorr.build_multi_cov_design_matrix(corrs, "jackknife")
-        # design shape: (n_patch, (1 + n_samp) * n_rbins)
-        design_3d = design.reshape(design.shape[0], 1 + n_samp, len(r_edges) - 1)
-        # Note: TreeCorr jackknife design matrix holds (xi_p - xi_mean) scaled by sqrt((N-1)/N),
-        # or actual LOO values? Verify: treecorr design row i = (v_i - v_mean) with cov = ((N-1)/N) D^T D!
-        # Reconstruct LOO values cleanly around the full estimate:
-        full_xi = np.array([c.xi for c in corrs])  # (1 + n_samp, n_rbins)
-        w_rr[s_idx] = float(np.sum(r_weights * full_xi[0]))
-        w_ur[:, s_idx] = np.sum(r_weights[None, :] * full_xi[1:], axis=1)
-
-        # In TreeCorr's build_multi_cov_design_matrix('jackknife'), cov = ((N-1)/N) * sum_p (D_p - D_bar)^2
-        # where D_p IS the leave-one-patch-out estimate (with NaNs replaced by mean).
-        # Use weighted radial contraction directly on design_3d:
-        n_p_actual = design_3d.shape[0]
-        w_rr_jk[:n_p_actual, s_idx] = np.sum(r_weights[None, :] * design_3d[:, 0, :], axis=1)
-        w_ur_jk[:n_p_actual, :, s_idx] = np.sum(
-            r_weights[None, None, :] * design_3d[:, 1:, :], axis=2
+    n_workers = min(max(int(threads), 1), 24, max(len(tasks), 1)) if threads >= 8 else 1
+    if n_workers > 1:
+        # Share unknown catalogue arrays across spawned workers with zero memory copy
+        shm_handles: list[shared_memory.SharedMemory] = []
+        unknown_shm: dict[str, tuple[str, int]] = {}
+        try:
+            for name in sample_names:
+                ra_u, dec_u, w_u = unknown_arrays[name]
+                n_u = len(ra_u)
+                shm = shared_memory.SharedMemory(create=True, size=3 * n_u * 8)
+                shm_handles.append(shm)
+                buf = np.ndarray((3, n_u), dtype=np.float64, buffer=shm.buf)
+                buf[0], buf[1], buf[2] = ra_u, dec_u, w_u
+                unknown_shm[name] = (shm.name, n_u)
+            spec = dict(
+                unknown_shm=unknown_shm,
+                centers=centers,
+                sample_names=sample_names,
+                r_weights=r_weights,
+                n_rbins=n_rbins,
+                n_patch=n_patch,
+                bin_slop=bin_slop,
+            )
+            ctx = mp.get_context("spawn")
+            done_n = 0
+            with ctx.Pool(processes=n_workers, initializer=_wz_worker_init, initargs=(spec,)) as pool:
+                for s_idx, wrr_s, wur_s, wrr_jk_s, wur_jk_s in pool.imap_unordered(_wz_process_slice, tasks):
+                    w_rr[s_idx] = wrr_s
+                    w_ur[:, s_idx] = wur_s
+                    w_rr_jk[:, s_idx] = wrr_jk_s
+                    w_ur_jk[:, :, s_idx] = wur_jk_s
+                    done_n += 1
+                    if done_n % 20 == 0 or done_n == len(tasks):
+                        print(f"    [w_ur] {done_n}/{len(tasks)} slices done ({time.time() - t0:.1f}s)", flush=True)
+        finally:
+            for shm in shm_handles:
+                try:
+                    shm.close()
+                finally:
+                    shm.unlink()
+    else:
+        # In-process execution for small thread counts / unit tests
+        u_cats = {
+            name: treecorr.Catalog(
+                ra=unknown_arrays[name][0],
+                dec=unknown_arrays[name][1],
+                w=unknown_arrays[name][2],
+                ra_units="deg",
+                dec_units="deg",
+                patch_centers=centers,
+            )
+            for name in sample_names
+        }
+        _WZ_WORKER_STATE.clear()
+        _WZ_WORKER_STATE.update(
+            u_cats=u_cats,
+            centers=centers,
+            sample_names=sample_names,
+            r_weights=r_weights,
+            n_rbins=n_rbins,
+            n_patch=n_patch,
+            bin_slop=bin_slop,
         )
+        for task in tasks:
+            s_idx, wrr_s, wur_s, wrr_jk_s, wur_jk_s = _wz_process_slice(task)
+            w_rr[s_idx] = wrr_s
+            w_ur[:, s_idx] = wur_s
+            w_rr_jk[:, s_idx] = wrr_jk_s
+            w_ur_jk[:, :, s_idx] = wur_jk_s
 
     # Compute matter kernel M(z_s) matched to lightcone band limit
     M = compute_matter_kernel(cfg, z_lo, z_hi, r_edges, lmax_cut=cfg.lmax)
@@ -755,7 +946,7 @@ def calibrate_all(
     cat_bundle: dict[str, Any],
     *,
     threads: int = 16,
-    max_unknown_wz: int | None = 4_000_000,
+    max_unknown_wz: int | None = 1_000_000,
     seed: int = 42,
 ) -> dict[str, Any]:
     """Run full joint SOM + clustering-z calibration on BOTH sources AND lenses."""

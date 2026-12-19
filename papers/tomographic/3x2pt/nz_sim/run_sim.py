@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
     p_run.add_argument("--threads", type=int, default=32)
     p_run.add_argument("--density-scale", type=float, default=1.0)
     p_run.add_argument("--nside-sim", type=int, default=2048)
-    p_run.add_argument("--max-unknown-wz", type=int, default=4_000_000)
+    p_run.add_argument("--max-unknown-wz", type=int, default=1_000_000)
 
     p_ch = sub.add_parser("chain", help="Run CLOE-JAX + Nautilus chain on a measured SACC")
     p_ch.add_argument("--work-dir", type=Path, required=True)
