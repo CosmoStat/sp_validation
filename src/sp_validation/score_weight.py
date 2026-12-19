@@ -44,6 +44,7 @@ import numpy as np
 from astropy.io import fits
 
 from .response import BRANCHES, branch_columns, select
+from .response import PAIRS as _RESPONSE_PAIRS
 
 KNOTS = np.array(
     [
@@ -64,7 +65,7 @@ KNOTS = np.array(
     ]
 )
 # Branch indices (+, -) of shear component i = 0, 1, in BRANCHES order.
-PAIRS = ((1, 2), (3, 4))
+PAIRS = tuple((BRANCHES.index(p), BRANCHES.index(m)) for p, m in _RESPONSE_PAIRS)
 
 
 def knots_from(r0=KNOTS[0]):
@@ -79,7 +80,7 @@ def hat(r, knots):
     its value there and the last knot holds ``|e| >= knots[-1]``.
     """
     r = np.clip(r, knots[0], knots[-1] - 1e-9)
-    j = np.searchsorted(knots, r, side="right") - 1
+    j = np.clip(np.searchsorted(knots, r, side="right") - 1, 0, len(knots) - 2)
     return j, (r - knots[j]) / (knots[j + 1] - knots[j])
 
 
@@ -87,23 +88,31 @@ def _vec(cell, ncell, r, x, knots):
     """``sum x phi_k(r)`` per (cell, k)."""
     k = len(knots)
     j, t = hat(r, knots)
-    idx = np.r_[cell * k + j, cell * k + j + 1]
-    return np.bincount(idx, np.r_[x * (1 - t), x * t], ncell * k).reshape(ncell, k)
+    base = cell * k + j
+    n_flat = ncell * k
+    out = np.bincount(base, weights=x * (1.0 - t), minlength=n_flat)
+    out += np.bincount(base + 1, weights=x * t, minlength=n_flat)
+    return out.reshape(ncell, k)
 
 
 def _mat(cell, ncell, r, x, knots):
     """``sum x phi_k(r) phi_l(r)`` per (cell, k, l)."""
     k = len(knots)
     j, t = hat(r, knots)
-    base = cell * k * k
-    idx = np.r_[
-        base + j * k + j,
-        base + (j + 1) * (k + 1),
-        base + j * k + j + 1,
-        base + (j + 1) * k + j,
-    ]
-    val = np.r_[x * (1 - t) ** 2, x * t**2, x * t * (1 - t), x * t * (1 - t)]
-    return np.bincount(idx, val, ncell * k * k).reshape(ncell, k, k)
+    one_m_t = 1.0 - t
+    base = cell * k + j
+    n_flat = ncell * k
+    diag = np.bincount(base, weights=x * (one_m_t * one_m_t), minlength=n_flat)
+    diag += np.bincount(base + 1, weights=x * (t * t), minlength=n_flat)
+    off = np.bincount(base, weights=x * (t * one_m_t), minlength=n_flat)
+    c_mat = np.zeros((ncell, k, k), dtype=np.float64)
+    idx_d = np.arange(k)
+    c_mat[:, idx_d, idx_d] = diag.reshape(ncell, k)
+    idx_o = np.arange(k - 1)
+    off_2d = off.reshape(ncell, k)[:, :-1]
+    c_mat[:, idx_o, idx_o + 1] = off_2d
+    c_mat[:, idx_o + 1, idx_o] = off_2d
+    return c_mat
 
 
 def branches(rows, cuts):
@@ -112,7 +121,7 @@ def branches(rows, cuts):
     with ``cuts`` on its own columns (:func:`sp_validation.response.select`)."""
     columns = [branch_columns(rows, b) for b in BRANCHES]
     return (
-        np.array([[c["g1"], c["g2"]] for c in columns], dtype=float),
+        np.array([[c["g1"], c["g2"]] for c in columns]),
         np.array([c["snr"] for c in columns]),
         np.array([c["size"] for c in columns]),
         np.array([select(c, cuts) for c in columns]),
@@ -136,13 +145,16 @@ def quantile_edges(snr, size, group, sel, n_groups, shape=(8, 6)):
 
 def cells(edges, snr, size, group):
     """Flat cell index ``group * n_cells + cell`` of each galaxy; -1 where
-    ``group`` is outside ``0 .. n_groups - 1``."""
+    ``group`` is outside ``0 .. n_groups - 1`` or ``snr``/``size`` is non-finite."""
     snr_edges, size_edges = edges
     n_size = size_edges.shape[1] + 1
     per_group = (snr_edges.shape[1] + 1) * n_size
-    out = np.full(len(group), -1)
+    out = np.full(len(group), -1, dtype=np.intp)
+    finite = np.isfinite(snr) & np.isfinite(size)
     for g in range(len(snr_edges)):
-        m = group == g
+        m = finite & (group == g)
+        if not np.any(m):
+            continue
         out[m] = (
             g * per_group
             + np.searchsorted(snr_edges[g], snr[m]) * n_size
@@ -171,6 +183,15 @@ class Sums:
     def __add__(self, other):
         if isinstance(other, int) and other == 0:  # the start value of sum()
             return self
+        if not (
+            np.array_equal(self.knots, other.knots)
+            and len(self.edges) == len(other.edges)
+            and all(
+                np.array_equal(a, b)
+                for a, b in zip(self.edges, other.edges, strict=True)
+            )
+        ):
+            raise ValueError("Sums differ in edges or knots")
         return replace(
             self,
             n=self.n + other.n,
@@ -192,22 +213,38 @@ def accumulate(g, snr, size, sel, group, edges, r0=KNOTS[0], step=0.01):
     step.
     """
     knots = knots_from(r0)
-    ncell = len(edges[0]) * (edges[0].shape[1] + 1) * (edges[1].shape[1] + 1)
-    cell = np.array([cells(edges, snr[b], size[b], group) for b in range(5)])
-    keep = sel & (cell >= 0)
-    ns = keep[0]
-    c0 = cell[0][ns]
-    e = g[0][:, ns]
-    r = np.hypot(*e)
-    r_all = np.hypot(*g[0])
+    n_groups = len(edges[0])
+    ncell = n_groups * (edges[0].shape[1] + 1) * (edges[1].shape[1] + 1)
+    in_group = (group >= 0) & (group < n_groups) & np.isfinite(g[0]).all(axis=0)
+    r_all = np.hypot(
+        np.asarray(g[0, 0], dtype=np.float64), np.asarray(g[0, 1], dtype=np.float64)
+    )
+    ns_idx = np.flatnonzero(sel[0] & in_group)
+    c0_raw = cells(edges, snr[0][ns_idx], size[0][ns_idx], group[ns_idx])
+    ok0 = c0_raw >= 0
+    ns_idx = ns_idx[ok0]
+    c0 = c0_raw[ok0]
+    r = r_all[ns_idx]
     R_shear = np.zeros((ncell, len(knots)))
     R_selection = np.zeros((ncell, len(knots)))
     for i, pair in enumerate(PAIRS):
         for b, s in zip(pair, (1, -1), strict=True):
-            x = g[b][:, ns]
-            R_shear += s * _vec(c0, ncell, np.hypot(*x), x[i], knots)
-            k = keep[b]
-            R_selection += s * _vec(cell[b][k], ncell, r_all[k], g[0][i][k], knots)
+            xb0 = np.asarray(g[b, 0, ns_idx], dtype=np.float64)
+            xb1 = np.asarray(g[b, 1, ns_idx], dtype=np.float64)
+            rb = np.hypot(xb0, xb1)
+            xbi = xb0 if i == 0 else xb1
+            R_shear += s * _vec(c0, ncell, rb, xbi, knots)
+            del xb0, xb1, rb
+
+            kb = np.flatnonzero(sel[b] & in_group)
+            cb_raw = cells(edges, snr[b][kb], size[b][kb], group[kb])
+            okb = cb_raw >= 0
+            kb = kb[okb]
+            cb = cb_raw[okb]
+            rk = r_all[kb]
+            g0_i = np.asarray(g[0, i, kb], dtype=np.float64)
+            R_selection += s * _vec(cb, ncell, rk, g0_i, knots)
+            del rk, g0_i
     return Sums(
         np.bincount(c0, minlength=ncell).astype(float),
         _mat(c0, ncell, r, r**2 / 2, knots),
@@ -278,10 +315,13 @@ def evaluate(table, e, snr, size, group):
     ``e`` (2, n), S/N, size and group; zero outside the table's groups and in
     cells without weight."""
     cell = cells(table[:2], snr, size, group)
-    inside = cell >= 0
+    r = np.hypot(*e)
+    inside = (cell >= 0) & np.isfinite(r)
     cell = np.where(inside, cell, 0)
     rho = np.where(inside, table.rho.ravel()[cell], 0.0)
-    psi = e * table.weight(np.hypot(*e), cell)
+    psi = np.where(inside, e, 0.0) * table.weight(
+        np.where(inside, r, table.knots[0]), cell
+    )
     return np.divide(psi, rho, out=np.zeros_like(psi), where=rho > 0), rho
 
 
