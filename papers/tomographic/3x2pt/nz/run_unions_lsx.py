@@ -304,12 +304,44 @@ def cmd_prepare(args: argparse.Namespace) -> None:
         where=split_tot_sum > 100,
     )
 
+    # True r-band 5-sigma depth map (maglim_r) at nside=64 from 4.24M cal.parquet objects
+    cal_pq_path = tw_dir / "cal.parquet"
+    maglim_map = np.full(npix_split, np.nan, dtype=np.float64)
+    if cal_pq_path.exists():
+        import pyarrow.parquet as pq
+
+        ctbl = pq.read_table(cal_pq_path, columns=["ra", "dec", "maglim_r"])
+        cra = ctbl["ra"].to_numpy()
+        cdec = ctbl["dec"].to_numpy()
+        cml = ctbl["maglim_r"].to_numpy().astype(np.float64)
+        ok_ml = (
+            np.isfinite(cra)
+            & np.isfinite(cdec)
+            & np.isfinite(cml)
+            & (cml > 20)
+            & (cml < 30)
+        )
+        p64_c = hp.ang2pix(nside_split, cra[ok_ml], cdec[ok_ml], lonlat=True)
+        ml_sum = np.bincount(p64_c, weights=cml[ok_ml], minlength=npix_split)
+        ml_cnt = np.bincount(p64_c, minlength=npix_split)
+        maglim_map = np.divide(
+            ml_sum, ml_cnt, out=np.full(npix_split, np.nan), where=ml_cnt >= 5
+        )
+
     valid_w = overlap_64 & np.isfinite(mean_w_map)
-    valid_c = overlap_64 & np.isfinite(comp5_map)
+    valid_c = overlap_64 & np.isfinite(maglim_map)
     med_w = float(np.nanmedian(mean_w_map[valid_w]))
-    med_comp5 = float(np.nanmedian(comp5_map[valid_c]))
+    med_comp5 = float(np.nanmedian(comp5_map[overlap_64 & np.isfinite(comp5_map)]))
+    med_maglim_r = (
+        float(np.nanmedian(maglim_map[valid_c])) if np.any(valid_c) else float("nan")
+    )
     sharp_seeing_64 = valid_w & (mean_w_map >= med_w)
-    deep_5band_64 = valid_c & (comp5_map >= med_comp5)
+    # Use true r-band 5-sigma maglim_r where available, falling back to 5-band completeness
+    deep_5band_64 = np.where(
+        valid_c,
+        maglim_map >= med_maglim_r,
+        overlap_64 & np.isfinite(comp5_map) & (comp5_map >= med_comp5),
+    )
 
     # North/South map at nside=64 from DESI LRG randoms PHOTSYS (fallback Dec > 32.375)
     lrg_p = np.load(prep_dir / "desi_LRG.npz")
@@ -432,6 +464,7 @@ def cmd_prepare(args: argparse.Namespace) -> None:
         split_medians=dict(
             mean_shear_weight=med_w,
             five_band_completeness=med_comp5,
+            maglim_r_5sigma=med_maglim_r,
             north_area_deg2=float(
                 np.count_nonzero(overlap_64 & north_64)
                 * hp.nside2pixarea(nside_split, degrees=True)
@@ -740,7 +773,7 @@ def cmd_run_som(args: argparse.Namespace) -> None:
         )
         z_col = next((c for c in ("z", "z_spec", "Z_SPEC", "Z") if c in cols), None)
         pz_col = next((c for c in ("photoz", "Z_B", "z_b") if c in cols), None)
-        sv_col = next((c for c in ("survey", "SURVEY") if c in cols), None)
+        sv_col = next((c for c in ("survey", "SURVEY", "ref") if c in cols), None)
         mag_cols = [
             next((c for c in (f"mag_{b}", f"MAG_GAAP_{b}", f"{b}") if c in cols), None)
             for b in ("u", "g", "r", "i", "z")
