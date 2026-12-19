@@ -533,19 +533,25 @@ def _simpson_weights(x):
 
 
 @functools.lru_cache(maxsize=64)
-def _cosebis_kernel(
-    theta_min: float, theta_max: float, nmodes: int, precision: int = 120
+def _cosebis_kernel_cached(
+    cosebis_cls, theta_min: float, theta_max: float, nmodes: int, precision: int = 120
 ):
-    """Cached ``cosmo_numba`` COSEBIs filter roots/normalisations."""
-    from cosmo_numba.B_modes.cosebis import COSEBIS
-
     with _nroots_maxsteps():
-        return COSEBIS(
+        return cosebis_cls(
             theta_min=theta_min,
             theta_max=theta_max,
             N_max=nmodes,
             precision=precision,
         )
+
+
+def _cosebis_kernel(
+    theta_min: float, theta_max: float, nmodes: int, precision: int = 120
+):
+    """Cached ``cosmo_numba`` COSEBIs filter roots/normalisations keyed by class."""
+    from cosmo_numba.B_modes.cosebis import COSEBIS
+
+    return _cosebis_kernel_cached(COSEBIS, theta_min, theta_max, nmodes, precision)
 
 
 def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
@@ -561,8 +567,9 @@ def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     kernel = _cosebis_kernel(float(cut.min()), float(cut.max()), int(nmodes), 120)
     rad = np.deg2rad(cut / 60)
     weights = _simpson_weights(rad) * rad / 2
-    plus = kernel.get_Tp_log(cut) * weights
-    minus = kernel.get_Tm_log(cut) * weights
+    with _nroots_maxsteps():
+        plus = kernel.get_Tp_log(cut) * weights
+        minus = kernel.get_Tm_log(cut) * weights
     operator = np.zeros((2 * nmodes, 2 * len(theta)))
     operator[:nmodes, inds] = plus
     operator[nmodes:, inds] = plus

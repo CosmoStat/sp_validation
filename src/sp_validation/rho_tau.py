@@ -85,14 +85,17 @@ _SPL_IN_MEMORY_SUPPORTED = None
 
 
 def _spl_accepts_tables():
-    """Return True when the installed ``shear_psf_leakage`` accepts in-memory tables."""
+    """Return True when both ``Catalogs.read_shear_cat`` and ``CovTauTh`` accept tables."""
     global _SPL_IN_MEMORY_SUPPORTED
     if _SPL_IN_MEMORY_SUPPORTED is None:
         try:
+            import inspect
+
             probe = Table({"x": [0.0]})
-            _SPL_IN_MEMORY_SUPPORTED = (
-                Catalogs().read_shear_cat(path_gal=probe, path_psf=None) is probe
-            )
+            cat_ok = Catalogs().read_shear_cat(path_gal=probe, path_psf=None) is probe
+            cov_src = inspect.getsource(CovTauTh.__init__)
+            cov_ok = "PathLike" in cov_src and "path_gal" in cov_src
+            _SPL_IN_MEMORY_SUPPORTED = bool(cat_ok and cov_ok)
         except Exception:
             _SPL_IN_MEMORY_SUPPORTED = False
     return _SPL_IN_MEMORY_SUPPORTED
@@ -200,7 +203,10 @@ class _CatalogueLoader:
                         g1, g2 = g1[self._mask_gal], g2[self._mask_gal]
                     data[self._params["e1_col"]] = np.asarray(g1)
                     data[self._params["e2_col"]] = np.asarray(g2)
-                self._cache[block] = Table(data, copy=False)
+                for arr in data.values():
+                    if getattr(arr, "flags", None) is not None and arr.flags.owndata:
+                        arr.setflags(write=False)
+                self._cache[block] = data
             else:
                 with io.Catalogue(
                     entry["path"],
@@ -240,7 +246,10 @@ class _CatalogueLoader:
                         ) as hdus:
                             hdus.writeto(output)
                         self._cache[block] = os.fspath(output)
-        return self._cache[block]
+        cached = self._cache[block]
+        if self._in_memory and isinstance(cached, dict):
+            return Table(cached, copy=False)
+        return cached
 
 
 def get_params_rho_tau(cat, calibrated=False):

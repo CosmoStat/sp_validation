@@ -245,7 +245,7 @@ def stream_tomographic_maps(
     ``n_gal == 0``), matching :func:`get_n_gal_map`, :func:`get_shear_map`, and
     :func:`get_variance_map` to floating-point associativity.
     """
-    bins = tuple(int(b) for b in tomo_bins)
+    bins = tuple(dict.fromkeys(int(b) for b in tomo_bins))
     if not bins:
         return {}
     npix = hp.nside2npix(nside)

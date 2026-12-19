@@ -382,11 +382,12 @@ class CloeTheory:
         self._selection = np.asarray(data_vector.indices, dtype=np.intp)
 
         # Precompute minimal unique unordered window-pair indices for single-GEMM
-        # Limber projection. PositionsTracer sums galaxy bias and magnification
-        # with unit angular prefactor, matching cloelib.AngularTwoPoint.
+        # Limber projection. Galaxy bias (G) and magnification (M) stay separate
+        # so magnification legs carry their kappa = ell*(ell+1)/(ell+0.5)^2 factor.
         n_g = len(self._g_idx)
         g_off = 0
-        l_off = n_g
+        m_off = n_g if self.include_mag_bias else -1
+        l_off = (2 * n_g) if self.include_mag_bias else n_g
         pair_map: dict[tuple[int, int], int] = {}
         limber_u: list[int] = []
         limber_v: list[int] = []
@@ -401,17 +402,25 @@ class CloeTheory:
                 limber_v.append(key[1])
             return idx
 
-        # Per-slot recipe: (pair_idx, prefactor_kind)
-        self._slot_terms: list[tuple[int, str]] = []
+        # Per-slot recipe: tuple of (pair_idx, prefactor_kind)
+        self._slot_terms: list[tuple[tuple[int, str], ...]] = []
         for family, i, j in self._slots:
+            terms_slot: list[tuple[int, str]] = []
             if family == "GG":
-                self._slot_terms.append((_add_pair(g_off + i, g_off + j), "1"))
+                terms_slot.append((_add_pair(g_off + i, g_off + j), "1"))
+                if self.include_mag_bias:
+                    terms_slot.append((_add_pair(m_off + i, g_off + j), "kappa"))
+                    terms_slot.append((_add_pair(g_off + i, m_off + j), "kappa"))
+                    terms_slot.append((_add_pair(m_off + i, m_off + j), "kappa_sq"))
             elif family == "GL":
-                self._slot_terms.append((_add_pair(g_off + i, l_off + j), "spin2"))
+                terms_slot.append((_add_pair(g_off + i, l_off + j), "spin2"))
+                if self.include_mag_bias:
+                    terms_slot.append((_add_pair(m_off + i, l_off + j), "spin2_kappa"))
             elif family == "LL":
-                self._slot_terms.append((_add_pair(l_off + i, l_off + j), "spin2_sq"))
+                terms_slot.append((_add_pair(l_off + i, l_off + j), "spin2_sq"))
             else:
                 raise ValueError(f"unsupported slot family {family!r}")
+            self._slot_terms.append(tuple(terms_slot))
         self._limber_u = np.array(limber_u, dtype=np.int32)
         self._limber_v = np.array(limber_v, dtype=np.int32)
 
@@ -532,17 +541,12 @@ class CloeTheory:
             f"b1_photo_bin{i}": get_param(f"bias_{names[j][1:]}", np.nan)
             for i, j in enumerate(self._g_idx)
         }
-        for i, j in enumerate(self._g_idx):
-            mag_b = (
-                5.0 * get_param(f"mag_slope_{names[j][1:]}", np.nan) - 2.0
-                if self.include_mag_bias
-                else 0.0
-            )
+        for i in range(len(self._g_idx)):
             pos.update(
                 {
                     f"dz_pos_{i + 1}": 0.0,
                     f"width_pos_{i + 1}": 1.0,
-                    f"magnification_bias_{i + 1}": mag_b,
+                    f"magnification_bias_{i + 1}": 0.0,
                 }
             )
         she = {
@@ -563,10 +567,21 @@ class CloeTheory:
             )
         tracers = {}
         window_blocks = []
+        w_mag = None
         if self._g_idx:
             galaxies = nz[jnp.asarray(self._g_idx)]
             tracers["G"] = PositionsTracer(pert, galaxies, z, "per_bin", pos)
             window_blocks.append(tracers["G"].get_window(z))
+            if self.include_mag_bias:
+                mag = dict(pos)
+                for i, j in enumerate(self._g_idx):
+                    mag[f"b1_photo_bin{i}"] = 0.0
+                    mag[f"magnification_bias_{i + 1}"] = (
+                        5.0 * get_param(f"mag_slope_{names[j][1:]}", np.nan) - 2.0
+                    )
+                tracers["M"] = PositionsTracer(pert, galaxies, z, "per_bin", mag)
+                w_mag = tracers["M"].get_window_magnification(z)
+                window_blocks.append(w_mag)
         if self._l_idx:
             tracers["L"] = ShearTracer(
                 pert, nz[jnp.asarray(self._l_idx)], z, she, ia_model="NLA"
@@ -607,13 +622,22 @@ class CloeTheory:
             / (ells + 0.5) ** 2
         )
         kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
-        prefactors = {"1": None, "spin2": spin2, "spin2_sq": spin2 * spin2}
-        slot_cls = [
-            c_pairs[pidx]
-            if prefactors[pkind] is None
-            else c_pairs[pidx] * prefactors[pkind]
-            for pidx, pkind in self._slot_terms
-        ]
+        prefactors = {
+            "1": None,
+            "kappa": kappa,
+            "kappa_sq": kappa * kappa,
+            "spin2": spin2,
+            "spin2_kappa": spin2 * kappa,
+            "spin2_sq": spin2 * spin2,
+        }
+        slot_cls = []
+        for terms_slot in self._slot_terms:
+            acc = None
+            for pidx, pkind in terms_slot:
+                pf = prefactors[pkind]
+                contrib = c_pairs[pidx] if pf is None else c_pairs[pidx] * pf
+                acc = contrib if acc is None else (acc + contrib)
+            slot_cls.append(acc)
         cls = jnp.stack(slot_cls)
 
         if self.include_nl_bias or self._tatt_engine is not None:
@@ -654,11 +678,6 @@ class CloeTheory:
             w_lens = (
                 tracers["L"].get_window_lensing(z) * (1.0 + m_arr)[:, None]
                 if self._l_idx
-                else None
-            )
-            w_mag = (
-                tracers["G"].get_window_magnification(z)
-                if (self.include_mag_bias and self._g_idx)
                 else None
             )
             ctx = dict(

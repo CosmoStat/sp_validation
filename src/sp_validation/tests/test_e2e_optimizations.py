@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import time
@@ -96,13 +97,47 @@ def test_hats_filtered_streaming_and_read_entry_columns_parity(tmp_path, seed, s
             np.testing.assert_array_equal(filtered_pa[k], full[k][mask])
             np.testing.assert_array_equal(filtered_pred[k], full[k][mask])
 
-        # Empty match returns correctly typed empty arrays.
+        # Empty match and empty columns return cleanly.
         empty = cat.read_filtered_columns(
             cols, pyarrow_filters=[("TOM_BIN_ID", ">", 99)], max_workers=2
         )
         for k in cols:
             assert len(empty[k]) == 0
             assert empty[k].dtype == full[k].dtype
+        assert (
+            cat.read_filtered_columns([], pyarrow_filters=[("TOM_BIN_ID", ">", 0)])
+            == {}
+        )
+
+        # Filter column omitted from output columns + dtype override.
+        sub_cols = cat.read_filtered_columns(
+            ["RA", "w_des"],
+            pyarrow_filters=[("TOM_BIN_ID", ">", 0)],
+            dtypes={"w_des": np.float64},
+            max_workers=2,
+        )
+        np.testing.assert_array_equal(sub_cols["RA"], full["RA"][mask])
+        assert sub_cols["w_des"].dtype == np.float64
+
+    # column_map rename + FITS fallback parity.
+    from astropy.io import fits
+
+    with io.Catalogue(tmp_path, column_map={"MY_RA": "RA"}) as cat_map:
+        mapped = cat_map.read_filtered_columns(
+            ["MY_RA"], pyarrow_filters=[("TOM_BIN_ID", ">", 0)], max_workers=2
+        )
+        np.testing.assert_array_equal(mapped["MY_RA"], full["RA"][mask])
+
+    fits_path = tmp_path / "fallback.fits"
+    arr_fits = np.empty(len(full["RA"]), dtype=[("RA", "f8"), ("TOM_BIN_ID", "i2")])
+    arr_fits["RA"] = full["RA"]
+    arr_fits["TOM_BIN_ID"] = full["TOM_BIN_ID"]
+    fits.BinTableHDU(arr_fits).writeto(fits_path)
+    with io.Catalogue(fits_path) as cat_fits:
+        fb = cat_fits.read_filtered_columns(
+            ["RA"], pyarrow_filters=[("TOM_BIN_ID", ">", 0)]
+        )
+        np.testing.assert_array_equal(fb["RA"], full["RA"][mask])
 
     # read_entry_columns with measures_union=True matches open_entry(measures_union=True).
     entry = {
@@ -129,14 +164,26 @@ def test_concat_table_sorted_index_fast_path_matches_unsorted():
         off += len(arr)
 
     ct = ConcatTable([ArrayTable(p1), ArrayTable(p2), ArrayTable(p3)])
-    idx_sorted = np.sort(rng.choice(off, size=400, replace=False))
+    # Include duplicates and exact chunk boundaries (0, 299, 300, 549, 550, off-1).
+    idx_sorted = np.sort(
+        np.concatenate(
+            [
+                rng.choice(off, size=400, replace=True),
+                np.array([0, 299, 300, 300, 549, 550, off - 1]),
+            ]
+        )
+    )
     idx_shuffled = rng.permutation(idx_sorted)
 
     sub_sorted = ct.read(["x", "id"], rows=idx_sorted)
     sub_shuf = ct.read(["x", "id"], rows=idx_shuffled)
-    order = np.argsort(sub_shuf["id"])
+    order = np.argsort(sub_shuf["id"], kind="stable")
     np.testing.assert_array_equal(sub_sorted["id"], sub_shuf["id"][order])
     np.testing.assert_array_equal(sub_sorted["x"], sub_shuf["x"][order])
+    assert len(ct.read(["x"], rows=np.array([], dtype=np.intp))["x"]) == 0
+    np.testing.assert_array_equal(
+        ct.read(["id"], rows=np.array([300]))["id"], np.array([300])
+    )
 
 
 @pytest.mark.parametrize("seed", [3, 4])
@@ -161,7 +208,7 @@ def test_stream_tomographic_maps_matches_materialized(tmp_path, seed):
 
     with io.Catalogue(tmp_path) as cat:
         streamed = pseudo_cl.stream_tomographic_maps(
-            cat, nside, [1, 2, 3], max_workers=2
+            cat, nside, [1, 2, 3, 2], max_workers=2
         )
         assert pseudo_cl.stream_tomographic_maps(cat, nside, []) == {}
         full = cat.read_columns(["RA", "Dec", "e1", "e2", "w_des", "TOM_BIN_ID"])
@@ -203,7 +250,7 @@ class _MockSurvey(SimpleNamespace):
 
 
 def test_measure_3x2pt_windows_matches_nmt_workspace():
-    """Direct get_general_coupling_matrix windows match NmtWorkspace.from_fields."""
+    """Two-band NmtWorkspace windows and norms match full-resolution NmtWorkspace."""
     nmt = pytest.importorskip("pymaster")
     rng = np.random.default_rng(19)
     nside = 32
@@ -214,28 +261,38 @@ def test_measure_3x2pt_windows_matches_nmt_workspace():
     for i, (a, b) in enumerate(zip(edges[:-1], edges[1:])):
         B[i, a:b] = 1.0 / (b - a)
 
-    # Smooth positive partial-sky masks
+    # Mix map-backed lens field (shared mask, Nw=0) and catalogue shear fields (Nw>0).
     mask_g = (rng.random(npix) < 0.45).astype(float)
-    mask_l0 = mask_g * rng.uniform(0.4, 1.5, npix)
-    mask_l1 = mask_g * rng.uniform(0.3, 1.2, npix)
+    n_cat = 4000
+    ra = rng.uniform(0.0, 360.0, n_cat)
+    dec = np.degrees(np.arcsin(rng.uniform(-1.0, 1.0, n_cat)))
+    w = rng.uniform(0.5, 2.0, n_cat)
+    e1, e2 = rng.normal(0.0, 0.25, n_cat), rng.normal(0.0, 0.25, n_cat)
 
-    f_g = nmt.NmtField(mask_g, [rng.normal(size=npix)], lmax=lmax, lmax_mask=2 * lmax)
-    f_l0 = nmt.NmtField(
-        mask_l0,
-        [rng.normal(size=npix), rng.normal(size=npix)],
+    f_g0 = nmt.NmtField(mask_g, [rng.normal(size=npix)], lmax=lmax, lmax_mask=2 * lmax)
+    f_g1 = nmt.NmtField(mask_g, [rng.normal(size=npix)], lmax=lmax, lmax_mask=2 * lmax)
+    f_l0 = nmt.NmtFieldCatalog(
+        [ra[:2000], dec[:2000]],
+        w[:2000],
+        [e1[:2000], e2[:2000]],
         lmax=lmax,
         lmax_mask=2 * lmax,
+        spin=2,
+        lonlat=True,
     )
-    f_l1 = nmt.NmtField(
-        mask_l1,
-        [rng.normal(size=npix), rng.normal(size=npix)],
+    f_l1 = nmt.NmtFieldCatalog(
+        [ra[2000:], dec[2000:]],
+        w[2000:],
+        [e1[2000:], e2[2000:]],
         lmax=lmax,
         lmax_mask=2 * lmax,
+        spin=2,
+        lonlat=True,
     )
-    nmt_fields = {"g0": f_g, "l0": f_l0, "l1": f_l1}
-    pairs = [("g0", "g0"), ("g0", "l0"), ("l0", "l0"), ("l0", "l1")]
+    nmt_fields = {"g0": f_g0, "g1": f_g1, "l0": f_l0, "l1": f_l1}
+    pairs = [("g0", "g0"), ("g0", "g1"), ("g0", "l0"), ("l0", "l0"), ("l0", "l1")]
     survey = _MockSurvey(
-        fields=["g0", "l0", "l1"],
+        fields=["g0", "g1", "l0", "l1"],
         pairs=pairs,
         lmax=lmax,
         binning=B,
@@ -243,14 +300,20 @@ def test_measure_3x2pt_windows_matches_nmt_workspace():
 
     op_fast, norm_fast = measure_3x2pt.windows(survey, nmt_fields)
 
-    # Independent NmtWorkspace reference
+    # Independent NmtWorkspace and mask-norm reference
     bins = nmt.NmtBin.from_lmax_linear(lmax, 1)
     for idx, (a, b) in enumerate(pairs):
+        cl_m = hp.alm2cl(nmt_fields[a].get_mask_alms(), nmt_fields[b].get_mask_alms())
+        if a == b and hasattr(nmt_fields[a], "Nw"):
+            cl_m = cl_m - nmt_fields[a].Nw
+        ell_m = np.arange(len(cl_m))
+        norm_ref = float(np.sum((2 * ell_m + 1) * cl_m) / (4 * np.pi))
+        np.testing.assert_allclose(norm_fast[idx], norm_ref, rtol=1e-13, atol=1e-15)
         wsp = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
         n_cl = 1 if (a[0] == "g" and b[0] == "g") else (2 if "g" in (a[0], b[0]) else 4)
         m_full = wsp.get_coupling_matrix().reshape(lmax + 1, n_cl, lmax + 1, n_cl)
         m_ee = m_full[:, 0, :, 0]
-        op_ref = (B @ m_ee) / norm_fast[idx]
+        op_ref = (B @ m_ee) / norm_ref
         np.testing.assert_allclose(op_fast[idx], op_ref, rtol=1e-12, atol=1e-13)
 
 
@@ -319,7 +382,11 @@ def test_cloe_covariance_gaussian_factored_matches_direct_formula():
             a_key, b_key = (p, sa), (q, sb)
             k = (a_key, b_key) if a_key <= b_key else (b_key, a_key)
             if k not in mats:
-                r = np.random.default_rng(abs(hash(k)) % (2**32))
+                seed = int.from_bytes(
+                    hashlib.blake2b(repr(k).encode("ascii"), digest_size=4).digest(),
+                    "little",
+                )
+                r = np.random.default_rng(seed)
                 a = r.uniform(0.0, 1.0, (lmax + 1, lmax + 1))
                 mats[k] = 0.5 * (a + a.T) * two_l1[None, :]
             return mats[k]
@@ -536,11 +603,15 @@ def test_correlation_process_gg_prebuilt_unpatched_parity():
     np.testing.assert_allclose(gg_x_opt.cov, gg_x_ref.cov, rtol=1e-13, atol=1e-16)
 
 
-def test_rho_tau_catalogue_loader_in_memory_zero_temp_fits(tmp_path):
+def test_rho_tau_catalogue_loader_in_memory_zero_temp_fits(tmp_path, monkeypatch):
     """_CatalogueLoader loads HATS directly into memory without temp FITS writes."""
     from astropy.table import Table
 
     from sp_validation import rho_tau
+
+    temp_probe = tmp_path / "sys_tmp"
+    temp_probe.mkdir()
+    monkeypatch.setenv("TMPDIR", str(temp_probe))
 
     rng = np.random.default_rng(77)
     n = 400
@@ -591,20 +662,28 @@ def test_rho_tau_catalogue_loader_in_memory_zero_temp_fits(tmp_path):
     with rho_tau._CatalogueLoader(
         info, params, cal_shear, mask_gal=mask_gal, in_memory=True
     ) as load:
+        assert load._temporary_directory is None
         tbl = load("shear")
         assert isinstance(tbl, Table)
         assert len(tbl) == int(mask_gal.sum())
         np.testing.assert_array_equal(tbl["e1"], cal_shear[0][mask_gal])
         np.testing.assert_array_equal(tbl["e2"], cal_shear[1][mask_gal])
-        # Verify zero temporary FITS files written inside loader's temporary directory.
-        assert list(tmp_path.glob("**/*.fits")) == []
-        # Repeated call returns cached Table object.
-        assert load("shear") is tbl
+        # Verify zero temporary FITS files or temp dirs written under TMPDIR.
+        assert list(temp_probe.glob("**/*")) == []
+        # Repeated call returns a fresh shallow Table backed by the same read-only buffers.
+        tbl2 = load("shear")
+        assert tbl2 is not tbl
+        np.testing.assert_array_equal(tbl2["RA"], tbl["RA"])
+        assert not tbl["RA"].flags.writeable
 
 
 def test_device_selector_and_runtime_config(monkeypatch):
-    """Canonical device selector handles auto, cpu, gpu, env override, and errors."""
+    """Canonical device selector and configure_jax_runtime set flags before backend init."""
     monkeypatch.delenv("SPV_DEVICE", raising=False)
+    monkeypatch.delenv("XLA_PYTHON_CLIENT_PREALLOCATE", raising=False)
+    monkeypatch.delenv("JAX_DEFAULT_MATMUL_PRECISION", raising=False)
+    monkeypatch.delenv("JAX_PLATFORMS", raising=False)
+    monkeypatch.delenv("XLA_FLAGS", raising=False)
     monkeypatch.setattr(device, "has_jax_gpu", lambda: False)
     assert device.resolve_device("auto") == "cpu"
     assert device.resolve_device("cpu") == "cpu"
@@ -615,7 +694,21 @@ def test_device_selector_and_runtime_config(monkeypatch):
     with pytest.raises(ValueError, match="unknown device"):
         device.resolve_device("tpu")
 
-    monkeypatch.setattr(device, "has_jax_gpu", lambda: True)
+    # Verify configure_jax_runtime sets env vars BEFORE probing has_jax_gpu().
+    seen_env = {}
+
+    def _probe_gpu():
+        seen_env["prealloc"] = os.environ.get("XLA_PYTHON_CLIENT_PREALLOCATE")
+        seen_env["matmul"] = os.environ.get("JAX_DEFAULT_MATMUL_PRECISION")
+        seen_env["xla_flags"] = os.environ.get("XLA_FLAGS")
+        return True
+
+    monkeypatch.setattr(device, "has_jax_gpu", _probe_gpu)
+    assert device.configure_jax_runtime("auto", threads=4) == "gpu"
+    assert seen_env["prealloc"] == "false"
+    assert seen_env["matmul"] == "highest"
+    assert "intra_op_parallelism_threads=4" in seen_env["xla_flags"]
+
     assert device.resolve_device("auto") == "gpu"
     assert device.resolve_device("cpu") == "cpu"
     assert device.recommended_cloe_chunk("auto", nonlinear=False) == 512
@@ -623,6 +716,9 @@ def test_device_selector_and_runtime_config(monkeypatch):
 
     monkeypatch.setenv("SPV_DEVICE", "cpu")
     assert device.resolve_device(None) == "cpu"
+    assert device.configure_jax_runtime(None, threads=2) == "cpu"
+    assert os.environ.get("JAX_PLATFORMS") == "cpu"
+    assert "intra_op_parallelism_threads=2" in os.environ["XLA_FLAGS"]
 
 
 def test_cloe_tatt_and_nlbias_deduplicated_fft_parity():
@@ -738,11 +834,37 @@ def test_cloe_tatt_and_nlbias_deduplicated_fft_parity():
         pf = ((-1.0) ** l_bes) / (np.pi**2) * (2.0 ** (2.0 + 2.0 * _NU + alpha + beta))
         mat_ref.append((ak[::2] * pf * nl_eng.k_pad ** (-p_i - 2.0))[nl_eng._pad_slice])
     sl = nl_eng._ext_slice
+    m0, m1, m2, m4, m5 = mat_ref
     np.testing.assert_allclose(
-        nl_out["Pd2d2"], (2.0 * mat_ref[0])[sl], rtol=1e-12, atol=1e-12
+        nl_out["Pd1d2"],
+        (2.0 * (17.0 / 21.0 * m0 + m4 + 4.0 / 21.0 * m1))[sl],
+        rtol=1e-12,
+        atol=1e-12,
+    )
+    np.testing.assert_allclose(nl_out["Pd2d2"], (2.0 * m0)[sl], rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        nl_out["Pd1s2"],
+        (
+            2.0
+            * (
+                8.0 / 315.0 * m0
+                + 4.0 / 15.0 * m4
+                + 254.0 / 441.0 * m1
+                + 2.0 / 5.0 * m5
+                + 16.0 / 245.0 * m2
+            )
+        )[sl],
+        rtol=1e-12,
+        atol=1e-12,
     )
     np.testing.assert_allclose(
-        nl_out["Pd2s2"], (2.0 * (2.0 / 3.0 * mat_ref[1]))[sl], rtol=1e-12, atol=1e-12
+        nl_out["Pd2s2"], (2.0 * (2.0 / 3.0 * m1))[sl], rtol=1e-12, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        nl_out["Ps2s2"],
+        (2.0 * (4.0 / 45.0 * m0 + 8.0 / 63.0 * m1 + 8.0 / 35.0 * m2))[sl],
+        rtol=1e-12,
+        atol=1e-12,
     )
 
 
@@ -852,8 +974,14 @@ def test_cloe_fused_limber_matches_angular_two_point(limber_precision):
     def a2p(a, b):
         return np.asarray(AngularTwoPoint(a, b).get_Cl_tensor(ells, 0, pert.k))
 
-    gg = a2p(t_g, t_g) + a2p(t_m, t_g) + a2p(t_g, t_m) + a2p(t_m, t_m)
-    gl = a2p(t_g, t_l) + a2p(t_m, t_l)
+    kappa = np.asarray(ells * (ells + 1.0) / (ells + 0.5) ** 2)[:, None, None]
+    gg = (
+        a2p(t_g, t_g)
+        + a2p(t_m, t_g) * kappa
+        + a2p(t_g, t_m) * kappa
+        + a2p(t_m, t_m) * (kappa**2)
+    )
+    gl = a2p(t_g, t_l) + a2p(t_m, t_l) * kappa
     ll = a2p(t_l, t_l)
     ref_slots = []
     for fam, i, j in th._slots:
@@ -863,7 +991,7 @@ def test_cloe_fused_limber_matches_angular_two_point(limber_precision):
     tol = 1e-13 if limber_precision == "double" else 1e-5
     np.testing.assert_allclose(cls_fused, cls_ref, rtol=tol, atol=1e-18)
 
-    # Also verify batched_loglike(chunk="auto") resolves cleanly and matches chunk=1.
+    # Also verify batched_loglike(chunk="auto") and nonlinear_bias + TATT autodiff.
     if limber_precision == "double":
         fixed = {k: v for k, v in params.items() if k != "logA"}
         lik = Likelihood(dv, ["logA"], fixed=fixed)
@@ -872,4 +1000,34 @@ def test_cloe_fused_limber_matches_angular_two_point(limber_precision):
         ll_one, _ = lik.batched_loglike(chunk=1)(pts)
         np.testing.assert_allclose(
             np.asarray(ll_auto), np.asarray(ll_one), rtol=1e-13, atol=1e-13
+        )
+
+        dv_nl = DataVector(
+            blocks,
+            nz,
+            data=np.zeros(n_pts),
+            cov=np.eye(n_pts) * 1e-14,
+            engine="cosmopower_mead2020_feedback",
+            magnification=True,
+            nonlinear_bias=True,
+            nlbias_coevolution=True,
+            ia_model="TATT",
+        )
+        p_nl = {
+            **params,
+            "A2_IA": 0.25,
+            "eta2_IA": 0.1,
+            "b_TA": 0.6,
+            "b2_0": 0.15,
+            "b2_1": 0.2,
+        }
+        fixed_nl = {k: v for k, v in p_nl.items() if k != "logA"}
+        lik_nl = Likelihood(dv_nl, ["logA"], fixed=fixed_nl)
+        th0_nl = jnp.asarray([3.044], dtype=float)
+        val_nl = float(lik_nl.loglike(th0_nl))
+        grad_nl = np.asarray(jax.jit(jax.grad(lik_nl.loglike))(th0_nl))
+        assert (
+            np.isfinite(val_nl)
+            and np.all(np.isfinite(grad_nl))
+            and abs(float(grad_nl[0])) > 0.0
         )

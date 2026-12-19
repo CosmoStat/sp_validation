@@ -711,6 +711,17 @@ class CosmologyValidation(
         )
         return cols[0] if len(cols) == 1 else cols
 
+    @staticmethod
+    def _as_column_view(table, cols):
+        """Read ``cols`` from a lazy table into a lightweight dict carrying ``.record``."""
+
+        class _ColumnView(dict):
+            pass
+
+        view = _ColumnView(table.read(list(dict.fromkeys(cols))))
+        view.record = getattr(table, "record", None)
+        return view
+
     def _calibrated_g(self, ver, catalog, tomography=False):
         """Calibrated shear ``(g1, g2)`` of every row of ``catalog``.
 
@@ -735,14 +746,7 @@ class CosmologyValidation(
                 need.append(shear["tomo_bin_col"])
             if "R11" in shear and getattr(catalog, "record", None) is None:
                 need.extend([shear["R11"], shear["R22"]])
-            raw = catalog.read(list(dict.fromkeys(need)))
-
-            class _ColMap(dict):
-                pass
-
-            col_view = _ColMap(raw)
-            col_view.record = getattr(catalog, "record", None)
-            catalog = col_view
+            catalog = self._as_column_view(catalog, need)
         e = np.array([catalog[shear["e1_col"]], catalog[shear["e2_col"]]], float)
         w = (
             np.ones(e.shape[1])

@@ -62,7 +62,7 @@ def load(path):
 
 
 def _bin_indices(bin_ids, n_bins, valid=None):
-    """Single-pass O(N) bucket of row indices for bins ``0..n_bins-1``."""
+    """Single-pass ``O(N log N)`` bucket of row indices for bins ``0..n_bins-1``."""
     b = np.asarray(bin_ids)
     in_range = (b >= 0) & (b < n_bins)
     if valid is not None:
@@ -174,9 +174,9 @@ def _pair_mask_key(survey, nmt_fields, a, b):
     return (_mask_key(survey, a), _mask_key(survey, b), nw)
 
 
-def _mask_cls_and_norms(survey, nmt_fields):
-    """Compute unique mask cross-spectra (shot-noise subtracted on autos) and
-    pair normalisations ``<W_a W_b>`` in one pass."""
+def norms(survey, nmt_fields):
+    """{(a, b): <W_a W_b>} of every pair, from the masks' harmonic coefficients,
+    the mask shot noise removed where a field meets itself."""
     import healpy as hp
 
     alms = {}
@@ -184,34 +184,28 @@ def _mask_cls_and_norms(survey, nmt_fields):
         mk = _mask_key(survey, f)
         if mk not in alms:
             alms[mk] = x.get_mask_alms()
-    cl_by_key = {}
-    norm = {}
+    norm_by_key = {}
+    out = {}
     for a, b in survey.pairs:
         ma, mb, nw = _pair_mask_key(survey, nmt_fields, a, b)
         key = (ma, mb, nw)
-        cl = cl_by_key.get(key)
-        if cl is None:
+        val = norm_by_key.get(key)
+        if val is None:
             cl = hp.alm2cl(alms[ma], alms[mb])
             if nw:
                 cl = cl - nw
-            cl_by_key[key] = cl
-        ell = np.arange(len(cl))
-        norm[a, b] = float(np.sum((2 * ell + 1) * cl) / (4 * np.pi))
-    return cl_by_key, norm
-
-
-def norms(survey, nmt_fields):
-    """{(a, b): <W_a W_b>} of every pair, from the masks' harmonic coefficients,
-    the mask shot noise removed where a field meets itself."""
-    _, norm = _mask_cls_and_norms(survey, nmt_fields)
-    return norm
+            ell = np.arange(len(cl))
+            val = float(np.sum((2 * ell + 1) * cl) / (4 * np.pi))
+            norm_by_key[key] = val
+        out[a, b] = val
+    return out
 
 
 def windows(survey, nmt_fields):
     """``(op, norm)``: op (n_pair, n_band, lmax + 1) the bandpower window of
     each spectrum, norm (n_pair,) its mask normalisation.
 
-    Uses a single-band ``NmtBin`` workspace per unique mask pair so NaMaster
+    Uses a two-band ``NmtBin`` workspace per unique mask pair so NaMaster
     computes the exact ``(lmax + 1)`` mode-coupling matrix without inverting a
     ``(4 * lmax) x (4 * lmax)`` binned matrix, immediately bins ``B @ M_ee``,
     and releases the workspace to keep peak memory small.

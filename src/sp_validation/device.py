@@ -62,26 +62,42 @@ def recommended_cloe_chunk(
 
 
 def configure_jax_runtime(device: str | None = None, *, threads: int = 1) -> str:
-    """Configure environment flags for JAX CPU or GPU execution before JIT.
+    """Configure environment and JAX flags for CPU or GPU before backend init.
 
-    Returns the resolved backend (``"cpu"`` or ``"gpu"``). On CPU, pins XLA
-    intra-op threads and OpenMP threads to avoid multi-worker contention. On
-    GPU, leaves CUDA multi-SM execution unconstrained and disables greedy
-    preallocation when unset.
+    Sets ``XLA_PYTHON_CLIENT_PREALLOCATE``, ``JAX_DEFAULT_MATMUL_PRECISION``,
+    ``XLA_FLAGS``, ``OMP_NUM_THREADS``, and (for ``device="cpu"``)
+    ``JAX_PLATFORMS`` before probing ``jax.devices()`` so XLA initializes with
+    the requested memory, precision, and thread configuration. Returns the
+    resolved backend (``"cpu"`` or ``"gpu"``).
     """
     choice = (device or os.environ.get("SPV_DEVICE") or "auto").strip().lower()
+    if choice not in _VALID_DEVICES:
+        raise ValueError(
+            f"unknown device {choice!r}; choose from {sorted(_VALID_DEVICES)}"
+        )
+
+    t = max(1, int(threads))
+    # Set allocator, precision, and CPU thread flags prior to any jax.devices()
+    # call that initializes the XLA backend. CPU-specific XLA_FLAGS are ignored
+    # on GPU; XLA_PYTHON_CLIENT_PREALLOCATE is ignored on CPU.
+    os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+    os.environ.setdefault("JAX_DEFAULT_MATMUL_PRECISION", "highest")
+    os.environ["XLA_FLAGS"] = (
+        f"--xla_cpu_multi_thread_eigen={str(t > 1).lower()} "
+        f"intra_op_parallelism_threads={t}"
+    )
+    os.environ["OMP_NUM_THREADS"] = str(t)
+
+    import sys
+
+    jax_mod = sys.modules.get("jax")
+    if jax_mod is not None:
+        jax_mod.config.update("jax_default_matmul_precision", "highest")
+
     if choice == "cpu":
         os.environ.setdefault("JAX_PLATFORMS", "cpu")
-    resolved = resolve_device(choice)
-    if resolved == "gpu":
-        os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
-        os.environ.setdefault("JAX_DEFAULT_MATMUL_PRECISION", "highest")
-        os.environ.setdefault("OMP_NUM_THREADS", str(max(1, int(threads))))
-    else:
-        t = max(1, int(threads))
-        os.environ["XLA_FLAGS"] = (
-            f"--xla_cpu_multi_thread_eigen={str(t > 1).lower()} "
-            f"intra_op_parallelism_threads={t}"
-        )
-        os.environ["OMP_NUM_THREADS"] = str(t)
-    return resolved
+        if jax_mod is not None:
+            jax_mod.config.update("jax_platforms", "cpu")
+        return "cpu"
+
+    return resolve_device(choice)

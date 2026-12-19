@@ -381,10 +381,14 @@ class Catalogue:
                 raw_by_v2[name] = source
         files = []
         for view in views:
-            if len(view._bases) != 1 or not isinstance(view._bases[0], ParquetFile):
+            if (
+                len(view._bases) != 1
+                or not isinstance(view._bases[0], ParquetFile)
+                or any(view._derived.get(n) != first._derived.get(n) for n in names)
+            ):
                 return None
             files.append(view._bases[0].path)
-        return files, raw_by_v2, first.dtype
+        return files, raw_by_v2
 
     def iter_filtered_columns(
         self,
@@ -407,6 +411,8 @@ class Catalogue:
         from collections import deque
 
         columns = list(dict.fromkeys(columns))
+        if not columns:
+            return {}
         dtypes = dtypes or {}
         need_cols = list(columns)
         if filter_col is not None and filter_col not in need_cols:
@@ -414,13 +420,14 @@ class Catalogue:
         for col, _, _ in pyarrow_filters or ():
             if col not in need_cols:
                 need_cols.append(col)
-        self.dtype(need_cols)
+        promoted_dtype = self.dtype(need_cols)
 
         plan = self._parquet_fast_plan(need_cols)
         if plan is not None:
-            files, raw_by_v2, base_dtype = plan
+            files, raw_by_v2 = plan
+            base_dtype = promoted_dtype
             pa_filters = None
-            if pyarrow_filters is not None:
+            if pyarrow_filters:
                 pa_filters = [
                     (raw_by_v2.get(col, col), op, val)
                     for col, op, val in pyarrow_filters
@@ -434,6 +441,15 @@ class Catalogue:
                 read_v2.append(filter_col)
             raw_cols = list(dict.fromkeys(raw_by_v2[c] for c in read_v2))
 
+            def _to_array(pa_col, col_name, target_dtype):
+                dt = np.dtype(target_dtype)
+                if pa_col.null_count and dt.kind not in "fO":
+                    raise ValueError(
+                        f"column {col_name!r} has {pa_col.null_count} null value(s) "
+                        f"and dtype {dt} cannot represent nulls"
+                    )
+                return pa_col.to_numpy(zero_copy_only=False).astype(dt, copy=False)
+
             def _read_one(path):
                 tbl = pq.read_table(
                     path,
@@ -445,10 +461,10 @@ class Catalogue:
                     return None
                 mask = None
                 if predicate is not None:
-                    fcol = (
-                        tbl.column(raw_by_v2[filter_col])
-                        .to_numpy(zero_copy_only=False)
-                        .astype(base_dtype[filter_col], copy=False)
+                    fcol = _to_array(
+                        tbl.column(raw_by_v2[filter_col]),
+                        filter_col,
+                        base_dtype[filter_col],
                     )
                     mask = np.asarray(predicate(fcol), dtype=bool)
                     if not np.any(mask):
@@ -457,10 +473,10 @@ class Catalogue:
                         mask = None
                 chunk = {}
                 for name in columns:
-                    arr = (
-                        tbl.column(raw_by_v2[name])
-                        .to_numpy(zero_copy_only=False)
-                        .astype(dtypes.get(name, base_dtype[name]), copy=False)
+                    arr = _to_array(
+                        tbl.column(raw_by_v2[name]),
+                        name,
+                        dtypes.get(name, base_dtype[name]),
                     )
                     chunk[name] = arr[mask] if mask is not None else arr
                 return chunk
@@ -499,7 +515,7 @@ class Catalogue:
                 continue
             data = view.read(need_cols)
             mask = None
-            if pyarrow_filters is not None:
+            if pyarrow_filters:
                 mask = np.ones(len(view), dtype=bool)
                 for col, op, val in pyarrow_filters:
                     arr = np.asarray(data[col])
@@ -553,6 +569,8 @@ class Catalogue:
         ``output + 1 column`` while avoiding full-catalogue materialization.
         """
         columns = list(dict.fromkeys(columns))
+        if not columns:
+            return {}
         dtypes = dtypes or {}
         dtype_out = self.dtype(columns)
         parts = list(
@@ -648,7 +666,6 @@ def read_entry_columns(entry, columns, *, dtypes=None, max_workers=12):
             tomo_col = entry["tomo_bin_col"]
             data = cat.read_filtered_columns(
                 columns,
-                filter_col=tomo_col,
                 pyarrow_filters=[(tomo_col, ">", 0)],
                 dtypes=dtypes,
                 max_workers=max_workers,

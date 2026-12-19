@@ -14,7 +14,7 @@ import treecorr
 from sp_validation.correlation import _unpatched_catalog, process_gg
 from sp_validation.statistics import jackknife_patch_centers
 
-from .. import sacc_io
+from .. import sacc_io, survey_record
 from .sacc_writers import xi_pairs_to_sacc
 
 
@@ -204,22 +204,12 @@ class RealSpaceMixin:
             need = ["RA", "Dec", shear["e1_col"], shear["e2_col"]]
             if shear["w_col"] != "one":
                 need.append(shear["w_col"])
-            if (
-                compute_tomography
-                or "tomo_bin_col" in shear
-                and shear.get("full_sample") == "union_of_bins"
-            ):
+            if compute_tomography or survey_record.measures_union(shear):
                 need.append(shear["tomo_bin_col"])
             if "R11" in shear and getattr(dat, "record", None) is None:
                 need.extend([shear["R11"], shear["R22"]])
             if hasattr(dat, "read") and hasattr(dat, "row_major"):
-                raw = dat.read(list(dict.fromkeys(need)))
-
-                class _ColMap(dict):
-                    pass
-
-                col_view = _ColMap(raw)
-                col_view.record = getattr(dat, "record", None)
+                col_view = self._as_column_view(dat, need)
                 g1, g2 = self._calibrated_g(ver, col_view, compute_tomography)
                 w = (
                     np.ones(len(col_view["RA"]))
@@ -257,15 +247,21 @@ class RealSpaceMixin:
         """Seeded patch centres from the full catalogue of one version."""
         if int(npatch) <= 1:
             return None
-        ra, dec, w = cols["ra"], cols["dec"], cols["w"]
-        n = len(ra)
+        import hashlib
+
+        ra = np.ascontiguousarray(cols["ra"])
+        dec = np.ascontiguousarray(cols["dec"])
+        w = np.ascontiguousarray(cols["w"])
+        h = hashlib.blake2b(digest_size=16)
+        for arr in (ra, dec, w):
+            h.update(str(arr.dtype).encode("ascii"))
+            h.update(memoryview(arr).cast("B"))
         key = (
             int(npatch),
-            n,
-            float(ra[0]) if n else 0.0,
-            float(ra[-1]) if n else 0.0,
-            float(dec[0]) if n else 0.0,
-            float(w[0]) if n else 0.0,
+            self.treecorr_config["ra_units"],
+            self.treecorr_config["dec_units"],
+            len(ra),
+            h.digest(),
         )
         cache = getattr(self, "_patch_centers_cache", None)
         if cache is None:
@@ -279,7 +275,8 @@ class RealSpaceMixin:
                 ra_units=self.treecorr_config["ra_units"],
                 dec_units=self.treecorr_config["dec_units"],
             )
-            centers = jackknife_patch_centers(cat, int(npatch))
+            centers = np.array(jackknife_patch_centers(cat, int(npatch)), copy=True)
+            centers.setflags(write=False)
             cache[key] = centers
         return centers
 
