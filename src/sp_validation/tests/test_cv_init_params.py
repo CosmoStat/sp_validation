@@ -44,7 +44,7 @@ def _defaulted_keywords():
     return {p.name for p in params if p.default is not inspect.Parameter.empty}
 
 
-@pytest.mark.parametrize("config_name", ["config.yaml", "v2.0.0.yaml"])
+@pytest.mark.parametrize("config_name", ["config.yaml", "v2.0.0.yaml", "v2.0.1.yaml"])
 def test_every_default_is_forwarded_or_exempt(config_name):
     config = yaml.safe_load((REPO / "cosmo_val" / "config" / config_name).read_text())
     common = _load_common()

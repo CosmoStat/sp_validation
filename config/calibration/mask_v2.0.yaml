@@ -41,6 +41,13 @@ params:
 maps:
   MASK_8_Manual: arc:home/mhudson/masks/mask_ugriz_nside131072_n8.hsp
 
+# CCD lists for mask columns a catalogue lacks: a cut on such a column reads
+# whether each row lies on a listed exposure CCD, a star on it or a galaxy with
+# an epoch its shape used on it (sp_validation.ccds). Paths are relative to the
+# repository root.
+ccds:
+  MASK_PSF_CCD: config/calibration/psf_ccds_run1.csv
+
 # Masks
 ## Cuts on catalogue columns, in the v2 grammar (sp_validation.grammar)
 dat:
@@ -140,6 +147,14 @@ dat:
     label: "bad PSF ellipticity comp 2"
     kind: not_equal
     value: -10
+
+  # CCDs whose PSF model was trained on galaxies or cannot be trusted; the
+  # list gives each one's reason. A galaxy goes with any epoch it used there.
+  # @sc [decision:catalogue.psf_ccd_cut]
+  - col_name: MASK_PSF_CCD
+    label: "untrusted PSF model"
+    kind: equal
+    value: False
 
 # Metacal parameters
 metacal:

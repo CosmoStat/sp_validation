@@ -17,6 +17,8 @@ import numpy as np
 from astropy.io import fits
 from scipy import stats
 
+from . import ccds
+
 _KIND_ALIASES = {"smaller_equal": "less_equal"}
 
 REMOTE_SCHEMES = ("arc:", "vos:")
@@ -130,6 +132,31 @@ class MapColumns:
             ra, dec = (np.asarray(self._cat[c]) for c in (self._ra_col, self._dec_col))
             values = read_map(self._maps[col]).get_values_pos(ra, dec, lonlat=True)
             return np.asarray(values, dtype=bool)
+
+
+class CCDColumns:
+    """A catalogue whose missing columns say which rows lie on listed CCDs.
+
+    ``lists`` takes a column name to a CCD list (:mod:`sp_validation.ccds`).
+    A column the catalogue lacks is True for each row on a listed CCD: a star
+    on one, or an object with a used epoch on one. So one cut, e.g.
+    ``MASK_PSF_CCD equal False``, drops galaxies and stars alike.
+    """
+
+    def __init__(self, cat, lists):
+        self._cat = cat
+        self._lists = lists
+
+    def __len__(self):
+        return len(self._cat)
+
+    def __getitem__(self, col):
+        if col not in self._lists:
+            return self._cat[col]
+        try:
+            return self._cat[col]
+        except (KeyError, ValueError):
+            return ccds.on_list(self._cat, ccds.read(self._lists[col]))
 
 
 def correlation_matrix(masks, confidence_level=0.9):
@@ -470,7 +497,8 @@ def get_masks_from_config(
     Return the masks of the config's ``dat`` cut list (``catalogue_cuts``),
     evaluated on ``dat``. A cut on a column ``dat`` lacks reads it from the
     config's ``maps`` (column name -> healsparse map path or ``arc:``/``vos:``
-    URL), at ``dat``'s ``ra_col``/``dec_col`` (see :class:`MapColumns`).
+    URL), at ``dat``'s ``ra_col``/``dec_col`` (see :class:`MapColumns`), or
+    from its ``ccds`` (column name -> CCD list, see :class:`CCDColumns`).
 
     Parameters
     ----------
@@ -496,6 +524,8 @@ def get_masks_from_config(
     """
     if config.get("maps"):
         dat = MapColumns(dat, config["maps"], ra_col=ra_col, dec_col=dec_col)
+    if config.get("ccds"):
+        dat = CCDColumns(dat, config["ccds"])
 
     # List to store all mask objects
     masks = []
@@ -533,7 +563,7 @@ def catalogue_selection(config, dat, cuts=None, ra_col="RA", dec_col="Dec"):
     Parameters
     ----------
     config : dict
-        mask config (``dat`` cut list, optional ``maps``)
+        mask config (``dat`` cut list, optional ``maps`` and ``ccds``)
     dat : mapping
         catalogue, indexable by column name
     cuts : list of str, optional
