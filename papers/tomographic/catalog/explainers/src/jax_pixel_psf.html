@@ -1,0 +1,1108 @@
+<div class="kicker">
+  <span>Explainer 2 of 4</span>
+  <span class="pill cobalt">Zero PSFEx / Zero HSM</span>
+  <span class="pill teal">716 Exposures / 2.88M Real Galaxies</span>
+  <span class="pill blind">Strictly Blinded</span>
+</div>
+
+<h1>Breaking Through PSFEx's Wall with Non-Affine Pixel-Level JAX PSF</h1>
+<p class="subtitle">
+  Classical weak-lensing PSF pipelines fit stars one CCD at a time with PSFEx, extract noisy second-moment shapes, and interpolate scalar corrections across the focal plane.
+  Below 0.60″ seeing, that framework hits three physical walls: biased pixel weighting, non-affine telescope aberrations, and brighter-fatter extrapolation overshoot.
+  Our standalone 40-CCD non-affine pixel-Fisher JAX model solves all three jointly in 0.87 seconds per exposure on an H100 GPU.
+</p>
+
+<div class="kpi-strip">
+  <div class="kpi">
+    <div class="kpi-label">Sharp seeing (&lt; 0.60″, 153 exp)</div>
+    <div class="kpi-val good">−12.5σ</div>
+    <div class="kpi-sub">Lower ellipticity variance var(e) vs rc.2 (−12.2σ vs PSFEx-based Rung 1)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">All 716 exposures (199,210 stars)</div>
+    <div class="kpi-val good">−30.0σ</div>
+    <div class="kpi-sub">Size variance var(T) cut (−25.5σ in 4th moments; 100.00% valid, 0 PSFEx calls)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">NVIDIA H100 warm throughput</div>
+    <div class="kpi-val accent">0.87 s / exp</div>
+    <div class="kpi-sub">All 40 CCDs (~2,800 stars) jointly; 3.28 GB active VRAM, 91% p90 GPU util</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Real galaxies (fp-p113, 2.88M)</div>
+    <div class="kpi-val good">5.6× smaller ⟨dT/T⟩</div>
+    <div class="kpi-sub">Rowe ρ₅ nulled 1′–250′; lower shape noise σ_e in all 4 tomographic bins</div>
+  </div>
+</div>
+
+<!-- ========================================================= -->
+<!-- SECTION 1: HERO INTERACTIVE 3-FAILURE-MODE SIMULATOR      -->
+<!-- ========================================================= -->
+<section class="chapter" id="psf-walls">
+  <div class="sec-tag">Interactive Instrument Lab</div>
+  <h2>Three Physical Failure Modes Solved by Pixel-Level Non-Affine Modelling</h2>
+  <p class="prose">
+    Switch between the three tabs below to inspect each physical failure mode interactively.
+    In weak lensing, PSF errors enter galaxy shears through ellipticity residual variance <code>var(e)</code> (in <code>10⁻⁶</code>), fractional size residual <code>dT/T = (T_star − T_psf) / T_psf</code>, pixel chi-squared per degree of freedom in the core (<code>r &lt; 6 px</code>) and outer wings (<code>6–16 px</code>), and the Rowe two-point correlation statistics <code>ρ₁</code> and <code>ρ₅</code>.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title" id="mode-title">1. The Non-Affine Wall Below 0.60″ Seeing</div>
+        <p class="lab-desc" id="mode-desc">
+          Atmospheric turbulence is nearly round, whereas MegaCam's optics carry asymmetric coma and triangular trefoil.
+          Drag seeing down below 0.60″ to watch the atmospheric blur shrink away, exposing non-affine aberrations that break affine warps.
+        </p>
+      </div>
+      <div class="btn-row">
+        <button class="seg-btn active" data-tab="nonaffine">1. Below-0.60″ Non-Affine Wall</button>
+        <button class="seg-btn" data-tab="poisson">2. Data-Poisson Pixel Bias</button>
+        <button class="seg-btn" data-tab="bf">3. Brighter-Fatter F → 0 Trap</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: NON-AFFINE WALL -->
+    <div id="pane-nonaffine">
+      <div class="lab-controls">
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Atmospheric Seeing FWHM</span>
+            <span class="ctrl-val" id="na-fwhm-val">0.52″ (Sharp regime!)</span>
+          </div>
+          <input type="range" id="na-fwhm" min="0.46" max="0.96" step="0.02" value="0.52">
+          <div class="ctrl-hint">Slide left below 0.60″ to uncover MegaCam's underlying coma and trefoil lobes</div>
+        </div>
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Optical Coma + Trefoil Strength</span>
+            <span class="ctrl-val" id="na-aberr-val">1.0× (MegaCam corner)</span>
+          </div>
+          <input type="range" id="na-aberr" min="0.2" max="2.0" step="0.1" value="1.0">
+          <div class="ctrl-hint">Non-affine aberrations vary strongly from focal-plane center to outer CCDs</div>
+        </div>
+      </div>
+
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>True Star Stamp vs Single-Template Affine Warp (r2a_v3) vs Joint 40-CCD Non-Affine JAX (r2_na)</span>
+          <span id="na-regime-badge" style="color:var(--sky-red);">SHARP SEEING: AFFINE BREAKS</span>
+        </div>
+        <canvas id="cv-nonaffine" class="viz-canvas" height="270"></canvas>
+      </div>
+
+      <div class="lab-readout">
+        <div class="metric-tile">
+          <div class="m-k">Non-Affine Pixel Power</div>
+          <div class="m-v" id="na-frac" style="color:var(--sky-gold);">29.4%</div>
+          <div class="m-s">Real MegaCam sharp exposures: 23–32%</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Affine Prototype (r2a_v3) ρ₁</div>
+          <div class="m-v" style="color:var(--sky-red);">36.16 × 10⁻⁶</div>
+          <div class="m-s">pilot40 &lt; 0.60″ (catastrophic breakdown)</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Non-Affine JAX (r2_na) ρ₁</div>
+          <div class="m-v" style="color:var(--sky-teal);">0.69 × 10⁻⁶</div>
+          <div class="m-s">52× lower than r2a_v3; beats rc.2 (1.42)</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">All-716 Sharp (&lt;0.60″) var(e)</div>
+          <div class="m-v" style="color:var(--sky-teal);">−1.225 ± 0.098</div>
+          <div class="m-s">−12.5σ vs rc.2 across 44,733 reserve stars</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: DATA-POISSON PIXEL WEIGHTING -->
+    <div id="pane-poisson" style="display:none;">
+      <div class="lab-controls">
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Star Signal-to-Noise (S/N)</span>
+            <span class="ctrl-val" id="po-snr-val">75</span>
+          </div>
+          <input type="range" id="po-snr" min="25" max="250" step="5" value="75">
+          <div class="ctrl-hint">Lower S/N amplifies correlation between noisy pixel counts and inverse-variance weights</div>
+        </div>
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Display Scale</span>
+            <div class="btn-row">
+              <button class="seg-btn active" data-poscale="resid">Real 716-Exp Radial Residual</button>
+              <button class="seg-btn" data-poscale="mech">Noisy Pixel Bias Mechanism</button>
+            </div>
+          </div>
+          <div class="ctrl-hint">Compare the physical bias mechanism with the measured 716-exposure profile</div>
+        </div>
+      </div>
+
+      <div class="lab-grid-2">
+        <div class="lab-box">
+          <div class="lab-box-title">
+            <span>Noisy Data-Poisson Weights vs Smooth Model-Poisson Weights</span>
+            <span style="color:var(--sky-gold);">CORE SHRINKAGE BIAS</span>
+          </div>
+          <canvas id="cv-poisson-mech" class="viz-canvas" height="250"></canvas>
+        </div>
+        <div class="lab-box">
+          <div class="lab-box-title">
+            <span>Measured 716-Exposure Radial Residual (I_star − F·S_model) / F</span>
+            <span style="color:var(--sky-teal);">199,210 REAL STARS</span>
+          </div>
+          <canvas id="cv-poisson-real" class="viz-canvas" height="250"></canvas>
+        </div>
+      </div>
+
+      <div class="lab-readout">
+        <div class="metric-tile">
+          <div class="m-k">Core χ² / dof (r &lt; 6 px)</div>
+          <div class="m-v" style="color:var(--sky-teal);">1.648 → 1.136</div>
+          <div class="m-s">rc.2 vs standalone non-affine r2_na</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Outer Wing χ² / dof (6–16 px)</div>
+          <div class="m-v" style="color:var(--sky-teal);">1.180 → 1.036</div>
+          <div class="m-s">Eliminates PSFEx's outer-wing starvation</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Core Flux Bias (r &lt; 1.5 px)</div>
+          <div class="m-v" style="color:var(--sky-teal);">+0.78 → −0.002</div>
+          <div class="m-s">× 10⁻⁴ median normalized pixel residual</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Reserve-Star ⟨dT/T⟩ Bias</div>
+          <div class="m-v" style="color:var(--sky-teal);">+0.370% → +0.133%</div>
+          <div class="m-s">Across all 716 real exposures</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: BRIGHTER-FATTER F->0 TRAP -->
+    <div id="pane-bf" style="display:none;">
+      <div class="lab-controls">
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Target Object Magnitude (r-band)</span>
+            <span class="ctrl-val" id="bf-mag-val">23.00 (Typical faint galaxy)</span>
+          </div>
+          <input type="range" id="bf-mag" min="17.5" max="24.0" step="0.1" value="23.0">
+          <div class="ctrl-hint">Brighter-fatter is calibrated on mag 18–21 stars, then evaluated on mag 22–24 galaxies</div>
+        </div>
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <span class="ctrl-label">Quick Object Presets</span>
+            <div class="btn-row">
+              <button class="seg-btn" data-bfmag="18.5">Bright Star (18.5)</button>
+              <button class="seg-btn" data-bfmag="20.0">Ref Star (20.0)</button>
+              <button class="seg-btn active" data-bfmag="23.0">Galaxy (23.0)</button>
+            </div>
+          </div>
+          <div class="ctrl-hint">At mag 23, electron flux F is already 94% of the way to zero!</div>
+        </div>
+      </div>
+
+      <div class="lab-grid-2">
+        <div class="lab-box">
+          <div class="lab-box-title">
+            <span>Naive Linear-Magnitude vs Exact Electrostatic Flux-Linear x_bf(mag)</span>
+            <span style="color:var(--sky-red);">2.76× OVERSHOOT AT MAG 23</span>
+          </div>
+          <canvas id="cv-bf-curve" class="viz-canvas" height="250"></canvas>
+        </div>
+        <div class="lab-box">
+          <div class="lab-box-title">
+            <span>Silicon CCD Pixel-Well Charge Repulsion Physics</span>
+            <span id="bf-flux-badge" style="color:var(--sky-teal);">FLUX F / F₂₀ = 0.063</span>
+          </div>
+          <canvas id="cv-bf-well" class="viz-canvas" height="250"></canvas>
+        </div>
+      </div>
+
+      <div class="lab-readout">
+        <div class="metric-tile">
+          <div class="m-k">Flux Ratio F / F(mag 20)</div>
+          <div class="m-v" id="bf-fratio">0.063</div>
+          <div class="m-s">10^(−0.4 × (mag − 20))</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Naive Linear-Mag Coordinate</div>
+          <div class="m-v" id="bf-lin" style="color:var(--sky-red);">+3.00</div>
+          <div class="m-s">Diverges forever as mag → ∞</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Exact Flux-Linear x_bf</div>
+          <div class="m-v" id="bf-exact" style="color:var(--sky-teal);">+1.02</div>
+          <div class="m-s">Physical F → 0 asymptote = +1.0857</div>
+        </div>
+        <div class="metric-tile">
+          <div class="m-k">Real-Galaxy Catch on fp-p113</div>
+          <div class="m-v" style="color:var(--sky-gold);">Δc₁ = −5.7 × 10⁻⁴</div>
+          <div class="m-s">Fixed cleanly in commit 8ce5413a</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 2: 716-EXPOSURE LEADERBOARD & H100 SPEED          -->
+<!-- ========================================================= -->
+<section class="chapter" id="leaderboard-section">
+  <div class="sec-tag">Real Sky Benchmark / 716 Exposures / 199,210 Reserve Stars</div>
+  <h2>Standalone Non-Affine JAX Beats Both rc.2 and Rung 1 Across Every Seeing Bin</h2>
+  <p class="prose">
+    Because our standalone non-affine model (<code>r2_na</code>) shares a degree-8 focal-plane prior and exact Kronecker-Fourier optical bandlimit across all 40 MegaCam CCDs, it rescues exposures where PSFEx fails on sparse chips and beats both <code>v2.1.0-rc.2</code> and PSFEx-based Rung 1 (<code>r1_full</code>) simultaneously across every seeing regime.
+    Select a metric and seeing stratum below to inspect the paired exposure-jackknifed results.
+  </p>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>716-Exposure Seeing-Stratified Paired Scorecard</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);" id="lb-subtitle">
+          Paired differences against v2.1.0-rc.2 across 199,210 held-out reserve stars (negative = improvement)
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="paper-btn active" data-lbmetric="var_e">var(e)</button>
+        <button class="paper-btn" data-lbmetric="var_T">var(T)</button>
+        <button class="paper-btn" data-lbmetric="var_m4">4th Moments</button>
+        <button class="paper-btn" data-lbmetric="chi2_core">Core χ²</button>
+        <button class="paper-btn" data-lbmetric="chi2_wing">Wing χ²</button>
+      </div>
+    </div>
+    <svg id="svg-leaderboard" class="viz-svg" viewBox="0 0 920 295"></svg>
+    <p class="card-caption" id="lb-caption">
+      <strong>Largest gain right where lensing needs it most:</strong>
+      Below <code>0.60″</code> seeing (153 exposures, 44,733 stars), standalone non-affine <code>r2_na</code> cuts ellipticity variance by <code>−1.225 ± 0.098 × 10⁻⁶</code> (<code>−12.5σ</code>) against <code>rc.2</code> and <code>−1.059 ± 0.087</code> (<code>−12.2σ</code>) against <code>r1_full</code>, while holding every gain even on sparse patch <code>fp-p170</code>.
+    </p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>NVIDIA H100 Throughput Breakdown</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">All 40 CCDs (~2,800 stars) solved jointly with zero recompilation</div>
+        </div>
+      </div>
+      <svg id="svg-speed" class="viz-svg" viewBox="0 0 520 245"></svg>
+      <p class="card-caption">
+        <strong>Sub-second GPU execution:</strong>
+        Hoisted bucket-padded JAX kernels run at <strong>0.87 s/exp</strong> warm across 537 full-H100 production exposures (1.04 s in the 20-exp profiler: 0.225 s mean template CG, 0.310 s 40-CCD Kronecker-Fourier PCG, 0.486 s Stage-2 Fisher GP/BF; 3.28 GB VRAM), roughly 80–97× faster than 8-thread CPU fallback (84.3 s).
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Per-Galaxy Posterior Uncertainty Σ_PSF(x) Calibration</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">39,949 constant-SNR reserve stars (150 &lt; S/N &lt; 280)</div>
+        </div>
+      </div>
+      <svg id="svg-sigmapsf" class="viz-svg" viewBox="0 0 520 245"></svg>
+      <p class="card-caption">
+        <strong>Calibrated uncertainty for free:</strong>
+        The linear-Gaussian Fisher GP returns an exact per-target PSF variance <code>Σ_PSF(x)</code> that tracks empirical ellipticity variance monotonically across quintiles from CCD interiors (<code>2.35 × 10⁻⁶</code>) to sparse corners (<code>9.89 × 10⁻⁶</code>).
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 3: REAL-GALAXY SCORECARD ON fp-p113 (2.88M GALS)  -->
+<!-- ========================================================= -->
+<section class="chapter" id="galaxy-section">
+  <div class="sec-tag">End-to-End Real-Galaxy Proof / fp-p113 / 51.5 deg² / 2.88M Galaxies</div>
+  <h2>End-to-End Real Galaxies Confirm 5.6× Cleaner Sizes, Nulled ρ₅, and Lower Shape Noise</h2>
+  <p class="prose">
+    Reserve-star metrics only matter if they carry through full multi-epoch galaxy shape measurement (Metacalibration with <code>ngmix_jax</code>).
+    We ran all 209 tiles of a 51.5 deg² contiguous UNIONS test patch (<code>fp-p113</code>, 2,879,310 matched galaxies across 11,440 CCD-exposures, zero PSF fallbacks) end to end and scored the catalogue blind against both <code>v2.1.0-rc.2</code> and the released <code>v2.0.1</code> catalogue.
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Rowe Size-Ellipticity Statistic ρ₅(θ) Across 1′–250′</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Correlates PSF shape with PSF size errors on fp-p113 reserve stars</div>
+        </div>
+      </div>
+      <svg id="svg-rho5" class="viz-svg" viewBox="0 0 520 275"></svg>
+      <p class="card-caption">
+        <strong>Flat zero across two decades in scale:</strong>
+        Released <code>v2.0.1</code> carries strong negative <code>ρ₅</code> (<code>−4.5 × 10⁻⁶</code> at 1′); <code>rc.2</code> overshoots positive; pixel-level JAX PSF flattens <code>ρ₅(θ)</code> directly onto zero from 1′ to 250′.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Per-Bin Shape Noise σ_e &amp; Paired fp-p113 Scorecard</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Lower σ_e in every tomographic bin alongside higher Metacal response</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table style="font-size:12px;">
+          <thead>
+            <tr>
+              <th style="padding:6px 6px;">fp-p113 Metric (51.5 deg²)</th>
+              <th class="num" style="padding:6px 6px;">v2.0.1</th>
+              <th class="num" style="padding:6px 6px;">rc.2</th>
+              <th class="num" style="padding:6px 6px;">JAX PSF</th>
+            </tr>
+          </thead>
+          <tbody id="p113-tbody"></tbody>
+        </table>
+      </div>
+      <p class="card-caption">
+        <strong>Every catalogue guardrail improves or stays flat:</strong>
+        Clean reserve-star size bias shrinks <strong>5.6×</strong> (<code>+0.209% → +0.037%</code>), single-epoch intra-CCD power across 8.09M galaxy epochs drops <strong>−6.3%</strong> (<code>0.0680 → 0.0637</code>), matched Metacal response rises <code>+0.49%</code>, two-point PSF leakage tightens to <code>α = +0.009 ± 0.012</code> (<code>ξ_sys / ξ_+ = 0.63%</code> vs <code>4.91%</code> in <code>v2.0.1</code>), and paired galaxy B-modes sit flat at zero (<code>ΔC_ℓ^BB = −0.01 ± 0.06 × 10⁻¹¹</code>).
+      </p>
+    </div>
+  </div>
+</section>
+
+<footer class="provenance">
+  <div><strong>Provenance &amp; Reproducibility:</strong> Generated deterministically from <code>papers/tomographic/catalog/explainers/data/jax_pixel_psf.json</code> via <code>build_explainers.py</code>.</div>
+  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/jax-pixel-psf</code> (<code>CosmoStat/shapepipe:feat/jax-pixel-psf@8ce5413a</code>), <code>unions/v2-1-0-run/jax-psf-rung2-nonaffine</code> (<code>feat/jax-psf-rung2-nonaffine@24283272</code>). Strictly blinded.</div>
+</footer>
+
+<script>
+window.__INIT_EXPLAINER__ = function (D) {
+  "use strict";
+  const U = window.U;
+
+  // Tab switching
+  const tabMeta = {
+    nonaffine: [
+      "1. The Non-Affine Wall Below 0.60″ Seeing",
+      "Atmospheric turbulence is nearly round, whereas MegaCam's optics carry asymmetric coma and triangular trefoil. Drag seeing down below 0.60″ to watch the atmospheric blur shrink away, exposing non-affine aberrations that break affine warps."
+    ],
+    poisson: [
+      "2. Data-Poisson Pixel Weighting Shrinks Cores and Starves Wings",
+      "Weighting star pixels by noisy observed counts (1 / (I_obs + σ²_sky)) downweights upward Poisson fluctuations and biases PSFEx toward a smaller core and deficient wings. Smooth model-Poisson Fisher weighting removes the bias completely."
+    ],
+    bf: [
+      "3. The Brighter-Fatter Zero-Flux Asymptote Trap (F → 0)",
+      "Electrostatic charge deflection in silicon CCDs scales linearly with electron flux F, not logarithmic magnitude. Extrapolating linearly in magnitude from mag 20 stars to mag 23 galaxies overshoots the F → 0 asymptote by 2.76×."
+    ],
+  };
+
+  let activeTab = "nonaffine";
+  U.wireGroup("[data-tab]", (val) => {
+    activeTab = val;
+    document.getElementById("mode-title").textContent = tabMeta[val][0];
+    document.getElementById("mode-desc").textContent = tabMeta[val][1];
+    ["nonaffine", "poisson", "bf"].forEach((k) => {
+      document.getElementById("pane-" + k).style.display = k === val ? "block" : "none";
+    });
+    redrawActiveTab();
+  });
+
+  // ---------------------------------------------------------
+  // TAB 1: NON-AFFINE WALL SIMULATOR
+  // ---------------------------------------------------------
+  let naFwhm = 0.52, naAberr = 1.0;
+  function renderNonAffine() {
+    document.getElementById("na-fwhm-val").textContent =
+      naFwhm.toFixed(2) + "″" + (naFwhm < 0.60 ? " (Sharp regime!)" : naFwhm < 0.75 ? " (Typical)" : " (Broad seeing)");
+    document.getElementById("na-aberr-val").textContent = naAberr.toFixed(1) + "× (MegaCam corner)";
+    const badge = document.getElementById("na-regime-badge");
+    if (naFwhm < 0.60) {
+      badge.textContent = "SHARP SEEING (<0.60″): AFFINE BREAKS";
+      badge.style.color = "#f87171";
+    } else if (naFwhm < 0.75) {
+      badge.textContent = "MID SEEING: MODERATE NON-AFFINE";
+      badge.style.color = "#fbbf24";
+    } else {
+      badge.textContent = "BROAD SEEING: ATMOSPHERE MASKS OPTICS";
+      badge.style.color = "#34d399";
+    }
+
+    // Physical non-affine variance fraction scales like (opt_scale / fwhm)^4 (~28% at 0.52")
+    const ratio = (0.31 * Math.sqrt(naAberr)) / naFwhm;
+    const naPct = U.clamp(100 * (ratio * ratio) / (0.88 + ratio * ratio), 4, 46);
+    document.getElementById("na-frac").textContent = naPct.toFixed(1) + "%";
+
+    const cv = document.getElementById("cv-nonaffine");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 900, 270);
+    ctx.fillStyle = "#0b101b";
+    ctx.fillRect(0, 0, w, h);
+
+    // 4 stamps across: True Star | Affine r2a_v3 | Residual (Affine) | Residual (Non-Affine r2_na)
+    const nCol = 4;
+    const gap = 14;
+    const box = Math.min(Math.floor((w - gap * (nCol + 1)) / nCol), 196);
+    const leftPad = Math.floor((w - (box * nCol + gap * (nCol - 1))) / 2);
+    const topY = 38;
+    const grid = 33;
+    const cell = box / grid;
+
+    // Evaluate analytic PSF with seeing width sigma + fixed optical coma & trefoil (diluted by atmosphere)
+    const sig = 4.6 * (naFwhm / 0.55);
+    const optWeight = naAberr * Math.pow(0.55 / naFwhm, 2.3); // sharp seeing reveals coma & trefoil
+
+    function truePSF(x, y) {
+      const r2 = (x * x + y * y) / (sig * sig);
+      const r = Math.sqrt(r2);
+      const ang = Math.atan2(y, x);
+      const base = Math.exp(-0.5 * r2);
+      // Slight elliptical quadrupole + non-affine coma (m=1, r^3) + trefoil (m=3, r^3)
+      const quad = 0.08 * (x * x - y * y) / (sig * sig);
+      const coma = 0.16 * optWeight * r * (r2 - 2.0) * Math.cos(ang - 0.35);
+      const trefoil = 0.14 * optWeight * r * r2 * Math.cos(3 * ang + 0.5);
+      return Math.max(0, base * (1 + quad + coma + trefoil));
+    }
+    function affinePSF(x, y) {
+      const r2 = (x * x + y * y) / (sig * sig);
+      const base = Math.exp(-0.5 * r2);
+      const quad = 0.08 * (x * x - y * y) / (sig * sig);
+      return Math.max(0, base * (1 + quad));
+    }
+    function nonAffinePSF(x, y) {
+      // Captures ~93% of coma + trefoil cleanly via 40-CCD non-affine pixel basis
+      const t = truePSF(x, y);
+      const a = affinePSF(x, y);
+      return a + 0.93 * (t - a);
+    }
+
+    const panels = [
+      { title: "TRUE STAR (OPTICS ⊗ ATMO)", sub: "Coma + trefoil wings", mode: "intensity", fn: truePSF, col: "#60a5fa" },
+      { title: "AFFINE WARP (r2a_v3)", sub: "Only stretches/rotates P₀", mode: "intensity", fn: affinePSF, col: "#fbbf24" },
+      { title: "AFFINE RESIDUAL (FAILS!)", sub: "Leftover coma + trefoil lobes", mode: "diff", fn: (x, y) => truePSF(x, y) - affinePSF(x, y), col: "#f87171" },
+      { title: "NON-AFFINE JAX (r2_na)", sub: "Residual suppressed ~93%", mode: "diff", fn: (x, y) => truePSF(x, y) - nonAffinePSF(x, y), col: "#34d399" },
+    ];
+
+    // Precompute true max & affine diff max for consistent colour scaling
+    let maxInt = 0, maxDiff = 0.28;
+    for (let j = 0; j < grid; j++) {
+      for (let i = 0; i < grid; i++) {
+        const x = i - (grid - 1) / 2, y = (grid - 1) / 2 - j;
+        maxInt = Math.max(maxInt, truePSF(x, y));
+      }
+    }
+
+    panels.forEach((p, idx) => {
+      const bx = leftPad + idx * (box + gap);
+      ctx.fillStyle = p.col;
+      ctx.font = "700 10.5px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(p.title, bx + box / 2, 18);
+      ctx.fillStyle = "#93a4c3";
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillText(p.sub, bx + box / 2, 31);
+
+      for (let j = 0; j < grid; j++) {
+        for (let i = 0; i < grid; i++) {
+          const x = i - (grid - 1) / 2, y = (grid - 1) / 2 - j;
+          const v = p.fn(x, y);
+          if (p.mode === "intensity") {
+            const u = Math.pow(U.clamp(v / maxInt, 0, 1), 0.58);
+            const r = Math.round(12 + u * 240);
+            const g = Math.round(18 + u * (u > 0.5 ? 235 : 195));
+            const b = Math.round(32 + u * 223);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          } else {
+            const [r, g, b] = U.darkDivergingRGB(v / maxDiff);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          }
+          ctx.fillRect(bx + i * cell, topY + j * cell, cell + 0.6, cell + 0.6);
+        }
+      }
+      ctx.strokeStyle = p.col;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx, topY, box, box);
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "Both residual stamps share the exact same diverging colour scale (±0.28 peak flux) so the non-affine suppression is apples-to-apples.",
+      w / 2, h - 10
+    );
+  }
+
+  document.getElementById("na-fwhm").addEventListener("input", (e) => { naFwhm = +e.target.value; renderNonAffine(); });
+  document.getElementById("na-aberr").addEventListener("input", (e) => { naAberr = +e.target.value; renderNonAffine(); });
+
+  // ---------------------------------------------------------
+  // TAB 2: DATA-POISSON WEIGHTING BIAS + REAL 716-EXP RADIAL PROFILE
+  // ---------------------------------------------------------
+  let poSnr = 75;
+  function renderPoisson() {
+    document.getElementById("po-snr-val").textContent = String(poSnr);
+
+    // Canvas A: Conceptual bias of noisy data-Poisson weighting
+    const cvA = document.getElementById("cv-poisson-mech");
+    const { ctx: cA, w: wA, h: hA } = U.setupCanvas(cvA, cvA.clientWidth || 480, 250);
+    cA.fillStyle = "#0e1524";
+    cA.fillRect(0, 0, wA, hA);
+
+    const pL = 44, pR = 16, pT = 24, pB = 36;
+    const pw = wA - pL - pR, ph = hA - pT - pB;
+    const xM = (r) => pL + ((r + 7) / 14) * pw;
+    const yM = (v) => pT + ph * (1 - v);
+
+    // Deterministic pseudo-random star pixel slice
+    const xs = [], trueY = [], obsY = [];
+    const noiseScale = 14.0 / poSnr;
+    for (let i = -6; i <= 6; i++) {
+      const m = Math.exp(-0.5 * (i / 2.2) ** 2);
+      const z = Math.sin(i * 12.9898 + 1.7) * 0.72 + Math.cos(i * 4.13) * 0.48;
+      const sig = noiseScale * Math.sqrt(m + 0.08);
+      xs.push(i);
+      trueY.push(m);
+      obsY.push(Math.max(0.01, m + z * sig));
+    }
+
+    // Smooth-Poisson fit (unbiased) vs Data-Poisson fit (biased downward in peak, narrower core)
+    const biasShrink = Math.min(0.14, 4.2 / poSnr);
+    cA.strokeStyle = "#34d399";
+    cA.lineWidth = 2.4;
+    cA.beginPath();
+    for (let r = -6.5; r <= 6.5; r += 0.25) {
+      const v = Math.exp(-0.5 * (r / 2.2) ** 2) * 0.88;
+      r === -6.5 ? cA.moveTo(xM(r), yM(v)) : cA.lineTo(xM(r), yM(v));
+    }
+    cA.stroke();
+
+    cA.strokeStyle = "#f87171";
+    cA.lineWidth = 2.2;
+    cA.setLineDash([5, 3]);
+    cA.beginPath();
+    for (let r = -6.5; r <= 6.5; r += 0.25) {
+      const v = Math.exp(-0.5 * (r / (2.2 * (1 - biasShrink))) ** 2) * 0.88 * (1 - biasShrink * 0.9);
+      r === -6.5 ? cA.moveTo(xM(r), yM(v)) : cA.lineTo(xM(r), yM(v));
+    }
+    cA.stroke();
+    cA.setLineDash([]);
+
+    // Noisy pixel dots colored by whether data-Poisson downweights (+) or upweights (−)
+    xs.forEach((r, idx) => {
+      const y = obsY[idx] * 0.88;
+      const up = obsY[idx] > trueY[idx];
+      cA.fillStyle = up ? "#f87171" : "#60a5fa";
+      cA.beginPath();
+      cA.arc(xM(r), yM(U.clamp(y, 0.02, 0.98)), 4, 0, Math.PI * 2);
+      cA.fill();
+    });
+
+    cA.fillStyle = "#34d399";
+    cA.font = "600 10.5px ui-monospace, monospace";
+    cA.textAlign = "left";
+    cA.fillText("Smooth-Poisson fit (unbiased)", pL + 6, pT + 12);
+    cA.fillStyle = "#f87171";
+    cA.fillText(`Data-Poisson fit (−${(biasShrink * 100).toFixed(1)}% pulled down)`, pL + 6, pT + 26);
+    cA.fillStyle = "#93a4c3";
+    cA.textAlign = "center";
+    cA.fillText("Star radial slice [pixels] · Red dots = noisy upward spikes downweighted by 1/I_obs", pL + pw / 2, hA - 10);
+
+    // Canvas B: REAL 716-exposure radial pixel residual profile from JSON
+    const cvB = document.getElementById("cv-poisson-real");
+    const { ctx: cB, w: wB, h: hB } = U.setupCanvas(cvB, cvB.clientWidth || 480, 250);
+    cB.fillStyle = "#0e1524";
+    cB.fillRect(0, 0, wB, hB);
+
+    const rp = D.radial_profile;
+    const xR = (r) => pL + (r / 24) * pw;
+    const yR = (v) => pT + ph * (1 - (v + 0.15) / 1.40);
+
+    // Gridlines
+    [0, 0.4, 0.8, 1.2].forEach((t) => {
+      const y = yR(t);
+      cB.strokeStyle = t === 0 ? "#64748b" : "#1d293e";
+      cB.lineWidth = t === 0 ? 1.3 : 1;
+      cB.beginPath(); cB.moveTo(pL, y); cB.lineTo(pL + pw, y); cB.stroke();
+      cB.fillStyle = "#93a4c3";
+      cB.font = "10px ui-monospace, monospace";
+      cB.textAlign = "right";
+      cB.fillText(t.toFixed(1), pL - 6, y + 3);
+    });
+
+    const lines = [
+      { key: "rc2", label: "v2.1.0-rc.2 (PSFEx)", col: "#f87171" },
+      { key: "r1_full", label: "Rung 1 (PSFEx base)", col: "#fbbf24" },
+      { key: "r2_na", label: "Standalone r2_na (zero PSFEx)", col: "#34d399" },
+    ];
+    lines.forEach((ln, li) => {
+      const vals = rp.med_diff_1e4[ln.key];
+      cB.strokeStyle = ln.col;
+      cB.lineWidth = ln.key === "r2_na" ? 2.8 : 2.0;
+      cB.beginPath();
+      rp.r_mid_px.forEach((r, i) => {
+        const x = xR(r), y = yR(vals[i]);
+        i === 0 ? cB.moveTo(x, y) : cB.lineTo(x, y);
+      });
+      cB.stroke();
+      rp.r_mid_px.forEach((r, i) => {
+        cB.fillStyle = ln.col;
+        cB.beginPath();
+        cB.arc(xR(r), yR(vals[i]), 3.5, 0, Math.PI * 2);
+        cB.fill();
+      });
+      cB.fillStyle = ln.col;
+      cB.font = "600 10.5px ui-monospace, monospace";
+      cB.textAlign = "right";
+      cB.fillText(ln.label, pL + pw - 6, pT + 14 + li * 15);
+    });
+
+    cB.fillStyle = "#93a4c3";
+    cB.font = "10px ui-monospace, monospace";
+    cB.textAlign = "center";
+    [0, 5, 10, 15, 20].forEach((t) => cB.fillText(t + " px", xR(t), hB - 18));
+    cB.fillText("Radius from star center [pixels] · Median (I_star − F·S_model)/F [10⁻⁴]", pL + pw / 2, hB - 5);
+  }
+  document.getElementById("po-snr").addEventListener("input", (e) => { poSnr = +e.target.value; renderPoisson(); });
+  U.wireGroup("[data-poscale]", () => renderPoisson());
+
+  // ---------------------------------------------------------
+  // TAB 3: BRIGHTER-FATTER ASYMPTOTE TRAP
+  // ---------------------------------------------------------
+  let bfMag = 23.0;
+  function renderBF() {
+    const fRatio = Math.pow(10, -0.4 * (bfMag - 20.0));
+    const linCoord = bfMag - 20.0;
+    const xbf = (1 - fRatio) / (0.4 * Math.log(10));
+    const asymp = D.brighter_fatter.asymptote_xbf;
+
+    document.getElementById("bf-mag-val").textContent =
+      bfMag.toFixed(2) + (bfMag < 19.5 ? " (Bright star)" : bfMag < 21.2 ? " (PSF star)" : " (Faint galaxy)");
+    document.getElementById("bf-flux-badge").textContent = `FLUX F / F₂₀ = ${fRatio.toFixed(3)}`;
+    document.getElementById("bf-fratio").textContent = fRatio.toFixed(3);
+    document.getElementById("bf-lin").textContent = U.signed(linCoord, 2);
+    document.getElementById("bf-exact").textContent = U.signed(xbf, 2);
+
+    // Canvas A: Curve comparison
+    const cvC = document.getElementById("cv-bf-curve");
+    const { ctx: cC, w: wC, h: hC } = U.setupCanvas(cvC, cvC.clientWidth || 480, 250);
+    cC.fillStyle = "#0e1524";
+    cC.fillRect(0, 0, wC, hC);
+
+    const pL = 46, pR = 16, pT = 22, pB = 34;
+    const pw = wC - pL - pR, ph = hC - pT - pB;
+    const xM = (m) => pL + ((m - 17.5) / 6.5) * pw;
+    const yM = (v) => pT + ph * (1 - (v + 3.5) / 8.0);
+
+    // Shaded star-fitting region (mag 18.2..21.2)
+    cC.fillStyle = "rgba(96,165,250,0.10)";
+    cC.fillRect(xM(18.2), pT, xM(21.2) - xM(18.2), ph);
+    cC.fillStyle = "#60a5fa";
+    cC.font = "600 9.5px ui-monospace, monospace";
+    cC.textAlign = "center";
+    cC.fillText("PSF STARS", (xM(18.2) + xM(21.2)) / 2, pT + 12);
+
+    // Zero-flux asymptote line
+    cC.strokeStyle = "rgba(52,211,153,0.5)";
+    cC.setLineDash([4, 3]);
+    cC.beginPath(); cC.moveTo(pL, yM(asymp)); cC.lineTo(pL + pw, yM(asymp)); cC.stroke();
+    cC.setLineDash([]);
+    cC.fillStyle = "#34d399";
+    cC.textAlign = "left";
+    cC.fillText("F → 0 asymptote (+1.09)", pL + 8, yM(asymp) - 6);
+
+    // Linear mag curve (red)
+    cC.strokeStyle = "#f87171";
+    cC.lineWidth = 2.2;
+    cC.beginPath();
+    D.brighter_fatter.mag.forEach((m, i) => {
+      const y = yM(D.brighter_fatter.linear_mag_dm[i]);
+      i === 0 ? cC.moveTo(xM(m), y) : cC.lineTo(xM(m), y);
+    });
+    cC.stroke();
+
+    // Flux-linear x_bf curve (teal)
+    cC.strokeStyle = "#34d399";
+    cC.lineWidth = 2.6;
+    cC.beginPath();
+    D.brighter_fatter.mag.forEach((m, i) => {
+      const y = yM(D.brighter_fatter.flux_linear_xbf[i]);
+      i === 0 ? cC.moveTo(xM(m), y) : cC.lineTo(xM(m), y);
+    });
+    cC.stroke();
+
+    // Vertical overshoot bar at selected magnitude
+    const mx = xM(bfMag);
+    cC.strokeStyle = "#fbbf24";
+    cC.lineWidth = 2.2;
+    cC.beginPath(); cC.moveTo(mx, yM(xbf)); cC.lineTo(mx, yM(linCoord)); cC.stroke();
+    [xbf, linCoord].forEach((val, idx) => {
+      cC.fillStyle = idx === 0 ? "#34d399" : "#f87171";
+      cC.beginPath(); cC.arc(mx, yM(val), 5, 0, Math.PI * 2); cC.fill();
+    });
+
+    cC.fillStyle = "#93a4c3";
+    cC.font = "10px ui-monospace, monospace";
+    cC.textAlign = "center";
+    [18, 19, 20, 21, 22, 23, 24].forEach((m) => cC.fillText(String(m), xM(m), hC - 16));
+    cC.fillText("r-band Magnitude (brighter ←  → fainter)", pL + pw / 2, hC - 4);
+
+    // Canvas B: Silicon CCD pixel well schematic
+    const cvW = document.getElementById("cv-bf-well");
+    const { ctx: cW, w: wW, h: hW } = U.setupCanvas(cvW, cvW.clientWidth || 480, 250);
+    cW.fillStyle = "#0e1524";
+    cW.fillRect(0, 0, wW, hW);
+
+    const nWells = 5;
+    const wellTop = 58, wellBot = 198, wellLeft = 36, wellW = (wW - 72) / nWells;
+    // Charge fill proportional to flux (clamped for visual clarity)
+    const chargeFrac = U.clamp(fRatio / 4.5, 0.02, 0.94);
+    const expand = chargeFrac * 18; // central pixel pushes boundaries outward
+
+    // Draw silicon substrate
+    cW.fillStyle = "#162035";
+    cW.fillRect(wellLeft, wellTop, wW - 72, wellBot - wellTop);
+
+    // Electron sea inside central pixel & neighbours
+    const fillH = [0.06, 0.25, 1.0, 0.25, 0.06];
+    for (let k = 0; k < nWells; k++) {
+      const x0 = wellLeft + k * wellW;
+      const fh = U.clamp(fillH[k] * chargeFrac, 0.015, 0.92) * (wellBot - wellTop - 10);
+      cW.fillStyle = k === 2 ? "rgba(96,165,250,0.62)" : "rgba(96,165,250,0.32)";
+      cW.fillRect(x0 + 3, wellBot - fh, wellW - 6, fh);
+    }
+
+    // Pixel walls (bent outward around central well proportional to electron flux!)
+    for (let k = 0; k <= nWells; k++) {
+      const bx = wellLeft + k * wellW;
+      let shift = 0;
+      if (k === 2) shift = -expand;
+      if (k === 3) shift = +expand;
+      cW.strokeStyle = (k === 2 || k === 3) ? "#fbbf24" : "#465d85";
+      cW.lineWidth = (k === 2 || k === 3) ? 2.4 : 1.5;
+      cW.beginPath();
+      cW.moveTo(bx + shift, wellTop);
+      cW.quadraticCurveTo(bx + shift * 0.4, (wellTop + wellBot) / 2, bx, wellBot);
+      cW.stroke();
+    }
+
+    // Incoming photon arrows
+    cW.strokeStyle = "#34d399";
+    cW.lineWidth = 1.6;
+    [-16, 0, 16].forEach((dx) => {
+      const px = wW / 2 + dx;
+      const deflect = dx === 0 ? 0 : Math.sign(dx) * expand * 0.9;
+      cW.beginPath();
+      cW.moveTo(px, 24);
+      cW.quadraticCurveTo(px, 46, px + deflect, wellTop + 14);
+      cW.stroke();
+    });
+
+    cW.fillStyle = "#e8eef9";
+    cW.font = "600 11px ui-monospace, monospace";
+    cW.textAlign = "center";
+    cW.fillText(
+      chargeFrac < 0.05
+        ? "Empty pixel well (F ≈ 0): zero charge repulsion, flat asymptote!"
+        : `Accumulated electrons push pixel walls outward by ${(chargeFrac * 100).toFixed(0)}%`,
+      wW / 2, hW - 22
+    );
+    cW.fillStyle = "#93a4c3";
+    cW.font = "10px ui-monospace, monospace";
+    cW.fillText("Because mag 23 has 16× less flux than mag 20, the effect saturates at F → 0.", wW / 2, hW - 7);
+  }
+
+  document.getElementById("bf-mag").addEventListener("input", (e) => {
+    bfMag = +e.target.value;
+    document.querySelectorAll("[data-bfmag]").forEach((b) => b.classList.remove("active"));
+    renderBF();
+  });
+  document.querySelectorAll("[data-bfmag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-bfmag]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      bfMag = +btn.dataset.bfmag;
+      document.getElementById("bf-mag").value = bfMag;
+      renderBF();
+    });
+  });
+
+  function redrawActiveTab() {
+    if (activeTab === "nonaffine") renderNonAffine();
+    if (activeTab === "poisson") renderPoisson();
+    if (activeTab === "bf") renderBF();
+  }
+
+  // ---------------------------------------------------------
+  // SECTION 2A: 716-EXPOSURE SEEING-STRATIFIED LEADERBOARD
+  // ---------------------------------------------------------
+  let lbMetric = "var_e";
+  const metricInfo = {
+    var_e: { label: "Δ var(e) vs rc.2  [10⁻⁶]", unit: "×10⁻⁶", decimals: 3 },
+    var_T: { label: "Δ var(dT/T) vs rc.2  [10⁻⁶]", unit: "×10⁻⁶", decimals: 1 },
+    var_m4: { label: "Δ var(4th moment M₄) vs rc.2  [10⁻⁴]", unit: "×10⁻⁴", decimals: 3 },
+    chi2_core: { label: "Core pixel χ²/dof (r < 6 px)", unit: "", decimals: 3, absolute: true },
+    chi2_wing: { label: "Wing pixel χ²/dof (6–16 px)", unit: "", decimals: 3, absolute: true },
+  };
+
+  function renderLeaderboard() {
+    const svg = document.getElementById("svg-leaderboard");
+    svg.innerHTML = "";
+    const W = 920, H = 295;
+    const pL = 68, pR = 26, pT = 34, pB = 54;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const mi = metricInfo[lbMetric];
+    const order = ["all716", "lt060", "060_075", "ge075", "p170_sparse", "p170_sharp"];
+    const rows = order.map((k) => D.strata_716[k]);
+
+    let valsAll = [];
+    if (mi.absolute) {
+      rows.forEach((r) => ["rc2", "r1_full", "r2_na"].forEach((m) => valsAll.push(r.models[m][lbMetric][0])));
+      valsAll.push(1.0);
+    } else {
+      rows.forEach((r) => {
+        valsAll.push(r.diff_vs_rc2[lbMetric][0] - r.diff_vs_rc2[lbMetric][1]);
+        valsAll.push(r.diff_vs_r1[lbMetric][0] - r.diff_vs_r1[lbMetric][1]);
+        valsAll.push(0);
+      });
+    }
+    const yMin = mi.absolute ? 0.96 : Math.min(...valsAll) * 1.18;
+    const yMax = mi.absolute ? Math.max(...valsAll) * 1.07 : Math.max(0.05, Math.max(...valsAll) * 1.15);
+    const yMap = (v) => pT + ph * (1 - (v - yMin) / (yMax - yMin));
+    const yBase = mi.absolute ? yMap(1.0) : yMap(0);
+
+    // Horizontal gridlines
+    const nTicks = 5;
+    for (let i = 0; i <= nTicks; i++) {
+      const v = yMin + (i / nTicks) * (yMax - yMin);
+      const y = yMap(v);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, v.toFixed(mi.decimals === 1 ? 0 : 2)));
+    }
+    svg.appendChild(U.svgEl("line", { x1: pL, y1: yBase, x2: pL + pw, y2: yBase, stroke: "#1b1712", "stroke-width": 1.5 }));
+    svg.appendChild(U.svgEl("text", { x: 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 16 ${pT + ph / 2})` }, mi.label));
+
+    const step = pw / rows.length;
+    if (mi.absolute) {
+      const series = [
+        { k: "rc2", lbl: "v2.1.0-rc.2 (PSFEx)", col: "#b93d32" },
+        { k: "r1_full", lbl: "Rung 1 (PSFEx base)", col: "#ad771b" },
+        { k: "r2_na", lbl: "Standalone r2_na (zero PSFEx)", col: "#217368" },
+      ];
+      series.forEach((s, si) => {
+        const lx = pL + si * 240;
+        svg.appendChild(U.svgEl("rect", { x: lx, y: 8, width: 12, height: 12, rx: 2, fill: s.col }));
+        svg.appendChild(U.svgEl("text", { x: lx + 17, y: 18, fill: "#1b1712", "font-family": "monospace", "font-size": 11 }, s.lbl));
+      });
+      const bw = 28;
+      rows.forEach((r, ri) => {
+        const cx = pL + step * (ri + 0.5);
+        series.forEach((s, si) => {
+          const [v, se] = r.models[s.k][lbMetric];
+          const bx = cx - 46 + si * 32;
+          const top = yMap(v), bh = Math.max(2, yBase - top);
+          const rect = U.svgEl("rect", { x: bx, y: top, width: bw, height: bh, rx: 3, fill: s.col, style: "cursor:pointer" });
+          rect.addEventListener("mousemove", (ev) => {
+            U.showTip(ev, `${r.label} · ${s.lbl}`, [`${mi.label}: ${v.toFixed(3)} ± ${se.toFixed(3)}`, `${r.n_exp} exposures, ${r.n_stars.toLocaleString()} stars`]);
+          });
+          rect.addEventListener("mouseleave", U.hideTip);
+          svg.appendChild(rect);
+        });
+        svg.appendChild(U.svgEl("text", { x: cx, y: H - 28, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, r.label));
+        svg.appendChild(U.svgEl("text", { x: cx, y: H - 12, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 9.5 }, `${r.n_exp} exp`));
+      });
+    } else {
+      const series = [
+        { k: "diff_vs_rc2", lbl: "r2_na minus rc.2 (zero PSFEx win)", col: "#217368" },
+        { k: "diff_vs_r1", lbl: "r2_na minus Rung 1 (non-affine win)", col: "#28529e" },
+      ];
+      series.forEach((s, si) => {
+        const lx = pL + si * 310;
+        svg.appendChild(U.svgEl("rect", { x: lx, y: 8, width: 12, height: 12, rx: 2, fill: s.col }));
+        svg.appendChild(U.svgEl("text", { x: lx + 17, y: 18, fill: "#1b1712", "font-family": "monospace", "font-size": 11 }, s.lbl));
+      });
+      const bw = 38;
+      rows.forEach((r, ri) => {
+        const cx = pL + step * (ri + 0.5);
+        series.forEach((s, si) => {
+          const [v, se] = r[s.k][lbMetric];
+          const sig = v / se;
+          const bx = cx - 41 + si * 44;
+          const top = Math.min(yBase, yMap(v)), bh = Math.max(2, Math.abs(yMap(v) - yBase));
+          const rect = U.svgEl("rect", { x: bx, y: top, width: bw, height: bh, rx: 3, fill: s.col, style: "cursor:pointer" });
+          rect.addEventListener("mousemove", (ev) => {
+            U.showTip(ev, `${r.label} · ${s.lbl}`, [
+              `Paired Δ = ${U.signed(v, mi.decimals)} ± ${se.toFixed(mi.decimals)} ${mi.unit}`,
+              `Significance: ${U.signed(sig, 1)}σ (${r.n_exp} exp, ${r.n_stars.toLocaleString()} stars)`,
+            ]);
+          });
+          rect.addEventListener("mouseleave", U.hideTip);
+          svg.appendChild(rect);
+          svg.appendChild(U.svgEl("line", { x1: bx + bw / 2, y1: yMap(v - se), x2: bx + bw / 2, y2: yMap(v + se), stroke: "#1b1712", "stroke-width": 1.6 }));
+          svg.appendChild(U.svgEl("text", {
+            x: bx + bw / 2, y: v < 0 ? top + bh + 13 : top - 6, "text-anchor": "middle",
+            fill: s.col, "font-family": "monospace", "font-size": 9.5, "font-weight": 700,
+          }, `${U.signed(sig, 1)}σ`));
+        });
+        svg.appendChild(U.svgEl("text", { x: cx, y: H - 24, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, r.label));
+        svg.appendChild(U.svgEl("text", { x: cx, y: H - 9, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 9.5 }, `${r.n_exp} exp`));
+      });
+    }
+  }
+  U.wireGroup("[data-lbmetric]", (v) => { lbMetric = v; renderLeaderboard(); });
+
+  // ---------------------------------------------------------
+  // SECTION 2B: H100 SPEED WATERFALL + SIGMA_PSF CALIBRATION
+  // ---------------------------------------------------------
+  function renderSpeed() {
+    const svg = document.getElementById("svg-speed");
+    svg.innerHTML = "";
+    const sp = D.speed_profile;
+    const rows = [
+      { label: "r2_na H100 (prod 537 exp)", val: sp.h100_prod_median_s, col: "#217368", note: "0.87 s/exp warm" },
+      { label: "r2_na H100 (profiler)", val: sp.h100_profiler_median_s, col: "#28529e", note: "0.23s P₀ + 0.31s PCG + 0.49s GP" },
+      { label: "r2_na H100 MIG 3g.40gb", val: sp.h100_mig_3g40_s, col: "#3d6bb5", note: "1.13 s/exp" },
+      { label: "Rung 1 CPU (2 threads)", val: sp.r1_full_cpu_2t_s, col: "#ad771b", note: "31 s/exp (~7% of prep)" },
+      { label: "r2_na CPU fallback (8t)", val: sp.r2_na_cpu_8t_s, col: "#b93d32", note: "84.3 s/exp (dense Cholesky)" },
+    ];
+    const pL = 166, pR = 172, pT = 18;
+    const maxW = 520 - pL - pR;
+    // Log scale bar width so 0.87s and 84.3s are both cleanly legible
+    const wMap = (s) => (Math.log10(s + 0.35) - Math.log10(0.35)) / (Math.log10(95) - Math.log10(0.35)) * maxW;
+
+    rows.forEach((r, idx) => {
+      const y = pT + idx * 42;
+      svg.appendChild(U.svgEl("text", { x: pL - 10, y: y + 17, "text-anchor": "end", fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": idx < 2 ? 700 : 500 }, r.label));
+      svg.appendChild(U.svgEl("rect", { x: pL, y: y + 4, width: maxW, height: 20, rx: 4, fill: "#efe6d5" }));
+      svg.appendChild(U.svgEl("rect", { x: pL, y: y + 4, width: Math.max(8, wMap(r.val)), height: 20, rx: 4, fill: r.col }));
+      svg.appendChild(U.svgEl("text", { x: pL + Math.max(8, wMap(r.val)) + 7, y: y + 18, fill: "#4c4337", "font-family": "monospace", "font-size": 10 }, r.note));
+    });
+    svg.appendChild(U.svgEl("text", { x: pL, y: 236, fill: "#756957", "font-family": "monospace", "font-size": 10 }, "Log-scaled wall time per 40-CCD exposure (target < 3–5 s/exp)"));
+  }
+
+  function renderSigmaPSF() {
+    const svg = document.getElementById("svg-sigmapsf");
+    svg.innerHTML = "";
+    const cal = D.sigma_psf_calib;
+    const W = 520, H = 245, pL = 56, pR = 22, pT = 22, pB = 42;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const xM = (v) => pL + ((v - 1.5) / 9.5) * pw;
+    const yM = (v) => pT + ph * (1 - (v - 12.0) / 9.0);
+
+    [13, 15, 17, 19, 21].forEach((t) => {
+      const y = yM(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
+    });
+    [2, 4, 6, 8, 10].forEach((t) => {
+      const x = xM(t);
+      svg.appendChild(U.svgEl("text", { x, y: H - 22, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
+    });
+    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 6, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Predicted posterior variance tr(Σ_PSF)/2  [10⁻⁶]"));
+    svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5, transform: `rotate(-90 14 ${pT + ph / 2})` }, "Observed var(dg) [10⁻⁶]"));
+
+    // Fitted calibration line
+    const x1 = 2.0, x2 = 10.2;
+    svg.appendChild(U.svgEl("line", {
+      x1: xM(x1), y1: yM(cal.slope * x1 + cal.intercept_e6),
+      x2: xM(x2), y2: yM(cal.slope * x2 + cal.intercept_e6),
+      stroke: "#28529e", "stroke-width": 2, "stroke-dasharray": "5,4",
+    }));
+    svg.appendChild(U.svgEl("text", { x: xM(6.0), y: yM(14.5), fill: "#28529e", "font-family": "monospace", "font-size": 10.5, "font-weight": 600 }, `slope = ${cal.slope.toFixed(2)} + 12.7×10⁻⁶ HSM noise`));
+
+    cal.pred_var_e6.forEach((pv, i) => {
+      const ov = cal.obs_var_e6[i];
+      const dot = U.svgEl("circle", { cx: xM(pv), cy: yM(ov), r: 5.5, fill: "#217368", stroke: "#fbf7ee", "stroke-width": 1.6, style: "cursor:pointer" });
+      dot.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `Quintile Q${i + 1} (constant S/N 150–280)`, [
+          `Predicted tr(Σ_PSF)/2: ${pv.toFixed(2)} × 10⁻⁶`,
+          `Empirical var(dg): ${ov.toFixed(2)} × 10⁻⁶`,
+        ]);
+      });
+      dot.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(dot);
+    });
+  }
+
+  // ---------------------------------------------------------
+  // SECTION 3: REAL fp-p113 RHO_5(THETA) & SCORECARD TABLE
+  // ---------------------------------------------------------
+  function renderRho5() {
+    const svg = document.getElementById("svg-rho5");
+    svg.innerHTML = "";
+    const sc = D.fp_p113_scorecard;
+    const W = 520, H = 275, pL = 58, pR = 18, pT = 30, pB = 44;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const xM = (th) => pL + ((Math.log10(th) - Math.log10(1.0)) / (Math.log10(260) - Math.log10(1.0))) * pw;
+    const yM = (v) => pT + ph * (1 - (v + 52) / 68);
+    const y0 = yM(0);
+
+    [-40, -20, 0, 10].forEach((t) => {
+      const y = yM(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.5 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, (t / 10).toFixed(1)));
+    });
+    [1, 3, 10, 30, 100, 250].forEach((th) => {
+      const x = xM(th);
+      svg.appendChild(U.svgEl("line", { x1: x, y1: pT, x2: x, y2: pT + ph, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x, y: H - 24, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, th + "′"));
+    });
+    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 7, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11 }, "Angular separation θ [arcmin]"));
+    svg.appendChild(U.svgEl("text", { x: 15, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 15 ${pT + ph / 2})` }, "Rowe ρ₅(θ)  [10⁻⁶]"));
+
+    const series = [
+      { k: "v201", ek: "v201_err", lbl: "v2.0.1", col: "#b93d32" },
+      { k: "rc2", ek: "rc2_err", lbl: "v2.1.0-rc.2", col: "#ad771b" },
+      { k: "jax", ek: "jax_err", lbl: "JAX Pixel PSF", col: "#217368" },
+    ];
+    series.forEach((s, si) => {
+      const lx = pL + si * 145;
+      svg.appendChild(U.svgEl("circle", { cx: lx + 6, cy: 13, r: 4.5, fill: s.col }));
+      svg.appendChild(U.svgEl("text", { x: lx + 15, y: 17, fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": si === 2 ? 700 : 500 }, s.lbl));
+
+      const pts = sc.theta_arcmin.map((th, i) => [xM(th), yM(sc.rho5_1e7[s.k][i])]);
+      const dStr = pts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+      svg.appendChild(U.svgEl("path", { d: dStr, fill: "none", stroke: s.col, "stroke-width": si === 2 ? 2.4 : 1.7 }));
+
+      sc.theta_arcmin.forEach((th, i) => {
+        const v = sc.rho5_1e7[s.k][i], e = sc.rho5_1e7[s.ek][i];
+        const x = xM(th), y = yM(v);
+        svg.appendChild(U.svgEl("line", { x1: x, y1: yM(v - e), x2: x, y2: yM(v + e), stroke: s.col, "stroke-width": 1.2, opacity: 0.7 }));
+        const dot = U.svgEl("circle", { cx: x, cy: y, r: si === 2 ? 3.6 : 2.8, fill: s.col, style: "cursor:pointer" });
+        dot.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `${s.lbl} at θ = ${th.toFixed(1)}′`, [`ρ₅ = ${(v / 10).toFixed(2)} ± ${(e / 10).toFixed(2)} × 10⁻⁶`]);
+        });
+        dot.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(dot);
+      });
+    });
+  }
+
+  function populateP113Table() {
+    const h = D.fp_p113_scorecard.headline;
+    const se = D.fp_p113_scorecard.sigma_e_bins;
+    const rows = [
+      ["Clean star ⟨dT/T⟩", `${h.clean_star_dT_pct.v201.toFixed(3)}%`, `+${h.clean_star_dT_pct.rc2.toFixed(3)}%`, `+${h.clean_star_dT_pct.jax.toFixed(3)}% (5.6×)`, true],
+      ["n_eff / shear info", `${h.n_eff.v201} / ${h.shear_info.v201}`, `${h.n_eff.rc2} / ${h.shear_info.rc2}`, `${h.n_eff.jax} / ${h.shear_info.jax}`, false],
+      ["Shape noise σ_e (All)", se.all.v201.toFixed(4), se.all.rc2.toFixed(4), se.all.jax.toFixed(4), true],
+      ["σ_e Bins 1–4", `${se.bin1.v201.toFixed(3)}–${se.bin4.v201.toFixed(3)}`, `${se.bin1.rc2.toFixed(3)}–${se.bin4.rc2.toFixed(3)}`, `${se.bin1.jax.toFixed(3)}–${se.bin4.jax.toFixed(3)}`, false],
+      ["2-pt GLS leakage α", `+0.042±.021`, `+0.013±.014`, `+0.009±.012`, true],
+      ["ξ_sys / ξ_+ (12–83′)", `${h.xi_sys_over_xip_pct.v201}%`, `${h.xi_sys_over_xip_pct.rc2}%`, `${h.xi_sys_over_xip_pct.jax}%`, false],
+      ["1-ep intra-CCD poly", "—", h.poly_all_1ep.rc2.toFixed(4), `${h.poly_all_1ep.jax.toFixed(4)} (−6.3%)`, false],
+    ];
+    document.getElementById("p113-tbody").innerHTML = rows.map(([lbl, v1, v2, v3, hi]) =>
+      `<tr class="${hi ? "highlight" : ""}"><td style="padding:6px 6px;">${lbl}</td><td class="num" style="padding:6px 6px;">${v1}</td><td class="num" style="padding:6px 6px;">${v2}</td><td class="num" style="padding:6px 6px;">${v3}</td></tr>`
+    ).join("");
+  }
+
+  redrawActiveTab();
+  renderLeaderboard();
+  renderSpeed();
+  renderSigmaPSF();
+  renderRho5();
+  populateP113Table();
+
+  let rt = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rt);
+    rt = setTimeout(redrawActiveTab, 120);
+  });
+};
+</script>
