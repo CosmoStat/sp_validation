@@ -377,9 +377,12 @@ def generate_correlated_catalogues(
     lens_shell_w = np.zeros(n_shells)
     for s in range(n_shells):
         za, zb = float(z_lo_arr[s]), float(z_hi_arr[s])
-        z_sub = np.linspace(za, zb, 33)
-        src_shell_w[s] = np.trapezoid(np.interp(z_sub, z_fine, src_pdf_full), z_sub)
-        lens_shell_w[s] = np.trapezoid(np.interp(z_sub, z_fine, lens_pdf_full), z_sub)
+        # Midpoint quadrature over open shell interior (za, zb) so support cuts at exact boundaries
+        z_edges = np.linspace(za, zb, 33)
+        z_mid = 0.5 * (z_edges[:-1] + z_edges[1:])
+        dz_sub = (zb - za) / 32.0
+        src_shell_w[s] = float(np.sum(np.interp(z_mid, z_fine, src_pdf_full)) * dz_sub)
+        lens_shell_w[s] = float(np.sum(np.interp(z_mid, z_fine, lens_pdf_full)) * dz_sub)
     src_shell_w /= max(src_shell_w.sum(), 1e-12)
     lens_shell_w /= max(lens_shell_w.sum(), 1e-12)
 

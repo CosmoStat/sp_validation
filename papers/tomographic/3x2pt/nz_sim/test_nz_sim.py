@@ -462,17 +462,17 @@ def test_tophat_shell_weights_non_uniform_and_zero_shell0() -> None:
     lp = lens_dndz_pdf(z_fine)
     sw = np.array(
         [
-            np.trapezoid(np.interp(np.linspace(a, b, 33), z_fine, sp), np.linspace(a, b, 33))
+            float(np.sum(np.interp(0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]), z_fine, sp)) * (b - a) / 32.0)
             for a, b in zip(z_arr[:-1], z_arr[1:])
         ]
     )
     lw = np.array(
         [
-            np.trapezoid(np.interp(np.linspace(a, b, 33), z_fine, lp), np.linspace(a, b, 33))
+            float(np.sum(np.interp(0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]), z_fine, lp)) * (b - a) / 32.0)
             for a, b in zip(z_arr[:-1], z_arr[1:])
         ]
     )
-    assert sw[0] < 1e-6 and lw[0] < 1e-6
+    assert sw[0] == 0.0 and lw[0] == 0.0
     assert sw.max() / np.median(sw[sw > 0]) > 3.0
     assert 0.30 < 0.5 * (z_arr[np.argmax(sw)] + z_arr[np.argmax(sw) + 1]) < 0.65
     assert 0.20 < 0.5 * (z_arr[np.argmax(lw)] + z_arr[np.argmax(lw) + 1]) < 0.40
