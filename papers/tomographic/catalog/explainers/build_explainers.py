@@ -60,7 +60,9 @@ def build_topbar(active_slug: str) -> str:
     ]
     for item in EXPLAINERS:
         cls = "active" if item["slug"] == active_slug else ""
-        links.append(f'<a href="{item["filename"]}" class="{cls}">{html.escape(item["nav"])}</a>')
+        links.append(
+            f'<a href="{item["filename"]}" class="{cls}">{html.escape(item["nav"])}</a>'
+        )
     return (
         '<header class="topbar"><div class="topbar-inner">'
         '<a class="brand" href="index.html"><span class="dot"></span>UNIONS Weak Lensing: Visual Explainers</a>'
@@ -117,13 +119,39 @@ if (typeof window.__INIT_EXPLAINER__ === "function") {{
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=HERE / "data", help="Directory with verified JSON summaries")
-    parser.add_argument("--src-dir", type=Path, default=HERE / "src", help="Directory with HTML/CSS/JS templates")
-    parser.add_argument("--out-dir", type=Path, help="Output directory when building all explainers + index")
-    parser.add_argument("--only", choices=[e["slug"] for e in EXPLAINERS] + ["index"], help="Build a single target")
-    parser.add_argument("--data-file", type=Path, help="Explicit JSON data file when using --only")
-    parser.add_argument("--emit-data", choices=[e["slug"] for e in EXPLAINERS], help="Copy a verified data JSON to --out")
-    parser.add_argument("--out", type=Path, help="Output path when using --only or --emit-data")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=HERE / "data",
+        help="Directory with verified JSON summaries",
+    )
+    parser.add_argument(
+        "--src-dir",
+        type=Path,
+        default=HERE / "src",
+        help="Directory with HTML/CSS/JS templates",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        help="Output directory when building all explainers + index",
+    )
+    parser.add_argument(
+        "--only",
+        choices=[e["slug"] for e in EXPLAINERS] + ["index"],
+        help="Build a single target",
+    )
+    parser.add_argument(
+        "--data-file", type=Path, help="Explicit JSON data file when using --only"
+    )
+    parser.add_argument(
+        "--emit-data",
+        choices=[e["slug"] for e in EXPLAINERS],
+        help="Copy a verified data JSON to --out",
+    )
+    parser.add_argument(
+        "--out", type=Path, help="Output path when using --only or --emit-data"
+    )
     args = parser.parse_args()
 
     if args.emit_data:
@@ -154,7 +182,9 @@ def main() -> int:
     all_data = {}
     for item in EXPLAINERS:
         slug = item["slug"]
-        data_obj = json.loads((args.data_dir / f"{slug}.json").read_text(encoding="utf-8"))
+        data_obj = json.loads(
+            (args.data_dir / f"{slug}.json").read_text(encoding="utf-8")
+        )
         all_data[slug] = data_obj
         out_path = out_dir / item["filename"]
         out_path.write_text(render_page(slug, data_obj, args.src_dir), encoding="utf-8")

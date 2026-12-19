@@ -19,32 +19,200 @@ import numpy as np
 
 # SVO / CFHT MegaCam r.MP9602 throughput (from CosmoStat/shapepipe:feat/jax-psf-chromatic)
 MEGACAM_R_LAM_NM = [
-    553.51, 555.54, 557.56, 559.57, 561.63, 563.61, 565.61, 567.70,
-    569.86, 571.94, 574.01, 576.07, 578.20, 580.25, 582.28, 584.32,
-    586.40, 588.41, 590.41, 592.40, 594.45, 596.42, 598.38, 600.32,
-    602.32, 604.24, 606.15, 608.11, 610.00, 611.87, 613.73, 615.64,
-    617.47, 619.28, 621.09, 622.93, 624.71, 626.46, 628.21, 630.14,
-    632.05, 633.97, 635.87, 637.82, 639.70, 641.58, 643.44, 645.35,
-    647.20, 649.03, 650.85, 652.71, 654.51, 656.29, 658.13, 659.89,
-    661.63, 663.37, 665.15, 666.85, 668.55, 670.23, 672.02, 673.82,
-    675.60, 677.38, 679.20, 680.96, 682.70, 684.44, 686.22, 687.93,
-    689.63, 691.32, 693.05, 694.71, 696.36, 698.05, 699.68, 701.29,
-    702.89, 704.65, 706.33, 708.01, 709.68, 711.39, 713.04, 714.67,
-    716.30, 717.96, 719.56, 721.15, 722.72, 724.33, 725.88, 727.42,
+    553.51,
+    555.54,
+    557.56,
+    559.57,
+    561.63,
+    563.61,
+    565.61,
+    567.70,
+    569.86,
+    571.94,
+    574.01,
+    576.07,
+    578.20,
+    580.25,
+    582.28,
+    584.32,
+    586.40,
+    588.41,
+    590.41,
+    592.40,
+    594.45,
+    596.42,
+    598.38,
+    600.32,
+    602.32,
+    604.24,
+    606.15,
+    608.11,
+    610.00,
+    611.87,
+    613.73,
+    615.64,
+    617.47,
+    619.28,
+    621.09,
+    622.93,
+    624.71,
+    626.46,
+    628.21,
+    630.14,
+    632.05,
+    633.97,
+    635.87,
+    637.82,
+    639.70,
+    641.58,
+    643.44,
+    645.35,
+    647.20,
+    649.03,
+    650.85,
+    652.71,
+    654.51,
+    656.29,
+    658.13,
+    659.89,
+    661.63,
+    663.37,
+    665.15,
+    666.85,
+    668.55,
+    670.23,
+    672.02,
+    673.82,
+    675.60,
+    677.38,
+    679.20,
+    680.96,
+    682.70,
+    684.44,
+    686.22,
+    687.93,
+    689.63,
+    691.32,
+    693.05,
+    694.71,
+    696.36,
+    698.05,
+    699.68,
+    701.29,
+    702.89,
+    704.65,
+    706.33,
+    708.01,
+    709.68,
+    711.39,
+    713.04,
+    714.67,
+    716.30,
+    717.96,
+    719.56,
+    721.15,
+    722.72,
+    724.33,
+    725.88,
+    727.42,
 ]
 MEGACAM_R_TRANS = [
-    0.003300, 0.002738, 0.002723, 0.003251, 0.005402, 0.016706, 0.152137, 0.428175,
-    0.516203, 0.511003, 0.515959, 0.524681, 0.503122, 0.501828, 0.518571, 0.521151,
-    0.522946, 0.515165, 0.517717, 0.509513, 0.493245, 0.496832, 0.511831, 0.515100,
-    0.515431, 0.514802, 0.508991, 0.506596, 0.503443, 0.505553, 0.508204, 0.514899,
-    0.513805, 0.510567, 0.514161, 0.509479, 0.504785, 0.507682, 0.494257, 0.505950,
-    0.503107, 0.507596, 0.509263, 0.512275, 0.510731, 0.507505, 0.501515, 0.499865,
-    0.499250, 0.503938, 0.511925, 0.514382, 0.512462, 0.511364, 0.512137, 0.509057,
-    0.504394, 0.502923, 0.506617, 0.511894, 0.515465, 0.514187, 0.510927, 0.508138,
-    0.508358, 0.509264, 0.508759, 0.506249, 0.505171, 0.502527, 0.481921, 0.423924,
-    0.427613, 0.473899, 0.480315, 0.484340, 0.486616, 0.495136, 0.488354, 0.487017,
-    0.483200, 0.487501, 0.488770, 0.488434, 0.479464, 0.449843, 0.370803, 0.230092,
-    0.103435, 0.037409, 0.014551, 0.006608, 0.003350, 0.001840, 0.001388, 0.000917,
+    0.003300,
+    0.002738,
+    0.002723,
+    0.003251,
+    0.005402,
+    0.016706,
+    0.152137,
+    0.428175,
+    0.516203,
+    0.511003,
+    0.515959,
+    0.524681,
+    0.503122,
+    0.501828,
+    0.518571,
+    0.521151,
+    0.522946,
+    0.515165,
+    0.517717,
+    0.509513,
+    0.493245,
+    0.496832,
+    0.511831,
+    0.515100,
+    0.515431,
+    0.514802,
+    0.508991,
+    0.506596,
+    0.503443,
+    0.505553,
+    0.508204,
+    0.514899,
+    0.513805,
+    0.510567,
+    0.514161,
+    0.509479,
+    0.504785,
+    0.507682,
+    0.494257,
+    0.505950,
+    0.503107,
+    0.507596,
+    0.509263,
+    0.512275,
+    0.510731,
+    0.507505,
+    0.501515,
+    0.499865,
+    0.499250,
+    0.503938,
+    0.511925,
+    0.514382,
+    0.512462,
+    0.511364,
+    0.512137,
+    0.509057,
+    0.504394,
+    0.502923,
+    0.506617,
+    0.511894,
+    0.515465,
+    0.514187,
+    0.510927,
+    0.508138,
+    0.508358,
+    0.509264,
+    0.508759,
+    0.506249,
+    0.505171,
+    0.502527,
+    0.481921,
+    0.423924,
+    0.427613,
+    0.473899,
+    0.480315,
+    0.484340,
+    0.486616,
+    0.495136,
+    0.488354,
+    0.487017,
+    0.483200,
+    0.487501,
+    0.488770,
+    0.488434,
+    0.479464,
+    0.449843,
+    0.370803,
+    0.230092,
+    0.103435,
+    0.037409,
+    0.014551,
+    0.006608,
+    0.003350,
+    0.001840,
+    0.001388,
+    0.000917,
 ]
 
 # Calibrated 12-parameter MegaCam WFC chromatic tensor (CosmoStat/shapepipe@31b6f6e8)
@@ -85,7 +253,9 @@ def inv_var_combine(a: list[float], b: list[float]) -> list[float]:
 def build_chromatic_json(raw: Path) -> dict[str, Any]:
     cd = json.loads((raw / "narval/chromatic_diagnosis_rc2_716.json").read_text())
     ba = json.loads((raw / "narval/bench_all_716.json").read_text())
-    bg = json.loads((raw / "narval/blue_galaxy_extrapolation_validation.json").read_text())
+    bg = json.loads(
+        (raw / "narval/blue_galaxy_extrapolation_validation.json").read_text()
+    )
     lp = json.loads((raw / "narval/lopo_chromatic_priors_train716.json").read_text())
     nb = json.loads((raw / "nibi/chromatic_budget_report.json").read_text())
     npz = np.load(raw / "narval/pixel_chrom_stacks_rc2_all_716.npz")
@@ -99,19 +269,21 @@ def build_chromatic_json(raw: Path) -> dict[str, Any]:
 
     per_ccd = []
     for row in cd["per_ccd"]:
-        per_ccd.append({
-            "ccd": int(row["ccd"]),
-            "is_top": bool(row["is_top"]),
-            "cx_arcmin": round(row["cx_arcmin"], 3),
-            "cy_arcmin": round(row["cy_arcmin"], 3),
-            "n": int(row["n"]),
-            "dg1_1e4": round(row["dg1_nodcr_1e4"], 3),
-            "dg1_se": round(row["dg1_se"], 3),
-            "dg2_1e4": round(row["dg2_nodcr_1e4"], 3),
-            "dg2_se": round(row["dg2_se"], 3),
-            "dT_pct": round(row["dT_nodcr_pct"], 4),
-            "dT_se": round(row["dT_se"], 4),
-        })
+        per_ccd.append(
+            {
+                "ccd": int(row["ccd"]),
+                "is_top": bool(row["is_top"]),
+                "cx_arcmin": round(row["cx_arcmin"], 3),
+                "cy_arcmin": round(row["cy_arcmin"], 3),
+                "n": int(row["n"]),
+                "dg1_1e4": round(row["dg1_nodcr_1e4"], 3),
+                "dg1_se": round(row["dg1_se"], 3),
+                "dg2_1e4": round(row["dg2_nodcr_1e4"], 3),
+                "dg2_se": round(row["dg2_se"], 3),
+                "dT_pct": round(row["dT_nodcr_pct"], 4),
+                "dT_se": round(row["dT_se"], 4),
+            }
+        )
 
     # Compute exact linear focal-plane fit chi2/dof on the 40 CCDs (verified against fiber 2.62->1.03, 4.10->1.18)
     xs = np.array([c["cx_arcmin"] / 60.0 for c in per_ccd])
@@ -119,7 +291,7 @@ def build_chromatic_json(raw: Path) -> dict[str, Any]:
     A_fp = np.column_stack([np.ones_like(xs), xs, ys])
 
     def fit_fp(vals: np.ndarray, ses: np.ndarray) -> dict[str, Any]:
-        w = 1.0 / (ses ** 2)
+        w = 1.0 / (ses**2)
         mean0 = float(np.sum(w * vals) / np.sum(w))
         chi2_0 = float(np.sum(w * (vals - mean0) ** 2))
         Aw = A_fp * np.sqrt(w)[:, None]
@@ -154,22 +326,30 @@ def build_chromatic_json(raw: Path) -> dict[str, Any]:
     }
 
     # Subsample CWW galaxy trajectories for smooth 4000 A break visualizer
-    tmpl_names = ["Elliptical (El)", "Spiral Sbc", "Spiral Scd", "Irregular (Im)", "Starburst (SB3)"]
+    tmpl_names = [
+        "Elliptical (El)",
+        "Spiral Sbc",
+        "Spiral Scd",
+        "Irregular (Im)",
+        "Starburst (SB3)",
+    ]
     gal_curves: dict[str, list[dict[str, float]]] = {}
     for row in bg["part_b"]["gal_rows"]:
         t_idx = int(row["tmpl"])
         t_name = tmpl_names[t_idx] if t_idx < len(tmpl_names) else f"Template {t_idx}"
-        gal_curves.setdefault(t_name, []).append({
-            "z": round(row["z"], 3),
-            "g_r": round(row["g_r"], 3),
-            "r_i": round(row["r_i"], 3),
-            "g_i": round(row["g_i"], 3),
-            "lam_true": round(row["lam_true"], 3),
-            "lam_2c": round(row["lam_2c"], 3),
-            "b_ln_true": round(row["b_ln_true"], 5),
-            "b_ln_lin_gi": round(row["b_ln_lin_gi"], 5),
-            "v_dcr_45": round(row["v_dcr_true"] * 1e4, 3),  # 1e-4 arcsec^2
-        })
+        gal_curves.setdefault(t_name, []).append(
+            {
+                "z": round(row["z"], 3),
+                "g_r": round(row["g_r"], 3),
+                "r_i": round(row["r_i"], 3),
+                "g_i": round(row["g_i"], 3),
+                "lam_true": round(row["lam_true"], 3),
+                "lam_2c": round(row["lam_2c"], 3),
+                "b_ln_true": round(row["b_ln_true"], 5),
+                "b_ln_lin_gi": round(row["b_ln_lin_gi"], 5),
+                "v_dcr_45": round(row["v_dcr_true"] * 1e4, 3),  # 1e-4 arcsec^2
+            }
+        )
 
     # Pickles locus
     pickles_stars = [
@@ -212,32 +392,53 @@ def build_chromatic_json(raw: Path) -> dict[str, Any]:
     epoch_lopo = []
     for pkey, yr, label in epoch_map:
         bp = ba["by_patch"][pkey]["chrom_summary"]
-        epoch_lopo.append({
-            "patch": pkey,
-            "year": yr,
-            "label": label,
-            "n_stars": int(cd["patch_split"][pkey]["n"]),
-            "achrom_dg1": [round(bp["jax_achrom"]["dg1_dri_1e4"][0], 2), round(bp["jax_achrom"]["dg1_dri_1e4"][1], 2)],
-            "lopo_dg1": [round(bp["chrom_lopo_prior"]["dg1_dri_1e4"][0], 2), round(bp["chrom_lopo_prior"]["dg1_dri_1e4"][1], 2)],
-            "achrom_dT": [round(bp["jax_achrom"]["dT_dri_pct"][0], 3), round(bp["jax_achrom"]["dT_dri_pct"][1], 3)],
-            "lopo_dT": [round(bp["chrom_lopo_prior"]["dT_dri_pct"][0], 3), round(bp["chrom_lopo_prior"]["dT_dri_pct"][1], 3)],
-        })
+        epoch_lopo.append(
+            {
+                "patch": pkey,
+                "year": yr,
+                "label": label,
+                "n_stars": int(cd["patch_split"][pkey]["n"]),
+                "achrom_dg1": [
+                    round(bp["jax_achrom"]["dg1_dri_1e4"][0], 2),
+                    round(bp["jax_achrom"]["dg1_dri_1e4"][1], 2),
+                ],
+                "lopo_dg1": [
+                    round(bp["chrom_lopo_prior"]["dg1_dri_1e4"][0], 2),
+                    round(bp["chrom_lopo_prior"]["dg1_dri_1e4"][1], 2),
+                ],
+                "achrom_dT": [
+                    round(bp["jax_achrom"]["dT_dri_pct"][0], 3),
+                    round(bp["jax_achrom"]["dT_dri_pct"][1], 3),
+                ],
+                "lopo_dT": [
+                    round(bp["chrom_lopo_prior"]["dT_dri_pct"][0], 3),
+                    round(bp["chrom_lopo_prior"]["dT_dri_pct"][1], 3),
+                ],
+            }
+        )
 
     # Real 191M-galaxy UNIONS budget from Nibi
     nibi_bins = []
     bgt = nb["forward_model"]["budget"]
-    for bkey, label in [("bin1", "Bin 1"), ("bin2", "Bin 2"), ("bin3", "Bin 3"), ("bin4", "Bin 4")]:
+    for bkey, label in [
+        ("bin1", "Bin 1"),
+        ("bin2", "Bin 2"),
+        ("bin3", "Bin 3"),
+        ("bin4", "Bin 4"),
+    ]:
         g_info = nb["forward_model"]["groups_wR"][bkey]
         b_info = bgt[bkey]
-        nibi_bins.append({
-            "bin": label,
-            "zb_mean": round(g_info["zb_mean"], 2),
-            "lam_eff_nm": round(g_info["lam_eff_nm"], 2),
-            "gi_mean": round(g_info["gi_obs_mean"], 2),
-            "dm_fid_1e3": round(b_info["m_fid_1e3"], 2),
-            "sigma_1e3": round(b_info["sigma_tot_1e3"], 2),
-            "dm_after_lin_gi_1e3": round(b_info["m_if_linear_gi_applied_1e3"], 2),
-        })
+        nibi_bins.append(
+            {
+                "bin": label,
+                "zb_mean": round(g_info["zb_mean"], 2),
+                "lam_eff_nm": round(g_info["lam_eff_nm"], 2),
+                "gi_mean": round(g_info["gi_obs_mean"], 2),
+                "dm_fid_1e3": round(b_info["m_fid_1e3"], 2),
+                "sigma_1e3": round(b_info["sigma_tot_1e3"], 2),
+                "dm_after_lin_gi_1e3": round(b_info["m_if_linear_gi_applied_1e3"], 2),
+            }
+        )
 
     # Extract Narcissus #16 blue-galaxy extrapolation summary
     narc16 = {}
@@ -292,16 +493,28 @@ def build_chromatic_json(raw: Path) -> dict[str, Any]:
         "north_vs_south": {
             "north_top": {
                 "n": int(cd["north_vs_south"]["north_top"]["dg1_nodcr_1e4"]["n"]),
-                "dg1_1e4": round(cd["north_vs_south"]["north_top"]["dg1_nodcr_1e4"]["bf_ctrl"], 2),
-                "dg1_se": round(cd["north_vs_south"]["north_top"]["dg1_nodcr_1e4"]["se"], 2),
-                "dT_pct": round(cd["north_vs_south"]["north_top"]["dT_pct"]["bf_ctrl"], 3),
+                "dg1_1e4": round(
+                    cd["north_vs_south"]["north_top"]["dg1_nodcr_1e4"]["bf_ctrl"], 2
+                ),
+                "dg1_se": round(
+                    cd["north_vs_south"]["north_top"]["dg1_nodcr_1e4"]["se"], 2
+                ),
+                "dT_pct": round(
+                    cd["north_vs_south"]["north_top"]["dT_pct"]["bf_ctrl"], 3
+                ),
                 "dT_se": round(cd["north_vs_south"]["north_top"]["dT_pct"]["se"], 3),
             },
             "south_bot": {
                 "n": int(cd["north_vs_south"]["south_bot"]["dg1_nodcr_1e4"]["n"]),
-                "dg1_1e4": round(cd["north_vs_south"]["south_bot"]["dg1_nodcr_1e4"]["bf_ctrl"], 2),
-                "dg1_se": round(cd["north_vs_south"]["south_bot"]["dg1_nodcr_1e4"]["se"], 2),
-                "dT_pct": round(cd["north_vs_south"]["south_bot"]["dT_pct"]["bf_ctrl"], 3),
+                "dg1_1e4": round(
+                    cd["north_vs_south"]["south_bot"]["dg1_nodcr_1e4"]["bf_ctrl"], 2
+                ),
+                "dg1_se": round(
+                    cd["north_vs_south"]["south_bot"]["dg1_nodcr_1e4"]["se"], 2
+                ),
+                "dT_pct": round(
+                    cd["north_vs_south"]["south_bot"]["dT_pct"]["bf_ctrl"], 3
+                ),
                 "dT_se": round(cd["north_vs_south"]["south_bot"]["dT_pct"]["se"], 3),
             },
         },
@@ -354,20 +567,47 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
     p60 = json.loads((raw / "rorqual/pilot60_paired_full.json").read_text())
     sp = json.loads((raw / "rorqual/h100_and_cpu_speed_profile.json").read_text())
     sc_rc2 = json.loads((raw / "fir_jaxpsf/jaxpsf-vs-rc2-scorecard.json").read_text())
-    sc_v201 = json.loads((raw / "fir_jaxpsf/jaxpsf-vs-v2.0.1-scorecard.json").read_text())
+    sc_v201 = json.loads(
+        (raw / "fir_jaxpsf/jaxpsf-vs-v2.0.1-scorecard.json").read_text()
+    )
 
     # Seeing-stratified 716-exp paired table (exact values from all716_paired_summary.json)
     strata_spec = [
         ("all716", "All 716 exposures", "all716_vs_rc2", "all716_vs_r1_full"),
-        ("lt060", "Sharp < 0.60\"", "all716_lt060_vs_rc2", "all716_lt060_vs_r1_full"),
-        ("060_075", "Mid 0.60–0.75\"", "all716_060_075_vs_rc2", "all716_060_075_vs_r1_full"),
-        ("ge075", "Broad >= 0.75\"", "all716_ge075_vs_rc2", "all716_ge075_vs_r1_full"),
-        ("p170_sparse", "Sparse fp-p170 (all)", "patch_p170_vs_rc2", "patch_p170_vs_r1_full"),
-        ("p170_sharp", "Sparse fp-p170 < 0.60\"", "p170_lt060_vs_rc2", "p170_lt060_vs_r1_full"),
+        ("lt060", 'Sharp < 0.60"', "all716_lt060_vs_rc2", "all716_lt060_vs_r1_full"),
+        (
+            "060_075",
+            'Mid 0.60–0.75"',
+            "all716_060_075_vs_rc2",
+            "all716_060_075_vs_r1_full",
+        ),
+        ("ge075", 'Broad >= 0.75"', "all716_ge075_vs_rc2", "all716_ge075_vs_r1_full"),
+        (
+            "p170_sparse",
+            "Sparse fp-p170 (all)",
+            "patch_p170_vs_rc2",
+            "patch_p170_vs_r1_full",
+        ),
+        (
+            "p170_sharp",
+            'Sparse fp-p170 < 0.60"',
+            "p170_lt060_vs_rc2",
+            "p170_lt060_vs_r1_full",
+        ),
     ]
     metrics_keep = [
-        "var_e", "var_T", "mean_dT", "rho_same", "rho2_same", "rho5_same",
-        "var_m4", "mean_drho4", "chi2_core", "chi2_wing", "bf_slope_T", "BB1",
+        "var_e",
+        "var_T",
+        "mean_dT",
+        "rho_same",
+        "rho2_same",
+        "rho5_same",
+        "var_m4",
+        "mean_drho4",
+        "chi2_core",
+        "chi2_wing",
+        "bf_slope_T",
+        "BB1",
     ]
     strata_out = {}
     for key, label, k_rc2, k_r1 in strata_spec:
@@ -384,25 +624,47 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
             "diff_vs_rc2": {},
             "diff_vs_r1": {},
         }
-        for mname, src in [("rc2", sum_rc2.get("rc2", {})), ("r1_full", sum_r1.get("r1_full", {})), ("r2_na", sum_rc2.get("r2_na", {}))]:
+        for mname, src in [
+            ("rc2", sum_rc2.get("rc2", {})),
+            ("r1_full", sum_r1.get("r1_full", {})),
+            ("r2_na", sum_rc2.get("r2_na", {})),
+        ]:
             entry["models"][mname] = {
                 m: [r4(src[m][0]), r4(src[m][1])] for m in metrics_keep if m in src
             }
         # Paired differences sit under r2_na["minus_rc2"] and r2_na["minus_r1_full"]
         d_rc2 = sum_rc2.get("r2_na", {}).get("minus_rc2", {})
         d_r1 = sum_r1.get("r2_na", {}).get("minus_r1_full", {})
-        entry["diff_vs_rc2"] = {m: [r4(d_rc2[m][0]), r4(d_rc2[m][1])] for m in metrics_keep if m in d_rc2}
-        entry["diff_vs_r1"] = {m: [r4(d_r1[m][0]), r4(d_r1[m][1])] for m in metrics_keep if m in d_r1}
+        entry["diff_vs_rc2"] = {
+            m: [r4(d_rc2[m][0]), r4(d_rc2[m][1])] for m in metrics_keep if m in d_rc2
+        }
+        entry["diff_vs_r1"] = {
+            m: [r4(d_r1[m][0]), r4(d_r1[m][1])] for m in metrics_keep if m in d_r1
+        }
         strata_out[key] = entry
 
     # Pilot60 < 0.60" comparison including old affine r2a_v3 (v3_kf03_bf2d is the default r2_na config)
     p60_sharp = {}
     src_p60 = p60["pilot40_lt060_vs_rc2"]
-    for out_name, src_name in [("rc2", "rc2"), ("r1_full", "r1_full"), ("r2a_v3", "r2a_v3"), ("r2_na", "v3_kf03_bf2d")]:
+    for out_name, src_name in [
+        ("rc2", "rc2"),
+        ("r1_full", "r1_full"),
+        ("r2a_v3", "r2a_v3"),
+        ("r2_na", "v3_kf03_bf2d"),
+    ]:
         if src_name in src_p60:
             p60_sharp[out_name] = {
                 m: [r4(src_p60[src_name][m][0]), r4(src_p60[src_name][m][1])]
-                for m in ["var_e", "var_T", "rho_same", "rho2_same", "var_m4", "chi2_core", "chi2_wing", "mean_dT"]
+                for m in [
+                    "var_e",
+                    "var_T",
+                    "rho_same",
+                    "rho2_same",
+                    "var_m4",
+                    "chi2_core",
+                    "chi2_wing",
+                    "mean_dT",
+                ]
                 if m in src_p60[src_name]
             }
 
@@ -413,11 +675,15 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
         "r_edges_px": rbins,
         "r_mid_px": rmids,
         "med_diff_1e4": {
-            m: [round(x * 1e4, 4) for x in r2["radial_summary"]["all716"][m]["med_diff"]]
+            m: [
+                round(x * 1e4, 4) for x in r2["radial_summary"]["all716"][m]["med_diff"]
+            ]
             for m in ["rc2", "r1_full", "r2_na"]
             if m in r2["radial_summary"]["all716"]
         },
-        "med_mod": [round(x, 6) for x in r2["radial_summary"]["all716"]["r2_na"]["med_mod"]],
+        "med_mod": [
+            round(x, 6) for x in r2["radial_summary"]["all716"]["r2_na"]["med_mod"]
+        ],
     }
 
     # fp-p113 2.88M-galaxy real-sky scorecard (v2.0.1 vs rc.2 vs jax_pixel_full)
@@ -428,12 +694,27 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
         "n_gal_matched": int(sc_rc2["paired"]["n_matched"]),
         "theta_arcmin": theta_rho5,
         "rho5_1e7": {
-            "v201": [round(x * 1e7, 3) for x in sc_v201["old"]["stars"]["rho"]["rho5"]["xip"]],
-            "v201_err": [round(x * 1e7, 3) for x in sc_v201["old"]["stars"]["rho"]["rho5"]["sigma"]],
-            "rc2": [round(x * 1e7, 3) for x in sc_rc2["old"]["stars"]["rho"]["rho5"]["xip"]],
-            "rc2_err": [round(x * 1e7, 3) for x in sc_rc2["old"]["stars"]["rho"]["rho5"]["sigma"]],
-            "jax": [round(x * 1e7, 3) for x in sc_rc2["new"]["stars"]["rho"]["rho5"]["xip"]],
-            "jax_err": [round(x * 1e7, 3) for x in sc_rc2["new"]["stars"]["rho"]["rho5"]["sigma"]],
+            "v201": [
+                round(x * 1e7, 3) for x in sc_v201["old"]["stars"]["rho"]["rho5"]["xip"]
+            ],
+            "v201_err": [
+                round(x * 1e7, 3)
+                for x in sc_v201["old"]["stars"]["rho"]["rho5"]["sigma"]
+            ],
+            "rc2": [
+                round(x * 1e7, 3) for x in sc_rc2["old"]["stars"]["rho"]["rho5"]["xip"]
+            ],
+            "rc2_err": [
+                round(x * 1e7, 3)
+                for x in sc_rc2["old"]["stars"]["rho"]["rho5"]["sigma"]
+            ],
+            "jax": [
+                round(x * 1e7, 3) for x in sc_rc2["new"]["stars"]["rho"]["rho5"]["xip"]
+            ],
+            "jax_err": [
+                round(x * 1e7, 3)
+                for x in sc_rc2["new"]["stars"]["rho"]["rho5"]["sigma"]
+            ],
         },
         "sigma_e_bins": {
             b: {
@@ -447,7 +728,11 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
             "clean_star_dT_pct": {"v201": -0.432, "rc2": 0.209, "jax": 0.037},
             "n_eff": {"v201": 6.91, "rc2": 11.93, "jax": 11.91},
             "shear_info": {"v201": 83.7, "rc2": 132.6, "jax": 133.1},
-            "gls_alpha": {"v201": [0.042, 0.021], "rc2": [0.013, 0.014], "jax": [0.009, 0.012]},
+            "gls_alpha": {
+                "v201": [0.042, 0.021],
+                "rc2": [0.013, 0.014],
+                "jax": [0.009, 0.012],
+            },
             "xi_sys_over_xip_pct": {"v201": 4.91, "rc2": 0.32, "jax": 0.63},
             "metacal_R_matched": {"rc2": 0.6725, "jax": 0.6761, "delta": 0.0036},
             "poly_all_1ep": {"rc2": 0.0680, "jax": 0.0637},
@@ -459,7 +744,10 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
     bf_curves = {
         "mag": mags,
         "linear_mag_dm": [round(m - 20.0, 4) for m in mags],
-        "flux_linear_xbf": [round((1.0 - 10.0 ** (-0.4 * (m - 20.0))) / (0.4 * math.log(10.0)), 4) for m in mags],
+        "flux_linear_xbf": [
+            round((1.0 - 10.0 ** (-0.4 * (m - 20.0))) / (0.4 * math.log(10.0)), 4)
+            for m in mags
+        ],
         "asymptote_xbf": round(1.0 / (0.4 * math.log(10.0)), 4),
         "overshoot_at_mag23": round(3.0 / (1.0 / (0.4 * math.log(10.0))), 2),
         "caught_delta_c1_1e4": [-5.7, 0.2],
@@ -505,17 +793,27 @@ def build_jax_psf_json(raw: Path) -> dict[str, Any]:
 
 
 def build_star_split_json(raw: Path) -> dict[str, Any]:
-    v170 = json.loads((raw / "fir_starsplit/fp-p170/cross_estimator_verdict.json").read_text())
-    v168 = json.loads((raw / "fir_starsplit/fp-p168/cross_estimator_verdict.json").read_text())
-    f170 = json.loads((raw / "fir_starsplit/fp-p170/fit_noise_transfer.json").read_text())
-    f168 = json.loads((raw / "fir_starsplit/fp-p168/fit_noise_transfer.json").read_text())
+    v170 = json.loads(
+        (raw / "fir_starsplit/fp-p170/cross_estimator_verdict.json").read_text()
+    )
+    v168 = json.loads(
+        (raw / "fir_starsplit/fp-p168/cross_estimator_verdict.json").read_text()
+    )
+    f170 = json.loads(
+        (raw / "fir_starsplit/fp-p170/fit_noise_transfer.json").read_text()
+    )
+    f168 = json.loads(
+        (raw / "fir_starsplit/fp-p168/fit_noise_transfer.json").read_text()
+    )
     irr = json.loads((raw / "fir_forensics/irreducibility_summary.json").read_text())
 
     # Combine same-CCD bands across fp-p170 and fp-p168 (matching results-106deg2.md)
     bands = ["B_300-1000", "B_1000-2048", "B_2048-2700"]
     ebands = ["E_300-1000", "E_1000-2048", "E_2048-2700"]
 
-    def extract_patch_same_ccd(ver: dict[str, Any], ft: dict[str, Any]) -> dict[str, Any]:
+    def extract_patch_same_ccd(
+        ver: dict[str, Any], ft: dict[str, Any]
+    ) -> dict[str, Any]:
         out = {}
         for sample in ["all", "snr_high", "snr_low"]:
             sc = ver["same_ccd"][sample]
@@ -523,7 +821,9 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
             ab_f = ft["template"]["ab_field"]["all"]["one_ccd"]["total"]
             d_ab = sc["delta_AB_minus_full"]
             out[sample] = {
-                "full": {b: [r4(lv["full"][b][0]), r4(lv["full"][b][1])] for b in bands},
+                "full": {
+                    b: [r4(lv["full"][b][0]), r4(lv["full"][b][1])] for b in bands
+                },
                 "AA": {b: [r4(lv["AA"][b][0]), r4(lv["AA"][b][1])] for b in bands},
                 "BB": {b: [r4(lv["BB"][b][0]), r4(lv["BB"][b][1])] for b in bands},
                 "AB": {b: [r4(lv["AB"][b][0]), r4(lv["AB"][b][1])] for b in bands},
@@ -543,21 +843,31 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
     comb_sc: dict[str, Any] = {}
     for sample in ["all", "snr_high", "snr_low"]:
         comb_sc[sample] = {
-            arm: {b: inv_var_combine(p170_sc[sample][arm][b], p168_sc[sample][arm][b]) for b in bands}
+            arm: {
+                b: inv_var_combine(p170_sc[sample][arm][b], p168_sc[sample][arm][b])
+                for b in bands
+            }
             for arm in ["full", "AA", "BB", "AB", "delta_B"]
         }
         comb_sc[sample]["delta_E"] = {
-            b: inv_var_combine(p170_sc[sample]["delta_E"][b], p168_sc[sample]["delta_E"][b]) for b in ebands
+            b: inv_var_combine(
+                p170_sc[sample]["delta_E"][b], p168_sc[sample]["delta_E"][b]
+            )
+            for b in ebands
         }
         comb_sc[sample]["ab_field"] = {
-            b: r4(0.5 * (p170_sc[sample]["ab_field"][b] + p168_sc[sample]["ab_field"][b]))
+            b: r4(
+                0.5 * (p170_sc[sample]["ab_field"][b] + p168_sc[sample]["ab_field"][b])
+            )
             for b in bands
         }
 
     # Combine joint-fit Delta xi_+(theta) across fp-p170 + fp-p168
     c170 = v170["config_space"]["delta_xi_coarse"]
     c168 = v168["config_space"]["delta_xi_coarse"]
-    theta_mid = [round(0.5 * (a + b), 2) for a, b in zip(c170["theta_mid"], c168["theta_mid"])]
+    theta_mid = [
+        round(0.5 * (a + b), 2) for a, b in zip(c170["theta_mid"], c168["theta_mid"])
+    ]
     comb_dxip = []
     comb_sdxip = []
     for x1, s1, x2, s2 in zip(c170["dxip"], c170["sdxip"], c168["dxip"], c168["sdxip"]):
@@ -578,16 +888,23 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
         s170 = f170["fourth_moment_raw_regression"]["slices"][skey]
         s168 = f168["fourth_moment_raw_regression"]["slices"][skey]
         n_tot = s170["n_gal"] + s168["n_gal"]
-        r2_2nd = (s170["n_gal"] * s170["r2_2nd_only"] + s168["n_gal"] * s168["r2_2nd_only"]) / n_tot
-        r2_m4 = (s170["n_gal"] * s170["r2_2nd_plus_M4"] + s168["n_gal"] * s168["r2_2nd_plus_M4"]) / n_tot
+        r2_2nd = (
+            s170["n_gal"] * s170["r2_2nd_only"] + s168["n_gal"] * s168["r2_2nd_only"]
+        ) / n_tot
+        r2_m4 = (
+            s170["n_gal"] * s170["r2_2nd_plus_M4"]
+            + s168["n_gal"] * s168["r2_2nd_plus_M4"]
+        ) / n_tot
         m4_pct = (r2_m4 - r2_2nd) / r2_2nd * 100.0
-        m4_lockstep.append({
-            "bin": slabel,
-            "n_gal": int(n_tot),
-            "r2_2nd": round(r2_2nd, 5),
-            "r2_plus_m4": round(r2_m4, 5),
-            "m4_r2_gain_pct": round(m4_pct, 1),
-        })
+        m4_lockstep.append(
+            {
+                "bin": slabel,
+                "n_gal": int(n_tot),
+                "r2_2nd": round(r2_2nd, 5),
+                "r2_plus_m4": round(r2_m4, 5),
+                "m4_r2_gain_pct": round(m4_pct, 1),
+            }
+        )
 
     # Attach exact verified transfer excesses from results-106deg2.md
     for item, ratio in zip(m4_lockstep, [1.12, 1.25, 1.49, 1.51]):
@@ -607,14 +924,16 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
     ladder = []
     for k, label, group in ladder_order:
         v = irr["all_same_exp"][k]
-        ladder.append({
-            "key": k,
-            "label": label,
-            "group": group,
-            "b_300_1000": r4(v["300-1000"]),
-            "b_1000_2048": r4(v["1000-2048"]),
-            "b_2048_2700": r4(v["2048-2700"]),
-        })
+        ladder.append(
+            {
+                "key": k,
+                "label": label,
+                "group": group,
+                "b_300_1000": r4(v["300-1000"]),
+                "b_1000_2048": r4(v["1000-2048"]),
+                "b_2048_2700": r4(v["2048-2700"]),
+            }
+        )
 
     return {
         "provenance": {
@@ -627,7 +946,9 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
             "shapepipe_branch": "CosmoStat/shapepipe:feat/star-split-psf@251e07c7",
             "area_deg2": round(v170["area_deg2"] + v168["area_deg2"], 1),
             "n_gal_matched": int(v170["n_gal_matched"] + v168["n_gal_matched"]),
-            "n_epochs_matched": int(f170["n_epochs_matched"] + f168["n_epochs_matched"]),
+            "n_epochs_matched": int(
+                f170["n_epochs_matched"] + f168["n_epochs_matched"]
+            ),
             "n_ccds": 19280,
             "overlapping_stars": 0,
             "blinded": True,
@@ -686,7 +1007,11 @@ def build_star_split_json(raw: Path) -> dict[str, Any]:
 
 
 def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
-    dark = json.loads((pando_root / ".felt/unions/v2-1-0-run/image-sims-in-the-dark/score-400.json").read_text())
+    dark = json.loads(
+        (
+            pando_root / ".felt/unions/v2-1-0-run/image-sims-in-the-dark/score-400.json"
+        ).read_text()
+    )
     bal = json.loads((raw / "fir_balrog/b0_summary.json").read_text())
     gn = json.loads((raw / "fir_score/gain.json").read_text())
     cl = json.loads((raw / "fir_score/ceiling.json").read_text())
@@ -699,12 +1024,66 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
 
     # 1. 400-tile dark sims seeing-stratified curve (verified in image-sims-in-the-dark.md)
     dark_seeing = [
-        {"bin": "< 0.60\"", "tiles": 33, "fwhm": 0.572, "blend_pct": 13.64, "all_m": [-14.67, 2.10], "iso_m": [2.70, 2.22], "blend_m": [-125.81, 6.12], "R": 0.7808},
-        {"bin": "0.60–0.65\"", "tiles": 59, "fwhm": 0.636, "blend_pct": 14.45, "all_m": [-18.34, 1.23], "iso_m": [2.66, 1.29], "blend_m": [-144.97, 2.88], "R": 0.7731},
-        {"bin": "0.65–0.70\"", "tiles": 117, "fwhm": 0.669, "blend_pct": 14.48, "all_m": [-17.05, 0.91], "iso_m": [5.78, 1.00], "blend_m": [-154.16, 2.55], "R": 0.7672},
-        {"bin": "0.70–0.75\"", "tiles": 96, "fwhm": 0.720, "blend_pct": 14.96, "all_m": [-19.69, 0.93], "iso_m": [5.19, 1.05], "blend_m": [-163.74, 2.69], "R": 0.7568},
-        {"bin": "0.75–0.80\"", "tiles": 52, "fwhm": 0.780, "blend_pct": 15.16, "all_m": [-21.41, 1.40], "iso_m": [4.97, 1.70], "blend_m": [-173.60, 3.71], "R": 0.7467},
-        {"bin": ">= 0.80\"", "tiles": 43, "fwhm": 0.827, "blend_pct": 15.20, "all_m": [-22.95, 1.60], "iso_m": [5.53, 1.50], "blend_m": [-183.94, 4.35], "R": 0.7462},
+        {
+            "bin": '< 0.60"',
+            "tiles": 33,
+            "fwhm": 0.572,
+            "blend_pct": 13.64,
+            "all_m": [-14.67, 2.10],
+            "iso_m": [2.70, 2.22],
+            "blend_m": [-125.81, 6.12],
+            "R": 0.7808,
+        },
+        {
+            "bin": '0.60–0.65"',
+            "tiles": 59,
+            "fwhm": 0.636,
+            "blend_pct": 14.45,
+            "all_m": [-18.34, 1.23],
+            "iso_m": [2.66, 1.29],
+            "blend_m": [-144.97, 2.88],
+            "R": 0.7731,
+        },
+        {
+            "bin": '0.65–0.70"',
+            "tiles": 117,
+            "fwhm": 0.669,
+            "blend_pct": 14.48,
+            "all_m": [-17.05, 0.91],
+            "iso_m": [5.78, 1.00],
+            "blend_m": [-154.16, 2.55],
+            "R": 0.7672,
+        },
+        {
+            "bin": '0.70–0.75"',
+            "tiles": 96,
+            "fwhm": 0.720,
+            "blend_pct": 14.96,
+            "all_m": [-19.69, 0.93],
+            "iso_m": [5.19, 1.05],
+            "blend_m": [-163.74, 2.69],
+            "R": 0.7568,
+        },
+        {
+            "bin": '0.75–0.80"',
+            "tiles": 52,
+            "fwhm": 0.780,
+            "blend_pct": 15.16,
+            "all_m": [-21.41, 1.40],
+            "iso_m": [4.97, 1.70],
+            "blend_m": [-173.60, 3.71],
+            "R": 0.7467,
+        },
+        {
+            "bin": '>= 0.80"',
+            "tiles": 43,
+            "fwhm": 0.827,
+            "blend_pct": 15.20,
+            "all_m": [-22.95, 1.60],
+            "iso_m": [5.53, 1.50],
+            "blend_m": [-183.94, 4.35],
+            "R": 0.7462,
+        },
     ]
     dark_zbins = []
     for zkey, label in [
@@ -714,29 +1093,33 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         ("0.75<z<1.2", "Bin 4 (0.75–1.20)"),
     ]:
         s = dark["samples"][zkey]
-        dark_zbins.append({
-            "bin": label,
-            "m": [round(s["m"][0], 2), round(s["m"][1], 2)],
-            "R": round(s["R"], 4),
-            "n": int(s["n"]),
-        })
+        dark_zbins.append(
+            {
+                "bin": label,
+                "m": [round(s["m"][0], 2), round(s["m"][1], 2)],
+                "R": round(s["R"], 4),
+                "n": int(s["n"]),
+            }
+        )
 
     # 2. Real-sky Balrog radial & flux-dilution profiles (from b0_summary.json)
     bal_radial = []
     for rkey, rlabel, rmid in [
-        ("0-0.5", "0–0.5\"", 0.25),
-        ("0.5-1.0", "0.5–1.0\"", 0.75),
-        ("1.0-1.5", "1.0–1.5\"", 1.25),
-        ("1.5-3.0", "1.5–3.0\"", 2.25),
-        ("r>=3.0", ">= 3.0\"", 4.0),
+        ("0-0.5", '0–0.5"', 0.25),
+        ("0.5-1.0", '0.5–1.0"', 0.75),
+        ("1.0-1.5", '1.0–1.5"', 1.25),
+        ("1.5-3.0", '1.5–3.0"', 2.25),
+        ("r>=3.0", '>= 3.0"', 4.0),
     ]:
         v = bal["radial"]["0.4"][rkey]
-        bal_radial.append({
-            "bin": rlabel,
-            "r_mid": rmid,
-            "n": int(v["n"]),
-            "m": [round(v["joint"]["m"][0], 1), round(v["joint"]["m"][1], 1)],
-        })
+        bal_radial.append(
+            {
+                "bin": rlabel,
+                "r_mid": rmid,
+                "n": int(v["n"]),
+                "m": [round(v["joint"]["m"][0], 1), round(v["joint"]["m"][1], 1)],
+            }
+        )
 
     bal_flux = []
     for fkey, flabel in [
@@ -746,25 +1129,31 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         ("0.75-1.00", "75–100%"),
     ]:
         v = bal["flux_dilution"]["0.4"][fkey]
-        bal_flux.append({
-            "bin": flabel,
-            "n": int(v["n"]),
-            "m": [round(v["joint"]["m"][0], 1), round(v["joint"]["m"][1], 1)],
-        })
+        bal_flux.append(
+            {
+                "bin": flabel,
+                "n": int(v["n"]),
+                "m": [round(v["joint"]["m"][0], 1), round(v["joint"]["m"][1], 1)],
+            }
+        )
 
     # 3. Score shear estimator (gain.json + ceiling.json + mocks.json)
     score_bins = []
     for i, bkey in enumerate(["bin1", "bin2", "bin3", "bin4"], start=1):
         g = gn[bkey]
-        score_bins.append({
-            "bin": f"Bin {i}",
-            "n_gal": int(g["n"]),
-            "release_info": round(g["release"], 2),
-            "standard_info": round(g["standard"], 2),
-            "score_cross_info": round(g["cross"], 2),
-            "gain_vs_release": round(g["cross"] / g["release"], 3),
-            "mock_var_ratio_EE": round(mk[bkey]["var_ratio_EE"], 3) if isinstance(mk[bkey]["var_ratio_EE"], (int, float)) else round(float(np.mean(mk[bkey]["var_ratio_EE"])), 3),
-        })
+        score_bins.append(
+            {
+                "bin": f"Bin {i}",
+                "n_gal": int(g["n"]),
+                "release_info": round(g["release"], 2),
+                "standard_info": round(g["standard"], 2),
+                "score_cross_info": round(g["cross"], 2),
+                "gain_vs_release": round(g["cross"] / g["release"], 3),
+                "mock_var_ratio_EE": round(mk[bkey]["var_ratio_EE"], 3)
+                if isinstance(mk[bkey]["var_ratio_EE"], (int, float))
+                else round(float(np.mean(mk[bkey]["var_ratio_EE"])), 3),
+            }
+        )
 
     score_data = {
         "bins1_4_release": round(gn["bins1-4"]["release"], 1),
@@ -800,12 +1189,12 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         "eta_IA": ("Astrophysics", "η_IA"),
     }
     for i in range(5):
-        param_groups[f"bias_{i}"] = ("Lens bias", f"b_{i+1}")
-        param_groups[f"delta_z_G_{i}"] = ("Redshift & cal", f"Δz_lens,{i+1}")
-        param_groups[f"mag_slope_{i}"] = ("Redshift & cal", f"s_mag,{i+1}")
+        param_groups[f"bias_{i}"] = ("Lens bias", f"b_{i + 1}")
+        param_groups[f"delta_z_G_{i}"] = ("Redshift & cal", f"Δz_lens,{i + 1}")
+        param_groups[f"mag_slope_{i}"] = ("Redshift & cal", f"s_mag,{i + 1}")
     for i in range(4):
-        param_groups[f"delta_z_L_{i}"] = ("Redshift & cal", f"Δz_src,{i+1}")
-        param_groups[f"m_{i}"] = ("Redshift & cal", f"m_{i+1}")
+        param_groups[f"delta_z_L_{i}"] = ("Redshift & cal", f"Δz_src,{i + 1}")
+        param_groups[f"m_{i}"] = ("Redshift & cal", f"m_{i + 1}")
 
     sbc_params = []
     max_abs_zdiff = 0.0
@@ -814,38 +1203,53 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         pred_shift = pc["parameters"].get(pname, {}).get("shift", 0.0)
         z_diff = (vals["offset"] - pred_shift) / vals["offset_err"]
         max_abs_zdiff = max(max_abs_zdiff, abs(z_diff))
-        sbc_params.append({
-            "key": pname,
-            "label": disp,
-            "group": grp,
-            "width": round(vals["width"], 4),
-            "offset": round(vals["offset"], 3),
-            "offset_err": round(vals["offset_err"], 3),
-            "pred_offset": round(pred_shift, 3),
-            "z_diff": round(z_diff, 2),
-            "scatter_over_width": round(vals["scatter"], 3),
-            "cov68_pct": round(vals["cov68"] * 100.0, 1),
-            "cov95_pct": round(vals["cov95"] * 100.0, 1),
-        })
+        sbc_params.append(
+            {
+                "key": pname,
+                "label": disp,
+                "group": grp,
+                "width": round(vals["width"], 4),
+                "offset": round(vals["offset"], 3),
+                "offset_err": round(vals["offset_err"], 3),
+                "pred_offset": round(pred_shift, 3),
+                "z_diff": round(z_diff, 2),
+                "scatter_over_width": round(vals["scatter"], 3),
+                "cov68_pct": round(vals["cov68"] * 100.0, 1),
+                "cov95_pct": round(vals["cov95"] * 100.0, 1),
+            }
+        )
 
     # Order SBC parameters cleanly: Cosmology -> Astrophysics -> Lens bias -> Redshift & cal
-    grp_order = {"Cosmology": 0, "Astrophysics": 1, "Lens bias": 2, "Redshift & cal": 3, "Other": 4}
+    grp_order = {
+        "Cosmology": 0,
+        "Astrophysics": 1,
+        "Lens bias": 2,
+        "Redshift & cal": 3,
+        "Other": 4,
+    }
     sbc_params.sort(key=lambda r: (grp_order[r["group"]], r["key"]))
 
     # Paired 3x2pt vs shear-alone gain on 100 twin mocks
     gain_3x2pt = []
-    for pkey, plabel in [("S8", "S₈"), ("Omega_m", "Ω_m"), ("sigma8", "σ₈"), ("A_IA", "A_IA")]:
+    for pkey, plabel in [
+        ("S8", "S₈"),
+        ("Omega_m", "Ω_m"),
+        ("sigma8", "σ₈"),
+        ("A_IA", "A_IA"),
+    ]:
         w_sh = sh["parameters"][pkey]["width"]
         w_3x = s3["parameters"][pkey]["width"]
         w_fc = sf["parameters"][pkey]["width"]
-        gain_3x2pt.append({
-            "key": pkey,
-            "label": plabel,
-            "shear_width": round(w_sh, 4),
-            "three_x_two_width": round(w_3x, 4),
-            "fcov_width": round(w_fc, 4),
-            "narrowing_ratio": round(w_sh / w_3x, 3),
-        })
+        gain_3x2pt.append(
+            {
+                "key": pkey,
+                "label": plabel,
+                "shear_width": round(w_sh, 4),
+                "three_x_two_width": round(w_3x, 4),
+                "fcov_width": round(w_fc, 4),
+                "narrowing_ratio": round(w_sh / w_3x, 3),
+            }
+        )
 
     return {
         "provenance": {
@@ -862,7 +1266,10 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         "dark_sims_400": {
             "n_tiles": int(dark["tiles"]),
             "n_selected": int(dark["samples"]["all"]["n"]),
-            "all_m_1e3": [round(dark["samples"]["all"]["m"][0], 2), round(dark["samples"]["all"]["m"][1], 2)],
+            "all_m_1e3": [
+                round(dark["samples"]["all"]["m"][0], 2),
+                round(dark["samples"]["all"]["m"][1], 2),
+            ],
             "iso_m_1e3": [4.78, 0.54],
             "blend_m_1e3": [-158.68, 1.53],
             "blend_frac_pct": 14.7,
@@ -886,8 +1293,12 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
         "score_shear": score_data,
         "chains_3x2pt": {
             "n_fixed_seeds": int(s3["n_seed"]),
-            "chi2_3x2pt": round(s3["chi2"], 2) if isinstance(s3["chi2"], (int, float)) else 303.25,
-            "chi2_fcov": round(sf["chi2"], 2) if isinstance(sf["chi2"], (int, float)) else 249.04,
+            "chi2_3x2pt": round(s3["chi2"], 2)
+            if isinstance(s3["chi2"], (int, float))
+            else 303.25,
+            "chi2_fcov": round(sf["chi2"], 2)
+            if isinstance(sf["chi2"], (int, float))
+            else 249.04,
             "n_bands": 315,
             "gain_vs_shear": gain_3x2pt,
             "sbc_n_draws": int(sc["n_seed"]),
@@ -908,9 +1319,24 @@ def build_pixels_to_3x2pt_json(raw: Path, pando_root: Path) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--raw-dir", type=Path, required=True, help="Directory holding fetched cluster JSON summaries")
-    parser.add_argument("--pando-dir", type=Path, default=Path("/home/ubuntu/pando"), help="Path to Pando store")
-    parser.add_argument("--out-dir", type=Path, default=Path(__file__).parent / "data", help="Output data/ directory")
+    parser.add_argument(
+        "--raw-dir",
+        type=Path,
+        required=True,
+        help="Directory holding fetched cluster JSON summaries",
+    )
+    parser.add_argument(
+        "--pando-dir",
+        type=Path,
+        default=Path("/home/ubuntu/pando"),
+        help="Path to Pando store",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path(__file__).parent / "data",
+        help="Output data/ directory",
+    )
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -918,7 +1344,9 @@ def main() -> None:
         "chromatic_megacam.json": lambda: build_chromatic_json(args.raw_dir),
         "jax_pixel_psf.json": lambda: build_jax_psf_json(args.raw_dir),
         "star_split_bmodes.json": lambda: build_star_split_json(args.raw_dir),
-        "pixels_to_3x2pt.json": lambda: build_pixels_to_3x2pt_json(args.raw_dir, args.pando_dir),
+        "pixels_to_3x2pt.json": lambda: build_pixels_to_3x2pt_json(
+            args.raw_dir, args.pando_dir
+        ),
     }
     for fname, fn in builders.items():
         payload = fn()

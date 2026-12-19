@@ -93,7 +93,9 @@ def test_single_target_and_emit_data_cli(tmp_path: Path) -> None:
         check=True,
     )
     assert data_out.exists() and html_out.exists()
-    assert "Blue Stars, Red Stars, and the MegaCam Telescope" in html_out.read_text(encoding="utf-8")
+    assert "Blue Stars, Red Stars, and the MegaCam Telescope" in html_out.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_key_verified_metrics_preserved() -> None:
