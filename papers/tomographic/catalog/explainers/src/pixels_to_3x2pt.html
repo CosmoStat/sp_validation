@@ -1,0 +1,899 @@
+<div class="kicker">
+  <span>Explainer 4 of 4</span>
+  <span class="pill cobalt">400 Blended Tiles + Balrog</span>
+  <span class="pill teal">e_score 1.36× + 200-Draw 3×2pt SBC</span>
+  <span class="pill blind">Strictly Blinded</span>
+</div>
+
+<h1>From Real Pixels to Unbiased 3×2pt Cosmology</h1>
+<p class="subtitle">
+  Even after perfecting the PSF and cancelling finite-star B-modes, three final physics links connect raw MegaCam pixels to cosmological parameters: seeing-driven galaxy blending, extracting optimal shear precision from non-Gaussian galaxy shapes, and proving that the full 3×2pt likelihood recovers true cosmology with calibrated error bars across all 34 parameters.
+</p>
+
+<div class="kpi-strip">
+  <div class="kpi">
+    <div class="kpi-label">400 blended tiles (5.67M gals)</div>
+    <div class="kpi-val accent">m = −18.84 ± 0.50</div>
+    <div class="kpi-sub">× 10⁻³ overall; blended m steepens 7.7σ with seeing (−125.8 → −183.9 × 10⁻³)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Real-sky Balrog (&lt; 1.5″)</div>
+    <div class="kpi-val warn">−386.3 ± 18.7</div>
+    <div class="kpi-sub">× 10⁻³ inside 1.5″ (8.1% of sample), scaling steeply with neighbour flux f_real</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Score shear weighting (e_score)</div>
+    <div class="kpi-val good">1.36× shear info</div>
+    <div class="kpi-sub">55.6 → 75.7 arcmin⁻² across bins 1–4 from existing shapes; 1.84× Fisher ceiling</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">200-draw 3×2pt posterior SBC</div>
+    <div class="kpi-val good">max |z_diff| = 1.79</div>
+    <div class="kpi-sub">All 34 parameters pass (68% cov 62.5–74.0%, 95% cov 91.0–98.0%; 1.30× tighter S₈)</div>
+  </div>
+</div>
+
+<!-- ========================================================= -->
+<!-- SECTION 1: INTERACTIVE BLENDING & BALROG LAB              -->
+<!-- ========================================================= -->
+<section class="chapter" id="blending-section">
+  <div class="sec-tag">Link 1 / Galaxy Blending &amp; Real-Sky Balrog</div>
+  <h2>Seeing-Driven Blending and Close Real Neighbours Within 1.5″</h2>
+  <p class="prose">
+    Multiplicative shear bias <code>m</code> measures the fractional error in recovered gravitational shear: <code>γ_measured = (1 + m) γ_true</code>.
+    For isolated galaxies (<code>N_TRUTH = 1</code>), UNIONS's Metacalibration calibration sits close to zero (<code>m = +4.78 ± 0.54 × 10⁻³</code>).
+    When a second galaxy sits within 1.5 arcseconds — especially at a different redshift carrying a different shear — its light leaks into the measurement aperture and dilutes the target galaxy's shear response, pulling <code>m</code> sharply negative.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title">Interactive Galaxy Blending &amp; Real-Sky Balrog Lab</div>
+        <p class="lab-desc">
+          Move an unsheared foreground/background neighbour closer to a sheared target galaxy, worsen atmospheric seeing, and raise the neighbour's flux fraction f_real to watch blending dilute measured shear.
+        </p>
+      </div>
+      <div class="btn-row">
+        <button class="seg-btn" data-blpreset="iso">Isolated (3.0″)</button>
+        <button class="seg-btn active" data-blpreset="close">Close Blend (0.8″)</button>
+        <button class="seg-btn" data-blpreset="badsee">Broad Seeing (0.84″)</button>
+      </div>
+    </div>
+
+    <div class="lab-controls">
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Neighbour Separation r_real</span>
+          <span class="ctrl-val" id="bl-sep-val">0.80″</span>
+        </div>
+        <input type="range" id="bl-sep" min="0.30" max="3.50" step="0.05" value="0.80">
+        <div class="ctrl-hint">Inside 1.5″, real-sky Balrog measures m = −386 ± 19 × 10⁻³</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Atmospheric Seeing FWHM</span>
+          <span class="ctrl-val" id="bl-fwhm-val">0.69″</span>
+        </div>
+        <input type="range" id="bl-fwhm" min="0.55" max="0.88" step="0.01" value="0.69">
+        <div class="ctrl-hint">Broader seeing widens both light profiles and steepens blended m at 7.7σ</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Neighbour Flux Fraction f_real</span>
+          <span class="ctrl-val" id="bl-flux-val">40%</span>
+        </div>
+        <input type="range" id="bl-flux" min="0" max="85" step="5" value="40">
+        <div class="ctrl-hint">Real Balrog: m drops from −82 (0–25%) to −871 × 10⁻³ (75–100%)</div>
+      </div>
+    </div>
+
+    <div class="lab-grid-2">
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Sheared Galaxy + Neighbour in Aperture</span>
+          <span id="bl-status-badge" style="color:var(--sky-red);">BLENDED APERTURE</span>
+        </div>
+        <canvas id="cv-blend" class="viz-canvas" height="245"></canvas>
+      </div>
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Real-Sky Balrog m vs Separation</span>
+          <span style="color:var(--sky-gold);">44,252 INJECTIONS</span>
+        </div>
+        <canvas id="cv-balrog" class="viz-canvas" height="245"></canvas>
+      </div>
+    </div>
+
+    <div class="lab-readout">
+      <div class="metric-tile">
+        <div class="m-k">Simulated Aperture Bias m</div>
+        <div class="m-v" id="bl-rd-m" style="color:var(--sky-red);">−412 × 10⁻³</div>
+        <div class="m-s">Shear dilution from neighbour flux</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">400-Tile Overall m (0.692″)</div>
+        <div class="m-v">−18.84 ± 0.50</div>
+        <div class="m-s">× 10⁻³ across 5.67M galaxies (isolated +4.8)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Fir vs Nibi Seeing Reconciliation</div>
+        <div class="m-v" style="color:var(--sky-teal);">0.1–0.9σ match</div>
+        <div class="m-s">At FWHM ≥ 0.75″ (0.797″): −22.1 vs Nibi −23.7</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Balrog Close Neighbours (&lt;1.5″)</div>
+        <div class="m-v" style="color:var(--sky-gold);">−386.3 ± 18.7</div>
+        <div class="m-s">8.1% of detections; slightly milder than v2.0.0 (−416)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>400-Tile Dark Image Simulations: Blended m Steepens 7.7σ With Atmospheric Seeing</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);">
+          5,668,007 selected galaxies across 400 offline tiles (v2.1.0-rc.2), explaining the 3.0σ Fir-vs-Nibi offset
+        </div>
+      </div>
+    </div>
+    <svg id="svg-darksee" class="viz-svg" viewBox="0 0 920 250"></svg>
+    <p class="card-caption">
+      <strong>Seeing controls blending bias cleanly:</strong>
+      Isolated galaxies stay flat near <code>+3</code> to <code>+6 × 10⁻³</code> from <code>0.57″</code> to <code>0.83″</code> seeing, whereas blended galaxies (<code>14.7%</code> of the sample) steepen monotonically from <code>−125.8 ± 6.1</code> to <code>−183.9 ± 4.4 × 10⁻³</code> (<code>7.7σ</code>).
+      Matching Fir's 95 tiles with <code>FWHM ≥ 0.75″</code> (median <code>0.797″</code>) to Nibi's 40 tiles (<code>0.801″</code>) reconciles all four redshift bins within <code>0.1–0.9σ</code>.
+    </p>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 2: SCORE SHEAR ESTIMATOR (e_score)                -->
+<!-- ========================================================= -->
+<section class="chapter" id="score-section">
+  <div class="sec-tag">Link 2 / Optimal Radial Score Weighting (e_score)</div>
+  <h2>Extracting 1.36× More Shear Information from Existing Shapes with e_score</h2>
+  <p class="prose">
+    Standard cosmic shear averages galaxy ellipticities linearly (<code>e</code>), which is statistically optimal only if intrinsic galaxy shapes follow a bell-shaped Gaussian distribution.
+    Real UNIONS galaxy shapes are strongly <strong>peaked near zero</strong> (many nearly round galaxies) with heavy tails (edge-on disks).
+    When gravitational shear shifts that peaked distribution slightly to the right, galaxies sitting on the steep slopes near the peak carry far more Fisher information about the shift than stretched galaxies in the flat wings.
+    Replacing <code>e</code> with the radial score weight <code>ψ = e · W(|e|)</code> — calibrated per cell from Metacalibration responses — boosts shear information by <strong>1.36×</strong> across tomographic bins 1–4 with zero new image processing and zero added PSF leakage.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title">Interactive Score-Weighting Intuition Lab</div>
+        <p class="lab-desc">
+          Drag the injected gravitational shear γ slider to shift UNIONS's peaked ellipticity distribution p(e) and see why the score −∇ ln p(e) upweights galaxies on the steep inner slope and downweights the heavy outer tails.
+        </p>
+      </div>
+    </div>
+
+    <div class="lab-controls">
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Injected Gravitational Shear γ</span>
+          <span class="ctrl-val" id="sc-gamma-val">+0.040</span>
+        </div>
+        <input type="range" id="sc-gamma" min="-0.08" max="0.08" step="0.005" value="0.04">
+        <div class="ctrl-hint">Watch where Δp(e) = p(e − γ) − p(e) is largest: right on the steep shoulders near |e| ≈ 0.05–0.25</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Distribution Shape (Peakedness)</span>
+          <div class="btn-row">
+            <button class="seg-btn active" data-scdist="peaked">Real UNIONS Peaked p(e)</button>
+            <button class="seg-btn" data-scdist="gauss">Gaussian p(e) (W = const)</button>
+          </div>
+        </div>
+        <div class="ctrl-hint">For a Gaussian, −∇ ln p(e) ∝ e so W(|e|) is flat; for peaked real galaxies, W(|e|) climbs sharply at small |e|</div>
+      </div>
+    </div>
+
+    <div class="lab-grid-2">
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Ellipticity p(e) Shifted by Shear γ</span>
+          <span style="color:var(--sky-teal);">STEEP SLOPE = HIGH INFO</span>
+        </div>
+        <canvas id="cv-score-dist" class="viz-canvas" height="240"></canvas>
+      </div>
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Optimal Radial Weight W(|e|)</span>
+          <span style="color:var(--sky-gold);">FLAT BELOW |e| = 0.03</span>
+        </div>
+        <canvas id="cv-score-w" class="viz-canvas" height="240"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Per-Bin Shear Information Gain &amp; 1.84× Fisher Ceiling</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Cross-fitted radial score ψ vs release Metacal (arcmin⁻²)</div>
+        </div>
+      </div>
+      <svg id="svg-score-bins" class="viz-svg" viewBox="0 0 520 260"></svg>
+      <p class="card-caption">
+        <strong>1.36× information across bins 1–4 (55.6 → 75.7 arcmin⁻²):</strong>
+        Gains reach <code>1.60×</code> (Bin 1), <code>1.50×</code> (Bin 2), <code>1.32×</code> (Bin 3), and <code>1.15×</code> (Bin 4).
+        On 102 painted GLASS mocks, data-vector variance shrinks by the exact <code>1 / gain²</code>, and Bin 1–2 B-modes drop from <code>3.4</code> and <code>4.2</code> to <code>0.8</code> and <code>1.2 × 10⁻¹¹</code>.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Bin 1 Information Gain Across S/N × Galaxy Size Cells</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">8 S/N quantiles × 6 size quantiles (reaches Fisher ceiling above S/N ≈ 80)</div>
+        </div>
+      </div>
+      <svg id="svg-heatmap" class="viz-svg" viewBox="0 0 520 260"></svg>
+      <p class="card-caption">
+        <strong>High-S/N galaxies unlock up to 2.2× gain:</strong>
+        At low S/N, Gaussian pixel noise smooths out the sharp peak of <code>p(e)</code> so <code>W(|e|) ≈ 1</code>; at high S/N (<code>&gt; 80</code>), the intrinsic peaked distribution shines through and <code>ψ</code> hits the non-Gaussian Fisher ceiling directly.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 3: 3x2pt DEGENERACY BREAKING & 200-DRAW SBC       -->
+<!-- ========================================================= -->
+<section class="chapter" id="sbc-section">
+  <div class="sec-tag">Link 3 / 300 Twin-Mock Chains &amp; 200-Draw Posterior SBC</div>
+  <h2>End-to-End 3×2pt Calibration Passes Across All 34 Parameters</h2>
+  <p class="prose">
+    Before looking at unblinded real data, a cosmological pipeline must prove two things on realistic digital twins (painted sources on the real UNIONS catalogue plus LSx lenses with their north/south density step, measured through the exact data estimator): first, that adding galaxy clustering and galaxy–galaxy lensing breaks parameter degeneracies cleanly; second, that posterior credible intervals cover the truth at their advertised 68% and 95% rates across the entire 34-parameter space (posterior simulation-based calibration, Säilynoja et al. 2025).
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>3×2pt vs Cosmic Shear Alone (100 Paired Twin Mocks)</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Posterior width narrowing on identical simulated skies</div>
+        </div>
+      </div>
+      <svg id="svg-3x2gain" class="viz-svg" viewBox="0 0 520 250"></svg>
+      <p class="card-caption">
+        <strong>Sharp degeneracy breaking:</strong>
+        Adding clustering and galaxy–galaxy lensing narrows <code>σ(S₈)</code> by <strong>1.300 ± 0.013×</strong> (<code>0.0276 → 0.0212</code>), <code>σ(Ω_m)</code> by <strong>2.650 ± 0.076×</strong> (<code>0.1017 → 0.0384</code>), and <code>σ(σ₈)</code> by <strong>2.096 ± 0.034×</strong>.
+        Meanwhile, using the exact catalogue-mask covariance instead of a binary-footprint forecast covariance fixes goodness of fit cleanly (best-fit <code>χ² = 303.3 ± 2.2</code> on 315 bands vs <code>249.0</code> for the binary forecast covariance).
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>200-Draw Posterior SBC Summary</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Independent draws from the baseline posterior (zero failed chains)</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Key Parameter (200 draws)</th>
+              <th class="num">Offset ± Err (σ)</th>
+              <th class="num">z_diff</th>
+              <th class="num">68% / 95% Cov</th>
+            </tr>
+          </thead>
+          <tbody id="sbc-key-tbody"></tbody>
+        </table>
+      </div>
+      <p class="card-caption">
+        <strong>Exact match even to subtle lens-clipping physics:</strong>
+        The expected negative lens-clipping shift in <code>ln(10¹⁰ A_s)</code> (<code>−0.177 ± 0.069σ</code> measured vs <code>−0.182σ</code> pre-run prediction) and <code>Ω_m</code> (<code>+0.081σ</code> vs <code>+0.077σ</code>) agree to under <code>0.1σ</code>.
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>All-34-Parameter Posterior SBC Calibration Explorer</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);" id="sbc-sub">
+          Filter parameter groups or switch between z_diff pull and 68% / 95% empirical coverage (max |z_diff| = 1.79)
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="paper-btn active" data-sbcgrp="All">All 34</button>
+        <button class="paper-btn" data-sbcgrp="Cosmology">Cosmology</button>
+        <button class="paper-btn" data-sbcgrp="Astrophysics">IA &amp; Baryons</button>
+        <button class="paper-btn" data-sbcgrp="Lens bias">Lens Bias</button>
+        <button class="paper-btn" data-sbcgrp="Redshift & cal">Redshift &amp; Cal</button>
+        <button class="paper-btn active" data-sbcview="zdiff" style="margin-left:8px;">z_diff Pull</button>
+        <button class="paper-btn" data-sbcview="cov">68% &amp; 95% Coverage</button>
+      </div>
+    </div>
+    <svg id="svg-sbc" class="viz-svg" viewBox="0 0 920 330"></svg>
+    <p class="card-caption">
+      <strong>Unbiased frequentist calibration across all 34 parameters:</strong>
+      Every single parameter sits well inside <code>±2σ</code> of its pre-run prediction (<code>max |z_diff| = 1.79</code> on <code>A_IA</code>), empirical 68% coverage spans <code>62.5%–74.0%</code> (matching the binomial <code>±3.3%</code> band around 68%), 95% coverage spans <code>91.0%–98.0%</code>, and <code>scatter / width</code> spans <code>0.90–1.13</code>.
+    </p>
+  </div>
+</section>
+
+<footer class="provenance">
+  <div><strong>Provenance &amp; Reproducibility:</strong> Generated deterministically from <code>papers/tomographic/catalog/explainers/data/pixels_to_3x2pt.json</code> via <code>build_explainers.py</code>.</div>
+  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/image-sims-in-the-dark</code> (400 tiles), <code>unions/shapes/image-sims/real-sky-balrog-on-v2-1-0-rc2</code>, <code>unions/shapes/score-shear-estimator</code> (Draft <code>sp_validation#563</code>), and <code>unions/3x2pt/chains-on-the-3x2pt-twin-mocks</code> (300 fixed chains + 200 posterior SBC draws). Strictly blinded; zero real-sky cosmology shown.</div>
+</footer>
+
+<script>
+window.__INIT_EXPLAINER__ = function (D) {
+  "use strict";
+  const U = window.U;
+
+  // =========================================================
+  // LAB 1: BLENDING & REAL-SKY BALROG SIMULATOR
+  // =========================================================
+  let blSep = 0.80, blFwhm = 0.69, blFlux = 40;
+  const slSep = document.getElementById("bl-sep");
+  const slFwhm = document.getElementById("bl-fwhm");
+  const slFlux = document.getElementById("bl-flux");
+
+  function renderBlendLab() {
+    document.getElementById("bl-sep-val").textContent = blSep.toFixed(2) + "″";
+    document.getElementById("bl-fwhm-val").textContent = blFwhm.toFixed(2) + "″";
+    document.getElementById("bl-flux-val").textContent = blFlux + "%";
+
+    // Physical dilution estimate anchored to real Balrog & 400-tile measurements
+    const fFrac = blFlux / 100.0;
+    const rScale = 0.72 * (blFwhm / 0.69);
+    const overlap = Math.exp(-0.5 * Math.pow(blSep / rScale, 2.0));
+    const estM = -920.0 * fFrac * overlap;
+    document.getElementById("bl-rd-m").textContent = U.signed(estM, 0) + " × 10⁻³";
+
+    const badge = document.getElementById("bl-status-badge");
+    if (blSep < 1.5 && blFlux >= 15) {
+      badge.textContent = "CLOSE BLEND (< 1.5″): STRONG DILUTION";
+      badge.style.color = "#f87171";
+    } else if (blSep < 2.1 && blFlux >= 15) {
+      badge.textContent = "WING OVERLAP: MILD DILUTION";
+      badge.style.color = "#fbbf24";
+    } else {
+      badge.textContent = "ISOLATED TARGET: CLEAN METACAL";
+      badge.style.color = "#34d399";
+    }
+
+    // Canvas A: 2D sheared galaxy + unsheared neighbour inside Metacal aperture
+    const cv = document.getElementById("cv-blend");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 480, 245);
+    ctx.fillStyle = "#080c15";
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.42, cy = h * 0.50;
+    const pxPerArcsec = Math.min(54, w / 8.5);
+    const sigPx = (blFwhm / 2.35482) * pxPerArcsec * 1.45;
+
+    // Target sheared galaxy (stretched horizontally to visualize input shear g1 > 0)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1.32, 0.76);
+    const g1 = ctx.createRadialGradient(0, 0, 0, 0, 0, sigPx * 3.1);
+    g1.addColorStop(0.0, "rgba(255,255,255,0.95)");
+    g1.addColorStop(0.28, "rgba(96,165,250,0.75)");
+    g1.addColorStop(0.65, "rgba(96,165,250,0.18)");
+    g1.addColorStop(1.0, "rgba(96,165,250,0)");
+    ctx.fillStyle = g1;
+    ctx.beginPath(); ctx.arc(0, 0, sigPx * 3.1, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Unsheared real-sky neighbour at (blSep, angle 20 deg)
+    const nx = cx + blSep * pxPerArcsec * Math.cos(0.32);
+    const ny = cy - blSep * pxPerArcsec * Math.sin(0.32);
+    const nScale = Math.sqrt(Math.max(0.01, fFrac / 0.45));
+    if (blFlux > 0) {
+      const g2 = ctx.createRadialGradient(nx, ny, 0, nx, ny, sigPx * 2.9 * Math.max(0.7, nScale));
+      g2.addColorStop(0.0, `rgba(255,244,225,${Math.min(0.95, 0.35 + fFrac)})`);
+      g2.addColorStop(0.30, `rgba(248,113,113,${Math.min(0.85, 0.2 + fFrac * 0.9)})`);
+      g2.addColorStop(0.68, `rgba(248,113,113,${Math.min(0.28, fFrac * 0.32)})`);
+      g2.addColorStop(1.0, "rgba(248,113,113,0)");
+      ctx.fillStyle = g2;
+      ctx.beginPath(); ctx.arc(nx, ny, sigPx * 2.9 * Math.max(0.7, nScale), 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 1.5" Balrog danger radius & Metacal aperture
+    ctx.strokeStyle = "rgba(251,191,36,0.55)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.5 * pxPerArcsec, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Distance line & label
+    ctx.strokeStyle = "#e8eef9";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(nx, ny); ctx.stroke();
+    ctx.fillStyle = "#60a5fa";
+    ctx.font = "700 10.5px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("TARGET (sheared γ₁)", 12, 18);
+    ctx.fillStyle = "#f87171";
+    ctx.textAlign = "right";
+    ctx.fillText(`NEIGHBOUR (${blSep.toFixed(2)}″, f=${blFlux}%)`, w - 12, 18);
+    ctx.fillStyle = "#fbbf24";
+    ctx.textAlign = "center";
+    ctx.fillText("Dashed circle = 1.5″ Balrog close-neighbour zone", w / 2, h - 10);
+
+    // Canvas B: Real-sky Balrog radial m profile from JSON
+    const cvB = document.getElementById("cv-balrog");
+    const { ctx: cB, w: wB, h: hB } = U.setupCanvas(cvB, cvB.clientWidth || 480, 245);
+    cB.fillStyle = "#0e1524";
+    cB.fillRect(0, 0, wB, hB);
+
+    const rb = D.balrog_b0.radial_bins;
+    const pL = 52, pR = 16, pT = 22, pB = 38;
+    const pw = wB - pL - pR, ph = hB - pT - pB;
+    const xM = (r) => pL + (r / 4.4) * pw;
+    const yM = (m) => pT + ph * (1 - (m + 680) / 760);
+
+    // Shaded r < 1.5" region
+    cB.fillStyle = "rgba(248,113,113,0.10)";
+    cB.fillRect(pL, pT, xM(1.5) - pL, ph);
+    cB.fillStyle = "#f87171";
+    cB.font = "700 9.5px ui-monospace, monospace";
+    cB.textAlign = "center";
+    cB.fillText("r < 1.5″ (−386×10⁻³)", (pL + xM(1.5)) / 2, pT + 12);
+
+    [0, -200, -400, -600].forEach((t) => {
+      const y = yM(t);
+      cB.strokeStyle = t === 0 ? "#64748b" : "#1d293e";
+      cB.lineWidth = t === 0 ? 1.3 : 1;
+      cB.beginPath(); cB.moveTo(pL, y); cB.lineTo(pL + pw, y); cB.stroke();
+      cB.fillStyle = "#93a4c3";
+      cB.font = "10px ui-monospace, monospace";
+      cB.textAlign = "right";
+      cB.fillText(String(t), pL - 6, y + 3);
+    });
+
+    // Plot curve & error bars
+    cB.strokeStyle = "#fbbf24";
+    cB.lineWidth = 2.2;
+    cB.beginPath();
+    rb.forEach((b, i) => {
+      const x = xM(b.r_mid), y = yM(b.m[0]);
+      i === 0 ? cB.moveTo(x, y) : cB.lineTo(x, y);
+    });
+    cB.stroke();
+    rb.forEach((b) => {
+      const x = xM(b.r_mid), y = yM(b.m[0]);
+      cB.strokeStyle = "#fbbf24";
+      cB.lineWidth = 1.6;
+      cB.beginPath(); cB.moveTo(x, yM(b.m[0] - b.m[1])); cB.lineTo(x, yM(b.m[0] + b.m[1])); cB.stroke();
+      cB.fillStyle = b.r_mid < 1.5 ? "#f87171" : "#34d399";
+      cB.beginPath(); cB.arc(x, y, 5, 0, Math.PI * 2); cB.fill();
+    });
+
+    // Live vertical cursor for slider r_real
+    const cxCur = xM(Math.min(4.2, blSep));
+    cB.strokeStyle = "rgba(96,165,250,0.85)";
+    cB.setLineDash([4, 3]);
+    cB.lineWidth = 1.6;
+    cB.beginPath(); cB.moveTo(cxCur, pT); cB.lineTo(cxCur, pT + ph); cB.stroke();
+    cB.setLineDash([]);
+
+    cB.fillStyle = "#93a4c3";
+    cB.font = "10px ui-monospace, monospace";
+    cB.textAlign = "center";
+    [0, 1, 2, 3, 4].forEach((r) => cB.fillText(r + "″", xM(r), hB - 18));
+    cB.fillText("Distance to nearest real-sky neighbour [arcsec] · m [10⁻³]", pL + pw / 2, hB - 5);
+  }
+
+  [slSep, slFwhm, slFlux].forEach((el) => {
+    el.addEventListener("input", () => {
+      blSep = +slSep.value; blFwhm = +slFwhm.value; blFlux = +slFlux.value;
+      document.querySelectorAll("[data-blpreset]").forEach((b) => b.classList.remove("active"));
+      renderBlendLab();
+    });
+  });
+  document.querySelectorAll("[data-blpreset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-blpreset]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const p = btn.dataset.blpreset;
+      if (p === "iso") { blSep = 3.0; blFwhm = 0.65; blFlux = 30; }
+      if (p === "close") { blSep = 0.8; blFwhm = 0.69; blFlux = 40; }
+      if (p === "badsee") { blSep = 1.1; blFwhm = 0.84; blFlux = 55; }
+      slSep.value = blSep; slFwhm.value = blFwhm; slFlux.value = blFlux;
+      renderBlendLab();
+    });
+  });
+
+  // 400-tile dark sims seeing curve (dual panel inside SVG: blended m vs all/isolated m)
+  function renderDarkSeeing() {
+    const svg = document.getElementById("svg-darksee");
+    svg.innerHTML = "";
+    const sb = D.dark_sims_400.seeing_bins;
+    const W = 920, H = 250;
+
+    function drawPanel(xOff, title, yMin, yMax, yTicks, seriesList) {
+      const pL = xOff + 58, pR = 20, pT = 30, pB = 42;
+      const pw = 450 - 78, ph = H - pT - pB;
+      const xM = (f) => pL + ((f - 0.54) / 0.32) * pw;
+      const yM = (v) => pT + ph * (1 - (v - yMin) / (yMax - yMin));
+
+      svg.appendChild(U.svgEl("text", { x: pL, y: 16, fill: "#1b1712", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, title));
+      yTicks.forEach((t) => {
+        const y = yM(t);
+        svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.4 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+        svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10 }, String(t)));
+      });
+      [0.57, 0.65, 0.72, 0.80].forEach((f) => {
+        svg.appendChild(U.svgEl("text", { x: xM(f), y: H - 22, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10 }, f.toFixed(2) + "″"));
+      });
+      svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 6, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Tile Median Seeing FWHM [arcsec]"));
+
+      seriesList.forEach((s) => {
+        const pts = sb.map((r) => [xM(r.fwhm), yM(r[s.key][0])]);
+        svg.appendChild(U.svgEl("path", { d: pts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "), fill: "none", stroke: s.col, "stroke-width": 2.3 }));
+        sb.forEach((r) => {
+          const [v, e] = r[s.key];
+          const x = xM(r.fwhm), y = yM(v);
+          svg.appendChild(U.svgEl("line", { x1: x, y1: yM(v - e), x2: x, y2: yM(v + e), stroke: s.col, "stroke-width": 1.6 }));
+          const dot = U.svgEl("circle", { cx: x, cy: y, r: 4.5, fill: s.col, stroke: "#fbf7ee", "stroke-width": 1.4, style: "cursor:pointer" });
+          dot.addEventListener("mousemove", (ev) => {
+            U.showTip(ev, `${r.bin} (${r.tiles} tiles, med ${r.fwhm}″)`, [
+              `${s.lbl}: m = ${U.signed(v, 2)} ± ${e.toFixed(2)} × 10⁻³`,
+              `Blended fraction: ${r.blend_pct}%`,
+            ]);
+          });
+          dot.addEventListener("mouseleave", U.hideTip);
+          svg.appendChild(dot);
+        });
+        svg.appendChild(U.svgEl("text", { x: xM(sb[sb.length - 1].fwhm) - 4, y: s.yTop ? (pT + 20) : (yM(sb[sb.length - 1][s.key][0]) + s.dy), "text-anchor": "end", fill: s.col, "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, s.lbl));
+      });
+    }
+
+    drawPanel(0, "All vs Isolated Galaxies  m [10⁻³]", -28, 12, [-25, -15, -5, 0, 5], [
+      { key: "iso_m", lbl: "Isolated (N_TRUTH = 1)", col: "#217368", dy: -10 },
+      { key: "all_m", lbl: "All selected", col: "#28529e", dy: -12 },
+    ]);
+    drawPanel(465, "Blended Galaxies (N_TRUTH > 1, 7.7σ slope)  m [10⁻³]", -200, -110, [-190, -170, -150, -130], [
+      { key: "blend_m", lbl: "Blended (14.7%)", col: "#b93d32", yTop: true },
+    ]);
+  }
+
+  // =========================================================
+  // LAB 2: SCORE SHEAR ESTIMATOR INTUITION + REAL CHARTS
+  // =========================================================
+  let scGamma = 0.04, scDist = "peaked";
+  function evalP(e, mode) {
+    // Student-t-like peaked distribution matching real UNIONS p(e) vs matched-variance Gaussian
+    if (mode === "gauss") return Math.exp(-0.5 * (e / 0.27) ** 2) / (0.27 * Math.sqrt(2 * Math.PI));
+    const s = 0.145;
+    return 1.38 * Math.pow(1 + (e * e) / (3.2 * s * s), -2.35);
+  }
+  function evalW(absE, mode) {
+    if (mode === "gauss") return 1.0;
+    const eEff = Math.max(0.03, absE); // flat below |e| = 0.03 as implemented in score_weight
+    const s = 0.145;
+    return 2.05 / (1 + (eEff * eEff) / (3.2 * s * s));
+  }
+
+  function renderScoreLab() {
+    document.getElementById("sc-gamma-val").textContent = U.signed(scGamma, 3);
+    const cvD = document.getElementById("cv-score-dist");
+    const { ctx: cD, w: wD, h: hD } = U.setupCanvas(cvD, cvD.clientWidth || 480, 240);
+    cD.fillStyle = "#0e1524";
+    cD.fillRect(0, 0, wD, hD);
+
+    const pL = 40, pR = 16, pT = 22, pB = 34;
+    const pw = wD - pL - pR, ph = hD - pT - pB;
+    const xM = (e) => pL + ((e + 0.75) / 1.50) * pw;
+    const yM = (v) => pT + ph * (1 - v / 1.85);
+
+    // Shade shifted difference (p(e-gamma) - p(e))
+    for (let i = 0; i < 150; i++) {
+      const e = -0.75 + (i / 149) * 1.50;
+      const p0 = evalP(e, scDist);
+      const p1 = evalP(e - scGamma, scDist);
+      const x = xM(e);
+      cD.fillStyle = p1 > p0 ? "rgba(52,211,153,0.34)" : "rgba(248,113,113,0.30)";
+      cD.fillRect(x, Math.min(yM(p0), yM(p1)), pw / 148, Math.abs(yM(p1) - yM(p0)));
+    }
+
+    // Unsheared p(e)
+    cD.strokeStyle = "#93a4c3";
+    cD.lineWidth = 1.8;
+    cD.setLineDash([4, 3]);
+    cD.beginPath();
+    for (let i = 0; i <= 150; i++) {
+      const e = -0.75 + (i / 150) * 1.50;
+      const x = xM(e), y = yM(evalP(e, scDist));
+      i === 0 ? cD.moveTo(x, y) : cD.lineTo(x, y);
+    }
+    cD.stroke();
+    cD.setLineDash([]);
+
+    // Sheared p(e - gamma)
+    cD.strokeStyle = "#60a5fa";
+    cD.lineWidth = 2.6;
+    cD.beginPath();
+    for (let i = 0; i <= 150; i++) {
+      const e = -0.75 + (i / 150) * 1.50;
+      const x = xM(e), y = yM(evalP(e - scGamma, scDist));
+      i === 0 ? cD.moveTo(x, y) : cD.lineTo(x, y);
+    }
+    cD.stroke();
+
+    cD.fillStyle = "#60a5fa";
+    cD.font = "600 10.5px ui-monospace, monospace";
+    cD.textAlign = "left";
+    cD.fillText("Sheared p(e − γ)", pL + 6, pT + 14);
+    cD.fillStyle = "#93a4c3";
+    cD.fillText("Unsheared p(e)", pL + 6, pT + 28);
+    cD.textAlign = "center";
+    [-0.6, -0.3, 0, 0.3, 0.6].forEach((e) => cD.fillText(e.toFixed(1), xM(e), hD - 16));
+    cD.fillText("Galaxy ellipticity e₁", pL + pw / 2, hD - 4);
+
+    // Canvas W(|e|)
+    const cvW = document.getElementById("cv-score-w");
+    const { ctx: cW, w: wW, h: hW } = U.setupCanvas(cvW, cvW.clientWidth || 480, 240);
+    cW.fillStyle = "#0e1524";
+    cW.fillRect(0, 0, wW, hW);
+
+    const xW = (ae) => pL + (ae / 0.75) * pw;
+    const yW = (v) => pT + ph * (1 - v / 2.35);
+
+    // Flat standard Metacal weight W=1
+    cW.strokeStyle = "#93a4c3";
+    cW.setLineDash([5, 4]);
+    cW.lineWidth = 1.6;
+    cW.beginPath(); cW.moveTo(pL, yW(1.0)); cW.lineTo(pL + pw, yW(1.0)); cW.stroke();
+    cW.setLineDash([]);
+
+    // Score weight W(|e|)
+    cW.strokeStyle = "#fbbf24";
+    cW.lineWidth = 2.8;
+    cW.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const ae = (i / 120) * 0.75;
+      const x = xW(ae), y = yW(evalW(ae, scDist));
+      i === 0 ? cW.moveTo(x, y) : cW.lineTo(x, y);
+    }
+    cW.stroke();
+
+    // Flat floor indicator |e| < 0.03
+    cW.fillStyle = "rgba(52,211,153,0.18)";
+    cW.fillRect(pL, pT, xW(0.03) - pL, ph);
+
+    cW.fillStyle = "#fbbf24";
+    cW.font = "600 10.5px ui-monospace, monospace";
+    cW.textAlign = "right";
+    cW.fillText(scDist === "peaked" ? "Score weight W(|e|) · upweights steep inner core" : "Gaussian W(|e|) = 1 (no radial gain)", pL + pw - 6, pT + 14);
+    cW.fillStyle = "#93a4c3";
+    cW.fillText("Standard Metacal (W = 1)", pL + pw - 6, yW(1.0) - 6);
+    cW.textAlign = "center";
+    [0, 0.15, 0.30, 0.45, 0.60, 0.75].forEach((ae) => cW.fillText(ae.toFixed(2), xW(ae), hW - 16));
+    cW.fillText("Galaxy ellipticity magnitude |e|", pL + pw / 2, hW - 4);
+  }
+  document.getElementById("sc-gamma").addEventListener("input", (e) => { scGamma = +e.target.value; renderScoreLab(); });
+  U.wireGroup("[data-scdist]", (v) => { scDist = v; renderScoreLab(); });
+
+  function renderScoreBins() {
+    const svg = document.getElementById("svg-score-bins");
+    svg.innerHTML = "";
+    const bins = D.score_shear.bins;
+    const W = 520, H = 260, pL = 52, pR = 16, pT = 30, pB = 42;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const yM = (v) => pT + ph * (1 - v / 26);
+
+    [0, 5, 10, 15, 20, 25].forEach((t) => {
+      const y = yM(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
+    });
+    svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5, transform: `rotate(-90 14 ${pT + ph / 2})` }, "Shear info [arcmin⁻²]"));
+
+    svg.appendChild(U.svgEl("rect", { x: pL, y: 8, width: 11, height: 11, rx: 2, fill: "#9c8f7a" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 16, y: 17, fill: "#1b1712", "font-family": "monospace", "font-size": 10.5 }, "Release Metacal (55.6)"));
+    svg.appendChild(U.svgEl("rect", { x: pL + 178, y: 8, width: 11, height: 11, rx: 2, fill: "#217368" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 194, y: 17, fill: "#217368", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, "Score e_score (75.7, 1.36×)"));
+
+    const step = pw / bins.length;
+    const bw = 34;
+    bins.forEach((b, i) => {
+      const cx = pL + step * (i + 0.5);
+      // Release bar
+      svg.appendChild(U.svgEl("rect", { x: cx - bw - 2, y: yM(b.release_info), width: bw, height: yM(0) - yM(b.release_info), rx: 3, fill: "#9c8f7a" }));
+      // Score bar
+      const r2 = U.svgEl("rect", { x: cx + 2, y: yM(b.score_cross_info), width: bw, height: yM(0) - yM(b.score_cross_info), rx: 3, fill: "#217368", style: "cursor:pointer" });
+      r2.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `${b.bin} (${(b.n_gal / 1e6).toFixed(1)}M galaxies)`, [
+          `Release info: ${b.release_info} arcmin⁻²`,
+          `Score cross-fit: ${b.score_cross_info} arcmin⁻²`,
+          `Gain: ${b.gain_vs_release.toFixed(2)}× (mock var ratio: ${b.mock_var_ratio_EE})`,
+        ]);
+      });
+      r2.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(r2);
+      svg.appendChild(U.svgEl("text", { x: cx + bw / 2 + 2, y: yM(b.score_cross_info) - 6, "text-anchor": "middle", fill: "#217368", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, b.gain_vs_release.toFixed(2) + "×"));
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 16, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, b.bin));
+    });
+  }
+
+  function renderHeatmap() {
+    const svg = document.getElementById("svg-heatmap");
+    svg.innerHTML = "";
+    const hm = D.score_shear.bin1_heatmap;
+    const grid = hm.cell_gain; // 8 SNR rows x 6 size cols
+    const W = 520, H = 260, pL = 74, pR = 20, pT = 20, pB = 46;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const nR = grid.length, nC = grid[0].length;
+    const cw = pw / nC, ch = ph / nR;
+
+    for (let r = 0; r < nR; r++) {
+      for (let c = 0; c < nC; c++) {
+        const g = grid[nR - 1 - r][c]; // high S/N at top
+        const t = U.clamp((g - 1.0) / 1.25, 0, 1);
+        // Warm rag -> deep teal gradient
+        const rr = Math.round(244 - t * (244 - 22));
+        const gg = Math.round(236 - t * (236 - 115));
+        const bb = Math.round(220 - t * (220 - 104));
+        const rx = pL + c * cw, ry = pT + r * ch;
+        const rect = U.svgEl("rect", { x: rx + 1, y: ry + 1, width: cw - 2, height: ch - 2, rx: 3, fill: `rgb(${rr},${gg},${bb})`, style: "cursor:pointer" });
+        const snrIdx = nR - 1 - r;
+        const snrLbl = snrIdx === 0 ? `< ${hm.snr_edges[0]}` : snrIdx === nR - 1 ? `> ${hm.snr_edges[nR - 2]}` : `${hm.snr_edges[snrIdx - 1]}–${hm.snr_edges[snrIdx]}`;
+        rect.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `Bin 1 Cell (S/N ${snrLbl})`, [`Information gain: ${g.toFixed(2)}×`]);
+        });
+        rect.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(rect);
+        svg.appendChild(U.svgEl("text", {
+          x: rx + cw / 2, y: ry + ch / 2 + 4, "text-anchor": "middle",
+          fill: t > 0.45 ? "#ffffff" : "#1b1712", "font-family": "monospace", "font-size": 10, "font-weight": 600,
+        }, g.toFixed(2) + "×"));
+      }
+    }
+    svg.appendChild(U.svgEl("text", { x: pL - 10, y: pT + 14, "text-anchor": "end", fill: "#217368", "font-family": "monospace", "font-size": 10, "font-weight": 700 }, "S/N > 239"));
+    svg.appendChild(U.svgEl("text", { x: pL - 10, y: pT + ph - 6, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10 }, "S/N < 22"));
+    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 10, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Galaxy Size Quantile (smaller ←  → larger)"));
+  }
+
+  // =========================================================
+  // SECTION 3: 3x2pt NARROWING + ALL-34 SBC DASHBOARD
+  // =========================================================
+  function render3x2Gain() {
+    const svg = document.getElementById("svg-3x2gain");
+    svg.innerHTML = "";
+    const rows = D.chains_3x2pt.gain_vs_shear;
+    const W = 520, H = 250, pL = 74, pR = 110, pT = 26;
+    const maxW = W - pL - pR;
+
+    svg.appendChild(U.svgEl("rect", { x: pL, y: 4, width: 11, height: 11, rx: 2, fill: "#c9bda4" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 16, y: 13, fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Cosmic shear alone"));
+    svg.appendChild(U.svgEl("rect", { x: pL + 168, y: 4, width: 11, height: 11, rx: 2, fill: "#28529e" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 184, y: 13, fill: "#28529e", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, "Full 3×2pt (100 mocks)"));
+
+    rows.forEach((r, i) => {
+      const y = pT + 14 + i * 52;
+      const frac = r.three_x_two_width / r.shear_width;
+      svg.appendChild(U.svgEl("text", { x: pL - 12, y: y + 20, "text-anchor": "end", fill: "#1b1712", "font-family": "monospace", "font-size": 13, "font-weight": 700 }, r.label));
+      // Shear bar (100% reference width)
+      svg.appendChild(U.svgEl("rect", { x: pL, y: y, width: maxW, height: 14, rx: 3, fill: "#c9bda4" }));
+      // 3x2pt bar (narrowed)
+      svg.appendChild(U.svgEl("rect", { x: pL, y: y + 17, width: maxW * frac, height: 14, rx: 3, fill: "#28529e" }));
+      svg.appendChild(U.svgEl("text", { x: pL + maxW + 10, y: y + 12, fill: "#756957", "font-family": "monospace", "font-size": 10 }, `σ=${r.shear_width.toFixed(4)}`));
+      svg.appendChild(U.svgEl("text", { x: pL + maxW + 10, y: y + 28, fill: "#217368", "font-family": "monospace", "font-size": 11, "font-weight": 700 }, `${r.narrowing_ratio.toFixed(2)}× tighter`));
+    });
+  }
+
+  function populateSBCKeyTable() {
+    const keep = ["S8", "Omega_m", "sigma8", "logA", "A_IA", "HMCode_logT_AGN"];
+    const byKey = {};
+    D.chains_3x2pt.sbc_params.forEach((p) => { byKey[p.key] = p; });
+    document.getElementById("sbc-key-tbody").innerHTML = keep.map((k, idx) => {
+      const p = byKey[k];
+      return `<tr class="${idx < 2 ? "highlight" : ""}"><td>${p.label}</td><td class="num">${U.signed(p.offset, 3)} ± ${p.offset_err.toFixed(3)}</td><td class="num">${U.signed(p.z_diff, 2)}σ</td><td class="num">${p.cov68_pct.toFixed(1)}% / ${p.cov95_pct.toFixed(1)}%</td></tr>`;
+    }).join("");
+  }
+
+  let sbcGrp = "All", sbcView = "zdiff";
+  function renderSBC() {
+    const svg = document.getElementById("svg-sbc");
+    svg.innerHTML = "";
+    const params = sbcGrp === "All"
+      ? D.chains_3x2pt.sbc_params
+      : D.chains_3x2pt.sbc_params.filter((p) => p.group === sbcGrp);
+
+    const W = 920, H = 330, pL = 56, pR = 24, pT = 28, pB = 78;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const step = pw / params.length;
+    const grpCol = { Cosmology: "#28529e", Astrophysics: "#b93d32", "Lens bias": "#217368", "Redshift & cal": "#ad771b" };
+
+    if (sbcView === "zdiff") {
+      const yM = (z) => pT + ph * (1 - (z + 2.6) / 5.2);
+      // +-1sigma and +-2sigma bands
+      svg.appendChild(U.svgEl("rect", { x: pL, y: yM(2), width: pw, height: yM(-2) - yM(2), fill: "rgba(33,115,104,0.06)" }));
+      svg.appendChild(U.svgEl("rect", { x: pL, y: yM(1), width: pw, height: yM(-1) - yM(1), fill: "rgba(33,115,104,0.10)" }));
+      [-2, -1, 0, 1, 2].forEach((t) => {
+        const y = yM(t);
+        svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#c9bda4", "stroke-width": t === 0 ? 1.4 : 1, "stroke-dasharray": t === 0 ? "none" : "4,3" }));
+        svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, U.signed(t, 0) + "σ"));
+      });
+      svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 14 ${pT + ph / 2})` }, "z_diff = (offset − pred) / err"));
+
+      params.forEach((p, i) => {
+        const cx = pL + step * (i + 0.5);
+        const col = grpCol[p.group] || "#4c4337";
+        const y = yM(p.z_diff);
+        svg.appendChild(U.svgEl("line", { x1: cx, y1: yM(0), x2: cx, y2: y, stroke: col, "stroke-width": Math.min(4, Math.max(2, step * 0.25)), opacity: 0.5 }));
+        const dot = U.svgEl("circle", { cx, cy: y, r: params.length > 20 ? 4.5 : 6, fill: col, stroke: "#fbf7ee", "stroke-width": 1.4, style: "cursor:pointer" });
+        dot.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `${p.label} (${p.group})`, [
+            `Offset: ${U.signed(p.offset, 3)} ± ${p.offset_err.toFixed(3)}σ`,
+            `Predicted clipping shift: ${U.signed(p.pred_offset, 3)}σ`,
+            `z_diff = ${U.signed(p.z_diff, 2)}σ · scatter/width = ${p.scatter_over_width.toFixed(3)}`,
+            `68% / 95% coverage: ${p.cov68_pct}% / ${p.cov95_pct}%`,
+          ]);
+        });
+        dot.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(dot);
+
+        svg.appendChild(U.svgEl("text", {
+          x: cx, y: H - 64, "text-anchor": "end", fill: "#1b1712", "font-family": "monospace",
+          "font-size": params.length > 20 ? 9.5 : 11,
+          transform: `rotate(-48 ${cx} ${H - 64})`,
+        }, p.label));
+      });
+    } else {
+      const yM = (pct) => pT + ph * (1 - (pct - 50) / 52);
+      // Binomial 1-sigma bands around 68% (±3.3%) and 95% (±1.5%)
+      svg.appendChild(U.svgEl("rect", { x: pL, y: yM(71.3), width: pw, height: yM(64.7) - yM(71.3), fill: "rgba(40,82,158,0.12)" }));
+      svg.appendChild(U.svgEl("rect", { x: pL, y: yM(96.5), width: pw, height: yM(93.5) - yM(96.5), fill: "rgba(33,115,104,0.13)" }));
+      [60, 68, 80, 95, 100].forEach((t) => {
+        const y = yM(t);
+        const isTarget = t === 68 || t === 95;
+        svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: isTarget ? (t === 68 ? "#28529e" : "#217368") : "#e3d9c5", "stroke-width": isTarget ? 1.5 : 1, "stroke-dasharray": isTarget ? "5,3" : "3,3" }));
+        svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, t + "%"));
+      });
+      svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 14 ${pT + ph / 2})` }, "Empirical Coverage [%]"));
+
+      params.forEach((p, i) => {
+        const cx = pL + step * (i + 0.5);
+        [ [p.cov68_pct, "#28529e"], [p.cov95_pct, "#217368"] ].forEach(([val, col]) => {
+          const dot = U.svgEl("circle", { cx, cy: yM(val), r: params.length > 20 ? 4 : 5.5, fill: col, stroke: "#fbf7ee", "stroke-width": 1.2, style: "cursor:pointer" });
+          dot.addEventListener("mousemove", (ev) => {
+            U.showTip(ev, `${p.label} (${p.group})`, [
+              `68% empirical coverage: ${p.cov68_pct}% (target 68 ± 3.3%)`,
+              `95% empirical coverage: ${p.cov95_pct}% (target 95 ± 1.5%)`,
+              `scatter / width: ${p.scatter_over_width.toFixed(3)}`,
+            ]);
+          });
+          dot.addEventListener("mouseleave", U.hideTip);
+          svg.appendChild(dot);
+        });
+        svg.appendChild(U.svgEl("text", {
+          x: cx, y: H - 64, "text-anchor": "end", fill: "#1b1712", "font-family": "monospace",
+          "font-size": params.length > 20 ? 9.5 : 11,
+          transform: `rotate(-48 ${cx} ${H - 64})`,
+        }, p.label));
+      });
+    }
+  }
+  U.wireGroup("[data-sbcgrp]", (v) => { sbcGrp = v; renderSBC(); });
+  U.wireGroup("[data-sbcview]", (v) => { sbcView = v; renderSBC(); });
+
+  renderBlendLab();
+  renderDarkSeeing();
+  renderScoreLab();
+  renderScoreBins();
+  renderHeatmap();
+  render3x2Gain();
+  populateSBCKeyTable();
+  renderSBC();
+
+  let rt = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { renderBlendLab(); renderScoreLab(); }, 120);
+  });
+};
+</script>

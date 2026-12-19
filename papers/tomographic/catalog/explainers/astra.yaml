@@ -1,0 +1,237 @@
+# Interactive visual science explainers for UNIONS weak-lensing breakthroughs.
+#
+# Each explainer is a self-contained interactive HTML page generated
+# deterministically from a compact verified JSON summary under data/.
+# Designed to mount under papers/tomographic/catalog/astra.yaml as
+# `explainers: {path: explainers}` and publish to
+# https://unions-wl.github.io/explainers/ via Lightcone's site build.
+#
+# Rebuild all pages locally:
+#   python build_explainers.py --out-dir _build
+
+spec_version: "0.1.0"
+label: Interactive visual science explainers
+description: >-
+  Four interactive, self-contained HTML science explainers translating the
+  UNIONS weak-lensing breakthroughs in chromatic MegaCam PSF physics,
+  standalone non-affine pixel-level JAX PSF modelling, 50/50 star-split
+  B-mode cancellation, and pixels-to-3x2pt calibration into intuitive
+  visual laboratories backed by verified UNIONS measurements. All outputs
+  are strictly blinded and carry noindex metadata for publication on
+  https://unions-wl.github.io/.
+tags: [unions, weak-lensing, explainers, lightcone, visualization]
+
+outputs:
+  chromatic_megacam_data:
+    label: Chromatic MegaCam PSF verified summary data
+    type: data
+    format: json
+    description: >-
+      Verified summary JSON for the chromatic MegaCam explainer: 40-CCD
+      reserve-star slopes (193,528 stars, 716 exposures), 25x25 North/South
+      180-degree pixel dipole stacks, 28-star Pickles locus, MegaCam r.MP9602
+      transmission, 12-parameter WFC optical tensor, blind 2017/2020/2024 LOPO
+      benchmark, and CWW 4000 A break galaxy trajectories.
+    recipe:
+      command: >-
+        python build_explainers.py --emit-data chromatic_megacam
+        --data-dir data --out {output}
+      resources: { cpus: 1, memory: 1GB }
+
+  jax_pixel_psf_data:
+    label: Standalone non-affine JAX pixel PSF verified summary data
+    type: data
+    format: json
+    description: >-
+      Verified summary JSON for the JAX pixel PSF explainer: 716-exposure
+      seeing-stratified paired benchmarks (199,210 reserve stars), pilot60
+      below-0.60 arcsec affine vs non-affine comparison, radial pixel residual
+      profiles, flux-linear brighter-fatter asymptote, H100 speed profile, and
+      the 2.88M-galaxy fp-p113 real-sky scorecard.
+    recipe:
+      command: >-
+        python build_explainers.py --emit-data jax_pixel_psf
+        --data-dir data --out {output}
+      resources: { cpus: 1, memory: 1GB }
+
+  star_split_bmodes_data:
+    label: Star-split B-modes and irreducibility verified summary data
+    type: data
+    format: json
+    description: >-
+      Verified summary JSON for the star-split B-mode explainer: 106.1 deg^2
+      real-sky e_A x e_B same-CCD and joint-fit Delta xi_+ cancellation,
+      fourth-moment dM4_PSF transfer lockstep across galaxy size bins,
+      569 deg^2 multi-epoch B-mode irreducibility ladder, and calibration
+      and H100 cost receipts.
+    recipe:
+      command: >-
+        python build_explainers.py --emit-data star_split_bmodes
+        --data-dir data --out {output}
+      resources: { cpus: 1, memory: 1GB }
+
+  pixels_to_3x2pt_data:
+    label: Blending, score shear, and 3x2pt SBC verified summary data
+    type: data
+    format: json
+    description: >-
+      Verified summary JSON for the pixels-to-3x2pt explainer: 400-tile
+      seeing-stratified blended image simulations, real-sky Balrog radial and
+      flux-dilution profiles, score shear estimator per-bin gains and Fisher
+      ceiling, 300 twin-mock chains, and all 34 parameters of the 200-draw
+      3x2pt posterior simulation-based calibration pass.
+    recipe:
+      command: >-
+        python build_explainers.py --emit-data pixels_to_3x2pt
+        --data-dir data --out {output}
+      resources: { cpus: 1, memory: 1GB }
+
+  chromatic_megacam_explainer:
+    label: Blue stars, red stars, and the MegaCam telescope
+    type: figure
+    format: html
+    description: >-
+      Interactive lab comparing blue and red stars inside the MegaCam
+      r.MP9602 filter and across East vs West edges of the 40-CCD focal
+      plane with sliders for optical asymmetry exaggeration (1x to 20x),
+      zenith angle (Maunakea DCR micro-rainbow), and atmospheric seeing
+      (1/T_PSF dilution), paired with the 716-exposure (193,528-star)
+      40-CCD mosaic, 2017/2020/2024 blind LOPO proof, North/South 180-deg
+      pixel dipole stacks, and an interactive 4000 A break redshift lab.
+    inputs: [chromatic_megacam_data]
+    recipe:
+      command: >-
+        python build_explainers.py --only chromatic_megacam
+        --data-file {inputs.chromatic_megacam_data} --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  jax_pixel_psf_explainer:
+    label: Breaking through PSFEx's wall with non-affine pixel-level JAX PSF
+    type: figure
+    format: html
+    description: >-
+      Interactive visual simulator of PSFEx's three failure modes
+      (data-Poisson pixel weighting, below-0.60 arcsec non-affine optical
+      aberrations, and naive linear-magnitude brighter-fatter F->0
+      overshoot) versus the standalone zero-PSFEx, zero-HSM 40-CCD
+      non-affine JAX pixel PSF model, backed by 716-exposure seeing-stratified
+      benchmarks, 0.87 s/exp H100 speed breakdown, and the 2.88M-galaxy
+      fp-p113 real-sky scorecard.
+    inputs: [jax_pixel_psf_data]
+    recipe:
+      command: >-
+        python build_explainers.py --only jax_pixel_psf
+        --data-file {inputs.jax_pixel_psf_data} --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  star_split_bmodes_explainer:
+    label: Finite-star B-modes and 50/50 star-split cancellation
+    type: figure
+    format: html
+    description: >-
+      Interactive CCD simulator demonstrating how finite stars per CCD
+      stamp shared PSF-fit noise onto galaxies (creating equal E-mode and
+      B-mode power) and how deterministic 50/50 KD-tree star-splitting
+      (e_A x e_B) cancels PSF-fit noise identically at 0.084% variance cost,
+      paired with the 106.1 deg^2 (6.52M-galaxy) real-sky proof, the
+      +44.1% spin-2 fourth-moment dM4_PSF transfer discovery, and the
+      569 deg^2 multi-epoch B-mode irreducibility ladder.
+    inputs: [star_split_bmodes_data]
+    recipe:
+      command: >-
+        python build_explainers.py --only star_split_bmodes
+        --data-file {inputs.star_split_bmodes_data} --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  pixels_to_3x2pt_explainer:
+    label: Real pixels to unbiased 3x2pt cosmology
+    type: figure
+    format: html
+    description: >-
+      End-to-end interactive visual journey connecting seeing-driven
+      blending across 400 image-sim tiles and real-sky Balrog close
+      neighbours within 1.5 arcsec, optimal radial score shear weighting
+      (e_score, 1.36x shear information from existing shapes), and the
+      300 twin-mock chains plus 200-draw posterior simulation-based
+      calibration pass across all 34 cosmological and nuisance parameters.
+    inputs: [pixels_to_3x2pt_data]
+    recipe:
+      command: >-
+        python build_explainers.py --only pixels_to_3x2pt
+        --data-file {inputs.pixels_to_3x2pt_data} --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  explainers_index:
+    label: UNIONS visual science explainers index
+    type: figure
+    format: html
+    description: >-
+      Landing hub linking all four interactive UNIONS visual science
+      explainers in the UNIONS-WL Lightcone visual language.
+    inputs:
+      - chromatic_megacam_data
+      - jax_pixel_psf_data
+      - star_split_bmodes_data
+      - pixels_to_3x2pt_data
+    recipe:
+      command: >-
+        python build_explainers.py --only index
+        --data-dir data --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+findings:
+  chromatic_wfc_optics:
+    claim: >-
+      A 12-parameter, 7-year-stable (2017/2020/2024) MegaCam Wide-Field-Corrector
+      optical chromatic tensor plus Maunakea DCR collapses 40-CCD reserve-star
+      chi2/dof from 2.62 to 1.03 in dg1 and 4.10 to 1.18 in dT/T, cutting
+      dT/d(r-i) by 98.4% and dg1/d(r-i) by 91.1% in blind LOPO across 716
+      exposures with zero extra per-exposure degrees of freedom.
+    evidence:
+      - artifact: chromatic_megacam_data
+        quote: { exact: "\"chi2_dof_const\": 2.62" }
+      - artifact: chromatic_megacam_data
+        quote: { exact: "\"chi2_dof_lin\": 1.03" }
+      - artifact: chromatic_megacam_data
+        quote: { exact: "\"dT_dri_reduction_pct\": 98.4" }
+      - artifact: chromatic_megacam_data
+        quote: { exact: "\"dg1_dri_reduction_pct\": 91.1" }
+
+  standalone_nonaffine_psf:
+    claim: >-
+      Standalone zero-PSFEx, zero-HSM non-affine 40-CCD JAX pixel PSF beats
+      both v2.1.0-rc.2 (-12.5 sigma in var_e) and PSFEx-based Rung 1 (-12.2
+      sigma) below 0.60 arcsec seeing across 716 exposures at 0.87 s/exp
+      warm on an H100 GPU.
+    evidence:
+      - artifact: jax_pixel_psf_data
+        quote: { exact: "\"h100_prod_median_s\": 0.87" }
+      - artifact: jax_pixel_psf_data
+        quote: { exact: "-1.225" }
+
+  star_split_bmode_null:
+    claim: >-
+      Crossing independent 50/50 KD-tree star halves (e_A x e_B) across
+      106.1 deg^2 (6.52M matched galaxies) removes PSF-fit-noise B-modes at
+      18.2 sigma and small-scale joint-fit E-mode additive bias at -4.3 sigma
+      (Delta E = Delta B) with 0.084% two-point variance penalty and zero
+      multiplicative shear bias.
+    evidence:
+      - artifact: star_split_bmodes_data
+        quote: { exact: "\"variance_penalty_pct\": 0.0843" }
+      - artifact: star_split_bmodes_data
+        quote: { exact: "\"overall_m4_r2_gain_pct\": 44.1" }
+
+  end_to_end_3x2pt_calibration:
+    claim: >-
+      Across 400 blended image-sim tiles, real-sky Balrog injections, score
+      shear weighting (1.36x shear information in bins 1-4), and 200
+      independent 3x2pt posterior SBC skies (max |z_diff| = 1.79 across all
+      34 parameters), the UNIONS pixels-to-3x2pt pipeline passes frequentist
+      calibration with calibrated 68% (62.5-74.0%) and 95% (91.0-98.0%)
+      coverage.
+    evidence:
+      - artifact: pixels_to_3x2pt_data
+        quote: { exact: "\"sbc_max_abs_zdiff\": 1.79" }
+      - artifact: pixels_to_3x2pt_data
+        quote: { exact: "\"bins1_4_gain\": 1.36" }
