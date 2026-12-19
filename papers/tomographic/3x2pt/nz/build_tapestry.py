@@ -111,7 +111,7 @@ def _build_first_screen_svg(
 
   <!-- Header strip -->
   <text x="40" y="46" font-family="var(--mono)" font-size="12" letter-spacing="2" fill="var(--cinnabar)">
-    UNIONS v2 SOURCES × LSx v0.92 LENSES × DESI DR1 v1.5 · JOINT 3×2PT REDSHIFT CALIBRATION
+    UNIONS v2 SOURCES × LSx v0.92 LENSES × DESI DR1 v1.5 / JOINT 3×2PT REDSHIFT CALIBRATION
   </text>
   <text x="40" y="80" font-family="var(--serif)" font-style="italic" font-size="30" fill="var(--ink)">
     Calibrated 3×2pt n(z), joint covariance, and DESI systematics diagnostics
@@ -121,11 +121,11 @@ def _build_first_screen_svg(
   <!-- Left column: pipeline architecture (clickable links to sections below) -->
   <a href="#calibrated-nz">
     <rect x="40" y="120" width="350" height="122" rx="4" fill="var(--rag)" stroke="var(--rule)" stroke-width="1.2"/>
-    <text x="58" y="144" font-family="var(--mono)" font-size="11" letter-spacing="1.4" fill="var(--cinnabar)">1 · BLIND INPUT CATALOGUES</text>
+    <text x="58" y="144" font-family="var(--mono)" font-size="11" letter-spacing="1.4" fill="var(--cinnabar)">1 / BLIND INPUT CATALOGUES</text>
     <text x="58" y="168" font-family="var(--serif)" font-size="17" fill="var(--ink)">{n_src_m:.1f}M UNIONS gold sources (191M SOM)</text>
     <text x="58" y="191" font-family="var(--serif)" font-size="17" fill="var(--ink)">{n_lns_m:.2f}M LSx v0.92 lenses (L1–L5, region-wt)</text>
     <text x="58" y="214" font-family="var(--serif)" font-size="17" fill="var(--ink)">DESI DR1 BGS / LRG / ELG / QSO ({overlap_deg2:,.0f} deg²)</text>
-    <text x="58" y="232" font-family="var(--mono)" font-size="10.5" fill="var(--ink-muted)">Zero shear ellipticities · 100 shared k-means patches</text>
+    <text x="58" y="232" font-family="var(--mono)" font-size="10.5" fill="var(--ink-muted)">Zero shear ellipticities; 100 shared k-means patches</text>
   </a>
 
   <line x1="215" y1="242" x2="215" y2="268" stroke="var(--rule)" stroke-width="1.5"/>
@@ -133,7 +133,7 @@ def _build_first_screen_svg(
 
   <a href="#som-budget">
     <rect x="40" y="272" width="166" height="132" rx="4" fill="var(--rag)" stroke="var(--cobalt)" stroke-width="1.3"/>
-    <text x="54" y="294" font-family="var(--mono)" font-size="10.5" letter-spacing="1.2" fill="var(--cobalt)">2A · SOURCE SOM</text>
+    <text x="54" y="294" font-family="var(--mono)" font-size="10.5" letter-spacing="1.2" fill="var(--cobalt)">2A / SOURCE SOM</text>
     <text x="54" y="317" font-family="var(--serif)" font-size="16" fill="var(--ink)">101×101 SOM</text>
     <text x="54" y="337" font-family="var(--serif)" font-size="16" fill="var(--ink)">2,000 Ward groups</text>
     <text x="54" y="357" font-family="var(--serif)" font-size="16" fill="var(--ink)">7-term error budget</text>
@@ -143,7 +143,7 @@ def _build_first_screen_svg(
 
   <a href="#desi-veto">
     <rect x="224" y="272" width="166" height="132" rx="4" fill="var(--rag)" stroke="var(--ochre)" stroke-width="1.3"/>
-    <text x="238" y="294" font-family="var(--mono)" font-size="10.5" letter-spacing="1.2" fill="var(--hedge)">2B · JOINT DESI WZ</text>
+    <text x="238" y="294" font-family="var(--mono)" font-size="10.5" letter-spacing="1.2" fill="var(--hedge)">2B / JOINT DESI WZ</text>
     <text x="238" y="317" font-family="var(--serif)" font-size="16" fill="var(--ink)">0.45–16.7 Mpc/h</text>
     <text x="238" y="337" font-family="var(--serif)" font-size="16" fill="var(--ink)">Exact delete-1 JK</text>
     <text x="238" y="357" font-family="var(--serif)" font-size="16" fill="var(--ink)">Exact Limber mag.</text>
@@ -156,11 +156,11 @@ def _build_first_screen_svg(
 
   <a href="#agreement-cov">
     <rect x="40" y="432" width="350" height="110" rx="4" fill="var(--rag)" stroke="var(--teal)" stroke-width="1.5"/>
-    <text x="58" y="454" font-family="var(--mono)" font-size="11" letter-spacing="1.4" fill="var(--teal)">3 · JOINT COMBINATION &amp; CLOE EXPORT</text>
+    <text x="58" y="454" font-family="var(--mono)" font-size="11" letter-spacing="1.4" fill="var(--teal)">3 / JOINT COMBINATION &amp; CLOE EXPORT</text>
     <text x="58" y="478" font-family="var(--serif)" font-size="16.5" fill="var(--ink)">Analytic b₀ + α grid + 9-pt (c_u, c_r) GH mag.</text>
     <text x="58" y="500" font-family="var(--serif)" font-size="16.5" fill="var(--ink)">Exact 2-step AIS lenses + 9×9 cross-bin copula</text>
     <text x="58" y="524" font-family="var(--mono)" font-size="11" fill="var(--teal)">
-      CLOE Survey loader: {"VERIFIED" if cloe_ok else "CHECK"} · {n_splits}/6 sky splits · commit {git_sha}
+      CLOE Survey loader: {"VERIFIED" if cloe_ok else "CHECK"}; {n_splits}/6 sky splits; {git_sha}
     </text>
   </a>
 
@@ -217,7 +217,7 @@ def build_tapestry_html(
     prep_p = work_dir / "prepared" / "prep_summary.json"
     prep_summary = json.loads(prep_p.read_text()) if prep_p.exists() else {}
 
-    now_stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y · %m · %d")
+    now_stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     svg_map = _build_first_screen_svg(report, som_summary, prep_summary, git_sha)
 
     fig_names = [
@@ -658,7 +658,7 @@ def build_tapestry_html(
   <section id="stability">
     <div class="section-mark">§ Scale, Prior &amp; Footprint Stability</div>
     <h2>Calibrated redshifts remain stable across physical scale cuts, magnification/bias-slope priors, and North/South, seeing, and depth splits</h2>
-    <p>Re-integrating the stored 18-bin raw pair counts across four physical annuli (0.45–1.5, 1.5–5.0, 2.2–7.5, and 5.0–16.7 Mpc/h) without recounting confirms scale stability for every lens and source bin outside the small-scale ELG patrol zone. Toggling magnification off or doubling the magnification responses moves combined ⟨z⟩ by at most {mag_lens_max:.4f} on lenses and {mag_src_max:.4f} on sources; varying the α bias-evolution prior between fixed α = 0, N(1, 0.5), and N(0, 2) stays inside the calibrated uncertainty envelopes.</p>
+    <p>Re-integrating the stored 18-bin raw pair counts across four physical annuli (0.45–1.5, 1.5–5.0, 2.2–7.5, and 5.0–16.7 Mpc/h) without recounting confirms scale stability for every lens and source bin outside the small-scale ELG patrol zone. Toggling magnification off or doubling the magnification responses moves combined ⟨z⟩ by at most {mag_lens_max:.4f} on lenses and {mag_src_max:.4f} on sources; varying the α bias-evolution prior between fixed α = 0, N(1, 0.5), and N(0, 2) stays inside the calibrated uncertainty envelopes. Across all 27 footprint-split tests (three split pairs across nine bins), the total squared pull is 32.8 / 27 (PTE = 0.20); all five LSx lens bins agree within 0.0021 across depth and 0.0040 across seeing, while deeper sky shifts source bin l2 slightly upward (+0.033, +2.33σ) toward the EGS SOM mean (0.618), consistent with depth-dependent Malmquist selection.</p>
 
     {split_table_html}
 
