@@ -1,0 +1,49 @@
+{
+ "reference": {
+  "S8": 0.8231408713507062,
+  "omch2": 0.11869573964097965,
+  "ombh2": 0.022417856813199997,
+  "h": 0.6766,
+  "n_s": 0.9665,
+  "HMCode_logT_AGN": 7.8,
+  "m_nu": 0.06,
+  "A_IA": 0.0,
+  "eta_IA": 0.0,
+  "bias_0": 1.05,
+  "bias_1": 1.19,
+  "bias_2": 1.37,
+  "bias_3": 1.35,
+  "bias_4": 1.53,
+  "mag_slope_0": 0.4,
+  "mag_slope_1": 0.4,
+  "mag_slope_2": 0.4,
+  "mag_slope_3": 0.4,
+  "mag_slope_4": 0.4
+ },
+ "draw": {
+  "parameters": [
+   "S8"
+  ],
+  "covariance": [
+   [
+    0.0002984482334047656
+   ]
+  ],
+  "radius": 3.0,
+  "bounds": {
+   "S8": [
+    0.1,
+    1.3
+   ]
+  },
+  "source": "Variance of S8 conditional on (omch2, h, n_s, ombh2), from the CLOE JAX + Nautilus posterior of the noiseless v2.0.0 tomographic xi_pm vector at Planck 2018 (12-83 arcmin, mock priors)."
+ },
+ "theory": {
+  "engine": "cosmopower_mead2020_feedback",
+  "ia_z_pivot": 0.62,
+  "xi_operator": "hankel",
+  "xi_lmax": 25000,
+  "cosebis_n_fine": 1000,
+  "cosebis_lmax": 25000
+ }
+}
