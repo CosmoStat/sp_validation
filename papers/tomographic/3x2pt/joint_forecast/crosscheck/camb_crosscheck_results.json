@@ -1,0 +1,240 @@
+{
+  "cases": {
+    "bench_unions_lsx_first": {
+      "cloe_sigma_S8": 0.01871,
+      "camb_sigma_S8": 0.01876,
+      "diff_S8_pct": 0.26,
+      "cloe_sigma_Om": 0.03295,
+      "camb_sigma_Om": 0.03284,
+      "diff_Om_pct": -0.33,
+      "cloe_FoM": 1691.6,
+      "camb_FoM": 1693.1,
+      "diff_FoM_pct": 0.09,
+      "n_data": 554,
+      "n_params_free": 36
+    },
+    "unions_shear": {
+      "cloe_sigma_S8": 0.01986,
+      "camb_sigma_S8": 0.01991,
+      "diff_S8_pct": 0.26,
+      "cloe_sigma_Om": 0.05119,
+      "camb_sigma_Om": 0.05126,
+      "diff_Om_pct": 0.13,
+      "cloe_FoM": 1077.1,
+      "camb_FoM": 1072.6,
+      "diff_FoM_pct": -0.41,
+      "n_data": 780,
+      "n_params_free": 16
+    },
+    "unions_lsx": {
+      "cloe_sigma_S8": 0.0177,
+      "camb_sigma_S8": 0.01776,
+      "diff_S8_pct": 0.35,
+      "cloe_sigma_Om": 0.02867,
+      "camb_sigma_Om": 0.02859,
+      "diff_Om_pct": -0.26,
+      "cloe_FoM": 2137.6,
+      "camb_FoM": 2137.5,
+      "diff_FoM_pct": -0.0,
+      "n_data": 914,
+      "n_params_free": 36
+    },
+    "des_shear": {
+      "cloe_sigma_S8": 0.01348,
+      "camb_sigma_S8": 0.01329,
+      "diff_S8_pct": -1.43,
+      "cloe_sigma_Om": 0.03976,
+      "camb_sigma_Om": 0.03938,
+      "diff_Om_pct": -0.97,
+      "cloe_FoM": 2086.6,
+      "camb_FoM": 2144.6,
+      "diff_FoM_pct": 2.78,
+      "n_data": 390,
+      "n_params_free": 16
+    },
+    "des_3x2": {
+      "cloe_sigma_S8": 0.01188,
+      "camb_sigma_S8": 0.01172,
+      "diff_S8_pct": -1.32,
+      "cloe_sigma_Om": 0.01928,
+      "camb_sigma_Om": 0.01912,
+      "diff_Om_pct": -0.81,
+      "cloe_FoM": 4650.2,
+      "camb_FoM": 4757.6,
+      "diff_FoM_pct": 2.31,
+      "n_data": 560,
+      "n_params_free": 36
+    },
+    "des_lsx": {
+      "cloe_sigma_S8": 0.01173,
+      "camb_sigma_S8": 0.01158,
+      "diff_S8_pct": -1.31,
+      "cloe_sigma_Om": 0.01775,
+      "camb_sigma_Om": 0.01762,
+      "diff_Om_pct": -0.71,
+      "cloe_FoM": 5086.9,
+      "camb_FoM": 5198.6,
+      "diff_FoM_pct": 2.2,
+      "n_data": 665,
+      "n_params_free": 52
+    },
+    "decade_shear": {
+      "cloe_sigma_S8": 0.01372,
+      "camb_sigma_S8": 0.01373,
+      "diff_S8_pct": 0.04,
+      "cloe_sigma_Om": 0.03947,
+      "camb_sigma_Om": 0.03938,
+      "diff_Om_pct": -0.23,
+      "cloe_FoM": 2310.0,
+      "camb_FoM": 2312.2,
+      "diff_FoM_pct": 0.1,
+      "n_data": 780,
+      "n_params_free": 24
+    },
+    "decade_lsx": {
+      "cloe_sigma_S8": 0.01193,
+      "camb_sigma_S8": 0.01193,
+      "diff_S8_pct": 0.0,
+      "cloe_sigma_Om": 0.02219,
+      "camb_sigma_Om": 0.02209,
+      "diff_Om_pct": -0.45,
+      "cloe_FoM": 4407.9,
+      "camb_FoM": 4432.1,
+      "diff_FoM_pct": 0.55,
+      "n_data": 1048,
+      "n_params_free": 44
+    },
+    "all_shear": {
+      "cloe_sigma_S8": 0.00987,
+      "camb_sigma_S8": 0.00982,
+      "diff_S8_pct": -0.54,
+      "cloe_sigma_Om": 0.02762,
+      "camb_sigma_Om": 0.02746,
+      "diff_Om_pct": -0.57,
+      "cloe_FoM": 4495.5,
+      "camb_FoM": 4540.3,
+      "diff_FoM_pct": 1.0,
+      "n_data": 1950,
+      "n_params_free": 40
+    },
+    "all_lsx": {
+      "cloe_sigma_S8": 0.00875,
+      "camb_sigma_S8": 0.0087,
+      "diff_S8_pct": -0.58,
+      "cloe_sigma_Om": 0.0156,
+      "camb_sigma_Om": 0.01552,
+      "diff_Om_pct": -0.52,
+      "cloe_FoM": 8491.5,
+      "camb_FoM": 8590.6,
+      "diff_FoM_pct": 1.17,
+      "n_data": 2493,
+      "n_params_free": 100
+    },
+    "full_3x2": {
+      "cloe_sigma_S8": 0.00835,
+      "camb_sigma_S8": 0.00831,
+      "diff_S8_pct": -0.48,
+      "cloe_sigma_Om": 0.01331,
+      "camb_sigma_Om": 0.01323,
+      "diff_Om_pct": -0.59,
+      "cloe_FoM": 10368.1,
+      "camb_FoM": 10489.2,
+      "diff_FoM_pct": 1.17,
+      "n_data": 2627,
+      "n_params_free": 116
+    },
+    "all_lsx_mlhi": {
+      "cloe_sigma_S8": 0.00793,
+      "camb_sigma_S8": 0.00789,
+      "diff_S8_pct": -0.47,
+      "cloe_sigma_Om": 0.01116,
+      "camb_sigma_Om": 0.0111,
+      "diff_Om_pct": -0.53,
+      "cloe_FoM": 12760.7,
+      "camb_FoM": 12901.7,
+      "diff_FoM_pct": 1.1,
+      "n_data": 2985,
+      "n_params_free": 148
+    },
+    "all_lsx_mlhi_Xfree": {
+      "cloe_sigma_S8": 0.00803,
+      "camb_sigma_S8": 0.00799,
+      "diff_S8_pct": -0.47,
+      "cloe_sigma_Om": 0.01128,
+      "camb_sigma_Om": 0.01122,
+      "diff_Om_pct": -0.56,
+      "cloe_FoM": 12461.3,
+      "camb_FoM": 12599.0,
+      "diff_FoM_pct": 1.1,
+      "n_data": 2985,
+      "n_params_free": 171
+    }
+  },
+  "ablations": {
+    "baseline_ssc": {
+      "sigma_S8": 0.00789,
+      "diff_from_base_S8_pct": 0.0,
+      "sigma_Omega_m": 0.0111,
+      "FoM_S8_Omega_m": 12901.7
+    },
+    "gaussian_no_ssc": {
+      "sigma_S8": 0.00756,
+      "diff_from_base_S8_pct": -4.19,
+      "sigma_Omega_m": 0.01099,
+      "FoM_S8_Omega_m": 14198.8
+    },
+    "fix_baryons": {
+      "sigma_S8": 0.00501,
+      "diff_from_base_S8_pct": -36.59,
+      "sigma_Omega_m": 0.00935,
+      "FoM_S8_Omega_m": 21456.8
+    },
+    "fix_baryons_no_ssc": {
+      "sigma_S8": 0.00448,
+      "diff_from_base_S8_pct": -43.26,
+      "sigma_Omega_m": 0.00919,
+      "FoM_S8_Omega_m": 24704.8
+    },
+    "fix_all_sys_ssc": {
+      "sigma_S8": 0.00303,
+      "diff_from_base_S8_pct": -61.59,
+      "sigma_Omega_m": 0.00297,
+      "FoM_S8_Omega_m": 175763.7
+    },
+    "fix_all_sys_no_ssc": {
+      "sigma_S8": 0.00228,
+      "diff_from_base_S8_pct": -71.06,
+      "sigma_Omega_m": 0.00251,
+      "FoM_S8_Omega_m": 235303.3
+    },
+    "shear_lmax_1000": {
+      "sigma_S8": 0.0089,
+      "diff_from_base_S8_pct": 12.82,
+      "sigma_Omega_m": 0.01153,
+      "FoM_S8_Omega_m": 11296.2
+    },
+    "baryon_prior_wide_7to8p8": {
+      "sigma_S8": 0.00817,
+      "diff_from_base_S8_pct": 3.56,
+      "sigma_Omega_m": 0.01129,
+      "FoM_S8_Omega_m": 12429.5
+    },
+    "baryon_prior_uninformative": {
+      "sigma_S8": 0.00844,
+      "diff_from_base_S8_pct": 6.98,
+      "sigma_Omega_m": 0.01148,
+      "FoM_S8_Omega_m": 12008.4
+    }
+  },
+  "step_convergence": {
+    "des_lsx_1x_sigma_S8": 0.01158,
+    "des_lsx_0p5x_sigma_S8": 0.01158,
+    "diff_S8_pct": 0.058,
+    "diff_FoM_pct": 0.046
+  },
+  "unions_nz_sensitivity": {
+    "raw_sigma_S8": 0.01785,
+    "stretched_sigma_S8": 0.01776,
+    "diff_pct": 0.49
+  }
+}

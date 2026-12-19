@@ -1,0 +1,271 @@
+{
+  "flat_box_vs_gaussian": {
+    "bench_unions_lsx_first": {
+      "gauss_sigma_S8": 0.01876,
+      "box_sigma_S8": 0.01962,
+      "box_vs_gauss_S8_pct": 4.56,
+      "box_mean_shift_S8": 0.00521,
+      "gauss_sigma_Om": 0.03284,
+      "box_sigma_Om": 0.03471,
+      "box_vs_gauss_Om_pct": 5.71,
+      "gauss_FoM": 1693.1,
+      "box_FoM": 1549.7,
+      "box_vs_gauss_FoM_pct": -8.47,
+      "logT_gauss_sigma": 0.285,
+      "logT_box_mean": 7.825,
+      "logT_box_sigma": 0.311,
+      "ess": 1120495.0,
+      "accept_frac": 0.7718
+    },
+    "unions_lsx": {
+      "gauss_sigma_S8": 0.01776,
+      "box_sigma_S8": 0.01872,
+      "box_vs_gauss_S8_pct": 5.37,
+      "box_mean_shift_S8": 0.00396,
+      "gauss_sigma_Om": 0.02859,
+      "box_sigma_Om": 0.03025,
+      "box_vs_gauss_Om_pct": 5.79,
+      "gauss_FoM": 2137.5,
+      "box_FoM": 1961.1,
+      "box_vs_gauss_FoM_pct": -8.25,
+      "logT_gauss_sigma": 0.258,
+      "logT_box_mean": 7.791,
+      "logT_box_sigma": 0.287,
+      "ess": 1254370.0,
+      "accept_frac": 0.8568
+    },
+    "des_lsx": {
+      "gauss_sigma_S8": 0.01158,
+      "box_sigma_S8": 0.0122,
+      "box_vs_gauss_S8_pct": 5.35,
+      "box_mean_shift_S8": 0.00115,
+      "gauss_sigma_Om": 0.01762,
+      "box_sigma_Om": 0.01821,
+      "box_vs_gauss_Om_pct": 3.34,
+      "gauss_FoM": 5198.6,
+      "box_FoM": 4862.2,
+      "box_vs_gauss_FoM_pct": -6.47,
+      "logT_gauss_sigma": 0.201,
+      "logT_box_mean": 7.728,
+      "logT_box_sigma": 0.221,
+      "ess": 1425832.0,
+      "accept_frac": 0.9563
+    },
+    "all_lsx": {
+      "gauss_sigma_S8": 0.0087,
+      "box_sigma_S8": 0.00919,
+      "box_vs_gauss_S8_pct": 5.7,
+      "box_mean_shift_S8": 0.00035,
+      "gauss_sigma_Om": 0.01552,
+      "box_sigma_Om": 0.01607,
+      "box_vs_gauss_Om_pct": 3.57,
+      "gauss_FoM": 8590.6,
+      "box_FoM": 8036.2,
+      "box_vs_gauss_FoM_pct": -6.45,
+      "logT_gauss_sigma": 0.167,
+      "logT_box_mean": 7.709,
+      "logT_box_sigma": 0.182,
+      "ess": 1472826.0,
+      "accept_frac": 0.9849
+    },
+    "full_3x2": {
+      "gauss_sigma_S8": 0.00831,
+      "box_sigma_S8": 0.00877,
+      "box_vs_gauss_S8_pct": 5.54,
+      "box_mean_shift_S8": 0.00026,
+      "gauss_sigma_Om": 0.01323,
+      "box_sigma_Om": 0.01366,
+      "box_vs_gauss_Om_pct": 3.2,
+      "gauss_FoM": 10489.2,
+      "box_FoM": 9868.1,
+      "box_vs_gauss_FoM_pct": -5.92,
+      "logT_gauss_sigma": 0.16,
+      "logT_box_mean": 7.707,
+      "logT_box_sigma": 0.174,
+      "ess": 1479616.0,
+      "accept_frac": 0.9887
+    },
+    "all_lsx_mlhi": {
+      "gauss_sigma_S8": 0.00789,
+      "box_sigma_S8": 0.00831,
+      "box_vs_gauss_S8_pct": 5.33,
+      "box_mean_shift_S8": 0.00018,
+      "gauss_sigma_Om": 0.0111,
+      "box_sigma_Om": 0.01142,
+      "box_vs_gauss_Om_pct": 2.89,
+      "gauss_FoM": 12901.7,
+      "box_FoM": 12182.8,
+      "box_vs_gauss_FoM_pct": -5.57,
+      "logT_gauss_sigma": 0.153,
+      "logT_box_mean": 7.705,
+      "logT_box_sigma": 0.166,
+      "ess": 1485219.0,
+      "accept_frac": 0.992
+    }
+  },
+  "nonlinear_baryon_ridge": {
+    "bench_unions_lsx_first": {
+      "logt_vals": [
+        7.3,
+        7.5,
+        7.7,
+        7.9,
+        8.1,
+        8.3,
+        8.5
+      ],
+      "chi2_min": [
+        0.378,
+        0.126,
+        0.0,
+        0.178,
+        0.679,
+        1.247,
+        1.647
+      ],
+      "dS8_hat": [
+        -0.01115,
+        -0.00684,
+        0.0,
+        0.0097,
+        0.02101,
+        0.0311,
+        0.03766
+      ],
+      "cond_sigma_S8": 0.01454,
+      "fisher_gauss_sigma_S8": 0.01876,
+      "linear_box_sigma_S8": 0.01962,
+      "exact_nl_baryon_box_sigma_S8": 0.02062,
+      "nl_vs_fisher_pct": 9.9,
+      "nl_mean_shift_S8": 0.00798
+    },
+    "all_lsx": {
+      "logt_vals": [
+        7.3,
+        7.5,
+        7.7,
+        7.9,
+        8.1,
+        8.3,
+        8.5
+      ],
+      "chi2_min": [
+        2.97,
+        0.942,
+        0.0,
+        1.141,
+        3.96,
+        6.72,
+        8.528
+      ],
+      "dS8_hat": [
+        -0.01077,
+        -0.00659,
+        0.0,
+        0.00927,
+        0.01999,
+        0.02944,
+        0.03554
+      ],
+      "cond_sigma_S8": 0.0056,
+      "fisher_gauss_sigma_S8": 0.0087,
+      "linear_box_sigma_S8": 0.00919,
+      "exact_nl_baryon_box_sigma_S8": 0.01014,
+      "nl_vs_fisher_pct": 16.59,
+      "nl_mean_shift_S8": 0.00152
+    },
+    "full_3x2": {
+      "logt_vals": [
+        7.3,
+        7.5,
+        7.7,
+        7.9,
+        8.1,
+        8.3,
+        8.5
+      ],
+      "chi2_min": [
+        3.224,
+        1.032,
+        0.0,
+        1.297,
+        4.636,
+        8.096,
+        10.448
+      ],
+      "dS8_hat": [
+        -0.01087,
+        -0.00665,
+        0.0,
+        0.00934,
+        0.02013,
+        0.02965,
+        0.0358
+      ],
+      "cond_sigma_S8": 0.00525,
+      "fisher_gauss_sigma_S8": 0.00831,
+      "linear_box_sigma_S8": 0.00877,
+      "exact_nl_baryon_box_sigma_S8": 0.00937,
+      "nl_vs_fisher_pct": 12.73,
+      "nl_mean_shift_S8": 0.00097
+    },
+    "all_lsx_mlhi": {
+      "logt_vals": [
+        7.3,
+        7.5,
+        7.7,
+        7.9,
+        8.1,
+        8.3,
+        8.5
+      ],
+      "chi2_min": [
+        3.538,
+        1.143,
+        0.0,
+        1.485,
+        5.443,
+        9.726,
+        12.712
+      ],
+      "dS8_hat": [
+        -0.0108,
+        -0.0066,
+        0.0,
+        0.00927,
+        0.01997,
+        0.02943,
+        0.03555
+      ],
+      "cond_sigma_S8": 0.00501,
+      "fisher_gauss_sigma_S8": 0.00789,
+      "linear_box_sigma_S8": 0.00831,
+      "exact_nl_baryon_box_sigma_S8": 0.00864,
+      "nl_vs_fisher_pct": 9.53,
+      "nl_mean_shift_S8": 0.00054
+    }
+  },
+  "cng_sensitivity": {
+    "ssc_plus_0pct": {
+      "sigma_S8": 0.00789,
+      "diff_pct": 0.0,
+      "FoM_S8_Omega_m": 12901.7
+    },
+    "ssc_plus_25pct": {
+      "sigma_S8": 0.00796,
+      "diff_pct": 0.84,
+      "FoM_S8_Omega_m": 12677.8
+    },
+    "ssc_plus_50pct": {
+      "sigma_S8": 0.00802,
+      "diff_pct": 1.61,
+      "FoM_S8_Omega_m": 12478.3
+    },
+    "ssc_plus_100pct": {
+      "sigma_S8": 0.00813,
+      "diff_pct": 3.02,
+      "FoM_S8_Omega_m": 12135.9
+    }
+  },
+  "elapsed_sec": 10.2
+}

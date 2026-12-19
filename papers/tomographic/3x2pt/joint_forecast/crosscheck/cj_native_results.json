@@ -1,0 +1,22 @@
+{
+  "native_cosmicjellyfish": {
+    "sigma_S8": 0.00578,
+    "sigma_Omega_m": 0.02938,
+    "FoM_S8_Omega_m": 6364.5
+  },
+  "matched_camb_engine": {
+    "sigma_S8": 0.00579,
+    "sigma_Omega_m": 0.02994,
+    "FoM_S8_Omega_m": 6135.4
+  },
+  "diff_pct": {
+    "sigma_S8": -0.1,
+    "sigma_Omega_m": -1.85,
+    "FoM_S8_Omega_m": 3.73
+  },
+  "full_des_shear_with_sys_ssc": {
+    "sigma_S8": 0.01329,
+    "sigma_Omega_m": 0.03938,
+    "FoM_S8_Omega_m": 2144.6
+  }
+}
