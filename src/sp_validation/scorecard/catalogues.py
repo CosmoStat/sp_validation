@@ -96,6 +96,9 @@ STAR_COLUMNS = (
     "HSM_RHO4_PSF",
 )
 NBINS = 4
+MIN_BIN_TILES = 10
+"""Fewest tiles a tomographic bin must occupy to be measured: a patch that only
+grazes the photometry footprint cannot jackknife its bins."""
 
 
 def tile_key(ra, dec):
@@ -107,6 +110,15 @@ def tile_key(ra, dec):
         % 720
     )
     return x * 1000 + y
+
+
+def measurable_bins(tom, tiles):
+    """``tom`` with the bins found on fewer than :data:`MIN_BIN_TILES` tiles set to 0."""
+    out = tom.copy()
+    for b in set(np.unique(tom).tolist()) - {0}:
+        if len(np.unique(tiles[tom == b])) < MIN_BIN_TILES:
+            out[tom == b] = 0
+    return out
 
 
 def read_tiles(path):
@@ -333,8 +345,9 @@ def build_new(
     record["estimator"] = estimator
     record["weight_table"] = response.table_to_dict(table)
     record["bins"] = {"column": "TOM_BIN_ID", "records": {}}
-    present = set(np.unique(np.concatenate([x["TOM_BIN_ID"] for x in rows])).tolist())
-    for b in sorted(present - {0}):
+    r = {k: np.concatenate([x[k] for x in rows]) for k in rows[0]}
+    tom = measurable_bins(r["TOM_BIN_ID"], r["TILE_ID"])
+    for b in sorted(set(np.unique(tom).tolist()) - {0}):
         eb = response.estimate(per_bin[b], table)
         _, _, cb = response.jackknife(per_bin[b], table)
         record["bins"]["records"][str(b)] = response.record(
@@ -342,10 +355,8 @@ def build_new(
         )
     record["selection"] = pipeline._selection_summary(selection)
 
-    r = {k: np.concatenate([x[k] for x in rows]) for k in rows[0]}
     e = response.calibrate(np.array([r["g1"], r["g2"]]), use)
     w = table.evaluate(r["SNR"], r["SIZE_RATIO"])
-    tom = r["TOM_BIN_ID"]
     g = shear_columns(e, w, tom, record)
     gal = pd.DataFrame(
         {
@@ -591,7 +602,9 @@ def build_old(tiles, out, release, epochs=None):
     with spio.Catalogue(release / "catalogs/calibrated") as cat:
         record = cat.record
     e = gal[["e1", "e2"]].to_numpy().T
-    tom = gal["TOM_BIN_ID"].to_numpy().astype(np.int16)
+    tom = measurable_bins(
+        gal["TOM_BIN_ID"].to_numpy().astype(np.int16), gal["TILE_KEY"].to_numpy()
+    )
     g = shear_columns(e, gal["w"].to_numpy(), tom, record)
     gal["g1"], gal["g2"] = g[0], g[1]
     gal["TOM_BIN_ID"] = tom
