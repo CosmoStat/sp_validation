@@ -288,13 +288,27 @@ def gaussian_spectra(cls, processes):
     with mp.get_context("fork").Pool(processes) as pool:
         gls = np.array(pool.map(_solve, range(len(cls)), chunksize=8))
     n = glass.fields.nfields_from_nspectra(len(cls))
-    try:
-        for _ in glass.fields.iternorm(
-            glass.fields.cls2cov(list(gls), gls.shape[1], n, n - 1)
-        ):
-            pass
-    except ValueError:
-        gls = np.array(glass.regularized_spectra(list(gls), method="clip"))
+
+    def valid(spectra):
+        try:
+            for _ in glass.fields.iternorm(
+                glass.fields.cls2cov(list(spectra), spectra.shape[1], n, n - 1)
+            ):
+                pass
+            return True
+        except ValueError:
+            return False
+
+    if not valid(gls):
+        for rtol in (None, 1e-12, 1e-10, 1e-8, 1e-6):
+            candidate = np.array(
+                glass.regularized_spectra(list(gls), method="clip", rtol=rtol)
+            )
+            if valid(candidate):
+                gls = candidate
+                break
+        else:
+            raise ValueError("regularized Gaussian spectra are not positive definite")
     with mp.get_context("fork").Pool(processes) as pool:
         realised = np.array(pool.map(_realise, list(gls), chunksize=8))
     return gls, realised
