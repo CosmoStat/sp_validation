@@ -1,41 +1,24 @@
-"""Characterization tests for the GLASS mock generation core.
+"""Characterization tests for the narcissus lightcone mock generation core.
 
-Cail's spec: *a strong test that reproduces the exact same mock so config
-values can't shift under us.* The true map level needs GLASS, which is not in
-the production container (CAMB/healpy/pyccl are, GLASS is not). So this file
-characterizes the mock at two depths:
-
-1. **Cosmology reference (CAMB, no GLASS).** ``build_camb_params`` is the
-   cosmological heart of the mock — Planck18 densities, ``sigma8``-rescaled
-   ``As``, HMCode AGN feedback. We pin its outputs (rescaled ``As``, realized
-   ``sigma8``, ``H0``/``omch2``/``ombh2``/``ns``, and a small CAMB matter
-   ``P(k)``) against a committed reference (``data/glass_mock_camb_reference``)
-   via ``np.allclose``. *Any* drift in a config value — h, Om, Ob, ns, sigma8,
-   mnu, log_T_AGN, kmax — moves the rescaled ``As`` or the spectrum and turns
-   this red. This is the load-bearing "config can't shift" guarantee, and it
-   runs wherever CAMB is installed.
-
-2. **Map self-consistency (GLASS-gated).** Where GLASS is installed, generate
-   the matter/lensing maps for a tiny config + fixed seed and assert
-   same-seed → identical maps, plus that the config values flow through to the
-   CAMB params unchanged. When a GLASS-capable image lands, promote this to a
-   committed-map ``np.allclose`` check against a reference ``.npy``.
-
-The reference was generated in the production container (CAMB 2.0.4); the
-tolerance below absorbs cross-version CAMB float drift while still catching a
-genuine config change, which moves these numbers by parts in 10⁰–10⁻³.
+Covers:
+1. Cosmology reference (CAMB): pins ``build_camb_params`` outputs against the
+   committed reference (``data/glass_mock_camb_reference.npz``) so no config
+   value can silently drift.
+2. Narcissus shell construction, total-matter ``delta_tot`` vs CDM-only
+   ``delta_cdm`` CAMB shell spectra, and deterministic map-level synthesis.
+3. Regression checks for ``scripts/glass_mock/make_glass_sim.py`` and NLA IA.
 """
 
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from sp_validation.mocks.glass import (
-    GlassMockConfig,
+from sp_validation.mocks.lightcone import (
+    MockConfig,
     build_camb_params,
     camb_sigma8,
     ia_convergence,
@@ -45,31 +28,19 @@ camb = pytest.importorskip("camb")
 
 
 def _have(module):
-    """True if ``module`` is importable. False if it or a parent is missing."""
+    """True if ``module`` is importable."""
     try:
         return importlib.util.find_spec(module) is not None
     except ModuleNotFoundError:
-        # find_spec imports the parent package, which raises if it is absent.
         return False
 
 
-HAVE_GLASS = _have("glass")
-
-# The map path needs more than GLASS itself: build_shells and
-# Cosmology_from_camb import ``cosmology.compat.camb``, which ships with the
-# ``cosmology`` API package rather than with GLASS. Gate on it separately so a
-# missing dependency reports as a skip.
-HAVE_COSMOLOGY_CAMB = _have("cosmology.compat.camb")
+HAVE_NARCISSUS = _have("narcissus")
 
 REFERENCE = Path(__file__).parent / "data" / "glass_mock_camb_reference.npz"
 
-# Reference config: the small, fast realization the reference was built from.
-# nside=16 keeps CAMB cheap; cosmology is config-default (UNIONS fiducial).
-REF_CONFIG = GlassMockConfig(nside=16)
+REF_CONFIG = MockConfig(nside=16)
 
-# Absorbs CAMB version drift and CAMB's process-global AccuracyTarget (which
-# pyccl sets to 0), each a few 1e-4, while a real config change moves these
-# by >=1e-3.
 RTOL = 5e-4
 ATOL = 0.0
 
@@ -89,8 +60,8 @@ def test_reference_exists():
 
 
 def test_config_defaults_are_planck18_fiducial():
-    """The config surface holds the exact fiducial values; freeze them here."""
-    cfg = GlassMockConfig()
+    """The config surface holds the exact fiducial values."""
+    cfg = MockConfig()
     assert cfg.h == 0.6766
     assert cfg.Om == 0.30966
     assert cfg.Ob == 0.04897
@@ -101,17 +72,15 @@ def test_config_defaults_are_planck18_fiducial():
     assert cfg.dx == 200.0
     assert cfg.zmax == 3.0
     assert cfg.lmax == cfg.nside
-    # CDM density is matter minus baryons (pre-neutrino).
+    assert cfg.target == "delta_tot"
+    assert cfg.grid == "gl"
+    assert cfg.gl_oversample == 1.5
+    assert cfg.device == "auto"
     assert np.isclose(cfg.Oc, cfg.Om - cfg.Ob)
 
 
 def test_camb_params_match_committed_reference():
-    """The CAMB cosmology reproduces the committed reference to RTOL.
-
-    This is the strong characterization: it reproduces the cosmological core of
-    the mock and asserts every derived number against a fixed reference, so a
-    config drift cannot pass unnoticed.
-    """
+    """The CAMB cosmology reproduces the committed reference to RTOL."""
     ref = np.load(REFERENCE)
     pars = build_camb_params(REF_CONFIG)
     kh, pk = _camb_pk(pars, REF_CONFIG)
@@ -133,55 +102,46 @@ def test_sigma8_rescaling_hits_target():
 
 
 def test_config_change_breaks_reference():
-    """A changed config value must NOT reproduce the reference (test has teeth).
-
-    Bumping ``sigma8`` rescales ``As`` and moves the whole spectrum; if this
-    still matched the reference, the characterization above would be vacuous.
-    """
+    """A changed config value must NOT reproduce the reference."""
     ref = np.load(REFERENCE)
-    shifted = GlassMockConfig(nside=16, sigma8=0.85)
+    shifted = MockConfig(nside=16, sigma8=0.85)
     pars = build_camb_params(shifted)
-    # atol=0: As is O(1e-9), so the np.allclose default atol=1e-8 would call
-    # any two such values "close". The characterization above uses atol=0 too.
     assert not np.allclose(pars.InitPower.As, ref["As_scaled"], rtol=RTOL, atol=0.0)
 
 
-# --- map-level self-consistency (GLASS-gated) -------------------------------
+# --- narcissus map-level self-consistency & delta_tot check ----------------
 
 
-@pytest.mark.skipif(not HAVE_GLASS, reason="GLASS not installed in this image")
-@pytest.mark.skipif(
-    not HAVE_COSMOLOGY_CAMB,
-    reason="cosmology.compat.camb not installed in this image",
-)
-def test_matter_maps_are_seed_deterministic():
-    """Same config + seed → bit-identical matter/lensing maps.
-
-    When GLASS lands in the image, replace/augment this with a committed-map
-    ``np.allclose`` reference for a full map-level characterization.
-    """
-    from sp_validation.mocks.glass import (
+@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
+def test_matter_maps_are_seed_deterministic_and_delta_tot_removes_cdm_excess():
+    """Same config + seed -> bit-identical narcissus maps; delta_tot < delta_cdm."""
+    from sp_validation.mocks.lightcone import (
         build_shells,
         generate_matter_maps,
         matter_shell_cls,
     )
 
-    cfg = GlassMockConfig(nside=16, dx=300.0, zmax=1.0, seed=7)
+    cfg = MockConfig(nside=16, dx=400.0, zmax=1.0, seed=7, limber=True)
     pars = build_camb_params(cfg)
     shells = build_shells(cfg, pars)
-    cls = matter_shell_cls(cfg, pars, shells)
+    cls_tot = matter_shell_cls(cfg, pars, shells, target="delta_tot")
+    cls_cdm = matter_shell_cls(cfg, pars, shells, target="delta_cdm")
+
+    assert cls_tot.shape == (len(shells), len(shells), cfg.lmax + 1)
+    # Massive neutrinos (mnu=0.06) + baryon lag keep delta_tot strictly below delta_cdm
+    assert np.all(cls_tot[1, 1, 5:] < cls_cdm[1, 1, 5:])
 
     def run():
         return [
             tuple(m.copy() for m in maps)
-            for maps in generate_matter_maps(cfg, pars, shells, cls)
+            for maps in generate_matter_maps(cfg, pars, shells, cls_tot, workers=1)
         ]
 
     first = run()
     second = run()
 
-    assert len(first) == len(second) > 0
-    for (d1, k1, g1a, g2a), (d2, k2, g1b, g2b) in zip(first, second):
+    assert len(first) == len(second) == len(shells)
+    for (d1, k1, g1a, g2a), (d2, k2, g1b, g2b) in zip(first, second, strict=True):
         assert np.isrealobj(g1a) and np.isrealobj(g2a)
         assert g1a.shape == k1.shape and g2a.shape == k1.shape
         assert np.array_equal(d1, d2)
@@ -190,18 +150,15 @@ def test_matter_maps_are_seed_deterministic():
         assert np.array_equal(g2a, g2b)
 
 
-# --- regression tests for #404 ----------------------------------------------
+# --- regression tests for make_glass_sim.py and NLA IA ---------------------
 
 MAKE_GLASS_SIM = (
     Path(__file__).parents[3] / "scripts" / "glass_mock" / "make_glass_sim.py"
 )
 
 
-def _load_make_glass_sim(monkeypatch, glass_stub=None):
-    """Import ``scripts/glass_mock/make_glass_sim.py`` with a stub ``glass`` module."""
-    if glass_stub is None:
-        glass_stub = ModuleType("glass")
-    monkeypatch.setitem(sys.modules, "glass", glass_stub)
+def _load_make_glass_sim():
+    """Import ``scripts/glass_mock/make_glass_sim.py`` directly (zero GLASS dep)."""
     spec = importlib.util.spec_from_file_location(
         "_test_make_glass_sim", MAKE_GLASS_SIM
     )
@@ -211,11 +168,11 @@ def _load_make_glass_sim(monkeypatch, glass_stub=None):
 
 
 def test_ia_convergence_nla_amplitude():
-    """NLA prefactor uses ``G = const.G.cgs`` so C1*rho_crit ~ 0.0139 (not 1.39e-5)."""
+    """NLA prefactor uses ``G = const.G.cgs`` so C1*rho_crit ~ 0.0139."""
     import astropy.constants as const
     import astropy.units as u
 
-    cfg = GlassMockConfig(ia_bias=1.0)
+    cfg = MockConfig(ia_bias=1.0)
     kappa_ia = ia_convergence(np.array([1.0]), (0.0, 0.1, 0.0), cfg)
 
     c1_cgs = (5e-14 * (u.Mpc**3) / u.solMass / cfg.h**2).cgs
@@ -249,7 +206,7 @@ def test_make_glass_sim_seed_includes_mock_number(monkeypatch, tmp_path):
         )
     )
 
-    module = _load_make_glass_sim(monkeypatch)
+    module = _load_make_glass_sim()
     fake_pars = SimpleNamespace(
         H0=67.66,
         omch2=0.12,
@@ -286,7 +243,7 @@ def test_make_glass_sim_seed_includes_mock_number(monkeypatch, tmp_path):
 
 def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
     """CAMB source C_ell dict labels 0-indexed spectra with ell = 0..lmax."""
-    module = _load_make_glass_sim(monkeypatch)
+    module = _load_make_glass_sim()
 
     lmax = 8
     raw_cl = np.arange(lmax + 1, dtype=float) * 1e-7
@@ -303,7 +260,7 @@ def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
     )
 
     sky = module.Sky.__new__(module.Sky)
-    sky.config = GlassMockConfig(nside=lmax, nbins=1)
+    sky.config = MockConfig(nside=lmax, nbins=1)
     sky.z = np.linspace(0.0, 1.0, 5)
     sky.bin_nz = [np.ones(5)]
     sky.pars = SimpleNamespace()
@@ -313,54 +270,52 @@ def test_make_glass_sim_camb_cls_ell_starts_at_zero(monkeypatch):
     assert np.array_equal(dic["0-0"], raw_cl)
 
 
+@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     """Noise-only ``n2`` uses ``-Im(noise_she)``, matching ``e2 = -Im(gal_she)``."""
     fitsio = pytest.importorskip("fitsio")
     hp = pytest.importorskip("healpy")
 
     shears = np.array([0.10 + 0.25j, -0.05 - 0.15j, 0.03 + 0.08j])
-    lons = np.array([10.0, 20.0, -5.0])
+    lons = np.array([10.0, 20.0, 355.0])
     lats = np.array([30.0, 35.0, 40.0])
+    zs = np.array([0.2, 0.25, 0.3])
 
-    class _FakeConvergence:
-        def __init__(self, cosmo):
-            self.kappa = None
-
-        def add_window(self, delta, shell):
-            self.kappa = np.zeros_like(delta)
-
-    glass_stub = ModuleType("glass")
-    glass_stub.discretized_cls = lambda cls, **kw: cls
-    glass_stub.lognormal_fields = lambda shells: ["f0"]
-    glass_stub.solve_gaussian_spectra = lambda fields, cls: cls
-    glass_stub.generate = lambda fields, gls, nside, **kw: [
-        np.zeros(hp.nside2npix(nside))
-    ]
-    glass_stub.MultiPlaneConvergence = _FakeConvergence
-    glass_stub.partition = lambda z, dndz, shells: [np.array([1.0])]
-    glass_stub.from_convergence = lambda kappa, *, shear=False, **kw: (
-        (np.zeros_like(kappa, dtype=complex),) if shear else ()
-    )
-    glass_stub.points = SimpleNamespace(
-        positions_from_delta=lambda ngal, delta, bias, mask, rng=None: [
-            (lons.copy(), lats.copy(), len(lons))
-        ]
-    )
-    glass_stub.redshifts = lambda n, shell, rng=None: np.full(n, 0.3)
-    glass_stub.gaussian_phz = lambda z, sigma, rng=None: z
-    glass_stub.ellipticity_intnorm = lambda n, sigma, rng=None, xp=None: shears.copy()
-    glass_stub.galaxy_shear = lambda lon, lat, ellip, k, g1, g2: ellip.copy()
-    glass_stub.galaxies = SimpleNamespace(
-        galaxy_shear=lambda lon, lat, ellip, k, g1, g2: ellip.copy()
-    )
-
-    module = _load_make_glass_sim(monkeypatch, glass_stub=glass_stub)
-    monkeypatch.setattr(module, "build_shells", lambda cfg, pars: [(0.0, 0.5, 0.25)])
-    monkeypatch.setattr(module, "Cosmology_from_camb", lambda pars: SimpleNamespace())
-
+    module = _load_make_glass_sim()
     nside = 16
+    npix = hp.nside2npix(nside)
+    zeros_map = np.zeros(npix, dtype=np.float64)
+
+    monkeypatch.setattr(
+        module,
+        "build_shells",
+        lambda cfg, pars: [
+            SimpleNamespace(
+                za=np.array([0.0, 0.25, 0.5]),
+                wa=np.array([0.0, 1.0, 0.0]),
+                zeff=0.25,
+            )
+        ],
+    )
+    monkeypatch.setattr(module, "solve_gaussian_spectra", lambda cls, **kw: cls)
+    monkeypatch.setattr(
+        module,
+        "ensure_positive_definite",
+        lambda gls, **kw: (gls, np.ones(gls.shape[-1])),
+    )
+    monkeypatch.setattr(
+        module, "generate_convergence", lambda *a, **kw: [(zeros_map, zeros_map)]
+    )
+    monkeypatch.setattr(
+        module, "_draw_intrinsic_ellipticity", lambda n, s, rng: shears.copy()
+    )
+    monkeypatch.setattr(
+        "narcissus.galaxies.clustering.sample_galaxies",
+        lambda *a, **kw: SimpleNamespace(ra=lons.copy(), dec=lats.copy(), z=zs.copy()),
+    )
+
     mask_path = tmp_path / "mask.fits"
-    hp.write_map(str(mask_path), np.ones(hp.nside2npix(nside)), overwrite=True)
+    hp.write_map(str(mask_path), np.ones(npix), overwrite=True)
     nz_path = tmp_path / "nz.txt"
     z_grid = np.linspace(0.0, 1.0, 5)
     np.savetxt(nz_path, np.column_stack([z_grid, np.ones_like(z_grid)]))
@@ -369,7 +324,7 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     out_dir.mkdir()
 
     sky = module.Sky.__new__(module.Sky)
-    sky.config = GlassMockConfig(
+    sky.config = MockConfig(
         nside=nside,
         nbins=1,
         zmax=1.0,
@@ -380,7 +335,10 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
         output_prefix="toy",
     )
     key = module._cls_cache_key(sky.config, False)
-    np.save(out_dir / f"cls_{nside}_limber_False_{key}.npy", np.zeros((1, nside + 1)))
+    np.save(
+        out_dir / f"cls_{nside}_limber_False_{key}.npy",
+        np.zeros((1, 1, nside + 1)),
+    )
     sky.path = str(out_dir)
     sky.root = str(out_dir)
     sky.prefix = "toy"
@@ -409,15 +367,83 @@ def test_make_glass_sim_noise_shear_sign_matches_e2(monkeypatch, tmp_path):
     assert np.allclose(cat["n2"], cat["e2"])
 
 
+@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
 def test_config_takes_As_and_redshift_nodes():
-    """With ``As`` set the amplitude is used as given (sigma8 is not a target),
-    and ``znodes`` are the nodes of the shells."""
-    pytest.importorskip("glass")
-    from sp_validation.mocks.glass import build_shells
+    """With ``As`` set the amplitude is used as given and ``znodes`` define the shells."""
+    from sp_validation.mocks.lightcone import build_shells
 
-    config = GlassMockConfig(As=2.0e-9, znodes=(0.0, 0.1, 0.2, 0.3))
+    config = MockConfig(As=2.0e-9, znodes=(0.0, 0.1, 0.2, 0.3))
     pars = build_camb_params(config)
     assert pars.InitPower.As == 2.0e-9
     shells = build_shells(config)
     assert len(shells) == 2
     assert [float(s.za[-1]) for s in shells] == pytest.approx([0.2, 0.3])
+
+
+@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
+def test_shell_weights_nnls_preserves_narrow_nz_integral_squared():
+    """NNLS partitioning onto overlapping triangular shells preserves int n(z)^2 dz."""
+    from sp_validation.mocks.lightcone import build_shells, shell_weights
+
+    znodes = tuple(np.arange(0.0, 1.01, 0.02))
+    shells = build_shells(MockConfig(znodes=znodes))
+    z = np.linspace(0.0, 1.0, 2001)
+    nz = np.exp(-0.5 * ((z - 0.35) / 0.04) ** 2)
+    nz /= np.trapezoid(nz, z)
+
+    w_nnls = shell_weights(z, nz, shells, method="nnls")
+    w_nnls /= w_nnls.sum()
+    w_rest = shell_weights(z, nz, shells, method="restrict")
+    w_rest /= w_rest.sum()
+
+    basis = np.stack(
+        [
+            np.interp(z, np.asarray(s.za), np.asarray(s.wa), left=0.0, right=0.0)
+            for s in shells
+        ]
+    )
+    basis /= np.trapezoid(basis, z, axis=-1)[:, None]
+    n_nnls = w_nnls @ basis
+    n_rest = w_rest @ basis
+
+    ref = float(np.trapezoid(nz**2, z))
+    assert abs(float(np.trapezoid(n_nnls**2, z)) / ref - 1.0) < 5e-3
+    assert float(np.trapezoid(n_rest**2, z)) / ref < 0.99
+
+
+@pytest.mark.skipif(not HAVE_NARCISSUS, reason="narcissus not installed in this image")
+def test_stream_projected_alms_handles_rank_deficient_clipped_psd():
+    """Eigenvalue-clipped rank-deficient PSD spectra stream cleanly with ncorr=None."""
+    from sp_validation.mocks.lightcone import (
+        clip_gaussian_spectra,
+        stream_projected_alms,
+    )
+
+    lmax = 16
+    ell = np.arange(lmax + 1, dtype=np.float64)
+    auto = 1e-4 / (1.0 + ell) ** 2
+    auto[0] = 0.0
+    # Construct an indefinite 3x3 spectrum matrix whose clipped version is rank-deficient.
+    gls = np.zeros((3, 3, lmax + 1), dtype=np.float64)
+    for i in range(3):
+        gls[i, i] = auto
+    gls[0, 1] = gls[1, 0] = 0.95 * auto
+    gls[1, 2] = gls[2, 1] = 0.95 * auto
+    gls[0, 2] = gls[2, 0] = -0.5 * auto
+
+    clipped = clip_gaussian_spectra(gls, rtol=1e-12)
+    weights = np.array([[0.5, 0.3, 0.2], [0.0, 0.4, 0.6]])
+    alms = stream_projected_alms(
+        clipped,
+        weights,
+        seed=11,
+        lmax=lmax,
+        ncorr=None,
+        grid="gl",
+        gl_oversample=1.5,
+        dtype=np.float64,
+        nthreads=1,
+        device="cpu",
+    )
+    assert alms.shape == (2, (lmax + 1) * (lmax + 2) // 2)
+    assert np.all(np.isfinite(alms))

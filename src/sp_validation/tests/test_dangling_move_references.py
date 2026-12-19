@@ -44,8 +44,12 @@ MOVE_MAP: tuple[tuple[str, str], ...] = (
     # retired module — its next char is a space, never the ``a`` of ``catalog`` —
     # so it traps the dangling import without catching the new name.
     ("sp_validation.cat import", "sp_validation.catalog import"),
-    ("sp_validation.glass_mock", "sp_validation.mocks.glass"),
-    ("sp_validation/glass_mock.py", "sp_validation/mocks/glass.py"),
+    ("sp_validation.glass_mock", "sp_validation.mocks.lightcone"),
+    ("sp_validation/glass_mock.py", "sp_validation/mocks/lightcone.py"),
+    ("sp_validation.mocks.glass", "sp_validation.mocks.lightcone"),
+    ("sp_validation/mocks/glass.py", "sp_validation/mocks/lightcone.py"),
+    ("sp_validation.mocks.glass_3x2pt", "sp_validation.mocks.threextwopt"),
+    ("sp_validation/mocks/glass_3x2pt.py", "sp_validation/mocks/threextwopt.py"),
     # The v1.4 papers moved under ``papers/non_tomographic/`` when
     # ``papers/tomographic/`` started. The cosmo_val run directory is no paper:
     # it serves both analyses from the top-level ``cosmo_val/``.

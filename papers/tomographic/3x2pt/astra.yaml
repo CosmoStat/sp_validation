@@ -13,7 +13,7 @@
 # data vector with its windows and covariance, GLASS 3x2pt mocks of it, and
 # Fisher widths and nested-sampling chains on both. forecast.py holds the
 # steps and config/unions_v2_lsx.yaml the survey; recipes run in this folder,
-# inside the image with the `cloe` and `glass` extras.
+# inside the image with the `cloe` and `narcissus` extras.
 
 spec_version: "0.1.0"
 label: UNIONS tomographic 3x2pt
@@ -168,7 +168,7 @@ outputs:
     decisions: [lens_sample]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt shells config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt shells config/unions_v2_lsx.yaml
         --nz {inputs.catalog.redshifts.nz_tomo}
         --survey {inputs.catalog.footprint.survey_tomo} --out {output}
       resources: { cpus: 16, memory: 64GB }
@@ -184,7 +184,7 @@ outputs:
     inputs: [glass_shells, covariance, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        OMP_NUM_THREADS=1 python -m sp_validation.mocks.glass_3x2pt gls
+        OMP_NUM_THREADS=1 python -m sp_validation.mocks.threextwopt gls
         config/unions_v2_lsx.yaml --shells {inputs.glass_shells}
         --covariance {inputs.covariance}
         --nz {inputs.catalog.redshifts.nz_tomo}
@@ -205,7 +205,7 @@ outputs:
        catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt mock config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt mock config/unions_v2_lsx.yaml
         --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
         --masks {inputs.masks} --covariance {inputs.covariance}
         --nz {inputs.catalog.redshifts.nz_tomo}
@@ -225,7 +225,7 @@ outputs:
     inputs: [catalog.redshifts.tomographic_sample, catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt sources config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt sources config/unions_v2_lsx.yaml
         --catalogue {inputs.catalog.redshifts.tomographic_sample}
         --survey {inputs.catalog.footprint.survey_tomo} --out {output}
       resources: { cpus: 8, memory: 64GB }
@@ -243,7 +243,7 @@ outputs:
     decisions: [lens_sample]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt lens-mask config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt lens-mask config/unions_v2_lsx.yaml
         --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo} --out {output}
       resources: { cpus: 1, memory: 16GB }
@@ -259,7 +259,7 @@ outputs:
     decisions: [lens_sample]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt randoms config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt randoms config/unions_v2_lsx.yaml
         --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo} --out {output}
       resources: { cpus: 1, memory: 32GB }
@@ -281,7 +281,7 @@ outputs:
        catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt vector config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt vector config/unions_v2_lsx.yaml
         --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
         --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
         --covariance {inputs.covariance} --ssc {inputs.super_sample_covariance}
@@ -306,7 +306,7 @@ outputs:
        catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
     recipe:
       command: >-
-        python -m sp_validation.mocks.glass_3x2pt ensemble config/unions_v2_lsx.yaml
+        python -m sp_validation.mocks.threextwopt ensemble config/unions_v2_lsx.yaml
         --shells {inputs.glass_shells} --gls {inputs.glass_gaussian_spectra}
         --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
         --nz {inputs.catalog.redshifts.nz_tomo}

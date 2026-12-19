@@ -1,106 +1,56 @@
-"""GLASS 3x2pt mocks of a :class:`sp_validation.cloe.survey.Survey`: one sky per
-seed, sampled as maps or as catalogues.
+"""Narcissus 3x2pt mocks of a :class:`sp_validation.cloe.survey.Survey`: one sky
+per seed, sampled as maps or as catalogues.
 
-A sky is lognormal matter shells, every pair of shells correlated, combined
-linearly into every field: the lens density contrast of each lens bin (linear
-bias times the shells it spans, plus magnification by the shells in front) and
-the convergence of each source bin (lensing through the shells in front, plus
-NLA). :func:`sky` keeps each field as its harmonic coefficients to the survey's
-``lmax``, so a field can be read anywhere on the sphere without a pixel window.
+A sky is correlated lognormal total-matter (``delta_tot``) shells from
+``narcissus``, combined linearly into every field: the lens density contrast of
+each lens bin (linear bias times the shells it spans, plus magnification by the
+shells in front) and the convergence of each source bin (lensing through the
+shells in front via 16-node Born quadrature, plus NLA). :func:`sky` streams the
+shells on an oversampled Gauss-Legendre grid (``gl_oversample=1.5``) directly
+into each field's harmonic coefficients to the survey's ``lmax`` with exact
+single-pass SHT analysis, so fields carry zero pixel window and support both
+CPU (``ducc0``) and GPU (zero-dependency NVRTC CUDA) via ``device="auto"``.
 
-The sky is sampled in one of two ways.
+Steps, each reading the survey recipe and the products named::
 
-- **Maps** (:func:`map_mock`), the forecast's mock: lens counts Poisson in
-  pixels of the coverage maps, mean ``n b (1 + delta)`` clipped at zero; source
-  shear on pixels with Gaussian shape noise; measured with the forecast's
-  estimator (:mod:`sp_validation.cloe.covariance`). Cheap, and its windows and
-  noise are the forecast's own.
-- **Catalogues** (:func:`lenses`, :func:`sources`), the digital twin: sources
-  are the real galaxies of the release (positions, weights, bins and the
-  modulus of each calibrated shape, turned to a random angle) with the sky's
-  shear composed onto them; lenses are a Poisson process of intensity
-  ``n (1 + delta)`` clipped at zero times the lens coverage
-  (:meth:`~sp_validation.cloe.survey.Survey.lens_footprint`) and times the
-  sample's density step between imaging regions (``lenses.regions``), drawn
-  by thinning; randoms follow the coverage. They are
-  measured by the data's estimator (:mod:`sp_validation.measure_3x2pt`).
-  Sources sit at real positions, so they do not cluster with the lenses: the
-  catalogues carry no boost factor and no source magnification.
-
-Three things the model of a mock must match (pando
-``unions/first-3x2pt-chain-run-the/glass-lens-clustering-offsets``), each at the
-percent level:
-
-- CAMB's number-count shells are cold matter (CDM + baryons) while the theory's
-  spectra are total matter: the shell spectra are rescaled by sqrt[r(k_i) r(k_j)],
-  r = P_mm / P_cb at k = (l + 1/2) / chi(z_eff);
-- the theory regrids n(z) with an Akima spline, so the mock does too;
-- for thin overlapping shells the lognormal Gaussian-space spectra are not
-  positive definite at some ell; their negative eigenvalues are clipped, and the
-  mock's expectation is the spectra the clipped fields realise.
-
-The cosmology, shells, shell spectra and lognormal generation are the GLASS
-core of :mod:`sp_validation.mocks.glass`, configured by :func:`config`: the
-survey's input cosmology by its ``As``, shells 0.01 wide in z (narrow lens bins
-need them), Limber shell spectra, and every pair of shells correlated.
-
-Lens fields are clipped where ``1 + delta`` is negative, so a lens spectrum
-of the catalogues falls below the field spectrum the sky realises by up to 2%
-at l = 2000 (the most biased bins); the expectation of the catalogue mocks is
-the field spectra less that.
-
-Steps, each reading the survey recipe and the products named (``COVARIANCE``
-is the forecast's windows and noise, ``papers/tomographic/3x2pt/forecast.py``)::
-
-    python -m sp_validation.mocks.glass_3x2pt shells RECIPE --out shells.npz
-    python -m sp_validation.mocks.glass_3x2pt gls RECIPE --shells shells.npz \
+    python -m sp_validation.mocks.threextwopt shells RECIPE --out shells.npz
+    python -m sp_validation.mocks.threextwopt gls RECIPE --shells shells.npz \
         --covariance COVARIANCE --out gls.npz
-    python -m sp_validation.mocks.glass_3x2pt mock RECIPE --shells shells.npz \
+    python -m sp_validation.mocks.threextwopt mock RECIPE --shells shells.npz \
         --gls gls.npz --masks MASKS --covariance COVARIANCE --seeds 10 --out mocks.npz
-    python -m sp_validation.mocks.glass_3x2pt sources RECIPE --catalogue CAL \
+    python -m sp_validation.mocks.threextwopt sources RECIPE --catalogue CAL \
         --out sources.npz
-    python -m sp_validation.mocks.glass_3x2pt lens-mask RECIPE --out lens_mask.fits
-    python -m sp_validation.mocks.glass_3x2pt randoms RECIPE --out randoms.npz
-    python -m sp_validation.mocks.glass_3x2pt vector RECIPE --shells shells.npz \
+    python -m sp_validation.mocks.threextwopt lens-mask RECIPE --out lens_mask.fits
+    python -m sp_validation.mocks.threextwopt randoms RECIPE --out randoms.npz
+    python -m sp_validation.mocks.threextwopt vector RECIPE --shells shells.npz \
         --gls gls.npz --sources sources.npz --lens-mask lens_mask.fits --seed S \
         [--covariance COVARIANCE --ssc SSC] --out mock_S.sacc
-    python -m sp_validation.mocks.glass_3x2pt ensemble RECIPE --shells shells.npz \
+    python -m sp_validation.mocks.threextwopt ensemble RECIPE --shells shells.npz \
         --gls gls.npz --sources sources.npz --lens-mask lens_mask.fits \
         --seeds 1:100 --workers 8 --out ensemble.npz
-    python -m sp_validation.mocks.glass_3x2pt catalogues RECIPE --shells shells.npz \
+    python -m sp_validation.mocks.threextwopt catalogues RECIPE --shells shells.npz \
         --gls gls.npz --sources sources.npz --seed S --out sources_S.npz \
         --lenses-out lenses_S.npz
-
-``mock`` writes the map mocks' bands of seeds 1 to ``--seeds`` with and without
-noise, ``cl`` and ``cl_signal`` (n_seed, n_pair, n_band); :func:`as_sacc` puts
-one seed's bands into the forecast's SACC. ``sources`` takes the real galaxies
-from the calibrated catalogue (``CAL``, the release's tomographic sample, a
-directory or its tar), each bin calibrated with its own response.
-``lens-mask`` writes the lens coverage at ``mock.nside``, the mask the
-estimator reads, and ``randoms`` ten points per lens following it. ``vector``
-makes one seed's catalogues and writes their measured SACC, with windows and, when given, the forecast's
-covariance; ``ensemble`` measures the catalogues of a range of seeds in memory
-and writes their bands (``cl``, n_seed x n_pair x n_band) with the commit and
-configuration that made them, ``--workers`` processes sharing the CPUs;
-``catalogues`` writes one seed's source and lens catalogues in the
-estimator's format. ``--nz``, ``--survey`` and ``--footprint`` name the
-sources' n(z), survey statistics and footprint in place of the recipe's paths.
 """
 
 import argparse
-import multiprocessing as mp
 import time
 from pathlib import Path
 
 import numpy as np
 
-from .glass import (
-    Cosmology_from_camb,
-    GlassMockConfig,
+from .lightcone import (
+    MockConfig,
+    born_matrix,
     build_camb_params,
     build_shells,
-    generate_matter,
+    clip_gaussian_spectra,
+    default_threads,
     matter_shell_cls,
+    realised_spectra,
+    shell_weights,
+    solve_gaussian_spectra,
+    stream_projected_alms,
 )
 
 #: Triangular-window nodes of the shells: 0.01 wide to z = 0.75, 0.05 to 2.1.
@@ -109,10 +59,9 @@ ZNODES = np.r_[np.arange(0.0, 0.75, 0.01), np.arange(0.75, 2.10001, 0.05)]
 Z_FINE = np.linspace(0.002, 2.1, 2500)
 
 
-def config(survey, seed=0, nside=None):
-    """The GLASS core's configuration of a survey's mock: its input cosmology
-    with ``As`` as given, shells between :data:`ZNODES`, Limber spectra to the
-    survey's ``lmax``, drawn at ``nside`` (the survey's by default)."""
+def config(survey, seed=0, nside=None, *, device="auto", sht_backend="auto"):
+    """Mock configuration for a survey: input cosmology by ``As``, shells
+    between :data:`ZNODES`, exact ``delta_tot`` Limber spectra to ``lmax``."""
     import camb
 
     c = survey["cosmology"]
@@ -120,7 +69,7 @@ def config(survey, seed=0, nside=None):
     neutrinos = camb.set_params(
         H0=100 * h, ombh2=c["ombh2"], omch2=c["omch2"], mnu=c["m_nu"]
     ).omeganu
-    return GlassMockConfig(
+    return MockConfig(
         nside=nside or survey["nside"],
         harmonic_lmax=survey["lmax"],
         seed=seed,
@@ -133,6 +82,11 @@ def config(survey, seed=0, nside=None):
         mnu=c["m_nu"],
         log_T_AGN=c["HMCode_logT_AGN"],
         kmax=50.0,
+        target="delta_tot",
+        grid="gl",
+        gl_oversample=1.5,
+        device=device,
+        sht_backend=sht_backend,
         limber=True,
     )
 
@@ -145,19 +99,18 @@ def spin_factor(lmax):
     )
 
 
-def mixing(survey, params, windows):
-    """(n_field, n_shell): each field as a combination of the shell density
-    contrasts: lens density b X + (5s - 2) X W (linear bias and magnification),
-    source convergence X W + X F(z) (X the n(z) partition into shells, W GLASS's
-    multi-plane lensing matrix, F the NLA factor with its (1 + z) power about the
-    probe's pivot), times 1 + m. Each n(z) is shifted by its ``delta_z`` as the
-    theory shifts it. The shells must reach the top of every n(z)."""
+def mixing(survey, params, windows, *, quadrature: bool = True):
+    """``(n_field, n_shell)`` linear projection from matter shells to survey fields.
+
+    Lens rows carry ``b * X + (5s - 2) * (X @ W)`` (linear bias + magnification);
+    source rows carry ``(1 + m) * (X @ W + X * F_NLA)`` where ``W`` is the
+    ``narcissus`` Born matrix and ``X`` is the ``n(z)`` shell partition shifted
+    by each bin's ``delta_z`` via ``NzShiftModel``.
+    """
     import camb
-    import glass
     from scipy.interpolate import Akima1DInterpolator
 
-    cosmo = Cosmology_from_camb(params)
-    zeff = np.array([w.zeff for w in windows])
+    zeff = np.array([float(w.zeff) for w in windows], dtype=np.float64)
     lin = camb.get_matter_power_interpolator(
         params, nonlinear=False, hubble_units=False, k_hunit=False, zmax=3, kmax=10
     )
@@ -182,10 +135,10 @@ def mixing(survey, params, windows):
         return np.asarray(shifts.shift_one(shifts.nz[i], shifts.nz_mean[i], dz, 1.0)[0])
 
     c, pivot = survey["cosmology"], survey["probe"]["ia_z_pivot"]
-    nla = -c["A_IA"] * C1_RHO_CRIT * float(cosmo.Omega_m0) / growth(zeff)
+    nla = -c["A_IA"] * C1_RHO_CRIT * float(params.omegam) / growth(zeff)
     nla = nla * ((1 + zeff) / (1 + pivot)) ** c["eta_IA"]
-    lensing = np.asarray(glass.multi_plane_matrix(windows, cosmo))
-    out = np.zeros((len(survey.fields), len(windows)))
+    lensing = born_matrix(params, windows, quadrature=quadrature)
+    out = np.zeros((len(survey.fields), len(windows)), dtype=np.float64)
     for a, f in enumerate(survey.fields):
         nz = shifted(f)
         if np.any(nz[survey.z > ZNODES[-1]] > 0):
@@ -194,7 +147,7 @@ def mixing(survey, params, windows):
             )
         n = np.nan_to_num(Akima1DInterpolator(survey.z, nz)(Z_FINE))
         n[(Z_FINE < survey.z[0]) | (Z_FINE > survey.z[-1])] = 0
-        x = np.asarray(glass.partition(Z_FINE, n / np.trapezoid(n, Z_FINE), windows))
+        x = shell_weights(Z_FINE, n / np.trapezoid(n, Z_FINE), windows)
         x = x / x.sum()
         if f[0] == "g":
             out[a] = truth[f"bias_{f[1:]}"] * x
@@ -204,44 +157,17 @@ def mixing(survey, params, windows):
     return out, zeff
 
 
-def shell_spectra(cfg, params, windows, zeff):
-    """CAMB's shell spectra (GLASS order), rescaled from cold to total matter."""
-    import camb
-
-    lmax = cfg.lmax
-    cls = np.array(matter_shell_cls(cfg, params, windows, limber=cfg.limber))
-    kw = dict(nonlinear=True, hubble_units=False, k_hunit=False, zmax=3, kmax=50)
-    kw["extrap_kmax"] = 1e4
-    tot = camb.get_matter_power_interpolator(
-        params, var1="delta_tot", var2="delta_tot", **kw
-    )
-    cold = camb.get_matter_power_interpolator(
-        params, var1="delta_nonu", var2="delta_nonu", **kw
-    )
-    chi = camb.get_background(params).comoving_radial_distance(zeff)
-    r = np.ones((lmax + 1, len(windows)))
-    for s in range(len(windows)):
-        k = (np.arange(1, lmax + 1) + 0.5) / chi[s]
-        r[1:, s] = (tot.P([zeff[s]], k) / cold.P([zeff[s]], k)).ravel()
-    r[0] = r[1]
-    k = 0
-    for i in range(len(windows)):
-        for j in range(i, -1, -1):
-            cls[k] = cls[k] * np.sqrt(r[:, i] * r[:, j])
-            k += 1
-    return cls
+def shell_spectra(cfg, params, windows, zeff=None):
+    """Exact total-matter ``(S, S, lmax + 1)`` CAMB shell spectra via ``narcissus``."""
+    del zeff
+    return matter_shell_cls(cfg, params, windows, limber=cfg.limber, target=cfg.target)
 
 
 def field_spectra(survey, cls, mix):
-    """(n_field, n_field, lmax + 1) spectra of the fields from shell spectra
-    ``cls`` (GLASS order), shear legs with their spin factor."""
-    import glass
-
-    lmax, n = survey["lmax"], mix.shape[1]
-    shell = np.zeros((lmax + 1, n, n))
-    for k, (i, j, _) in enumerate(glass.fields.enumerate_spectra(list(cls))):
-        shell[:, i, j] = shell[:, j, i] = cls[k][: lmax + 1]
-    out = np.einsum("as,lst,bt->abl", mix, shell, mix, optimize=True)
+    """``(n_field, n_field, lmax + 1)`` field spectra from symmetric ``(S, S, nl)`` shell spectra."""
+    lmax = survey["lmax"]
+    shell = np.asarray(cls, dtype=np.float64)[:, :, : lmax + 1]
+    out = np.einsum("as,stl,bt->abl", mix, shell, mix, optimize=True)
     spin = np.array(
         [spin_factor(lmax) if f[0] == "l" else np.ones(lmax + 1) for f in survey.fields]
     )
@@ -249,94 +175,61 @@ def field_spectra(survey, cls, mix):
 
 
 def bands(survey, cl, op):
-    """Bands of field spectra ``cl`` (n_field, n_field, lmax + 1) through ``op``."""
+    """Bands of field spectra ``cl`` ``(n_field, n_field, lmax + 1)`` through ``op``."""
     index = {f: i for i, f in enumerate(survey.fields)}
     return np.array([o @ cl[index[a], index[b]] for o, (a, b) in zip(op, survey.pairs)])
 
 
-# ---- the Gaussian-space spectra of the lognormal shells -------------------- #
-_cls = None
-
-
-def _solve(k):
-    import glass
-
-    t = glass.grf.Lognormal(1.0)
-    cl = _cls[k]
-    gl, _, info = glass.grf.solve(
-        cl, t, t, pad=2 * len(cl), monopole=0.0 if cl[0] == 0 else None
-    )
-    return gl
-
-
-def _realise(gl):
-    import glass
-    from transformcl import cltocorr, corrtocl
-
-    t = glass.grf.Lognormal(1.0)
-    corr = glass.grf.corr(t, t, cltocorr(np.pad(gl, (0, 2 * len(gl)))))
-    return corrtocl(corr)[: len(gl)]
-
-
-def gaussian_spectra(cls, processes):
-    """The lognormal shells' Gaussian spectra, negative eigenvalues clipped per
-    ell where they are not positive definite, and the spectra they realise."""
-    import glass
-
-    global _cls
-    _cls = cls
-    with mp.get_context("fork").Pool(processes) as pool:
-        gls = np.array(pool.map(_solve, range(len(cls)), chunksize=8))
-    n = glass.fields.nfields_from_nspectra(len(cls))
-
-    def valid(spectra):
-        try:
-            for _ in glass.fields.iternorm(
-                glass.fields.cls2cov(list(spectra), spectra.shape[1], n, n - 1)
-            ):
-                pass
-            return True
-        except ValueError:
-            return False
-
-    if not valid(gls):
-        for rtol in (None, 1e-12, 1e-10, 1e-8, 1e-6):
-            candidate = np.array(
-                glass.regularized_spectra(list(gls), method="clip", rtol=rtol)
-            )
-            if valid(candidate):
-                gls = candidate
-                break
-        else:
-            raise ValueError("regularized Gaussian spectra are not positive definite")
-    with mp.get_context("fork").Pool(processes) as pool:
-        realised = np.array(pool.map(_realise, list(gls), chunksize=8))
+def gaussian_spectra(cls, processes=1, *, device="auto"):
+    """Solve lognormal Gaussian spectra via ``narcissus``, clip negative eigenvalues per ell,
+    and return ``(gls, realised)`` as symmetric ``(S, S, nl)`` arrays."""
+    cls_arr = np.asarray(cls, dtype=np.float64)
+    gls = solve_gaussian_spectra(cls_arr, ncorr=None, workers=processes, device=device)
+    gls = clip_gaussian_spectra(gls, rtol=1e-12, workers=processes, device=device)
+    realised = realised_spectra(gls, ncorr=None, workers=processes, device=device)
     return gls, realised
 
 
-# ---- one sky --------------------------------------------------------------- #
-def sky(survey, gls, mix, seed):
-    """(n_field, n_alm) harmonic coefficients of every field of seed ``seed``
-    to the survey's ``lmax``: the lens density contrasts and the source
-    convergences. The shells are drawn on HEALPix at ``mock.nside``, which must
-    resolve ``lmax``."""
-    import healpy as hp
+def sky(
+    survey,
+    gls,
+    mix,
+    seed,
+    *,
+    grid: str = "gl",
+    gl_oversample: float = 1.5,
+    ncorr: int | None = None,
+    dtype=np.float64,
+    nthreads: int | None = None,
+    device: str = "auto",
+    sht_backend: str = "auto",
+):
+    """``(n_field, n_alm)`` harmonic coefficients of every field of ``seed`` to ``lmax``.
 
-    cfg = config(survey, seed, survey["mock"]["nside"])
-    rng = np.random.default_rng(seed)
-    fields = np.zeros((len(mix), hp.nside2npix(cfg.nside)))
-    matter = generate_matter(cfg, build_shells(cfg), list(gls), ncorr=None, rng=rng)
-    for s, delta in enumerate(matter):
-        for a in np.flatnonzero(mix[:, s]):
-            fields[a] += mix[a, s] * delta
-    return np.array([hp.map2alm(f, lmax=survey["lmax"], iter=3) for f in fields])
+    Streams correlated lognormal matter shells on an oversampled Gauss-Legendre
+    grid (``gl_oversample=1.5`` default) directly into all survey fields and
+    runs exact single-pass analysis, with zero pixel window.
+    """
+    return stream_projected_alms(
+        gls,
+        mix,
+        seed=seed,
+        lmax=survey["lmax"],
+        nside=survey["mock"]["nside"],
+        ncorr=ncorr,
+        grid=grid,
+        gl_oversample=gl_oversample,
+        dtype=dtype,
+        nthreads=default_threads() if nthreads is None else nthreads,
+        device=device,
+        sht_backend=sht_backend,
+    )
 
 
 # ---- maps ---------------------------------------------------------------------- #
 def map_mock(survey, alms, masks, transform, noise, seed):
-    """The bands (n_pair, n_band) of one sky sampled on the coverage maps, with
-    and without noise; ``transform`` (n_pair, n_band, n_band) takes the coupled
-    bandpowers to the forecast's (:func:`sp_validation.cloe.covariance.decoupling`)."""
+    """The bands ``(n_pair, n_band)`` of one sky sampled on the coverage maps, with
+    and without noise."""
     import healpy as hp
     import pymaster as nmt
 
@@ -390,8 +283,7 @@ def map_mock(survey, alms, masks, transform, noise, seed):
 
 
 def as_sacc(forecast, bands, origin):
-    """The forecast's SACC (pairs in survey order, bands in order) holding the
-    mock ``bands`` (n_pair, n_band): covariance, windows and n(z) unchanged."""
+    """The forecast's SACC holding mock ``bands`` ``(n_pair, n_band)``."""
     from sp_validation import sacc_io
 
     s = forecast.copy()
@@ -403,8 +295,7 @@ def as_sacc(forecast, bands, origin):
 
 
 def as_sacc_real(forecast, values, origin, theta=None):
-    """The real-space forecast SACC holding mock ``values`` ``(n_block, n_theta)``,
-    optionally updating each point's ``theta`` tag to the measured ``meanr``."""
+    """The real-space forecast SACC holding mock ``values`` ``(n_block, n_theta)``."""
     from sp_validation import sacc_io
 
     s = forecast.copy()
@@ -421,9 +312,7 @@ def as_sacc_real(forecast, values, origin, theta=None):
 
 # ---- catalogues ---------------------------------------------------------------- #
 def uniform_points(footprint, n, rng, depth=6):
-    """``(ra, dec)`` of ``n`` points of density proportional to a HEALPix (RING)
-    coverage map: a pixel drawn with probability proportional to its coverage,
-    then one of its 4^depth sub-pixels."""
+    """``(ra, dec)`` of ``n`` points with density proportional to a RING coverage map."""
     import healpy as hp
 
     nside = hp.npix2nside(len(footprint))
@@ -435,12 +324,7 @@ def uniform_points(footprint, n, rng, depth=6):
 
 
 def lenses(survey, alms, footprint, seed):
-    """One seed's lens catalogue: in each bin a Poisson process of intensity
-    ``n (1 + delta)`` clipped at zero times the coverage ``footprint``, and
-    times the bin's density in each imaging region over its mean where the
-    recipe gives ``lenses.regions``; drawn by thinning candidates at ``c n``
-    times the coverage, with ``c`` above the intensity's maximum. Also
-    returns, per bin, the candidates where the intensity exceeded ``c``."""
+    """One seed's lens catalogue drawn by exact off-grid Poisson thinning."""
     import healpy as hp
 
     from .painted import evaluate_alm
@@ -482,8 +366,7 @@ def _region(survey, ra, dec):
 
 
 def randoms(survey, footprint, seed=0):
-    """Points following the lens coverage, ``mock.randoms_per_lens`` times the
-    lens count."""
+    """Points following the lens coverage, ``mock.randoms_per_lens`` times lens count."""
     rng = np.random.default_rng([seed, 2])
     n = int(survey["mock"]["randoms_per_lens"] * survey["lenses"]["count"])
     ra, dec = uniform_points(footprint, n, rng)
@@ -491,9 +374,7 @@ def randoms(survey, footprint, seed=0):
 
 
 def source_galaxies(path, n_source):
-    """The release's tomographic sample (``catalogs/calibrated``):
-    ``ra, dec, e1, e2, w, bin`` of every galaxy in a bin, ``bin`` from 0 and
-    each bin's shapes calibrated with its own response (cosmo_val's)."""
+    """The release's tomographic sample calibrated per bin with its own response."""
     from sp_validation import io, response
 
     rows = io.read_catalogue(
@@ -520,11 +401,7 @@ def source_galaxies(path, n_source):
 
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
-    """One seed's source catalogue: ``galaxies`` (:func:`source_galaxies`)
-    with each shape turned to a random angle and the sky's shear of its bin
-    composed onto it (:func:`sp_validation.mocks.painted.paint_shear`), in the
-    data's convention: HEALPix (Q, U) is (-e1, e2)
-    (:func:`sp_validation.measure_3x2pt.healpix_shear`)."""
+    """One seed's source catalogue painted with exact off-grid shear."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
@@ -552,8 +429,6 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
 
 
 def _threads():
-    from .painted import default_threads
-
     return default_threads()
 
 
@@ -578,6 +453,7 @@ def manifest(survey, recipe, seeds, **extra):
             recipe=str(recipe),
             survey=survey.recipe,
             seeds=[int(s) for s in seeds],
+            engine="narcissus",
             **extra,
         ),
         default=str,
@@ -589,23 +465,24 @@ def _seeds(text):
     return np.arange(int(lo), int(hi or lo) + 1)
 
 
-def catalogues(survey, gls, mix, galaxies, footprint, seed):
+def catalogues(survey, gls, mix, galaxies, footprint, seed, **sky_kwargs):
     """One seed's sky sampled as catalogues: ``(sources, lenses, over)``."""
-    alms = sky(survey, gls, mix, seed)
+    alms = sky(survey, gls, mix, seed, **sky_kwargs)
     lens, over = lenses(survey, alms, footprint, seed)
     return sources(survey, alms, galaxies, seed), lens, over
 
 
-def ensemble(survey, gls, mix, galaxies, lens_mask, seeds):
-    """The catalogue mocks of ``seeds``, measured: bands (n_seed, n_pair,
-    n_band), wall time a seed, and the lens candidates over the thinning bound."""
+def ensemble(survey, gls, mix, galaxies, lens_mask, seeds, **sky_kwargs):
+    """The harmonic catalogue mocks of ``seeds``, measured in memory."""
     from sp_validation import measure_3x2pt as m3
 
     footprint = survey.lens_footprint()
     cl, wall, over = [], [], []
     for s in seeds:
         start = time.time()
-        src, lens, n_over = catalogues(survey, gls, mix, galaxies, footprint, int(s))
+        src, lens, n_over = catalogues(
+            survey, gls, mix, galaxies, footprint, int(s), **sky_kwargs
+        )
         f = m3.fields(survey, src, lens, lens_mask)
         del src, lens
         norm = m3.norms(survey, f)
@@ -629,10 +506,9 @@ def ensemble_real(
     bin_slop_nn=0.0,
     num_threads=None,
     max_randoms=None,
+    **sky_kwargs,
 ):
-    """The real-space catalogue mocks of ``seeds``, measured with TreeCorr on the
-    exact same skies as :func:`ensemble`: ``values``, ``theta``, ``var_noise``,
-    ``gammax``, ``wall``, ``over``."""
+    """The real-space catalogue mocks of ``seeds``, measured with TreeCorr."""
     from sp_validation import measure_3x2pt as m3
 
     footprint = survey.lens_footprint()
@@ -646,7 +522,9 @@ def ensemble_real(
     vals, thetas, vnoise, gxs, wall, over = [], [], [], [], [], []
     for s in seeds:
         start = time.time()
-        src, lens, n_over = catalogues(survey, gls, mix, galaxies, footprint, int(s))
+        src, lens, n_over = catalogues(
+            survey, gls, mix, galaxies, footprint, int(s), **sky_kwargs
+        )
         meas = m3.measure_real(
             survey,
             src,
@@ -679,8 +557,7 @@ def ensemble_real(
 
 
 def _parallel_ensemble(argv, seeds, workers, out, keys=("seeds", "cl", "wall", "over")):
-    """Run ``ensemble`` on ``workers`` slices of ``seeds`` as separate
-    processes, each with its share of the CPUs, and merge their bands."""
+    """Run ``ensemble`` on ``workers`` slices of ``seeds`` as separate processes."""
     import os
     import subprocess
     import sys
@@ -694,7 +571,7 @@ def _parallel_ensemble(argv, seeds, workers, out, keys=("seeds", "cl", "wall", "
             if len(chunk) == 0:
                 continue
             part = Path(tmp) / f"part{k}.npz"
-            cmd = [sys.executable, "-m", "sp_validation.mocks.glass_3x2pt", *argv]
+            cmd = [sys.executable, "-m", "sp_validation.mocks.threextwopt", *argv]
             cmd += ["--workers", "1"]
             cmd += ["--seeds", f"{chunk[0]}:{chunk[-1]}", "--out", str(part)]
             procs.append(subprocess.Popen(cmd, env=env))
@@ -714,7 +591,7 @@ def main(argv=None):
     from sp_validation.cloe.survey import Survey
 
     argv = sys.argv[1:] if argv is None else argv
-    ap = argparse.ArgumentParser(prog="python -m sp_validation.mocks.glass_3x2pt")
+    ap = argparse.ArgumentParser(prog="python -m sp_validation.mocks.threextwopt")
     ap.add_argument(
         "step",
         choices=(
@@ -753,13 +630,14 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--device", default="auto", choices=("auto", "cpu", "gpu"))
     ap.add_argument("--bin-slop", type=float, default=0.1)
     ap.add_argument("--bin-slop-nn", type=float, default=0.0)
     ap.add_argument("--max-randoms", type=int, default=None)
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
     if a.step == "shells":
-        cfg = config(survey)
+        cfg = config(survey, device=a.device)
         params = build_camb_params(cfg)
         windows = build_shells(cfg)
         mix, zeff = mixing(survey, params, windows)
@@ -790,6 +668,7 @@ def main(argv=None):
         np.savez(a.out, **randoms(survey, survey.lens_footprint()))
         return
     gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
+    sky_kw = dict(device=a.device)
     if a.step == "mock":
         masks = dict(np.load(a.masks))
         cov = np.load(a.covariance)
@@ -799,7 +678,7 @@ def main(argv=None):
         out = [
             map_mock(
                 survey,
-                sky(survey, gls, mix, int(s)),
+                sky(survey, gls, mix, int(s), **sky_kw),
                 masks,
                 cov["transform"],
                 noise,
@@ -822,7 +701,7 @@ def main(argv=None):
     galaxies = m3.load(a.sources)
     if a.step == "catalogues":
         src, lens, over = catalogues(
-            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         np.savez(a.lenses_out, **lens, over=over)
         np.savez(a.out, **src)
@@ -830,7 +709,7 @@ def main(argv=None):
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     if a.step == "vector":
         src, lens, _ = catalogues(
-            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         m3.write_sacc(
             survey,
@@ -838,12 +717,12 @@ def main(argv=None):
             a.out,
             covariance=a.covariance,
             ssc=a.ssc,
-            origin=f"GLASS 3x2pt catalogue mock, seed {a.seed}",
+            origin=f"Narcissus 3x2pt catalogue mock, seed {a.seed}",
         )
         return
     if a.step == "vector-real":
         src, lens, _ = catalogues(
-            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed
+            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         meas = m3.measure_real(
             survey,
@@ -863,7 +742,7 @@ def main(argv=None):
             a.out,
             covariance=a.covariance,
             ssc=a.ssc,
-            origin=f"GLASS 3x2pt real-space catalogue mock, seed {a.seed}",
+            origin=f"Narcissus 3x2pt real-space catalogue mock, seed {a.seed}",
         )
         return
     seeds = _seeds(a.seeds)
@@ -897,6 +776,7 @@ def main(argv=None):
                 bin_slop_nn=a.bin_slop_nn,
                 num_threads=_threads(),
                 max_randoms=a.max_randoms,
+                **sky_kw,
             )
             out = dict(seeds=seeds, **out)
         np.savez(a.out, **out, manifest=manifest(survey, a.recipe, out["seeds"]))
@@ -904,7 +784,9 @@ def main(argv=None):
     if a.workers > 1:
         out = _parallel_ensemble(argv, seeds, a.workers, a.out)
     else:
-        cl, wall, over = ensemble(survey, gls, mix, galaxies, lens_mask, seeds)
+        cl, wall, over = ensemble(
+            survey, gls, mix, galaxies, lens_mask, seeds, **sky_kw
+        )
         out = dict(seeds=seeds, cl=cl, wall=wall, over=over)
     np.savez(a.out, **out, manifest=manifest(survey, a.recipe, out["seeds"]))
 

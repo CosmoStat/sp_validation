@@ -1,14 +1,8 @@
-"""Generate a GLASS mock source catalogue.
+"""Generate a narcissus mock source catalogue.
 
-Thin CLI wrapper around the generation core in ``sp_validation.mocks.glass``:
-this script owns argument parsing, the mask downgrade, galaxy sampling, and FITS
-catalogue I/O. The reproducibility surface — the fixed cosmology, the
-``sigma8``-rescaled CAMB power spectrum, and the lognormal matter / lensing-map
-generation — lives in the library and is pinned by
-``src/sp_validation/tests/test_mocks_glass.py``.
-
-Run inside an image that has GLASS installed (the production sp_validation
-container does not yet ship GLASS).
+Thin CLI wrapper around the generation core in ``sp_validation.mocks.lightcone``:
+this script owns argument parsing, mask downgrade, galaxy sampling (via
+``narcissus.galaxies.clustering.sample_galaxies``), and FITS catalogue I/O.
 """
 
 import argparse
@@ -20,22 +14,23 @@ import time
 
 import camb
 import fitsio
-
-# GLASS modules
-import glass
 import healpy as hp
 import numpy as np
 from tqdm import tqdm
 
-from sp_validation.mocks.glass import (
-    Cosmology_from_camb,
-    GlassMockConfig,
+from sp_validation.mocks.lightcone import (
+    MockConfig,
     build_camb_params,
     build_shells,
     camb_sigma8,
+    default_threads,
     downgrade_mask,
+    ensure_positive_definite,
+    generate_convergence,
     ia_convergence,
     matter_shell_cls,
+    shell_weights,
+    solve_gaussian_spectra,
     validate_number_density,
     validate_shape_noise,
 )
@@ -63,11 +58,30 @@ def _cls_cache_key(config, limber):
     return hashlib.sha256(raw).hexdigest()[:12]
 
 
+def _draw_intrinsic_ellipticity(count: int, sigma_e: float, rng: np.random.Generator):
+    """Draw ``count`` intrinsic complex ellipticities ``|e| < 1`` from N(0, sigma_e^2)."""
+    e1 = rng.normal(0.0, sigma_e, count)
+    e2 = rng.normal(0.0, sigma_e, count)
+    bad = e1 * e1 + e2 * e2 >= 1.0
+    while np.any(bad):
+        n_bad = int(np.sum(bad))
+        e1[bad] = rng.normal(0.0, sigma_e, n_bad)
+        e2[bad] = rng.normal(0.0, sigma_e, n_bad)
+        bad = e1 * e1 + e2 * e2 >= 1.0
+    return e1 + 1j * e2
+
+
+def _apply_reduced_shear(ellip, kappa, g1, g2):
+    """Seitz-Schneider composition of intrinsic ``ellip`` with reduced shear ``gamma/(1-kappa)``."""
+    g = (g1 + 1j * g2) / (1.0 - kappa)
+    return (ellip + g) / (1.0 + np.conj(g) * ellip)
+
+
 def get_parser():
     """Create the argument parser."""
     parser = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Creates a weak lensing catalogue simulation using GLASS",
+        description="Creates a weak lensing catalogue simulation using narcissus",
         fromfile_prefix_chars="@",
     )
     parser.add_argument("-s", "--seed", help="Random seed", type=int, default=42)
@@ -89,7 +103,7 @@ def get_parser():
 
 
 class Sky:
-    """Build a UNIONS GLASS mock from a :class:`GlassMockConfig` + CLI args."""
+    """Build a UNIONS narcissus mock from a :class:`MockConfig` + CLI args."""
 
     def __init__(self):
         parser = get_parser()
@@ -97,7 +111,6 @@ class Sky:
 
         yaml_config = args.config
 
-        # Test mode shrinks the box; otherwise CLI overrides config fields.
         if args.test:
             print("[!!!] Running in test mode: ignore the configuration file [!!!]")
             if not os.path.exists("config/glass_mock/test_data/"):
@@ -115,7 +128,7 @@ class Sky:
                     "Check that you downloaded the test redshift distribution from the repository."
                 )
 
-            self.config = GlassMockConfig(
+            self.config = MockConfig(
                 nside=32,
                 seed=args.seed,
                 n_arcmin2=0.0824,
@@ -129,36 +142,28 @@ class Sky:
                 output_prefix="test",
             )
         else:
-            # Load the configuration from the config file in the parser
-            self.config = GlassMockConfig.from_yaml(
-                yaml_config=yaml_config, seed=args.seed
-            )
+            self.config = MockConfig.from_yaml(yaml_config=yaml_config, seed=args.seed)
 
-        # Check consistency of the config for the tomographic bins
         self.config.check_consistency()
 
-        # Runtime options
         self.test = args.test
         self.camb = args.camb
         self.validation = args.validation
         self.limber = self.config.limber
 
-        # Number label and random seed
         self.number = args.number
         self.n_sim = str(args.number).zfill(5)
         self.rng = np.random.default_rng([self.config.seed, self.number])
 
-        # Input paths
         self.path_mask = self.config.mask_path
         self.path_nz = self.config.nz_path
 
-        # Output path
         self.path = self.config.output_path
         self.prefix = self.config.output_prefix
 
         print("-" * 66)
         print(
-            f"Creating a weak lensing catalogue GLASS simulation with NSide = {self.config.nside}"
+            f"Creating a weak lensing catalogue narcissus simulation with NSide = {self.config.nside}"
         )
         print(f"Mock number: {self.number}")
         print(f"Random seed: {self.config.seed}")
@@ -171,7 +176,6 @@ class Sky:
             os.makedirs(self.root)
             print("A new directory " + str(self.root) + " is created!")
 
-        # Cosmology + CAMB params come from the library core.
         self.pars = build_camb_params(self.config)
         print("-" * 66)
         print("Parameters used for the simulation:")
@@ -207,7 +211,7 @@ class Sky:
         return mask
 
     def get_cl_matter_shells(self, shells):
-        """Get the matter power spectrum for the simulation."""
+        """Get the total-matter power spectrum for the simulation."""
         key = _cls_cache_key(self.config, self.limber)
         cls_path = f"{self.root}/cls_{self.config.nside}_limber_{self.limber}_{key}.npy"
         try:
@@ -220,22 +224,16 @@ class Sky:
         return cls
 
     def read_redshift_distributions(self, shells):
-        """Read the redshift distributions from the specified path.
-
-        The convention used here is that the non-tomographic redshift distribution sums to one.
-        All the per bin distributions will sum to a lower value than 1.
-        """
+        """Read the redshift distributions from the specified path."""
         nz = np.loadtxt(self.path_nz)
         nz = nz[nz[:, 0] <= self.config.zmax]
         self.z = nz[:, 0]
 
-        # Check that the number of nz columns corresponds to what is expected.
         dndz_cols = nz[:, 1:]
-
-        # Check that the per bin integrals sum together to one
         per_bin_integral = np.trapezoid(dndz_cols, self.z.T, axis=0)
         assert np.isclose(per_bin_integral.sum(), 1.0, atol=1e-2), (
-            f"Per bin integrals do not sum to one: {per_bin_integral.sum()}. Integrals per bin: {per_bin_integral}"
+            f"Per bin integrals do not sum to one: {per_bin_integral.sum()}. "
+            f"Integrals per bin: {per_bin_integral}"
         )
 
         for b in range(self.config.nbins):
@@ -244,48 +242,33 @@ class Sky:
                 if isinstance(self.config.n_arcmin2, list)
                 else self.config.n_arcmin2
             )
-            dndz_b = (
-                dndz_cols[:, b]
-                * n_arcmin2
-                / per_bin_integral[
-                    b
-                ]  # Normalize the per bin redshift distribution to have the correct number density
-            )
-            ngal_b = glass.partition(self.z, dndz_b, shells)
+            dndz_b = dndz_cols[:, b] * n_arcmin2 / per_bin_integral[b]
+            ngal_b = shell_weights(self.z, dndz_b, shells)
             self.ngal_per_bin.append(ngal_b)
             self.bin_nz.append(dndz_b)
 
     def galaxies_simulation(self):
-        """Create a source catalogue from the GLASS mock maps."""
+        """Create a source catalogue from narcissus mock maps."""
+        import jax
+        import jax.numpy as jnp
+        from narcissus.fields.lensing import kappa_to_shear
+        from narcissus.galaxies.clustering import sample_galaxies
+
         config = self.config
+        nthreads = default_threads()
 
-        # Read + downgrade the survey mask.
         mask = self.read_mask()
-
-        # Shells + matter spectra from the library core (cached cls on disk).
         shells = build_shells(config, self.pars)
-
-        # Generate the file for the matter shells if not done already
         cls = self.get_cl_matter_shells(shells)
 
-        # Apply discretisation to the full set of spectra
-        cls = glass.discretized_cls(cls, nside=config.nside, lmax=config.lmax, ncorr=3)
-
-        # Generate the matter maps
-        fields = glass.lognormal_fields(shells)
-        gls = glass.solve_gaussian_spectra(fields, cls)
-        matter = glass.generate(fields, gls, config.nside, ncorr=3, rng=self.rng)
-        convergence = glass.MultiPlaneConvergence(Cosmology_from_camb(self.pars))
-
-        # n(z) and per-shell galaxy partition.
+        gls = solve_gaussian_spectra(cls, ncorr=3, workers=nthreads)
+        gls, _ = ensure_positive_definite(gls)
         self.read_redshift_distributions(shells)
 
-        # Name of the output file
         out_file = (
             f"{self.root}/{self.prefix}_glass_sim_{self.n_sim}_{config.nside}.fits"
         )
 
-        # Open the FITS file to save the catalogue
         fits = fitsio.FITS(out_file, "rw", clobber=True)
         fits.write(None)
         fits.create_table_hdu(
@@ -309,17 +292,30 @@ class Sky:
         ngal_tot = 0
         c = 0
         print("Generating shell ", end="")
-        for i, delta_i in tqdm(enumerate(matter)):
-            convergence.add_window(delta_i, shells[i])
-            kappa_i = convergence.kappa
+        for i, (delta_i, kappa_i) in tqdm(
+            enumerate(
+                generate_convergence(
+                    config, self.pars, shells, gls, ncorr=3, nthreads=nthreads
+                )
+            )
+        ):
             if config.ia_bias is not None:
                 kappa_i = kappa_i + ia_convergence(delta_i, shells[i], config)
-            (gamma_i,) = glass.from_convergence(kappa_i, shear=True)
-            gamm1_i, gamm2_i = gamma_i.real, gamma_i.imag
+            gamma_i = np.asarray(
+                kappa_to_shear(
+                    jnp.asarray(kappa_i),
+                    lmax=config.lmax,
+                    nside=config.nside,
+                    nthreads=nthreads,
+                ),
+                dtype=np.float64,
+            )
+            gamm1_i, gamm2_i = gamma_i[0], gamma_i[1]
 
-            # Sample each tomographic bin against the same matter/convergence
-            # realisation for this shell
             for b in range(config.nbins):
+                ngal_bi = float(self.ngal_per_bin[b][i])
+                if ngal_bi <= 0.0:
+                    continue
                 bias_b = (
                     config.bias[b] if isinstance(config.bias, list) else config.bias
                 )
@@ -328,47 +324,49 @@ class Sky:
                     if isinstance(config.sigma_e, list)
                     else config.sigma_e
                 )
+                key_bi = jax.random.PRNGKey(int(self.rng.integers(0, 2**31 - 1)))
+                gal_cat = sample_galaxies(
+                    delta_i[None, :],
+                    [shells[i]],
+                    self.z,
+                    self.bin_nz[b],
+                    ngal_bi,
+                    key_bi,
+                    bias=bias_b,
+                    visibility=mask,
+                    nthreads=nthreads,
+                )
+                gal_count = int(gal_cat.ra.size)
+                if gal_count == 0:
+                    continue
+                ngal_tot += gal_count
+                gal_lon = np.mod(np.asarray(gal_cat.ra, dtype=np.float64), 360.0)
+                gal_lat = np.asarray(gal_cat.dec, dtype=np.float64)
+                gal_z = np.asarray(gal_cat.z, dtype=np.float64)
+                gal_phz = np.clip(
+                    gal_z + self.rng.normal(0.0, config.phz_sigma_0 * (1.0 + gal_z)),
+                    0.0,
+                    None,
+                )
+                gal_ellip = _draw_intrinsic_ellipticity(gal_count, sigma_e, self.rng)
+                pix = hp.ang2pix(config.nside, gal_lon, gal_lat, lonlat=True)
+                gal_she = _apply_reduced_shear(
+                    gal_ellip, kappa_i[pix], gamm1_i[pix], gamm2_i[pix]
+                )
+                noise_she = gal_ellip
 
-                for gal_lon, gal_lat, gal_count in glass.points.positions_from_delta(
-                    self.ngal_per_bin[b][i], delta_i, bias_b, mask, rng=self.rng
-                ):
-                    ngal_tot += gal_count
-                    gal_z = glass.redshifts(gal_count, shells[i], rng=self.rng)
-                    gal_phz = glass.gaussian_phz(
-                        gal_z, config.phz_sigma_0, rng=self.rng
-                    )
-
-                    gal_ellip = glass.ellipticity_intnorm(
-                        gal_count,
-                        sigma_e,
-                        rng=self.rng,
-                        xp=np,
-                    )
-                    gal_she = glass.galaxy_shear(
-                        gal_lon, gal_lat, gal_ellip, kappa_i, gamm1_i, gamm2_i
-                    )
-                    noise_she = glass.galaxies.galaxy_shear(
-                        gal_lon,
-                        gal_lat,
-                        gal_ellip,
-                        np.zeros(np.shape(kappa_i)),
-                        np.zeros(np.shape(gamm1_i)),
-                        np.zeros(np.shape(gamm2_i)),
-                    )
-
-                    catalogue = np.empty(gal_count, dtype=cat_dtype)
-                    gal_lon[gal_lon < 0] += 360
-                    catalogue["RA"] = gal_lon
-                    catalogue["Dec"] = gal_lat
-                    catalogue["e1"] = gal_she.real
-                    catalogue["e2"] = -gal_she.imag
-                    catalogue["w"] = np.ones_like(gal_lon)
-                    catalogue["n1"] = noise_she.real
-                    catalogue["n2"] = -noise_she.imag
-                    catalogue["TOM_BIN_ID"] = b + 1
-                    catalogue["TRUE_Z"] = gal_z
-                    catalogue["PHOTO_Z"] = gal_phz
-                    fits["SOURCE_CATALOGUE"].append(catalogue)
+                catalogue = np.empty(gal_count, dtype=cat_dtype)
+                catalogue["RA"] = gal_lon
+                catalogue["Dec"] = gal_lat
+                catalogue["e1"] = gal_she.real
+                catalogue["e2"] = -gal_she.imag
+                catalogue["w"] = np.ones_like(gal_lon)
+                catalogue["n1"] = noise_she.real
+                catalogue["n2"] = -noise_she.imag
+                catalogue["TOM_BIN_ID"] = b + 1
+                catalogue["TRUE_Z"] = gal_z
+                catalogue["PHOTO_Z"] = gal_phz
+                fits["SOURCE_CATALOGUE"].append(catalogue)
 
             c += 1
 
@@ -422,13 +420,9 @@ class Sky:
     def run_validation_checks(self, out_file, mask):
         print("Running validation checks...")
 
-        cat_glass = fitsio.FITS(out_file)["SOURCE_CATALOGUE"].read()
-
-        # First estimate the non-tomographic and tomographic shape noise.
-        validate_shape_noise(cat_glass)
-
-        # Next, validate the number density.
-        validate_number_density(cat_glass, mask)
+        cat_mock = fitsio.FITS(out_file)["SOURCE_CATALOGUE"].read()
+        validate_shape_noise(cat_mock)
+        validate_number_density(cat_mock, mask)
 
         print("Validation checks completed.")
 

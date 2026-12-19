@@ -1,6 +1,6 @@
 """Parameter recovery on the 3x2pt mocks: what their chains should return, and
 what they return. Run from this directory, on the products of ``forecast.py``
-and :mod:`sp_validation.mocks.glass_3x2pt`::
+and :mod:`sp_validation.mocks.threextwopt`::
 
     python recovery.py expectation RECIPE --sacc F --gls G --clip K --out expectation.npz
     python recovery.py predict     RECIPE --sacc F --covariance C --ssc X \\

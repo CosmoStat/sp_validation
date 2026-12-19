@@ -1,6 +1,6 @@
 """Snakemake entry point for projected, catalogue-independent mock maps."""
 
-from sp_validation.mocks.glass import GlassMockConfig
+from sp_validation.mocks.lightcone import MockConfig
 from sp_validation.mocks.painted import generate_lensing_maps
 
 
@@ -9,7 +9,7 @@ def main():
     settings.update(snakemake.params.map_config)
     settings.update(seed=int(snakemake.wildcards.seed), nz_path=str(snakemake.input.nz))
     generate_lensing_maps(
-        GlassMockConfig(**settings),
+        MockConfig(**settings),
         snakemake.params.output,
         snakemake.params.cache,
         workers=snakemake.threads,

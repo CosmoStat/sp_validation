@@ -1,6 +1,6 @@
 # UNIONS v2 sources x LSx lenses, 3x2pt in harmonic space: the survey of this
 # paper's forecast and of its GLASS 3x2pt mocks (sp_validation.cloe.survey),
-# read by forecast.py and sp_validation.mocks.glass_3x2pt.
+# read by forecast.py and sp_validation.mocks.threextwopt.
 #
 # Sources: the v2.0.0 release; the analysis's recipes name the three source
 # files as inputs, and the paths below are the same files in the release tree.
@@ -40,7 +40,7 @@ lenses:
   region_weights: true           # the estimator divides each lens's weight by its
                                  # region's density, taking the step out
 
-# The catalogue mocks (sp_validation.mocks.glass_3x2pt): shells drawn and the
+# The catalogue mocks (sp_validation.mocks.threextwopt): shells drawn and the
 # lens mask kept at nside 2048, and ten randoms per lens.
 mock:
   nside: 2048

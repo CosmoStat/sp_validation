@@ -2,7 +2,7 @@
 and measured by the data's estimator give the windows times the sky's spectra.
 
 A Gaussian sky with known spectra (one lens bin, one source bin, correlated)
-is sampled as catalogues by :mod:`sp_validation.mocks.glass_3x2pt` (lenses by
+is sampled as catalogues by :mod:`sp_validation.mocks.threextwopt` (lenses by
 thinning, sources painted on fixed galaxies with random-angle shapes) and
 measured by :mod:`sp_validation.measure_3x2pt`, the lenses against a coverage
 that is not binary and a density step between two imaging regions that
@@ -86,7 +86,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
     import healpy as hp
 
     from sp_validation import measure_3x2pt as m3
-    from sp_validation.mocks import glass_3x2pt as g3
+    from sp_validation.mocks import threextwopt as g3
 
     sv = _survey(tmp_path)
     footprint = sv.lens_footprint()
@@ -155,7 +155,7 @@ def test_catalogue_shear_is_in_the_data_convention():
     import healpy as hp
 
     from sp_validation import measure_3x2pt as m3
-    from sp_validation.mocks import glass_3x2pt as g3
+    from sp_validation.mocks import threextwopt as g3
     from sp_validation.mocks.painted import evaluate_alm, shear_alm
 
     theta, phi = hp.pix2ang(64, np.arange(hp.nside2npix(64)))
@@ -255,17 +255,20 @@ def test_survey_at_updates_input_point(tmp_path):
 
 
 def test_mixing_applies_shifts_and_nuisances(tmp_path):
-    """glass_3x2pt.mixing propagates m, bias, mag_slope and NzShiftModel delta_z."""
+    """threextwopt.mixing propagates m, bias, mag_slope and NzShiftModel delta_z."""
     pytest.importorskip("camb")
-    glass = pytest.importorskip("glass")
+    pytest.importorskip("narcissus")
+
+    from dataclasses import replace
 
     from sp_validation.cloe.systematics import NzShiftModel
-    from sp_validation.mocks import glass_3x2pt as g3
-    from sp_validation.mocks.glass import build_camb_params
+    from sp_validation.mocks import threextwopt as g3
+    from sp_validation.mocks.lightcone import build_camb_params, build_shells
 
     sv = _nz_survey(tmp_path)
-    params = build_camb_params(g3.config(sv))
-    windows = glass.linear_windows(np.linspace(0.0, 2.05, 22), dz=1e-3)
+    cfg = replace(g3.config(sv), znodes=tuple(np.linspace(0.0, 2.05, 22)))
+    params = build_camb_params(cfg)
+    windows = build_shells(cfg)
     base, zeff = g3.mixing(sv, params, windows)
 
     # multiplicative shear bias scales source rows by (1 + m) and leaves lenses alone
@@ -315,7 +318,7 @@ def test_real_space_catalogue_mock_recovers_its_sky(tmp_path):
 
     from sp_validation import measure_3x2pt as m3
     from sp_validation.cloe import covariance as cv
-    from sp_validation.mocks import glass_3x2pt as g3
+    from sp_validation.mocks import threextwopt as g3
 
     sv = _survey(tmp_path)
     sv.recipe["lenses"]["count"] = 4e4
@@ -369,3 +372,50 @@ def test_real_space_catalogue_mock_recovers_its_sky(tmp_path):
         assert np.all(np.abs(pull) < 4.5), (st, (a, b), pull, mean, model)
         if st in ("xip", "gammat", "w"):
             assert model[0] > 0 and mean[0] > 0, (st, mean, model)
+
+
+def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
+    """End-to-end narcissus shell_spectra -> gaussian_spectra -> GL sky recovers field_spectra."""
+    pytest.importorskip("camb")
+    pytest.importorskip("narcissus")
+    from dataclasses import replace
+
+    import healpy as hp
+
+    from sp_validation.mocks import threextwopt as m3x
+    from sp_validation.mocks.lightcone import build_camb_params, build_shells
+
+    sv = _nz_survey(tmp_path)
+    sv.recipe["nside"] = 16
+    sv.recipe["lmax"] = 32
+    sv.recipe["mock"] = dict(nside=16)
+    cfg = replace(m3x.config(sv), znodes=tuple(np.linspace(0.0, 2.05, 9)))
+    params = build_camb_params(cfg)
+    windows = build_shells(cfg)
+    mix, zeff = m3x.mixing(sv, params, windows)
+    cls = m3x.shell_spectra(cfg, params, windows, zeff)
+    gls, realised = m3x.gaussian_spectra(cls, processes=2)
+    expected = m3x.field_spectra(sv, realised, mix)
+
+    # Seed determinism
+    a1 = m3x.sky(sv, gls, mix, seed=11, gl_oversample=1.5, nthreads=1)
+    a2 = m3x.sky(sv, gls, mix, seed=11, gl_oversample=1.5, nthreads=1)
+    np.testing.assert_array_equal(a1, a2)
+
+    # Ensemble mean of gg and kk auto spectra matches realised field_spectra
+    spin = m3x.spin_factor(sv["lmax"])
+    autos = []
+    for seed in range(1, 25):
+        alms = m3x.sky(sv, gls, mix, seed=seed, gl_oversample=1.5, nthreads=1)
+        row = []
+        for idx, f in enumerate(sv.fields):
+            cl = hp.alm2cl(alms[idx])
+            if f[0] == "l":
+                cl = cl * spin**2
+            row.append(cl)
+        autos.append(row)
+    mean_auto = np.mean(autos, axis=0)
+    sl = slice(10, 33)
+    for idx in range(len(sv.fields)):
+        ratio = mean_auto[idx, sl].sum() / expected[idx, idx, sl].sum()
+        assert abs(ratio - 1.0) < 0.12, (sv.fields[idx], ratio)

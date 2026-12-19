@@ -1,21 +1,26 @@
-"""Correlated GLASS dark-matter lightcone preparation and streaming shell generator."""
+"""Correlated narcissus dark-matter lightcone preparation and streaming shell generator."""
 
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
+import ducc0
 import healpy as hp
 import numpy as np
 
-from sp_validation.mocks.glass import (
-    Cosmology_from_camb,
-    GlassMockConfig,
+from sp_validation.mocks.lightcone import (
+    MockConfig,
+    born_matrix,
     build_camb_params,
-    generate_matter,
+    default_threads,
+    stream_matter_shells,
 )
-from sp_validation.mocks.glass_3x2pt import (
+from sp_validation.mocks.lightcone import (
+    build_tophat_shells as _build_tophat_shells,
+)
+from sp_validation.mocks.threextwopt import (
     gaussian_spectra,
     shell_spectra,
     spin_factor,
@@ -24,8 +29,8 @@ from sp_validation.mocks.glass_3x2pt import (
 from .config import ZNODES, SimConfig
 
 
-def build_glass_config(cfg: SimConfig, seed: int = 0) -> GlassMockConfig:
-    """Build a GlassMockConfig matching SimConfig's cosmology, shells, and lmax."""
+def build_lightcone_config(cfg: SimConfig, seed: int = 0) -> MockConfig:
+    """Build a MockConfig matching SimConfig's cosmology, shells, and lmax."""
     import camb
 
     c = cfg.cosmology
@@ -33,7 +38,7 @@ def build_glass_config(cfg: SimConfig, seed: int = 0) -> GlassMockConfig:
     neutrinos = camb.set_params(
         H0=100 * h, ombh2=c["ombh2"], omch2=c["omch2"], mnu=c["m_nu"]
     ).omeganu
-    return GlassMockConfig(
+    return MockConfig(
         nside=cfg.nside_sim,
         harmonic_lmax=cfg.lmax,
         seed=seed,
@@ -46,20 +51,21 @@ def build_glass_config(cfg: SimConfig, seed: int = 0) -> GlassMockConfig:
         mnu=c["m_nu"],
         log_T_AGN=c["HMCode_logT_AGN"],
         kmax=50.0,
+        target="delta_tot",
+        grid="gl",
+        gl_oversample=1.5,
         limber=True,
     )
 
 
 def build_tophat_shells(znodes: tuple[float, ...] | np.ndarray = ZNODES):
-    """Build non-overlapping top-hat GLASS shells spanning ``[znodes[s], znodes[s+1]]``.
+    """Build non-overlapping top-hat shells spanning ``[znodes[s], znodes[s+1]]``.
 
     Top-hat shells map 1-to-1 onto DESI clustering-z slices so thin-slice
     autocorrelations ``w_rr`` and cross-correlations ``w_ur`` share the exact
     Limber variance ``1 / dz`` with zero inter-shell overlap suppression.
     """
-    import glass
-
-    return glass.tophat_windows(np.asarray(znodes, dtype=np.float64))
+    return _build_tophat_shells(znodes)
 
 
 def prepare_lightcone_cache(
@@ -68,13 +74,12 @@ def prepare_lightcone_cache(
     *,
     processes: int = 32,
 ) -> dict[str, np.ndarray]:
-    """Compute and cache seed-independent CAMB shell spectra, lognormal Gaussian spectra,
-    multi-plane lensing matrix, and NLA IA prefactors.
+    """Compute and cache seed-independent CAMB total-matter shell spectra,
+    narcissus lognormal Gaussian spectra, Born lensing matrix, and NLA IA prefactors.
 
     Reused unchanged across all seeds and all systematic injections.
     """
     import camb
-    import glass
 
     from sp_validation.cloe.theory import C1_RHO_CRIT
 
@@ -85,21 +90,20 @@ def prepare_lightcone_cache(
             return {k: d[k] for k in d.files}
 
     t0 = time.time()
-    gcfg = build_glass_config(cfg, seed=0)
-    params = build_camb_params(gcfg)
+    mcfg = build_lightcone_config(cfg, seed=0)
+    params = build_camb_params(mcfg)
     windows = build_tophat_shells(ZNODES)
-    cosmo = Cosmology_from_camb(params)
-    zeff = np.array([w.zeff for w in windows], dtype=np.float64)
-    z_lo = np.array([w.za[0] for w in windows], dtype=np.float64)
-    z_hi = np.array([w.za[-1] for w in windows], dtype=np.float64)
+    zeff = np.array([float(w.zeff) for w in windows], dtype=np.float64)
+    z_lo = np.array([float(w.za[0]) for w in windows], dtype=np.float64)
+    z_hi = np.array([float(w.za[-1]) for w in windows], dtype=np.float64)
 
-    # Exact total-matter rescaled CAMB shell spectra (glass_3x2pt convention)
-    cls = shell_spectra(gcfg, params, windows, zeff)
+    # Exact total-matter delta_tot CAMB shell spectra via narcissus
+    cls = shell_spectra(mcfg, params, windows, zeff)
     # Solve lognormal Gaussian spectra & clip negative eigenvalues per ell
     gls, realised = gaussian_spectra(cls, processes=processes)
 
-    # Exact multi-plane lensing matrix W[s_src, s_lens]
-    lensing_matrix = np.asarray(glass.multi_plane_matrix(windows, cosmo), dtype=np.float64)
+    # Exact Born lensing matrix W[s_src, s_lens] via narcissus 16-node quadrature
+    lensing_matrix = born_matrix(params, windows, quadrature=True)
 
     # Exact NLA intrinsic alignment factor per shell
     lin = camb.get_matter_power_interpolator(
@@ -112,7 +116,7 @@ def prepare_lightcone_cache(
     nla = (
         -c["A_IA"]
         * C1_RHO_CRIT
-        * float(cosmo.Omega_m0)
+        * float(params.omegam)
         / growth
         * ((1.0 + zeff) / (1.0 + pivot)) ** c["eta_IA"]
     )
@@ -147,7 +151,6 @@ def stein_raw_bias(delta_map: np.ndarray, b_target: float) -> float:
     """
     if b_target <= 1.0:
         return float(b_target)
-    # Subsample map evenly for <2 ms evaluation
     step = max(1, len(delta_map) // 250_000)
     d = delta_map[::step].astype(np.float64)
 
@@ -157,7 +160,6 @@ def stein_raw_bias(delta_map: np.ndarray, b_target: float) -> float:
         den = float(np.mean(np.where(pos, x, 0.0)))
         if den <= 0.0:
             return br
-        # Mild 0.85 damping accounts for the small O(1%) quadratic term at ell ~ 100-250
         raw_lin = br * float(np.mean((1.0 + d) * pos)) / den
         return br + 0.85 * (raw_lin - br)
 
@@ -179,44 +181,82 @@ def iter_lightcone_shells(
     cfg: SimConfig,
     cache: dict[str, np.ndarray],
     seed: int,
+    *,
+    grid: str = "gl",
+    gl_oversample: float = 1.5,
+    nthreads: int | None = None,
+    device: str = "auto",
 ) -> Iterator[
     tuple[int, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 ]:
     """Stream correlated shells ``(s, z_eff, delta_map, delta_alm, kappa_alm, shear_lens_alm, shear_ia_alm)``.
 
-    Every shell is drawn from GLASS's correlated lognormal generator using seed ``seed``
-    (independent of any downstream photometry/injection RNG so paired seeds share the
-    exact same dark-matter lightcone). Multi-plane convergence and spin-2 shear E-mode
-    alms are accumulated in harmonic space with zero pixel window; lensing and NLA IA
-    spin-2 alms are yielded separately so clustered source catalogues can de-weight IA
-    by local source density to realise linear NLA (``b_TA = 0``).
+    Every shell is drawn from narcissus's correlated lognormal generator using
+    seed ``seed`` on an oversampled Gauss-Legendre grid (``gl_oversample=1.5``
+    default), analyzed in a single exact pass to ``delta_alm`` (zero pixel
+    window), and synthesized to HEALPix ``delta_map`` at ``cfg.nside_sim`` for
+    thinning envelopes. Multi-plane convergence and spin-2 shear E-mode alms
+    are accumulated in harmonic space; lensing and NLA IA spin-2 alms are
+    yielded separately so clustered source catalogues can de-weight IA by local
+    source density to realise linear NLA (``b_TA = 0``).
     """
-    gcfg = build_glass_config(cfg, seed=seed)
-    windows = build_tophat_shells(cache["znodes"])
-    gls = list(cache["gls"])
+    gls = np.asarray(cache["gls"], dtype=np.float64)
     W = cache["lensing_matrix"]  # (N_shell, N_shell)
     nla = cache["nla"]
     zeff = cache["zeff"]
     lmax = int(cfg.lmax)
+    nside = int(cfg.nside_sim)
     s_fac = spin_factor(lmax)
+    eff_threads = default_threads() if nthreads is None else max(1, int(nthreads))
+    grid_key = str(grid).lower()
+    sht_info = (
+        ducc0.healpix.Healpix_Base(nside, "RING").sht_info()
+        if grid_key == "gl"
+        else None
+    )
 
-    rng = np.random.default_rng(seed)
-    matter = generate_matter(gcfg, windows, gls, ncorr=None, rng=rng)
+    matter = stream_matter_shells(
+        gls,
+        seed=seed,
+        lmax=lmax,
+        nside=nside,
+        ncorr=None,
+        grid=grid_key,
+        gl_oversample=gl_oversample,
+        nthreads=eff_threads,
+        device=device,
+    )
 
-    # Keep delta_alms in complex128 for exact multi-plane projection (71 shells * 3.4M * 16B ~ 3.8 GB at lmax=2600)
     delta_alms: list[np.ndarray] = []
-    for s, delta_s in enumerate(matter):
-        delta_alm = hp.map2alm(delta_s, lmax=lmax, iter=1)
+    for s, delta_raw in enumerate(matter):
+        if grid_key == "gl":
+            delta_alm = ducc0.sht.analysis_2d(
+                map=delta_raw[None, :, :],
+                spin=0,
+                lmax=lmax,
+                mmax=lmax,
+                geometry="GL",
+                nthreads=eff_threads,
+            )[0]
+            delta_s = ducc0.sht.synthesis(
+                alm=delta_alm[None, :],
+                spin=0,
+                lmax=lmax,
+                nthreads=eff_threads,
+                **sht_info,
+            )[0]
+        else:
+            delta_s = delta_raw
+            delta_alm = hp.map2alm(delta_s, lmax=lmax, iter=1)
         delta_alms.append(delta_alm)
 
-        # Multi-plane convergence at shell s from all foreground shells s' <= s
+        # Multi-plane convergence at shell s from foreground shells s' <= s
         kappa_alm = np.zeros_like(delta_alm)
         for sp in range(s + 1):
             w_sp = W[s, sp]
             if w_sp != 0.0:
                 kappa_alm += w_sp * delta_alms[sp]
 
-        # Separate spin-2 lensing and NLA IA E-mode alms
         shear_lens_alm = hp.almxfl(kappa_alm, s_fac)
         shear_ia_alm = hp.almxfl(nla[s] * delta_alm, s_fac)
         yield (

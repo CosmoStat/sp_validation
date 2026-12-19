@@ -1,10 +1,10 @@
-"""Mock twins of a patch catalogue: GLASS shear on its real galaxies.
+"""Mock twins of a patch catalogue: narcissus shear on its real galaxies.
 
 A twin keeps everything about a patch catalogue
 (:mod:`sp_validation.scorecard.catalogues`) except the shear: positions,
 weights, PSF columns, tomographic bins and stars are the real ones; each real
 calibrated shape is turned by a random angle and
-a lognormal GLASS shear is composed onto it. Twins are pure E mode and carry no
+a lognormal narcissus shear is composed onto it. Twins are pure E mode and carry no
 PSF leakage, by construction.
 
 One sky serves many twins. :func:`sky` draws a full-sky convergence alm for
@@ -41,11 +41,11 @@ POL_FACTOR = -1  # cosmo_val's: HEALPix (Q, U) = (-e1, e2), the data's conventio
 B_AMPLITUDE = 1e-9
 
 
-def glass_config(seed, nz_path):
+def sky_config(seed, nz_path):
     """A sky at the analysis cosmology in 120 Mpc shells, one row per n(z) column."""
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
 
-    return GlassMockConfig(
+    return MockConfig(
         nside=NSIDE,
         harmonic_lmax=LMAX,
         seed=seed,
@@ -70,18 +70,19 @@ def sky(seed, nz_dir, cache, out, threads):
     n(z) for one seed, saved as ``alm`` (5, nalm)."""
     import healpy as hp
 
-    from sp_validation.mocks.painted import draw_convergence, prepare_lensing_spectra
+    from sp_validation.mocks.painted import (
+        draw_convergence_alms,
+        prepare_lensing_spectra,
+    )
 
     start = time.perf_counter()
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    config = glass_config(seed, sky_nz(nz_dir, out.with_suffix(".nz.txt")))
+    config = sky_config(seed, sky_nz(nz_dir, out.with_suffix(".nz.txt")))
     pars, shells, spectra, cache_file = prepare_lensing_spectra(
         config, Path(cache), workers=threads
     )
-    kappa = draw_convergence(config, pars, shells, spectra)
-    alm = np.array([hp.map2alm(k, lmax=LMAX, pol=False, iter=3) for k in kappa])
-    del kappa
+    alm = draw_convergence_alms(config, pars, shells, spectra, nthreads=threads)
     temporary = out.with_name(f".{out.name}")
     np.savez(
         temporary,

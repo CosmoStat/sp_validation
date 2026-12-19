@@ -74,7 +74,7 @@ WORKDIR /sp_validation
 # base image's ShapePipe stack (shapepipe, ngmix, galsim, …) — packages not in
 # our lock — instead of pruning them. Copy the lock + manifest first so this
 # layer caches independently of source edits. Extras: test (CI unit suite),
-# glass (GLASS map-level mock — pulls glass.ext.camb + the cosmology wrapper),
+# narcissus (narcissus lightcone mock engine + ducc0/jaxbind/fitsio),
 # workflow (mpi4py, CosmoSIS and the other rule-script runners), cloe (the CLOE
 # JAX likelihood: jax, cloelib, cloerun). cs_util and a
 # numba-safe numpy come straight from the lock.
@@ -89,7 +89,7 @@ COPY pyproject.toml uv.lock /sp_validation/
 ENV MPIFC=/opt/ompi/bin/mpif90
 
 RUN uv sync --frozen --inexact --no-install-project \
-    --extra test --extra glass --extra workflow --extra cloe
+    --extra test --extra narcissus --extra workflow --extra cloe
 
 # The CosmoSIS Standard Library: the module files (camb interface, projection,
 # 2pt likelihood, ...) the cosmo_inference pipelines name. The `workflow` extra

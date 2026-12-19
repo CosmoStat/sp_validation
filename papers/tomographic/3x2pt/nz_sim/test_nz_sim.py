@@ -69,8 +69,12 @@ def test_geometry_and_randoms_consistency(tmp_path):
     z = common_z_grid(cfg)
     nz_s = tmp_path / "nz_s.txt"
     nz_l = tmp_path / "nz_l.txt"
-    dummy_s = np.column_stack([z] + [np.exp(-0.5 * ((z - 0.3 * (i + 1)) / 0.1) ** 2) for i in range(4)])
-    dummy_l = np.column_stack([z] + [np.exp(-0.5 * ((z - 0.1 * (i + 1)) / 0.04) ** 2) for i in range(5)])
+    dummy_s = np.column_stack(
+        [z] + [np.exp(-0.5 * ((z - 0.3 * (i + 1)) / 0.1) ** 2) for i in range(4)]
+    )
+    dummy_l = np.column_stack(
+        [z] + [np.exp(-0.5 * ((z - 0.1 * (i + 1)) / 0.04) ** 2) for i in range(5)]
+    )
     np.savetxt(nz_s, dummy_s)
     np.savetxt(nz_l, dummy_l)
     surv_json = tmp_path / "survey.json"
@@ -131,9 +135,17 @@ def test_sed_photometry_photoz_and_outliers():
 
     # Injection 5 outlier confusion creates high-z interlopers inside low-z photo-z bins
     z_hi = rng.uniform(0.98, 1.45, 2000).astype(np.float32)
-    ts, es, mrs, _ = sample_source_properties(z_hi, rng, INJECTIONS["inj5_photoz_outliers"])
+    ts, es, mrs, _ = sample_source_properties(
+        z_hi, rng, INJECTIONS["inj5_photoz_outliers"]
+    )
     z_sed, mrs_out, flag = apply_outlier_colour_confusion(
-        z_hi, mrs, ts, rng, INJECTIONS["inj5_photoz_outliers"], is_lens=False, is_spec_cal=False
+        z_hi,
+        mrs,
+        ts,
+        rng,
+        INJECTIONS["inj5_photoz_outliers"],
+        is_lens=False,
+        is_spec_cal=False,
     )
     assert np.mean(flag) > 0.10
     assert np.mean(z_sed[flag]) < 0.45
@@ -214,7 +226,9 @@ def test_combine_som_and_wz_rescues_biased_som():
     nz_som = np.zeros((4, len(z_grid)))
     for b in range(4):
         nt = np.exp(-0.5 * ((z_grid - centers_true[b]) / widths[b]) ** 2)
-        ns = np.exp(-0.5 * ((z_grid - (centers_true[b] + biases_som[b])) / widths[b]) ** 2)
+        ns = np.exp(
+            -0.5 * ((z_grid - (centers_true[b] + biases_som[b])) / widths[b]) ** 2
+        )
         nz_true[b] = nt / np.trapezoid(nt, z_grid)
         nz_som[b] = ns / np.trapezoid(ns, z_grid)
 
@@ -231,7 +245,9 @@ def test_combine_som_and_wz_rescues_biased_som():
             0.0, sigma_y / np.sqrt(n_patch - 1), (n_patch, len(z_mid))
         )
 
-    som_res = dict(nz=nz_som, mean_z=np.array([c + d for c, d in zip(centers_true, biases_som)]))
+    som_res = dict(
+        nz=nz_som, mean_z=np.array([c + d for c, d in zip(centers_true, biases_som)])
+    )
     wz_res = dict(
         z_lo=z_lo,
         z_hi=z_hi,
@@ -243,7 +259,13 @@ def test_combine_som_and_wz_rescues_biased_som():
         cov_nb=cov_nb,
     )
     comb = combine_som_and_wz(
-        z_grid, som_res, wz_res, is_lens=False, alpha_prior=(0.0, 0.8), n_draws=2000, seed=9
+        z_grid,
+        som_res,
+        wz_res,
+        is_lens=False,
+        alpha_prior=(0.0, 0.8),
+        n_draws=2000,
+        seed=9,
     )
 
     # Bin 3 & 4 biased SOM should be flagged by som_vs_wz_pte < 0.01 and rescued to within 0.015 of truth!
@@ -281,8 +303,12 @@ def test_cloe_theory_as_data_chi2_zero(tmp_path):
     write_survey_footprint_and_randoms(geom, fp, ran, per_pix_cov=1)
 
     z = common_z_grid(cfg)
-    nz_s = np.stack([np.exp(-0.5 * ((z - m) / 0.12) ** 2) for m in (0.30, 0.46, 0.66, 0.94)])
-    nz_l = np.stack([np.exp(-0.5 * ((z - m) / 0.04) ** 2) for m in (0.11, 0.20, 0.30, 0.40, 0.49)])
+    nz_s = np.stack(
+        [np.exp(-0.5 * ((z - m) / 0.12) ** 2) for m in (0.30, 0.46, 0.66, 0.94)]
+    )
+    nz_l = np.stack(
+        [np.exp(-0.5 * ((z - m) / 0.04) ** 2) for m in (0.11, 0.20, 0.30, 0.40, 0.49)]
+    )
     nz_s = nz_s / np.trapezoid(nz_s, z, axis=1)[:, None]
     nz_l = nz_l / np.trapezoid(nz_l, z, axis=1)[:, None]
     ps, pl = tmp_path / "nz_s.txt", tmp_path / "nz_l.txt"
@@ -330,7 +356,9 @@ def test_cloe_theory_as_data_chi2_zero(tmp_path):
     assert 0.30 < float(derived["Omega_m"]) < 0.34
 
     # Identity bandpower binning operator -> noiseless SACC -> chi2 at truth MUST be ~0
-    op = np.broadcast_to(survey.binning[None, :, :], (len(survey.pairs),) + survey.binning.shape).copy()
+    op = np.broadcast_to(
+        survey.binning[None, :, :], (len(survey.pairs),) + survey.binning.shape
+    ).copy()
     bands = np.einsum("pbl,pl->pb", op, cl)
     n_pts = bands.size
     cov = np.eye(n_pts) * 1e-12
@@ -363,12 +391,24 @@ def test_extract_jackknife_counts_matches_treecorr() -> None:
     ra_u = rng.uniform(120.0, 140.0, 2500)
     dec_u = rng.uniform(25.0, 45.0, 2500)
     centers = treecorr.Catalog(
-        ra=ra_r, dec=dec_r, ra_units="deg", dec_units="deg", npatch=n_p, kmeans_alt=True, rng=rng
+        ra=ra_r,
+        dec=dec_r,
+        ra_units="deg",
+        dec_units="deg",
+        npatch=n_p,
+        kmeans_alt=True,
+        rng=rng,
     ).patch_centers
 
-    D = treecorr.Catalog(ra=ra_d, dec=dec_d, ra_units="deg", dec_units="deg", patch_centers=centers)
-    R = treecorr.Catalog(ra=ra_r, dec=dec_r, ra_units="deg", dec_units="deg", patch_centers=centers)
-    U = treecorr.Catalog(ra=ra_u, dec=dec_u, ra_units="deg", dec_units="deg", patch_centers=centers)
+    D = treecorr.Catalog(
+        ra=ra_d, dec=dec_d, ra_units="deg", dec_units="deg", patch_centers=centers
+    )
+    R = treecorr.Catalog(
+        ra=ra_r, dec=dec_r, ra_units="deg", dec_units="deg", patch_centers=centers
+    )
+    U = treecorr.Catalog(
+        ra=ra_u, dec=dec_u, ra_units="deg", dec_units="deg", patch_centers=centers
+    )
     kw = dict(
         min_sep=10.0,
         max_sep=120.0,
@@ -462,13 +502,33 @@ def test_tophat_shell_weights_non_uniform_and_zero_shell0() -> None:
     lp = lens_dndz_pdf(z_fine)
     sw = np.array(
         [
-            float(np.sum(np.interp(0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]), z_fine, sp)) * (b - a) / 32.0)
+            float(
+                np.sum(
+                    np.interp(
+                        0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]),
+                        z_fine,
+                        sp,
+                    )
+                )
+                * (b - a)
+                / 32.0
+            )
             for a, b in zip(z_arr[:-1], z_arr[1:])
         ]
     )
     lw = np.array(
         [
-            float(np.sum(np.interp(0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]), z_fine, lp)) * (b - a) / 32.0)
+            float(
+                np.sum(
+                    np.interp(
+                        0.5 * (np.linspace(a, b, 33)[:-1] + np.linspace(a, b, 33)[1:]),
+                        z_fine,
+                        lp,
+                    )
+                )
+                * (b - a)
+                / 32.0
+            )
             for a, b in zip(z_arr[:-1], z_arr[1:])
         ]
     )
@@ -476,9 +536,44 @@ def test_tophat_shell_weights_non_uniform_and_zero_shell0() -> None:
     dz = np.diff(z_arr)
     sw_dens = sw / dz
     assert sw_dens.max() / sw_dens[65] > 50.0
-    assert 0.30 < 0.5 * (z_arr[np.argmax(sw_dens)] + z_arr[np.argmax(sw_dens) + 1]) < 0.65
+    assert (
+        0.30 < 0.5 * (z_arr[np.argmax(sw_dens)] + z_arr[np.argmax(sw_dens) + 1]) < 0.65
+    )
     lw_dens = lw / dz
-    assert 0.20 < 0.5 * (z_arr[np.argmax(lw_dens)] + z_arr[np.argmax(lw_dens) + 1]) < 0.40
+    assert (
+        0.20 < 0.5 * (z_arr[np.argmax(lw_dens)] + z_arr[np.argmax(lw_dens) + 1]) < 0.40
+    )
 
 
+def test_narcissus_lightcone_cache_and_streaming_shells(tmp_path) -> None:
+    """nz_sim lightcone builds top-hat narcissus delta_tot cache and streams shells."""
+    import pytest
 
+    pytest.importorskip("camb")
+    pytest.importorskip("narcissus")
+
+    from nz_sim import lightcone
+
+    cfg = SimConfig(nside_sim=16, lmax=24)
+    tiny_znodes = (0.0, 0.2, 0.4, 0.6, 0.8)
+    old_znodes = lightcone.ZNODES
+    lightcone.ZNODES = tiny_znodes
+    try:
+        cache = lightcone.prepare_lightcone_cache(
+            cfg, tmp_path / "lc_cache.npz", processes=2
+        )
+        assert cache["cls"].shape == (4, 4, 25)
+        assert cache["gls"].shape == (4, 4, 25)
+        assert cache["lensing_matrix"].shape == (4, 4)
+
+        shells = list(lightcone.iter_lightcone_shells(cfg, cache, seed=5, nthreads=1))
+        assert len(shells) == 4
+        s_idx, z_eff, delta_s, delta_alm, kappa_alm, sh_l, sh_ia = shells[-1]
+        assert s_idx == 3
+        assert 0.65 < z_eff < 0.75
+        assert delta_s.shape == (12 * 16 * 16,)
+        assert delta_alm.shape == kappa_alm.shape == sh_l.shape == sh_ia.shape
+        assert np.all(np.isfinite(delta_s))
+        assert np.all(np.isfinite(kappa_alm))
+    finally:
+        lightcone.ZNODES = old_znodes

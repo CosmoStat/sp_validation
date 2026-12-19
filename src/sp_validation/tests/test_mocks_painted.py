@@ -40,7 +40,7 @@ def gaussian_kappa_alm(lmax, seed=3, amplitude=1e-4):
 
 
 def write_sky(directory, nside=16, lmax=47, seed=3):
-    """A ``generate_lensing_maps``-shaped sky directory, without GLASS."""
+    """A ``generate_lensing_maps``-shaped sky directory."""
     alm = gaussian_kappa_alm(lmax, seed)
     np.savez(directory / "kappa_alm.npz", alm=alm, nside=nside)
     return alm
@@ -287,33 +287,30 @@ def test_sign_convention_through_pipeline_namaster(pol_factor):
     assert np.all(ell > 0)
 
 
-def test_parallel_solver_matches_glass_and_restores_threads(monkeypatch):
-    import glass
+def test_parallel_solver_matches_serial_and_recovers_targets():
+    from sp_validation.mocks.painted import check_gaussian_solve, solve_shell_spectra
 
-    from sp_validation.mocks.painted import solve_shell_spectra
-
-    fields = [glass.grf.Lognormal(), glass.grf.Lognormal()]
     cl = 1e-5 / (1 + np.arange(17)) ** 2
-    cls = [cl, cl * 2, cl * 0.4]
-    monkeypatch.setenv("OMP_NUM_THREADS", "4")
-    gaussian, _, info = solve_shell_spectra(fields, cls, workers=2)
-    import os
+    cl[0] = 0.0
+    cls = np.zeros((2, 2, 17), dtype=np.float64)
+    cls[0, 0] = cl
+    cls[1, 1] = 2.0 * cl
+    cls[0, 1] = cls[1, 0] = 0.4 * cl
 
-    assert os.environ["OMP_NUM_THREADS"] == "4"
-    for first, second in zip(
-        gaussian, glass.solve_gaussian_spectra(fields, cls), strict=True
-    ):
-        np.testing.assert_array_equal(first, second)
-    assert np.all(info > 0)
+    gls_ser, ach_ser = solve_shell_spectra(cls, ncorr=3, workers=1)
+    gls_par, ach_par = solve_shell_spectra(cls, ncorr=3, workers=2)
+    np.testing.assert_allclose(gls_par, gls_ser, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(ach_par, ach_ser, rtol=1e-12, atol=1e-15)
+    assert check_gaussian_solve(cls, ach_par, ncorr=3) < 1e-8
 
 
 def small_sky_config(tmp_path, seed=7, nside=8, lmax=16):
     """A cheap ``generate_lensing_maps`` config: a few thick shells to z=0.4."""
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
 
     nz = tmp_path / "nz.txt"
     np.savetxt(nz, np.column_stack((np.linspace(0.01, 0.39, 30), np.ones(30))))
-    return GlassMockConfig(
+    return MockConfig(
         nside=nside,
         harmonic_lmax=lmax,
         seed=seed,
@@ -395,7 +392,10 @@ def test_tomographic_sky_matches_its_theory_matrix(tmp_path):
     spectra average to the off-diagonal theory."""
     from dataclasses import replace
 
-    from sp_validation.mocks.painted import draw_convergence, prepare_lensing_spectra
+    from sp_validation.mocks.painted import (
+        draw_convergence_alms,
+        prepare_lensing_spectra,
+    )
 
     config = small_sky_config(tmp_path, nside=16, lmax=32)
     z = np.linspace(0.01, 0.39, 30)
@@ -406,13 +406,12 @@ def test_tomographic_sky_matches_its_theory_matrix(tmp_path):
     single = prepare_lensing_spectra(config, tmp_path / "cache")[2]
     np.testing.assert_allclose(spectra["cl_kk"][1, 1], single["cl_kk"][0, 0])
     np.testing.assert_allclose(
-        draw_convergence(tomo, pars, shells, spectra)[1],
-        draw_convergence(config, pars, shells, single)[0],
+        draw_convergence_alms(tomo, pars, shells, spectra)[1],
+        draw_convergence_alms(config, pars, shells, single)[0],
     )
     realised = []
     for seed in range(24):
-        kappa = draw_convergence(replace(tomo, seed=seed), pars, shells, spectra)
-        alm = [hp.map2alm(k, lmax=32, pol=False) for k in kappa]
+        alm = draw_convergence_alms(replace(tomo, seed=seed), pars, shells, spectra)
         realised.append([[hp.alm2cl(a, b) for b in alm] for a in alm])
     upper = slice(16, 33)
     ratio = np.mean(realised, axis=0)[..., upper].sum(-1) / spectra["cl_kk"][
@@ -547,17 +546,19 @@ def test_painted_spectrum_is_the_alm_spectrum_without_pixel_window(tmp_path):
 
 
 def lognormal_request(lmax=31):
-    """Three correlated lognormal shells, their request and solve."""
-    import glass
-
+    """Three correlated lognormal shells, their request and narcissus solve."""
     from sp_validation.mocks.painted import solve_shell_spectra
 
     ell = np.arange(lmax + 1)
     auto = 1e-4 / (1 + ell) ** 1.5
     auto[0] = 0
-    matter = [auto, auto, 0.6 * auto, auto, 0.6 * auto, 0.3 * auto]
-    requested = glass.discretized_cls(matter, lmax=lmax, ncorr=3)
-    _, achieved, _ = solve_shell_spectra([glass.grf.Lognormal()] * 3, requested)
+    requested = np.zeros((3, 3, lmax + 1), dtype=np.float64)
+    for i in range(3):
+        requested[i, i] = auto
+    requested[0, 1] = requested[1, 0] = 0.6 * auto
+    requested[1, 2] = requested[2, 1] = 0.6 * auto
+    requested[0, 2] = requested[2, 0] = 0.3 * auto
+    _, achieved = solve_shell_spectra(requested, ncorr=3)
     return requested, achieved
 
 
@@ -565,28 +566,33 @@ def test_solver_check_passes_a_converged_solve_and_refuses_a_miss():
     from sp_validation.mocks.painted import check_gaussian_solve
 
     requested, achieved = lognormal_request()
-    assert check_gaussian_solve(requested, achieved) < 1e-5
-    missed = [cl.copy() for cl in achieved]
-    missed[2][10] += 1e-3 * np.sqrt(achieved[0][10] * achieved[1][10])
+    assert check_gaussian_solve(requested, achieved, ncorr=3) < 1e-5
+    missed = achieved.copy()
+    missed[0, 1, 10] += 1e-3 * np.sqrt(achieved[0, 0, 10] * achieved[1, 1, 10])
+    missed[1, 0, 10] = missed[0, 1, 10]
     with pytest.raises(ValueError, match="misses"):
-        check_gaussian_solve(requested, missed)
+        check_gaussian_solve(requested, missed, ncorr=3)
 
 
 def test_positive_correlations_shrinks_only_the_impossible_multipoles():
-    import glass
-
     from sp_validation.mocks.painted import CORRELATION_FLOOR, positive_correlations
 
     auto = np.array([0.0, 1.0, 2.0, 3.0])
     neighbour = auto * np.array([0, 0.3, 0.3, 0.9])
     # Three shells, neighbours correlated at 0.9 but next-neighbours not at all:
     # impossible at the last multipole, where the smallest eigenvalue is < 0.
-    spectra = [auto, auto, neighbour, auto, neighbour, 0 * auto]
+    spectra = np.zeros((3, 3, 4), dtype=np.float64)
+    for i in range(3):
+        spectra[i, i] = auto
+    spectra[0, 1] = spectra[1, 0] = neighbour
+    spectra[1, 2] = spectra[2, 1] = neighbour
     shrunk, factor = positive_correlations(spectra)
     np.testing.assert_allclose(factor[:3], 1)
-    for (i, j, new), old in zip(glass.enumerate_spectra(shrunk), spectra, strict=True):
-        np.testing.assert_allclose(new, old if i == j else old * factor)
-    c = shrunk[2][3] / 3
+    for i in range(3):
+        for j in range(3):
+            expected = spectra[i, j] if i == j else spectra[i, j] * factor
+            np.testing.assert_allclose(shrunk[i, j], expected)
+    c = shrunk[0, 1, 3] / 3
     smallest = np.linalg.eigvalsh([[1, c, 0], [c, 1, c], [0, c, 1]])[0]
     np.testing.assert_allclose(smallest, CORRELATION_FLOOR)
 

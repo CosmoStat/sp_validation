@@ -1,11 +1,11 @@
-"""CLI: build a HEALPix footprint mask from a GLASS-mock galaxy catalogue.
+"""CLI: build a HEALPix footprint mask from a mock galaxy catalogue.
 
-Thin wrapper around ``sp_validation.mocks.glass.create_mask_from_catalogue``.
+Thin wrapper around ``sp_validation.mocks.lightcone.create_mask_from_catalogue``.
 """
 
 import argparse
 
-from sp_validation.mocks.glass import create_mask_from_catalogue
+from sp_validation.mocks.lightcone import create_mask_from_catalogue
 
 
 def get_parser():

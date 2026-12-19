@@ -22,7 +22,7 @@ Decisions: the lens sample (`lens_sample`), coupled or decoupled bandpowers
 
 ## Mocks
 
-One GLASS sky per seed (`sp_validation.mocks.glass_3x2pt`: lognormal matter
+One narcissus sky per seed (`sp_validation.mocks.threextwopt`: lognormal matter
 shells combined into every lens density and source convergence, kept as
 harmonic coefficients) is sampled two ways. The **map mocks** (`glass_mocks`)
 put it on the forecast's coverage maps with Poisson counts and Gaussian shape

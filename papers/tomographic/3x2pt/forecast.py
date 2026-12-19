@@ -34,8 +34,8 @@ SACC instead. A chain on the catalogue mocks needs that: the covariance on their
 masks smooths each source bin's density (:func:`catalogue_masks`), which moves
 its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all);
-with ``--mocks`` a chain fits one seed of the GLASS mocks
-(:mod:`sp_validation.mocks.glass_3x2pt`: the map mocks with the forecast's
+with ``--mocks`` a chain fits one seed of the narcissus mocks
+(:mod:`sp_validation.mocks.threextwopt`: the map mocks with the forecast's
 SACC, the catalogue mocks with one that has their measured windows) in place of the noiseless vector. ``recovery.py`` reads
 an ensemble of such chains. A
 chain is cloerun's nested sampling (nautilus) on :mod:`sp_validation.cloe.probe`:
@@ -450,14 +450,14 @@ def main(argv=None):
         with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
             path = a.sacc
             if a.mocks:
-                from sp_validation.mocks.glass_3x2pt import as_sacc, as_sacc_real
+                from sp_validation.mocks.threextwopt import as_sacc, as_sacc_real
 
                 mocks = np.load(a.mocks)
                 seed_idx = list(mocks["seeds"]).index(a.mock_seed)
                 if a.space == "real":
                     vals = mocks["values"][seed_idx]
                     th = mocks["theta"][seed_idx] if "theta" in mocks else None
-                    origin = f"GLASS 3x2pt real-space mock, seed {a.mock_seed}"
+                    origin = f"Narcissus 3x2pt real-space mock, seed {a.mock_seed}"
                     s = as_sacc_real(
                         sacc_io.load(a.sacc, blind="none"), vals, origin, theta=th
                     )
