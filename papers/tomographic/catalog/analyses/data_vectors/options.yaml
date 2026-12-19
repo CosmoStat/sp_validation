@@ -32,3 +32,8 @@ harmonic_binning:
   powspace_32:
     cosmo_val: {binning: powspace, n_ell_bins: 32, power: 0.5}
     harmonic: {fiducial: {binning: powspace, nbins: 32}}
+
+bmode_null_statistic:
+  chi2_only: {}
+  chi2_and_grouped_amplitude:
+    cosmo_val: {bmode_grouped_amplitude: true}

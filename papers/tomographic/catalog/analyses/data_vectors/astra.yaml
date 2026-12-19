@@ -278,22 +278,27 @@ outputs:
       resources: { cpus: 1, memory: 32GB }
 
   bmode_ptes_tomo:
-    label: B-mode null tests per bin pair
+    label: B-mode null tests per bin pair (chi2 and grouped mean amplitude)
     type: data
     format: json
     description: >-
-      χ², degrees of freedom and PTE of Cℓ^BB, Cℓ^EB, the COSEBIs B_n and
-      pure-mode ξ+^B, ξ−^B and both together inside the fiducial scale cut:
-      for each bin pair, and for the ten pairs jointly with their
-      cross-covariance. Data and covariance are the data vector's.
+      chi^2, degrees of freedom, PTE, and (under chi2_and_grouped_amplitude, #561)
+      covariance-weighted mean BB and EB amplitudes with mock-calibrated PTEs
+      for all ten bin pairs and three pair groups (bins 1-2, low-high, bins
+      3-4), across C_ell^BB, C_ell^EB, COSEBIs B_n, and pure-mode xi+-^B
+      inside the fiducial scale cut. On SP_v2.0.1_tomo.sacc, plain chi^2
+      passes (169.8/170) while the grouped amplitude test catches
+      +1.38 +/- 0.41 x 10^-11 (PTE 0.0007, 0/28 mocks) across all ten pairs
+      and +3.23 +/- 0.93 x 10^-11 (PTE 0.0005, 0/28 mocks) among bins 1-2.
     inputs: [data_vector_tomo]
-    decisions: [paper.reporting_grid, cosebis_modes]
+    decisions: [paper.reporting_grid, cosebis_modes, bmode_null_statistic]
     recipe:
       command: >-
         python -m sp_validation.cosmo_val.bmode_ptes {inputs.data_vector_tomo}
         --options ../../options.yaml --options options.yaml
         --select reporting_grid={decisions.paper.reporting_grid}
-        --select cosebis_modes={decisions.cosebis_modes} --out {output}
+        --select cosebis_modes={decisions.cosebis_modes}
+        --select bmode_null_statistic={decisions.bmode_null_statistic} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
   xi_tomo_figure:
@@ -844,3 +849,26 @@ decisions:
         label: Linear in ℓ
       logspace:
         label: Logarithmic in ℓ
+
+  bmode_null_statistic:
+    label: B-mode null-test summary statistic
+    rationale: >-
+      A chi^2 test against zero across 170 tomographic multipole bands loses
+      sensitivity to a coherent sign-definite B-mode offset shared across
+      bands and bin pairs: on SP_v2.0.1_tomo.sacc at 300 < ell < 1600,
+      chi^2 = 169.8 for 170 points passes while the covariance-weighted mean
+      is +1.38 +/- 0.41 x 10^-11 (3.4 sigma, PTE 0.0007; +3.23 +/- 0.93 x 10^-11
+      among bins 1-2, PTE 0.0005, 0 of 28 painted GLASS mocks reaching the
+      data). CosmoStat/sp_validation#561 adds the covariance-weighted BB and
+      EB mean amplitude over all ten pairs and three pair groups (bins 1-2,
+      low-high, bins 3-4) with mock-ensemble calibration (--mocks means.npz)
+      alongside chi^2.
+    options:
+      chi2_only:
+        label: Per-pair and joint chi^2 PTEs only (v2.0.0)
+      chi2_and_grouped_amplitude:
+        label: chi^2 plus covariance-weighted grouped BB/EB amplitude null (#561)
+        description: >-
+          Reports covariance-weighted mean BB and EB over all ten bin pairs
+          and three pair groups (1-2, low-high, 3-4) with analytic and
+          mock-calibrated PTEs (sp_validation.cosmo_val.bmode_ptes, #561).

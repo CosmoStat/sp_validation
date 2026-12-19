@@ -42,7 +42,7 @@ tags: [unions, weak-lensing, sp_validation]
 analyses:
   shapepipe:
     url: https://github.com/CosmoStat/shapepipe.git
-    commit: e4b4e76901c1c149022afe6d46bce23f2b4b8a2d
+    commit: 1ef78ed5696cacf3a27a63e9e9eded72025a494c
   catalog:
     path: papers/tomographic/catalog
   cosmology_3x2pt:
@@ -178,11 +178,13 @@ universes:
       catalog.catalogue.calibration_uncertainties: tile_jackknife
       catalog.catalogue.leakage_correction: uncorrected
       catalog.catalogue.orchestrator: snakemake_rule
+      catalog.catalogue.shear_estimator: standard_metacal
       # No image-simulation m entered v2.0.0. The simulation decisions select
       # the twin simulation as the shear_calibration section describes it and
       # the bias estimator sp_validation.response implements.
       catalog.shear_calibration.field: fir_b0269
       catalog.shear_calibration.galaxy_layout: skills_positions
+      catalog.shear_calibration.background: synthetic_skills
       catalog.shear_calibration.magnitude_range: r15p0_27p0
       catalog.shear_calibration.psf_model: psfex_stamps
       catalog.shear_calibration.simulation_weight_table: data_table
@@ -206,13 +208,18 @@ universes:
       catalog.psf_systematics.rho_sky_weighting: unweighted
       catalog.psf_systematics.tau_covariance: th
       catalog.psf_systematics.leakage_fit_method: lsq
+      catalog.psf_systematics.psf_fit_noise_handling: unsubtracted
       catalog.data_vectors.full_sample: every_calibrated_galaxy
       catalog.data_vectors.integration_grid: log_1000_bins_0p08_300
       catalog.data_vectors.xi_covariance: onecovariance_masked
       catalog.data_vectors.cosebis_modes: modes_20_cut_12_83
       catalog.data_vectors.harmonic_estimator: catalogue
       catalog.data_vectors.harmonic_binning: powspace_32
+      catalog.data_vectors.bmode_null_statistic: chi2_only
       cosmology_3x2pt.lens_sample: lsx_v0_92
+      cosmology_3x2pt.lens_region_weights: dr9n_dr10s_region_weights
+      cosmology_3x2pt.estimator_space: harmonic_cl
+      cosmology_3x2pt.nz_calibration_method: som_and_lsx_photoz_separate
       cosmology_3x2pt.bandpower_form: coupled
       cosmology_3x2pt.scale_cut: first
   v2_0_1:
@@ -228,3 +235,23 @@ universes:
       catalog.catalogue.psf_ccd_cut: any_used_epoch
       catalog.psf_systematics.star_size_residual_cut: abs_lt_0p3
       catalog.psf_systematics.rho_sky_weighting: galaxy_matched
+  v2_1_0_rc2:
+    label: v2.1.0-rc.2 & 3x2pt stack
+    derived_from: v2_0_1
+    description: >-
+      Downstream catalogue and 3x2pt configuration targeting ShapePipe
+      v2.1.0-rc.2 (stack-4, tag v2.1.0-rc.2 at 0bb1c1ca): R_joint response
+      (#550), 0.4 < T/T_PSF < 9 FusionFilter selection, ShapePipe PRIMARY
+      overlap cut, narcissus 400-tile dark image sims (#565), analytic
+      PSF-fit-noise template (#560), grouped B-mode amplitude null (#561),
+      conditional 3x2pt posterior blinding (#537), and joint source+lens
+      SOM + DESI DR1 clustering-z calibration for 3x2pt.
+    decisions:
+      blind_draw: conditional_s8_omega_c_3x2pt
+      catalog.catalogue.overlap_cut: primary_column
+      catalog.catalogue.selection_cuts: size_0p4_v210
+      catalog.catalogue.response_estimator: joint
+      catalog.shear_calibration.field: dark_400_rc2
+      catalog.psf_systematics.psf_fit_noise_handling: analytic_template
+      catalog.data_vectors.bmode_null_statistic: chi2_and_grouped_amplitude
+      cosmology_3x2pt.nz_calibration_method: joint_som_desi_clustering_z

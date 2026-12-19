@@ -136,6 +136,290 @@ outputs:
         bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
       resources: { cpus: 12, memory: 30GB }
 
+  psf_fit_noise_template:
+    label: Analytic PSF-fit-noise shear-power template per tomographic bin pair
+    type: data
+    format: json
+    description: >-
+      First-principles prediction of the spurious equal E- and B-mode shear
+      power injected by finite-star PSF-fit noise shared by galaxies on the
+      same exposure CCD, with zero parameters fitted to galaxies
+      (sp_validation.psf_fit_noise, CosmoStat/sp_validation#560). Computed from
+      training-star positions and S/N, PSF model weights, and simulated galaxy
+      responses (psf_fit_noise_kernel.npz). Verified on 40 patches of v2.1.0
+      (1,845 deg^2) above median S/N: predicted 0.41 / 0.31 / 0.20 x 10^-11
+      at ell 300-1000 / 1000-2048 / 2048-2700 against measured E
+      (0.49 +/- 0.06, 0.29 +/- 0.04, 0.20 +/- 0.03) and B
+      (0.49 +/- 0.06, 0.28 +/- 0.04, 0.18 +/- 0.03); subtracting it raises
+      the full-sample single-exposure B-mode null PTE from 0.003 to 0.16.
+      106.1 deg^2 star-split (e_A x e_B) confirms GAL_all / #560 template =
+      0.93 +/- 0.03x while exposing +44.1% spin-2 fourth-moment dM4_PSF
+      transfer.
+    inputs:
+      - catalogue.star_catalogue
+      - redshifts.tomographic_sample
+    decisions: [psf_fit_noise_handling]
+    recipe:
+      command: >-
+        python -m sp_validation.psf_fit_noise
+        --stars {inputs.catalogue.star_catalogue}
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --mode {decisions.psf_fit_noise_handling} --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  psf_focalplane_data:
+    label: Mean PSF residuals across the MegaCam focal plane
+    type: data
+    format: npz
+    description: >-
+      Mean star-minus-PSF ellipticity residuals (e1, e2) and fractional size
+      residual (1 - T_psf/T_star) binned spatially across all 40 MegaCam CCDs
+      (#558).
+    inputs: [catalogue.star_catalogue]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics psf-focalplane
+        --stars {inputs.catalogue.star_catalogue} --workers 32 --out {output}
+      resources: { cpus: 32, memory: 64GB }
+
+  psf_focalplane_figure:
+    label: Mean PSF residuals in the MegaCam focal plane
+    type: figure
+    format: png
+    description: >-
+      Three-panel MegaCam focal-plane map (40 CCDs, North up, East left) of
+      mean e1, e2 and fractional size residuals on PSF stars (#558).
+    inputs: [psf_focalplane_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures psf-focalplane
+        {inputs.psf_focalplane_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  brighter_fatter_data:
+    label: Brighter-fatter PSF residuals vs star magnitude
+    type: data
+    format: json
+    description: >-
+      Size residual (T_star - T_psf), fractional size residual (1 - T_psf/T_star),
+      and ellipticity residuals vs star r-band magnitude with 150-patch spatial
+      jackknife errors (#558).
+    inputs: [catalogue.star_catalogue, footprint.footprint]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics brighter-fatter
+        --stars {inputs.catalogue.star_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 32 --out {output}
+      resources: { cpus: 32, memory: 64GB }
+
+  brighter_fatter_figure:
+    label: Brighter-fatter effect on PSF stars
+    type: figure
+    format: png
+    description: >-
+      Size, fractional size, and ellipticity residuals between stars and the
+      PSFEx model as a function of star r-band magnitude (#558).
+    inputs: [brighter_fatter_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures brighter-fatter
+        {inputs.brighter_fatter_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  psf_color_data:
+    label: PSF size and residuals vs star r - i color
+    type: data
+    format: json
+    description: >-
+      Star size T_star, fractional size residual, and ellipticity residuals vs
+      PhotoPipe GAaP (r - i) color matched to the comprehensive catalogue, with
+      150-patch spatial jackknife errors and the calibrated galaxy r - i range
+      (#558).
+    inputs:
+      - catalogue.star_catalogue
+      - catalogue.comprehensive_catalogue
+      - catalogue.calibrated_catalogue
+      - footprint.footprint
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics psf-color
+        --stars {inputs.catalogue.star_catalogue}
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --calibrated {inputs.catalogue.calibrated_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 48 --out {output}
+      resources: { cpus: 48, memory: 128GB }
+
+  psf_color_figure:
+    label: PSF color dependence vs r - i
+    type: figure
+    format: png
+    description: >-
+      Variation of PSF size, fractional size residual, and ellipticity
+      residuals with star r - i color, with the calibrated galaxy sample's
+      median and 95% r - i interval shaded (#558).
+    inputs: [psf_color_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures psf-color
+        {inputs.psf_color_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  shear_vs_mcal_data:
+    label: Mean calibrated shear vs Metacalibration quantities
+    type: data
+    format: json
+    description: >-
+      Bin-by-bin calibrated mean shear (including R_gamma + R_S response across
+      all five Metacalibration branches) in 20 equal-count bins of e1_psf,
+      e2_psf, r - i, SNR, T_psf and T/T_psf, with 150-patch jackknife linear
+      regression slopes and significances (#558).
+    inputs:
+      - catalogue.comprehensive_catalogue
+      - paper.shapepipe_run1
+      - catalogue.weight_table
+      - footprint.footprint
+    decisions: [catalogue.selection_cuts, catalogue.overlap_cut, catalogue.weight_table]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics shear-vs-mcal
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --snapshot {inputs.paper.shapepipe_run1}
+        --weight-table {inputs.catalogue.weight_table}
+        --config ../../../../../config/calibration/mask_v2.0.yaml
+        --footprint {inputs.footprint.footprint} --workers 48 --out {output}
+      resources: { cpus: 48, memory: 160GB }
+
+  mean_shear_mocks:
+    label: Mean shear of 500 mock skies through the real galaxies
+    type: data
+    format: npz
+    description: >-
+      500 lognormal GLASS skies (nside 1024, 120 Mpc shells to z = 3, the
+      fiducial cosmology) averaged with the weights of the real galaxies: the
+      mean shear of every nside-256 pixel per tomographic bin, and of every
+      property bin of shear_vs_mcal_data (#558).
+    inputs:
+      - redshifts.tomographic_sample
+      - redshifts.bin_responses
+      - redshifts.nz_tomo
+      - redshifts.nz_nontomo
+      - catalogue.comprehensive_catalogue
+      - shear_vs_mcal_data
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.mean_shear mocks
+        --calibrated {inputs.redshifts.tomographic_sample}
+        --comprehensive {inputs.catalogue.comprehensive_catalogue}
+        --shear-vs-mcal {inputs.shear_vs_mcal_data}
+        --bin-responses {inputs.redshifts.bin_responses}
+        --nz-tomo {inputs.redshifts.nz_tomo}
+        --nz-full {inputs.redshifts.nz_nontomo}
+        --seeds 500 --workers 192 --out {output}
+      resources: { cpus: 192, memory: 600GB }
+
+  shear_vs_mcal_mocks:
+    label: Mean shear vs Metacalibration quantities, against the mocks
+    type: data
+    format: json
+    description: >-
+      Each slope of shear_vs_mcal_data against the same slope in
+      mean_shear_mocks with shape noise added: its significance and empirical
+      PTE, the scatter from cosmic shear and from shape noise, and the chi^2
+      of the 20 mean shears with the mocks' covariance (#558).
+    inputs: [shear_vs_mcal_data, mean_shear_mocks, redshifts.bin_responses]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.mean_shear shear-vs-mcal
+        --shear-vs-mcal {inputs.shear_vs_mcal_data}
+        --mocks {inputs.mean_shear_mocks}
+        --bin-responses {inputs.redshifts.bin_responses} --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
+  shear_vs_mcal_figure:
+    label: Mean shear vs Metacalibration quantities
+    type: figure
+    format: png
+    description: >-
+      Response-calibrated mean shear <gamma1> and <gamma2> in 20 percentile
+      bins of e1_psf, e2_psf, r - i, S/N, T_psf and T/T_psf with linear fits,
+      over the +-1 sigma scatter of the mocks (#558).
+    inputs: [shear_vs_mcal_data, shear_vs_mcal_mocks]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures shear-vs-mcal
+        {inputs.shear_vs_mcal_data} --mocks {inputs.shear_vs_mcal_mocks}
+        --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  tangential_shear_data:
+    label: Tangential shear around PSF stars and exposure centers
+    type: data
+    format: json
+    description: >-
+      Random-subtracted tangential and cross shear around bright and faint
+      deduplicated PSF stars and reconstructed MegaCam exposure centers, with
+      150-patch k-means jackknife covariance and Hartlap-corrected null PTEs
+      (#558).
+    inputs:
+      - catalogue.calibrated_catalogue
+      - catalogue.star_catalogue
+      - footprint.footprint
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_diagnostics tangential-shear
+        --calibrated {inputs.catalogue.calibrated_catalogue}
+        --stars {inputs.catalogue.star_catalogue}
+        --footprint {inputs.footprint.footprint} --workers 64 --out {output}
+      resources: { cpus: 64, memory: 192GB }
+
+  tangential_shear_figure:
+    label: Tangential shear around stars and exposure centers
+    type: figure
+    format: png
+    description: >-
+      Tangential shear gamma_t(theta) around bright and faint PSF stars (top)
+      and reconstructed MegaCam exposure centers (bottom), random-subtracted,
+      with null-test p-values (#558).
+    inputs: [tangential_shear_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures tangential-shear
+        {inputs.tangential_shear_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  shear_vs_sys_data:
+    label: Mean shear regression vs survey observing conditions
+    type: data
+    format: json
+    description: >-
+      Weighted linear regressions of the mean shear of nside-256 pixels on
+      every survey observing-condition map of the release, for the full sample
+      and each tomographic bin, read against mean_shear_mocks (#558).
+    inputs:
+      [footprint.sky_maps_data, mean_shear_mocks, redshifts.bin_responses]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.mean_shear shear-vs-sys
+        --sky-maps {inputs.footprint.sky_maps_data}
+        --mocks {inputs.mean_shear_mocks}
+        --bin-responses {inputs.redshifts.bin_responses} --out {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  shear_vs_sys_figure:
+    label: Mean shear vs survey observing conditions
+    type: figure
+    format: png
+    description: >-
+      Slope of mean gamma1 (top) and gamma2 (bottom) against each
+      survey-property map, in units of the same slope's scatter in the mocks
+      (#558).
+    inputs: [shear_vs_sys_data]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.catalogue_figures shear-vs-sys
+        {inputs.shear_vs_sys_data} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
   # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
   # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's
   # outputs by pin to its baseline_run1 universe (declared at the top of the repository as shapepipe).
@@ -294,6 +578,37 @@ decisions:
           sp_validation).
       emcee:
         label: MCMC (emcee) on the fixed-template likelihood
+
+  psf_fit_noise_handling:
+    label: Mitigation of finite-star PSF-fit-noise additive E/B shear power
+    rationale: >-
+      Finite PSF training stars per CCD inject zero-mean PSF-fit noise shared
+      by all galaxies on that exposure CCD, creating equal spurious E- and
+      B-mode power (Delta E == Delta B). Three regimes exist: leaving it
+      unsubtracted (v2.0.0 / v2.0.1), subtracting the zero-free-parameter
+      analytic template predicted from star positions, S/N, and PSF model
+      weights (sp_validation.psf_fit_noise, CosmoStat/sp_validation#560), or
+      cancelling it identically by hardware/estimator design via 50/50 KD-tree
+      star-split cross-correlations e_A x e_B (ShapePipe feat/star-split-psf,
+      18.2 sigma B-mode removal across 106.1 deg^2 at 0.0843% variance cost).
+    options:
+      unsubtracted:
+        label: No PSF-fit-noise subtraction (v2.0.0 / v2.0.1)
+      analytic_template:
+        label: Subtract zero-free-parameter analytic PSF-fit-noise template (#560)
+        description: >-
+          sp_validation.psf_fit_noise (#560): predicts E and B power per
+          tomographic bin pair from training stars and simulated galaxy
+          responses, matching 40-patch (1,845 deg^2) high-S/N data across ell
+          300-2700 and bringing full-sample single-exposure B-mode PTE from
+          0.003 to 0.16.
+      star_split_cross_ab:
+        label: 50/50 KD-tree star-split cross-correlation e_A x e_B (stack-5)
+        description: >-
+          Cross-correlates independent galaxy shape passes from disjoint 50/50
+          star halves (ShapePipe feat/star-split-psf 251e07c7), cancelling
+          both 2nd-moment and +44.1% spin-2 4th-moment dM4_PSF fit noise
+          identically without any template model assumption.
 
 prior_insights:
   tau_leakage:
