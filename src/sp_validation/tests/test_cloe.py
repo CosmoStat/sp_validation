@@ -684,6 +684,25 @@ def test_validation_rejects_missing_required_and_misspelled_params():
 # --------------------------------------------------------------------------- #
 # multiplicative shear bias
 # --------------------------------------------------------------------------- #
+def test_shared_shear_bias_scales_xi_pm():
+    """xi_pm scales by (1 + m_i)(1 + m_j), with the shared ``m`` setting bin 0
+    and ``m_1`` overriding it for bin 1; one probe, one likelihood, for CI."""
+    import jax.numpy as jnp
+
+    fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+    fixed |= dict(S8=0.8, omch2=0.12, h=0.68, A_IA=0.5)
+    s = cloe.cut(_multi_stat_shear_sacc(), statistic="xi")
+    vec = cloe.DataVector.from_sacc(s, statistic="xi", xi_lmax=2000)
+    like = cloe.Likelihood(vec, ["m", "m_1"], fixed=fixed)
+    unbiased = np.asarray(like.model(jnp.zeros(2)))
+
+    sources = [[int(i) for i in re.findall(r"L(\d)", str(lab))] for lab in vec.labels]
+    assert {tuple(b) for b in sources} == {(0, 0), (0, 1), (1, 1)}
+    m = (0.03, -0.02)
+    expected = unbiased * np.array([np.prod([1 + m[i] for i in b]) for b in sources])
+    npt.assert_allclose(like.model(jnp.array(m)), expected, rtol=1e-10)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("statistic", ["xi", "cosebis", "cl", "3x2pt"])
 def test_shear_bias_scaling_and_gaussian_prior_gradient(statistic):
