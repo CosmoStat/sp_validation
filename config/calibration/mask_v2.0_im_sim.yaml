@@ -1,0 +1,71 @@
+# Masking and calibration of image simulations matching the v2.0 data cuts.
+#
+# Mirrors config/calibration/mask_v2.0.yaml on every cut that applies to
+# simulated tiles (dropping the survey-only sky masks MASK_4_Stars,
+# MASK_8_Manual, MASK_1024_Maximask and MASK_64_r).
+
+params:
+  input_path: shape_catalog_comprehensive_ngmix.fits
+  cmatrices: False
+  sky_regions: False
+  verbose: True
+
+dat:
+  # Ignore bit 16 (incomplete aperture data), then keep FLAGS <= 2.
+  - col_name: FLAGS
+    label: SE FLAGS
+    kind: smaller_equal
+    value: 2
+    ignore_bits: 16
+
+  # Duplicate objects
+  - col_name: overlap
+    label: tile overlap
+    kind: equal
+    value: True
+
+  # Number of epochs
+  # @sc [decision:catalogue.catalogue_match_tile_selection]
+  - col_name: N_EPOCH
+    label: r"$n_{\rm epoch}$"
+    kind: greater_equal
+    value: 2
+
+  # Magnitude range
+  - col_name: mag
+    label: mag range
+    kind: range
+    value: [15, 30]
+
+  # ngmix flags
+  - col_name: NGMIX_MCAL_TYPES_FAIL
+    label: "ngmix moments failure"
+    kind: equal
+    value: 0
+
+  # Reject objects ngmix never fit (ShapePipe pre-fills sentinels).
+  - col_name: NGMIX_N_EPOCH
+    label: "ngmix never fit"
+    kind: greater_equal
+    value: 1
+
+  # Invalid PSF ellipticities
+  - col_name: NGMIX_G1_PSF_ORIG_NOSHEAR
+    label: "bad PSF ellipticity comp 1"
+    kind: not_equal
+    value: -10
+  - col_name: NGMIX_G2_PSF_ORIG_NOSHEAR
+    label: "bad PSF ellipticity comp 2"
+    kind: not_equal
+    value: -10
+
+metacal:
+  sigma_eps_prior: 0.34
+  gal_snr_min: 10
+  gal_snr_max: 500
+  gal_rel_size_min: 0.707
+  gal_rel_size_max: 9
+  gal_size_corr_ell: False
+  # @sc [decision:catalogue.galaxy_weights,decision:catalogue.weight_table]
+  weight_scheme: des
+  des_num_bins: 20

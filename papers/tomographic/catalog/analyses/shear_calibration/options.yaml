@@ -1,40 +1,64 @@
-# The concrete settings of each option of the decisions in astra.yaml, keyed
-# decision -> option. sp_validation.image_sims.options merges the selected
-# options' settings; an option astra.yaml lists and this file does not is not
-# implemented.
+# Single source of truth mapping ASTRA shear_calibration decisions to concrete
+# workflow/image_sims/ settings (read directly by workflow/rules/image_sims.smk).
 
 field:
-  fir_b0269: {seed: 1}
-  interior_253_246: {seed: 2}
+  fir_b0269:
+    campaign_dir: ${unions_imsim}/fields/fir_b0269
+    seed: 1
+  interior_253_246:
+    campaign_dir: ${unions_imsim}/fields/interior_253_246
+    seed: 2
 
 galaxy_layout:
-  lattice_10arcsec: {layout: grid, grid_spacing_arcsec: 10.0}
+  skills_positions:
+    layout: skills
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
+    shear: 0.025
+  lattice_10arcsec:
+    layout: grid
+    skills: ${unions_imsim}/skills/skills_v07Ds_input_part*.feather
+    shear: 0.025
+    grid_spacing_arcsec: 10.0
 
 magnitude_range:
-  r18p5_26p0: {mag_column: r_SDSS_apparent_corr, mag_range: [18.5, 26.0]}
+  r15p0_27p0:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [15.0, 27.0]
+  r18p5_26p0:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 26.0]
+  r18p5_27p5:
+    mag_column: r_SDSS_apparent_corr
+    mag_range: [18.5, 27.5]
 
 psf_model:
-  moffat_ccd_stars: {psf_stamp: 51}
+  psfex_stamps:
+    psf_model: psfex
+    psf:
+      model: psfex
+      psfex_models: ${unions_imsim}/exp_psf
+      vary: true
+    psf_stamp: 51
+    star_population:
+      catalogues:
+        - ${unions_imsim}/skills/stars/trilegal_9band_45.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_10.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_180.0_0.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_-25.0_-31.0_10deg2_default.feather
+        - ${unions_imsim}/skills/stars/trilegal_9band_135.0_0.0_10deg2_default.feather
+      mag_range: [17.5, 26.0]
+      # Per-tile stellar density (stars/deg^2, 17.5 <= r < 26) matched to the
+      # UNIONS v2.0.0 footprint distribution (mean ~10.7k/deg^2, median ~9.7k).
+      tile_density_per_deg2: [5800, 6400, 7000, 7900, 9050, 10400, 12100, 14100, 15900, 18200]
 
-noise_model:
-  gaussian_ccd_rms: {}
-
-shear_amplitude:
-  g0p025: {shear: 0.025}
+simulation_weight_table:
+  data_table:
+    weight_table: ${unions_v2}/v2.0.0/catalogs/des_weights.fits
+  self_fitted:
+    weight_table: self
+  other_grids_table: {}
 
 generator:
-  twin_c90c5b3:
+  unions_twin:
     generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: c90c5b3
-
-shapepipe:
-  v2_here:
-    shapepipe_repository: https://github.com/CosmoStat/shapepipe.git
-    shapepipe_commit: 7f68451e6198089793ba2fc867e45d3c5c39bf18
-    ngmix_chunks: 16
-
-selection:
-  v2: {}
-
-simulation_weights:
-  v2_table: {}
+    generator_commit: 84b93c1bf0ace929b110c9239ac44fa4b1659334
