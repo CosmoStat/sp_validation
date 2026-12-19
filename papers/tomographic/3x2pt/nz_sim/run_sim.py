@@ -66,6 +66,11 @@ def main(argv: list[str] | None = None) -> None:
     p_nl.add_argument("--n-eff", type=int, default=4000)
     p_nl.add_argument("--cores", type=int, default=32)
 
+    p_sum = sub.add_parser("summarize", help="Aggregate results, plot figures, and build tapestry.html")
+    p_sum.add_argument("--work-dir", type=Path, required=True)
+    p_sum.add_argument("--tapestry", type=Path, required=True)
+    p_sum.add_argument("--commit", default="")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "shells":
@@ -177,6 +182,11 @@ def main(argv: list[str] | None = None) -> None:
             truth_spectra_path=fid / "theory_spectra.npz",
         )
         print(json.dumps(summary["params"]["S8"], indent=2), flush=True)
+    elif a.cmd == "summarize":
+        from .analysis import build_tapestry
+
+        rep = build_tapestry(a.work_dir, a.tapestry, commit_sha=a.commit)
+        print(f"Summary written -> {a.tapestry} (generated {rep['generated_utc']})", flush=True)
 
 
 if __name__ == "__main__":
