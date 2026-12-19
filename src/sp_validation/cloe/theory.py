@@ -292,9 +292,12 @@ class CloeTheory:
 
     Supports both ``logA`` and ``S8`` amplitude parameterisations natively,
     realized-mean ``n(z)`` shifts via :class:`~.systematics.NzShiftModel`, NLA
-    intrinsic alignments, multiplicative shear bias, linear galaxy bias,
-    magnification bias, and any :class:`~.systematics.AdditiveSystematic`
-    attached to ``data_vector``.
+    intrinsic alignments, linear galaxy bias, magnification bias, and any
+    :class:`~.systematics.AdditiveSystematic` attached to ``data_vector``.
+
+    Multiplicative shear bias scales shear spectra by ``(1 + m_i)(1 + m_j)`` and
+    galaxy-galaxy lensing by ``(1 + m_i)``. ``m_<i>`` sets one source bin and
+    ``m`` is shared by every bin without its own.
     """
 
     def __init__(
@@ -386,7 +389,8 @@ class CloeTheory:
             for i in bins
         }
         if data_vector.wl_bins:
-            allowed |= {"A_IA", "eta_IA"} | {f"m_{i}" for i in data_vector.wl_bins}
+            allowed |= {"A_IA", "eta_IA", "m"}
+            allowed |= {f"m_{i}" for i in data_vector.wl_bins}
         for sys in data_vector.systematics:
             allowed |= sys.parameter_names(data_vector.wl_bins, data_vector.gc_bins)
         return required, allowed
@@ -444,10 +448,12 @@ class CloeTheory:
             "EtaIA": get_param("eta_IA", 0.0),
             "z0IA": self.ia_z_pivot,
         }
+        shared_m = get_param("m", 0.0)
         for i, j in enumerate(self._l_idx):
+            m = get_param(f"m_{names[j][1:]}", shared_m)
             she.update(
                 {
-                    f"multiplicative_bias_{i + 1}": get_param(f"m_{names[j][1:]}", 0.0),
+                    f"multiplicative_bias_{i + 1}": m,
                     f"dz_shear_{i + 1}": 0.0,
                     f"width_shear_{i + 1}": 1.0,
                 }
@@ -538,6 +544,7 @@ def _is_conditional_parameter(name: str) -> bool:
         "HMCode_logT_AGN",
         "A_IA",
         "eta_IA",
+        "m",
         "psf_alpha",
         "psf_beta",
         "psf_eta",

@@ -1,6 +1,8 @@
 """Known-answer checks of sp_validation.cloe: operators, data vectors, scale cuts,
 systematics, pure-JAX theory, likelihood, and sampler probe."""
 
+import re
+
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -677,6 +679,63 @@ def test_validation_rejects_missing_required_and_misspelled_params():
             ["S8", "omch2", "h"],
             {**fixed, "logT_AGN": 7.3},
         )
+
+
+# --------------------------------------------------------------------------- #
+# multiplicative shear bias
+# --------------------------------------------------------------------------- #
+@pytest.mark.slow
+@pytest.mark.parametrize("statistic", ["xi", "cosebis", "cl", "3x2pt"])
+def test_shear_bias_scaling_and_gaussian_prior_gradient(statistic):
+    """Shear scales by (1 + m_i)(1 + m_j), galaxy-galaxy lensing by (1 + m_i) and
+    clustering not at all, for per-bin ``m_<i>`` and a shared ``m``; the posterior
+    gradient in ``m`` under a Gaussian prior is the closed form."""
+    import jax
+    import jax.numpy as jnp
+
+    fixed = dict(m_nu=0.06, ombh2=0.0224, n_s=0.965, HMCode_logT_AGN=7.8)
+    fixed |= dict(S8=0.8, omch2=0.12, h=0.68, A_IA=0.5)
+    if statistic == "3x2pt":
+        s, _ = three_by_two(["gg", "gl0", "ll01"])
+        vec = cloe.DataVector.from_sacc(s, magnification=True)
+        fixed |= dict(bias_0=1.5, mag_slope_0=0.7)
+    else:
+        s = cloe.cut(_multi_stat_shear_sacc(), statistic=statistic)
+        vec = cloe.DataVector.from_sacc(
+            s, statistic=statistic, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200
+        )
+    per_bin = cloe.Likelihood(vec, ["m_0", "m_1"], fixed=fixed)
+    shared = cloe.Likelihood(vec, ["m"], fixed=fixed)
+    override = cloe.Likelihood(vec, ["m", "m_1"], fixed=fixed)
+    unbiased = np.asarray(per_bin.model(jnp.zeros(2)))
+
+    # the source bins of each data point, from its "<...>L<i><...>" tracer labels
+    sources = [[int(i) for i in re.findall(r"L(\d)", str(lab))] for lab in vec.labels]
+    assert {len(b) for b in sources} == ({0, 1, 2} if statistic == "3x2pt" else {2})
+
+    def scaled(m):
+        return unbiased * np.array([np.prod([1 + m[i] for i in b]) for b in sources])
+
+    m0, m1 = np.random.default_rng(3).normal(scale=0.03, size=2)
+    for model, theta, m in [
+        (per_bin, [m0, m1], (m0, m1)),
+        (shared, [m0], (m0, m0)),
+        (override, [m0, m1], (m0, m1)),
+    ]:
+        npt.assert_allclose(model.model(jnp.array(theta)), scaled(m), rtol=1e-10)
+
+    mean, sigma = -0.017, 0.005
+    prior = cloe.GaussianTransform(["m"], [mean], [[sigma**2]])
+    sampled = cloe.Likelihood(vec, ["m_u"], fixed=fixed, transforms=(prior,))
+    sampled.fill(jnp.zeros(1))
+    u = 0.8
+    m = mean + sigma * u
+    n_shear = np.array([len(b) for b in sources])
+    dmodel = n_shear * scaled((m, m)) / (1 + m)
+    residual = scaled((m, m)) - sampled.data
+    expected = -(residual @ vec.icov @ dmodel) - (m - mean) / sigma**2
+    grad = jax.grad(lambda x: sampled.loglike(x) - 0.5 * x @ x)(jnp.array([u]))
+    npt.assert_allclose(float(grad[0]) / sigma, expected, rtol=1e-8)
 
 
 # --------------------------------------------------------------------------- #
