@@ -331,10 +331,17 @@ class PseudoClMixin:
         """Read the catalogue with the same calibrated shear used for ξ±: the
         whole catalogue's, or with ``tomography`` each bin's own
         (:meth:`_calibrated_g`)."""
+        cache = getattr(self, "_pseudo_cl_cat_cache", None)
+        key = (ver, bool(tomography))
+        if cache is not None and key in cache:
+            return cache[key]
         catalog = open_entry(self.cc[ver]["shear"])
         g1, g2 = self._calibrated_g(ver, catalog, tomography)
         shear = self.cc[ver]["shear"]
-        return _ShearCatalogue(catalog, {shear["e1_col"]: g1, shear["e2_col"]: g2})
+        out = _ShearCatalogue(catalog, {shear["e1_col"]: g1, shear["e2_col"]: g2})
+        if cache is not None:
+            cache[key] = out
+        return out
 
     # ---------------- Pseudo-Cl properties ---------------- #
     @property
@@ -422,22 +429,26 @@ class PseudoClMixin:
                         "every bin needs its own n(z)"
                     )
                 measured = []
-                for a, b in tomo_bin_pairs:
-                    self.print_cyan(f"Tomo Bin Pair: ({a}, {b})")
-                    if self.cell_method == "map":
-                        ell, cl, window = self._measure_pseudo_cl_map(
-                            ver, self.nside, a, b
+                self._pseudo_cl_cat_cache = {}
+                try:
+                    for a, b in tomo_bin_pairs:
+                        self.print_cyan(f"Tomo Bin Pair: ({a}, {b})")
+                        if self.cell_method == "map":
+                            ell, cl, window = self._measure_pseudo_cl_map(
+                                ver, self.nside, a, b
+                            )
+                        elif self.cell_method == "catalog":
+                            ell, cl, window = self._measure_pseudo_cl_catalog(ver, a, b)
+                        else:
+                            raise ValueError(f"Unknown cell method: {self.cell_method}")
+                        measured.append(
+                            (
+                                (index[a], index[b]),
+                                {"ell_eff": ell, "cl_all": cl, "window": window},
+                            )
                         )
-                    elif self.cell_method == "catalog":
-                        ell, cl, window = self._measure_pseudo_cl_catalog(ver, a, b)
-                    else:
-                        raise ValueError(f"Unknown cell method: {self.cell_method}")
-                    measured.append(
-                        (
-                            (index[a], index[b]),
-                            {"ell_eff": ell, "cl_all": cl, "window": window},
-                        )
-                    )
+                finally:
+                    self._pseudo_cl_cat_cache = None
                 s = pseudo_cl_to_sacc(nz, self.sacc_metadata(ver), measured)
                 part = sacc_io.save(s, path, blind=self.blind(ver))
             else:
@@ -463,14 +474,11 @@ class PseudoClMixin:
             f"Computing pseudo-Cl's for tomographic bins {tomo_bin_a} and {tomo_bin_b}..."
         )
 
-        # Load data and create shear and noise maps
         cat_gal = self._pseudo_cl_catalogue(ver, tomography=tomo_bin_a != "all")
 
         # Get the tomographic bin
         cat_gal_a = self._get_tomographic_bin(params, cat_gal, tomo_bin_a)
         cat_gal_b = self._get_tomographic_bin(params, cat_gal, tomo_bin_b)
-
-        del cat_gal
 
         self.print_cyan("Creating maps and computing Cl's...")
         # Get the pixels and indices for the catalogs
@@ -553,7 +561,6 @@ class PseudoClMixin:
 
         params = get_params_rho_tau(self.cc[ver])
 
-        # Load data and create shear and noise maps
         cat_gal = self._pseudo_cl_catalogue(ver, tomography=tomo_bin_a != "all")
 
         ell_eff, cl_shear, wsp = self.get_pseudo_cls_catalog(
@@ -687,87 +694,60 @@ class PseudoClMixin:
             lmin, lmax, b_lmax = spv_pseudo_cl.pseudo_cl_geometry(self.nside)
             b = self.get_namaster_bin(lmin, lmax, b_lmax)
 
-            # Compute the fields and workspaces
-            for bin_key1, bin_key2 in tomo_bin_pairs:
-                self.print_cyan(
-                    f"Computing fields and workspaces for {bin_key1}, {bin_key2}"
-                )
-
-                # Get the tomographic bins
-                cat_gal_a = self._get_tomographic_bin(params, cat_gal, bin_key1)
-                cat_gal_b = self._get_tomographic_bin(params, cat_gal, bin_key2)
-
+            # Build each unique tomographic bin's NaMaster field once, then
+            # compute the pair workspaces across the cached fields.
+            unique_bins = list(
+                dict.fromkeys(k for pair in tomo_bin_pairs for k in pair)
+            )
+            for bin_key in unique_bins:
+                w_key = f"W{bin_key}"
+                if w_key in field_dict:
+                    continue
+                cat_bin = self._get_tomographic_bin(params, cat_gal, bin_key)
                 if self.cell_method == "map":
-                    unique_pix_a, idx_a, idx_rep_a = self.get_pixels(
-                        params, nside, cat_gal_a
-                    )
-                    unique_pix_b, idx_b, idx_rep_b = self.get_pixels(
-                        params, nside, cat_gal_b
-                    )
-                    n_gal_map_a = self.get_n_gal_map(params, nside, cat_gal_a)
-                    n_gal_map_b = self.get_n_gal_map(params, nside, cat_gal_b)
-                    shear_map_a_e1, shear_map_a_e2 = self.get_shear_map(
+                    n_gal_map = self.get_n_gal_map(params, nside, cat_bin)
+                    e1_map, e2_map = self.get_shear_map(
                         params,
                         self.nside,
-                        cat_gal_a,
-                        unique_pix=unique_pix_a,
-                        idx=idx_a,
-                        idx_rep=idx_rep_a,
+                        cat_bin,
+                        n_gal_map=n_gal_map,
                     )
-                    shear_map_b_e1, shear_map_b_e2 = self.get_shear_map(
-                        params,
-                        self.nside,
-                        cat_gal_b,
-                        unique_pix=unique_pix_b,
-                        idx=idx_b,
-                        idx_rep=idx_rep_b,
+                    field, _, _ = spv_pseudo_cl.get_field_and_workspace_from_map(
+                        b,
+                        mask_a=n_gal_map,
+                        e1_map_a=e1_map,
+                        e2_map_a=e2_map,
+                        pol_factor=self.pol_factor,
+                        return_wsp=False,
                     )
-                    field_a, field_b, wsp = (
-                        spv_pseudo_cl.get_field_and_workspace_from_map(
-                            b,
-                            mask_a=n_gal_map_a,
-                            e1_map_a=shear_map_a_e1,
-                            e2_map_a=shear_map_a_e2,
-                            mask_b=n_gal_map_b,
-                            e1_map_b=shear_map_b_e1,
-                            e2_map_b=shear_map_b_e2,
-                            pol_factor=self.pol_factor,
-                            return_wsp=True,
-                        )
-                    )
-                    if f"W{bin_key1}" not in n_gal_map_dict:
-                        n_gal_map_dict[f"W{bin_key1}"] = n_gal_map_a
-                    if f"W{bin_key2}" not in n_gal_map_dict:
-                        n_gal_map_dict[f"W{bin_key2}"] = n_gal_map_b
+                    n_gal_map_dict[w_key] = n_gal_map
                 else:
                     # The catalogue estimator's covariance must use the same
                     # catalogue fields and catalogue coupling as its data vector.
-                    field_a, field_b, wsp = (
-                        spv_pseudo_cl.get_field_and_workspace_from_catalog(
+                    field, _, _ = spv_pseudo_cl.get_field_and_workspace_from_catalog(
+                        b,
+                        ra_a=cat_bin[params["ra_col"]],
+                        dec_a=cat_bin[params["dec_col"]],
+                        e1_a=cat_bin[params["e1_col"]],
+                        e2_a=cat_bin[params["e2_col"]],
+                        w_a=cat_bin[params["w_col"]],
+                        pol_factor=self.pol_factor,
+                        return_wsp=False,
+                        same_bin=True,
+                        retain_catalog=True,
+                    )
+                field_dict[w_key] = field
+
+            for bin_key1, bin_key2 in tomo_bin_pairs:
+                self.print_cyan(f"Computing workspace for {bin_key1}, {bin_key2}")
+                if bin_key1 <= bin_key2 and f"W{bin_key1}xW{bin_key2}" not in wsp_dict:
+                    wsp_dict[f"W{bin_key1}xW{bin_key2}"] = (
+                        spv_pseudo_cl.nmt.NmtWorkspace.from_fields(
+                            field_dict[f"W{bin_key1}"],
+                            field_dict[f"W{bin_key2}"],
                             b,
-                            ra_a=cat_gal_a[params["ra_col"]],
-                            dec_a=cat_gal_a[params["dec_col"]],
-                            e1_a=cat_gal_a[params["e1_col"]],
-                            e2_a=cat_gal_a[params["e2_col"]],
-                            w_a=cat_gal_a[params["w_col"]],
-                            ra_b=cat_gal_b[params["ra_col"]],
-                            dec_b=cat_gal_b[params["dec_col"]],
-                            e1_b=cat_gal_b[params["e1_col"]],
-                            e2_b=cat_gal_b[params["e2_col"]],
-                            w_b=cat_gal_b[params["w_col"]],
-                            pol_factor=self.pol_factor,
-                            return_wsp=True,
-                            same_bin=bin_key1 == bin_key2,
-                            retain_catalog=True,
                         )
                     )
-
-                if f"W{bin_key1}" not in field_dict:
-                    field_dict[f"W{bin_key1}"] = field_a
-                if f"W{bin_key2}" not in field_dict:
-                    field_dict[f"W{bin_key2}"] = field_b
-                if bin_key1 <= bin_key2 and f"W{bin_key1}xW{bin_key2}" not in wsp_dict:
-                    wsp_dict[f"W{bin_key1}xW{bin_key2}"] = wsp
 
             for bin_key1, bin_key2 in tomo_bin_pairs:
                 if bin_key1 == bin_key2:

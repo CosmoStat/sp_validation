@@ -169,18 +169,23 @@ def cosebis(
     return compose(op_xi, edges_arcmin * ARCMIN, int(lmax), xi_operator=xi_operator)
 
 
-def xi_points(stat: str, pts: list, lmax: int, kind: str) -> np.ndarray:
-    """Real-space ``xi_pm`` operator for one SACC ``(data_type, pair)`` point list."""
-    theta_arcmin = np.array([p.tags["theta"] for p in pts], float)
+@functools.lru_cache(maxsize=64)
+def _xi_points_cached(
+    stat: str,
+    theta_arcmin: tuple[float, ...],
+    rnom_arcmin: tuple[float, ...] | None,
+    lmax: int,
+    kind: str,
+) -> np.ndarray:
+    theta = np.asarray(theta_arcmin, float)
     if kind == "hankel":
-        return hankel(stat, theta_arcmin * ARCMIN, lmax)
+        return hankel(stat, theta * ARCMIN, lmax)
     if kind == "points":
-        return points(stat, theta_arcmin * ARCMIN, lmax)
+        return points(stat, theta * ARCMIN, lmax)
     if kind == "angular":
-        rnom = [p.tags.get("theta_nom") for p in pts]
-        if None in rnom or len(rnom) < 2:
-            return points(stat, theta_arcmin * ARCMIN, lmax)
-        rnom = np.asarray(rnom, float)
+        if rnom_arcmin is None or len(rnom_arcmin) < 2:
+            return points(stat, theta * ARCMIN, lmax)
+        rnom = np.asarray(rnom_arcmin, float)
         step = np.min(np.diff(np.log(rnom)))
         half = 0.5 * step
         return _angular_annuli(
@@ -190,3 +195,15 @@ def xi_points(stat: str, pts: list, lmax: int, kind: str) -> np.ndarray:
             lmax,
         )
     raise ValueError(f"unknown xi_operator {kind!r}")
+
+
+def xi_points(stat: str, pts: list, lmax: int, kind: str) -> np.ndarray:
+    """Real-space ``xi_pm`` operator for one SACC ``(data_type, pair)`` point list."""
+    theta_arcmin = tuple(float(p.tags["theta"]) for p in pts)
+    rnom_raw = [p.tags.get("theta_nom") for p in pts] if kind == "angular" else None
+    rnom_arcmin = (
+        None
+        if rnom_raw is None or None in rnom_raw
+        else tuple(float(x) for x in rnom_raw)
+    )
+    return _xi_points_cached(stat, theta_arcmin, rnom_arcmin, int(lmax), kind)
