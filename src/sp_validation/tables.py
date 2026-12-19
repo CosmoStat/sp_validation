@@ -355,13 +355,22 @@ class ConcatTable:
                     )
         else:
             rows = np.asarray(rows, dtype=np.intp)
-            order = np.argsort(rows, kind="stable")
-            ordered = rows[order]
-            bounds = np.searchsorted(ordered, self.starts)
-            for i, table in enumerate(self.tables):
-                a, b = bounds[i], bounds[i + 1]
-                if a < b:
-                    jobs.append((table, ordered[a:b] - self.starts[i], order[a:b]))
+            is_sorted = len(rows) <= 1 or bool(np.all(rows[:-1] <= rows[1:]))
+            if is_sorted:
+                ordered = rows
+                bounds = np.searchsorted(ordered, self.starts)
+                for i, table in enumerate(self.tables):
+                    a, b = int(bounds[i]), int(bounds[i + 1])
+                    if a < b:
+                        jobs.append((table, ordered[a:b] - self.starts[i], slice(a, b)))
+            else:
+                order = np.argsort(rows, kind="stable")
+                ordered = rows[order]
+                bounds = np.searchsorted(ordered, self.starts)
+                for i, table in enumerate(self.tables):
+                    a, b = int(bounds[i]), int(bounds[i + 1])
+                    if a < b:
+                        jobs.append((table, ordered[a:b] - self.starts[i], order[a:b]))
 
         def read(job):
             table, local, at = job

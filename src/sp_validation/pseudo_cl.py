@@ -223,6 +223,87 @@ def get_variance_map(
     return variance_map
 
 
+def stream_tomographic_maps(
+    catalogue,
+    nside,
+    tomo_bins,
+    *,
+    ra_col="RA",
+    dec_col="Dec",
+    e1_col="e1",
+    e2_col="e2",
+    w_col="w_des",
+    tomo_col="TOM_BIN_ID",
+    max_workers=12,
+):
+    """Stream a HATS/chunked :class:`~sp_validation.io.Catalogue` directly into
+    per-bin HEALPix ``(n_gal, e1, e2, variance)`` maps without materialising
+    full-catalogue column arrays in RAM.
+
+    Returns ``{bin_id: {"n_gal": ..., "e1": ..., "e2": ..., "variance": ...}}``.
+    Each pixel's ``e1`` and ``e2`` are weight-averaged by ``n_gal`` (zero where
+    ``n_gal == 0``), matching :func:`get_n_gal_map`, :func:`get_shear_map`, and
+    :func:`get_variance_map` to floating-point associativity.
+    """
+    bins = tuple(int(b) for b in tomo_bins)
+    if not bins:
+        return {}
+    npix = hp.nside2npix(nside)
+    cols = [ra_col, dec_col, e1_col, e2_col, tomo_col]
+    if w_col is not None and w_col != "one":
+        cols.append(w_col)
+    pa_filters = [(tomo_col, "in", list(bins))] if bins else None
+
+    w_maps = {b: np.zeros(npix, dtype=np.float64) for b in bins}
+    e1_maps = {b: np.zeros(npix, dtype=np.float64) for b in bins}
+    e2_maps = {b: np.zeros(npix, dtype=np.float64) for b in bins}
+    v_maps = {b: np.zeros(npix, dtype=np.float64) for b in bins}
+
+    for chunk in catalogue.iter_filtered_columns(
+        cols,
+        pyarrow_filters=pa_filters,
+        max_workers=max_workers,
+    ):
+        ra = chunk[ra_col]
+        dec = chunk[dec_col]
+        if not len(ra):
+            continue
+        pix = hp.ang2pix(nside, ra, dec, lonlat=True)
+        e1 = chunk[e1_col].astype(np.float64, copy=False)
+        e2 = chunk[e2_col].astype(np.float64, copy=False)
+        w = (
+            np.ones(len(ra), dtype=np.float64)
+            if (w_col is None or w_col == "one")
+            else chunk[w_col].astype(np.float64, copy=False)
+        )
+        tom = chunk[tomo_col]
+        for b in bins:
+            m = tom == b
+            if not np.any(m):
+                continue
+            pb = pix[m]
+            wb = w[m]
+            e1b = e1[m]
+            e2b = e2[m]
+            u, inv = np.unique(pb, return_inverse=True)
+            w_maps[b][u] += np.bincount(inv, weights=wb)
+            e1_maps[b][u] += np.bincount(inv, weights=wb * e1b)
+            e2_maps[b][u] += np.bincount(inv, weights=wb * e2b)
+            v_maps[b][u] += np.bincount(
+                inv, weights=0.5 * (e1b * e1b + e2b * e2b) * (wb * wb)
+            )
+
+    out = {}
+    for b in bins:
+        ng = w_maps[b]
+        nz = ng > 0
+        e1m, e2m = e1_maps[b], e2_maps[b]
+        e1m[nz] /= ng[nz]
+        e2m[nz] /= ng[nz]
+        out[b] = {"n_gal": ng, "e1": e1m, "e2": e2m, "variance": v_maps[b]}
+    return out
+
+
 def get_noise_bias_analytical(
     ra, dec, e1, e2, w, lmax, nside=1024, unique_pix=None, idx=None, idx_rep=None
 ):

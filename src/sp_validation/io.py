@@ -359,6 +359,232 @@ class Catalogue:
             out[key_column] = key_arr
         return out
 
+    def _parquet_fast_plan(self, names):
+        """Return ``(files, raw_by_v2, out_dtypes)`` if every chunk is a single
+        ``ParquetFile`` whose requested ``names`` need at most column renames,
+        else ``None``."""
+        views = list(self.chunks.values())
+        if not views:
+            return None
+        first = views[0]
+        if len(first._bases) != 1 or not isinstance(first._bases[0], ParquetFile):
+            return None
+        raw_by_v2 = {}
+        for name in names:
+            entry = first._derived.get(name)
+            if entry is None:
+                raw_by_v2[name] = name
+            else:
+                rule, source = entry
+                if rule.kind != "rename":
+                    return None
+                raw_by_v2[name] = source
+        files = []
+        for view in views:
+            if len(view._bases) != 1 or not isinstance(view._bases[0], ParquetFile):
+                return None
+            files.append(view._bases[0].path)
+        return files, raw_by_v2, first.dtype
+
+    def iter_filtered_columns(
+        self,
+        columns,
+        *,
+        filter_col=None,
+        predicate=None,
+        pyarrow_filters=None,
+        dtypes=None,
+        max_workers=12,
+    ):
+        """Stream filtered per-chunk ``{name: ndarray}`` dicts with bounded memory.
+
+        For HATS Parquet catalogues, pushes ``pyarrow_filters`` straight into
+        PyArrow so non-matching row groups and rows are discarded in C++ before
+        materialising NumPy arrays, using bounded prefetch concurrency so peak
+        RSS stays proportional to the in-flight partitions. Falls back cleanly
+        to chunked reads for HDF5, FITS, or derived v1 columns.
+        """
+        from collections import deque
+
+        columns = list(dict.fromkeys(columns))
+        dtypes = dtypes or {}
+        need_cols = list(columns)
+        if filter_col is not None and filter_col not in need_cols:
+            need_cols.append(filter_col)
+        for col, _, _ in pyarrow_filters or ():
+            if col not in need_cols:
+                need_cols.append(col)
+        self.dtype(need_cols)
+
+        plan = self._parquet_fast_plan(need_cols)
+        if plan is not None:
+            files, raw_by_v2, base_dtype = plan
+            pa_filters = None
+            if pyarrow_filters is not None:
+                pa_filters = [
+                    (raw_by_v2.get(col, col), op, val)
+                    for col, op, val in pyarrow_filters
+                ]
+            read_v2 = list(columns)
+            if (
+                predicate is not None
+                and filter_col is not None
+                and filter_col not in read_v2
+            ):
+                read_v2.append(filter_col)
+            raw_cols = list(dict.fromkeys(raw_by_v2[c] for c in read_v2))
+
+            def _read_one(path):
+                tbl = pq.read_table(
+                    path,
+                    columns=raw_cols,
+                    filters=pa_filters,
+                    use_threads=False,
+                )
+                if tbl.num_rows == 0:
+                    return None
+                mask = None
+                if predicate is not None:
+                    fcol = (
+                        tbl.column(raw_by_v2[filter_col])
+                        .to_numpy(zero_copy_only=False)
+                        .astype(base_dtype[filter_col], copy=False)
+                    )
+                    mask = np.asarray(predicate(fcol), dtype=bool)
+                    if not np.any(mask):
+                        return None
+                    if np.all(mask):
+                        mask = None
+                chunk = {}
+                for name in columns:
+                    arr = (
+                        tbl.column(raw_by_v2[name])
+                        .to_numpy(zero_copy_only=False)
+                        .astype(dtypes.get(name, base_dtype[name]), copy=False)
+                    )
+                    chunk[name] = arr[mask] if mask is not None else arr
+                return chunk
+
+            n_threads = min(
+                int(max_workers), MAX_READ_THREADS, len(os.sched_getaffinity(0))
+            )
+            if n_threads <= 1 or len(files) <= 1:
+                for path in files:
+                    chunk = _read_one(path)
+                    if chunk is not None:
+                        yield chunk
+                return
+
+            in_flight = deque()
+            max_queued = 2 * n_threads
+            with ThreadPoolExecutor(max_workers=n_threads) as pool:
+                it = iter(files)
+                for _ in range(min(max_queued, len(files))):
+                    in_flight.append(pool.submit(_read_one, next(it)))
+                while in_flight:
+                    chunk = in_flight.popleft().result()
+                    try:
+                        nxt = next(it)
+                    except StopIteration:
+                        nxt = None
+                    if nxt is not None:
+                        in_flight.append(pool.submit(_read_one, nxt))
+                    if chunk is not None:
+                        yield chunk
+            return
+
+        # General fallback (FITS, HDF5, joined HATS extensions, derived v1 rules)
+        for view in self.chunks.values():
+            if not len(view):
+                continue
+            data = view.read(need_cols)
+            mask = None
+            if pyarrow_filters is not None:
+                mask = np.ones(len(view), dtype=bool)
+                for col, op, val in pyarrow_filters:
+                    arr = np.asarray(data[col])
+                    if op == ">":
+                        mask &= arr > val
+                    elif op == ">=":
+                        mask &= arr >= val
+                    elif op == "<":
+                        mask &= arr < val
+                    elif op == "<=":
+                        mask &= arr <= val
+                    elif op in ("=", "=="):
+                        mask &= arr == val
+                    elif op == "!=":
+                        mask &= arr != val
+                    elif op == "in":
+                        mask &= np.isin(arr, val)
+                    else:
+                        raise ValueError(f"unsupported filter operator {op!r}")
+            if predicate is not None:
+                p_mask = np.asarray(predicate(data[filter_col]), dtype=bool)
+                mask = p_mask if mask is None else (mask & p_mask)
+            if mask is not None:
+                if not np.any(mask):
+                    continue
+                if np.all(mask):
+                    mask = None
+            chunk = {}
+            for name in columns:
+                arr = np.asarray(data[name])
+                if mask is not None:
+                    arr = arr[mask]
+                if name in dtypes:
+                    arr = arr.astype(dtypes[name], copy=False)
+                chunk[name] = arr
+            yield chunk
+
+    def read_filtered_columns(
+        self,
+        columns,
+        *,
+        filter_col=None,
+        predicate=None,
+        pyarrow_filters=None,
+        dtypes=None,
+        max_workers=12,
+    ):
+        """Single-pass filtered columnar read packed column-by-column.
+
+        Releasing each chunk's column as it is copied keeps peak RSS at
+        ``output + 1 column`` while avoiding full-catalogue materialization.
+        """
+        columns = list(dict.fromkeys(columns))
+        dtypes = dtypes or {}
+        dtype_out = self.dtype(columns)
+        parts = list(
+            self.iter_filtered_columns(
+                columns,
+                filter_col=filter_col,
+                predicate=predicate,
+                pyarrow_filters=pyarrow_filters,
+                dtypes=dtypes,
+                max_workers=max_workers,
+            )
+        )
+        if not parts:
+            return {
+                name: np.empty(0, dtype=dtypes.get(name, dtype_out[name]))
+                for name in columns
+            }
+        first_col = columns[0]
+        lengths = [len(p[first_col]) for p in parts]
+        n_total = sum(lengths)
+        out = {}
+        for name in columns:
+            target = np.empty(n_total, dtype=dtypes.get(name, dtype_out[name]))
+            off = 0
+            for p, m in zip(parts, lengths):
+                arr = p.pop(name)
+                target[off : off + m] = arr
+                off += m
+            out[name] = target
+        parts.clear()
+        return out
+
 
 def read_catalogue(
     path, columns=None, hdu=None, column_map=None, key_column=None, verbose=False
@@ -405,6 +631,35 @@ def open_entry(entry):
     if survey_record.measures_union(entry):
         return catalogue[np.asarray(catalogue[entry["tomo_bin_col"]]) > 0]
     return catalogue
+
+
+def read_entry_columns(entry, columns, *, dtypes=None, max_workers=12):
+    """Read ``columns`` of a config ``entry`` in one columnar pass.
+
+    Applies the ``measures_union`` filter (``tomo_bin_col > 0``) via streaming
+    Parquet predicate pushdown when supported, avoiding full unfiltered table
+    materialisation and repeated per-column scans. Returns ``(columns_dict,
+    record)``.
+    """
+    with Catalogue(
+        entry["path"], hdu=entry.get("hdu"), column_map=entry.get("column_map")
+    ) as cat:
+        if survey_record.measures_union(entry):
+            tomo_col = entry["tomo_bin_col"]
+            data = cat.read_filtered_columns(
+                columns,
+                filter_col=tomo_col,
+                pyarrow_filters=[(tomo_col, ">", 0)],
+                dtypes=dtypes,
+                max_workers=max_workers,
+            )
+        else:
+            data = cat.read_columns(list(dict.fromkeys(columns)))
+            if dtypes:
+                for name, dt in dtypes.items():
+                    if name in data:
+                        data[name] = data[name].astype(dt, copy=False)
+        return data, cat.record
 
 
 def _properties(path):
@@ -571,14 +826,15 @@ def _hats_files(path, pixels):
             threads = min(MAX_READ_THREADS, len(os.sched_getaffinity(0)))
             with ThreadPoolExecutor(threads) as pool:
                 mtimes = list(pool.map(os.path.getmtime, files))
-            stale = [i for i, mt in enumerate(mtimes) if mt > meta_mtime]
-            if not stale:
-                dtype = parquet_dtype(schema, (meta,))
-                return [
-                    ParquetFile(file, sizes_by_rel[rel], dtype)
-                    for file, rel in zip(files, rels, strict=True)
-                ]
-            stale_footers = {i: pq.read_metadata(files[i]) for i in stale}
+                stale = [i for i, mt in enumerate(mtimes) if mt > meta_mtime]
+                if not stale:
+                    dtype = parquet_dtype(schema, (meta,))
+                    return [
+                        ParquetFile(file, sizes_by_rel[rel], dtype)
+                        for file, rel in zip(files, rels, strict=True)
+                    ]
+                stale_list = list(pool.map(pq.read_metadata, [files[i] for i in stale]))
+            stale_footers = dict(zip(stale, stale_list, strict=True))
             dtype = parquet_dtype(schema, (meta, *stale_footers.values()))
             return [
                 ParquetFile(
