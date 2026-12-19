@@ -134,6 +134,22 @@ snakemake -n --profile workflow/profiles/default -s workflow/Snakefile \
     --configfile papers/non_tomographic/bmodes/config/config.yaml
 ```
 
+#### Pair counts of paired mocks
+
+A ξ± covariance takes its shape noise from pair counts measured on its own
+catalogue (`docs/pair-count-noise.md`), hours of work on the full sample. Mocks
+with the same positions, weights and bin labels as another version of the run
+can use that version's:
+
+```yaml
+covariance:
+  pair_counts_reference:
+    GLASS1_blinded: GLASS1_clean
+    GLASS1_psfleak: GLASS1_clean
+```
+
+Check that the columns are identical, row by row, before declaring a reference.
+
 ### Catalogue-painted GLASS mocks
 
 A painted mock is the real shear catalogue with its cosmological signal
