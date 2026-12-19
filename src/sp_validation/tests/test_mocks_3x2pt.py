@@ -369,3 +369,71 @@ def test_real_space_catalogue_mock_recovers_its_sky(tmp_path):
         assert np.all(np.abs(pull) < 4.5), (st, (a, b), pull, mean, model)
         if st in ("xip", "gammat", "w"):
             assert model[0] > 0 and mean[0] > 0, (st, mean, model)
+
+
+def test_source_galaxies_streaming_matches_calibrated_shear(tmp_path):
+    """Streaming glass_3x2pt.source_galaxies matches in-memory calibration."""
+    import json
+
+    import h5py
+
+    from sp_validation import response
+    from sp_validation.mocks import glass_3x2pt as g3
+
+    rng = np.random.default_rng(19)
+    n = 4_000
+    cols = np.empty(
+        n,
+        dtype=[
+            ("RA", "f8"),
+            ("Dec", "f8"),
+            ("e1", "f4"),
+            ("e2", "f4"),
+            ("w_des", "f4"),
+            ("TOM_BIN_ID", "i2"),
+        ],
+    )
+    cols["RA"] = rng.uniform(120.0, 200.0, n)
+    cols["Dec"] = rng.uniform(30.0, 60.0, n)
+    cols["e1"] = rng.normal(0.01, 0.25, n).astype(np.float32)
+    cols["e2"] = rng.normal(-0.005, 0.25, n).astype(np.float32)
+    cols["w_des"] = rng.uniform(1.0, 10.0, n).astype(np.float32)
+    cols["TOM_BIN_ID"] = rng.integers(0, 4, size=n, dtype=np.int16)
+
+    cat_path = tmp_path / "calibrated.hdf5"
+    with h5py.File(cat_path, "w") as f:
+        grp = f.create_group("tiles")
+        for k in range(4):
+            grp.create_dataset(f"tile_{k}", data=cols[k * 1000 : (k + 1) * 1000])
+
+    r_global = [[0.72, 0.002], [-0.001, 0.71]]
+    record = {
+        "R": r_global,
+        "bins": {
+            "column": "TOM_BIN_ID",
+            "records": {
+                "1": {"R": [[0.75, 0.003], [0.001, 0.74]]},
+                "2": {"R": [[0.70, -0.002], [0.002, 0.69]]},
+            },
+        },
+    }
+    (tmp_path / "response.json").write_text(json.dumps(record))
+
+    got = g3.source_galaxies(cat_path, n_source=2)
+    keep = (cols["TOM_BIN_ID"] >= 1) & (cols["TOM_BIN_ID"] <= 2)
+    ref = cols[keep]
+    e_ref = np.array([ref["e1"], ref["e2"]], dtype=float)
+    w_ref = np.asarray(ref["w_des"], dtype=float)
+    for b in (1, 2):
+        m = ref["TOM_BIN_ID"] == b
+        rb = response.sample_response(record, "TOM_BIN_ID", b)
+        e_ref[:, m] = response.calibrated_shear(
+            e_ref[:, m], w_ref[m], rb, np.array(r_global)
+        )
+
+    np.testing.assert_array_equal(got["ra"], ref["RA"])
+    np.testing.assert_array_equal(got["dec"], ref["Dec"])
+    np.testing.assert_array_equal(got["w"], ref["w_des"])
+    np.testing.assert_array_equal(got["bin"], (ref["TOM_BIN_ID"] - 1).astype(np.int8))
+    np.testing.assert_allclose(got["e1"], e_ref[0].astype(np.float32), atol=1e-6)
+    np.testing.assert_allclose(got["e2"], e_ref[1].astype(np.float32), atol=1e-6)

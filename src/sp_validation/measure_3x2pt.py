@@ -70,14 +70,16 @@ def fields(survey, sources, lenses, lens_mask):
     nside = hp.npix2nside(len(lens_mask))
     lmax_mask = 3 * nside - 1
     covered = lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
+    use_rw = bool(survey["lenses"].get("region_weights"))
+    area_cache = _region_area(survey, lens_mask) if use_rw else None
     out = {}
     for f in survey.fields:
         i = int(f[1:])
         if f[0] == "g":
             rows = (lenses["bin"] == i) & covered
             ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
-            if survey["lenses"].get("region_weights"):
-                w = w * region_weights(survey, ra, dec, w, lens_mask)
+            if use_rw:
+                w = w * region_weights(survey, ra, dec, w, lens_mask, _area=area_cache)
             out[f] = nmt.NmtFieldCatalogClustering(
                 [ra, dec],
                 w,
@@ -108,10 +110,8 @@ def source_field(survey, sources, i, lmax_mask):
     )
 
 
-def region_densities(survey, ra, dec, w, lens_mask):
-    """(region of each lens, weighted density of each imaging region over the
-    mean): sum w over the lens mask's area in each region of
-    :attr:`Survey.lens_regions`."""
+def _region_area(survey, lens_mask):
+    """Precompute ``(regions, k, n_regions, area)`` for ``lens_mask`` once."""
     import healpy as hp
 
     regions = survey.lens_regions
@@ -120,17 +120,27 @@ def region_densities(survey, ra, dec, w, lens_mask):
     parent = hp.nest2ring(k, hp.ring2nest(nside, inside) // (nside // k) ** 2)
     n = int(regions.max()) + 1
     area = np.bincount(regions[parent], lens_mask[inside], minlength=n)
+    return regions, k, n, area
+
+
+def region_densities(survey, ra, dec, w, lens_mask, *, _area=None):
+    """(region of each lens, weighted density of each imaging region over the
+    mean): sum w over the lens mask's area in each region of
+    :attr:`Survey.lens_regions`."""
+    import healpy as hp
+
+    regions, k, n, area = _region_area(survey, lens_mask) if _area is None else _area
     gal = regions[hp.ang2pix(k, ra, dec, lonlat=True)]
     sw = np.bincount(gal, w, minlength=n)
     return gal, (sw / area) / (sw.sum() / area.sum())
 
 
-def region_weights(survey, ra, dec, w, lens_mask):
+def region_weights(survey, ra, dec, w, lens_mask, *, _area=None):
     """Per lens, the inverse of its region's weighted density over the mean
     (:func:`region_densities`): weights that take a density step between
     imaging regions out of the lens field, estimated from the lenses
     themselves."""
-    gal, density = region_densities(survey, ra, dec, w, lens_mask)
+    gal, density = region_densities(survey, ra, dec, w, lens_mask, _area=_area)
     return 1 / density[gal]
 
 
@@ -331,12 +341,13 @@ def measure_real(
     else:
         covered = np.ones(len(lenses["ra"]), dtype=bool)
     use_rw = bool(survey["lenses"].get("region_weights") and lens_mask is not None)
+    area_cache = _region_area(survey, lens_mask) if use_rw else None
     lens_cats = []
     for i in range(survey.n_lens):
         rows = (lenses["bin"] == i) & covered
         ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
         if use_rw:
-            w = w * region_weights(survey, ra, dec, w, lens_mask)
+            w = w * region_weights(survey, ra, dec, w, lens_mask, _area=area_cache)
         lens_cats.append(
             treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
         )
@@ -468,7 +479,7 @@ def main(argv=None):
     ap.add_argument("--origin", default="catalogues")
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
-    lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
+    lens_mask = hp.read_map(a.lens_mask, dtype=np.float32)
     if a.space == "real":
         if not a.randoms:
             raise SystemExit("--randoms is required for --space real")

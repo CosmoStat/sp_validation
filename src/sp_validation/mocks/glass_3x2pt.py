@@ -420,18 +420,34 @@ def as_sacc_real(forecast, values, origin, theta=None):
 
 
 # ---- catalogues ---------------------------------------------------------------- #
+class _UniformSampler:
+    """Reusable inverse-CDF sampler over a HEALPix (RING) coverage map."""
+
+    def __init__(self, footprint):
+        import healpy as hp
+
+        self.nside = hp.npix2nside(len(footprint))
+        inside = np.flatnonzero(footprint > 0)
+        self.inside_nest = hp.ring2nest(self.nside, inside).astype(np.int64)
+        cdf = np.cumsum(footprint[inside], dtype=np.float64)
+        cdf /= cdf[-1]
+        cdf[-1] = 1.0
+        self.cdf = cdf
+
+    def sample(self, n, rng, depth=6):
+        import healpy as hp
+
+        pick = np.searchsorted(self.cdf, rng.random(n), side="right")
+        np.minimum(pick, len(self.inside_nest) - 1, out=pick)
+        sub = self.inside_nest[pick] * 4**depth + rng.integers(0, 4**depth, n)
+        return hp.pix2ang(self.nside * 2**depth, sub, nest=True, lonlat=True)
+
+
 def uniform_points(footprint, n, rng, depth=6):
     """``(ra, dec)`` of ``n`` points of density proportional to a HEALPix (RING)
     coverage map: a pixel drawn with probability proportional to its coverage,
     then one of its 4^depth sub-pixels."""
-    import healpy as hp
-
-    nside = hp.npix2nside(len(footprint))
-    inside = np.flatnonzero(footprint > 0)
-    p = footprint[inside].astype(np.float64)
-    parent = hp.ring2nest(nside, rng.choice(inside, n, p=p / p.sum()))
-    sub = parent.astype(np.int64) * 4**depth + rng.integers(0, 4**depth, n)
-    return hp.pix2ang(nside * 2**depth, sub, nest=True, lonlat=True)
+    return _UniformSampler(footprint).sample(n, rng, depth=depth)
 
 
 def lenses(survey, alms, footprint, seed):
@@ -446,7 +462,10 @@ def lenses(survey, alms, footprint, seed):
     from .painted import evaluate_alm
 
     rng = np.random.default_rng([seed, 1])
-    area = np.sum(footprint) * hp.nside2pixarea(hp.npix2nside(len(footprint)))
+    area = float(np.sum(footprint, dtype=np.float64)) * hp.nside2pixarea(
+        hp.npix2nside(len(footprint))
+    )
+    sampler = _UniformSampler(footprint)
     regions = survey["lenses"].get("regions")
     out = dict(ra=[], dec=[], bin=[])
     over = []
@@ -460,7 +479,7 @@ def lenses(survey, alms, footprint, seed):
             * (1 + hp.alm2map(alm, survey["mock"]["nside"], lmax=survey["lmax"]).max())
         )
         n = rng.poisson(top * survey.density(f) * area)
-        ra, dec = uniform_points(footprint, n, rng)
+        ra, dec = sampler.sample(n, rng)
         mu = 1 + evaluate_alm(alm[None], ra, dec, nthreads=_threads())[0]
         if regions is not None:
             mu = mu * step[_region(survey, ra, dec)]
@@ -493,30 +512,111 @@ def randoms(survey, footprint, seed=0):
 def source_galaxies(path, n_source):
     """The release's tomographic sample (``catalogs/calibrated``):
     ``ra, dec, e1, e2, w, bin`` of every galaxy in a bin, ``bin`` from 0 and
-    each bin's shapes calibrated with its own response (cosmo_val's)."""
+    each bin's shapes calibrated with its own response (cosmo_val's).
+
+    Streams partitions with bounded concurrency directly into preallocated
+    output arrays so peak RSS stays close to the final output while keeping
+    parallel I/O throughput.
+    """
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
     from sp_validation import io, response
 
-    rows = io.read_catalogue(
-        path, columns=["RA", "Dec", "e1", "e2", "w_des", "TOM_BIN_ID"]
-    )
+    cols = ["RA", "Dec", "e1", "e2", "w_des", "TOM_BIN_ID"]
     record = io.read_record(path)
-    tom = np.asarray(rows["TOM_BIN_ID"])
-    keep = (tom >= 1) & (tom <= n_source)
-    rows, tom = rows[keep], tom[keep]
-    e = np.array([rows["e1"], rows["e2"]], float)
-    w = np.asarray(rows["w_des"], float)
-    for b in range(1, n_source + 1):
-        m = tom == b
-        rb = response.sample_response(record, "TOM_BIN_ID", b)
-        e[:, m] = response.calibrated_shear(e[:, m], w[m], rb, np.array(record["R"]))
-    return dict(
-        ra=np.asarray(rows["RA"], float),
-        dec=np.asarray(rows["Dec"], float),
-        e1=e[0].astype(np.float32),
-        e2=e[1].astype(np.float32),
-        w=w.astype(np.float32),
-        bin=(tom - 1).astype(np.int8),
-    )
+    r_global = np.asarray(record["R"], dtype=np.float64)
+    r_bins = [
+        response.sample_response(record, "TOM_BIN_ID", b)
+        for b in range(1, n_source + 1)
+    ]
+
+    with io.Catalogue(path) as cat:
+        views = list(cat.chunks.values())
+        tom_all = cat.whole.read(["TOM_BIN_ID"])["TOM_BIN_ID"]
+        keep_all = (tom_all >= 1) & (tom_all <= n_source)
+        del tom_all
+
+        offsets = []
+        pos = 0
+        row_start = 0
+        for view in views:
+            row_end = row_start + len(view)
+            k = int(np.count_nonzero(keep_all[row_start:row_end]))
+            offsets.append((view, pos, k))
+            pos += k
+            row_start = row_end
+        del keep_all
+        n_keep = pos
+
+        ra = np.empty(n_keep, dtype=np.float64)
+        dec = np.empty(n_keep, dtype=np.float64)
+        e1 = np.empty(n_keep, dtype=np.float32)
+        e2 = np.empty(n_keep, dtype=np.float32)
+        w = np.empty(n_keep, dtype=np.float32)
+        bins = np.empty(n_keep, dtype=np.int8)
+
+        def _process_chunk(task):
+            view, start, k = task
+            if k == 0:
+                return None
+            chunk = view.read(cols)
+            tom = np.asarray(chunk["TOM_BIN_ID"])
+            keep = (tom >= 1) & (tom <= n_source)
+            tom_k = tom[keep]
+            end = start + k
+            ra[start:end] = chunk["RA"][keep]
+            dec[start:end] = chunk["Dec"][keep]
+            w_k = np.asarray(chunk["w_des"][keep], dtype=np.float64)
+            e1_k = np.asarray(chunk["e1"][keep], dtype=np.float64)
+            e2_k = np.asarray(chunk["e2"][keep], dtype=np.float64)
+            g1_k = np.empty(k, dtype=np.float64)
+            g2_k = np.empty(k, dtype=np.float64)
+            sw = np.zeros(n_source, dtype=np.float64)
+            swg = np.zeros((n_source, 2), dtype=np.float64)
+            for b in range(1, n_source + 1):
+                m = tom_k == b
+                if not np.any(m):
+                    continue
+                g = response.recalibrate(
+                    np.vstack((e1_k[m], e2_k[m])), r_bins[b - 1], r_global
+                )
+                g1_k[m] = g[0]
+                g2_k[m] = g[1]
+                wb = w_k[m]
+                sw[b - 1] = float(np.sum(wb, dtype=np.float64))
+                swg[b - 1] = np.sum(g * wb, axis=1, dtype=np.float64)
+            e1[start:end] = g1_k.astype(np.float32)
+            e2[start:end] = g2_k.astype(np.float32)
+            w[start:end] = w_k.astype(np.float32)
+            bins[start:end] = (tom_k - 1).astype(np.int8)
+            return sw, swg
+
+        sum_w = np.zeros(n_source, dtype=np.float64)
+        sum_wg = np.zeros((n_source, 2), dtype=np.float64)
+        active = [t for t in offsets if t[2] > 0]
+        if len(active) > 1 and cat.whole.concurrent:
+            n_threads = min(8, len(os.sched_getaffinity(0)))
+            with ThreadPoolExecutor(n_threads) as pool:
+                for res in pool.map(_process_chunk, active):
+                    if res is not None:
+                        sum_w += res[0]
+                        sum_wg += res[1]
+        else:
+            for task in active:
+                res = _process_chunk(task)
+                if res is not None:
+                    sum_w += res[0]
+                    sum_wg += res[1]
+
+    for b in range(n_source):
+        if sum_w[b] > 0.0:
+            c = sum_wg[b] / sum_w[b]
+            m = bins == b
+            e1[m] -= np.float32(c[0])
+            e2[m] -= np.float32(c[1])
+
+    return dict(ra=ra, dec=dec, e1=e1, e2=e2, w=w, bin=bins)
 
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
@@ -603,13 +703,16 @@ def ensemble(survey, gls, mix, galaxies, lens_mask, seeds):
 
     footprint = survey.lens_footprint()
     cl, wall, over = [], [], []
+    norm_vec = None
     for s in seeds:
         start = time.time()
         src, lens, n_over = catalogues(survey, gls, mix, galaxies, footprint, int(s))
         f = m3.fields(survey, src, lens, lens_mask)
         del src, lens
-        norm = m3.norms(survey, f)
-        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs]))
+        if norm_vec is None:
+            norm = m3.norms(survey, f)
+            norm_vec = [norm[p] for p in survey.pairs]
+        cl.append(m3.bands(survey, f, norm_vec))
         wall.append(time.time() - start)
         over.append(n_over)
         print(f"seed {s}: {wall[-1]:.0f} s", flush=True)
@@ -873,7 +976,15 @@ def main(argv=None):
                 seeds,
                 a.workers,
                 a.out,
-                keys=("seeds", "values", "theta", "var_noise", "gammax", "wall", "over"),
+                keys=(
+                    "seeds",
+                    "values",
+                    "theta",
+                    "var_noise",
+                    "gammax",
+                    "wall",
+                    "over",
+                ),
             )
         else:
             out = ensemble_real(
