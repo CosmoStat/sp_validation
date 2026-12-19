@@ -604,3 +604,13 @@ def test_run_joint_nz_calibration_end_to_end_and_roundtrip(tmp_path):
     reloaded = nz.RawTracerPairs.load(tmp_path / "run_out" / "raw_pairs_SIM.npz")
     np.testing.assert_allclose(reloaded.xi, res.raw_tracers[0].xi)
     np.testing.assert_allclose(reloaded.xi_jk, res.raw_tracers[0].xi_jk)
+
+
+def test_jackknife_precision_handles_inactive_patches():
+    """Inactive patches (identical delete-one-out rows) are excluded from Hartlap n_eff."""
+    rng = np.random.default_rng(55)
+    active_rows = rng.normal(0.0, 0.1, size=(40, 4))
+    padded = np.vstack([active_rows, np.zeros((10, 4))])
+    p_active = nz.jackknife_precision(active_rows)
+    p_padded = nz.jackknife_precision(padded)
+    np.testing.assert_allclose(p_padded, p_active, rtol=1e-12)

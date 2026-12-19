@@ -230,16 +230,30 @@ def jackknife_covariance(rows: np.ndarray) -> np.ndarray:
 
 
 def jackknife_precision(rows: np.ndarray, ridge: float = 0.0) -> np.ndarray:
-    """Hartlap-corrected inverse jackknife covariance for ``(n_patch, p)`` rows."""
-    n, p = rows.shape
-    if n <= p + 2:
+    """Hartlap-corrected inverse jackknife covariance for ``(n_patch, p)`` rows.
+
+    Automatically detects inactive (empty) patches whose delete-one-out rows
+    are identical across every fitted slice (e.g. bright-time-only patches in a
+    dark-time tracer) and computes the Hartlap factor from the active patch
+    count ``n_active``.
+    """
+    arr = np.asarray(rows, dtype=np.float64)
+    n_tot, p = arr.shape
+    # Identify active patches: rows that differ from the median row by > 1e-12
+    med = np.nanmedian(arr, axis=0, keepdims=True)
+    active = np.any(np.abs(arr - med) > 1e-12, axis=1)
+    n_eff = int(np.count_nonzero(active))
+    if n_eff < 2:
+        n_eff = n_tot
+        active = np.ones(n_tot, dtype=bool)
+    if n_eff <= p + 2:
         raise ValueError(
-            f"Full-covariance inversion requires n_patch ({n}) > n_dim + 2 ({p + 2})"
+            f"Full-covariance inversion requires active patches ({n_eff}) > n_dim + 2 ({p + 2})"
         )
-    cov = jackknife_covariance(rows)
+    cov = jackknife_covariance(arr[active])
     if ridge > 0:
         cov = cov + ridge * np.diag(np.maximum(np.diag(cov), 1e-30))
-    factor = (n - p - 2.0) / (n - 1.0)
+    factor = (n_eff - p - 2.0) / (n_eff - 1.0)
     return factor * np.linalg.inv(cov)
 
 
