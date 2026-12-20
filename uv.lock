@@ -3217,7 +3217,7 @@ wheels = [
 [[package]]
 name = "narcissus"
 version = "0.1.0"
-source = { git = "https://github.com/cailmdaley/narcissus?rev=1275c467068a03f13b76ef53d3f4de7416b4df71#1275c467068a03f13b76ef53d3f4de7416b4df71" }
+source = { git = "https://github.com/cailmdaley/narcissus?rev=46acc4785e4a115f5b467bc241f9e50dd6f5ecbd#46acc4785e4a115f5b467bc241f9e50dd6f5ecbd" }
 dependencies = [
     { name = "ducc0" },
     { name = "jax" },
@@ -4917,7 +4917,7 @@ requires-dist = [
     { name = "matplotlib" },
     { name = "mpi4py", marker = "extra == 'workflow'" },
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0" },
-    { name = "narcissus", marker = "extra == 'narcissus'", git = "https://github.com/cailmdaley/narcissus?rev=1275c467068a03f13b76ef53d3f4de7416b4df71" },
+    { name = "narcissus", marker = "extra == 'narcissus'", git = "https://github.com/cailmdaley/narcissus?rev=46acc4785e4a115f5b467bc241f9e50dd6f5ecbd" },
     { name = "nautilus-sampler", marker = "extra == 'cloe'", specifier = "==1.0.6" },
     { name = "numba" },
     { name = "numpy", specifier = ">=2.0" },
