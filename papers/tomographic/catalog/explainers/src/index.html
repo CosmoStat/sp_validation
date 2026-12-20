@@ -23,8 +23,8 @@
   </div>
   <div class="kpi">
     <div class="kpi-label">Star-Split B-Mode Null</div>
-    <div class="kpi-val good">18.2σ (ΔE = ΔB)</div>
-    <div class="kpi-sub">106.1 deg² real sky; 0.084% variance cost; +44.1% 4th-moment gain</div>
+    <div class="kpi-val good">18.2σ (~51%)</div>
+    <div class="kpi-sub">106.1 deg² real sky (ΔE = ΔB); 0.084% variance cost; +44.1% 4th-moment gain</div>
   </div>
   <div class="kpi">
     <div class="kpi-label">Pixels to 3×2pt Calibration</div>
@@ -84,7 +84,7 @@
           <text x="345" y="96" text-anchor="middle" fill="#93a4c3" font-family="monospace" font-size="10">Smooth-Poisson + Non-Affine + Flux-Linear BF</text>
         </svg>
         <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
-          Three interactive simulators diagnosing why classical PSFEx fails (below-0.60″ coma/trefoil wall, data-Poisson core shrinkage, and 2.76× linear-mag brighter-fatter F → 0 overshoot), paired with the 716-exposure leaderboard, 0.87 s/exp H100 profile, and 2.88M-galaxy fp-p113 scorecard (5.6× smaller ⟨dT/T⟩, ρ₅ nulled 1′–250′).
+          Three interactive simulators diagnosing why classical PSFEx fails (below-0.60″ coma/trefoil wall, data-Poisson core shrinkage, and 2.76× linear-mag brighter-fatter F → 0 overshoot), paired with the 716-exposure leaderboard, 0.87 s/exp H100 profile, and the 423-tile (6.08M-galaxy) stack-5 real-sky validation (~70% smaller ⟨dT/T⟩, 92–98% chromatic closure, −27% to −41% intra-CCD power; held for Jan m(z)).
         </p>
       </div>
       <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>
@@ -112,7 +112,7 @@
           <text x="328" y="96" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="10">e_A × e_B → 0 (18.2σ cancellation)</text>
         </svg>
         <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
-          Interactive CCD star-noise simulator showing how finite stars inject equal E- and B-mode power and how e_A × e_B cancels it identically — backed by 106.1 deg² (6.52M galaxies), the +44.1% spin-2 fourth-moment dM₄_PSF lockstep discovery, and the complete 569 deg² multi-epoch B-mode irreducibility ladder.
+          Interactive CCD star-noise simulator showing how finite stars inject equal E- and B-mode power and how e_A × e_B removes ~51% of bright same-CCD B-modes at 18.2σ — backed by 106.1 deg² (6.52M galaxies), the +44.1% spin-2 fourth-moment dM₄_PSF lockstep discovery, and the complete 569 deg² multi-epoch B-mode irreducibility ladder.
         </p>
       </div>
       <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>

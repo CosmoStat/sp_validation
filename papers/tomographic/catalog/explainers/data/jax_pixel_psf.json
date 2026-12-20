@@ -2,15 +2,20 @@
   "provenance": {
     "slug": "jax_pixel_psf",
     "fibers": [
-      "unions/v2-1-0-run/jax-pixel-psf",
-      "unions/v2-1-0-run/jax-psf-rung2-nonaffine"
+      "unions/v2-1-0-run/jax-psf-rung2-nonaffine",
+      "unions/v2-1-0-run/stack5-real-sky-validation",
+      "unions/v2-1-0-run/compare-stack5-vs-calum-v22",
+      "unions/psf/pixel-psf-model-shifts-shear-bias-by-three-per-mille"
     ],
     "shapepipe_branches": [
-      "CosmoStat/shapepipe:feat/jax-pixel-psf@8ce5413a",
-      "CosmoStat/shapepipe:feat/jax-psf-rung2-nonaffine@24283272"
+      "CosmoStat/shapepipe:feat/jax-psf-rung2-nonaffine@24283272",
+      "CosmoStat/shapepipe:feat/stack5-unified-psf@8837ad37"
     ],
     "n_exposures_bench": 716,
     "n_reserve_stars_bench": 199210,
+    "n_tiles_stack5": 423,
+    "n_galaxies_stack5_m": 6.08,
+    "n_stars_colour_stack5": 74057,
     "blinded": true
   },
   "strata_716": {
@@ -1896,237 +1901,111 @@
     "slope": 0.6435,
     "intercept_e6": 12.725
   },
-  "fp_p113_scorecard": {
-    "area_deg2": 51.54,
-    "n_tiles": 209,
-    "n_gal_matched": 2879310,
-    "theta_arcmin": [
-      1.16,
-      1.54,
-      2.03,
-      2.67,
-      3.52,
-      4.64,
-      6.11,
-      8.05,
-      10.61,
-      13.98,
-      18.43,
-      24.29,
-      32.01,
-      42.18,
-      55.58,
-      73.22,
-      96.44,
-      126.98,
-      167.13,
-      219.68
-    ],
-    "rho5_1e7": {
-      "v201": [
-        -44.908,
-        -45.033,
-        -37.587,
-        -38.152,
-        -37.313,
-        -36.503,
-        -32.505,
-        -30.615,
-        -28.201,
-        -25.704,
-        -22.638,
-        -19.523,
-        -16.535,
-        -14.466,
-        -12.578,
-        -8.043,
-        -5.643,
-        -3.167,
-        -1.225,
-        2.469
-      ],
-      "v201_err": [
-        5.628,
-        5.191,
-        4.109,
-        3.76,
-        3.649,
-        3.516,
-        3.324,
-        3.645,
-        3.517,
-        3.427,
-        3.435,
-        3.444,
-        3.459,
-        3.508,
-        3.39,
-        2.701,
-        2.097,
-        1.59,
-        1.359,
-        1.244
-      ],
-      "rc2": [
-        6.728,
-        9.699,
-        7.181,
-        3.611,
-        9.837,
-        7.281,
-        5.347,
-        6.72,
-        5.814,
-        4.741,
-        3.967,
-        3.405,
-        2.798,
-        2.886,
-        2.786,
-        1.587,
-        0.826,
-        0.626,
-        0.506,
-        -0.32
-      ],
-      "rc2_err": [
-        4.329,
-        4.38,
-        3.961,
-        2.29,
-        2.746,
-        2.058,
-        2.203,
-        1.878,
-        1.763,
-        1.424,
-        1.322,
-        1.239,
-        1.174,
-        1.137,
-        0.871,
-        0.859,
-        0.734,
-        0.651,
-        0.534,
-        0.531
-      ],
-      "jax": [
-        -3.083,
-        -0.607,
-        -2.83,
-        -6.61,
-        0.057,
-        -2.358,
-        -3.752,
-        -1.513,
-        -1.726,
-        -2.19,
-        -2.324,
-        -1.838,
-        -1.655,
-        -0.962,
-        -0.571,
-        -0.518,
-        -0.653,
-        -0.246,
-        0.369,
-        0.48
-      ],
-      "jax_err": [
-        4.227,
-        4.521,
-        4.013,
-        2.594,
-        2.968,
-        2.22,
-        2.527,
-        2.083,
-        1.968,
-        1.654,
-        1.538,
-        1.291,
-        1.147,
-        1.047,
-        0.84,
-        0.764,
-        0.696,
-        0.558,
-        0.527,
-        0.433
-      ]
-    },
-    "sigma_e_bins": {
-      "all": {
-        "v201": 0.2873,
-        "rc2": 0.3,
-        "jax": 0.2992
+  "stack5_validation": {
+    "branch": "CosmoStat/shapepipe:feat/stack5-unified-psf@8837ad37",
+    "n_tiles": 423,
+    "area_deg2": 104.7,
+    "n_galaxies_m": 6.08,
+    "n_reserve_stars_colour": 74057,
+    "n_ccds": 19120,
+    "patches": {
+      "fp_p113": {
+        "label": "fp-p113 (209 tiles, 51.5 deg²)",
+        "short": "fp-p113",
+        "n_tiles": 209,
+        "area_deg2": 51.54,
+        "n_galaxies_m": 2.89,
+        "n_stars_colour": 40335,
+        "star_mean_dT_pct": {
+          "rc2": [0.261, 0.014],
+          "stack5": [0.082, 0.014]
+        },
+        "star_scatter_dT_pct": {
+          "rc2": 3.00,
+          "stack5": 2.84
+        },
+        "star_dT_dri_pct_per_mag": {
+          "rc2": -1.728,
+          "stack5": 0.031,
+          "reduction_pct": 98.2
+        },
+        "poly_all_A": {
+          "rc2": 0.0680,
+          "stack5": 0.0404,
+          "reduction_pct": -40.6
+        },
+        "n_eff": {
+          "rc2": 11.93,
+          "stack5": 11.87
+        },
+        "shear_info": {
+          "rc2": 132.6,
+          "stack5": 131.5
+        },
+        "pure_eb_pte": 0.535,
+        "pcl_pte": 0.212,
+        "delta_gal_dg1_dri_1e4": [-11.46, 0.74]
       },
-      "bin1": {
-        "v201": 0.2619,
-        "rc2": 0.2656,
-        "jax": 0.2648
-      },
-      "bin2": {
-        "v201": 0.2593,
-        "rc2": 0.2651,
-        "jax": 0.2643
-      },
-      "bin3": {
-        "v201": 0.2727,
-        "rc2": 0.2824,
-        "jax": 0.2816
-      },
-      "bin4": {
-        "v201": 0.2754,
-        "rc2": 0.2854,
-        "jax": 0.2852
+      "fp_p170": {
+        "label": "fp-p170 (214 tiles, 53.1 deg², sparse + star-split)",
+        "short": "fp-p170",
+        "n_tiles": 214,
+        "area_deg2": 53.12,
+        "n_galaxies_m": 3.19,
+        "n_stars_colour": 33722,
+        "star_mean_dT_pct": {
+          "rc2": [0.359, 0.017],
+          "stack5": [0.094, 0.016]
+        },
+        "star_scatter_dT_pct": {
+          "rc2": 3.13,
+          "stack5": 3.00
+        },
+        "star_dT_dri_pct_per_mag": {
+          "rc2": -1.566,
+          "stack5": 0.123,
+          "reduction_pct": 92.1
+        },
+        "poly_all_A": {
+          "rc2": 0.1088,
+          "stack5": 0.0791,
+          "reduction_pct": -27.3
+        },
+        "n_eff": {
+          "rc2": 11.62,
+          "stack5": 11.54
+        },
+        "shear_info": {
+          "rc2": 129.9,
+          "stack5": 128.3
+        },
+        "pure_eb_pte": 0.569,
+        "pcl_pte": 0.819,
+        "delta_gal_dg1_dri_1e4": [-6.33, 0.39],
+        "star_split_B_diff_reduction_pct": {
+          "ell_300_1000": -23.3,
+          "ell_1000_2048": -23.8,
+          "ell_2048_2700": -40.7
+        },
+        "star_split_same_ccd_B_diff_1k2k": {
+          "rc2": [0.192, 0.004],
+          "stack5": [0.133, 0.003]
+        },
+        "star_split_shear_ratio_matched": [1.0029, 0.0139],
+        "star_split_shear_ratio_indep": [0.9736, 0.0258]
       }
     },
-    "headline": {
-      "clean_star_dT_pct": {
-        "v201": -0.432,
-        "rc2": 0.209,
-        "jax": 0.037
+    "mz_gate": {
+      "sim_n_tiles": 40,
+      "delta_m_matched_1e3": [2.7, 0.4],
+      "delta_m_own_cuts_1e3": [2.8, 1.2],
+      "sim_psf_dT_1e3": {
+        "rc2": [-2.6, 0.1],
+        "pixel_psf": [-0.5, 0.1]
       },
-      "n_eff": {
-        "v201": 6.91,
-        "rc2": 11.93,
-        "jax": 11.91
-      },
-      "shear_info": {
-        "v201": 83.7,
-        "rc2": 132.6,
-        "jax": 133.1
-      },
-      "gls_alpha": {
-        "v201": [
-          0.042,
-          0.021
-        ],
-        "rc2": [
-          0.013,
-          0.014
-        ],
-        "jax": [
-          0.009,
-          0.012
-        ]
-      },
-      "xi_sys_over_xip_pct": {
-        "v201": 4.91,
-        "rc2": 0.32,
-        "jax": 0.63
-      },
-      "metacal_R_matched": {
-        "rc2": 0.6725,
-        "jax": 0.6761,
-        "delta": 0.0036
-      },
-      "poly_all_1ep": {
-        "rc2": 0.068,
-        "jax": 0.0637
-      }
+      "delta_R_range": [-0.0016, -0.0021],
+      "shape_slope_tilt_pct": 0.59,
+      "holiday_decision": "Keep v2.1.0-rc.2 (77/77 units archived) for the holiday run; hold stack-5 until January MultiBand_ImSim m(z) calibration."
     }
   }
 }

@@ -56,6 +56,10 @@ html, body {
   font-size: 16px;
   line-height: 1.62;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+code {
+  overflow-wrap: anywhere;
 }
 
 /* Top navigation bar */

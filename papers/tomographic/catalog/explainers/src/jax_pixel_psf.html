@@ -1,7 +1,7 @@
 <div class="kicker">
   <span>Explainer 2 of 4</span>
   <span class="pill cobalt">Zero PSFEx / Zero HSM</span>
-  <span class="pill teal">716 Exposures / 2.88M Real Galaxies</span>
+  <span class="pill teal">716 Exposures / 423-Tile Stack-5 (6.08M Galaxies)</span>
   <span class="pill blind">Strictly Blinded</span>
 </div>
 
@@ -29,9 +29,9 @@
     <div class="kpi-sub">All 40 CCDs (~2,800 stars) jointly; 3.28 GB active VRAM, 91% p90 GPU util</div>
   </div>
   <div class="kpi">
-    <div class="kpi-label">Real galaxies (fp-p113, 2.88M)</div>
-    <div class="kpi-val good">5.6× smaller ⟨dT/T⟩</div>
-    <div class="kpi-sub">Rowe ρ₅ nulled 1′–250′; lower shape noise σ_e in all 4 tomographic bins</div>
+    <div class="kpi-label">Stack-5 real sky (423 tiles, 6.08M gals)</div>
+    <div class="kpi-val good">~70% smaller ⟨dT/T⟩</div>
+    <div class="kpi-sub">Colour slope −92% to −98%, poly_all A −27% to −41%; held for Jan m(z) (Δm = +2.7±0.4×10⁻³)</div>
   </div>
 </div>
 
@@ -237,9 +237,9 @@
           <div class="m-s">Physical F → 0 asymptote = +1.0857</div>
         </div>
         <div class="metric-tile">
-          <div class="m-k">Real-Galaxy Catch on fp-p113</div>
+          <div class="m-k">Linear-Mag Bug Caught</div>
           <div class="m-v" style="color:var(--sky-gold);">Δc₁ = −5.7 × 10⁻⁴</div>
-          <div class="m-s">Fixed cleanly in commit 8ce5413a</div>
+          <div class="m-s">Fixed in commit 8ce5413a before stack-5</div>
         </div>
       </div>
     </div>
@@ -312,54 +312,61 @@
 </section>
 
 <!-- ========================================================= -->
-<!-- SECTION 3: REAL-GALAXY SCORECARD ON fp-p113 (2.88M GALS)  -->
+<!-- SECTION 3: 423-TILE STACK-5 REAL-SKY VALIDATION           -->
 <!-- ========================================================= -->
 <section class="chapter" id="galaxy-section">
-  <div class="sec-tag">End-to-End Real-Galaxy Proof / fp-p113 / 51.5 deg² / 2.88M Galaxies</div>
-  <h2>End-to-End Real Galaxies Confirm 5.6× Cleaner Sizes, Nulled ρ₅, and Lower Shape Noise</h2>
+  <div class="sec-tag">End-to-End Real-Sky Validation / Stack-5 / 423 Tiles (104.7 deg²) / 6.08M Galaxies</div>
+  <h2>Stack-5 Real-Sky Validation Cuts Star Size &amp; Colour Errors ~70–98%, Held for January m(z)</h2>
   <p class="prose">
-    Reserve-star metrics only matter if they carry through full multi-epoch galaxy shape measurement (Metacalibration with <code>ngmix_jax</code>).
-    We ran all 209 tiles of a 51.5 deg² contiguous UNIONS test patch (<code>fp-p113</code>, 2,879,310 matched galaxies across 11,440 CCD-exposures, zero PSF fallbacks) end to end and scored the catalogue blind against both <code>v2.1.0-rc.2</code> and the released <code>v2.0.1</code> catalogue.
+    We unified standalone zero-PSFEx <code>rung2_nonaffine</code>, the 12-parameter MegaCam chromatic tensor with per-galaxy BPZ evaluation, flux-linear brighter-fatter, and sparse 50/50 star-splitting into <code>stack-5</code> (<code>feat/stack5-unified-psf @ 8837ad37</code>) and ran it end to end across <strong>423 real UNIONS tiles</strong> (<code>104.7 deg²</code>, <strong>6.08M</strong> galaxies, <strong>74,057</strong> colour-matched reserve stars, 19,120 CCDs) on two contiguous patches (<code>fp-p113</code> and <code>fp-p170</code>), scored blind against <code>v2.1.0-rc.2</code>.
   </p>
 
   <div class="grid-2">
     <div class="card">
       <div class="card-head">
         <div>
-          <h3>Rowe Size-Ellipticity Statistic ρ₅(θ) Across 1′–250′</h3>
-          <div style="font-size:12.5px; color:var(--ink-muted);">Correlates PSF shape with PSF size errors on fp-p113 reserve stars</div>
+          <h3>423-Tile Paired Stack-5 vs rc.2 Real-Sky Comparison</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);" id="s5-sub">
+            Reserve-star mean size error ⟨dT/T⟩ (%) cut ~70% on both patches
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="paper-btn active" data-s5metric="mean_dT">Star ⟨dT/T⟩</button>
+          <button class="paper-btn" data-s5metric="chrom">Colour Slope</button>
+          <button class="paper-btn" data-s5metric="poly">Intra-CCD A</button>
+          <button class="paper-btn" data-s5metric="bdiff">Star-Split B_diff</button>
         </div>
       </div>
-      <svg id="svg-rho5" class="viz-svg" viewBox="0 0 520 275"></svg>
-      <p class="card-caption">
-        <strong>Flat zero across two decades in scale:</strong>
-        Released <code>v2.0.1</code> carries strong negative <code>ρ₅</code> (<code>−4.5 × 10⁻⁶</code> at 1′); <code>rc.2</code> overshoots positive; pixel-level JAX PSF flattens <code>ρ₅(θ)</code> directly onto zero from 1′ to 250′.
+      <svg id="svg-stack5" class="viz-svg" viewBox="0 0 520 275"></svg>
+      <p class="card-caption" id="s5-cap">
+        <strong>Consistent ~70% size-bias reduction across two independent patches:</strong>
+        Reserve-star mean <code>⟨dT/T⟩</code> falls from <code>+0.261% → +0.082%</code> on <code>fp-p113</code> and <code>+0.359% → +0.094%</code> on <code>fp-p170</code>, while chromatic <code>d(dT/T)/d(r−i)</code> drops <code>98.2%</code> and <code>92.1%</code> and intra-CCD <code>poly_all A</code> falls <code>−40.6%</code> and <code>−27.3%</code>.
       </p>
     </div>
 
     <div class="card">
       <div class="card-head">
         <div>
-          <h3>Per-Bin Shape Noise σ_e &amp; Paired fp-p113 Scorecard</h3>
-          <div style="font-size:12.5px; color:var(--ink-muted);">Lower σ_e in every tomographic bin alongside higher Metacal response</div>
+          <h3>Audited 423-Tile Stack-5 Scorecard &amp; January m(z) Gate</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">104.7 deg² · 6.08M galaxies · 74,057 colour-matched reserve stars</div>
         </div>
       </div>
       <div class="table-wrap">
         <table style="font-size:12px;">
           <thead>
             <tr>
-              <th style="padding:6px 6px;">fp-p113 Metric (51.5 deg²)</th>
-              <th class="num" style="padding:6px 6px;">v2.0.1</th>
-              <th class="num" style="padding:6px 6px;">rc.2</th>
-              <th class="num" style="padding:6px 6px;">JAX PSF</th>
+              <th style="padding:6px 6px;">Stack-5 Metric vs rc.2</th>
+              <th class="num" style="padding:6px 6px;">fp-p113 (209t)</th>
+              <th class="num" style="padding:6px 6px;">fp-p170 (214t)</th>
             </tr>
           </thead>
-          <tbody id="p113-tbody"></tbody>
+          <tbody id="stack5-tbody"></tbody>
         </table>
       </div>
       <p class="card-caption">
-        <strong>Every catalogue guardrail improves or stays flat:</strong>
-        Clean reserve-star size bias shrinks <strong>5.6×</strong> (<code>+0.209% → +0.037%</code>), single-epoch intra-CCD power across 8.09M galaxy epochs drops <strong>−6.3%</strong> (<code>0.0680 → 0.0637</code>), matched Metacal response rises <code>+0.49%</code>, two-point PSF leakage tightens to <code>α = +0.009 ± 0.012</code> (<code>ξ_sys / ξ_+ = 0.63%</code> vs <code>4.91%</code> in <code>v2.0.1</code>), and paired galaxy B-modes sit flat at zero (<code>ΔC_ℓ^BB = −0.01 ± 0.06 × 10⁻¹¹</code>).
+        <strong>Why stack-5 is held until January:</strong>
+        Shear information changes by only <code>~−1%</code> (<code>132.6 → 131.5</code>; <code>129.9 → 128.3</code>) and B-modes remain clean (<code>pure_eb PTE 0.535 / 0.569</code>), while sparse star-split <code>B_diff</code> drops <code>−23%</code> to <code>−41%</code> vs <code>rc.2</code>.
+        However, in 40-tile image simulations the accurate pixel PSF removes PSFEx's <code>−2.6 × 10⁻³</code> size offset and moves multiplicative shear bias by <strong><code>Δm = +2.7 ± 0.4 × 10⁻³</code></strong> (with accurate chromatic PSF sizing shifting Metacal response <code>ΔR = −0.0016</code> to <code>−0.0021</code>), so <code>v2.1.0-rc.2</code> (77/77 units archived) stays the holiday baseline until January <code>m(z)</code> calibration completes.
       </p>
     </div>
   </div>
@@ -367,7 +374,7 @@
 
 <footer class="provenance">
   <div><strong>Provenance &amp; Reproducibility:</strong> Generated deterministically from <code>papers/tomographic/catalog/explainers/data/jax_pixel_psf.json</code> via <code>build_explainers.py</code>.</div>
-  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/jax-pixel-psf</code> (<code>CosmoStat/shapepipe:feat/jax-pixel-psf@8ce5413a</code>), <code>unions/v2-1-0-run/jax-psf-rung2-nonaffine</code> (<code>feat/jax-psf-rung2-nonaffine@24283272</code>). Strictly blinded.</div>
+  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/jax-psf-rung2-nonaffine</code> (<code>feat/jax-psf-rung2-nonaffine@24283272</code>), <code>unions/v2-1-0-run/stack5-real-sky-validation</code> (<code>feat/stack5-unified-psf@8837ad37</code>), <code>unions/v2-1-0-run/compare-stack5-vs-calum-v22</code>, and <code>unions/psf/pixel-psf-model-shifts-shear-bias-by-three-per-mille</code>. Strictly blinded.</div>
 </footer>
 
 <script>
@@ -1021,74 +1028,160 @@ window.__INIT_EXPLAINER__ = function (D) {
   }
 
   // ---------------------------------------------------------
-  // SECTION 3: REAL fp-p113 RHO_5(THETA) & SCORECARD TABLE
+  // SECTION 3: 423-TILE STACK-5 REAL-SKY VALIDATION CHART & TABLE
   // ---------------------------------------------------------
-  function renderRho5() {
-    const svg = document.getElementById("svg-rho5");
+  let s5Metric = "mean_dT";
+
+  function renderStack5Chart() {
+    const svg = document.getElementById("svg-stack5");
     svg.innerHTML = "";
-    const sc = D.fp_p113_scorecard;
-    const W = 520, H = 275, pL = 58, pR = 18, pT = 30, pB = 44;
+    const s5 = D.stack5_validation;
+    const p113 = s5.patches.fp_p113;
+    const p170 = s5.patches.fp_p170;
+    const W = 520, H = 275, pL = 62, pR = 20, pT = 34, pB = 48;
     const pw = W - pL - pR, ph = H - pT - pB;
 
-    const xM = (th) => pL + ((Math.log10(th) - Math.log10(1.0)) / (Math.log10(260) - Math.log10(1.0))) * pw;
-    const yM = (v) => pT + ph * (1 - (v + 52) / 68);
-    const y0 = yM(0);
+    const subEl = document.getElementById("s5-sub");
+    if (s5Metric === "bdiff") {
+      subEl.textContent = "Sparse star-split PSF-fit-noise B_diff drop vs rc.2 on fp-p170 (214 tiles)";
+      const bd = p170.star_split_B_diff_reduction_pct;
+      const bands = [
+        { label: "ℓ 300–1000", val: Math.abs(bd.ell_300_1000), signed: bd.ell_300_1000 },
+        { label: "ℓ 1000–2048", val: Math.abs(bd.ell_1000_2048), signed: bd.ell_1000_2048 },
+        { label: "ℓ 2048–2700", val: Math.abs(bd.ell_2048_2700), signed: bd.ell_2048_2700 },
+      ];
+      const yMax = 50;
+      const yM = (v) => pT + ph * (1 - v / yMax);
+      [0, 10, 20, 30, 40, 50].forEach((t) => {
+        const y = yM(t);
+        svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.5 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+        svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, `−${t}%`));
+      });
+      svg.appendChild(U.svgEl("text", { x: 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5, transform: `rotate(-90 16 ${pT + ph / 2})` }, "B_diff Reduction vs rc.2 [%]"));
+      const step = pw / bands.length;
+      const bw = 64;
+      bands.forEach((b, i) => {
+        const cx = pL + step * (i + 0.5);
+        const top = yM(b.val), bh = yM(0) - top;
+        const rect = U.svgEl("rect", { x: cx - bw / 2, y: top, width: bw, height: bh, rx: 4, fill: "#217368", style: "cursor:pointer" });
+        rect.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `fp-p170 sparse star-split (${b.label})`, [
+            `B_diff change vs rc.2: ${b.signed.toFixed(1)}%`,
+            "0 PSFEx fallbacks across 9,760 CCDs (99.96% A & B pass)",
+          ]);
+        });
+        rect.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(rect);
+        svg.appendChild(U.svgEl("text", { x: cx, y: top - 7, "text-anchor": "middle", fill: "#217368", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, `${b.signed.toFixed(1)}%`));
+        svg.appendChild(U.svgEl("text", { x: cx, y: H - 22, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11, "font-weight": 700 }, b.label));
+      });
+      svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 6, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10 }, "Same-CCD B_diff (1k–2k): 0.192 → 0.133 × 10⁻¹¹ (−30.5%)"));
+      return;
+    }
 
-    [-40, -20, 0, 10].forEach((t) => {
+    const cfgMap = {
+      mean_dT: {
+        sub: "Reserve-star mean size error ⟨dT/T⟩ (%) cut ~70% on both patches",
+        ylab: "Reserve-star ⟨dT/T⟩ [%]",
+        yMax: 0.44,
+        ticks: [0, 0.1, 0.2, 0.3, 0.4],
+        fmt: (v) => v.toFixed(3) + "%",
+        rows: [
+          { lbl: "fp-p113 (209t)", rc2: p113.star_mean_dT_pct.rc2[0], rc2e: p113.star_mean_dT_pct.rc2[1], s5: p113.star_mean_dT_pct.stack5[0], s5e: p113.star_mean_dT_pct.stack5[1], badge: "−68.6%" },
+          { lbl: "fp-p170 (214t)", rc2: p170.star_mean_dT_pct.rc2[0], rc2e: p170.star_mean_dT_pct.rc2[1], s5: p170.star_mean_dT_pct.stack5[0], s5e: p170.star_mean_dT_pct.stack5[1], badge: "−73.8%" },
+        ],
+      },
+      chrom: {
+        sub: "Reserve-star |d(dT/T)/d(r−i)| (%/mag) cut 98.2% (p113) and 92.1% (p170)",
+        ylab: "|d(dT/T)/d(r−i)| [%/mag]",
+        yMax: 2.05,
+        ticks: [0, 0.5, 1.0, 1.5, 2.0],
+        fmt: (v) => v.toFixed(3),
+        rows: [
+          { lbl: "fp-p113 (40k stars)", rc2: Math.abs(p113.star_dT_dri_pct_per_mag.rc2), rc2e: 0, s5: Math.abs(p113.star_dT_dri_pct_per_mag.stack5), s5e: 0, badge: "−98.2%" },
+          { lbl: "fp-p170 (34k stars)", rc2: Math.abs(p170.star_dT_dri_pct_per_mag.rc2), rc2e: 0, s5: Math.abs(p170.star_dT_dri_pct_per_mag.stack5), s5e: 0, badge: "−92.1%" },
+        ],
+      },
+      poly: {
+        sub: "Intra-CCD shear-pattern amplitude poly_all A cut −40.6% and −27.3%",
+        ylab: "Intra-CCD poly_all A",
+        yMax: 0.13,
+        ticks: [0, 0.03, 0.06, 0.09, 0.12],
+        fmt: (v) => v.toFixed(4),
+        rows: [
+          { lbl: "fp-p113 (2.89M gals)", rc2: p113.poly_all_A.rc2, rc2e: 0, s5: p113.poly_all_A.stack5, s5e: 0, badge: "−40.6%" },
+          { lbl: "fp-p170 (3.19M gals)", rc2: p170.poly_all_A.rc2, rc2e: 0, s5: p170.poly_all_A.stack5, s5e: 0, badge: "−27.3%" },
+        ],
+      },
+    };
+    const cfg = cfgMap[s5Metric];
+    subEl.textContent = cfg.sub;
+    const yM = (v) => pT + ph * (1 - v / cfg.yMax);
+
+    cfg.ticks.forEach((t) => {
       const y = yM(t);
       svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.5 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
-      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, (t / 10).toFixed(1)));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
     });
-    [1, 3, 10, 30, 100, 250].forEach((th) => {
-      const x = xM(th);
-      svg.appendChild(U.svgEl("line", { x1: x, y1: pT, x2: x, y2: pT + ph, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
-      svg.appendChild(U.svgEl("text", { x, y: H - 24, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, th + "′"));
-    });
-    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 7, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11 }, "Angular separation θ [arcmin]"));
-    svg.appendChild(U.svgEl("text", { x: 15, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 15 ${pT + ph / 2})` }, "Rowe ρ₅(θ)  [10⁻⁶]"));
+    svg.appendChild(U.svgEl("text", { x: 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10.5, transform: `rotate(-90 16 ${pT + ph / 2})` }, cfg.ylab));
 
-    const series = [
-      { k: "v201", ek: "v201_err", lbl: "v2.0.1", col: "#b93d32" },
-      { k: "rc2", ek: "rc2_err", lbl: "v2.1.0-rc.2", col: "#ad771b" },
-      { k: "jax", ek: "jax_err", lbl: "JAX Pixel PSF", col: "#217368" },
+    // Legend
+    const leg = [
+      { lbl: "v2.1.0-rc.2 (baseline)", col: "#b93d32" },
+      { lbl: "Stack-5 (rung2_na + chrom + split)", col: "#217368" },
     ];
-    series.forEach((s, si) => {
-      const lx = pL + si * 145;
-      svg.appendChild(U.svgEl("circle", { cx: lx + 6, cy: 13, r: 4.5, fill: s.col }));
-      svg.appendChild(U.svgEl("text", { x: lx + 15, y: 17, fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": si === 2 ? 700 : 500 }, s.lbl));
+    leg.forEach((l, li) => {
+      const lx = pL + li * 200;
+      svg.appendChild(U.svgEl("rect", { x: lx, y: 8, width: 12, height: 12, rx: 2, fill: l.col }));
+      svg.appendChild(U.svgEl("text", { x: lx + 17, y: 18, fill: "#1b1712", "font-family": "monospace", "font-size": 10.5, "font-weight": li === 1 ? 700 : 500 }, l.lbl));
+    });
 
-      const pts = sc.theta_arcmin.map((th, i) => [xM(th), yM(sc.rho5_1e7[s.k][i])]);
-      const dStr = pts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
-      svg.appendChild(U.svgEl("path", { d: dStr, fill: "none", stroke: s.col, "stroke-width": si === 2 ? 2.4 : 1.7 }));
-
-      sc.theta_arcmin.forEach((th, i) => {
-        const v = sc.rho5_1e7[s.k][i], e = sc.rho5_1e7[s.ek][i];
-        const x = xM(th), y = yM(v);
-        svg.appendChild(U.svgEl("line", { x1: x, y1: yM(v - e), x2: x, y2: yM(v + e), stroke: s.col, "stroke-width": 1.2, opacity: 0.7 }));
-        const dot = U.svgEl("circle", { cx: x, cy: y, r: si === 2 ? 3.6 : 2.8, fill: s.col, style: "cursor:pointer" });
-        dot.addEventListener("mousemove", (ev) => {
-          U.showTip(ev, `${s.lbl} at θ = ${th.toFixed(1)}′`, [`ρ₅ = ${(v / 10).toFixed(2)} ± ${(e / 10).toFixed(2)} × 10⁻⁶`]);
+    const step = pw / cfg.rows.length;
+    const bw = 54;
+    cfg.rows.forEach((r, ri) => {
+      const cx = pL + step * (ri + 0.5);
+      const bars = [
+        { val: r.rc2, err: r.rc2e, col: "#b93d32", name: "v2.1.0-rc.2", bx: cx - bw - 5 },
+        { val: r.s5, err: r.s5e, col: "#217368", name: "stack-5", bx: cx + 5 },
+      ];
+      bars.forEach((b, bi) => {
+        const top = yM(b.val), bh = Math.max(3, yM(0) - top);
+        const rect = U.svgEl("rect", { x: b.bx, y: top, width: bw, height: bh, rx: 4, fill: b.col, style: "cursor:pointer" });
+        rect.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `${r.lbl} · ${b.name}`, [
+            `${cfg.ylab}: ${cfg.fmt(b.val)}${b.err ? " ± " + cfg.fmt(b.err) : ""}`,
+            bi === 1 ? `Paired change: ${r.badge}` : "Baseline rc.2",
+          ]);
         });
-        dot.addEventListener("mouseleave", U.hideTip);
-        svg.appendChild(dot);
+        rect.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(rect);
+        if (b.err > 0) {
+          svg.appendChild(U.svgEl("line", { x1: b.bx + bw / 2, y1: yM(b.val - b.err), x2: b.bx + bw / 2, y2: yM(b.val + b.err), stroke: "#1b1712", "stroke-width": 1.6 }));
+        }
+        svg.appendChild(U.svgEl("text", { x: b.bx + bw / 2, y: top - (b.err ? 10 : 6), "text-anchor": "middle", fill: b.col, "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, cfg.fmt(b.val)));
       });
+      svg.appendChild(U.svgEl("text", { x: cx + 5 + bw / 2, y: yM(r.s5) - (r.s5e ? 24 : 20), "text-anchor": "middle", fill: "#217368", "font-family": "monospace", "font-size": 10.5, "font-weight": 700 }, r.badge));
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 18, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11, "font-weight": 700 }, r.lbl));
     });
   }
+  U.wireGroup("[data-s5metric]", (v) => { s5Metric = v; renderStack5Chart(); });
 
-  function populateP113Table() {
-    const h = D.fp_p113_scorecard.headline;
-    const se = D.fp_p113_scorecard.sigma_e_bins;
+  function populateStack5Table() {
+    const s5 = D.stack5_validation;
+    const p1 = s5.patches.fp_p113;
+    const p2 = s5.patches.fp_p170;
+    const g = s5.mz_gate;
     const rows = [
-      ["Clean star ⟨dT/T⟩", `${h.clean_star_dT_pct.v201.toFixed(3)}%`, `+${h.clean_star_dT_pct.rc2.toFixed(3)}%`, `+${h.clean_star_dT_pct.jax.toFixed(3)}% (5.6×)`, true],
-      ["n_eff / shear info", `${h.n_eff.v201} / ${h.shear_info.v201}`, `${h.n_eff.rc2} / ${h.shear_info.rc2}`, `${h.n_eff.jax} / ${h.shear_info.jax}`, false],
-      ["Shape noise σ_e (All)", se.all.v201.toFixed(4), se.all.rc2.toFixed(4), se.all.jax.toFixed(4), true],
-      ["σ_e Bins 1–4", `${se.bin1.v201.toFixed(3)}–${se.bin4.v201.toFixed(3)}`, `${se.bin1.rc2.toFixed(3)}–${se.bin4.rc2.toFixed(3)}`, `${se.bin1.jax.toFixed(3)}–${se.bin4.jax.toFixed(3)}`, false],
-      ["2-pt GLS leakage α", `+0.042±.021`, `+0.013±.014`, `+0.009±.012`, true],
-      ["ξ_sys / ξ_+ (12–83′)", `${h.xi_sys_over_xip_pct.v201}%`, `${h.xi_sys_over_xip_pct.rc2}%`, `${h.xi_sys_over_xip_pct.jax}%`, false],
-      ["1-ep intra-CCD poly", "—", h.poly_all_1ep.rc2.toFixed(4), `${h.poly_all_1ep.jax.toFixed(4)} (−6.3%)`, false],
+      ["Reserve-star ⟨dT/T⟩", `+${p1.star_mean_dT_pct.rc2[0].toFixed(3)}% → +${p1.star_mean_dT_pct.stack5[0].toFixed(3)}%`, `+${p2.star_mean_dT_pct.rc2[0].toFixed(3)}% → +${p2.star_mean_dT_pct.stack5[0].toFixed(3)}%`, true],
+      ["Star d(dT/T)/d(r−i)", `${p1.star_dT_dri_pct_per_mag.rc2.toFixed(3)} → +${p1.star_dT_dri_pct_per_mag.stack5.toFixed(3)} (−98.2%)`, `${p2.star_dT_dri_pct_per_mag.rc2.toFixed(3)} → +${p2.star_dT_dri_pct_per_mag.stack5.toFixed(3)} (−92.1%)`, true],
+      ["Intra-CCD poly_all A", `${p1.poly_all_A.rc2.toFixed(4)} → ${p1.poly_all_A.stack5.toFixed(4)} (−40.6%)`, `${p2.poly_all_A.rc2.toFixed(4)} → ${p2.poly_all_A.stack5.toFixed(4)} (−27.3%)`, true],
+      ["Shear info (n_eff/σ_e²)", `${p1.shear_info.rc2} → ${p1.shear_info.stack5} (−0.8%)`, `${p2.shear_info.rc2} → ${p2.shear_info.stack5} (−1.2%)`, false],
+      ["B-modes (pure_eb PTE)", `${p1.pure_eb_pte.toFixed(3)} (pcl ${p1.pcl_pte.toFixed(3)})`, `${p2.pure_eb_pte.toFixed(3)} (pcl ${p2.pcl_pte.toFixed(3)})`, false],
+      ["Star-split B_diff vs rc.2", "— (full pass)", `−23% to −41% (0 fallbacks)`, true],
+      ["40-tile sim Δm / ΔR gate", `Δm = +${g.delta_m_matched_1e3[0].toFixed(1)} ± ${g.delta_m_matched_1e3[1].toFixed(1)} × 10⁻³`, `ΔR = ${g.delta_R_range[0]} to ${g.delta_R_range[1]} (Jan m(z))`, false],
     ];
-    document.getElementById("p113-tbody").innerHTML = rows.map(([lbl, v1, v2, v3, hi]) =>
-      `<tr class="${hi ? "highlight" : ""}"><td style="padding:6px 6px;">${lbl}</td><td class="num" style="padding:6px 6px;">${v1}</td><td class="num" style="padding:6px 6px;">${v2}</td><td class="num" style="padding:6px 6px;">${v3}</td></tr>`
+    document.getElementById("stack5-tbody").innerHTML = rows.map(([lbl, v1, v2, hi]) =>
+      `<tr class="${hi ? "highlight" : ""}"><td style="padding:6px 6px;">${lbl}</td><td class="num" style="padding:6px 6px;">${v1}</td><td class="num" style="padding:6px 6px;">${v2}</td></tr>`
     ).join("");
   }
 
@@ -1096,8 +1189,8 @@ window.__INIT_EXPLAINER__ = function (D) {
   renderLeaderboard();
   renderSpeed();
   renderSigmaPSF();
-  renderRho5();
-  populateP113Table();
+  renderStack5Chart();
+  populateStack5Table();
 
   let rt = null;
   window.addEventListener("resize", () => {

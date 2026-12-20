@@ -47,7 +47,8 @@ outputs:
       seeing-stratified paired benchmarks (199,210 reserve stars), pilot60
       below-0.60 arcsec affine vs non-affine comparison, radial pixel residual
       profiles, flux-linear brighter-fatter asymptote, H100 speed profile, and
-      the 2.88M-galaxy fp-p113 real-sky scorecard.
+      the 423-tile (6.08M-galaxy) stack-5 real-sky validation plus 40-tile
+      m(z) simulation gate.
     recipe:
       command: >-
         python build_explainers.py --emit-data jax_pixel_psf
@@ -115,8 +116,8 @@ outputs:
       aberrations, and naive linear-magnitude brighter-fatter F->0
       overshoot) versus the standalone zero-PSFEx, zero-HSM 40-CCD
       non-affine JAX pixel PSF model, backed by 716-exposure seeing-stratified
-      benchmarks, 0.87 s/exp H100 speed breakdown, and the 2.88M-galaxy
-      fp-p113 real-sky scorecard.
+      benchmarks, 0.87 s/exp H100 speed breakdown, and the 423-tile
+      (6.08M-galaxy) stack-5 real-sky validation.
     inputs: [jax_pixel_psf_data]
     recipe:
       command: >-

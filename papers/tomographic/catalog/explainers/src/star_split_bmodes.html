@@ -15,8 +15,8 @@
 <div class="kpi-strip">
   <div class="kpi">
     <div class="kpi-label">Same-CCD B-mode cancellation</div>
-    <div class="kpi-val good">18.2σ</div>
-    <div class="kpi-sub">High-S/N 1k–2k drops +0.330 → +0.162 × 10⁻¹¹ onto the +0.107 physical PSF floor</div>
+    <div class="kpi-val good">18.2σ (~51%)</div>
+    <div class="kpi-sub">High-S/N 1k–2k drops +0.330 → +0.162 × 10⁻¹¹ (paired −0.168 ± 0.009, ~51% removed)</div>
   </div>
   <div class="kpi">
     <div class="kpi-label">Small-scale E-mode bias removed</div>
@@ -221,7 +221,7 @@
 <!-- ========================================================= -->
 <section class="chapter" id="ladder-section">
   <div class="sec-tag">Exact Multi-Epoch Theory (569 deg²) &amp; Full-Area Forensics (4,356 deg²)</div>
-  <h2>The Multi-Epoch B-Mode Irreducibility Ladder: From v2.0.1 to 93% Cancellation</h2>
+  <h2>The Multi-Epoch B-Mode Irreducibility Ladder: Single-Pass Floor vs Star-Split</h2>
   <p class="prose">
     How low can multi-epoch PSF-induced B-modes possibly go without giving up multi-epoch shape measurement?
     Using UNIONS's real star catalogue, real atmospheric turbulence spectrum, and real survey exposure-overlap geometry across 12 complete <code>rc.2</code> patches (569 deg²), we derived the exact Wiener / Cramér–Rao irreducibility bound for every single-pass and star-split strategy.
@@ -246,7 +246,9 @@
     <p class="card-caption">
       <strong>Breaking past the single-pass wall:</strong>
       Production <code>v2.1.0-rc.2</code> (<code>0.202</code>) already sits within 19% of the exact single-pass star-moment Cramér–Rao floor (<code>0.164</code>: 51% star noise, 30% unresolved PSF field).
-      Only two moves break past that floor: pixel-level PSF modelling (<code>−48.5%</code> to <code>0.104</code>) and 50/50 star-splitting with relaxed GP noise regularization (<code>ε = 0.1</code>, reaching <code>0.0137</code> — <strong>−93.2%</strong> at 1k–2k and <strong>−98.7%</strong> at 300–1k!).
+      Only two moves break past that floor: pixel-level PSF modelling (<code>−48.5%</code> to <code>0.104</code>) and 50/50 star-splitting.
+      On real sky (106.1 deg²), our measured 50/50 split removes <strong>~51%</strong> of bright same-CCD B-modes at <code>ℓ = 1000–2048</code> (<code>0.330 → 0.162 × 10⁻¹¹</code>).
+      The bottom bar (<code>ε = 0.1</code>, <code>0.0137</code>) is an untested theoretical bound for a less-smoothed split that has not been run on sky.
     </p>
   </div>
 

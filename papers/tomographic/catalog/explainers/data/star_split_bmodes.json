@@ -978,7 +978,7 @@
       },
       {
         "key": "split_eps01",
-        "label": "50/50 star-split (eps = 0.1)",
+        "label": "50/50 split (eps=0.1, theory)",
         "group": "split",
         "b_300_1000": 0.0036,
         "b_1000_2048": 0.0137,

@@ -106,6 +106,9 @@ def test_key_verified_metrics_preserved() -> None:
     j = json.loads((DATA_DIR / "jax_pixel_psf.json").read_text(encoding="utf-8"))
     assert j["speed_profile"]["h100_prod_median_s"] == 0.87
     assert j["strata_716"]["lt060"]["diff_vs_rc2"]["var_e"][0] == -1.225
+    assert "fp_p113_scorecard" not in j
+    assert j["stack5_validation"]["n_tiles"] == 423
+    assert j["stack5_validation"]["mz_gate"]["delta_m_matched_1e3"] == [2.7, 0.4]
 
     s = json.loads((DATA_DIR / "star_split_bmodes.json").read_text(encoding="utf-8"))
     assert s["fourth_moment_lockstep"]["overall_m4_r2_gain_pct"] == 44.1
@@ -115,3 +118,26 @@ def test_key_verified_metrics_preserved() -> None:
     assert p["chains_3x2pt"]["sbc_n_params"] == 34
     assert p["chains_3x2pt"]["sbc_max_abs_zdiff"] == 1.79
     assert p["score_shear"]["bins1_4_gain"] == 1.36
+
+
+def test_no_withdrawn_claims_in_built_explainers(tmp_path: Path) -> None:
+    out_dir = tmp_path / "audit"
+    subprocess.run(
+        [sys.executable, str(BUILD_SCRIPT), "--out-dir", str(out_dir)],
+        check=True,
+    )
+    forbidden = [
+        "2.88M",
+        "5.6× smaller",
+        "+0.49%",
+        "−93.2%",
+        "−98.7%",
+        "93–99%",
+        "93% Cancellation",
+        "fixnoise",
+        "removes the 10.7",
+    ]
+    for path in sorted(out_dir.glob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        for phrase in forbidden:
+            assert phrase not in text, f"Withdrawn claim {phrase!r} found in {path.name}"
