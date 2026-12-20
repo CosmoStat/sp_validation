@@ -307,7 +307,7 @@ manifest <code class="docutils literal notranslate"><span class="pre">.json</spa
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._partition_map">
 <span class="sig-name descname"><span class="pre">_partition_map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hats_root</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_partition_map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._partition_map" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._partition_map'">¶</a></dt>
-<dd><p>Map <code class="docutils literal notranslate"><span class="pre">Npix=...parquet</span></code> filename to full path.</p>
+<dd><p>Map <code class="docutils literal notranslate"><span class="pre">(Norder=...,</span> <span class="pre">Npix=...parquet)</span></code> pair to full path.</p>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._read_struct">
@@ -351,6 +351,11 @@ manifest <code class="docutils literal notranslate"><span class="pre">.json</spa
 <dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._workers">
 <span class="sig-name descname"><span class="pre">_workers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_workers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._workers" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._workers'">¶</a></dt>
 <dd></dd></dl>
+<dl class="py function">
+<dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._ipmap">
+<span class="sig-name descname"><span class="pre">_ipmap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fn</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tasks</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_ipmap"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._ipmap" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._ipmap'">¶</a></dt>
+<dd><p>Stream <code class="docutils literal notranslate"><span class="pre">fn</span></code> over <code class="docutils literal notranslate"><span class="pre">tasks</span></code>, yielding results as partitions complete.</p>
+</dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.dashboard.catalogue_diagnostics._pmap">
 <span class="sig-name descname"><span class="pre">_pmap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fn</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tasks</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/dashboard/catalogue_diagnostics.html#_pmap"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.dashboard.catalogue_diagnostics._pmap" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.dashboard.catalogue_diagnostics._pmap'">¶</a></dt>
@@ -519,6 +524,7 @@ focal-plane coordinates <code class="docutils literal notranslate"><span class="
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._footprint_patch_centers"><code class="docutils literal notranslate"><span class="pre">_footprint_patch_centers()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._jk_mean_err"><code class="docutils literal notranslate"><span class="pre">_jk_mean_err()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._workers'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._workers"><code class="docutils literal notranslate"><span class="pre">_workers()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._ipmap'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._ipmap"><code class="docutils literal notranslate"><span class="pre">_ipmap()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._pmap'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._pmap"><code class="docutils literal notranslate"><span class="pre">_pmap()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics._selection_worker'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics._selection_worker"><code class="docutils literal notranslate"><span class="pre">_selection_worker()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.dashboard.catalogue_diagnostics.run_selection'" class="reference internal" href="#sp_validation.dashboard.catalogue_diagnostics.run_selection"><code class="docutils literal notranslate"><span class="pre">run_selection()</span></code></a></li>
@@ -558,7 +564,7 @@ focal-plane coordinates <code class="docutils literal notranslate"><span class="
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 18 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 20 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

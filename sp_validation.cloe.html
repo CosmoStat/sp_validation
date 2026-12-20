@@ -322,6 +322,7 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.model"><code class="docutils literal notranslate"><span class="pre">Likelihood.model()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood._chi2_with_status"><code class="docutils literal notranslate"><span class="pre">Likelihood._chi2_with_status()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.chi2"><code class="docutils literal notranslate"><span class="pre">Likelihood.chi2()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood._loglike_with_box"><code class="docutils literal notranslate"><span class="pre">Likelihood._loglike_with_box()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.loglike"><code class="docutils literal notranslate"><span class="pre">Likelihood.loglike()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.derived"><code class="docutils literal notranslate"><span class="pre">Likelihood.derived()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="sp_validation.cloe.likelihood.html#sp_validation.cloe.likelihood.Likelihood.fill"><code class="docutils literal notranslate"><span class="pre">Likelihood.fill()</span></code></a></li>
@@ -355,6 +356,7 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.hankel"><code class="docutils literal notranslate"><span class="pre">hankel()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.compose"><code class="docutils literal notranslate"><span class="pre">compose()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.cosebis"><code class="docutils literal notranslate"><span class="pre">cosebis()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators._xi_points_cached"><code class="docutils literal notranslate"><span class="pre">_xi_points_cached()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.operators.html#sp_validation.cloe.operators.xi_points"><code class="docutils literal notranslate"><span class="pre">xi_points()</span></code></a></li>
 </ul>
 </li>
@@ -450,6 +452,7 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.Grid"><code class="docutils literal notranslate"><span class="pre">Grid</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._make_background"><code class="docutils literal notranslate"><span class="pre">_make_background()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._resolve_log_a_from_s8"><code class="docutils literal notranslate"><span class="pre">_resolve_log_a_from_s8()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._jit_resolve_log_a_from_s8"><code class="docutils literal notranslate"><span class="pre">_jit_resolve_log_a_from_s8()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.normalize_cosmology"><code class="docutils literal notranslate"><span class="pre">normalize_cosmology()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.in_emulator_box"><code class="docutils literal notranslate"><span class="pre">in_emulator_box()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.CloeTheory"><code class="docutils literal notranslate"><span class="pre">CloeTheory</span></code></a><ul>
@@ -464,6 +467,8 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._is_conditional_parameter"><code class="docutils literal notranslate"><span class="pre">_is_conditional_parameter()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._fixed_params_for"><code class="docutils literal notranslate"><span class="pre">_fixed_params_for()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._nz_digest"><code class="docutils literal notranslate"><span class="pre">_nz_digest()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory._get_predict_bundle"><code class="docutils literal notranslate"><span class="pre">_get_predict_bundle()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict_cl"><code class="docutils literal notranslate"><span class="pre">predict_cl()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="sp_validation.cloe.theory.html#sp_validation.cloe.theory.predict"><code class="docutils literal notranslate"><span class="pre">predict()</span></code></a></li>
 </ul>
@@ -501,7 +506,7 @@ and the two-point statistic registry (<code class="xref py py-data docutils lite
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 18 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 20 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>

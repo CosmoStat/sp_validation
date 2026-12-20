@@ -437,6 +437,13 @@ not begin with an integer</p></li>
 </dd>
 </dl>
 </dd></dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="sp_validation.io.Catalogue.read_columns">
+<span class="sig-name descname"><span class="pre">read_columns</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key_column</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbose</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/sp_validation/io.html#Catalogue.read_columns"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#sp_validation.io.Catalogue.read_columns" title="Link to this definition" x-intersect.margin.0%.0%.-70%.0%="activeSection = '#sp_validation.io.Catalogue.read_columns'">¶</a></dt>
+<dd><p>Read the catalogue into a <code class="docutils literal notranslate"><span class="pre">{name:</span> <span class="pre">ndarray}</span></code> mapping of contiguous arrays.</p>
+<p>Avoids strided writes into a wide structured array when callers only
+consume separate column arrays.</p>
+</dd></dl>
 </dd></dl>
 <dl class="py function">
 <dt class="sig sig-object py" id="sp_validation.io.read_catalogue">
@@ -651,6 +658,7 @@ catalogue truncated by an interrupted merge job or file transfer.</p>
 <li><a :data-current="activeSection === '#sp_validation.io.Catalogue.table'" class="reference internal" href="#sp_validation.io.Catalogue.table"><code class="docutils literal notranslate"><span class="pre">Catalogue.table()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io.Catalogue.iter_chunks'" class="reference internal" href="#sp_validation.io.Catalogue.iter_chunks"><code class="docutils literal notranslate"><span class="pre">Catalogue.iter_chunks()</span></code></a></li>
 <li><a :data-current="activeSection === '#sp_validation.io.Catalogue.read'" class="reference internal" href="#sp_validation.io.Catalogue.read"><code class="docutils literal notranslate"><span class="pre">Catalogue.read()</span></code></a></li>
+<li><a :data-current="activeSection === '#sp_validation.io.Catalogue.read_columns'" class="reference internal" href="#sp_validation.io.Catalogue.read_columns"><code class="docutils literal notranslate"><span class="pre">Catalogue.read_columns()</span></code></a></li>
 </ul>
 </li>
 <li><a :data-current="activeSection === '#sp_validation.io.read_catalogue'" class="reference internal" href="#sp_validation.io.read_catalogue"><code class="docutils literal notranslate"><span class="pre">read_catalogue()</span></code></a></li>
@@ -685,7 +693,7 @@ catalogue truncated by an interrupted merge job or file transfer.</p>
 </div><footer class="py-6 border-t border-border md:py-0">
 <div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
 <div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 18 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
+<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2021, Martin Kilbinger, Cail Daley, Sacha Guerrini Last updated: 20 Dec, 2026. Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.1</a></p>
 </div>
 </div>
 </footer>
