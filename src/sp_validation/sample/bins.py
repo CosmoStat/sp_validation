@@ -183,10 +183,11 @@ def check_bins(ids, bins, release, width):
 def check_whole_sample(per_bin, table, record):
     """Fail unless the sums of all bins reproduce the catalogue's whole-sample
     branch counts, response ``R`` and additive bias ``c_e``."""
-    whole = response.estimate(sum(per_bin), table)
+    estimator = record.get("response_estimator", "total")
+    whole = response.estimate(sum(per_bin), table, estimator=estimator)
     if (
         whole["counts"] != record["branch_counts"]
-        or not np.allclose(whole["total"], record["R"], rtol=1e-10, atol=1e-12)
+        or not np.allclose(whole["R"], record["R"], rtol=1e-10, atol=1e-12)
         or not np.allclose(whole["c_e"], record["c_e"], rtol=1e-10, atol=1e-12)
     ):
         raise ValueError(
@@ -324,11 +325,14 @@ def run(recipe, output=None, *, workers=1, inputs=None):
     check_whole_sample(per_bin, table, record)
 
     scheme = record["weights"]
+    estimator = record.get("response_estimator", "total")
     records = {}
     for b in range(1, width):
-        _, _, covariance = response.jackknife(per_bin[b], table)
+        _, _, covariance = response.jackknife(per_bin[b], table, estimator=estimator)
         records[str(b)] = response.record(
-            response.estimate(per_bin[b], table), scheme, covariance
+            response.estimate(per_bin[b], table, estimator=estimator),
+            scheme,
+            covariance,
         )
     entry = dict(column=COLUMN, records=records)
     attach_bins(release, workers, record=record | dict(bins=entry))

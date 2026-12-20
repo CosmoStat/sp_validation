@@ -66,7 +66,8 @@ What it does (`sp_validation.sample.pipeline`): reads the shapes one HEALPix
 pixel at a time, in parallel; cuts tile overlaps against every tile of the
 snapshot; applies the selection; reduces each pixel to per-(tile, cell) sums
 (`sp_validation.response`, `docs/source/response_calibration.md`), whose total
-gives the DES weight table, the response `R = R_shear + R_selection` and the
+gives the DES weight table, the response `R` (`R_joint` by default, or split
+`R_shear + R_selection` with `response_estimator: total`) and the
 additive bias `c_e` of the whole sample, and their delete-one-tile jackknife;
 then writes each pixel with `w_des` and `e = R⁻¹(g − c_e)`. The products, laid out as a release:
 

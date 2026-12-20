@@ -481,6 +481,7 @@ rule im_mbias:
     """Global and optional per-true-z-bin multiplicative/additive shear bias."""
     input:
         manifest=MANIFEST,
+        mask=os.path.join(SPV_REPO, MASK_CONFIG),
         sums=list(_SUMS_MAP.values()),
         zbins=[p for d in _ZBIN_MAP.values() for p in d.values()] if _ZBIN_MAP else [],
         match_summaries=list(_MATCH_MAP.values()) if _MATCH_MAP else [],
@@ -493,4 +494,5 @@ rule im_mbias:
         SIF
     shell:
         "python {SPV_REPO}/workflow/scripts/im_mbias.py "
-        "--manifest {input.manifest} {params.cli_args} -o {output.results}"
+        "--manifest {input.manifest} --mask {input.mask} "
+        "{params.cli_args} -o {output.results}"
