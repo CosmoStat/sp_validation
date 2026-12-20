@@ -19,7 +19,7 @@ from scipy.linalg import cho_factor, cho_solve
 
 POINT_MASS_MODES: tuple[str, ...] = ("geometric", "per_pair", "uniform_per_lens")
 _ARCMIN_TO_RAD: float = np.pi / (180.0 * 60.0)
-_FOUR_G_1E12MSUN_OVER_C2_MPC: float = 1.91404347e-7
+_FOUR_G_1E12MSUN_OVER_C2_MPC: float = 1.91416634e-7
 
 
 def _flat_lcdm_chi(z: np.ndarray, omega_m: float = 0.315, h: float = 0.67) -> np.ndarray:
@@ -128,6 +128,11 @@ def apply_point_mass_marginalization(
     if u.shape[1] == 0:
         return 0.5 * (icov + icov.T)
 
+    if prior_sigma is not None:
+        sig_all = np.broadcast_to(np.asarray(prior_sigma, dtype=np.float64), (templates.shape[1],))
+        if not np.all(np.isfinite(sig_all)) or np.any(sig_all <= 0.0):
+            raise ValueError("prior_sigma must be strictly positive and finite")
+
     cu = icov @ u
     diag_gram = np.einsum("ij,ij->j", u, cu)
     active = diag_gram > 0.0
@@ -145,9 +150,7 @@ def apply_point_mass_marginalization(
         fac = cho_factor(gram)
         out = icov - cu_s @ cho_solve(fac, cu_s.T)
     else:
-        sig = np.broadcast_to(np.asarray(prior_sigma, dtype=np.float64), (templates.shape[1],))[active]
-        if not np.all(np.isfinite(sig)) or np.any(sig <= 0.0):
-            raise ValueError("prior_sigma must be strictly positive and finite")
+        sig = sig_all[active]
         gram = u.T @ cu + np.diag(sig**-2)
         gram = 0.5 * (gram + gram.T)
         d = np.sqrt(np.diag(gram))
