@@ -338,7 +338,13 @@ def test_mask_v2_im_sim_matches_data_cuts():
         data_cfg = yaml.safe_load(fh)
     sim_cfg = _selection()
 
-    sky_mask_cols = {"MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"}
+    sky_mask_cols = {
+        "MASK_4_Stars",
+        "MASK_8_Manual",
+        "MASK_1024_Maximask",
+        "MASK_64_r",
+        "MASK_PSF_CCD",
+    }
     expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in sky_mask_cols]
     assert sim_cfg["dat"] == expected_dat
 
