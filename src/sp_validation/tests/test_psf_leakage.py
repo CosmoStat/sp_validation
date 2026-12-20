@@ -408,3 +408,119 @@ def test_calculate_scale_dependent_leakage_materializes_tomo_nontomo_nz(tmp_path
     assert expected_path.exists()
     np.testing.assert_allclose(seen_during_xi_sys["data"][:, 0], z)
     np.testing.assert_allclose(seen_during_xi_sys["data"][:, 1], nz_sum)
+
+
+@pytest.mark.parametrize("case", ["dndz_path", "redshift_path", "global_nz", "tomo"])
+def test_calculate_scale_dependent_leakage_xi_theo_reuses_dndz_choice(
+    tmp_path, monkeypatch, case
+):
+    """The xi_theo branch honours shear.dndz_path, shear.redshift_path, and global nz.dndz.path."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from sp_validation import theory
+
+    z = np.array([0.1, 0.5, 1.0])
+    nz_1 = np.array([0.2, 0.5, 0.3])
+    nz_2 = np.array([0.1, 0.3, 0.1])
+    theta = np.array([2.0, 10.0, 50.0])
+
+    nz_file = tmp_path / "nz_SP_A.txt"
+    if case == "tomo":
+        np.savetxt(nz_file, np.column_stack([z, nz_1, nz_2]), header="z bin1 bin2")
+        expected_nz = nz_1 + nz_2
+    else:
+        np.savetxt(nz_file, np.column_stack([z, nz_1]), header="z dn_dz")
+        expected_nz = nz_1
+
+    out_dir = tmp_path / "out"
+    base_star = {
+        "path": str(tmp_path / "star.fits"),
+        "ra_col": "RA",
+        "dec_col": "Dec",
+        "e1_col": "e1",
+        "e2_col": "e2",
+    }
+    base_shear = {
+        "path": str(tmp_path / "shear.fits"),
+        "e1_col": "e1",
+        "e2_col": "e2",
+        "w_col": "w",
+    }
+    if case == "dndz_path":
+        shear_cfg = {**base_shear, "dndz_path": str(nz_file)}
+        global_nz = {}
+    elif case == "redshift_path":
+        shear_cfg = {**base_shear, "redshift_path": str(nz_file)}
+        global_nz = {}
+    elif case == "tomo":
+        shear_cfg = {
+            **base_shear,
+            "redshift_path": str(nz_file),
+            "tomo_bin_col": "TOM_BIN_ID",
+        }
+        global_nz = {}
+    else:
+        shear_cfg = dict(base_shear)
+        global_nz = {"nz": {"dndz": {"path": str(tmp_path / "nz_{pipeline}_A.txt")}}}
+
+    seen = {}
+
+    def fake_xi_pm(cosmo, z_arg, dndz_arg, theta_arg):
+        seen["z"] = np.asarray(z_arg)
+        seen["dndz"] = np.asarray(dndz_arg)
+        seen["theta"] = np.asarray(theta_arg)
+        return np.full_like(theta_arg, 1e-5), np.full_like(theta_arg, 5e-6)
+
+    monkeypatch.setattr(theory, "xi_pm", fake_xi_pm)
+
+    class _FakeLeakage:
+        def __init__(self, params):
+            self._params = params
+            self.r_corr_gp = SimpleNamespace(meanr=theta)
+
+        def temporarily_read_data(self):
+            return nullcontext()
+
+        def compute_corr_gp_pp_alpha(self, output_base_path):
+            pass
+
+        def do_alpha(self, fast=True):
+            pass
+
+        def do_xi_sys(self, xi_theo=None):
+            seen["xi_theo"] = xi_theo
+
+    class _CV(PSFSystematicsMixin):
+        versions = ["ver"]
+        theta_min = 1.0
+        theta_max = 250.0
+        nbins = 20
+        cc = {
+            "paths": {"output": str(out_dir)},
+            **global_nz,
+            "ver": {"pipeline": "SP", "shear": shear_cfg, "star": base_star},
+        }
+
+        def _output_path(self, *parts):
+            return str(out_dir.joinpath(*parts))
+
+        def get_redshift(self, ver):
+            data = np.loadtxt(self.cc[ver]["shear"]["redshift_path"])
+            return data[:, 0], np.sum(data[:, 1:], axis=1)
+
+        def print_start(self, *args):
+            pass
+
+        print_done = print_magenta = print_green = print_start
+
+    cv = _CV()
+    cv.results = {"ver": _FakeLeakage(cv.set_params_leakage_scale("ver"))}
+    cv.calculate_scale_dependent_leakage()
+
+    np.testing.assert_allclose(seen["z"], z)
+    np.testing.assert_allclose(seen["dndz"], expected_nz)
+    np.testing.assert_allclose(seen["theta"], theta)
+    assert seen["xi_theo"] is not None
+    if case == "tomo":
+        assert not (out_dir / "leakage_ver" / "dndz_ver_nontomo.txt").exists()

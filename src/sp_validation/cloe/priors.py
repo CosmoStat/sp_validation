@@ -1,0 +1,161 @@
+"""Correlated Gaussian prior reparameterizations for the CLOE JAX likelihood.
+
+Samplers such as ``nautilus`` (and ``cloerun``'s 1-D prior specs) draw
+independent marginals. :class:`GaussianTransform` maps independent standard
+normal (unit-Gaussian) latent parameters ``u ~ N(0, I)`` to correlated physical
+parameters ``x = mean + L @ u``, where ``L = cholesky(cov)`` satisfies
+``L @ L.T == cov``.
+
+Pure NumPy/SciPy at import time (no JAX).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.linalg import solve_triangular
+
+_DICT_KEYS = frozenset({"parameters", "mean", "cov", "latent"})
+
+
+class GaussianTransform:
+    """Affine map from unit-Gaussian latent variables ``u ~ N(0, I)`` to
+    correlated physical parameters ``x = mean + L @ u`` with ``L @ L.T = cov``.
+
+    Parameters
+    ----------
+    parameters : sequence of str
+        Physical parameter names produced by this transform, e.g.
+        ``("psf_alpha_0", "psf_beta_0", "psf_eta_0")``.
+    mean : array_like
+        Prior mean vector of shape ``(d,)``.
+    cov : array_like
+        Symmetric positive-definite prior covariance matrix of shape ``(d, d)``.
+    latent : sequence of str, optional
+        Names of the unit-Gaussian latent variables sampled from ``N(0, 1)``.
+        Defaults to ``tuple(f"{p}_u" for p in parameters)``.
+    """
+
+    def __init__(
+        self,
+        parameters,
+        mean,
+        cov,
+        *,
+        latent=None,
+    ):
+        self.parameters = tuple(parameters)
+        if not self.parameters:
+            raise ValueError("GaussianTransform requires at least one parameter")
+        if len(set(self.parameters)) != len(self.parameters):
+            raise ValueError(f"repeated target parameter names: {self.parameters}")
+
+        d = len(self.parameters)
+        self.latent = (
+            tuple(f"{p}_u" for p in self.parameters)
+            if latent is None
+            else tuple(latent)
+        )
+        if len(self.latent) != d:
+            raise ValueError(
+                f"latent length ({len(self.latent)}) must match parameters length ({d})"
+            )
+        if len(set(self.latent)) != d:
+            raise ValueError(f"repeated latent parameter names: {self.latent}")
+
+        mean_arr = np.asarray(mean, dtype=float)
+        if mean_arr.shape != (d,):
+            raise ValueError(f"mean must have shape ({d},); got {mean_arr.shape}")
+        if not np.all(np.isfinite(mean_arr)):
+            raise ValueError("mean must be finite")
+
+        cov_arr = np.asarray(cov, dtype=float)
+        if cov_arr.shape != (d, d):
+            raise ValueError(f"cov must have shape ({d}, {d}); got {cov_arr.shape}")
+        if not np.all(np.isfinite(cov_arr)):
+            raise ValueError("cov must be finite")
+        if not np.allclose(cov_arr, cov_arr.T, rtol=1e-8, atol=1e-15):
+            raise ValueError("cov must be symmetric")
+        cov_arr = 0.5 * (cov_arr + cov_arr.T)
+        try:
+            chol = np.linalg.cholesky(cov_arr)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("cov must be symmetric positive definite") from exc
+
+        self.mean = mean_arr
+        self.cov = cov_arr
+        self.cholesky = chol
+
+    def forward(self, u):
+        """Map unit-Gaussian vector(s) ``u`` of shape ``(..., d)`` to ``mean + L @ u``.
+
+        Works on both NumPy arrays and JAX arrays inside ``jax.jit`` / ``jax.grad``.
+        """
+        return self.mean + u @ self.cholesky.T
+
+    def inverse(self, x) -> np.ndarray:
+        """Map physical vector(s) ``x`` of shape ``(..., d)`` to ``L^{-1} (x - mean)``."""
+        diff = np.asarray(x, dtype=float) - self.mean
+        if diff.shape[-1] != len(self.parameters):
+            raise ValueError(
+                f"last axis must have length {len(self.parameters)}; got {diff.shape}"
+            )
+        flat = diff.reshape(-1, len(self.parameters))
+        out = solve_triangular(self.cholesky, flat.T, lower=True).T
+        return out.reshape(diff.shape)
+
+    def marginalize(self, keep_indices) -> GaussianTransform:
+        """Return the marginal transform over ``keep_indices`` of :attr:`parameters`."""
+        idx = [int(i) for i in keep_indices]
+        return GaussianTransform(
+            tuple(self.parameters[i] for i in idx),
+            self.mean[idx],
+            self.cov[np.ix_(idx, idx)],
+            latent=tuple(self.latent[i] for i in idx),
+        )
+
+    @classmethod
+    def from_samples(
+        cls,
+        parameters,
+        samples,
+        *,
+        weights=None,
+        latent=None,
+    ) -> GaussianTransform:
+        """Estimate ``(mean, cov)`` from ``(n_samples, d)`` parameter draws."""
+        params = tuple(parameters)
+        arr = np.asarray(samples, dtype=float)
+        if arr.ndim != 2 or arr.shape[1] != len(params):
+            raise ValueError(
+                f"samples must have shape (n_samples, {len(params)}); got {arr.shape}"
+            )
+        if arr.shape[0] <= len(params):
+            raise ValueError(
+                f"need more samples ({arr.shape[0]}) than parameters ({len(params)})"
+            )
+        if weights is None:
+            mean = np.mean(arr, axis=0)
+            cov = np.atleast_2d(np.cov(arr, rowvar=False, ddof=1))
+        else:
+            w = np.asarray(weights, dtype=float)
+            if w.shape != (arr.shape[0],) or np.any(w < 0) or not np.sum(w) > 0:
+                raise ValueError("weights must be non-negative 1-D with positive sum")
+            mean = np.average(arr, axis=0, weights=w)
+            cov = np.atleast_2d(np.cov(arr, rowvar=False, aweights=w))
+        return cls(params, mean, cov, latent=latent)
+
+    @classmethod
+    def from_dict(cls, spec: dict) -> GaussianTransform:
+        """Build a :class:`GaussianTransform` from a YAML/JSON mapping."""
+        unknown = sorted(set(spec) - _DICT_KEYS)
+        if unknown:
+            raise ValueError(f"unknown GaussianTransform keys: {unknown}")
+        missing = sorted({"parameters", "mean", "cov"} - set(spec))
+        if missing:
+            raise ValueError(f"GaussianTransform config is missing {missing}")
+        return cls(
+            spec["parameters"],
+            spec["mean"],
+            spec["cov"],
+            latent=spec.get("latent"),
+        )
