@@ -22,5 +22,5 @@ Working rules for `papers/tomographic/catalog/`, the UNIONS tomographic weak-len
 
 ## Conventions
 
-- Read the repository root `CLAUDE.md` / `AGENTS.md` for container execution (`spv-container`), `ruff` formatting, and ASTRA/Lightcone conventions.
+- Read the repository root `AGENTS.md` for container execution (`spv-container`), `ruff` formatting, and ASTRA/Lightcone conventions.
 - Comments and docs describe what the code does now, not commit history.

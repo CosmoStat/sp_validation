@@ -18,6 +18,7 @@
 
   using_the_catalogues
   run_validation
+  fir-lc-workflow
   catalogue_columns
   post_processing
   Leakage_object_Tutorial
