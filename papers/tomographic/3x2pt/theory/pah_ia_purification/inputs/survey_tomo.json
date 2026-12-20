@@ -1,0 +1,56 @@
+{
+ "nside": 4096,
+ "area_deg2": 4582.166071505111,
+ "full_area_deg2": 5223.409980599079,
+ "tiles": {
+  "all": 22200,
+  "tomographic": 19034
+ },
+ "binned_weight_in_footprint": 1.0,
+ "samples": {
+  "bin1": {
+   "n_eff": 0.8247835886133618,
+   "sigma_e": 0.2651812480509175,
+   "sum_w": 217647623.68854326,
+   "sum_w2": 3481725455.807659,
+   "sigma_e_per_component": 0.2651812480509175,
+   "noise_ratio_nside256": {
+    "full_area": 1.2123675381156596,
+    "tomographic_area": 1.0635330981066538
+   }
+  },
+  "bin2": {
+   "n_eff": 0.865604157670605,
+   "sigma_e": 0.2617909431457377,
+   "sum_w": 206577273.59523857,
+   "sum_w2": 2988631866.291976,
+   "sigma_e_per_component": 0.26179094314573764,
+   "noise_ratio_nside256": {
+    "full_area": 1.2424606239249265,
+    "tomographic_area": 1.0899318524250539
+   }
+  },
+  "bin3": {
+   "n_eff": 0.9418314989045704,
+   "sigma_e": 0.27293430209138053,
+   "sum_w": 187848869.05210254,
+   "sum_w2": 2271279768.2553563,
+   "sigma_e_per_component": 0.27293430209138053,
+   "noise_ratio_nside256": {
+    "full_area": 1.2154665596241867,
+    "tomographic_area": 1.066251672996234
+   }
+  },
+  "bin4": {
+   "n_eff": 1.446199630299088,
+   "sigma_e": 0.27743847633754687,
+   "sum_w": 214502808.6082489,
+   "sum_w2": 1928698726.9669218,
+   "sigma_e_per_component": 0.2774384763375468,
+   "noise_ratio_nside256": {
+    "full_area": 1.2084359918857754,
+    "tomographic_area": 1.06008420211533
+   }
+  }
+ }
+}

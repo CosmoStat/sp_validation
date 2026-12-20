@@ -1,0 +1,1263 @@
+{
+ "catalogue": "/project/6001537/cmurray/spherex-allsky/release/LSx_v0.92/LSx_v0.92.parquet",
+ "clustering_sample": "LSx_v0.92_weights_r2.parquet rows; galaxy weight w = w_sys * w_sel; randoms unweighted",
+ "footprint": "UNIONS v2.0.0 masks/footprint-tomo-nside4096-ring.fits intersected with the LSx r2 randoms",
+ "overlap_area_deg2": 4099.28437790503,
+ "overlap_area_by_region_deg2": {
+  "0": 3632.9824774395097,
+  "1": 464.63556563707135,
+  "2": 1.6663348284484478
+ },
+ "random_density_deg2": 2611.720001106992,
+ "lens_galaxies": "/scratch/cdaley/3x2pt-first/lens/lens.npz",
+ "lens_randoms": "/scratch/cdaley/3x2pt-first/lens/randoms.npz",
+ "nz_npz_keys": "z_lo, z_hi, z_mid, n (clustering, unit integral), n_err, nb, cov_nb, n_photoz_fit, n_photoz, desi_matched_hist",
+ "reference": "DESI DR1 LSS v1.5 BGS_BRIGHT (0.02-0.40) and LRG (0.40-1.00) in dz=0.02, ELG 1.0-1.6 in dz=0.1",
+ "recommended": [
+  "L1",
+  "L2",
+  "L3",
+  "L4",
+  "L5"
+ ],
+ "bins": {
+  "L1": {
+   "shells": [
+    0,
+    1
+   ],
+   "z_est_edges": [
+    0.05,
+    0.15
+   ],
+   "n_galaxies": 1182991,
+   "weighted_density_arcmin2": 0.08083528123630766,
+   "mean_z_clustering": [
+    0.10722945556191482,
+    0.007725578705958738
+   ],
+   "sigma_z_clustering": [
+    0.03805106428044285,
+    0.007945029517925327
+   ],
+   "mean_z_photoz": 0.1080984994049046,
+   "sigma_z_photoz": 0.03413809870079967,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 0.65,
+    "chi2": 4.9025159542859775,
+    "dof": 10
+   },
+   "outside_edges_clustering": [
+    0.17118655619484602,
+    0.08346218024120913
+   ],
+   "outside_edges_photoz": 0.1631664121057128,
+   "bias_evolution_dmean": 0.0013076634527750819,
+   "bias": {
+    "wtheta_linear": [
+     1.0534351429243713,
+     0.0645
+    ],
+    "x_desi_5_23": [
+     1.62068970367247,
+     0.5984603154749036
+    ],
+    "x_desi_1p5_5": [
+     1.3094196453516618,
+     0.19963007882446893
+    ]
+   },
+   "desi_matched": {
+    "n": 243544,
+    "mean_zspec": 0.11056976339762438,
+    "sigma_nmad": 0.0059357306877498295,
+    "outlier_015": 0.0008869033932266859
+   },
+   "nz_file": "products/nz_lens_L1.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.5519740920645009,
+     "sigma_crit_inv_pc2_per_Msun": 0.00012926610924785087,
+     "source_share_in_front": 0.04927054890255003
+    },
+    "source2": {
+     "Dls_over_Ds": 0.7110689312986224,
+     "sigma_crit_inv_pc2_per_Msun": 0.00017124297503955934,
+     "source_share_in_front": 0.0025266565491486688
+    },
+    "source3": {
+     "Dls_over_Ds": 0.77727584120789,
+     "sigma_crit_inv_pc2_per_Msun": 0.0001889757253459516,
+     "source_share_in_front": 0.001901084394825417
+    },
+    "source4": {
+     "Dls_over_Ds": 0.8530792073687872,
+     "sigma_crit_inv_pc2_per_Msun": 0.0002092615590369521,
+     "source_share_in_front": 4.062713901915149e-07
+    }
+   }
+  },
+  "L2": {
+   "shells": [
+    2,
+    3
+   ],
+   "z_est_edges": [
+    0.15,
+    0.25
+   ],
+   "n_galaxies": 2292362,
+   "weighted_density_arcmin2": 0.15485248557564366,
+   "mean_z_clustering": [
+    0.19765248344764275,
+    0.010615167683019969
+   ],
+   "sigma_z_clustering": [
+    0.042177176118827035,
+    0.01152073381453649
+   ],
+   "mean_z_photoz": 0.20320467962714694,
+   "sigma_z_photoz": 0.035191071563736985,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 0.9,
+    "chi2": 5.177644761038318,
+    "dof": 13
+   },
+   "outside_edges_clustering": [
+    0.17307372526703135,
+    0.0734415326250956
+   ],
+   "outside_edges_photoz": 0.16009682821113902,
+   "bias_evolution_dmean": 0.0015498470208443194,
+   "bias": {
+    "wtheta_linear": [
+     1.1874731052867027,
+     0.03774999999999995
+    ],
+    "x_desi_5_23": [
+     1.529801091679622,
+     0.37406892038687506
+    ],
+    "x_desi_1p5_5": [
+     1.2582000552668684,
+     0.13167480462058445
+    ]
+   },
+   "desi_matched": {
+    "n": 369234,
+    "mean_zspec": 0.1995733657132024,
+    "sigma_nmad": 0.004866725405800011,
+    "outlier_015": 0.0004468710898779636
+   },
+   "nz_file": "products/nz_lens_L2.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.2519157110634542,
+     "sigma_crit_inv_pc2_per_Msun": 0.00010265457387864486,
+     "source_share_in_front": 0.2419409917839146
+    },
+    "source2": {
+     "Dls_over_Ds": 0.4695380053698294,
+     "sigma_crit_inv_pc2_per_Msun": 0.00019550489168981873,
+     "source_share_in_front": 0.02013154854886196
+    },
+    "source3": {
+     "Dls_over_Ds": 0.5904323199189494,
+     "sigma_crit_inv_pc2_per_Msun": 0.00024799955701460745,
+     "source_share_in_front": 0.011324700472710286
+    },
+    "source4": {
+     "Dls_over_Ds": 0.7274993891840296,
+     "sigma_crit_inv_pc2_per_Msun": 0.00030750278130243976,
+     "source_share_in_front": 1.2282176090146732e-05
+    }
+   }
+  },
+  "L3": {
+   "shells": [
+    4,
+    5
+   ],
+   "z_est_edges": [
+    0.25,
+    0.35
+   ],
+   "n_galaxies": 2343694,
+   "weighted_density_arcmin2": 0.15840722187999515,
+   "mean_z_clustering": [
+    0.30190975512727064,
+    0.005018591238308815
+   ],
+   "sigma_z_clustering": [
+    0.04340305363994795,
+    0.00603265385247879
+   ],
+   "mean_z_photoz": 0.29783194505689214,
+   "sigma_z_photoz": 0.03620183118624823,
+   "photoz_fit": {
+    "shift": 0.0025,
+    "width_scale": 1.35,
+    "chi2": 3.718723170433928,
+    "dof": 13
+   },
+   "outside_edges_clustering": [
+    0.20664930565043993,
+    0.04588530078881501
+   ],
+   "outside_edges_photoz": 0.17238589338023846,
+   "bias_evolution_dmean": 0.0014508036854759543,
+   "bias": {
+    "wtheta_linear": [
+     1.3668762159697585,
+     0.02575000000000005
+    ],
+    "x_desi_5_23": [
+     1.6865438545866227,
+     0.35767052334141797
+    ],
+    "x_desi_1p5_5": [
+     1.4306569034643637,
+     0.12265769812447673
+    ]
+   },
+   "desi_matched": {
+    "n": 243457,
+    "mean_zspec": 0.29364340644961195,
+    "sigma_nmad": 0.005372922160931855,
+    "outlier_015": 0.0008091778014187311
+   },
+   "nz_file": "products/nz_lens_L3.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.09050534602501212,
+     "sigma_crit_inv_pc2_per_Msun": 4.903518168604461e-05,
+     "source_share_in_front": 0.5949874806040703
+    },
+    "source2": {
+     "Dls_over_Ds": 0.2568139978482129,
+     "sigma_crit_inv_pc2_per_Msun": 0.00014159954616218707,
+     "source_share_in_front": 0.1161772266759672
+    },
+    "source3": {
+     "Dls_over_Ds": 0.4191804033687529,
+     "sigma_crit_inv_pc2_per_Msun": 0.00023451380705698458,
+     "source_share_in_front": 0.040569298204656795
+    },
+    "source4": {
+     "Dls_over_Ds": 0.6074194164695182,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003425148134084146,
+     "source_share_in_front": 0.0001816233389114143
+    }
+   }
+  },
+  "L4": {
+   "shells": [
+    6,
+    7
+   ],
+   "z_est_edges": [
+    0.35,
+    0.45
+   ],
+   "n_galaxies": 1796419,
+   "weighted_density_arcmin2": 0.12127223416836032,
+   "mean_z_clustering": [
+    0.39551352163192205,
+    0.007067682076158089
+   ],
+   "sigma_z_clustering": [
+    0.032180753019799696,
+    0.01019139346504534
+   ],
+   "mean_z_photoz": 0.3965692968366281,
+   "sigma_z_photoz": 0.036561243970370895,
+   "photoz_fit": {
+    "shift": -0.0025,
+    "width_scale": 0.8,
+    "chi2": 6.958662432511202,
+    "dof": 13
+   },
+   "outside_edges_clustering": [
+    0.12629863290667853,
+    0.06556066629573687
+   ],
+   "outside_edges_photoz": 0.17792867091996922,
+   "bias_evolution_dmean": 0.000742093035193514,
+   "bias": {
+    "wtheta_linear": [
+     1.3511023991192157,
+     0.021499999999999853
+    ],
+    "x_desi_5_23": [
+     1.517450360705187,
+     0.282857033945496
+    ],
+    "x_desi_1p5_5": [
+     1.4068373515170842,
+     0.10207076277129024
+    ]
+   },
+   "desi_matched": {
+    "n": 108157,
+    "mean_zspec": 0.39183730671924105,
+    "sigma_nmad": 0.006049375252771915,
+    "outlier_015": 0.0024039128304224416
+   },
+   "nz_file": "products/nz_lens_L4.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.0315507550508511,
+     "sigma_crit_inv_pc2_per_Msun": 2.1098297656343984e-05,
+     "source_share_in_front": 0.8409786297451203
+    },
+    "source2": {
+     "Dls_over_Ds": 0.10395072907154593,
+     "sigma_crit_inv_pc2_per_Msun": 6.923654137054476e-05,
+     "source_share_in_front": 0.3743453832206835
+    },
+    "source3": {
+     "Dls_over_Ds": 0.2727684744905856,
+     "sigma_crit_inv_pc2_per_Msun": 0.00018375270355864125,
+     "source_share_in_front": 0.09759923039112259
+    },
+    "source4": {
+     "Dls_over_Ds": 0.4973539878874087,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003368247850125158,
+     "source_share_in_front": 0.0010065355985128014
+    }
+   }
+  },
+  "L5": {
+   "shells": [
+    8,
+    9
+   ],
+   "z_est_edges": [
+    0.45,
+    0.55
+   ],
+   "n_galaxies": 919394,
+   "weighted_density_arcmin2": 0.06223853091899612,
+   "mean_z_clustering": [
+    0.48687168797805286,
+    0.005105249064804323
+   ],
+   "sigma_z_clustering": [
+    0.03813831389193468,
+    0.006228669173000012
+   ],
+   "mean_z_photoz": 0.4925996570776227,
+   "sigma_z_photoz": 0.0365776493774966,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 1.15,
+    "chi2": 16.257951238973128,
+    "dof": 13
+   },
+   "outside_edges_clustering": [
+    0.2090587743380773,
+    0.03932120796028285
+   ],
+   "outside_edges_photoz": 0.18536782730911494,
+   "bias_evolution_dmean": 0.0010086593877030037,
+   "bias": {
+    "wtheta_linear": [
+     1.5320329335932579,
+     0.02300000000000002
+    ],
+    "x_desi_5_23": [
+     1.9047166444608719,
+     0.26720836928721736
+    ],
+    "x_desi_1p5_5": [
+     1.6462568985545465,
+     0.10562849147914122
+    ]
+   },
+   "desi_matched": {
+    "n": 45067,
+    "mean_zspec": 0.4915015530465377,
+    "sigma_nmad": 0.007294100804162781,
+    "outlier_015": 0.006279539352519582
+   },
+   "nz_file": "products/nz_lens_L5.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.014377654008316334,
+     "sigma_crit_inv_pc2_per_Msun": 1.0971731674461965e-05,
+     "source_share_in_front": 0.9273934547937456
+    },
+    "source2": {
+     "Dls_over_Ds": 0.027372207647715235,
+     "sigma_crit_inv_pc2_per_Msun": 2.0583326078317487e-05,
+     "source_share_in_front": 0.7375874608608511
+    },
+    "source3": {
+     "Dls_over_Ds": 0.14641580862545472,
+     "sigma_crit_inv_pc2_per_Msun": 0.00011173194546185406,
+     "source_share_in_front": 0.21909041119011927
+    },
+    "source4": {
+     "Dls_over_Ds": 0.38877725980533023,
+     "sigma_crit_inv_pc2_per_Msun": 0.0002991500455378843,
+     "source_share_in_front": 0.0034851299250659457
+    }
+   }
+  }
+ },
+ "shells": {
+  "shell0": {
+   "shells": [
+    0
+   ],
+   "z_est_edges": [
+    0.05,
+    0.1
+   ],
+   "n_galaxies": 454496,
+   "weighted_density_arcmin2": 0.031341746703737815,
+   "mean_z_clustering": [
+    0.08244656005383628,
+    0.0055632426318959205
+   ],
+   "sigma_z_clustering": [
+    0.02181055171316861,
+    0.011506777525603367
+   ],
+   "mean_z_photoz": 0.07675150603364397,
+   "sigma_z_photoz": 0.02346871554019513,
+   "photoz_fit": {
+    "shift": 0.0025,
+    "width_scale": 1.55,
+    "chi2": 3.45610574395846,
+    "dof": 8
+   },
+   "outside_edges_clustering": [
+    0.30648405552075564,
+    0.07727091014701286
+   ],
+   "outside_edges_photoz": 0.2629935605669562,
+   "bias_evolution_dmean": 0.00044781721859769863,
+   "bias": {
+    "wtheta_linear": [
+     1.195857525884175,
+     0.10824999999999996
+    ],
+    "x_desi_5_23": [
+     1.4615252791014381,
+     0.6416471451131865
+    ],
+    "x_desi_1p5_5": [
+     1.221062564159856,
+     0.22463435494130674
+    ]
+   },
+   "desi_matched": {
+    "n": 89523,
+    "mean_zspec": 0.0813122599460214,
+    "sigma_nmad": 0.006348988006825895,
+    "outlier_015": 0.0012510751427007585
+   },
+   "nz_file": "products/nz_lens_shell0.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.6540342203610425,
+     "sigma_crit_inv_pc2_per_Msun": 0.0001176276259657078,
+     "source_share_in_front": 0.029370197419185506
+    },
+    "source2": {
+     "Dls_over_Ds": 0.7810727434122932,
+     "sigma_crit_inv_pc2_per_Msun": 0.00014461079118856886,
+     "source_share_in_front": 0.001396962909177601
+    },
+    "source3": {
+     "Dls_over_Ds": 0.8312226892912534,
+     "sigma_crit_inv_pc2_per_Msun": 0.00015552888275298079,
+     "source_share_in_front": 0.0010726080739609238
+    },
+    "source4": {
+     "Dls_over_Ds": 0.8888280777312337,
+     "sigma_crit_inv_pc2_per_Msun": 0.00016805324198808998,
+     "source_share_in_front": 2.618834812589585e-07
+    }
+   }
+  },
+  "shell1": {
+   "shells": [
+    1
+   ],
+   "z_est_edges": [
+    0.1,
+    0.15
+   ],
+   "n_galaxies": 728495,
+   "weighted_density_arcmin2": 0.0494935387677264,
+   "mean_z_clustering": [
+    0.11962143411439992,
+    0.007807474039200704
+   ],
+   "sigma_z_clustering": [
+    0.035852299573690474,
+    0.00823723203926564
+   ],
+   "mean_z_photoz": 0.12744187121690534,
+   "sigma_z_photoz": 0.023710405742614918,
+   "photoz_fit": {
+    "shift": 0.005,
+    "width_scale": 0.55,
+    "chi2": 6.911308982397937,
+    "dof": 10
+   },
+   "outside_edges_clustering": [
+    0.345153765150205,
+    0.07385430698405257
+   ],
+   "outside_edges_photoz": 0.2578960762703515,
+   "bias_evolution_dmean": 0.0011580651585224588,
+   "bias": {
+    "wtheta_linear": [
+     0.9616565771151392,
+     0.03975000000000001
+    ],
+    "x_desi_5_23": [
+     1.6567190394158593,
+     0.5739476581780982
+    ],
+    "x_desi_1p5_5": [
+     1.3461050342208223,
+     0.1865752831843329
+    ]
+   },
+   "desi_matched": {
+    "n": 154021,
+    "mean_zspec": 0.12732524519300495,
+    "sigma_nmad": 0.005729358191430323,
+    "outlier_015": 0.0006752325981522
+   },
+   "nz_file": "products/nz_lens_shell1.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.4577037563488952,
+     "sigma_crit_inv_pc2_per_Msun": 0.00013561872241922655,
+     "source_share_in_front": 0.07217968298456705
+    },
+    "source2": {
+     "Dls_over_Ds": 0.6449559420707774,
+     "sigma_crit_inv_pc2_per_Msun": 0.00019248809793720722,
+     "source_share_in_front": 0.003957592660555766
+    },
+    "source3": {
+     "Dls_over_Ds": 0.7263172547874542,
+     "sigma_crit_inv_pc2_per_Msun": 0.00021731523018661723,
+     "source_share_in_front": 0.0028897430044469465
+    },
+    "source4": {
+     "Dls_over_Ds": 0.8192465556931469,
+     "sigma_crit_inv_pc2_per_Msun": 0.0002456653774266961,
+     "source_share_in_front": 7.165173901589101e-07
+    }
+   }
+  },
+  "shell2": {
+   "shells": [
+    2
+   ],
+   "z_est_edges": [
+    0.15,
+    0.2
+   ],
+   "n_galaxies": 1041153,
+   "weighted_density_arcmin2": 0.07023533658884541,
+   "mean_z_clustering": [
+    0.1744804644932061,
+    0.008509585874678758
+   ],
+   "sigma_z_clustering": [
+    0.0283187000854058,
+    0.015062996733719473
+   ],
+   "mean_z_photoz": 0.17645655504056387,
+   "sigma_z_photoz": 0.024788274361943932,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 0.9,
+    "chi2": 3.234230535757798,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.2514230140634057,
+    0.09560704302333593
+   ],
+   "outside_edges_photoz": 0.26988060885719656,
+   "bias_evolution_dmean": 0.0007191128863733298,
+   "bias": {
+    "wtheta_linear": [
+     1.1335440813844275,
+     0.04749999999999999
+    ],
+    "x_desi_5_23": [
+     1.4145640601683918,
+     0.36422086751974364
+    ],
+    "x_desi_1p5_5": [
+     1.1728830352988302,
+     0.12598995878534666
+    ]
+   },
+   "desi_matched": {
+    "n": 190215,
+    "mean_zspec": 0.17515776004358108,
+    "sigma_nmad": 0.004746240282508172,
+    "outlier_015": 0.0003469757905527955
+   },
+   "nz_file": "products/nz_lens_shell2.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.31839438592353053,
+     "sigma_crit_inv_pc2_per_Msun": 0.0001189301265109736,
+     "source_share_in_front": 0.1575561978800784
+    },
+    "source2": {
+     "Dls_over_Ds": 0.5337107215579521,
+     "sigma_crit_inv_pc2_per_Msun": 0.00020152561438681706,
+     "source_share_in_front": 0.01094621531142107
+    },
+    "source3": {
+     "Dls_over_Ds": 0.640366998707702,
+     "sigma_crit_inv_pc2_per_Msun": 0.0002427632172699741,
+     "source_share_in_front": 0.00691459574185577
+    },
+    "source4": {
+     "Dls_over_Ds": 0.7615404185018888,
+     "sigma_crit_inv_pc2_per_Msun": 0.00028960302295713683,
+     "source_share_in_front": 4.107823666370196e-06
+    }
+   }
+  },
+  "shell3": {
+   "shells": [
+    3
+   ],
+   "z_est_edges": [
+    0.2,
+    0.25
+   ],
+   "n_galaxies": 1251209,
+   "weighted_density_arcmin2": 0.08461715745711135,
+   "mean_z_clustering": [
+    0.22100735575719832,
+    0.007008106199580279
+   ],
+   "sigma_z_clustering": [
+    0.03196521963653846,
+    0.008203783781298293
+   ],
+   "mean_z_photoz": 0.2254252757241935,
+   "sigma_z_photoz": 0.02570265758091402,
+   "photoz_fit": {
+    "shift": 0.0025,
+    "width_scale": 0.75,
+    "chi2": 8.489643626948483,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.2815475486886202,
+    0.0555251313981911
+   ],
+   "outside_edges_photoz": 0.2866788990756457,
+   "bias_evolution_dmean": 0.0008687678027528567,
+   "bias": {
+    "wtheta_linear": [
+     1.1881312011045528,
+     0.03575000000000006
+    ],
+    "x_desi_5_23": [
+     1.5753002178519386,
+     0.3321073145925491
+    ],
+    "x_desi_1p5_5": [
+     1.2967297069078982,
+     0.12662201810300402
+    ]
+   },
+   "desi_matched": {
+    "n": 179019,
+    "mean_zspec": 0.22404927393019478,
+    "sigma_nmad": 0.004989637035253486,
+    "outlier_015": 0.0005530139258961339
+   },
+   "nz_file": "products/nz_lens_shell3.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.19066285144685338,
+     "sigma_crit_inv_pc2_per_Msun": 8.751756176942393e-05,
+     "source_share_in_front": 0.32055517160971514
+    },
+    "source2": {
+     "Dls_over_Ds": 0.4102680858640839,
+     "sigma_crit_inv_pc2_per_Msun": 0.00018981942387477735,
+     "source_share_in_front": 0.02848369269764136
+    },
+    "source3": {
+     "Dls_over_Ds": 0.5443235391807562,
+     "sigma_crit_inv_pc2_per_Msun": 0.00025273841072423383,
+     "source_share_in_front": 0.015399193812005602
+    },
+    "source4": {
+     "Dls_over_Ds": 0.6960652986865135,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003239573848401308,
+     "source_share_in_front": 1.948863974397406e-05
+    }
+   }
+  },
+  "shell4": {
+   "shells": [
+    4
+   ],
+   "z_est_edges": [
+    0.25,
+    0.3
+   ],
+   "n_galaxies": 1263061,
+   "weighted_density_arcmin2": 0.08535090680088324,
+   "mean_z_clustering": [
+    0.2768546501018325,
+    0.004760209356752787
+   ],
+   "sigma_z_clustering": [
+    0.035171164808649534,
+    0.005145526112103551
+   ],
+   "mean_z_photoz": 0.2746412827043356,
+   "sigma_z_photoz": 0.026174011408920502,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 1.05,
+    "chi2": 5.190712859959201,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.32696533168007247,
+    0.04409492675788375
+   ],
+   "outside_edges_photoz": 0.298193498223412,
+   "bias_evolution_dmean": 0.0009687953393118232,
+   "bias": {
+    "wtheta_linear": [
+     1.2820698659653196,
+     0.022499999999999964
+    ],
+    "x_desi_5_23": [
+     1.6009961043092398,
+     0.31666668869832615
+    ],
+    "x_desi_1p5_5": [
+     1.37933926764083,
+     0.11322443156838677
+    ]
+   },
+   "desi_matched": {
+    "n": 146205,
+    "mean_zspec": 0.27327643871153573,
+    "sigma_nmad": 0.005323130846096435,
+    "outlier_015": 0.0007113299818747649
+   },
+   "nz_file": "products/nz_lens_shell4.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.11453156809770218,
+     "sigma_crit_inv_pc2_per_Msun": 5.988003961993869e-05,
+     "source_share_in_front": 0.5066031979999851
+    },
+    "source2": {
+     "Dls_over_Ds": 0.30657022515096555,
+     "sigma_crit_inv_pc2_per_Msun": 0.0001618493558898038,
+     "source_share_in_front": 0.06807217202481712
+    },
+    "source3": {
+     "Dls_over_Ds": 0.46171249373293444,
+     "sigma_crit_inv_pc2_per_Msun": 0.00024524474987264373,
+     "source_share_in_front": 0.028899687284091237
+    },
+    "source4": {
+     "Dls_over_Ds": 0.6382689522310255,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003402076626698018,
+     "source_share_in_front": 7.759606969553567e-05
+    }
+   }
+  },
+  "shell5": {
+   "shells": [
+    5
+   ],
+   "z_est_edges": [
+    0.3,
+    0.35
+   ],
+   "n_galaxies": 1080633,
+   "weighted_density_arcmin2": 0.07305630660879879,
+   "mean_z_clustering": [
+    0.3275548134554236,
+    0.00418955676885931
+   ],
+   "sigma_z_clustering": [
+    0.020663573473996562,
+    0.011300887281251145
+   ],
+   "mean_z_photoz": 0.3249123494789676,
+   "sigma_z_photoz": 0.025836288753440618,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 1.05,
+    "chi2": 2.256912677117443,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.28003209821377917,
+    0.046706812324045
+   ],
+   "outside_edges_photoz": 0.2957199701137573,
+   "bias_evolution_dmean": 0.0003216313664696768,
+   "bias": {
+    "wtheta_linear": [
+     1.3768968652768316,
+     0.030749999999999944
+    ],
+    "x_desi_5_23": [
+     1.5403093984267855,
+     0.321988184749073
+    ],
+    "x_desi_1p5_5": [
+     1.4048053756449055,
+     0.1147229436068816
+    ]
+   },
+   "desi_matched": {
+    "n": 97252,
+    "mean_zspec": 0.3229271333898027,
+    "sigma_nmad": 0.005449422204346823,
+    "outlier_015": 0.0009562785341175503
+   },
+   "nz_file": "products/nz_lens_shell5.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.06390316275044682,
+     "sigma_crit_inv_pc2_per_Msun": 3.77322103024951e-05,
+     "source_share_in_front": 0.683611899717232
+    },
+    "source2": {
+     "Dls_over_Ds": 0.20711532094532115,
+     "sigma_crit_inv_pc2_per_Msun": 0.00012291710426893146,
+     "source_share_in_front": 0.15577627216047735
+    },
+    "source3": {
+     "Dls_over_Ds": 0.3777315348624406,
+     "sigma_crit_inv_pc2_per_Msun": 0.00022565513017851763,
+     "source_share_in_front": 0.050612003929757496
+    },
+    "source4": {
+     "Dls_over_Ds": 0.577662116723459,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003462191036676707,
+     "source_share_in_front": 0.000254879353445569
+    }
+   }
+  },
+  "shell6": {
+   "shells": [
+    6
+   ],
+   "z_est_edges": [
+    0.35,
+    0.4
+   ],
+   "n_galaxies": 992511,
+   "weighted_density_arcmin2": 0.06709480283090166,
+   "mean_z_clustering": [
+    0.3703202245749521,
+    0.005798768206635644
+   ],
+   "sigma_z_clustering": [
+    0.005278814596018694,
+    0.03261465670654532
+   ],
+   "mean_z_photoz": 0.37451431877235286,
+   "sigma_z_photoz": 0.02648754337761757,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 0.65,
+    "chi2": 5.449280207314308,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.20452415965733528,
+    0.05420662015603927
+   ],
+   "outside_edges_photoz": 0.3085349494880121,
+   "bias_evolution_dmean": 3.264908332079042e-05,
+   "bias": {
+    "wtheta_linear": [
+     1.24330570822589,
+     0.022249999999999992
+    ],
+    "x_desi_5_23": [
+     1.3035623852241092,
+     0.28513928854766774
+    ],
+    "x_desi_1p5_5": [
+     1.3577066477877544,
+     0.10224880031067882
+    ]
+   },
+   "desi_matched": {
+    "n": 65112,
+    "mean_zspec": 0.3714676136015235,
+    "sigma_nmad": 0.0059255510504048585,
+    "outlier_015": 0.001996559773928001
+   },
+   "nz_file": "products/nz_lens_shell6.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.036472548866412144,
+     "sigma_crit_inv_pc2_per_Msun": 2.3889987685672613e-05,
+     "source_share_in_front": 0.8135088020512664
+    },
+    "source2": {
+     "Dls_over_Ds": 0.1261093831424098,
+     "sigma_crit_inv_pc2_per_Msun": 8.255276485036777e-05,
+     "source_share_in_front": 0.2967806087036792
+    },
+    "source3": {
+     "Dls_over_Ds": 0.30044906713266784,
+     "sigma_crit_inv_pc2_per_Msun": 0.00019751886087031732,
+     "source_share_in_front": 0.08058142657848608
+    },
+    "source4": {
+     "Dls_over_Ds": 0.5195419615284129,
+     "sigma_crit_inv_pc2_per_Msun": 0.00034220463572642217,
+     "source_share_in_front": 0.0006612792679915392
+    }
+   }
+  },
+  "shell7": {
+   "shells": [
+    7
+   ],
+   "z_est_edges": [
+    0.4,
+    0.45
+   ],
+   "n_galaxies": 803908,
+   "weighted_density_arcmin2": 0.05417743557261521,
+   "mean_z_clustering": [
+    0.4209289565375471,
+    0.005901242982824583
+   ],
+   "sigma_z_clustering": [
+    0.024509118537266828,
+    0.010381272529541451
+   ],
+   "mean_z_photoz": 0.4238903846295954,
+   "sigma_z_photoz": 0.02752952917092298,
+   "photoz_fit": {
+    "shift": -0.0025,
+    "width_scale": 0.95,
+    "chi2": 4.569299982024292,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.30276814125618756,
+    0.05829629968909007
+   ],
+   "outside_edges_photoz": 0.32423725662770875,
+   "bias_evolution_dmean": 0.00042274941946263134,
+   "bias": {
+    "wtheta_linear": [
+     1.4374121574358338,
+     0.030749999999999944
+    ],
+    "x_desi_5_23": [
+     1.6736121562499044,
+     0.2250299229117762
+    ],
+    "x_desi_1p5_5": [
+     1.4574378376624744,
+     0.09697234160755382
+    ]
+   },
+   "desi_matched": {
+    "n": 43045,
+    "mean_zspec": 0.42140758309505766,
+    "sigma_nmad": 0.006268147091896356,
+    "outlier_015": 0.003020095249157858
+   },
+   "nz_file": "products/nz_lens_shell7.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.02413745490689647,
+     "sigma_crit_inv_pc2_per_Msun": 1.694955920402696e-05,
+     "source_share_in_front": 0.881614912107333
+    },
+    "source2": {
+     "Dls_over_Ds": 0.07220555550806798,
+     "sigma_crit_inv_pc2_per_Msun": 5.047618609911587e-05,
+     "source_share_in_front": 0.4799524235897819
+    },
+    "source3": {
+     "Dls_over_Ds": 0.23390695735704872,
+     "sigma_crit_inv_pc2_per_Msun": 0.00016478128141839918,
+     "source_share_in_front": 0.12109448302318175
+    },
+    "source4": {
+     "Dls_over_Ds": 0.46630903813032337,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003296291107508951,
+     "source_share_in_front": 0.001473698122166351
+    }
+   }
+  },
+  "shell8": {
+   "shells": [
+    8
+   ],
+   "z_est_edges": [
+    0.45,
+    0.5
+   ],
+   "n_galaxies": 563585,
+   "weighted_density_arcmin2": 0.03812407887937041,
+   "mean_z_clustering": [
+    0.4718268161477154,
+    0.004280700010039095
+   ],
+   "sigma_z_clustering": [
+    0.03604419693433563,
+    0.004699719427053669
+   ],
+   "mean_z_photoz": 0.4733902141149814,
+   "sigma_z_photoz": 0.027524911240597482,
+   "photoz_fit": {
+    "shift": -0.0025,
+    "width_scale": 1.25,
+    "chi2": 4.1803479889563855,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.3919320236562672,
+    0.03292372117811043
+   ],
+   "outside_edges_photoz": 0.32720522887276815,
+   "bias_evolution_dmean": 0.000882701767889682,
+   "bias": {
+    "wtheta_linear": [
+     1.5661330972191594,
+     0.02774999999999994
+    ],
+    "x_desi_5_23": [
+     1.8837311602254256,
+     0.22977120711273236
+    ],
+    "x_desi_1p5_5": [
+     1.6322806805686887,
+     0.09846906496640288
+    ]
+   },
+   "desi_matched": {
+    "n": 26687,
+    "mean_zspec": 0.4704643697871173,
+    "sigma_nmad": 0.0066995140667536176,
+    "outlier_015": 0.004534042792370818
+   },
+   "nz_file": "products/nz_lens_shell8.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.016685524750078,
+     "sigma_crit_inv_pc2_per_Msun": 1.2452731654537417e-05,
+     "source_share_in_front": 0.9179495131796358
+    },
+    "source2": {
+     "Dls_over_Ds": 0.03675043566362848,
+     "sigma_crit_inv_pc2_per_Msun": 2.7142766182520724e-05,
+     "source_share_in_front": 0.6716531725882768
+    },
+    "source3": {
+     "Dls_over_Ds": 0.17102011272297374,
+     "sigma_crit_inv_pc2_per_Msun": 0.00012787808920143202,
+     "source_share_in_front": 0.18182021479414268
+    },
+    "source4": {
+     "Dls_over_Ds": 0.41202647103152,
+     "sigma_crit_inv_pc2_per_Msun": 0.0003098603088091797,
+     "source_share_in_front": 0.002770338935062651
+    }
+   }
+  },
+  "shell9": {
+   "shells": [
+    9
+   ],
+   "z_est_edges": [
+    0.5,
+    0.55
+   ],
+   "n_galaxies": 355809,
+   "weighted_density_arcmin2": 0.024114456274782273,
+   "mean_z_clustering": [
+    0.5160786996866558,
+    0.004007797221509441
+   ],
+   "sigma_z_clustering": [
+    0.014807138137335328,
+    0.013438826112469713
+   ],
+   "mean_z_photoz": 0.522912671109233,
+   "sigma_z_photoz": 0.026986379980464482,
+   "photoz_fit": {
+    "shift": 0.0,
+    "width_scale": 0.85,
+    "chi2": 9.459288897160851,
+    "dof": 11
+   },
+   "outside_edges_clustering": [
+    0.2555612018867224,
+    0.04070627091519353
+   ],
+   "outside_edges_photoz": 0.3172176555461128,
+   "bias_evolution_dmean": 0.00016821422406543274,
+   "bias": {
+    "wtheta_linear": [
+     1.5111913335512812,
+     0.023249999999999993
+    ],
+    "x_desi_5_23": [
+     1.734191654251524,
+     0.24253676170486735
+    ],
+    "x_desi_1p5_5": [
+     1.6044373340635558,
+     0.09923286191435124
+    ]
+   },
+   "desi_matched": {
+    "n": 18380,
+    "mean_zspec": 0.5207476616160852,
+    "sigma_nmad": 0.00821085200544418,
+    "outlier_015": 0.0088139281828074
+   },
+   "nz_file": "products/nz_lens_shell9.npz",
+   "gammat_pairs": {
+    "source1": {
+     "Dls_over_Ds": 0.011257142472798578,
+     "sigma_crit_inv_pc2_per_Msun": 8.952123948565362e-06,
+     "source_share_in_front": 0.9398279895514642
+    },
+    "source2": {
+     "Dls_over_Ds": 0.01475163495528737,
+     "sigma_crit_inv_pc2_per_Msun": 1.1653379291779569e-05,
+     "source_share_in_front": 0.8295642066988697
+    },
+    "source3": {
+     "Dls_over_Ds": 0.11195975185888286,
+     "sigma_crit_inv_pc2_per_Msun": 8.894554316334424e-05,
+     "source_share_in_front": 0.27070556487340053
+    },
+    "source4": {
+     "Dls_over_Ds": 0.3562669067933744,
+     "sigma_crit_inv_pc2_per_Msun": 0.0002840505970067069,
+     "source_share_in_front": 0.004478430149540357
+    }
+   }
+  }
+ },
+ "source_bins": {
+  "bin1": {
+   "mean_z": [
+    0.29291446007447985,
+    0.014316094733403296
+   ],
+   "mean_z_alpha_flat": [
+    0.30114849391013176,
+    0.021135021174162334
+   ],
+   "bias_evolution_dmean": 0.00823403383565191,
+   "chi2": 6.130870489101056,
+   "dof": 14,
+   "fit_window": [
+    -0.09999999999999999,
+    0.8500000000000001
+   ],
+   "gold_som_x_clustering": [
+    0.2877430638291497,
+    0.04788865109906741
+   ],
+   "release_som_mean_z": 0.2925179106755447
+  },
+  "bin2": {
+   "mean_z": [
+    0.427516642987596,
+    0.01626501282340465
+   ],
+   "mean_z_alpha_flat": [
+    0.4285955914083647,
+    0.023368210092560366
+   ],
+   "bias_evolution_dmean": 0.0010789484207686661,
+   "chi2": 11.761801151870145,
+   "dof": 13,
+   "fit_window": [
+    0.1,
+    0.8500000000000001
+   ],
+   "gold_som_x_clustering": [
+    0.44816812109194976,
+    0.00942778410868754
+   ],
+   "release_som_mean_z": 0.4564429777233308
+  },
+  "bin3": {
+   "mean_z": [
+    0.5829161479761693,
+    0.016160255431911977
+   ],
+   "mean_z_alpha_flat": [
+    0.5795373609693559,
+    0.022997424439337697
+   ],
+   "bias_evolution_dmean": 0.0033787870068133774,
+   "chi2": 7.042572060692208,
+   "dof": 19,
+   "fit_window": [
+    0.1,
+    1.15
+   ],
+   "gold_som_x_clustering": [
+    0.6066982366576923,
+    0.01607500070285765
+   ],
+   "release_som_mean_z": 0.6089238172100201
+  },
+  "bin4": {
+   "mean_z": [
+    0.9238838366466608,
+    0.017374163415724193
+   ],
+   "mean_z_alpha_flat": [
+    0.9248393184500017,
+    0.026494671959215725
+   ],
+   "bias_evolution_dmean": 0.0009554818033408186,
+   "chi2": 6.339789580268928,
+   "dof": 20,
+   "fit_window": [
+    0.45000000000000007,
+    1.55
+   ],
+   "gold_som_x_clustering": [
+    0.9385583750037724,
+    0.015596397653225656
+   ],
+   "release_som_mean_z": 0.9155490145464322
+  }
+ },
+ "source_nz": "products/nz_sources.npz"
+}
