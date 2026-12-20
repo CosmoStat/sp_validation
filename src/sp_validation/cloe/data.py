@@ -517,9 +517,9 @@ def cut(
 #: Valid modes for analytic real-space ``gamma_t(theta)`` point-mass marginalization.
 POINT_MASS_MODES: tuple[str, ...] = ("geometric", "per_pair", "uniform_per_lens")
 
-#: ``4 G (10^12 M_sun) / c^2`` in Mpc — converts ``beta_ij [Mpc^-1] * theta_rad^-2``
-#: into tangential shear per ``10^12 M_sun`` excess enclosed point mass.
-_FOUR_G_1E12MSUN_OVER_C2_MPC: float = 1.91404347e-7
+#: ``4 G (10^12 M_sun) / c^2`` in Mpc (CODATA/IAU 2015) — converts
+#: ``beta_ij [Mpc^-1] * theta_rad^-2`` into tangential shear per ``10^12 M_sun``.
+_FOUR_G_1E12MSUN_OVER_C2_MPC: float = 1.91416634e-7
 
 
 def _comoving_distance_grid(
@@ -548,10 +548,10 @@ def point_mass_geometric_weights(
     """MacCrann et al. (2020, Eq. 7) inverse-critical geometric factor
     ``beta_ij = <D_ls / (D_l D_s)>`` [Mpc^-1] for each ``(lens_bin, source_bin)`` pair."""
     weights: dict[tuple[int, int], float] = {}
-    chi_cache: dict[tuple[float, float, int], np.ndarray] = {}
+    chi_cache: dict[bytes, np.ndarray] = {}
 
     def _chi(z_arr: np.ndarray) -> np.ndarray:
-        key = (float(z_arr[0]), float(z_arr[-1]), len(z_arr))
+        key = np.asarray(z_arr, dtype=float).tobytes()
         if key not in chi_cache:
             chi_cache[key] = _comoving_distance_grid(z_arr, reference)
         return chi_cache[key]
@@ -656,6 +656,11 @@ def point_mass_icov(
     if n_modes == 0:
         return 0.5 * (icov + icov.T)
 
+    if prior_sigma is not None:
+        sig_all = np.broadcast_to(np.asarray(prior_sigma, dtype=float), (n_modes,))
+        if not np.all(np.isfinite(sig_all)) or np.any(sig_all <= 0.0):
+            raise ValueError("prior_sigma must be strictly positive and finite")
+
     # Drop any identically zero columns (e.g., lens bin with zero geometric efficiency)
     cu = icov @ u
     diag_gram = np.einsum("ij,ij->j", u, cu)
@@ -676,9 +681,7 @@ def point_mass_icov(
         fac = cho_factor(gram)
         out = icov - cu_s @ cho_solve(fac, cu_s.T)
     else:
-        sig = np.broadcast_to(np.asarray(prior_sigma, dtype=float), (n_modes,))[active]
-        if not np.all(np.isfinite(sig)) or np.any(sig <= 0.0):
-            raise ValueError("prior_sigma must be strictly positive and finite")
+        sig = sig_all[active]
         gram = u.T @ cu + np.diag(sig**-2)
         gram = 0.5 * (gram + gram.T)
         d = np.sqrt(np.diag(gram))

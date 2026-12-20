@@ -1738,15 +1738,21 @@ def test_real_space_point_mass_marginalization_and_lsx_baryon_prior(tmp_path):
     ):
         cloe.DataVector.from_sacc(s_real, statistic="cl", point_mass=True)
 
-    # Pre-registered 100% shear-independent LSx baryon prior preset
+    # Pre-registered 100% shear-independent LSx baryon prior preset (strictly inside [7.3, 8.5])
+    from cloerun._core.priors import _distribution
+
     sv.recipe["priors"] = {
         "cosmology": {"HMCode_logT_AGN": {"dist": "flat", "min": 7.3, "max": 8.5}},
         "lenses": {},
         "sources": {},
     }
-    assert cloe.LSX_BARYON_PRIOR == {"dist": "norm", "loc": 7.70, "scale": 0.12}
+    assert cloe.LSX_BARYON_PRIOR["dist"] == "truncnorm"
+    assert cloe.LSX_BARYON_PRIOR["loc"] == 7.70
+    assert cloe.LSX_BARYON_PRIOR["scale"] == 0.12
+    dist_lsx = _distribution(cloe.LSX_BARYON_PRIOR)
+    npt.assert_allclose(dist_lsx.support(), (7.3, 8.5), rtol=1e-12)
     p_lsx = sv.priors_with_baryon("lsx_ggl_ksz_tsz")
-    assert p_lsx["HMCode_logT_AGN"] == {"dist": "norm", "loc": 7.70, "scale": 0.12}
+    assert p_lsx["HMCode_logT_AGN"] == cloe.LSX_BARYON_PRIOR
     p_flat = sv.priors_with_baryon("uninformative")
     assert p_flat["HMCode_logT_AGN"] == {"dist": "flat", "min": 7.3, "max": 8.5}
     with pytest.raises(ValueError, match="unknown baryon prior preset"):

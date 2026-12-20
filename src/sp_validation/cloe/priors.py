@@ -17,9 +17,12 @@ from scipy.linalg import solve_triangular
 _DICT_KEYS = frozenset({"parameters", "mean", "cov", "latent"})
 
 #: 100% shear-independent LSx GGL + ACT/Planck kSZ + CIB-deprojected tSZ prior on
-#: HMCode-2020 ``log10(T_AGN / K)`` (zero cosmic-shear / S_8 circularity).
+#: HMCode-2020 ``log10(T_AGN / K)`` (zero cosmic-shear / S_8 circularity), truncated
+#: strictly to the CosmoPower-JAX HMCode-2020 emulator box ``[7.3, 8.5]``.
 LSX_BARYON_PRIOR: dict[str, object] = {
-    "dist": "norm",
+    "dist": "truncnorm",
+    "a": (7.3 - 7.70) / 0.12,
+    "b": (8.5 - 7.70) / 0.12,
     "loc": 7.70,
     "scale": 0.12,
 }
