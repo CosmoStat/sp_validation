@@ -171,11 +171,15 @@ def main(argv=None):
 
     gal = pd.concat([frame(u) for u in args.units], ignore_index=True)
     record = combined(records)
-    bin_ids = sorted(records[0]["bins"]["records"])
+    binned = [r for r in records if r.get("bins")]
+    bin_ids = sorted({b for r in binned for b in r["bins"]["records"]})
     record["bins"] = {
         "column": "TOM_BIN_ID",
         "records": {
-            b: combined([r["bins"]["records"][b] for r in records]) for b in bin_ids
+            b: combined(
+                [r["bins"]["records"][b] for r in binned if b in r["bins"]["records"]]
+            )
+            for b in bin_ids
         },
     }
     record.update(
