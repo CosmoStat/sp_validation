@@ -958,7 +958,6 @@ def _nz_digest(nz: dict[str, tuple[np.ndarray, np.ndarray]]) -> tuple:
 
 def _get_predict_bundle(
     vec: DataVector,
-    pairs: list[tuple[str, str]],
     lmax: int,
     *,
     s8_basis: bool,
@@ -969,17 +968,20 @@ def _get_predict_bundle(
     magnification: bool,
     nonlinear_bias: bool,
     nlbias_coevolution: bool,
-    subtract_sig4: bool,
+    subtract_sig4: bool | None,
     correction_reference: dict[str, float] | None,
     param_names: tuple[str, ...],
 ):
+    """Compiled spectra of ``vec`` as functions of the values of ``param_names``,
+    cached on everything that defines them. The parameters enter traced, so a
+    prediction is computed exactly as a sampled :class:`Likelihood` computes it."""
     ref_key = (
         None
         if correction_reference is None
         else tuple(sorted((k, float(v)) for k, v in correction_reference.items()))
     )
     key = (
-        tuple(pairs),
+        tuple(vec.keys),
         int(lmax),
         bool(s8_basis),
         float(m_nu),
@@ -989,7 +991,7 @@ def _get_predict_bundle(
         bool(magnification),
         bool(nonlinear_bias),
         bool(nlbias_coevolution),
-        bool(subtract_sig4),
+        subtract_sig4,
         ref_key,
         param_names,
         _nz_digest(vec.nz),
@@ -1065,7 +1067,6 @@ def predict_cl(
     param_names = tuple(sorted(fixed))
     _, _, eval_spectra, eval_both = _get_predict_bundle(
         vec,
-        pairs,
         int(lmax),
         s8_basis=("S8" in fixed),
         m_nu=fixed["m_nu"],
@@ -1172,13 +1173,25 @@ def predict(
         nlbias_coevolution=nlbias_coevolution,
     )
     fixed = _fixed_params_for(params, vec)
-    kw = {}
-    if correction_reference is not None:
-        kw["correction_reference"] = correction_reference
-    theory = CloeTheory(vec, s8_basis="S8" in fixed, m_nu=fixed["m_nu"], **kw)
-    cls_nodes, status = jax.jit(
-        lambda: theory.spectra(lambda n, d: jnp.asarray(fixed.get(n, d), dtype=float))
-    )()
+    param_names = tuple(sorted(fixed))
+    _, _, eval_spectra, _ = _get_predict_bundle(
+        vec,
+        int(lmax),
+        s8_basis="S8" in fixed,
+        m_nu=fixed["m_nu"],
+        engine=engine,
+        ia_z_pivot=pivot,
+        ia_model=ia_model,
+        magnification=magnification,
+        nonlinear_bias=nonlinear_bias,
+        nlbias_coevolution=nlbias_coevolution,
+        subtract_sig4=None,
+        correction_reference=correction_reference,
+        param_names=param_names,
+    )
+    cls_nodes, status = eval_spectra(
+        jnp.asarray([fixed[n] for n in param_names], dtype=float)
+    )
     if enforce_box and not bool(status["in_box"]):
         raise ValueError(
             "cosmology is outside the CosmoPower-JAX emulator training box"
