@@ -1,6 +1,6 @@
 ---
 name: image-sims
-description: Guide collaborators through running, configuring, and interpreting UNIONS image-simulation m-bias runs in sp_validation (`workflow/image_sims/Snakefile`, `unions-twin`, ShapePipe `sp run`, and per-true-z-bin `m(z)`). Use whenever a user asks about image simulations, m-bias, `m(z)`, `unions-twin`, `im_mbias`, `im_calibrate`, `mask_v2.0_im_sim.yaml`, `workflow/image_sims/`, or asks how to change a simulation setting, find which file controls a parameter, or plug in a new catalogue or selection.
+description: Guide collaborators through running, configuring, and interpreting UNIONS image-simulation m-bias runs in sp_validation (`workflow/image_sims/Snakefile`, `narcissus` image generation via `sp_validation.image_sims.generate`, ShapePipe `sp run`, and per-true-z-bin `m(z)`). Use whenever a user asks about image simulations, m-bias, `m(z)`, `narcissus`, `im_mbias`, `im_calibrate`, `mask_v2.0_im_sim.yaml`, `workflow/image_sims/`, or asks how to change a simulation setting, find which file controls a parameter, or plug in a new catalogue or selection.
 ---
 
 # UNIONS Image Simulations (`sp_validation`)
@@ -21,8 +21,8 @@ the PSF?"*, *"can I test a cut without regenerating?"*) directly:
    edits** (almost everything: `z_bin_edges`, `z_match`, `tile_ids`, `layout`,
    `psf`, `star_population`, `mask_config`, `weight_table`, `generate.stage`)
    from **code changes** (`src/sp_validation/image_sims/truth.py` for new
-   matching/subsample columns; `UNIONS-WL/MultiBand_ImSim` `unions/twin.py` for
-   new image physics).
+   matching/subsample columns; `src/sp_validation/image_sims/generate.py` and
+   `cailmdaley/narcissus` (`narcissus.images.injection`) for image physics).
 3. **Keep commands transparent:** offer to copy/edit the run YAML and run `-n`,
    while always showing the exact command so they can run it themselves.
 4. **Always dry-run (`-n`) first**, run `module load apptainer` on Alliance
@@ -59,7 +59,7 @@ the PSF?"*, *"can I test a cut without regenerating?"*) directly:
 - **Keep the data weight table fixed:** `weight_table: self` correlates weights
   with measured shapes and biases `m` by `≈ −1/N` per cell; keep the default
   `des_weights.fits` table unless diagnosing that effect.
-- **Bump `num:` when changing `generate:` knobs:** `unions-twin` resumes by
+- **Bump `num:` when changing `generate:` knobs:** `sp_validation.image_sims.generate` resumes by
   skipping existing exposure/tile FITS files on disk.
 - **Real-data blinding:** simulations are unblinded, but never inspect real
   `.blind.json` files or set `blind: none` on real catalogues.

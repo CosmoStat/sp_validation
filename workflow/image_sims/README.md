@@ -2,8 +2,8 @@
 
 One CI-built container (`ghcr.io/cosmostat/sp_validation`) and one Snakemake
 workflow (`workflow/image_sims/Snakefile`) run the full chain from a staged
-CFIS field through simulated exposures and SWarp coadds (`unions-twin` from
-`UNIONS-WL/MultiBand_ImSim`), ShapePipe (`sp run`), metacalibration
+CFIS field through simulated exposures and SWarp coadds (`narcissus` via
+`sp_validation.image_sims.generate`), ShapePipe (`sp run`), metacalibration
 (`sp_validation.response`), and global + per-true-redshift-bin `m(z)`.
 
 > **Using Claude Code?** `.claude/skills/image-sims/SKILL.md` helps Claude map
@@ -46,8 +46,8 @@ via `decisions:` or explicit keys). Operational defaults (`mask_config`,
 
 ## Entry points & outputs
 
-- **End-to-end (`generate:` set):** `unions-twin` → `sp run` → `im_calibrate` → `im_mbias`.
-- **Pre-built tiles (`sims_dir:` only):** skips `unions-twin` (set `psf_dict:` if `psf_model: fake`).
+- **End-to-end (`generate:` set):** `narcissus` (`sp_validation.image_sims.generate`) → `sp run` → `im_calibrate` → `im_mbias`.
+- **Pre-built tiles (`sims_dir:` only):** skips image generation (set `psf_dict:` if `psf_model: fake`).
 - **Pre-merged catalogues (`catalogues:` set):** skips ShapePipe and reads HDF5
   (`final_cat_{sim}.hdf5`) or HATS directories directly.
 
