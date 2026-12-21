@@ -18,7 +18,9 @@ import yaml
 
 SPV_REPO = str(common.REPO_ROOT)
 _RAW_IMSIM = dict(config["image_sims"])
-for _cli_key in ("output_dir", "sims_dir", "num", "universe", "decisions", "generate"):
+for _cli_key in (
+    "output_dir", "sims_dir", "num", "universe", "decisions", "generate", "response_estimator"
+):
     if _cli_key in config:
         _RAW_IMSIM[_cli_key] = config[_cli_key]
 if isinstance(_RAW_IMSIM.get("decisions"), str):
@@ -48,6 +50,21 @@ _ASTRA_RESOLVED, _ = common._astra_options.resolve_section(
     overrides=IMSIM["decisions"] or None,
 )
 _ASTRA_RESOLVED = common._data_roots.expand(_ASTRA_RESOLVED)
+
+# The response m is measured with is the catalogue's, so it follows the
+# catalogue analysis' response_estimator decision.
+RESPONSE_ESTIMATOR = common._astra_options.resolve_section(
+    "catalog.catalogue",
+    os.path.join(
+        SPV_REPO, "papers", "tomographic", "catalog", "analyses", "catalogue", "options.yaml"
+    ),
+    universe=IMSIM["universe"],
+    overrides=(
+        {"response_estimator": IMSIM["response_estimator"]}
+        if IMSIM["response_estimator"]
+        else None
+    ),
+)[0]["response_estimator"]
 
 _TOP_ASTRA_KEYS = ("layout", "psf_model", "weight_table")
 for _k in _TOP_ASTRA_KEYS:
@@ -446,6 +463,7 @@ def _mbias_cli_args():
     parts += [
         "--weight-table", shlex.quote(WEIGHT_TABLE),
         "--des-min-count", str(IMSIM["des_min_count"]),
+        "--response-estimator", RESPONSE_ESTIMATOR,
         "--sif", shlex.quote(SIF),
         "--sp-validation-repo", shlex.quote(SPV_REPO),
     ]

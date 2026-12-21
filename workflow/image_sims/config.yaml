@@ -64,6 +64,9 @@ image_sims:
   # --- calibration & optional per-true-z-bin m(z) -----------------------
   shape: ngmix
   mask_config: config/calibration/mask_v2.0_im_sim.yaml
+  # The catalogue's response_estimator option (separate_normalisation or
+  # joint); null -> the universe's, through the catalogue analysis' options.yaml.
+  response_estimator: null
   weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
   des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
 

@@ -89,6 +89,7 @@ outputs:
         --config
         output_dir="$run/output" sims_dir="$run/sims" num=1 generate=true
         decisions=field={decisions.field},galaxy_layout={decisions.galaxy_layout},background={decisions.background},magnitude_range={decisions.magnitude_range},psf_model={decisions.psf_model},simulation_weight_table={decisions.simulation_weight_table}
+        response_estimator={decisions.catalogue.response_estimator}
         && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 

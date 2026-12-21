@@ -99,6 +99,11 @@ def parse_args(argv=None):
     parser.add_argument("--manifest", required=True, help="manifest.yaml path")
     parser.add_argument("--mask", required=True, help="selection mask YAML")
     parser.add_argument(
+        "--response-estimator",
+        choices=response.RESPONSE_ESTIMATORS,
+        help="calibration response (default: the mask's metacal.response_estimator)",
+    )
+    parser.add_argument(
         "--sums",
         required=True,
         action="append",
@@ -143,7 +148,7 @@ def main(argv=None):
 
     with open(args.mask) as fh:
         mask_config = yaml.safe_load(fh)
-    estimator = response._check_estimator(
+    estimator = args.response_estimator or response._check_estimator(
         mask_config.get("metacal", {}).get("response_estimator", "joint")
     )
 
