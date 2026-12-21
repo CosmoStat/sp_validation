@@ -11,6 +11,8 @@ Importing this module enables JAX's 64-bit mode (``jax_enable_x64``) process-wid
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import math
 
 import jax
@@ -162,6 +164,13 @@ def _resolve_log_a_from_s8(
     return REFERENCE_LOGA + 2.0 * jnp.log(target / sigma)
 
 
+@functools.partial(jax.jit, static_argnums=(2, 3, 4))
+def _jit_resolve_log_a_from_s8(
+    cosmo: dict, s8_val, m_nu: float, nonlinear_model: str, feedback: bool
+):
+    return _resolve_log_a_from_s8(cosmo, s8_val, m_nu, nonlinear_model, feedback)
+
+
 def normalize_cosmology(params: dict, *, feedback: bool = True) -> dict[str, float]:
     """Convert either CLOE native or UNIONS fiducial cosmology dicts to CLOE native keys.
 
@@ -282,11 +291,13 @@ def in_emulator_box(
             "logT": jnp.asarray(log_t, dtype=float),
         }
         log_a = float(
-            jax.jit(
-                lambda s8: _resolve_log_a_from_s8(
-                    cosmo, s8, norm["m_nu"], nonlinear_model, feedback
-                )
-            )(jnp.asarray(norm["S8"], dtype=float))
+            _jit_resolve_log_a_from_s8(
+                cosmo,
+                jnp.asarray(norm["S8"], dtype=float),
+                norm["m_nu"],
+                nonlinear_model,
+                feedback,
+            )
         )
     else:
         log_a = float(norm["logA"])
@@ -929,6 +940,94 @@ def _fixed_params_for(params: dict, data_vector: DataVector) -> dict[str, float]
     return out
 
 
+_PREDICT_CACHE_MAX = 8
+_PREDICT_CACHE: dict[tuple, tuple[CloeTheory, tuple[str, ...], object, object]] = {}
+
+
+def _nz_digest(nz: dict[str, tuple[np.ndarray, np.ndarray]]) -> tuple:
+    h = hashlib.sha256()
+    for key in sorted(nz):
+        z, p = nz[key]
+        za = np.ascontiguousarray(z, dtype=np.float64)
+        pa = np.ascontiguousarray(p, dtype=np.float64)
+        h.update(key.encode("utf-8"))
+        h.update(za.tobytes())
+        h.update(pa.tobytes())
+    return (h.digest(),)
+
+
+def _get_predict_bundle(
+    vec: DataVector,
+    pairs: list[tuple[str, str]],
+    lmax: int,
+    *,
+    s8_basis: bool,
+    m_nu: float,
+    engine: str,
+    ia_z_pivot: float,
+    ia_model: str,
+    magnification: bool,
+    nonlinear_bias: bool,
+    nlbias_coevolution: bool,
+    subtract_sig4: bool,
+    correction_reference: dict[str, float] | None,
+    param_names: tuple[str, ...],
+):
+    ref_key = (
+        None
+        if correction_reference is None
+        else tuple(sorted((k, float(v)) for k, v in correction_reference.items()))
+    )
+    key = (
+        tuple(pairs),
+        int(lmax),
+        bool(s8_basis),
+        float(m_nu),
+        engine,
+        float(ia_z_pivot),
+        ia_model,
+        bool(magnification),
+        bool(nonlinear_bias),
+        bool(nlbias_coevolution),
+        bool(subtract_sig4),
+        ref_key,
+        param_names,
+        _nz_digest(vec.nz),
+    )
+    cached = _PREDICT_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    kw = {"subtract_sig4": subtract_sig4}
+    if correction_reference is not None:
+        kw["correction_reference"] = correction_reference
+    theory = CloeTheory(vec, s8_basis=s8_basis, m_nu=m_nu, **kw)
+    index = {name: i for i, name in enumerate(param_names)}
+
+    def _getter(theta):
+        def get_param(name, default):
+            idx = index.get(name)
+            return theta[idx] if idx is not None else jnp.asarray(default, dtype=float)
+
+        return get_param
+
+    @jax.jit
+    def eval_spectra(theta):
+        return theory.spectra(_getter(theta))
+
+    @jax.jit
+    def eval_both(theta):
+        gp = _getter(theta)
+        nodes, status = theory.spectra(gp)
+        return nodes, status, theory.derived(gp)
+
+    if len(_PREDICT_CACHE) >= _PREDICT_CACHE_MAX:
+        _PREDICT_CACHE.pop(next(iter(_PREDICT_CACHE)))
+    bundle = (theory, param_names, eval_spectra, eval_both)
+    _PREDICT_CACHE[key] = bundle
+    return bundle
+
+
 def predict_cl(
     params: dict,
     pairs: list[tuple[str, str]],
@@ -944,6 +1043,7 @@ def predict_cl(
     subtract_sig4: bool = True,
     enforce_box: bool = True,
     correction_reference: dict[str, float] | None = None,
+    return_derived: bool = True,
 ) -> tuple[np.ndarray, dict[str, float]]:
     """Compute ``(n_pair, lmax + 1)`` angular power spectra and derived parameters."""
     pivot = (
@@ -962,24 +1062,36 @@ def predict_cl(
         nlbias_coevolution=nlbias_coevolution,
     )
     fixed = _fixed_params_for(params, vec)
-    kw = {"subtract_sig4": subtract_sig4}
-    if correction_reference is not None:
-        kw["correction_reference"] = correction_reference
-    theory = CloeTheory(vec, s8_basis=("S8" in fixed), m_nu=fixed["m_nu"], **kw)
-
-    def get_param(name, default):
-        return jnp.asarray(fixed.get(name, default), dtype=float)
-
-    nodes, status = jax.jit(lambda _: theory.spectra(get_param))(jnp.zeros(0))
+    param_names = tuple(sorted(fixed))
+    _, _, eval_spectra, eval_both = _get_predict_bundle(
+        vec,
+        pairs,
+        int(lmax),
+        s8_basis=("S8" in fixed),
+        m_nu=fixed["m_nu"],
+        engine=engine,
+        ia_z_pivot=pivot,
+        ia_model=ia_model,
+        magnification=magnification,
+        nonlinear_bias=nonlinear_bias,
+        nlbias_coevolution=nlbias_coevolution,
+        subtract_sig4=subtract_sig4,
+        correction_reference=correction_reference,
+        param_names=param_names,
+    )
+    theta = jnp.asarray([fixed[n] for n in param_names], dtype=float)
+    if return_derived:
+        nodes, status, derived_vals = eval_both(theta)
+        derived = dict(zip(DERIVED, np.asarray(derived_vals).tolist()))
+    else:
+        nodes, status = eval_spectra(theta)
+        derived = {}
     if enforce_box and not bool(status["in_box"]):
         raise ValueError(
             "cosmology is outside the CosmoPower-JAX emulator training box"
         )
     cl = np.asarray(nodes) @ operators.interpolation_matrix(vec.ells, int(lmax)).T
-    derived_vals = np.asarray(
-        jax.jit(lambda _: theory.derived(get_param))(jnp.zeros(0))
-    )
-    return cl, dict(zip(DERIVED, derived_vals.tolist()))
+    return cl, derived
 
 
 def predict(

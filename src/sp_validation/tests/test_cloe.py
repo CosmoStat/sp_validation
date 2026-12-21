@@ -550,6 +550,8 @@ def test_predict_multi_stat_sacc_in_box_and_box_edge_fraction():
         else:
             assert pred[i] != 0.0
 
+    sampled_names = [k for k in native if k != "m_nu"]
+    sampled_theta = jnp.asarray([native[k] for k in sampled_names], dtype=float)
     for stat, extra in [
         ("xi", dict(xi_lmax=2000)),
         ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel")),
@@ -557,8 +559,8 @@ def test_predict_multi_stat_sacc_in_box_and_box_edge_fraction():
     ]:
         sub = cloe.cut(s, statistic=stat)
         vec = cloe.DataVector.from_sacc(sub, statistic=stat, **extra)
-        mod = cloe.Likelihood(vec, [], fixed=native)
-        expected = np.asarray(jax.jit(mod.model)(jnp.zeros(0)))
+        mod = cloe.Likelihood(vec, sampled_names, fixed={"m_nu": native["m_nu"]})
+        expected = np.asarray(jax.jit(mod.model)(sampled_theta))
         sub_pred = cloe.predict(
             fid, sub, xi_lmax=2000, cosebis_lmax=2000, cosebis_n_fine=200
         )

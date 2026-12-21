@@ -233,7 +233,7 @@ outputs:
       Single-cut and cumulative galaxy counts, percentages, and r-band
       (MAG_AUTO) magnitude histograms across the sample selection cuts applied
       to the comprehensive catalogue, verified against the calibrated sample's
-      selected row count (DECADE-style catalogue figure suite, #558).
+      selected row count.
     inputs: [comprehensive_catalogue, paper.shapepipe_run1, response]
     decisions: [selection_cuts, overlap_cut]
     recipe:
@@ -251,7 +251,7 @@ outputs:
     format: png
     description: >-
       Cumulative r-band magnitude distributions from all detections through
-      flag, overlap, mask, epoch, ngmix and Metacalibration cuts (#558).
+      flag, overlap, mask, epoch, ngmix and Metacalibration cuts.
     inputs: [selection_summary]
     recipe:
       command: >-
@@ -266,7 +266,7 @@ outputs:
     description: >-
       Per-cell galaxy counts, mean Metacalibration shear response <R>,
       uncalibrated single-component shape noise sigma_e, and DES shear weights
-      on the 20 x 20 (T/T_PSF, SNR) weight grid (#558).
+      on the 20 × 20 (T/T_PSF, SNR) weight grid.
     inputs: [comprehensive_catalogue, paper.shapepipe_run1, weight_table]
     decisions: [selection_cuts, overlap_cut, weight_table]
     recipe:
@@ -286,7 +286,7 @@ outputs:
     description: >-
       Four-panel 2D heatmap of galaxy counts, mean shear response <R>,
       uncalibrated shape noise sqrt(sigma_e^2), and DES shear weights across
-      the 20 x 20 (T/T_PSF, SNR) grid (#558).
+      the 20 × 20 (T/T_PSF, SNR) grid.
     inputs: [weight_grid_data]
     recipe:
       command: >-

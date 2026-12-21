@@ -49,4 +49,4 @@ PYTHONUNBUFFERED=1 COSMO_VAL=$RUN/cosmo_val COSMO_INFERENCE=$RUN/cosmo_inference
 
 On a full-area run, pass `--set-resources` (or run inside a 700 GiB allocation
 with `--resources mem_mb=700000`) to match the full-survey memory footprint
-noted in the repository `CLAUDE.md`.
+noted in the repository `AGENTS.md`.

@@ -328,6 +328,37 @@ class Catalogue:
                 start += len(view)
         return out
 
+    def read_columns(self, columns=None, key_column=None, verbose=False):
+        """Read the catalogue into a ``{name: ndarray}`` mapping of contiguous arrays.
+
+        Avoids strided writes into a wide structured array when callers only
+        consume separate column arrays.
+        """
+        dtype_out = self.dtype(columns)
+        names = list(dtype_out.names)
+        add_key = key_column is not None and self.chunked
+        if add_key:
+            key_values = _chunk_numbers(self.chunks, key_column, dtype_out, self.path)
+
+        n_rows = len(self)
+        if verbose:
+            total_bytes = sum(dtype_out[n].itemsize for n in names) * n_rows
+            print(
+                f"Reading {len(self.chunks)} datasets,"
+                + f" estimating {total_bytes / 1024**3:.1f}"
+                + f" Gb memory for ({len(names)} x {n_rows}) columns ..."
+            )
+        out = {name: np.empty(n_rows, dtype=dtype_out[name]) for name in names}
+        self.whole.read(names, out=out)
+        if add_key:
+            key_arr = np.empty(n_rows, dtype=np.int64)
+            start = 0
+            for key, view in self.chunks.items():
+                key_arr[start : start + len(view)] = key_values[key]
+                start += len(view)
+            out[key_column] = key_arr
+        return out
+
 
 def read_catalogue(
     path, columns=None, hdu=None, column_map=None, key_column=None, verbose=False
@@ -506,18 +537,57 @@ def _hats_files(path, pixels):
             f"HATS catalogue {path}: partitions with suffix {suffix!r} are not"
             + " supported, only single .parquet files"
         )
-    files = [
+    rels = [
         os.path.join(
-            path,
-            "dataset",
             f"Norder={order}",
             f"Dir={pixel // 10000 * 10000}",
             f"Npix={pixel}.parquet",
         )
         for order, pixel in pixels
     ]
-    common = os.path.join(path, "dataset", "_common_metadata")
+    dataset_dir = os.path.join(path, "dataset")
+    files = [os.path.join(dataset_dir, rel) for rel in rels]
+    common = os.path.join(dataset_dir, "_common_metadata")
     schema = pq.read_schema(common if os.path.isfile(common) else files[0])
+
+    # Single-file _metadata holds every partition's row-group sizes and null
+    # counts, avoiding opening thousands of partition files on network storage.
+    # Any partition modified more recently than _metadata is re-read directly.
+    meta_path = os.path.join(dataset_dir, "_metadata")
+    if os.path.isfile(meta_path):
+        meta_mtime = os.path.getmtime(meta_path)
+        meta = pq.read_metadata(meta_path)
+        sizes_by_rel: dict[str, list[int]] = {}
+        for g in range(meta.num_row_groups):
+            rg = meta.row_group(g)
+            fp = rg.column(0).file_path
+            if not fp:
+                sizes_by_rel.clear()
+                break
+            parts = os.path.normpath(fp).split(os.sep)
+            rel = os.path.join(*parts[-3:]) if len(parts) >= 3 else os.path.normpath(fp)
+            sizes_by_rel.setdefault(rel, []).append(rg.num_rows)
+        if sizes_by_rel and all(rel in sizes_by_rel for rel in rels):
+            threads = min(MAX_READ_THREADS, len(os.sched_getaffinity(0)))
+            with ThreadPoolExecutor(threads) as pool:
+                mtimes = list(pool.map(os.path.getmtime, files))
+            stale = [i for i, mt in enumerate(mtimes) if mt > meta_mtime]
+            if not stale:
+                dtype = parquet_dtype(schema, (meta,))
+                return [
+                    ParquetFile(file, sizes_by_rel[rel], dtype)
+                    for file, rel in zip(files, rels, strict=True)
+                ]
+            stale_footers = {i: pq.read_metadata(files[i]) for i in stale}
+            dtype = parquet_dtype(schema, (meta, *stale_footers.values()))
+            return [
+                ParquetFile(
+                    file,
+                    stale_footers[i] if i in stale_footers else sizes_by_rel[rel],
+                    dtype,
+                )
+                for i, (file, rel) in enumerate(zip(files, rels, strict=True))
+            ]
 
     threads = min(MAX_READ_THREADS, len(os.sched_getaffinity(0)))
     with ThreadPoolExecutor(threads) as pool:

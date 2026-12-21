@@ -110,10 +110,10 @@ outputs:
     type: data
     format: json
     description: >-
-      Per-bin (1-4), tomographic-union, and full-sample raw number density,
+      Per-bin (1–4), tomographic-union, and full-sample raw number density,
       shear/selection/total response components, Heymans et al. (2012) and
       Chang et al. (2013) effective number density and shape noise, and
-      pre-subtraction weighted mean shear (DECADE-style summary table, #558).
+      pre-subtraction weighted mean shear.
     inputs:
       - catalogue.comprehensive_catalogue
       - redshifts.tomographic_sample
@@ -138,11 +138,10 @@ outputs:
     format: npz
     description: >-
       nside-256 RING maps over the footprint: raw and effective galaxy number
-      density, area-weighted 10-sigma GAaP limiting magnitudes (u g r i z z2),
-      PSF FWHM seeing, valid-PSF exposure counts, Galactic extinction E(B-V),
-      PSF star density, mean PSF ellipticity and star-minus-PSF ellipticity,
-      and the weighted calibrated shear and its shape noise per tomographic
-      bin (#558).
+      density, area-weighted 10σ GAaP limiting magnitudes (u g r i z z2), PSF
+      FWHM seeing, valid-PSF exposure counts, Galactic extinction E(B-V), PSF
+      star density, mean PSF ellipticity and star-minus-PSF ellipticity, and
+      the weighted calibrated shear and its shape noise per tomographic bin.
     inputs:
       - catalogue.comprehensive_catalogue
       - redshifts.tomographic_sample
@@ -166,8 +165,8 @@ outputs:
     type: figure
     format: png
     description: >-
-      Mollweide map of raw galaxy number density (galaxies / arcmin^2) across
-      the UNIONS footprint with the Galactic plane (b = 0, +-10 deg) (#558).
+      Mollweide map of raw galaxy number density (galaxies / arcmin²) across
+      the UNIONS footprint with the Galactic plane (b = 0°, ±10°).
     inputs: [sky_maps_data]
     recipe:
       command: >-
@@ -180,9 +179,8 @@ outputs:
     type: figure
     format: png
     description: >-
-      Area-weighted distributions of 10-sigma GAaP limiting magnitudes in u,
-      g, r, i, z and z2 across the UNIONS footprint, with vertical median
-      lines (#558).
+      Area-weighted distributions of 10σ GAaP limiting magnitudes in u, g, r,
+      i, z and z2 across the UNIONS footprint, with vertical median lines.
     inputs: [sky_maps_data]
     recipe:
       command: >-
@@ -195,9 +193,8 @@ outputs:
     type: figure
     format: png
     description: >-
-      Equal-area sky maps over the UNIONS footprint of r-band 10-sigma
-      limiting magnitude, r-band PSF FWHM seeing, and mean valid-PSF exposure
-      count (#558).
+      Equal-area sky maps over the UNIONS footprint of r-band 10σ limiting
+      magnitude, r-band PSF FWHM seeing, and mean valid-PSF exposure count.
     inputs: [sky_maps_data]
     recipe:
       command: >-

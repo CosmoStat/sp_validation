@@ -46,19 +46,22 @@ ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
 # Columns and selection
 
 
-def branch_columns(rows, branch):
+def branch_columns(rows, branch, *, selection=None):
     """Columns of one metacal ``branch`` (``ns``, ``p1``, ``m1``, ``p2``, ``m2``).
 
-    ``rows`` is a structured array or a mapping of ``NGMIX_*`` columns. Returns
-    the shapes ``g1``, ``g2``, the table coordinates ``snr = FLUX/FLUX_ERR``
-    and ``size = T/T_PSF_RECONV``, ``flag``, and the measured ellipticity
-    errors ``g1_err``, ``g2_err`` when the rows carry them.
+    ``rows`` is a structured array or a mapping of ``NGMIX_*`` columns. When
+    ``selection`` is given (boolean mask or integer indices), each raw column
+    is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
+    ``g2``, the table coordinates ``snr = FLUX/FLUX_ERR`` and
+    ``size = T/T_PSF_RECONV``, ``flag``, and the measured ellipticity errors
+    ``g1_err``, ``g2_err`` when the rows carry them.
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
 
     def column(name):
-        return rows[f"NGMIX_{name}_{suffix}"]
+        col = rows[f"NGMIX_{name}_{suffix}"]
+        return col if selection is None else col[selection]
 
     with np.errstate(divide="ignore", invalid="ignore"):
         columns = dict(
@@ -524,25 +527,27 @@ def accumulate(
     Every branch's rows are binned in the cells of that branch's own S/N and
     size, so a table weights each branch at its own coordinates.
     """
-    columns = {b: branch_columns(rows, b) for b in BRANCHES}
+    names = rows.dtype.names if hasattr(rows, "dtype") else rows
     if sigma_e is not None:
         missing = [
             f"NGMIX_G{i}_ERR_{SUFFIX[b]}"
             for b in BRANCHES
             for i in (1, 2)
-            if f"g{i}_err" not in columns[b]
+            if f"NGMIX_G{i}_ERR_{SUFFIX[b]}" not in names
         ]
         if missing:
             raise ValueError(
                 "Inverse-variance weights need every metacal branch's own shape "
                 f"errors; the rows lack {missing}."
             )
-    if preselection is not None:
-        columns = {
-            b: {k: v[preselection] for k, v in c.items()} for b, c in columns.items()
-        }
-        groups = None if groups is None else np.asarray(groups)[preselection]
-    n = len(columns["ns"]["g1"])
+    pick = None if preselection is None else np.flatnonzero(preselection)
+    ns_g1 = rows["NGMIX_G1_NOSHEAR"]
+    ns_g2 = rows["NGMIX_G2_NOSHEAR"]
+    if pick is not None:
+        ns_g1 = ns_g1[pick]
+        ns_g2 = ns_g2[pick]
+        groups = None if groups is None else np.asarray(groups)[pick]
+    n = len(ns_g1)
     if groups is None:
         labels, group = None, np.zeros(n, dtype=np.int64)
     else:
@@ -554,35 +559,62 @@ def accumulate(
     n_size = len(edges[1]) - 1
     cells = (len(edges[0]) - 1) * n_size
     arrays = _empty(1 if labels is None else len(labels), cells)
-    e_ns = np.array([columns["ns"]["g1"], columns["ns"]["g2"]])
+    e_ns = (ns_g1, ns_g2)
+    inv_2h = 1.0 / (2.0 * step)
     for k, b in enumerate(BRANCHES):
-        c = columns[b]
+        c = branch_columns(rows, b, selection=pick)
         rows_b = np.flatnonzero(select(c, cuts))
+        if not len(rows_b):
+            continue
         index = group[rows_b] * cells + (
             cell_index(c["snr"][rows_b], edges[0]) * n_size
             + cell_index(c["size"][rows_b], edges[1])
         )
-        u = (
-            np.ones(len(rows_b))
-            if sigma_e is None
-            else inverse_variance(c, sigma_e)[rows_b]
-        )
         _add(arrays["count"][k], index)
-        _add(arrays["weight"][k], index, u)
+        if sigma_e is None:
+            arrays["weight"][k] = arrays["count"][k].astype(np.float64)
+            u = None
+        else:
+            u = 1.0 / (
+                2.0 * sigma_e**2 + c["g1_err"][rows_b] ** 2 + c["g2_err"][rows_b] ** 2
+            )
+            _add(arrays["weight"][k], index, u)
         for i in range(2):
-            _add(arrays["ns_e"][k, i], index, u * e_ns[i, rows_b])
-            _add(arrays["own_e"][k, i], index, u * c[f"g{i + 1}"][rows_b])
+            e_i = e_ns[i][rows_b]
+            _add(arrays["ns_e"][k, i], index, e_i if u is None else u * e_i)
+            if b == "ns":
+                arrays["own_e"][k, i] = arrays["ns_e"][k, i]
+            else:
+                own_i = c[f"g{i + 1}"][rows_b]
+                _add(arrays["own_e"][k, i], index, own_i if u is None else u * own_i)
         if b == "ns":
-            rg = shear_response(columns, step)[:, :, rows_b]
+            ns_raw = rows_b if pick is None else pick[rows_b]
+            rg_diag = []
             for i in range(2):
-                for j in range(2):
-                    _add(arrays["rg"][i, j], index, u * rg[i, j])
-            r = (rg[0, 0] + rg[1, 1]) / 2
-            e = e_ns[:, rows_b]
-            valid = np.isfinite(r) & np.isfinite(e).all(axis=0)
-            _add(arrays["train_count"], index[valid])
-            _add(arrays["train"][0], index[valid], r[valid])
-            _add(arrays["train"][1], index[valid], np.mean(e[:, valid] ** 2, axis=0))
+                for j, (p, m) in enumerate(PAIRS):
+                    rg_ij = (
+                        rows[f"NGMIX_G{i + 1}_{SUFFIX[p]}"][ns_raw]
+                        - rows[f"NGMIX_G{i + 1}_{SUFFIX[m]}"][ns_raw]
+                    ) * inv_2h
+                    _add(
+                        arrays["rg"][i, j],
+                        index,
+                        rg_ij if u is None else u * rg_ij,
+                    )
+                    if i == j:
+                        rg_diag.append(rg_ij)
+            r = 0.5 * (rg_diag[0] + rg_diag[1])
+            e0 = e_ns[0][rows_b]
+            e1 = e_ns[1][rows_b]
+            valid = np.isfinite(r) & np.isfinite(e0) & np.isfinite(e1)
+            idx_v = index[valid]
+            _add(arrays["train_count"], idx_v)
+            _add(arrays["train"][0], idx_v, r[valid])
+            _add(
+                arrays["train"][1],
+                idx_v,
+                0.5 * (e0[valid] ** 2 + e1[valid] ** 2),
+            )
     return Sums(arrays, tuple(edges), labels, step, sigma_e)
 
 
@@ -915,11 +947,9 @@ def calibrate_catalogue(rows, metacal, *, preselection=None, groups=None):
 
     n = len(rows["NGMIX_G1_NOSHEAR"])
     rows_in = np.arange(n) if preselection is None else np.flatnonzero(preselection)
-    ns = {k: v[rows_in] for k, v in branch_columns(rows, "ns").items()}
+    ns = branch_columns(rows, "ns", selection=rows_in)
     index = rows_in[select(ns, cuts)]
-    columns = {
-        b: {k: v[index] for k, v in branch_columns(rows, b).items()} for b in BRANCHES
-    }
+    columns = {b: branch_columns(rows, b, selection=index) for b in BRANCHES}
     g = np.array([columns["ns"]["g1"], columns["ns"]["g2"]])
     out.update(
         index=index,

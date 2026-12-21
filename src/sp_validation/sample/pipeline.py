@@ -119,9 +119,10 @@ def with_derived(data, tiles):
     A tile's neighbours are looked up among ``tiles``, every tile of the
     snapshot, never among the tiles of the rows in hand.
     """
-    columns = {name: data[name] for name in data.dtype.names}
+    names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
+    columns = {name: data[name] for name in names}
     columns.update({name: data[source] for name, source in _SOURCE.items()})
-    if PRIMARY in data.dtype.names:
+    if PRIMARY in names:
         # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
     else:
@@ -132,20 +133,22 @@ def with_derived(data, tiles):
 def preselect(data, selection, tiles):
     """Return derived columns and cumulative boolean masks after each selection cut."""
     columns = with_derived(data, tiles)
-    kept = [np.ones(len(data), dtype=bool)]
+    n_rows = len(data) if hasattr(data, "dtype") else len(next(iter(columns.values())))
+    kept = [np.ones(n_rows, dtype=bool)]
     for cut in masks.get_masks_from_config(selection, columns)[0]:
         kept.append(kept[-1] & np.asarray(cut._mask, dtype=bool))
     return columns, kept
 
 
-def _selected_rows(columns, ns, keep):
+def _selected_rows(columns, ns, keep, *, ns_keep=None):
     names = ("RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER")
     rows = {name: columns[name][keep] for name in names}
+    nk = keep if ns_keep is None else ns_keep
     rows.update(
-        g1=ns["g1"][keep],
-        g2=ns["g2"][keep],
-        SNR=ns["snr"][keep],
-        SIZE_RATIO=ns["size"][keep],
+        g1=ns["g1"][nk],
+        g2=ns["g2"][nk],
+        SNR=ns["snr"][nk],
+        SIZE_RATIO=ns["size"][nk],
     )
     return rows
 
@@ -174,10 +177,16 @@ def select(data, selection, tiles):
     sums = response.accumulate(
         data, cuts, edges, preselection=keep, groups=key, step=metacal.get("step", 0.01)
     )
-    ns = response.branch_columns(data, "ns")
-    keep = keep & response.select(ns, cuts)
-    flow.append(np.bincount(tile[keep], minlength=len(keys)))
-    return dict(flow=np.array(flow), sums=sums, rows=_selected_rows(columns, ns, keep))
+    pick = np.flatnonzero(keep)
+    ns = response.branch_columns(data, "ns", selection=pick)
+    sel_ns = response.select(ns, cuts)
+    keep_idx = pick[sel_ns]
+    flow.append(np.bincount(tile[keep_idx], minlength=len(keys)))
+    return dict(
+        flow=np.array(flow),
+        sums=sums,
+        rows=_selected_rows(columns, ns, keep_idx, ns_keep=sel_ns),
+    )
 
 
 def accumulate_catalogue(path, selection, *, subsamples=None, extra_keep=None):
@@ -292,8 +301,8 @@ def calibrate(rows, table, estimate):
     return pa.table({name: out[name] for name in COLUMNS}).take(order)
 
 
-def _frame_to_structured(frame):
-    arrays = {
+def _frame_to_columns(frame):
+    return {
         c: frame[c].to_numpy(
             na_value=np.nan if pd.api.types.is_float_dtype(frame[c].dtype) else False
         )
@@ -301,10 +310,6 @@ def _frame_to_structured(frame):
         else frame[c].to_numpy()
         for c in frame.columns
     }
-    out = np.empty(len(frame), dtype=[(c, a.dtype) for c, a in arrays.items()])
-    for c, a in arrays.items():
-        out[c] = a
-    return out
 
 
 def _empty_frame():
@@ -320,7 +325,7 @@ def _empty_frame():
 def _measure_partition(frame, selection, tiles, edges, nside):
     if not len(frame):
         return pd.DataFrame({"res": pd.Series([], dtype=object)})
-    result = select(_frame_to_structured(frame), selection, tiles)
+    result = select(_frame_to_columns(frame), selection, tiles)
     rows = result.pop("rows")
     n_size = len(edges[1]) - 1
     ncells = (len(edges[0]) - 1) * n_size
@@ -346,16 +351,19 @@ def _measure_partition(frame, selection, tiles, edges, nside):
 def _calibrate_partition(frame, selection, tiles, table, estimate):
     if not len(frame):
         return _empty_frame()
-    data = _frame_to_structured(frame)
+    data = _frame_to_columns(frame)
     columns, kept = preselect(data, selection, tiles)
-    ns = response.branch_columns(data, "ns")
-    keep = kept[-1] & response.select(
-        ns, response.Cuts.from_config(selection["metacal"])
-    )
-    if not np.any(keep):
+    pick = np.flatnonzero(kept[-1])
+    if not len(pick):
+        return _empty_frame()
+    ns = response.branch_columns(data, "ns", selection=pick)
+    sel_ns = response.select(ns, response.Cuts.from_config(selection["metacal"]))
+    if not np.any(sel_ns):
         return _empty_frame()
     return (
-        calibrate(_selected_rows(columns, ns, keep), table, estimate)
+        calibrate(
+            _selected_rows(columns, ns, pick[sel_ns], ns_keep=sel_ns), table, estimate
+        )
         .to_pandas(types_mapper=pd.ArrowDtype)
         .set_index(SPATIAL_INDEX_COLUMN)
     )

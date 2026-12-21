@@ -185,7 +185,10 @@ class ParquetFile:
     def __init__(self, path, footer, dtype):
         self.path = path
         self.dtype = dtype
-        sizes = [footer.row_group(i).num_rows for i in range(footer.num_row_groups)]
+        if hasattr(footer, "num_row_groups"):
+            sizes = [footer.row_group(i).num_rows for i in range(footer.num_row_groups)]
+        else:
+            sizes = list(footer)
         self.group_starts = np.concatenate([[0], np.cumsum(sizes, dtype=np.int64)])
 
     def __len__(self):
@@ -209,12 +212,15 @@ class ParquetFile:
         return _deliver(columns, out)
 
     def _window(self, names, start, stop):
-        first = int(np.searchsorted(self.group_starts, start, side="right")) - 1
-        last = int(np.searchsorted(self.group_starts, stop, side="left"))
-        table = pq.ParquetFile(self.path).read_row_groups(
-            range(first, last), columns=names, use_threads=False
-        )
-        table = table.slice(start - self.group_starts[first], stop - start)
+        if start == 0 and stop == int(self.group_starts[-1]):
+            table = pq.read_table(self.path, columns=names, use_threads=False)
+        else:
+            first = int(np.searchsorted(self.group_starts, start, side="right")) - 1
+            last = int(np.searchsorted(self.group_starts, stop, side="left"))
+            table = pq.ParquetFile(self.path).read_row_groups(
+                range(first, last), columns=names, use_threads=False
+            )
+            table = table.slice(start - self.group_starts[first], stop - start)
         columns = {}
         for name in names:
             column = table.column(name)
@@ -233,18 +239,27 @@ def parquet_dtype(schema, footers=()):
     An integer column holding nulls in any of the files ``footers`` reads as
     float64, NaN where null, as a float column's nulls do.
     """
-    nulls = np.zeros(len(schema), np.int64)
-    for footer in footers:
-        for group in range(footer.num_row_groups):
-            row_group = footer.row_group(group)
-            nulls += [
-                row_group.column(i).statistics.null_count for i in range(len(schema))
-            ]
     kinds = [np.dtype(field.type.to_pandas_dtype()) for field in schema]
+    int_indices = [i for i, kind in enumerate(kinds) if kind.kind in "iu"]
+    has_null = [False] * len(schema)
+    if int_indices:
+        remaining = set(int_indices)
+        for footer in footers:
+            for group in range(footer.num_row_groups):
+                row_group = footer.row_group(group)
+                for i in list(remaining):
+                    stats = row_group.column(i).statistics
+                    if stats is not None and stats.null_count:
+                        has_null[i] = True
+                        remaining.remove(i)
+                if not remaining:
+                    break
+            if not remaining:
+                break
     return np.dtype(
         [
-            (field.name, np.float64 if count and kind.kind in "iu" else kind)
-            for field, kind, count in zip(schema, kinds, nulls, strict=True)
+            (field.name, np.float64 if null else kind)
+            for field, kind, null in zip(schema, kinds, has_null, strict=True)
         ]
     )
 
