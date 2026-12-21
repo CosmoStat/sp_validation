@@ -1,6 +1,7 @@
 """plot_pure_eb must accept the bin-keyed results from calculate_pure_eb."""
 
 import inspect
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -65,11 +66,17 @@ class _TomoCV(PureEBMixin):
         }
 
     def calculate_2pcf_version(self, version, npatch, compute_tomography, **config):
-        return {
-            BIN_KEY: _synthetic_gg(
-                config["min_sep"], config["max_sep"], config["nbins"], npatch
+        """The one pair's correlation, with its jackknife as the version's part."""
+        gg = _synthetic_gg(
+            config["min_sep"], config["max_sep"], config["nbins"], npatch
+        )
+        gg._rows = np.arange(2 * config["nbins"])
+        self.xi_parts = {
+            (version, config["grid"]): SimpleNamespace(
+                covariance=SimpleNamespace(dense=gg.cov), metadata={"npatch": npatch}
             )
         }
+        return {BIN_KEY: gg}
 
 
 @pytest.mark.slow
