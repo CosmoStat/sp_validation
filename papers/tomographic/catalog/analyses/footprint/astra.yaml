@@ -204,6 +204,22 @@ outputs:
         python -m sp_validation.dashboard.catalogue_figures survey-property-maps
         {inputs.sky_maps_data} --out {output}
       resources: { cpus: 1, memory: 8GB }
+  footprint_tomo_figure:
+    label: Full and tomographic footprints
+    type: figure
+    format: png
+    description: >-
+      Lambert azimuthal equal-area projection of the full calibrated footprint
+      and the tomographic footprint (occupied pixels of tiles holding a binned
+      galaxy), annotated with areas and tile counts.
+    inputs: [footprint, footprint_tomo, survey, survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.plots footprint_tomo
+        --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
+        --survey {inputs.survey} --survey-tomo {inputs.survey_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
 
 decisions:
   footprint_definition:

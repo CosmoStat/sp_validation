@@ -128,12 +128,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     suite = recipe.suite(args)
+    ver = recipe.version(args)
     accepted = set(inspect.signature(CosmologyValidation).parameters)
     with recipe.catalogue_entry(args) as (config_path, tmp):
         work = tmp / "out" / f"pseudo_cl{Path(args.out).suffix}"
         work.parent.mkdir()
         (measure_covariance if args.covariance else measure)(
-            args.version,
+            ver,
             str(work),
             str(config_path),
             compute_tomography=args.tomo,

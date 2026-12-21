@@ -782,27 +782,28 @@ prior_insights:
 findings:
   sample_size:
     claim: >-
-      The v2.0.0 calibrated sample holds 191,016,178 galaxies of the
-      snapshot's 772,677,301 objects; 573,175,974 pass the cuts before the
+      The v2.0.1 calibrated sample holds 190,512,506 galaxies of the
+      snapshot's 772,677,301 objects (503,672 fewer than v2.0.0 after
+      cutting the 606 unused-PSF CCDs); 571,202,392 pass the cuts before the
       metacal S/N and size cuts.
     evidence:
-      - artifact: response
-        quote: { exact: "\"selected_rows\": 191016178" }
-      - artifact: response
+      - artifact: response#v2_0_1
+        quote: { exact: "\"selected_rows\": 190512506" }
+      - artifact: response#v2_0_1
         quote: { exact: "\"raw_rows\": 772677301" }
-      - artifact: response
-        quote: { exact: "\"preselection\": 573175974" }
+      - artifact: response#v2_0_1
+        quote: { exact: "\"preselection\": 571202392" }
   sample_response:
     claim: >-
-      The v2.0.0 sample's response has diagonal 0.7858 and 0.7880, of which
-      the selection term is 0.0284 and 0.0291; c_e is 1.8 × 10⁻⁵ and
-      1.09 × 10⁻⁴.
+      The v2.0.1 sample's response has diagonal 0.7858 and 0.7880, of which
+      the selection term is 0.0283 and 0.0290; c_e is 1.59 × 10⁻⁵ and
+      1.12 × 10⁻⁴.
     evidence:
-      - artifact: response
-        quote: { exact: "0.7857610750514785" }
-      - artifact: response
-        quote: { exact: "0.7879529463898727" }
-      - artifact: response
-        quote: { exact: "0.02837166269534242" }
-      - artifact: response
-        quote: { exact: "1.8385967562799894e-05" }
+      - artifact: response#v2_0_1
+        quote: { exact: "0.7857771128403301" }
+      - artifact: response#v2_0_1
+        quote: { exact: "0.7879733260806008" }
+      - artifact: response#v2_0_1
+        quote: { exact: "0.028278839926595044" }
+      - artifact: response#v2_0_1
+        quote: { exact: "1.5905745746270906e-05" }

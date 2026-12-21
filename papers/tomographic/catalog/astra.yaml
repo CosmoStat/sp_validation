@@ -16,8 +16,7 @@
 # the section that reads them.
 #
 # Recipes run in their own analysis's folder and call the package
-# (python -m sp_validation...), the repository's scripts, or the Snakemake
-# workflow through cosmo_val.sh.
+# (python -m sp_validation...) directly from their declared inputs.
 #
 # Validate from the repository root (see the top-level astra.yaml).
 
@@ -126,42 +125,49 @@ outputs:
         --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
 
 findings:
-  # Claims about the v2.0.0 catalogue release, pinned to universe v2_0_0.
+  # Claims about the v2.0.1 catalogue release, pinned to universe v2_0_1.
   survey_area:
     claim: >-
-      The v2.0.0 calibrated sample covers 5,223 deg² with n_eff = 6.91
+      The v2.0.1 calibrated sample covers 5,210 deg² with n_eff = 6.91
       arcmin⁻² and σ_e = 0.289 per component; its tomographic sample covers
-      4,582 deg² on 19,034 of the 22,200 tiles that hold a galaxy.
+      4,574 deg² on 19,032 of the 22,199 tiles that hold a galaxy.
     evidence:
-      - artifact: footprint.survey#v2_0_0
-        quote: { exact: "\"area_deg2\": 5223.409980599079" }
-      - artifact: footprint.survey#v2_0_0
-        quote: { exact: "\"n_eff\": 6.913058645076713" }
-      - artifact: footprint.survey#v2_0_0
-        quote: { exact: "\"sigma_e\": 0.28898648795041854" }
-      - artifact: footprint.survey_tomo#v2_0_0
-        quote: { exact: "\"area_deg2\": 4582.166071505111" }
-      - artifact: footprint.survey_tomo#v2_0_0
-        quote: { exact: "\"tomographic\": 19034" }
+      - artifact: footprint.survey#v2_0_1
+        quote: { exact: "\"area_deg2\": 5209.5573324339175" }
+      - artifact: footprint.survey#v2_0_1
+        quote: { exact: "\"n_eff\": 6.910625888804843" }
+      - artifact: footprint.survey#v2_0_1
+        quote: { exact: "\"sigma_e\": 0.2888044108196171" }
+      - artifact: footprint.survey_tomo#v2_0_1
+        quote: { exact: "\"area_deg2\": 4573.756947504667" }
+      - artifact: footprint.survey_tomo#v2_0_1
+        quote: { exact: "\"tomographic\": 19032" }
 
   leakage_alpha:
     claim: >-
-      The PSF leakage α of the four v2.0.0 bins is 0.044, 0.025, 0.012 and
-      0.051, each with an error of 0.011–0.013, and the α, β, η model fits
-      τ poorly in bin 3 (PTE 0.0025) and in bin 1 (PTE 0.021).
+      With the 606 unused-PSF CCDs removed, |1 − T_PSF/T_star| < 0.3, and
+      galaxy-matched ρ sky weighting, the v2.0.1 PSF leakage α is
+      0.0122 ± 0.0027 on the full sample (β = 0.948 ± 0.058, η = 0.89 ± 0.33,
+      PTE 0.675) and 0.014, −0.004, 0.003 and 0.028 across the four
+      tomographic bins (errors 0.006–0.007), with acceptable fits in every
+      bin (PTEs 0.743, 0.427, 0.184 and 0.066).
     evidence:
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"alpha\": 0.04434460490244715" }
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"alpha\": 0.025199337526039454" }
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"alpha\": 0.012235017786358961" }
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"alpha\": 0.051489340289596716" }
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"pte\": 0.0025183236218070336" }
-      - artifact: psf_systematics.leakage_fit#v2_0_0
-        quote: { exact: "\"pte\": 0.021297311557925382" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"alpha\": 0.012157101434603775" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"beta\": 0.9475255926904417" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"pte\": 0.6746217602063996" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"alpha\": 0.014468620959322673" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"alpha\": -0.003691541735677409" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"alpha\": 0.002921478156175442" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"alpha\": 0.02756098162110256" }
+      - artifact: psf_systematics.leakage_fit#v2_0_1
+        quote: { exact: "\"pte\": 0.06551472385539492" }
 
 decisions:
   reporting_grid:

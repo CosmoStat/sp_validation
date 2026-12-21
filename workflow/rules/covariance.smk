@@ -180,10 +180,27 @@ rule covariance_pair_counts:
         )),
     params:
         columns=lambda w: {
-            key: catalogue_entry(w.version)["shear"][key]
-            for key in ("ra_col", "dec_col", "w_col")
-            + (("tomo_bin_col",) if w.tomo_suffix else ())
-            if key in catalogue_entry(w.version)["shear"]
+            **{
+                key: catalogue_entry(w.version)["shear"][key]
+                for key in ("ra_col", "dec_col", "w_col")
+                + (
+                    ("tomo_bin_col",)
+                    if w.tomo_suffix
+                    or catalogue_entry(w.version)["shear"].get("full_sample")
+                    == "union_of_bins"
+                    else ()
+                )
+                if key in catalogue_entry(w.version)["shear"]
+            },
+            **(
+                {"union_of_bins": True}
+                if (
+                    not w.tomo_suffix
+                    and catalogue_entry(w.version)["shear"].get("full_sample")
+                    == "union_of_bins"
+                )
+                else {}
+            ),
         },
     threads: 48
     resources:
