@@ -107,8 +107,9 @@ outputs:
       catalogs/calibrated/hats.properties, alongside
       masks/footprint-nside4096-ring.fits, packed as one uncompressed tar
       (sp_validation.bundle). The recipe config/calibration/sample/v2.yaml
-      holds the selection config and the footprint resolution; the snapshot
-      and the collection are the inputs.
+      holds the selection config and the footprint resolution, options.yaml
+      what the universe's psf_ccd_cut changes in it; the snapshot and the
+      collection are the inputs.
     inputs: [paper.shapepipe_run1, collection]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts, psf_ccd_cut,
@@ -120,6 +121,7 @@ outputs:
         python -m sp_validation.sample.pipeline
         ../../../../../config/calibration/sample/v2.yaml
         --snapshot {inputs.paper.shapepipe_run1} --catalogue {inputs.collection}
+        --options options.yaml --select psf_ccd_cut={decisions.psf_ccd_cut}
         --output {output} --workers 60
       resources: { cpus: 60, memory: 160GB }
 

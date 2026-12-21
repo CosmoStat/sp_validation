@@ -102,8 +102,8 @@ def shapes(seed=3):
     return d
 
 
-def in_memory(data):
-    """The definition: the selection and ``response.calibrate_catalogue`` on all
+def in_memory(data, selection=SELECTION):
+    """The definition: ``selection`` and ``response.calibrate_catalogue`` on all
     rows, with ``overlap`` from ``PRIMARY`` where ``data`` carries it."""
     overlap = (
         data["PRIMARY"]
@@ -113,8 +113,8 @@ def in_memory(data):
     comprehensive = append_fields(
         data, ["overlap", "mag"], [overlap, data["MAG_AUTO"]], usemask=False
     )
-    keep = masks.catalogue_selection(SELECTION, comprehensive)
-    cal = response.calibrate_catalogue(data, SELECTION["metacal"], preselection=keep)
+    keep = masks.catalogue_selection(selection, comprehensive)
+    cal = response.calibrate_catalogue(data, selection["metacal"], preselection=keep)
     index = cal["index"]
     ids = object_id(data["TILE_ID"][index], data["NUMBER"][index]).to_numpy()
     order = np.argsort(ids)
@@ -374,6 +374,25 @@ def test_run_refuses_a_stale_catalogue_or_an_existing_sample(built):
     config = config | dict(catalogue=str(shapes_copy))
     with pytest.raises(ValueError, match="2 tiles hold other rows"):
         rerun("moved", moved)
+
+
+def test_universe_without_the_psf_ccd_cut_keeps_galaxies_on_listed_ccds(
+    built, tmp_path
+):
+    """Option ``none`` of ``catalogue.psf_ccd_cut`` (universe v2_0_0), passed
+    as the Lightcone recipe passes it, builds the sample without the cut."""
+    options = pipeline.ROOT / "papers/tomographic/catalog/analyses/catalogue"
+    pipeline.main(
+        [str(built["recipe"]), "--output", str(tmp_path), "--workers", "2"]
+        + ["--options", str(options / "options.yaml"), "--select", "psf_ccd_cut=none"]
+    )
+    target = tmp_path / "catalogs/calibrated"
+    ids = np.sort(io.read_catalogue(target)[OBJECT_ID])
+    _, uncut = in_memory(built["data"], masks.without_cut(SELECTION, "MASK_PSF_CCD"))
+    npt.assert_array_equal(ids, uncut["id"])
+    assert len(ids) > built["result"]["selected_rows"]
+    cuts = io.open_catalogue(target).record["selection"]["dat"]
+    assert "MASK_PSF_CCD" not in [cut["col_name"] for cut in cuts]
 
 
 def test_compare_pairs_rows_and_finds_a_changed_shape(built, tmp_path):

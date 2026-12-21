@@ -489,6 +489,14 @@ def catalogue_cuts(config):
     return config.get("dat") or []
 
 
+def without_cut(config, column):
+    """A copy of mask config ``config`` without its cut on ``column`` and
+    without the CCD list that column reads (its ``ccds`` entry)."""
+    out = dict(config, dat=[c for c in config["dat"] if c["col_name"] != column])
+    out["ccds"] = {k: v for k, v in (config.get("ccds") or {}).items() if k != column}
+    return out
+
+
 def get_masks_from_config(
     config, dat, masks_to_apply=None, verbose=False, ra_col="RA", dec_col="Dec"
 ):
