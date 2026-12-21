@@ -876,6 +876,7 @@ _G_RUN: Run | None = None
 _G_ARMS: dict[str, TruthCatalog] | None = None
 _G_RA: np.ndarray | None = None
 _G_DEC: np.ndarray | None = None
+_G_BBOX_INDEX: "_SkyBBoxIndex | None" = None
 _G_EXPOSURES: ExposureTable | None = None
 _G_PSF: PsfExField | None = None
 _G_INSTR: InstrumentConfig | None = None
@@ -914,6 +915,44 @@ def _near_bbox(
     return in_dec & in_ra
 
 
+class _SkyBBoxIndex:
+    """Dec-sorted index for exact sky bounding-box queries across CCDs."""
+
+    def __init__(self, ra: np.ndarray, dec: np.ndarray):
+        self.order = np.argsort(dec, kind="mergesort")
+        self.dec = dec[self.order]
+        self.ra = ra[self.order]
+
+    def query(
+        self,
+        ra_min: float,
+        ra_max: float,
+        dec_min: float,
+        dec_max: float,
+        pad_deg: float = 0.06,
+    ) -> np.ndarray:
+        lo = int(np.searchsorted(self.dec, dec_min - pad_deg, side="left"))
+        hi = int(np.searchsorted(self.dec, dec_max + pad_deg, side="right"))
+        if lo >= hi:
+            return np.empty(0, dtype=np.intp)
+        ra_sub = self.ra[lo:hi]
+        cos_d = max(float(np.cos(np.radians(0.5 * (dec_min + dec_max)))), 0.1)
+        pad_ra = pad_deg / cos_d
+        if ra_min <= ra_max:
+            rlo, rhi = ra_min - pad_ra, ra_max + pad_ra
+            if rlo < 0.0:
+                in_ra = (ra_sub >= rlo + 360.0) | (ra_sub <= rhi)
+            elif rhi > 360.0:
+                in_ra = (ra_sub >= rlo) | (ra_sub <= rhi - 360.0)
+            else:
+                in_ra = (ra_sub >= rlo) & (ra_sub <= rhi)
+        else:
+            in_ra = (ra_sub >= ra_min - pad_ra) | (ra_sub <= ra_max + pad_ra)
+        idx = self.order[lo:hi][in_ra]
+        idx.sort()
+        return idx
+
+
 def _worker_inject_ccd(row_idx: int) -> dict[str, Any]:
     """Inject all branches onto one CCD via ``narcissus.images.injection.inject_arms``."""
     assert _G_RUN is not None and _G_EXPOSURES is not None
@@ -930,8 +969,10 @@ def _worker_inject_ccd(row_idx: int) -> dict[str, Any]:
     dec_max = float(sub_exp["dec_max"][0])
     rms = float(np.sqrt(float(sub_exp["noise_var"][0])))
 
-    near_idx = np.flatnonzero(
-        _near_bbox(_G_RA, _G_DEC, ra_min, ra_max, dec_min, dec_max)
+    near_idx = (
+        _G_BBOX_INDEX.query(ra_min, ra_max, dec_min, dec_max)
+        if _G_BBOX_INDEX is not None
+        else np.flatnonzero(_near_bbox(_G_RA, _G_DEC, ra_min, ra_max, dec_min, dec_max))
     )
     pa_idx = pa.array(near_idx, type=pa.int64())
     sub_arms = {
@@ -1030,14 +1071,11 @@ def _assemble_exposure(
     headers = [fits.Header.fromstring(r["HEADER"], sep="\n") for r in ordered]
 
     def write(path: Path, part: str) -> None:
-        hdus: list[Any] = [fits.PrimaryHDU(header=primary)]
+        tmp = path.with_name(f"{path.name}.{run.work_id}.tmp")
+        fits.PrimaryHDU(header=primary).writeto(tmp, overwrite=True)
         for row, h in zip(ordered, headers):
             ccd = int(row["CCD"])
-            hdus.append(
-                fits.ImageHDU(np.load(work / f"{ccd:02d}-{part}.npy"), header=h)
-            )
-        tmp = path.with_name(f"{path.name}.{run.work_id}.tmp")
-        fits.HDUList(hdus).writeto(tmp, overwrite=True)
+            fits.append(tmp, np.load(work / f"{ccd:02d}-{part}.npy"), header=h)
         os.replace(tmp, path)
 
     psf_pkl = run.shared / "psf" / f"{exp}.pickle"
@@ -1377,6 +1415,7 @@ def run_campaign(
             _G_ARMS, \
             _G_RA, \
             _G_DEC, \
+            _G_BBOX_INDEX, \
             _G_EXPOSURES, \
             _G_PSF, \
             _G_INSTR, \
@@ -1385,6 +1424,7 @@ def run_campaign(
         _G_ARMS = arms
         _G_RA = ra_all
         _G_DEC = dec_all
+        _G_BBOX_INDEX = _SkyBBoxIndex(ra_all, dec_all)
         _G_EXPOSURES = exposures
         _G_PSF = psf_field
         _G_INSTR = instr
@@ -1412,7 +1452,7 @@ def run_campaign(
                     )
             print(f"exposures written: {todo_exps}", flush=True)
         finally:
-            _G_RUN = _G_ARMS = _G_RA = _G_DEC = None
+            _G_RUN = _G_ARMS = _G_RA = _G_DEC = _G_BBOX_INDEX = None
             _G_EXPOSURES = _G_PSF = _G_INSTR = _G_INJECT_KW = None
             shutil.rmtree(run.shared / "work" / run.work_id, ignore_errors=True)
 
