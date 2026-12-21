@@ -46,7 +46,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from .. import bundle, io, masks, response
+from .. import bundle, fetch, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
@@ -390,9 +390,14 @@ def main(argv=None):
         "--nz", help="and this n(z) calibration (dir or .tar); with --sample"
     )
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--options", help="the catalogue section's options.yaml")
+    parser.add_argument("--select", action="append", default=[], metavar="D=O")
     pipeline.input_arguments(parser)
     args = parser.parse_args(argv)
     with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as release:
+        if root := fetch.prebuilt(args.options, fetch.selections(args.select)):
+            fetch.copy_members(root, ("catalogs/calibrated", "masks"), release)
+            return
         if args.sample:
             assemble(release, args.sample, args.nz)
         entry = run(

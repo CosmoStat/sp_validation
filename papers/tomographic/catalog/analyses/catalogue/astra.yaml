@@ -115,7 +115,8 @@ outputs:
       [snapshot_record, overlap_cut, selection_cuts, psf_ccd_cut,
        catalogue_match_tile_selection, sample_wide_calibration,
        galaxy_weights, weight_table, response_estimator, additive_bias,
-       calibration_uncertainties, leakage_correction, orchestrator]
+       calibration_uncertainties, leakage_correction, orchestrator,
+       source_release]
     recipe:
       command: >-
         python -m sp_validation.sample.pipeline
@@ -123,6 +124,7 @@ outputs:
         --snapshot {inputs.paper.shapepipe_run1} --catalogue {inputs.collection}
         --options options.yaml --select psf_ccd_cut={decisions.psf_ccd_cut}
         --select response_estimator={decisions.response_estimator}
+        --select source_release={decisions.source_release}
         --output {output} --workers 60
       resources: { cpus: 60, memory: 160GB }
 
@@ -175,11 +177,12 @@ outputs:
       catalogue and converted to HATS outside this repository, so it is
       fetched and checked against that release's MD5SUMS.
     inputs: [paper.shapepipe_run1]
-    decisions: [psf_ccd_cut]
+    decisions: [psf_ccd_cut, source_release]
     recipe:
       command: >-
         python -m sp_validation.fetch catalogs/psf --options options.yaml
-        --select psf_ccd_cut={decisions.psf_ccd_cut} --out {output}
+        --select psf_ccd_cut={decisions.psf_ccd_cut}
+        --select source_release={decisions.source_release} --out {output}
       resources: { cpus: 1, memory: 2GB }
 
   star_catalogue:
@@ -195,11 +198,12 @@ outputs:
       repository, so it is fetched and checked against that release's
       MD5SUMS.
     inputs: [paper.shapepipe_run1]
-    decisions: [psf_ccd_cut]
+    decisions: [psf_ccd_cut, source_release]
     recipe:
       command: >-
         python -m sp_validation.fetch catalogs/stars --options options.yaml
-        --select psf_ccd_cut={decisions.psf_ccd_cut} --out {output}
+        --select psf_ccd_cut={decisions.psf_ccd_cut}
+        --select source_release={decisions.source_release} --out {output}
       resources: { cpus: 1, memory: 2GB }
 
   score_weight_columns:
@@ -296,6 +300,47 @@ outputs:
       resources: { cpus: 1, memory: 4GB }
 
 decisions:
+  source_release:
+    label: Where the calibrated sample comes from
+    rationale: >-
+      The v2.0.x releases calibrate ShapePipe's run-1 snapshot as one sample
+      here (calibrated_catalogue's pipeline). The v2.1.0 campaign runs and
+      calibrates its sky footprint unit by footprint unit
+      (sp_validation.scorecard.catalogues, each unit with the release's
+      selection, joint response, DES weights and tomographic bins, scored
+      against v2.0.1 on the same sky); until a v2.1.0 snapshot is merged and
+      calibrated whole, a universe can read those units laid out as one
+      release tree (scripts/assembly/build_units_release.py), so every
+      catalogue statistic and figure of this analysis is made for it by the
+      same recipes. The tree is read the way a built release is: the
+      calibrated sample, its stars and PSF catalogues, and the n(z)
+      calibration its bins come from are fetched or packed from it, and the
+      sample keeps each unit's calibration (one record combines the units'
+      responses and additive biases, weighted by their weight sums, and each
+      bin's response recalibrates the bin at measurement as for a release).
+    options:
+      run1_snapshot:
+        label: Run-1 snapshot, calibrated whole
+        description: >-
+          Build and calibrate the sample from ShapePipe's run-1 snapshot and
+          the v2 collection (v2.0.0 and v2.0.1).
+      stack4_units:
+        label: The 77 calibrated stack-4 footprint units
+        description: >-
+          v2.1.0-rc.2: the 77 footprint units of ShapePipe stack 4 (75 whole
+          and fp-p316@165, fp-p319@187; 14,383 tiles), each calibrated by the
+          campaign scorecard, laid out under
+          ${unions_v2}/v2.1.0-rc.2-units. Its bins are the release's (the
+          v2.0.1 SOM model), so its n(z) is v2.0.1's, not recalibrated for
+          the looser size cut. Each galaxy is calibrated with its own unit's
+          response and additive bias, so the mean shear of every unit is
+          zero by construction.
+      blackout_run_units:
+        label: The 23 Dec – 5 Jan blackout run's units
+        description: >-
+          ShapePipe stack 5 with Option A (PSF-matched detection), run on
+          the clusters through the Alliance holiday shutdown and calibrated
+          unit by unit as stack 4 was. Not yet made.
   snapshot_record:
     label: The sample is a whole snapshot, and says which
     rationale: >-

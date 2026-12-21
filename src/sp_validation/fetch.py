@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -112,6 +113,26 @@ def product(path):
     return data_roots.local(data_roots.expand(name))
 
 
+def selections(items):
+    """``{decision: option}`` from ``DECISION=OPTION`` command-line items."""
+    return dict(item.split("=", 1) for item in items)
+
+
+def prebuilt(options, selected):
+    """The local root of the release the selected options read already built
+    (their ``release``, when they mark it ``prebuilt``), or ``None``."""
+    settings = astra_options.settings(options, selected) if options else {}
+    if not settings.get("prebuilt"):
+        return None
+    return Path(data_roots.local(data_roots.expand(settings["release"]["root"])))
+
+
+def copy_members(root, members, output):
+    """Copy the directories ``members`` of the release at ``root`` into ``output``."""
+    for member in members:
+        shutil.copytree(Path(root) / member, Path(output) / member, dirs_exist_ok=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
@@ -131,8 +152,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     source, version, md5sums = args.source, args.version, args.md5sums
     if args.options:
-        selected = dict(item.split("=", 1) for item in args.select)
-        release = astra_options.settings(args.options, selected)["release"]
+        release = astra_options.settings(args.options, selections(args.select))[
+            "release"
+        ]
         source = f"{release['root']}/{args.source}"
         version, md5sums = release["version"], f"{release['root']}/MD5SUMS"
     record = manifest(source, version, md5sums)

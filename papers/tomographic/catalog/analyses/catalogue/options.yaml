@@ -21,3 +21,12 @@ response_estimator:
     response_estimator: total
   joint:
     response_estimator: joint
+
+# prebuilt: the universe reads its calibrated sample, bins and n(z) calibration
+# from the release tree rather than building them (sample.pipeline, sample.bins,
+# nz.pipeline copy them out of it). After psf_ccd_cut, so its release wins.
+source_release:
+  run1_snapshot: {}
+  stack4_units:
+    prebuilt: true
+    release: {root: "${unions_v2}/v2.1.0-rc.2-units", version: v2.1.0-rc.2-units}

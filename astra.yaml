@@ -169,6 +169,7 @@ universes:
       catalog.catalogue.overlap_cut: snapshot_tiles
       catalog.catalogue.selection_cuts: bound_9_bit_16_ignored
       catalog.catalogue.psf_ccd_cut: none
+      catalog.catalogue.source_release: run1_snapshot
       catalog.catalogue.catalogue_match_tile_selection: no_cut
       catalog.catalogue.sample_wide_calibration: one_for_the_sample
       catalog.catalogue.galaxy_weights: des_table_on_every_branch
@@ -245,9 +246,12 @@ universes:
       overlap cut, narcissus 400-tile dark image sims (#565), analytic
       PSF-fit-noise template (#560), grouped B-mode amplitude null (#561),
       conditional 3x2pt posterior blinding (#537), and joint source+lens
-      SOM + DESI DR1 clustering-z calibration for 3x2pt.
+      SOM + DESI DR1 clustering-z calibration for 3x2pt. Its catalogue
+      statistics read the 77 stack-4 footprint units (3,375 deg²) as the
+      campaign scorecard calibrated them (catalog.catalogue.source_release).
     decisions:
       blind_draw: conditional_s8_omega_c_3x2pt
+      catalog.catalogue.source_release: stack4_units
       catalog.catalogue.overlap_cut: primary_column
       catalog.catalogue.selection_cuts: size_0p4_v210
       catalog.catalogue.response_estimator: joint
@@ -255,3 +259,15 @@ universes:
       catalog.psf_systematics.psf_fit_noise_handling: analytic_template
       catalog.data_vectors.bmode_null_statistic: chi2_and_grouped_amplitude
       cosmology_3x2pt.nz_calibration_method: joint_som_desi_clustering_z
+  stack5_option_a:
+    label: Next stack (stack 5 + Option A), not yet run
+    derived_from: v2_1_0_rc2
+    description: >-
+      The catalogue the 23 Dec – 5 Jan blackout run makes: ShapePipe stack 5
+      (pixel PSF fit with the chromatic correction) with Option A
+      (PSF-matched detection, λ = 0.60) and stars split by sky position,
+      calibrated unit by unit as stack 4 was. Declared so its figures have a
+      place beside the released versions; nothing is materialised until the
+      run's units are scored in January.
+    decisions:
+      catalog.catalogue.source_release: blackout_run_units

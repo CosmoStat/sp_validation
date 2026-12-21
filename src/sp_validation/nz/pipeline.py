@@ -247,7 +247,13 @@ def main(argv=None):
         "not the recipe's photometry",
     )
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--options", help="the catalogue section's options.yaml")
+    parser.add_argument("--select", action="append", default=[], metavar="D=O")
     args = parser.parse_args(argv)
+    if root := fetch.prebuilt(args.options, fetch.selections(args.select)):
+        with bundle.writing(args.output) as output:
+            shutil.copytree(root / "nz" / "calibration", output, dirs_exist_ok=True)
+        return
     collection = fetch.product(args.collection) if args.collection else None
     with ExitStack() as stack:
         sources = None
