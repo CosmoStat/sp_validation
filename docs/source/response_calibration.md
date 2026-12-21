@@ -19,10 +19,10 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 | IV weights | 1/(2σ_ε² + G1_ERR² + G2_ERR²), with each branch's own measured errors |
 | R_shear | A_ns(R_g) |
 | R_sel | (A_{j+}(e_ns) − A_{j−}(e_ns))/(2h); includes cuts, weight changes and cell migration |
-| R_total | R_shear + R_sel, the applied response |
-| R_joint | (A_{j+}(e_{j+}) − A_{j−}(e_{j−}))/(2h), a diagnostic |
-| c_e, c_g | c_e = A_ns(e), raw; c_g = R_total⁻¹ c_e |
-| Calibrated shear | R_total⁻¹ (e − c_e); R_total⁻¹ e for constant-shear simulations |
+| R_total | R_shear + R_sel, the split diagnostic response (`response_estimator: total`) |
+| R_joint | (A_{j+}(e_{j+}) − A_{j−}(e_{j−}))/(2h), the default applied response (`R`) |
+| c_e, c_g | c_e = A_ns(e), raw; c_g = R⁻¹ c_e |
+| Calibrated shear | R⁻¹ (e − c_e); R⁻¹ e for constant-shear simulations |
 
 ### Separate normalisation
 
@@ -53,6 +53,8 @@ Its response is the derivative of the ratio, which has a normalisation term:
 ```
 
 Finite differences of separately normalised means include both terms, so R is the response of the weighted mean it calibrates.
+Evaluating each sheared branch's own shapes under its own selection and weights (`R_joint`, the default) is the exact finite-difference derivative of ⟨e⟩_w: it avoids cross-type noise decorrelation between `noshear` and sheared branches (critical for per-branch Fourier noise filters such as FusionFilter) and never averages sheared shapes of galaxies that fail that sheared branch's selection cuts.
+Setting `response_estimator: total` (or `estimator="total"`) selects the split estimator `R_shear + R_sel` (used in UNIONS v2.0.0).
 A common denominator for both branches drops the second term, and symmetric pair weights ½(w₊ + w₋) on matched objects remove the change of the weight from the numerator.
 
 ## One weight, one set of sums
@@ -63,7 +65,7 @@ Every branch mean is therefore a table contracted with per-cell, u-weighted sums
 
 {class}`~sp_validation.response.Sums` holds those sums per spatial group (tile) and cell: for each branch Σu, the row count, Σu e_ns and Σu e_b over that branch's own selection in the cells of its own coordinates; Σu R_g on S_ns; and the table's unweighted training moments n, Σr and Σ|e|²/2 over S_ns rows whose shapes and response are finite.
 Sums of disjoint rows add (`+`), so a catalogue read in chunks reduces to the same object as one held in memory; `accumulate` builds them from rows, and `save`/`load` keep them on disk.
-`estimate(sums, table)` returns R_shear, R_sel, R_total, R_joint, c_e, c_g and each branch's row count and weight sum.
+`estimate(sums, table, estimator="joint")` returns the applied response `R` (and `estimator`), `R_shear`, `R_sel`, `R_total`, `R_joint`, `c_e`, `c_g` and each branch's row count and weight sum.
 
 ## The table
 
@@ -93,6 +95,7 @@ metacal:
   des_min_count: 3
   sigma_eps_prior: 0.34     # IV weights
   weight_table: /path.fits  # optional: weight with this DES table, not a fitted one
+  response_estimator: joint # default; set "total" for split R_shear + R_sel
   additive_correction: true # false for constant-shear simulations
 ```
 
@@ -108,7 +111,7 @@ cal = response.calibrate_catalogue(
     rows, metacal, preselection=keep, groups=rows["TILE_ID"]
 )
 
-R, c_e = cal["result"]["total"], cal["result"]["c_e"]
+R, c_e = cal["result"]["R"], cal["result"]["c_e"]
 e1, e2 = cal["e"]  # calibrated shapes of the selected rows, rows[cal["index"]]
 w = cal["w"]  # their weights
 labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estimate
@@ -147,8 +150,9 @@ With `pairs = {0: (plus1, minus1), 1: (plus2, minus2)}` the simulations' sums an
 ```python
 from sp_validation import response
 
-# m split into its shear-response and selection parts
-m_total = response.shear_bias(pairs, g_in, table)
+# m with R_joint (default), split R_total, and shear-only R_shear
+m_joint = response.shear_bias(pairs, g_in, table)
+m_total = response.shear_bias(pairs, g_in, table, response="total")
 m_shear = response.shear_bias(pairs, g_in, table, response="shear")
 selection_part = {k: m_total[k] - m_shear[k] for k in m_total}
 
@@ -184,7 +188,7 @@ The preselection holds the subsample's membership fixed across the five metacal 
 ## Response per sample
 
 The response belongs to a sample, not a galaxy: it is the derivative of that sample's weighted mean shear.
-A shear statistic of a sample is calibrated with that sample's own R_total and its own additive bias.
+A shear statistic of a sample is calibrated with that sample's own response R and its own additive bias.
 The v2.0.0 tomographic bins have responses 0.855, 0.859, 0.832 and 0.776 against 0.787 for the whole sample, so the whole sample's R applied to bins 1–3 overestimates their shear by 6–9%.
 
 The calibrated catalogue stores whole-sample calibrated `e1`, `e2` on disk (`e = R⁻¹ (g − c_e)`), and stores each tomographic bin's response record in its `calibration` header property under `bins` (`{"column": "TOM_BIN_ID", "records": {"1": {...}, "2": {...}, ...}}`, each in the layout of {func}`~sp_validation.response.record`).

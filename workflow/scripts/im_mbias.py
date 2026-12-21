@@ -60,9 +60,11 @@ def repository(repo):
     }
 
 
-def _measure_pairs(pairs, g_in, table):
-    values = response.shear_bias(pairs, g_in, table)
-    tiles, _, covariance = response.shear_bias_jackknife(pairs, g_in, table)
+def _measure_pairs(pairs, g_in, table, estimator):
+    values = response.shear_bias(pairs, g_in, table, response=estimator)
+    tiles, _, covariance = response.shear_bias_jackknife(
+        pairs, g_in, table, response=estimator
+    )
     errors = np.sqrt(np.diag(covariance))
     out = {key: float(value) for key, value in values.items()}
     out.update({f"{key}_err": float(e) for key, e in zip(values, errors, strict=True)})
@@ -95,6 +97,7 @@ def _parse_zbin_sums(entries):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, help="manifest.yaml path")
+    parser.add_argument("--mask", required=True, help="selection mask YAML")
     parser.add_argument(
         "--sums",
         required=True,
@@ -138,6 +141,12 @@ def main(argv=None):
         text = fh.read()
     manifest = yaml.safe_load(text)
 
+    with open(args.mask) as fh:
+        mask_config = yaml.safe_load(fh)
+    estimator = response._check_estimator(
+        mask_config.get("metacal", {}).get("response_estimator", "joint")
+    )
+
     pairs = {
         p["component"]: (
             response.Sums.load(sums_map[p["plus"]]),
@@ -154,10 +163,11 @@ def main(argv=None):
         table = response.read_table(data_roots.local(choice))
 
     g_in = manifest["shear_amplitude"]
-    results, tiles = _measure_pairs(pairs, g_in, table)
+    results, tiles = _measure_pairs(pairs, g_in, table, estimator)
     results.update(
         jackknife_tiles=[str(t) for t in tiles],
         weight_table=choice,
+        response_estimator=estimator,
         shear_amplitude=g_in,
         provenance={
             "manifest_sha256": hashlib.sha256(text).hexdigest(),
@@ -188,7 +198,7 @@ def main(argv=None):
                 for base, sums_b in loaded_b.items()
             }
             try:
-                entry, _ = _measure_pairs(bin_pairs, g_in, table)
+                entry, _ = _measure_pairs(bin_pairs, g_in, table, estimator)
             except ValueError as exc:
                 entry = {"status": "skipped", "reason": str(exc)}
             entry["bin"] = b
@@ -215,7 +225,9 @@ def main(argv=None):
     with open(args.output, "w") as fh:
         yaml.safe_dump(results, fh, sort_keys=False)
 
-    print(f"weights: {choice}; {len(tiles)} tiles; g_in = {g_in}")
+    print(
+        f"weights: {choice}; estimator: {estimator}; {len(tiles)} tiles; g_in = {g_in}"
+    )
     for key in results["covariance_order"]:
         print(f"  {key} = {results[key]:+.5f} +- {results[key + '_err']:.5f}")
     if "z_bins" in results:

@@ -12,3 +12,12 @@ psf_ccd_cut:
     release: {root: "${unions_v2}/v2.0.0", version: v2.0.0}
   any_used_epoch:
     release: {root: "${unions_v2}/v2.0.1", version: v2.0.1}
+
+# response_estimator: the metacal response the sample is calibrated with
+# (sp_validation.response.estimate); it replaces the selection config's
+# metacal.response_estimator.
+response_estimator:
+  separate_normalisation:
+    response_estimator: total
+  joint:
+    response_estimator: joint

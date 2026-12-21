@@ -337,10 +337,9 @@ def build_new(
     )
     min_count = metacal.get("des_min_count", 3)
     table = response.fit_table(sums, min_count)
-    est = response.estimate(sums, table)
-    _, _, cov = response.jackknife(sums, response.refit(min_count))
-    use = dict(est, total=est[estimator])
-    record = response.record(use, "des", cov)
+    est = response.estimate(sums, table, estimator=estimator)
+    _, _, cov = response.jackknife(sums, response.refit(min_count), estimator=estimator)
+    record = response.record(est, "des", cov)
     record["R_total"] = est["total"].tolist()
     record["estimator"] = estimator
     record["weight_table"] = response.table_to_dict(table)
@@ -348,14 +347,12 @@ def build_new(
     r = {k: np.concatenate([x[k] for x in rows]) for k in rows[0]}
     tom = measurable_bins(r["TOM_BIN_ID"], r["TILE_ID"])
     for b in sorted(set(np.unique(tom).tolist()) - {0}):
-        eb = response.estimate(per_bin[b], table)
-        _, _, cb = response.jackknife(per_bin[b], table)
-        record["bins"]["records"][str(b)] = response.record(
-            dict(eb, total=eb[estimator]), "des", cb
-        )
+        eb = response.estimate(per_bin[b], table, estimator=estimator)
+        _, _, cb = response.jackknife(per_bin[b], table, estimator=estimator)
+        record["bins"]["records"][str(b)] = response.record(eb, "des", cb)
     record["selection"] = pipeline._selection_summary(selection)
 
-    e = response.calibrate(np.array([r["g1"], r["g2"]]), use)
+    e = response.calibrate(np.array([r["g1"], r["g2"]]), est)
     w = table.evaluate(r["SNR"], r["SIZE_RATIO"])
     g = shear_columns(e, w, tom, record)
     gal = pd.DataFrame(
