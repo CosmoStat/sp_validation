@@ -1,6 +1,6 @@
 """Standalone entry point for the image-simulation m-bias workflow.
 
-Runs the full chain (optional ``unions-twin`` image generation -> ShapePipe
+Runs the full chain (optional ``narcissus`` image generation -> ShapePipe
 ``sp run`` -> ``sp_validation`` calibration -> global and optional per-true-z-bin
 ``m``/``c`` bias), or starts downstream from pre-built simulated tiles or
 pre-merged HDF5/HATS catalogues.

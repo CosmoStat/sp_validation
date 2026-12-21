@@ -142,14 +142,13 @@ RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
     git -C "$ONECOV_DIR" checkout --detach "$ONECOV_REF" && \
     test -f "$ONECOV_DIR/covariance.py"
 
-# UNIONS-WL/MultiBand_ImSim: UNIONS twin image-simulation generator (`unions-twin`).
+# cailmdaley/narcissus: survey-conditioned forward-modeling and image-simulation library.
 # Installed with --no-deps into /app/.venv because galsim and shapepipe come from
 # the base image and the remaining Python deps live in uv.lock above.
-ARG IMSIM_REPO=https://github.com/UNIONS-WL/MultiBand_ImSim.git
-ARG IMSIM_REF=84b93c1bf0ace929b110c9239ac44fa4b1659334
-RUN uv pip install --no-deps "git+${IMSIM_REPO}@${IMSIM_REF}" && \
-    unions-twin --help >/dev/null && \
-    /app/.venv/bin/python -c "import unions.twin"
+ARG NARCISSUS_REPO=https://github.com/cailmdaley/narcissus.git
+ARG NARCISSUS_REF=dc4b37a5a2a44b82276e075554771d373d62eeb7
+RUN uv pip install --no-deps "git+${NARCISSUS_REPO}@${NARCISSUS_REF}" && \
+    /app/.venv/bin/python -c "import narcissus.images.injection, narcissus.survey.surveys.unions_conditions"
 
 # Install sp_validation itself (editable) into the same venv; deps are already
 # satisfied by the sync above.

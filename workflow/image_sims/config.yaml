@@ -19,7 +19,7 @@ image_sims:
   decisions: {}
 
   # --- container --------------------------------------------------------
-  # One CI-built image runs image generation (`unions-twin` + `swarp`),
+  # One CI-built image runs image generation (`narcissus` + `swarp`),
   # ShapePipe, calibration, and m-bias. `null` resolves via spv-container
   # (sandbox -> ~/.cache/sp_validation/sp_validation.sif -> GHCR tag).
   sif: null
@@ -34,11 +34,15 @@ image_sims:
   branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
   tile_ids: null        # optional subset of tiles (used by generate & sp run)
 
-  # --- optional end-to-end generation (`unions-twin`) -------------------
-  # Set `generate: true` to enable `unions-twin` using the resolved ASTRA
-  # options (or pass a mapping to override individual keys: campaign_dir,
-  # skills, mag_column, mag_range, shear, seed, psf, star_population, stage,
-  # swarp). Leave null/false to start from pre-built images under `sims_dir`.
+  # --- optional end-to-end generation (`narcissus`) ---------------------
+  # Set `generate: true` to enable `sp_validation.image_sims.generate` (backed
+  # by `narcissus`) using the resolved ASTRA options (or pass a mapping to
+  # override individual keys: campaign_dir, skills, mag_column, mag_range,
+  # shear, seed, psf, star_population, bg, physics, stage, swarp, chromatic).
+  # `chromatic: {enabled: true, n_render: 5}` draws every object through a PSF
+  # that depends on its own spectrum (MegaCam optics and refraction); leave it
+  # out for the colour-blind simulation. Leave `generate` null/false to start
+  # from pre-built images under `sims_dir`.
   generate: null
   generate_threads: 16
 
