@@ -106,6 +106,7 @@ NOT_COLUMNS = {
     "RMS",
     "SERSIC_N",
     "SHAPES",
+    "SDSS_{}",
     "SKILLS_INDEX",
     "VIGNET",
     "Z_TRUE",
