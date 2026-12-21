@@ -634,7 +634,7 @@ outputs:
 
   additive_bias:
     label: Additive bias of the sample
-    type: data
+    type: metric
     format: json
     description: >-
       The additive bias c subtracted at calibration, read from the calibrated catalogue's header record, for the sample and for each bin, with shape-noise and delete-one-tile errors.

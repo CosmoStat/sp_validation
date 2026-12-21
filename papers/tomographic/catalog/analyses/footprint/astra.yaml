@@ -107,7 +107,7 @@ outputs:
 
   sample_summary_table:
     label: Sample summary table (n, R, H12/C13 n_eff and σ_e, mean shear)
-    type: data
+    type: metric
     format: json
     description: >-
       Per-bin (1–4), tomographic-union, and full-sample raw number density,
