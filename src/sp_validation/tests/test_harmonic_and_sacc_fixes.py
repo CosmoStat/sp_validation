@@ -211,14 +211,11 @@ def test_generate_pseudo_cl_scripts_preserve_nonlinear_cosmo_and_linear_nbins(
         assert c is not None
 
 
-def test_glass_cache_keys_change_with_mask_content_and_cosmology(tmp_path, monkeypatch):
+def test_glass_cache_keys_change_with_mask_content_and_cosmology(tmp_path):
     import importlib.util
-    import sys
-    from types import ModuleType
 
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
 
-    monkeypatch.setitem(sys.modules, "glass", ModuleType("glass"))
     path = REPO_ROOT / "scripts" / "glass_mock" / "make_glass_sim.py"
     spec = importlib.util.spec_from_file_location("make_glass_sim", path)
     mod = importlib.util.module_from_spec(spec)
@@ -231,9 +228,9 @@ def test_glass_cache_keys_change_with_mask_content_and_cosmology(tmp_path, monke
     k2 = mod._mask_cache_key(str(m1), 512)
     assert k1 != k2
 
-    cfg1 = GlassMockConfig(nside=512, sigma8=0.81, seed=1)
-    cfg1_other_seed = GlassMockConfig(nside=512, sigma8=0.81, seed=2)
-    cfg2 = GlassMockConfig(nside=512, sigma8=0.65, seed=1)
+    cfg1 = MockConfig(nside=512, sigma8=0.81, seed=1)
+    cfg1_other_seed = MockConfig(nside=512, sigma8=0.81, seed=2)
+    cfg2 = MockConfig(nside=512, sigma8=0.65, seed=1)
     assert mod._cls_cache_key(cfg1, True) == mod._cls_cache_key(cfg1_other_seed, True)
     assert mod._cls_cache_key(cfg1, True) != mod._cls_cache_key(cfg2, True)
     assert mod._cls_cache_key(cfg1, True) != mod._cls_cache_key(cfg1, False)

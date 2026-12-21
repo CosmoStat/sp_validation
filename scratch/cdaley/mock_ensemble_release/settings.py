@@ -71,16 +71,16 @@ def namaster_field(cat, e1, e2):
     )
 
 
-def glass_config(seed=0):
-    """Planck 2018 with HMCode2020 feedback (GlassMockConfig's defaults, equal to
+def mock_config(seed=0):
+    """Planck 2018 with HMCode2020 feedback (MockConfig's defaults, equal to
     the analysis cosmology) and the release's four n(z).
 
     At 120 Mpc the shell ensemble's convergence spectra are within 1% of CAMB's
     for every bin; 200 Mpc shells lose 4-5% in bin 1.
     """
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
 
-    return GlassMockConfig(
+    return MockConfig(
         nside=4096,
         harmonic_lmax=8192,
         seed=seed,

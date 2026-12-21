@@ -45,7 +45,7 @@ jobs:
 
       # Exactly what uv.lock pins: --frozen never re-resolves, and --inexact
       # keeps the image's packages outside this closure (the ShapePipe stack,
-      # the glass/workflow extras) instead of pruning them. Both land in the
+      # the narcissus/workflow extras) instead of pruning them. Both land in the
       # image's venv (UV_PROJECT_ENVIRONMENT). The project isn't uv-packaged, so
       # the checkout goes in by hand, replacing the copy baked into the image.
       - name: Install documentation dependencies

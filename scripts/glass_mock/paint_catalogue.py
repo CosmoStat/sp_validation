@@ -1,4 +1,4 @@
-"""Generate projected GLASS skies, then paint calibrated catalogue shapes.
+"""Generate projected narcissus skies, then paint calibrated catalogue shapes.
 
 Run ``python scripts/glass_mock/paint_catalogue.py {maps,paint} --help``.
 The sky is a convergence alm, evaluated at each galaxy by a non-uniform SHT.
@@ -9,7 +9,7 @@ gamma2 (``-1`` for UNIONS, as cosmo_val reads it).
 import argparse
 import json
 
-from sp_validation.mocks.glass import GlassMockConfig
+from sp_validation.mocks.lightcone import MockConfig
 from sp_validation.mocks.painted import (
     BLOCK_SIZE,
     b_mode_cl,
@@ -96,7 +96,7 @@ def main():
     if args.command == "maps":
         from dataclasses import asdict
 
-        settings = asdict(GlassMockConfig(nside=4096, zmax=3.5, limber=True))
+        settings = asdict(MockConfig(nside=4096, zmax=3.5, limber=True))
         if args.config:
             import yaml
 
@@ -116,7 +116,7 @@ def main():
         settings.update(seed=args.seed, nz_path=args.nz)
         if args.exact_matter_cls:
             settings["limber"] = False
-        config = GlassMockConfig(**settings)
+        config = MockConfig(**settings)
         import os
 
         workers = args.workers or int(os.environ.get("OMP_NUM_THREADS", "1"))

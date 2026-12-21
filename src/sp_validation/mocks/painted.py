@@ -1,23 +1,22 @@
-"""Catalogue-painted GLASS mocks: a known lensing signal on a real catalogue.
+"""Catalogue-painted narcissus mocks: a known lensing signal on a real catalogue.
 
 A painted mock keeps everything about a real shear catalogue except the
 cosmological signal: its galaxy positions, weights, PSF columns and the
 modulus of each calibrated ellipticity. Each ellipticity is rotated to a
-random angle, which erases the real shear, and a lognormal GLASS sky is
-sheared onto it. Every seed draws an independent sky and independent
-rotations; only the geometry is fixed, as it is for the one real data vector,
-so the scatter across seeds is the variance conditional on the survey's
-geometry. The sampled mocks of ``mocks.glass`` draw synthetic galaxies
-instead.
+random angle, which erases the real shear, and a correlated lognormal
+``narcissus`` total-matter (``delta_tot``) sky is sheared onto it. Every seed
+draws an independent sky and independent rotations; only the geometry is fixed,
+as it is for the one real data vector, so the scatter across seeds is the
+variance conditional on the survey's geometry.
 
 Two stages, each with its own CLI and workflow rule:
 
-1. ``generate_lensing_maps`` makes one sky per seed: lognormal matter shells
-   from ``mocks.glass``'s cosmology, projected through a single source n(z).
-   Its product is the convergence alm (``kappa_alm.npz``); ``spectra.npz``
-   holds that alm's realised spectra beside the shell-ensemble theory.
-   Seed-independent shell spectra are solved once and cached
-   (``prepare_lensing_spectra``).
+1. ``generate_lensing_maps`` makes one sky per seed: correlated lognormal
+   total-matter shells from ``mocks.lightcone``, streamed directly on an
+   oversampled Gauss-Legendre grid (``gl_oversample=1.5``) into source
+   convergence alms (``kappa_alm.npz``); ``spectra.npz`` holds that alm's
+   realised spectra beside the shell-ensemble theory. Seed-independent shell
+   spectra are solved once and cached (``prepare_lensing_spectra``).
 2. ``paint_catalogue`` streams a catalogue and evaluates convergence and shear
    at each galaxy position with a non-uniform spherical-harmonic transform
    (``evaluate_alm``). No pixel window enters anywhere: the shells are drawn
@@ -32,7 +31,7 @@ Maps follow HEALPix. A catalogue is written for cosmo_val's ``pol_factor``
 (``-1`` for UNIONS): its map ``(e1, pol_factor * e2)`` is minus the HEALPix
 shear, so for UNIONS the catalogue is HEALPix ``(Q, U) = (-e1, e2)``, the
 data's convention. Every output records ``pol_factor``.
-``glass`` and ``ducc0`` are imported inside the functions that use them.
+``narcissus`` and ``ducc0`` are imported inside the functions that use them.
 """
 
 from __future__ import annotations
@@ -41,15 +40,23 @@ from dataclasses import asdict
 
 import numpy as np
 
-from sp_validation.mocks.glass import (
-    Cosmology_from_camb,
+from sp_validation.mocks.lightcone import (
+    CORRELATION_FLOOR,
+    born_matrix,
     build_camb_params,
     build_shells,
-    generate_convergence,
+    default_threads,
+    ensure_positive_definite,
     matter_shell_cls,
+    realised_spectra,
+    shell_weights,
+    solve_gaussian_spectra,
+    stream_projected_alms,
 )
 
 __all__ = [
+    "CORRELATION_FLOOR",
+    "SOLVER_TOLERANCE",
     "source_shell_weights",
     "projected_convergence_weights",
     "projected_theory",
@@ -62,219 +69,162 @@ __all__ = [
     "evaluate_alm",
     "rotate_positions",
     "evaluate_rotated",
-    "draw_convergence",
+    "draw_convergence_alms",
     "generate_lensing_maps",
     "draw_b_mode_alm",
     "b_mode_cl",
     "paint_shear",
     "paint_catalogue",
+    "default_threads",
 ]
 
 
-def source_shell_weights(z, nz, shells):
-    """Normalized non-negative GLASS partition of a single source n(z)."""
-    import glass
-
-    z, nz = np.asarray(z), np.asarray(nz)
+def source_shell_weights(z, nz, shells) -> np.ndarray:
+    """Normalized non-negative partition of a single source n(z) onto shells."""
+    z, nz = np.asarray(z, dtype=np.float64), np.asarray(nz, dtype=np.float64)
     if z.ndim != 1 or nz.shape != z.shape or np.any(np.diff(z) <= 0):
         raise ValueError("n(z) needs matching 1D arrays and increasing redshifts")
     if not np.all(np.isfinite(nz)) or np.any(nz < 0):
         raise ValueError("n(z) must be finite and non-negative")
-    norm = np.trapezoid(nz, z)
+    norm = float(np.trapezoid(nz, z))
     if norm <= 0:
         raise ValueError("n(z) has zero integral")
-    weights = glass.partition(z, nz / norm, shells)
-    return weights / np.sum(weights)
+    weights = shell_weights(z, nz / norm, shells)
+    total = float(np.sum(weights))
+    if total <= 0:
+        raise ValueError("n(z) has zero overlap with the matter shells")
+    return weights / total
 
 
-def projected_convergence_weights(pars, shells, weights):
-    """Linear response of the n(z)-averaged convergence to matter shells."""
-    import glass
+def projected_convergence_weights(
+    pars,
+    shells,
+    weights,
+    *,
+    quadrature: bool = True,
+) -> np.ndarray:
+    """Linear response ``(S,)`` of the n(z)-averaged convergence to matter shells.
 
-    convergence = glass.MultiPlaneConvergence(Cosmology_from_camb(pars))
-    transfer = np.zeros(len(shells))
-    for i, (shell, weight) in enumerate(zip(shells, weights, strict=True)):
-        basis = np.zeros(len(shells))
-        basis[i] = 1
-        convergence.add_window(basis, shell)
-        transfer += weight * convergence.kappa
-    return transfer
+    Uses ``narcissus`` 16-node Gauss-Legendre Born cell quadrature by default;
+    pass ``quadrature=False`` for point-sampled multi-plane weights.
+    """
+    w_mat = born_matrix(pars, shells, quadrature=quadrature)
+    w_src = np.asarray(weights, dtype=np.float64)
+    return w_src @ w_mat
 
 
-def projected_theory(cls, transfer, lmax, ncorr=3):
+def projected_theory(cls, transfer, lmax, ncorr=3) -> dict[str, np.ndarray]:
     """Exact shell-ensemble convergence and shear-E spectra.
 
-    ``transfer`` is ``(nbins, nshells)``; ``cl_kk`` and ``cl_ee`` are
-    ``(nbins, nbins, lmax + 1)``.
-    The source partition and the finite ``ncorr`` covariance are identical to
-    the map generator's. The spin-2 / convergence conversion is spherical,
-    including its low-ell factor (not the flat-sky approximation).
+    ``cls`` is symmetric ``(S, S, nl)``; ``transfer`` is ``(nbins, nshells)``;
+    ``cl_kk`` and ``cl_ee`` are ``(nbins, nbins, lmax + 1)``.
+    The source partition and the finite ``ncorr`` covariance match the map
+    generator. The spin-2 / convergence conversion is spherical, including its
+    low-ell factor.
     """
-    import glass
-
-    nbins, nshells = np.shape(transfer)
-    kk = np.zeros((nbins, nbins, lmax + 1))
+    cls_arr = np.asarray(cls, dtype=np.float64)[:, :, : lmax + 1]
+    tr = np.atleast_2d(np.asarray(transfer, dtype=np.float64))
+    nbins, nshells = tr.shape
+    kk = np.zeros((nbins, nbins, lmax + 1), dtype=np.float64)
+    max_lag = nshells - 1 if ncorr is None else int(ncorr)
     for i in range(nshells):
-        for j in range(max(0, i - ncorr), i + 1):
-            pair = np.outer(transfer[:, i], transfer[:, j])
+        for j in range(max(0, i - max_lag), i + 1):
+            pair = np.outer(tr[:, i], tr[:, j])
             if i != j:
                 pair = pair + pair.T
-            kk += pair[..., None] * glass.getcl(cls, i, j, lmax=lmax)
+            kk += pair[..., None] * cls_arr[i, j]
     ell = np.arange(lmax + 1, dtype=float)
     factor = np.zeros_like(ell)
     factor[2:] = (ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1))
     return dict(ell=ell.astype(int), cl_kk=kk, cl_ee=kk * factor)
 
 
-def _solve_shell_spectrum(task):
-    """Solve one independent GLASS transformation pair in a worker process."""
-    import glass.grf
-
-    index, i, j, cl, first, second = task
-    if not len(cl):
-        return index, cl.copy(), cl.copy(), 3
-    gl, realized, info = glass.grf.solve(
-        cl,
-        first,
-        second,
-        pad=2 * len(cl),
-        monopole=0.0 if cl[0] == 0 else None,
-    )
-    return index, gl, realized[: len(cl)], info
+def _band_mask(n_shells: int, ncorr: int | None) -> np.ndarray:
+    idx = np.arange(n_shells)
+    if ncorr is None:
+        return np.ones((n_shells, n_shells), dtype=bool)
+    return np.abs(idx[:, None] - idx[None, :]) <= int(ncorr)
 
 
-def solve_shell_spectra(fields, cls, workers=1):
-    """GLASS's padded solver, parallel over independent shell pairs.
+def solve_shell_spectra(
+    cls: np.ndarray,
+    *,
+    ncorr: int | None = 3,
+    shifts: float | np.ndarray = 1.0,
+    workers: int = 1,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Solve symmetric ``(S, S, nl)`` lognormal Gaussian spectra via ``narcissus``.
 
-    Returns Gaussian spectra, achieved matter spectra, and solver status.
-    Spawned processes each use one native thread; the caller's OpenMP setting
-    is restored before map generation. No fork follows CAMB's OpenMP runtime.
+    Returns ``(gaussian_cls, achieved_cls)``, both symmetric ``(S, S, nl)`` arrays.
     """
-    import multiprocessing
-    import os
-    from concurrent.futures import ProcessPoolExecutor
-
-    import glass
-
-    tasks = [
-        (index, i, j, cl, fields[i], fields[j])
-        for index, (i, j, cl) in enumerate(glass.enumerate_spectra(cls))
-    ]
-    results = [None] * len(tasks)
-    if workers <= 1:
-        solved = map(_solve_shell_spectrum, tasks)
-        for index, gl, realized, info in solved:
-            results[index] = gl, realized, info
-    else:
-        native_threads = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-        saved_threads = {key: os.environ.get(key) for key in native_threads}
-        os.environ.update({key: "1" for key in native_threads})
-        try:
-            with ProcessPoolExecutor(
-                max_workers=workers, mp_context=multiprocessing.get_context("spawn")
-            ) as pool:
-                for done, (index, gl, realized, info) in enumerate(
-                    pool.map(_solve_shell_spectrum, tasks), 1
-                ):
-                    results[index] = gl, realized, info
-                    if len(gl):
-                        print(
-                            f"Solved shell spectrum {done}/{len(tasks)} (status {info})",
-                            flush=True,
-                        )
-        finally:
-            for key, value in saved_threads.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
-    gaussian, realized, info = zip(*results, strict=True)
-    return list(gaussian), list(realized), np.asarray(info)
+    cls_arr = np.asarray(cls, dtype=np.float64)
+    gls = solve_gaussian_spectra(cls_arr, shifts=shifts, ncorr=ncorr, workers=workers)
+    achieved = realised_spectra(gls, shifts=shifts, ncorr=ncorr, workers=workers)
+    return gls, achieved
 
 
 # Largest tolerated scale-relative difference between achieved and requested.
 SOLVER_TOLERANCE = 1e-4
 
 
-def check_gaussian_solve(requested, achieved):
-    """Worst residual of the lognormal solve; raises above ``SOLVER_TOLERANCE``.
-
-    The residual of each pair is ``max_l |achieved - requested| /
-    sqrt(C_ii C_jj)``. Scaling by the autos rather than the pair's own
-    spectrum keeps it finite where a cross-spectrum crosses zero, which is
-    where GLASS's own convergence flag misfires.
-    """
-    import glass
-
-    pairs = list(glass.enumerate_spectra(requested))
-    autos = {i: np.asarray(cl) for i, j, cl in pairs if i == j}
+def check_gaussian_solve(
+    requested: np.ndarray,
+    achieved: np.ndarray,
+    *,
+    ncorr: int | None = 3,
+) -> float:
+    """Worst scale-relative residual of the lognormal solve; raises above ``SOLVER_TOLERANCE``."""
+    req = np.asarray(requested, dtype=np.float64)
+    got = np.asarray(achieved, dtype=np.float64)
+    n_shells = req.shape[0]
+    nl = min(req.shape[-1], got.shape[-1])
+    autos = np.diagonal(req[:, :, :nl], axis1=0, axis2=1).T  # (S, nl)
+    mask = _band_mask(n_shells, ncorr)
     worst = 0.0
-    for (i, j, wanted), got in zip(pairs, achieved, strict=True):
-        if not len(wanted):
-            continue
-        scale = np.sqrt(np.abs(autos[i] * autos[j]))[: len(wanted)]
-        keep = scale > 0
-        residual = np.abs(np.asarray(got)[: len(wanted)] - wanted)[keep] / scale[keep]
-        worst = max(worst, float(np.max(residual, initial=0.0)))
+    for i in range(n_shells):
+        for j in range(i + 1):
+            if not mask[i, j]:
+                continue
+            wanted = req[i, j, :nl]
+            if not np.any(wanted != 0.0):
+                continue
+            scale = np.sqrt(np.abs(autos[i] * autos[j]))
+            keep = scale > 0
+            residual = np.abs(got[i, j, :nl] - wanted)[keep] / scale[keep]
+            worst = max(worst, float(np.max(residual, initial=0.0)))
     if worst > SOLVER_TOLERANCE:
         raise ValueError(f"Lognormal solve misses the requested spectra by {worst}")
     return worst
 
 
-# Smallest eigenvalue allowed in the shells' Gaussian correlation matrix.
-CORRELATION_FLOOR = 0.01
+def positive_correlations(
+    gaussian: np.ndarray,
+    *,
+    floor: float = CORRELATION_FLOOR,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Ensure the shells' Gaussian correlation matrix is positive definite at every ell."""
+    return ensure_positive_definite(gaussian, floor=floor)
 
 
-def positive_correlations(gaussian):
-    """Shell spectra whose correlation matrix is positive definite at every ell.
-
-    Thin nearby shells are strongly lognormal on small scales, and there their
-    Gaussianised neighbour correlations can exceed what any set of fields
-    allows. At each multipole where the smallest eigenvalue of the correlation
-    matrix is below ``CORRELATION_FLOOR``, every cross-spectrum is shrunk by
-    the one factor that raises it to the floor; auto-spectra never change.
-    Returns the spectra and that factor per multipole.
-    """
-    import glass
-
-    pairs = list(glass.enumerate_spectra(gaussian))
-    nshells = 1 + max(i for i, _, _ in pairs)
-    nell = max(len(cl) for _, _, cl in pairs)
-    matrix = np.zeros((nell, nshells, nshells))
-    for i, j, cl in pairs:
-        matrix[: len(cl), i, j] = matrix[: len(cl), j, i] = cl
-    scale = np.sqrt(np.einsum("lii->li", matrix))
-    scale[scale == 0] = 1
-    matrix /= scale[:, :, None] * scale[:, None, :]
-    smallest = np.ones(nell)
-    used = np.isclose(np.einsum("lii->l", matrix), nshells)
-    smallest[used] = np.linalg.eigvalsh(matrix[used])[:, 0]
-    factor = np.minimum(1, (1 - CORRELATION_FLOOR) / (1 - np.minimum(smallest, 0.999)))
-    shrunk = [cl if i == j else cl * factor[: len(cl)] for i, j, cl in pairs]
-    return shrunk, factor
-
-
-def prepare_lensing_spectra(config, cache_dir, workers=1):
-    """Cache seed-independent matter/Gaussian spectra and source theory.
+def prepare_lensing_spectra(
+    config,
+    cache_dir,
+    workers: int = 1,
+    *,
+    ncorr: int = 3,
+    quadrature: bool = True,
+):
+    """Cache seed-independent matter/Gaussian spectra and source theory via ``narcissus``.
 
     The n(z) file holds redshifts and one column per source bin. ``weights``
     and ``transfer`` are ``(nbins, nshells)``, ``cl_kk`` and ``cl_ee``
-    ``(nbins, nbins, lmax + 1)``.
-    A lock serializes writers. The key includes cosmology, shell geometry,
-    resolution, n(z) contents, GLASS version and the correlation truncation.
-    No seed enters the key. Cache files contain numeric arrays only.
-    The spectra are unwindowed: the shells are sampled at pixel centres,
-    never averaged over pixels, so the map's alm carries no pixel window.
-    Every call checks the cached solve (``check_gaussian_solve``) and returns
-    its worst residual as ``spectra["solver_residual"]``;
-    ``cross_shrinkage`` is ``positive_correlations``'s factor per multipole.
+    ``(nbins, nbins, lmax + 1)``, and ``matter_cls`` / ``gaussian_cls`` /
+    ``achieved_cls`` are symmetric ``(nshells, nshells, lmax + 1)``.
     """
     import fcntl
     import hashlib
     import json
     from pathlib import Path
-
-    import glass
 
     nz_path = Path(config.nz_path)
     physics = {
@@ -292,16 +242,23 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
             "As_init",
             "kmax",
             "limber",
+            "target",
         )
     }
-    physics.update(lmax=config.lmax, ncorr=3, glass=glass.__version__, schema=5)
+    physics.update(
+        lmax=config.lmax,
+        ncorr=int(ncorr),
+        quadrature=bool(quadrature),
+        engine="narcissus",
+        schema=6,
+    )
     digest = hashlib.sha256(
         json.dumps(physics, sort_keys=True).encode() + nz_path.read_bytes()
     ).hexdigest()[:20]
     root = Path(cache_dir)
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"cls_{digest}.npz"
-    # Shells and the background also define the multi-plane propagation.
+
     pars = build_camb_params(config)
     shells = build_shells(config, pars)
     with (root / f"cls_{digest}.lock").open("w") as lock:
@@ -311,11 +268,13 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
             matter_path = path.with_suffix(".matter.npz")
             if matter_path.exists():
                 with np.load(matter_path) as saved:
-                    cls = [saved[f"cl_{i}"] for i in range(len(saved.files))]
+                    cls = np.asarray(saved["matter_cls"], dtype=np.float64)
             else:
-                cls = matter_shell_cls(config, pars, shells, limber=config.limber)
+                cls = matter_shell_cls(
+                    config, pars, shells, limber=config.limber, target=config.target
+                )
                 matter_tmp = matter_path.with_suffix(".tmp.npz")
-                np.savez(matter_tmp, **{f"cl_{i}": c for i, c in enumerate(cls)})
+                np.savez(matter_tmp, matter_cls=cls)
                 matter_tmp.replace(matter_path)
             nz = np.loadtxt(nz_path)
             if nz.ndim != 2 or nz.shape[1] < 2:
@@ -326,21 +285,27 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
                 [source_shell_weights(nz[:, 0], column, shells) for column in nz.T[1:]]
             )
             transfer = np.array(
-                [projected_convergence_weights(pars, shells, w) for w in weights]
+                [
+                    projected_convergence_weights(
+                        pars, shells, w, quadrature=quadrature
+                    )
+                    for w in weights
+                ]
             )
-            theory = projected_theory(cls, transfer, config.lmax)
-            requested = glass.discretized_cls(cls, lmax=config.lmax, ncorr=3)
-            gls, achieved, solver_info = solve_shell_spectra(
-                glass.lognormal_fields(shells), requested, workers=workers
+            theory = projected_theory(cls, transfer, config.lmax, ncorr=ncorr)
+            gls, achieved = solve_shell_spectra(
+                cls[:, :, : config.lmax + 1], ncorr=ncorr, workers=workers
             )
             gls, shrinkage = positive_correlations(gls)
-            arrays = {f"matter_{i}": c for i, c in enumerate(cls)}
-            arrays.update({f"achieved_{i}": c for i, c in enumerate(achieved)})
-            arrays["solver_info"] = solver_info
-            arrays["cross_shrinkage"] = shrinkage
-            arrays.update({f"gaussian_{i}": c for i, c in enumerate(gls)})
-            arrays.update(theory)
-            arrays.update(weights=weights, transfer=transfer, nspectra=len(cls))
+            arrays = dict(
+                matter_cls=cls[:, :, : config.lmax + 1],
+                achieved_cls=achieved,
+                gaussian_cls=gls,
+                cross_shrinkage=shrinkage,
+                weights=weights,
+                transfer=transfer,
+                **theory,
+            )
             temporary = path.with_suffix(".tmp.npz")
             np.savez(temporary, **arrays)
             temporary.replace(path)
@@ -348,12 +313,8 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
     with np.load(path) as cached:
         spectra = {key: cached[key] for key in cached.files}
     print(f"Using spectra cache: {path}", flush=True)
-    count = int(spectra["nspectra"])
-    requested = glass.discretized_cls(
-        [spectra[f"matter_{i}"] for i in range(count)], lmax=config.lmax, ncorr=3
-    )
     spectra["solver_residual"] = check_gaussian_solve(
-        requested, [spectra[f"achieved_{i}"] for i in range(count)]
+        spectra["matter_cls"], spectra["achieved_cls"], ncorr=ncorr
     )
     return pars, shells, spectra, path
 
@@ -361,11 +322,10 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
 def shear_alm(kappa_alm):
     """Shear E-mode alm of a convergence alm, in healpy's (E, B) convention.
 
-    The spherical spin factor ``sqrt((l+2)(l-1)/(l(l+1)))``: through
+    The spherical spin factor ``+sqrt((l+2)(l-1)/(l(l+1)))``: through
     ``healpy.alm2map_spin`` or :func:`evaluate_alm` the shear around a peak of
-    convergence is tangential, as lensing makes it (GLASS's
-    ``from_convergence`` writes the same field as a spin-2 alm, ``-(E + iB)``).
-    The shear maps and the painted catalogues all derive from this function.
+    convergence is tangential (HEALPix ``Q < 0`` at the pole), and
+    :func:`paint_shear` maps it to the catalogue convention ``(-Q, U)``.
     """
     import healpy as hp
 
@@ -472,45 +432,70 @@ def evaluate_rotated(alm, ra, dec, rotation, **kwargs):
     return np.stack([turned.real, turned.imag])
 
 
-def draw_convergence(config, pars, shells, spectra):
-    """One seeded lognormal sky as ``(nbins, npix)`` source-bin convergence maps.
+def draw_convergence_alms(
+    config,
+    spectra,
+    *,
+    grid: str | None = None,
+    gl_oversample: float | None = None,
+    shell_transform: str = "lognormal",
+    ncorr: int = 3,
+    dtype=np.float64,
+    nthreads: int | None = None,
+    device: str | None = None,
+):
+    """Stream correlated matter shells directly into ``(nbins, nalm)`` convergence alms.
 
     Every bin is projected from the same matter shells, so the bins carry their
-    mutual correlations. The other arguments are ``prepare_lensing_spectra``'s.
+    mutual correlations. Keeps ``ncorr + 1`` white-noise harmonic latents live
+    at once and synthesizes on an oversampled Gauss-Legendre grid
+    (``gl_oversample=1.5`` default) with exact single-pass harmonic analysis.
     """
-    import healpy as hp
+    return stream_projected_alms(
+        spectra["gaussian_cls"],
+        spectra["transfer"],
+        seed=config.seed,
+        lmax=config.lmax,
+        nside=config.nside,
+        ncorr=ncorr,
+        shell_transform=shell_transform,
+        grid=config.grid if grid is None else grid,
+        gl_oversample=(
+            config.gl_oversample if gl_oversample is None else gl_oversample
+        ),
+        dtype=dtype,
+        nthreads=nthreads,
+        device=config.device if device is None else device,
+    )
 
-    gls = [spectra[f"gaussian_{i}"] for i in range(int(spectra["nspectra"]))]
-    weights = spectra["weights"]
-    kappa = np.zeros((len(weights), hp.nside2npix(config.nside)))
-    shell_maps = generate_convergence(config, pars, shells, gls)
-    for i, (_, kappa_i) in enumerate(shell_maps):
-        for total, weight in zip(kappa, weights[:, i], strict=True):
-            if weight:
-                total += weight * kappa_i
-        print(f"Matter shell {i + 1}/{len(shells)}", flush=True)
-    return kappa
 
+def generate_lensing_maps(
+    config,
+    output_dir,
+    cache_dir,
+    workers: int = 1,
+    *,
+    grid: str | None = None,
+    gl_oversample: float | None = None,
+    nthreads: int | None = None,
+    device: str | None = None,
+):
+    """Save the projected convergence alm, its HEALPix maps, and its spectra.
 
-def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
-    """Save the projected convergence alm, its maps, and its spectra.
-
-    For one source n(z).
-    Matter shells are lognormal, with three neighbouring cross-correlations.
-    Source-plane convergence is integrated before the linear shear transform,
-    avoiding a spherical transform for every source shell.
+    For one source n(z). Matter shells are lognormal, with three neighbouring
+    cross-correlations. Source-plane convergence is accumulated in real space
+    before the single harmonic analysis and linear shear transform.
     ``kappa_alm.npz`` (complex128 healpy-ordered ``alm`` of the convergence
-    map up to ``lmax``, and ``nside``) is the sky that ``paint_catalogue``
-    evaluates. The float32 ``gamma1``/``gamma2`` maps are its shear E mode
-    synthesised on the grid; ``kappa`` is GLASS's pixel convergence, of which
-    the alm is the band-limited transform. The ``realization_*`` spectra are
-    the alm's own full-sky power (KK, EE, KE; gamma has no B mode), what a
-    catalogue painted with ``shear='gamma'`` carries; ``cl_kk``/``cl_ee`` are
-    the shell-ensemble theory they scatter around, with no pixel window.
-    A statistic measured on a footprint scatters around the realisation by
-    that footprint's sample variance; the same statistic of the noise-free
-    ``g*_true`` columns is the exact answer for one footprint. Reduced shear
-    adds its own EE and BB.
+    field up to ``lmax``, and ``nside``) is the sky that ``paint_catalogue``
+    evaluates. The float32 ``kappa``, ``gamma1`` and ``gamma2`` maps are
+    synthesised on the HEALPix grid from ``kappa_alm`` and ``shear_alm``. The
+    ``realization_*`` spectra are the alm's own full-sky power (KK, EE, KE;
+    gamma has no B mode), what a catalogue painted with ``shear='gamma'``
+    carries; ``cl_kk``/``cl_ee`` are the shell-ensemble theory they scatter
+    around, with no pixel window. A statistic measured on a footprint scatters
+    around the realisation by that footprint's sample variance; the same
+    statistic of the noise-free ``g*_true`` columns is the exact answer for one
+    footprint. Reduced shear adds its own EE and BB.
     """
     import json
     import time
@@ -523,12 +508,18 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
         raise ValueError("lmax must be between 2 and 3*nside-1")
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    pars, shells, spectra, cache = prepare_lensing_spectra(
-        config, cache_dir, workers=workers
+    eff_threads = default_threads() if nthreads is None else int(nthreads)
+    _, _, spectra, cache = prepare_lensing_spectra(config, cache_dir, workers=workers)
+    (kappa_alm,) = draw_convergence_alms(
+        config,
+        spectra,
+        grid=grid,
+        gl_oversample=gl_oversample,
+        nthreads=eff_threads,
+        device=device,
     )
-    (kappa,) = draw_convergence(config, pars, shells, spectra)
-    kappa_alm = hp.map2alm(kappa, lmax=config.lmax, pol=False, iter=3)
     elm = shear_alm(kappa_alm)
+    kappa = hp.alm2map(kappa_alm, config.nside, lmax=config.lmax)
     gamma1, gamma2 = hp.alm2map_spin(
         [elm, np.zeros_like(elm)], config.nside, 2, config.lmax
     )
@@ -545,6 +536,8 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
         realization_ee=hp.alm2cl(elm),
         realization_ke=hp.alm2cl(kappa_alm, elm),
     )
+    eff_grid = config.grid if grid is None else grid
+    eff_over = config.gl_oversample if gl_oversample is None else gl_oversample
     metadata = dict(
         config=asdict(config),
         lmax=config.lmax,
@@ -553,7 +546,10 @@ def generate_lensing_maps(config, output_dir, cache_dir, workers=1):
         pol_factor=1,
         convention="RING HEALPix maps; gamma2 = pol_factor * HEALPix gamma2",
         sky="kappa_alm.npz; gamma E alm = shear_alm(kappa_alm)",
-        theory="GLASS shell ensemble, ncorr=3, spherical spin factor, no pixel window",
+        theory=(
+            f"narcissus {config.target} shell ensemble, ncorr=3, "
+            f"grid={eff_grid} (gl_oversample={eff_over}), spherical spin factor, no pixel window"
+        ),
         solver_residual=spectra["solver_residual"],
         seconds=time.perf_counter() - start,
     )
@@ -678,15 +674,6 @@ ALIASES = ("e1_leak_corrected", "e2_leak_corrected")
 BLOCK_SIZE = 8_000_000
 
 
-def default_threads():
-    """``OMP_NUM_THREADS`` when set, else the CPUs this process may run on."""
-    import os
-
-    if os.environ.get("OMP_NUM_THREADS"):
-        return int(os.environ["OMP_NUM_THREADS"])
-    return len(os.sched_getaffinity(0))
-
-
 def paint_catalogue(
     input_path,
     output_path,
@@ -723,7 +710,7 @@ def paint_catalogue(
     ``realization_*`` spectra and the B alm's power are what the catalogue
     carries (see ``generate_lensing_maps``).
     Rotation angles come from ``SeedSequence(seed, spawn_key=(1,))``, a stream
-    independent of the sky's ``default_rng(seed)``, one uniform per row in row
+    independent of the sky's PRNG seed, one uniform per row in row
     order, so a seed gives the same noise whatever the chunk and block sizes.
     Rows are read in ``chunk_size`` slices of the needed columns and evaluated
     in blocks of ``block_size`` rows on ``nthreads`` threads (default

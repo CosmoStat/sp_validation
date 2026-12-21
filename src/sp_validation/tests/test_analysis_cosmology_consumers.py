@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from sp_validation import onecovariance, theory
-from sp_validation.mocks.glass import GlassMockConfig
+from sp_validation.mocks.lightcone import MockConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SOURCE = theory.load_analysis_cosmology()
@@ -88,8 +88,8 @@ def test_onecovariance_ini_takes_every_value_from_the_source(tmp_path):
     assert expected["IA"]["A_IA"] == SOURCE.A_IA
 
 
-def test_glass_mock_defaults_are_the_source():
-    cfg = GlassMockConfig()
+def test_mock_config_defaults_are_the_source():
+    cfg = MockConfig()
     assert (cfg.h, cfg.Om, cfg.Ob, cfg.ns, cfg.sigma8, cfg.mnu, cfg.log_T_AGN) == (
         SOURCE.h,
         SOURCE.Omega_m,

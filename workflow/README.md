@@ -167,7 +167,7 @@ seeds is the variance conditional on the survey we have. The sampled mocks
 above (`unions_glass_sim_*.fits`) draw synthetic galaxies with Gaussian shape
 noise instead; neither kind has source clustering correlated with the sky. The
 code is `sp_validation.mocks.painted`, built on the GLASS core in
-`sp_validation.mocks.glass`.
+`sp_validation.mocks.lightcone`.
 
 Two rules, opt-in from a run config:
 

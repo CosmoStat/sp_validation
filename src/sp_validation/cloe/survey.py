@@ -18,7 +18,7 @@ imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
 over its mean, a step the mock lenses carry, and ``region_weights: true`` has
 the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
-(:mod:`sp_validation.mocks.glass_3x2pt`).
+(:mod:`sp_validation.mocks.threextwopt`).
 
 The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
 (one, or one per bin) and, zero where the recipe has none, ``delta_z`` of

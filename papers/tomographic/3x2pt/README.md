@@ -12,7 +12,7 @@ and `workflow/`; see `papers/README.md` for the boundary.
 `astra.yaml`'s outputs are the harmonic 3×2pt forecast of UNIONS v2 sources
 with LSx lenses on the CLOE JAX likelihood (`sp_validation.cloe`): coverage
 maps, theory spectra, bandpower windows with Gaussian and super-sample
-covariance, the noiseless SACC, ten GLASS 3×2pt mocks, Fisher widths, three
+covariance, the noiseless SACC, ten narcissus 3×2pt mocks, Fisher widths, three
 chains and the table of constraints. `forecast.py` holds the steps (its
 docstring lists them) and `config/unions_v2_lsx.yaml` the survey. The whole
 set takes about an hour on 96 cores; the 3×2pt chain is ten minutes of it.
@@ -22,7 +22,7 @@ Decisions: the lens sample (`lens_sample`), coupled or decoupled bandpowers
 
 ## Mocks
 
-One GLASS sky per seed (`sp_validation.mocks.glass_3x2pt`: lognormal matter
+One narcissus sky per seed (`sp_validation.mocks.threextwopt`: lognormal matter
 shells combined into every lens density and source convergence, kept as
 harmonic coefficients) is sampled two ways. The **map mocks** (`glass_mocks`)
 put it on the forecast's coverage maps with Poisson counts and Gaussian shape

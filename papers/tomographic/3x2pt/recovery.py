@@ -1,6 +1,6 @@
 """Parameter recovery on the 3x2pt mocks: what their chains should return, and
 what they return. Run from this directory, on the products of ``forecast.py``
-and :mod:`sp_validation.mocks.glass_3x2pt`::
+and :mod:`sp_validation.mocks.threextwopt`::
 
     python recovery.py expectation RECIPE --sacc F --gls G --clip K --out expectation.npz
     python recovery.py predict     RECIPE --sacc F --covariance C --ssc X \\
@@ -42,7 +42,7 @@ in every parameter, which a fixed input inside informative priors does not
 give (posterior simulation-based calibration, Sailynoja et al. 2025). ``draw``
 takes one input from the posterior of the noiseless vector ``F``, the chain
 ``N``, and writes it with the recipe of a mock made there. ``joint`` pairs that
-mock's bands ``M`` (``glass_3x2pt ensemble``, one seed) with ``F``: the input is a draw from ``F``'s posterior, so
+mock's bands ``M`` (``sp_validation.mocks.threextwopt ensemble``, one seed) with ``F``: the input is a draw from ``F``'s posterior, so
 the posterior given both holds it as often as it claims. Both have the same
 model and covariance ``C``, so their joint likelihood is that of their mean
 with covariance ``C / 2``, the SACC written here for ``forecast.py chain``.

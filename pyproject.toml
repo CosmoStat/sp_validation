@@ -122,11 +122,11 @@ spv-container = "sp_validation.container:main"
 environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'"]
 
 # `lc` installs the core dependencies and the default groups: the 3x2pt
-# analysis's recipes draw GLASS skies and evaluate the CLOE model.
+# analysis's recipes draw narcissus skies and evaluate the CLOE model.
 default-groups = ["lightcone"]
 
 [dependency-groups]
-lightcone = ["sp_validation[glass,cloe]"]
+lightcone = ["sp_validation[narcissus,cloe]"]
 
 [project.optional-dependencies]
 test = [
@@ -142,21 +142,13 @@ docs = [
     # 6.0.3 is a broken wheel on PyPI (dist-info only, no python module)
     "sphinxawesome-theme>=5.3,!=6.0.3"
 ]
-# GLASS mock generation (sp_validation.mocks.glass). Kept optional: the core
-# library and its import guard resolve without GLASS (the production container
-# ships it via the ``glass`` extra). glass reads its cosmology through the
-# Cosmology API (``comoving_distance``, ``H_over_H0``, ...); ``mocks.glass``
-# supplies it from CAMB via ``cosmology.compat.camb``. ``matter_cls`` lives in the
-# separate ``glass.ext.camb`` package (absent from glass core >=2024.2), so it is
-# pinned explicitly.
-glass = [
-    "glass==2026.5",
-    "glass.ext.camb==2023.6",
-    "cosmology.compat.camb==0.2.0",
+# Narcissus lightcone mock generation (sp_validation.mocks.lightcone). Kept
+# optional: the core library and its import guard resolve without narcissus
+# (the production container ships it via the ``narcissus`` extra).
+narcissus = [
+    "narcissus @ git+https://github.com/cailmdaley/narcissus@46acc4785e4a115f5b467bc241f9e50dd6f5ecbd",
     # fitsio: make_glass_sim.py writes the mock catalogue as FITS.
     "fitsio",
-    # ducc0: paint_catalogue evaluates the sky alm at each galaxy position.
-    "ducc0",
 ]
 # The CLOE JAX likelihood (sp_validation.cloe): cloelib's traced theory (Cail's
 # fork, cmbx branch), the CosmoPower-JAX networks (fetched by checksum,

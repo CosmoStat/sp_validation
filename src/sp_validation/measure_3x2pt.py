@@ -1,7 +1,7 @@
 """The 3x2pt pseudo-C_ell of catalogues: lens positions and source shears.
 
 One estimator for the data and for every catalogue mock
-(:mod:`sp_validation.mocks.glass_3x2pt`). Each tracer of a
+(:mod:`sp_validation.mocks.threextwopt`). Each tracer of a
 :class:`~sp_validation.cloe.survey.Survey` is a NaMaster catalogue field, so no
 pixel window enters: a source bin is an ``NmtFieldCatalog`` of its galaxies'
 calibrated shears (spin 2), weighted, its mask the galaxies themselves; a lens
