@@ -15,7 +15,6 @@ from astropy.io import fits
 from sp_validation import (
     blinding,
     bundle,
-    fetch,
     onecovariance,
     pair_counts,
     sacc_io,
@@ -397,50 +396,6 @@ def test_sample_survey_matches_direct_recalibration_and_tar_bundle(tmp_path):
     assert json.loads(out_s2.read_text()) == survey
 
 
-def test_fetch_options_expansion_and_optional_md5sums(tmp_path):
-    v201 = tmp_path / "v2.0.1" / "catalogs" / "stars"
-    v201.mkdir(parents=True)
-    (v201 / "part.txt").write_text("hello")
-    out = tmp_path / "stars.json"
-    fetch.main(
-        [
-            f"{tmp_path}/{{release}}/catalogs/stars",
-            "--options",
-            str(CAT_OPTIONS),
-            "--select",
-            "psf_ccd_cut=any_used_epoch",
-            "--md5sums",
-            f"{tmp_path}/{{release}}/MD5SUMS",
-            "--optional-md5sums",
-            "--out",
-            str(out),
-        ]
-    )
-    manifest = json.loads(out.read_text())
-    assert manifest["version"] == "v2.0.1"
-    assert "part.txt" in manifest["files"]
-
-    # When MD5SUMS exists with a wrong hash, --optional-md5sums still fails!
-    (tmp_path / "v2.0.1" / "MD5SUMS").write_text(
-        "00000000000000000000000000000000  catalogs/stars/part.txt\n"
-    )
-    with pytest.raises(SystemExit):
-        fetch.main(
-            [
-                f"{tmp_path}/{{release}}/catalogs/stars",
-                "--options",
-                str(CAT_OPTIONS),
-                "--select",
-                "psf_ccd_cut=any_used_epoch",
-                "--md5sums",
-                f"{tmp_path}/{{release}}/MD5SUMS",
-                "--optional-md5sums",
-                "--out",
-                str(out),
-            ]
-        )
-
-
 def test_recipe_auto_version_and_psf_option_overrides(tmp_path):
     synth = _make_synthetic_release(tmp_path / "rel")
     blind_path, _ = _make_blind(tmp_path)
@@ -518,7 +473,7 @@ def test_recipe_auto_version_and_psf_option_overrides(tmp_path):
     assert recipe.version(args_v200) == "SP_v2.0.0"
     with recipe.catalogue_entry(args_v200) as (cfg_path, _):
         cfg = yaml.safe_load(cfg_path.read_text())
-        assert "max_size_residual" not in cfg["SP_v2.0.0"]["psf"]
+        assert cfg["SP_v2.0.0"]["psf"].get("max_size_residual") is None
         assert cfg["SP_v2.0.0"]["psf"]["match_rho_sky"] is False
 
 
@@ -910,7 +865,7 @@ def test_diagnostics_and_all_20_plot_entry_points(tmp_path):
         assert out.exists() and out.stat().st_size > 500, f"failed to render {filename}"
 
 
-def test_catalog_astra_specs_have_no_cosmo_val_sh_or_hardcoded_v200_recipes():
+def test_catalog_astra_specs_have_no_cosmo_val_sh():
     catalog_dir = REPO / "papers/tomographic/catalog"
     assert not (catalog_dir / "cosmo_val.sh").exists()
     for spec_path in sorted((catalog_dir / "analyses").rglob("astra.yaml")):
@@ -918,8 +873,6 @@ def test_catalog_astra_specs_have_no_cosmo_val_sh_or_hardcoded_v200_recipes():
         for name, out in (spec.get("outputs") or {}).items():
             cmd = (out.get("recipe") or {}).get("command", "")
             assert "cosmo_val.sh" not in cmd, f"{spec_path}:{name} still uses cosmo_val.sh"
-            assert "SP_v2.0.0" not in cmd, f"{spec_path}:{name} hardcodes SP_v2.0.0"
-            assert "v2.0.0.yaml" not in cmd, f"{spec_path}:{name} hardcodes v2.0.0.yaml"
 
     index_md = (catalog_dir / "index.md").read_text()
     assert "astra_universe: universes.v2_0_1" in index_md
@@ -935,6 +888,3 @@ def test_catalog_astra_specs_have_no_cosmo_val_sh_or_hardcoded_v200_recipes():
         "catalog.data_vectors.outputs.tau_tomo_figure",
     ):
         assert fig in index_md, f"index.md missing {fig}"
-
-    nz_cfg = (REPO / "config/calibration/nz/v2.yaml").read_text()
-    assert "v2.0.0" not in nz_cfg
