@@ -21,6 +21,12 @@ REPO = Path(__file__).resolve().parents[3]
 RECORDED_ONLY = {
     "fiducial_cosmology": "v2.0.0 set the feedback per consumer; a rebuild reads "
     "config/analysis_cosmology.json throughout (the option's own description)",
+    "overlap_cut": "v2.1.0-rc.2 uses ShapePipe's PRIMARY column automatically "
+    "when present in the snapshot; v2.0.0/v2.0.1 fall back to snapshot_tiles",
+    "selection_cuts": "v2.1.0-rc.2's 0.4 < T/T_PSF < 9 selection lands via the "
+    "v2.1.0 mask config overlay; v2.0.x recipes pin mask_v2.0.yaml",
+    "response_estimator": "R_joint default selection is implemented on PR #550 "
+    "(feat/rjoint-calibration) and not yet wired into edge's sample.pipeline CLI",
 }
 #: Outputs whose recipe cannot follow its universe yet, and why.
 NOT_YET = {

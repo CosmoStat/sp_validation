@@ -793,7 +793,7 @@ def calibrate(g, result, additive=True):
     ``total`` response and ``c_e`` of an :func:`estimate`; ``R^-1 g`` without
     the ``additive`` correction (constant-shear simulations).
 
-    @sc [decision:catalogue.additive_bias] calibrated-shear-is-inverse-R-of-centred-e
+    @sc [decision:catalogue.additive_bias,decision:catalogue.shear_estimator] calibrated-shear-is-inverse-R-of-centred-e
     Calibrated shear is ``R_total^-1 (e - c_e)``, with ``c_e`` the weighted
     no-shear mean of the selected sample, unless ``additive`` is false.
     """

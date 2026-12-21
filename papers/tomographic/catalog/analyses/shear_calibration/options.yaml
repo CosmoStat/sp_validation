@@ -8,6 +8,15 @@ field:
   interior_253_246:
     campaign_dir: ${unions_imsim}/fields/interior_253_246
     seed: 2
+  dark_400_rc2:
+    campaign_dir: ${unions_imsim}/fields/dark_400_rc2
+    seed: 400
+
+background:
+  synthetic_skills:
+    bg: synthetic
+  real_sky_balrog:
+    bg: real
 
 galaxy_layout:
   skills_positions:
@@ -59,6 +68,6 @@ simulation_weight_table:
   other_grids_table: {}
 
 generator:
-  unions_twin:
-    generator_repository: https://github.com/UNIONS-WL/MultiBand_ImSim.git
-    generator_commit: 84b93c1bf0ace929b110c9239ac44fa4b1659334
+  narcissus:
+    generator_repository: https://github.com/cailmdaley/narcissus.git
+    generator_commit: 0fc687f125adf72981152a2df1254fdffc7e5989

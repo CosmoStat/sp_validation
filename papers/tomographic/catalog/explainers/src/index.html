@@ -1,0 +1,170 @@
+<div class="kicker">
+  <span>UNIONS Weak Lensing</span>
+  <span class="pill cobalt">ASTRA 0.1 + Lightcone</span>
+  <span class="pill blind">Strictly Blinded / Noindex</span>
+</div>
+
+<h1>Interactive Visual Science Explainers</h1>
+<p class="subtitle">
+  Four self-contained visual laboratories explaining the physical mechanisms we uncovered and solved across the UNIONS weak-lensing pipeline — from photons hitting MegaCam glass and silicon to calibrated 3×2pt cosmological inference.
+  Built for weak-lensing collaboration calls and for any cosmologist opening the work with zero instrumental background, backed directly by verified UNIONS measurements and reproducible through ASTRA and Lightcone.
+</p>
+
+<div class="kpi-strip">
+  <div class="kpi">
+    <div class="kpi-label">Chromatic PSF Closure</div>
+    <div class="kpi-val good">−98.4% / −91.1%</div>
+    <div class="kpi-sub">dT and dg₁ colour slopes nulled in blind 7-year LOPO (0 extra DOF)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Standalone Pixel JAX PSF</div>
+    <div class="kpi-val good">−12.5σ (&lt; 0.60″)</div>
+    <div class="kpi-sub">Zero-PSFEx 40-CCD non-affine model running at 0.87 s/exp on H100</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Star-Split B-Mode Null</div>
+    <div class="kpi-val good">18.2σ (~51%)</div>
+    <div class="kpi-sub">106.1 deg² real sky (ΔE = ΔB); 0.084% variance cost; +44.1% 4th-moment gain</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Pixels to 3×2pt Calibration</div>
+    <div class="kpi-val accent">max |z_diff| = 1.79</div>
+    <div class="kpi-sub">400 blended tiles, Balrog, 1.36× e_score, and 200-draw 34-param SBC</div>
+  </div>
+</div>
+
+<section class="chapter" style="margin-top:26px;">
+  <div class="sec-tag">Four Flagship Laboratories</div>
+  <h2>Explore the Complete Pixels-to-Cosmology Chain</h2>
+
+  <div class="grid-2" id="index-cards">
+    <!-- Card 1 -->
+    <a href="chromatic_megacam.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.15s, border-color 0.15s;">
+      <div>
+        <div class="kicker" style="margin-bottom:8px;">
+          <span>Explainer 1</span>
+          <span class="pill cobalt">Interactive Optics + DCR Lab</span>
+        </div>
+        <h3 style="font-family:var(--serif); font-size:23px; margin:0 0 8px;">Blue Stars, Red Stars, and the MegaCam Telescope</h3>
+        <svg viewBox="0 0 460 110" class="viz-svg" style="background:#0b101b; border-radius:8px; margin-bottom:12px;">
+          <circle cx="95" cy="55" r="26" fill="rgba(96,165,250,0.22)" stroke="#60a5fa" stroke-width="1.6" stroke-dasharray="4,3"/>
+          <circle cx="95" cy="55" r="9" fill="#bfdbfe"/>
+          <ellipse cx="190" cy="55" rx="30" ry="18" fill="rgba(248,113,113,0.22)" stroke="#f87171" stroke-width="1.6" stroke-dasharray="4,3"/>
+          <circle cx="190" cy="55" r="8" fill="#fecaca"/>
+          <line x1="255" y1="22" x2="255" y2="88" stroke="#25324a" stroke-width="1.5"/>
+          <rect x="282" y="26" width="150" height="58" rx="6" fill="#121929" stroke="#25324a"/>
+          <line x1="305" y1="70" x2="305" y2="40" stroke="#60a5fa" stroke-width="3"/>
+          <line x1="357" y1="55" x2="357" y2="55" stroke="#93a4c3" stroke-width="3"/>
+          <line x1="392" y1="55" x2="422" y2="55" stroke="#f87171" stroke-width="3"/>
+          <text x="95" y="98" text-anchor="middle" fill="#60a5fa" font-family="monospace" font-size="10">Blue A5V (635 nm)</text>
+          <text x="190" y="98" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="10">Red M3V (656 nm)</text>
+          <text x="357" y="98" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="10">East ↔ West WFC Tensor Flip</text>
+        </svg>
+        <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
+          Interactive Blue vs Red star and East-edge vs West-edge focal-plane lab with 1×–20× optical exaggeration, Maunakea DCR zenith stretch, and seeing dilution sliders — paired with the 40-CCD mosaic (χ²/dof 2.62 → 1.03), 180°-rotated North/South pixel dipoles, 7-year LOPO proof, and an interactive 4000 Å break redshift explorer.
+        </p>
+      </div>
+      <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>
+    </a>
+
+    <!-- Card 2 -->
+    <a href="jax_pixel_psf.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.15s, border-color 0.15s;">
+      <div>
+        <div class="kicker" style="margin-bottom:8px;">
+          <span>Explainer 2</span>
+          <span class="pill teal">Zero-PSFEx 40-CCD JAX</span>
+        </div>
+        <h3 style="font-family:var(--serif); font-size:23px; margin:0 0 8px;">Breaking Through PSFEx's Wall with Non-Affine Pixel-Level JAX PSF</h3>
+        <svg viewBox="0 0 460 110" class="viz-svg" style="background:#0b101b; border-radius:8px; margin-bottom:12px;">
+          <polyline points="28,84 85,78 145,62 205,36 265,24 345,22 430,22" fill="none" stroke="#34d399" stroke-width="2.6"/>
+          <polyline points="28,84 85,75 145,58 205,40 265,22 345,10 430,2" fill="none" stroke="#f87171" stroke-width="2" stroke-dasharray="5,3"/>
+          <line x1="205" y1="16" x2="205" y2="92" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="3,3"/>
+          <text x="115" y="28" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="10">0.60″ Non-Affine Wall</text>
+          <text x="345" y="42" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="10">r2_na: −12.5σ, 0.87 s/exp H100</text>
+          <text x="345" y="96" text-anchor="middle" fill="#93a4c3" font-family="monospace" font-size="10">Smooth-Poisson + Non-Affine + Flux-Linear BF</text>
+        </svg>
+        <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
+          Three interactive simulators diagnosing why classical PSFEx fails (below-0.60″ coma/trefoil wall, data-Poisson core shrinkage, and 2.76× linear-mag brighter-fatter F → 0 overshoot), paired with the 716-exposure leaderboard, 0.87 s/exp H100 profile, and the 423-tile (6.08M-galaxy) stack-5 real-sky validation (~70% smaller ⟨dT/T⟩, 92–98% chromatic closure, −27% to −41% intra-CCD power; held for Jan m(z)).
+        </p>
+      </div>
+      <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>
+    </a>
+
+    <!-- Card 3 -->
+    <a href="star_split_bmodes.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.15s, border-color 0.15s;">
+      <div>
+        <div class="kicker" style="margin-bottom:8px;">
+          <span>Explainer 3</span>
+          <span class="pill teal">50/50 Star Split e_A × e_B</span>
+        </div>
+        <h3 style="font-family:var(--serif); font-size:23px; margin:0 0 8px;">Finite-Star B-Modes and 50/50 Star-Split Cancellation</h3>
+        <svg viewBox="0 0 460 110" class="viz-svg" style="background:#0b101b; border-radius:8px; margin-bottom:12px;">
+          <rect x="24" y="18" width="165" height="68" rx="6" fill="#121929" stroke="#334766"/>
+          <circle cx="52" cy="38" r="4" fill="#60a5fa"/><circle cx="78" cy="64" r="4" fill="#fbbf24"/>
+          <circle cx="110" cy="40" r="4" fill="#fbbf24"/><circle cx="140" cy="68" r="4" fill="#60a5fa"/>
+          <circle cx="168" cy="36" r="4" fill="#60a5fa"/><circle cx="94" cy="52" r="4" fill="#60a5fa"/>
+          <circle cx="126" cy="56" r="4" fill="#fbbf24"/><circle cx="62" cy="70" r="4" fill="#fbbf24"/>
+          <line x1="215" y1="68" x2="435" y2="68" stroke="#64748b" stroke-width="1.2"/>
+          <polyline points="220,34 275,38 330,36 385,37 430,36" fill="none" stroke="#f87171" stroke-width="2.2"/>
+          <polyline points="220,52 275,78 330,63 385,70 430,68" fill="none" stroke="#34d399" stroke-width="2.4"/>
+          <text x="106" y="100" text-anchor="middle" fill="#93a4c3" font-family="monospace" font-size="10">KD-Tree Halves S_A ∩ S_B = ∅</text>
+          <text x="328" y="26" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="10">Single pass: ΔE = ΔB &gt; 0</text>
+          <text x="328" y="96" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="10">e_A × e_B → 0 (18.2σ cancellation)</text>
+        </svg>
+        <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
+          Interactive CCD star-noise simulator showing how finite stars inject equal E- and B-mode power and how e_A × e_B removes ~51% of bright same-CCD B-modes at 18.2σ — backed by 106.1 deg² (6.52M galaxies), the +44.1% spin-2 fourth-moment dM₄_PSF lockstep discovery, and the complete 569 deg² multi-epoch B-mode irreducibility ladder.
+        </p>
+      </div>
+      <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>
+    </a>
+
+    <!-- Card 4 -->
+    <a href="pixels_to_3x2pt.html" class="card" style="text-decoration:none; color:inherit; display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.15s, border-color 0.15s;">
+      <div>
+        <div class="kicker" style="margin-bottom:8px;">
+          <span>Explainer 4</span>
+          <span class="pill cobalt">Blending / e_score / 3×2pt SBC</span>
+        </div>
+        <h3 style="font-family:var(--serif); font-size:23px; margin:0 0 8px;">From Real Pixels to Unbiased 3×2pt Cosmology</h3>
+        <svg viewBox="0 0 460 110" class="viz-svg" style="background:#0b101b; border-radius:8px; margin-bottom:12px;">
+          <ellipse cx="64" cy="52" rx="22" ry="13" fill="rgba(96,165,250,0.45)" stroke="#60a5fa" stroke-width="1.5"/>
+          <circle cx="96" cy="46" r="12" fill="rgba(248,113,113,0.45)" stroke="#f87171" stroke-width="1.4"/>
+          <path d="M155,78 Q210,12 265,78" fill="none" stroke="#fbbf24" stroke-width="2.4"/>
+          <rect x="305" y="34" width="132" height="36" rx="4" fill="rgba(52,211,153,0.14)" stroke="#34d399" stroke-dasharray="4,3"/>
+          <circle cx="322" cy="54" r="4" fill="#60a5fa"/><circle cx="348" cy="45" r="4" fill="#34d399"/>
+          <circle cx="374" cy="59" r="4" fill="#fbbf24"/><circle cx="400" cy="48" r="4" fill="#60a5fa"/>
+          <circle cx="422" cy="52" r="4" fill="#34d399"/>
+          <text x="78" y="98" text-anchor="middle" fill="#f87171" font-family="monospace" font-size="9.5">Balrog &lt;1.5″</text>
+          <text x="210" y="98" text-anchor="middle" fill="#fbbf24" font-family="monospace" font-size="9.5">e_score 1.36×</text>
+          <text x="371" y="98" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="9.5">34-Param SBC Pass</text>
+        </svg>
+        <p style="font-size:14.5px; color:var(--ink-soft); margin:0 0 12px;">
+          Interactive blending and real-sky Balrog aperture lab (7.7σ seeing slope across 400 tiles; −386 × 10⁻³ inside 1.5″), optimal radial score weighting (1.36× shear info from existing shapes; 1.84× Fisher ceiling), and the 300 twin-mock chains plus 200-draw 34-parameter posterior SBC calibration explorer.
+        </p>
+      </div>
+      <div style="font-family:var(--mono); font-size:12px; color:var(--cobalt); font-weight:700;">Open Interactive Lab →</div>
+    </a>
+  </div>
+</section>
+
+<section class="chapter">
+  <div class="sec-tag">Reproducibility &amp; ASTRA + Lightcone Integration</div>
+  <h2>Built Deterministically from Verified UNIONS Artifacts</h2>
+  <div class="card">
+    <p class="prose" style="margin-bottom:10px;">
+      Every number and curve across these four pages is loaded from four compact verified JSON summaries under <code>papers/tomographic/catalog/explainers/data/</code> in <code>CosmoStat/sp_validation</code> and compiled into zero-dependency offline HTML by <code>build_explainers.py</code>.
+      The directory carries its own validated ASTRA 0.1 sub-analysis (<code>astra.yaml</code>) declaring every data summary, explainer output, and finding so Lightcone builds and publishes them cleanly to <code>https://unions-wl.github.io/explainers/</code> with <code>noindex, nofollow</code> headers.
+    </p>
+    <pre style="background:var(--sky-bg); color:var(--sky-ink); padding:12px 16px; border-radius:8px; font-family:var(--mono); font-size:12.5px; overflow-x:auto; margin:0;">python papers/tomographic/catalog/explainers/build_explainers.py --out-dir _build</pre>
+  </div>
+</section>
+
+<footer class="provenance">
+  <div><strong>UNIONS Weak Lensing</strong> — Reproducible interactive science explainers tracked in ASTRA 0.1 and Lightcone. Strictly blinded; no real-sky cosmology or unblinded E-modes appear on any page.</div>
+</footer>
+
+<script>
+window.__INIT_EXPLAINER__ = function () {
+  "use strict";
+};
+</script>

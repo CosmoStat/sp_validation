@@ -4,8 +4,8 @@
 #
 # The single-source-of-truth workflow is `workflow/image_sims/Snakefile`
 # (starter configs in `workflow/image_sims/examples/`, operational defaults in
-# `workflow/image_sims/config.yaml`), running `unions-twin` (from
-# `UNIONS-WL/MultiBand_ImSim`) + `swarp` + ShapePipe `sp run` +
+# `workflow/image_sims/config.yaml`), running `sp_validation.image_sims.generate`
+# (backed by `cailmdaley/narcissus`, PR #565) + `swarp` + ShapePipe `sp run` +
 # `sp_validation.response` inside the `sp_validation` container.
 
 spec_version: "0.1.0"
@@ -68,26 +68,28 @@ outputs:
     description: >-
       m₁, c₁, m₂, c₂ with their delete-one-tile jackknife covariance (and
       optional per-true-redshift-bin mᵢ, cᵢ), built end-to-end by
-      workflow/image_sims/Snakefile (unions-twin + baked-in SWarp -> ShapePipe
-      sp run -> im_calibrate -> im_mbias): each branch selected with
+      workflow/image_sims/Snakefile (sp_validation.image_sims.generate backed
+      by cailmdaley/narcissus #565 + baked-in SWarp -> ShapePipe sp run ->
+      im_calibrate -> im_mbias): each branch selected with
       config/calibration/mask_v2.0_im_sim.yaml, weighted with the data's table
       and calibrated with its own response, giving m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1
-      per component.
+      per component. Supports synthetic SKiLLS skies (bg: synthetic) and
+      real-sky Balrog injections onto actual UNIONS exposures (bg: real).
     inputs: [options, twin_field, catalogue.star_catalogue, skills, catalogue.weight_table]
     decisions:
-      [field, galaxy_layout, magnitude_range, psf_model,
+      [field, galaxy_layout, background, magnitude_range, psf_model,
        simulation_weight_table, simulation_shear_bias,
        catalogue.selection_cuts, catalogue.response_estimator,
        catalogue.galaxy_weights, catalogue.calibration_uncertainties]
     recipe:
       command: >-
-        run="$PWD/run/{decisions.field}_{decisions.galaxy_layout}_{decisions.magnitude_range}_{decisions.psf_model}" &&
+        run="$PWD/run/{decisions.field}_{decisions.galaxy_layout}_{decisions.background}_{decisions.magnitude_range}_{decisions.psf_model}" &&
         snakemake --profile ../../../../../workflow/profiles/default
         -s ../../../../../workflow/image_sims/Snakefile
         --directory ../../../../.. --cores 48 im_mbias
         --config
         output_dir="$run/output" sims_dir="$run/sims" num=1 generate=true
-        decisions=field={decisions.field},galaxy_layout={decisions.galaxy_layout},magnitude_range={decisions.magnitude_range},psf_model={decisions.psf_model},simulation_weight_table={decisions.simulation_weight_table}
+        decisions=field={decisions.field},galaxy_layout={decisions.galaxy_layout},background={decisions.background},magnitude_range={decisions.magnitude_range},psf_model={decisions.psf_model},simulation_weight_table={decisions.simulation_weight_table}
         && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -110,7 +112,50 @@ decisions:
         label: Survey interior around 253.246, 150 tiles
         description: >-
           The 150 v2 tiles nearest tile 253.246 and their 175 exposures, at
-          typical depth.
+          typical depth. On 20 tiles of this field, narcissus (#565) agrees
+          with MultiBand_ImSim to Delta m_iso = -0.40 +/- 1.60 x 10^-3
+          (-0.25 sigma, chi2/4 = 1.07 across the four true-z bins; native
+          physics +0.04 +/- 4.39 x 10^-3).
+      dark_400_rc2:
+        label: 400-tile blended dark-sim campaign on v2.1.0-rc.2 (Fir)
+        description: >-
+          400 blended SKiLLS tiles through v2.1.0-rc.2 (Numba CPU, Fir
+          data/image-sims/dark-rc2/, 5,668,007 selected galaxies, median FWHM
+          0.692", 98.97% unflagged, 99.78% truth match, object-level catalogues
+          supporting arbitrary post-hoc tomographic binnings). Gives
+          m = -18.84 +/- 0.50 x 10^-3 overall (bins 1-4: -12.99 +/- 0.95,
+          -13.97 +/- 1.00, -17.54 +/- 1.01, -24.76 +/- 1.05 x 10^-3; R = 0.7619;
+          alpha = +0.0052 +/- 0.0040), revealing a 7.7-sigma seeing-driven
+          blending trend (blended N_TRUTH > 1 steepening from -125.8 +/- 6.1
+          at 0.57" to -183.9 +/- 4.4 x 10^-3 at 0.83", explaining the +4.87
+          x 10^-3 offset against Nibi's 0.801" 40-tile set).
+
+  background:
+    label: Simulation background (synthetic sky vs real-sky Balrog injection)
+    rationale: >-
+      Synthetic SKiLLS skies isolate simulated blending and PSF physics, while
+      real-sky Balrog (narcissus bg='real', injecting sheared sources directly
+      onto real UNIONS exposures with baseline deduplication) captures real
+      sky backgrounds, unmodelled neighbours, diffuse light and real defects.
+      On v2.0.0, real-sky Balrog gave m_iso = (-41.02 +/- 10.18) x 10^-3 vs
+      (-16.57 +/- 3.82) x 10^-3 synthetic, with 100% of the -24.5 +/- 9.5
+      x 10^-3 gap traced to real neighbours within 1.5 arcsec
+      (m_iso = -415.5 +/- 20.2 x 10^-3 inside 1.5" vs +5.2 +/- 11.3 outside).
+      On v2.1.0-rc.2 Block-0 (20 tiles, 0.64-0.70" seeing), real-sky Balrog
+      gives m_joint = -53.66 +/- 6.12 x 10^-3 at T/T_PSF > 0.4 (paired
+      -36.16 +/- 5.64 x 10^-3 vs narcissus synthetic -17.50 +/- 2.16; close
+      neighbours < 1.5" flat at -386.3 +/- 18.7 x 10^-3; Block-3 20-tile
+      rc2-PSF causal control in progress).
+    options:
+      synthetic_skills:
+        label: Synthetic sky background with SKiLLS galaxies and TRILEGAL stars (bg = synthetic)
+        description: Standard blended SKiLLS simulation via narcissus (#565).
+      real_sky_balrog:
+        label: Real-sky Balrog injection onto actual UNIONS exposures (bg = real)
+        description: >-
+          Injects sheared galaxies onto real UNIONS exposures via narcissus
+          bg='real' to measure the real-neighbour blending and sky-background
+          shear-bias offset directly against synthetic SKiLLS.
 
   galaxy_layout:
     label: Galaxy positions

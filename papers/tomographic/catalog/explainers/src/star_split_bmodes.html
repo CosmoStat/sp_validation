@@ -1,0 +1,884 @@
+<div class="kicker">
+  <span>Explainer 3 of 4</span>
+  <span class="pill cobalt">50/50 KD-Tree Star Split</span>
+  <span class="pill teal">106.1 deg² / 6.52M Real Galaxies</span>
+  <span class="pill blind">Strictly Blinded</span>
+</div>
+
+<h1>Finite-Star B-Modes and 50/50 Star-Split Cancellation</h1>
+<p class="subtitle">
+  Gravitational lensing produces curl-free shear patterns (E-modes) and virtually zero curl-like patterns (B-modes), making B-modes our sharpest alarm for residual systematics.
+  Even with an unbiased PSF model, fitting a finite number of noisy stars on each CCD stamps one shared random error onto every galaxy on that chip, injecting equal fake power into both E-modes and B-modes.
+  Splitting each CCD's stars into two disjoint 50/50 halves and crossing the resulting multi-epoch galaxy shapes (<code>e_A × e_B</code>) cancels that PSF-fit noise identically at 0.084% variance cost.
+</p>
+
+<div class="kpi-strip">
+  <div class="kpi">
+    <div class="kpi-label">Same-CCD B-mode cancellation</div>
+    <div class="kpi-val good">18.2σ (~51%)</div>
+    <div class="kpi-sub">High-S/N 1k–2k drops +0.330 → +0.162 × 10⁻¹¹ (paired −0.168 ± 0.009, ~51% removed)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Small-scale E-mode bias removed</div>
+    <div class="kpi-val good">−4.3σ (ΔE = ΔB)</div>
+    <div class="kpi-sub">Joint-fit Δξ_+ drops −2.05, −1.18, −0.67 × 10⁻⁶ at 0.83′–3.91′; zero for θ ≥ 8.5′</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Spin-2 4th-moment dM₄_PSF</div>
+    <div class="kpi-val accent">+44.1% R² gain</div>
+    <div class="kpi-sub">Rises +30% → +79% with galaxy size, explaining the 1.27× galaxy transfer excess</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Bias, variance, and GPU cost</div>
+    <div class="kpi-val good">0.084% variance</div>
+    <div class="kpi-sub">Δm = +0.00007 ± 0.00017 (narcissus#16); +0.0272 H100 GPU-h/tile with shared prep</div>
+  </div>
+</div>
+
+<!-- ========================================================= -->
+<!-- SECTION 1: HERO INTERACTIVE 50/50 CCD SIMULATOR           -->
+<!-- ========================================================= -->
+<section class="chapter" id="split-lab">
+  <div class="sec-tag">Interactive CCD Mechanism Lab</div>
+  <h2>Shared Star-Fit Noise Stamps Equal E- and B-Modes, and e_A × e_B Cancels It</h2>
+  <p class="prose">
+    In every MegaCam exposure, each CCD holds roughly 50 to 100 usable PSF stars.
+    Each star image has photon noise, so the fitted PSF surface carries a small random error <code>δe_PSF(x)</code> that averages to zero over many exposures.
+    Inside any single exposure, however, every pair of galaxies on the same CCD inherits the <strong>same</strong> random PSF error, so their squared correlation <code>⟨δe_PSF(i) · δe_PSF(j)⟩</code> is strictly positive, adding spurious power equally to E-modes and B-modes.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title">Live 50/50 KD-Tree Star-Split CCD Simulator</div>
+        <p class="lab-desc">
+          Switch between Single Pass (e_full × e_full), 50/50 KD-Tree Split (e_A × e_B), and Null Difference ((e_A − e_B)/2).
+          Click <em>Average 40 Exposures</em> to watch single-pass fit noise accumulate a positive bias floor while e_A × e_B averages straight to zero.
+        </p>
+      </div>
+      <div class="btn-row">
+        <button class="seg-btn active" data-ssmode="single">Single Pass (e_full × e_full)</button>
+        <button class="seg-btn" data-ssmode="split">50/50 Split (e_A × e_B)</button>
+        <button class="seg-btn" data-ssmode="diff">Null Diff (e_A − e_B)/2</button>
+      </div>
+    </div>
+
+    <div class="lab-controls">
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">PSF Stars on This CCD (N_star)</span>
+          <span class="ctrl-val" id="ss-nstar-val">56 stars (28 A + 28 B)</span>
+        </div>
+        <input type="range" id="ss-nstar" min="24" max="140" step="4" value="56">
+        <div class="ctrl-hint">Fewer stars (like sparse patch fp-p170) amplify the random PSF-fit noise ripples ∝ 1/N_star</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Exposure Ensemble Controls</span>
+          <span class="ctrl-val" id="ss-nexp-val">1 exposure</span>
+        </div>
+        <div class="btn-row">
+          <button class="seg-btn" id="btn-draw1">Draw New Exposure</button>
+          <button class="seg-btn" id="btn-avg40" style="border-color:var(--sky-teal); color:var(--sky-teal);">Average 40 Exposures</button>
+          <button class="seg-btn" id="btn-reset">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="lab-grid-2">
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span id="ss-ccd-title">Single-Pass PSF-Fit Noise Field δe_PSF(x) on One CCD</span>
+          <span id="ss-overlap-badge" style="color:var(--sky-teal);">S_A ∩ S_B = ∅</span>
+        </div>
+        <canvas id="cv-ccd" class="viz-canvas" height="275"></canvas>
+      </div>
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Running Mean Two-Point Fit-Noise Bias ⟨δe(i) · δe(j)⟩ Over Exposures</span>
+          <span id="ss-bias-badge" style="color:var(--sky-red);">BIAS > 0 (E &amp; B)</span>
+        </div>
+        <canvas id="cv-conv" class="viz-canvas" height="275"></canvas>
+      </div>
+    </div>
+
+    <div class="lab-readout">
+      <div class="metric-tile">
+        <div class="m-k">Single-Pass Fit-Noise Bias</div>
+        <div class="m-v" id="ss-rd-single" style="color:var(--sky-red);">+0.34 × 10⁻¹¹</div>
+        <div class="m-s">Positive in BOTH E and B (ΔE = ΔB)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">50/50 Cross e_A × e_B Bias</div>
+        <div class="m-v" id="ss-rd-split" style="color:var(--sky-teal);">+0.01 × 10⁻¹¹</div>
+        <div class="m-s">Independent star errors cancel: ⟨δe_A δe_B⟩ = 0</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Null Diff (e_A − e_B)/2</div>
+        <div class="m-v" id="ss-rd-diff" style="color:var(--sky-gold);">Pure PSF noise</div>
+        <div class="m-s">Cosmic shear &amp; shape noise cancel identically</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Extra 2-pt Variance Penalty</div>
+        <div class="m-v" style="color:var(--sky-teal);">0.0843%</div>
+        <div class="m-s">2× tiny PSF error (~2×10⁻⁵) ≪ σ_e² (~0.07)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="intuition-box">
+    <strong>Zero overlap across all 19,280 CCD-exposures:</strong>
+    A deterministic 2D KD-tree recursively pairs nearby stars on each CCD into balanced halves <code>S_A</code> and <code>S_B</code>, and sets <code>star_field(train_only=True)</code> so neither pass touches the other half's stars.
+    Multi-epoch shape fitting stays completely intact: exposure staging, SExtractor, and galaxy vignette extraction run once, while only the PSF fit and GPU shape finish run twice (<code>+0.0272 H100 GPU-h/tile</code>).
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 2: REAL 106.1 DEG^2 SKY PROOF                     -->
+<!-- ========================================================= -->
+<section class="chapter" id="sky-proof">
+  <div class="sec-tag">Real Sky Proof / 106.1 deg² / 6.52M Galaxies / 20.2M Single-Epoch Fits</div>
+  <h2>Real UNIONS Sky Confirms 18.2σ B-Mode Removal and Identical E-Mode Debiasing</h2>
+  <p class="prose">
+    We ran the full zero-leakage star-split pipeline across two complete UNIONS patches totalling 106.1 deg² (427 tiles, 479 exposures): sparse patch <code>fp-p170</code> (53.1 deg²) and medium-density patch <code>fp-p168</code> (53.0 deg²).
+    Galaxy E-modes stay strictly blinded; only paired differences <code>ΔE = E_AB − E_full</code> and blinded ratios are shown.
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Same-CCD B-Modes: Full vs AA/BB vs Cross AB</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);" id="sc-sub">
+            Combined 106.1 deg² · High-S/N galaxies (units of 10⁻¹¹)
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="paper-btn active" data-sspatch="combined">106 deg²</button>
+          <button class="paper-btn" data-sspatch="fp-p170">fp-p170</button>
+          <button class="paper-btn" data-sspatch="fp-p168">fp-p168</button>
+          <button class="paper-btn active" data-ssamp="snr_high" style="margin-left:6px;">High-S/N</button>
+          <button class="paper-btn" data-ssamp="all">All Gals</button>
+        </div>
+      </div>
+      <svg id="svg-sameccd" class="viz-svg" viewBox="0 0 520 280"></svg>
+      <p class="card-caption" id="sc-cap">
+        <strong>Exact match to the physical-PSF floor:</strong>
+        At <code>ℓ = 1000–2048</code>, high-S/N same-CCD B drops from <code>+0.330</code> to <code>+0.162 ± 0.068</code> (paired <code>ΔB = −0.168 ± 0.009</code>, <code>−18.2σ</code>, matching <code>ΔE = −0.160 ± 0.009</code>), landing directly on the predicted unresolved physical PSF floor (<code>ab_field = +0.107</code>).
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Joint-Fit Configuration-Space Δξ_+(θ) = ξ_+(AB) − ξ_+(full)</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">
+            Real-space paired E+B additive bias removed across 106.1 deg² (6.52M galaxies)
+          </div>
+        </div>
+      </div>
+      <svg id="svg-dxip" class="viz-svg" viewBox="0 0 520 280"></svg>
+      <p class="card-caption">
+        <strong>Small-scale additive bias removed, large scales untouched:</strong>
+        Crossing <code>e_A × e_B</code> removes <code>−2.05 ± 0.47</code>, <code>−1.18 ± 0.27</code>, and <code>−0.67 ± 0.16 × 10⁻⁶</code> (<code>−4.3σ</code> each) across <code>0.83′–3.91′</code> where galaxy pairs share a CCD, while leaving all cosmological scales (<code>θ ≥ 8.5′</code>) consistent with zero to <code>~10⁻⁸</code>.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 3: SPIN-2 FOURTH-MOMENT DISCOVERY                 -->
+<!-- ========================================================= -->
+<section class="chapter" id="m4-section">
+  <div class="sec-tag">Null-Difference Microscope / (e_A − e_B)/2</div>
+  <h2>Spin-2 Fourth Moments (dM₄_PSF) Drive the 1.27× Galaxy Transfer Excess</h2>
+  <p class="prose">
+    Earlier UNIONS scorecards noticed a puzzle: real galaxies exhibited <code>1.13–1.44×</code> more PSF-fit-noise B-mode power than predicted by second-moment PSF ellipticity templates alone.
+    Using the exact null difference <code>d = (e_A − e_B)/2</code> across 5.68 million matched galaxies — where cosmic shear, intrinsic shapes, and galaxy pixel noise all cancel identically — we solved the puzzle.
+    Larger galaxies probe the outer wings of the PSF, where <strong>spin-2 fourth-moment PSF fit noise</strong> (<code>dM₄_PSF</code>) lives; subtracting linear second-moment leakage still leaves a <code>28.3σ</code> coherent same-CCD residual carrying <strong>48.5%</strong> of the fit-noise power.
+  </p>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>Galaxy-over-PSF Transfer Excess Tracks Spin-2 Fourth-Moment dM₄_PSF R² Gain in Lockstep</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);">
+          Measured across four galaxy size-ratio bins (T_gal / T_PSF) on 5.68M real galaxies (106.1 deg²)
+        </div>
+      </div>
+    </div>
+    <svg id="svg-m4" class="viz-svg" viewBox="0 0 920 265"></svg>
+    <p class="card-caption">
+      <strong>Direct physical lockstep across galaxy size:</strong>
+      As galaxy size increases from <code>T/T_PSF = 0.4–0.8</code> to <code>≥ 2.0</code>, the galaxy-over-PSF transfer excess climbs monotonically from <code>1.12×</code> to <code>1.51×</code> in exact lockstep with the fractional <code>R²</code> gain from adding spin-2 PSF fourth moments <code>dM₄_PSF</code> (<code>+30.1% → +78.6%</code>; <code>+44.1%</code> overall).
+      This also explains why pixel-level PSF modelling (Explainer 2, cutting 4th-moment variance at <code>−25.5σ</code>) pairs so naturally with star-splitting.
+    </p>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 4: IRREDUCIBILITY LADDER & FORENSICS              -->
+<!-- ========================================================= -->
+<section class="chapter" id="ladder-section">
+  <div class="sec-tag">Exact Multi-Epoch Theory (569 deg²) &amp; Full-Area Forensics (4,356 deg²)</div>
+  <h2>The Multi-Epoch B-Mode Irreducibility Ladder: Single-Pass Floor vs Star-Split</h2>
+  <p class="prose">
+    How low can multi-epoch PSF-induced B-modes possibly go without giving up multi-epoch shape measurement?
+    Using UNIONS's real star catalogue, real atmospheric turbulence spectrum, and real survey exposure-overlap geometry across 12 complete <code>rc.2</code> patches (569 deg²), we derived the exact Wiener / Cramér–Rao irreducibility bound for every single-pass and star-split strategy.
+    Switch ℓ-bands below to step down the complete ladder.
+  </p>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>Multi-Epoch PSF B-Mode Irreducibility Bound Across ℓ-Bands</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);" id="lad-sub">
+          Exact multi-epoch C_ℓ^BB at ℓ = 1000–2048 [10⁻¹¹] across 12 real UNIONS units (569 deg²)
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="paper-btn" data-ladband="b_300_1000">ℓ = 300–1000</button>
+        <button class="paper-btn active" data-ladband="b_1000_2048">ℓ = 1000–2048</button>
+        <button class="paper-btn" data-ladband="b_2048_2700">ℓ = 2048–2700</button>
+      </div>
+    </div>
+    <svg id="svg-ladder" class="viz-svg" viewBox="0 0 920 315"></svg>
+    <p class="card-caption">
+      <strong>Breaking past the single-pass wall:</strong>
+      Production <code>v2.1.0-rc.2</code> (<code>0.202</code>) already sits within 19% of the exact single-pass star-moment Cramér–Rao floor (<code>0.164</code>: 51% star noise, 30% unresolved PSF field).
+      Only two moves break past that floor: pixel-level PSF modelling (<code>−48.5%</code> to <code>0.104</code>) and 50/50 star-splitting.
+      On real sky (106.1 deg²), our measured 50/50 split removes <strong>~51%</strong> of bright same-CCD B-modes at <code>ℓ = 1000–2048</code> (<code>0.330 → 0.162 × 10⁻¹¹</code>).
+      The bottom bar (<code>ε = 0.1</code>, <code>0.0137</code>) is an untested theoretical bound for a less-smoothed split that has not been run on sky.
+    </p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Zero Calibration Bias &amp; Negligible Cost</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Check (106.1 deg² + Narcissus #16)</th><th class="num">Measured Value</th></tr></thead>
+          <tbody>
+            <tr class="highlight"><td>Blinded shear ratio ξ_+(A×B) / ξ_+(full)</td><td class="num">1.0057 ± 0.0098 (+0.58σ)</td></tr>
+            <tr><td>Independent-selection ratio (sel_A × sel_B)</td><td class="num">1.0148 ± 0.0209 (+0.71σ)</td></tr>
+            <tr class="highlight"><td>Narcissus #16 ground-truth Δm</td><td class="num">+0.00007 ± 0.00017 (+0.4σ)</td></tr>
+            <tr><td>Extra 2-pt variance penalty</td><td class="num">0.0843%</td></tr>
+            <tr><td>Extra H100 GPU cost (shared prep)</td><td class="num">+0.0272 GPU-h / tile (−53% Pass B)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Full-Area Forensics (98 Patches, 4,356 deg²)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Non-PSF Candidate Investigated</th><th class="num">Verdict</th></tr></thead>
+          <tbody>
+            <tr><td>Bright × faint bins 1–2 (98 patches)</td><td class="num">Closed: +1.38σ fluctuation</td></tr>
+            <tr><td>Sky-background pedestal (+0.235 ADU)</td><td class="num">Ruled out (&lt; 2.1% of signal)</td></tr>
+            <tr><td>100-step ngmix LM cap (0.81% of gals)</td><td class="num">Flag niter ≥ 100 (drops α = −5.6)</td></tr>
+            <tr class="highlight"><td>Faint ℓ = 300–1000 surviving B_AB</td><td class="num">+0.712 ± 0.160 (4.5σ; low-S/N)</td></tr>
+            <tr><td>High-S/N ℓ = 300–1000 B_AB</td><td class="num">+0.243 ± 0.109 (near floor)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="provenance">
+  <div><strong>Provenance &amp; Reproducibility:</strong> Generated deterministically from <code>papers/tomographic/catalog/explainers/data/star_split_bmodes.json</code> via <code>build_explainers.py</code>.</div>
+  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/star-split-bmodes</code> (<code>CosmoStat/shapepipe:feat/star-split-psf@251e07c7</code>, 106.1 deg²), <code>unions/v2-1-0-run/residual-bmode-forensics</code> (98 patches / 4,356 deg² and 12-unit / 569 deg² theory bound). Strictly blinded.</div>
+</footer>
+
+<script>
+window.__INIT_EXPLAINER__ = function (D) {
+  "use strict";
+  const U = window.U;
+
+  // =========================================================
+  // HERO LAB: LIVE 50/50 KD-TREE STAR-SPLIT CCD SIMULATOR
+  // =========================================================
+  let ssMode = "single";
+  let nStar = 56;
+  let expHistory = []; // array of { single, split, diff }
+  let curStars = [];
+  let rngState = 1337;
+
+  function rand() {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  }
+  function randn() {
+    const u1 = Math.max(1e-7, rand()), u2 = rand();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  }
+
+  // Deterministic 2D KD-tree pairing into balanced disjoint halves A and B
+  function kdSplit(pts, depth) {
+    if (pts.length <= 2) {
+      if (pts.length === 1) pts[0].half = "A";
+      if (pts.length === 2) { pts[0].half = "A"; pts[1].half = "B"; }
+      return;
+    }
+    const axis = depth % 2 === 0 ? "x" : "y";
+    pts.sort((a, b) => a[axis] - b[axis]);
+    let mid = Math.floor(pts.length / 2);
+    if (mid % 2 === 1 && mid < pts.length - 1) mid += 1;
+    kdSplit(pts.slice(0, mid), depth + 1);
+    kdSplit(pts.slice(mid), depth + 1);
+  }
+
+  function makeExposure() {
+    const stars = [];
+    const sigmaNoise = 0.032; // per-star measurement noise
+    for (let i = 0; i < nStar; i++) {
+      stars.push({
+        x: 0.05 + 0.90 * rand(),
+        y: 0.05 + 0.90 * rand(),
+        n1: randn() * sigmaNoise,
+        n2: randn() * sigmaNoise,
+        half: "A",
+      });
+    }
+    kdSplit(stars.slice(), 0);
+    curStars = stars;
+
+    // Evaluate smooth Gaussian-kernel interpolated fit-noise fields on a 12x12 galaxy grid
+    const ellLen = 0.24;
+    function interpField(gx, gy, subset) {
+      let sw = 0, s1 = 0, s2 = 0;
+      for (const st of subset) {
+        const d2 = (gx - st.x) ** 2 + (gy - st.y) ** 2;
+        const w = Math.exp(-0.5 * d2 / (ellLen * ellLen));
+        sw += w;
+        s1 += w * st.n1;
+        s2 += w * st.n2;
+      }
+      return [s1 / (sw + 1e-6), s2 / (sw + 1e-6)];
+    }
+
+    const starsA = stars.filter((s) => s.half === "A");
+    const starsB = stars.filter((s) => s.half === "B");
+    let sumFull = 0, sumAB = 0, sumDiff = 0, cnt = 0;
+    const grid = 8;
+    const fFull = [], fA = [], fB = [];
+    for (let j = 0; j < grid; j++) {
+      for (let i = 0; i < grid; i++) {
+        const gx = (i + 0.5) / grid, gy = (j + 0.5) / grid;
+        fFull.push(interpField(gx, gy, stars));
+        fA.push(interpField(gx, gy, starsA));
+        fB.push(interpField(gx, gy, starsB));
+      }
+    }
+    // Same-CCD pair correlation across galaxy pairs separated by < 0.35 CCD widths
+    for (let p = 0; p < fFull.length; p++) {
+      const x1 = (p % grid + 0.5) / grid, y1 = (Math.floor(p / grid) + 0.5) / grid;
+      for (let q = p + 1; q < fFull.length; q++) {
+        const x2 = (q % grid + 0.5) / grid, y2 = (Math.floor(q / grid) + 0.5) / grid;
+        if (Math.hypot(x1 - x2, y1 - y2) < 0.35) {
+          sumFull += fFull[p][0] * fFull[q][0] + fFull[p][1] * fFull[q][1];
+          sumAB += 0.5 * (
+            fA[p][0] * fB[q][0] + fA[p][1] * fB[q][1] +
+            fB[p][0] * fA[q][0] + fB[p][1] * fA[q][1]
+          );
+          const d1p = 0.5 * (fA[p][0] - fB[p][0]), d2p = 0.5 * (fA[p][1] - fB[p][1]);
+          const d1q = 0.5 * (fA[q][0] - fB[q][0]), d2q = 0.5 * (fA[q][1] - fB[q][1]);
+          sumDiff += d1p * d1q + d2p * d2q;
+          cnt++;
+        }
+      }
+    }
+    // Scale into realistic UNIONS 1e-11 bandpower units (~0.33 at N=56)
+    const scale = 5600.0;
+    expHistory.push({
+      single: (sumFull / cnt) * scale,
+      split: (sumAB / cnt) * scale,
+      diff: (sumDiff / cnt) * scale,
+    });
+  }
+
+  function renderCCD() {
+    const cv = document.getElementById("cv-ccd");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 480, 275);
+    ctx.fillStyle = "#080c15";
+    ctx.fillRect(0, 0, w, h);
+
+    const pad = 16;
+    const cw = w - pad * 2, ch = h - pad * 2 - 22;
+    const starsA = curStars.filter((s) => s.half === "A");
+    const starsB = curStars.filter((s) => s.half === "B");
+    const ellLen = 0.24;
+
+    function evalF(nx, ny, sub) {
+      let sw = 0, s1 = 0, s2 = 0;
+      for (const st of sub) {
+        const d2 = (nx - st.x) ** 2 + (ny - st.y) ** 2;
+        const ww = Math.exp(-0.5 * d2 / (ellLen * ellLen));
+        sw += ww; s1 += ww * st.n1; s2 += ww * st.n2;
+      }
+      return [s1 / (sw + 1e-6), s2 / (sw + 1e-6)];
+    }
+
+    // Heatmap of reconstructed PSF-fit noise field on CCD
+    const nxG = 28, nyG = 16;
+    const dx = cw / nxG, dy = ch / nyG;
+    for (let j = 0; j < nyG; j++) {
+      for (let i = 0; i < nxG; i++) {
+        const u = (i + 0.5) / nxG, v = (j + 0.5) / nyG;
+        let val = 0;
+        if (ssMode === "single") {
+          val = evalF(u, v, curStars)[0] / 0.018;
+        } else if (ssMode === "split") {
+          // Product e_A(x) * e_B(x): fluctuates equally positive and negative!
+          const a = evalF(u, v, starsA), b = evalF(u, v, starsB);
+          val = (a[0] * b[0] + a[1] * b[1]) / 0.00025;
+        } else {
+          const a = evalF(u, v, starsA), b = evalF(u, v, starsB);
+          val = 0.5 * (a[0] - b[0]) / 0.018;
+        }
+        const [r, g, b] = U.darkDivergingRGB(val);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(pad + i * dx, pad + j * dy, dx + 0.6, dy + 0.6);
+      }
+    }
+
+    // Draw whisker grid showing correlated galaxy error ticks
+    for (let j = 0; j < 6; j++) {
+      for (let i = 0; i < 10; i++) {
+        const u = (i + 0.5) / 10, v = (j + 0.5) / 6;
+        const cx = pad + u * cw, cy = pad + v * ch;
+        if (ssMode === "split") {
+          // Draw BOTH pass A (blue) and pass B (gold) whiskers — visibly independent!
+          const a = evalF(u, v, starsA), b = evalF(u, v, starsB);
+          [ [a, "#60a5fa"], [b, "#fbbf24"] ].forEach(([vec, col]) => {
+            const len = Math.min(13, Math.hypot(vec[0], vec[1]) * 620);
+            const ang = 0.5 * Math.atan2(vec[1], vec[0]);
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(cx - Math.cos(ang) * len, cy + Math.sin(ang) * len);
+            ctx.lineTo(cx + Math.cos(ang) * len, cy - Math.sin(ang) * len);
+            ctx.stroke();
+          });
+        } else {
+          const vec = ssMode === "single"
+            ? evalF(u, v, curStars)
+            : (() => { const a = evalF(u, v, starsA), b = evalF(u, v, starsB); return [0.5 * (a[0] - b[0]), 0.5 * (a[1] - b[1])]; })();
+          const len = Math.min(14, Math.hypot(vec[0], vec[1]) * 660);
+          const ang = 0.5 * Math.atan2(vec[1], vec[0]);
+          ctx.strokeStyle = "rgba(255,255,255,0.85)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx - Math.cos(ang) * len, cy + Math.sin(ang) * len);
+          ctx.lineTo(cx + Math.cos(ang) * len, cy - Math.sin(ang) * len);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Draw stars colored by KD-tree half A (blue) vs B (gold)
+    curStars.forEach((st) => {
+      const sx = pad + st.x * cw, sy = pad + st.y * ch;
+      ctx.fillStyle = ssMode === "single" ? "#ffffff" : (st.half === "A" ? "#60a5fa" : "#fbbf24");
+      ctx.strokeStyle = "#080c15";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    ctx.strokeStyle = "#334766";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(pad, pad, cw, ch);
+
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    const foot = ssMode === "single"
+      ? "White dots = all stars. Every nearby galaxy pair inherits the SAME error whisker → positive bias!"
+      : ssMode === "split"
+      ? "Blue dots/ticks = Half A · Gold dots/ticks = Half B (0 overlap). Independent orientations cancel!"
+      : "Difference (e_A − e_B)/2 isolates pure PSF-fit noise; cosmic shear and galaxy noise vanish.";
+    ctx.fillText(foot, w / 2, h - 8);
+  }
+
+  function renderConvergence() {
+    const cv = document.getElementById("cv-conv");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 480, 275);
+    ctx.fillStyle = "#0e1524";
+    ctx.fillRect(0, 0, w, h);
+
+    const pL = 48, pR = 16, pT = 24, pB = 34;
+    const pw = w - pL - pR, ph = h - pT - pB;
+    const N = expHistory.length;
+    const maxN = Math.max(10, N);
+
+    // Compute running means
+    let s1 = 0, s2 = 0, s3 = 0;
+    const mSingle = [], mSplit = [], mDiff = [];
+    for (let i = 0; i < N; i++) {
+      s1 += expHistory[i].single;
+      s2 += expHistory[i].split;
+      s3 += expHistory[i].diff;
+      mSingle.push(s1 / (i + 1));
+      mSplit.push(s2 / (i + 1));
+      mDiff.push(s3 / (i + 1));
+    }
+
+    const yMin = -0.35, yMax = 0.95;
+    const xM = (i) => pL + (i / Math.max(1, maxN - 1)) * pw;
+    const yM = (v) => pT + ph * (1 - (U.clamp(v, yMin, yMax) - yMin) / (yMax - yMin));
+    const y0 = yM(0);
+
+    // Grid
+    [-0.2, 0.0, 0.2, 0.4, 0.6, 0.8].forEach((t) => {
+      const y = yM(t);
+      ctx.strokeStyle = t === 0 ? "#93a4c3" : "#1d293e";
+      ctx.lineWidth = t === 0 ? 1.4 : 1;
+      ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(pL + pw, y); ctx.stroke();
+      ctx.fillStyle = "#93a4c3";
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(t.toFixed(1), pL - 6, y + 3);
+    });
+
+    function drawSeries(arr, col, lw) {
+      if (arr.length < 1) return;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      arr.forEach((v, i) => {
+        const x = xM(i), y = yM(v);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      const lx = xM(arr.length - 1), ly = yM(arr[arr.length - 1]);
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fill();
+    }
+
+    drawSeries(mSingle, "#f87171", ssMode === "single" ? 2.8 : 1.7);
+    drawSeries(mSplit, "#34d399", ssMode === "split" ? 2.8 : 1.8);
+    if (ssMode === "diff") drawSeries(mDiff, "#fbbf24", 2.4);
+
+    // Legend
+    ctx.font = "600 10.5px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f87171";
+    ctx.fillText("Single pass ⟨e_full·e_full⟩ > 0", pL + 6, pT + 12);
+    ctx.fillStyle = "#34d399";
+    ctx.fillText("50/50 split ⟨e_A·e_B⟩ → 0", pL + 6, pT + 27);
+    if (ssMode === "diff") {
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText("Null diff ⟨d·d⟩ = pure fit noise", pL + 6, pT + 42);
+    }
+
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(`Running average over ${N} simulated exposure${N > 1 ? "s" : ""} (units 10⁻¹¹)`, pL + pw / 2, h - 10);
+
+    // Update readouts
+    document.getElementById("ss-nexp-val").textContent = `${N} exposure${N > 1 ? "s" : ""}`;
+    document.getElementById("ss-nstar-val").textContent = `${nStar} stars (${nStar / 2} A + ${nStar / 2} B)`;
+    document.getElementById("ss-rd-single").textContent = U.signed(mSingle[N - 1], 2) + " × 10⁻¹¹";
+    document.getElementById("ss-rd-split").textContent = U.signed(mSplit[N - 1], 2) + " × 10⁻¹¹";
+    document.getElementById("ss-rd-diff").textContent = U.signed(mDiff[N - 1], 2) + " × 10⁻¹¹";
+
+    const bdg = document.getElementById("ss-bias-badge");
+    const ttl = document.getElementById("ss-ccd-title");
+    if (ssMode === "single") {
+      bdg.textContent = "SINGLE PASS: BIAS > 0 (E & B)";
+      bdg.style.color = "#f87171";
+      ttl.textContent = "Single-Pass PSF-Fit Noise Field δe_PSF(x) on One CCD";
+    } else if (ssMode === "split") {
+      bdg.textContent = "50/50 CROSS: FIT-NOISE BIAS → 0";
+      bdg.style.color = "#34d399";
+      ttl.textContent = "50/50 KD-Tree Split: Independent Whiskers (A Blue, B Gold)";
+    } else {
+      bdg.textContent = "NULL DIFF: PURE FIT-NOISE MICROSCOPE";
+      bdg.style.color = "#fbbf24";
+      ttl.textContent = "Null Difference (e_A − e_B)/2: Cosmic Shear Cancels Exactly";
+    }
+  }
+
+  function resetSim(initN) {
+    expHistory = [];
+    for (let i = 0; i < (initN || 12); i++) makeExposure();
+    renderCCD();
+    renderConvergence();
+  }
+
+  U.wireGroup("[data-ssmode]", (v) => { ssMode = v; renderCCD(); renderConvergence(); });
+  document.getElementById("ss-nstar").addEventListener("input", (e) => { nStar = +e.target.value; resetSim(12); });
+  document.getElementById("btn-draw1").addEventListener("click", () => { makeExposure(); renderCCD(); renderConvergence(); });
+  document.getElementById("btn-reset").addEventListener("click", () => resetSim(1));
+  let animId = null;
+  document.getElementById("btn-avg40").addEventListener("click", () => {
+    if (animId) clearInterval(animId);
+    let left = 40;
+    animId = setInterval(() => {
+      makeExposure();
+      renderCCD();
+      renderConvergence();
+      if (--left <= 0) { clearInterval(animId); animId = null; }
+    }, 35);
+  });
+
+  // =========================================================
+  // SECTION 2A: SAME-CCD BANDPOWER CANCELLATION
+  // =========================================================
+  let ssPatch = "combined", ssAmp = "snr_high";
+  function renderSameCCD() {
+    const svg = document.getElementById("svg-sameccd");
+    svg.innerHTML = "";
+    const sc = D.same_ccd[ssPatch][ssAmp];
+    const W = 520, H = 280, pL = 54, pR = 16, pT = 32, pB = 46;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const bands = [
+      { k: "B_300-1000", ek: "E_300-1000", lbl: "300–1000" },
+      { k: "B_1000-2048", ek: "E_1000-2048", lbl: "1000–2048" },
+      { k: "B_2048-2700", ek: "E_2048-2700", lbl: "2048–2700" },
+    ];
+    const yMax = ssAmp === "all" ? 1.85 : 1.05;
+    const yMin = -0.15;
+    const yM = (v) => pT + ph * (1 - (v - yMin) / (yMax - yMin));
+    const y0 = yM(0);
+
+    const yTicks = ssAmp === "all" ? [0, 0.5, 1.0, 1.5] : [0, 0.2, 0.4, 0.6, 0.8];
+    yTicks.forEach((t) => {
+      const y = yM(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.4 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, t.toFixed(1)));
+    });
+    svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 14 ${pT + ph / 2})` }, "Same-CCD B-mode [10⁻¹¹]"));
+
+    const series = [
+      { k: "AA", lbl: "Half A×A", col: "#c49333" },
+      { k: "full", lbl: "Full rc.2", col: "#b93d32" },
+      { k: "AB", lbl: "Cross A×B", col: "#217368" },
+    ];
+    series.forEach((s, si) => {
+      const lx = pL + si * 116;
+      svg.appendChild(U.svgEl("rect", { x: lx, y: 8, width: 11, height: 11, rx: 2, fill: s.col }));
+      svg.appendChild(U.svgEl("text", { x: lx + 15, y: 17, fill: "#1b1712", "font-family": "monospace", "font-size": 10.5 }, s.lbl));
+    });
+    svg.appendChild(U.svgEl("line", { x1: pL + 350, y1: 13, x2: pL + 372, y2: 13, stroke: "#28529e", "stroke-width": 2, "stroke-dasharray": "4,3" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 377, y: 17, fill: "#28529e", "font-family": "monospace", "font-size": 10.5 }, "PSF floor"));
+
+    const step = pw / bands.length;
+    const bw = 32;
+    bands.forEach((b, bi) => {
+      const cx = pL + step * (bi + 0.5);
+      const abF = sc.ab_field[b.k];
+      series.forEach((s, si) => {
+        const [v, se] = sc[s.k][b.k];
+        const bx = cx - 52 + si * 36;
+        const top = Math.min(y0, yM(v)), bh = Math.max(2, Math.abs(yM(v) - y0));
+        const rect = U.svgEl("rect", { x: bx, y: top, width: bw, height: bh, rx: 3, fill: s.col, style: "cursor:pointer" });
+        const dB = sc.delta_B[b.k], dE = sc.delta_E[b.ek];
+        rect.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `ℓ = ${b.lbl} · ${s.lbl}`, [
+            `B = ${U.signed(v, 3)} ± ${se.toFixed(3)} × 10⁻¹¹`,
+            `Paired ΔB(AB−full) = ${U.signed(dB[0], 3)} ± ${dB[1].toFixed(3)}`,
+            `Paired ΔE(AB−full) = ${U.signed(dE[0], 3)} ± ${dE[1].toFixed(3)}`,
+            `Predicted physical PSF floor: +${abF.toFixed(3)}`,
+          ]);
+        });
+        rect.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(rect);
+        svg.appendChild(U.svgEl("line", { x1: bx + bw / 2, y1: yM(v - se), x2: bx + bw / 2, y2: yM(v + se), stroke: "#1b1712", "stroke-width": 1.4 }));
+      });
+      // Unresolved physical PSF floor line across this band
+      svg.appendChild(U.svgEl("line", {
+        x1: cx - 56, y1: yM(abF), x2: cx + 56, y2: yM(abF),
+        stroke: "#28529e", "stroke-width": 2, "stroke-dasharray": "5,3",
+      }));
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 22, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11, "font-weight": 700 }, "ℓ = " + b.lbl));
+    });
+    const pLbl = ssPatch === "combined" ? "Combined 106.1 deg²" : ssPatch;
+    const sLbl = ssAmp === "snr_high" ? "High-S/N galaxies" : "All selected galaxies";
+    document.getElementById("sc-sub").textContent = `${pLbl} · ${sLbl} (units of 10⁻¹¹)`;
+  }
+  U.wireGroup("[data-sspatch]", (v) => { ssPatch = v; renderSameCCD(); });
+  U.wireGroup("[data-ssamp]", (v) => { ssAmp = v; renderSameCCD(); });
+
+  // =========================================================
+  // SECTION 2B: JOINT-FIT DELTA XI_+ (THETA)
+  // =========================================================
+  function renderDeltaXip() {
+    const svg = document.getElementById("svg-dxip");
+    svg.innerHTML = "";
+    const dx = D.delta_xip_joint;
+    const W = 520, H = 280, pL = 56, pR = 18, pT = 26, pB = 46;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const xM = (th) => pL + ((Math.log10(th) - Math.log10(0.6)) / (Math.log10(250) - Math.log10(0.6))) * pw;
+    const yM = (v) => pT + ph * (1 - (v + 3.0) / 3.8);
+    const y0 = yM(0);
+
+    // Shaded intra-CCD scale region (< 6 arcmin)
+    svg.appendChild(U.svgEl("rect", { x: pL, y: pT, width: xM(6.5) - pL, height: ph, fill: "rgba(185,61,50,0.07)" }));
+    svg.appendChild(U.svgEl("text", { x: (pL + xM(6.5)) / 2, y: pT + 14, "text-anchor": "middle", fill: "#b93d32", "font-family": "monospace", "font-size": 10, "font-weight": 700 }, "Intra-CCD (<6′): −4.3σ removed"));
+    svg.appendChild(U.svgEl("text", { x: (xM(8.5) + pL + pw) / 2, y: pT + 14, "text-anchor": "middle", fill: "#217368", "font-family": "monospace", "font-size": 10, "font-weight": 700 }, "Cosmological scales (≥8.5′): exact zero"));
+
+    [-2.5, -2.0, -1.5, -1.0, -0.5, 0, 0.5].forEach((t) => {
+      const y = yM(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.5 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, t.toFixed(1)));
+    });
+    [1, 3, 10, 30, 100, 200].forEach((th) => {
+      const x = xM(th);
+      svg.appendChild(U.svgEl("text", { x, y: H - 24, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, th + "′"));
+    });
+    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 7, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11 }, "Angular separation θ [arcmin]"));
+    svg.appendChild(U.svgEl("text", { x: 15, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 15 ${pT + ph / 2})` }, "Δξ_+(AB − full)  [10⁻⁶]"));
+
+    const pts = dx.theta_arcmin.map((th, i) => [xM(th), yM(dx.dxip_1e6[i])]);
+    svg.appendChild(U.svgEl("path", {
+      d: pts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "),
+      fill: "none", stroke: "#28529e", "stroke-width": 2.2,
+    }));
+    dx.theta_arcmin.forEach((th, i) => {
+      const v = dx.dxip_1e6[i], e = dx.sdxip_1e6[i];
+      const x = xM(th), y = yM(v);
+      svg.appendChild(U.svgEl("line", { x1: x, y1: yM(v - e), x2: x, y2: yM(v + e), stroke: "#28529e", "stroke-width": 1.8 }));
+      const dot = U.svgEl("circle", { cx: x, cy: y, r: 5, fill: th < 6 ? "#b93d32" : "#217368", stroke: "#fbf7ee", "stroke-width": 1.6, style: "cursor:pointer" });
+      dot.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `θ = ${th.toFixed(2)}′ (106.1 deg² joint-fit)`, [
+          `Δξ_+ = ${U.signed(v, 3)} ± ${e.toFixed(3)} × 10⁻⁶`,
+          `Significance: ${U.signed(v / e, 1)}σ`,
+        ]);
+      });
+      dot.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(dot);
+    });
+  }
+
+  // =========================================================
+  // SECTION 3: FOURTH-MOMENT LOCKSTEP CHART
+  // =========================================================
+  function renderM4Lockstep() {
+    const svg = document.getElementById("svg-m4");
+    svg.innerHTML = "";
+    const bins = D.fourth_moment_lockstep.size_bins;
+    const W = 920, H = 265, pL = 68, pR = 72, pT = 30, pB = 48;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const yBar = (pct) => pT + ph * (1 - pct / 104);
+    const yLine = (rat) => pT + ph * (1 - (rat - 0.95) / 0.72);
+
+    [0, 20, 40, 60, 80].forEach((t) => {
+      const y = yBar(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#28529e", "font-family": "monospace", "font-size": 10.5 }, "+" + t + "%"));
+    });
+    [1.0, 1.2, 1.4, 1.6].forEach((r) => {
+      const y = yLine(r);
+      svg.appendChild(U.svgEl("text", { x: pL + pw + 8, y: y + 4, "text-anchor": "start", fill: "#b93d32", "font-family": "monospace", "font-size": 10.5 }, r.toFixed(1) + "×"));
+    });
+    svg.appendChild(U.svgEl("text", { x: 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#28529e", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 16 ${pT + ph / 2})` }, "dM₄_PSF R² Gain [%]"));
+    svg.appendChild(U.svgEl("text", { x: W - 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#b93d32", "font-family": "monospace", "font-size": 11, transform: `rotate(90 ${W - 16} ${pT + ph / 2})` }, "Galaxy / PSF Transfer"));
+
+    // Legend
+    svg.appendChild(U.svgEl("rect", { x: pL, y: 8, width: 12, height: 12, rx: 2, fill: "#28529e", opacity: 0.75 }));
+    svg.appendChild(U.svgEl("text", { x: pL + 17, y: 18, fill: "#28529e", "font-family": "monospace", "font-size": 11, "font-weight": 600 }, "Fractional R² gain from spin-2 4th moments dM₄_PSF"));
+    svg.appendChild(U.svgEl("circle", { cx: pL + 420, cy: 14, r: 5, fill: "#b93d32" }));
+    svg.appendChild(U.svgEl("text", { x: pL + 431, y: 18, fill: "#b93d32", "font-family": "monospace", "font-size": 11, "font-weight": 600 }, "Measured galaxy-over-PSF fit-noise transfer excess"));
+
+    const step = pw / bins.length;
+    const bw = 64;
+    const linePts = [];
+    bins.forEach((b, i) => {
+      const cx = pL + step * (i + 0.5);
+      const top = yBar(b.m4_r2_gain_pct);
+      const bh = yBar(0) - top;
+      const rect = U.svgEl("rect", { x: cx - bw / 2, y: top, width: bw, height: bh, rx: 4, fill: "#28529e", opacity: 0.72, style: "cursor:pointer" });
+      rect.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `Size bin T_gal / T_PSF = ${b.bin}`, [
+          `Galaxies: ${b.n_gal.toLocaleString()}`,
+          `dM₄_PSF R² gain: +${b.m4_r2_gain_pct.toFixed(1)}%`,
+          `Galaxy / PSF transfer: ${b.gal_over_psf_transfer.toFixed(2)}×`,
+        ]);
+      });
+      rect.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(rect);
+      svg.appendChild(U.svgEl("text", { x: cx, y: top + 18, "text-anchor": "middle", fill: "#ffffff", "font-family": "monospace", "font-size": 11, "font-weight": 700 }, `+${b.m4_r2_gain_pct.toFixed(1)}%`));
+
+      const ly = yLine(b.gal_over_psf_transfer);
+      linePts.push([cx, ly]);
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 24, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, `T/T_PSF: ${b.bin}`));
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 9, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 9.5 }, `${(b.n_gal / 1e6).toFixed(2)}M gals`));
+    });
+
+    svg.appendChild(U.svgEl("path", {
+      d: linePts.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "),
+      fill: "none", stroke: "#b93d32", "stroke-width": 2.8,
+    }));
+    linePts.forEach((p, i) => {
+      svg.appendChild(U.svgEl("circle", { cx: p[0], cy: p[1], r: 6, fill: "#b93d32", stroke: "#fbf7ee", "stroke-width": 2 }));
+      svg.appendChild(U.svgEl("text", { x: p[0], y: p[1] - 11, "text-anchor": "middle", fill: "#b93d32", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, bins[i].gal_over_psf_transfer.toFixed(2) + "×"));
+    });
+  }
+
+  // =========================================================
+  // SECTION 4: MULTI-EPOCH IRREDUCIBILITY LADDER
+  // =========================================================
+  let ladBand = "b_1000_2048";
+  function renderLadder() {
+    const svg = document.getElementById("svg-ladder");
+    svg.innerHTML = "";
+    const steps = D.irreducibility_ladder.steps;
+    const W = 920, H = 315, pL = 240, pR = 130, pT = 18;
+    const maxW = W - pL - pR;
+    const refVal = steps[2][ladBand]; // rc.2 baseline
+    const maxV = Math.max(...steps.map((s) => s[ladBand])) * 1.06;
+    const colMap = { single: "#b93d32", bound: "#ad771b", split: "#217368" };
+
+    steps.forEach((s, idx) => {
+      const y = pT + idx * 35;
+      const val = s[ladBand];
+      const bw = Math.max(4, (val / maxV) * maxW);
+      const pctOfRc2 = (val / refVal) * 100;
+
+      svg.appendChild(U.svgEl("text", { x: pL - 12, y: y + 17, "text-anchor": "end", fill: "#1b1712", "font-family": "monospace", "font-size": 11, "font-weight": s.group === "split" ? 700 : 500 }, s.label));
+      svg.appendChild(U.svgEl("rect", { x: pL, y: y + 3, width: maxW, height: 22, rx: 4, fill: "#efe6d5" }));
+      const bar = U.svgEl("rect", { x: pL, y: y + 3, width: bw, height: 22, rx: 4, fill: colMap[s.group], opacity: 0.9, style: "cursor:pointer" });
+      bar.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, s.label, [
+          `C_ℓ^BB = ${val.toFixed(4)} × 10⁻¹¹`,
+          `${pctOfRc2.toFixed(1)}% of v2.1.0-rc.2`,
+        ]);
+      });
+      bar.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(bar);
+      svg.appendChild(U.svgEl("text", { x: pL + bw + 8, y: y + 18, fill: colMap[s.group], "font-family": "monospace", "font-size": 11, "font-weight": 700 }, `${val.toFixed(4)}  (${pctOfRc2.toFixed(0)}% of rc.2)`));
+    });
+
+    // Vertical marker for single-pass Wiener CRB floor
+    const crbX = pL + (steps[3][ladBand] / maxV) * maxW;
+    svg.appendChild(U.svgEl("line", { x1: crbX, y1: 10, x2: crbX, y2: 296, stroke: "#ad771b", "stroke-width": 1.6, "stroke-dasharray": "5,3" }));
+    svg.appendChild(U.svgEl("text", { x: crbX + 5, y: 309, fill: "#ad771b", "font-family": "monospace", "font-size": 10, "font-weight": 700 }, "Single-pass star-moment wall"));
+
+    const bLbl = ladBand === "b_300_1000" ? "300–1000" : ladBand === "b_1000_2048" ? "1000–2048" : "2048–2700";
+    document.getElementById("lad-sub").textContent = `Exact multi-epoch C_ℓ^BB at ℓ = ${bLbl} [10⁻¹¹] across 12 real UNIONS units (569 deg²)`;
+  }
+  U.wireGroup("[data-ladband]", (v) => { ladBand = v; renderLadder(); });
+
+  resetSim(14);
+  renderSameCCD();
+  renderDeltaXip();
+  renderM4Lockstep();
+  renderLadder();
+
+  let rt = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { renderCCD(); renderConvergence(); }, 120);
+  });
+};
+</script>

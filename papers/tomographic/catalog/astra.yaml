@@ -27,12 +27,15 @@ description: >-
   The catalogue and release analysis for UNIONS tomographic weak
   lensing, downstream of shape measurement. ShapePipe (CosmoStat/shapepipe,
   its own ASTRA analysis) makes the shear catalogue; this analysis calibrates
-  and selects the sample, measures multiplicative shear bias on twin image
-  simulations, bins the sample in redshift and calibrates the tomographic
-  n(z), builds the footprints and survey statistics, and measures PSF
-  systematics and patch diagnostics, and measures the cosmic-shear data
-  vectors with their covariances, B-mode null tests and validation figures.
-  Other tomographic papers read the release products from here.
+  and selects the sample (including R_joint and optimal score-weighted shear),
+  measures multiplicative shear bias on narcissus twin and real-sky Balrog
+  image simulations, bins the sample in redshift and calibrates the
+  tomographic n(z), builds the footprints and survey statistics, measures
+  PSF systematics, PSF-fit-noise templates, DECADE-style catalogue diagnostics
+  and patch diagnostics, measures the cosmic-shear data vectors with their
+  covariances and grouped B-mode null tests, and publishes interactive visual
+  science explainers. Other tomographic papers read the release products from
+  here.
 tags: [unions, weak-lensing, shear-catalogue, sp_validation]
 
 analyses:
@@ -50,6 +53,8 @@ analyses:
     path: analyses/psf_systematics
   data_vectors:
     path: analyses/data_vectors
+  explainers:
+    path: explainers
 
 outputs:
   shapepipe_run1:

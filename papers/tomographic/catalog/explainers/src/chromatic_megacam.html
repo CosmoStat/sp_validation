@@ -1,0 +1,1557 @@
+<div class="kicker">
+  <span>Explainer 1 of 4</span>
+  <span class="pill cobalt">MegaCam r.MP9602</span>
+  <span class="pill teal">716 Exposures, 198,877 Reserve Stars</span>
+  <span class="pill blind">Strictly Blinded</span>
+</div>
+
+<h1>Blue Stars, Red Stars, and the MegaCam Telescope</h1>
+<p class="subtitle">
+  Even inside a single broadband filter, blue stars and red stars travel through the atmosphere and telescope glass on slightly different paths.
+  We isolated the exact physical cause of the colour-dependent shape residual in UNIONS: a seven-year-stable optical distortion across MegaCam's wide-field glass lenses combined with Maunakea atmospheric refraction, leaving zero extra per-exposure free parameters once calibrated.
+</p>
+
+<div class="kpi-strip">
+  <div class="kpi">
+    <div class="kpi-label">Size colour slope dT / d(r−i)</div>
+    <div class="kpi-val good">−98.4%</div>
+    <div class="kpi-sub">−1.66% to +0.03 ± 0.02% / mag in blind leave-one-patch-out across 716 exposures</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Ellipticity slope dg₁ / d(r−i)</div>
+    <div class="kpi-val good">−91.1%</div>
+    <div class="kpi-sub">+5.38 to +0.48 ± 0.87 × 10⁻⁴ / mag (0.55σ from zero; 0 extra per-exp DOF)</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">40-CCD focal-plane χ² / dof</div>
+    <div class="kpi-val accent">2.62 → 1.03</div>
+    <div class="kpi-sub">In dg₁ (4.10 → 1.18 in dT/T) from one 12-parameter WFC optical tensor</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Tomographic galaxy closure</div>
+    <div class="kpi-val good">0.00 × 10⁻³</div>
+    <div class="kpi-sub">PhotoPipe BPZ (Z_B, T_B) closes all 4 bins where linear g−i hits +3.00 × 10⁻³</div>
+  </div>
+</div>
+
+<!-- ========================================================= -->
+<!-- SECTION 1: HERO INTERACTIVE LAB                           -->
+<!-- ========================================================= -->
+<section class="chapter" id="lab-section">
+  <div class="sec-tag">Interactive Observatory Lab</div>
+  <h2>Inside the r.MP9602 Filter: Blue vs Red Stars Across the Focal Plane</h2>
+  <p class="prose">
+    Weak lensing learns the telescope's point-spread function (PSF, the blurred image of an ideal point source) from Milky Way stars, then deconvolves that PSF from distant galaxies.
+    Two physical quantities summarise a PSF's shape: its trace size <code>T = 2σ²</code> (in arcsec²) and its two-component ellipticity <code>(g₁, g₂)</code>, where positive <code>g₁</code> stretches horizontally (East–West) and negative <code>g₁</code> stretches vertically (North–South).
+  </p>
+  <p class="prose">
+    Because UNIONS observes through the broad <code>r.MP9602</code> filter (560–700 nm), blue stars carry more light near 600 nm while red M-dwarfs peak near 670 nm.
+    Drag the sliders below to dial up MegaCam's measured optical asymmetry, tilt the telescope away from zenith to stretch the atmospheric rainbow (differential chromatic refraction, DCR), and vary atmospheric seeing to watch the <code>1 / T_PSF</code> dilution operate live.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title">MegaCam Chromatic PSF Simulator</div>
+        <p class="lab-desc">
+          Driven directly by UNIONS's calibrated 12-parameter Wide-Field-Corrector optical tensor, 28-star Pickles locus, and Maunakea DCR law.
+          Real chromatic shifts are subtle (~10⁻³ to 10⁻²); start at 12× exaggeration to see the geometry immediately, then snap to 1× Real to inspect sky amplitudes.
+        </p>
+      </div>
+      <div class="btn-row">
+        <button class="seg-btn" data-preset="real">1× Real Sky</button>
+        <button class="seg-btn active" data-preset="optics">12× Optics</button>
+        <button class="seg-btn" data-preset="dcr">High Zenith DCR</button>
+        <button class="seg-btn" data-preset="sharp">Sharp 0.52″ Seeing</button>
+      </div>
+    </div>
+
+    <div class="lab-controls">
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Optical &amp; DCR Exaggeration</span>
+          <span class="ctrl-val" id="val-exag">12×</span>
+        </div>
+        <input type="range" id="sl-exag" min="1" max="20" step="1" value="12">
+        <div class="ctrl-hint">Scales chromatic ΔT and Δg visually (1× = true sky; readouts stay true sky)</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Zenith Angle z (Maunakea DCR)</span>
+          <span class="ctrl-val" id="val-zen">35°</span>
+        </div>
+        <input type="range" id="sl-zen" min="0" max="55" step="1" value="35">
+        <div class="ctrl-hint">Atmosphere acts like a prism: stretches blue light along zenith ∝ tan²(z) / T_PSF</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Parallactic Angle q (Sky Rotation)</span>
+          <span class="ctrl-val" id="val-par">25°</span>
+        </div>
+        <input type="range" id="sl-par" min="0" max="180" step="5" value="25">
+        <div class="ctrl-hint">Rotates the DCR rainbow on the detector while telescope glass stays fixed</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Atmospheric Seeing FWHM</span>
+          <span class="ctrl-val" id="val-fwhm">0.62″</span>
+        </div>
+        <input type="range" id="sl-fwhm" min="0.50" max="1.10" step="0.02" value="0.62">
+        <div class="ctrl-hint">Broader seeing blurs both stars alike and dilutes optical Δg by 1 / T_PSF</div>
+      </div>
+    </div>
+
+    <div class="lab-grid-2">
+      <!-- Left: Blue vs Red star inside r.MP9602 + micro-rainbow -->
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>A. Blue Star vs Red Star in MegaCam r.MP9602</span>
+          <span id="exag-badge" style="color:var(--sky-gold);">DISPLAY: 12× EXAGGERATED</span>
+        </div>
+        <canvas id="cv-spectrum" class="viz-canvas" height="122"></canvas>
+        <div style="height:10px;"></div>
+        <canvas id="cv-pair" class="viz-canvas" height="218"></canvas>
+      </div>
+
+      <!-- Right: East edge vs West edge focal plane comparison -->
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>B. East Edge (−0.48°) vs West Edge (+0.48°)</span>
+          <span style="color:var(--sky-teal);">WFC TENSOR FLIP</span>
+        </div>
+        <canvas id="cv-ew" class="viz-canvas" height="350"></canvas>
+      </div>
+    </div>
+
+    <div class="lab-readout" id="lab-readout">
+      <div class="metric-tile">
+        <div class="m-k">True ΔT/T (Blue − Red)</div>
+        <div class="m-v" id="rd-dt">+2.84%</div>
+        <div class="m-s" id="rd-dt-sub">Kolmogorov + optical tilt</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">East Edge Δg₁ (Optics B−R)</div>
+        <div class="m-v" id="rd-g1-e" style="color:var(--sky-blue);">−34.1 × 10⁻⁴</div>
+        <div class="m-s">x = −0.48° (true sky 1×)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">West Edge Δg₁ (Optics B−R)</div>
+        <div class="m-v" id="rd-g1-w" style="color:var(--sky-red);">+4.4 × 10⁻⁴</div>
+        <div class="m-s">x = +0.48° (true sky 1×)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">DCR Micro-Rainbow Stretch</div>
+        <div class="m-v" id="rd-dcr" style="color:var(--sky-gold);">0.0006</div>
+        <div class="m-s" id="rd-dcr-sub">tan²(z) = 0.49 along q</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">1 / T_PSF Dilution Factor</div>
+        <div class="m-v" id="rd-dil" style="color:var(--sky-teal);">7.21 arcsec⁻²</div>
+        <div class="m-s" id="rd-dil-sub">T_PSF = 0.139 arcsec²</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="intuition-box">
+    <strong>Telescope glass outranks the atmosphere in ellipticity:</strong>
+    Maunakea atmospheric DCR rotates with the telescope's hour angle and is detected cleanly at exact textbook amplitude (<code>A₊ = +0.988 ± 0.074</code>, <code>+13.4σ</code>, parity null <code>+0.15 ± 0.07</code>), yet contributes only <code>−0.35 × 10⁻⁴ / mag</code> to the mean <code>g₁</code> slope.
+    The dominant <code>+5.7 × 10⁻⁴ / mag</code> fixed-on-sky residual comes from lateral colour dispersion in MegaCam's four-element Wide-Field Corrector glass, which tilts monotonically from the East edge to the West edge of the 1° focal plane.
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 2: REAL 40-CCD MOSAIC + 180-DEG PARITY PROOF      -->
+<!-- ========================================================= -->
+<section class="chapter" id="mosaic-section">
+  <div class="sec-tag">Real Sky Proof / 716 Exposures / 193,528 Reserve Stars</div>
+  <h2>One 12-Parameter Optical Tensor Explains All 40 CCDs and Rules Out Silicon CTE</h2>
+  <p class="prose">
+    Each MegaCam exposure covers one square degree with 40 CCD detectors arranged in four rows (9, 11, 11, and 9 chips).
+    Across 193,528 held-out reserve stars from three UNIONS patches spanning seven years (2017, 2020, and 2024), fitting a single linear focal-plane optical surface collapses the chip-to-chip reduced chi-squared (<code>χ² / dof</code>, where 1.0 denotes pure measurement noise) from <code>2.62 → 1.03</code> in <code>dg₁</code> and from <code>4.10 → 1.18</code> in <code>dT/T</code>.
+    Hover any CCD below to inspect its measured star count and chromatic slope.
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>40-CCD MegaCam Focal-Plane Chromatic Map</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);" id="mosaic-sub">
+            Measured DCR-subtracted dg₁ / d(r−i) across 40 CCDs (χ²/dof: 2.62 → 1.03)
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="paper-btn active" data-mosaic="dg1">dg₁ / d(r−i)</button>
+          <button class="paper-btn" data-mosaic="dT">dT/T / d(r−i)</button>
+          <button class="paper-btn" data-mosaic="resid">After Tensor</button>
+        </div>
+      </div>
+      <svg id="svg-mosaic" class="viz-svg" viewBox="0 0 540 430"></svg>
+      <p class="card-caption" id="mosaic-cap">
+        <strong>East-to-West optical gradient (+15.9σ):</strong>
+        Each chip is shaded by its measured reserve-star chromatic slope, with whiskers showing the chromatic shear vector <code>(dg₁, dg₂)</code>.
+        Switching to <em>After Tensor</em> leaves flat noise consistent with <code>χ² / dof = 1.03</code>.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>North vs South 180°-Rotated CCD Parity Test</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">
+            Real stacked 2D pixel derivative ∂P / ∂(r−i) across 193,528 stars
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="paper-btn active" data-cte="sky">Sky Frame</button>
+          <button class="paper-btn" data-cte="readout">Show Readout Flip</button>
+        </div>
+      </div>
+      <canvas id="cv-dipole" class="viz-canvas" height="275" style="background:var(--sky-bg);"></canvas>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Detector Half</th>
+              <th class="num">Stars</th>
+              <th class="num">dg₁ / d(r−i) [10⁻⁴]</th>
+              <th class="num">dT / d(r−i) [%]</th>
+            </tr>
+          </thead>
+          <tbody id="ns-tbody"></tbody>
+        </table>
+      </div>
+      <p class="card-caption">
+        <strong>Detector silicon CTE ruled out:</strong>
+        MegaCam's northern 20 CCDs are physically rotated 180° relative to its southern 20 CCDs, so any readout-axis charge-transfer inefficiency (CTE) flips sign between halves.
+        The real 2D pixel chromatic residual keeps the exact same sky-frame orientation in both halves, proving the effect is optical.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 3: 7-YEAR BLIND LOPO & 1/T_PSF DILUTION           -->
+<!-- ========================================================= -->
+<section class="chapter" id="lopo-section">
+  <div class="sec-tag">Blind Cross-Epoch Proof / Zero Extra Per-Exposure DOF</div>
+  <h2>Seven Years of Stability and Exact 1/T_PSF Seeing Dilution</h2>
+  <p class="prose">
+    To verify that the 12-parameter optical tensor is not overfit to any sky region or observing season, we evaluated it in a strict leave-one-patch-out (LOPO) test: train only on two patches from two different years, then predict blindly on the held-out third patch with <strong>zero</strong> per-exposure chromatic free parameters.
+    Every patch from 2017 to 2024 collapses cleanly onto zero, while simultaneous achromatic metrics improve strongly (<code>Δvar_T = −71.9 ± 1.6</code>, <code>−43.8σ</code>; <code>Δvar_e = −0.166 ± 0.026</code>, <code>−6.4σ</code>).
+  </p>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Blind 2017 / 2020 / 2024 LOPO Residual Collapse</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Trained on two years, evaluated blind on the third (0 extra DOF)</div>
+        </div>
+        <div class="btn-row">
+          <button class="paper-btn active" data-lopo="dg1">dg₁ / d(r−i)</button>
+          <button class="paper-btn" data-lopo="dT">dT / d(r−i)</button>
+        </div>
+      </div>
+      <svg id="svg-lopo" class="viz-svg" viewBox="0 0 520 270"></svg>
+      <p class="card-caption">
+        <strong>Stability over seven years:</strong>
+        The same MegaCam glass tensor trained on 2017 + 2020 nulls 2024 (`fp-p113`), and vice versa, collapsing both ellipticity (−91.1%) and size (−98.4%) chromaticity across all 716 exposures.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Quadrature Seeing Dilution (dg₁ ∝ 1 / T_PSF)</h3>
+          <div style="font-size:12.5px; color:var(--ink-muted);">Measured across four seeing quartiles on 193,528 real stars</div>
+        </div>
+      </div>
+      <svg id="svg-seeing" class="viz-svg" viewBox="0 0 520 270"></svg>
+      <p class="card-caption">
+        <strong>Fixed optical variance adds in quadrature:</strong>
+        At sharp seeing (<code>0.56″</code>, small <code>T_PSF</code>), the fixed optical tensor produces <code>dg₁ / d(r−i) = +12.1 ± 1.6 × 10⁻⁴</code>; at broader seeing (<code>0.79″</code>), atmospheric blurring dilutes the fractional ellipticity shift downward.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= -->
+<!-- SECTION 4: INTERACTIVE 4000 A BREAK VISUALIZER            -->
+<!-- ========================================================= -->
+<section class="chapter" id="break-section">
+  <div class="sec-tag">Extrapolating to Galaxies / The 4000 Å Break</div>
+  <h2>The 4000 Å Break Breaks Linear g−i in Bin 3, While Photo-z SEDs Close All Four Bins</h2>
+  <p class="prose">
+    A tempting shortcut is to predict every galaxy's PSF from its broadband <code>g − i</code> colour using the stellar relation.
+    That shortcut fails badly on galaxies because of the <strong>4000 Å Balmer break</strong>: a sharp step in galaxy spectra caused by metal absorption in older stars.
+    As a galaxy's redshift <code>z</code> increases from <code>0.1</code> to <code>1.1</code>, that step marches right across the <code>g</code>, <code>r.MP9602</code>, and <code>i</code> filters, tilting the in-band spectrum inside <code>r.MP9602</code> away from the straight line drawn between <code>g</code> and <code>i</code>.
+  </p>
+
+  <div class="lab">
+    <div class="lab-header">
+      <div>
+        <div class="lab-title">Interactive 4000 Å Break Redshift Explorer</div>
+        <p class="lab-desc">
+          Drag redshift z from 0.05 to 1.15 and switch galaxy types to watch the 4000 Å spectral step march into the MegaCam r.MP9602 filter right at Bin 3 (z ≈ 0.55–0.75).
+        </p>
+      </div>
+      <div class="btn-row" id="tmpl-btns"></div>
+    </div>
+
+    <div class="lab-controls">
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">Galaxy Redshift z</span>
+          <span class="ctrl-val" id="val-z">0.625</span>
+        </div>
+        <input type="range" id="sl-z" min="0.05" max="1.15" step="0.025" value="0.625">
+        <div class="ctrl-hint" id="z-bin-hint">Currently inside Tomographic Bin 3 (0.55–0.75): 4000 Å break sits inside r.MP9602!</div>
+      </div>
+      <div class="ctrl-group">
+        <div class="ctrl-top">
+          <span class="ctrl-label">4000 Å Break Observed Wavelength</span>
+          <span class="ctrl-val" id="val-brk" style="color:var(--sky-red);">650.0 nm</span>
+        </div>
+        <div class="ctrl-hint">400 nm × (1 + z). Between z = 0.41 and z = 0.75, the step cuts directly through r.MP9602 (565–700 nm).</div>
+      </div>
+    </div>
+
+    <div class="lab-grid-2">
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Redshifted Galaxy Spectrum vs MegaCam g / r / i Bands</span>
+          <span id="sed-lam-badge" style="color:var(--sky-gold);">λ_eff = 650.0 nm</span>
+        </div>
+        <canvas id="cv-break" class="viz-canvas" height="250"></canvas>
+      </div>
+      <div class="lab-box">
+        <div class="lab-box-title">
+          <span>Galaxy Trajectory vs 28-Star Pickles Locus</span>
+          <span style="color:var(--sky-teal);">g−i vs r-band λ_eff</span>
+        </div>
+        <canvas id="cv-locus" class="viz-canvas" height="250"></canvas>
+      </div>
+    </div>
+
+    <div class="lab-readout">
+      <div class="metric-tile">
+        <div class="m-k">True In-Band λ_eff</div>
+        <div class="m-v" id="br-lam-true">650.0 nm</div>
+        <div class="m-s">Exact CWW + r.MP9602 integral</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Linear g−i Star Prediction</div>
+        <div class="m-v" id="br-lam-gi" style="color:var(--sky-red);">644.1 nm</div>
+        <div class="m-s">Assumes smooth stellar slope</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">Linear g−i Wavelength Error</div>
+        <div class="m-v" id="br-lam-err" style="color:var(--sky-gold);">+5.9 nm</div>
+        <div class="m-s">Drives +3.00 × 10⁻³ Bin 3 bias</div>
+      </div>
+      <div class="metric-tile">
+        <div class="m-k">PhotoPipe BPZ (Z_B, T_B)</div>
+        <div class="m-v" style="color:var(--sky-teal);">0.00 nm</div>
+        <div class="m-s">Exact (b_ln, V_DCR) lookup</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>Residual Chromatic Multiplicative Bias Δm_chrom Across UNIONS Tomographic Bins</h3>
+        <div style="font-size:12.5px; color:var(--ink-muted);">
+          CWW galaxy SED benchmark across Bins 1–4 (units of 10⁻³; closer to zero is better)
+        </div>
+      </div>
+    </div>
+    <svg id="svg-bins" class="viz-svg" viewBox="0 0 920 270"></svg>
+    <p class="card-caption">
+      <strong>BPZ spectral moments close every bin:</strong>
+      Without chromatic modelling, Bin 1 and Bin 3 swing by more than <code>6 × 10⁻³</code> (and <code>+4.51 ± 0.55 × 10⁻³</code> across 191M real UNIONS galaxies).
+      A naive linear <code>g − i</code> rule actually worsens Bin 2 (<code>+0.66 × 10⁻³</code>) and Bin 3 (<code>+3.00 × 10⁻³</code>) because the 4000 Å break sits inside the <code>r</code>-band.
+      Evaluating each galaxy through PhotoPipe BPZ <code>(Z_B, T_B) → (b_ln, V_DCR)</code> removes the residual to <code>0.00 × 10⁻³</code> in all four bins, while Narcissus pixel-twin tests confirm a 91.5% cut in extreme-blue minus extreme-red galaxy size swing (<code>+1.07% → +0.09%</code>) with flat shape variance.
+    </p>
+  </div>
+</section>
+
+<footer class="provenance">
+  <div><strong>Provenance &amp; Reproducibility:</strong> Generated deterministically from <code>papers/tomographic/catalog/explainers/data/chromatic_megacam.json</code> via <code>build_explainers.py</code>.</div>
+  <div><strong>Sources:</strong> <code>unions/v2-1-0-run/jax-psf-chromatic</code> (<code>CosmoStat/shapepipe:feat/jax-psf-chromatic@31b6f6e8</code>, 716 exposures, 198,877 reserve stars), <code>unions/psf/chromatic-sed-dcr-and-psf-size-on-unions</code> (191.0M UNIONS galaxies). Strictly blinded; zero real-sky cosmology or unblinded E-modes shown.</div>
+</footer>
+
+<script>
+window.__INIT_EXPLAINER__ = function (D) {
+  "use strict";
+  const U = window.U;
+  const P = D.phys_tensor;
+  const LAM = D.megacam_r_filter.lam_nm;
+  const TR = D.megacam_r_filter.trans;
+
+  // Two concrete Pickles anchor stars from verified Pickles locus
+  const blueStar = D.pickles_stars.find((s) => s.name === "A5V") || D.pickles_stars[2];
+  const redStar = D.pickles_stars.find((s) => s.name === "M3V") || D.pickles_stars[D.pickles_stars.length - 3];
+
+  // State for Lab 1
+  const state = { exag: 12, zen: 35, par: 25, fwhm: 0.62 };
+  const slExag = document.getElementById("sl-exag");
+  const slZen = document.getElementById("sl-zen");
+  const slPar = document.getElementById("sl-par");
+  const slFwhm = document.getElementById("sl-fwhm");
+
+  function computeStarShift(star, xDeg, yDeg, fwhm, zenDeg, parDeg) {
+    const sigma = fwhm / 2.35482;
+    const Tpsf = 2 * sigma * sigma;
+    const db = star.b_ln - 0.0; // relative to lam_ref = 644.20 nm
+    const dv = star.v_dcr_45_1e4 * 1e-4 - P.v_dcr_ref_arcsec2;
+    const tanZ = Math.tan((zenDeg * Math.PI) / 180);
+    const tan2Z = tanZ * tanZ;
+    const qRad = (parDeg * Math.PI) / 180;
+    const u1 = -Math.cos(2 * qRad);
+    const u2 = -Math.sin(2 * qRad);
+
+    const dlnT_see = P.p_see * db;
+    const dlnT_opt = ((P.dT_opt_arcsec2 + P.dT_opt_x_arcsec2 * xDeg + P.dT_opt_y_arcsec2 * yDeg) * db) / Tpsf;
+    const dlnT_dcr = (P.c_dcr_size * dv * tan2Z) / Tpsf;
+    const dlnT = dlnT_see + dlnT_opt + dlnT_dcr;
+
+    const dg1_dcr = ((P.c_dcr_ellip * dv * tan2Z) / (2 * Tpsf)) * u1;
+    const dg2_dcr = ((P.c_dcr_ellip * dv * tan2Z) / (2 * Tpsf)) * u2;
+    // Also include absolute DCR stretch for visual micro-rainbow on each star
+    const abs_dcr_g = ((P.c_dcr_ellip * (star.v_dcr_45_1e4 * 1e-4) * tan2Z) / (2 * Tpsf));
+    const dg1_opt = ((P.M1_opt_arcsec2 + P.M1_opt_x_arcsec2 * xDeg + P.M1_opt_y_arcsec2 * yDeg) * db) / Tpsf;
+    const dg2_opt = ((P.M2_opt_arcsec2 + P.M2_opt_x_arcsec2 * xDeg + P.M2_opt_y_arcsec2 * yDeg) * db) / Tpsf;
+
+    return {
+      Tpsf,
+      dlnT,
+      dg1: dg1_opt + dg1_dcr,
+      dg2: dg2_opt + dg2_dcr,
+      dg1_opt,
+      dg2_opt,
+      dg1_dcr,
+      dg2_dcr,
+      abs_dcr_g,
+      tan2Z,
+      qRad,
+    };
+  }
+
+  function wavelengthRGB(nm) {
+    // Crisp visual colour mapping across 555..720 nm (green-yellow -> amber -> crimson)
+    const t = U.clamp((nm - 555) / 160, 0, 1);
+    if (t < 0.35) {
+      const u = t / 0.35;
+      return `rgb(${Math.round(90 + 150 * u)},${Math.round(215 - 15 * u)},${Math.round(130 - 95 * u)})`;
+    } else if (t < 0.7) {
+      const u = (t - 0.35) / 0.35;
+      return `rgb(${Math.round(240 + 10 * u)},${Math.round(200 - 110 * u)},${Math.round(35 + 15 * u)})`;
+    } else {
+      const u = (t - 0.7) / 0.3;
+      return `rgb(${Math.round(250 - 45 * u)},${Math.round(90 - 45 * u)},${Math.round(50 - 10 * u)})`;
+    }
+  }
+
+  function drawSpectrum() {
+    const cv = document.getElementById("cv-spectrum");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 500, 122);
+    ctx.fillStyle = "#0e1524";
+    ctx.fillRect(0, 0, w, h);
+
+    const padL = 36, padR = 14, padT = 26, padB = 24;
+    const pw = w - padL - padR;
+    const ph = h - padT - padB;
+    const xMap = (nm) => padL + ((nm - 550) / 180) * pw;
+    const yMap = (v) => padT + ph * (1 - v);
+
+    // Rainbow fill under filter throughput
+    for (let i = 0; i < LAM.length - 1; i++) {
+      const x0 = xMap(LAM[i]);
+      const x1 = xMap(LAM[i + 1]);
+      const yTop = yMap(TR[i] / 0.58);
+      ctx.fillStyle = wavelengthRGB(LAM[i]);
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(x0, yTop, x1 - x0 + 0.8, padT + ph - yTop);
+    }
+    ctx.globalAlpha = 1;
+
+    // Filter outline
+    ctx.strokeStyle = "rgba(226,232,240,0.6)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    LAM.forEach((nm, i) => {
+      const x = xMap(nm), y = yMap(TR[i] / 0.58);
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Blue & Red weighted in-band SED envelopes (illustrative slope matching exact lambda_eff)
+    function drawWeighted(slope, color, lamEff, label, align) {
+      let maxV = 0;
+      const vals = LAM.map((nm, i) => {
+        const wv = TR[i] * Math.pow(nm / 644.2, slope);
+        if (wv > maxV) maxV = wv;
+        return wv;
+      });
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      LAM.forEach((nm, i) => {
+        const x = xMap(nm), y = yMap((vals[i] / maxV) * 0.92);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      const lx = xMap(lamEff);
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(lx, padT);
+      ctx.lineTo(lx, padT + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = color;
+      ctx.font = "600 10.5px ui-monospace, monospace";
+      ctx.textAlign = align;
+      ctx.fillText(label, lx + (align === "right" ? -5 : 5), 14);
+    }
+    drawWeighted(-3.2, "#60a5fa", blueStar.lam_eff_nm, `Blue ${blueStar.lam_eff_nm.toFixed(0)} nm`, "right");
+    drawWeighted(+4.6, "#f87171", redStar.lam_eff_nm, `Red ${redStar.lam_eff_nm.toFixed(0)} nm`, "left");
+
+    // X-axis ticks
+    ctx.strokeStyle = "#2b3b57";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + ph);
+    ctx.lineTo(padL + pw, padT + ph);
+    ctx.stroke();
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    [560, 600, 640, 680, 720].forEach((t) => {
+      const x = xMap(t);
+      ctx.fillText(t + " nm", x, h - 8);
+    });
+    ctx.textAlign = "left";
+    ctx.fillText("r.MP9602", padL, 12);
+  }
+
+  /** Render an elliptical chromatic PSF stamp onto ctx centered at (cx, cy). */
+  function drawPSFStamp(ctx, cx, cy, boxR, tintRGB, sigmaPx, g1, g2, dcrLenPx, qRad, label, sublabel, accentColor) {
+    // Subtle observatory frame
+    ctx.fillStyle = "#080c15";
+    ctx.strokeStyle = "#223049";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(cx - boxR, cy - boxR, boxR * 2, boxR * 2, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crosshairs
+    ctx.strokeStyle = "rgba(148,163,184,0.16)";
+    ctx.beginPath();
+    ctx.moveTo(cx - boxR + 6, cy);
+    ctx.lineTo(cx + boxR - 6, cy);
+    ctx.moveTo(cx, cy - boxR + 6);
+    ctx.lineTo(cx, cy + boxR - 6);
+    ctx.stroke();
+
+    // Ellipticity decomposition into semi-axes (a, b) and position angle phi
+    const gMag = Math.min(0.55, Math.hypot(g1, g2));
+    const phi = 0.5 * Math.atan2(g2, g1);
+    const a = sigmaPx * Math.sqrt((1 + gMag) / Math.max(0.25, 1 - gMag));
+    const b = sigmaPx * Math.sqrt(Math.max(0.25, 1 - gMag) / (1 + gMag));
+
+    // Render multi-wavelength micro-rainbow layers when DCR is active
+    const nWave = 7;
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let k = 0; k < nWave; k++) {
+      const u = (k / (nWave - 1)) - 0.5; // -0.5 (blue) .. +0.5 (red)
+      const dx = u * dcrLenPx * Math.sin(qRad);
+      const dy = -u * dcrLenPx * Math.cos(qRad);
+      ctx.save();
+      ctx.translate(dx, dy);
+      ctx.rotate(-phi);
+      ctx.scale(a / sigmaPx, b / sigmaPx);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, sigmaPx * 3.1);
+      // Tint shifts subtly from blue-shifted to red-shifted along DCR axis
+      const rr = U.clamp(Math.round(tintRGB[0] + u * 85), 60, 255);
+      const gg = U.clamp(Math.round(tintRGB[1] - Math.abs(u) * 35), 70, 255);
+      const bb = U.clamp(Math.round(tintRGB[2] - u * 95), 60, 255);
+      const alphaCore = 0.25;
+      grad.addColorStop(0.0, `rgba(255,255,255,${alphaCore * 1.15})`);
+      grad.addColorStop(0.28, `rgba(${rr},${gg},${bb},${alphaCore})`);
+      grad.addColorStop(0.65, `rgba(${rr},${gg},${bb},${alphaCore * 0.28})`);
+      grad.addColorStop(1.0, `rgba(${rr},${gg},${bb},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, sigmaPx * 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Crisp 1.5-sigma contour ellipse showing exact shape/orientation
+    ctx.save();
+    ctx.rotate(-phi);
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, a * 1.45, b * 1.45, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Zenith direction micro-arrow if DCR > 0
+    if (dcrLenPx > 1.2) {
+      const zLen = Math.min(boxR - 14, 16 + dcrLenPx * 0.9);
+      const zx = Math.sin(qRad) * zLen;
+      const zy = -Math.cos(qRad) * zLen;
+      ctx.strokeStyle = "rgba(251,191,36,0.75)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-zx * 0.55, -zy * 0.55);
+      ctx.lineTo(zx * 0.65, zy * 0.65);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Labels inside frame
+    ctx.fillStyle = accentColor;
+    ctx.font = "700 11px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(label, cx - boxR + 8, cy - boxR + 15);
+    if (sublabel) {
+      ctx.fillStyle = "#93a4c3";
+      ctx.font = "10.5px ui-monospace, monospace";
+      ctx.fillText(sublabel, cx - boxR + 8, cy + boxR - 7);
+    }
+  }
+
+  function drawDiffStamp(ctx, cx, cy, boxR, sBlue, sRed, exag) {
+    ctx.fillStyle = "#080c15";
+    ctx.strokeStyle = "#223049";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(cx - boxR, cy - boxR, boxR * 2, boxR * 2, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    const grid = 27;
+    const cell = (boxR * 2 - 16) / grid;
+    const x0 = cx - boxR + 8;
+    const y0 = cy - boxR + 8;
+
+    const sig0 = 4.2 * (state.fwhm / 0.62);
+    const sigB = sig0 * Math.sqrt(Math.max(0.55, 1 + (sBlue.dlnT) * exag));
+    const sigR = sig0 * Math.sqrt(Math.max(0.55, 1 + (sRed.dlnT) * exag));
+    const g1B = U.clamp(sBlue.dg1 * exag, -0.45, 0.45);
+    const g2B = U.clamp(sBlue.dg2 * exag, -0.45, 0.45);
+    const g1R = U.clamp(sRed.dg1 * exag, -0.45, 0.45);
+    const g2R = U.clamp(sRed.dg2 * exag, -0.45, 0.45);
+
+    function evalG(x, y, sig, g1, g2) {
+      const s2 = sig * sig;
+      const a = 1 / (s2 * (1 + g1));
+      const b = 1 / (s2 * (1 - g1));
+      const c = -g2 / s2;
+      const q = 0.5 * (a * x * x + b * y * y + 2 * c * x * y);
+      return Math.exp(-q) / (2 * Math.PI * s2);
+    }
+
+    let maxAbs = 1e-9;
+    const vals = [];
+    for (let j = 0; j < grid; j++) {
+      for (let i = 0; i < grid; i++) {
+        const rx = i - (grid - 1) / 2;
+        const ry = j - (grid - 1) / 2;
+        const v = evalG(rx, ry, sigB, g1B, g2B) - evalG(rx, ry, sigR, g1R, g2R);
+        vals.push(v);
+        if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+      }
+    }
+    let idx = 0;
+    for (let j = 0; j < grid; j++) {
+      for (let i = 0; i < grid; i++) {
+        const t = vals[idx++] / maxAbs;
+        const [r, g, b] = U.darkDivergingRGB(t);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(x0 + i * cell, y0 + j * cell, cell + 0.5, cell + 0.5);
+      }
+    }
+    ctx.fillStyle = "#e8eef9";
+    ctx.font = "700 11px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText("BLUE − RED", cx - boxR + 8, cy - boxR + 15);
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10px ui-monospace, monospace";
+    ctx.fillText("ring=ΔT  quad=Δg", cx - boxR + 8, cy + boxR - 7);
+  }
+
+  function renderLab1() {
+    document.getElementById("val-exag").textContent = state.exag + "×";
+    document.getElementById("val-zen").textContent = state.zen + "°";
+    document.getElementById("val-par").textContent = state.par + "°";
+    document.getElementById("val-fwhm").textContent = state.fwhm.toFixed(2) + "″";
+    document.getElementById("exag-badge").textContent =
+      state.exag === 1 ? "DISPLAY: 1× TRUE SKY" : `DISPLAY: ${state.exag}× EXAGGERATED`;
+
+    drawSpectrum();
+
+    // Panel A: Center of focal plane (x=0, y=0) — Blue, Red, Blue-Red diff
+    const cvPair = document.getElementById("cv-pair");
+    const { ctx: cP, w: wP, h: hP } = U.setupCanvas(cvPair, cvPair.clientWidth || 500, 218);
+    cP.fillStyle = "#0b101b";
+    cP.fillRect(0, 0, wP, hP);
+
+    const sB0 = computeStarShift(blueStar, 0, 0, state.fwhm, state.zen, state.par);
+    const sR0 = computeStarShift(redStar, 0, 0, state.fwhm, state.zen, state.par);
+    const boxR = Math.min(Math.floor((wP - 36) / 6), 86);
+    const gap = Math.max(8, Math.floor((wP - boxR * 6) / 4));
+    const cyP = Math.floor(hP / 2);
+
+    const baseSig = 16 * (state.fwhm / 0.62);
+    const dcrScale = state.exag * 1.45;
+    const dcrBluePx = Math.sqrt(Math.max(0, sB0.abs_dcr_g)) * 18 * dcrScale;
+    const dcrRedPx = Math.sqrt(Math.max(0, sR0.abs_dcr_g)) * 18 * dcrScale;
+
+    drawPSFStamp(
+      cP, gap + boxR, cyP, boxR, [96, 165, 250],
+      baseSig * Math.sqrt(Math.max(0.65, 1 + sB0.dlnT * state.exag)),
+      sB0.dg1 * state.exag, sB0.dg2 * state.exag,
+      dcrBluePx, sB0.qRad,
+      "BLUE STAR (A5V)", `g−i=${blueStar.g_i.toFixed(1)}`, "#60a5fa"
+    );
+    drawPSFStamp(
+      cP, gap * 2 + boxR * 3, cyP, boxR, [248, 113, 113],
+      baseSig * Math.sqrt(Math.max(0.65, 1 + sR0.dlnT * state.exag)),
+      sR0.dg1 * state.exag, sR0.dg2 * state.exag,
+      dcrRedPx, sR0.qRad,
+      "RED STAR (M3V)", `g−i=${redStar.g_i.toFixed(1)}`, "#f87171"
+    );
+    drawDiffStamp(cP, gap * 3 + boxR * 5, cyP, boxR, sB0, sR0, state.exag);
+
+    // Panel B: East edge (x=-0.42 deg) vs West edge (x=+0.42 deg)
+    const cvEW = document.getElementById("cv-ew");
+    const { ctx: cE, w: wE, h: hE } = U.setupCanvas(cvEW, cvEW.clientWidth || 500, 350);
+    cE.fillStyle = "#0b101b";
+    cE.fillRect(0, 0, wE, hE);
+
+    // Top mini focal-plane schematic strip showing East & West probes
+    const stripH = 62;
+    cE.fillStyle = "#0e1524";
+    cE.fillRect(10, 8, wE - 20, stripH);
+    cE.strokeStyle = "#25324a";
+    cE.strokeRect(10, 8, wE - 20, stripH);
+
+    const fpW = Math.min(200, wE - 160);
+    const fpX = (wE - fpW) / 2;
+    const fpY = 16;
+    const fpH = 44;
+    // Draw tiny 40-CCD grid
+    cE.fillStyle = "#1c283e";
+    for (const c of D.per_ccd) {
+      const gx = fpX + ((c.cx_arcmin + 30) / 60) * fpW;
+      const gy = fpY + ((30 - c.cy_arcmin) / 60) * fpH;
+      cE.fillRect(gx - 5, gy - 4, 10, 8);
+    }
+    // East & West highlighted markers
+    const eastX = fpX + 10, westX = fpX + fpW - 10, midY = fpY + fpH / 2;
+    cE.strokeStyle = "#60a5fa";
+    cE.lineWidth = 2;
+    cE.strokeRect(eastX - 9, midY - 8, 18, 16);
+    cE.strokeStyle = "#f87171";
+    cE.strokeRect(westX - 9, midY - 8, 18, 16);
+    cE.fillStyle = "#93a4c3";
+    cE.font = "600 10.5px ui-monospace, monospace";
+    cE.textAlign = "right";
+    cE.fillText("◀ EAST (−0.48°)", fpX - 10, midY + 4);
+    cE.textAlign = "left";
+    cE.fillText("WEST (+0.48°) ▶", fpX + fpW + 10, midY + 4);
+
+    // Two side-by-side bays: East (x=-0.48 deg) vs West (x=+0.48 deg) outer MegaCam CCDs
+    const sBE = computeStarShift(blueStar, -0.48, 0, state.fwhm, state.zen, state.par);
+    const sRE = computeStarShift(redStar, -0.48, 0, state.fwhm, state.zen, state.par);
+    const sBW = computeStarShift(blueStar, +0.48, 0, state.fwhm, state.zen, state.par);
+    const sRW = computeStarShift(redStar, +0.48, 0, state.fwhm, state.zen, state.par);
+
+    const bayTop = stripH + 22;
+    const bayH = hE - bayTop - 10;
+    const bayW = (wE - 30) / 2;
+
+    function drawEdgeBay(bx, title, borderCol, sB, sR) {
+      cE.fillStyle = "#101828";
+      cE.strokeStyle = borderCol;
+      cE.lineWidth = 1.2;
+      cE.beginPath();
+      cE.roundRect(bx, bayTop, bayW, bayH, 10);
+      cE.fill();
+      cE.stroke();
+
+      cE.fillStyle = borderCol;
+      cE.font = "700 11px ui-monospace, monospace";
+      cE.textAlign = "center";
+      cE.fillText(title, bx + bayW / 2, bayTop + 18);
+
+      const rSmall = Math.min(Math.floor((bayW - 26) / 4), 56);
+      const yStamp = bayTop + 28 + rSmall;
+      const c1x = bx + bayW * 0.27;
+      const c2x = bx + bayW * 0.73;
+
+      const sigBase = 13.5 * (state.fwhm / 0.62);
+      drawPSFStamp(
+        cE, c1x, yStamp, rSmall, [96, 165, 250],
+        sigBase * Math.sqrt(Math.max(0.65, 1 + sB.dlnT * state.exag)),
+        sB.dg1 * state.exag * 1.6, sB.dg2 * state.exag * 1.6,
+        dcrBluePx * 0.85, sB.qRad,
+        "BLUE", "", "#60a5fa"
+      );
+      drawPSFStamp(
+        cE, c2x, yStamp, rSmall, [248, 113, 113],
+        sigBase * Math.sqrt(Math.max(0.65, 1 + sR.dlnT * state.exag)),
+        sR.dg1 * state.exag * 1.6, sR.dg2 * state.exag * 1.6,
+        dcrRedPx * 0.85, sR.qRad,
+        "RED", "", "#f87171"
+      );
+
+      // Visual optical shear-flip bar below pair (pure optical WFC tensor component)
+      const dg1Diff = sB.dg1_opt - sR.dg1_opt;
+      const dTDiff = (sB.dlnT - sR.dlnT) * 100;
+      const infoY = yStamp + rSmall + 22;
+      cE.fillStyle = "#e8eef9";
+      cE.font = "600 11.5px ui-monospace, monospace";
+      cE.textAlign = "center";
+      cE.fillText(`Δg₁,opt (B−R) = ${U.signed(dg1Diff * 1e4, 1)} × 10⁻⁴`, bx + bayW / 2, infoY);
+      cE.fillStyle = "#93a4c3";
+      cE.font = "11px ui-monospace, monospace";
+      cE.fillText(`ΔT/T (B−R) = ${U.signed(dTDiff, 2)}%`, bx + bayW / 2, infoY + 18);
+
+      // Draw schematic horizontal vs vertical stretch indicator
+      const barY = infoY + 38;
+      const barLen = Math.min(bayW * 0.34, Math.abs(dg1Diff) * 1e4 * 2.2 + 8);
+      cE.strokeStyle = dg1Diff < 0 ? "#60a5fa" : "#fbbf24";
+      cE.lineWidth = 3;
+      cE.beginPath();
+      if (dg1Diff < 0) {
+        // Vertical stretch (g1 < 0)
+        cE.moveTo(bx + bayW / 2, barY - Math.min(18, barLen * 0.6));
+        cE.lineTo(bx + bayW / 2, barY + Math.min(18, barLen * 0.6));
+      } else {
+        // Horizontal stretch (g1 > 0)
+        cE.moveTo(bx + bayW / 2 - barLen, barY);
+        cE.lineTo(bx + bayW / 2 + barLen, barY);
+      }
+      cE.stroke();
+      cE.fillStyle = "#93a4c3";
+      cE.font = "10px ui-monospace, monospace";
+      cE.fillText(dg1Diff < 0 ? "Blue stretched N–S (g₁ < 0)" : "Blue stretched E–W (g₁ > 0)", bx + bayW / 2, barY + 26);
+    }
+
+    drawEdgeBay(10, "EAST EDGE · x = −0.48°", "rgba(96,165,250,0.65)", sBE, sRE);
+    drawEdgeBay(20 + bayW, "WEST EDGE · x = +0.48°", "rgba(248,113,113,0.65)", sBW, sRW);
+
+    // Update live telemetry tiles (always 1x true sky values!)
+    const dtCenter = (sB0.dlnT - sR0.dlnT) * 100;
+    const dg1East = sBE.dg1_opt - sRE.dg1_opt;
+    const dg1West = sBW.dg1_opt - sRW.dg1_opt;
+    const dcrMag = Math.hypot(sB0.dg1_dcr - sR0.dg1_dcr, sB0.dg2_dcr - sR0.dg2_dcr);
+    document.getElementById("rd-dt").textContent = U.signed(dtCenter, 2) + "%";
+    document.getElementById("rd-g1-e").textContent = U.signed(dg1East * 1e4, 1) + " × 10⁻⁴";
+    document.getElementById("rd-g1-w").textContent = U.signed(dg1West * 1e4, 1) + " × 10⁻⁴";
+    document.getElementById("rd-dcr").textContent = (dcrMag * 1e4).toFixed(2) + " × 10⁻⁴";
+    document.getElementById("rd-dcr-sub").textContent = `tan²(${state.zen}°) = ${sB0.tan2Z.toFixed(2)}, q = ${state.par}°`;
+    document.getElementById("rd-dil").textContent = (1 / sB0.Tpsf).toFixed(2) + " arcsec⁻²";
+    document.getElementById("rd-dil-sub").textContent = `T_PSF = ${sB0.Tpsf.toFixed(3)} arcsec²`;
+  }
+
+  [slExag, slZen, slPar, slFwhm].forEach((el) => {
+    el.addEventListener("input", () => {
+      state.exag = +slExag.value;
+      state.zen = +slZen.value;
+      state.par = +slPar.value;
+      state.fwhm = +slFwhm.value;
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+      renderLab1();
+    });
+  });
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const p = btn.dataset.preset;
+      if (p === "real") { state.exag = 1; state.zen = 30; state.par = 25; state.fwhm = 0.65; }
+      if (p === "optics") { state.exag = 12; state.zen = 35; state.par = 25; state.fwhm = 0.62; }
+      if (p === "dcr") { state.exag = 16; state.zen = 52; state.par = 45; state.fwhm = 0.58; }
+      if (p === "sharp") { state.exag = 14; state.zen = 20; state.par = 15; state.fwhm = 0.52; }
+      slExag.value = state.exag;
+      slZen.value = state.zen;
+      slPar.value = state.par;
+      slFwhm.value = state.fwhm;
+      renderLab1();
+    });
+  });
+
+  // =========================================================
+  // SECTION 2A: 40-CCD MOSAIC
+  // =========================================================
+  let mosaicMode = "dg1";
+  function renderMosaic() {
+    const svg = document.getElementById("svg-mosaic");
+    svg.innerHTML = "";
+    const W = 540, H = 430;
+    const x0 = 54, y0 = 32, fw = 432, fh = 326;
+    const xMap = (am) => x0 + ((am + 36) / 72) * fw;
+    const yMap = (am) => y0 + ((31 - am) / 62) * fh;
+
+    // Compass labels
+    svg.appendChild(U.svgEl("text", { x: x0 + fw / 2, y: 16, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 11 }, "NORTH (+y · 180°-rotated CCDs)"));
+    svg.appendChild(U.svgEl("text", { x: x0 + fw / 2, y: y0 + fh + 24, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 11 }, "SOUTH (−y · upright CCDs)"));
+    svg.appendChild(U.svgEl("text", { x: 14, y: y0 + fh / 2, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 14 ${y0 + fh / 2})` }, "EAST (−x)"));
+    svg.appendChild(U.svgEl("text", { x: W - 14, y: y0 + fh / 2, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 11, transform: `rotate(90 ${W - 14} ${y0 + fh / 2})` }, "WEST (+x)"));
+
+    const predDg1 = D.fp_fits.dg1.pred;
+    const predDg2 = D.fp_fits.dg2.pred;
+    const cw = 34, ch = 60;
+
+    D.per_ccd.forEach((c, idx) => {
+      const cx = xMap(c.cx_arcmin);
+      const cy = yMap(c.cy_arcmin);
+      let norm = 0;
+      let valLabel = "";
+      if (mosaicMode === "dg1") {
+        norm = (c.dg1_1e4 - 5.5) / 22.0;
+        valLabel = U.signed(c.dg1_1e4, 1);
+      } else if (mosaicMode === "dT") {
+        norm = (c.dT_pct + 1.67) / 0.55;
+        valLabel = c.dT_pct.toFixed(2) + "%";
+      } else {
+        const res = c.dg1_1e4 - predDg1[idx];
+        norm = res / 22.0;
+        valLabel = U.signed(res, 1);
+      }
+      const g = U.svgEl("g", { style: "cursor:pointer" });
+      g.appendChild(U.svgEl("rect", {
+        x: cx - cw / 2, y: cy - ch / 2, width: cw, height: ch, rx: 3,
+        fill: U.divergingColor(norm), stroke: "#756957", "stroke-width": 0.9,
+      }));
+      // Chromatic shear whisker (dg1, dg2) or residual whisker
+      const g1w = mosaicMode === "resid" ? c.dg1_1e4 - predDg1[idx] : c.dg1_1e4;
+      const g2w = mosaicMode === "resid" ? c.dg2_1e4 - predDg2[idx] : c.dg2_1e4;
+      const wLen = Math.min(14, Math.hypot(g1w, g2w) * 0.52);
+      const ang = 0.5 * Math.atan2(g2w, g1w);
+      const dx = Math.cos(ang) * wLen;
+      const dy = -Math.sin(ang) * wLen;
+      g.appendChild(U.svgEl("line", {
+        x1: cx - dx, y1: cy - dy, x2: cx + dx, y2: cy + dy,
+        stroke: "#1b1712", "stroke-width": 1.6, "stroke-linecap": "round",
+      }));
+      g.appendChild(U.svgEl("text", {
+        x: cx, y: cy - ch / 2 + 12, "text-anchor": "middle",
+        fill: "#4c4337", "font-family": "monospace", "font-size": 8.5,
+      }, String(c.ccd)));
+      g.appendChild(U.svgEl("text", {
+        x: cx, y: cy + ch / 2 - 6, "text-anchor": "middle",
+        fill: "#1b1712", "font-family": "monospace", "font-size": 8.2, "font-weight": 600,
+      }, valLabel));
+
+      g.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `CCD ${c.ccd} (${c.is_top ? "North · 180°" : "South · upright"})`, [
+          `Position: (${c.cx_arcmin.toFixed(1)}′, ${c.cy_arcmin.toFixed(1)}′)`,
+          `Reserve stars: ${c.n.toLocaleString()}`,
+          `dg₁/d(r−i): ${U.signed(c.dg1_1e4, 1)} ± ${c.dg1_se.toFixed(1)} × 10⁻⁴`,
+          `dg₂/d(r−i): ${U.signed(c.dg2_1e4, 1)} ± ${c.dg2_se.toFixed(1)} × 10⁻⁴`,
+          `dT/d(r−i):  ${U.signed(c.dT_pct, 2)} ± ${c.dT_se.toFixed(2)} %/mag`,
+          `Tensor pred dg₁: ${U.signed(predDg1[idx], 1)} × 10⁻⁴`,
+        ]);
+      });
+      g.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(g);
+    });
+
+    // Colorbar legend at bottom
+    const cbX = 110, cbY = 400, cbW = 320, cbH = 10;
+    for (let i = 0; i < 64; i++) {
+      const t = (i / 63) * 2 - 1;
+      svg.appendChild(U.svgEl("rect", {
+        x: cbX + (i / 64) * cbW, y: cbY, width: cbW / 64 + 0.6, height: cbH,
+        fill: U.divergingColor(t),
+      }));
+    }
+    svg.appendChild(U.svgEl("rect", { x: cbX, y: cbY, width: cbW, height: cbH, fill: "none", stroke: "#756957", "stroke-width": 0.8 }));
+    const lo = mosaicMode === "dT" ? "−2.2%" : (mosaicMode === "resid" ? "−22" : "−16 × 10⁻⁴");
+    const mid = mosaicMode === "dT" ? "−1.67%" : (mosaicMode === "resid" ? "0 (flat noise)" : "+5.5");
+    const hi = mosaicMode === "dT" ? "−1.1%" : (mosaicMode === "resid" ? "+22" : "+27 × 10⁻⁴");
+    svg.appendChild(U.svgEl("text", { x: cbX, y: cbY + 23, "text-anchor": "start", fill: "#4c4337", "font-family": "monospace", "font-size": 10 }, lo));
+    svg.appendChild(U.svgEl("text", { x: cbX + cbW / 2, y: cbY + 23, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 10 }, mid));
+    svg.appendChild(U.svgEl("text", { x: cbX + cbW, y: cbY + 23, "text-anchor": "end", fill: "#4c4337", "font-family": "monospace", "font-size": 10 }, hi));
+
+    const sub = document.getElementById("mosaic-sub");
+    if (mosaicMode === "dg1") sub.textContent = "Measured DCR-subtracted dg₁ / d(r−i) across 40 CCDs (χ²/dof: 2.62 → 1.03)";
+    if (mosaicMode === "dT") sub.textContent = "Measured fractional size slope dT/T / d(r−i) across 40 CCDs (χ²/dof: 4.10 → 1.18)";
+    if (mosaicMode === "resid") sub.textContent = "Post-tensor dg₁ / d(r−i) residuals (χ²/dof = 1.03, pure star-noise scatter)";
+  }
+  U.wireGroup("[data-mosaic]", (v) => { mosaicMode = v; renderMosaic(); });
+
+  // =========================================================
+  // SECTION 2B: REAL 25x25 NORTH VS SOUTH PIXEL DIPOLE STACKS
+  // =========================================================
+  let showReadout = false;
+  function renderDipoleStacks() {
+    const cv = document.getElementById("cv-dipole");
+    const { ctx, w, h } = U.setupCanvas(cv, cv.clientWidth || 500, 275);
+    ctx.fillStyle = "#0b101b";
+    ctx.fillRect(0, 0, w, h);
+
+    const st = D.pixel_dipole_stacks_25x25;
+    const stacks = [
+      { title: "NORTH 20 CCDs (180° rotated)", sub: `N = ${st.n_north.toLocaleString()} stars`, grid: st.dP_dri_north, dir: 1 },
+      { title: "SOUTH 20 CCDs (upright)", sub: `N = ${st.n_south.toLocaleString()} stars`, grid: st.dP_dri_south, dir: -1 },
+    ];
+    let maxV = 0;
+    stacks.forEach((s) => s.grid.forEach((row) => row.forEach((v) => { if (Math.abs(v) > maxV) maxV = Math.abs(v); })));
+
+    const size = Math.min(Math.floor((w - 56) / 2), 204);
+    const gap = Math.floor((w - size * 2) / 3);
+    const topY = 40;
+
+    stacks.forEach((s, idx) => {
+      const bx = gap + idx * (size + gap);
+      ctx.fillStyle = "#e8eef9";
+      ctx.font = "700 11px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(s.title, bx + size / 2, 18);
+      ctx.fillStyle = "#93a4c3";
+      ctx.font = "10px ui-monospace, monospace";
+      ctx.fillText(s.sub, bx + size / 2, 32);
+
+      const n = s.grid.length;
+      const cell = size / n;
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          const val = s.grid[n - 1 - j][i];
+          const [r, g, b] = U.darkDivergingRGB(val / (maxV * 0.72));
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(bx + i * cell, topY + j * cell, cell + 0.5, cell + 0.5);
+        }
+      }
+      ctx.strokeStyle = "#334766";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(bx, topY, size, size);
+
+      // Center crosshair
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(bx + size / 2, topY + 4);
+      ctx.lineTo(bx + size / 2, topY + size - 4);
+      ctx.moveTo(bx + 4, topY + size / 2);
+      ctx.lineTo(bx + size - 4, topY + size / 2);
+      ctx.stroke();
+
+      if (showReadout) {
+        // Draw opposing readout direction arrows to show CTE would flip sign
+        const ax = bx + size - 20;
+        const ay1 = topY + (s.dir > 0 ? 24 : size - 24);
+        const ay2 = topY + (s.dir > 0 ? size - 24 : 24);
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay1);
+        ctx.lineTo(ax, ay2);
+        ctx.stroke();
+        // Arrowhead
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.moveTo(ax, ay2);
+        ctx.lineTo(ax - 5, ay2 - s.dir * 9);
+        ctx.lineTo(ax + 5, ay2 - s.dir * 9);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "700 9.5px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(s.dir > 0 ? "READOUT ↓" : "READOUT ↑", ax - 6, topY + size / 2 + 3);
+      }
+    });
+
+    ctx.fillStyle = "#93a4c3";
+    ctx.font = "10.5px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      showReadout
+        ? "Readout axes oppose (↓ vs ↑), yet both pixel dipoles share identical sky-frame sign → Optics, not CTE"
+        : "25×25 native pixels (±2.3″) · Blue = brighter for blue stars · Red = brighter for red stars",
+      w / 2, h - 10
+    );
+  }
+  U.wireGroup("[data-cte]", (v) => { showReadout = v === "readout"; renderDipoleStacks(); });
+
+  // Populate North vs South table
+  const nsBody = document.getElementById("ns-tbody");
+  const nsRows = [
+    ["North (CCDs 0–19, 180°)", D.north_vs_south.north_top],
+    ["South (CCDs 20–39, upright)", D.north_vs_south.south_bot],
+  ];
+  nsBody.innerHTML = nsRows.map(([lbl, r]) =>
+    `<tr><td>${lbl}</td><td class="num">${r.n.toLocaleString()}</td><td class="num">${U.signed(r.dg1_1e4, 2)} ± ${r.dg1_se.toFixed(2)}</td><td class="num">${U.signed(r.dT_pct, 3)} ± ${r.dT_se.toFixed(3)}</td></tr>`
+  ).join("");
+
+  // =========================================================
+  // SECTION 3: 7-YEAR LOPO CHART & SEEING QUARTILES
+  // =========================================================
+  let lopoMetric = "dg1";
+  function renderLopo() {
+    const svg = document.getElementById("svg-lopo");
+    svg.innerHTML = "";
+    const W = 520, H = 270;
+    const pL = 56, pR = 20, pT = 26, pB = 46;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const items = [
+      ...D.epoch_lopo.map((e) => ({
+        label: e.year,
+        sub: e.patch,
+        before: lopoMetric === "dg1" ? e.achrom_dg1 : e.achrom_dT,
+        after: lopoMetric === "dg1" ? e.lopo_dg1 : e.lopo_dT,
+      })),
+      {
+        label: "All 716",
+        sub: "combined",
+        before: lopoMetric === "dg1" ? D.lopo_benchmark_716.jax_achrom.dg1_dri_1e4 : D.lopo_benchmark_716.jax_achrom.dT_dri_pct,
+        after: lopoMetric === "dg1" ? D.lopo_benchmark_716.chrom_lopo_prior.dg1_dri_1e4 : D.lopo_benchmark_716.chrom_lopo_prior.dT_dri_pct,
+      },
+    ];
+
+    const yMin = lopoMetric === "dg1" ? -2.5 : -2.0;
+    const yMax = lopoMetric === "dg1" ? 11.0 : 0.35;
+    const yMap = (v) => pT + ph * (1 - (v - yMin) / (yMax - yMin));
+    const y0 = yMap(0);
+
+    // Gridlines
+    const ticks = lopoMetric === "dg1" ? [-2, 0, 2, 4, 6, 8, 10] : [-1.8, -1.2, -0.6, 0.0];
+    ticks.forEach((t) => {
+      const y = yMap(t);
+      svg.appendChild(U.svgEl("line", {
+        x1: pL, y1: y, x2: pL + pw, y2: y,
+        stroke: t === 0 ? "#4c4337" : "#e3d9c5",
+        "stroke-width": t === 0 ? 1.4 : 1,
+        "stroke-dasharray": t === 0 ? "none" : "3,3",
+      }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
+    });
+
+    svg.appendChild(U.svgEl("text", {
+      x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11,
+      transform: `rotate(-90 14 ${pT + ph / 2})`,
+    }, lopoMetric === "dg1" ? "dg₁ / d(r−i) [10⁻⁴ / mag]" : "dT / d(r−i) [% / mag]"));
+
+    const step = pw / items.length;
+    items.forEach((it, i) => {
+      const gx = pL + step * (i + 0.5);
+      const bw = 28;
+      // Before bar
+      const bVal = it.before[0], bErr = it.before[1];
+      const by = Math.min(y0, yMap(bVal)), bh = Math.abs(yMap(bVal) - y0);
+      svg.appendChild(U.svgEl("rect", { x: gx - bw - 3, y: by, width: bw, height: Math.max(1, bh), rx: 3, fill: "#b93d32", opacity: 0.82 }));
+      svg.appendChild(U.svgEl("line", { x1: gx - bw / 2 - 3, y1: yMap(bVal - bErr), x2: gx - bw / 2 - 3, y2: yMap(bVal + bErr), stroke: "#1b1712", "stroke-width": 1.6 }));
+
+      // After LOPO bar
+      const aVal = it.after[0], aErr = it.after[1];
+      const ay = Math.min(y0, yMap(aVal)), ah = Math.abs(yMap(aVal) - y0);
+      svg.appendChild(U.svgEl("rect", { x: gx + 3, y: ay, width: bw, height: Math.max(1, ah), rx: 3, fill: "#217368", opacity: 0.92 }));
+      svg.appendChild(U.svgEl("line", { x1: gx + bw / 2 + 3, y1: yMap(aVal - aErr), x2: gx + bw / 2 + 3, y2: yMap(aVal + aErr), stroke: "#1b1712", "stroke-width": 1.6 }));
+
+      svg.appendChild(U.svgEl("text", { x: gx, y: H - 22, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 11.5, "font-weight": 700 }, it.label));
+      svg.appendChild(U.svgEl("text", { x: gx, y: H - 8, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 9.5 }, it.sub));
+    });
+
+    // Direct legend at top right
+    svg.appendChild(U.svgEl("rect", { x: W - 210, y: 6, width: 11, height: 11, rx: 2, fill: "#b93d32", opacity: 0.85 }));
+    svg.appendChild(U.svgEl("text", { x: W - 194, y: 15, fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Achromatic JAX"));
+    svg.appendChild(U.svgEl("rect", { x: W - 102, y: 6, width: 11, height: 11, rx: 2, fill: "#217368" }));
+    svg.appendChild(U.svgEl("text", { x: W - 86, y: 15, fill: "#4c4337", "font-family": "monospace", "font-size": 10.5 }, "Blind LOPO"));
+  }
+  U.wireGroup("[data-lopo]", (v) => { lopoMetric = v; renderLopo(); });
+
+  function renderSeeingQuartiles() {
+    const svg = document.getElementById("svg-seeing");
+    svg.innerHTML = "";
+    const W = 520, H = 270;
+    const pL = 56, pR = 24, pT = 26, pB = 46;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const qs = D.seeing_quartiles;
+    const xMap = (invT) => pL + ((invT - 2.5) / 8.0) * pw;
+    const yMap = (g) => pT + ph * (1 - (g + 2.5) / 18.0);
+
+    // Grid
+    [0, 4, 8, 12].forEach((t) => {
+      const y = yMap(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#4c4337" : "#e3d9c5", "stroke-width": t === 0 ? 1.3 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(t)));
+    });
+    [3, 5, 7, 9].forEach((tx) => {
+      const x = xMap(tx);
+      svg.appendChild(U.svgEl("line", { x1: x, y1: pT, x2: x, y2: pT + ph, stroke: "#e3d9c5", "stroke-dasharray": "3,3" }));
+      svg.appendChild(U.svgEl("text", { x, y: H - 24, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10.5 }, String(tx)));
+    });
+
+    svg.appendChild(U.svgEl("text", { x: pL + pw / 2, y: H - 7, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11 }, "Inverse PSF Area  1 / T_PSF  [arcsec⁻²]   (sharp seeing → right)"));
+    svg.appendChild(U.svgEl("text", { x: 14, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11, transform: `rotate(-90 14 ${pT + ph / 2})` }, "dg₁ / d(r−i) [10⁻⁴ / mag]"));
+
+    // Proportional 1/T_PSF reference line anchored to mean slope
+    const slopeFit = 1.08;
+    svg.appendChild(U.svgEl("line", {
+      x1: xMap(3.0), y1: yMap(3.0 * slopeFit), x2: xMap(10.0), y2: yMap(10.0 * slopeFit),
+      stroke: "#28529e", "stroke-width": 2, "stroke-dasharray": "6,4",
+    }));
+    svg.appendChild(U.svgEl("text", { x: xMap(8.4), y: yMap(8.4 * slopeFit) - 10, fill: "#28529e", "font-family": "monospace", "font-size": 10.5, "font-weight": 600 }, "∝ 1 / T_PSF optics"));
+
+    qs.forEach((q) => {
+      const cx = xMap(q.inv_T);
+      const cy = yMap(q.dg1_1e4);
+      svg.appendChild(U.svgEl("line", { x1: cx, y1: yMap(q.dg1_1e4 - q.dg1_se), x2: cx, y2: yMap(q.dg1_1e4 + q.dg1_se), stroke: "#b93d32", "stroke-width": 2 }));
+      const dot = U.svgEl("circle", { cx, cy, r: 5.5, fill: "#b93d32", stroke: "#fbf7ee", "stroke-width": 1.6, style: "cursor:pointer" });
+      dot.addEventListener("mousemove", (ev) => {
+        U.showTip(ev, `Seeing Quartile Q${q.q} (FWHM = ${q.fwhm_arcsec}″)`, [
+          `1 / T_PSF = ${q.inv_T} arcsec⁻²`,
+          `dg₁ / d(r−i) = ${U.signed(q.dg1_1e4, 2)} ± ${q.dg1_se.toFixed(2)} × 10⁻⁴`,
+          `dT / d(r−i) = ${U.signed(q.dT_pct, 2)} ± ${q.dT_se.toFixed(2)} %`,
+        ]);
+      });
+      dot.addEventListener("mouseleave", U.hideTip);
+      svg.appendChild(dot);
+      svg.appendChild(U.svgEl("text", {
+        x: cx, y: cy - 11, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 10, "font-weight": 600,
+      }, q.fwhm_arcsec.toFixed(2) + "″"));
+    });
+  }
+
+  // =========================================================
+  // SECTION 4: 4000 A BREAK VISUALIZER + 4-BIN BAR CHART
+  // =========================================================
+  const tmplKeys = Object.keys(D.cww_4000a_curves);
+  let activeTmpl = tmplKeys[0];
+  let activeZ = 0.625;
+
+  const tmplShort = {
+    "Elliptical (El)": "Elliptical",
+    "Spiral Sbc": "Spiral Sbc",
+    "Spiral Scd": "Spiral Scd",
+    "Irregular (Im)": "Irregular",
+    "Starburst (SB3)": "Starburst",
+  };
+  const tmplBox = document.getElementById("tmpl-btns");
+  tmplKeys.forEach((tk, idx) => {
+    const b = document.createElement("button");
+    b.className = "seg-btn" + (idx === 0 ? " active" : "");
+    b.textContent = tmplShort[tk] || tk;
+    b.dataset.tmpl = tk;
+    b.addEventListener("click", () => {
+      tmplBox.querySelectorAll(".seg-btn").forEach((o) => o.classList.remove("active"));
+      b.classList.add("active");
+      activeTmpl = tk;
+      renderBreakLab();
+    });
+    tmplBox.appendChild(b);
+  });
+
+  function nearestRow(rows, z) {
+    let best = rows[0], bestD = 1e9;
+    for (const r of rows) {
+      const d = Math.abs(r.z - z);
+      if (d < bestD) { bestD = d; best = r; }
+    }
+    return best;
+  }
+
+  function renderBreakLab() {
+    const rows = D.cww_4000a_curves[activeTmpl];
+    const row = nearestRow(rows, activeZ);
+    const brkNm = 400.0 * (1 + row.z);
+
+    document.getElementById("val-z").textContent = row.z.toFixed(3);
+    document.getElementById("val-brk").textContent = brkNm.toFixed(1) + " nm";
+    document.getElementById("sed-lam-badge").textContent = `λ_eff = ${row.lam_true.toFixed(1)} nm`;
+
+    let binMsg = "Outside tomographic range";
+    if (row.z >= 0.15 && row.z < 0.40) binMsg = "Tomographic Bin 1 (0.15–0.40): 4000 Å break sits in g-band; r-band spectrum is bluer than stars.";
+    else if (row.z >= 0.40 && row.z < 0.55) binMsg = "Tomographic Bin 2 (0.40–0.55): 4000 Å break approaches the blue edge of r.MP9602.";
+    else if (row.z >= 0.55 && row.z < 0.75) binMsg = "Tomographic Bin 3 (0.55–0.75): 4000 Å break sits DIRECTLY inside r.MP9602, pushing λ_eff redward!";
+    else if (row.z >= 0.75 && row.z <= 1.15) binMsg = "Tomographic Bin 4 (0.75–1.15): 4000 Å break exits into i-band; r-band shifts back blueward.";
+    document.getElementById("z-bin-hint").textContent = binMsg;
+
+    const lamLinGi = 644.2 * Math.exp(-row.b_ln_lin_gi);
+    const lamErr = row.lam_true - lamLinGi;
+    document.getElementById("br-lam-true").textContent = row.lam_true.toFixed(1) + " nm";
+    document.getElementById("br-lam-gi").textContent = lamLinGi.toFixed(1) + " nm";
+    document.getElementById("br-lam-err").textContent = U.signed(lamErr, 1) + " nm";
+
+    // Canvas 1: Redshifted SED with 4000 A step crossing MegaCam g / r / i
+    const cvB = document.getElementById("cv-break");
+    const { ctx: cB, w: wB, h: hB } = U.setupCanvas(cvB, cvB.clientWidth || 500, 250);
+    cB.fillStyle = "#0e1524";
+    cB.fillRect(0, 0, wB, hB);
+
+    const pL = 38, pR = 16, pT = 30, pB = 34;
+    const pw = wB - pL - pR, ph = hB - pT - pB;
+    const xM = (nm) => pL + ((nm - 380) / 520) * pw; // 380 .. 900 nm
+    const yM = (v) => pT + 14 + (ph - 14) * (1 - v);
+
+    // Filter bands g, r, i
+    const bands = [
+      { name: "g-band", lo: 405, hi: 550, col: "rgba(96,165,250,0.16)", stroke: "#60a5fa" },
+      { name: "r.MP9602", lo: 565, hi: 700, col: "rgba(52,211,153,0.19)", stroke: "#34d399" },
+      { name: "i-band", lo: 705, hi: 850, col: "rgba(248,113,113,0.16)", stroke: "#f87171" },
+    ];
+    bands.forEach((b) => {
+      cB.fillStyle = b.col;
+      cB.fillRect(xM(b.lo), pT, xM(b.hi) - xM(b.lo), ph);
+      cB.strokeStyle = b.stroke;
+      cB.globalAlpha = 0.45;
+      cB.strokeRect(xM(b.lo), pT, xM(b.hi) - xM(b.lo), ph);
+      cB.globalAlpha = 1;
+      cB.fillStyle = b.stroke;
+      cB.font = "700 10.5px ui-monospace, monospace";
+      cB.textAlign = "center";
+      cB.fillText(b.name, (xM(b.lo) + xM(b.hi)) / 2, pT - 7);
+    });
+
+    // Schematic SED strength of the 4000 A break by template type
+    const breakStrength = activeTmpl.startsWith("Ellip") ? 0.64
+      : activeTmpl.startsWith("Spiral Sbc") ? 0.46
+      : activeTmpl.startsWith("Spiral Scd") ? 0.34
+      : activeTmpl.startsWith("Irreg") ? 0.22 : 0.14;
+    const redTilt = activeTmpl.startsWith("Ellip") ? 0.24 : activeTmpl.startsWith("Spiral") ? 0.10 : -0.14;
+
+    cB.strokeStyle = "#fbbf24";
+    cB.lineWidth = 2.6;
+    cB.beginPath();
+    for (let nm = 385; nm <= 895; nm += 4) {
+      const restNm = nm / (1 + row.z);
+      const step = 1 / (1 + Math.exp(-(restNm - 400) / 14));
+      const base = (1 - breakStrength) + breakStrength * step;
+      const cont = base * Math.pow(restNm / 500, redTilt);
+      // Small H-beta / [OIII] bump for blue galaxies
+      const em = (!activeTmpl.startsWith("Ellip")) ? 0.14 * Math.exp(-Math.pow((restNm - 495) / 8, 2)) : 0;
+      const flux = U.clamp(0.14 + 0.68 * (cont + em), 0.05, 0.94);
+      const x = xM(nm), y = yM(flux);
+      nm === 385 ? cB.moveTo(x, y) : cB.lineTo(x, y);
+    }
+    cB.stroke();
+
+    // Vertical marker for 4000 A break
+    if (brkNm >= 385 && brkNm <= 895) {
+      const bx = xM(brkNm);
+      cB.strokeStyle = "#f87171";
+      cB.lineWidth = 1.8;
+      cB.setLineDash([4, 3]);
+      cB.beginPath();
+      cB.moveTo(bx, pT + 18);
+      cB.lineTo(bx, pT + ph);
+      cB.stroke();
+      cB.setLineDash([]);
+      cB.fillStyle = "#f87171";
+      cB.font = "700 10.5px ui-monospace, monospace";
+      cB.textAlign = bx > wB - 120 ? "right" : "left";
+      cB.fillText(`4000 Å × (1+z)`, bx + (bx > wB - 120 ? -6 : 6), pT + 32);
+    }
+
+    // X-axis ticks
+    cB.strokeStyle = "#2b3b57";
+    cB.lineWidth = 1;
+    cB.beginPath();
+    cB.moveTo(pL, pT + ph);
+    cB.lineTo(pL + pw, pT + ph);
+    cB.stroke();
+    cB.fillStyle = "#93a4c3";
+    cB.font = "10.5px ui-monospace, monospace";
+    cB.textAlign = "center";
+    [400, 500, 600, 700, 800, 900].forEach((t) => cB.fillText(t + " nm", xM(t), hB - 10));
+
+    // Canvas 2: g-i vs lam_eff (Pickles stellar locus vs CWW galaxy curve)
+    const cvL = document.getElementById("cv-locus");
+    const { ctx: cL, w: wL, h: hL } = U.setupCanvas(cvL, cvL.clientWidth || 500, 250);
+    cL.fillStyle = "#0e1524";
+    cL.fillRect(0, 0, wL, hL);
+
+    const xG = (gi) => pL + ((gi + 0.5) / 4.2) * pw;
+    const yL = (nm) => pT + ph * (1 - (nm - 631) / 30);
+
+    // Grid
+    [635, 640, 645, 650, 655].forEach((nm) => {
+      const y = yL(nm);
+      cL.strokeStyle = "#1d293e";
+      cL.beginPath(); cL.moveTo(pL, y); cL.lineTo(pL + pw, y); cL.stroke();
+      cL.fillStyle = "#93a4c3";
+      cL.font = "10px ui-monospace, monospace";
+      cL.textAlign = "right";
+      cL.fillText(String(nm), pL - 6, y + 3);
+    });
+    [0, 1, 2, 3].forEach((gi) => {
+      const x = xG(gi);
+      cL.strokeStyle = "#1d293e";
+      cL.beginPath(); cL.moveTo(x, pT); cL.lineTo(x, pT + ph); cL.stroke();
+      cL.fillStyle = "#93a4c3";
+      cL.font = "10px ui-monospace, monospace";
+      cL.textAlign = "center";
+      cL.fillText(String(gi), x, hL - 22);
+    });
+    cL.fillStyle = "#93a4c3";
+    cL.textAlign = "center";
+    cL.fillText("Broadband colour  g − i  [mag]", pL + pw / 2, hL - 6);
+
+    // 28-star Pickles locus
+    cL.strokeStyle = "#60a5fa";
+    cL.lineWidth = 2;
+    cL.beginPath();
+    D.pickles_stars.forEach((s, i) => {
+      const x = xG(s.g_i), y = yL(s.lam_eff_nm);
+      i === 0 ? cL.moveTo(x, y) : cL.lineTo(x, y);
+    });
+    cL.stroke();
+    D.pickles_stars.forEach((s) => {
+      cL.fillStyle = "#60a5fa";
+      cL.beginPath();
+      cL.arc(xG(s.g_i), yL(s.lam_eff_nm), 2.5, 0, Math.PI * 2);
+      cL.fill();
+    });
+
+    // Selected CWW galaxy trajectory across redshift
+    cL.strokeStyle = "#fbbf24";
+    cL.lineWidth = 2.4;
+    cL.beginPath();
+    rows.forEach((r, i) => {
+      const x = xG(r.g_i), y = yL(r.lam_true);
+      i === 0 ? cL.moveTo(x, y) : cL.lineTo(x, y);
+    });
+    cL.stroke();
+
+    // Vertical gap bar at current redshift between true galaxy lam_eff and linear g-i star prediction
+    const gxNow = xG(row.g_i);
+    const gyTrue = yL(row.lam_true);
+    const gyGi = yL(lamLinGi);
+    cL.strokeStyle = "#f87171";
+    cL.lineWidth = 2.2;
+    cL.setLineDash([3, 2]);
+    cL.beginPath();
+    cL.moveTo(gxNow, gyTrue);
+    cL.lineTo(gxNow, gyGi);
+    cL.stroke();
+    cL.setLineDash([]);
+
+    // Active redshift dot
+    cL.fillStyle = "#fbbf24";
+    cL.strokeStyle = "#0b101b";
+    cL.lineWidth = 2;
+    cL.beginPath();
+    cL.arc(gxNow, gyTrue, 6, 0, Math.PI * 2);
+    cL.fill();
+    cL.stroke();
+
+    // Direct labels
+    cL.fillStyle = "#60a5fa";
+    cL.font = "600 10.5px ui-monospace, monospace";
+    cL.textAlign = "left";
+    cL.fillText("28 Pickles stars", xG(1.9), yL(641.5));
+    cL.fillStyle = "#fbbf24";
+    cL.fillText(`${activeTmpl.split(" ")[0]} (z=${row.z.toFixed(2)})`, Math.min(wL - 135, gxNow + 10), Math.max(pT + 14, gyTrue - 8));
+  }
+
+  document.getElementById("sl-z").addEventListener("input", (e) => {
+    activeZ = +e.target.value;
+    renderBreakLab();
+  });
+
+  function renderBinChart() {
+    const svg = document.getElementById("svg-bins");
+    svg.innerHTML = "";
+    const W = 920, H = 270;
+    const pL = 62, pR = 26, pT = 30, pB = 48;
+    const pw = W - pL - pR, ph = H - pT - pB;
+
+    const bins = D.cww_4000a_bins;
+    const yMin = -4.0, yMax = 3.8;
+    const yMap = (v) => pT + ph * (1 - (v - yMin) / (yMax - yMin));
+    const y0 = yMap(0);
+
+    [-3, -2, -1, 0, 1, 2, 3].forEach((t) => {
+      const y = yMap(t);
+      svg.appendChild(U.svgEl("line", { x1: pL, y1: y, x2: pL + pw, y2: y, stroke: t === 0 ? "#1b1712" : "#e3d9c5", "stroke-width": t === 0 ? 1.5 : 1, "stroke-dasharray": t === 0 ? "none" : "3,3" }));
+      svg.appendChild(U.svgEl("text", { x: pL - 8, y: y + 4, "text-anchor": "end", fill: "#756957", "font-family": "monospace", "font-size": 11 }, U.signed(t, 0)));
+    });
+    svg.appendChild(U.svgEl("text", { x: 16, y: pT + ph / 2, "text-anchor": "middle", fill: "#4c4337", "font-family": "monospace", "font-size": 11.5, transform: `rotate(-90 16 ${pT + ph / 2})` }, "Residual Δm_chrom  [10⁻³]"));
+
+    const series = [
+      { key: "dm_achrom_1e3", label: "Achromatic PSF", color: "#9c8f7a" },
+      { key: "dm_lin_gi_1e3", label: "Naive linear g−i (fails Bin 3!)", color: "#b93d32" },
+      { key: "dm_2color_1e3", label: "2-colour (g−r, r−i)", color: "#28529e" },
+      { key: "dm_bpz_exact_1e3", label: "PhotoPipe BPZ (Z_B, T_B)", color: "#217368" },
+    ];
+
+    // Legend top
+    series.forEach((s, idx) => {
+      const lx = pL + idx * 212;
+      svg.appendChild(U.svgEl("rect", { x: lx, y: 8, width: 12, height: 12, rx: 2, fill: s.color }));
+      svg.appendChild(U.svgEl("text", { x: lx + 17, y: 18, fill: "#1b1712", "font-family": "monospace", "font-size": 11 }, s.label));
+    });
+
+    const step = pw / bins.length;
+    const bw = 34;
+    bins.forEach((b, bi) => {
+      const cx = pL + step * (bi + 0.5);
+      // Highlight Bin 3 where 4000 A break sits inside r-band
+      if (b.bin === "Bin 3") {
+        svg.appendChild(U.svgEl("rect", { x: pL + step * bi + 10, y: pT, width: step - 20, height: ph, rx: 6, fill: "rgba(185,61,50,0.06)" }));
+      }
+      series.forEach((s, si) => {
+        const val = b[s.key];
+        const bx = cx - (series.length * (bw + 4)) / 2 + si * (bw + 4);
+        const top = Math.min(y0, yMap(val));
+        const bh = Math.max(3, Math.abs(yMap(val) - y0));
+        const rect = U.svgEl("rect", { x: bx, y: val === 0 ? y0 - 2 : top, width: bw, height: val === 0 ? 4 : bh, rx: 3, fill: s.color, style: "cursor:pointer" });
+        rect.addEventListener("mousemove", (ev) => {
+          U.showTip(ev, `${b.bin} (z = ${b.z_range[0]}–${b.z_range[1]})`, [
+            `${s.label}: ${U.signed(val, 2)} × 10⁻³`,
+            `True mean λ_eff: ${b.mean_lam_true.toFixed(1)} nm`,
+          ]);
+        });
+        rect.addEventListener("mouseleave", U.hideTip);
+        svg.appendChild(rect);
+
+        const ty = val >= 0 ? top - 5 : top + bh + 12;
+        svg.appendChild(U.svgEl("text", {
+          x: bx + bw / 2, y: val === 0 ? y0 - 7 : ty, "text-anchor": "middle",
+          fill: s.color === "#9c8f7a" ? "#4c4337" : s.color, "font-family": "monospace", "font-size": 10, "font-weight": 700,
+        }, val === 0 ? "0.00" : U.signed(val, 2)));
+      });
+
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 24, "text-anchor": "middle", fill: "#1b1712", "font-family": "monospace", "font-size": 12, "font-weight": 700 }, b.bin));
+      svg.appendChild(U.svgEl("text", { x: cx, y: H - 9, "text-anchor": "middle", fill: "#756957", "font-family": "monospace", "font-size": 10 }, `z = ${b.z_range[0]}–${b.z_range[1]} · ⟨λ⟩=${b.mean_lam_true.toFixed(1)} nm`));
+    });
+  }
+
+  // Initial render + responsive redraw
+  renderLab1();
+  renderMosaic();
+  renderDipoleStacks();
+  renderLopo();
+  renderSeeingQuartiles();
+  renderBreakLab();
+  renderBinChart();
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      renderLab1();
+      renderDipoleStacks();
+      renderBreakLab();
+    }, 120);
+  });
+};
+</script>
