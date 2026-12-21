@@ -41,7 +41,7 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
 ):
     """A mock's mean shears are the galaxies' own weighted averages."""
     from sp_validation.mocks import painted
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
 
     rng = np.random.default_rng(2)
     partition, n = 700, 800
@@ -85,15 +85,16 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
     assert part == partition
     np.save(tmp_path / "binned.npy", binned.reshape(5, -1, ms.BLOCK))
     response = rng.uniform(0.7, 0.9, (5, 2))
-    config = GlassMockConfig(nside=ms.NSIDE, harmonic_lmax=96)
+    config = MockConfig(nside=ms.NSIDE, harmonic_lmax=96)
     kappa = rng.normal(size=(5, hp.nside2npix(ms.NSIDE)))
-    monkeypatch.setattr(painted, "draw_convergence", lambda *args: kappa)
+    kappa_alm = np.array([hp.map2alm(k, lmax=96, pol=False, iter=3) for k in kappa])
+    monkeypatch.setattr(painted, "draw_convergence_alms", lambda *a, **k: kappa_alm)
     pixels = partition * ms.BLOCK + np.arange(ms.BLOCK)
     monkeypatch.setattr(
         ms,
         "_SKY",
         dict(
-            glass=(),
+            spectra={},
             config=config,
             ring=hp.nest2ring(ms.NSIDE, pixels),
             per_pixel=per_pixel,
@@ -106,7 +107,7 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
     pix = hp.ang2pix(ms.NSIDE, ra, dec, lonlat=True)
     gamma = np.empty((5, 2, n))
     for s in range(5):
-        elm = painted.shear_alm(hp.map2alm(kappa[s], lmax=96, pol=False, iter=3))
+        elm = painted.shear_alm(kappa_alm[s])
         g1, g2 = hp.alm2map_spin([elm, 0 * elm], ms.NSIDE, 2, 96)
         gamma[s] = g1[pix], -g2[pix]
     own = gamma[tom, :, np.arange(n)].T

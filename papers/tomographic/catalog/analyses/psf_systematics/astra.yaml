@@ -292,8 +292,8 @@ outputs:
     type: data
     format: npz
     description: >-
-      500 lognormal GLASS skies (nside 1024, 120 Mpc shells to z = 3, the
-      fiducial cosmology) averaged with the weights of the real galaxies: the
+      500 lognormal narcissus skies (nside 1024, 120 Mpc shells to z = 3,
+      the fiducial cosmology) averaged with the weights of the real galaxies: the
       mean shear of every nside-256 pixel per tomographic bin, and of every
       property bin of shear_vs_mcal_data. Each tomographic bin has its own
       n(z) and response; galaxies in no bin have the full sample's n(z), and

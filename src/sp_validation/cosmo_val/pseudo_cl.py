@@ -438,9 +438,7 @@ class PseudoClMixin:
                                 ver, self.nside, a, b
                             )
                         elif self.cell_method == "catalog":
-                            ell, cl, window = self._measure_pseudo_cl_catalog(
-                                ver, a, b
-                            )
+                            ell, cl, window = self._measure_pseudo_cl_catalog(ver, a, b)
                         else:
                             raise ValueError(f"Unknown cell method: {self.cell_method}")
                         measured.append(

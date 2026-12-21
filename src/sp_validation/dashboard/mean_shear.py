@@ -6,7 +6,7 @@ the trends of the catalogue and of mock skies seen through the same galaxies,
 so a slope's significance is its place in the mock distribution.
 
 ``mocks``
-    GLASS skies averaged over the real galaxies. A mean shear is linear in the
+    Narcissus lognormal skies averaged over the real galaxies. A mean shear is linear in the
     shear, so each sky needs only the weight the galaxies put in each pixel:
     the mean shear of every nside-256 pixel and of every property bin of
     ``catalogue_diagnostics shear-vs-mcal``, per tomographic bin.
@@ -112,7 +112,7 @@ def _sky_init(config, cache, binned_path, pixels, per_pixel, response):
     from sp_validation.mocks.painted import prepare_lensing_spectra
 
     with contextlib.redirect_stdout(io.StringIO()):
-        _SKY["glass"] = prepare_lensing_spectra(config, cache)[:3]
+        _SKY["spectra"] = prepare_lensing_spectra(config, cache)[2]
     _SKY.update(
         config=config,
         ring=hp.nest2ring(NSIDE, pixels),
@@ -126,16 +126,16 @@ def _sky_worker(seed):
     """One sky's mean shears: ``(pixel_shear, property_shear, variance)``."""
     from dataclasses import replace
 
-    from sp_validation.mocks.painted import draw_convergence, shear_alm
+    from sp_validation.mocks.painted import draw_convergence_alms, shear_alm
 
     config = replace(_SKY["config"], seed=seed)
     ring, per_pixel = _SKY["ring"], _SKY["per_pixel"]
     with contextlib.redirect_stdout(io.StringIO()):
-        kappa = draw_convergence(config, *_SKY["glass"])
+        kappa = draw_convergence_alms(config, _SKY["spectra"])
     gamma = np.empty((len(kappa), 2, len(ring)), dtype=np.float32)
     variance = np.empty(len(kappa))
     for s, k in enumerate(kappa):
-        elm = shear_alm(hp.map2alm(k, lmax=config.lmax, pol=False, iter=3))
+        elm = shear_alm(k)
         g = np.array(
             hp.alm2map_spin([elm, np.zeros_like(elm)], config.nside, 2, config.lmax)
         )
@@ -188,7 +188,7 @@ def run_mocks(
     workers=None,
     threads=4,
 ):
-    from sp_validation.mocks.glass import GlassMockConfig
+    from sp_validation.mocks.lightcone import MockConfig
     from sp_validation.mocks.painted import prepare_lensing_spectra
 
     scratch = Path(os.environ.get("TMPDIR", "/tmp")) / f"mean-shear-{os.getpid()}"
@@ -233,7 +233,7 @@ def run_mocks(
     np.testing.assert_array_equal(tomo[:, 0], full[:, 0])
     nz_path = scratch / "nz.txt"
     np.savetxt(nz_path, np.column_stack([full[:, :2], tomo[:, 1:]]))
-    config = GlassMockConfig(
+    config = MockConfig(
         nside=NSIDE,
         harmonic_lmax=2 * NSIDE,
         dx=120.0,
