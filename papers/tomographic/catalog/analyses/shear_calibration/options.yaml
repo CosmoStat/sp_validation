@@ -61,4 +61,4 @@ simulation_weight_table:
 generator:
   narcissus:
     generator_repository: https://github.com/cailmdaley/narcissus.git
-    generator_commit: 46acc4785e4a115f5b467bc241f9e50dd6f5ecbd
+    generator_commit: dc4b37a5a2a44b82276e075554771d373d62eeb7

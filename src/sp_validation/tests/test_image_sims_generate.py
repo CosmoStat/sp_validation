@@ -43,6 +43,9 @@ def _tan_header(ra0: float, dec0: float, nx: int, ny: int, scale_arcsec: float =
     hdr["FSCALE"] = 1.0
     hdr["GAIN"] = 1.6
     hdr["EXPTIME"] = 200.0
+    hdr["AIRMASS"] = 1.3
+    hdr["HA"] = "-1:12:30.00"
+    hdr["DEC_DEG"] = dec0
     return hdr
 
 
@@ -174,16 +177,8 @@ def test_build_branch_truths_shared_ids_and_zslice_shears():
     np.testing.assert_allclose(arms["1p2z_z0"]["gamma1"][:2], [0.025, -0.025])
 
 
-def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
-    """Run narcissus generation on a miniature staged CFIS campaign.
-
-    Verifies:
-    - multi-branch exposure MEFs, shared CRN noise (exact zero sky residual
-      between 1p2z and 1m2z away from objects),
-    - truth.fits / stars.fits compatibility with load_truth / load_stars,
-    - psf_dict and ccds.parquet output,
-    - SWarp coaddition when swarp is on PATH (full container CI checks this).
-    """
+def _mini_campaign(tmp_path):
+    """A one-exposure, one-tile staged CFIS campaign with SKiLLS and TRILEGAL inputs."""
     camp = tmp_path / "campaign"
     (camp / "tiles").mkdir(parents=True)
     (camp / "exposures").mkdir(parents=True)
@@ -231,7 +226,10 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
                 "BA": np.full(n_g, 0.7),
                 "shape/sersic_n": np.ones(n_g),
                 "PA_random": rng.uniform(0.0, 180.0, n_g),
-                "r_SDSS_apparent_corr": np.full(n_g, 21.5),
+                **{
+                    f"{b}_SDSS_apparent_corr": np.full(n_g, 21.5) + dm
+                    for b, dm in zip("ugriz", (1.2, 0.6, 0.0, -0.3, -0.5))
+                },
                 "zobs": np.linspace(0.2, 1.0, n_g),
             }
         ),
@@ -242,7 +240,10 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
         pa.table(
             {
                 "index": np.arange(200, dtype=np.int64),
+                "u": np.full(200, 23.0),
+                "g": np.full(200, 21.0),
                 "r": rng.uniform(18.0, 22.0, 200),
+                "i": np.full(200, 19.0),
             }
         ),
         stars_in,
@@ -270,6 +271,23 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
             "tile_density_per_deg2": 50000.0,
         },
     }
+
+    return cfg, out_root, exp_id, (ny, nx)
+
+
+def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
+    """Run narcissus generation on a miniature staged CFIS campaign.
+
+    Verifies:
+    - multi-branch exposure MEFs, shared CRN noise (exact zero sky residual
+      between 1p2z and 1m2z away from objects),
+    - truth.fits / stars.fits compatibility with load_truth / load_stars,
+    - psf_dict and ccds.parquet output,
+    - SWarp coaddition when swarp is on PATH (full container CI checks this).
+    """
+    cfg, out_root, exp_id, (ny, nx) = _mini_campaign(tmp_path)
+    psf_dict_path = out_root / "psf_dict_grid_1.pickle"
+    psf_dir = tmp_path / "exp_psf"
 
     has_swarp = bool(shutil.which("swarp") or shutil.which("SWarp"))
     run = gen.run_campaign(cfg, jobs=1, shard=(0, 1) if not has_swarp else None)
@@ -351,3 +369,42 @@ def test_end_to_end_narcissus_campaign_crn_and_roundtrip(tmp_path):
     )
     assert wht_z.shape == (ny, nx) and wht_p.shape == (ny, nx)
     assert float(wht_z.min()) < 1.0  # shot-noise variance updated dynamic weights
+
+
+def test_chromatic_switch_off_is_identical_and_on_changes_images(tmp_path):
+    """``chromatic.enabled: false`` reproduces the colour-blind images exactly;
+    ``enabled: true`` writes one spectrum per galaxy plus the star templates and
+    draws different images from the same truth."""
+    cfg, out_root, exp_id, _ = _mini_campaign(tmp_path)
+    cfg["branches"] = ["1z2z"]
+    image = f"1z2z_grid_1/images/SP_exp/simu_image-{exp_id}.fits"
+
+    def draw(name, chromatic):
+        run_cfg = {**cfg, "output_root": str(tmp_path / name)}
+        run_cfg.pop("psf_dict")
+        if chromatic is not None:
+            run_cfg["chromatic"] = chromatic
+        gen.run_campaign(run_cfg, jobs=1, shard=(0, 1))
+        return fits.getdata(tmp_path / name / image, 1), tmp_path / name
+
+    plain, _ = draw("plain", None)
+    off, _ = draw("off", {"enabled": False})
+    on, on_root = draw("on", {"enabled": True, "n_render": 3})
+    np.testing.assert_array_equal(off, plain)
+    assert not np.array_equal(on, plain)
+
+    truth = Table.read(on_root / "grid_1_shared/truth.fits")
+    stars = Table.read(on_root / "grid_1_shared/stars.fits")
+    with np.load(on_root / "grid_1_shared/seds.npz") as seds:
+        weights, sed_id = seds["weights"], seds["sed_id"]
+    assert weights.shape == (len(truth) + 28, 32)
+    np.testing.assert_allclose(weights.sum(1), 1.0, rtol=1e-5)
+    np.testing.assert_array_equal(sed_id[: len(truth)], np.arange(len(truth)))
+    assert len(sed_id) == len(truth) + len(stars)
+    assert np.all(sed_id[len(truth) :] >= len(truth))
+    # Same sky with and without colour: truth positions and fluxes match.
+    off_truth = Table.read(tmp_path / "off/grid_1_shared/truth.fits")
+    np.testing.assert_array_equal(truth["RA"], off_truth["RA"])
+    np.testing.assert_array_equal(truth["MAG_R"], off_truth["MAG_R"])
+    # Chromatic PSFs keep each object's flux: totals agree to well under a percent.
+    assert abs(on.sum() / plain.sum() - 1.0) < 2e-3

@@ -38,8 +38,11 @@ image_sims:
   # Set `generate: true` to enable `sp_validation.image_sims.generate` (backed
   # by `narcissus`) using the resolved ASTRA options (or pass a mapping to
   # override individual keys: campaign_dir, skills, mag_column, mag_range,
-  # shear, seed, psf, star_population, bg, physics, stage, swarp). Leave
-  # null/false to start from pre-built images under `sims_dir`.
+  # shear, seed, psf, star_population, bg, physics, stage, swarp, chromatic).
+  # `chromatic: {enabled: true, n_render: 5}` draws every object through a PSF
+  # that depends on its own spectrum (MegaCam optics and refraction); leave it
+  # out for the colour-blind simulation. Leave `generate` null/false to start
+  # from pre-built images under `sims_dir`.
   generate: null
   generate_threads: 16
 

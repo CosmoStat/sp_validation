@@ -14,6 +14,15 @@ pixel grids with SWarp into ShapePipe's ``input_type: image_sims`` layout::
 ``--shard I N`` draws only every N-th exposure (offset I) and stops; shards
 can run concurrently on separate nodes, and a final run without ``--shard``
 coadds the tiles and writes ``psf_dict``, ``basic_info.txt``, and truth links.
+
+With ``chromatic: {enabled: true}`` every object is drawn through a PSF that
+depends on its own spectrum (``narcissus.images.psf.chromatic.SpectralPsf``
+around the real PSFEx model, with MegaCam's fitted optics and refraction at
+each exposure's airmass and parallactic angle). Galaxy spectra are template
+fits to their SKiLLS ugriz magnitudes at the true redshift; stars take the
+Pickles template nearest their TRILEGAL ugri colours. The photon weights are
+written to ``seds.npz`` beside ``truth.fits``. Without it (or with
+``enabled: false``) every object sees the PSFEx model itself.
 """
 
 from __future__ import annotations
@@ -60,6 +69,13 @@ from narcissus.images.injection import (
     default_gsparams,
     inject_arms,
 )
+from narcissus.images.psf.chromatic import (
+    MEGACAM_R_OPTICS,
+    SpectralPsf,
+    fine_band_grid,
+    galaxy_photon_weights,
+    star_photon_weights,
+)
 from narcissus.images.sampling import ab_mag_to_nanomaggies
 from narcissus.survey.surveys.unions_conditions import (
     BAND_R,
@@ -74,6 +90,7 @@ from narcissus.survey.surveys.unions_conditions import (
     PsfExField,
     UnionsTileConditions,
     build_exposure_table,
+    megacam_focal_plane_deg,
     parse_history_exposures,
     trim_megacam_header,
 )
@@ -88,6 +105,13 @@ from scipy.spatial import ConvexHull, cKDTree
 warnings.simplefilter("ignore", FITSFixedWarning)
 
 STAMP_MAX = 256
+
+# Colours that set each object's spectrum when ``chromatic`` is enabled: SKiLLS
+# galaxy columns ``{b}_SDSS_apparent_corr`` and TRILEGAL star columns ``{b}``,
+# both read as SDSS (TRILEGAL's 9-band ugri are KiDS/OmegaCAM, close to SDSS).
+GALAXY_COLOUR_BANDS = ("u", "g", "r", "i", "z")
+STAR_COLOUR_BANDS = ("u", "g", "r", "i")
+SDSS_BANDPASS = "sdss2010-{}"
 
 
 # --- configuration and layout ---------------------------------------------
@@ -206,6 +230,10 @@ def resolve_inject_kwargs(cfg: dict[str, Any]) -> dict[str, Any]:
             apply_lensing_mu=True,
         )
     raise ValueError(f"physics must be 'matched' or 'native', got {physics!r}")
+
+
+def chromatic_enabled(cfg: dict[str, Any]) -> bool:
+    return bool((cfg.get("chromatic") or {}).get("enabled", False))
 
 
 def tile_name(tile: str) -> str:
@@ -439,6 +467,12 @@ def make_truth(run: Run) -> Table:
     cfg = run.cfg
     z_col = cfg.get("z_column", "zobs")
     cols = ["index", "Re_arcsec", "BA", "shape/sersic_n", cfg["mag_column"], z_col]
+    colour_cols = (
+        [f"{b}_SDSS_apparent_corr" for b in GALAXY_COLOUR_BANDS]
+        if chromatic_enabled(cfg)
+        else []
+    )
+    cols += [c for c in colour_cols if c not in cols]
     rng = np.random.default_rng([int(cfg["seed"]), 0])
     layout = cfg.get("layout")
     if layout == "grid":
@@ -459,6 +493,10 @@ def make_truth(run: Run) -> Table:
     q = np.clip(pick["BA"].to_numpy(), Q_MIN, Q_MAX)
     g = (1.0 - q) / (1.0 + q)
     mag = pick[cfg["mag_column"]].to_numpy()
+    colours = {
+        f"SDSS_{b.upper()}": pick[c].to_numpy()
+        for b, c in zip(GALAXY_COLOUR_BANDS, colour_cols)
+    }
     return Table(
         {
             "ID": np.arange(ra.size, dtype=np.int64),
@@ -477,6 +515,7 @@ def make_truth(run: Run) -> Table:
             "PA_DEG": pa_deg,
             "G1_INT": g * np.cos(np.radians(2.0 * pa_deg)),
             "G2_INT": g * np.sin(np.radians(2.0 * pa_deg)),
+            **colours,
         },
         meta={
             "LAYOUT": str(cfg["layout"]),
@@ -544,6 +583,7 @@ def make_stars(run: Run) -> Table:
     hulls, lo, hi = _exposure_hulls(run, lat)
     box = float(np.prod(hi - lo)) / 3600.0**2
     rng = np.random.default_rng([int(run.cfg["seed"]), 1])
+    colour_bands = STAR_COLOUR_BANDS if chromatic_enabled(run.cfg) else ()
 
     density_spec = cfg.get("tile_density_per_deg2")
     if density_spec is None:
@@ -560,6 +600,7 @@ def make_stars(run: Run) -> Table:
         n_on = int(on.sum())
         pick = cat.iloc[rng.choice(len(cat), size=n_on)]
         mag = pick["r"].to_numpy()
+        colours = {f"SDSS_{b.upper()}": pick[b].to_numpy() for b in colour_bands}
         return Table(
             {
                 "ID": np.arange(n_on, dtype=np.int64),
@@ -569,6 +610,7 @@ def make_stars(run: Run) -> Table:
                 "MAG_R": mag,
                 "FLUX_ZP30": 10.0 ** (-0.4 * (mag - 30.0)),
                 "TILE_DENSITY": np.full(n_on, dens, dtype=np.float64),
+                **colours,
             },
             meta={"CATALOG": name, "SEED": int(run.cfg["seed"])},
         )
@@ -604,6 +646,7 @@ def make_stars(run: Run) -> Table:
 
     mag = np.empty(n_keep, dtype=np.float64)
     cat_idx = np.empty(n_keep, dtype=np.int64)
+    colours = {f"SDSS_{b.upper()}": np.empty(n_keep) for b in colour_bands}
     star_tile_dens = tile_dens[tile_idx] if n_keep else np.empty(0, dtype=np.float64)
     for ci, (_, _, df) in enumerate(cats):
         mask = (cat_for_tile[tile_idx] == ci) if n_keep else np.zeros(0, dtype=bool)
@@ -612,6 +655,8 @@ def make_stars(run: Run) -> Table:
             pick = df.iloc[rng.choice(len(df), size=m_n)]
             mag[mask] = pick["r"].to_numpy()
             cat_idx[mask] = pick["index"].to_numpy().astype(np.int64)
+            for b in colour_bands:
+                colours[f"SDSS_{b.upper()}"][mask] = pick[b].to_numpy()
 
     return Table(
         {
@@ -622,6 +667,7 @@ def make_stars(run: Run) -> Table:
             "MAG_R": mag,
             "FLUX_ZP30": 10.0 ** (-0.4 * (mag - 30.0)),
             "TILE_DENSITY": star_tile_dens,
+            **colours,
         },
         meta={
             "CATALOG": ",".join(c[0] for c in cats),
@@ -637,8 +683,12 @@ def build_branch_truths(
     branches: dict[str, BranchSpec],
     *,
     seed: int,
+    sed_id: np.ndarray | None = None,
 ) -> tuple[dict[str, TruthCatalog], np.ndarray, np.ndarray]:
     """Convert ``truth.fits`` and optional ``stars.fits`` into paired ``TruthCatalog``s.
+
+    ``sed_id`` (galaxies then stars) indexes each object's row of the chromatic
+    spectrum library; without it every object has ``sed_id = -1``.
 
     Every branch shares identical ``object_id`` ordering so
     ``narcissus.images.injection.inject_arms`` deduplicates stars and
@@ -709,7 +759,11 @@ def build_branch_truths(
         "e2_int": e2_all,
         "kappa": np.zeros(nt, dtype=np.float32),
         "weight": np.ones(nt, dtype=np.float32),
-        "sed_id": np.full(nt, -1, dtype=np.int32),
+        "sed_id": (
+            np.full(nt, -1, dtype=np.int32)
+            if sed_id is None
+            else np.asarray(sed_id, dtype=np.int32)
+        ),
         "morph_type": morph,
         "hlr": hlr_all,
         "sersic_n": n_all,
@@ -741,6 +795,46 @@ def build_branch_truths(
             metadata=meta,
         )
     return arms, ra, dec
+
+
+def chromatic_seds(
+    truth_table: Table, stars_table: Table | None, *, n_fine: int = 32
+) -> tuple[np.ndarray, np.ndarray]:
+    """In-band MegaCam r photon weights of every object, and its row in them.
+
+    Galaxies are template mixes fitted to their SDSS ugriz magnitudes at
+    ``Z_TRUE``; stars share the 28 Pickles template rows appended after them.
+
+    Returns
+    -------
+    weights : np.ndarray
+        ``(n_gal + 28, n_fine)`` photon weights on `fine_band_grid` bins.
+    sed_id : np.ndarray
+        Row of ``weights`` for each object, galaxies then stars.
+    """
+    gal_mags = np.column_stack(
+        [np.asarray(truth_table[f"SDSS_{b.upper()}"]) for b in GALAXY_COLOUR_BANDS]
+    )
+    weights = galaxy_photon_weights(
+        np.asarray(truth_table["Z_TRUE"]),
+        gal_mags,
+        [SDSS_BANDPASS.format(b) for b in GALAXY_COLOUR_BANDS],
+        n_fine=n_fine,
+    )
+    ng = len(truth_table)
+    sed_id = np.arange(ng, dtype=np.int32)
+    if stars_table is not None:
+        star_mags = np.column_stack(
+            [np.asarray(stars_table[f"SDSS_{b.upper()}"]) for b in STAR_COLOUR_BANDS]
+        ).reshape(len(stars_table), len(STAR_COLOUR_BANDS))
+        star_weights, template = star_photon_weights(
+            star_mags,
+            [SDSS_BANDPASS.format(b) for b in STAR_COLOUR_BANDS],
+            n_fine=n_fine,
+        )
+        weights = np.concatenate([weights, star_weights])
+        sed_id = np.concatenate([sed_id, ng + template.astype(np.int32)])
+    return weights, sed_id
 
 
 # --- PSF moments & single-exposure injection ------------------------------
@@ -1194,11 +1288,33 @@ def run_campaign(
         stars_table = Table.read(stars_path)
         print(f"stars: {len(stars_table)}", flush=True)
 
+    sed_id = None
+    chromatic = None
+    if chromatic_enabled(run.cfg):
+        seds_path = run.shared / "seds.npz"
+        if not seds_path.exists():
+            weights, sed_id = chromatic_seds(truth_table, stars_table)
+            tmp_seds = seds_path.with_name(f"seds.{run.work_id}.tmp.npz")
+            np.savez(tmp_seds, weights=weights, sed_id=sed_id)
+            os.replace(tmp_seds, seds_path)
+        with np.load(seds_path) as seds:
+            weights, sed_id = seds["weights"], seds["sed_id"]
+        chromatic = SpectralPsf(
+            MEGACAM_R_OPTICS,
+            fine_band_grid("cfht_megacam-r", weights.shape[1])[1],
+            weights,
+            n_render=int(run.cfg["chromatic"].get("n_render", 5)),
+            focal_plane=megacam_focal_plane_deg,
+        )
+        print(f"chromatic: {weights.shape[0]} spectra", flush=True)
+
     if shard is not None:
         exps = exps[shard[0] :: shard[1]]
     todo_exps = [e for e in exps if not _done_exposure(run, e)]
 
     inject_kw = resolve_inject_kwargs(run.cfg)
+    if chromatic is not None:
+        inject_kw["chromatic"] = chromatic
     dynamic_wht = bool(inject_kw.get("update_variance_plane", False))
     subtract_back = inject_kw["bg"] is BackgroundMode.REAL
 
@@ -1237,7 +1353,7 @@ def run_campaign(
             expected_ccds[key] = expected_ccds.get(key, 0) + 1
 
         arms, ra_all, dec_all = build_branch_truths(
-            truth_table, stars_table, run.branches, seed=seed
+            truth_table, stars_table, run.branches, seed=seed, sed_id=sed_id
         )
         psf_field = PsfExField(
             exp_psf_dir=psf_cfg["psfex_models"],
