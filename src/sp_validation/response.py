@@ -655,6 +655,12 @@ def estimate(sums, table, *, estimator="joint"):
     ``joint``, ``c_e`` (raw no-shear mean), ``c_g = R^-1 c_e``, and per branch
     the selected row ``counts`` and ``weight_sums``.
 
+    The joint response reads each branch's own rows only, so the branches may
+    hold different objects (ShapePipe's per-image detection). ``shear``,
+    ``selection`` and ``total`` follow a row across branches: they are NaN
+    where a selected row was not measured on every branch, and only
+    ``estimator="total"`` fails on that.
+
     @sc [decision:catalogue.response_estimator] response-of-the-weighted-mean
     Every branch mean is divided by its own branch's weight sum, so the applied
     response (``joint`` by default, or split ``total = shear + selection``) is
@@ -675,13 +681,14 @@ def estimate(sums, table, *, estimator="joint"):
         selection[:, j] = (ns_e[p] - ns_e[m]) / (2 * sums.step)
         joint[:, j] = (own_e[p] - own_e[m]) / (2 * sums.step)
     total = shear + selection
-    if not all(np.isfinite(x).all() for x in (shear, selection, joint, ns_e[0])):
+    applied = joint if estimator == "joint" else total
+    if not all(np.isfinite(x).all() for x in (applied, ns_e[0])):
         raise ValueError(
             "The response or c_e is not finite: a selected row has a nonfinite "
-            "shape on a branch it enters, typically a failed metacal fit; the "
-            "NGMIX_MCAL_TYPES_FAIL == 0 preselection removes them."
+            "shape on a branch the estimator reads. The split response reads a "
+            "row's shapes on other branches than the one that selected it: "
+            "preselect NGMIX_MCAL_TYPES_FAIL == 0, or use the joint response."
         )
-    applied = joint if estimator == "joint" else total
     return dict(
         R=applied,
         estimator=estimator,

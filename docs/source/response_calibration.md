@@ -57,6 +57,21 @@ Evaluating each sheared branch's own shapes under its own selection and weights 
 Setting `response_estimator: total` (or `estimator="total"`) selects the split estimator `R_shear + R_sel` (used in UNIONS v2.0.0).
 A common denominator for both branches drops the second term, and symmetric pair weights ½(w₊ + w₋) on matched objects remove the change of the weight from the numerator.
 
+### Catalogues detected on each metacal image
+
+ShapePipe's per-image detection (`NGMIX_SLOT` in the catalogue) detects, deblends and measures each metacal image separately, so the five branches of a row may hold different galaxies, or none.
+`R_joint` is the response of such a catalogue as it stands: each branch's mean is over the rows that branch detected and selected, and no object is followed across branches.
+A row the branch did not detect has `NGMIX_FLAGS_<TYPE> != 0`, so the branch's own selection drops it.
+Three things follow.
+
+- No preselection may ask for more than one branch. `NGMIX_MCAL_TYPES_FAIL == 0` and `NGMIX_MCAL_FLAGS == 0` keep only objects found on all five images, which removes the detection response being measured; `config/calibration/mask_per_image_detection.yaml` is the v2.0 preselection without them.
+- `R_shear`, `R_sel` and `R_total` follow a row across branches and are not defined; the record holds NaN.
+- The DES table trains on the no-shear rows measured on all five images. It only sets weights, which every branch evaluates at its own S/N and size, so this costs no bias.
+
+The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
+The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
+A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` alone repeats.
+
 ## One weight, one set of sums
 
 Every weight is w = u × W[cell]: `cell` is the object's (S/N, size) cell on the branch being averaged, W a table on those cells, and u a per-object factor.
