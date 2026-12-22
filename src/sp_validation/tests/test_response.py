@@ -657,14 +657,20 @@ def test_calibrate_catalogue_default_min_count_is_three():
 
 
 def test_nonfinite_shape_in_the_selection_is_loud():
-    """A failed fit on a sheared branch of a selected row raises, not NaN."""
+    """A nonfinite shape the estimator reads raises, not NaN: for the split
+    response on any branch of a selected row, for the joint one on the branch
+    that selects it."""
     data = synthetic(2000)
-    edges = response.table_edges(CUTS, 8)
-    sums = accumulate(data, CUTS, edges)
-    row = np.flatnonzero(response.select(response.branch_columns(data, "ns"), CUTS))[0]
-    data["NGMIX_G2_1P"][row] = np.nan
-    with pytest.raises(ValueError, match="failed metacal fit"):
-        estimate(accumulate(data, CUTS, edges), fit_table(sums, 3))
+    cuts = CUTS._replace(size_corr_ell=False)
+    edges = response.table_edges(cuts, 8)
+    table = fit_table(accumulate(data, cuts, edges), 3)
+    selected = [
+        response.select(response.branch_columns(data, b), cuts) for b in ("ns", "p1")
+    ]
+    data["NGMIX_G2_1P"][np.flatnonzero(selected[0] & selected[1])[0]] = np.nan
+    for estimator in response.RESPONSE_ESTIMATORS:
+        with pytest.raises(ValueError, match="not finite"):
+            estimate(accumulate(data, cuts, edges), table, estimator=estimator)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
@@ -920,3 +926,42 @@ def test_des_weights_refit_convergence_and_roundtrip(tmp_path):
     np.testing.assert_allclose(
         cov, (len(labels) - 1) / len(labels) * delta.T @ delta, rtol=1e-10, atol=1e-20
     )
+
+
+def test_joint_response_follows_no_object_across_branches():
+    """Branches may hold different objects in one row (per-image detection).
+
+    Reordering each branch's rows on their own within a tile, and leaving a
+    branch without an object where it detected none, changes neither the joint
+    response nor its jackknife; only the split response needs the match.
+    """
+    rows = synthetic(20_000, seed=11)
+    rng = np.random.default_rng(3)
+    for b in BRANCHES:  # rows this branch did not detect
+        lost = rng.random(len(rows)) < 0.03
+        rows[f"NGMIX_FLAGS_{SUFFIX[b]}"][lost] = 4096
+        for k in ("G1", "G2", "FLUX", "T"):
+            rows[f"NGMIX_{k}_{SUFFIX[b]}"][lost] = np.nan
+    mixed = rows.copy()
+    for tile in np.unique(rows["TILE_ID"]):
+        here = np.flatnonzero(rows["TILE_ID"] == tile)
+        for b in BRANCHES:
+            order = rng.permutation(here)
+            for name in rows.dtype.names:
+                if name.endswith(f"_{SUFFIX[b]}"):
+                    mixed[name][here] = rows[name][order]
+
+    edges = response.table_edges(CUTS, 4)
+    kept = np.isfinite(rows["NGMIX_G1_1P"]) & np.isfinite(rows["NGMIX_G1_1M"])
+    kept &= np.isfinite(rows["NGMIX_G1_2P"]) & np.isfinite(rows["NGMIX_G1_2M"])
+    table = fit_table(accumulate(rows[kept], CUTS, edges), 3)
+    sums = [accumulate(r, CUTS, edges, groups=r["TILE_ID"]) for r in (rows, mixed)]
+    matched, unmatched = (estimate(s, table) for s in sums)
+    assert relative(unmatched["R"], matched["R"]) < 1e-10
+    assert unmatched["counts"] == matched["counts"]
+    np.testing.assert_allclose(unmatched["c_e"], matched["c_e"], atol=1e-12)
+    joint = [jackknife(s, table)[1]["joint"] for s in sums]
+    assert relative(*joint) < 1e-10
+    assert not np.isfinite(unmatched["total"]).all()
+    with pytest.raises(ValueError, match="joint response"):
+        estimate(sums[1], table, estimator="total")

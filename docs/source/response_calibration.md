@@ -57,6 +57,24 @@ Evaluating each sheared branch's own shapes under its own selection and weights 
 Setting `response_estimator: total` (or `estimator="total"`) selects the split estimator `R_shear + R_sel` (used in UNIONS v2.0.0).
 A common denominator for both branches drops the second term, and symmetric pair weights ½(w₊ + w₋) on matched objects remove the change of the weight from the numerator.
 
+### Catalogues detected on each metacal image
+
+ShapePipe's per-image detection (`NGMIX_SLOT` in the catalogue) detects, deblends and measures each metacal image separately, so the five branches of a row may hold different galaxies, or none.
+`R_joint` is the response of such a catalogue as it stands: each branch's mean is over the rows that branch detected and selected, and no object is followed across branches.
+A row the branch did not detect has `NGMIX_FLAGS_<TYPE> != 0`, so the branch's own selection drops it.
+Four things follow.
+
+- No preselection may ask for more than one branch. `NGMIX_MCAL_TYPES_FAIL == 0` and `NGMIX_MCAL_FLAGS == 0` keep only objects found on all five images, which removes the detection response being measured; `config/calibration/mask_per_image_detection.yaml` is the v2.0 preselection without them.
+- No preselection may cut on the tile's decisions about blends. SExtractor's `FLAGS` bits 1 (close neighbour) and 2 (deblended) flip when shear changes a pair's separation, and no metacal image takes them again. On 40 simulated tiles with sheared positions the v2.0 cut `FLAGS <= 2` moves the shear bias of these catalogues from −0.0005 ± 0.0026 to −0.0074 ± 0.0027 (paired: −0.0069 ± 0.0012), and by −0.08 for galaxies with a neighbour at 1 to 1.5 arcsec. The configuration cuts only the bits for defects, which moves it by less than 0.0002.
+- `R_shear`, `R_sel` and `R_total` follow a row across branches and are not defined; the record holds NaN.
+- The DES table trains on the no-shear rows measured on all five images. It only sets weights, which every branch evaluates at its own S/N and size, so this costs no bias.
+
+The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
+The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
+A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for 0.2% of the selected galaxies on two real tiles.
+A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies; `sp_validation.nz.inputs.sources` expects unique IDs and stops on such a catalogue.
+The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
+
 ## One weight, one set of sums
 
 Every weight is w = u × W[cell]: `cell` is the object's (S/N, size) cell on the branch being averaged, W a table on those cells, and u a per-object factor.
