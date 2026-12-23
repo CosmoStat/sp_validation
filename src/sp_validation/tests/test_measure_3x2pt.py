@@ -161,6 +161,47 @@ def test_jackknife_errors_are_those_of_the_noise(tmp_path):
     assert 0.7 < ratio[3].mean() < 1.5
 
 
+def test_close_pairs_leave_no_power(tmp_path):
+    """Neighbors with one shape, in one bin and across two, some at the same place,
+    add white power to E and B; without them nothing is left."""
+    pytest.importorskip("pymaster")
+    rng = np.random.default_rng(5)
+    record = tmp_path / "survey.json"
+    record.write_text(json.dumps({"samples": {"bin1": {}, "bin2": {}}}))
+    recipe = dict(
+        lmax=600,
+        bands=dict(ell_min=50, ell_max=600, n=12),
+        sources=dict(survey=str(record)),
+        lenses=dict(bias=[]),
+    )
+    n = 40_000
+    ra, dec = _uniform(n, 50.0, rng)
+    e = 0.2 * rng.standard_normal((2, n))
+    step = np.where(np.arange(n) % 4 == 0, 0, 2 / 3600)
+    first, second = rng.integers(0, 2, (2, n))
+    sources = dict(
+        ra=np.r_[ra, ra],
+        dec=np.r_[dec, dec + step],
+        e1=np.r_[e[0], e[0]],
+        e2=np.r_[e[1], e[1]],
+        w=rng.uniform(0.5, 1.5, 2 * n),
+        bin=np.r_[first, second],
+    )
+    out = {}
+    for radius in (0, 5):
+        sv = Survey(dict(recipe, measurement=dict(close_pair_arcsec=radius)))
+        f = {b: m3.source_field(sv, sources, int(b[1]), 1535) for b in ("l0", "l1")}
+        norm = [m3.norms(sv, f)[p] for p in sv.pairs]
+        close = m3.close_pairs(sv, sources)
+        ee = m3.bands(sv, f, norm, close)
+        bb = m3.nulls_harmonic(sv, f, norm, np.zeros((3, 12)), close)["BB"]
+        noise = [np.sqrt(f[a].Nf * f[b].Nf) / k for (a, b), k in zip(sv.pairs, norm)]
+        out[radius] = np.array([ee, bb]).mean(-1) / np.array(noise)
+    # half of the pairs fall in one bin or the other: a share <w w'> / <w^2>
+    np.testing.assert_allclose(out[0], 0.5 * 12 / 13, atol=0.08)
+    np.testing.assert_allclose(out[5], 0, atol=0.08)
+
+
 def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
     """The blind's shift must take the new measurement to the sealed vector: a point
     that moved by more than a thousandth of its error, or is not finite, stops it."""
@@ -176,7 +217,7 @@ def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
         s.add_covariance(np.eye(len(values)))
         return s
 
-    monkeypatch.setattr(blinding, "_shift", lambda s, *_: np.full(len(s.mean), 0.5))
+    monkeypatch.setattr(blinding, "conceal", lambda s, _: vector(s.mean + 0.5))
     monkeypatch.setattr(sacc_io, "expect", lambda *_: None)
     toy, sealed = blinding.Blind("toy"), vector([1.5, 2.5])
     m3.expect_sealed(vector([1.0, 2.0]), sealed, toy)
@@ -187,3 +228,42 @@ def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
         m3.expect_sealed(vector([1.0]), sealed, toy)
     with pytest.raises(ValueError, match="nothing to unblind"):
         m3.expect_sealed(vector([1.0, 2.0]), sealed, blinding.NONE)
+
+
+def test_bb_holds_no_signal_that_the_mask_leaks(tmp_path):
+    """Pure E shears on a patch with holes: most of the BB that the mask makes of
+    them is gone from the null statistics, which are saved in the open."""
+    pytest.importorskip("pymaster")
+    import healpy as hp
+
+    rng = np.random.default_rng(6)
+    record = tmp_path / "survey.json"
+    record.write_text(json.dumps({"samples": {"bin1": {}}}))
+    sv = Survey(
+        dict(
+            lmax=500,
+            bands=dict(ell_min=20, ell_max=500, n=12),
+            sources=dict(survey=str(record)),
+            lenses=dict(bias=[]),
+        )
+    )
+    ra, dec = _uniform(300_000, 40.0, rng)
+    kept = np.hypot((ra + 1) % 3 - 1.5, (dec + 1) % 3 - 1.5) > 0.6
+    ra, dec = ra[kept], dec[kept]
+    ell = np.arange(501)
+    cl = 1e-4 * (ell + 30.0) ** -1.2 * (ell > 1)
+    raw, left = [], []
+    for seed in range(6):
+        np.random.seed(seed)
+        e = hp.synalm(cl, lmax=500)
+        q, u = hp.alm2map_spin([e, 0 * e], 1024, 2, 500)
+        q, u = (hp.get_interp_val(m, ra, dec, lonlat=True) for m in (q, u))
+        sources = dict(ra=ra, dec=dec, e1=-q, e2=u, w=np.ones(len(ra)))
+        sources["bin"] = np.zeros(len(ra), np.int8)
+        f = {"l0": m3.source_field(sv, sources, 0, 3071)}
+        _, norm, leak = m3.windows(sv, f)
+        for out, r in ((raw, 0 * leak), (left, leak)):
+            out.append(m3.nulls_harmonic(sv, f, norm, r, {})["BB"][0])
+    raw, left = np.mean(raw, 0), np.mean(left, 0)
+    assert np.all(raw[:6] > 0)
+    assert np.abs(left[:6]).sum() < 0.2 * raw[:6].sum()

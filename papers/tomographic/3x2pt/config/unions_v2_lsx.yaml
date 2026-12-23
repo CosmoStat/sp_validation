@@ -96,7 +96,9 @@ releases:
     footprint: *footprint200
     shear_bias: &detected_once {mean: [-0.009, -0.014, -0.014, -0.028], scale: 0.010, correlation: 0.7}
   v2.0.1:
-    nz: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/nz_tomo.txt
+    # The color map calibrated with clustering, not the release's own table; it goes with
+    # the lenses' n(z) and the modes of the model `data` (inputs/nz_v2.0.1/README.md).
+    nz: ../inputs/nz_v2.0.1/nz_sources.txt
     survey: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/survey_tomo.json
     footprint: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/footprint-tomo-nside4096-ring.fits
     shear_bias: *detected_once
@@ -113,6 +115,8 @@ releases:
 # one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
 models:
   data:
+    # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
+    measurement: {angle_slop: 0.03}
     probe:
       exact: [GG]
       rsd: true
@@ -124,6 +128,7 @@ models:
       # HMCode2020 has 1 to 3% less dark matter power than N-body simulations at
       # k = 0.5 to 3 h/Mpc: S8 +0.1 to +0.2 sigma if ignored, free to marginalize.
       nbody_power: true
+      nz_modes: ../inputs/nz_v2.0.1/nz_modes.npz   # in place of each bin's shift
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
@@ -137,7 +142,7 @@ models:
       # Each bin's photo-z stack shifted and stretched to its clustering with DESI DR1
       # (23 Dec 2026). The integral of n^2 is 12% higher in bin 2 and 8% in bin 4 than
       # in the table the skies are drawn from.
-      nz: ../inputs/lens_lsx_v092/nz_lens_clustering.txt
+      nz: ../inputs/nz_v2.0.1/nz_lenses.txt
     priors:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
@@ -145,9 +150,6 @@ models:
         nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
       lenses:
         b2_{i}: {dist: flat, min: -3.0, max: 3.0}
-        # The lens bins' widths about the clustering fit, wider than its statistical
-        # errors (2 to 5%): on simulated skies it is off by up to 12%.
-        stretch_G_{i}: {dist: norm, loc: 1.0, scale: 0.05}
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.

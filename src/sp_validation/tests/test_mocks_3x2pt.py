@@ -132,7 +132,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
                 np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
                 mine = cv.operators(sv, masks, geometry, n)
                 np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
-        bands.append(m3.bands(sv, nmt_fields, norm))
+        bands.append(m3.bands(sv, nmt_fields, norm, m3.close_pairs(sv, src)))
     bands = np.array(bands)
     spin = g3.spin_factor(LMAX)
     truth = {("g0", "g0"): gg, ("g0", "l0"): spin * gk, ("l0", "l0"): spin**2 * kk}
@@ -431,6 +431,32 @@ def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
     for idx in range(len(sv.fields)):
         ratio = mean_auto[idx, sl].sum() / expected[idx, idx, sl].sum()
         assert abs(ratio - 1.0) < 0.12, (sv.fields[idx], ratio)
+
+
+def test_clipping_the_lens_density_is_measured(monkeypatch, tmp_path):
+    """The ratio is one where no density is negative, and that of the lenses' own
+    clipped field where many are."""
+    import healpy as hp
+
+    from sp_validation.mocks import threextwopt as m3x
+
+    sv = _nz_survey(tmp_path)
+    sv.recipe["lmax"] = 32
+    sv.recipe["mock"] = dict(nside=32)
+    ell = np.arange(33.0)
+    np.random.seed(3)
+    cl = np.where(ell > 1, 1 / (ell + 1) ** 2, 0)
+    alm = hp.synalm(cl, lmax=32)
+    for amplitude in (1e-3, 3.0):
+        alms = np.array([amplitude * alm for _ in sv.fields])
+        monkeypatch.setattr(m3x, "sky", lambda *a, **k: alms)
+        ratio = m3x.clip_ratio(sv, None, None)
+        assert set(ratio) == {f"g{i}_g{i}" for i in range(sv.n_lens)}
+        x = ratio["g0_g0"][2:]
+        if amplitude < 1:
+            np.testing.assert_allclose(x, 1, rtol=1e-6)
+        else:
+            assert np.all(np.isfinite(x)) and abs(np.median(x) - 1) > 0.05
 
 
 def test_lens_coverage_ignores_randoms_outside_the_footprint(tmp_path):

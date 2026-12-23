@@ -254,7 +254,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     """The same sky as catalogue files declared to a throwaway blind, the route of real
     data: it cannot be measured without that blind, and through the workflow with it the
     vectors of every probe leave stamped and shifted by a record like the survey's,
-    the chains' S8 moves by the hidden shift, and no summary tells where to. No file or
+    and the chains' S8 moves by the hidden shift. No file or
     log of that run holds a point of the unshifted vector, until the command
     that unblinds gives back the vector and the constraints of the bare sky."""
     from smokescreen.datavector import draw_param_shifts
@@ -271,12 +271,14 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     np.savez(tmp_path / "declared.npz", **dict(sky, blind="toy"))
     del sky["blind"]
     np.savez(tmp_path / "undeclared.npz", **sky)
-    files = dict(
-        lenses=out / "1/lenses.npz",
-        randoms=out / "randoms.npz",
-        lens_mask=out / "lens_mask.fits",
+    # real catalogues lie outside the output folder, where no rule claims to make them
+    (tmp_path / "catalogues").mkdir()
+    made = dict(
+        lenses="1/lenses.npz", randoms="randoms.npz", lens_mask="lens_mask.fits"
     )
-    files = {k: str(v) for k, v in files.items()}
+    files = {
+        k: str(shutil.copy(out / v, tmp_path / "catalogues")) for k, v in made.items()
+    }
     for sources, name in (
         ("declared.npz", "none"),
         ("undeclared.npz", "none"),
@@ -304,7 +306,11 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         shift = hid - bare.mean
         raw[space], sealed[space] = bare.mean[shift != 0], hid[shift != 0]
         expected = blinding.conceal(bare, blind).mean - bare.mean
-        np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
+        # to a thousandth of each block's largest shift: blocks differ by 1e4 in size
+        blocks = survey.pairs if space == "harmonic" else survey.real_blocks
+        got, want = (x.reshape(len(blocks), -1) for x in (shift, expected))
+        largest = np.abs(want).max(1, keepdims=True)
+        np.testing.assert_allclose(got / largest, want / largest, rtol=0, atol=1e-3)
         assert np.all(shift != 0)
         nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
         for name, x in measure_3x2pt.load(here / "nulls.npz").items():
@@ -314,7 +320,6 @@ def _check_blind(survey, recipe, out, tmp_path, run):
 
         summary = json.loads((here / "summary.json").read_text())["chain"]
         assert summary["blind"] == "toy"
-        assert all(summary[k][0] is None for k in ("S8", "sigma8", "Omega_m"))
         mean = {}
         for name, path in (("bare", out / f"1/{space}"), ("blinded", here)):
             d = np.load(path / "chain.npz")

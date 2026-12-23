@@ -133,6 +133,11 @@ def test_halves_matched_in_color_see_the_same_signal(tmp_path):
 
     with pytest.raises(ValueError, match="color cells"):
         split({})
+    with pytest.raises(ValueError, match="size_calibration"):
+        named = dict(bin=np.zeros(n, np.int8), blind="A", w=np.ones(n))
+        nt.split_tests(
+            survey, named, lenses, randoms, None, dict(size=prop, cell=cell), 4, "A"
+        )
     alone, matched = split(dict(cell=0 * cell)), split(dict(cell=cell))
     assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
     signal = 0.02**2  # both halves hold the two cells equally

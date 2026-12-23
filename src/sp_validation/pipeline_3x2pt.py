@@ -294,9 +294,8 @@ def chain(
 
 def summarise(columns, samples, blind):
     """What may be printed of a chain: its ``blind``, effective sample size, smallest
-    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m. Of a
-    blinded vector the means are left out (None): beside another blinded analysis of
-    the same galaxies they would give the hidden shift away."""
+    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m,
+    which for a blinded vector hold the blind's shift."""
     lw = samples[:, columns.index("logweight")]
     w = np.exp(lw - lw.max())
     w /= w.sum()
@@ -310,7 +309,7 @@ def summarise(columns, samples, blind):
         x = samples[:, columns.index(k)]
         m = float(w @ x)
         sd = float(np.sqrt(w @ (x - m) ** 2))
-        out[k] = [m if blind == "none" else None, sd]
+        out[k] = [m, sd]
     return out
 
 
