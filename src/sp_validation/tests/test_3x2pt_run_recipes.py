@@ -81,3 +81,17 @@ def test_every_chain_of_a_run_can_start(name, load):
         for chain in run["chains"].values():
             survey = load(run, chain.get("model", run.get("model")))
             _likelihood(survey, chain, xi_lmax=200)
+
+
+def test_the_unions_chains_predict_xi_to_multipole_25000(load):
+    """The mocks hold no power above multipole 2600 and their chains stop there. The sky
+    does, and a chain that stops as early misfits its small scales, whether the run, the
+    recipe it shares with the mocks or a default sets the limit."""
+    run = _runs("unions")["unions"]
+    chains = [c for c in run["chains"].values() if c["space"] == "real"]
+    assert chains
+    for chain in chains:
+        survey = load(run, chain.get("model", run.get("model")))
+        clustering = dict(chain, families="GG")  # one family shows the limit of all
+        like = _likelihood(survey, clustering, chain.get("xi_lmax"))
+        assert like.vector.ells[-1] >= 25000
