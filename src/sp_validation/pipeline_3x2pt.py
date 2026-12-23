@@ -98,6 +98,29 @@ def spectra(survey, *, lmax=None):
     )
 
 
+def covariance_spectra(survey, path):
+    """The spectra of the covariance: those of the file ``path``, or, where the
+    recipe's ``covariance.at`` moves the matrix off the input point
+    (:attr:`Survey.covariance_point`), the ones there to the same multipole."""
+    cl = np.load(path)["cl"]
+    if survey.covariance_point is survey:
+        return cl
+    return spectra(survey.covariance_point, lmax=cl.shape[1] - 1)[0]
+
+
+def weights_difference(survey, first, second):
+    """(n_lens, n) difference of the clustering autos of two data vectors of
+    :attr:`Survey` layout, measured with two weightings of the lenses under one
+    blind."""
+    if first.metadata.get("space") == "real":
+        rows = [i for i, b in enumerate(survey.real_blocks) if b[1] == "w"]
+        n_block = len(survey.real_blocks)
+    else:
+        rows = [survey.pairs.index((f"g{i}",) * 2) for i in range(survey.n_lens)]
+        n_block = len(survey.pairs)
+    return (first.mean - second.mean).reshape(n_block, -1)[rows]
+
+
 def measured_windows(survey, s):
     """(n_pair, n_band, lmax + 1) bandpower windows of SACC ``s``."""
     n = survey["bands"]["n"]
@@ -325,7 +348,7 @@ def main(argv=None):
     ap.add_argument("--n-live", type=int, default=2000)
     ap.add_argument("--mock-seed", type=int, default=1)
     ap.add_argument(
-        "--blind", default="none", help="chain: the blind the SACC must be stamped with"
+        "--blind", default="none", help="the blind the SACCs read must be stamped with"
     )
     a = ap.parse_args(argv)
     if a.step == "constraints":
@@ -370,7 +393,7 @@ def main(argv=None):
         from sp_validation.cloe import covariance as cv
 
         masks, noise_bias, _, shot = _read_masks(survey, a.masks)
-        cl = np.load(a.spectra)["cl"]
+        cl = covariance_spectra(survey, a.spectra)
         lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
         cl = cl[:, : lmax_cov + 1]
         pv = None
@@ -401,7 +424,10 @@ def main(argv=None):
         masks = _read_masks(survey, a.masks)[0]
         lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
-        terms = cv.real_space_non_gaussian(survey, masks, real_ops, survey.terms)
+        terms = cv.real_space_non_gaussian(
+            survey.covariance_point, masks, real_ops, survey.terms
+        )
+        terms |= cv.weights_term(survey, "real")
         np.savez(a.out, **terms, lmax_cov=lmax_cov)
     elif a.step == "sacc-real":
         from sp_validation.cloe.covariance import real_space_operators, total
@@ -454,7 +480,7 @@ def main(argv=None):
         masks, noise, norm, shot = _read_masks(survey, a.masks)
         geometry = cv.Geometry(masks, survey["lmax"], shot)
         op = cv.operators(survey, masks, geometry, norm)
-        cl = np.load(a.spectra)["cl"][:, : survey["lmax"] + 1]
+        cl = covariance_spectra(survey, a.spectra)[:, : survey["lmax"] + 1]
         gauss = cv.gaussian(survey, masks, cl, geometry, noise, norm)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":
@@ -468,11 +494,19 @@ def main(argv=None):
             bandpowers=a.bandpowers,
         )
     elif a.step == "ssc":
-        from sp_validation.cloe.covariance import bandpower_non_gaussian
+        from sp_validation.cloe.covariance import bandpower_non_gaussian, weights_term
 
         masks = _read_masks(survey, a.masks)[0]
         op = np.load(a.covariance)["op"]
-        np.savez(a.out, **bandpower_non_gaussian(survey, masks, op, survey.terms))
+        terms = bandpower_non_gaussian(survey.covariance_point, masks, op, survey.terms)
+        np.savez(a.out, **terms, **weights_term(survey, "harmonic"))
+    elif a.step == "weights-difference":
+        out = {}
+        for pair in a.files:
+            first, second = (sacc_io.load(f, blind=a.blind) for f in pair.split(","))
+            space = first.metadata.get("space", "harmonic")
+            out[space] = weights_difference(survey, first, second)
+        np.savez(a.out, **out)
     elif a.step == "sacc":
         from sp_validation.cloe.covariance import total
 

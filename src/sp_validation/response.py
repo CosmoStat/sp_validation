@@ -29,12 +29,14 @@ No detection response is inferred from aligned metacal branches.
 
 from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 from astropy.io import fits
 from numpy.lib.stride_tricks import sliding_window_view
 
+ROOT = Path(__file__).resolve().parents[2]
 BRANCHES = ("ns", "p1", "m1", "p2", "m2")
 SUFFIX = dict(ns="NOSHEAR", p1="1P", m1="1M", p2="2P", m2="2M")
 # Sheared branch pairs (+, -) of shear component j = 0, 1.
@@ -43,6 +45,9 @@ PAIRS = (("p1", "m1"), ("p2", "m2"))
 ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
 # Supported calibration response estimators: same-type joint (default) or split total.
 RESPONSE_ESTIMATORS = ("joint", "total")
+# The S/N of the cuts and of the table: the fitted flux over its error, or the
+# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>).
+SNR_COLUMNS = ("FLUX/FLUX_ERR", "NGMIX_SNR")
 
 
 def _check_estimator(estimator):
@@ -58,13 +63,13 @@ def _check_estimator(estimator):
 # Columns and selection
 
 
-def branch_columns(rows, branch, *, selection=None):
+def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     """Columns of one metacal ``branch`` (``ns``, ``p1``, ``m1``, ``p2``, ``m2``).
 
     ``rows`` is a structured array or a mapping of ``NGMIX_*`` columns. When
     ``selection`` is given (boolean mask or integer indices), each raw column
     is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
-    ``g2``, the table coordinates ``snr = FLUX/FLUX_ERR`` and
+    ``g2``, the table coordinates ``snr`` (one of :data:`SNR_COLUMNS`) and
     ``size = T/T_PSF_RECONV``, ``flag``, and the measured ellipticity errors
     ``g1_err``, ``g2_err`` when the rows carry them.
     """
@@ -79,7 +84,9 @@ def branch_columns(rows, branch, *, selection=None):
         columns = dict(
             g1=column("G1"),
             g2=column("G2"),
-            snr=column("FLUX") / column("FLUX_ERR"),
+            snr=column("SNR")
+            if snr == "NGMIX_SNR"
+            else column("FLUX") / column("FLUX_ERR"),
             size=column("T") / column("T_PSF_RECONV"),
             flag=column("FLAGS"),
         )
@@ -94,6 +101,8 @@ class Cuts(NamedTuple):
 
     With ``size_corr_ell`` the size cut applies to
     ``size * (1 - |e|^2) / (1 + |e|^2)``; the table coordinate stays ``size``.
+    ``snr`` names the S/N that is cut on (:data:`SNR_COLUMNS`), which is also the
+    table's coordinate.
     """
 
     snr_min: float
@@ -101,16 +110,21 @@ class Cuts(NamedTuple):
     size_min: float
     size_max: float
     size_corr_ell: bool
+    snr: str = SNR_COLUMNS[0]
 
     @classmethod
     def from_config(cls, metacal):
         """Cuts of a ``metacal`` config block (``gal_snr_min``, ...)."""
+        snr = metacal.get("gal_snr", SNR_COLUMNS[0])
+        if snr not in SNR_COLUMNS:
+            raise ValueError(f"gal_snr must be one of {SNR_COLUMNS}, got {snr!r}")
         return cls(
             metacal["gal_snr_min"],
             metacal["gal_snr_max"],
             metacal["gal_rel_size_min"],
             metacal["gal_rel_size_max"],
             metacal["gal_size_corr_ell"],
+            snr,
         )
 
 
@@ -177,7 +191,9 @@ class Table(NamedTuple):
     """A weight table ``w`` on (S/N, size) cells, with its training counts.
 
     ``count`` is the unpooled number of training objects per cell and
-    ``min_count`` the pooling threshold the table was fitted with.
+    ``min_count`` the pooling threshold the table was fitted with. ``scheme``
+    names the weights (``des`` or ``score``) and ``snr`` the S/N of the cells
+    (:data:`SNR_COLUMNS`).
     """
 
     snr_edges: np.ndarray
@@ -185,6 +201,8 @@ class Table(NamedTuple):
     w: np.ndarray
     count: np.ndarray
     min_count: int
+    scheme: str = "des"
+    snr: str = SNR_COLUMNS[0]
 
     def evaluate(self, snr, size):
         """Table weight at (snr, size); zero where a coordinate is nonfinite."""
@@ -261,8 +279,8 @@ def refit(min_count):
 def table_to_dict(table):
     """Return ``table`` as a JSON-serialisable dict (the catalogue header form)."""
     return {
-        "weight_scheme": "des",
-        "snr_col": "FLUX/FLUX_ERR",
+        "weight_scheme": table.scheme,
+        "snr_col": table.snr,
         "size_def": "T/T_PSF_RECONV",
         "min_count": int(table.min_count),
         "snr_edges": np.asarray(table.snr_edges, dtype=float).tolist(),
@@ -275,25 +293,27 @@ def table_to_dict(table):
 def table_from_dict(data):
     """Return a :class:`Table` from a :func:`table_to_dict` dict."""
     if (
-        data.get("weight_scheme") != "des"
-        or data.get("snr_col") != "FLUX/FLUX_ERR"
+        data.get("weight_scheme") not in ("des", "score")
+        or data.get("snr_col") not in SNR_COLUMNS
         or data.get("size_def") != "T/T_PSF_RECONV"
     ):
-        raise ValueError("weight_table does not declare the DES table coordinates")
+        raise ValueError("weight_table does not declare its scheme and coordinates")
     return Table(
         np.array(data["snr_edges"], dtype=float),
         np.array(data["size_edges"], dtype=float),
         np.array(data["w"], dtype=float),
         np.array(data["count"], dtype=int),
         int(data["min_count"]),
+        data["weight_scheme"],
+        data["snr_col"],
     )
 
 
 def write_table(path, table):
-    """Write ``table`` as the DES weight product :func:`read_table` reads."""
+    """Write ``table`` as the weight product :func:`read_table` reads."""
     header = fits.Header()
-    header["WGHTSCH"] = "des"
-    header["WSNRCOL"] = "FLUX/FLUX_ERR"
+    header["WGHTSCH"] = table.scheme
+    header["WSNRCOL"] = table.snr
     header["WSIZDEF"] = "T/T_PSF_RECONV"
     header["DESNMIN"] = (table.min_count, "Minimum DES training count")
     header["DESMERGE"] = "concentric square; pooled moments"
@@ -310,23 +330,23 @@ def write_table(path, table):
 
 
 def read_table(path):
-    """Read a DES weight table from a calibrated HATS catalogue's header or
-    from a FITS product with ``W_DES``, ``W_COUNT`` and ``W_EDGES`` extensions."""
+    """Read a weight table from a calibrated HATS catalogue's header or from a
+    FITS product with ``W_DES``, ``W_COUNT`` and ``W_EDGES`` extensions."""
     from . import io
 
     if io.is_hats(path):
         rec = io.read_record(path)
         if not rec or "weight_table" not in rec:
-            raise ValueError(f"{path} carries no DES weight_table in its header")
+            raise ValueError(f"{path} carries no weight_table in its header")
         return table_from_dict(rec["weight_table"])
     with fits.open(path) as hdus:
         header = hdus[0].header
         if (
-            header.get("WGHTSCH") != "des"
-            or header.get("WSNRCOL") != "FLUX/FLUX_ERR"
+            header.get("WGHTSCH") not in ("des", "score")
+            or header.get("WSNRCOL") not in SNR_COLUMNS
             or header.get("WSIZDEF") != "T/T_PSF_RECONV"
         ):
-            raise ValueError(f"{path} does not declare the DES table coordinates")
+            raise ValueError(f"{path} does not declare its scheme and coordinates")
         snr_edges, size_edges = np.array(hdus["W_EDGES"].data, dtype=float)
         return Table(
             snr_edges,
@@ -334,6 +354,8 @@ def read_table(path):
             np.array(hdus["W_DES"].data, dtype=float),
             np.array(hdus["W_COUNT"].data),
             header["DESNMIN"],
+            header["WGHTSCH"],
+            header["WSNRCOL"],
         )
 
 
@@ -574,7 +596,7 @@ def accumulate(
     e_ns = (ns_g1, ns_g2)
     inv_2h = 1.0 / (2.0 * step)
     for k, b in enumerate(BRANCHES):
-        c = branch_columns(rows, b, selection=pick)
+        c = branch_columns(rows, b, selection=pick, snr=cuts.snr)
         rows_b = np.flatnonzero(select(c, cuts))
         if not len(rows_b):
             continue
@@ -739,7 +761,8 @@ def record(result, weights, covariance=None):
     covariance when given (in :data:`ESTIMATES` order, matrices row-major).
 
     ``weights`` names the weight scheme the response was measured with
-    (``des`` or ``iv``); the catalogue's weight column is ``w_<weights>``.
+    (``des``, ``iv`` or ``score``); the catalogue's weight column is
+    ``w_<weights>``.
     """
     out = dict(
         weights=weights,
@@ -789,7 +812,7 @@ def additive_bias(e, w, groups=None):
 # Image-simulation shear bias
 
 
-def shear_bias(pairs, g_in, table, response="joint"):
+def shear_bias(pairs, g_in, table, response="joint", across=False):
     """Multiplicative and additive bias from simulations sheared by +-g_in.
 
     ``pairs`` maps shear component j (0, 1) to the :class:`Sums` of its ``+g``
@@ -801,24 +824,35 @@ def shear_bias(pairs, g_in, table, response="joint"):
     ``table`` is as in :func:`estimate`, used by every simulation. Returns
     ``{m1, c1, m2, c2}`` for the given components.
 
+    ``across`` calibrates component j with the mean response of the simulations
+    sheared along the other component instead. A mean shape that bends with
+    shear, ``R0 g (1 + a |g|^2)``, has the derivative ``R0 (1 + 3 a g^2)`` along
+    ``g`` and ``R0 (1 + a g^2)``, its ratio to ``g``, across it: only the second
+    leaves the simulations' large shear out of m. Shapes weighted by their own
+    ellipticity (``score``) bend most.
+
     @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations
     Each simulation's mean is over its whole selection with its own response
     and weights; no objects are matched between simulations.
     @sc [decision:shear_calibration.simulation_weight_table] one-table-for-every-simulation
     The one ``table`` weights every simulation of every pair.
     """
+    estimates = {j: [estimate(s, table) for s in sims] for j, sims in pairs.items()}
     result = {}
-    for j, sims in pairs.items():
-        g = []
-        for sums in sims:
-            est = estimate(sums, table)
-            g.append(np.linalg.solve(est[response], est["c_e"])[j])
+    for j, sims in estimates.items():
+        if across:
+            matrices = [np.mean([e[response] for e in estimates[1 - j]], axis=0)] * 2
+        else:
+            matrices = [e[response] for e in sims]
+        g = [
+            np.linalg.solve(R, e["c_e"])[j] for R, e in zip(matrices, sims, strict=True)
+        ]
         result[f"m{j + 1}"] = (g[0] - g[1]) / (2 * g_in) - 1
         result[f"c{j + 1}"] = (g[0] + g[1]) / 2
     return result
 
 
-def shear_bias_jackknife(pairs, g_in, table, response="joint"):
+def shear_bias_jackknife(pairs, g_in, table, response="joint", across=False):
     """Delete each group from every simulation at once and re-measure.
 
     All simulations' sums must share their group labels (the tiles the
@@ -838,7 +872,7 @@ def shear_bias_jackknife(pairs, g_in, table, response="joint"):
     for retained in zip(*(s.deletions() for s in sims), strict=True):
         it = iter(retained)
         deleted = {j: (next(it), next(it)) for j in pairs}
-        samples.append(shear_bias(deleted, g_in, table, response))
+        samples.append(shear_bias(deleted, g_in, table, response, across))
     deleted = {key: np.array([s[key] for s in samples]) for key in samples[0]}
     return labels, deleted, _covariance(np.array([list(s.values()) for s in samples]))
 
@@ -915,19 +949,142 @@ def calibrated_shear(e, w, response, applied=None):
     return g - additive_bias(g, w)["c"][:, None]
 
 
+# The metacal block of a selection config
+
+
+@dataclass(frozen=True)
+class Weighting:
+    """The cuts, cells and weights a ``metacal`` config block declares.
+
+    ``weight_scheme`` is one of
+
+    - ``des``: the table at ``weight_table`` (a :func:`write_table` product on
+      the cells of these cuts and ``des_num_bins``) when given, else one fitted
+      on the catalogue's own sums, with ``des_num_bins`` cells a side and
+      ``des_min_count``;
+    - ``iv``: inverse variances, with ``sigma_eps_prior`` and the unit table;
+    - ``score``: weights that also depend on each galaxy's own ellipticity
+      (:mod:`sp_validation.score_weight`), with the coefficients at
+      ``weight_table``, relative to the repository root. Every branch's shapes
+      are replaced by ``e_score`` at that branch's own S/N, size and
+      ellipticity, and the table holds ``w_score``.
+
+    ``fixed`` is the table the block names, ``None`` when it is fitted.
+    """
+
+    scheme: str
+    cuts: Cuts
+    edges: tuple
+    estimator: str
+    step: float
+    min_count: int
+    sigma_e: float = None
+    fixed: Table = None
+    score: object = None
+
+    @classmethod
+    def from_config(cls, metacal):
+        """The weighting of a ``metacal`` block."""
+        scheme = metacal.get("weight_scheme")
+        if scheme not in ("des", "iv", "score"):
+            raise ValueError(
+                "The metacal block must declare weight_scheme: des, iv or score."
+            )
+        cuts = Cuts.from_config(metacal)
+        edges = table_edges(cuts, metacal.get("des_num_bins", 20))
+        fixed = score = None
+        if scheme == "iv":
+            fixed = unit_table(edges)._replace(snr=cuts.snr)
+        elif scheme == "score":
+            from . import score_weight
+
+            if cuts.size_corr_ell:
+                raise ValueError(
+                    "Score weights replace the shapes that gal_size_corr_ell reads."
+                )
+            score = score_weight.read_table(ROOT / metacal["weight_table"])
+            fixed = score_weight.cell_weights(score, cuts)
+            edges = fixed[:2]
+        elif metacal.get("weight_table"):
+            fixed = read_table(metacal["weight_table"])
+            if not all(
+                len(a) == len(b) and np.allclose(a, b, rtol=1e-12, atol=0)
+                for a, b in zip(fixed[:2], edges, strict=True)
+            ):
+                raise ValueError(
+                    f"The table {metacal['weight_table']} spans other cells than "
+                    "this selection's cuts and des_num_bins: select as the table's "
+                    "catalogue was selected, so that no object takes an edge cell's "
+                    "weight."
+                )
+            edges = fixed[:2]
+        if fixed is not None and fixed.snr != cuts.snr:
+            raise ValueError(
+                f"The weight table's S/N is {fixed.snr}, the cuts' {cuts.snr}."
+            )
+        return cls(
+            scheme,
+            cuts,
+            edges,
+            _check_estimator(metacal.get("response_estimator", "joint")),
+            metacal.get("step", 0.01),
+            metacal.get("des_min_count", 3),
+            metacal["sigma_eps_prior"] if scheme == "iv" else None,
+            fixed,
+            score,
+        )
+
+    @property
+    def rule(self):
+        """What :func:`estimate` and :func:`jackknife` take as their table."""
+        return refit(self.min_count) if self.fixed is None else self.fixed
+
+    def table(self, sums):
+        """The table that weights the catalogue of ``sums``."""
+        if self.fixed is not None:
+            return self.fixed
+        return fit_table(sums, self.min_count)._replace(snr=self.cuts.snr)
+
+    def branch(self, rows, branch, *, selection=None):
+        """:func:`branch_columns` with the shapes this weighting averages."""
+        columns = branch_columns(rows, branch, selection=selection, snr=self.cuts.snr)
+        if self.score is not None:
+            from . import score_weight
+
+            columns["g1"], columns["g2"] = score_weight.score_shapes(
+                self.score, columns
+            )
+        return columns
+
+    def accumulate(self, rows, **kwargs):
+        """:func:`accumulate` of ``rows`` under these cuts and weights;
+        ``preselection``, ``groups`` and ``labels`` are its arguments."""
+        if self.score is not None:
+            names = rows.dtype.names if hasattr(rows, "dtype") else rows
+            rows = {name: rows[name] for name in names}
+            shapes = {b: self.branch(rows, b) for b in BRANCHES}
+            for b, c in shapes.items():
+                rows[f"NGMIX_G1_{SUFFIX[b]}"] = c["g1"]
+                rows[f"NGMIX_G2_{SUFFIX[b]}"] = c["g2"]
+        return accumulate(
+            rows,
+            self.cuts,
+            self.edges,
+            sigma_e=self.sigma_e,
+            step=self.step,
+            **kwargs,
+        )
+
+
 # A catalogue held in memory
 
 
 def calibrate_catalogue(rows, metacal, *, preselection=None, groups=None):
     """Calibrate catalogue rows under a ``metacal`` config block.
 
-    The block declares ``weight_scheme`` (``des`` or ``iv``) and the cuts
-    (:meth:`Cuts.from_config`). DES weights use the table at ``weight_table``
-    (a :func:`write_table` product on the cells of these cuts and
-    ``des_num_bins``) when given, else a table fitted on these
-    rows with ``des_num_bins`` cells a side and ``des_min_count``; IV weights
-    use ``sigma_eps_prior`` and the unit table. ``additive_correction: false``
-    (constant-shear simulations) leaves ``c_e`` in the calibrated shapes.
+    The block declares the cuts and the weights (:class:`Weighting`).
+    ``additive_correction: false`` (constant-shear simulations) leaves ``c_e``
+    in the calibrated shapes.
 
     Returns a dict: ``sums``, ``table``, ``result`` (:func:`estimate`), with
     ``groups`` also ``jackknife`` (:func:`jackknife`; a self-fitted table is
@@ -936,57 +1093,25 @@ def calibrate_catalogue(rows, metacal, *, preselection=None, groups=None):
     (2, n), calibrated shapes ``e`` (2, n) and per-object response ``R_g``
     (2, 2, n).
     """
-    scheme = metacal.get("weight_scheme")
-    if scheme not in ("des", "iv"):
-        raise ValueError("The metacal block must declare weight_scheme: des or iv.")
-    estimator = _check_estimator(metacal.get("response_estimator", "joint"))
-    cuts = Cuts.from_config(metacal)
-    num_bins = metacal.get("des_num_bins", 20)
-    min_count = metacal.get("des_min_count", 3)
-    sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
-    if scheme == "iv":
-        table = unit_table(table_edges(cuts, num_bins))
-    elif metacal.get("weight_table"):
-        table = read_table(metacal["weight_table"])
-        expected = table_edges(cuts, num_bins)
-        if not all(
-            len(a) == len(b) and np.allclose(a, b, rtol=1e-12, atol=0)
-            for a, b in zip(table[:2], expected, strict=True)
-        ):
-            raise ValueError(
-                f"The table {metacal['weight_table']} spans other cells than this "
-                "selection's cuts and des_num_bins: select as the table's catalogue "
-                "was selected, so that no object takes an edge cell's weight."
-            )
-    else:
-        table = None
-    edges = table_edges(cuts, num_bins) if table is None else table[:2]
-    sums = accumulate(
-        rows,
-        cuts,
-        edges,
-        preselection=preselection,
-        groups=groups,
-        sigma_e=sigma_e,
-        step=metacal.get("step", 0.01),
-    )
-    rule = table
-    if table is None:
-        table, rule = fit_table(sums, min_count), refit(min_count)
-    result = estimate(sums, table, estimator=estimator)
+    weighting = Weighting.from_config(metacal)
+    sums = weighting.accumulate(rows, preselection=preselection, groups=groups)
+    table = weighting.table(sums)
+    result = estimate(sums, table, estimator=weighting.estimator)
     out = dict(sums=sums, table=table, result=result)
     if groups is not None:
-        out["jackknife"] = jackknife(sums, rule, estimator=estimator)
+        out["jackknife"] = jackknife(
+            sums, weighting.rule, estimator=weighting.estimator
+        )
 
     n = len(rows["NGMIX_G1_NOSHEAR"])
     rows_in = np.arange(n) if preselection is None else np.flatnonzero(preselection)
-    ns = branch_columns(rows, "ns", selection=rows_in)
-    index = rows_in[select(ns, cuts)]
-    columns = {b: branch_columns(rows, b, selection=index) for b in BRANCHES}
+    ns = weighting.branch(rows, "ns", selection=rows_in)
+    index = rows_in[select(ns, weighting.cuts)]
+    columns = {b: weighting.branch(rows, b, selection=index) for b in BRANCHES}
     g = np.array([columns["ns"]["g1"], columns["ns"]["g2"]])
     out.update(
         index=index,
-        w=weights(table, columns["ns"], sigma_e),
+        w=weights(table, columns["ns"], weighting.sigma_e),
         g=g,
         e=calibrate(g, result, metacal.get("additive_correction", True)),
         R_g=shear_response(columns, sums.step),

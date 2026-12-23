@@ -472,6 +472,33 @@ def real_space_gaussian(
     return 0.5 * (cov + cov.T)
 
 
+def weights_term(survey, space):
+    """{``weights``: covariance} of the choice of clustering weights, or {} where
+    the recipe names none.
+
+    ``covariance.weights`` is an npz of the change of each lens bin's clustering
+    between two weightings, ``harmonic`` (n_lens, n_band) and ``real`` (n_lens,
+    n_theta). As in DES Y6 (arXiv:2601.14484), the change is a systematic of unit
+    amplitude, one per lens bin and independent between bins: the term adds
+    ``delta delta^T`` to the bin's auto block."""
+    path = survey.recipe.get("covariance", {}).get("weights")
+    if not path:
+        return {}
+    if space == "real":
+        blocks = [(a, b) for _, _, a, b in survey.real_blocks]
+        auto = [st == "w" for _, st, _, _ in survey.real_blocks]
+    else:
+        blocks = survey.pairs
+        auto = [a == b and a[0] == "g" for a, b in blocks]
+    delta = np.load(path)[space]
+    n = delta.shape[1]
+    out = np.zeros((len(blocks) * n,) * 2)
+    for i in np.flatnonzero(auto):
+        d = delta[int(blocks[i][0][1:])]
+        out[i * n : (i + 1) * n, i * n : (i + 1) * n] = np.outer(d, d)
+    return {"weights": out}
+
+
 def total(gaussian, terms=None):
     """The covariance in the file ``gaussian`` plus every term in the file
     ``terms``."""

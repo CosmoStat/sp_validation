@@ -455,6 +455,13 @@ def read_record(path):
     return None
 
 
+def weight_column(path):
+    """The weight column of the calibrated catalogue at ``path``: ``w_<weights>``
+    of its calibration record, ``w_des`` where it carries none."""
+    record = read_record(path) or {}
+    return f"w_{record.get('weights', 'des')}"
+
+
 def is_hats(path):
     """Return whether ``path`` is a HATS catalogue or collection directory."""
     return hats_catalogue_dir(path) is not None
