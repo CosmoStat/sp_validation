@@ -54,12 +54,18 @@ def main():
         for s in ("harmonic", "real")
     }
     op = np.load(a.run / "harmonic" / "gaussian.npz")["op"]
+    # each value is its own row, so that a model's data name the points it kept
     data = {
         "harmonic": survey.sacc(
-            np.zeros((len(survey.pairs), n_ell)), op, covariance["harmonic"]
+            np.arange(len(survey.pairs) * n_ell, dtype=float).reshape(-1, n_ell),
+            op,
+            covariance["harmonic"],
         ),
         "real": survey.sacc_real(
-            np.zeros((len(survey.real_blocks), n_theta)), cov=covariance["real"]
+            np.arange(len(survey.real_blocks) * n_theta, dtype=float).reshape(
+                -1, n_theta
+            ),
+            cov=covariance["real"],
         ),
     }
     everything = dict(
@@ -71,7 +77,8 @@ def main():
     )
 
     def vector(space, cut, families, model=None, b2=False, feedback=None):
-        """(labels, vector, (covariance, marginalized templates)) of a cut's points."""
+        """(points, vector, (covariance, marginalized templates)) of a cut, a point as
+        ``((tracer, tracer), index of its band or angle)``."""
         s = survey.model(model) if model else survey
         joint = {n for t in s.correlated for n in t.parameters}
         point = {n: v for n, v in s.point.items() if n not in joint}
@@ -92,7 +99,17 @@ def main():
         x = np.asarray(jax.jit(m.model)(np.array([point[n] for n in m.names])))
         v = m.vector
         free = [t for t in (v.point_mass_templates, v.white_templates) if t is not None]
-        return m.labels, x, (v.cov, np.hstack([np.zeros((len(x), 0)), *free]))
+        pairs = (
+            survey.pairs
+            if space == "harmonic"
+            else [(a, b) for *_, a, b in survey.real_blocks]
+        )
+        rows = np.rint(np.asarray(m.data)).astype(int)
+        points = [
+            (tuple(sorted(t.upper() for t in pairs[i])), n)
+            for i, n in zip(*np.divmod(rows, n_ell if space == "harmonic" else n_theta))
+        ]
+        return points, x, (v.cov, np.hstack([np.zeros((len(x), 0)), *free]))
 
     def chi2(d, noise, rows):
         """chi^2 of ``d`` on ``rows``, the free templates fitted there."""
@@ -105,38 +122,37 @@ def main():
         r = y - u @ np.linalg.lstsq(u, y, rcond=None)[0]
         return float(r @ r)
 
-    def pair(label):
-        """``(tracer, tracer)`` of a point."""
-        return tuple(sorted(label[0].split(":")[1].split("x")))
-
     leff = survey.binning @ np.arange(survey["lmax"] + 1.0)
     top = survey.edges[1:]
     out = {}
 
     # shear: DES's cuts for shear alone and for the combinations
-    labels, x, cov = vector("harmonic", None, ["LL"])
+    points, x, cov = vector("harmonic", None, ["LL"])
     d = vector("harmonic", None, ["LL"], feedback=FEEDBACK)[1] - x
     for cut in ("shear", "linear"):
-        r_labels, r_x, r_cov = vector("real", cut, ["LL"])
+        r_points, r_x, r_cov = vector("real", cut, ["LL"])
         r_d = vector("real", cut, ["LL"], feedback=FEEDBACK)[1] - r_x
         out[cut] = {"shear": {}, "chi2": {}}
-        for k in dict.fromkeys(map(pair, labels)):
-            mine = [i for i, point in enumerate(labels) if pair(point) == k]
-            theirs = [i for i, point in enumerate(r_labels) if pair(point) == k]
+        for k in dict.fromkeys(p for p, _ in points):
+            mine = [i for i, (p, _) in enumerate(points) if p == k]
+            theirs = [i for i, (p, _) in enumerate(r_points) if p == k]
             budget = chi2(r_d, r_cov, theirs)
             grow = [chi2(d, cov, mine[: n + 1]) for n in range(len(mine))]
             n = int(np.searchsorted(grow, budget, side="right"))
             name = f"{k[0][1:]}-{k[1][1:]}"
-            out[cut]["shear"][name] = [LMIN, int(round(top[n - 1])) if n else 0]
+            out[cut]["shear"][name] = [
+                LMIN,
+                int(round(top[points[mine[n - 1]][1]])) if n else 0,
+            ]
             out[cut]["chi2"][name] = [budget, grow[n - 1] if n else 0.0]
 
     # clustering and lensing: DES's cuts for linear and for one-loop bias
     chi = _lens_chi_bar(data["harmonic"], survey.reference)
     h = survey.reference["h"]
     for family in ("GG", "GL"):
-        labels, x, cov = vector("harmonic", None, [family])
+        points, x, cov = vector("harmonic", None, [family])
         d = vector("harmonic", None, [family], "nonlinear", True)[1] - x
-        k = np.array([leff[n] / (h * chi[pair((name, n))[0]]) for name, n in labels])
+        k = np.array([leff[n] / (h * chi[p[0]]) for p, n in points])
         for cut in ("linear", "nonlinear"):
             r_x, r_cov = vector("real", cut, [family])[1:]
             r_d = vector("real", cut, [family], "nonlinear", True)[1] - r_x

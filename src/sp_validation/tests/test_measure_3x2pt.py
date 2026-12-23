@@ -159,3 +159,31 @@ def test_jackknife_errors_are_those_of_the_noise(tmp_path):
     # w's pair-count variance leaves out the randoms' own noise
     np.testing.assert_allclose(ratio[:3].mean(1), 1, atol=0.25)
     assert 0.7 < ratio[3].mean() < 1.5
+
+
+def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
+    """The blind's shift must take the new measurement to the sealed vector: a point
+    that moved by more than a thousandth of its error, or is not finite, stops it."""
+    import sacc
+
+    from sp_validation import blinding, sacc_io
+
+    def vector(values):
+        s = sacc.Sacc()
+        s.add_tracer("Misc", "source_0")
+        for v in values:
+            s.add_data_point("galaxy_shear_cl_ee", ("source_0",) * 2, v, ell=10)
+        s.add_covariance(np.eye(len(values)))
+        return s
+
+    monkeypatch.setattr(blinding, "_shift", lambda s, *_: np.full(len(s.mean), 0.5))
+    monkeypatch.setattr(sacc_io, "expect", lambda *_: None)
+    toy, sealed = blinding.Blind("toy"), vector([1.5, 2.5])
+    m3.expect_sealed(vector([1.0, 2.0]), sealed, toy)
+    for values in ([1.0, 2.01], [1.0, np.nan]):
+        with pytest.raises(ValueError, match="1 of 2 points"):
+            m3.expect_sealed(vector(values), sealed, toy)
+    with pytest.raises(ValueError, match="other rows"):
+        m3.expect_sealed(vector([1.0]), sealed, toy)
+    with pytest.raises(ValueError, match="nothing to unblind"):
+        m3.expect_sealed(vector([1.0, 2.0]), sealed, blinding.NONE)

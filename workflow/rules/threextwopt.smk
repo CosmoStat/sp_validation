@@ -6,8 +6,7 @@
 #       runs:
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
-#           blind: none                  # or a blind's name or record path; required.
-#                                        # Drawn skies take a throwaway record
+#           blind: none                  # or a blind's name or record path; required
 #           model: data                  # optional: the variation of the recipe's
 #                                        # `models` for every step; a chain can fit
 #                                        # another one, to the same vector and n(z)
@@ -47,6 +46,11 @@
 # <output_dir>/<run>/<realisation>/<space>/vector.sacc and
 # <output_dir>/<run>/<realisation>/<chain>/{chain.npz,summary.json}.
 # <output_dir>/<run>/nulls.json has the null tests of all its realisations.
+#
+# The target `threextwopt_unblind` unblinds: it measures each blinded catalogue again,
+# checks that the blind's shift gives back the vector the blinded analysis used, and
+# makes the same chains from the unshifted one, all in <output_dir>/<run>/unblinded/,
+# with the covariance as it was. No other target asks for that folder.
 from pathlib import Path
 
 import common
@@ -83,6 +87,18 @@ for _name, _run in X3_RUNS.items():
         )
 
 
+onstart:
+    for _run in X3_RUNS.values():  # a missing record stops here, not after measuring
+        _blind = _run["blind"]
+        if _blind.endswith(".blind.json"):
+            _found = Path(common._data_roots.local(_blind)).is_file()
+        else:
+            _roots = common._data_roots.load_yaml(common._blinding.REPO_CAT_CONFIG)
+            _found = common._blinding.open_blind(_blind, _roots)
+        if not _found:
+            raise WorkflowError(f"no record of the blind at {_blind}")
+
+
 def x3_run(w):
     return X3_RUNS[w.run]
 
@@ -90,6 +106,13 @@ def x3_run(w):
 def x3_blind_name(run):
     """The name a run's vectors are stamped with; `blind:` may be a record's path."""
     return Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
+
+
+def x3_blinded_vector(w):
+    """The concealed vector that measuring again for `unblinded` must give back."""
+    if w.sky != "unblinded":
+        return []
+    return f"{X3_OUT}/{w.run}/data-{x3_blind_name(w.run)}/{w.space}/vector.sacc"
 
 
 def x3_drawn(run):
@@ -213,7 +236,7 @@ def x3_null_skies(run):
 wildcard_constraints:
     run=r"[A-Za-z0-9_.-]+",
     real=r"\d+",
-    sky=r"\d+|data(-[A-Za-z0-9_.-]+)?",
+    sky=r"\d+|data(-[A-Za-z0-9_.-]+)?|unblinded",
     space="harmonic|real",
     chain=r"[A-Za-z0-9_-]+",
 
@@ -253,6 +276,16 @@ rule threextwopt_vectors:
             if "vectors" not in r["catalogues"]
             for sky in x3_skies(run)
             for space in sorted({c["space"] for c in r["chains"].values()})
+        ],
+
+
+rule threextwopt_unblind:
+    input:
+        [
+            f"{X3_OUT}/{run}/unblinded/{chain}/summary.json"
+            for run, r in X3_RUNS.items()
+            if "files" in r["catalogues"] and x3_blind_name(run) != "none"
+            for chain in r["chains"]
         ],
 
 
@@ -533,6 +566,7 @@ rule x3_measure:
         lens_mask=x3_file("lens_mask"),
         gaussian=X3_RUN + "/{space}/gaussian.npz",
         super_sample=X3_RUN + "/{space}/super_sample.npz",
+        blinded=x3_blinded_vector,
     output:
         vector=X3_SKY + "/{space}/vector.sacc",
         nulls=X3_SKY + "/{space}/nulls.npz",
@@ -544,12 +578,13 @@ rule x3_measure:
     params:
         model=x3_model,
         blind=lambda w: x3_run(w)["blind"],
+        unblind=lambda w, input: f"--unblind {input.blinded}" if input.blinded else "",
         cut=lambda w: x3_null_cut(w.run),
     shell:
         "python -m sp_validation.measure_3x2pt {input.survey} {params.model} --space {wildcards.space}"
         " --sources {input.sources} --lenses {input.lenses} --randoms {input.randoms}"
         " --lens-mask {input.lens_mask} --covariance {input.gaussian}"
-        " --ssc {input.super_sample} --threads {threads} --blind {params.blind}"
+        " --ssc {input.super_sample} --threads {threads} --blind {params.blind} {params.unblind}"
         " --origin '{wildcards.run}, realisation {wildcards.sky}' --nulls {output.nulls}"
         " --null-cut {params.cut} --out {output.vector}"
 
@@ -625,7 +660,7 @@ rule x3_chain:
         mem_mb=120000,
         runtime=720,
     params:
-        blind=lambda w: x3_run(w)["blind"],
+        blind=lambda w: "none" if w.sky == "unblinded" else x3_run(w)["blind"],
         options=x3_chain_options,
     shell:
         "OMP_NUM_THREADS=1 " + X3_STEP + " chain {input.survey}"
@@ -750,4 +785,5 @@ rule x3_null_tests:
 
 localrules:
     threextwopt,
+    threextwopt_unblind,
     threextwopt_vectors,

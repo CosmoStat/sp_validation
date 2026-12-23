@@ -42,8 +42,9 @@ a seed, the reference point and the draw of `config/blinding/draw.json`: the
 hidden point is the reference with S8 moved uniformly within ±0.08 (a record can
 draw several parameters, uniformly inside an ellipsoid), and `t` is CLOE JAX
 (`sp_validation.blinding.cloe`). The v2.0.0 `unions` record (seed, envelope,
-fiducial) keeps its Smokescreen envelope draw and pyccl theory
-(`sp_validation.blinding.shear`). B modes get zero shift; ρ/τ are saved with
+fiducial) keeps its Smokescreen envelope draw and pyccl theory for shear
+(`sp_validation.blinding.shear`), and it also shifts the lensing and clustering of a
+3x2pt vector, with CLOE (`sp_validation.blinding.lenses`). B modes get zero shift; ρ/τ are saved with
 `blinding.no_signal`. Another statistic passes its own theory,
 `theory(params, s) -> array the length of s.mean` (see
 `src/sp_validation/blinding.py`).
