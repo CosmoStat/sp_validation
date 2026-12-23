@@ -21,12 +21,13 @@ from sp_validation.nz import modes as nz_modes
 CHI2_PER_BIN = 0.025
 
 
-def nz_fisher(likelihood_vector, params, tracers, z, nodes):
+def nz_fisher(likelihood_vector, params, tracers, z, nodes, free=()):
     """Fisher matrix of a data vector on the values of n(z) at ``nodes``.
 
     ``params`` is the parameter point, ``tracers`` the bins (``"G0"``, ``"L0"``, ...)
     whose n(z) varies, and ``nodes`` redshifts on the grid ``z``: each parameter adds a
     triangle that peaks at one node, for one bin. The matrix is over (bin, node).
+    What the parameters ``free``, such as lens bias, can absorb is projected out.
     """
     from copy import copy
 
@@ -43,10 +44,15 @@ def nz_fisher(likelihood_vector, params, tracers, z, nodes):
     vector.nz_modes = NzModes(
         tuple(names), tuple(tracers), z, directions.reshape(-1, len(tracers), len(z))
     )
-    model = Likelihood(vector, names, fixed=params).model
-    _, push = jax.linearize(model, jnp.zeros(len(names)))
+    names += free
+    fixed = {k: v for k, v in params.items() if k not in free}
+    at = jnp.array([0.0] * (len(names) - len(free)) + [params[k] for k in free])
+    _, push = jax.linearize(Likelihood(vector, names, fixed=fixed).model, at)
     jacobian = np.stack([np.asarray(push(e)) for e in jnp.eye(len(names))], axis=1)
-    return jacobian.T @ np.linalg.solve(vector.cov, jacobian)
+    fisher = jacobian.T @ np.linalg.solve(vector.cov, jacobian)
+    n = len(names) - len(free)
+    cross = fisher[:n, n:]
+    return fisher[:n, :n] - cross @ np.linalg.solve(fisher[n:, n:], cross.T)
 
 
 def compress(z, draws, fisher, nodes, *, n_modes=None):

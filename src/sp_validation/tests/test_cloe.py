@@ -2080,12 +2080,11 @@ def test_real_space_point_mass_marginalization_and_lsx_baryon_prior(tmp_path):
         sv.priors_with_baryon("nonexistent_preset")
 
 
-def test_scaled_bias_prior_is_the_jacobian_of_b1_sigma8_and_b2_sigma8_squared(
-    tmp_path,
-):
-    """``scaled_bias`` adds ln sigma8 per sampled b1 and 2 ln sigma8 per sampled b2 to
-    the log-likelihood, and nothing to chi2 or for biases held fixed."""
+def test_scaled_bias_prior_is_the_jacobian_of_b1_sigma8(tmp_path):
+    """``scaled_bias`` adds ln sigma8 per sampled b1 to the log-likelihood, and nothing
+    to chi2 or for biases held fixed. ``db2`` is b2 above the halos' of the same b1."""
     from sp_validation.cloe import probe as cloe_probe
+    from sp_validation.cloe.theory import halo_b2
 
     sv = _mini_real_survey(tmp_path)
     n = len(sv.real_blocks) * len(sv.theta_nom)
@@ -2109,7 +2108,7 @@ def test_scaled_bias_prior_is_the_jacobian_of_b1_sigma8_and_b2_sigma8_squared(
             {k: v for k, v in truth.items() if k not in names},
         )
 
-    for names, power in ((["logA", "bias_0", "b2_0"], 3), (["logA"], 0)):
+    for names, power in ((["logA", "bias_0", "b2_0"], 1), (["logA"], 0)):
         flat, scaled = build(names), build(names, scaled_bias=True)
         assert scaled.sigma8_power == power
         for logA in (2.9, 3.1):
@@ -2121,3 +2120,13 @@ def test_scaled_bias_prior_is_the_jacobian_of_b1_sigma8_and_b2_sigma8_squared(
                 atol=1e-6,
             )
             npt.assert_allclose(scaled.chi2(x), flat.chi2(x), rtol=1e-12)
+
+    given = build(["logA", "bias_0", "b2_0"])
+    above = build(["logA", "bias_0", "db2_0"])
+    for b1 in (1.0, 1.6):
+        point = dict(truth, bias_0=b1, db2_0=0.3, b2_0=halo_b2(b1) + 0.3)
+        npt.assert_allclose(
+            above.model(above.params(point)),
+            given.model(given.params(point)),
+            rtol=1e-10,
+        )
