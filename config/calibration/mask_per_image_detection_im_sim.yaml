@@ -64,6 +64,8 @@ dat:
 metacal:
   # The S/N of the cuts and of the weights: the fit's matched-filter S/N,
   # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is about 1.45 times it on these images.
+  # Where HSC z was fitted too, the weights use the S/N of both bands and the
+  # cuts that of r alone, NGMIX_SNR_R_<TYPE>.
   gal_snr: NGMIX_SNR
   gal_snr_min: 7
   gal_snr_max: 500

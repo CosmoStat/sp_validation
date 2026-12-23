@@ -12,6 +12,7 @@ import yaml
 
 from sp_validation import response
 from sp_validation import score_weight as sw
+from sp_validation.sample import pipeline
 
 STEP = 0.01
 SHIFT = np.array([(0, 0), (STEP, 0), (-STEP, 0), (0, STEP), (0, -STEP)])
@@ -280,3 +281,21 @@ def test_shipped_per_image_config_weights_what_it_selects():
     cells = range(weighting.score.rho.size)
     W = np.array([weighting.score.weight(r, np.full(101, c)) for c in cells])
     assert W.min() >= 0 and W.max() < 200 and W[:, 10:41].min() > 0
+
+
+def test_a_joint_fit_is_cut_on_r_and_weighted_on_both_bands():
+    rows = per_image_rows(4_000)
+    cuts = response.Cuts.from_config(METACAL)
+    in_r = response.branch_columns(rows, "p1", snr=cuts.snr)
+    joint = dict(rows)
+    for s in response.SUFFIX.values():
+        joint[f"NGMIX_SNR_R_{s}"] = rows[f"NGMIX_SNR_{s}"]
+        joint[f"NGMIX_SNR_{s}"] = 1.2 * rows[f"NGMIX_SNR_{s}"]
+    both = response.branch_columns(joint, "p1", snr=cuts.snr)
+    np.testing.assert_array_equal(
+        response.select(both, cuts), response.select(in_r, cuts)
+    )
+    np.testing.assert_array_equal(both["snr"], 1.2 * in_r["snr"])
+    selection = dict(dat=[], metacal=METACAL)
+    assert "NGMIX_SNR_R_1P" in pipeline.source_columns(selection, joint)
+    assert "NGMIX_SNR_R_1P" not in pipeline.source_columns(selection, rows)

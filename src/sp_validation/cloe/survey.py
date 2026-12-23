@@ -622,7 +622,9 @@ class Survey:
         (:func:`_merge`)."""
         recipe = copy.deepcopy(self.recipe)
         block = recipe.pop("models")[name]
-        unknown = sorted(set(block) - set(recipe) - {"fixed", "input", "covariance"})
+        unknown = sorted(
+            set(block) - set(recipe) - {"fixed", "input", "covariance", "measurement"}
+        )
         if unknown:
             raise ValueError(
                 f"models.{name} overrides nothing the recipe has: {unknown}"

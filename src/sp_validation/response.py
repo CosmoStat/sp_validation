@@ -46,7 +46,9 @@ ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
 # Supported calibration response estimators: same-type joint (default) or split total.
 RESPONSE_ESTIMATORS = ("joint", "total")
 # The S/N of the cuts and of the table: the fitted flux over its error, or the
-# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>).
+# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). A catalogue fitted in r and
+# z together is cut on the S/N of its r epochs (NGMIX_SNR_R_<TYPE>), because
+# detection is in r: rows that pass only with z have a shear bias of -0.1.
 SNR_COLUMNS = ("FLUX/FLUX_ERR", "NGMIX_SNR")
 
 
@@ -70,8 +72,10 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     ``selection`` is given (boolean mask or integer indices), each raw column
     is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
     ``g2``, the table coordinates ``snr`` (one of :data:`SNR_COLUMNS`) and
-    ``size = T/T_PSF_RECONV``, ``flag``, and the measured ellipticity errors
-    ``g1_err``, ``g2_err`` when the rows carry them.
+    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N :func:`select` cuts on: that
+    of the r epochs alone when ``snr`` is ``NGMIX_SNR`` and the rows carry
+    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and the measured ellipticity
+    errors ``g1_err``, ``g2_err`` when the rows carry them.
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
@@ -90,6 +94,8 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
             size=column("T") / column("T_PSF_RECONV"),
             flag=column("FLAGS"),
         )
+    in_r = snr == "NGMIX_SNR" and f"NGMIX_SNR_R_{suffix}" in names
+    columns["snr_cut"] = column("SNR_R") if in_r else columns["snr"]
     for i in (1, 2):
         if f"NGMIX_G{i}_ERR_{suffix}" in names:
             columns[f"g{i}_err"] = column(f"G{i}_ERR")
@@ -102,7 +108,8 @@ class Cuts(NamedTuple):
     With ``size_corr_ell`` the size cut applies to
     ``size * (1 - |e|^2) / (1 + |e|^2)``; the table coordinate stays ``size``.
     ``snr`` names the S/N that is cut on (:data:`SNR_COLUMNS`), which is also the
-    table's coordinate.
+    table's coordinate; ``NGMIX_SNR`` cuts on the r epochs' own where a second
+    band was fitted (:func:`branch_columns`).
     """
 
     snr_min: float
@@ -137,7 +144,7 @@ def select(columns, cuts):
     if cuts.size_corr_ell:
         e2 = columns["g1"] ** 2 + columns["g2"] ** 2
         size = size * (1 - e2) / (1 + e2)
-    snr = columns["snr"]
+    snr = columns["snr_cut"]
     with np.errstate(invalid="ignore"):
         return (
             (columns["flag"] == 0)
@@ -145,7 +152,7 @@ def select(columns, cuts):
             & (snr < cuts.snr_max)
             & (size > cuts.size_min)
             & (size < cuts.size_max)
-            & np.isfinite(snr)
+            & np.isfinite(columns["snr"])
             & np.isfinite(columns["size"])
         )
 
