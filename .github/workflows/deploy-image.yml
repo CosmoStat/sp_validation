@@ -77,6 +77,13 @@ jobs:
       - name: Run unit tests
         run: docker run --rm ${{ steps.meta.outputs.tags }} python -m pytest src/sp_validation/tests -m "not slow"
 
+      # The 3x2pt workflow on one small drawn sky, catalogues to posterior.
+      - name: Run the small 3x2pt sky
+        run: >-
+          docker run --rm ${{ steps.meta.outputs.tags }} bash -c
+          'uv tool install snakemake && PATH=$PATH:$(uv tool dir --bin)
+          python -m pytest --no-cov src/sp_validation/tests/test_3x2pt_small_sky.py'
+
       - name: Push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:

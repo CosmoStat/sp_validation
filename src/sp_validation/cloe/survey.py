@@ -330,12 +330,13 @@ class Survey:
         theta_nom=None,
         npairs=None,
         weight=None,
+        var_noise=None,
         grid="reporting",
     ):
         """A real-space 3x2pt SACC of ``values`` ``(n_block, n_theta)`` in
         :attr:`real_blocks` order, with angular separations ``theta`` (either
         ``(n_theta,)`` or ``(n_block, n_theta)``), nominal centres ``theta_nom``,
-        optional TreeCorr ``npairs``/``weight``, and covariance ``cov``."""
+        optional TreeCorr ``npairs``/``weight``/``var_noise``, and covariance ``cov``."""
         lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
         source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
         s = sacc_io.new_sacc(source, metadata, lens)
@@ -365,6 +366,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, slice(k, k + 2)),
                 )
                 k += 2
             elif dtype == sacc_io.GAMMA_T:
@@ -378,6 +380,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             elif dtype == sacc_io.W_THETA:
@@ -390,6 +393,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             else:

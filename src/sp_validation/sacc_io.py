@@ -231,6 +231,7 @@ def add_xi(
     theta_nom=None,
     npairs=None,
     weight=None,
+    var_noise=None,
 ):
     """Add a real-space shear 2PCF (ξ+ then ξ−) for one tracer pair.
 
@@ -253,12 +254,16 @@ def add_xi(
         Nominal bin centres — TreeCorr ``rnom`` — stored as ``theta_nom``.
     npairs, weight : array_like, optional
         TreeCorr pair counts and weights, stored per point.
+    var_noise : (array_like, array_like), optional
+        TreeCorr's shape-noise variance of ξ+ and of ξ−, stored per point.
     """
     _check_ascending("theta", theta)
     tracers = _pair(bins)
     optional = {"theta_nom": theta_nom, "npairs": npairs, "weight": weight}
     extras = {key: arr for key, arr in optional.items() if arr is not None}
-    for dtype, xi in ((XI_PLUS, xip), (XI_MINUS, xim)):
+    for k, (dtype, xi) in enumerate(((XI_PLUS, xip), (XI_MINUS, xim))):
+        if var_noise is not None:
+            extras["var_noise"] = var_noise[k]
         for n, th in enumerate(theta):
             tags = {
                 "theta": float(th),
@@ -279,13 +284,19 @@ def add_gammat(
     theta_nom=None,
     npairs=None,
     weight=None,
+    var_noise=None,
 ):
     """Add real-space galaxy-galaxy lensing (tangential shear ``gamma_t``) for one
     ``(lens_bin, source_bin)`` pair. Tracers are stored as ``(source_j, lens_i)``
     to match SACC's ``galaxy_shearDensity_xi_t`` convention."""
     _check_ascending("theta", theta)
     tracers = (source_name(int(source_bin)), lens_name(int(lens_bin)))
-    optional = {"theta_nom": theta_nom, "npairs": npairs, "weight": weight}
+    optional = {
+        "theta_nom": theta_nom,
+        "npairs": npairs,
+        "weight": weight,
+        "var_noise": var_noise,
+    }
     extras = {key: arr for key, arr in optional.items() if arr is not None}
     for n, th in enumerate(theta):
         tags = {
@@ -306,12 +317,18 @@ def add_w(
     theta_nom=None,
     npairs=None,
     weight=None,
+    var_noise=None,
 ):
     """Add real-space galaxy angular clustering ``w(theta)`` for lens bin pair ``(i, j)``."""
     _check_ascending("theta", theta)
     i, j = sorted(int(b) for b in lens_bins)
     tracers = (lens_name(i), lens_name(j))
-    optional = {"theta_nom": theta_nom, "npairs": npairs, "weight": weight}
+    optional = {
+        "theta_nom": theta_nom,
+        "npairs": npairs,
+        "weight": weight,
+        "var_noise": var_noise,
+    }
     extras = {key: arr for key, arr in optional.items() if arr is not None}
     for n, th in enumerate(theta):
         tags = {

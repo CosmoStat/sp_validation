@@ -372,3 +372,4 @@ rule x3_recovery:
 localrules:
     threextwopt,
     threextwopt_vectors,
+    x3_summary,

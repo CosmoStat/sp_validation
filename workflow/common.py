@@ -180,6 +180,11 @@ def resolve_container(override=None):
     return str(override) if override else resolve_image()[0]
 
 
+# Jobs bind the home directory, whose ~/.local packages would shadow the
+# image's: the image is the whole dependency stack.
+os.environ["APPTAINERENV_PYTHONNOUSERSITE"] = "1"
+
+
 def warn_if_image_stale():
     """Print one advisory line about a local image that is not pristine or current.
 
