@@ -55,6 +55,17 @@ def test_unions_source_nz_holds_the_calibrated_tail():
         assert 0.015 < tail < 0.04
 
 
+def test_every_recorded_chain_declares_its_blind():
+    outputs = yaml.safe_load((PAPER / "astra.yaml").read_text())["outputs"]
+    chains = [
+        step
+        for o in outputs.values()
+        for step in o.get("recipe", {}).get("command", "").split("&&")
+        if "pipeline_3x2pt chain" in step
+    ]
+    assert chains and all("--blind " in step for step in chains)
+
+
 def test_release_and_lsx_files_become_the_pipelines_catalogues(tmp_path):
     ten = np.arange(10)
     np.savez(tmp_path / "galaxies.npz", ra=ten, bin=ten % 4)
