@@ -75,6 +75,7 @@ galaxy:
     MASK_64_r: Mask bit 64 (no r-band coverage); True = masked.
     MASK_1024_Maximask: Mask bit 1024 (MaxiMask artefact); True = masked.
     NGMIX_N_EPOCH: Number of epochs ngmix fit; 0 = never fit.
+    NGMIX_SLOT: Row of the tile object, counted from 0, where each metacal image has its own detections and an object can have several.
     NGMIX_MCAL_FLAGS: ngmix metacal fit flags.
     NGMIX_MCAL_TYPES_FAIL: Number of metacal types whose fit failed.
     NGMIX_G1_PSF_ORIG_NOSHEAR: g1 of the original PSF; -10 = no PSF fit.
@@ -91,6 +92,9 @@ galaxy:
     NGMIX_SNR_NOSHEAR: Matched-filter S/N of the fit, unsheared image.
     NGMIX_SNR_R_NOSHEAR: Matched-filter S/N of the r epochs alone, unsheared image. Only in a joint fit with HSC z.
     NGMIX_FLAGS_NOSHEAR: Fit flags, unsheared image.
+    NGMIX_DETECTED_NOSHEAR: 1 where this image has a detection in the row, unsheared image. Only with detection on each metacal image.
+    NGMIX_RA_NOSHEAR: Right ascension [deg] of the detection, unsheared image, likewise.
+    NGMIX_DEC_NOSHEAR: Declination [deg] of the detection, unsheared image, likewise.
     NGMIX_T_PSF_RECONV_NOSHEAR: Size T of the reconvolution PSF, unsheared image.
     NGMIX_G1_1P: Ellipticity g1, image sheared by +h along g1.
     NGMIX_G2_1P: Ellipticity g2, image sheared by +h along g1.
@@ -103,6 +107,9 @@ galaxy:
     NGMIX_SNR_1P: Matched-filter S/N of the fit, image sheared by +h along g1.
     NGMIX_SNR_R_1P: Matched-filter S/N of the r epochs alone, image sheared by +h along g1. Only in a joint fit with HSC z.
     NGMIX_FLAGS_1P: Fit flags, image sheared by +h along g1.
+    NGMIX_DETECTED_1P: 1 where this image has a detection in the row, image sheared by +h along g1. Only with detection on each metacal image.
+    NGMIX_RA_1P: Right ascension [deg] of the detection, image sheared by +h along g1, likewise.
+    NGMIX_DEC_1P: Declination [deg] of the detection, image sheared by +h along g1, likewise.
     NGMIX_T_PSF_RECONV_1P: Size T of the reconvolution PSF, image sheared by +h along g1.
     NGMIX_G1_1M: Ellipticity g1, image sheared by -h along g1.
     NGMIX_G2_1M: Ellipticity g2, image sheared by -h along g1.
@@ -115,6 +122,9 @@ galaxy:
     NGMIX_SNR_1M: Matched-filter S/N of the fit, image sheared by -h along g1.
     NGMIX_SNR_R_1M: Matched-filter S/N of the r epochs alone, image sheared by -h along g1. Only in a joint fit with HSC z.
     NGMIX_FLAGS_1M: Fit flags, image sheared by -h along g1.
+    NGMIX_DETECTED_1M: 1 where this image has a detection in the row, image sheared by -h along g1. Only with detection on each metacal image.
+    NGMIX_RA_1M: Right ascension [deg] of the detection, image sheared by -h along g1, likewise.
+    NGMIX_DEC_1M: Declination [deg] of the detection, image sheared by -h along g1, likewise.
     NGMIX_T_PSF_RECONV_1M: Size T of the reconvolution PSF, image sheared by -h along g1.
     NGMIX_G1_2P: Ellipticity g1, image sheared by +h along g2.
     NGMIX_G2_2P: Ellipticity g2, image sheared by +h along g2.
@@ -127,6 +137,9 @@ galaxy:
     NGMIX_SNR_2P: Matched-filter S/N of the fit, image sheared by +h along g2.
     NGMIX_SNR_R_2P: Matched-filter S/N of the r epochs alone, image sheared by +h along g2. Only in a joint fit with HSC z.
     NGMIX_FLAGS_2P: Fit flags, image sheared by +h along g2.
+    NGMIX_DETECTED_2P: 1 where this image has a detection in the row, image sheared by +h along g2. Only with detection on each metacal image.
+    NGMIX_RA_2P: Right ascension [deg] of the detection, image sheared by +h along g2, likewise.
+    NGMIX_DEC_2P: Declination [deg] of the detection, image sheared by +h along g2, likewise.
     NGMIX_T_PSF_RECONV_2P: Size T of the reconvolution PSF, image sheared by +h along g2.
     NGMIX_G1_2M: Ellipticity g1, image sheared by -h along g2.
     NGMIX_G2_2M: Ellipticity g2, image sheared by -h along g2.
@@ -139,6 +152,9 @@ galaxy:
     NGMIX_SNR_2M: Matched-filter S/N of the fit, image sheared by -h along g2.
     NGMIX_SNR_R_2M: Matched-filter S/N of the r epochs alone, image sheared by -h along g2. Only in a joint fit with HSC z.
     NGMIX_FLAGS_2M: Fit flags, image sheared by -h along g2.
+    NGMIX_DETECTED_2M: 1 where this image has a detection in the row, image sheared by -h along g2. Only with detection on each metacal image.
+    NGMIX_RA_2M: Right ascension [deg] of the detection, image sheared by -h along g2, likewise.
+    NGMIX_DEC_2M: Declination [deg] of the detection, image sheared by -h along g2, likewise.
     NGMIX_T_PSF_RECONV_2M: Size T of the reconvolution PSF, image sheared by -h along g2.
 
 comprehensive:

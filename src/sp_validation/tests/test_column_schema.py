@@ -80,6 +80,7 @@ NOT_COLUMNS = {
     "DELTA_J2000",
     "EXTINCTION_{}",
     "FLAG_GAAP_{}",
+    "MAG_GAAP_{}",
     "MATCH_SEP_ARCSEC",
     "N_0",
     "N_1",
@@ -145,6 +146,7 @@ NOT_COLUMNS = {
     # in-memory tables sp_validation builds itself
     "SIZE_RATIO",
     "SNR",
+    "T_PSF",
     # the scorecard's patch galaxy table (galaxies.parquet)
     "HAS_PHOTOMETRY",
     "OBJECT_ID",
