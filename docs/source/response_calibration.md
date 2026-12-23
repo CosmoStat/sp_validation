@@ -35,8 +35,8 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
 In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands.
 `gal_snr: NGMIX_SNR` then cuts on the S/N of r alone, `NGMIX_SNR_R_<TYPE>`, and weights on that of both, so one configuration and one weight table serve catalogues with and without z.
-Galaxies are detected in r, and those that pass the cut only with the help of z sit at the detection limit: on 18 simulated tiles their m is −0.10 ± 0.03, and including them moves m of the catalogue by −0.0085 ± 0.0027.
-Cut on r, z moves m by −0.0022 ± 0.0025.
+Galaxies are detected in r, and those that pass the cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
+Cut on r, z moves m by −0.0034 ± 0.0024.
 
 A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
 
