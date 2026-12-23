@@ -134,8 +134,8 @@ Dropping the upper cuts (S/N 500, size 9) would add 12% to the information of th
 
 | | cuts of the block | shear information, 50 real tiles | m, 220 simulated tiles, 10⁻³ |
 | --- | --- | --- | --- |
-| DES weights | FLUX/FLUX_ERR > 10, size > 0.707 | 1 | −4.1 ± 1.1 |
-| score weights | NGMIX_SNR > 7, size > 0.2 | 1.61 ± 0.02 | −0.5 ± 0.9 |
+| DES weights | FLUX/FLUX_ERR > 10, size > 0.707 | 1 | −3.5 ± 1.1 |
+| score weights | NGMIX_SNR > 7, size > 0.2 | 1.61 ± 0.02 | +0.1 ± 0.9 |
 
 The shear information is R²/Var(⟨e⟩_w), the inverse variance of the mean shear; each m uses the response across the shear ([below](#image-simulation-m-and-c)), and tables fitted on the other half of the tiles.
 Stars do not limit the size cut at 0.2: 2 to 3% of the simulated detections of size 0.2 to 0.3 lie on no galaxy, against 4 to 13% between 0.1 and 0.2, and at the star-like sizes 0 to 0.2 the real tiles hold only 1.0 to 1.1 times as many detections as the simulated ones.
@@ -205,7 +205,8 @@ Each mean uses the full selected population of its simulation with its own weigh
 
 A simulation's response is measured on images that already carry its shear.
 If the mean shape bends with shear, ⟨e⟩ = R₀ g (1 + a|g|²), the response along the shear is R₀(1 + 3a g²), and dividing by it leaves −2a g² in m; the response across it, R₀(1 + a g²), is exactly ⟨e⟩/g.
-`shear_bias(..., across=True)` therefore calibrates each component with the simulations sheared along the other one, and `im_mbias` does so for score weights, whose W(|e|) bends the mean shape: at g = 0.025 the two responses give m = +5.4 and −0.5 × 10⁻³ on the same 220 tiles.
+The metacal step composes with the simulation's shear instead of adding to it, and across g a step d moves the shear by d(1 + g²), so that response is divided by 1 + g² (0.6 × 10⁻³ in m at g = 0.025).
+`shear_bias(..., across=True)` therefore calibrates each component with the simulations sheared along the other one, and `im_mbias` does so for score weights, whose W(|e|) bends the mean shape: at g = 0.025 the two responses give m = +5.4 and +0.1 × 10⁻³ on the same 220 tiles.
 On the sky the effect cancels in the two-point functions of a Gaussian shear field.
 It does not cancel for a coherent shear g_t around clusters or at small separations from massive lenses, where m is about −4.5 g_t²: −1% at g_t = 0.05.
 
