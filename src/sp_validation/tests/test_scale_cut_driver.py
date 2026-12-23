@@ -8,8 +8,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sp_validation import blinding
+from sp_validation import blinding, pipeline_3x2pt, sacc_io
 from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.theory import CloeTheory
 from sp_validation.tests.test_3x2pt_small_sky import _recipe
 
 DRIVER = (
@@ -86,3 +87,35 @@ def test_a_fit_of_the_real_sky_has_the_recipes_model(kind, driver, survey):
     assert vector.point_mass_mode == "geometric"
     assert vector.include_nl_bias == one_loop == ("db2_0" in like.names)
     assert like.fixed["b_TA"] == 1.0
+
+
+def test_the_model_stops_at_the_band_limit_of_what_it_fits(
+    driver, survey, tmp_path, monkeypatch
+):
+    """The mocks hold no power above the recipe's band limit, nor does the vector that
+    ``sacc-real`` makes for them: a model that goes on to higher multipoles misses it.
+    One smooth spectrum stands for the theory of every pair, on both sides. The sky has
+    power beyond that limit, and so has its model."""
+
+    def power(pairs, ell):
+        return np.tile((ell + 30.0) ** -1.2 * (ell > 1), (len(pairs), 1))
+
+    monkeypatch.setattr(
+        CloeTheory, "spectra", lambda t, *_, **__: (power(t.vector.pairs, t.ells), None)
+    )
+    lmax, n = survey.real_lmax, len(survey.real_blocks) * len(survey.theta_nom)
+    np.savez(tmp_path / "cl.npz", cl=power(survey.pairs, np.arange(lmax + 1)))
+    np.savez(tmp_path / "cov.npz", gauss=np.eye(n), lmax_cov=lmax)
+    recipe, cl, cov, out = (
+        str(tmp_path / f)
+        for f in ("recipe.yaml", "cl.npz", "cov.npz", "noiseless.sacc")
+    )
+    pipeline_3x2pt.main(
+        ["sacc-real", recipe, "--spectra", cl, "--covariance", cov, "--out", out]
+    )
+    s = sacc_io.load(out, blind="none")
+    model = driver.Model(survey, s, "real", kind="mocks")
+    rows = model.rows(model.likelihood())
+    np.testing.assert_allclose(model.predict(), s.mean[rows], rtol=1e-3)
+    sky = driver.Model(survey, s, "real", kind="data")
+    assert sky.probe()["xi_lmax"] >= 25000
