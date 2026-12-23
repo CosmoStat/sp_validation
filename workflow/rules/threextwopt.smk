@@ -68,12 +68,17 @@ def x3_run(w):
     return X3_RUNS[w.run]
 
 
+def x3_blind_name(run):
+    """The name a run's vectors are stamped with; `blind:` may be a record's path."""
+    return Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
+
+
 def x3_skies(run):
     """A run's realisations: the seeds of its drawn skies, or `data`, with the name of
     the blind that hides it."""
     drawn = X3_RUNS[run]["catalogues"].get("narcissus")
     if drawn is None:
-        blind = Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
+        blind = x3_blind_name(run)
         return ["data" if blind == "none" else f"data-{blind}"]
     lo, _, hi = str(drawn["seeds"]).partition(":")
     return list(range(int(lo), int(hi or lo) + 1))
@@ -434,7 +439,7 @@ rule x3_chain:
     output:
         X3_SKY + "/{chain}/chain.npz",
     params:
-        blind=lambda w: x3_run(w)["blind"],
+        blind=lambda w: x3_blind_name(w.run),
         options=x3_chain_options,
     threads: 48
     resources:
@@ -555,7 +560,7 @@ rule x3_null_tests:
         model=x3_model,
         skies=lambda w: x3_null_skies(w.run),
         reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
-        blind=lambda w: x3_run(w)["blind"],
+        blind=lambda w: x3_blind_name(w.run),
         cut=lambda w: x3_null_cut(w.run),
     resources:
         mem_mb=32000,

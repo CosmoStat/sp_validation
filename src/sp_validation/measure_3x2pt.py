@@ -355,7 +355,7 @@ def write_vector(
     cov = None
     if covariance:
         cov = total(covariance, ssc)
-    meta = dict(origin=origin, estimator=__name__)
+    meta = dict(origin=origin, estimator="sp_validation.measure_3x2pt")
     lens = survey["lenses"]
     if space == "real":
         m = measure_real(

@@ -540,7 +540,7 @@ def main(argv=None):
         s = survey.sacc(bands, op, cov, meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
-        s = sacc_io.load(a.sacc, blind="none")
+        s = sacc_io.load(a.sacc, blind=a.blind)
         result = fisher(
             survey,
             s,

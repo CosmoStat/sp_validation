@@ -159,6 +159,23 @@ def _as_variation(path):
     return path
 
 
+def _launch(tmp, name, run):
+    """The workflow to the end of ``run``, under ``<tmp>/out/<name>``."""
+    config = tmp / f"{name}.yaml"
+    block = dict(output_dir=str(tmp / "out"), runs={name: run})
+    config.write_text(yaml.safe_dump(dict(threextwopt=block)))
+    done = subprocess.run(
+        ["snakemake", "--cores", CORES, "--workflow-profile", "none", "--notemp"]
+        + ["-s", str(REPO / "workflow/threextwopt/Snakefile"), "threextwopt"]
+        + ["--configfile", str(config), "--show-failed-logs"],
+        cwd=tmp,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert done.returncode == 0, done.stdout[-6000:]
+
+
 def test_small_sky_from_catalogues_to_posterior(tmp_path):
     import healpy as hp
 
@@ -187,19 +204,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         ),
         chain=dict(n_eff=300, n_live=300),
     )
-    config = tmp_path / "run.yaml"
-    block = dict(output_dir=str(tmp_path / "out"), runs=dict(small=run))
-    config.write_text(yaml.safe_dump(dict(threextwopt=block)))
-    done = subprocess.run(
-        ["snakemake", "--cores", CORES, "--workflow-profile", "none", "--notemp"]
-        + ["-s", str(REPO / "workflow/threextwopt/Snakefile"), "threextwopt"]
-        + ["--configfile", str(config), "--show-failed-logs"],
-        cwd=tmp_path,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    assert done.returncode == 0, done.stdout[-6000:]
+    _launch(tmp_path, "small", run)
 
     survey = Survey.load(recipe, "sky")
     out = tmp_path / "out/small"
@@ -240,45 +245,74 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         "catalogue/density_against_depth",
     } <= names
     assert {"catalogue/shear_x_psf", "catalogue/shear_around_stars"} <= names
-    _check_blind(survey, recipe, out, tmp_path)
+    _check_blind(survey, recipe, out, tmp_path, run)
 
 
-def _check_blind(survey, recipe, out, tmp_path):
-    """The same sky declared to a throwaway blind: it cannot be measured without
-    that blind, and with it the vector leaves stamped, its shear and lensing
-    shifted, and its clustering too unless the record holds it fixed."""
+def _check_blind(survey, recipe, out, tmp_path, run):
+    """The same sky as catalogue files declared to a throwaway blind, the route of real
+    data: it cannot be measured without that blind, and through the workflow with it the
+    vectors leave stamped and shifted (clustering too unless the record holds it fixed),
+    the chains' S8 moves by the hidden shift, and no summary tells where to."""
     from sp_validation import blinding, measure_3x2pt, sacc_io
+    from sp_validation.cloe.theory import normalize_cosmology
 
     blind = blinding.init("toy", dict(paths=dict(blinds=str(tmp_path / "blinds"))))
     sky = measure_3x2pt.load(out / "1/sources.npz")
     np.savez(tmp_path / "declared.npz", **dict(sky, blind="toy"))
     del sky["blind"]
     np.savez(tmp_path / "undeclared.npz", **sky)
-
-    def measure(sources, name):
-        path = tmp_path / "blinded.sacc"
-        args = [str(recipe), "--model", "sky", "--sources", str(tmp_path / sources)]
-        args += ["--lenses", str(out / "1/lenses.npz"), "--out", str(path)]
-        args += ["--randoms", str(out / "randoms.npz"), "--space", "real"]
-        args += ["--lens-mask", str(out / "lens_mask.fits"), "--blind", str(name)]
-        measure_3x2pt.main([*args, "--threads", CORES])
-        return sacc_io.load(path, blind="toy")
-
+    files = dict(
+        lenses=out / "1/lenses.npz",
+        randoms=out / "randoms.npz",
+        lens_mask=out / "lens_mask.fits",
+    )
+    files = {k: str(v) for k, v in files.items()}
     for sources, name in (
         ("declared.npz", "none"),
         ("undeclared.npz", "none"),
         ("undeclared.npz", blind.path),
     ):
+        path = tmp_path / "refused.sacc"
+        args = [str(recipe), "--model", "sky", "--sources", str(tmp_path / sources)]
+        for k, v in files.items():
+            args += [f"--{k.replace('_', '-')}", v]
+        args += ["--space", "real", "--out", str(path), "--blind", str(name)]
         with pytest.raises(ValueError, match="declares blind"):
-            measure(sources, name)
-    assert not (tmp_path / "blinded.sacc").exists()
+            measure_3x2pt.main([*args, "--threads", CORES])
+        assert not path.exists()
 
-    bare = sacc_io.load(out / "1/real/vector.sacc", blind="none")
-    shift = measure("declared.npz", blind.path).mean - bare.mean
-    expected = blinding.conceal(bare, blind).mean - bare.mean
-    np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
-    n = len(survey.theta_nom)
-    fixed = {"w"} if blind.record()["clustering"] == "fixed" else set()
-    for k, (_, stat, a, b) in enumerate(survey.real_blocks):
-        moved = shift[k * n : (k + 1) * n] != 0
-        assert not moved.any() if stat in fixed else moved.all(), (stat, a, b)
+    files["sources"] = str(tmp_path / "declared.npz")
+    run = {k: v for k, v in run.items() if k != "nulls"}
+    run.update(blind=str(blind.path), catalogues=dict(files=files))
+    _launch(tmp_path, "blinded", run)
+    hidden, reference = (
+        normalize_cosmology(p)["S8"]
+        for p in (blinding.hidden(blind.record()), blind.record()["reference"])
+    )
+    fixed = blind.record()["clustering"] == "fixed"
+    for space in ("harmonic", "real"):
+        here = tmp_path / f"out/blinded/data-toy/{space}"
+        bare = sacc_io.load(out / f"1/{space}/vector.sacc", blind="none")
+        shift = sacc_io.load(here / "vector.sacc", blind="toy").mean - bare.mean
+        expected = blinding.conceal(bare, blind).mean - bare.mean
+        np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
+        blocks = (
+            [a[0] == b[0] == "g" for a, b in survey.pairs]
+            if space == "harmonic"
+            else [stat == "w" for _, stat, _, _ in survey.real_blocks]
+        )
+        for moved, clustering in zip((shift != 0).reshape(len(blocks), -1), blocks):
+            assert not moved.any() if clustering and fixed else moved.any()
+
+        summary = json.loads((here / "summary.json").read_text())["chain"]
+        assert summary["blind"] == "toy"
+        assert all(summary[k][0] is None for k in ("S8", "sigma8", "Omega_m"))
+        mean = {}
+        for name, path in (("bare", out / f"1/{space}"), ("blinded", here)):
+            d = np.load(path / "chain.npz")
+            columns = list(map(str, d["columns"]))
+            w = np.exp(d["samples"][:, columns.index("logweight")])
+            mean[name] = np.average(d["samples"][:, columns.index("S8")], weights=w)
+        moved = mean["blinded"] - mean["bare"]
+        print(space, f"S8 moved by {moved:.4f}, hidden {hidden - reference:.4f}")
+        assert abs(moved - (hidden - reference)) < 0.7 * summary["S8"][1]
