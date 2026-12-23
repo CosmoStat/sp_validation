@@ -16,10 +16,11 @@ throwaway hidden points on the edge of its range (:func:`blind_chi2`).
 throwaway blinds and compares what the tests and the fit say before and after
 (:func:`rehearse`).
 
-``--model data`` is the recipe's model for the real sky (``Survey.for_data``:
+``--model data`` is the recipe's model for the real sky (``Survey.model("data")``:
 redshift-space distortions, TATT alignments, one-loop bias, a marginalised point
 mass), ``linear`` the same with linear bias, and ``mocks`` the recipe's model for
-the mocks, which has none of the four.
+the mocks, which has none of the four. ``--white GG GL`` marginalises a constant per
+lens bin in those harmonic spectra, the counterpart of the point mass.
 """
 
 import argparse
@@ -37,6 +38,7 @@ from sp_validation.linear_posterior import (
     LinearModel,
     LinearPosterior,
     gauss_newton,
+    marginalised,
     prior_box,
     prior_gaussian,
 )
@@ -70,11 +72,11 @@ def lazeyras_b2(b1):
 class Model:
     """The likelihood of a recipe over every point of its SACC, by its options."""
 
-    def __init__(self, survey, sacc, space, xi_lmax=10000, kind="data"):
+    def __init__(self, survey, sacc, space, xi_lmax=10000, kind="data", white=()):
         if kind != "mocks":
-            survey = survey.for_data()
+            survey = survey.model("data")
         self.survey, self.sacc, self.space = survey, sacc, space
-        self.xi_lmax, self.kind = xi_lmax, kind
+        self.xi_lmax, self.kind, self.white = xi_lmax, kind, list(white)
         self.priors = dict(survey.priors)
         self.truth = dict(survey.fixed) | dict(survey.point)
         for i in range(survey.n_lens):
@@ -110,6 +112,7 @@ class Model:
             )
         else:
             probe.pop("point_mass", None)
+            probe["white_spectra"] = self.white
         names = list(dict.fromkeys([*self.priors, *extra]))
         fixed = {n: v for n, v in self.survey.fixed.items() if n not in names}
         return build_model(
@@ -272,13 +275,12 @@ def select(survey, sacc, space, scales):
 def vectors(model, realisations):
     like = model.likelihood()
     lin = LinearModel.from_likelihood(like, model.priors, model.start(like))
-    shapes = like.vector.point_mass_templates
     extra = contaminations(model, realisations)
     # the prediction used for the effects is the likelihood's and, for the mocks'
     # model, the SACC's own noiseless vector
-    assert np.allclose(model.predict(), lin.model0, rtol=1e-6)
+    sigma = np.sqrt(np.diag(like.cov))
+    assert np.max(np.abs(model.predict() - lin.model0) / sigma) < 1e-3
     if model.kind == "mocks":
-        sigma = np.sqrt(np.diag(like.cov))
         offset = np.abs(lin.model0 - model.sacc.mean[model.rows(like)]) / sigma
         assert offset.max() < 0.05, offset.max()
     return dict(
@@ -293,7 +295,6 @@ def vectors(model, realisations):
         rows=model.rows(like),
         space=model.space,
         kind=model.kind,
-        templates=np.zeros((len(like.cov), 0)) if shapes is None else shapes,
         extra_names=np.array(list(extra)),
         extra=np.array(list(extra.values())),
     )
@@ -316,7 +317,9 @@ def load_linear(path, model):
         z["derived_jacobian"],
     )
     extra = dict(zip(map(str, z["extra_names"]), z["extra"]))
-    return lin, z["cov"], z["rows"], z["templates"], extra
+    like = model.likelihood()
+    assert np.array_equal(z["rows"], model.rows(like))
+    return lin, z["cov"], z["rows"], marginalised(like.vector), extra
 
 
 def cuts(model, path, samples):
@@ -446,7 +449,7 @@ def rehearse(model, scales, blinds=4):
             like.cov,
             data,
             tests,
-            templates=like.vector.point_mass_templates,
+            templates=marginalised(like.vector),
             n=4000,
             n_draw=10000,
         )
@@ -492,6 +495,7 @@ def main():
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument("--model", choices=("data", "linear", "mocks"), default="data")
+    p.add_argument("--white", nargs="*", choices=("GG", "GL"), default=())
     p.add_argument("--xi-lmax", type=int, default=10000)
     p.add_argument(
         "--realisations", help="npz of z and realisations (draw, source bin, z)"
@@ -506,6 +510,7 @@ def main():
         a.space,
         a.xi_lmax,
         a.model,
+        a.white,
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))

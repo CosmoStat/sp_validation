@@ -35,6 +35,21 @@ def precision(cov, templates=None):
     return 0.5 * (out + out.T)
 
 
+def marginalised(vector):
+    """The shapes the likelihood of ``vector`` (:class:`sp_validation.cloe.data.
+    DataVector`) marginalises analytically, one per column: the point mass of
+    gamma_t in real space, constants in harmonic spectra. ``None`` without any."""
+    shapes = [
+        t
+        for t in (
+            getattr(vector, "point_mass_templates", None),
+            getattr(vector, "white_templates", None),
+        )
+        if t is not None and t.size
+    ]
+    return np.hstack(shapes) if shapes else None
+
+
 def truncated_gaussian(mean, cov, lo, hi, n, rng, *, burn=100, thin=2, walkers=64):
     """``n`` draws from the Gaussian (``mean``, ``cov``) truncated to ``[lo, hi]``.
 
@@ -308,7 +323,7 @@ def gauss_newton(likelihood, priors, start, *, steps=30, tol=1e-4):
     value = chi2(current)
     for _ in range(steps):
         lin = LinearModel.from_likelihood(likelihood, priors, current)
-        shapes = getattr(likelihood.vector, "point_mass_templates", None)
+        shapes = marginalised(likelihood.vector)
         target, _ = LinearPosterior(lin, cov, templates=shapes).best_fit(data)
         step, length = target - lin.theta0, 1.0
         while length > 1e-3:
