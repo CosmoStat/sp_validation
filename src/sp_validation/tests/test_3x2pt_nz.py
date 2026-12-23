@@ -757,3 +757,75 @@ def test_per_tracer_annuli_override():
     )
     np.testing.assert_allclose(wz_mix.w_mm[2:], wz_b_only.w_mm, rtol=1e-10)
     np.testing.assert_allclose(wz_mix.nb[0, 2:], wz_b_only.nb[0], rtol=1e-10)
+
+
+def _shifted_bins_fit(alpha_true, shared, error=0.05):
+    """Mean-z error and width per bin, from clustering whose bias is (1+z)^alpha_true.
+
+    Each bin's prior draws are its true n(z) shifted by N(0, 0.05).
+    """
+    z = np.arange(0.005, 2.5, 0.01)
+    edges = np.arange(0.1, 1.7001, 0.05)
+    lo, hi = edges[:-1], edges[1:]
+    zero = np.zeros((len(lo), len(z)))
+    ops = nz.WzOperators(
+        z_grid=z,
+        z_lo=lo,
+        z_hi=hi,
+        z_mid=0.5 * (lo + hi),
+        dz=hi - lo,
+        w_mm=np.ones(len(lo)),
+        R_mat=nz.slice_average_matrix(z, lo, hi),
+        M_r_to_u=zero,
+        M_u_to_r=zero,
+        M_kk=zero,
+    )
+    alphas = np.round(np.arange(-3.0, 6.001, 0.2), 3)
+    shifts = np.random.default_rng(3).normal(0.0, 0.05, 1500)
+    bins = []
+    for centre, width in [(0.35, 0.10), (0.5, 0.11), (0.7, 0.13), (0.95, 0.18)]:
+        gauss = np.exp(-0.5 * ((z - centre - shifts[:, None]) / width) ** 2)
+        truth = np.exp(-0.5 * ((z - centre) / width) ** 2)
+        truth /= np.trapezoid(truth, z)
+        y = ops.R_mat @ (truth * (1.0 + z) ** alpha_true)
+        bins.append((gauss / np.trapezoid(gauss, z, axis=1)[:, None], y))
+
+    def fit(k, **kw):
+        ones = np.ones(len(lo))
+        return nz.wz_log_likelihood_batch(
+            *bins[k],
+            np.eye(len(lo)) / error**2,
+            ops,
+            ones,
+            0.0 * ones,
+            alphas=alphas,
+            use_magnification=False,
+            **kw,
+        )
+
+    fits = [fit(k, alpha_prior=(0.0, 1.0)) for k in range(4)]
+    if shared:
+        priors = nz.shared_bias_priors(
+            fits, alphas, amplitude_scatter=0.1, slope_scatter=0.5
+        )
+        fits = [fit(k, bias_prior=p) for k, p in enumerate(priors)]
+    offset = np.array([f["weights"] @ shifts for f in fits])
+    width = np.array(
+        [np.sqrt(f["weights"] @ shifts**2 - o**2) for f, o in zip(fits, offset)]
+    )
+    return offset, width, np.array([f["alpha_mean"] for f in fits])
+
+
+def test_shared_bias_recovers_mean_z_under_bias_evolution():
+    """Steep b(z) shifts every bin when each fits its own slope, and none when shared."""
+    alone, _, _ = _shifted_bins_fit(2.8, shared=False)
+    shared, width, slope = _shifted_bins_fit(2.8, shared=True)
+    assert np.all(alone > 0.005)
+    assert np.all(np.abs(shared) < 0.5 * alone)
+    assert np.all(np.abs(shared) < 0.7 * width)
+    np.testing.assert_allclose(slope, 2.8, atol=0.6)
+
+
+def test_shared_bias_leaves_a_constant_bias_alone():
+    offset, width, _ = _shifted_bins_fit(0.0, shared=True)
+    assert np.all(np.abs(offset) < 0.5 * width)

@@ -63,6 +63,8 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    magnification operators $(M_{r\to u}, M_{u\to r}, M_{\kappa\kappa})$.
 3. **Combination & CLOE Export (`combine.py`)**: analytic marginalisation over bias amplitude
    $b_0$, grid marginalisation over smooth bias evolution $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$,
+   whose slope for source bins is informed by the amplitudes of the other bins
+   (`source_bias = "shared"`; `"per_bin"` fits each bin's slope alone),
    independent 9-node Gauss–Hermite product quadrature over $(c_u, c_r)$ magnification
    response uncertainties, exact two-step adaptive importance sampling (`adaptive_shift_stretch_wz`)
    for lens and template-conditioned clustering-only posteriors around explicit `fiducial_nz`
