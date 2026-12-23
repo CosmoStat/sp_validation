@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import lsq_linear
 
+from .cloe.priors import prior_box, prior_gaussian
+
 
 def precision(cov, templates=None):
     """Inverse of ``cov`` with the amplitudes of ``templates`` (columns, over the
@@ -131,8 +133,8 @@ class LinearModel:
     @classmethod
     def from_likelihood(cls, likelihood, priors, theta0, *, dz_step=5e-3):
         """Linearise a :class:`sp_validation.cloe.Likelihood` at ``theta0`` (a
-        mapping), with ``priors`` in the recipe's form (``{dist: norm, loc, scale}``
-        or ``{dist: flat, min, max}``)."""
+        mapping), with ``priors`` in the recipe's form
+        (:func:`~sp_validation.cloe.priors.prior_box`)."""
         import jax
         import jax.numpy as jnp
 
@@ -153,20 +155,6 @@ class LinearModel:
             np.asarray(jax.jit(likelihood.derived)(x)),
             np.asarray(jax.jit(jax.jacobian(likelihood.derived))(x)),
         )
-
-
-def prior_box(prior):
-    """The hard edges of a recipe prior."""
-    if prior["dist"] == "norm":
-        return float(prior.get("min", -np.inf)), float(prior.get("max", np.inf))
-    return float(prior["min"]), float(prior["max"])
-
-
-def prior_gaussian(prior):
-    """The mean and width of a recipe prior's Gaussian (width infinite if flat)."""
-    if prior["dist"] == "norm":
-        return float(prior["loc"]), float(prior["scale"])
-    return 0.0, np.inf
 
 
 def model_jacobian(model, theta, names, *, dz_step=5e-3):

@@ -106,6 +106,9 @@ models:
       nonlinear_bias: true
       nlbias_coevolution: true
       point_mass: geometric
+    covariance:
+      # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
+      lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
     fixed: {b_TA: 1.0}
     sources: {release: v2.0.0}
     lenses: {mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779]}   # measured on LSx
