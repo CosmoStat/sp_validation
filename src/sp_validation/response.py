@@ -825,11 +825,13 @@ def shear_bias(pairs, g_in, table, response="joint", across=False):
     ``{m1, c1, m2, c2}`` for the given components.
 
     ``across`` calibrates component j with the mean response of the simulations
-    sheared along the other component instead. A mean shape that bends with
-    shear, ``R0 g (1 + a |g|^2)``, has the derivative ``R0 (1 + 3 a g^2)`` along
-    ``g`` and ``R0 (1 + a g^2)``, its ratio to ``g``, across it: only the second
-    leaves the simulations' large shear out of m. Shapes weighted by their own
-    ellipticity (``score``) bend most.
+    sheared along the other component instead, divided by ``1 + g_in^2``. A mean
+    shape that bends with shear, ``R0 g (1 + a |g|^2)``, has the derivative
+    ``R0 (1 + 3 a g^2)`` along ``g`` and ``R0 (1 + a g^2)``, its ratio to ``g``,
+    across it: only the second leaves the simulations' large shear out of m.
+    The metacal step composes with the simulation's shear rather than adding to
+    it, and across ``g`` a step ``d`` moves the shear by ``d (1 + g^2)``. Shapes
+    weighted by their own ellipticity (``score``) bend most.
 
     @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations
     Each simulation's mean is over its whole selection with its own response
@@ -841,7 +843,8 @@ def shear_bias(pairs, g_in, table, response="joint", across=False):
     result = {}
     for j, sims in estimates.items():
         if across:
-            matrices = [np.mean([e[response] for e in estimates[1 - j]], axis=0)] * 2
+            R = np.mean([e[response] for e in estimates[1 - j]], axis=0)
+            matrices = [R / (1 + g_in**2)] * 2
         else:
             matrices = [e[response] for e in sims]
         g = [

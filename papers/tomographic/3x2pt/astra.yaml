@@ -396,7 +396,7 @@ outputs:
         --configfile config/runs/narcissus-100.yaml
         --config "threextwopt={{output_dir: $run, runs: {{narcissus: {{catalogues:
         {{narcissus: {{galaxies: $(realpath {inputs.mock_source_galaxies})}}}},
-        spaces: {{harmonic: {{cut: {decisions.scale_cut}}}}}}}}}}}" &&
+        chains: {{harmonic: {{space: harmonic, cut: {decisions.scale_cut}}}}}}}}}}}" &&
         python3 -c "import json, sys; print(json.dumps(dict((p.split('/')[-1][:-5],
         json.load(open(p))) for p in sys.argv[1:])))"
         "$run"/narcissus/recovery_*.json "$run"/narcissus/vectors_*.json > {output}

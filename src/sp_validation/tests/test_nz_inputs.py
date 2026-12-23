@@ -137,15 +137,60 @@ def test_sources_join_on_object_id_in_catalogue_order(tmp_path):
     np.testing.assert_array_equal(out["object_id"][[0, 4]], [1001000010, -1])
 
 
-def test_sources_refuse_a_repeated_object_id(tmp_path):
-    _catalogue(tmp_path / "catalogue.fits", [1.001, 1.001], [10, 10], [1, 1])
-    with pytest.raises(ValueError, match="repeats an OBJECT_ID"):
-        inputs.sources(tmp_path / "catalogue.fits", tmp_path / "none")
-    _catalogue(tmp_path / "single.fits", [1.001], [10], [1])
-    ids = pa.array([1001000010, 1001000010])
-    _collection(tmp_path / "collection", ids, np.zeros(2), [0, 0], np.zeros((2, 6)))
-    with pytest.raises(ValueError, match="repeats 1 OBJECT_IDs"):
-        inputs.sources(tmp_path / "single.fits", tmp_path / "collection")
+def test_row_photometry_reads_shapepipe_fluxes_as_ab_magnitudes():
+    flux = np.array([[10.0, 1.0, 100.0, 1.0, -2.0, np.nan]] * 2)
+    usable = np.array([[True] * 5 + [False], [False] + [True] * 4 + [False]])
+    data = dict(
+        {f"FLUX_SW_{b}": flux[:, k] for k, b in enumerate(inputs.BANDS)},
+        **{f"OK_{b}": usable[:, k] for k, b in enumerate(inputs.BANDS)},
+        Z_PHOT=np.array([0.4, np.nan], np.float32),
+    )
+    mag, photoz = inputs.row_photometry(data)
+    first = [21.4, 23.9, 18.9, 23.9, np.nan, np.nan]
+    np.testing.assert_allclose(mag, [first, [np.nan, *first[1:]]], rtol=1e-6)
+    np.testing.assert_allclose(photoz, [0.4, np.nan], rtol=1e-6)
+
+
+def test_galaxies_of_one_object_all_take_its_photometry(tmp_path):
+    """A catalogue detected on each metacal image, with its photometry in the
+    shapes: rows repeat an object's ID in both, and the ID is the shapes' own."""
+    own = 10**12 + 1001000000 + np.array([10, 10, 20, 30, 20])
+    flux = {10: 1.0, 20: 10.0, 30: 100.0}
+    number = own % 10**6
+    shapes = dict(
+        RA=np.full(5, 45.0),
+        Dec=np.full(5, 45.0),
+        OBJECT_ID=own,
+        Z_PHOT=number / 100,
+        **{f"FLUX_SW_{b}": [flux[n] for n in number] for b in inputs.BANDS},
+        **{f"OK_{b}": np.full(5, b != "z2") for b in inputs.BANDS},
+    )
+    write_hats(
+        lsdb.from_dataframe(pd.DataFrame(shapes), ra_column="RA", dec_column="Dec"),
+        tmp_path / "shapes",
+        name="shapes",
+    )
+    rows = np.array([4, 0, 2, 1])
+    data = np.zeros(
+        len(rows),
+        dtype=[
+            ("TILE_ID", "f8"),
+            ("NUMBER", "i4"),
+            ("OBJECT_ID", "i8"),
+            ("w_des", "f8"),
+        ],
+    )
+    data["TILE_ID"], data["NUMBER"] = 1.001, number[rows]
+    data["OBJECT_ID"], data["w_des"] = own[rows], [1, 2, 3, 4]
+    fitsio.write(str(tmp_path / "catalogue.fits"), data)
+
+    out = inputs.sources(tmp_path / "catalogue.fits", tmp_path / "shapes")
+    np.testing.assert_array_equal(out["object_id"], own[rows])
+    np.testing.assert_allclose(out["photoz"], [0.2, 0.1, 0.2, 0.1])
+    np.testing.assert_allclose(out["mag"][:, 2], [21.4, 23.9, 21.4, 23.9], rtol=1e-6)
+    assert np.isnan(out["mag"][:, 5]).all()
+    np.testing.assert_array_equal(out["weight"], [1, 2, 3, 4])
+    np.testing.assert_array_equal(out["status"], 0)
 
 
 def test_match_report_partitions_the_shear_weight():

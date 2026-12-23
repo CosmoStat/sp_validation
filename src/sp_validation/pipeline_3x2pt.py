@@ -37,7 +37,8 @@ covariance, stamped unblinded; ``--windows`` takes the windows from a measured
 SACC instead. A chain on the catalogue mocks needs that: the covariance on their
 masks smooths each source bin's density (:func:`catalogue_masks`), which moves
 its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that SACC under the
-recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all);
+recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all)
+and with the recipe's variation ``--model`` (:meth:`Survey.model`);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
 (:mod:`sp_validation.mocks.threextwopt`: the map mocks with the forecast's
 SACC, the catalogue mocks with one that has their measured windows) in place of the noiseless vector.
@@ -66,6 +67,19 @@ from sp_validation.cloe.survey import Survey
 
 FAMILIES = ("GG", "GL", "LL")
 DERIVED = ("sigma8", "S8", "Omega_m")
+#: The recipe's ``probe`` options that decide the spectra.
+MODEL = (
+    "engine",
+    "ia_model",
+    "ia_z_pivot",
+    "magnification",
+    "nonlinear_bias",
+    "nlbias_coevolution",
+    "exact",
+    "exact_ell_max",
+    "rsd",
+    "n_massive_nu",
+)
 
 
 def spectra(survey, *, lmax=None):
@@ -79,18 +93,8 @@ def spectra(survey, *, lmax=None):
         survey.truth,
         labels,
         nz,
-        int(survey["lmax"] if lmax is None else lmax),
-        ia_z_pivot=survey["probe"]["ia_z_pivot"],
-        ia_model=survey["probe"].get("ia_model", "NLA"),
-        magnification=survey["probe"]["magnification"],
-        nonlinear_bias=survey["probe"].get("nonlinear_bias", False),
-        nlbias_coevolution=survey["probe"].get("nlbias_coevolution", False),
-        engine=survey["probe"]["engine"],
-        **{
-            k: survey["probe"][k]
-            for k in ("exact", "exact_ell_max", "rsd", "n_massive_nu")
-            if k in survey["probe"]
-        },
+        max(survey["lmax"], survey.real_lmax) if lmax is None else int(lmax),
+        **{k: survey["probe"][k] for k in MODEL if k in survey["probe"]},
     )
 
 
@@ -324,6 +328,7 @@ def main(argv=None):
         "pair-variances",
     ):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
     ap.add_argument(
         "--xi-operator", choices=("angular", "hankel", "points"), default="angular"
@@ -357,6 +362,8 @@ def main(argv=None):
         a.out.write_text(json.dumps(table, indent=1))
         return
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
+    if a.model:
+        survey = survey.model(a.model)
     families = a.families.split(",")
 
     if a.step == "masks":
@@ -387,7 +394,8 @@ def main(argv=None):
 
         masks, noise_bias, _, shot = _read_masks(survey, a.masks)
         cl = covariance_spectra(survey, a.spectra)
-        lmax_cov = int(cl.shape[1] - 1 if a.lmax is None else a.lmax)
+        lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
+        cl = cl[:, : lmax_cov + 1]
         pv = None
         if a.pair_variances:
             pv = np.load(a.pair_variances)["var_noise"]
@@ -414,7 +422,7 @@ def main(argv=None):
         from sp_validation.cloe import covariance as cv
 
         masks = _read_masks(survey, a.masks)[0]
-        lmax_cov = int(survey["lmax"] if a.lmax is None else a.lmax)
+        lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
         terms = cv.real_space_non_gaussian(
             survey.covariance_point, masks, real_ops, survey.terms
@@ -472,7 +480,7 @@ def main(argv=None):
         masks, noise, norm, shot = _read_masks(survey, a.masks)
         geometry = cv.Geometry(masks, survey["lmax"], shot)
         op = cv.operators(survey, masks, geometry, norm)
-        cl = covariance_spectra(survey, a.spectra)
+        cl = covariance_spectra(survey, a.spectra)[:, : survey["lmax"] + 1]
         gauss = cv.gaussian(survey, masks, cl, geometry, noise, norm)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":
@@ -503,7 +511,7 @@ def main(argv=None):
         from sp_validation.cloe.covariance import total
 
         g = np.load(a.covariance)
-        cl = np.load(a.spectra)["cl"]
+        cl = np.load(a.spectra)["cl"][:, : survey["lmax"] + 1]
         op = g["op"]
         if a.windows:
             op = measured_windows(survey, sacc_io.load(a.windows, blind="none"))

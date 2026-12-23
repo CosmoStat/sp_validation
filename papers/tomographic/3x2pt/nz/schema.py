@@ -435,6 +435,24 @@ class ClusteringConfig:
     threads: int = 1
 
 
+@dataclass(frozen=True)
+class OutlierPrior:
+    """Prior on the outlier fractions of a bin."""
+
+    #: redshifts at which the triangles peak; each reaches zero at its neighbours
+    nodes: tuple[float, ...] = (0.1, 0.3, 0.55, 0.85, 1.2, 1.6)
+    #: outermost zeros of the first and last triangle
+    support: tuple[float, float] = (0.0, 2.05)
+    #: a node belongs to the core if it lies between these quantiles of the bin's n(z)
+    core: tuple[float, float] = (0.05, 0.95)
+    #: prior probability that a population is absent
+    absent: float = 0.5
+    #: mean of the exponential prior on the fraction of a population that is present
+    mean_fraction: float = 0.03
+    #: scatter of ln(bias of the outliers / the bin's b(z))
+    bias_scatter: float = 0.3
+
+
 @dataclass
 class CombineConfig:
     """Configuration for joint SOM + clustering-z combination and realisations."""
@@ -455,6 +473,8 @@ class CombineConfig:
     lens_prior_draws: int = 4000
     source_core_windows: list[tuple[float, float]] | None = None
     lens_window_pad: float = 0.12
+    # populations of photo-z outliers outside each bin's core; None fits the core alone
+    outliers: OutlierPrior | None = field(default_factory=OutlierPrior)
     n_joint_draws: int = 2000
     seed: int = 42
 

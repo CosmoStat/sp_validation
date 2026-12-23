@@ -29,6 +29,8 @@ over :class:`~.likelihood.Likelihood`::
       nz_modes: modes.npz       # n(z) modes and their prior (systematics.NzModes)
       point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
                                 # (statistic xi; harmonic spectra ignore it)
+      white_spectra: [GG, GL]   # marginalize a constant per lens bin in these
+                                # (statistic cl; real space ignores it)
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -156,6 +158,9 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         rsd=probe.get("rsd", False),
         n_massive_nu=probe.get("n_massive_nu", 1),
         nz_modes=nz_modes,
+        white_spectra=(
+            tuple(probe.get("white_spectra", ())) if vector_statistic == "cl" else ()
+        ),
     )
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}

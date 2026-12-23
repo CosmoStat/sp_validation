@@ -467,6 +467,30 @@ def test_known_shear_is_recovered(sigma_e):
             )
 
 
+def test_response_across_the_shear_leaves_large_shear_out_of_m():
+    """Exactly composed shears on isotropic galaxies: m = 0 across, not along."""
+    g, turns = 0.05, np.exp(2j * np.pi * np.arange(16) / 16)
+    e = (np.linspace(0, 0.7, 40)[:, None] * turns).ravel()
+
+    def sheared(e, s):
+        return (e + s) / (1 + np.conj(s) * e)
+
+    def simulation(s):
+        shapes = {b: sheared(sheared(e, s), complex(*SHIFT[b])) for b in BRANCHES}
+        snr = {b: np.full(len(e), 30.0) for b in BRANCHES}
+        size = {b: np.full(len(e), 2.5) for b in BRANCHES}  # every row passes
+        rows = rows_from({b: (x.real, x.imag) for b, x in shapes.items()}, snr, size)
+        return accumulate(rows, CUTS, edges)
+
+    edges = (np.array([10.0, 500.0]), np.array([0.5, 3.0]))
+    pairs = {j: (simulation(u * g), simulation(-u * g)) for j, u in enumerate((1, 1j))}
+    across = shear_bias(pairs, g, unit_table(edges), across=True)
+    along = shear_bias(pairs, g, unit_table(edges))
+    for key in ("m1", "m2"):
+        assert abs(across[key]) < 1e-5
+        assert along[key] == pytest.approx(g**2, rel=0.05)
+
+
 def test_sums_save_and_load(tmp_path):
     data = synthetic(500)
     edges = response.table_edges(CUTS, 4)

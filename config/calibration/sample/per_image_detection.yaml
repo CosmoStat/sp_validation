@@ -1,0 +1,8 @@
+name: per_image_detection
+# A ShapePipe catalogue whose objects are detected on each metacal image. The
+# snapshot (the directory holding MANIFEST.json), its shapes and the output are
+# given on the command line: --snapshot, --catalogue, --output.
+# @sc [decision:catalogue.selection_cuts]
+selection: config/calibration/mask_per_image_detection.yaml
+# @sc [decision:footprint.footprint_definition]
+footprint_nside: 4096
