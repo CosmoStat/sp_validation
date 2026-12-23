@@ -211,8 +211,9 @@ def test_recipe_priors_and_models(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     recipe = yaml.safe_load(path.read_text())
-    probe = recipe["models"]["data"]["probe"]
-    probe["nz_modes"] = path.parent / probe["nz_modes"]
+    for name in ("data", "data_one_loop"):
+        probe = recipe["models"][name]["probe"]
+        probe["nz_modes"] = path.parent / probe["nz_modes"]
     mock = Survey(recipe)
     data = mock.model("data")
     assert "models" in mock.recipe and "models" not in data.recipe
