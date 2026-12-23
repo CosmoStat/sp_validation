@@ -170,7 +170,8 @@ decisions:
       photometry and gets no bin; summary.json reports its share of the
       shear weight. A ShapePipe catalogue of its own detections has its own
       OBJECT_ID (the same plus 10¹²), Tractor fluxes and photo-z, read from
-      the shapes on the same key. Galaxies detected separately on the metacal
+      the shapes on the same key; a band whose flux is below its error is
+      undetected, as in PhotoPipe, and a source needs all five. Galaxies detected separately on the metacal
       images of one object repeat its ID and take its photometry and bin, the
       same on every metacal image: on 220 simulated tiles that moves m by
       −0.004 ± 0.001 in the lowest redshift bin and at most about 0.003 in
