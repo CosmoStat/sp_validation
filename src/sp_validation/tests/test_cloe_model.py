@@ -446,7 +446,7 @@ def test_angular_cuts_read_the_nominal_centers():
         sacc_io.add_xi(
             s, (0, 0), theta, zero, zero, grid="reporting", theta_nom=nominal
         )
-        kept.append(len(cloe.cut(s, statistic="xi", theta=[10.1, 40.0]).mean))
+        kept.append(len(cloe.cut(s, statistic="xi", theta=[10.1, 45.0]).mean))
     assert kept == [4, 4]
 
 
@@ -568,3 +568,57 @@ def test_modes_that_make_n_z_negative_are_refused():
             lambda n, v, a=amplitude: jnp.asarray(a if n == "u_0" else v)
         )
         assert (float(residual) < 1e-9) is kept
+
+
+def test_nbody_power_spans_its_two_emulators():
+    """Shear and clustering rise with the table's power; the ends of the spread are
+    the emulators, and the linear scales do not move."""
+    from sp_validation.cloe.cosmology import nbody_table
+
+    ln_k, z, mean, half = nbody_table()
+    at = np.argmin(abs(ln_k)), np.argmin(abs(z - 0.3))
+    npt.assert_allclose((mean + half)[at[1], at[0]], 0.022, atol=0.006)
+    plain = _likelihood(["Omega_m"], galaxies_trace="cb")
+    model = _likelihood(["nbody_spread"], nbody_power=True, galaxies_trace="cb")
+    base = np.asarray(plain.model(jnp.array([TRUTH["Omega_m"]]))).reshape(4, -1)
+    ends = [
+        np.asarray(model.model(jnp.array([x]))).reshape(4, -1) / base - 1
+        for x in (-1.0, 0.0, 1.0)
+    ]
+    npt.assert_allclose(ends[1], 0.5 * (ends[0] + ends[2]), atol=2e-4)
+    # Shear at ell = 1500 sees k near 1 h/Mpc, where the emulators have more power.
+    vector = [
+        DataVector(
+            [Block("cl", [("L0", "L0")], np.eye(1501)[1500:])], NZ, nbody_power=on
+        )
+        for on in (False, True)
+    ]
+    lenses = ("bias_", "mag_slope_", "Omega_m")
+    held = {k: v for k, v in TRUTH.items() if not k.startswith(lenses)}
+    small = [
+        float(
+            cloe.Likelihood(v, ["Omega_m"], fixed=held | f).model(jnp.array([0.31]))[0]
+        )
+        for v, f in (
+            (vector[0], {}),
+            (vector[1], {"nbody_spread": -1.0}),
+            (vector[1], {"nbody_spread": 1.0}),
+        )
+    ]
+    assert 1.002 < small[1] / small[0] < small[2] / small[0] < 1.04
+    assert np.abs(np.array(ends)[:, 1, 0]).max() < 0.012
+    assert np.abs(np.array(ends)).max() < 0.05
+
+
+@pytest.mark.parametrize("trace", ["matter", "cb"])
+def test_a_power_spectrum_given_by_hand_moves_every_probe(trace):
+    """P(k) times 0.8 is every nonlinear Limber spectrum times 0.8."""
+    theory = _likelihood(["Omega_m"], galaxies_trace=trace).theory
+
+    def get_param(name, default):
+        return jnp.asarray(TRUTH.get(name, default), dtype=float)
+
+    pert = theory._make_perturbations(theory.cosmology(get_param))
+    before, _ = theory.spectra(get_param)
+    after, _ = theory.spectra(get_param, lnp=pert.lnp + np.log(0.8))
+    npt.assert_allclose(after / before, 0.8, rtol=1e-6)

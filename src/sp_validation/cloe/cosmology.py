@@ -18,8 +18,10 @@ from __future__ import annotations
 import copy
 import functools
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from cloelib.cosmology import cosmopower_jax_cosmology as cp
@@ -245,6 +247,19 @@ class Background(traced.TracedBackground):
 # --------------------------------------------------------------------------- #
 # P(k)
 # --------------------------------------------------------------------------- #
+@functools.lru_cache(maxsize=1)
+def nbody_table():
+    """``(ln k [h/Mpc], z, mean, half difference)`` of ln[P_N-body / P_HMCode2020] in
+    the Mira-Titan and Euclid Emulator 2 emulators: dark matter only, at Omega_m =
+    0.279, sigma8 = 0.82, h = 0.7 and massless neutrinos, zero below k = 0.02 and held
+    at the ends of the table elsewhere."""
+    with np.load(Path(__file__).with_name("nbody_power.npz")) as f:
+        k, z, a, b = (
+            f[n].astype(float) for n in ("k_h", "z", "mira_titan", "euclid_emulator_2")
+        )
+    return np.log(k), z, 0.5 * (a + b), 0.5 * (a - b)
+
+
 def _nonlinear(background, dark_energy, redshifts, log_t):
     return FAMILIES[dark_energy].NonLinear(
         traced._single(background),
@@ -315,6 +330,29 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             self._table = table
         self._linear_emulator = _linear(background, dark_energy, self.z)
 
+    def with_nbody_power(self, spread):
+        """These perturbations with the dark matter power of N-body simulations in
+        place of HMCode2020's: the mean of two emulators at ``spread`` 0, Mira-Titan
+        at 1 and Euclid Emulator 2 at -1 (:func:`nbody_table`). The feedback stays
+        HMCode2020's."""
+        ln_k, z, mean, half = nbody_table()
+        rows = traced._linear_weights(z, self.z)
+        on_z = [(1.0 - rows[1])[:, None] * t[rows[0]] for t in (mean, half)]
+        on_z = [
+            a + rows[1][:, None] * t[rows[0] + 1] for a, t in zip(on_z, (mean, half))
+        ]
+        x = jnp.log(self.k / self.background.h)
+        ratio = [
+            jax.vmap(lambda row: jnp.interp(x, ln_k, row))(jnp.asarray(t)) for t in on_z
+        ]
+        out = copy.copy(self)
+        out.ln_ratio = ratio[0] + spread * ratio[1]
+        out.lnp = self.lnp + out.ln_ratio
+        return out
+
+    #: ln of the factor applied to the emulated P(k).
+    ln_ratio = 0.0
+
     def traced_by_galaxies(self, n_galaxy: int):
         """These perturbations with the P(k) of ``n_galaxy`` (0, 1 or 2) factors of
         the cold matter and baryons that galaxies trace, the others total matter:
@@ -323,7 +361,7 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             raise ValueError("the dark-matter-only engine has no cold-matter table")
         cold = copy.copy(self._emulator)
         cold.Pk = self._emulator.Pk_cb
-        lnp_cb = self._table.lnp_table(self.background, cold)
+        lnp_cb = self._table.lnp_table(self.background, cold) + self.ln_ratio
         out = copy.copy(self)
         out.lnp = self.lnp + 0.5 * n_galaxy * (lnp_cb - self.lnp)
         return out
