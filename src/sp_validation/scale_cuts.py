@@ -1,0 +1,138 @@
+"""Scale cuts from contaminated data vectors.
+
+A cut passes when physics the model leaves out, added to a noiseless vector,
+moves the parameters by less than a stated fraction of their error. :func:`shifts`
+measures that move for one cut; :func:`choose` takes the tightest-constraining
+cut that passes for every contaminant. :func:`angular_cuts` proposes shear cuts
+pair by pair, from the chi^2 a contaminant adds.
+
+Three moves are reported, because the marginal mean of a broad posterior is
+partly set by where the prior box ends:
+
+- ``marginal``: of the posterior mean, the number DES Y6 quotes (arXiv:2601.14859);
+- ``box_free``: of the posterior mean with the prior box taken away;
+- ``best_fit``: of the maximum of the posterior inside the box.
+
+``from_truth`` is where the contaminated mean lies from the input: the shift plus
+the projection offset the baseline already has.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy.stats import norm
+
+
+def contour_sigma(distance):
+    """The 2D Gaussian contour at Mahalanobis ``distance``, as the ``n`` for which
+    +-n sigma holds the same probability in 1D: a distance of 1.52 is 1 sigma."""
+    return float(norm.ppf(0.5 * (1 - np.expm1(-0.5 * float(distance) ** 2))))
+
+
+def _distance(step, cov):
+    return float(np.sqrt(step @ np.linalg.solve(cov, step)))
+
+
+def _score(step, cov, names):
+    sd = np.sqrt(np.diag(cov))
+    return {
+        **{n: float(s) for n, s in zip(names, step / sd)},
+        "2d": contour_sigma(_distance(step, cov)),
+    }
+
+
+def shifts(
+    posterior, contaminations, *, plane=("Omega_m", "S8"), n=40000, seed=0, truth=None
+):
+    """Shifts of the parameters ``plane`` that each contamination causes.
+
+    ``posterior`` is a :class:`~sp_validation.linear_posterior.LinearPosterior`;
+    ``contaminations`` maps a name to a vector added to the model at its expansion
+    point, over all the model's points. Units are the baseline's marginal errors;
+    ``2d`` is the contour of ``plane`` the shift reaches (:func:`contour_sigma`).
+    Returns ``{"baseline": ..., "shifts": {name: ...}}``.
+    """
+    model = posterior.model
+    pick = [model.derived_names.index(p) for p in plane]
+    truth = model.derived0[pick] if truth is None else np.asarray(truth, float)
+
+    def fit(data):
+        x = model.derived(posterior.sample(data, n, np.random.default_rng(seed)))
+        free = model.derived(posterior.mean(data))[pick]
+        best = model.derived(posterior.best_fit(data)[0])[pick]
+        return x[:, pick], free, best
+
+    base, base_free, base_best = fit(model.model0)
+    cov, mean = np.cov(base.T), base.mean(0)
+    out = {}
+    for name, extra in contaminations.items():
+        x, free, best = fit(model.model0 + extra)
+        kept = np.asarray(extra)[posterior.rows]
+        out[name] = {
+            "marginal": _score(x.mean(0) - mean, cov, plane),
+            "box_free": _score(free - base_free, cov, plane),
+            "best_fit": _score(best - base_best, cov, plane),
+            "from_truth": _score(x.mean(0) - truth, cov, plane),
+            "chi2": float(kept @ posterior.icov @ kept),
+        }
+    jac = model.derived_jacobian[pick]
+    return {
+        "baseline": {
+            "sigma": dict(zip(plane, np.sqrt(np.diag(cov)).tolist())),
+            "sigma_box_free": dict(
+                zip(
+                    plane,
+                    np.sqrt(np.diag(jac @ posterior.param_cov @ jac.T)).tolist(),
+                )
+            ),
+            "projection": _score(mean - truth, cov, plane),
+            "points": len(posterior.rows),
+        },
+        "shifts": out,
+    }
+
+
+def passes(result, limits, *, metrics=("marginal", "box_free")):
+    """Whether every contaminant of :func:`shifts`'s ``result`` stays under its
+    limit, in each parameter and in the plane, on every metric. ``limits`` maps a
+    contaminant to its largest shift in sigma."""
+    return all(
+        abs(v) < limits[name]
+        for name, r in result["shifts"].items()
+        for metric in metrics
+        for v in r[metric].values()
+    )
+
+
+def choose(results, limits, *, parameter="S8", metrics=("marginal", "box_free")):
+    """The passing cut with the smallest error on ``parameter`` among ``results``
+    (cut name -> :func:`shifts` result), or ``None``."""
+    good = {
+        k: r["baseline"]["sigma"][parameter]
+        for k, r in results.items()
+        if passes(r, limits, metrics=metrics)
+    }
+    return min(good, key=good.get) if good else None
+
+
+def angular_cuts(extra, cov, groups, scales, limit):
+    """Smallest scale to keep in each group of points (one shear pair of xi+ or
+    xi-), so that ``extra`` adds less than ``limit`` to the group's chi^2.
+
+    The rule of DES Y3 and Y6 for shear, whose ``limit`` is the total Delta chi^2
+    allowed divided by the number of groups. Returns ``{group: scale}``, infinite
+    where even the largest scale fails.
+    """
+    groups, scales = np.asarray(groups), np.asarray(scales, float)
+    out = {}
+    for g in dict.fromkeys(groups.tolist()):
+        idx = np.flatnonzero(groups == g)
+        idx = idx[np.argsort(scales[idx])]
+        out[g] = np.inf
+        for k in range(len(idx)):
+            keep = idx[k:]
+            d = np.asarray(extra)[keep]
+            if d @ np.linalg.solve(np.asarray(cov)[np.ix_(keep, keep)], d) < limit:
+                out[g] = float(scales[keep[0]])
+                break
+    return out
