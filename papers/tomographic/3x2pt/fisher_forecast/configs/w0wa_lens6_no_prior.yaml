@@ -1,0 +1,14 @@
+# UNIONS 3x2pt, 6 SPHEREx lens bins, full 26-param systematics, NO external
+# prior, marginalized in w0waCDM. Companion to fiducial_no_prior (4-bin); the
+# pair isolates the effect of finer lens tomography on the dark-energy forecast.
+name: w0wa_lens6_no_prior
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+covariance:
+  model: gaussian_ssc_cng
