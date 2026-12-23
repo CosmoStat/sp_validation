@@ -1144,6 +1144,33 @@ def test_full_sky_white_noise_covariance(full_sky_survey):
         npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
 
 
+def test_weighted_lenses_and_the_random_points_kept_set_their_noise(full_sky_survey):
+    """``covariance.lens_noise`` scales a lens bin's shot noise; the random points
+    count inside the lens mask only, per bin where each bin has its own."""
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    lens_mask = (np.arange(12 * 16**2) < 6 * 16**2).astype(float)  # the north
+    masks = {"g": lens_mask, "l": lens_mask}
+    weighted = Survey({**sv.recipe, "covariance": {"lens_noise": [1.5]}})
+    before, after = (cv.noise(s, masks) for s in (sv, weighted))
+    npt.assert_allclose(after["g0"], 1.5 * before["g0"])
+    assert after["l0"] == before["l0"]
+
+    rng = np.random.default_rng(1)
+    ra, z = rng.uniform(0, 360, 400), rng.uniform(-1, 1, 400)
+    north = z > 0.1
+    randoms = dict(ra=ra, dec=np.degrees(np.arcsin(np.where(abs(z) > 0.1, z, -0.5))))
+    assert cv.random_power(sv, randoms, lens_mask) == {
+        ("g0", "g0"): pytest.approx(2 * np.pi / north.sum())
+    }
+    own = dict(randoms, bin=(np.arange(400) % 4 > 0).astype(int))
+    kept = np.sum(north & (own["bin"] == 0))
+    assert cv.random_power(sv, own, lens_mask) == {
+        ("g0", "g0"): pytest.approx(2 * np.pi / kept)
+    }
+
+
 def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey):
     """Masks given per field (``l0``) enter windows and covariance where the
     kind's (``l``) did: the same map either way gives the same result, and a

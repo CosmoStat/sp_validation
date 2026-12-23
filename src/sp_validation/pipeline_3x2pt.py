@@ -14,6 +14,8 @@ it, and writes one file::
     python -m sp_validation.pipeline_3x2pt covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python -m sp_validation.pipeline_3x2pt ssc        RECIPE --masks M --covariance C --out ssc.npz
     python -m sp_validation.pipeline_3x2pt sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
+    python -m sp_validation.pipeline_3x2pt lens-biases RECIPE --sacc F --blind B --cut first --out biases.json
+    python -m sp_validation.pipeline_3x2pt new-covariance RECIPE --sacc F --blind B --covariance C --ssc X --at biases.json --out G.sacc
     python -m sp_validation.pipeline_3x2pt fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
     python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
     python -m sp_validation.pipeline_3x2pt constraints --out constraints.json NAME=FILE ...
@@ -33,7 +35,10 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
-SACC instead. ``fisher`` and ``chain`` read that SACC under the
+SACC instead. ``lens-biases`` fits each lens bias to the clustering of a measured
+vector; ``--at`` has ``covariance``, ``ssc`` and their ``-real`` twins evaluate the
+matrix there, and ``new-covariance`` gives the vector that matrix. The workflow
+does all of it for a run with ``covariance_biases``. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all)
 and with the recipe's variation ``--model`` (:meth:`Survey.model`);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
@@ -63,6 +68,8 @@ from sp_validation import blinding, sacc_io
 from sp_validation.cloe.survey import Survey
 
 FAMILIES = ("GG", "GL", "LL")
+#: The steps that read a measured vector.
+BLINDED = ("chain", "weights-difference", "lens-biases", "new-covariance")
 DERIVED = ("sigma8", "S8", "Omega_m")
 #: The recipe's ``probe`` options that decide the spectra.
 MODEL = (
@@ -109,6 +116,29 @@ def covariance_spectra(survey, path):
     if survey.covariance_point is survey:
         return cl
     return spectra(survey.covariance_point, lmax=cl.shape[1] - 1)[0]
+
+
+def lens_biases(survey, s, cut, *, space="harmonic", xi_lmax=None):
+    """{``bias_i``: value} that fits the clustering of SACC ``s`` under the recipe's
+    ``cut``, every other parameter at the covariance's point: where the covariance's
+    clustering has the measured amplitude, which is what it depends on."""
+    from sp_validation.cloe.probe import build_model
+    from sp_validation.linear_posterior import gauss_newton
+
+    survey = survey.covariance_point
+    names = [f"bias_{i}" for i in range(survey.n_lens)]
+    others = (set(survey.priors) | set(survey.fixed)) - set(names)
+    model = build_model(
+        _probe_config(survey, space, xi_lmax=xi_lmax),
+        _cut_config(survey, cut, ("GG",), space),
+        s,
+        names,
+        {n: survey.point[n] for n in others},
+    )
+    best, chi2 = gauss_newton(model, survey.priors, survey.point)
+    best = {n: float(v) for n, v in best.items()}
+    print(f"lens biases {best}, chi2 {chi2:.1f} of {len(model.data)} points")
+    return best
 
 
 def weights_difference(survey, first, second):
@@ -359,6 +389,7 @@ def main(argv=None):
         "windows",
         "pair-variances",
         "randoms",
+        "at",
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--model", help="a variation in the recipe's `models`")
@@ -382,10 +413,10 @@ def main(argv=None):
     ap.add_argument(
         "--blind",
         help="the blind (none, a name or a record's path) the SACCs read must be "
-        "stamped with; chain and weights-difference need it",
+        "stamped with; steps that read a measured vector need it",
     )
     a = ap.parse_args(argv)
-    if a.step in ("chain", "weights-difference") and a.blind is None:
+    if a.step in BLINDED and a.blind is None:
         ap.error(f"{a.step} needs --blind")
     if a.step == "constraints":
         table = {}
@@ -400,6 +431,9 @@ def main(argv=None):
     survey = Survey.load(
         a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
     )
+    if a.at:
+        at = survey.recipe.setdefault("covariance", {}).setdefault("at", {})
+        at.update(json.loads(Path(a.at).read_text()))
     families = a.families.split(",")
 
     if a.step == "masks":
@@ -536,6 +570,26 @@ def main(argv=None):
         point = survey.covariance_point
         terms = bandpower_non_gaussian(point, masks, g["op"], survey.terms)
         np.savez(a.out, **terms, **weights_term(survey, "harmonic", g["transform"]))
+    elif a.step == "lens-biases":
+        from sp_validation.measure_3x2pt import named_blind
+
+        blind = named_blind(a.blind)
+        if blinding.shifts_clustering(blind):
+            raise ValueError(
+                f"blind {blind.name} shifts the clustering, so its lens biases "
+                "are not the ones the covariance needs"
+            )
+        s = sacc_io.load(a.sacc, blind=blind)
+        best = lens_biases(survey, s, a.cut, space=a.space, xi_lmax=a.lmax)
+        a.out.write_text(json.dumps(best))
+    elif a.step == "new-covariance":
+        from sp_validation.cloe.covariance import total
+
+        measured = sacc_io.load(a.sacc, blind=a.blind)
+        s = measured.copy()
+        s.add_covariance(total(a.covariance, a.ssc), overwrite=True)
+        s.metadata["covariance_at"] = json.dumps(survey.recipe["covariance"]["at"])
+        sacc_io.save(s, a.out, derived_from=[measured])
     elif a.step == "weights-difference":
         out = {}
         for pair in a.files:

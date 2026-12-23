@@ -32,6 +32,7 @@ def _dry_run(toy, tmp_path, **run):
     config.write_text(yaml.safe_dump(dict(threextwopt=block)))
     return toy.snakemake(
         "-n",
+        "-p",
         "-s",
         str(toy.root / "workflow/threextwopt/Snakefile"),
         "threextwopt",
@@ -68,6 +69,11 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     for job in jobs:
         if job.rule == "x3_measure":
             assert set(files.values()) <= set(job.input)
+    # the random points' noise is in the real-space estimator alone
+    (real,) = (x for x in data.stdout.splitlines() if " covariance-real " in x)
+    (harmonic,) = (x for x in data.stdout.splitlines() if " covariance --band" in x)
+    assert f"--randoms {files['randoms']} --lens-mask {files['lens_mask']}" in real
+    assert "--randoms" not in harmonic
 
 
 def test_a_run_without_a_blind_stops_the_launch(toy, tmp_path):
@@ -99,13 +105,46 @@ def test_one_vector_feeds_several_chains(toy, tmp_path):
     assert all(str(vector) in j.input for j in jobs if j.rule == "x3_chain")
 
 
+def test_a_run_can_rebuild_its_covariance_at_its_lens_biases(toy, tmp_path):
+    """Chains then fit the vector with the matrix at its own biases, made by the same
+    steps as the first one; a finished vector has no masks to make it from."""
+    files = dict(files=_files(tmp_path))
+    run = dict(blind="none", covariance_biases="first")
+    result = _dry_run(toy, tmp_path, catalogues=files, **run)
+    assert result.returncode == 0, result.stdout
+    jobs = parse_jobs(result.stdout)
+    assert {j.rule for j in jobs} == STEPS | {
+        "x3_lens_biases",
+        "x3_gaussian_at_biases",
+        "x3_super_sample_at_biases",
+        "x3_new_covariance",
+        "threextwopt",
+    }
+    masks = str(tmp_path / "out/toy/masks.npz")
+    for job in jobs:
+        if job.rule == "x3_chain":
+            assert any(str(p).endswith("vector_new_covariance.sacc") for p in job.input)
+        if job.rule.endswith("_at_biases"):
+            assert masks in job.input
+            assert any(str(p).endswith("lens_biases.json") for p in job.input)
+
+    vector = tmp_path / "v.sacc"
+    vector.touch()
+    given = dict(vectors=dict(real=str(vector)))
+    result = _dry_run(toy, tmp_path, catalogues=given, **run)
+    assert result.returncode != 0
+    assert "needs the catalogues" in result.stdout + (result.stderr or "")
+
+
 def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     """Data alone has nothing to be ranked with; naming a mock run draws and
     measures its skies, and stars or maps add the tests on the catalogues."""
     survey = tmp_path / "survey.yaml"
     for name in ("survey.yaml", "stars", "depth"):
         (tmp_path / name).touch()
-    given = dict(stars=str(tmp_path / "stars"), maps=dict(depth=str(tmp_path / "depth")))
+    given = dict(
+        stars=str(tmp_path / "stars"), maps=dict(depth=str(tmp_path / "depth"))
+    )
     common = dict(survey=str(survey), blind="none", chains=CHAINS)
     mocks = dict(common, catalogues=dict(narcissus=dict(seeds="1:3")), nulls=given)
     data = dict(
@@ -131,4 +170,4 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     assert rules.count("x3_catalogue_nulls") == 4 and rules.count("x3_measure") == 8
     assert "x3_chain" not in rules
     (test,) = (j for j in jobs if j.rule == "x3_null_tests")
-    assert str(out / "mocks/3/real/vector.sacc") in test.input
+    assert str(out / "mocks/3/real/nulls.npz") in test.input

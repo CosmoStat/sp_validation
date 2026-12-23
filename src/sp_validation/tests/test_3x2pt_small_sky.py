@@ -253,7 +253,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     data: it cannot be measured without that blind, and through the workflow with it the
     vectors leave stamped and shifted (clustering too unless the record holds it fixed),
     the chains' S8 moves by the hidden shift, and no summary tells where to."""
-    from sp_validation import blinding, measure_3x2pt, sacc_io
+    from sp_validation import blinding, measure_3x2pt, pipeline_3x2pt, sacc_io
     from sp_validation.cloe.theory import normalize_cosmology
 
     blind = blinding.init("toy", dict(paths=dict(blinds=str(tmp_path / "blinds"))))
@@ -281,9 +281,18 @@ def _check_blind(survey, recipe, out, tmp_path, run):
             measure_3x2pt.main([*args, "--threads", CORES])
         assert not path.exists()
 
+    # biases fitted to clustering that a blind moved would carry its shift
+    moving = tmp_path / "moving.blind.json"
+    moving.write_text(json.dumps(dict(blind.record(), clustering="shifted")))
+    args = ["lens-biases", str(recipe), "--sacc", str(out / "1/real/vector.sacc")]
+    args += ["--cut", "first", "--out", str(tmp_path / "refused.json")]
+    with pytest.raises(ValueError, match="shifts the clustering"):
+        pipeline_3x2pt.main([*args, "--blind", str(moving)])
+
     files["sources"] = str(tmp_path / "declared.npz")
     run = {k: v for k, v in run.items() if k != "nulls"}
     run.update(blind=str(blind.path), catalogues=dict(files=files))
+    run.update(covariance_biases="first")
     _launch(tmp_path, "blinded", run)
     hidden, reference = (
         normalize_cosmology(p)["S8"]
@@ -303,6 +312,17 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         )
         for moved, clustering in zip((shift != 0).reshape(len(blocks), -1), blocks):
             assert not moved.any() if clustering and fixed else moved.any()
+        # the chain fits the same vector, its covariance at the measured lens biases
+        measured = sacc_io.load(here / "vector.sacc", blind=blind)
+        rebuilt = sacc_io.load(here / "vector_new_covariance.sacc", blind=blind)
+        np.testing.assert_array_equal(rebuilt.mean, measured.mean)
+        biases = json.loads((here / "lens_biases.json").read_text())
+        assert json.loads(rebuilt.metadata["covariance_at"]) == biases
+        ratio = np.array(list(biases.values())) / survey["lenses"]["bias"]
+        np.testing.assert_allclose(ratio, 1, atol=0.15)
+        errors = [np.sqrt(np.diag(v.covariance.dense)) for v in (rebuilt, measured)]
+        assert not np.array_equal(*errors)
+        np.testing.assert_allclose(*errors, rtol=0.3)
         nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
         for name, x in measure_3x2pt.load(here / "nulls.npz").items():
             np.testing.assert_allclose(

@@ -82,6 +82,30 @@ def _spectra():
     return gg, gk, kk
 
 
+def _check_pair_noise(sv, sources, masks, geometry, noise):
+    """The shape noise of xi_+ is that of the galaxies' own pairs: twice the sum of
+    v v' over the squared sum of w w', v = w^2 (e1^2 + e2^2) / 2."""
+    import treecorr
+
+    from sp_validation.cloe import covariance as cv
+
+    sv = Survey(dict(sv.recipe, theta=dict(min_arcmin=120, max_arcmin=900, nbins=4)))
+    sv.__dict__["source_survey"] = [dict(n_eff=1.0, sigma_e_per_component=0.25)]
+    w = sources["w"].astype(float)
+    v = w**2 * (sources["e1"].astype(float) ** 2 + sources["e2"] ** 2) / 2
+    pairs = []
+    for x in (v, w):
+        nn = treecorr.NNCorrelation(
+            min_sep=120, max_sep=900, nbins=4, sep_units="arcmin", bin_slop=0.1
+        )
+        position = dict(ra_units="deg", dec_units="deg", w=x)
+        nn.process(treecorr.Catalog(ra=sources["ra"], dec=sources["dec"], **position))
+        pairs.append(nn.weight)
+    row = [st for _, st, _, _ in sv.real_blocks].index("xip")
+    mine = cv.pair_noise(sv, masks, geometry, noise)[row]
+    np.testing.assert_allclose(mine, 2 * pairs[0] / pairs[1] ** 2, rtol=0.01)
+
+
 def test_catalogue_mock_recovers_its_sky(tmp_path):
     import healpy as hp
 
@@ -126,12 +150,16 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
                 part = {k: v[keep] for k, v in src.items() if k != "blind"}
                 part["blind"] = src["blind"]
                 f = m3.fields(sv, part, lens, lens_mask)
-                masks, noise, n, spectra = cv.catalogue_masks(sv, part, lens_mask)
+                # maps this coarse miss the clustering, so the positions must hold it
+                masks, noise, n, spectra = cv.catalogue_masks(
+                    sv, part, lens_mask, coarse=4
+                )
                 geometry = cv.Geometry(masks, LMAX, spectra)
                 measured, expect = m3.windows(sv, f)
                 np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
                 mine = cv.operators(sv, masks, geometry, n)
                 np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
+                _check_pair_noise(sv, part, masks, geometry, noise)
         bands.append(m3.bands(sv, nmt_fields, norm))
     bands = np.array(bands)
     spin = g3.spin_factor(LMAX)

@@ -266,6 +266,14 @@ def hold_clustering(point, reference):
     return {n: v * ratio if n.startswith("bias_") else v for n, v in point.items()}
 
 
+def shifts_clustering(blind):
+    """Whether ``blind`` moves the galaxy clustering of the vectors it conceals."""
+    if blind.path is None:
+        return False
+    record = blind.record()
+    return "schema" in record and record.get("clustering", "shifted") != "fixed"
+
+
 def _clustering_rows(s):
     import numpy as np
 
