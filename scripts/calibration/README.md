@@ -196,7 +196,9 @@ the dereddened Tractor fluxes `FLUX_SW_<band>` in µJy with `OK_<band>`, and
 `Z_PHOT`, the photometric redshift fitted to them. The n(z) stage and the bin
 responses read these where the catalogue has no `MAG_GAAP_<band>`
 (`sp_validation.nz.inputs.row_photometry`); a band whose flux is
-below its error is undetected, which keeps asteroids out of the bins. Such a catalogue may be detected on each metacal image, where several
+below its error is undetected, which keeps asteroids out of the bins
+(on 50 tiles it takes 18% of the galaxies a positive flux would admit
+out of the bins, mostly for u). Such a catalogue may be detected on each metacal image, where several
 galaxies share one tile object, its `OBJECT_ID`, its photometry and its bin.
 
 **Without calibrators.** No spectra are matched to ShapePipe's own photometry,
