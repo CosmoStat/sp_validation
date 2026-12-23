@@ -253,15 +253,20 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
 def _check_blind(survey, recipe, out, tmp_path, run):
     """The same sky as catalogue files declared to a throwaway blind, the route of real
     data: it cannot be measured without that blind, and through the workflow with it the
-    vectors leave stamped and shifted (clustering too unless the record holds it fixed),
+    vectors of every probe leave stamped and shifted by a record like the survey's,
     the chains' S8 moves by the hidden shift, and no summary tells where to. No file or
-    log of that run holds a point of the unshifted shear or lensing, until the command
+    log of that run holds a point of the unshifted vector, until the command
     that unblinds gives back the vector and the constraints of the bare sky."""
+    from smokescreen.datavector import draw_param_shifts
+
     from sp_validation import blinding, measure_3x2pt, sacc_io
-    from sp_validation.cloe.theory import normalize_cosmology
     from sp_validation.tests.blind_scan import assert_no_raw_values
 
-    blind = blinding.init("toy", dict(paths=dict(blinds=str(tmp_path / "blinds"))))
+    blind = blinding.Blind("toy", tmp_path / "toy.blind.json")
+    fiducial = blinding.fiducial()
+    envelope = dict(S8=0.075, Omega_m=0.1)
+    record = dict(seed="toy", envelope=envelope, fiducial=fiducial)
+    blind.path.write_text(json.dumps(record))
     sky = measure_3x2pt.load(out / "1/sources.npz")
     np.savez(tmp_path / "declared.npz", **dict(sky, blind="toy"))
     del sky["blind"]
@@ -290,11 +295,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     run = {k: v for k, v in run.items() if k != "nulls"}
     run.update(blind=str(blind.path), catalogues=dict(files=files))
     printed = _launch(tmp_path, "blinded", run)
-    hidden, reference = (
-        normalize_cosmology(p)["S8"]
-        for p in (blinding.hidden(blind.record()), blind.record()["reference"])
-    )
-    fixed = blind.record()["clustering"] == "fixed"
+    offset = draw_param_shifts(envelope, "toy")["S8"]
     raw, sealed = {}, {}
     for space in ("harmonic", "real"):
         here = tmp_path / f"out/blinded/data-toy/{space}"
@@ -304,13 +305,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         raw[space], sealed[space] = bare.mean[shift != 0], hid[shift != 0]
         expected = blinding.conceal(bare, blind).mean - bare.mean
         np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
-        blocks = (
-            [a[0] == b[0] == "g" for a, b in survey.pairs]
-            if space == "harmonic"
-            else [stat == "w" for _, stat, _, _ in survey.real_blocks]
-        )
-        for moved, clustering in zip((shift != 0).reshape(len(blocks), -1), blocks):
-            assert not moved.any() if clustering and fixed else moved.any()
+        assert np.all(shift != 0)
         nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
         for name, x in measure_3x2pt.load(here / "nulls.npz").items():
             np.testing.assert_allclose(
@@ -327,8 +322,8 @@ def _check_blind(survey, recipe, out, tmp_path, run):
             w = np.exp(d["samples"][:, columns.index("logweight")])
             mean[name] = np.average(d["samples"][:, columns.index("S8")], weights=w)
         moved = mean["blinded"] - mean["bare"]
-        print(space, f"S8 moved by {moved:.4f}, hidden {hidden - reference:.4f}")
-        assert abs(moved - (hidden - reference)) < 0.7 * summary["S8"][1]
+        print(space, f"S8 moved by {moved:.4f}, hidden {offset:.4f}")
+        assert abs(moved - offset) < 0.7 * summary["S8"][1]
     here = tmp_path / "out/blinded"
     assert not (here / "unblinded").exists()
     assert_no_raw_values(here, raw, expected=sealed, logs=printed)

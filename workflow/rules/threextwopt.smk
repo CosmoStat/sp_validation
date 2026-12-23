@@ -6,8 +6,7 @@
 #       runs:
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
-#           blind: none                  # or a blind's name or record path; required.
-#                                        # Drawn skies take a throwaway record
+#           blind: none                  # or a blind's name or record path; required
 #           model: data                  # optional: the variation of the recipe's
 #                                        # `models` for every step; a chain can fit
 #                                        # another one, to the same vector and n(z)
@@ -78,6 +77,18 @@ for _name, _run in X3_RUNS.items():
         raise WorkflowError(
             f"3x2pt run {_name}: `catalogues` is `narcissus`, `nbody`, `files` or `vectors`"
         )
+
+
+onstart:
+    for _run in X3_RUNS.values():  # a missing record stops here, not after measuring
+        _blind = _run["blind"]
+        if _blind.endswith(".blind.json"):
+            _found = Path(common._data_roots.local(_blind)).is_file()
+        else:
+            _roots = common._data_roots.load_yaml(common._blinding.REPO_CAT_CONFIG)
+            _found = common._blinding.open_blind(_blind, _roots)
+        if not _found:
+            raise WorkflowError(f"no record of the blind at {_blind}")
 
 
 def x3_run(w):

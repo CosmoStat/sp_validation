@@ -88,7 +88,6 @@ Optionality: a file's contents are flexible about which components of
 import functools
 import os
 import types
-from pathlib import Path
 
 import numpy as np
 import sacc
@@ -1124,8 +1123,6 @@ def _check_grid_consistency(s, angle):
 # inherits its inputs' stamp
 # --------------------------------------------------------------------------- #
 STAMP_KEY = "blind"
-#: Beside the stamp of a blinded part: the hash of the record it was concealed with.
-RECORD_KEY = "blind_record"
 
 
 def stamp(s):
@@ -1140,21 +1137,14 @@ def stamp(s):
 
 def expect(part, blind):
     """Refuse a part from a different blind before consuming its signal. ``blind``
-    is a :class:`sp_validation.blinding.Blind`, a name or a record's path; with the
-    record at hand, a part concealed with another record of that name is refused too."""
-    from .blinding import Blind, name_of
+    is a :class:`sp_validation.blinding.Blind`, a name or a record's path."""
+    from .blinding import name_of
 
-    if isinstance(blind, str):
-        path = Path(blind) if blind.endswith(".blind.json") else None
-        blind = Blind(name_of(blind), path)
-    if stamp(part) != blind.name:
+    name = name_of(blind) if isinstance(blind, str) else blind.name
+    if stamp(part) != name:
         raise ValueError(
-            f"part is stamped {stamp(part)}, but the catalogue is declared under "
-            f"{blind.name}"
+            f"part is stamped {stamp(part)}, but the catalogue is declared under {name}"
         )
-    record = part.metadata.get(RECORD_KEY)
-    if record and blind.path and record != blind.digest():
-        raise ValueError(f"part was concealed with another record named {blind.name}")
 
 
 def seal(s, blind, theory=None):
@@ -1172,19 +1162,16 @@ def seal(s, blind, theory=None):
 
         out = conceal(s, blind, theory)
     out.metadata[STAMP_KEY] = blind.name
-    if blind.path is not None:
-        out.metadata[RECORD_KEY] = blind.digest()
     return out
 
 
 def derived_stamp(parts):
     """The metadata a derivation inherits, for SACC and NPZ alike: its parts' common
-    stamp and, where they carry one, the hash of their blind's record."""
+    stamp."""
     stamps = {stamp(p) for p in parts}
-    records = {p.metadata[RECORD_KEY] for p in parts if RECORD_KEY in p.metadata}
-    if len(stamps) != 1 or len(records) > 1:
+    if len(stamps) != 1:
         raise ValueError(f"input parts carry different blinds: {sorted(stamps)}")
-    return {STAMP_KEY: stamps.pop(), **{RECORD_KEY: r for r in records}}
+    return {STAMP_KEY: stamps.pop()}
 
 
 def save_npz(arrays, path, *, derived_from):
@@ -1199,9 +1186,9 @@ def load_npz(path, *, blind):
     with np.load(path, allow_pickle=False) as data:
         if STAMP_KEY not in data:
             raise ValueError("cosmological NPZ is missing its blind stamp")
-        keys = [k for k in (STAMP_KEY, RECORD_KEY) if k in data]
-        expect(SimpleNamespace(metadata={k: str(data[k].item()) for k in keys}), blind)
-        return {k: data[k] for k in data.files if k not in keys}
+        stamped = {STAMP_KEY: str(data[STAMP_KEY].item())}
+        expect(SimpleNamespace(metadata=stamped), blind)
+        return {k: data[k] for k in data.files if k != STAMP_KEY}
 
 
 def save(s, path, *, blind=None, theory=None, derived_from=None):
@@ -1211,7 +1198,7 @@ def save(s, path, *, blind=None, theory=None, derived_from=None):
       :class:`sp_validation.blinding.Blind`; unless it is ``none``, every row
       of ``s`` is shifted by t(hidden) − t(fiducial), t being ``theory``
       (:mod:`sp_validation.blinding` describes a theory and has the default). The
-      output is stamped with ``b``'s name and its record's hash.
+      output is stamped with ``b``'s name.
     - ``save(s, path, derived_from=parts)``: a derivation (COSEBIs, pure-E/B,
       an assembly); the parts must share one :func:`stamp`, which ``s`` takes,
       unshifted. With ``blind=b`` too, that stamp must be ``b``'s name.

@@ -175,17 +175,6 @@ def expect_sealed(s, sealed, blind, tolerance=1e-3):
         )
 
 
-def named_blind(name):
-    """The blind ``name``: ``none``, a record's path, or a name in the
-    registry (``paths.blinds`` of the catalogue config)."""
-    from sp_validation import blinding
-    from sp_validation.data_roots import load_yaml
-
-    if name.endswith(".blind.json"):
-        return blinding.Blind(blinding.name_of(name), Path(name))
-    return blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
-
-
 def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``, from
     sources declared ``none``."""
@@ -726,6 +715,7 @@ def measure_real(
 def main(argv=None):
     import healpy as hp
 
+    from sp_validation import blinding
     from sp_validation.cloe.survey import Survey
 
     ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
@@ -779,7 +769,7 @@ def main(argv=None):
         load(a.lenses),
         lens_mask,
         a.out,
-        blind=named_blind(a.blind),
+        blind=blinding.named(a.blind),
         space=a.space,
         covariance=a.covariance,
         ssc=a.ssc,
