@@ -23,9 +23,16 @@ DRAWING = {
 }
 
 
+def _recipe(tmp_path):
+    """A recipe with the one entry the rules read, its table of the sources' n(z)."""
+    (tmp_path / "nz_sources.txt").touch()
+    path = tmp_path / "survey.yaml"
+    path.write_text("sources: {nz: nz_sources.txt}\n")
+    return path
+
+
 def _dry_run(toy, tmp_path, **run):
-    survey = tmp_path / "survey.yaml"
-    survey.touch()
+    survey = _recipe(tmp_path)
     run = dict(dict(survey=str(survey), chains=CHAINS), **run)
     config = tmp_path / "run.yaml"
     block = dict(output_dir=str(tmp_path / "out"), runs=dict(toy=run))
@@ -56,18 +63,24 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     assert mock.returncode == 0, mock.stdout
     assert {j.rule for j in parse_jobs(mock.stdout)} == STEPS | DRAWING | {
         "x3_recovery",
+        "x3_clip",
         "x3_vectors",
         "x3_null_tests",
         "threextwopt",
     }
     files = _files(tmp_path)
-    data = _dry_run(toy, tmp_path, blind="toy", catalogues=dict(files=files))
+    record = tmp_path / "toy.blind.json"  # planning a measurement looks for it
+    record.touch()
+    data = _dry_run(toy, tmp_path, blind=str(record), catalogues=dict(files=files))
     assert data.returncode == 0, data.stdout
     jobs = parse_jobs(data.stdout)
     assert {j.rule for j in jobs} == STEPS | {"threextwopt"}
+    nz = str(tmp_path / "nz_sources.txt")  # an edited table remakes both
     for job in jobs:
         if job.rule == "x3_measure":
-            assert set(files.values()) <= set(job.input)
+            assert {nz, *files.values()} <= set(job.input)
+        if job.rule == "x3_chain":
+            assert nz in job.input
 
 
 def test_nbody_skies_are_drawn_once_and_cut_into_footprints(toy, tmp_path):
@@ -121,8 +134,8 @@ def test_one_vector_feeds_several_chains(toy, tmp_path):
 def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     """Data alone has nothing to be ranked with; naming a mock run draws and
     measures its skies, and stars or maps add the tests on the catalogues."""
-    survey = tmp_path / "survey.yaml"
-    for name in ("survey.yaml", "stars", "depth"):
+    survey = _recipe(tmp_path)
+    for name in ("stars", "depth"):
         (tmp_path / name).touch()
     given = dict(stars=str(tmp_path / "stars"), maps=dict(depth=str(tmp_path / "depth")))
     common = dict(survey=str(survey), blind="none", chains=CHAINS)
