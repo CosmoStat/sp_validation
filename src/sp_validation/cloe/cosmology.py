@@ -15,6 +15,7 @@ growth of structure.
 
 from __future__ import annotations
 
+import copy
 import functools
 from dataclasses import dataclass
 from typing import ClassVar
@@ -311,14 +312,34 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             self.log_t, self.nonlinear_model = log_t, nonlinear_model
             self._emulator = _nonlinear(background, dark_energy, self.z, log_t)
             self.lnp = table.lnp_table(background, self._emulator)
+            self._table = table
         self._linear_emulator = _linear(background, dark_energy, self.z)
 
-    def linear_today(self, k):
-        """Linear total-matter P(k) [Mpc^3] at z = 0 on ``k`` [1/Mpc]: log-log cubic
-        between the network's modes, power laws beyond them."""
+    def traced_by_galaxies(self, n_galaxy: int):
+        """These perturbations with the P(k) of ``n_galaxy`` (0, 1 or 2) factors of
+        the cold matter and baryons that galaxies trace, the others total matter:
+        P_m, sqrt(P_cb P_m) or P_cb."""
+        if self.nonlinear_model == "mead2020":
+            raise ValueError("the dark-matter-only engine has no cold-matter table")
+        cold = copy.copy(self._emulator)
+        cold.Pk = self._emulator.Pk_cb
+        lnp_cb = self._table.lnp_table(self.background, cold)
+        out = copy.copy(self)
+        out.lnp = self.lnp + 0.5 * n_galaxy * (lnp_cb - self.lnp)
+        return out
+
+    def _linear_spectrum(self, z, k, cold: bool):
+        emu = self._linear_emulator
+        spectrum = emu.matter_power_spectrum_cb if cold else emu.matter_power_spectrum
+        return jnp.asarray(spectrum(z, k), float)
+
+    def linear_today(self, k, cold: bool = False):
+        """Linear P(k) [Mpc^3] at z = 0 on ``k`` [1/Mpc] of total matter, or of
+        ``cold`` matter and baryons: log-log cubic between the network's modes, power
+        laws beyond them."""
         emu = self._linear_emulator
         nodes = np.log(np.asarray(emu.k_emu))
-        lnp = jnp.log(jnp.asarray(emu.matter_power_spectrum(0.0, emu.k_emu)[0], float))
+        lnp = jnp.log(self._linear_spectrum(0.0, emu.k_emu, cold)[0])
         lnk = np.log(np.asarray(k, float))
         inside = np.clip(lnk, nodes[0], nodes[-1])
         out = jnp.asarray(traced.spline_matrix(nodes, inside)) @ lnp
@@ -330,23 +351,30 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             + hi * np.maximum(lnk - nodes[-1], 0.0)
         )
 
-    @functools.cached_property
-    def _growth_nodes(self):
-        p = self._linear_emulator.matter_power_spectrum(self.z, np.array([K_GROWTH]))
-        p = jnp.asarray(p, float)[:, 0]
+    def _growth_nodes(self, cold: bool):
+        p = self._linear_spectrum(self.z, np.array([K_GROWTH]), cold)[:, 0]
         return jnp.sqrt(p / p[0])
 
-    def growth_factor(self, zs, ks=None):
+    def growth_factor(self, zs, ks=None, *, cold: bool = False):
         """Linear D(z), one at z = 0, read at :data:`K_GROWTH`."""
         z = np.asarray(zs, float)
         spline = jnp.asarray(traced.spline_matrix(self.z, z.ravel()))
-        return (spline @ self._growth_nodes).reshape(z.shape)
+        return (spline @ self._growth_nodes(cold)).reshape(z.shape)
 
-    def growth_rate(self, zs):
-        """f = dlnD/dlna, from the f sigma8 and sigma8 networks, on ``zs``."""
+    def growth_rate(self, zs, *, cold: bool = False):
+        """The growth rate on ``zs`` that multiplies matter's (or ``cold`` matter's)
+        density to give the velocity of cold matter, which galaxies follow: the
+        f sigma8 network's over sigma8, times delta_m / delta_cb at :data:`K_GROWTH`
+        for cold matter, whose rate is then dlnD_cb/dlna."""
         emu = self._linear_emulator
         z = self.z[: len(emu.sigma8)]  # the networks stop at their trained redshift
         rate = jnp.asarray(emu.fsigma8 / emu.sigma8, float)
+        if cold:
+            k = np.array([K_GROWTH])
+            ratio = self._linear_spectrum(z, k, False) / self._linear_spectrum(
+                z, k, True
+            )
+            rate = rate * jnp.sqrt(ratio[:, 0])
         return jnp.asarray(traced.spline_matrix(z, np.clip(zs, z[0], z[-1]))) @ rate
 
     def sigma8_0(self):
@@ -356,7 +384,8 @@ class Perturbations(traced.TracedNonLinearPerturbations):
 
     def in_box(self):
         ok = super().in_box()
-        for name, value in (("w0", self.background.w0), ("wa", self.background.wa)):
+        w = "w" if self.dark_energy == "wcdm" else "w0"
+        for name, value in ((w, self.background.w0), ("wa", self.background.wa)):
             lo, hi = cp.CP_EMULATOR_BOUNDS[name]
             ok = ok & (value >= lo) & (value <= hi)
         return ok

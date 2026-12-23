@@ -78,6 +78,7 @@ MODEL = (
     "exact_ell_max",
     "rsd",
     "n_massive_nu",
+    "galaxies_trace",
 )
 
 
@@ -226,8 +227,8 @@ def chain(
 ):
     """A nautilus chain through cloerun on the SACC at ``sacc_path``
     (:mod:`sp_validation.cloe.probe`): cloerun's samples and columns, the run
-    configuration, the wall time, and ``summary`` (posterior mean and standard
-    deviation of sigma8, S8, Omega_m; effective sample size)."""
+    configuration, the wall time, the ``blind`` of the vector, and ``summary``
+    (:func:`summarise`)."""
     import yaml
     from cloerun._core.config import RunConfig
     from cloerun.chain import run_chain
@@ -273,21 +274,37 @@ def chain(
     result = run_chain(RunConfig.from_yaml(str(path)))
     wall = time.time() - start
     columns = list(result.columns)
-    lw = result.samples[:, columns.index("logweight")]
-    w = np.exp(lw - lw.max())
-    w /= w.sum()
-    summary = dict(wall=wall, n_eff=float(1 / np.sum(w**2)))
-    for k in DERIVED:
-        x = result.samples[:, columns.index(k)]
-        m = float(w @ x)
-        summary[k] = [m, float(np.sqrt(w @ (x - m) ** 2))]
+    summary = dict(wall=wall, **summarise(columns, result.samples, blind))
     return dict(
         samples=result.samples,
         columns=np.array(columns),
         config=path.read_text(),
         wall=wall,
+        blind=blind,
         summary=json.dumps(summary),
     )
+
+
+def summarise(columns, samples, blind):
+    """What may be printed of a chain: its ``blind``, effective sample size, smallest
+    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m. Of a
+    blinded vector the means are left out (None): beside another blinded analysis of
+    the same galaxies they would give the hidden shift away."""
+    lw = samples[:, columns.index("logweight")]
+    w = np.exp(lw - lw.max())
+    w /= w.sum()
+    like = next(c for c in columns if c.startswith("loglike"))
+    out = dict(
+        blind=blind,
+        n_eff=float(1 / np.sum(w**2)),
+        chi2=float(-2 * samples[:, columns.index(like)].max()),
+    )
+    for k in DERIVED:
+        x = samples[:, columns.index(k)]
+        m = float(w @ x)
+        sd = float(np.sqrt(w @ (x - m) ** 2))
+        out[k] = [m if blind == "none" else None, sd]
+    return out
 
 
 def _read_masks(survey, path):
@@ -360,9 +377,9 @@ def main(argv=None):
                 table[name] = json.loads(str(np.load(path)["summary"]))
         a.out.write_text(json.dumps(table, indent=1))
         return
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
-    if a.model:
-        survey = survey.model(a.model)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
     families = a.families.split(",")
 
     if a.step == "masks":
@@ -527,7 +544,7 @@ def main(argv=None):
         s = survey.sacc(bands, op, cov, meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
-        s = sacc_io.load(a.sacc, blind="none")
+        s = sacc_io.load(a.sacc, blind=a.blind)
         result = fisher(
             survey,
             s,

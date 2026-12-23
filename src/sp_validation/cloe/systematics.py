@@ -507,7 +507,13 @@ class NzModes:
 
 class NzShiftModel:
     """n(z) on ``z_limber``: ``modes`` (:class:`NzModes`), then a realized-mean
-    ``delta_z`` + ``stretch`` shift, then an Akima regrid."""
+    ``delta_z`` + ``stretch`` shift, then an Akima regrid. Modes may push the tails
+    slightly below zero, which clipping would turn into a shift of the mean; an n(z)
+    whose negative part exceeds :attr:`NEGATIVE_LIMIT` of it is refused (infinite
+    residual)."""
+
+    #: DES Y6's modes reach 0.008 over their prior.
+    NEGATIVE_LIMIT = 0.05
 
     SHIFT_TOLERANCE = 1e-15
 
@@ -626,8 +632,11 @@ class NzShiftModel:
             [get_param(f"stretch_{t[0]}_{t[1:]}", 1.0) for t in self.nz_names]
         )
         nz, mean = jnp.asarray(self.nz), jnp.asarray(self.nz_mean)
+        physical = True
         if self.modes is not None and self.modes.names:
             nz = nz + self.modes.shift(get_param)
+            negative = -jnp.minimum(nz, 0.0) @ self._simpson_n
+            physical = negative < self.NEGATIVE_LIMIT * (nz @ self._simpson_n)
             nz = nz / (nz @ self._simpson_n)[:, None]
             mean = nz @ (self._simpson_n * self.z_n)
         nz, residual = jax.vmap(self.shift_one)(nz, mean, delta, stretch)
@@ -643,4 +652,7 @@ class NzShiftModel:
             + (3.0 * m - 2.0 * t0 - t1) / h * s**2
             + (t0 + t1 - 2.0 * m) / h**2 * s**3
         )
-        return jnp.where(self._regrid_inside, value, 0.0), jnp.max(residual)
+        return (
+            jnp.where(self._regrid_inside, value, 0.0),
+            jnp.max(jnp.where(physical, residual, jnp.inf)),
+        )

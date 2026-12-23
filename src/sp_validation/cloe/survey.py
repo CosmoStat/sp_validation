@@ -3,7 +3,9 @@ input cosmology, priors and scale cuts, read from one recipe YAML.
 
 The recipe (``papers/tomographic/3x2pt/config/unions_v2_lsx.yaml`` is UNIONS v2
 sources with LSx lenses) names each input with its source, its paths through
-:mod:`sp_validation.data_roots`. Sources are read from a release: n(z) on its
+:mod:`sp_validation.data_roots`. The sources' ``release`` names the entry of
+``releases`` that holds what changes with the shapes: ``nz``, ``survey``, ``footprint``
+and ``shear_bias``, each of which the ``sources`` block can also give itself. n(z) is on its
 nodes (linear between them), ``n_eff`` and ``sigma_e`` per component from
 ``survey_tomo.json``, and the binary footprint, averaged onto ``nside`` as a
 coverage fraction. Lenses are given by their total count, area, linear biases
@@ -63,20 +65,26 @@ class Survey:
     recipe: dict
 
     @classmethod
-    def load(cls, path, **sources):
-        """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
+    def load(cls, path, model=None, **sources):
+        """The recipe at ``path``, in its variation ``model`` (:meth:`model`) if one is
+        named; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths. A
         relative path to the lenses' n(z) starts at the recipe's directory."""
         recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
-        if "nz" in recipe["lenses"]:
-            nz = Path(path).parent / recipe["lenses"]["nz"]
-            recipe["lenses"]["nz"] = str(nz.resolve())
-        return cls(recipe)
+        for block in (recipe, *recipe.get("models", {}).values()):
+            if "nz" in block.get("lenses", {}):
+                nz = Path(path).parent / block["lenses"]["nz"]
+                block["lenses"]["nz"] = str(nz.resolve())
+        survey = cls(recipe)
+        return survey.model(model) if model else survey
 
     def __getitem__(self, key):
-        return self.recipe[key]
+        value = self.recipe[key]
+        if key == "sources" and "release" in value:
+            return {**self.recipe["releases"][value["release"]], **value}
+        return value
 
     # ---- tracers ---------------------------------------------------------- #
     @property
@@ -441,16 +449,50 @@ class Survey:
     # ---- parameters ------------------------------------------------------- #
     @property
     def truth(self):
-        """The input point: cosmology, lens biases and slopes, shifts and m."""
+        """The input point, by the likelihood's names: the cosmology, the lens biases
+        and slopes, shifts and m, then the recipe's ``input`` (any other parameter),
+        its ``fixed`` values, and zero (one for a stretch) for a sampled parameter none of them names.
+        Without ``sources.m``, m is the mean of :attr:`shear_bias`."""
 
         def per_bin(sample, key, n):
-            return np.broadcast_to(self[sample].get(key, 0.0), n).tolist()
+            default = 0.0
+            if key == "m" and self.shear_bias is not None:
+                default = self.shear_bias["mean"]
+            return np.broadcast_to(self[sample].get(key, default), n).tolist()
 
         out = dict(self["cosmology"])
         for name, sample, key, n in self._nuisances:
             values = per_bin(sample, key, n)
             out.update({f"{name}_{i}": v for i, v in enumerate(values)})
+        out.update(self.recipe.get("input", {}))
+        for name, value in self.recipe.get("fixed", {}).items():
+            out.setdefault(name, value)
+        if "priors" in self.recipe:
+            latent = {u for t in self.correlated for u in t.latent}
+            basis = self._other_basis
+            for name in set(self.priors) - latent - set(out):
+                out[name] = basis.get(name, float(name.startswith("stretch_")))
         return out
+
+    @property
+    def _other_basis(self):
+        """The input cosmology under the other names it can be sampled in."""
+        from .cosmology import nu_density_today
+
+        c = self["cosmology"]
+        nu = float(nu_density_today(c["m_nu"], self["probe"].get("n_massive_nu", 1)))
+        return {
+            "Omega_m": (c["omch2"] + c["ombh2"] + nu) / c["h"] ** 2,
+            "Omega_b": c["ombh2"] / c["h"] ** 2,
+            "A_s_1e9": float(0.1 * np.exp(c["logA"])),
+            "w0": -1.0,
+        }
+
+    @property
+    def shear_bias(self):
+        """Mean, scale and common correlation of the source bins' multiplicative
+        bias, ``sources.shear_bias``, or None."""
+        return self["sources"].get("shear_bias")
 
     @property
     def _nuisances(self):
@@ -465,12 +507,22 @@ class Survey:
 
     def at(self, values):
         """This survey with the input point ``values`` ({parameter: value} by
-        :attr:`truth`'s names; the rest as they are)."""
-        point = dict(self.truth, **values)
-        unknown = sorted(set(values) - set(self.truth))
+        :attr:`truth`'s names, the cosmology by the recipe's; the rest as they are)."""
+        truth = self.truth
+        point = dict(truth, **values)
+        unknown = sorted(
+            set(values) - set(truth) | set(values) & set(self._other_basis)
+        )
         if unknown:
             raise ValueError(f"not input parameters: {unknown}")
         recipe = copy.deepcopy(self.recipe)
+        per_bin = {f"{k[0]}_{i}" for k in self._nuisances for i in range(k[3])}
+        other = set(values) - set(self["cosmology"]) - per_bin
+        if other:
+            recipe["input"] = {
+                **recipe.get("input", {}),
+                **{k: float(values[k]) for k in other},
+            }
         recipe["cosmology"] = {k: float(point[k]) for k in self["cosmology"]}
         for name, sample, key, n in self._nuisances:
             recipe[sample][key] = [float(point[f"{name}_{i}"]) for i in range(n)]
@@ -497,6 +549,9 @@ class Survey:
         list holds one value per bin, then a unit Gaussian for each latent parameter
         of :attr:`correlated`."""
         p = self["priors"]
+        unknown = sorted(set(p) - {"cosmology", "lenses", "sources", "correlated"})
+        if unknown:
+            raise ValueError(f"unknown groups of priors: {unknown}")
         out = dict(p["cosmology"])
         for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
             for name, prior in p[group].items():
@@ -506,7 +561,27 @@ class Survey:
                     }
         for t in self.correlated:
             out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
+        for tracer in self._mode_tracers:
+            for name in ("delta_z", "stretch"):
+                out.pop(f"{name}_{tracer[0]}_{tracer[1:]}", None)
         return out
+
+    @cached_property
+    def _nz_modes(self):
+        """``(modes, prior)`` of ``probe.nz_modes``, or ``(None, None)``."""
+        from .systematics import NzModes
+
+        path = self["probe"].get("nz_modes")
+        return NzModes.load(path) if path else (None, None)
+
+    @property
+    def _mode_tracers(self):
+        """Tracers whose n(z) the modes move; their shifts are not sampled as well."""
+        modes = self._nz_modes[0]
+        if modes is None:
+            return []
+        moved = np.any(modes.directions != 0, axis=(0, 2))
+        return [t for t, m in zip(modes.tracers, moved) if m]
 
     @property
     def fixed(self):
@@ -516,30 +591,55 @@ class Survey:
         return {k: v for k, v in out.items() if k not in self.priors}
 
     def model(self, name):
-        """This survey with the recipe's block ``models.<name>`` merged over it."""
+        """This survey with the recipe's block ``models.<name>`` merged over it: key
+        by key, except that a prior (a mapping with ``dist``) replaces the one it
+        overrides whole, and an empty value (null) removes the key."""
 
         def merge(base, extra):
             for k, v in extra.items():
-                if isinstance(v, dict) and isinstance(base.get(k), dict):
+                if v is None:
+                    del base[k]
+                elif (
+                    isinstance(v, dict)
+                    and isinstance(base.get(k), dict)
+                    and "dist" not in v
+                ):
                     merge(base[k], v)
                 else:
                     base[k] = v
             return base
 
         recipe = copy.deepcopy(self.recipe)
-        return Survey(merge(recipe, recipe.pop("models")[name]))
+        block = recipe.pop("models")[name]
+        unknown = sorted(set(block) - set(recipe) - {"fixed", "input", "covariance"})
+        if unknown:
+            raise ValueError(
+                f"models.{name} overrides nothing the recipe has: {unknown}"
+            )
+        return Survey(merge(recipe, block))
 
     @cached_property
     def correlated(self):
         """The jointly Gaussian priors, as :class:`~.priors.GaussianTransform`: the
-        entries of ``priors.correlated``, each with ``parameters``, ``mean``,
-        ``scale`` and a common ``correlation``, and the prior that comes with the
-        n(z) modes of ``probe.nz_modes``."""
-        from .priors import GaussianTransform
-        from .systematics import NzModes
+        prior that comes with the n(z) modes of ``probe.nz_modes``, that of
+        :attr:`shear_bias`, and the entries of ``priors.correlated``, each with
+        ``parameters``, ``mean``, ``scale`` and a common ``correlation``. The modes'
+        prior holds the shear biases correlated with them, so it replaces the other
+        priors of those parameters."""
+        modes = self._nz_modes[1]
+        return self._stated_correlated + ([] if modes is None else [modes])
 
+    @property
+    def _stated_correlated(self):
+        from .priors import GaussianTransform
+
+        modes = self._nz_modes[1]
+        held = set() if modes is None else set(modes.parameters)
+        entries = list(self.recipe.get("priors", {}).get("correlated", ()))
+        if self.shear_bias is not None:
+            entries.append(dict(self.shear_bias, parameters=["m_{i}"]))
         out = []
-        for entry in self.recipe.get("priors", {}).get("correlated", ()):
+        for entry in entries:
             names = [
                 name.format(i=i)
                 for name in entry["parameters"]
@@ -549,10 +649,9 @@ class Survey:
             rho = float(entry["correlation"])
             cov = np.outer(scale, scale) * (rho + (1 - rho) * np.eye(len(names)))
             mean = np.broadcast_to(np.asarray(entry["mean"], float), len(names))
-            out.append(GaussianTransform(names, mean, cov))
-        if self["probe"].get("nz_modes"):
-            prior = NzModes.load(self["probe"]["nz_modes"])[1]
-            out += [] if prior is None else [prior]
+            keep = [i for i, name in enumerate(names) if name not in held]
+            if keep:
+                out.append(GaussianTransform(names, mean, cov).marginalize(keep))
         return out
 
     @property
@@ -593,15 +692,15 @@ class Survey:
             chunk=1,
         )
         out.update(self["probe"])
-        given = self.recipe.get("priors", {}).get("correlated", ())
-        if given:
+        stated = self._stated_correlated
+        if stated:
             out["correlated_priors"] = [
                 dict(
                     parameters=list(t.parameters),
                     mean=t.mean.tolist(),
                     cov=t.cov.tolist(),
                 )
-                for t in self.correlated[: len(given)]
+                for t in stated
             ]
         out.update(kw)
         return out

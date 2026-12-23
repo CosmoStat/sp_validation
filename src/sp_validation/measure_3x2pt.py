@@ -48,6 +48,10 @@ the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 ``--nulls`` saves beside it, unblinded, the statistics of the same measurement
 that hold no signal (:func:`nulls_harmonic`, :func:`nulls_real`), which
 :mod:`sp_validation.null_tests_3x2pt` ranks among mocks.
+
+``--unblind SEALED`` unblinds: the same catalogues under the same ``--blind`` are
+measured again and saved without its shift, once that shift is seen to give back
+``SEALED``, the vector the blinded analysis used (:func:`expect_sealed`).
 """
 
 import argparse
@@ -144,6 +148,29 @@ def raw(sources, blind):
     conceals the signal, or takes it out, before it returns."""
     expect_blind(sources, blind)
     return dict(sources, blind="none")
+
+
+def expect_sealed(s, sealed, blind, tolerance=1e-3):
+    """Stop unless ``blind``'s shift takes the measured ``s`` to ``sealed``, every point
+    within ``tolerance`` of its error: the catalogues, masks, n(z) and settings are then
+    those of the blinded analysis, and the shift is the one it was hidden by."""
+    from sp_validation import blinding, sacc_io
+
+    if blind.name == blinding.NONE.name:
+        raise ValueError("nothing to unblind: the blind is none")
+    sacc_io.expect(sealed, blind)
+    again = blinding.conceal(s, blind)
+    rows = [[(p.data_type, p.tracers) for p in x.data] for x in (again, sealed)]
+    if rows[0] != rows[1]:
+        raise ValueError("the vector measured again has other rows than the blinded one")
+    error = np.sqrt(np.diag(sealed.covariance.dense))
+    off = np.abs(again.mean - sealed.mean) / error
+    # a point that is not finite is no match
+    if not np.all(off < tolerance):
+        raise ValueError(
+            f"{np.sum(~(off < tolerance))} of {len(off)} points measured again miss the "
+            f"blinded vector by up to {np.max(off):.2g} of their error: not unblinded"
+        )
 
 
 def named_blind(name):
@@ -341,6 +368,7 @@ def write_vector(
     ssc=None,
     origin="",
     nulls=None,
+    unblind=None,
     **real,
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
@@ -350,15 +378,17 @@ def write_vector(
     ``lenses.cl_correction`` are added to the clustering autos before the vector is
     concealed. ``nulls`` is where the statistics without signal go, if anywhere.
     Returns the SACC as written: the measured signal of a
-    blinded catalogue stays inside this function."""
-    from sp_validation import sacc_io
+    blinded catalogue stays inside this function, unless ``unblind``, the vector this
+    concealed before, is given: then the vector is saved without the shift, if
+    :func:`expect_sealed` passes."""
+    from sp_validation import blinding, sacc_io
     from sp_validation.cloe.covariance import total
 
     sources = raw(sources, blind.name)
     cov = None
     if covariance:
         cov = total(covariance, ssc)
-    meta = dict(origin=origin, estimator=__name__)
+    meta = dict(origin=origin, estimator="sp_validation.measure_3x2pt")
     lens = survey["lenses"]
     if space == "real":
         m = measure_real(survey, sources, lenses, lens_mask=lens_mask, **real)
@@ -388,6 +418,10 @@ def write_vector(
                     x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
         s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
         empty = nulls_harmonic(survey, f, norm) if nulls else {}
+    if unblind is not None:
+        expect_sealed(s, sacc_io.load(unblind), blind)
+        s.metadata["unblinded_from"] = blind.name
+        blind = blinding.NONE
     if nulls:
         np.savez(nulls, **empty)
     return sacc_io.save(s, out, blind=blind)
@@ -679,6 +713,7 @@ def main(argv=None):
             dest=name,
             required=name in ("sources", "lenses", "lens_mask"),
         )
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--nulls", help="where the statistics without signal go")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
@@ -692,8 +727,13 @@ def main(argv=None):
         required=True,
         help="none, a blind's name in the registry, or a record's path",
     )
+    ap.add_argument(
+        "--unblind",
+        metavar="SEALED",
+        help="save the vector without the blind's shift, if the shift gives SEALED back",
+    )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     real = {}
     if a.space == "real":
@@ -719,6 +759,7 @@ def main(argv=None):
         ssc=a.ssc,
         origin=a.origin,
         nulls=a.nulls,
+        unblind=a.unblind,
         **real,
     )
 
