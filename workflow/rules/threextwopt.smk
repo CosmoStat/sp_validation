@@ -34,10 +34,13 @@
 # A chain takes a cut of the recipe, a variation of its `models` if it names one, and
 # the families of spectra (GG clustering, GL lensing, LL shear; all by default).
 # Where the catalogues come from and the blind are all that tell a mock from
-# data. A run's realisations are its seeds, or the one named `data`; each has
+# data. A run's realisations are its seeds, or `data`, `data-<blind>` for a blinded
+# catalogue; each has
 # <output_dir>/<run>/<realisation>/<space>/vector.sacc and
 # <output_dir>/<run>/<realisation>/<chain>/{chain.npz,summary.json}.
 # <output_dir>/<run>/nulls.json has the null tests of all its realisations.
+from pathlib import Path
+
 import common
 from snakemake.exceptions import WorkflowError
 
@@ -66,10 +69,12 @@ def x3_run(w):
 
 
 def x3_skies(run):
-    """A run's realisations: the seeds of its drawn skies, or `data`."""
+    """A run's realisations: the seeds of its drawn skies, or `data`, with the name of
+    the blind that hides it."""
     drawn = X3_RUNS[run]["catalogues"].get("narcissus")
     if drawn is None:
-        return ["data"]
+        blind = Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
+        return ["data" if blind == "none" else f"data-{blind}"]
     lo, _, hi = str(drawn["seeds"]).partition(":")
     return list(range(int(lo), int(hi or lo) + 1))
 
@@ -158,7 +163,7 @@ def x3_null_skies(run):
 
 wildcard_constraints:
     run=r"[A-Za-z0-9_.-]+",
-    sky=r"\d+|data",
+    sky=r"\d+|data(-[A-Za-z0-9_.-]+)?",
     space="harmonic|real",
     chain=r"[A-Za-z0-9_-]+",
 

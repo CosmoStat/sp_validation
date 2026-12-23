@@ -29,6 +29,7 @@ threextwopt:
       chains:
         harmonic: {space: harmonic, cut: first}
         real: {space: real, cut: first}
-        shear: {space: real, cut: first, families: LL}
+        # No chain of shear alone: beside the blinded cosmic-shear analysis of the same
+        # galaxies its S8 would give the hidden shift away.
       chain: {n_eff: 10000, n_live: 4000}
       nulls: {reference: narcissus}
