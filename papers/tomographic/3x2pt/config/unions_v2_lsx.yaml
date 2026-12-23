@@ -113,6 +113,8 @@ releases:
 # one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
 models:
   data:
+    # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
+    measurement: {angle_slop: 0.03}
     probe:
       exact: [GG]
       rsd: true
