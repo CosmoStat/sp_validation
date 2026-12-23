@@ -239,7 +239,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         print({k: ensemble["all"][k] for k in ("scatter", "mean_theory", "mean_mock")})
     # two skies are too few to rank; that every test was measured is what shows here
     assert "fewer" in json.loads((out / "nulls.json").read_text())["note"]
-    tests, _ = null_tests_3x2pt.read(survey, [out / "1", out / "2"], "none", "first")
+    tests, _ = null_tests_3x2pt.read([out / "1", out / "2"])
     names = {name for name, x in tests.items() if np.isfinite(x).all()}
     assert {
         "harmonic/BB",
@@ -311,6 +311,11 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         )
         for moved, clustering in zip((shift != 0).reshape(len(blocks), -1), blocks):
             assert not moved.any() if clustering and fixed else moved.any()
+        nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
+        for name, x in measure_3x2pt.load(here / "nulls.npz").items():
+            np.testing.assert_allclose(
+                x, nulls[name], rtol=1e-6, atol=1e-12, err_msg=name
+            )
 
         summary = json.loads((here / "summary.json").read_text())["chain"]
         assert summary["blind"] == "toy"

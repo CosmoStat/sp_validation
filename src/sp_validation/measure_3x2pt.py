@@ -279,15 +279,21 @@ def norms(survey, nmt_fields):
 
 
 def windows(survey, nmt_fields):
-    """``(op, norm)``: op (n_pair, n_band, lmax + 1) the bandpower window of
-    each spectrum, norm (n_pair,) its mask normalisation."""
+    """``(op, norm, leak)``: op (n_pair, n_band, lmax + 1) the bandpower window
+    of each spectrum, norm (n_pair,) its mask normalisation, and leak (n_pair,
+    n_band) the BB that the masks make of E over the EE they leave, zero for
+    pairs with lenses. ``leak`` takes one spectrum, ``(ell + 30)^-1.2``, for
+    every pair: with the lensing spectra of UNIONS in its place the leakage
+    changes by less than a tenth."""
     import pymaster as nmt
 
     lmax, B = survey["lmax"], survey.binning
     bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
     norm = norms(survey, nmt_fields)
     done = {}
-    op = []
+    op, leak = [], []
+    shape = (np.arange(lmax + 1) + 30.0) ** -1.2
+    shape[:2] = 0
     for a, b in survey.pairs:
         # lens bins share one mask: their couplings with a given field are equal
         key = (_mask_key(survey, a), _mask_key(survey, b), a == b)
@@ -295,9 +301,13 @@ def windows(survey, nmt_fields):
             w = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
             m = w.get_coupling_matrix()
             n = m.shape[0] // (lmax + 1)
-            done[key] = m[0::n, 0::n]
-        op.append(B @ done[key] / norm[a, b])
-    return np.array(op), np.array([norm[p] for p in survey.pairs])
+            kept = B @ m[0::n, 0::n]
+            shear = a[0] == b[0] == "l"
+            leaked = B @ m[3::n, 0::n] @ shape if shear else np.zeros(len(B))
+            done[key] = kept, leaked / (kept @ shape)
+        op.append(done[key][0] / norm[a, b])
+        leak.append(done[key][1])
+    return np.array(op), np.array([norm[p] for p in survey.pairs]), np.array(leak)
 
 
 def bands(survey, nmt_fields, norm):
@@ -313,15 +323,17 @@ def bands(survey, nmt_fields, norm):
     return np.array(out)
 
 
-def nulls_harmonic(survey, nmt_fields, norm):
+def nulls_harmonic(survey, nmt_fields, norm, leak):
     """The spectra in which lensing has no signal: ``BB`` and ``EB`` of every
     source pair (with ``BE`` where the bins differ) and ``gB``, lens density
     with source B modes. Each is (n_row, n_band), coupled and normalised as
-    :func:`bands`, so ``BB`` holds what the masks leak from E."""
+    :func:`bands`. ``BB`` is less ``leak`` (:func:`windows`) times the measured
+    EE, which takes out what the masks leak from E and with it the amplitude of
+    the signal, so that it can be read while the vector is blinded."""
     import pymaster as nmt
 
     B, out = survey.binning, {}
-    for (a, b), n in zip(survey.pairs, norm):
+    for (a, b), n, r in zip(survey.pairs, norm, leak):
         if b[0] != "l":
             continue
         cl = nmt.compute_coupled_cell(nmt_fields[a], nmt_fields[b]) @ B.T / n
@@ -331,7 +343,7 @@ def nulls_harmonic(survey, nmt_fields, norm):
             out.setdefault("EB", []).append(cl[1])
             if a != b:
                 out["EB"].append(cl[2])
-            out.setdefault("BB", []).append(cl[3])
+            out.setdefault("BB", []).append(cl[3] - r * cl[0])
     return {k: np.array(v) for k, v in out.items()}
 
 
@@ -371,6 +383,7 @@ def write_vector(
     origin="",
     nulls=None,
     unblind=None,
+    null_cut="first",
     **real,
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
@@ -378,7 +391,12 @@ def write_vector(
     the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real``
     goes to :func:`measure_real`. The recipe's ``lenses.w_correction`` and
     ``lenses.cl_correction`` are added to the clustering autos before the vector is
-    concealed. ``nulls`` is where the statistics without signal go, if anywhere.
+    concealed. ``nulls`` is where the statistics without signal go, if anywhere:
+    :func:`nulls_harmonic`, or :func:`nulls_real` and, where there is a covariance
+    to cut with, the ratios of gamma_t between source bins on the scales the
+    recipe's cut ``null_cut`` discards
+    (:func:`sp_validation.null_tests_3x2pt.shear_ratios`). Those are taken before
+    the blind, which would move them: they hold distances, not S8.
     Returns the SACC as written: the measured signal of a
     blinded catalogue stays inside this function, unless ``unblind``, the vector this
     concealed before, is given: then the vector is saved without the shift, if
@@ -409,9 +427,14 @@ def write_vector(
             var_noise=m["var_noise"],
         )
         empty = nulls_real(m)
+        if nulls and cov is not None:
+            from sp_validation.null_tests_3x2pt import ratio_rows, shear_ratios
+
+            if rows := ratio_rows(survey, s, null_cut):
+                empty["shear_ratios"] = shear_ratios(s, rows)
     else:
         f = fields(survey, sources, lenses, lens_mask)
-        op, norm = windows(survey, f)
+        op, norm, leak = windows(survey, f)
         x = bands(survey, f, norm)
         if "cl_correction" in lens:
             ell = np.arange(survey["lmax"] + 1)
@@ -419,7 +442,7 @@ def write_vector(
                 if a == b and a[0] == "g":
                     x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
         s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
-        empty = nulls_harmonic(survey, f, norm) if nulls else {}
+        empty = nulls_harmonic(survey, f, norm, leak) if nulls else {}
     if unblind is not None:
         expect_sealed(s, sacc_io.load(unblind), blind)
         s.metadata["unblinded_from"] = blind.name
@@ -717,6 +740,7 @@ def main(argv=None):
         )
     ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--nulls", help="where the statistics without signal go")
+    ap.add_argument("--null-cut", default="first", help="the shear ratios' cut")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
     ap.add_argument("--bin-slop", type=float, help="over the recipe's, xi and gamma_t")
@@ -762,6 +786,7 @@ def main(argv=None):
         origin=a.origin,
         nulls=a.nulls,
         unblind=a.unblind,
+        null_cut=a.null_cut,
         **real,
     )
 

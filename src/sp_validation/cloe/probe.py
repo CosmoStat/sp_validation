@@ -30,7 +30,7 @@ over :class:`~.likelihood.Likelihood`::
       nz_modes: modes.npz       # n(z) modes and their prior (systematics.NzModes)
       point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
                                 # (statistic xi; harmonic spectra ignore it)
-      white_spectra: [GG, GL]   # marginalize a constant per lens bin in these
+      white_spectra: [GG, GL, LL]  # marginalize a constant per bin in these
                                 # (statistic cl; real space ignores it); GG always
                                 # with nonlinear_bias, whose constant is subtracted
       galaxies_trace: cb        # cold matter and baryons; matter (default) is total
@@ -209,6 +209,9 @@ def build_likelihood(cfg):
         f"intra_op_parallelism_threads={threads}"
     )
     os.environ["OMP_NUM_THREADS"] = str(threads)
+    # XLA sizes its thread pools by the node's cores; the workers, which inherit this,
+    # would hold tens of threads each and exhaust the user's limit on a node.
+    os.environ["PJRT_NPROC"] = str(threads)
     worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
     if worker:
         cores = sorted(os.sched_getaffinity(0))

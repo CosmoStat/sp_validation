@@ -56,6 +56,10 @@ class InjectionSpec:
     lens_highz_outlier_frac: float = 0.0
     outlier_specz_underrep: float = 0.10  # fraction of degenerate pop present in spec-z
 
+    # Lens photo-z drawn about the true redshift in place of the template fit: the median
+    # and the log-scatter of the errors, over 1 + z, and the share of outliers
+    lens_photoz_error: tuple[float, float, float] | None = None
+
     # 6. Blending / redshift-dependent shear-bias coupling m(z) & blend colour pull
     blending_enabled: bool = False
     shear_m_const: float = 0.0
@@ -95,6 +99,15 @@ INJECTIONS: dict[str, InjectionSpec] = {
         zp_grad_amp=(0.05, 0.04, 0.01, -0.03, -0.04),
         depth_variation_sigma=0.35,
         apply_region_weights=False,
+    ),
+    "lsx_photoz": InjectionSpec(
+        name="lsx_photoz",
+        label="LSx-like lens photo-z",
+        description=(
+            "Baseline with lens photo-z as good as LSx's: median error 0.0105 (1+z) with a "
+            "wide tail (84th percentile 0.021), and 0.3% of outliers."
+        ),
+        lens_photoz_error=(0.0105, 0.7, 0.003),
     ),
     "inj3_bias_evolution": InjectionSpec(
         name="inj3_bias_evolution",

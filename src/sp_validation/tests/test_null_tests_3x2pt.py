@@ -131,7 +131,71 @@ def test_halves_matched_in_color_see_the_same_signal(tmp_path):
         assert out["split_by_size_lensing"].shape == (1, 4)
         return out["split_by_size_shear"][0, 0]
 
-    alone, matched = split({}), split(dict(cell=cell))
+    with pytest.raises(ValueError, match="color cells"):
+        split({})
+    alone, matched = split(dict(cell=0 * cell)), split(dict(cell=cell))
     assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
     signal = 0.02**2  # both halves hold the two cells equally
     np.testing.assert_allclose(split(dict(cell=cell), 0.1) , -0.21 * signal, rtol=0.1)
+
+
+def _metacal(rng, g=(0.0, 0.0), n=400_000):
+    """Toy galaxies under a true shear ``g``, on the five metacal images: a
+    response that rises with size, a signal to noise that shear changes, cuts and
+    weights on it, and two colors that prefer different sizes."""
+    e = 0.25 * rng.standard_normal((2, n))
+    size, flux = rng.random(n), 20 * np.exp(0.6 * rng.standard_normal(n))
+    cell = (rng.random(n) < 0.3 + 0.4 * size).astype(int)
+    out = {k: [] for k in ("g1", "g2", "snr", "w")}
+    for d1, d2 in ((0, 0), (0.01, 0), (-0.01, 0), (0, 0.01), (0, -0.01)):
+        shape = [(0.5 + 0.4 * size) * (x + y + d) for x, y, d in zip(e, g, (d1, d2))]
+        snr = flux * (1 - 0.8 * (shape[0] ** 2 + shape[1] ** 2))
+        for k, v in zip(out, (*shape, snr, np.where(snr > 10, 1 + snr / 40, 0))):
+            out[k].append(v)
+    rows = {k: np.array(v) for k, v in out.items()}
+    return dict(rows, cell=cell, bin=np.zeros(n, np.int8), size=size)
+
+
+@pytest.mark.parametrize("name", ["snr", "size"])
+def test_calibrated_halves_return_the_shear(name):
+    """The same galaxies under +g and -g: each half's mean shape over its response
+    is the shear, though shear moves galaxies between the halves."""
+    g, seen, response = 0.02, [], []
+    for sign in (1, -1):
+        rows = _metacal(np.random.default_rng(7), (sign * g, 0))
+        kept = rows["w"][0] > 0
+        column = (rows[name][0] if name == "snr" else rows[name])[kept]
+        sources = {k: rows[k][kept] for k in ("bin", "cell")} | dict(w=rows["w"][0][kept])
+        half, factor = nt.halves(column, sources["w"], sources["bin"], sources["cell"])
+        weight = sources["w"] * factor
+        shape = rows["g1"][0][kept]
+        seen.append([np.average(shape[half == s], weights=weight[half == s]) for s in (0, 1)])
+        sums = nt.halves_response(rows, rows[name], sources, column)
+        response.append(nt.mean_response(sums)[:, 0])
+    shear = np.subtract(*seen) / 2 / np.mean(response, 0)
+    np.testing.assert_allclose(shear, g, rtol=0.01)
+    selection = np.mean(response, 0) - np.sum(sums["rg"][:, 0, :1] / sums["weight"][:, 0, :1], 1)
+    if name == "snr":  # without the selection part the halves would miss
+        assert np.abs(selection).max() > 0.02
+
+
+def test_the_calibration_of_a_half_leaves_a_mocks_shear_alone(tmp_path):
+    pytest.importorskip("treecorr")
+    rng = np.random.default_rng(8)
+    n = 50_000
+    ra, dec, prop = 180 + 6 * rng.random(n), 6 * rng.random(n), rng.random(n)
+    g = np.float64(0.02) * np.array([np.cos(ra * 4), np.sin(ra * 4)])
+    lenses = dict(ra=ra[:2000], dec=dec[:2000], w=np.ones(2000), bin=np.zeros(2000, np.int8))
+    randoms = dict(ra=180 + 6 * rng.random(9000), dec=6 * rng.random(9000))
+    scale = np.where(prop > np.median(prop), 1.2, 0.9)
+
+    def split(e, **true):
+        sources = dict(ra=ra, dec=dec, e1=e[0], e2=e[1], w=np.ones(n), **true)
+        sources |= dict(bin=np.zeros(n, np.int8), blind="none")
+        table = dict(size=prop, size_calibration=scale, cell=np.zeros(n, int))
+        out = nt.split_tests(_survey(tmp_path), sources, lenses, randoms, None, table, 4)
+        return out["split_by_size_shear"][0, 0]
+
+    data, mock = split(g / scale), split(g, g1=g[0], g2=g[1])
+    assert abs(data) < 0.05 * 0.02**2 and abs(mock) < 0.05 * 0.02**2
+    assert abs(split(g)) > 0.4 * 0.02**2

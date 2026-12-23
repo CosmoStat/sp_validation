@@ -34,6 +34,7 @@ NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
+    "PJRT_NPROC",
     "XLA_FLAGS",
     # cloe tracer families (galaxy, lensing, magnification)
     "G",
@@ -87,6 +88,10 @@ NOT_COLUMNS = {
     "Z_SPEC_DEC",
     "Z_SPEC_RA",
     "Z_SPEC_SURVEY",
+    # photometry in each band, ShapePipe's own and PhotoPipe's (seen_only_in_r.py)
+    "EXTINCTION_{}",
+    "FLAG_GAAP_{}",
+    "OK_{}",
     # DESI LSS catalogue columns (nz.clustering reads the tracer catalogues)
     "WEIGHT",
     "Z",

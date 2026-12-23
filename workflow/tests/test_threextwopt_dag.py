@@ -70,6 +70,25 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
             assert set(files.values()) <= set(job.input)
 
 
+def test_nbody_skies_are_drawn_once_and_cut_into_footprints(toy, tmp_path):
+    """Two footprints of each of two N-body skies: four realisations of the same steps."""
+    nbody = dict(skies=[0, 4], copies=2)
+    result = _dry_run(toy, tmp_path, blind="none", catalogues=dict(nbody=nbody))
+    assert result.returncode == 0, result.stdout
+    jobs = parse_jobs(result.stdout)
+    rules = [j.rule for j in jobs]
+    full_sky = {"x3_nbody_occupation", "x3_nbody_shears", "x3_nbody_lenses"}
+    drawing = DRAWING - {"x3_shells", "x3_gaussian_spectra"} | full_sky
+    assert set(rules) == STEPS | drawing | {
+        "x3_recovery",
+        "x3_null_tests",
+        "threextwopt",
+    }
+    assert rules.count("x3_nbody_shears") == 2 and rules.count("x3_sky") == 4
+    skies = [i for j in jobs if j.rule == "x3_sky" for i in j.input if "shears" in i]
+    assert sorted(i.split("_")[-1] for i in skies) == ["0.npz"] * 2 + ["4.npz"] * 2
+
+
 def test_a_run_without_a_blind_stops_the_launch(toy, tmp_path):
     result = _dry_run(toy, tmp_path, catalogues=dict(files=_files(tmp_path)))
     assert result.returncode != 0
@@ -131,4 +150,4 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     assert rules.count("x3_catalogue_nulls") == 4 and rules.count("x3_measure") == 8
     assert "x3_chain" not in rules
     (test,) = (j for j in jobs if j.rule == "x3_null_tests")
-    assert str(out / "mocks/3/real/vector.sacc") in test.input
+    assert str(out / "mocks/3/real/nulls.npz") in test.input
