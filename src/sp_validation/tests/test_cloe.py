@@ -1651,6 +1651,21 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     xip_x_xim = cov_zero_sig[:n_th, n_th : 2 * n_th]
     npt.assert_allclose(xip_x_xim, 0.0, atol=1e-22)
 
+    # where noise is all, clustered lenses have 1 + w times the variance of random
+    # ones: their pairs, not the random ones, are counted. 100 simulated skies of
+    # UNIONS size scatter so below 4 arcmin
+    loud = dict.fromkeys(sv.fields, 1e3)
+    clustered, random = (
+        np.diag(cv.real_space_gaussian(sv, masks, c, geometry, noise_bias=loud))
+        for c in (1e4 * cl, 0 * cl)
+    )
+    row = sv.pairs.index(("g0", "g0"))
+    w = cv.real_space_operators(sv, lmax=sv["lmax"])["w"] @ (1e4 * cl[row])
+    first = 10 * n_th  # w of the first lens bin
+    npt.assert_allclose(clustered[first:][:n_th] / random[first:][:n_th], 1 + w, 1e-2)
+    assert w.max() > 0.1
+    npt.assert_allclose(clustered[:n_th], random[:n_th], 1e-2)
+
     # pair_variances replaces pure-noise diagonal cleanly
     pv = np.full((n_blk, n_th), 1e-10)
     cov_pv = cv.real_space_gaussian(
