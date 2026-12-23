@@ -67,3 +67,8 @@ if "calibrate" in config:
 # `scorecard` block; standalone runs use workflow/scorecard/Snakefile.
 if "scorecard" in config:
     include: "rules/scorecard.smk"
+
+# The 3x2pt pipeline (threextwopt.smk). Active only when the config carries a
+# `threextwopt` block; standalone runs use workflow/threextwopt/Snakefile.
+if "threextwopt" in config:
+    include: "rules/threextwopt.smk"

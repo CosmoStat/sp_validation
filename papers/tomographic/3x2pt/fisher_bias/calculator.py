@@ -1,6 +1,6 @@
 """Core CLOE-JAX linear-response (Fisher bias) calculator for UNIONS 3x2pt.
 
-Reuses ``papers/tomographic/3x2pt/forecast.py`` probe/cut conventions and
+Reuses :mod:`sp_validation.pipeline_3x2pt` probe/cut conventions and
 ``sp_validation.cloe`` differentiable forward models so every harmonic and
 real-space query runs in milliseconds once the baseline Jacobian and Fisher
 inverse are cached.
@@ -9,7 +9,6 @@ inverse are cached.
 from __future__ import annotations
 
 import copy
-import importlib.util
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,7 +17,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from sp_validation import cloe, sacc_io
+from sp_validation import cloe, pipeline_3x2pt, sacc_io
 from sp_validation.cloe import covariance as cv
 from sp_validation.cloe.data import DataVector
 from sp_validation.cloe.data import cut as cut_sacc
@@ -26,21 +25,8 @@ from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 from sp_validation.cloe.theory import _make_background
 
-
-def _load_forecast_module():
-    """Load the sibling ``papers/tomographic/3x2pt/forecast.py`` cleanly."""
-    forecast_path = Path(__file__).resolve().parent.parent / "forecast.py"
-    spec = importlib.util.spec_from_file_location("_spv_3x2pt_forecast", forecast_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Could not locate forecast.py at {forecast_path}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_forecast = _load_forecast_module()
-FAMILIES: tuple[str, ...] = tuple(_forecast.FAMILIES)
-DERIVED: tuple[str, ...] = tuple(_forecast.DERIVED)
+FAMILIES: tuple[str, ...] = tuple(pipeline_3x2pt.FAMILIES)
+DERIVED: tuple[str, ...] = tuple(pipeline_3x2pt.DERIVED)
 
 # Parameters whose marginal posteriors suffer non-Gaussian prior-volume projection
 # shifts (e.g. one-sided b_TA in [0, 2] or wide flat 1-loop bias b2/bs2 in [-3, 3])
@@ -82,7 +68,7 @@ def load_survey(
     """
     path = Path(recipe_path).resolve()
     raw = yaml.safe_load(path.read_text())
-    base_dir = path.parent.parent
+    base_dir = path.parent
 
     if nz is not None:
         raw["sources"]["nz"] = str(Path(nz).resolve())
@@ -364,15 +350,15 @@ class FisherBiasCalculator:
         if self.space not in ("harmonic", "real"):
             raise ValueError(f"space must be 'harmonic' or 'real', got {self.space!r}")
 
-        # Build probe and scale-cut configs via forecast.py helpers
-        self.probe_config = _forecast._probe_config(
+        # Build probe and scale-cut configs via pipeline_3x2pt helpers
+        self.probe_config = pipeline_3x2pt._probe_config(
             self.survey,
             space=self.space,
             xi_operator=self.xi_operator,
             xi_lmax=self.xi_lmax,
         )
         self.probe_config.update(self.probe_overrides)
-        self.cut_config = _forecast._cut_config(
+        self.cut_config = pipeline_3x2pt._cut_config(
             self.survey, self.cut, self.families, space=self.space
         )
 

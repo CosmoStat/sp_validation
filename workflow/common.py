@@ -162,6 +162,13 @@ def inject_checkout_pythonpath(workflow_config):
     os.environ["APPTAINERENV_PYTHONPATH"] = ":".join(parts)
 
 
+def forward_root_overrides():
+    """Hand jobs, which run with ``--cleanenv``, the host's ``SPV_ROOT_*``."""
+    for name, value in list(os.environ.items()):
+        if name.startswith("SPV_ROOT_"):
+            os.environ[f"APPTAINERENV_{name}"] = value
+
+
 def resolve_container(override=None):
     """Return the image every rule should run in.
 
@@ -171,6 +178,11 @@ def resolve_container(override=None):
     runs.
     """
     return str(override) if override else resolve_image()[0]
+
+
+# Jobs bind the home directory, whose ~/.local packages would shadow the
+# image's: the image is the whole dependency stack.
+os.environ["APPTAINERENV_PYTHONNOUSERSITE"] = "1"
 
 
 def warn_if_image_stale():
@@ -214,10 +226,7 @@ def configure(workflow_config):
 
     apply_astra(workflow_config)
     inject_checkout_pythonpath(workflow_config)
-    # Jobs run with --cleanenv; hand them the same root overrides the host used.
-    for name, value in list(os.environ.items()):
-        if name.startswith("SPV_ROOT_"):
-            os.environ[f"APPTAINERENV_{name}"] = value
+    forward_root_overrides()
     warn_if_image_stale()
     CATALOG_CONFIG = {
         name: _survey_record.select_full_sample(entry, full_sample(workflow_config))
