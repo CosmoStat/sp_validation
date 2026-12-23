@@ -109,6 +109,7 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     import jax.numpy as jnp
     from scipy.stats import norm
 
+    from sp_validation.cloe.priors import prior_moments
     from sp_validation.cloe.probe import build_model
     from sp_validation.linear_posterior import model_jacobian
 
@@ -122,11 +123,8 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     rows = np.rint(build_model(*args, numbered(s), *rest).data).astype(int)
     theta = jnp.asarray([survey.point[n] for n in model.names])
 
-    def width(p):
-        return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
-
     jac = model_jacobian(model.model, theta, model.names)
-    prior = np.diag([width(priors[n]) ** -2 for n in model.names])
+    prior = np.diag([prior_moments(priors[n])[1] ** -2 for n in model.names])
     post = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.vstack([np.eye(len(theta)), np.asarray(jax.jacobian(model.derived)(theta))])
     gain = d @ post @ jac.T @ model.icov
