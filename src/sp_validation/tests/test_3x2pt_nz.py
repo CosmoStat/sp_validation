@@ -979,3 +979,22 @@ def test_davis_peebles_jackknife_matches_the_scatter():
         var.append(jackknife_covariance(rows)[0, 0])
     ratio = np.sqrt(np.mean(var)) / np.std(xi, ddof=1)
     assert 0.75 < ratio < 1.3
+
+
+def test_high_z_tail_has_the_measured_shares():
+    """Each source bin gets its measured share above z 1.5; its core keeps its shape."""
+    from nz.tail import TAIL_FILE, with_high_z_tail
+
+    t = json.loads(TAIL_FILE.read_text())
+    z = np.arange(0.005, 4.0, 0.01)
+    n = np.exp(-0.5 * ((z - np.array([0.3, 0.5, 0.6, 0.9])[:, None]) / 0.2) ** 2)
+    out = with_high_z_tail(z, np.repeat(n[None], 4000, axis=0))
+    np.testing.assert_allclose(np.trapezoid(out, z), 1, rtol=1e-10)
+    above = np.trapezoid(out * (z >= 1.5), z)
+    np.testing.assert_allclose(above.mean(0), t["share"], rtol=0.03)
+    np.testing.assert_allclose(above.std(0), t["share_error"], rtol=0.1)
+    core = z < 1.5
+    np.testing.assert_allclose(
+        out[0][:, core] / out[0][:, core].max(1)[:, None],
+        n[:, core] / n[:, core].max(1)[:, None],
+    )
