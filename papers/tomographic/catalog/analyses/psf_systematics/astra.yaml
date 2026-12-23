@@ -132,7 +132,11 @@ outputs:
       parameters and their errors, their covariance, the χ² at the minimum,
       its PTE, and the propagated ξ_sys+(θ). Written by
       python -m sp_validation.leakage_fit, which the Snakemake rule
-      leakage_fit also runs.
+      leakage_fit also runs. On v2.1.0-rc.2 only α stands: its galaxies' PSF
+      model is fitted to the reserve stars too, which cancels the signal β,
+      η and ξ_sys are measured from, so they are not measurable there
+      (pando unions/psf/leakage/tau-is-blind-on-rc2) and rc.2 makes no
+      leakage contours or ξ_sys figures.
     inputs: [leakage_fit_inputs]
     decisions: [leakage_fit_method]
     recipe:
