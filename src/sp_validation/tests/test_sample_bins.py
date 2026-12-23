@@ -25,6 +25,7 @@ from test_sample import SELECTION, TILES, build, shapes
 from sp_validation import io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
+from sp_validation.mocks.threextwopt import source_galaxies
 from sp_validation.nz import calibration as nz
 from sp_validation.nz import inputs
 from sp_validation.nz import pipeline as nz_pipeline
@@ -264,6 +265,15 @@ def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
     npt.assert_array_equal(R, np.array(entry["records"]["2"]["seeing"]["R"])[own])
     with pytest.raises(ValueError, match="T_PSF"):
         response.sample_response(written, "TOM_BIN_ID", 2)
+
+    # The 3x2pt measurement's sources carry it.
+    e = np.array([cat["e1"][rows], cat["e2"][rows]])
+    g = response.calibrated_shear(e, cat["w_des"][rows], R, written["R"])
+    sources = source_galaxies(target, 4)
+    own = sources["bin"] == 1
+    ours, theirs = np.argsort(cat["RA"][rows]), np.argsort(sources["ra"][own])
+    npt.assert_allclose(sources["ra"][own][theirs], cat["RA"][rows][ours])
+    npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
 
 
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
