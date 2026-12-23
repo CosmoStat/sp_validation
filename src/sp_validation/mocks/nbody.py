@@ -20,11 +20,11 @@ footprint on the sphere, :func:`copies`), and optionally ``nside``, ``alpha_max`
 and ``reduced_shear``.
 
 **Sources.** Source planes stand every 150 Mpc/h. A source bin's shear is the sum of
-the planes' maps with the non-negative weights whose lensing kernel on the
-simulation's matter shells is nearest that of the bin's n(z)
-(:func:`plane_weights`). The maps damp C_ell by ``1 / (1 + (ell/ell_res)^2)`` with
-``ell_res = 1.6 nside`` (their equation 24); the harmonic coefficients are divided by
-its root. They are painted on real galaxies as :func:`.threextwopt.sources` does.
+the planes' maps with the weights that give each matter shell the lensing power it
+has for the bin's n(z) (:func:`plane_weights`). The maps damp C_ell by
+``1 / (1 + (ell/ell_res)^2)`` with ``ell_res = 1.6 nside`` (their equation 5); the
+harmonic coefficients are divided by its root. They are painted on real galaxies as
+:func:`.threextwopt.sources` does.
 
 **Lenses.** Host halos get central and satellite galaxies from
 ``narcissus.galaxies.clustering.populate_halos_hod``, at the halos' lensed
@@ -48,6 +48,8 @@ import numpy as np
 COSMOLOGY = dict(Omega_m=0.279, Omega_b=0.046, h=0.7, n_s=0.97, sigma8=0.82)
 #: Thickness of a matter shell and spacing of the source planes [Mpc/h].
 SHELL = 150.0
+#: Slope of the matter power where the shears of the nearest shells have theirs.
+SLOPE = -1.5
 #: The halo file: one count, then these columns, one after the other.
 COLUMNS = (
     ("id", "<i4"),
@@ -156,30 +158,35 @@ def shell_distance(shell):
 
 # ---- sources ------------------------------------------------------------------------- #
 def lensing_kernel(z, nz, n_shell, n=60):
-    """The lensing kernel of ``nz``, averaged over each matter shell as the
-    simulation's own weights are written: ``sum_k w_k (1 - chi_l / chi_k)``."""
+    """What ``sum_k w_k (1 - chi_l / chi_k)`` must be on each matter shell for the
+    planes' maps to have the shear power of ``nz``.
+
+    The simulation multiplies a shell's overdensity by the efficiency at the shell's
+    middle, and inside a shell matter counts by its volume, as chi^2 (checked
+    against its public shell densities to 3e-4). The real weight, chi (1 + z) times
+    the efficiency, varies across the shell. The two get the same power
+    for P(k) ~ k^:data:`SLOPE`."""
     nz = nz / np.trapezoid(nz, z)
     chi_s = np.maximum(distance(z), 1e-3)
     x, wx = np.polynomial.legendre.leggauss(n)
     out = np.empty(n_shell)
     for i in range(n_shell):
-        chi = SHELL * (i + 0.5 + x / 2)
+        middle = shell_distance(i + 1)
+        chi = middle + SHELL * x / 2
         eff = np.trapezoid(nz * np.clip(1 - chi[:, None] / chi_s, 0, None), z, axis=1)
-        mean = np.sum(wx / 2 * chi * (1 + redshift(chi)) * eff)
-        out[i] = mean / (shell_distance(i + 1) * (1 + redshift(SHELL * (i + 0.5))))
+        real = chi * (1 + redshift(chi)) * eff
+        simulated = chi**2 / (wx / 2 @ chi**2) * middle * (1 + redshift(middle))
+        power = wx * chi ** (-2 - SLOPE)
+        out[i] = np.sqrt((power @ real**2) / (power @ simulated**2))
     return out
 
 
 def plane_weights(z, nz, n_plane):
-    """``(weights, kernel error)``: the source planes' non-negative weights for
-    ``nz``, and the kernel they give less the exact one, over its maximum."""
-    from scipy.optimize import nnls
-
+    """The source planes' weights that give ``nz`` its :func:`lensing_kernel` on
+    every shell. Some are negative, up to 0.2, on the nearest planes."""
     shell = np.arange(1, n_plane + 1)
     kernel = np.clip(1 - shell_distance(shell)[:, None] / (SHELL * shell), 0, None)
-    exact = lensing_kernel(z, nz, n_plane)
-    w, _ = nnls(kernel, exact)
-    return w, (kernel @ w - exact) / exact.max()
+    return np.linalg.solve(kernel, lensing_kernel(z, nz, n_plane))
 
 
 def analyse(maps, spin, lmax, nthreads):
@@ -211,11 +218,12 @@ def shear_alms(survey, real, nthreads):
         survey.z[np.flatnonzero(survey.nz[f"l{i}"])[-1]] for i in range(survey.n_source)
     )
     n_plane = int(np.ceil(distance(top) / SHELL))
-    fits = [
-        plane_weights(survey.z, survey.nz[f"l{i}"], n_plane)
-        for i in range(survey.n_source)
-    ]
-    weights = np.array([w for w, _ in fits])
+    weights = np.array(
+        [
+            plane_weights(survey.z, survey.nz[f"l{i}"], n_plane)
+            for i in range(survey.n_source)
+        ]
+    )
     npix = 12 * cfg["nside"] ** 2
     shear = np.zeros((survey.n_source, 2, npix), np.float32)
     kappa = np.zeros((survey.n_source, 12 * 512**2))
@@ -247,11 +255,7 @@ def shear_alms(survey, real, nthreads):
             raise ValueError(f"shear and convergence correlate by {r.mean():.3f}")
         sign = np.sign(r.mean())
         out.append([hp.almxfl(sign * x, undamp).astype(np.complex64) for x in eb])
-    return dict(
-        alm=np.array(out),
-        weights=weights,
-        kernel_error=np.array([e for _, e in fits]),
-    )
+    return dict(alm=np.array(out), weights=weights)
 
 
 # ---- lenses -------------------------------------------------------------------------- #

@@ -73,7 +73,9 @@ def _desi_tracer_for_z(z: float) -> tuple[str, float, float]:
     return "QSO", 2.10, 1.0
 
 
-def _desi_shell_counts(z_lo: float, z_hi: float, area_deg2: float, cfg: SimConfig) -> tuple[str, float, float]:
+def _desi_shell_counts(
+    z_lo: float, z_hi: float, area_deg2: float, cfg: SimConfig
+) -> tuple[str, float, float]:
     """Return (tracer, bias, expected_count) for a shell spanning [z_lo, z_hi]."""
     zc = 0.5 * (z_lo + z_hi)
     dz = z_hi - z_lo
@@ -194,6 +196,19 @@ def _build_envelope(
     return (step_max * (1.75 * np.max(mu, axis=1) + 0.85)).astype(np.float64)
 
 
+def _draw_lens_photoz(
+    z_true: np.ndarray, error: tuple[float, float, float], rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """Photo-z scattered about the truth, and the error each galaxy reports."""
+    median, log_scatter, outliers = error
+    n = len(z_true)
+    sigma = median * np.exp(log_scatter * rng.standard_normal(n)) * (1.0 + z_true)
+    z_phot = z_true + sigma * rng.standard_normal(n)
+    out = rng.random(n) < outliers
+    z_phot[out] = rng.uniform(0.02, 0.7, out.sum())
+    return z_phot.astype(np.float32), sigma.astype(np.float32)
+
+
 def _generate_spec_calibrator(
     sed: SEDModel,
     cfg: SimConfig,
@@ -231,7 +246,9 @@ def _generate_spec_calibrator(
         z_sed, mag_r, _ = apply_outlier_colour_confusion(
             z_true, mag_r, t_type, rng, inj, is_lens=True, is_spec_cal=True
         )
-        m_true = sed.true_magnitudes(z_sed, t_type, ebv, mag_r, rng, intrinsic_scatter=0.015)
+        m_true = sed.true_magnitudes(
+            z_sed, t_type, ebv, mag_r, rng, intrinsic_scatter=0.015
+        )
         depth = np.broadcast_to(nom_depth, (len(z_true), 5))
         m_obs, m_err, snr = sed.observe_photometry(
             m_true, depth, np.zeros_like(depth), rng
@@ -260,7 +277,9 @@ def _generate_spec_calibrator(
         z_sed, mag_r, _ = apply_outlier_colour_confusion(
             z_true, mag_r, t_type, rng, inj, is_lens=False, is_spec_cal=True
         )
-        m_true = sed.true_magnitudes(z_sed, t_type, ebv, mag_r, rng, intrinsic_scatter=0.030)
+        m_true = sed.true_magnitudes(
+            z_sed, t_type, ebv, mag_r, rng, intrinsic_scatter=0.030
+        )
         depth = np.broadcast_to(nom_depth, (len(z_true), 5))
         m_obs, m_err, snr = sed.observe_photometry(
             m_true, depth, np.zeros_like(depth), rng
@@ -284,7 +303,9 @@ def _generate_spec_calibrator(
     if inj.specz_incompleteness:
         r_minus_i = m_obs[:, 2] - m_obs[:, 3]
         mr = m_obs[:, 2]
-        z_sig = 1.0 / (1.0 + np.exp(-(z_true - inj.specz_fail_z0) / inj.specz_fail_width))
+        z_sig = 1.0 / (
+            1.0 + np.exp(-(z_true - inj.specz_fail_z0) / inj.specz_fail_width)
+        )
         red_fac = 1.0 / (1.0 + np.exp(-(r_minus_i - 0.25) / 0.18))
         faint_fac = 1.0 / (1.0 + np.exp(-(mr - (20.2 if is_lens else 22.0)) / 0.55))
         p_fail = np.clip(
@@ -386,7 +407,9 @@ def generate_correlated_catalogues(
         z_mid = 0.5 * (z_edges[:-1] + z_edges[1:])
         dz_sub = (zb - za) / 32.0
         src_shell_w[s] = float(np.sum(np.interp(z_mid, z_fine, src_pdf_full)) * dz_sub)
-        lens_shell_w[s] = float(np.sum(np.interp(z_mid, z_fine, lens_pdf_full)) * dz_sub)
+        lens_shell_w[s] = float(
+            np.sum(np.interp(z_mid, z_fine, lens_pdf_full)) * dz_sub
+        )
     src_shell_w /= max(src_shell_w.sum(), 1e-12)
     lens_shell_w /= max(lens_shell_w.sum(), 1e-12)
 
@@ -448,7 +471,9 @@ def generate_correlated_catalogues(
 
         # Build candidate pools for all active populations in this shell, then ONE SHT call!
         cand_ra, cand_dec = [], []
-        slices: dict[str, tuple[int, int, np.ndarray, float, float, float, np.ndarray | None]] = {}
+        slices: dict[
+            str, tuple[int, int, np.ndarray, float, float, float, np.ndarray | None]
+        ] = {}
         cursor = 0
 
         # (1) Sources
@@ -464,7 +489,15 @@ def generate_correlated_catalogues(
             if len(ra_c) > 0:
                 cand_ra.append(ra_c)
                 cand_dec.append(dec_c)
-                slices["sources"] = (cursor, cursor + len(ra_c), mb_c, b_raw_s, mean_g_s, mag_c_s, None)
+                slices["sources"] = (
+                    cursor,
+                    cursor + len(ra_c),
+                    mb_c,
+                    b_raw_s,
+                    mean_g_s,
+                    mag_c_s,
+                    None,
+                )
                 cursor += len(ra_c)
 
         # (2) Lenses
@@ -476,7 +509,12 @@ def generate_correlated_catalogues(
             mag_c_l = 5.0 * s_l - 2.0
             reg_step = _lens_region_step_at_z(z_s, cfg)
             m_env = _build_envelope(
-                delta_in, b_raw_l, mean_g_l, kappa_map_in, mag_c_l, step_max=float(reg_step.max())
+                delta_in,
+                b_raw_l,
+                mean_g_l,
+                kappa_map_in,
+                mag_c_l,
+                step_max=float(reg_step.max()),
             )
             ra_c, dec_c, mb_c = _draw_candidates_from_envelope(
                 env, m_env, n_lens_s / env["total_area_sr"], rng_pos
@@ -484,7 +522,15 @@ def generate_correlated_catalogues(
             if len(ra_c) > 0:
                 cand_ra.append(ra_c)
                 cand_dec.append(dec_c)
-                slices["lenses"] = (cursor, cursor + len(ra_c), mb_c, b_raw_l, mean_g_l, mag_c_l, reg_step)
+                slices["lenses"] = (
+                    cursor,
+                    cursor + len(ra_c),
+                    mb_c,
+                    b_raw_l,
+                    mean_g_l,
+                    mag_c_l,
+                    reg_step,
+                )
                 cursor += len(ra_c)
 
         # (3) DESI spectroscopic reference
@@ -499,7 +545,15 @@ def generate_correlated_catalogues(
             if len(ra_c) > 0:
                 cand_ra.append(ra_c)
                 cand_dec.append(dec_c)
-                slices["desi"] = (cursor, cursor + len(ra_c), mb_c, b_raw_r, mean_g_r, mag_c_r, None)
+                slices["desi"] = (
+                    cursor,
+                    cursor + len(ra_c),
+                    mb_c,
+                    b_raw_r,
+                    mean_g_r,
+                    mag_c_r,
+                    None,
+                )
                 cursor += len(ra_c)
 
         if cursor == 0:
@@ -605,9 +659,7 @@ def generate_correlated_catalogues(
     s_mtrue = sed.true_magnitudes(
         s_zsed, s_t, s_ebv, s_mr, rng_phot, intrinsic_scatter=0.030
     )
-    s_mobs, s_merr, s_snr = sed.observe_photometry(
-        s_mtrue, s_depth, s_zp, rng_phot
-    )
+    s_mobs, s_merr, s_snr = sed.observe_photometry(s_mtrue, s_depth, s_zp, rng_phot)
     # Flux, S/N, and resolved-size selection cuts
     s_keep = (s_snr >= 10.0) & (s_mobs[:, 2] < 23.8) & (s_size > 0.32 * s_seeing)
     src_ra, src_dec, src_zt = src_ra[s_keep], src_dec[s_keep], src_zt[s_keep]
@@ -688,20 +740,23 @@ def generate_correlated_catalogues(
     l_mtrue = sed.true_magnitudes(
         l_zsed, l_t, l_ebv, l_mr, rng_phot, intrinsic_scatter=0.015
     )
-    l_mobs, l_merr, l_snr = sed.observe_photometry(
-        l_mtrue, l_depth, l_zp, rng_phot
-    )
+    l_mobs, l_merr, l_snr = sed.observe_photometry(l_mtrue, l_depth, l_zp, rng_phot)
     l_keep = (l_snr >= 12.0) & (l_mobs[:, 2] >= 16.5) & (l_mobs[:, 2] <= 21.8)
     lens_ra, lens_dec, lens_zt = lens_ra[l_keep], lens_dec[l_keep], lens_zt[l_keep]
     l_mobs, l_merr, l_reg = l_mobs[l_keep], l_merr[l_keep], l_reg[l_keep]
-    l_zphot = sed.estimate_photoz(l_mobs, l_merr, is_lens=True, nthreads=nthreads)
+    if inj.lens_photoz_error is None:
+        l_zphot = sed.estimate_photoz(l_mobs, l_merr, is_lens=True, nthreads=nthreads)
+        l_sigma = np.full(len(l_zphot), 0.030, dtype=np.float32) * (1.0 + l_zphot)
+    else:
+        l_zphot, l_sigma = _draw_lens_photoz(lens_zt, inj.lens_photoz_error, rng_phot)
 
     in_l = (l_zphot >= cfg.lens_edges[0]) & (l_zphot < cfg.lens_edges[-1])
     lens_ra, lens_dec, lens_zt = lens_ra[in_l], lens_dec[in_l], lens_zt[in_l]
-    l_mobs, l_merr, l_zphot, l_reg = (
+    l_mobs, l_merr, l_zphot, l_sigma, l_reg = (
         l_mobs[in_l],
         l_merr[in_l],
         l_zphot[in_l],
+        l_sigma[in_l],
         l_reg[in_l],
     )
     lens_bin = np.clip(
@@ -717,6 +772,7 @@ def generate_correlated_catalogues(
         mag=l_mobs,
         mag_err=l_merr,
         z_phot=l_zphot,
+        sigma_z=l_sigma,
         z_true=lens_zt,
     )
 
@@ -739,7 +795,9 @@ def generate_correlated_catalogues(
     # Uniform randoms over the exact same footprint, matching the exact z distribution
     n_ran = len(desi_ra) * cfg.desi_random_factor
     inside_mask = np.flatnonzero(geom.footprint > 0)
-    parent = hp.ring2nest(geom.nside_mask, rng_ran.choice(inside_mask, n_ran, replace=True))
+    parent = hp.ring2nest(
+        geom.nside_mask, rng_ran.choice(inside_mask, n_ran, replace=True)
+    )
     sub = parent.astype(np.int64) * (4**5) + rng_ran.integers(0, 4**5, n_ran)
     ran_ra, ran_dec = hp.pix2ang(geom.nside_mask * (2**5), sub, nest=True, lonlat=True)
     # Shuffle z & tracer_id from data (exact redshift distribution matching DESI LSS randoms!)

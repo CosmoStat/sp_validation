@@ -25,6 +25,19 @@ priors:
     n_s: {dist: norm, loc: 0.97, scale: 0.042}
     A_IA: {dist: norm, loc: 0.0, scale: 0.78}
 
+# The model for data, with the sources, lens n(z), magnification and unit weights
+# these skies are drawn with.
+models:
+  data:
+    covariance: {lens_noise: null}
+    sources: {release: drawn}
+    lenses:
+      nz: ../inputs/nbody/nz_lens.txt
+      mag_slope: 0.4
+    priors:
+      lenses:
+        mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
+
 nbody:
   path: /scratch/cdaley/takahashi
   copies: /scratch/cdaley/takahashi/copies8.json
