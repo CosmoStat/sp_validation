@@ -26,6 +26,7 @@ over :class:`~.likelihood.Likelihood`::
       n_massive_nu: 3           # degenerate massive neutrinos sharing m_nu
       nz_modes: modes.npz       # n(z) modes and their prior (systematics.NzModes)
       point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
+                                # (statistic xi; harmonic spectra ignore it)
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -127,6 +128,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
     ):
         sc.setdefault("reference", reference)
     kept = cut(s, **sc)
+    vector_statistic = sc.get("statistic", "cl")
     vector = DataVector.from_sacc(
         kept,
         engine=probe["engine"],
@@ -144,7 +146,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         psf=probe.get("psf", False),
         psf_use_eta=probe.get("psf_use_eta", True),
         psf_include_tau=psf_include_tau,
-        point_mass=probe.get("point_mass", False),
+        point_mass=vector_statistic == "xi" and probe.get("point_mass", False),
         point_mass_sigma=probe.get("point_mass_sigma"),
         point_mass_reference=reference,
         exact=tuple(probe.get("exact", ())),

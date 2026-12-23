@@ -187,7 +187,50 @@ def test_nz_modes_load_and_move_their_bins(tmp_path):
     assert prior.parameters == ("u_0", "u_1", "m_0")
     both = modes.on(["G0", "L0"], Z).shift(lambda n, _: {"u_0": 1.0, "u_1": 1.5}[n])
     npt.assert_allclose(both[1], 0.01 * d[0, 1], atol=1e-20)
-    npt.assert_allclose(both[0], 0.03 * d[1, 0], atol=1e-20)  # through the percentile table
+    npt.assert_allclose(
+        both[0], 0.03 * d[1, 0], atol=1e-20
+    )  # through the percentile table
     assert modes.on(["L0"], Z).names == ("u_0",)
     with pytest.raises(ValueError, match="share one redshift grid"):
         modes.on(["L0"], Z + 0.001)
+
+
+def test_recipe_priors_and_data_block(monkeypatch):
+    """UNIONS's recipe: the shear biases share one Gaussian, and the data block
+    names only parameters the likelihood reads."""
+    from pathlib import Path
+
+    import yaml
+
+    import sp_validation
+    from sp_validation.cloe.survey import Survey
+
+    monkeypatch.setattr(Survey, "n_source", 4)
+    root = Path(sp_validation.__file__).parents[2]
+    path = root / "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
+    if not path.exists():
+        pytest.skip("the papers directory is not installed")
+    mock = Survey(yaml.safe_load(path.read_text()))
+    data = mock.for_data()
+    assert "data" in mock.recipe and "data" not in data.recipe
+    assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
+    assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
+    assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
+    assert "m_0" not in data.priors and "b2_0" not in mock.priors
+    m = mock.correlated[0]
+    npt.assert_allclose(m.cov, 0.008**2 * (0.7 + 0.3 * np.eye(4)))
+    pairs = [("G0", "G0"), ("G0", "L0"), ("L0", "L0")]
+    _, allowed = cloe.CloeTheory.parameter_spec(
+        DataVector(
+            [Block("cl", pairs, np.ones((1, 301)))],
+            NZ,
+            magnification=True,
+            **{
+                k: v
+                for k, v in data["probe"].items()
+                if k not in ("magnification", "point_mass")
+            },
+        )
+    )
+    single = {n for n in data.priors if not n[-1].isdigit() and not n.endswith("_u")}
+    assert single <= allowed | {"logA"}

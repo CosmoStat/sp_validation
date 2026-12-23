@@ -79,7 +79,30 @@ priors:
     mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   sources:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
-    m_{i}: {dist: norm, loc: 0.0, scale: 0.01}
+  # Shear bias left after calibration, for ShapePipe edge with galaxies detected on
+  # every image: 0 +- 0.008 in every bin, correlated at 0.7 between bins.
+  correlated:
+    - {parameters: ["m_{i}"], mean: 0.0, scale: 0.008, correlation: 0.7}
+
+# What the real sky has and the mocks do not (Survey.for_data). Each is priced on this
+# survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
+# density weighting 0.4 sigma in S8 in real space, a 3e12 Msun point mass 0.3 sigma in S8,
+# one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
+data:
+  probe:
+    exact: [GG]
+    rsd: true
+    ia_model: TATT
+    nonlinear_bias: true
+    nlbias_coevolution: true
+    point_mass: geometric
+  fixed: {b_TA: 1.0}
+  priors:
+    cosmology:
+      A2_IA: {dist: flat, min: -3.0, max: 3.0}
+      eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+    lenses:
+      b2_{i}: {dist: flat, min: -3.0, max: 3.0}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
 # lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +

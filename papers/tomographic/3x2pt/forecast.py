@@ -153,9 +153,9 @@ def fisher(
         _cut_config(survey, cut, families, space),
         s,
         list(priors),
-        dict(m_nu=survey["cosmology"]["m_nu"]),
+        survey.fixed,
     )
-    theta = jnp.asarray([survey.truth[n] for n in model.names])
+    theta = jnp.asarray([survey.point[n] for n in model.names])
     jac = np.asarray(jax.jacfwd(model.model)(theta))
 
     def width(p):
@@ -217,7 +217,7 @@ def chain(
         data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind="none"),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
-        fixed_parameters=dict(m_nu=survey["cosmology"]["m_nu"]),
+        fixed_parameters=survey.fixed,
         sampled_parameters=priors,
         derived_outputs=list(DERIVED),
         sampler=dict(

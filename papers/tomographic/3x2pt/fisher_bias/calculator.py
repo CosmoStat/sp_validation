@@ -24,7 +24,6 @@ from sp_validation.cloe.data import DataVector
 from sp_validation.cloe.data import cut as cut_sacc
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.theory import _make_background
 
 
 def _load_forecast_module():
@@ -979,9 +978,7 @@ class FisherBiasCalculator:
             @jax.jit
             def _eval(nz_limber, theta):
                 get_param = space.getter(theta)
-                cosmo = theory.cosmology(get_param)
-                bg = _make_background(cosmo, theory.m_nu)
-                pert = theory._make_perturbations(bg, cosmo)
+                pert = theory._make_perturbations(theory.cosmology(get_param))
                 cls = theory._project(get_param, pert, nz_limber)
                 bands = jnp.einsum("pbl,pl->pb", theory._operators, cls).reshape(-1)
                 return bands[theory._selection]

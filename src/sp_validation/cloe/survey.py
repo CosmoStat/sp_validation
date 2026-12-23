@@ -20,6 +20,9 @@ the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.threextwopt`).
 
+``data`` holds the parts of the recipe that differ on the real sky
+(:meth:`Survey.for_data`): its ``probe`` options, their ``priors`` and ``fixed``.
+
 The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
 (one, or one per bin) and, zero where the recipe has none, ``delta_z`` of
 lenses and sources and ``m`` of the sources, per bin. :meth:`Survey.at` is the
@@ -457,6 +460,28 @@ class Survey:
             out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
         return out
 
+    @property
+    def fixed(self):
+        """Parameters the likelihood holds fixed: ``m_nu`` at the input point unless
+        it is sampled, and the recipe's ``fixed``."""
+        out = {"m_nu": self["cosmology"]["m_nu"], **self.recipe.get("fixed", {})}
+        return {k: v for k, v in out.items() if k not in self.priors}
+
+    def for_data(self):
+        """This survey with the recipe's ``data`` block merged in: what the real sky
+        has and the mocks do not (distortions, tidal torquing, nonlinear bias)."""
+
+        def merge(base, extra):
+            for k, v in extra.items():
+                if isinstance(v, dict) and isinstance(base.get(k), dict):
+                    merge(base[k], v)
+                else:
+                    base[k] = v
+            return base
+
+        recipe = copy.deepcopy(self.recipe)
+        return Survey(merge(recipe, recipe.pop("data", {})))
+
     @cached_property
     def correlated(self):
         """The jointly Gaussian priors, as :class:`~.priors.GaussianTransform`: the
@@ -467,7 +492,7 @@ class Survey:
         from .systematics import NzModes
 
         out = []
-        for entry in self["priors"].get("correlated", ()):
+        for entry in self.recipe.get("priors", {}).get("correlated", ()):
             names = [
                 name.format(i=i)
                 for name in entry["parameters"]
@@ -521,14 +546,15 @@ class Survey:
             chunk=1,
             **self["probe"],
         )
-        if self["priors"].get("correlated"):
+        given = self.recipe.get("priors", {}).get("correlated", ())
+        if given:
             out["correlated_priors"] = [
                 dict(
                     parameters=list(t.parameters),
                     mean=t.mean.tolist(),
                     cov=t.cov.tolist(),
                 )
-                for t in self.correlated[: len(self["priors"]["correlated"])]
+                for t in self.correlated[: len(given)]
             ]
         out.update(kw)
         return out

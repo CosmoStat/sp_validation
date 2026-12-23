@@ -1471,7 +1471,7 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
         from cloelib.observables.photo.shear import PBJTATTLoopComputer
         from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
 
-        from sp_validation.cloe.theory import C1_RHO_CRIT, _make_background
+        from sp_validation.cloe.theory import C1_RHO_CRIT
 
         vec = cloe.DataVector(
             [cloe.Block("cl", pairs, np.ones((1, 1201)))],
@@ -1480,16 +1480,9 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
             magnification=True,
         )
         th = CloeTheory(vec, m_nu=0.06)
-        cosmo = dict(
-            omch2=p_tatt["omch2"],
-            ombh2=p_tatt["ombh2"],
-            h=p_tatt["h"],
-            n_s=p_tatt["n_s"],
-            logT=p_tatt["HMCode_logT_AGN"],
-            logA=p_tatt["logA"],
-        )
-        bg = _make_background(cosmo, 0.06)
-        pert = th._make_perturbations(bg, cosmo)
+        point = {**p_tatt, "m_nu": 0.06}
+        pert = th._make_perturbations(th.cosmology(lambda n, d: point.get(n, d)))
+        bg = pert.background
         pert.linearperturbations = CosmoPowerJAXLCDMPerturbations.Linear(bg, th.z_tab)
         nz_arr, _ = th.nz_model.evaluate(lambda n, d: 0.0)
         pos = {

@@ -103,7 +103,7 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     rest = (list(priors), dict(m_nu=survey["cosmology"]["m_nu"]))
     model = build_model(*args, s, *rest)
     rows = np.rint(build_model(*args, numbered(s), *rest).data).astype(int)
-    theta = jnp.asarray([survey.truth[n] for n in model.names])
+    theta = jnp.asarray([survey.point[n] for n in model.names])
 
     def width(p):
         return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
