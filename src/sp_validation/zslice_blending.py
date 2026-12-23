@@ -1,23 +1,20 @@
-"""Redshift-sliced blending calibration: joint m and n(z) response (MacCrann et al. 2022).
+"""Redshift-sliced blending calibration: what shear at one redshift does to a bin.
 
-Measures the integrated effective lensing redshift distribution
-
-    N_{gamma, i}^alpha = int_{z_1^alpha}^{z_2^alpha} dz n_{gamma, i}(z)
-                       = Delta g_obs(i, alpha) / Delta g_true(alpha)
-
-per tomographic bin ``i`` and true-redshift slice ``alpha``, alongside the
-constant-shear effective response ``R_bar_i = 1 + m_i``, with a joint
-delete-one-tile jackknife covariance over ``[R_bar_i, N_{gamma, i}^0, ...]``.
-Built directly on :mod:`sp_validation.response` (:class:`Sums`, :func:`estimate`,
-:class:`Table`).
+Two galaxies that overlap on the sky are often at different redshifts, and the light of
+one changes the measured shape of the other. So a bin's mean shear contains some of the
+shear of galaxies outside it, which belongs in the bin's effective n(z)
+(MacCrann et al. 2022). Simulations in which one redshift slice alone is sheared
+measure it: :func:`slice_response` reads each bin's response to each slice directly,
+and :class:`NeighborResponse` gets the same table with less noise from the neighbors
+each bin's galaxies have.
 
 Bin assignment supports both Route 1 (true redshift bins) and Route 2
 (noisy multi-band truth photometry mapped through the trained UNIONS v2 SOM
 onto DR6 BPZ photo-z and bin edges). The smooth perturbation model
 ``n_gamma(z) = (1 + F(z)) n_gamma^mcal(z) + G(z)`` (MacCrann et al. 2022,
-Eqs. 19-25) is fitted to ``[R_bar_i, N_{gamma, i}^alpha]`` via ``emcee`` to
-yield per-bin ``(m_i, Delta z_bar_i)`` posteriors and corrected ``n_gamma(z)``
-draws.
+Eqs. 19-25) is fitted to a bin's response to one shear for all, ``R_bar = 1 + m``, and
+to each slice, ``N_gamma^alpha``, via ``emcee`` to yield per-bin ``(m_i, Delta z_bar_i)``
+posteriors and corrected ``n_gamma(z)`` draws.
 """
 
 from __future__ import annotations
@@ -29,158 +26,241 @@ from scipy.spatial import cKDTree
 from . import response
 from .nz import calibration as nz_cal
 
+# --- Response of each bin to shear in each slice, from per-image catalogues ---
+#
+# For simulations detected on every metacal image, in which one redshift slice at a
+# time is sheared by +-shear in both components and nothing else changes. Rows are
+# not followed across images: ``image`` counts them in response.BRANCHES order, each
+# with its own shape and weight. A ``group`` is a set of rows truly in one slice
+# (``slice_of``): a slice's galaxies, or those of them in one photometric bin.
+# ``patch`` is the cell of sky the jackknife leaves out.
 
-# --- N_gamma^alpha and R_bar measurement ------------------------------------
 
+def slice_sums(group, image, patch, weight, shape, n_groups, n_patches, near=None):
+    """Sums of one simulation's rows, (5, groups, images, patches).
 
-def _calibrated_mean_shear(sums, table, component, response_key="total"):
-    """Calibrated mean shear ``(R^-1 c_e)[component]`` of one simulation."""
-    est = response.estimate(sums, table)
-    return float(np.linalg.solve(est[response_key], est["c_e"])[component])
-
-
-def ngamma_estimate(const_pairs, slice_pairs, g_in, table, response_key="total"):
-    """Measure ``R_bar = 1 + m``, ``N_gamma^alpha``, and closure residual.
-
-    Parameters
-    ----------
-    const_pairs : dict[int, tuple[Sums, Sums]]
-        Maps shear component ``j`` (0 for g1, 1 for g2) to ``(sums_plus, sums_minus)``
-        from constant-shear simulations with shear ``+-g_in`` (``Delta g = 2 g_in``).
-    slice_pairs : dict[int, list[tuple[Sums, Sums]]]
-        Maps shear component ``j`` to a list of ``K`` pairs ``(sums_hi, sums_lo)``
-        for redshift slices ``alpha = 0 .. K-1``, each with differential shear
-        ``Delta g = 2 g_in`` inside slice ``alpha`` and zero outside. In DES Y3
-        ``minus``-background mode, ``sums_lo`` is the constant ``-g_in`` simulation;
-        in paired ``zero``-background mode, ``(sums_hi, sums_lo)`` are the ``+-g_in``
-        simulations for slice ``alpha``.
-    g_in : float
-        Half of the differential shear step (``Delta g = 2 g_in``).
-    table : response.Table or callable
-        Weight table passed to :func:`sp_validation.response.estimate`.
-    response_key : str
-        Response matrix key in :func:`response.estimate` (default ``"total"``).
+    The weight, weight times ``shape`` (2, n), and the same two of the rows that
+    are not ``near`` a galaxy of the sheared slice.
     """
-    components = sorted(const_pairs)
-    if sorted(slice_pairs) != components:
-        raise ValueError("const_pairs and slice_pairs must have the same shear components")
-    n_slices = len(slice_pairs[components[0]])
-    if any(len(slice_pairs[j]) != n_slices for j in components):
-        raise ValueError("Every component must have the same number of redshift slices")
+    far = np.zeros(len(group)) if near is None else ~near
+    dims = (n_groups, len(response.BRANCHES), n_patches)
+    index = np.ravel_multi_index((group, image, patch), dims)
+    values = [weight, *(weight * shape), *(weight * shape * far)]
+    size = int(np.prod(dims))
+    return np.stack([np.bincount(index, v, size).reshape(dims) for v in values])
 
-    dg = 2.0 * float(g_in)
-    r_bar_comp = np.empty(len(components), dtype=float)
-    n_gamma_comp = np.empty((len(components), n_slices), dtype=float)
 
-    for idx_c, j in enumerate(components):
-        s_plus, s_minus = const_pairs[j]
-        g_plus = _calibrated_mean_shear(s_plus, table, j, response_key)
-        g_minus = _calibrated_mean_shear(s_minus, table, j, response_key)
-        r_bar_comp[idx_c] = (g_plus - g_minus) / dg
+def slice_response(sums, slice_of, shear, step=0.01):
+    """Response of each group's calibrated mean shear to shear in each slice.
 
-        # Cache calibrated mean shear by Sums object identity so shared
-        # reference branches (e.g. sums_minus in DES Y3 mode) are estimated once.
-        cache = {id(s_plus): g_plus, id(s_minus): g_minus}
-        for a, (s_hi, s_lo) in enumerate(slice_pairs[j]):
-            if id(s_hi) not in cache:
-                cache[id(s_hi)] = _calibrated_mean_shear(s_hi, table, j, response_key)
-            if id(s_lo) not in cache:
-                cache[id(s_lo)] = _calibrated_mean_shear(s_lo, table, j, response_key)
-            n_gamma_comp[idx_c, a] = (cache[id(s_hi)] - cache[id(s_lo)]) / dg
+    ``sums`` (simulations, 5, groups, images) holds :func:`slice_sums` of the +
+    and - simulation of slice 0, of slice 1 and so on, then of every galaxy
+    sheared if that was drawn. The change between + and -, averaged over the five
+    images and both components, is divided by the group's own metacal response.
+    Returns two tables (groups, slices), zero for an empty group: the response,
+    from rows near the sheared slice only, and that of the far rows, a null test.
 
-    r_bar = float(r_bar_comp.mean())
-    n_gamma = n_gamma_comp.mean(axis=0)
-    closure_comp = n_gamma_comp.sum(axis=1) - r_bar_comp
-    closure = float(n_gamma.sum() - r_bar)
-    vector = np.concatenate(([r_bar], n_gamma))
-    return dict(
-        components=components,
-        R_bar=r_bar,
-        R_bar_comp=r_bar_comp,
-        m=r_bar - 1.0,
-        m_comp=r_bar_comp - 1.0,
-        N_gamma=n_gamma,
-        N_gamma_comp=n_gamma_comp,
-        closure_residual=closure,
-        closure_residual_comp=closure_comp,
-        vector=vector,
+    A group whose own slice is sheared has a bent mean shape,
+    ``<e> = R0 g (1 + a |g|^2)``. There ``(R11 + R22 - R12 - R21) / 2 / (1 + 2 g^2)``
+    equals ``<e1> / g`` to second order, and calibrates it.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mean = sums[:, 1:] / sums[:, :1]
+        plus, minus = mean[0::2], mean[1::2]  # slice, quantity, group, image
+        both = 0.5 * (plus + minus)[:, :2]
+        r = (both[..., 1::2] - both[..., 2::2]) / (2 * step)
+        plain = np.stack([r[:, 0, :, 0], r[:, 1, :, 1]], 1)
+        cross = r[:, 0, :, 1] + r[:, 1, :, 0]
+        straight = (plain.sum(1) - cross) / 2 / (1 + 2 * shear**2)
+        change = (plus - minus).mean(-1) / (2 * shear)
+        near, far = change[:, :2] - change[:, 2:], change[:, 2:]
+        slices = np.arange(len(plus))[:, None]
+        itself = (slices == slice_of) | (slices > np.max(slice_of))
+        table = np.where(itself, near.mean(1) / straight, (near / plain).mean(1))
+        return np.nan_to_num(table.T), np.nan_to_num((far / plain).mean(1).T)
+
+
+def metacal_response(sums, step=0.01):
+    """Response of each group to shear along each component, (2, groups), from
+    the sums (3, groups, images) of weight and weight times shape."""
+    e = sums[1:3] / np.where(sums[0] > 0, sums[0], np.inf)
+    return np.stack([e[0, :, 1] - e[0, :, 2], e[1, :, 3] - e[1, :, 4]]) / (2 * step)
+
+
+def patch_jackknife(estimate, n_patches):
+    """``estimate(None)``, and its deviations with each patch left out,
+    ``estimate(k)``, scaled so that their products add up to the covariance."""
+    left = np.stack([estimate(k) for k in range(n_patches)])
+    scale = np.sqrt((n_patches - 1) / n_patches)
+    return estimate(None), scale * (left - left.mean(0))
+
+
+# Cells of a neighbor: separation [arcsec] by magnitude minus the galaxy's own.
+SEPARATION = np.array([0, 0.3, 0.5, 0.75, 1.0, 1.4, 2.0, 3.0, 5.0])
+CONTRAST = np.array([-np.inf, -1, -0.5, 0, 0.5, 1, 1.5, 2, 3, 4, np.inf])
+N_CONTRAST = len(CONTRAST) - 1
+NO_NEIGHBOR = (len(SEPARATION) - 1) * N_CONTRAST
+# Magnitude of the galaxy itself: edges of the ranges with a factor each.
+OWN_MAGNITUDE = np.array([22, 23, 23.75, 24.5])
+
+
+def brightest_within(at, xy, mag, radius):
+    """Index of the brightest galaxy ``xy`` within ``radius`` of each point, or -1."""
+    pairs = cKDTree(at).sparse_distance_matrix(
+        cKDTree(xy), radius, output_type="coo_matrix"
     )
+    order = np.lexsort((mag[pairs.col], pairs.row))
+    row, first = np.unique(pairs.row[order], return_index=True)
+    out = np.full(len(at), -1)
+    out[row] = pairs.col[order][first]
+    return out
 
 
-def ngamma_jackknife(const_pairs, slice_pairs, g_in, table, response_key="total"):
-    """Joint delete-one-tile jackknife for ``[R_bar, N_gamma^0, ..., N_gamma^{K-1}]``.
+def neighbor_cell(at, xy, mag, in_slice, radius=1.0):
+    """What each detection's galaxy has beside it in the sheared slice.
 
-    Deletes each tile simultaneously from every constant and slice :class:`Sums`
-    object, recomputing ``R_bar``, ``N_gamma^alpha`` and the closure residual on
-    each deletion.
+    ``at`` and the true galaxies ``xy`` are in arcsec. The galaxy is the brightest
+    within ``radius``, its neighbor the brightest one of the slice (``in_slice``)
+    around it. Returns the range of the galaxy's own magnitude and the neighbor's
+    cell, :data:`NO_NEIGHBOR` if there is none.
     """
-    components = sorted(const_pairs)
-    unique_sims = {}
-    for j in components:
-        for s in const_pairs[j]:
-            unique_sims.setdefault(id(s), s)
-        for pair in slice_pairs[j]:
-            for s in pair:
-                unique_sims.setdefault(id(s), s)
+    host = brightest_within(at, xy, mag, radius)
+    own = np.digitize(np.where(host >= 0, mag[host], np.inf), OWN_MAGNITUDE)
+    of = np.flatnonzero(in_slice)
+    beside = np.full(len(at), -1)
+    beside[host >= 0] = brightest_within(
+        xy[host[host >= 0]], xy[of], mag[of], SEPARATION[-1]
+    )
+    cell, i = np.full(len(at), NO_NEIGHBOR), np.flatnonzero(beside >= 0)
+    j, h = of[beside[i]], host[i]
+    separation = np.hypot(*(xy[j] - xy[h]).T)
+    cell[i] = np.digitize(separation, SEPARATION[1:-1]) * N_CONTRAST
+    cell[i] += np.digitize(mag[j] - mag[h], CONTRAST[1:-1])
+    return own, cell
 
-    sim_ids = list(unique_sims)
-    sims = [unique_sims[k] for k in sim_ids]
-    labels = sims[0].labels
-    if labels is None or len(labels) < 2:
-        raise ValueError("A jackknife needs at least two tile groups")
-    if not all(np.array_equal(s.labels, labels) for s in sims):
-        raise ValueError("All constant and slice simulations must share tile labels")
 
-    full = ngamma_estimate(const_pairs, slice_pairs, g_in, table, response_key)
-    vectors = []
-    closures = []
-    closures_comp = []
-    r_bar_comps = []
-    n_gamma_comps = []
+def neighbor_sums(plus, minus, n_groups, n_patches, radius=0.5):
+    """What shearing one slice changes, by the neighbor each row has in it.
 
-    for retained in zip(*(s.deletions() for s in sims), strict=True):
-        by_id = dict(zip(sim_ids, retained, strict=True))
-        del_const = {j: (by_id[id(p)], by_id[id(m)]) for j, (p, m) in const_pairs.items()}
-        del_slice = {
-            j: [(by_id[id(hi)], by_id[id(lo)]) for hi, lo in pairs]
-            for j, pairs in slice_pairs.items()
-        }
-        est = ngamma_estimate(del_const, del_slice, g_in, table, response_key)
-        vectors.append(est["vector"])
-        closures.append(est["closure_residual"])
-        closures_comp.append(est["closure_residual_comp"])
-        r_bar_comps.append(est["R_bar_comp"])
-        n_gamma_comps.append(est["N_gamma_comp"])
+    ``plus`` and ``minus`` map ``at``, ``image``, ``group``, ``patch``, ``own``,
+    ``cell``, ``weight`` and ``shape`` to the rows of the two simulations. A row is
+    paired with the same detection in the other one, within ``radius`` arcsec on the
+    same image; one without a partner counts alone. Returns the mean weight and the
+    change of weight times each shape component,
+    (3, patches, groups, own magnitudes, cells).
+    """
+    a, b = [], []  # paired rows
+    for image in range(len(response.BRANCHES)):
+        p, m = (np.flatnonzero(t["image"] == image) for t in (plus, minus))
+        if len(p) == 0 or len(m) == 0:
+            continue
+        d, j = cKDTree(minus["at"][m]).query(plus["at"][p], distance_upper_bound=radius)
+        i = np.flatnonzero(np.isfinite(d))
+        j, first = np.unique(j[i], return_index=True)
+        a.append(p[i[first]]), b.append(m[j])
+    partner = np.full(len(minus["image"]), -1)
+    partner[np.concatenate(b)] = np.concatenate(a)
+    dims = (n_patches, n_groups, len(OWN_MAGNITUDE) + 1, NO_NEIGHBOR + 1)
+    index_p, index_m = (
+        np.ravel_multi_index([t[k] for k in ("patch", "group", "own", "cell")], dims)
+        for t in (plus, minus)
+    )
+    index_m = np.where(partner >= 0, index_p[partner], index_m)  # a pair shares a cell
+    out = np.zeros((3, int(np.prod(dims))))
+    for t, index, sign in ((plus, index_p, 1), (minus, index_m, -1)):
+        out[0] += 0.5 * np.bincount(index, t["weight"], out.shape[1])
+        for c in range(2):
+            w = sign * t["weight"] * t["shape"][c]
+            out[c + 1] += np.bincount(index, w, out.shape[1])
+    return out.reshape(3, *dims)
 
-    vectors = np.asarray(vectors)
-    cov = response._covariance(vectors)
-    err = np.sqrt(np.diag(cov))
 
-    closures = np.asarray(closures)[:, None]
-    closure_err = float(np.sqrt(response._covariance(closures)[0, 0]))
-    closures_comp = np.asarray(closures_comp)
-    closure_comp_err = np.sqrt(np.diag(response._covariance(closures_comp)))
-    r_bar_comps = np.asarray(r_bar_comps)
-    r_bar_comp_err = np.sqrt(np.diag(response._covariance(r_bar_comps)))
-    n_gamma_comps = np.asarray(n_gamma_comps)
-    n_gamma_comp_err = np.empty_like(full["N_gamma_comp"])
-    for c_idx in range(len(components)):
-        n_gamma_comp_err[c_idx] = np.sqrt(
-            np.diag(response._covariance(n_gamma_comps[:, c_idx, :]))
+class NeighborResponse:
+    """The quiet estimator of :func:`slice_response`'s table for other slices.
+
+    Nearly all the response comes from close neighbors and nearly all the noise from
+    other galaxies. So the change per unit shear is averaged over all groups and
+    slices in cells of the neighbor's separation and contrast, times a factor for
+    each range of the galaxy's own magnitude, and a group's entry is the sum over its
+    own neighbors. A pair is taken to respond alike in every group
+    (:meth:`alike` tests it), and not at all from ``reach`` arcsec on.
+
+    ``sums`` is :func:`neighbor_sums` per sheared slice, stacked on axis 3:
+    (3, patches, groups, slices, own magnitudes, cells); ``calibration`` is
+    :func:`metacal_response`. The pair response uses every patch, a group's neighbors
+    those of ``count_in`` (patches,), which may be the simulations with the more
+    realistic sky. Methods take the patch to leave out.
+    """
+
+    def __init__(self, sums, calibration, slice_of, shear, reach=2.0, count_in=None):
+        r = np.where(calibration > 0, calibration, np.inf)[:, None, :, None, None, None]
+        self.weight = sums[0]
+        self.change = (sums[1:] / r).mean(0) / (2 * shear)
+        n_patches, _, n_slices = self.weight.shape[:3]
+        self.other = np.asarray(slice_of)[:, None] != np.arange(n_slices)
+        self.count_in = np.ones(n_patches, bool) if count_in is None else count_in
+        self.whole = self.weight.sum(0), self.change.sum(0)
+        self.counted = self.weight[self.count_in].sum(0)
+        self.reach = self._closer(reach)
+
+    @staticmethod
+    def _closer(reach):
+        return np.arange(NO_NEIGHBOR) < np.searchsorted(SEPARATION, reach) * N_CONTRAST
+
+    def _kept(self, left):
+        if left is None:
+            return self.whole
+        return tuple(
+            x - y[left] for x, y in zip(self.whole, (self.weight, self.change))
         )
 
-    return dict(
-        labels=labels,
-        estimate=full,
-        cov=cov,
-        R_bar_err=float(err[0]),
-        N_gamma_err=err[1:],
-        R_bar_comp_err=r_bar_comp_err,
-        N_gamma_comp_err=n_gamma_comp_err,
-        closure_err=closure_err,
-        closure_comp_err=closure_comp_err,
-        deleted_vectors=vectors,
-    )
+    def pair(self, left=None):
+        """Response per cell, and the factor per own magnitude, fitted within 1 arcsec."""
+        w, c = (
+            np.einsum("gsmc,gs->mc", x, self.other)[:, :NO_NEIGHBOR]
+            for x in self._kept(left)
+        )
+        inner, factor = self._closer(1.0), np.ones(len(w))
+        for _ in range(20):
+            seen = factor @ w
+            cell = np.divide(c.sum(0), seen, out=np.zeros(len(seen)), where=seen > 0)
+            expected = w[:, inner] @ cell[inner]
+            factor = np.divide(
+                c[:, inner].sum(1), expected, out=np.ones(len(w)), where=expected != 0
+            )
+            n = w[:, inner].sum(1)
+            factor *= n.sum() / (factor @ n)
+        return cell, factor
+
+    def group_weight(self, left=None):
+        """Summed weight of each group in the counted patches."""
+        w = self.counted
+        if left is not None and self.count_in[left]:
+            w = w - self.weight[left]
+        return w.sum((2, 3)).mean(1)
+
+    def table(self, left=None):
+        """Response of each group to shear in each other slice, zero for its own."""
+        w = self.counted
+        if left is not None and self.count_in[left]:
+            w = w - self.weight[left]
+        cell, factor = self.pair(left)
+        total = np.einsum(
+            "gsmc,m,c->gs", w[..., :NO_NEIGHBOR], factor, cell * self.reach
+        )
+        n = self.group_weight(left)
+        return total * self.other / np.where(n > 0, n, np.inf)[:, None]
+
+    def alike(self, sets, within=1.0, left=None):
+        """Measured change over the expected one, for neighbors closer than ``within``
+        arcsec, in each set of groups (``sets``: boolean, sets by groups)."""
+        cell, factor = self.pair(left)
+        w, c = (
+            x[..., :NO_NEIGHBOR] * self.other[..., None, None] for x in self._kept(left)
+        )
+        close = self._closer(within)
+        expected = np.einsum("gsmc,m,c->g", w, factor, cell * close)
+        return (sets @ c[..., close].sum((1, 2, 3))) / (sets @ expected)
 
 
 # --- Metacalibration prediction N_gamma^{alpha, mcal} -----------------------
@@ -326,7 +406,9 @@ def assign_bins_true_z(z_true, bin_edges):
     z = np.asarray(z_true, float)
     edges = np.asarray(bin_edges, float)
     n_bin = len(edges) - 1
-    idx = np.searchsorted(edges, z, side="right")  # 1..n_bin inside [edges[0], edges[-1])
+    idx = np.searchsorted(
+        edges, z, side="right"
+    )  # 1..n_bin inside [edges[0], edges[-1])
     valid = np.isfinite(z) & (z >= edges[0]) & (z < edges[-1])
     return np.where(valid, np.clip(idx, 1, n_bin), 0).astype(np.int32)
 
@@ -566,7 +648,9 @@ def fit_ngamma_model(
     # Exact linear-Gaussian GLS solution for initialization and verification
     residual_0 = obs - base_vec
     fisher = design.T @ inv_cov @ design
-    theta_map = np.linalg.solve(fisher + 1e-12 * np.eye(n_par), design.T @ inv_cov @ residual_0)
+    theta_map = np.linalg.solve(
+        fisher + 1e-12 * np.eye(n_par), design.T @ inv_cov @ residual_0
+    )
     pred_map = base_vec + design @ theta_map
     chi2_map = float((obs - pred_map) @ inv_cov @ (obs - pred_map))
     dof = max(len(obs) - n_par, 1)
@@ -633,13 +717,16 @@ def project_shift_onto_modes(modes, nz_fiducial, nz_shifted):
     delta_rec = np.tensordot(u, modes.decoder, axes=1)
     residual = delta_true - delta_rec
 
-    zbar_true = np.trapezoid(nz_sh * z, z, axis=-1) - np.trapezoid(nz_fid * z, z, axis=-1)
-    nz_rec = nz_fid + delta_rec
-    zbar_rec = (
-        np.trapezoid(nz_rec * z, z, axis=-1) / np.trapezoid(nz_rec, z, axis=-1)
-        - np.trapezoid(nz_fid * z, z, axis=-1)
+    zbar_true = np.trapezoid(nz_sh * z, z, axis=-1) - np.trapezoid(
+        nz_fid * z, z, axis=-1
     )
-    rel_l2 = np.linalg.norm(residual, axis=-1) / np.maximum(np.linalg.norm(delta_true, axis=-1), 1e-12)
+    nz_rec = nz_fid + delta_rec
+    zbar_rec = np.trapezoid(nz_rec * z, z, axis=-1) / np.trapezoid(
+        nz_rec, z, axis=-1
+    ) - np.trapezoid(nz_fid * z, z, axis=-1)
+    rel_l2 = np.linalg.norm(residual, axis=-1) / np.maximum(
+        np.linalg.norm(delta_true, axis=-1), 1e-12
+    )
     return dict(
         u=u,
         delta_true=delta_true,
