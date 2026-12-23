@@ -32,7 +32,9 @@ The tests, by where they are measured:
   (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
   distances, not by the lens's mass, so its reference is the mocks' ratio at
   their n(z), not zero; a failure points to the n(z), the shear bias or
-  alignments.
+  alignments. A blind leaves them alone: at its 3-sigma edge in S8 it moves
+  those of UNIONS x LSx by up to 0.35 of their errors, or 0.7 if clustering is
+  shifted too.
 
 ``jackknife`` saves the covariance of the real-space vector from the catalogues
 alone (:func:`sp_validation.measure_3x2pt.measure_real`), to hold against the
@@ -333,16 +335,22 @@ def ranks(t):
 def score(tests):
     """The p-values of the skies ``tests`` ({name: (n_sky, n_row, n_point)})
     among one another: ``{name: {"chi2", "mean"}}`` of (n_sky, n_row + 1), the
-    last column over all rows, and ``all`` (n_sky,), the rank of the product of
-    those last columns, which allows for the number of tests and their
-    correlations. The skies are exchangeable where the null holds, so each
+    last column over all rows; ``all`` (n_sky,), the rank of the product of those
+    last columns, which finds a little wrong in many tests; and ``worst``
+    (n_sky,), the rank of the largest of the tests' statistics, each standardized
+    over the skies, which finds one test that fails among many that pass. Both
+    allow for the number of tests and their correlations. The skies are exchangeable where the null holds, so each
     p-value is uniform to the resolution of their number."""
-    p = {}
+    p, largest = {}, []
     for name, x in tests.items():
         chi2, mean = statistics(x)
         p[name] = dict(chi2=ranks(chi2), mean=ranks(mean))
+        largest += [chi2[:, -1], mean[:, -1]]
     product = sum(np.log(q[:, -1]) for v in p.values() for q in v.values())
-    return p, ranks(-product[:, None])[:, 0]
+    largest = np.array(largest)
+    spread = largest.std(1, keepdims=True)
+    largest = (largest - largest.mean(1, keepdims=True)) / np.where(spread, spread, 1)
+    return p, ranks(-product[:, None])[:, 0], ranks(largest.max(0)[:, None])[:, 0]
 
 
 def read(survey, skies, blind, cut):
@@ -371,7 +379,7 @@ def read(survey, skies, blind, cut):
 
 
 def report(survey, skies, reference=(), blind="none", cut="first"):
-    """The table of ``skies``: {sky: {"all": p, "tests": {name: {"p_chi2",
+    """The table of ``skies``: {sky: {"all": p, "worst": p, "tests": {name: {"p_chi2",
     "p_mean", "rows_chi2", "rows_mean"}}}}, ranked among themselves or, each on
     its own, with the ``reference`` skies."""
     mine, beside = read(survey, skies, blind, cut)
@@ -393,9 +401,10 @@ def report(survey, skies, reference=(), blind="none", cut="first"):
     scored = [score(pool) for pool in pools]
     out = {}
     for i, (pool, k) in enumerate(where):
-        p, total = scored[pool]
+        p, total, worst = scored[pool]
         out[Path(skies[i]).name] = dict(
             all=float(total[k]),
+            worst=float(worst[k]),
             tests={
                 name: {
                     "p_chi2": float(v["chi2"][k, -1]),
