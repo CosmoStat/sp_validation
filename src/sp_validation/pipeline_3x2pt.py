@@ -15,7 +15,7 @@ it, and writes one file::
     python -m sp_validation.pipeline_3x2pt ssc        RECIPE --masks M --covariance C --out ssc.npz
     python -m sp_validation.pipeline_3x2pt sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
     python -m sp_validation.pipeline_3x2pt fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
-    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
+    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --blind none --cut first [--mocks G --mock-seed 1] --out chain.npz
     python -m sp_validation.pipeline_3x2pt constraints --out constraints.json NAME=FILE ...
 
 ``--nz``, ``--survey`` and ``--footprint`` name the sources' n(z), survey
