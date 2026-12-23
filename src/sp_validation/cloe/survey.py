@@ -20,8 +20,9 @@ the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.threextwopt`). ``covariance`` holds the matrix's
 ``terms`` (:attr:`Survey.terms`), the point it is evaluated ``at``
-(:attr:`Survey.covariance_point`) and the clustering ``weights`` difference
-(:func:`sp_validation.cloe.covariance.weights_term`).
+(:attr:`Survey.covariance_point`), the clustering ``weights`` difference
+(:func:`sp_validation.cloe.covariance.weights_term`), and ``lens_noise``,
+each lens bin's N sum w^2 / (sum w)^2 (1 by default).
 
 ``models`` holds named variations of the recipe (:meth:`Survey.model`): the ``probe``
 options, ``priors`` and ``fixed`` of another way to fit the same vector.
@@ -175,8 +176,12 @@ class Survey:
         return n * ARCMIN2_PER_SR
 
     def variance(self, field):
-        """Per-object variance: 1 for counts, sigma_e^2 per shear component."""
-        return 1.0 if field[0] == "g" else self.sigma_e[int(field[1:])] ** 2
+        """Per-object variance: ``covariance.lens_noise`` (1 by default) for counts,
+        sigma_e^2 per shear component."""
+        i = int(field[1:])
+        if field[0] == "g":
+            return self.recipe.get("covariance", {}).get("lens_noise", {i: 1.0})[i]
+        return self.sigma_e[i] ** 2
 
     # ---- footprints ------------------------------------------------------- #
     def lens_footprint(self):

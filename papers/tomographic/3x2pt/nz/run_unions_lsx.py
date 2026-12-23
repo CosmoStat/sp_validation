@@ -69,6 +69,9 @@ DESI_TRACER_SPECS: dict[str, dict[str, Any]] = {
     ),
 }
 DESI_OVERLAPS = [("LRG", "ELG_LOPnotqso", 0.80, 1.10)]
+# DESI gives fibers to LRGs before ELGs, so ELGs are missing within a few arcminutes of
+# an LRG, and of the lenses that are LRGs. The loss is gone beyond 3 Mpc/h.
+TRACER_ANNULI = {"ELG_LOPnotqso": (3.0, 10.0)}
 
 # Coarse slice grid for fast high-S/N split stability checks
 SPLIT_TRACER_SPECS: dict[str, dict[str, Any]] = {
@@ -1277,12 +1280,14 @@ def cmd_combine(args: argparse.Namespace) -> None:
     ]
 
     print(
-        "[combine] Assembling fiducial 1.5-5.0 Mpc/h joint measurement...", flush=True
+        "[combine] Assembling fiducial 1.5-5 Mpc/h (ELG 3-10) joint measurement...",
+        flush=True,
     )
     wz_fid = nz.assemble_joint_measurement(
         raw_tracers,
         z_grid,
         annulus=(1.5, 5.0),
+        tracer_annuli=TRACER_ANNULI,
         r_power=-1.0,
         cosmo=cosmo,
         overlaps=DESI_OVERLAPS,
@@ -1375,7 +1380,7 @@ def cmd_combine(args: argparse.Namespace) -> None:
 
     # 4. LRG-to-1.10 vs LRG-to-0.80+ELG-from-0.80 & DESI LRG-on-ELG fiber-assignment priority-veto check
     print(
-        "[combine] Comparing LRG-to-1.10 vs LRG-to-0.80+ELG-from-0.80 and veto-safe ELG scale cuts...",
+        "[combine] Comparing LRG-to-1.10 vs LRG-to-0.80+ELG-from-0.80 and ELG from 1.5 Mpc/h...",
         flush=True,
     )
     raw_080 = []
@@ -1389,7 +1394,12 @@ def cmd_combine(args: argparse.Namespace) -> None:
             rt_copy.nominal_range = (0.80, 1.60)
         raw_080.append(rt_copy)
     wz_080 = nz.assemble_joint_measurement(
-        raw_080, z_grid, annulus=(1.5, 5.0), r_power=-1.0, cosmo=cosmo
+        raw_080,
+        z_grid,
+        annulus=(1.5, 5.0),
+        tracer_annuli=TRACER_ANNULI,
+        r_power=-1.0,
+        cosmo=cosmo,
     )
     comb_080 = nz.run_joint_combination(
         som,
@@ -1403,19 +1413,18 @@ def cmd_combine(args: argparse.Namespace) -> None:
         use_magnification=True,
     )
 
-    # Veto-safe ELG scale cut (ELG at 3.0-10.0 Mpc/h > 2 x 1.48' DESI patrol diameter)
-    wz_elg_veto_safe = nz.assemble_joint_measurement(
+    # ELG at the same scales as the other tracers, where fiber assignment removes pairs
+    wz_elg_small = nz.assemble_joint_measurement(
         raw_tracers,
         z_grid,
         annulus=(1.5, 5.0),
-        tracer_annuli={"ELG_LOPnotqso": (2.5, 10.0)},
         r_power=-1.0,
         cosmo=cosmo,
     )
-    comb_veto_safe = nz.run_joint_combination(
+    comb_elg_small = nz.run_joint_combination(
         som,
         lens_prior,
-        wz_elg_veto_safe,
+        wz_elg_small,
         comb_cfg,
         source_mag_c=UNIONS_SRC_MAG_C,
         lens_mag_c=LSX_MAG_C,
@@ -1479,18 +1488,18 @@ def cmd_combine(args: argparse.Namespace) -> None:
             b["wz_only"]["mean_z_std"]
             for b in (comb_080.lens_bins + comb_080.source_bins)
         ],
-        elg_veto_safe_wz_only=[
+        elg_from_1p5_wz_only=[
             b["wz_only"]["mean_z"]
-            for b in (comb_veto_safe.lens_bins + comb_veto_safe.source_bins)
+            for b in (comb_elg_small.lens_bins + comb_elg_small.source_bins)
         ],
-        elg_veto_safe_wz_std=[
+        elg_from_1p5_wz_std=[
             b["wz_only"]["mean_z_std"]
-            for b in (comb_veto_safe.lens_bins + comb_veto_safe.source_bins)
+            for b in (comb_elg_small.lens_bins + comb_elg_small.source_bins)
         ],
         lrg_to_1p10_combined=comb_fid.joint_mean_z.tolist(),
         lrg_to_0p80_combined=comb_080.joint_mean_z.tolist(),
-        elg_veto_safe_combined=comb_veto_safe.joint_mean_z.tolist(),
-        elg_veto_safe_combined_std=comb_veto_safe.joint_mean_z_std.tolist(),
+        elg_from_1p5_combined=comb_elg_small.joint_mean_z.tolist(),
+        elg_from_1p5_combined_std=comb_elg_small.joint_mean_z_std.tolist(),
         multiscale_overlaps=multiscale_overlaps,
     )
 

@@ -14,7 +14,9 @@ partly set by where the prior box ends:
 - ``best_fit``: of the maximum of the posterior inside the box.
 
 ``from_truth`` is where the contaminated mean lies from the input: the shift plus
-the projection offset the baseline already has.
+the projection offset the baseline already has. ``chi2`` is what the contaminant
+adds at the input point and ``chi2_refit`` what remains at the best fit: large with
+small shifts, it says that a wrong model would show in the goodness of fit.
 """
 
 from __future__ import annotations
@@ -59,14 +61,14 @@ def shifts(
     def fit(data):
         x = model.derived(posterior.sample(data, n, np.random.default_rng(seed)))
         free = model.derived(posterior.mean(data))[pick]
-        best = model.derived(posterior.best_fit(data)[0])[pick]
-        return x[:, pick], free, best
+        theta, chi2 = posterior.best_fit(data)
+        return x[:, pick], free, model.derived(theta)[pick], chi2
 
-    base, base_free, base_best = fit(model.model0)
+    base, base_free, base_best, base_chi2 = fit(model.model0)
     cov, mean = np.cov(base.T), base.mean(0)
     out = {}
     for name, extra in contaminations.items():
-        x, free, best = fit(model.model0 + extra)
+        x, free, best, chi2 = fit(model.model0 + extra)
         kept = np.asarray(extra)[posterior.rows]
         out[name] = {
             "marginal": _score(x.mean(0) - mean, cov, plane),
@@ -74,6 +76,7 @@ def shifts(
             "best_fit": _score(best - base_best, cov, plane),
             "from_truth": _score(x.mean(0) - truth, cov, plane),
             "chi2": float(kept @ posterior.icov @ kept),
+            "chi2_refit": chi2 - base_chi2,
         }
     jac = model.derived_jacobian[pick]
     return {
@@ -92,11 +95,12 @@ def shifts(
     }
 
 
-def passes(result, limits, *, metrics=("marginal", "box_free")):
+def passes(result, limits, *, metrics=("marginal", "box_free"), chi2=np.inf):
     """Whether every contaminant of :func:`shifts`'s ``result`` stays under its
-    limit, in each parameter and in the plane, on every metric. ``limits`` maps a
-    contaminant to its largest shift in sigma."""
-    return all(
+    limit, in each parameter and in the plane, on every metric, and leaves less than
+    ``chi2`` after the refit. ``limits`` maps a contaminant to its largest shift in
+    sigma."""
+    return all(r["chi2_refit"] < chi2 for r in result["shifts"].values()) and all(
         abs(v) < limits[name]
         for name, r in result["shifts"].items()
         for metric in metrics
@@ -104,13 +108,13 @@ def passes(result, limits, *, metrics=("marginal", "box_free")):
     )
 
 
-def choose(results, limits, *, parameter="S8", metrics=("marginal", "box_free")):
+def choose(results, limits, *, parameter="S8", **rule):
     """The passing cut with the smallest error on ``parameter`` among ``results``
-    (cut name -> :func:`shifts` result), or ``None``."""
+    (cut name -> :func:`shifts` result), or ``None``. ``rule`` goes to :func:`passes`."""
     good = {
         k: r["baseline"]["sigma"][parameter]
         for k, r in results.items()
-        if passes(r, limits, metrics=metrics)
+        if passes(r, limits, **rule)
     }
     return min(good, key=good.get) if good else None
 

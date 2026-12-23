@@ -110,6 +110,17 @@ dat:
     kind: greater_equal
     value: 2
 
+  # Rows seen in r and not in g or i: asteroids (sp_validation.seen_only_in_r).
+  # Enable for a sample that uses galaxies without a redshift bin; a bin needs
+  # a detection in every band, so the bins hold none. In v2.0.1 it drops 0.031%
+  # of the rows; below ecliptic latitude 25 deg these shift the mean ellipticity
+  # by 1e-4 to 5e-4. It reads the tile's photometry, one value for the five
+  # metacal images, so shear cannot act on it.
+  # - col_name: SEEN_ONLY_IN_R
+  #   label: "seen only in r"
+  #   kind: equal
+  #   value: False
+
   # Magnitude range
   - col_name: mag
     label: mag range

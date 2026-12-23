@@ -23,10 +23,10 @@ galaxy:
     (`final_cat_<campaign>.hdf5`) and the comprehensive catalogue merged from
     it. Read by the calibration pipeline (`scripts/calibration`, `catalog_builders`).
   columns:
-    RA: Right ascension [deg].
-    DEC: Declination [deg] (campaign catalogue).
-    XWIN_WORLD: SExtractor windowed right ascension [deg]; tile-overlap cut.
-    YWIN_WORLD: SExtractor windowed declination [deg]; tile-overlap cut.
+    RA: Right ascension [deg]; of the row's shapes where each metacal image has its own detections.
+    DEC: Declination [deg], likewise.
+    XWIN_WORLD: SExtractor windowed right ascension [deg] of the tile object; tile-overlap cut of a catalogue without RA, DEC.
+    YWIN_WORLD: SExtractor windowed declination [deg] of the tile object, likewise.
     TILE_ID: Tile the object was detected on.
     NUMBER: Object number within its tile.
     FLAGS: SExtractor extraction flags.

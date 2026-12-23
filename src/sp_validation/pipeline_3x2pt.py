@@ -81,6 +81,11 @@ MODEL = (
 )
 
 
+def model_options(survey):
+    """The recipe's :data:`MODEL` options, for every prediction of the theory."""
+    return {k: survey["probe"][k] for k in MODEL if k in survey["probe"]}
+
+
 def spectra(survey, *, lmax=None):
     """(n_pair, lmax + 1) C_ell of :attr:`Survey.pairs` at :attr:`Survey.truth`, with
     every prefactor (spin-2, magnification), as the likelihood predicts them."""
@@ -93,7 +98,7 @@ def spectra(survey, *, lmax=None):
         labels,
         nz,
         max(survey["lmax"], survey.real_lmax) if lmax is None else int(lmax),
-        **{k: survey["probe"][k] for k in MODEL if k in survey["probe"]},
+        **model_options(survey),
     )
 
 
@@ -170,7 +175,9 @@ def fisher(
     import jax
     import jax.numpy as jnp
 
+    from sp_validation.cloe.priors import prior_moments
     from sp_validation.cloe.probe import build_model as build
+    from sp_validation.linear_posterior import model_jacobian
 
     priors = (
         survey.priors_with_baryon(baryon_prior)
@@ -191,20 +198,9 @@ def fisher(
         survey.fixed,
     )
     theta = jnp.asarray([survey.point[n] for n in model.names])
-    jac = np.asarray(jax.jacfwd(model.model)(theta))
+    jac = model_jacobian(model.model, theta, model.names)
 
-    def width(p):
-        if p["dist"] == "norm":
-            return p["scale"]
-        if p["dist"] == "truncnorm":
-            from scipy.stats import truncnorm
-
-            return float(
-                truncnorm(p["a"], p["b"], loc=p["loc"], scale=p["scale"]).std()
-            )
-        return (p["max"] - p["min"]) / 12**0.5
-
-    prior = np.diag([width(priors[n]) ** -2 for n in model.names])
+    prior = np.diag([prior_moments(priors[n])[1] ** -2 for n in model.names])
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.asarray(jax.jacobian(model.derived)(theta))
     sd = np.sqrt(np.diag(d @ cov @ d.T))
@@ -325,6 +321,7 @@ def main(argv=None):
         "lens-mask",
         "windows",
         "pair-variances",
+        "randoms",
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--model", help="a variation in the recipe's `models`")
@@ -399,6 +396,12 @@ def main(argv=None):
             pv = np.load(a.pair_variances)["var_noise"]
             pv = pv.mean(0) if pv.ndim == 3 else pv
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
+        density = None
+        if a.randoms:
+            r = np.load(a.randoms)
+            w = r["w"] if "w" in r else np.ones(len(r["ra"]))
+            count = w.sum() ** 2 / np.sum(w**2)
+            density = count / (4 * np.pi * np.mean(masks["g"]))
         gauss = cv.real_space_gaussian(
             survey,
             masks,
@@ -407,6 +410,7 @@ def main(argv=None):
             noise_bias=noise_bias,
             pair_variances=pv,
             real_ops=real_ops,
+            randoms=density,
         )
         np.savez(
             a.out,
@@ -449,11 +453,7 @@ def main(argv=None):
             vals = cloe.predict(
                 survey.truth,
                 tmpl,
-                ia_z_pivot=p_cfg["ia_z_pivot"],
-                ia_model=p_cfg.get("ia_model", "NLA"),
-                magnification=p_cfg.get("magnification", False),
-                nonlinear_bias=p_cfg.get("nonlinear_bias", False),
-                nlbias_coevolution=p_cfg.get("nlbias_coevolution", False),
+                **model_options(survey),
                 xi_operator="angular",
                 xi_lmax=lmax_cov,
             ).reshape(n_blk, n_th)

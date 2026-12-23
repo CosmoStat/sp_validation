@@ -144,9 +144,15 @@ class Likelihood:
     In the ``S8`` basis, points whose mapped ``ln 10^10 A_s`` falls outside the
     CosmoPower-JAX training box are rejected (``loglike = -1e300``) by default
     via ``enforce_box``.
+
+    With ``scaled_bias`` the log-likelihoods carry the Jacobian that makes flat
+    priors on the galaxy biases flat in ``b1 sigma8`` and ``b2 sigma8^2``
+    (:meth:`log_volume`); :meth:`chi2` never does.
     """
 
     DERIVED = DERIVED
+    #: Power of sigma8 in the combination the data measure, per bias parameter.
+    BIAS_POWERS = {"bias_": 1, "b2_": 2, "bs2_": 2, "b3nl_": 2}
 
     def __init__(
         self,
@@ -156,6 +162,7 @@ class Likelihood:
         fixed: dict[str, float],
         transforms: tuple[GaussianTransform, ...] = (),
         enforce_box: bool | None = None,
+        scaled_bias: bool = False,
         **theory_kw,
     ):
         transforms = tuple(transforms)
@@ -170,6 +177,12 @@ class Likelihood:
         self.derived_names = DERIVED + self.space.transformed_names
         self.s8_basis = basis.amplitude == "S8"
         self.enforce_box = self.s8_basis if enforce_box is None else bool(enforce_box)
+        self.sigma8_power = scaled_bias * sum(
+            power
+            for name in names
+            for prefix, power in self.BIAS_POWERS.items()
+            if name.startswith(prefix)
+        )
         self.theory = CloeTheory(
             data_vector,
             basis=basis,
@@ -221,6 +234,15 @@ class Likelihood:
     def chi2(self, theta):
         return self._jit_chi2(jnp.asarray(theta, dtype=float))[0]
 
+    def log_volume(self, theta):
+        """``sigma8_power * ln sigma8``: ln of the prior density in the sampled
+        biases of a prior flat in ``b1 sigma8`` and ``b2 sigma8^2``. The data fix
+        those products, so with priors flat in the biases themselves the room each
+        one has grows as sigma8 falls, and the posterior drifts to low sigma8."""
+        if not self.sigma8_power:
+            return 0.0
+        return self.sigma8_power * jnp.log(self.derived(theta)[0])
+
     def _loglike_with_box(self, theta):
         def _chi2_only(t):
             chi2, valid, in_box = self._chi2_with_status(t)
@@ -242,7 +264,10 @@ class Likelihood:
             return (jnp.where(valid, g_t, 0.0),)
 
         _eval.defvjp(_fwd, _bwd)
-        return _eval(theta)
+        value, in_box = _eval(theta)
+        if self.sigma8_power:
+            value = jnp.where(value > -1e299, value + self.log_volume(theta), value)
+        return value, in_box
 
     def loglike(self, theta):
         return self._loglike_with_box(theta)[0]

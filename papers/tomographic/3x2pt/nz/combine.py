@@ -751,9 +751,7 @@ def combine_single_bin(
             & (wz.w_rr > 0)
         )
         core_cov, inside = noise_cov, mask[fit_mask]
-        noise_cov = np.diag(
-            np.diag(jackknife_covariance(wz.nb_jk[:, s_idx, fit_mask]))
-        )
+        noise_cov = np.diag(np.diag(jackknife_covariance(wz.nb_jk[:, s_idx, fit_mask])))
         noise_cov[np.ix_(inside, inside)] = core_cov
         pops = populations(
             z_grid, fid_nz, outliers, wz.z_lo[fit_mask], wz.z_hi[fit_mask]
