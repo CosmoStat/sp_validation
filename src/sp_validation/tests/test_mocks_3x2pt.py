@@ -118,7 +118,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
         src = g3.sources(sv, alms, galaxies, seed)
         nmt_fields = m3.fields(sv, src, lens, lens_mask)
         if seed == 1:
-            op, norm = m3.windows(sv, nmt_fields)
+            op, norm, _ = m3.windows(sv, nmt_fields)
             # the covariance's windows are the estimator's, clustered galaxies or not
             half = rng.uniform(size=len(ra)) < 0.5
             east = half | (np.sin(np.radians(40 * ra)) > 0)
@@ -128,7 +128,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
                 f = m3.fields(sv, part, lens, lens_mask)
                 masks, noise, n, spectra = cv.catalogue_masks(sv, part, lens_mask)
                 geometry = cv.Geometry(masks, LMAX, spectra)
-                measured, expect = m3.windows(sv, f)
+                measured, expect, _ = m3.windows(sv, f)
                 np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
                 mine = cv.operators(sv, masks, geometry, n)
                 np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())

@@ -150,4 +150,4 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     assert rules.count("x3_catalogue_nulls") == 4 and rules.count("x3_measure") == 8
     assert "x3_chain" not in rules
     (test,) = (j for j in jobs if j.rule == "x3_null_tests")
-    assert str(out / "mocks/3/real/vector.sacc") in test.input
+    assert str(out / "mocks/3/real/nulls.npz") in test.input
