@@ -35,6 +35,17 @@ data (`sp_validation.measure_3x2pt`). The catalogue mocks' sources sit at real
 positions, so they carry no clustering of sources with lenses (no boost factor,
 no source magnification), and every field is band-limited at ℓ = 2600.
 
+## Null tests
+
+`nulls.json` of each run (`sp_validation.null_tests_3x2pt`, whose docstring
+lists the tests) gives every realisation a p-value per test: its rank among drawn skies
+measured by the same code. Mocks rank among themselves; data name a mock run as
+`nulls.reference`. Nothing is compared with zero, because masks alone put power in
+BB. Stars, survey-property maps and a table of source properties, named under
+`nulls`, add the tests that need them. The statistics leave the measurement
+unblinded, since they hold no signal; the shear ratios are taken from the vector as
+written, so under its blind.
+
 ## Directory layout
 
 | Directory | Contents |

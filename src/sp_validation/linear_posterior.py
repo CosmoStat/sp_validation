@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import lsq_linear
 
+from .cloe.priors import prior_box, prior_gaussian
+
 
 def precision(cov, templates=None):
     """Inverse of ``cov`` with the amplitudes of ``templates`` (columns, over the
@@ -33,6 +35,21 @@ def precision(cov, templates=None):
     cu = ci @ u
     out = ci - cu @ np.linalg.pinv(u.T @ cu, rcond=1e-10, hermitian=True) @ cu.T
     return 0.5 * (out + out.T)
+
+
+def marginalised(vector):
+    """The shapes the likelihood of ``vector`` (:class:`sp_validation.cloe.data.
+    DataVector`) marginalises analytically, one per column: the point mass of
+    gamma_t in real space, constants in harmonic spectra. ``None`` without any."""
+    shapes = [
+        t
+        for t in (
+            getattr(vector, "point_mass_templates", None),
+            getattr(vector, "white_templates", None),
+        )
+        if t is not None and t.size
+    ]
+    return np.hstack(shapes) if shapes else None
 
 
 def truncated_gaussian(mean, cov, lo, hi, n, rng, *, burn=100, thin=2, walkers=64):
@@ -116,8 +133,8 @@ class LinearModel:
     @classmethod
     def from_likelihood(cls, likelihood, priors, theta0, *, dz_step=5e-3):
         """Linearise a :class:`sp_validation.cloe.Likelihood` at ``theta0`` (a
-        mapping), with ``priors`` in the recipe's form (``{dist: norm, loc, scale}``
-        or ``{dist: flat, min, max}``)."""
+        mapping), with ``priors`` in the recipe's form
+        (:func:`~sp_validation.cloe.priors.prior_box`)."""
         import jax
         import jax.numpy as jnp
 
@@ -138,20 +155,6 @@ class LinearModel:
             np.asarray(jax.jit(likelihood.derived)(x)),
             np.asarray(jax.jit(jax.jacobian(likelihood.derived))(x)),
         )
-
-
-def prior_box(prior):
-    """The hard edges of a recipe prior."""
-    if prior["dist"] == "norm":
-        return float(prior.get("min", -np.inf)), float(prior.get("max", np.inf))
-    return float(prior["min"]), float(prior["max"])
-
-
-def prior_gaussian(prior):
-    """The mean and width of a recipe prior's Gaussian (width infinite if flat)."""
-    if prior["dist"] == "norm":
-        return float(prior["loc"]), float(prior["scale"])
-    return 0.0, np.inf
 
 
 def model_jacobian(model, theta, names, *, dz_step=5e-3):
@@ -202,13 +205,14 @@ class LinearPosterior:
         prior = np.diag(self.model.prior_sd**-2.0)
         self._gain = jac.T @ self.icov
         fisher = self._gain @ jac + prior
-        # A flat parameter that no kept point reads (a cut lens bin's bias) stays
-        # at its box: its width, not a singular matrix.
-        blind = np.diag(fisher) == 0
-        span = np.where(np.isfinite(self.model.hi - self.model.lo), 1.0, 0.0)
-        if np.any(blind & (span == 0)):
+        # A flat parameter the kept points barely read (a cut lens bin's bias) has no
+        # width of its own: a Gaussian thirty boxes wide, flat inside the box, keeps
+        # the matrix invertible.
+        flat = np.isinf(self.model.prior_sd)
+        width = np.where(flat, self.model.hi - self.model.lo, np.inf)
+        if np.any((np.diag(fisher) == 0) & np.isinf(width)):
             raise ValueError("a parameter is unconstrained by data and prior")
-        fisher[blind, blind] = (self.model.hi - self.model.lo)[blind] ** -2.0
+        fisher[np.diag_indices_from(fisher)] += 1e-3 / width**2
         scale = np.sqrt(np.diag(fisher))
         self.param_cov = np.linalg.inv(fisher / np.outer(scale, scale)) / np.outer(
             scale, scale
@@ -224,11 +228,23 @@ class LinearPosterior:
         return m.theta0 + self.param_cov @ (self._gain @ r + pull * m.prior_sd**-2.0)
 
     def sample(self, data, n=20000, rng=None, **kw):
-        """``n`` draws from the posterior inside the prior box."""
+        """``n`` draws from the posterior inside the prior box.
+
+        Flat parameters get a Gaussian about the box's centre three boxes wide, flat
+        inside it to 1%: a trajectory in a direction the data do not read otherwise
+        crosses the box hundreds of times per draw.
+        """
         rng = np.random.default_rng(rng)
-        return truncated_gaussian(
-            self.mean(data), self.param_cov, self.model.lo, self.model.hi, n, rng, **kw
-        )
+        lo, hi = self.model.lo, self.model.hi
+        boxed = np.isfinite(lo) & np.isfinite(hi) & np.isinf(self.model.prior_sd)
+        weight, centre = np.zeros(len(lo)), np.zeros(len(lo))
+        weight[boxed] = 0.1 / (hi - lo)[boxed] ** 2
+        centre[boxed] = 0.5 * (lo + hi)[boxed]
+        fisher = self.fisher + np.diag(weight)
+        scale = np.sqrt(np.diag(fisher))
+        cov = np.linalg.inv(fisher / np.outer(scale, scale)) / np.outer(scale, scale)
+        mean = cov @ (self.fisher @ self.mean(data) + weight * centre)
+        return truncated_gaussian(mean, 0.5 * (cov + cov.T), lo, hi, n, rng, **kw)
 
     def chi2(self, data, theta, *, priors=True):
         """chi^2 of ``data`` at rows ``theta``, with the Gaussian priors' terms."""
@@ -307,7 +323,8 @@ def gauss_newton(likelihood, priors, start, *, steps=30, tol=1e-4):
     value = chi2(current)
     for _ in range(steps):
         lin = LinearModel.from_likelihood(likelihood, priors, current)
-        target, _ = LinearPosterior(lin, cov).best_fit(data)
+        shapes = marginalised(likelihood.vector)
+        target, _ = LinearPosterior(lin, cov, templates=shapes).best_fit(data)
         step, length = target - lin.theta0, 1.0
         while length > 1e-3:
             trial = dict(zip(names, lin.theta0 + length * step))

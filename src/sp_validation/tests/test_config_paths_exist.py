@@ -204,6 +204,8 @@ def _candidate_paths() -> list[tuple[Path, str, Path]]:
         for source, key, value, base_dir in iterator(config_path):
             if _located_elsewhere(source, key, value):
                 continue
+            if str(base_dir or value).startswith("results/"):
+                continue  # what a run writes under its own directory
             expanded = Path(value).expanduser()
             if (
                 calibration
@@ -222,6 +224,8 @@ def _candidate_paths() -> list[tuple[Path, str, Path]]:
                 and root / "cosmo_inference" in config_path.parents
             ):
                 resolved = root / "cosmo_inference" / expanded
+            elif calibration and expanded.parts[0] == "config":
+                resolved = root / expanded  # a table of the repository
             else:
                 resolved = source.parent / expanded
             candidates.append((source.relative_to(root), key, resolved))

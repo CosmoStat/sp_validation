@@ -7,18 +7,29 @@
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
 #           blind: none                  # or the name of a blind; required
+#           model: data                  # optional: the variation of the recipe's
+#                                        # `models` for the covariance and, unless
+#                                        # they name their own, the chains
 #           catalogues:                  # one of
 #             narcissus: {seeds: "1:100"}      # drawn skies; `galaxies:` names the
 #                                              # real ones whose shapes they rotate, a
 #                                              # release's calibrated catalogue or the
 #                                              # .npz the `sources` step made of it
 #             files: {sources: S, lenses: L, randoms: R, lens_mask: M}
+#                                              # without R or M, the recipe's footprint
+#                                              # makes them, as for the drawn skies
 #             vectors: {real: V}       # finished vectors with their covariance (SACC)
 #           chains:                      # one posterior each, all from one vector per space
 #             harmonic: {space: harmonic, cut: first}
 #             real: {space: real, cut: first, xi_lmax: 2600}
 #             lensing: {space: real, cut: first, families: "GG,GL", model: data}
 #           chain: {n_eff: 4000, n_live: 2000}   # every chain's sampler settings
+#           nulls:                       # optional
+#             stars: <npz>               # for the PSF null tests
+#             maps: {<property>: <HEALPix map>}
+#             properties: <npz>          # columns to split the sources by
+#             reference: <run>           # the drawn skies that rank this run's; a
+#                                        # run of many skies ranks its own
 #
 # A chain takes a cut of the recipe, a variation of its `models` if it names one, and
 # the families of spectra (GG clustering, GL lensing, LL shear; all by default).
@@ -26,6 +37,7 @@
 # data. A run's realisations are its seeds, or the one named `data`; each has
 # <output_dir>/<run>/<realisation>/<space>/vector.sacc and
 # <output_dir>/<run>/<realisation>/<chain>/{chain.npz,summary.json}.
+# <output_dir>/<run>/nulls.json has the null tests of all its realisations.
 import common
 from snakemake.exceptions import WorkflowError
 
@@ -34,7 +46,6 @@ X3_RUNS = X3.get("runs", {})
 X3_OUT = str(common._plain(X3.get("output_dir", "results/3x2pt")))
 X3_RUN = X3_OUT + "/{run}"
 X3_SKY = X3_RUN + "/{sky}"
-X3_FILES = ("sources", "lenses", "randoms", "lens_mask")
 X3_STEP = "python -m sp_validation.pipeline_3x2pt"
 X3_MOCK = "python -m sp_validation.mocks.threextwopt"
 
@@ -64,11 +75,11 @@ def x3_skies(run):
 
 
 def x3_file(name):
-    """Catalogue `name` of a realisation: the run's file, or the one it draws."""
+    """Catalogue `name` of a realisation: the run's file, or the one made here."""
 
     def path(w):
-        files = x3_run(w)["catalogues"].get("files")
-        if files:
+        files = x3_run(w)["catalogues"].get("files", {})
+        if name in files:
             return files[name]
         shared = {"randoms": "randoms.npz", "lens_mask": "lens_mask.fits"}
         if name in shared:
@@ -88,6 +99,12 @@ def x3_noise_galaxies(w):
     return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
+def x3_model(w):
+    """The option for the recipe's variation that the covariance is made in."""
+    model = x3_run(w).get("model")
+    return f"--model {model}" if model else ""
+
+
 def x3_chain_config(w):
     return x3_run(w)["chains"][w.chain]
 
@@ -105,13 +122,38 @@ def x3_chain_options(w):
         space=c["space"],
         cut=c.get("cut", "first"),
         families=c.get("families"),
-        model=c.get("model"),
+        model=c.get("model", x3_run(w).get("model")),
         lmax=c.get("xi_lmax"),
         **x3_run(w).get("chain", {}),
     )
     return " ".join(
         f"--{k.replace('_', '-')} {v}" for k, v in options.items() if v is not None
     )
+
+
+def x3_nulls(run):
+    return X3_RUNS[run].get("nulls") or {}
+
+
+def x3_null_files(run):
+    """What the null tests of a run's skies read."""
+    spaces = sorted({c["space"] for c in X3_RUNS[run]["chains"].values()})
+    given = x3_nulls(run)
+    kinds = [f"{s}/nulls.npz" for s in spaces]
+    kinds += ["real/vector.sacc"] if "real" in spaces else []
+    if any(given.get(k) for k in ("stars", "maps", "properties")):
+        kinds.append("catalogue/nulls.npz")
+    return [f"{X3_OUT}/{run}/{sky}/{k}" for sky in x3_skies(run) for k in kinds]
+
+
+def x3_null_cut(run):
+    """The cut whose discarded scales the shear ratios use: the first real chain's."""
+    chains = X3_RUNS[run]["chains"].values()
+    return next((c.get("cut", "first") for c in chains if c["space"] == "real"), "first")
+
+
+def x3_null_skies(run):
+    return " ".join(f"{X3_OUT}/{run}/{sky}" for sky in x3_skies(run)) if run else ""
 
 
 wildcard_constraints:
@@ -135,6 +177,11 @@ rule threextwopt:
             if len(x3_skies(run)) > 1
             for chain in r["chains"]
             for kind in ("recovery", "vectors")
+        ],
+        [
+            f"{X3_OUT}/{run}/nulls.json"
+            for run in X3_RUNS
+            if len(x3_skies(run)) > 1 or x3_nulls(run).get("reference")
         ],
 
 
@@ -255,13 +302,15 @@ rule x3_spectra:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/spectra.npz",
+    params:
+        model=x3_model,
     threads: 16
     resources:
         cpus_per_task=16,
         mem_mb=32000,
         runtime=30,
     shell:
-        X3_STEP + " spectra {input.survey} --out {output}"
+        X3_STEP + " spectra {input.survey} {params.model} --out {output}"
 
 
 rule x3_masks:
@@ -272,14 +321,16 @@ rule x3_masks:
         lens_mask=x3_file("lens_mask"),
     output:
         X3_RUN + "/masks.npz",
+    params:
+        model=x3_model,
     threads: 24
     resources:
         cpus_per_task=24,
         mem_mb=120000,
         runtime=120,
     shell:
-        X3_STEP + " masks {input.survey} --sources {input.galaxies}"
-        " --lens-mask {input.lens_mask} --out {output}"
+        X3_STEP + " masks {input.survey} {params.model}"
+        " --sources {input.galaxies} --lens-mask {input.lens_mask} --out {output}"
 
 
 rule x3_gaussian:
@@ -287,9 +338,13 @@ rule x3_gaussian:
         survey=lambda w: x3_run(w)["survey"],
         masks=rules.x3_masks.output,
         spectra=rules.x3_spectra.output,
+        # their noise is in the real-space estimator; harmonic space uses the mask
+        randoms=lambda w: x3_file("randoms")(w) if w.space == "real" else [],
     output:
         X3_RUN + "/{space}/gaussian.npz",
     params:
+        model=x3_model,
+        randoms=lambda w, input: f"--randoms {input.randoms}" if input.randoms else "",
         step=lambda w: {
             "harmonic": "covariance --bandpowers coupled",
             "real": "covariance-real",
@@ -300,8 +355,9 @@ rule x3_gaussian:
         mem_mb=250000,
         runtime=240,
     shell:
-        X3_STEP + " {params.step} {input.survey} --masks {input.masks}"
-        " --spectra {input.spectra} --processes 24 --out {output}"
+        X3_STEP + " {params.step} {input.survey} {params.model}"
+        " {params.randoms} --masks {input.masks} --spectra {input.spectra}"
+        " --out {output}"
 
 
 rule x3_super_sample:
@@ -312,6 +368,7 @@ rule x3_super_sample:
     output:
         X3_RUN + "/{space}/super_sample.npz",
     params:
+        model=x3_model,
         step=lambda w: {"harmonic": "ssc", "real": "ssc-real"}[w.space],
     threads: 48
     resources:
@@ -319,15 +376,14 @@ rule x3_super_sample:
         mem_mb=250000,
         runtime=240,
     shell:
-        # its workers fork after pyccl has run
-        "OMP_NUM_THREADS=1 " + X3_STEP + " {params.step} {input.survey}"
-        " --masks {input.masks} --covariance {input.gaussian}"
-        " --processes {threads} --out {output}"
+        X3_STEP + " {params.step} {input.survey} {params.model}"
+        " --masks {input.masks} --covariance {input.gaussian} --out {output}"
 
 
 # ---- one realisation: data vector, chain, summary --------------------------- #
 rule x3_measure:
-    """The data vector, concealed under the run's blind before it is written."""
+    """The data vector, concealed under the run's blind before it is written, and
+    the statistics of the same measurement that hold no signal."""
     input:
         survey=lambda w: x3_run(w)["survey"],
         sources=x3_file("sources"),
@@ -337,7 +393,8 @@ rule x3_measure:
         gaussian=X3_RUN + "/{space}/gaussian.npz",
         super_sample=X3_RUN + "/{space}/super_sample.npz",
     output:
-        X3_SKY + "/{space}/vector.sacc",
+        vector=X3_SKY + "/{space}/vector.sacc",
+        nulls=X3_SKY + "/{space}/nulls.npz",
     params:
         blind=lambda w: x3_run(w)["blind"],
     threads: 48
@@ -350,7 +407,7 @@ rule x3_measure:
         " --sources {input.sources} --lenses {input.lenses} --randoms {input.randoms}"
         " --lens-mask {input.lens_mask} --covariance {input.gaussian}"
         " --ssc {input.super_sample} --threads {threads} --blind {params.blind}"
-        " --origin '{wildcards.run}, realisation {wildcards.sky}' --out {output}"
+        " --origin '{wildcards.run}, realisation {wildcards.sky}' --nulls {output.nulls} --out {output.vector}"
 
 
 rule x3_chain:
@@ -427,6 +484,64 @@ rule x3_vectors:
         "python -m sp_validation.recovery_3x2pt vectors {input.survey}"
         " --spectra {input.spectra} --gls {input.gls} --space {params.space}"
         " --cut {params.cut} --out {output} {input.vectors}"
+
+
+# ---- null tests -------------------------------------------------------------- #
+rule x3_catalogue_nulls:
+    """The lens densities and shears against survey properties and stars, and the
+    sources split by theirs."""
+    input:
+        survey=lambda w: x3_run(w)["survey"],
+        sources=x3_file("sources"),
+        lenses=x3_file("lenses"),
+        lens_mask=x3_file("lens_mask"),
+        stars=lambda w: x3_nulls(w.run).get("stars") or [],
+        maps=lambda w: list(x3_nulls(w.run).get("maps", {}).values()),
+        properties=lambda w: x3_nulls(w.run).get("properties") or [],
+        randoms=x3_file("randoms"),
+    output:
+        X3_SKY + "/catalogue/nulls.npz",
+    params:
+        stars=lambda w, input: f"--stars {input.stars}" if input.stars else "",
+        maps=lambda w: " ".join(
+            f"{k}={v}" for k, v in x3_nulls(w.run).get("maps", {}).items()
+        ),
+        properties=lambda w, input: (
+            f"--properties {input.properties}" if input.properties else ""
+        ),
+    threads: 48
+    resources:
+        cpus_per_task=48,
+        mem_mb=120000,
+        runtime=360,
+    shell:
+        "python -m sp_validation.null_tests_3x2pt catalogue {input.survey}"
+        " --sources {input.sources} --lenses {input.lenses}"
+        " --lens-mask {input.lens_mask} {params.stars} --maps {params.maps}"
+        " {params.properties} --randoms {input.randoms}"
+        " --threads {threads} --out {output}"
+
+
+rule x3_null_tests:
+    """Every null test's p-value: its rank among drawn skies."""
+    input:
+        lambda w: x3_null_files(w.run),
+        lambda w: x3_null_files(r) if (r := x3_nulls(w.run).get("reference")) else [],
+        survey=lambda w: x3_run(w)["survey"],
+    output:
+        X3_RUN + "/nulls.json",
+    params:
+        skies=lambda w: x3_null_skies(w.run),
+        reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
+        blind=lambda w: x3_run(w)["blind"],
+        cut=lambda w: x3_null_cut(w.run),
+    resources:
+        mem_mb=32000,
+        runtime=30,
+    shell:
+        "python -m sp_validation.null_tests_3x2pt score {input.survey}"
+        " --skies {params.skies} --reference {params.reference}"
+        " --blind {params.blind} --cut {params.cut} --out {output}"
 
 
 localrules:

@@ -139,15 +139,22 @@ def test_sources_join_on_object_id_in_catalogue_order(tmp_path):
 
 def test_row_photometry_reads_shapepipe_fluxes_as_ab_magnitudes():
     flux = np.array([[10.0, 1.0, 100.0, 1.0, -2.0, np.nan]] * 2)
+    error = np.array([[0.5] * 6, [0.5] * 3 + [1.5] + [0.5] * 2])
     usable = np.array([[True] * 5 + [False], [False] + [True] * 4 + [False]])
     data = dict(
         {f"FLUX_SW_{b}": flux[:, k] for k, b in enumerate(inputs.BANDS)},
         **{f"OK_{b}": usable[:, k] for k, b in enumerate(inputs.BANDS)},
+        **{f"FLUXERR_SW_{b}": error[:, k] for k, b in enumerate(inputs.BANDS)},
         Z_PHOT=np.array([0.4, np.nan], np.float32),
     )
     mag, photoz = inputs.row_photometry(data)
     first = [21.4, 23.9, 18.9, 23.9, np.nan, np.nan]
-    np.testing.assert_allclose(mag, [first, [np.nan, *first[1:]]], rtol=1e-6)
+    # The second row has no u data, and i below its error.
+    second = [np.nan, 23.9, 18.9, np.nan, np.nan, np.nan]
+    np.testing.assert_allclose(mag, [first, second], rtol=1e-6)
+    error = inputs.magnitude_errors(data)
+    np.testing.assert_array_equal(np.isnan(error), np.isnan(mag))
+    np.testing.assert_allclose(error[0, 0], 2.5 / np.log(10) * 0.05, rtol=1e-6)
     np.testing.assert_allclose(photoz, [0.4, np.nan], rtol=1e-6)
 
 
@@ -164,6 +171,7 @@ def test_galaxies_of_one_object_all_take_its_photometry(tmp_path):
         Z_PHOT=number / 100,
         **{f"FLUX_SW_{b}": [flux[n] for n in number] for b in inputs.BANDS},
         **{f"OK_{b}": np.full(5, b != "z2") for b in inputs.BANDS},
+        **{f"FLUXERR_SW_{b}": np.full(5, 0.1) for b in inputs.BANDS},
     )
     write_hats(
         lsdb.from_dataframe(pd.DataFrame(shapes), ra_column="RA", dec_column="Dec"),

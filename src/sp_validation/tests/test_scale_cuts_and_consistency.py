@@ -5,7 +5,14 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from sp_validation.consistency import ppd, prior_pulls, splits
+from sp_validation.consistency import (
+    calibrate,
+    clean_tests,
+    linear_tests,
+    ppd,
+    prior_pulls,
+    splits,
+)
 from sp_validation.linear_posterior import (
     LinearModel,
     LinearPosterior,
@@ -161,6 +168,34 @@ def test_ppd_is_unchanged_by_a_shift_of_data_and_theory():
         assert a == pytest.approx(b, abs=1e-3)
 
 
+def test_calibration_undoes_a_prior_box_that_fails_clean_data():
+    """A box that shuts out the truth makes clean data fail too often; read against
+    clean vectors the same scores are ordinary, and a bad block still is not."""
+    model, cov, _ = toy(lo=0.5, hi=4.0)
+    tests = {"first": np.arange(60) < 10}
+    kw = dict(n=200, n_draw=500)
+    truths = np.zeros((200, 4))
+    clean = clean_tests(model, cov, truths, tests, processes=2, **kw)
+    again = clean_tests(model, cov, truths[:3], tests, **kw)
+    # equal seeds; the sampler's reflections amplify round-off, so not to the last digit
+    npt.assert_allclose(clean["first"]["depth"][:3], again["first"]["depth"], rtol=0.05)
+    assert set(clean) == {"all", "first"}
+    good = model.model0 + np.linalg.cholesky(cov) @ np.random.default_rng(
+        99
+    ).standard_normal(60)
+    bad = good.copy()
+    bad[:10] += 8 * np.sqrt(np.diag(cov))[:10]
+    level = 0.05
+    good, bad = (
+        calibrate(linear_tests(model, cov, d, tests, **kw), clean, level)
+        for d in (good, bad)
+    )
+    assert good["all"]["false_alarm"] > 2 * level
+    assert good["any"]["false_alarm_calibrated"] <= 2 * level + 0.02
+    assert good["any"]["p"] > level
+    assert bad["first"]["p"] < 0.02 and bad["any"]["p"] < level
+
+
 def test_splits_and_pulls():
     fam = ["LL", "LL", "GL", "GL", "GG", "GG"]
     tr = [("L0", "L0")] * 2 + [("G0", "L0")] * 2 + [("G0", "G0")] * 2
@@ -187,10 +222,37 @@ def test_shifts_and_choice():
     npt.assert_allclose(r["marginal"]["S8"], r["box_free"]["S8"], atol=0.03)
     npt.assert_allclose(r["best_fit"]["S8"], r["box_free"]["S8"], atol=1e-6)
     assert res["tight"]["shifts"]["baryons"]["chi2"] == 0
+    assert abs(res["tight"]["shifts"]["baryons"]["chi2_refit"]) < 1e-9
+    assert 0 < r["chi2_refit"] < r["chi2"]
     limit = {"baryons": 0.3}
     assert abs(r["box_free"]["S8"]) > 0.3
     assert choose(res, limit) == "tight"
     assert choose(res, {"baryons": 99.0}) == "wide"
+    left = {k: r["shifts"]["baryons"]["chi2_refit"] for k, r in res.items()}
+    assert left["tight"] < left["wide"]
+    assert choose(res, {"baryons": 99.0}, chi2=left["wide"]) == "tight"
     npt.assert_allclose(contour_sigma(1.5151729), 1, atol=1e-3)
     cut = angular_cuts([3.0, 1.0, 0.1, 0.1], np.eye(4), ["a"] * 4, [1, 2, 3, 4], 0.5)
     assert cut == {"a": 3.0}
+
+
+def test_priors_read_one_way():
+    from scipy.stats import truncnorm
+
+    from sp_validation.cloe.priors import (
+        BARYON_PRIOR_PRESETS,
+        prior_box,
+        prior_gaussian,
+        prior_moments,
+    )
+
+    flat, cut = (BARYON_PRIOR_PRESETS[k] for k in ("uninformative", "lsx_ggl_ksz_tsz"))
+    npt.assert_allclose(prior_box(flat), prior_box(cut))
+    assert prior_gaussian(cut) == (7.7, 0.12)
+    assert np.isinf(prior_gaussian(flat)[1])
+    npt.assert_allclose(prior_moments(flat), (7.9, 1.2 / 12**0.5))
+    d = truncnorm(cut["a"], cut["b"], loc=cut["loc"], scale=cut["scale"])
+    npt.assert_allclose(prior_moments(cut), (d.mean(), d.std()))
+    assert prior_moments(dict(dist="norm", loc=1.0, scale=2.0)) == (1.0, 2.0)
+    with pytest.raises(ValueError):
+        prior_box(dict(dist="beta"))

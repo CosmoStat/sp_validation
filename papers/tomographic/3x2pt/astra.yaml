@@ -86,7 +86,7 @@ outputs:
         --masks {inputs.masks} --spectra {inputs.spectra}
         --nz {inputs.catalog.redshifts.nz_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
-        --bandpowers {decisions.bandpower_form} --processes 32 --out {output}
+        --bandpowers {decisions.bandpower_form} --out {output}
       resources: { cpus: 64, memory: 200GB }
 
   super_sample_covariance:
@@ -101,11 +101,11 @@ outputs:
     decisions: [lens_sample]
     recipe:
       command: >-
-        OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt ssc config/unions_v2_lsx.yaml
+        python -m sp_validation.pipeline_3x2pt ssc config/unions_v2_lsx.yaml
         --masks {inputs.masks} --covariance {inputs.covariance}
         --nz {inputs.catalog.redshifts.nz_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
-        --processes 64 --out {output}
+        --out {output}
       resources: { cpus: 64, memory: 100GB }
 
   forecast_data_vector:
@@ -370,7 +370,7 @@ outputs:
         --masks {inputs.catalogue_masks} --spectra {inputs.spectra}
         --nz {inputs.catalog.redshifts.nz_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
-        --bandpowers {decisions.bandpower_form} --processes 32 --out {output}
+        --bandpowers {decisions.bandpower_form} --out {output}
       resources: { cpus: 64, memory: 200GB }
 
   narcissus_recovery:

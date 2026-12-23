@@ -109,7 +109,9 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     import jax.numpy as jnp
     from scipy.stats import norm
 
+    from sp_validation.cloe.priors import prior_moments
     from sp_validation.cloe.probe import build_model
+    from sp_validation.linear_posterior import model_jacobian
 
     priors = survey.priors
     args = (
@@ -121,11 +123,8 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
     rows = np.rint(build_model(*args, numbered(s), *rest).data).astype(int)
     theta = jnp.asarray([survey.point[n] for n in model.names])
 
-    def width(p):
-        return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
-
-    jac = np.asarray(jax.jacfwd(model.model)(theta))
-    prior = np.diag([width(priors[n]) ** -2 for n in model.names])
+    jac = model_jacobian(model.model, theta, model.names)
+    prior = np.diag([prior_moments(priors[n])[1] ** -2 for n in model.names])
     post = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.vstack([np.eye(len(theta)), np.asarray(jax.jacobian(model.derived)(theta))])
     gain = d @ post @ jac.T @ model.icov
@@ -136,12 +135,12 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
         for name, c in mocks.items()
     }
     names = model.names + list(model.derived_names)
-    volume = np.zeros(len(names))
+    # an amplitude of a correlated prior is not collected: its offset stays zero
+    offset = {}
     if noiseless is not None:
-        at = [list(noiseless["names"]).index(n) for n in names]
-        volume = ((noiseless["mean"][0] - noiseless["truth"][0]) / noiseless["sd"][0])[
-            at
-        ]
+        z = (noiseless["mean"][0] - noiseless["truth"][0]) / noiseless["sd"][0]
+        offset = dict(zip(noiseless["names"].tolist(), z))
+    volume = np.array([offset.get(n, 0.0) for n in names])
     total = shift + volume
 
     def covered(level, spread):
@@ -165,11 +164,22 @@ def truths(survey, spectra):
     return dict(survey.truth, **{k: float(spectra[k]) for k in DERIVED})
 
 
-def reduce(path, truth):
+def physical(survey, chain):
+    """``(columns, samples)`` of ``chain`` with a column for every parameter of the
+    recipe's correlated priors, whose latent amplitudes the sampler draws."""
+    columns, samples = list(map(str, chain["columns"])), chain["samples"]
+    for t in survey.correlated:
+        if set(t.latent) <= set(columns):
+            u = samples[:, [columns.index(n) for n in t.latent]]
+            columns += t.parameters
+            samples = np.hstack([samples, t.forward(u)])
+    return columns, samples
+
+
+def reduce(survey, path, truth):
     """One chain's row of ``collect``."""
     d = np.load(path)
-    columns = list(d["columns"])
-    samples = d["samples"]
+    columns, samples = physical(survey, d)
     lw = samples[:, columns.index("logweight")]
     w = np.exp(lw - lw.max())
     w /= w.sum()
@@ -196,9 +206,9 @@ def reduce(path, truth):
     )
 
 
-def collect(paths, inputs):
+def collect(survey, paths, inputs):
     """Every chain's row against its own input, the dicts ``inputs``."""
-    rows = [reduce(p, t) for p, t in zip(paths, inputs, strict=True)]
+    rows = [reduce(survey, p, t) for p, t in zip(paths, inputs, strict=True)]
     out = {k: np.array([r[k] for r in rows]) for k in rows[0]}
     return dict(out, names=rows[0]["names"], chains=list(map(str, paths)))
 
@@ -206,7 +216,7 @@ def collect(paths, inputs):
 def draw(survey, chain, seed):
     """``(point, survey there)``: one posterior sample of ``chain``, with its
     derived parameters."""
-    columns, samples = list(chain["columns"]), chain["samples"]
+    columns, samples = physical(survey, chain)
     lw = samples[:, columns.index("logweight")]
     w = np.exp(lw - lw.max())
     row = samples[np.random.default_rng([seed, 5]).choice(len(w), p=w / w.sum())]
@@ -377,7 +387,7 @@ def main(argv=None):
             inputs = [json.loads(Path(t).read_text()) for t in a.truths]
         else:
             inputs = [truths(survey, np.load(a.spectra))] * len(a.files)
-        np.savez(a.out, **collect(a.files, inputs))
+        np.savez(a.out, **collect(survey, a.files, inputs))
     elif a.step == "vectors":
         saccs = [sacc_io.load(f, blind="none") for f in a.files]
         cl, held = np.load(a.spectra)["cl"], np.load(a.gls)["field_cl"]

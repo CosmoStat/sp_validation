@@ -7,6 +7,13 @@ of it less probable than what was measured. Tested on the data that were fitted
 it is a goodness of fit; tested on one probe, bin or range of scales given the
 rest (:func:`splits`) it is a consistency test.
 
+Delta_PPD is not a p-value: on data the model describes, some tests fall below
+0.01 far more often than one time in a hundred, because the prior box shapes the
+posterior of the conditioning data. :func:`linear_tests` runs every test on one
+vector in a linearised model, :func:`clean_tests` on many vectors the model did
+make, and :func:`calibrate` turns a measured Delta_PPD into the fraction of those
+that score as low.
+
 The covariance must be the one of the likelihood. Shapes that likelihood
 marginalises analytically (the point mass of gamma_t) go in ``templates``:
 their amplitudes are fitted from the conditioning data where it reaches them,
@@ -37,7 +44,10 @@ def ppd(
     ``theory`` holds one data vector per posterior sample, ``weights`` the samples'
     weights. For a consistency test the samples should come from the posterior of
     the conditioning points alone; from the posterior of all the data the test
-    still runs but sees a failure less well.
+    still runs but sees a failure less well. ``depth`` is how far the data's log
+    density lies below the predictive mean, in standard deviations of the
+    predictive draws: it orders data that no draw is less probable than, where
+    Delta_PPD is zero for all.
     """
     rng = np.random.default_rng(rng)
     theory, data, cov = (np.asarray(v, float) for v in (theory, data, cov))
@@ -93,9 +103,11 @@ def ppd(
         return out
 
     draws = density(mean[rng.choice(len(w), size=n_draw, p=w)] + noise)
-    p = float(np.mean(draws < density(measured[None])[0]))
+    at_data = density(measured[None])[0]
+    p = float(np.mean(draws < at_data))
     return {
         "delta_ppd": p,
+        "depth": float((draws.mean() - at_data) / draws.std()),
         "error": float(np.sqrt(max(p * (1 - p), 1 / n_draw) / n_draw)),
         "n_test": int(test.sum()),
         "n_given": int(given.sum()),
@@ -133,6 +145,98 @@ def splits(families, tracers, scales=None, *, lens="G", source="L"):
                     small |= own & (scales < np.median(scales[own]))
             out[f"small scales {f}"] = small
     return {k: m for k, m in out.items() if m.any() and not m.all()}
+
+
+def linear_tests(
+    model, cov, data, tests, *, rows=None, templates=None, n=2000, n_draw=5000, seed=0
+):
+    """:func:`ppd` of each test in ``tests`` (name -> mask over the points ``rows``),
+    each with the posterior of its conditioning points alone in the
+    :class:`~sp_validation.linear_posterior.LinearModel` ``model``, and of all
+    ``rows`` given their own posterior (``"all"``). ``data``, ``cov`` and
+    ``templates`` cover all the model's points."""
+    from .linear_posterior import LinearPosterior
+
+    rows = np.arange(len(model.model0)) if rows is None else np.asarray(rows)
+    rows = np.flatnonzero(rows) if rows.dtype == bool else rows
+    cov, data = np.asarray(cov, float), np.asarray(data, float)
+    kept = cov[np.ix_(rows, rows)]
+    shapes = None if templates is None else np.asarray(templates)[rows]
+    out = {}
+    for name, test in {"all": None, **tests}.items():
+        fitted = rows if test is None else rows[~np.asarray(test, bool)]
+        post = LinearPosterior(model, cov, fitted, templates)
+        theory = model.predict(post.sample(data, n, seed))[:, rows]
+        out[name] = ppd(
+            theory, data[rows], kept, test, templates=shapes, n_draw=n_draw, rng=seed
+        )
+    return out
+
+
+def clean_tests(model, cov, truths, tests, *, noise=1.0, seed=0, processes=1, **kw):
+    """:func:`linear_tests` on one vector per row of ``truths`` (parameters), each
+    the model there plus Gaussian noise of covariance ``noise * cov``: the scores of
+    data with nothing wrong. ``noise`` other than 1 is a covariance the analysis
+    gets wrong. Returns ``{test: {"delta_ppd": scores, "depth": scores}}``."""
+    from multiprocessing import get_context
+
+    chol = np.linalg.cholesky(noise * np.asarray(cov, float))
+    signal = model.predict(np.atleast_2d(truths))
+    draws = np.random.default_rng(seed).standard_normal(signal.shape)
+    jobs = [
+        (model, cov, v, tests, {**kw, "seed": seed + i})
+        for i, v in enumerate(signal + draws @ chol.T)
+    ]
+    if processes == 1:
+        scores = [_linear_tests(j) for j in jobs]
+    else:
+        with get_context("fork").Pool(processes) as pool:
+            scores = pool.map(_linear_tests, jobs, chunksize=1)
+    return {
+        t: {q: np.array([s[t][q] for s in scores]) for q in ("delta_ppd", "depth")}
+        for t in scores[0]
+    }
+
+
+def _linear_tests(job):
+    model, cov, data, tests, kw = job
+    return linear_tests(model, cov, data, tests, **kw)
+
+
+def calibrate(observed, clean, level=0.01):
+    """Read ``observed`` (:func:`linear_tests`) against ``clean`` (:func:`clean_tests`).
+
+    Per test: ``p``, the fraction of clean vectors at least as deep in the tail
+    (counting the observed one, so never zero); ``false_alarm``, how often a clean
+    vector has Delta_PPD below ``level``; ``threshold``, the Delta_PPD that
+    ``level`` of them fall below. ``"any"`` holds the same for the whole set of
+    tests: the fraction of clean vectors whose lowest ``p`` is as low as the
+    observed one's, how often some test falls below ``level`` before and after
+    calibration, and the ``p`` each test must stay above for ``level`` of clean
+    vectors to fail any.
+    """
+    names = [k for k in clean if k in observed]
+    depth = np.array([clean[k]["depth"] for k in names])
+    score = np.array([clean[k]["delta_ppd"] for k in names])
+    n = depth.shape[1]
+    out = {}
+    for k, d, x in zip(names, depth, score):
+        out[k] = {
+            "delta_ppd": observed[k]["delta_ppd"],
+            "p": float((1 + np.sum(d >= observed[k]["depth"])) / (n + 1)),
+            "false_alarm": float(np.mean(x < level)),
+            "threshold": float(np.quantile(x, level)),
+        }
+    # a clean vector's own p: its rank among the clean vectors
+    own = 1 - np.argsort(np.argsort(depth, axis=1), axis=1) / n
+    lowest = min(out[k]["p"] for k in names)
+    out["any"] = {
+        "p": float((1 + np.sum(own.min(0) <= lowest)) / (n + 1)),
+        "false_alarm": float(np.mean(np.any(score < level, axis=0))),
+        "false_alarm_calibrated": float(np.mean(np.any(own <= level, axis=0))),
+        "threshold_p": float(np.quantile(own.min(0), level)),
+    }
+    return out
 
 
 def prior_pulls(samples, names, lo, hi, prior_mean, prior_sd, weights=None):

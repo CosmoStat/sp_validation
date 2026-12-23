@@ -348,6 +348,55 @@ def test_prior_covariance_impact_and_regime_flags(mini_env):
     assert r_tatt0.assessment.reliable is False
 
 
+def test_correlated_shear_bias_prior(mini_env):
+    """A recipe that samples latent parameters for m gives the shifts and widths of
+    the same prior written as a covariance of m, and rejects unknown names."""
+    direct: FisherBiasCalculator = mini_env["calc_harm"]
+    cov = 0.01**2 * np.array([[1.0, 0.7], [0.7, 1.0]])
+    direct = direct.with_priors(prior_covariance={("m_0", "m_1"): cov})
+    recipe = yaml.safe_load(mini_env["recipe_path"].read_text())
+    del recipe["priors"]["sources"]["m_{i}"]
+    recipe["priors"]["correlated"] = [
+        {"parameters": ["m_{i}"], "mean": 0.0, "scale": 0.01, "correlation": 0.7}
+    ]
+    latent = FisherBiasCalculator(Survey(recipe), mini_env["s_harm"])
+    assert "m_0" not in latent.names
+    assert latent.fisher_sigma["S8"] == pytest.approx(
+        direct.fisher_sigma["S8"], rel=1e-6
+    )
+    for shift in ({"m": 0.01}, {"m_1": 0.01}):
+        want = direct.bias_from_prior_shift(shift).delta_s8
+        assert abs(want) > 1e-4
+        assert latent.bias_from_prior_shift(shift).delta_s8 == pytest.approx(
+            want, rel=1e-5
+        )
+        assert latent.bias_from_nuisance(shift).delta_s8 == pytest.approx(
+            direct.bias_from_nuisance(shift).delta_s8, rel=1e-5
+        )
+    wide = {("m_0", "m_1"): 4 * cov}
+    assert latent.prior_covariance_impact(wide).updated_sigma["S8"] == pytest.approx(
+        direct.prior_covariance_impact(wide).updated_sigma["S8"], rel=1e-6
+    )
+    table = latent.response_table(["m_0"])["m_0"]
+    assert table["prior_sd"] == pytest.approx(0.01)
+    assert table["dS8"] == pytest.approx(
+        direct.response_table(["m_0"])["m_0"]["dS8"], rel=1e-5
+    )
+    with pytest.raises(KeyError):
+        latent.bias_from_prior_shift({"m_7": 0.01})
+    with pytest.raises(ValueError):
+        latent.prior_covariance_impact({("m_0",): np.array([[1e-4]])})
+
+
+def test_recipe_fixed_parameters_reach_the_model(mini_env):
+    recipe = yaml.safe_load(mini_env["recipe_path"].read_text())
+    recipe["probe"]["ia_model"] = "TATT"
+    recipe["fixed"] = {"b_TA": 1.0, "A2_IA": 0.0, "eta2_IA": 0.0}
+    calc = FisherBiasCalculator(Survey(recipe), mini_env["s_harm"])
+    assert calc.fixed["b_TA"] == 1.0 and calc.truth["b_TA"] == 1.0
+    assert np.abs(calc.d0 - mini_env["calc_harm"].d0).max() > 0
+
+
 def test_cli_smoke(mini_env):
     tmp: Path = mini_env["tmp"]
     sacc_path = tmp / "mini_harm.sacc"
