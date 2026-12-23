@@ -58,6 +58,16 @@ ARCMIN2_PER_SR = (180 * 60 / np.pi) ** 2
 SR_TO_DEG2 = (180 / np.pi) ** 2
 
 
+def _merge(base, extra):
+    """``base`` with the nested entries of ``extra`` over its own."""
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _merge(base[k], v)
+        else:
+            base[k] = v
+    return base
+
+
 @dataclass
 class Survey:
     recipe: dict
@@ -66,8 +76,12 @@ class Survey:
     def load(cls, path, **sources):
         """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths. A
-        relative path to the lenses' n(z) starts at the recipe's directory."""
+        relative path to the lenses' n(z) starts at the recipe's directory. A
+        recipe with ``base``, another recipe beside it, holds only what differs."""
         recipe = load_yaml(path)
+        if "base" in recipe:
+            base = load_yaml(Path(path).parent / recipe.pop("base"))
+            recipe = _merge(base, recipe)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
         if "nz" in recipe["lenses"]:
@@ -517,17 +531,8 @@ class Survey:
 
     def model(self, name):
         """This survey with the recipe's block ``models.<name>`` merged over it."""
-
-        def merge(base, extra):
-            for k, v in extra.items():
-                if isinstance(v, dict) and isinstance(base.get(k), dict):
-                    merge(base[k], v)
-                else:
-                    base[k] = v
-            return base
-
         recipe = copy.deepcopy(self.recipe)
-        return Survey(merge(recipe, recipe.pop("models")[name]))
+        return Survey(_merge(recipe, recipe.pop("models")[name]))
 
     @cached_property
     def correlated(self):

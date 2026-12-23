@@ -1,0 +1,30 @@
+# The UNIONS v2 x LSx survey on the N-body skies of Takahashi et al. (2017,
+# arXiv:1706.01472; sp_validation.mocks.nbody): unions_v2_lsx.yaml with the
+# simulations' cosmology, no intrinsic alignments, and the lens n(z) cut below
+# z = 0.03 (0.6% of the first bin).
+base: unions_v2_lsx.yaml
+
+lenses:
+  nz: ../inputs/nbody/nz_lens.txt
+
+# WMAP9 with massless neutrinos and sigma8 = 0.82, dark matter only. The
+# emulator needs a feedback temperature; its lowest is the nearest to none.
+cosmology:
+  logA: 3.0
+  omch2: 0.11417
+  ombh2: 0.02254
+  h: 0.7
+  n_s: 0.97
+  HMCode_logT_AGN: 7.3
+  m_nu: 0.0
+  A_IA: 0.0
+
+priors:
+  cosmology:
+    ombh2: {dist: norm, loc: 0.02254, scale: 0.00055}
+    n_s: {dist: norm, loc: 0.97, scale: 0.042}
+    A_IA: {dist: norm, loc: 0.0, scale: 0.78}
+
+nbody:
+  path: /scratch/cdaley/takahashi
+  copies: /scratch/cdaley/takahashi/copies8.json
