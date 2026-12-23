@@ -10,6 +10,7 @@ run whose bins or whole-sample record disagree must fail.
 
 import json
 import shutil
+from dataclasses import replace
 
 import lsdb
 import numpy as np
@@ -405,6 +406,10 @@ def per_image_shapes(rng):
     mag, _, photoz = photometry(n, rng)
     ids = 10**12 + np.asarray(object_id(data["TILE_ID"], data["NUMBER"]))
     seen = np.abs(mag) < 50
+    snr = {
+        f"NGMIX_SNR_{s}": data[f"NGMIX_FLUX_{s}"] / 1.45
+        for s in response.SUFFIX.values()
+    }
     data = append_fields(
         data,
         [
@@ -412,12 +417,14 @@ def per_image_shapes(rng):
             *inputs.USABLE,
             "Z_PHOT",
             OBJECT_ID,
+            *snr,
         ],
         [
             *np.where(seen, 10 ** (0.4 * (23.9 - mag)), np.nan).T.astype(np.float32),
             *seen.T,
             photoz.astype(np.float32),
             ids,
+            *snr.values(),
         ],
         usemask=False,
     )
@@ -480,11 +487,11 @@ def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
     gold = np.load(per_image["nz"] / "calibration_arrays.npz")["gold"]
     tom = bins.tomographic_bins(data, model, gold, OFFSET)
     table = response.read_table(target)
+    weighting = response.Weighting.from_config(selection["metacal"])
+    weighting = replace(weighting, fixed=table, edges=table[:2])
     for b, record in per_image["entry"]["records"].items():
-        sums = response.accumulate(
+        sums = weighting.accumulate(
             data,
-            response.Cuts.from_config(selection["metacal"]),
-            table[:2],
             preselection=keep & (tom == int(b)),
             groups=pipeline.tile_key(data["TILE_ID"]),
         )
@@ -498,9 +505,9 @@ def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):
     with np.load(per_image["nz"] / "sources.npz") as f:
         table = dict(f)
     order = np.lexsort([table["w"], table["ra"]])
-    rows = np.lexsort([cat["w_des"], cat["RA"]])
+    rows = np.lexsort([cat["w_score"], cat["RA"]])
     for name, column in dict(
-        ra="RA", dec="Dec", w="w_des", object_id=OBJECT_ID, bin="TOM_BIN_ID"
+        ra="RA", dec="Dec", w="w_score", object_id=OBJECT_ID, bin="TOM_BIN_ID"
     ).items():
         npt.assert_array_equal(table[name][order], cat[column][rows])
     assert table["mag"].shape == (len(rows), 6)

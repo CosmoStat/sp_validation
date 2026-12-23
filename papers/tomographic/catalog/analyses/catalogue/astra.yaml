@@ -546,7 +546,7 @@ decisions:
       against 0.0098); errors are stable for minimum counts 3 to 10 (varying
       by at most 6.8%), and m moves by at most 0.21σ between no minimum and 3.
       Values: mask_v2.0.yaml#metacal.des_num_bins = 20;
-      response.calibrate_catalogue#des_min_count = 3.
+      response.Weighting#des_min_count = 3.
     options:
       pooled_min_3:
         label: 20 × 20 cells, sparse cells pooled to 3 galaxies
