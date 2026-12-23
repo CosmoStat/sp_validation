@@ -202,6 +202,69 @@ def _slice_operators(ops: WzOperators, mask: np.ndarray) -> WzOperators:
     )
 
 
+@dataclass(frozen=True)
+class BiasPrior:
+    """Prior on one bin's galaxy bias ``b0 ((1+z)/(1+z_pivot))^alpha``.
+
+    ``log_alpha`` is the log prior on the slope grid; at each slope the amplitude is
+    Gaussian with ``b0_mean`` and ``b0_sigma``.
+    """
+
+    log_alpha: np.ndarray
+    b0_mean: np.ndarray
+    b0_sigma: np.ndarray
+
+
+def shared_bias_priors(
+    fits: list[dict[str, Any]],
+    alphas: np.ndarray,
+    *,
+    amplitude_scatter: float,
+    slope_scatter: float,
+    slope_prior: tuple[float, float] = (1.0, 3.0),
+) -> list[BiasPrior]:
+    """Bias prior of each bin from the clustering amplitudes of all the *other* bins.
+
+    A bin's own clustering cannot tell a slope in b(z) from a shift of n(z). Its
+    amplitude can: n(z) integrates to one, so each bin measures its mean bias, and bins
+    at different redshifts together measure how bias evolves. Bins follow one
+    ``B ((1+z)/1.6)^a``, with a Gaussian scatter per bin of ``amplitude_scatter``
+    (fractional) and ``slope_scatter``, because a bin's galaxies are its own selection.
+    ``slope_prior`` is the (mean, sigma) on the common slope ``a``.
+
+    ``fits`` are outputs of :func:`wz_log_likelihood_batch` without an amplitude prior.
+    Correlated clustering errors between bins are neglected.
+    """
+    amp = np.linspace(0.2, 4.0, 191)[:, None]
+    slope = np.asarray(alphas, dtype=np.float64)
+    # P(bin slope | common slope), rows normalised over the bin's slope grid
+    trans = -0.5 * ((slope[:, None] - slope[None, :]) / slope_scatter) ** 2
+    trans = np.exp(trans - logsumexp(trans, axis=1, keepdims=True))
+
+    def bin_amplitude(fit):
+        return amp * ((1.0 + fit["z_pivot"]) / 1.6) ** slope[None, :]
+
+    log_evidence = []
+    for fit in fits:
+        mean = bin_amplitude(fit)[:, :, None]  # (amp, common slope, bin slope)
+        var = fit["b0_alpha_var"] + (amplitude_scatter * mean) ** 2
+        ll = fit["log_like_alpha"] - 0.5 * np.log(var)
+        ll = ll - 0.5 * (fit["b0_alpha"] - mean) ** 2 / var
+        log_evidence.append(logsumexp(ll, b=trans[None], axis=2))
+    log_hyper = -0.5 * ((slope - slope_prior[0]) / slope_prior[1]) ** 2 - np.log(amp)
+
+    priors = []
+    for k, fit in enumerate(fits):
+        log_w = log_hyper + sum(e for j, e in enumerate(log_evidence) if j != k)
+        w = np.exp(log_w - logsumexp(log_w))
+        mean = bin_amplitude(fit)
+        p_alpha = w.sum(axis=0) @ trans
+        b0 = (w * mean).sum(axis=0) @ trans / p_alpha
+        second = (w * mean**2 * (1.0 + amplitude_scatter**2)).sum(axis=0) @ trans
+        priors.append(BiasPrior(np.log(p_alpha), b0, np.sqrt(second / p_alpha - b0**2)))
+    return priors
+
+
 def wz_log_likelihood_batch(
     draws: np.ndarray,
     y: np.ndarray,
@@ -219,6 +282,7 @@ def wz_log_likelihood_batch(
     b0_prior: tuple[float, float] | None = None,
     z_pivot: float | None = None,
     log_prior_offset: np.ndarray | None = None,
+    bias_prior: "BiasPrior | None" = None,
 ) -> dict[str, Any]:
     """Evaluate marginalised clustering-z log-likelihood for a batch of ``n(z)`` draws.
 
@@ -228,6 +292,8 @@ def wz_log_likelihood_batch(
     - Over smooth bias-evolution slope ``alpha`` on ``alphas`` with Gaussian prior.
     - Over unknown and reference magnification responses via 3-point Gauss-Hermite
       quadrature when ``use_magnification`` is True and ``sigma > 0``.
+    - ``bias_prior`` (see :func:`shared_bias_priors`) replaces ``alpha_prior`` and
+      ``b0_prior`` with a prior on the slope and, at each slope, on the amplitude.
     - Optional ``log_prior_offset`` applies exact importance-sampling weight
       correction ``log(p_prior / q_proposal)`` per draw.
     """
@@ -239,8 +305,13 @@ def wz_log_likelihood_batch(
     draws_arr = np.asarray(draws, dtype=np.float64)
     n_draw = len(draws_arr)
     n_alpha = len(alphas)
-    tau_b = 0.0 if b0_prior is None else 1.0 / (float(b0_prior[1]) ** 2)
-    mu_b = 0.0 if b0_prior is None else float(b0_prior[0])
+    if bias_prior is not None:
+        mu_alpha, sig_alpha = bias_prior.b0_mean, bias_prior.b0_sigma
+    elif b0_prior is not None:
+        mu_alpha = np.full(n_alpha, float(b0_prior[0]))
+        sig_alpha = np.full(n_alpha, float(b0_prior[1]))
+    else:
+        mu_alpha, sig_alpha = np.zeros(n_alpha), np.full(n_alpha, np.inf)
 
     # Independent 2D Gauss-Hermite product grid for independent (c_u, c_r) uncertainties
     gh_3 = np.array([-np.sqrt(3.0), 0.0, np.sqrt(3.0)])
@@ -261,10 +332,14 @@ def wz_log_likelihood_batch(
 
     log_prior_alpha = -0.5 * ((alphas - alpha_prior[0]) / alpha_prior[1]) ** 2
     log_prior_alpha -= logsumexp(log_prior_alpha)
+    if bias_prior is not None:
+        # The amplitude prior's normalisation depends on the slope
+        log_prior_alpha = bias_prior.log_alpha - np.log(sig_alpha)
 
     logl_draw_alpha = np.full((n_draw, n_alpha), -np.inf, dtype=np.float64)
     chi2_grid = np.full((n_draw, n_alpha), np.inf, dtype=np.float64)
     b0_grid = np.zeros((n_draw, n_alpha), dtype=np.float64)
+    b0_var_grid = np.zeros((n_draw, n_alpha), dtype=np.float64)
 
     # Precompute alpha- and magnification-independent projections once
     z_ratio = (1.0 + ops.z_grid) / (1.0 + z_pivot)
@@ -281,6 +356,7 @@ def wz_log_likelihood_batch(
         base_kk = None
 
     for ia, alpha in enumerate(alphas):
+        mu_b, tau_b = mu_alpha[ia], 1.0 / sig_alpha[ia] ** 2
         bn = draws_arr * (z_ratio ** float(alpha))[None, :]
         r_lin = bn @ r_mat_t
         u2r_scaled = (
@@ -311,6 +387,7 @@ def wz_log_likelihood_batch(
             if nu == 0.0 and nr == 0.0:
                 chi2_grid[:, ia] = chi2_s
                 b0_grid[:, ia] = b0_hat
+                b0_var_grid[:, ia] = 1.0 / np.maximum(a_val, 1e-30)
         logl_draw_alpha[:, ia] = logsumexp(np.stack(logl_mag, axis=0), axis=0)
 
     joint_log = logl_draw_alpha + log_prior_alpha[None, :]
@@ -336,7 +413,20 @@ def wz_log_likelihood_batch(
     best_flat = int(np.argmin(chi2_grid))
     best_d, best_a = divmod(best_flat, n_alpha)
 
+    # Evidence and amplitude at each slope, over draws, before any slope prior
+    offset = 0.0 if log_prior_offset is None else np.asarray(log_prior_offset)[:, None]
+    log_like_alpha = logsumexp(logl_draw_alpha + offset, axis=0)
+    w_given_alpha = np.exp(logl_draw_alpha + offset - log_like_alpha)
+    b0_alpha = np.sum(w_given_alpha * b0_grid, axis=0)
+    b0_alpha_var = (
+        np.sum(w_given_alpha * (b0_var_grid + b0_grid**2), axis=0) - b0_alpha**2
+    )
+
     return dict(
+        log_like_alpha=log_like_alpha,
+        b0_alpha=b0_alpha,
+        b0_alpha_var=b0_alpha_var,
+        z_pivot=z_pivot,
         log_weights=log_w,
         weights=weights,
         ess=float(1.0 / np.sum(weights**2)),
@@ -375,6 +465,7 @@ def adaptive_shift_stretch_wz(
     b0_prior: tuple[float, float] | None = None,
     z_pivot: float | None = None,
     seed: int = 42,
+    bias_prior: BiasPrior | None = None,
 ) -> dict[str, Any]:
     """Exact 2-step adaptive importance sampling for shift-and-stretch clustering-z.
 
@@ -408,6 +499,7 @@ def adaptive_shift_stretch_wz(
         use_magnification=use_magnification,
         b0_prior=b0_prior,
         z_pivot=z_pivot,
+        bias_prior=bias_prior,
     )
     cw = c_res["weights"]
     c_lns = np.log(np.maximum(c_stretch, 1e-6))
@@ -453,6 +545,7 @@ def adaptive_shift_stretch_wz(
             use_magnification=use_magnification,
             b0_prior=b0_prior,
             z_pivot=z_pivot,
+            bias_prior=bias_prior,
             log_prior_offset=m_log_off,
         )
         d_mu, d_sd = _weighted_moments(m_delta, m_res["weights"])
@@ -509,6 +602,7 @@ def adaptive_shift_stretch_wz(
         use_magnification=use_magnification,
         b0_prior=b0_prior,
         z_pivot=z_pivot,
+        bias_prior=bias_prior,
         log_prior_offset=log_offset,
     )
     res["draws"] = draws
@@ -560,6 +654,7 @@ def combine_single_bin(
     wz_only_ln_stretch_sigma: float = 0.25,
     wz_only_draws: int = 3000,
     seed: int = 42,
+    bias_prior: BiasPrior | None = None,
 ) -> dict[str, Any]:
     """Combine prior ``n(z)`` realisations with clustering-z for one lens or source bin."""
     s_idx = wz.samples.index(sample_name)
@@ -618,6 +713,7 @@ def combine_single_bin(
             use_magnification=use_magnification,
             b0_prior=b0_prior,
             z_pivot=z_pivot,
+            bias_prior=bias_prior,
             seed=seed,
         )
         eval_draws = comb["draws"]
@@ -647,6 +743,7 @@ def combine_single_bin(
             use_magnification=use_magnification,
             b0_prior=b0_prior,
             z_pivot=z_pivot,
+            bias_prior=bias_prior,
         )
 
     eval_means, eval_widths = nz_moments(z_grid, eval_draws)
@@ -734,6 +831,7 @@ def combine_single_bin(
             use_magnification=use_magnification,
             b0_prior=None,
             z_pivot=z_pivot,
+            bias_prior=bias_prior,
             seed=seed + s_idx * 17 + 1000,
         )
         ss_draws = wzo["draws"]
@@ -833,6 +931,10 @@ def combine_single_bin(
         posterior_width_z_std=post_w_std,
         alpha_mean=comb["alpha_mean"],
         alpha_std=comb["alpha_std"],
+        bias_fit={
+            key: comb[key]
+            for key in ("log_like_alpha", "b0_alpha", "b0_alpha_var", "z_pivot")
+        },
         alpha_grid=comb["alpha_grid"],
         alpha_posterior=comb["alpha_posterior"],
         b0_mean=comb["b0_mean"],
@@ -1002,9 +1104,9 @@ def run_joint_combination(
 
     if som is not None:
         n_src = som.nz.shape[0]
-        for k in range(n_src):
-            fname = f"l{k}"
-            source_fields.append(fname)
+        source_fields = [f"l{k}" for k in range(n_src)]
+
+        def combine_source(k, **options):
             win = (
                 cfg.source_core_windows[k]
                 if cfg.source_core_windows is not None
@@ -1012,11 +1114,11 @@ def run_joint_combination(
                 else _auto_core_window(z_grid, som.nz[k], pad=0.15)
             )
             mc = 0.0 if source_mag_c is None else float(source_mag_c[k])
-            res_k = combine_single_bin(
+            return combine_single_bin(
                 z_grid,
                 som.realisations[:, k, :],
                 wz,
-                fname,
+                source_fields[k],
                 fiducial_nz=som.nz[k],
                 window=win,
                 alpha_prior=cfg.source_alpha_prior,
@@ -1026,9 +1128,21 @@ def run_joint_combination(
                 ref_mag_c_sigma=cfg.ref_mag_c_sigma,
                 use_magnification=use_magnification,
                 b0_prior=None,
-                compute_wz_only=True,
                 seed=cfg.seed + 100 + k,
+                **options,
             )
+
+        bias_priors: list[BiasPrior | None] = [None] * n_src
+        if cfg.source_bias == "shared":
+            fits = [combine_source(k, compute_wz_only=False) for k in range(n_src)]
+            bias_priors = shared_bias_priors(
+                [fit["bias_fit"] for fit in fits],
+                alphas,
+                amplitude_scatter=cfg.source_bias_amplitude_scatter,
+                slope_scatter=cfg.source_bias_slope_scatter,
+            )
+        for k in range(n_src):
+            res_k = combine_source(k, bias_prior=bias_priors[k])
             source_bins.append(res_k)
             source_draws_list.append(res_k["eval_draws"])
             source_weights_list.append(res_k["weights"])

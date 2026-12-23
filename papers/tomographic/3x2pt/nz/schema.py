@@ -439,6 +439,11 @@ class ClusteringConfig:
 class CombineConfig:
     """Configuration for joint SOM + clustering-z combination and realisations."""
 
+    # "shared": one b(z) for all source bins, with scatter per bin (shared_bias_priors);
+    # "per_bin": each bin's slope is free under source_alpha_prior
+    source_bias: str = "shared"
+    source_bias_amplitude_scatter: float = 0.15
+    source_bias_slope_scatter: float = 1.0
     source_alpha_prior: tuple[float, float] = (1.0, 1.0)
     lens_alpha_prior: tuple[float, float] = (0.0, 1.0)
     alpha_grid: tuple[float, float, float] = (-3.0, 5.0, 0.2)

@@ -14,6 +14,7 @@ from .clustering import (
     jackknife_covariance,
     jackknife_precision,
     make_cosmology,
+    slice_average_matrix,
 )
 from .combine import (
     JointCombinationResult,
@@ -23,6 +24,7 @@ from .combine import (
     export_cloe_inputs,
     nz_moments,
     run_joint_combination,
+    shared_bias_priors,
     shift_stretch_draws,
     wz_log_likelihood_batch,
 )
@@ -52,6 +54,7 @@ from .schema import (
 from .som import SomResult, run_source_som
 
 __all__ = [
+    "slice_average_matrix",
     "ClusteringConfig",
     "CombineConfig",
     "JointClusteringMeasurement",
@@ -86,6 +89,7 @@ __all__ = [
     "nz_moments",
     "run_joint_clustering",
     "run_joint_combination",
+    "shared_bias_priors",
     "run_joint_nz_calibration",
     "run_source_som",
     "scale_stability_suite",
