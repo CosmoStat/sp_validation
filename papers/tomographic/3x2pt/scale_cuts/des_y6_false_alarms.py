@@ -6,8 +6,8 @@ Every test of ``des_y6.py`` on vectors drawn from DES's own model, linearised at
 its fiducial, with the likelihood's covariance (:func:`~sp_validation.consistency.
 clean_tests`), and the scores of DES's data read against them
 (:func:`~sp_validation.consistency.calibrate`). Clean vectors are drawn at the
-fiducial and at points of the posterior of DES's data without lens bin 2; the
-latter also with noise 5% above and below the covariance the tests assume.
+fiducial and, for the fit without lens bin 2, at points of its posterior, there
+also with noise 5% above and below the covariance the tests assume.
 """
 
 import argparse
@@ -61,12 +61,15 @@ def main():
         "posterior, noise -5%": (drawn, 0.95),
     }
     out, raw = {}, {}
-    for k, m in keep.items():
+    for k in ("no lens bin 2", "all"):
+        m = keep[k]
         tests = splits(family[m], [q for q, u in zip(pairs, m) if u], scale[m])
         kw = dict(rows=m, templates=masses[k])
         observed = linear_tests(model, cov, data, tests, n=8000, n_draw=20000, **kw)
         out[k] = {}
         for name, (truth, noise) in truths.items():
+            if k == "all" and name != "fiducial":
+                continue
             clean = clean_tests(
                 model,
                 cov,
@@ -77,7 +80,9 @@ def main():
                 processes=a.processes,
                 **kw,
             )
-            raw |= {f"{k}|{name}|{t}": v for t, v in clean.items()}
+            raw |= {
+                f"{k}|{name}|{t}|{q}": x for t, v in clean.items() for q, x in v.items()
+            }
             out[k][name] = calibrate(observed, clean)
             print(f"\n{k}, clean vectors at {name}", flush=True)
             for t, r in out[k][name].items():

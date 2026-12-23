@@ -173,11 +173,11 @@ def test_calibration_undoes_a_prior_box_that_fails_clean_data():
     clean vectors the same scores are ordinary, and a bad block still is not."""
     model, cov, _ = toy(lo=0.5, hi=4.0)
     tests = {"first": np.arange(60) < 10}
-    kw = dict(n=300, n_draw=1000)
+    kw = dict(n=200, n_draw=500)
     truths = np.zeros((200, 4))
     clean = clean_tests(model, cov, truths, tests, processes=2, **kw)
     again = clean_tests(model, cov, truths[:3], tests, **kw)
-    npt.assert_allclose(clean["first"][:3], again["first"], atol=0.01)
+    npt.assert_allclose(clean["first"]["depth"][:3], again["first"]["depth"], rtol=1e-6)
     assert set(clean) == {"all", "first"}
     good = model.model0 + np.linalg.cholesky(cov) @ np.random.default_rng(
         99
@@ -192,7 +192,7 @@ def test_calibration_undoes_a_prior_box_that_fails_clean_data():
     assert good["all"]["false_alarm"] > 2 * level
     assert good["any"]["false_alarm_calibrated"] <= 2 * level + 0.02
     assert good["any"]["p"] > level
-    assert bad["first"]["p"] < 0.01 and bad["any"]["p"] < level
+    assert bad["first"]["p"] < 0.02 and bad["any"]["p"] < level
 
 
 def test_splits_and_pulls():

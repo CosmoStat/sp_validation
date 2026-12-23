@@ -439,7 +439,8 @@ def rehearse(model, scales, blinds=4):
         fit._jit_chi2 = jax.jit(fit._chi2_with_status)
         best, chi2 = gauss_newton(fit, model.priors, start)
         derived = np.asarray(fit.derived(fit.params(best)))
-        scores = linear_tests(lin, like.cov, data, tests, n=4000, n_draw=10000)
+        tested = linear_tests(lin, like.cov, data, tests, n=4000, n_draw=10000)
+        scores = {k: v["delta_ppd"] for k, v in tested.items()}
         return scores, derived, chi2
 
     plain, at_plain, chi2_plain = judge(mock)
