@@ -6,6 +6,7 @@ noiseless vectors.
     python unions.py blind RECIPE --sacc SACC --space real --out blind.json
     python unions.py halos RECIPE --sacc SACC --space real --out halos.json
     python unions.py rehearse RECIPE --sacc SACC --space real --out rehearsal.json
+    python unions.py read RECIPE --sacc SACC --blind unions --space real --out read.json
     python unions.py chain RECIPE --sacc SACC --space real --effect halos --out DIR/chain.json
 
 ``vectors`` evaluates, on every point of the noiseless SACC, the model of the recipe
@@ -19,7 +20,9 @@ galaxy clustering as measured or shifted with the rest (:func:`blind_fits`), and
 measures what the vector itself says of the hidden point (:func:`blind_seen`).
 ``rehearse`` seals a noisy mock vector through ``sp_validation.blinding`` with
 throwaway blinds at those points and compares what the tests and the fit say before
-and after (:func:`rehearse`). ``chain`` samples the full posterior of a noiseless vector, the
+and after (:func:`rehearse`). ``read`` judges a measured vector, under the blind it
+declares: goodness of fit, consistency tests and parameters against their priors
+(:func:`read`). ``chain`` samples the full posterior of a noiseless vector, the
 model's own or one with an effect added, and gives the offset of the means from the
 input (:func:`chain`): what a linearised posterior cannot show, the volume of the
 priors included.
@@ -672,24 +675,94 @@ def halo_fits(model, linear, satellites=(1.3, 1.0)):
     return out
 
 
+def points(model, like, scales):
+    """The probe, the tracers and the angle or multipole of each point of ``like``."""
+    tag = "ell" if model.space == "harmonic" else "theta"
+    rows = model.rows(like, scales)
+    return *families(like), np.array([model.sacc.data[r].tags[tag] for r in rows])
+
+
+def judge(model, like, data, scales):
+    """The full model's best fit to ``data`` with its chi^2, the model linearised there,
+    the points of every consistency test and their scores."""
+    import jax
+
+    from sp_validation.consistency import linear_tests, splits
+
+    fit = copy.copy(like)
+    fit.data = data
+    fit._jit_chi2 = jax.jit(fit._chi2_with_status)
+    best, chi2 = gauss_newton(fit, model.priors, model.start(like))
+    # linearised where this vector is fitted: a blind moves S8 out of the range
+    # in which one expansion about the input serves every vector
+    lin = LinearModel.from_likelihood(like, model.priors, best)
+    *probes, scale = points(model, like, scales)
+    # splits() calls the lower half small scales
+    tests = splits(*probes, 1 / scale if model.space == "harmonic" else scale)
+    scores = linear_tests(lin, like.cov, data, tests, **scoring(like))
+    return best, chi2, lin, tests, scores
+
+
+def scoring(like):
+    """How the consistency tests of ``like`` are scored."""
+    return dict(templates=marginalised(like.vector), n=4000, n_draw=10000)
+
+
+def read(model, scales, out, clean=0, processes=1):
+    """The vector of ``model``'s SACC, blinded or not, judged under ``scales``: the best
+    fit of the full model and its chi^2, the consistency tests, each parameter against
+    its prior, and the posterior mean and width of S8 and Omega_m, which hold the shift
+    of a blind. ``clean`` vectors that the best fit would have made say how often data
+    with nothing wrong score as low, and 1000 how often their chi^2 is as high. The
+    points and their fit go beside ``out``."""
+    from sp_validation.consistency import calibrate, clean_tests, prior_pulls
+
+    like = model.likelihood(scales=scales)
+    data, cov = np.asarray(like.data), np.asarray(like.cov)
+    best, chi2, lin, tests, scores = judge(model, like, data, scales)
+    probe, tracers, scale = points(model, like, scales)
+    np.savez(
+        out.with_suffix(".npz"),
+        **dict(data=data, fit=lin.model0, cov=cov, scale=scale, probe=probe),
+        **dict(tracers=np.array(tracers), icov=np.asarray(like.icov)),
+    )
+    left = data - lin.model0
+    post = LinearPosterior(lin, cov, templates=marginalised(like.vector))
+    noise = np.random.default_rng(1).multivariate_normal(
+        np.zeros(len(data)), cov, 1000, method="cholesky"
+    )
+    scatter = np.array([post.best_fit(lin.model0 + n)[1] for n in noise])
+    prior = lin.lo, lin.hi, lin.prior_mean, lin.prior_sd
+    got = {
+        "points": len(data),
+        "chi2": chi2,
+        "chi2 data": float(left @ like.icov @ left),
+        "chi2 of clean vectors": [float(scatter.mean()), float(scatter.std())],
+        "chi2 p": float(np.mean(scatter >= chi2)),
+        "posterior": spread(like, lin, data),
+        "best fit": best,
+        "parameters": prior_pulls(post.sample(data, 20000, 0), lin.names, *prior),
+        "tests": scores,
+    }
+    print(json.dumps(got, default=float), flush=True)
+    if clean:
+        truths = np.tile(lin.theta0, (clean, 1))
+        made = clean_tests(
+            lin, cov, truths, tests, processes=processes, **scoring(like)
+        )
+        got["tests against clean vectors"] = calibrate(scores, made)
+        print(json.dumps(got["tests against clean vectors"]), flush=True)
+    return got
+
+
 def rehearse(model, scales):
     """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
     envelope: Delta_PPD of every test before and after, and how far S8 and Omega_m of the
     full model's best fit move, less the hidden offsets."""
     import tempfile
 
-    import jax
-
-    from sp_validation.consistency import linear_tests, splits
-
     like = model.likelihood(scales=scales)
-    start = model.start(like)
     rows = model.rows(like, scales)
-    tag = "ell" if model.space == "harmonic" else "theta"
-    scale = np.array([model.sacc.data[r].tags[tag] for r in rows])
-    if tag == "ell":
-        scale = 1 / scale  # splits() calls the lower half small scales
-    tests = splits(*families(like), scale)
 
     mock = model.sacc.copy()
     del mock.metadata[sacc_io.STAMP_KEY]
@@ -699,28 +772,12 @@ def rehearse(model, scales):
     for point, n in zip(mock.data, noise):
         point.value += float(n)
 
-    def judge(s):
-        data = s.mean[rows]
-        fit = copy.copy(like)
-        fit.data = data
-        fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-        best, chi2 = gauss_newton(fit, model.priors, start)
-        derived = np.asarray(fit.derived(fit.params(best)))
-        # linearised where this vector is fitted: a blind moves S8 out of the range
-        # in which one expansion about the input serves every vector
-        tested = linear_tests(
-            LinearModel.from_likelihood(like, model.priors, best),
-            like.cov,
-            data,
-            tests,
-            templates=marginalised(like.vector),
-            n=4000,
-            n_draw=10000,
-        )
-        scores = {k: v["delta_ppd"] for k, v in tested.items()}
-        return scores, derived, chi2
+    def scored(s):
+        best, chi2, _, _, tested = judge(model, like, s.mean[rows], scales)
+        derived = np.asarray(like.derived(like.params(best)))
+        return {k: v["delta_ppd"] for k, v in tested.items()}, derived, chi2
 
-    plain, at_plain, chi2_plain = judge(mock)
+    plain, at_plain, chi2_plain = scored(mock)
     out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
     print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
     with tempfile.TemporaryDirectory() as folder:
@@ -733,7 +790,7 @@ def rehearse(model, scales):
             path = Path(folder) / f"rehearsal-{i}.blind.json"
             path.write_text(json.dumps(record))
             blind = blinding.Blind(blinding.name_of(path), path)
-            scores, at_blind, chi2 = judge(sacc_io.seal(mock, blind))
+            scores, at_blind, chi2 = scored(sacc_io.seal(mock, blind))
             moved = at_blind - at_plain
             change = {k: abs(scores[k] - plain[k]) for k in plain}
             crossed = [k for k in plain if (scores[k] < 0.01) != (plain[k] < 0.01)]
@@ -819,10 +876,12 @@ def chain(model, vector, rows, scales, out, cores, n_live=2000, n_eff=4000):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument(
-        "step", choices=("vectors", "cuts", "halos", "blind", "rehearse", "chain")
+        "step",
+        choices=("vectors", "cuts", "halos", "blind", "rehearse", "read", "chain"),
     )
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
+    p.add_argument("--blind", default="none", help="read: the blind of the SACC")
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument(
         "--model", choices=("data", "data_one_loop", "mocks"), default="data"
@@ -854,7 +913,7 @@ def main():
         metavar=("NAME", "VALUE"),
         help="move the input point the noiseless vector is made at",
     )
-    p.add_argument("--cut", default="first", help="chain: a cut of the recipe")
+    p.add_argument("--cut", default="first", help="chain, read: a cut of the recipe")
     p.add_argument("--cuts", nargs="+", default=["first", "aggressive"], help="blind")
     p.add_argument(
         "--points",
@@ -864,7 +923,7 @@ def main():
         help="blind: only these hidden points, from and to",
     )
     p.add_argument(
-        "--noisy", type=int, default=0, help="blind: vectors through the tests"
+        "--noisy", type=int, default=0, help="blind, read: vectors through the tests"
     )
     p.add_argument(
         "--shear-alone",
@@ -888,7 +947,7 @@ def main():
     a = p.parse_args()
     model = Model(
         Survey.load(a.recipe),
-        sacc_io.load(a.sacc, blind="none"),
+        sacc_io.load(a.sacc, blind=a.blind if a.step == "read" else "none"),
         a.space,
         a.xi_lmax,
         a.model,
@@ -923,6 +982,9 @@ def main():
     elif a.step == "rehearse":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
         out = rehearse(model, model.survey[key]["first"])
+    elif a.step == "read":
+        key = "cuts" if a.space == "harmonic" else "real_cuts"
+        out = read(model, model.survey[key][a.cut], a.out, a.noisy, a.cores)
     else:
         key, out = "cuts" if a.space == "harmonic" else "real_cuts", {}
         for name in a.cuts:
