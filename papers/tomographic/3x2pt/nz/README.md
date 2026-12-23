@@ -38,6 +38,8 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
 - **`sources`**: `ra`, `dec`, `w`, `photoz` (or `z_phot` / `Z_B`), and `mag` `(N, 5|6)` or
   `mag_u`, `mag_g`, `mag_r`, `mag_i`, `mag_z` (+ optional `mag_z2`); optional `mag_err` /
   `err_u..z`, `bin` (1-based), `mag_c` (or `mag_alpha`), `split_labels`, `randoms`.
+  `w` is the weight each galaxy has in the measured shear: the shear weight times the response
+  of its colour cell, so that $n(z)$ is weighted as the shear is.
 - **`calibrators`**: `z` (or `z_spec`/`z_true`), `photoz` (or `z_phot`/`Z_B`), `mag` `(M, 5|6)`
   or `mag_u..z`; optional `survey`, `w`, `ra`, `dec`.
 - **`lenses`**: `ra`, `dec`, `w`, `z_phot` (or `z_est`), `bin` (1-based) or `shell` or
@@ -61,17 +63,20 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    (reusing shared random–reference counts across bins), and Davis–Peebles otherwise. Forward
    model includes exact nonlinear Limber dark-matter kernels and exact angular-scale
    magnification operators $(M_{r\to u}, M_{u\to r}, M_{\kappa\kappa})$.
-3. **Combination & CLOE Export (`combine.py`)**: analytic marginalisation over bias amplitude
-   $b_0$, grid marginalisation over smooth bias evolution $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$,
-   whose slope for source bins is informed by the amplitudes of the other bins
-   (`source_bias = "shared"`; `"per_bin"` fits each bin's slope alone),
-   independent 9-node Gauss–Hermite product quadrature over $(c_u, c_r)$ magnification
-   response uncertainties, exact two-step adaptive importance sampling (`adaptive_shift_stretch_wz`)
-   for lens and template-conditioned clustering-only posteriors around explicit `fiducial_nz`
-   (with the internal shift prior deconvolved before Gaussian fusion and cross-bin correlation
-   propagation), cross-bin jackknife covariance propagation across all lens and source bins,
-   and Gaussian-copula correlated joint realisations ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`.
-   Exports `nz_sources.txt`, `nz_lenses.txt`, `realisations_joint.npz`, and `priors.json`.
+3. **Combination & CLOE export (`combine.py`, `posterior.py`)**: the prior on a source bin's
+   core is the Gaussian with the mean and covariance of the SOM realisations, and the
+   clustering conditions it exactly; a lens bin's core is a shift and stretch of its photo-z
+   stack. The bias amplitude and its slope in $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$ are
+   integrated on a grid; for source bins their prior comes from the amplitudes of the other
+   bins (`source_bias = "shared"`; `"per_bin"` fits each bin alone). Each bin may also hold
+   **outlier populations**, broad triangles at redshifts outside its core that the fit sees in
+   every reference slice (`CombineConfig.outliers`, `None` to switch off). Each population is
+   absent with prior probability one half, so a clean bin is hardly moved; `priors.json`
+   reports the signal to noise, probability and fraction of each. Outliers beyond the
+   reference sample (z > 1.9 with DESI) are not modelled. Magnification responses are sampled
+   from their priors, clustering covariance is propagated across all bins, and correlated
+   joint realisations are ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`,
+   `nz_lenses.txt`, `realisations_joint.npz` and `priors.json`.
 4. **Modes for the likelihood (`modes.py`)**: compresses the joint realisations to the few
    directions that move the 3×2pt data vector (DES Y6's method, arXiv:2506.00758), with the
    Fisher matrix taken from `sp_validation.cloe` by automatic differentiation, and writes the

@@ -320,6 +320,12 @@ def nulls_real(measured):
     return {k: measured[v] for k, v in REAL_NULLS.items()}
 
 
+def _column(table, field, x):
+    """The column of lens bin ``field`` in the text ``table``, interpolated at ``x``."""
+    t = np.loadtxt(table)
+    return np.interp(x, t[:, 0], t[:, 1 + int(field[1:])])
+
+
 def write_vector(
     survey,
     sources,
@@ -337,9 +343,11 @@ def write_vector(
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
     concealed under ``blind`` (a :class:`sp_validation.blinding.Blind`), with
-    the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real`` goes to
-    :func:`measure_real`. ``nulls`` is where the statistics without signal go,
-    if anywhere. Returns the SACC as written: the measured signal of a
+    the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real``
+    goes to :func:`measure_real`. The recipe's ``lenses.w_correction`` and
+    ``lenses.cl_correction`` are added to the clustering autos before the vector is
+    concealed. ``nulls`` is where the statistics without signal go, if anywhere.
+    Returns the SACC as written: the measured signal of a
     blinded catalogue stays inside this function."""
     from sp_validation import sacc_io
     from sp_validation.cloe.covariance import total
@@ -348,10 +356,15 @@ def write_vector(
     if covariance:
         cov = total(covariance, ssc)
     meta = dict(origin=origin, estimator=__name__)
+    lens = survey["lenses"]
     if space == "real":
         m = measure_real(
             survey, sources, lenses, lens_mask=lens_mask, blind=blind.name, **real
         )
+        if "w_correction" in lens:
+            for k, (_, stat, a, _) in enumerate(survey.real_blocks):
+                if stat == "w":
+                    m["values"][k] += _column(lens["w_correction"], a, m["theta_nom"])
         s = survey.sacc_real(
             m["values"],
             m["theta"],
@@ -366,9 +379,13 @@ def write_vector(
     else:
         f = fields(survey, sources, lenses, lens_mask, blind.name)
         op, norm = windows(survey, f)
-        s = survey.sacc(
-            bands(survey, f, norm), op, cov, dict(meta, bandpowers="coupled")
-        )
+        x = bands(survey, f, norm)
+        if "cl_correction" in lens:
+            ell = np.arange(survey["lmax"] + 1)
+            for k, (a, b) in enumerate(survey.pairs):
+                if a == b and a[0] == "g":
+                    x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
+        s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
         empty = nulls_harmonic(survey, f, norm) if nulls else {}
     if nulls:
         np.savez(nulls, **empty)

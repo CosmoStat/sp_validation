@@ -14,7 +14,7 @@ threextwopt:
       blind: none
       catalogues:
         narcissus: {seeds: "1:100"}
-      spaces:
-        harmonic: {cut: first}
-        real: {cut: first, xi_lmax: 2600}   # the mocks hold no power above their lmax
+      chains:
+        harmonic: {space: harmonic, cut: first}
+        real: {space: real, cut: first, xi_lmax: 2600}   # the mocks hold no power above their lmax
       chain: {n_eff: 4000, n_live: 2000}

@@ -30,6 +30,11 @@ property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
 through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
 ``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
 ``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
+
+Where the n(z) stage left a table of sources for a later n(z) calibration
+(``nz/sources.npz``), the same pass measures the response of groups of alike
+colors and magnitudes, and gives each source the weight its redshift has in the
+bin's shear (:func:`weight_sources`).
 """
 
 import argparse
@@ -47,11 +52,11 @@ import pyarrow.parquet as pq
 import yaml
 
 from .. import bundle, io, masks, response
-from ..assembly.object_id import OBJECT_ID, object_id
+from ..assembly.object_id import OBJECT_ID, object_ids
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
 from ..nz import calibration as nz
-from ..nz.inputs import MAGS
+from ..nz.inputs import photometry_columns, row_photometry
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
@@ -61,6 +66,10 @@ NZ = dict(
     arrays="provenance/nz_calibration_arrays.npz",
     recipe="provenance/nz_recipe.yaml",
 )
+SOURCES = "nz/sources.npz"
+#: Cells a side of the map of colors and magnitude whose responses weight the
+#: sources of an n(z), and the sources it is trained on.
+COLOR_CELLS, COLOR_TRAINING = 10, 200_000
 
 
 def tomographic_bins(data, model, gold, offset):
@@ -68,21 +77,39 @@ def tomographic_bins(data, model, gold, offset):
 
     The n(z) stage's assignment (:func:`.nz.calibration.source_groups`, the
     map's groups, :func:`.nz.calibration.tom_bin_ids`) with its saved
-    ``model``, ``gold`` mask and z2 ``offset``. A row without a DR6 object ID
+    ``model``, ``gold`` mask and z2 ``offset``. A row without an object ID
     has no photometry, as in :func:`.nz.inputs.sources`, and is in no bin.
     Every row counts as weighted, so a row's bin does not depend on the
     metacal branch.
     """
-    mag = np.column_stack([data[name] for name in MAGS]).astype(np.float32)
-    photoz = np.array(data["Z_B"], dtype=np.float64)
-    missing = object_id(data["TILE_ID"], data["NUMBER"]).is_null()
-    missing = missing.to_numpy(zero_copy_only=False)
+    mag, photoz = row_photometry(data)
+    missing = np.asarray(data["NUMBER"]) < 0
     mag[missing], photoz[missing] = np.nan, np.nan
     prelim, cell, _ = nz.source_groups(
         mag, photoz, np.ones(len(photoz)), model, offset=offset
     )
     group = np.where(cell >= 0, model["group_map"][np.maximum(cell, 0)], -1)
     return nz.tom_bin_ids(prelim, group, gold)
+
+
+def color_map(mag, offset):
+    """Train a small map of the colors and magnitude ``mag`` of the sources."""
+    mag, _ = nz.z_magnitudes(mag, offset)
+    rows = np.flatnonzero(nz.detected(mag).all(1))
+    if len(rows) > COLOR_TRAINING:
+        rows = np.random.default_rng(1).choice(rows, COLOR_TRAINING, replace=False)
+    return nz.train(mag[rows], side=COLOR_CELLS)
+
+
+def color_cells(mag, colors, offset):
+    """Return each row's cell of the map ``colors``, from 1; 0 without
+    complete photometry."""
+    mag, _ = nz.z_magnitudes(mag, offset)
+    cell = np.zeros(len(mag), np.int64)
+    rows = nz.detected(mag).all(1)
+    if rows.any():
+        cell[rows] = nz.assign(mag[rows], colors)[1] + 1
+    return cell
 
 
 def split(sums, width):
@@ -101,9 +128,10 @@ def split(sums, width):
 _state = {}
 
 
-def _start(catalogue, selection, tiles, table, model, gold, offset):
+def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
     catalogue = io.Catalogue(catalogue)
     weighting = response.Weighting.from_config(selection["metacal"])
+    available = catalogue.whole.dtype.names
     _state.update(
         # The sample's own table and cells.
         weighting=replace(weighting, fixed=table, edges=table[:2]),
@@ -113,14 +141,16 @@ def _start(catalogue, selection, tiles, table, model, gold, offset):
         model=model,
         gold=gold,
         offset=offset,
-        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
-        + ["Z_B", *MAGS],
+        colors=colors,
+        columns=pipeline.source_columns(selection, available)
+        + photometry_columns(available),
     )
 
 
 def measure(pixel):
-    """One pixel: its sums per (tile, bin), and the object IDs (-1 for none)
-    and bins of the galaxies the sample selects."""
+    """One pixel: its sums per (tile, bin) and per color cell (``None`` without
+    a map of colors), and the object IDs (-1 for none) and bins of the galaxies
+    the sample selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     weighting = _state["weighting"]
@@ -131,9 +161,38 @@ def measure(pixel):
         preselection=keep,
         groups=pipeline.tile_key(data["TILE_ID"]) * width + tom,
     )
+    by_color = None
+    if _state["colors"] is not None:
+        cell = color_cells(row_photometry(data)[0], _state["colors"], _state["offset"])
+        by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
-    ids = object_id(data["TILE_ID"][selected], data["NUMBER"][selected])
-    return sums, np.asarray(ids.fill_null(-1)), tom[selected]
+    ids = np.asarray(object_ids(data).fill_null(-1))
+    return sums, by_color, ids[selected], tom[selected]
+
+
+def weight_sources(path, sums, table, colors, offset, estimator):
+    """Give the sources of ``path`` (``sources.npz``) their weight in an n(z).
+
+    A bin's mean shear is the mean of its galaxies' shears weighted by shear
+    weight times response, so its n(z) takes that weight. A galaxy's own
+    response cannot be measured where each metacal image has its own
+    detections; its color cell's can, from the cell's ``sums``. Adds
+    ``response``, that response (half the trace of ``R``), and ``w``, the
+    shear weight ``weight`` times it.
+
+    @sc [decision:redshifts.source_photometry_join]
+    """
+    with np.load(path) as f:
+        sources = dict(f)
+    cell = color_cells(sources["mag"], colors, offset)
+    groups = split(sums, len(colors["code"]) + 1)
+    by_cell = np.full(len(groups), np.nan)
+    for k in np.unique(cell):
+        R = response.estimate(groups[k], table, estimator=estimator)["R"]
+        by_cell[k] = np.trace(R) / 2
+    sources["response"] = by_cell[cell]
+    sources["w"] = sources["weight"] * sources["response"]
+    np.savez(path, **sources)
 
 
 def sample_cuts(selection, record):
@@ -155,8 +214,9 @@ def check_bins(ids, bins, release, width):
     """Fail unless every galaxy of the release's ``tom_bin.parquet`` that has
     an object ID is one of ``ids`` (-1 for none) with the same bin in ``bins``
     (0 to ``width - 1``), and the galaxies here it does not name by ID are as
-    many as its rows without one. Returns what was compared, with the bins
-    here of the galaxies it does not name (``unnamed_per_bin``).
+    many as its rows without one. An ID several galaxies share must have as
+    many here, all in its bin. Returns what was compared, with the bins here of
+    the galaxies it does not name (``unnamed_per_bin``).
 
     A row the release holds without an ID is not compared: the row has no
     other key, and the n(z) stage, which joins photometry by ID, gave it bin 0.
@@ -168,13 +228,16 @@ def check_bins(ids, bins, release, width):
     at = order[np.minimum(np.searchsorted(ids, theirs, sorter=order), len(ids) - 1)]
     named = theirs >= 0
     found = named & (ids[at] == theirs)
-    here = np.ones(len(ids), dtype=bool)
-    here[at[found]] = False
+    here = ~np.isin(ids, theirs[named])
     moved = np.zeros((width, width), np.int64)
     np.add.at(moved, (released[found], bins[at[found]]), 1)
     differ = moved.sum() - np.trace(moved)
     absent = np.count_nonzero(named & ~found)
-    if differ or absent or np.count_nonzero(here) != np.count_nonzero(~named):
+    same = np.array_equal(
+        np.sort(ids[~here] * width + bins[~here]),
+        np.sort(theirs[named] * width + released[named]),
+    )
+    if not same or np.count_nonzero(here) != np.count_nonzero(~named):
         pairs = ", ".join(
             f"{n} from {a} to {b}"
             for (a, b), n in np.ndenumerate(moved)
@@ -185,7 +248,8 @@ def check_bins(ids, bins, release, width):
             f"another bin here ({pairs or 'none'}), {absent} of its galaxies with "
             f"an object ID are not selected here, and {np.count_nonzero(here)} "
             f"selected here are not among its {np.count_nonzero(named)} with an "
-            f"ID, while it has {np.count_nonzero(~named)} without one"
+            f"ID ({np.count_nonzero(~here)} here have one of those IDs), while it "
+            f"has {np.count_nonzero(~named)} without one"
         )
     return dict(
         matched_by_object_id=int(np.count_nonzero(found)),
@@ -221,14 +285,7 @@ def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
         np.load(ids_path, mmap_mode="r"),
         np.load(bins_path, mmap_mode="r"),
     )
-    if OBJECT_ID in out.columns:
-        ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
-    else:
-        ids = np.asarray(
-            object_id(
-                out["TILE_ID"].to_numpy(dtype=np.float64), out["NUMBER"].to_numpy()
-            ).fill_null(-1)
-        )
+    ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
     at = np.minimum(np.searchsorted(ids_sorted, ids), len(ids_sorted) - 1)
     tom = np.where((ids >= 0) & (ids_sorted[at] == ids), bins_sorted[at], 0).astype(
         bins_sorted.dtype
@@ -312,23 +369,28 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         yaml.safe_load((pipeline.ROOT / config["selection"]).read_text()), record
     )
     tiles = sorted(snapshot.read(config["snapshot"])["objects"])
-    # The collection, so the shapes' rows come with their PhotoPipe extension.
+    # A collection's shapes come with their PhotoPipe extension.
     source = config["catalogue"]
     table = response.table_from_dict(record["weight_table"])
     model = dict(np.load(release / NZ["model"]))
     gold = np.load(release / NZ["arrays"])["gold"]
     offset = yaml.safe_load((release / NZ["recipe"]).read_text())["z2_offset"]
+    colors = None
+    if (release / SOURCES).exists():
+        with np.load(release / SOURCES) as f:
+            colors = color_map(f["mag"], offset)
     width = len(gold) + 1
     labels = (pipeline.tile_key(tiles)[:, None] * width + np.arange(width)).ravel()
 
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
-    ids, bins = [], []
-    start = (source, selection, tiles, table, model, gold, offset)
+    ids, bins, by_color = [], [], []
+    start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
 
         def parts():
-            for done, (sums, i, b) in enumerate(pool.map(measure, pixels), 1):
+            for done, (sums, color, i, b) in enumerate(pool.map(measure, pixels), 1):
+                by_color.append(color)
                 ids.append(i)
                 bins.append(b)
                 if done % 100 == 0:
@@ -342,6 +404,10 @@ def run(recipe, output=None, *, workers=1, inputs=None):
 
     scheme = record["weights"]
     estimator = record.get("response_estimator", "total")
+    if colors is not None:
+        cells = np.arange(len(colors["code"]) + 1)
+        sums = response.Sums.gather(by_color, cells)
+        weight_sources(release / SOURCES, sums, table, colors, offset, estimator)
     records = {}
     for b in range(1, width):
         _, _, covariance = response.jackknife(per_bin[b], table, estimator=estimator)
@@ -371,6 +437,8 @@ def assemble(release, sample, calibration):
         for key, name in sources.items():
             (release / NZ[key]).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(nz_dir / name, release / NZ[key])
+        if (nz_dir / "sources.npz").exists():
+            shutil.copyfile(nz_dir / "sources.npz", release / SOURCES)
 
 
 def main(argv=None):

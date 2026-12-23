@@ -12,6 +12,7 @@ STEPS = {
     "x3_chain",
     "x3_summary",
 }
+CHAINS = {k: dict(space=k) for k in ("harmonic", "real")}
 DRAWING = {
     "x3_galaxies",
     "x3_lens_mask",
@@ -25,7 +26,7 @@ DRAWING = {
 def _dry_run(toy, tmp_path, **run):
     survey = tmp_path / "survey.yaml"
     survey.touch()
-    run = dict(survey=str(survey), spaces=dict(harmonic={}, real={}), **run)
+    run = dict(dict(survey=str(survey), chains=CHAINS), **run)
     config = tmp_path / "run.yaml"
     block = dict(output_dir=str(tmp_path / "out"), runs=dict(toy=run))
     config.write_text(yaml.safe_dump(dict(threextwopt=block)))
@@ -55,6 +56,7 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     assert mock.returncode == 0, mock.stdout
     assert {j.rule for j in parse_jobs(mock.stdout)} == STEPS | DRAWING | {
         "x3_recovery",
+        "x3_vectors",
         "threextwopt",
     }
     files = _files(tmp_path)
@@ -71,3 +73,26 @@ def test_a_run_without_a_blind_stops_the_launch(toy, tmp_path):
     result = _dry_run(toy, tmp_path, catalogues=dict(files=_files(tmp_path)))
     assert result.returncode != 0
     assert "declares no `blind:`" in result.stdout + (result.stderr or "")
+
+
+def test_one_vector_feeds_several_chains(toy, tmp_path):
+    """Fits that differ in cut, model or families share one measured vector, and a
+    run may start from a finished one."""
+    chains = dict(
+        shear=dict(space="real", families="LL"),
+        bias=dict(space="real", model="nonlinear", cut="wide"),
+    )
+    files = dict(files=_files(tmp_path))
+    measured = _dry_run(toy, tmp_path, blind="none", catalogues=files, chains=chains)
+    assert measured.returncode == 0, measured.stdout
+    rules = [j.rule for j in parse_jobs(measured.stdout)]
+    assert rules.count("x3_measure") == 1 and rules.count("x3_chain") == 2
+
+    vector = tmp_path / "v.sacc"
+    vector.touch()
+    given = dict(vectors=dict(real=str(vector)))
+    fit = _dry_run(toy, tmp_path, blind="none", catalogues=given, chains=chains)
+    assert fit.returncode == 0, fit.stdout
+    jobs = parse_jobs(fit.stdout)
+    assert {j.rule for j in jobs} == {"x3_chain", "x3_summary", "threextwopt"}
+    assert all(str(vector) in j.input for j in jobs if j.rule == "x3_chain")

@@ -13,24 +13,29 @@
 #                                              # release's calibrated catalogue or the
 #                                              # .npz the `sources` step made of it
 #             files: {sources: S, lenses: L, randoms: R, lens_mask: M}
-#           spaces:
-#             harmonic: {cut: first}
-#             real: {cut: first, xi_lmax: 2600}
-#           chain: {n_eff: 4000, n_live: 2000}
+#             vectors: {real: V}       # finished vectors with their covariance (SACC)
+#           chains:                      # one posterior each, all from one vector per space
+#             harmonic: {space: harmonic, cut: first}
+#             real: {space: real, cut: first, xi_lmax: 2600}
+#             lensing: {space: real, cut: first, families: "GG,GL", model: data}
+#           chain: {n_eff: 4000, n_live: 2000}   # every chain's sampler settings
 #           nulls:                       # optional
 #             stars: <npz>               # for the PSF null tests
 #             maps: {<property>: <HEALPix map>}
 #             reference: <run>           # the drawn skies that rank this run's; a
 #                                        # run of many skies ranks its own
 #
+# A chain takes a cut of the recipe, a variation of its `models` if it names one, and
+# the families of spectra (GG clustering, GL lensing, LL shear; all by default).
 # Where the catalogues come from and the blind are all that tell a mock from
 # data. A run's realisations are its seeds, or the one named `data`; each has
-# <output_dir>/<run>/<realisation>/<space>/{vector.sacc,chain.npz,summary.json},
-# and <output_dir>/<run>/nulls.json has the null tests of them all.
+# <output_dir>/<run>/<realisation>/<space>/vector.sacc and
+# <output_dir>/<run>/<realisation>/<chain>/{chain.npz,summary.json}.
+# <output_dir>/<run>/nulls.json has the null tests of all its realisations.
 import common
 from snakemake.exceptions import WorkflowError
 
-X3 = config.get("threextwopt", {})
+X3 = common._data_roots.expand(config.get("threextwopt", {}))
 X3_RUNS = X3.get("runs", {})
 X3_OUT = str(common._plain(X3.get("output_dir", "results/3x2pt")))
 X3_RUN = X3_OUT + "/{run}"
@@ -45,9 +50,9 @@ for _name, _run in X3_RUNS.items():
             f"3x2pt run {_name} declares no `blind:`; declare `blind: none` "
             "(mocks, public data) or the name of a blind"
         )
-    if set(_run["catalogues"]) not in ({"narcissus"}, {"files"}):
+    if set(_run["catalogues"]) not in ({"narcissus"}, {"files"}, {"vectors"}):
         raise WorkflowError(
-            f"3x2pt run {_name}: `catalogues` is either `narcissus` or `files`"
+            f"3x2pt run {_name}: `catalogues` is `narcissus`, `files` or `vectors`"
         )
 
 
@@ -89,17 +94,30 @@ def x3_noise_galaxies(w):
     return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
-def x3_space(w, key, default=None):
-    return (x3_run(w)["spaces"][w.space] or {}).get(key, default)
+def x3_chain_config(w):
+    return x3_run(w)["chains"][w.chain]
 
 
-def x3_targets(name):
-    return [
-        f"{X3_OUT}/{run}/{sky}/{space}/{name}"
-        for run, r in X3_RUNS.items()
-        for sky in x3_skies(run)
-        for space in r["spaces"]
-    ]
+def x3_vector(w):
+    """The data vector a chain fits: the run's own, or the one it measures."""
+    space = x3_chain_config(w)["space"]
+    given = x3_run(w)["catalogues"].get("vectors")
+    return given[space] if given else f"{X3_OUT}/{w.run}/{w.sky}/{space}/vector.sacc"
+
+
+def x3_chain_options(w):
+    c = x3_chain_config(w)
+    options = dict(
+        space=c["space"],
+        cut=c.get("cut", "first"),
+        families=c.get("families"),
+        model=c.get("model"),
+        lmax=c.get("xi_lmax"),
+        **x3_run(w).get("chain", {}),
+    )
+    return " ".join(
+        f"--{k.replace('_', '-')} {v}" for k, v in options.items() if v is not None
+    )
 
 
 def x3_nulls(run):
@@ -108,12 +126,18 @@ def x3_nulls(run):
 
 def x3_null_files(run):
     """What the null tests of a run's skies read."""
-    spaces = list(X3_RUNS[run]["spaces"])
+    spaces = sorted({c["space"] for c in X3_RUNS[run]["chains"].values()})
     given = x3_nulls(run)
     kinds = [f"{s}/nulls.npz" for s in spaces]
     kinds += ["real/vector.sacc"] if "real" in spaces else []
     kinds += ["catalogue/nulls.npz"] if given.get("stars") or given.get("maps") else []
     return [f"{X3_OUT}/{run}/{sky}/{k}" for sky in x3_skies(run) for k in kinds]
+
+
+def x3_null_cut(run):
+    """The cut whose discarded scales the shear ratios use: the first real chain's."""
+    chains = X3_RUNS[run]["chains"].values()
+    return next((c.get("cut", "first") for c in chains if c["space"] == "real"), "first")
 
 
 def x3_null_skies(run):
@@ -124,16 +148,22 @@ wildcard_constraints:
     run=r"[A-Za-z0-9_.-]+",
     sky=r"\d+|data",
     space="harmonic|real",
+    chain=r"[A-Za-z0-9_-]+",
 
 
 rule threextwopt:
     input:
-        x3_targets("summary.json"),
         [
-            f"{X3_OUT}/{run}/{kind}_{space}.json"
+            f"{X3_OUT}/{run}/{sky}/{chain}/summary.json"
+            for run, r in X3_RUNS.items()
+            for sky in x3_skies(run)
+            for chain in r["chains"]
+        ],
+        [
+            f"{X3_OUT}/{run}/{kind}_{chain}.json"
             for run, r in X3_RUNS.items()
             if len(x3_skies(run)) > 1
-            for space in r["spaces"]
+            for chain in r["chains"]
             for kind in ("recovery", "vectors")
         ],
         [
@@ -145,7 +175,13 @@ rule threextwopt:
 
 rule threextwopt_vectors:
     input:
-        x3_targets("vector.sacc"),
+        [
+            f"{X3_OUT}/{run}/{sky}/{space}/vector.sacc"
+            for run, r in X3_RUNS.items()
+            if "vectors" not in r["catalogues"]
+            for sky in x3_skies(run)
+            for space in sorted({c["space"] for c in r["chains"].values()})
+        ],
 
 
 # ---- the drawn skies ------------------------------------------------------- #
@@ -357,16 +393,12 @@ rule x3_measure:
 rule x3_chain:
     input:
         survey=lambda w: x3_run(w)["survey"],
-        vector=rules.x3_measure.output.vector,
+        vector=x3_vector,
     output:
-        X3_SKY + "/{space}/chain.npz",
+        X3_SKY + "/{chain}/chain.npz",
     params:
         blind=lambda w: x3_run(w)["blind"],
-        cut=lambda w: x3_space(w, "cut", "first"),
-        lmax=lambda w: f"--lmax {n}" if (n := x3_space(w, "xi_lmax")) else "",
-        chain=lambda w: " ".join(
-            f"--{k.replace('_', '-')} {v}" for k, v in x3_run(w).get("chain", {}).items()
-        ),
+        options=x3_chain_options,
     threads: 48
     resources:
         cpus_per_task=48,
@@ -374,15 +406,15 @@ rule x3_chain:
         runtime=720,
     shell:
         "OMP_NUM_THREADS=1 " + X3_STEP + " chain {input.survey}"
-        " --sacc {input.vector} --blind {params.blind} --space {wildcards.space}"
-        " --cut {params.cut} {params.lmax} {params.chain} --cores {threads} --out {output}"
+        " --sacc {input.vector} --blind {params.blind} {params.options}"
+        " --cores {threads} --out {output}"
 
 
 rule x3_summary:
     input:
         chain=rules.x3_chain.output,
     output:
-        X3_SKY + "/{space}/summary.json",
+        X3_SKY + "/{chain}/summary.json",
     resources:
         cpus_per_task=1,
         mem_mb=8000,
@@ -398,11 +430,11 @@ rule x3_recovery:
         survey=lambda w: x3_run(w)["survey"],
         spectra=rules.x3_spectra.output,
         chains=lambda w: [
-            f"{X3_OUT}/{w.run}/{sky}/{w.space}/chain.npz" for sky in x3_skies(w.run)
+            f"{X3_OUT}/{w.run}/{sky}/{w.chain}/chain.npz" for sky in x3_skies(w.run)
         ],
     output:
-        chains=X3_RUN + "/chains_{space}.npz",
-        score=X3_RUN + "/recovery_{space}.json",
+        chains=X3_RUN + "/chains_{chain}.npz",
+        score=X3_RUN + "/recovery_{chain}.json",
     shell:
         "python -m sp_validation.recovery_3x2pt collect {input.survey}"
         " --spectra {input.spectra} --out {output.chains} {input.chains} && "
@@ -411,24 +443,26 @@ rule x3_recovery:
 
 
 rule x3_vectors:
-    """The drawn skies' vectors against the covariance they carry."""
+    """The drawn skies' vectors, under a chain's cut, against their covariance."""
     input:
         survey=lambda w: x3_run(w)["survey"],
         spectra=rules.x3_spectra.output,
         gls=rules.x3_gaussian_spectra.output,
         vectors=lambda w: [
-            f"{X3_OUT}/{w.run}/{sky}/{w.space}/vector.sacc" for sky in x3_skies(w.run)
+            f"{X3_OUT}/{w.run}/{sky}/{x3_chain_config(w)['space']}/vector.sacc"
+            for sky in x3_skies(w.run)
         ],
     output:
-        X3_RUN + "/vectors_{space}.json",
+        X3_RUN + "/vectors_{chain}.json",
     params:
-        cut=lambda w: x3_space(w, "cut", "first"),
+        space=lambda w: x3_chain_config(w)["space"],
+        cut=lambda w: x3_chain_config(w).get("cut", "first"),
     resources:
         mem_mb=32000,
         runtime=60,
     shell:
         "python -m sp_validation.recovery_3x2pt vectors {input.survey}"
-        " --spectra {input.spectra} --gls {input.gls} --space {wildcards.space}"
+        " --spectra {input.spectra} --gls {input.gls} --space {params.space}"
         " --cut {params.cut} --out {output} {input.vectors}"
 
 
@@ -473,7 +507,7 @@ rule x3_null_tests:
         skies=lambda w: x3_null_skies(w.run),
         reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
         blind=lambda w: x3_run(w)["blind"],
-        cut=lambda w: (x3_run(w)["spaces"].get("real") or {}).get("cut", "first"),
+        cut=lambda w: x3_null_cut(w.run),
     resources:
         mem_mb=32000,
         runtime=30,

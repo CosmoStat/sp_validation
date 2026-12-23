@@ -195,7 +195,7 @@ def test_nz_modes_load_and_move_their_bins(tmp_path):
         modes.on(["L0"], Z + 0.001)
 
 
-def test_recipe_priors_and_data_block(monkeypatch):
+def test_recipe_priors_and_models(monkeypatch):
     """UNIONS's recipe: the shear biases share one Gaussian, and the data block
     names only parameters the likelihood reads."""
     from pathlib import Path
@@ -211,8 +211,8 @@ def test_recipe_priors_and_data_block(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     mock = Survey(yaml.safe_load(path.read_text()))
-    data = mock.for_data()
-    assert "data" in mock.recipe and "data" not in data.recipe
+    data = mock.model("data")
+    assert "models" in mock.recipe and "models" not in data.recipe
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
     assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
@@ -234,3 +234,27 @@ def test_recipe_priors_and_data_block(monkeypatch):
     )
     single = {n for n in data.priors if not n[-1].isdigit() and not n.endswith("_u")}
     assert single <= allowed | {"logA"}
+
+
+def test_white_spectra_leave_the_likelihood_blind_to_constants():
+    """Shot noise in a lens bin's own spectrum and a mass at the lens cost no chi2;
+    a constant in the shear spectrum still does."""
+    ell = np.arange(301.0)
+    spin2 = np.sqrt(np.clip((ell + 2) * (ell + 1) * ell * (ell - 1), 0, None))
+    spin2 /= (ell + 0.5) ** 2
+    ops = np.eye(301)[10:300:30]
+    model = _likelihood(["Omega_m"], white_spectra=("GG", "GL"))
+    theta = jnp.array([TRUTH["Omega_m"]])
+    model.fill(theta)
+    scale = np.abs(model.data).max()
+    vector = model.vector
+    assert vector.white_templates.shape == (40, 3)  # two lens bins, one lensed pair
+    for pair, shape in enumerate((ops.sum(1), ops.sum(1), ops @ spin2)):
+        shift = np.zeros((4, 10))
+        shift[pair] = 0.3 * scale * shape
+        shift = shift.ravel()
+        assert shift @ vector.icov @ shift < 1e-6 * (shift @ vector.icov_raw @ shift)
+    shift = np.zeros((4, 10))
+    shift[3] = scale
+    shift = shift.ravel()
+    npt.assert_allclose(shift @ vector.icov @ shift, shift @ vector.icov_raw @ shift)
