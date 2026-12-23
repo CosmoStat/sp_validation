@@ -1274,9 +1274,11 @@ def test_the_coupling_is_namaster_s(spins):
     npt.assert_allclose(ours[2:, 2:], m[2:, 2:], atol=1e-9 * np.abs(m).max())
 
 
-def test_gaussian_covariance_is_the_scatter_of_masked_skies():
+@pytest.mark.parametrize("white", [0.1, 0.01])
+def test_gaussian_covariance_is_the_scatter_of_masked_skies(white):
     """Gaussian E-mode skies with noise, on a mask full of holes: the scatter of
-    their correlation functions and bandpowers is the covariance's."""
+    their correlation functions and bandpowers is the covariance's, also in the
+    combination of xi_+ and xi_- that E modes nearly cancel in."""
     from types import SimpleNamespace
 
     import healpy as hp
@@ -1293,7 +1295,6 @@ def test_gaussian_covariance_is_the_scatter_of_masked_skies():
     pairs = [("g0", "g0"), ("g0", "l0"), ("l0", "l0")]
     shape = (ell > 1) * (10 / (ell + 10)) ** 2
     cl = np.array([1.0, 0.5, 1.0])[:, None] * shape
-    white = 0.1
     edges = np.radians([8.0, 12.0, 17.0, 24.0])
     blocks = [("xip", "l0", "l0"), ("xim", "l0", "l0")]
     blocks += [("gammat", "g0", "l0"), ("w", "g0", "g0")]
@@ -1343,6 +1344,15 @@ def test_gaussian_covariance_is_the_scatter_of_masked_skies():
         d = x - x.mean(0)
         chi2 = np.einsum("si,ij,sj->", d, np.linalg.inv(cov), d) / (n_sky - 1)
         npt.assert_allclose(chi2 / len(cov), 1, atol=0.1)
+
+    shear = slice(0, 2 * (len(edges) - 1))
+    error = np.sqrt(np.diag(real)[shear])
+    _, modes = np.linalg.eigh(real[shear, shear] / np.outer(error, error))
+    scatter = (out[:, shear] / np.tile(counts, 2) / error @ modes[:, 0]).var(ddof=1)
+    predicted = (
+        modes[:, 0] @ (real[shear, shear] / np.outer(error, error)) @ modes[:, 0]
+    )
+    npt.assert_allclose(scatter / predicted, 1, atol=0.17)
 
 
 def test_random_points_add_noise_common_to_the_lens_bins():
