@@ -84,6 +84,18 @@ class Model:
                     f"bk2_{i}": 0.0,
                 }
 
+    def scales(self, scales=None):
+        """The scale cuts ``scales``, or every scale of the vector."""
+        survey = self.survey
+        every = [[i, j] for i in range(survey.n_lens) for j in range(survey.n_source)]
+        cut = dict(families=["GG", "GL", "LL"], **ALL_SCALES[self.space])
+        return cut | dict(lens_source_pairs=every) | (scales or {})
+
+    def rows(self, like, scales=None):
+        """The SACC rows of the points of ``like``, in its order."""
+        kept = np.array(select(self.survey, self.sacc, self.space, self.scales(scales)))
+        return kept[like.vector.rows]
+
     def likelihood(self, names=None, sacc=None, scales=None, **options):
         """A :class:`~sp_validation.cloe.Likelihood` of ``names`` (default the
         priors'), ``options`` replacing the recipe's probe settings."""
@@ -95,12 +107,9 @@ class Model:
                 statistic="xi", xi_operator="angular", xi_lmax=int(self.xi_lmax)
             )
         probe |= options
-        every = [[i, j] for i in range(survey.n_lens) for j in range(survey.n_source)]
-        cut = dict(families=["GG", "GL", "LL"], **ALL_SCALES[self.space])
-        cut |= dict(lens_source_pairs=every) | (scales or {})
         return build_model(
             probe,
-            cut,
+            self.scales(scales),
             self.sacc if sacc is None else sacc,
             list(self.priors) if names is None else names,
             dict(m_nu=survey["cosmology"]["m_nu"]),
@@ -278,8 +287,13 @@ def vectors(model, realisations):
         like, model.priors, {n: model.truth[n] for n in like.names}
     )
     extra = contaminations(model, realisations)
-    # the likelihood's own noiseless vector and the prediction used for the effects
+    # the likelihood's vector, the prediction used for the effects and the SACC's
+    # own noiseless vector are one
     assert np.allclose(model.predict(), lin.model0, rtol=1e-6)
+    if model.bias == "linear":
+        sigma = np.sqrt(np.diag(like.cov))
+        offset = np.abs(lin.model0 - model.sacc.mean[model.rows(like)]) / sigma
+        assert offset.max() < 0.05, offset.max()
     return dict(
         names=np.array(lin.names),
         theta0=lin.theta0,
@@ -289,7 +303,7 @@ def vectors(model, realisations):
         derived0=lin.derived0,
         derived_jacobian=lin.derived_jacobian,
         cov=like.cov,
-        rows=like.vector.rows,
+        rows=model.rows(like),
         space=model.space,
         bias=model.bias,
         extra_names=np.array(list(extra)),
@@ -416,7 +430,7 @@ def rehearse(model, scales, blinds=4):
     like = model.likelihood(scales=scales)
     start = {n: model.truth[n] for n in like.names}
     lin = LinearModel.from_likelihood(like, model.priors, start)
-    rows = like.vector.rows
+    rows = model.rows(like, scales)
     pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
     family = ["".join(sorted(t[0] for t in p)) for p in pairs]
     tag = "ell" if model.space == "harmonic" else "theta"
