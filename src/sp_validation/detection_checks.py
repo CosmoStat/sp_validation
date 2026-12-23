@@ -684,15 +684,15 @@ def measure(out):
 LIMITS = {
     "empty share": 1e-3,
     "hole": 1.0,  # arcmin², each larger one is listed
-    "twice": 8e-4,
-    "twice between tiles": 1e-4,
+    "twice": 6e-4,
+    "twice between tiles": 1e-5,
     "sheared over unsheared": 5e-4,
     "plus over minus": 5e-5,
     "leakage": 0.01,
-    "found by both tiles": 0.01,
-    "shape difference between tiles": 1e-3,
+    "found by both tiles": 3e-3,
+    "shape difference between tiles": 3e-4,
     "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, bins 1 to 4
-    "earlier galaxies lost": 5e-3,
+    "earlier galaxies lost": 1.5e-3,
 }
 """What passes. ``adds to g``, a share of rows that may be no galaxies, holds
 for the whole sample first, then the redshift bins."""
@@ -746,7 +746,7 @@ def verdicts(q, ref=None):
         100,
         "%",
     )
-    limit("below 0.01%")
+    limit("below 0.001%")
     add(
         "Rows, sheared images over unsheared, minus 1 (10⁻⁴)",
         "sheared over unsheared",
@@ -793,14 +793,14 @@ def verdicts(q, ref=None):
         "%",
         base=base,
     )
-    limit(f"within 1% of {100 * base:.2f}%" if ref else "needs a reference")
+    limit(f"within 0.3% of {100 * base:.2f}%" if ref else "needs a reference")
     add(
         "Shape of the same galaxy in two tiles, difference (10⁻⁴)",
         "shape difference between tiles",
         LIMITS["shape difference between tiles"],
         1e4,
     )
-    limit("within 10")
+    limit("within 3")
     for name in ("seen in r alone", "elongated and away"):
         v, e = (np.nan_to_num(x) for x in q[f"{name}: adds to g"])  # a bin without rows
         rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; bins 1 to 4", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f}" for a, b in v.T) + f" (± {1e4 * e[:, 0].max():.2f} for all)",
