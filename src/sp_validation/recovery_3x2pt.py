@@ -2,9 +2,9 @@
 what they return, on the products of :mod:`sp_validation.pipeline_3x2pt`
 and :mod:`sp_validation.mocks.threextwopt`::
 
-    python -m sp_validation.recovery_3x2pt expectation RECIPE --sacc F --gls G --clip K --out expectation.npz
+    python -m sp_validation.recovery_3x2pt expectation RECIPE --sacc F --gls G --clip K [--space real] --out expectation.npz
     python -m sp_validation.recovery_3x2pt predict     RECIPE --sacc F --covariance C --ssc X \\
-        --expectation E --cut first [--families LL] [--noiseless N] --out predict.json
+        --expectation E --cut first [--families LL] [--noiseless N] [--space real --lmax 2600] --out predict.json
     python -m sp_validation.recovery_3x2pt collect     RECIPE --spectra S CHAIN ... --out chains.npz
     python -m sp_validation.recovery_3x2pt score       RECIPE --spectra S --chains chains.npz --out score.json
     python -m sp_validation.recovery_3x2pt vectors     RECIPE --spectra S --gls G --space real --cut first \\
@@ -17,7 +17,8 @@ and :mod:`sp_validation.mocks.threextwopt`::
 ``F``: the spectra their fields realise, lens fields clipped at zero (``clip``,
 the ratio of clipped to unclipped spectra of one full sky, smoothed over 41
 multipoles). It has the layout of a mock ensemble with the one seed 0, so
-``pipeline_3x2pt chain --mocks`` fits it.
+``pipeline_3x2pt chain --mocks`` fits it. With ``--space real`` it is the mean of
+their correlation functions, block by block.
 
 ``predict`` linearises the posterior about the input. With ``J`` the model's
 derivatives, ``C`` the likelihood's covariance, ``P`` the posterior covariance
@@ -29,7 +30,8 @@ the expectation; the scatter over width of mocks whose covariance is
 (``gaussian``), which need not be the likelihood's ``C``; and the fraction of seeds whose 68% and 95% intervals then hold the input. The input is
 fixed and sits at the centre of the Gaussian priors, so a parameter its prior
 constrains scatters less than its width and is covered more often than 68%,
-with a perfect likelihood. ``--noiseless``, the chain on the model's own
+with a perfect likelihood. In real space ``--lmax`` is the likelihood's band
+limit, the mocks' own, as in their chains' ``xi_lmax``. ``--noiseless``, the chain on the model's own
 vector, adds that chain's offset (the priors' volume) to the shift.
 
 ``collect`` reduces chains to one row each: per parameter the posterior mean,
@@ -78,8 +80,19 @@ from sp_validation.pipeline_3x2pt import (
 QUANTILES = (0.025, 0.16, 0.5, 0.84, 0.975)
 
 
-def expectation(survey, s, field_cl, clip):
-    """(n_pair, n_band) mean of the catalogue mocks through ``s``'s windows."""
+def real_blocks_of(survey, cl):
+    """(n_block, n_theta) correlation functions of the (n_pair, lmax + 1) spectra
+    ``cl``, in :attr:`Survey.real_blocks` order."""
+    from sp_validation.cloe.covariance import real_space_operators
+
+    ops = real_space_operators(survey)
+    row = {pair: k for k, pair in enumerate(survey.pairs)}
+    return np.array([ops[st] @ cl[row[a, b]] for _, st, a, b in survey.real_blocks])
+
+
+def expectation(survey, s, field_cl, clip, space="harmonic"):
+    """Mean of the catalogue mocks: (n_pair, n_band) through ``s``'s windows, or
+    their correlation functions (:func:`real_blocks_of`)."""
     ratio = {f: np.ones(survey["lmax"] + 1) for f in survey.fields}
     for i in range(survey.n_lens):
         x = clip[f"g{i}_g{i}"].copy()
@@ -88,10 +101,15 @@ def expectation(survey, s, field_cl, clip):
             np.pad(x, 20, mode="edge"), np.ones(41) / 41, "valid"
         )
     index = {f: k for k, f in enumerate(survey.fields)}
-    out = []
-    for op, (a, b) in zip(measured_windows(survey, s), survey.pairs):
-        out.append(op @ (field_cl[index[a], index[b]] * np.sqrt(ratio[a] * ratio[b])))
-    return np.array(out)
+    cl = np.array(
+        [
+            field_cl[index[a], index[b]] * np.sqrt(ratio[a] * ratio[b])
+            for a, b in survey.pairs
+        ]
+    )
+    if space == "real":
+        return real_blocks_of(survey, cl)
+    return np.einsum("pbl,pl->pb", measured_windows(survey, s), cl)
 
 
 def numbered(s):
@@ -102,9 +120,20 @@ def numbered(s):
     return out
 
 
-def predict(survey, s, cut, families, mocks, expected, noiseless=None):
+def predict(
+    survey,
+    s,
+    cut,
+    families,
+    mocks,
+    expected,
+    noiseless=None,
+    *,
+    space="harmonic",
+    xi_lmax=None,
+):
     """See the module docstring; ``mocks`` holds candidates for the mocks' own
-    covariance by name, over every band of ``s``."""
+    covariance by name, over every point of ``s``."""
     import jax
     import jax.numpy as jnp
     from scipy.stats import norm
@@ -115,8 +144,8 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
 
     priors = survey.priors
     args = (
-        survey.probe(),
-        dict(survey["cuts"][cut], families=families),
+        _probe_config(survey, space, xi_lmax=xi_lmax),
+        _cut_config(survey, cut, families, space),
     )
     rest = (list(priors), survey.fixed)
     model = build_model(*args, s, *rest)
@@ -284,16 +313,8 @@ def vectors(survey, saccs, cl, field_cl, space, cut):
     index = {f: k for k, f in enumerate(survey.fields)}
     held = np.array([field_cl[index[a], index[b]] for a, b in survey.pairs])
     if space == "real":
-        from sp_validation.cloe.covariance import real_space_operators
-
-        ops = real_space_operators(survey)
-        row = {pair: k for k, pair in enumerate(survey.pairs)}
-        blocks = survey.real_blocks
-        names = [f"{st} {a} {b}" for _, st, a, b in blocks]
-        theory, mock = (
-            np.ravel([ops[st] @ c[row[a, b]] for _, st, a, b in blocks])
-            for c in (cl, held)
-        )
+        names = [f"{st} {a} {b}" for _, st, a, b in survey.real_blocks]
+        theory, mock = (real_blocks_of(survey, c).ravel() for c in (cl, held))
     else:
         op = measured_windows(survey, s)
         names = [f"{a} {b}" for a, b in survey.pairs]
@@ -359,6 +380,7 @@ def main(argv=None):
     ap.add_argument("--recipe-out", type=Path)
     ap.add_argument("--truths", nargs="+", help="collect: each chain's draw")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--lmax", type=int, help="predict, real space: the band limit")
     ap.add_argument("--cut", default="first")
     ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
     ap.add_argument("--families", default="GG,GL,LL")
@@ -366,7 +388,8 @@ def main(argv=None):
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
     if a.step == "expectation":
         s = sacc_io.load(a.sacc, blind="none")
-        x = expectation(survey, s, np.load(a.gls)["field_cl"], dict(np.load(a.clip)))
+        held, clip = np.load(a.gls)["field_cl"], dict(np.load(a.clip))
+        x = expectation(survey, s, held, clip, a.space)
         np.savez(a.out, seeds=[0], cl=x[None])
     elif a.step == "predict":
         from sp_validation.cloe.covariance import total
@@ -380,6 +403,8 @@ def main(argv=None):
             dict(full=total(a.covariance, a.ssc), gaussian=gauss),
             np.load(a.expectation)["cl"][0],
             np.load(a.noiseless) if a.noiseless else None,
+            space=a.space,
+            xi_lmax=a.lmax,
         )
         a.out.write_text(json.dumps(result, indent=1))
     elif a.step == "collect":
