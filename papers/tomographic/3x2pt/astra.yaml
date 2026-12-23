@@ -284,7 +284,7 @@ outputs:
        mock_lens_mask, covariance, super_sample_covariance,
        catalog.redshifts.nz_tomo, catalog.footprint.footprint_tomo,
        catalog.footprint.survey_tomo]
-    decisions: [lens_region_weights, estimator_space]
+    decisions: [lens_region_weights]
     recipe:
       command: >-
         python -m sp_validation.mocks.threextwopt vector config/unions_v2_lsx.yaml
@@ -294,8 +294,7 @@ outputs:
         --nz {inputs.catalog.redshifts.nz_tomo}
         --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
-        --region-weights {decisions.lens_region_weights}
-        --space {decisions.estimator_space} --seed 1 --out {output}
+        --seed 1 --out {output}
       resources: { cpus: 32, memory: 120GB }
 
   mock_ensemble:
@@ -314,7 +313,7 @@ outputs:
       [glass_shells, glass_gaussian_spectra, mock_source_galaxies,
        mock_lens_mask, catalog.redshifts.nz_tomo,
        catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
-    decisions: [lens_region_weights, estimator_space]
+    decisions: [lens_region_weights]
     recipe:
       command: >-
         python -m sp_validation.mocks.threextwopt ensemble config/unions_v2_lsx.yaml
@@ -323,10 +322,29 @@ outputs:
         --nz {inputs.catalog.redshifts.nz_tomo}
         --footprint {inputs.catalog.footprint.footprint_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
-        --region-weights {decisions.lens_region_weights}
-        --space {decisions.estimator_space}
         --seeds 1:100 --workers 24 --out {output}
       resources: { cpus: 192, memory: 700GB }
+
+  catalogue_masks:
+    label: Masks, noise and normalisation of the catalogue estimator
+    type: data
+    format: npz
+    description: >-
+      Each source bin's weighted density and noise-variance map, the lens
+      coverage, and the noise bias and mask normalisation of every spectrum
+      as the estimator finds them on the mocks' galaxies.
+    inputs:
+      [mock_source_galaxies, mock_lens_mask,
+       catalog.footprint.footprint_tomo, catalog.footprint.survey_tomo]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt masks config/unions_v2_lsx.yaml
+        --sources {inputs.mock_source_galaxies}
+        --lens-mask {inputs.mock_lens_mask}
+        --footprint {inputs.catalog.footprint.footprint_tomo}
+        --survey {inputs.catalog.footprint.survey_tomo} --out {output}
+      resources: { cpus: 24, memory: 120GB }
 
   catalogue_mask_covariance:
     label: Catalogue-mask Gaussian iNKA covariance (noise-variance maps)
@@ -343,14 +361,13 @@ outputs:
       and +1.5%. Fits must pair this covariance with mock_vector's measured
       bandpower windows (--windows mock_1.sacc).
     inputs:
-      [mock_source_galaxies, mock_lens_mask, spectra,
+      [catalogue_masks, spectra,
        catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     decisions: [bandpower_form, lens_sample]
     recipe:
       command: >-
         python -m sp_validation.pipeline_3x2pt covariance config/unions_v2_lsx.yaml
-        --sources {inputs.mock_source_galaxies}
-        --lens-mask {inputs.mock_lens_mask} --spectra {inputs.spectra}
+        --masks {inputs.catalogue_masks} --spectra {inputs.spectra}
         --nz {inputs.catalog.redshifts.nz_tomo}
         --survey {inputs.catalog.footprint.survey_tomo}
         --bandpowers {decisions.bandpower_form} --processes 32 --out {output}
@@ -419,25 +436,27 @@ outputs:
     type: data
     format: npz
     description: >-
-      Joint 3x2pt redshift calibration (papers/tomographic/3x2pt/nz/, branch
-      feat/3x2pt-joint-nz-calibration 3876de48) combining SOM photo-z and
+      Joint 3x2pt redshift calibration (papers/tomographic/3x2pt/nz/) combining SOM photo-z and
       DESI DR1 BGS/LRG/ELG/QSO clustering redshifts w_ur(theta) for BOTH
       UNIONS 3x2pt sources and LSx v0.92 lenses in a single catalogue-agnostic
       pipeline. Includes exact active-patch Hartlap jackknife precision,
       9-node independent (c_u, c_r) Gauss-Hermite bias-evolution integration,
       deconvolved WZ likelihood, magnification propagation, North/South
       DR9N/DR10S and depth-split stability diagnostics, and correlated
-      posterior n(z) realisations ready for sp_validation.cloe.
+      posterior n(z) realisations ready for sp_validation.cloe. NZ_DATA_ROOT
+      holds the inputs: desi-dr1-v1.5/, lsx/, nz-v2/ and tomo-weight/.
     inputs:
       [catalog.redshifts.tomographic_sample, catalog.catalogue.collection]
-    decisions: [lens_sample, nz_calibration_method]
+    decisions: [lens_sample]
     recipe:
       command: >-
-        python nz/run_unions_lsx.py
-        --sources {inputs.catalog.redshifts.tomographic_sample}
-        --collection {inputs.catalog.catalogue.collection}
-        --lens-sample {decisions.lens_sample}
-        --method {decisions.nz_calibration_method} --out {output}
+        W=$(dirname {output})/nz_work && mkdir -p $W &&
+        R="python nz/run_unions_lsx.py" && I="--data-root $NZ_DATA_ROOT --work-dir $W" &&
+        $R prepare $I &&
+        for T in BGS_BRIGHT LRG ELG_LOPnotqso QSO; do
+        $R measure-tracer --tracer $T --work-dir $W --threads 32 || exit 1; done &&
+        $R run-som $I && $R combine $I &&
+        cp $W/combined/realisations_joint.npz {output}
       resources: { cpus: 48, memory: 192GB }
 
   nz_pipeline_forward_sim:
@@ -455,12 +474,16 @@ outputs:
       measurement, and CLOE-JAX / Nautilus cosmological inference across
       baseline and 6 systematic injections (6/6 unit + CLOE chi^2 == 0 tests).
     inputs: [joint_nz_calibration]
-    decisions: [estimator_space, nz_calibration_method, scale_cut]
+    decisions: [scale_cut]
     recipe:
       command: >-
-        python nz_sim/run_sim.py --space {decisions.estimator_space}
-        --nz-method {decisions.nz_calibration_method}
-        --cut {decisions.scale_cut} --out {output}
+        W=$(dirname {output})/nz_sim_work && S="python -m nz_sim.run_sim" &&
+        $S shells --work-dir $W && $S fiducial --work-dir $W &&
+        $S run-seed --work-dir $W --injection baseline --seed 1 &&
+        $S chain --work-dir $W --injection baseline --seed 1 --variant som_wz
+        --probe 3x2pt --cut {decisions.scale_cut} &&
+        $S summarize --work-dir $W --tapestry $W/tapestry.html &&
+        cp $W/summary_report.json {output}
       resources: { cpus: 48, memory: 192GB }
 
   chain_3x2pt:

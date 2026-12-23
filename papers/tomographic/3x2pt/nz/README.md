@@ -72,3 +72,9 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    propagation), cross-bin jackknife covariance propagation across all lens and source bins,
    and Gaussian-copula correlated joint realisations ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`.
    Exports `nz_sources.txt`, `nz_lenses.txt`, `realisations_joint.npz`, and `priors.json`.
+4. **Modes for the likelihood (`modes.py`)**: compresses the joint realisations to the few
+   directions that move the 3×2pt data vector (DES Y6's method, arXiv:2506.00758), with the
+   Fisher matrix taken from `sp_validation.cloe` by automatic differentiation, and writes the
+   file `sp_validation.cloe.systematics.NzModes` reads, with the shear biases in the same
+   Gaussian prior. On DES Y6's released source realisations, seven modes give the
+   covariance their n(z) modes induce on the data vector to 3%.

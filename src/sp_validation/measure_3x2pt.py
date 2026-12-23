@@ -43,8 +43,7 @@ measured under, ``none`` for mocks and public data. Measuring takes that name
 (``--blind``) and stops when it is not the catalogue's or the catalogue has
 none (:func:`expect_blind`), so real galaxies declared to a blind cannot be
 measured without it. :func:`write_vector`, which the command line calls, adds
-the blind's shift to every row, shear and lens spectra alike, before it writes
-(:func:`sp_validation.blinding.conceal`).
+the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 """
 
 import argparse
