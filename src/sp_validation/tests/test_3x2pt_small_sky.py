@@ -222,7 +222,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
 def _check_blind(survey, recipe, out, tmp_path):
     """The same sky declared to a throwaway blind: it cannot be measured without
     that blind, and with it the vector leaves stamped, its shear and lensing
-    shifted, and its clustering too unless the record holds it fixed."""
+    shifted and its clustering as measured."""
     from sp_validation import blinding, measure_3x2pt, sacc_io
 
     blind = blinding.init("toy", dict(paths=dict(blinds=str(tmp_path / "blinds"))))
@@ -254,7 +254,6 @@ def _check_blind(survey, recipe, out, tmp_path):
     expected = blinding.conceal(bare, blind).mean - bare.mean
     np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
     n = len(survey.theta_nom)
-    fixed = {"w"} if blind.record()["clustering"] == "fixed" else set()
     for k, (_, stat, a, b) in enumerate(survey.real_blocks):
         moved = shift[k * n : (k + 1) * n] != 0
-        assert not moved.any() if stat in fixed else moved.all(), (stat, a, b)
+        assert not moved.any() if stat == "w" else moved.all(), (stat, a, b)

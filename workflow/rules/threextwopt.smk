@@ -6,7 +6,8 @@
 #       runs:
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
-#           blind: none                  # or the name of a blind; required
+#           blind: none                  # or a blind's name or record path; required.
+#                                        # Drawn skies take a throwaway record
 #           model: data                  # optional: the variation of the recipe's
 #                                        # `models` for the covariance and, unless
 #                                        # they name their own, the chains
@@ -283,6 +284,8 @@ rule x3_sky:
     output:
         sources=temp(X3_SKY + "/sources.npz"),
         lenses=temp(X3_SKY + "/lenses.npz"),
+    params:
+        blind=lambda w: x3_run(w)["blind"],
     wildcard_constraints:
         sky=r"\d+",
     threads: 24
@@ -293,6 +296,7 @@ rule x3_sky:
     shell:
         X3_MOCK + " catalogues {input.survey} --shells {input.shells}"
         " --gls {input.gls} --sources {input.galaxies} --seed {wildcards.sky}"
+        " --blind {params.blind}"
         " --out {output.sources} --lenses-out {output.lenses}"
 
 

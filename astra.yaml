@@ -86,7 +86,7 @@ decisions:
     label: Blinding
     rationale: >-
       v2 cosmic shear is blind. Every cosmological statistic is shifted by
-      t(hidden) − t(reference) before it is written, so no unblinded E-mode
+      t(hidden) − t(fiducial) before it is written, so no unblinded E-mode
       statistic exists on disk; B-modes, covariances, ρ/τ and n(z) are not
       shifted. Unblinding is a collaboration decision, not an analysis
       choice, so it is not an option here.
@@ -94,8 +94,8 @@ decisions:
       theory_shift:
         label: Shift by a hidden cosmology at measurement
         description: >-
-          sp_validation.blinding.conceal adds t(hidden) − t(reference) to
-          every ξ±, COSEBIs E_n, pseudo-Cℓ E-mode and galaxy spectrum, and to
+          sp_validation.blinding.conceal adds t(hidden) − t(fiducial) to
+          every ξ±, pseudo-Cℓ E-mode and galaxy-galaxy lensing statistic, and to
           every statistic derived from them, as it is saved.
       unblinded:
         label: Unblinded

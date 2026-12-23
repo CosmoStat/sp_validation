@@ -37,14 +37,12 @@ committed to this repository. UNIONS keeps its one blind, `unions`, in the
 private `git@github.com:UNIONS-WL/blinds.git`; each machine clones it to
 `~/.sp_validation/blinds` (mode 0700), the default `paths.blinds`, and pulls
 before a blinded run. On a blinded catalogue, ξ±, COSEBIs and Cℓ_EE are shifted
-by t(hidden) − t(reference) before they are first written. A new record holds
-a seed, the reference point and the draw of `config/blinding/draw.json`: the
-hidden point is the reference with S8 moved uniformly within ±3σ of its mock
-posterior conditional on the rest of the cosmology (a record can draw several
-parameters, uniformly inside their 3σ ellipsoid), and `t` is CLOE JAX
-(`sp_validation.blinding.cloe`). The v2.0.0 `unions` record (seed, envelope,
-fiducial) keeps its Smokescreen envelope draw and pyccl theory
-(`sp_validation.blinding.shear`). B modes get zero shift; ρ/τ are saved with
+by t(hidden) − t(fiducial) before they are first written. A record holds a seed,
+the envelope (S8 ± 0.075, Ωm ± 0.1) and the fiducial point; Smokescreen draws the
+hidden point uniformly in the envelope, and `t` is pyccl. A 3x2pt vector is
+concealed under the same blind: its shear rows exactly as they are alone, lensing
+by CLOE JAX at the same hidden point with b σ8 held, clustering as measured
+(`sp_validation.blinding.joint`). B modes get zero shift; ρ/τ are saved with
 `blinding.no_signal`. Another statistic passes its own theory,
 `theory(params, s) -> array the length of s.mean` (see
 `src/sp_validation/blinding.py`).

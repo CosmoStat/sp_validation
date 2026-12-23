@@ -57,6 +57,7 @@ from pathlib import Path
 
 import numpy as np
 
+from sp_validation import blinding
 from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 
@@ -218,7 +219,7 @@ def split_tests(
                 w=(w * factor)[rows],
                 e1=(sources["e1"] * scale)[rows],
                 e2=(sources["e2"] * scale)[rows],
-                blind=sources["blind"],
+                blind="none",  # only the difference of the halves is returned
             )
             sides.append(
                 m3.measure_real(
@@ -229,7 +230,6 @@ def split_tests(
                     rand_cat=rand_cat,
                     rr_cache=rr,
                     blocks=sum(chosen.values(), []),
-                    blind=str(sources["blind"]),
                     num_threads=num_threads,
                 )["values"]
             )
@@ -447,12 +447,11 @@ def main(argv=None):
 
         measured = m3.measure_real(
             survey,
-            m3.load(a.sources),
+            m3.raw(m3.load(a.sources), blinding.name_of(a.blind)),
             m3.load(a.lenses),
             m3.load(a.randoms),
             hp.read_map(a.lens_mask, dtype=np.float64),
             num_threads=a.threads,
-            blind=a.blind,
             jackknife=a.patches,
         )
         np.savez(a.out, covariance=measured["jackknife"], theta=measured["theta"])

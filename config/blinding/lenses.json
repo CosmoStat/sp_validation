@@ -1,0 +1,22 @@
+{
+ "bias": [
+  1.05,
+  1.19,
+  1.37,
+  1.35,
+  1.53
+ ],
+ "mag_slope": [
+  0.4,
+  0.4,
+  0.4,
+  0.4,
+  0.4
+ ],
+ "theory": {
+  "engine": "cosmopower_mead2020_feedback",
+  "ia_z_pivot": 0.62,
+  "xi_operator": "hankel",
+  "xi_lmax": 25000
+ }
+}

@@ -459,6 +459,17 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
     return dict(out, e1=e1, e2=e2, blind="none")
 
 
+def declare(sources, blind):
+    """A drawn sky's ``sources`` declared to ``blind`` (a name or a record's path),
+    to rehearse a blinded measurement. The sky's own vector is known, so concealing it
+    would give the hidden point away: the survey's blind is refused."""
+    from sp_validation.blinding import name_of
+
+    if name_of(blind) == "unions":
+        raise ValueError("a drawn sky takes a throwaway blind, never the survey's")
+    return dict(sources, blind=name_of(blind))
+
+
 def _threads():
     return default_threads()
 
@@ -667,6 +678,9 @@ def main(argv=None):
     ap.add_argument("--bin-slop", type=float)
     ap.add_argument("--bin-slop-nn", type=float)
     ap.add_argument("--max-randoms", type=int, default=None)
+    ap.add_argument(
+        "--blind", default="none", help="catalogues: the throwaway blind they declare"
+    )
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
     if a.step == "shells":
@@ -743,7 +757,7 @@ def main(argv=None):
             survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         np.savez(a.lenses_out, **lens, over=over)
-        np.savez(a.out, **src)
+        np.savez(a.out, **declare(src, a.blind))
         return
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     if a.step in ("vector", "vector-real"):

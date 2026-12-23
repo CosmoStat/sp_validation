@@ -42,7 +42,8 @@ Every source catalogue carries ``blind``: the name of the blind its signal is
 measured under, ``none`` for mocks and public data. Measuring takes that name
 (``--blind``) and stops when it is not the catalogue's or the catalogue has
 none (:func:`expect_blind`), so real galaxies declared to a blind cannot be
-measured without it. :func:`write_vector`, which the command line calls, adds
+measured without it. :func:`fields` and :func:`measure_real` return raw signal, so
+they take only catalogues declared ``none``. :func:`write_vector`, which the command line calls, adds
 the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 ``--nulls`` saves beside it, unblinded, the statistics of the same measurement
 that hold no signal (:func:`nulls_harmonic`, :func:`nulls_real`), which
@@ -137,6 +138,14 @@ def expect_blind(sources, blind):
         )
 
 
+def raw(sources, blind):
+    """``sources``, declared to the blind named ``blind``, relabeled ``none`` so that
+    :func:`fields` and :func:`measure_real` take them: only for a function that
+    conceals the signal, or takes it out, before it returns."""
+    expect_blind(sources, blind)
+    return dict(sources, blind="none")
+
+
 def named_blind(name):
     """The blind ``name``: ``none``, a record's path, or a name in the
     registry (``paths.blinds`` of the catalogue config)."""
@@ -144,21 +153,14 @@ def named_blind(name):
     from sp_validation.data_roots import load_yaml
 
     if name.endswith(".blind.json"):
-        blind = blinding.Blind(blinding.name_of(name), Path(name))
-    else:
-        blind = blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
-    if blind.path is not None and "schema" not in blind.record():
-        raise blinding.BlindingError(
-            f"blind {blind.name} shifts cosmic shear only; a 3x2pt vector needs one "
-            "whose record holds a posterior draw (python -m sp_validation.blinding init)"
-        )
-    return blind
+        return blinding.Blind(blinding.name_of(name), Path(name))
+    return blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
 
 
-def fields(survey, sources, lenses, lens_mask, blind="none"):
+def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``, from
-    sources declared to ``blind``."""
-    expect_blind(sources, blind)
+    sources declared ``none``."""
+    expect_blind(sources, "none")
     import healpy as hp
     import pymaster as nmt
 
@@ -352,15 +354,14 @@ def write_vector(
     from sp_validation import sacc_io
     from sp_validation.cloe.covariance import total
 
+    sources = raw(sources, blind.name)
     cov = None
     if covariance:
         cov = total(covariance, ssc)
     meta = dict(origin=origin, estimator=__name__)
     lens = survey["lenses"]
     if space == "real":
-        m = measure_real(
-            survey, sources, lenses, lens_mask=lens_mask, blind=blind.name, **real
-        )
+        m = measure_real(survey, sources, lenses, lens_mask=lens_mask, **real)
         if "w_correction" in lens:
             for k, (_, stat, a, _) in enumerate(survey.real_blocks):
                 if stat == "w":
@@ -377,7 +378,7 @@ def write_vector(
         )
         empty = nulls_real(m)
     else:
-        f = fields(survey, sources, lenses, lens_mask, blind.name)
+        f = fields(survey, sources, lenses, lens_mask)
         op, norm = windows(survey, f)
         x = bands(survey, f, norm)
         if "cl_correction" in lens:
@@ -475,12 +476,11 @@ def measure_real(
     rr_cache=None,
     max_randoms=None,
     blocks=None,
-    blind="none",
     jackknife=0,
 ):
     """Real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) of catalogues with
-    TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared to
-    ``blind``. The choices are the recipe's :func:`settings`; the ``bin_slop``
+    TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared
+    ``none``. The choices are the recipe's :func:`settings`; the ``bin_slop``
     arguments override its tolerances.
 
     Shears follow TreeCorr's sign (``g1 = e1, g2 = e2`` gives positive
@@ -516,7 +516,7 @@ def measure_real(
     """
     import treecorr
 
-    expect_blind(sources, blind)
+    expect_blind(sources, "none")
     cfg = settings(survey, bin_slop=bin_slop_gg, bin_slop_w=bin_slop_nn)
     angle = float(cfg["angle_slop"])
     slop_ng = cfg["bin_slop"] if bin_slop_ng is None else bin_slop_ng

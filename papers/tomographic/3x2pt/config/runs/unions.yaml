@@ -10,14 +10,14 @@
 # unions/convert.py writes the two catalogues. The lens mask and the randoms are the
 # mocks': the coverage of LSx's own randoms, and ten points per lens drawn in it.
 #
-# The blind `unions-3x2pt` is not drawn: until `python -m sp_validation.blinding init`
-# makes it, x3_measure stops before it reads a shear.
+# The blind is the shear analysis's, `unions`, one hidden (S8, Omega_m) for every
+# probe: x3_measure stops where its record is not in the registry.
 threextwopt:
   output_dir: results/3x2pt
   runs:
     unions:
       survey: papers/tomographic/3x2pt/config/unions_v2_lsx.yaml
-      blind: unions-3x2pt
+      blind: unions
       # The real sky has effects the mocks do not: the recipe's model `data`, for the
       # covariance and every chain.
       model: data

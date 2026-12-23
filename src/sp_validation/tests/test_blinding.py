@@ -1,13 +1,10 @@
 """What a blind shifts, how its hidden point is drawn, and what the
 catalogue config may declare.
 
-Small SACCs exercise both record schemas: the posterior draw with the CLOE
-theory, and the envelope record of the v2.0.0 ``unions`` blind with pyccl and
-Smokescreen. The ``up`` fixture is an envelope record raising S8 above the
-fiducial for the E/B response tests.
+Small SACCs hold cosmic shear alone or a 3x2pt vector. The ``up`` fixture is a record
+raising S8 above the fiducial for the E/B response tests.
 """
 
-import functools
 import json
 
 import numpy as np
@@ -108,8 +105,7 @@ def test_distinct_blinds_and_determinism(tmp_path):
 
 
 def test_init_draws_into_a_named_registry(tmp_path, monkeypatch):
-    """``--registry`` draws a record a catalogue entry names by path, carrying
-    the repository's draw and reference."""
+    """``--registry`` draws a record a catalogue entry names by path."""
     monkeypatch.chdir(tmp_path)
     bd.main(["init", "mock", "--registry", "blinds"])
     catalogues = {
@@ -118,15 +114,13 @@ def test_init_draws_into_a_named_registry(tmp_path, monkeypatch):
     }
     blind = bd.entry_blind(catalogues, "mock")
     assert blind.name == "mock"
-    record, config = blind.record(), json.loads(bd.DRAW.read_text())
-    assert record["schema"] == bd.SCHEMA
-    assert record["draw"] == config["draw"]
-    assert record["reference"] == config["reference"]
+    record = blind.record()
+    assert set(record) == {"seed", "envelope", "fiducial"}
+    assert record["envelope"] == bd.ENVELOPE and record["fiducial"] == bd.fiducial()
 
 
 def test_smokescreen_draw_stays_in_envelope(up):
-    """The v2.0.0 ``unions`` record's schema: Smokescreen draws (S8, Omega_m)
-    flat in the envelope around the fiducial."""
+    """Smokescreen draws (S8, Omega_m) flat in the envelope around the fiducial."""
     from smokescreen.datavector import concealing_factor
 
     record = {**up.record(), "envelope": {"S8": 0.075, "Omega_m": 0.1}}
@@ -145,109 +139,16 @@ def test_smokescreen_draw_stays_in_envelope(up):
 
 def _linear(params, s):
     """A theory linear in the drawn parameters, so a shift reads the offset."""
-    keys = ("S8", "omch2", "h")
-    return np.array([params[k] for k in keys] * (len(s.mean) // 3 + 1))[: len(s.mean)]
+    keys = ("S8", "Omega_m")
+    return np.array([params[k] for k in keys] * (len(s.mean) // 2 + 1))[: len(s.mean)]
 
 
-def test_offsets_fill_the_ellipsoid_uniformly():
-    """Offsets lie inside d^T C^-1 d <= R^2 and are uniform there: the whitened
-    radius r has P(r < x) = (x/R)^k, and the shift along any one axis, in that
-    axis's sigma, has rms R/sqrt(k+2) (1.34 for R = 3, k = 3)."""
-    rng = np.random.default_rng(0)
-    a = rng.normal(size=(3, 3))
-    cov = a @ a.T + np.eye(3)
-    d = bd.offsets("ab12", cov, 3.0, n=40_000)
-    r = np.sqrt(np.einsum("ij,jk,ik->i", d, np.linalg.inv(cov), d))
-    assert r.max() <= 3.0 + 1e-12
-    for x in (1.0, 1.5, 2.5):
-        assert np.mean(r < x) == pytest.approx((x / 3) ** 3, abs=0.01)
-    along = d / np.sqrt(np.diag(cov))
-    np.testing.assert_allclose(np.sqrt(np.mean(along**2, 0)), 3 / np.sqrt(5), rtol=0.02)
-    np.testing.assert_allclose(d[0], bd.offsets("ab12", cov, 3.0), rtol=1e-14)
+def _hidden(record):
+    """The hidden point, drawn beside the module under test."""
+    from smokescreen.datavector import draw_param_shifts
 
-
-def test_conditional_covariance_is_the_gaussian_conditional():
-    rng = np.random.default_rng(1)
-    a = rng.normal(size=(5, 5))
-    cov = a @ a.T + np.eye(5)
-    names = ["S8", "omch2", "h", "n_s", "ombh2"]
-    drawn, given = [0, 1, 2], [3, 4]
-    expected = cov[np.ix_(drawn, drawn)] - cov[np.ix_(drawn, given)] @ np.linalg.solve(
-        cov[np.ix_(given, given)], cov[np.ix_(given, drawn)]
-    )
-    np.testing.assert_allclose(
-        bd.conditional_covariance(cov, names, names[:3]), expected, rtol=1e-10
-    )
-
-
-def test_hidden_point_is_seeded_bounded_and_moves_only_drawn_parameters():
-    config = json.loads(bd.DRAW.read_text())
-    record = {"schema": bd.SCHEMA, "seed": "0" * 63 + "1", **config}
-    point = bd.hidden(record)
-    assert point == bd.hidden(record)
-    assert point != bd.hidden({**record, "seed": "0" * 63 + "2"})
-    drawn = config["draw"]["parameters"]
-    for name, value in point.items():
-        if name in drawn:
-            lo, hi = config["draw"]["bounds"][name]
-            assert lo <= value <= hi
-        else:
-            assert value == config["reference"][name]
-    d = np.array([point[n] - config["reference"][n] for n in drawn])
-    cov = np.asarray(config["draw"]["covariance"])
-    assert d @ np.linalg.solve(cov, d) <= config["draw"]["radius"] ** 2
-    assert bd.in_emulator_box(point)
-    assert not bd.in_emulator_box({**point, "S8": 0.15, "omch2": 0.25})
-
-
-def _shear_sacc():
-    """Two source bins holding xi_pm, pseudo-Cl E/B and COSEBIs E/B."""
-    z = np.linspace(0.0, 3.0, 300)
-    s = sio.new_sacc(
-        {i: (z, np.exp(-0.5 * ((z - c) / 0.2) ** 2)) for i, c in enumerate((0.6, 1.0))}
-    )
-    theta = np.geomspace(5.0, 100.0, 5)
-    ell = np.arange(0.0, 801.0)
-    edges = [100, 200, 400, 800]
-    w = np.array([(ell >= a) & (ell < b) for a, b in zip(edges[:-1], edges[1:])]).T
-    z3 = np.zeros(3)
-    for pair in ((0, 0), (0, 1), (1, 1)):
-        sio.add_xi(s, pair, theta, 0 * theta, 0 * theta, grid="reporting")
-        sio.add_pseudo_cl(
-            s,
-            pair,
-            [150.0, 300.0, 600.0],
-            z3,
-            z3,
-            z3,
-            window_ells=ell,
-            window_weights=w / w.sum(0),
-        )
-        sio.add_cosebis(s, pair, np.zeros(4), (10.0, 100.0), Bn=np.zeros(4))
-    return s
-
-
-@pytest.mark.slow
-def test_posterior_draw_blind_shifts_e_modes_by_the_cloe_difference(tmp_path):
-    """A posterior-draw record conceals by T(hidden) - T(reference) of CLOE:
-    every E-mode row moves, no B-mode row does, and the shift is the same
-    whatever the order of the rows."""
-    blind = bd.init("post", {"paths": {"blinds": str(tmp_path)}})
-    record = blind.record()
-    s = _shear_sacc()
-    shift = bd.conceal(s, blind).mean - s.mean
-    theory = functools.partial(bd.cloe, **record["theory"])
-    expected = theory(bd.hidden(record), s) - theory(record["reference"], s)
-    np.testing.assert_allclose(shift, expected, rtol=1e-12, atol=0)
-    for kind in (sio.XI_PLUS, sio.XI_MINUS, sio.CL_EE, sio.COSEBI_EE):
-        assert np.all(shift[s.indices(kind)] != 0), kind
-    for kind in (sio.CL_BB, sio.CL_EB, sio.COSEBI_BB):
-        assert np.all(shift[s.indices(kind)] == 0), kind
-    reversed_ = s.copy()
-    reversed_.reorder(np.arange(len(s.mean))[::-1])
-    np.testing.assert_allclose(
-        bd.conceal(reversed_, blind).mean, shift[::-1], rtol=1e-12, atol=1e-30
-    )
+    shifts = draw_param_shifts(record["envelope"], record["seed"])
+    return {k: v + shifts.get(k, 0.0) for k, v in record["fiducial"].items()}
 
 
 def _lens_sacc(space):
@@ -291,26 +192,34 @@ def _lens_sacc(space):
     return s
 
 
-CLUSTERING = {"real": sio.W_THETA, "harmonic": sio.CL_GG}
-
-
 @pytest.mark.slow
 @pytest.mark.parametrize("space", ["real", "harmonic"])
-def test_3x2pt_blind_holds_clustering_and_hides_a_consistent_universe(space, tmp_path):
-    """The blind leaves clustering alone and moves the rest to the hidden point with
-    ``b sigma8`` held, where linear clustering is nearly the reference's own."""
+def test_3x2pt_blind_is_the_shear_blind_with_lensing_beside_it(space, tmp_path):
+    """The shear rows of a 3x2pt vector are shifted to the bit as they are alone,
+    whatever rows stand between them; lensing moves to the same hidden point with
+    ``b sigma8`` held; clustering stays as measured."""
     blind = bd.init("b", {"paths": {"blinds": str(tmp_path)}})
-    record = blind.record()
     s = _lens_sacc(space)
-    theory = functools.partial(bd.cloe, **record["theory"])
-    reference = theory(record["reference"], s)
-    moved = bd.hold_clustering(bd.hidden(record), record["reference"])
-    target = theory(moved, s)
+    # interleave the probes, so a wrong order of the rows shows
+    s.data = s.data[::2] + s.data[1::2]
     shift = bd.conceal(s, blind).mean
-    gg = np.isin(np.arange(len(shift)), s.indices(CLUSTERING[space]))
-    assert np.all(shift[gg] == 0) and np.all(shift[~gg] != 0)
-    np.testing.assert_allclose(shift[~gg], (target - reference)[~gg], rtol=1e-12)
-    np.testing.assert_allclose(target[gg], reference[gg], rtol=0.05)
+    kind = np.array([dp.data_type for dp in s.data])
+    clustering = np.isin(kind, (sio.W_THETA, sio.CL_GG))
+    lensing = np.isin(kind, (sio.GAMMA_T, sio.CL_GE))
+    cosmic = ~clustering & ~lensing
+    assert np.all(shift[clustering] == 0) and np.all(shift[~clustering] != 0)
+
+    alone = s.copy()
+    alone.data = [dp for dp, keep in zip(s.data, cosmic) if keep]
+    np.testing.assert_array_equal(shift[cosmic], bd.conceal(alone, blind).mean)
+
+    record = blind.record()
+    fid, hidden = record["fiducial"], _hidden(record)
+    here = [bd.lenses(p, s, fiducial=fid) for p in (fid, hidden)]
+    np.testing.assert_allclose(shift[lensing], (here[1] - here[0])[lensing], rtol=1e-6)
+    # a hidden point in S8 alone, at held b sigma8, moves linear clustering little
+    s8 = bd.lenses({**fid, "S8": fid["S8"] + 0.05}, s, fiducial=fid)
+    np.testing.assert_allclose(s8[clustering], here[0][clustering], rtol=0.05)
 
 
 @pytest.mark.slow
@@ -333,12 +242,8 @@ def test_reconceal_is_a_birth_with_the_new_redshifts(space, tmp_path):
 
 def test_multitracer_shift_matches_single_pair_theories(up, monkeypatch):
     import pyccl as ccl
-    from smokescreen.datavector import draw_param_shifts
 
-    record = up.record()
-    shifts = draw_param_shifts(record["envelope"], record["seed"])
-    fid = record["fiducial"]
-    hidden = {k: value + shifts.get(k, 0.0) for k, value in fid.items()}
+    fid, hidden = up.record()["fiducial"], _hidden(up.record())
     z = np.linspace(0.0, 3.0, 100)
     s = sio.new_sacc(
         {
@@ -402,16 +307,17 @@ def test_saved_blind_is_secret_free(tmp_path, capfd):
     blind = bd.init("secret-free", {"paths": {"blinds": str(tmp_path / "blinds")}})
     written = sio.save(s, path, blind=blind, theory=_linear)
     record = blind.record()
-    hidden = bd.hidden(record)
+    hidden = _hidden(record)
     captured = capfd.readouterr()
     secrets = [record["seed"]]
-    for key in record["draw"]["parameters"]:
+    for key in record["envelope"]:
         value = hidden[key]
         secrets.extend((repr(value), f"{value:.4f}", f"{value:.3f}"))
     for secret in secrets:
         assert secret.encode() not in path.read_bytes()
         assert secret not in captured.out + captured.err
-    assert written.metadata == {**s.metadata, "blind": blind.name}
+    stamps = {"blind": blind.name, "blind_record": blind.digest()}
+    assert written.metadata == {**s.metadata, **stamps}
     loaded = sio.load(path)
     assert loaded.metadata == written.metadata
     np.testing.assert_array_equal(loaded.mean, written.mean)
@@ -433,6 +339,33 @@ def test_seal_refuses_a_sacc_already_stamped():
     sealed = sio.seal(_sacc(), bd.NONE)
     with pytest.raises(ValueError, match="already carries a blind stamp"):
         sio.seal(sealed, bd.NONE)
+
+
+def test_a_part_without_a_stamp_is_refused(tmp_path):
+    s = _small_xi()
+    s.save_fits(str(tmp_path / "bare.sacc"))
+    with pytest.raises(ValueError, match="no blind stamp"):
+        sio.load(tmp_path / "bare.sacc", blind="none")
+
+
+def test_another_record_of_the_same_name_is_refused(tmp_path):
+    """The stamp carries the record's hash, through derivations too, and a record
+    path stands for its name."""
+    one, two = (
+        bd.init("b", {"paths": {"blinds": str(tmp_path / d)}}) for d in ("one", "two")
+    )
+    part = sio.save(_small_xi(), tmp_path / "p.sacc", blind=one, theory=_linear)
+    derived = sio.save(_small_xi(), tmp_path / "d.sacc", derived_from=[part])
+    sio.save_npz({"x": np.ones(2)}, tmp_path / "d.npz", derived_from=[part])
+    for blind in (one, "b", str(one.path)):
+        sio.expect(part, blind)
+        sio.expect(derived, blind)
+        assert list(sio.load_npz(tmp_path / "d.npz", blind=blind)) == ["x"]
+    for blind in (two, str(two.path)):
+        with pytest.raises(ValueError, match="another record"):
+            sio.expect(derived, blind)
+        with pytest.raises(ValueError, match="another record"):
+            sio.load_npz(tmp_path / "d.npz", blind=blind)
 
 
 def test_entries_reading_one_file_declare_one_blind(tmp_path):

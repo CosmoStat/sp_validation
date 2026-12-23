@@ -14,11 +14,12 @@ leaves out adds to it (:func:`contaminations`). ``cuts`` measures what they do t
 (Omega_m, S8) under each set of scale cuts (:func:`ladder`). ``halos`` fits the full
 model to galaxies placed in halos, whose pairs inside one halo are outside the bias
 expansion the model uses (:func:`halo_fits`). ``blind`` fits the
-full model to vectors blinded as ``config/blinding/draw.json`` blinds them, at
-throwaway hidden points on the edge of its range (:func:`blind_chi2`).
-``rehearse`` blinds a noisy mock vector through ``sp_validation.blinding`` with
-throwaway blinds and compares what the tests and the fit say before and after
-(:func:`rehearse`). ``chain`` samples the full posterior of a noiseless vector, the
+full model to vectors blinded at the edges of what the survey's blind can draw, with
+galaxy clustering as measured or shifted with the rest (:func:`blind_fits`), and
+measures what the vector itself says of the hidden point (:func:`blind_seen`).
+``rehearse`` seals a noisy mock vector through ``sp_validation.blinding`` with
+throwaway blinds at those points and compares what the tests and the fit say before
+and after (:func:`rehearse`). ``chain`` samples the full posterior of a noiseless vector, the
 model's own or one with an effect added, and gives the offset of the means from the
 input (:func:`chain`): what a linearised posterior cannot show, the volume of the
 priors included.
@@ -37,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from sp_validation import sacc_io
+from sp_validation import blinding, sacc_io
 from sp_validation.cloe.data import STATISTICS
 from sp_validation.cloe.operators import DEFAULT_REALSPACE_LMAX
 from sp_validation.cloe.priors import prior_box, prior_gaussian
@@ -94,6 +95,7 @@ class Model:
         baryon_prior="uninformative",
         options=None,
         free=None,
+        truth=None,
     ):
         self.options = dict(options or {})
         if kind != "mocks":
@@ -113,6 +115,7 @@ class Model:
             }
         for name in self.priors:
             self.truth.setdefault(name, 0.0)
+        self.truth |= truth or {}
 
     def scales(self, scales=None):
         """The scale cuts ``scales``, or every scale of the vector."""
@@ -386,64 +389,147 @@ def cuts(model, path, samples):
     return out
 
 
-def blind_chi2(model, scales, draw):
-    """The best-fit chi^2 of a noiseless vector blinded at the largest S8 shifts of
-    ``draw``, clustering held fixed or shifted with the rest."""
+def corners():
+    """The hidden points farthest from the fiducial that the survey's blind can draw:
+    the corners of its envelope and the middles of its sides, as offsets in S8 and
+    Omega_m."""
+    ds, dm = blinding.ENVELOPE["S8"], blinding.ENVELOPE["Omega_m"]
+    return [(i * ds, j * dm) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
+
+
+class Shift:
+    """What the blind adds to the points of ``like`` for a hidden point, evaluated by
+    the theory that conceals (:func:`sp_validation.blinding.joint`)."""
+
+    def __init__(self, model, like, scales):
+        self.sacc, self.rows = model.sacc, model.rows(like, scales)
+        self.fiducial = blinding.fiducial()
+        self.clustering = np.array(
+            [k.startswith((sacc_io.CL_GG, sacc_io.W_THETA)) for k, _ in like.labels]
+        )
+        self.at_fiducial = self.theory(self.fiducial)
+
+    def theory(self, point):
+        """The prediction with clustering's in place of zeros."""
+        out = blinding.joint(point, self.sacc, fiducial=self.fiducial)
+        kinds = np.array([p.data_type for p in self.sacc.data])
+        rows = np.isin(kinds, (sacc_io.CL_GG, sacc_io.W_THETA))
+        out[rows] = blinding.lenses(
+            point, blinding.select(self.sacc, rows), fiducial=self.fiducial
+        )
+        return out[self.rows]
+
+    def __call__(self, ds8, dom, clustering=False):
+        hidden = dict(self.fiducial)
+        hidden["S8"] += ds8
+        hidden["Omega_m"] += dom
+        shift = self.theory(hidden) - self.at_fiducial
+        return shift if clustering else np.where(self.clustering, 0.0, shift)
+
+
+def families(like):
+    """The probe of each point (``LL``, ``GL``, ``GG``) and its tracers."""
+    pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
+    return ["".join(sorted(t[0] for t in p)) for p in pairs], pairs
+
+
+def blind_fits(model, scales, noisy=0, processes=1):
+    """The best fit to a noiseless vector blinded at each of :func:`corners`, with
+    clustering as measured or shifted with the rest: how far S8 and Omega_m land from
+    the hidden point and the chi^2 left.
+
+    ``noisy`` vectors with clustering as measured also go through every consistency
+    test, each beside the vector of the same noise that the best fit would have made:
+    ``alarm`` is the fraction scored below 0.01, blinded and clean."""
     import jax
 
-    from sp_validation import blinding
+    from sp_validation.consistency import clean_tests, splits
 
-    reference, setting = draw["reference"], draw["draw"]
-    step = setting["radius"] * np.sqrt(np.array(setting["covariance"])[0, 0])
     like = model.likelihood(scales=scales)
-    truth = like.model(like.params(model.start(like)))
-
-    rows = model.rows(like, scales)
-
-    def theory(point):
-        return blinding.cloe(point, model.sacc, **draw["theory"])[rows]
-
-    clustering = np.array(
-        [k.startswith((sacc_io.CL_GG, sacc_io.W_THETA)) for k, _ in like.labels]
-    )
-    at_reference, out = theory(reference), {}
-    for sign in (-1, 1):
-        hidden = dict(reference, S8=reference["S8"] + sign * step)
-        held = theory(blinding.hold_clustering(hidden, reference)) - at_reference
-        for name, shift in {
-            "every probe shifted": theory(hidden) - at_reference,
-            "clustering fixed": np.where(clustering, 0.0, held),
-        }.items():
+    start = model.start(like)
+    truth = np.asarray(like.model(like.params(start)))
+    derived = np.asarray(like.derived(like.params(start)))
+    shift = Shift(model, like, scales)
+    tests = splits(*families(like))
+    out = {}
+    for ds8, dom in corners():
+        for shifted in (False, True):
             fit = copy.copy(like)
-            fit.data = np.asarray(truth) + shift
+            fit.data = truth + shift(ds8, dom, shifted)
             fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-            best, chi2 = gauss_newton(fit, model.priors, model.start(like))
-            derived = np.asarray(fit.derived(fit.params(best)))
-            at_truth = np.asarray(fit.derived(fit.params(model.start(fit))))
+            best, chi2 = gauss_newton(fit, model.priors, start)
+            found = np.asarray(fit.derived(fit.params(best))) - derived
             r = np.asarray(fit.model(fit.params(best))) - fit.data
-            out[f"S8 {sign * step:+.4f}, {name}"] = {
+            name = f"S8 {ds8:+.3f}, Omega_m {dom:+.3f}, clustering "
+            name += "shifted" if shifted else "as measured"
+            got = {
                 "chi2": chi2,
                 "chi2 data": float(r @ fit.icov @ r),
-                "chi2 clustering alone": float(
-                    r[clustering]
-                    @ np.linalg.solve(
-                        fit.cov[np.ix_(clustering, clustering)], r[clustering]
-                    )
-                ),
                 "points": len(r),
-                "S8 found - put in": float(derived[1] - at_truth[1] - sign * step),
-                "Omega_m found - input": float(derived[2] - at_truth[2]),
-                "best fit": best,
+                "S8 found - hidden": float(found[1] - ds8),
+                "Omega_m found - hidden": float(found[2] - dom),
             }
-            print(
-                f"S8 {sign * step:+.4f}, {name}:",
-                {
-                    k: round(v, 4)
-                    for k, v in out[f"S8 {sign * step:+.4f}, {name}"].items()
-                    if k != "best fit"
-                },
-                flush=True,
-            )
+            print(f"{name}:", {k: round(v, 4) for k, v in got.items()}, flush=True)
+            if noisy and not shifted:
+                lin = LinearModel.from_likelihood(fit, model.priors, best)
+                got["alarm"] = {}
+                for kind, extra in (("clean", 0.0), ("blinded", -r)):
+                    scores = clean_tests(
+                        lin,
+                        like.cov,
+                        np.tile(lin.theta0, (noisy, 1)),
+                        tests,
+                        offset=extra,
+                        processes=processes,
+                        templates=marginalised(like.vector),
+                    )
+                    got["alarm"][kind] = {
+                        k: [
+                            float(np.mean(v["delta_ppd"] < 0.01)),
+                            float(np.mean(v["delta_ppd"])),
+                        ]
+                        for k, v in scores.items()
+                    }
+                print(json.dumps(got["alarm"]), flush=True)
+            out[name] = got | {"best fit": best}
+    return out
+
+
+def blind_seen(model, scales):
+    """What the blinded vector itself says of the hidden point when clustering is left
+    as measured: the posterior widths of the hidden offsets in S8 and Omega_m, sampled
+    beside every parameter of the model within the blind's envelope, and the widths the
+    envelope has before any data."""
+    like = model.likelihood(scales=scales)
+    lin = LinearModel.from_likelihood(like, model.priors, model.start(like))
+    shift = Shift(model, like, scales)
+    ds, dm = blinding.ENVELOPE["S8"], blinding.ENVELOPE["Omega_m"]
+    columns = [
+        (shift(ds / 2, 0) - shift(-ds / 2, 0)) / ds,
+        (shift(0, dm / 2) - shift(0, -dm / 2)) / dm,
+    ]
+    wide = LinearModel(
+        (*lin.names, "hidden_S8", "hidden_Omega_m"),
+        np.append(lin.theta0, [0.0, 0.0]),
+        lin.model0,
+        np.column_stack([lin.jacobian, *columns]),
+        np.append(lin.lo, [-ds, -dm]),
+        np.append(lin.hi, [ds, dm]),
+        np.append(lin.prior_mean, [0.0, 0.0]),
+        np.append(lin.prior_sd, [np.inf, np.inf]),
+        lin.derived_names,
+        lin.derived0,
+        np.column_stack([lin.derived_jacobian, np.zeros((len(lin.derived0), 2))]),
+    )
+    post = LinearPosterior(wide, like.cov, templates=marginalised(like.vector))
+    x = post.sample(lin.model0, 40000, 0)[:, -2:]
+    out = {
+        "width in S8": float(x[:, 0].std()),
+        "width in Omega_m": float(x[:, 1].std()),
+        "before any data": [ds / np.sqrt(3), dm / np.sqrt(3)],
+        "without the envelope": np.sqrt(np.diag(post.param_cov)[-2:]).tolist(),
+    }
+    print(out, flush=True)
     return out
 
 
@@ -596,27 +682,24 @@ def halo_fits(model, linear, satellites=(1.3, 1.0)):
     return out
 
 
-def rehearse(model, scales, blinds=4):
-    """A noisy mock vector sealed under ``blinds`` throwaway blinds: Delta_PPD of
-    every test before and after, and the S8 the full model's best fit moves by,
-    less the hidden shift."""
+def rehearse(model, scales):
+    """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
+    envelope: Delta_PPD of every test before and after, and how far S8 and Omega_m of
+    the full model's best fit move, less the hidden offsets."""
     import tempfile
 
     import jax
 
-    from sp_validation import blinding
     from sp_validation.consistency import linear_tests, splits
 
     like = model.likelihood(scales=scales)
     start = model.start(like)
     rows = model.rows(like, scales)
-    pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
-    family = ["".join(sorted(t[0] for t in p)) for p in pairs]
     tag = "ell" if model.space == "harmonic" else "theta"
     scale = np.array([model.sacc.data[r].tags[tag] for r in rows])
     if tag == "ell":
         scale = 1 / scale  # splits() calls the lower half small scales
-    tests = splits(family, pairs, scale)
+    tests = splits(*families(like), scale)
 
     mock = model.sacc.copy()
     del mock.metadata[sacc_io.STAMP_KEY]
@@ -649,33 +732,37 @@ def rehearse(model, scales, blinds=4):
 
     plain, at_plain, chi2_plain = judge(mock)
     out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
-    with tempfile.TemporaryDirectory() as registry:
-        for i in range(blinds):
-            blind = blinding.init(f"rehearsal-{i}", {"paths": {"blinds": registry}})
-            record = blind.record()
-            put_in = blinding.hidden(record)["S8"] - record["reference"]["S8"]
+    print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
+    with tempfile.TemporaryDirectory() as folder:
+        for i, (ds8, dom) in enumerate(p for p in corners() if all(p)):
+            record = {
+                "seed": f"{i}",
+                "envelope": {"S8": [ds8, ds8], "Omega_m": [dom, dom]},
+                "fiducial": blinding.fiducial(),
+            }
+            path = Path(folder) / f"rehearsal-{i}.blind.json"
+            path.write_text(json.dumps(record))
+            blind = blinding.Blind(blinding.name_of(path), path)
             scores, at_blind, chi2 = judge(sacc_io.seal(mock, blind))
+            moved = at_blind - at_plain
+            change = {k: abs(scores[k] - plain[k]) for k in plain}
+            crossed = [k for k in plain if (scores[k] < 0.01) != (plain[k] < 0.01)]
             out["blinded"].append(
                 {
-                    "hidden shift of S8": put_in,
-                    "S8 found - hidden": float(at_blind[1] - at_plain[1] - put_in),
-                    "Omega_m moved": float(at_blind[2] - at_plain[2]),
+                    "hidden offsets": [ds8, dom],
+                    "S8 found - hidden": float(moved[1] - ds8),
+                    "Omega_m found - hidden": float(moved[2] - dom),
                     "chi2 change": chi2 - chi2_plain,
                     "delta_ppd": scores,
-                    "largest change of a delta_ppd": max(
-                        abs(scores[k] - plain[k]) for k in plain
-                    ),
+                    "largest change of a delta_ppd": max(change.values()),
+                    "most changed": max(change, key=change.get),
+                    "crossed 0.01": crossed,
                 }
             )
             print(
-                {
-                    k: round(v, 4)
-                    for k, v in out["blinded"][-1].items()
-                    if k != "delta_ppd"
-                },
+                {k: v for k, v in out["blinded"][-1].items() if k != "delta_ppd"},
                 flush=True,
             )
-    print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
     return out
 
 
@@ -687,8 +774,6 @@ def chain(model, vector, rows, scales, out, cores, n_live=2000, n_eff=4000):
     import yaml
     from cloerun._core.config import RunConfig
     from cloerun.chain import run_chain
-
-    from sp_validation import blinding
 
     folder = out.resolve().parent / out.stem
     folder.mkdir(parents=True, exist_ok=True)
@@ -770,7 +855,19 @@ def main():
         metavar=("NAME", "MIN", "MAX"),
         help="sample a parameter the recipe fixes, with a flat prior",
     )
+    p.add_argument(
+        "--truth",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("NAME", "VALUE"),
+        help="move the input point the noiseless vector is made at",
+    )
     p.add_argument("--cut", default="first", help="chain: a cut of the recipe")
+    p.add_argument("--cuts", nargs="+", default=["first", "aggressive"], help="blind")
+    p.add_argument(
+        "--noisy", type=int, default=0, help="blind: vectors through the tests"
+    )
     p.add_argument("--cores", type=int, default=24)
     p.add_argument(
         "--scaled-bias",
@@ -789,6 +886,7 @@ def main():
         a.baryon_prior,
         dict(scaled_bias=True) if a.scaled_bias else None,
         {n: dict(dist="flat", min=float(lo), max=float(hi)) for n, lo, hi in a.free},
+        {n: float(v) for n, v in a.truth},
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))
@@ -816,13 +914,14 @@ def main():
         key = "cuts" if a.space == "harmonic" else "real_cuts"
         out = rehearse(model, model.survey[key]["first"])
     else:
-        from sp_validation.blinding import DRAW
-
-        key = "cuts" if a.space == "harmonic" else "real_cuts"
-        draw, out = json.loads(DRAW.read_text()), {}
-        for name in ("first", "aggressive"):
+        key, out = "cuts" if a.space == "harmonic" else "real_cuts", {}
+        for name in a.cuts:
             print(name, flush=True)
-            out[name] = blind_chi2(model, model.survey[key][name], draw)
+            scales = model.survey[key][name]
+            out[name] = {
+                "seen": blind_seen(model, scales),
+                "fits": blind_fits(model, scales, a.noisy, a.cores),
+            }
     a.out.write_text(json.dumps(out, indent=1, default=float))
 
 
