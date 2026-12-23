@@ -91,6 +91,8 @@ A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` 
 A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies, and galaxies of one object share its tomographic bin (`sp_validation.nz.inputs.sources`).
 
 A bin's response so leaves out galaxies that would cross the bin's edges if their photometry were measured on each metacal image.
+
+`python -m sp_validation.detection_checks` checks such a catalogue tile by tile before it is used: holes, galaxies found twice, unequal numbers of rows on the five images, pairs that follow the PSF, rows that may be no galaxies.
 On 220 simulated tiles, with these cuts and shape weights and against bins made again from photometry of each image, bins in photometric redshift move m by +0.000, +0.001, −0.002 and −0.002 (± 0.001) from the lowest of four bins to the highest.
 With all the noise of the shape fit's r flux in the colors, the most it can be, no bin moves by more than 0.004 ± 0.003.
 Bins in a magnitude measured on the tile move it by up to 0.032 and should not be used; `MAG_AUTO` also makes PSF leakage.
