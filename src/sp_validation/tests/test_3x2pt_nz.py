@@ -831,6 +831,83 @@ def test_shared_bias_leaves_a_constant_bias_alone():
     assert np.all(np.abs(offset) < 0.5 * width)
 
 
+def _posterior_fit(error, outlier_fraction, seed, outliers=None):
+    """Mean-z offset, quoted error and fit of a bin whose core has 25% structure."""
+    from nz.posterior import fit_nz, populations
+
+    rng = np.random.default_rng(seed)
+    z = np.arange(0.005, 2.5, 0.01)
+    edges = np.arange(0.05, 1.9001, 0.05)
+    lo, hi = edges[:-1], edges[1:]
+    zero = np.zeros((len(lo), len(z)))
+    ops = nz.WzOperators(
+        z_grid=z,
+        z_lo=lo,
+        z_hi=hi,
+        z_mid=0.5 * (lo + hi),
+        dz=hi - lo,
+        w_mm=np.ones(len(lo)),
+        R_mat=nz.slice_average_matrix(z, lo, hi),
+        M_r_to_u=zero,
+        M_u_to_r=zero,
+        M_kk=zero,
+    )
+    core = np.exp(-0.5 * ((z - 0.5) / 0.12) ** 2)
+    structure = np.repeat(rng.normal(size=(2001, 50)), 5, axis=1)[:, : len(z)]
+    draws = np.maximum(core * (1 + 0.25 * structure), 0)
+    draws /= np.trapezoid(draws, z, axis=1)[:, None]
+    far = np.where((z > 0.95) & (z < 1.8), 1.0, 0.0)
+    truth = (1 - outlier_fraction) * draws[0]
+    truth += outlier_fraction * far / np.trapezoid(far, z)
+    prior, mean = draws[1:], draws[1:].mean(axis=0)
+    ones = np.ones(len(lo))
+    alphas = np.arange(-1.0, 1.01, 0.25)
+    pops = None if outliers is None else populations(z, mean, outliers, lo, hi)
+    fit = fit_nz(
+        z,
+        mean[None],
+        np.zeros(1),
+        prior - mean,
+        1.3 * ops.R_mat @ truth + error * rng.normal(size=len(lo)),
+        error**2 * np.eye(len(lo)),
+        ops,
+        ones,
+        0 * ones,
+        alphas=alphas,
+        log_alpha=-0.5 * (alphas / 0.1) ** 2,
+        b0_prior=None,
+        z_pivot=0.5,
+        use_magnification=False,
+        pops=pops,
+        outliers=outliers,
+        n_draw=2000,
+        n_posterior=1000,
+        seed=seed,
+    )
+    mean_z = fit["draws"] @ z / fit["draws"].sum(axis=1)
+    return mean_z.mean() - truth @ z / truth.sum(), mean_z.std(), fit
+
+
+def test_core_posterior_is_calibrated_when_clustering_is_precise():
+    """No prior realisation resembles the data here, yet the error matches the scatter."""
+    fits = [_posterior_fit(0.05, 0.0, s)[:2] for s in range(25)]
+    offset, error = np.array(fits).T
+    assert 0.7 < np.sqrt(np.mean((offset / error) ** 2)) < 1.4
+    assert np.all(error > 5e-4)
+
+
+def test_outliers_are_found_when_present_and_only_then():
+    prior = nz.OutlierPrior()
+    offset, _, _ = _posterior_fit(0.05, 0.08, 1)
+    assert offset < -0.04  # the core alone cannot place them
+    offset, error, fit = _posterior_fit(0.05, 0.08, 1, prior)
+    assert abs(offset) < 0.03 and abs(offset) < 2.5 * error
+    assert max(fit["outliers"]["snr"]) > 4
+    offset, _, fit = _posterior_fit(0.05, 0.0, 1, prior)
+    assert abs(offset) < 0.01
+    assert fit["outliers"]["total"] < 0.015
+
+
 def test_modes_keep_what_the_data_see():
     """Draws that vary along two directions, one invisible to the data, need one mode."""
     from nz.modes import compress
