@@ -140,7 +140,6 @@ def x3_null_files(run):
     spaces = sorted({c["space"] for c in X3_RUNS[run]["chains"].values()})
     given = x3_nulls(run)
     kinds = [f"{s}/nulls.npz" for s in spaces]
-    kinds += ["real/vector.sacc"] if "real" in spaces else []
     if any(given.get(k) for k in ("stars", "maps", "properties")):
         kinds.append("catalogue/nulls.npz")
     return [f"{X3_OUT}/{run}/{sky}/{k}" for sky in x3_skies(run) for k in kinds]
@@ -397,6 +396,7 @@ rule x3_measure:
         nulls=X3_SKY + "/{space}/nulls.npz",
     params:
         blind=lambda w: x3_run(w)["blind"],
+        cut=lambda w: x3_null_cut(w.run),
     threads: 48
     resources:
         cpus_per_task=48,
@@ -407,7 +407,8 @@ rule x3_measure:
         " --sources {input.sources} --lenses {input.lenses} --randoms {input.randoms}"
         " --lens-mask {input.lens_mask} --covariance {input.gaussian}"
         " --ssc {input.super_sample} --threads {threads} --blind {params.blind}"
-        " --origin '{wildcards.run}, realisation {wildcards.sky}' --nulls {output.nulls} --out {output.vector}"
+        " --origin '{wildcards.run}, realisation {wildcards.sky}' --nulls {output.nulls}"
+        " --null-cut {params.cut} --out {output.vector}"
 
 
 rule x3_chain:
@@ -509,6 +510,7 @@ rule x3_catalogue_nulls:
         properties=lambda w, input: (
             f"--properties {input.properties}" if input.properties else ""
         ),
+        blind=lambda w: x3_run(w)["blind"],
     threads: 48
     resources:
         cpus_per_task=48,
@@ -519,7 +521,7 @@ rule x3_catalogue_nulls:
         " --sources {input.sources} --lenses {input.lenses}"
         " --lens-mask {input.lens_mask} {params.stars} --maps {params.maps}"
         " {params.properties} --randoms {input.randoms}"
-        " --threads {threads} --out {output}"
+        " --blind {params.blind} --threads {threads} --out {output}"
 
 
 rule x3_null_tests:
@@ -527,21 +529,17 @@ rule x3_null_tests:
     input:
         lambda w: x3_null_files(w.run),
         lambda w: x3_null_files(r) if (r := x3_nulls(w.run).get("reference")) else [],
-        survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/nulls.json",
     params:
         skies=lambda w: x3_null_skies(w.run),
         reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
-        blind=lambda w: x3_run(w)["blind"],
-        cut=lambda w: x3_null_cut(w.run),
     resources:
         mem_mb=32000,
         runtime=30,
     shell:
-        "python -m sp_validation.null_tests_3x2pt score {input.survey}"
-        " --skies {params.skies} --reference {params.reference}"
-        " --blind {params.blind} --cut {params.cut} --out {output}"
+        "python -m sp_validation.null_tests_3x2pt score"
+        " --skies {params.skies} --reference {params.reference} --out {output}"
 
 
 localrules:

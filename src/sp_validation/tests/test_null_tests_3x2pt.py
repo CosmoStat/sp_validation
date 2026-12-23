@@ -18,9 +18,10 @@ def _skies(rng, n=60, rows=4, points=12):
 
 def test_p_values_of_correlated_noise_are_uniform():
     rng = np.random.default_rng(1)
-    p, total = nt.score({"a": _skies(rng), "b": _skies(rng)})
+    p, *overall = nt.score({"a": _skies(rng), "b": _skies(rng)})
     n = 60
-    np.testing.assert_allclose(np.sort(total), np.arange(1, n + 1) / n)
+    for q in overall:
+        np.testing.assert_allclose(np.sort(q), np.arange(1, n + 1) / n)
     for v in p.values():
         for q in v.values():
             assert q.shape == (n, 5)
@@ -36,10 +37,11 @@ def test_each_statistic_finds_its_own_failure(statistic):
         x[0, 1, 5] += 15
     else:
         x[0, 1] += 1
-    p, total = nt.score({"a": x, "quiet": rng.standard_normal((100, 3, 40))})
+    quiet = {f"quiet{i}": rng.standard_normal((100, 3, 40)) for i in range(9)}
+    p, _, worst = nt.score({"a": x, **quiet})
     assert p["a"][statistic][0, 1] == pytest.approx(0.01)
     assert p["a"][statistic][0, 0] > 0.015
-    assert total[0] <= 0.05
+    assert worst[0] == pytest.approx(0.01)
 
 
 def _survey(tmp_path):
@@ -129,7 +131,9 @@ def test_halves_matched_in_color_see_the_same_signal(tmp_path):
         assert out["split_by_size_lensing"].shape == (1, 4)
         return out["split_by_size_shear"][0, 0]
 
-    alone, matched = split({}), split(dict(cell=cell))
+    with pytest.raises(ValueError, match="color cells"):
+        split({})
+    alone, matched = split(dict(cell=0 * cell)), split(dict(cell=cell))
     assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
     signal = 0.02**2  # both halves hold the two cells equally
     np.testing.assert_allclose(split(dict(cell=cell), 0.1) , -0.21 * signal, rtol=0.1)
@@ -188,7 +192,7 @@ def test_the_calibration_of_a_half_leaves_a_mocks_shear_alone(tmp_path):
     def split(e, **true):
         sources = dict(ra=ra, dec=dec, e1=e[0], e2=e[1], w=np.ones(n), **true)
         sources |= dict(bin=np.zeros(n, np.int8), blind="none")
-        table = dict(size=prop, size_calibration=scale)
+        table = dict(size=prop, size_calibration=scale, cell=np.zeros(n, int))
         out = nt.split_tests(_survey(tmp_path), sources, lenses, randoms, None, table, 4)
         return out["split_by_size_shear"][0, 0]
 
