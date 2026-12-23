@@ -73,41 +73,44 @@ outputs:
 
   survey:
     label: Survey statistics on the full footprint
-    type: data
+    type: metric
     format: json
     description: >-
       Rows, area, and n_eff, σ_e, Σw and Σw² of the whole sample and of each
       bin over the full footprint. Each sample's σ_e is that of its own
       calibrated shear as cosmo_val measures it (a bin's R_k⁻¹ R_all e minus
-      its weighted mean). The release's catalogs/survey.json, computed for
-      the release with code outside this repository (analyses/release-v2.0.0
-      on Fir) and copied from the release tree.
+      its weighted mean), streamed from the tomographic sample by
+      sp_validation.sample.survey.
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        cp "$(python -c 'from sp_validation import data_roots as r;
-        print(r.local(r.expand("${{unions_v2}}/v2.0.0/catalogs/survey.json")))')"
-        {output}
+        python -m sp_validation.sample.survey
+        {inputs.redshifts.tomographic_sample}
+        --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
+        --out {output}
+      resources: { cpus: 16, memory: 64GB }
 
   survey_tomo:
     label: Survey statistics on the tomographic footprint
-    type: data
+    type: metric
     format: json
     description: >-
       The tomographic footprint's area and tile count, and each bin's n_eff,
       σ_e, Σw and Σw² over it, with the ratio of analytic to measured
-      shape-noise variance at nside 256 on both footprints. The release's
-      catalogs/survey_tomo.json, copied from the release tree like survey.
+      shape-noise variance at nside 256 on both footprints, from the same
+      pass as survey.
     inputs: [redshifts.tomographic_sample, footprint, footprint_tomo]
     recipe:
       command: >-
-        cp "$(python -c 'from sp_validation import data_roots as r;
-        print(r.local(r.expand("${{unions_v2}}/v2.0.0/catalogs/survey_tomo.json")))')"
-        {output}
+        python -m sp_validation.sample.survey
+        {inputs.redshifts.tomographic_sample}
+        --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
+        --out-tomo {output}
+      resources: { cpus: 16, memory: 64GB }
 
   sample_summary_table:
     label: Sample summary table (n, R, H12/C13 n_eff and σ_e, mean shear)
-    type: data
+    type: metric
     format: json
     description: >-
       Per-bin (1–4), tomographic-union, and full-sample raw number density,
@@ -201,6 +204,22 @@ outputs:
         python -m sp_validation.dashboard.catalogue_figures survey-property-maps
         {inputs.sky_maps_data} --out {output}
       resources: { cpus: 1, memory: 8GB }
+  footprint_tomo_figure:
+    label: Full and tomographic footprints
+    type: figure
+    format: png
+    description: >-
+      Lambert azimuthal equal-area projection of the full calibrated footprint
+      and the tomographic footprint (occupied pixels of tiles holding a binned
+      galaxy), annotated with areas and tile counts.
+    inputs: [footprint, footprint_tomo, survey, survey_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.plots footprint_tomo
+        --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
+        --survey {inputs.survey} --survey-tomo {inputs.survey_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
 
 decisions:
   footprint_definition:

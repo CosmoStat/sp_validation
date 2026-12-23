@@ -5,13 +5,20 @@
 # file does not is not implemented.
 
 # release: the release whose star and PSF catalogues the universe reads
-# (sp_validation.fetch), built outside this repository.
+# (sp_validation.fetch), built outside this repository. version: the
+# catalogue-config entry (cosmo_val/cat_config.yaml) a cosmo_val recipe given
+# `auto` reads, and cosmo_val_config the workflow config whose cosmo_val block
+# it takes.
 psf_ccd_cut:
   none:
     without_cuts: [MASK_PSF_CCD]
     release: {root: "${unions_v2}/v2.0.0", version: v2.0.0}
+    version: SP_v2.0.0
+    cosmo_val_config: cosmo_val/config/v2.0.0.yaml
   any_used_epoch:
     release: {root: "${unions_v2}/v2.0.1", version: v2.0.1}
+    version: SP_v2.0.1
+    cosmo_val_config: cosmo_val/config/v2.0.1.yaml
 
 # response_estimator: the metacal response the sample is calibrated with
 # (sp_validation.response.estimate); it replaces the selection config's
@@ -21,3 +28,13 @@ response_estimator:
     response_estimator: total
   joint:
     response_estimator: joint
+
+# prebuilt: the universe reads its calibrated sample, bins and n(z) calibration
+# from the release tree rather than building them (sample.pipeline, sample.bins,
+# nz.pipeline copy them out of it). After psf_ccd_cut, so its release wins.
+source_release:
+  run1_snapshot: {}
+  stack4_units:
+    prebuilt: true
+    release: {root: "${unions_v2}/v2.1.0-rc.2-units", version: v2.1.0-rc.2-units}
+    version: SP_v2.1.0-rc.2

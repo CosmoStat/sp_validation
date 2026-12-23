@@ -608,9 +608,12 @@ def main(argv=None):
     )
     input_arguments(parser)
     args = parser.parse_args(argv)
-    selected = dict(item.split("=", 1) for item in args.select)
+    selected = fetch.selections(args.select)
     settings = astra_options.settings(args.options, selected) if args.options else {}
     with bundle.writing(args.output or load_yaml(args.recipe)["output"]) as output:
+        if root := fetch.prebuilt(args.options, selected):
+            fetch.copy_members(root, ("catalogs/calibrated", "masks"), output)
+            return
         result = run(
             args.recipe,
             output,

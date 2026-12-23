@@ -160,6 +160,15 @@ def test_every_catalogue_entry_takes_either_full_sample(option):
             assert selected["mask"] == tomo["mask"]
         else:
             assert selected.get("mask") == entry.get("mask")
+def test_union_of_bins_keeps_mask_when_entry_has_no_tomo_mask():
+    entry = {
+        "shear": {"path": "mock.fits", "tomo_bin_col": "TOM_BIN_ID"},
+        "mask": "shared.fits",
+        "cov_th": {"A": 2405.4, "n_e": 6.13, "sigma_e": 0.268},
+    }
+    selected = survey_record.select_full_sample(entry, "union_of_bins")
+    assert selected["mask"] == "shared.fits"
+    assert selected["shear"]["full_sample"] == "union_of_bins"
 
 
 def test_explicit_survey_path_in_cov_th(tmp_path):

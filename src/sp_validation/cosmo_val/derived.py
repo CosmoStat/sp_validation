@@ -102,6 +102,8 @@ def cosebis(
             save_cosebis_results(
                 results, path, tuple(fiducial), edges, derived_from=[part]
             )
+    if out is None:
+        return None
     total = (
         outputs[0][1]["cov"]
         if len(pairs) == 1
@@ -145,6 +147,8 @@ def pure_eb(xi, covariance, out, *, integration, reporting, blind=None, npz=None
         outputs.append((pair, results))
         if len(pairs) > 1:
             operators.append(pure_eb_operator(gg.weight, edges, bins)[0])
+    if out is None:
+        return None
     total = outputs[0][1]["cov"] if len(pairs) == 1 else propagate(operators, cov)
     return _save(pure_eb_to_sacc, part, outputs, covariance=total, out=out)
 
@@ -155,8 +159,11 @@ def main(argv=None):
     parser.add_argument("--xi", required=True, help="the integration-grid ξ± part")
     parser.add_argument("--covariance", required=True, help="its OneCovariance matrix")
     recipe.add_settings_arguments(parser)
-    parser.add_argument("--out", required=True, help="the SACC part to write")
+    parser.add_argument("--out", help="the SACC part to write")
+    parser.add_argument("--npz", help="the multi-cut diagnostic .npz to write")
     args = parser.parse_args(argv)
+    if not args.out and not args.npz:
+        parser.error("provide --out and/or --npz")
 
     suite = recipe.suite(args)
     if args.statistic == "cosebis":
@@ -168,6 +175,7 @@ def main(argv=None):
             nmodes=suite["cosebis"]["nmodes"],
             scale_cuts=suite["cosebis"]["scale_cuts"],
             fiducial=suite["fiducial_scale_cut"],
+            npz=args.npz,
         )
     else:
         pure_eb(
@@ -180,6 +188,7 @@ def main(argv=None):
                 max_sep=suite["theta_max"],
                 nbins=suite["nbins"],
             ),
+            npz=args.npz,
         )
 
 

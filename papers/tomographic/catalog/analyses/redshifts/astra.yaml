@@ -48,13 +48,15 @@ outputs:
       [source_photometry_join, tomographic_bins, calibrator_set,
        photometry_as_delivered, z2_offset, som_map, gold_selection,
        grid_step, ensemble_terms, specz_selection, nonnegative_draws,
-       sp.fiducial_cosmology]
+       sp.fiducial_cosmology, catalogue.source_release]
     recipe:
       command: >-
         python -m sp_validation.nz.pipeline
         ../../../../../config/calibration/nz/v2.yaml
         --sources {inputs.catalogue.calibrated_catalogue}
         --collection {inputs.catalogue.collection}
+        --options ../catalogue/options.yaml
+        --select source_release={decisions.catalogue.source_release}
         --output {output} --workers 32
       resources: { cpus: 32, memory: 256GB }
 
@@ -135,7 +137,7 @@ outputs:
     inputs:
       [catalogue.calibrated_catalogue, nz_calibration, paper.shapepipe_run1,
        catalogue.collection]
-    decisions: [sample_calibration]
+    decisions: [sample_calibration, catalogue.source_release]
     recipe:
       command: >-
         python -m sp_validation.sample.bins
@@ -143,6 +145,8 @@ outputs:
         --sample {inputs.catalogue.calibrated_catalogue} --nz {inputs.nz_calibration}
         --snapshot {inputs.paper.shapepipe_run1}
         --catalogue {inputs.catalogue.collection}
+        --options ../catalogue/options.yaml
+        --select source_release={decisions.catalogue.source_release}
         --output {output} --workers 64
       resources: { cpus: 64, memory: 256GB }
 
@@ -159,6 +163,21 @@ outputs:
       command: >-
         python -m sp_validation.sample.export record
         {inputs.tomographic_sample} {output}
+
+  nz_tomo_figure:
+    label: Tomographic redshift distributions
+    type: figure
+    format: png
+    description: >-
+      The four tomographic source redshift distributions n(z) with their 68%
+      and 95% realisation bands and mean redshifts.
+    inputs: [nz_tomo, realisations, nz_summary]
+    recipe:
+      command: >-
+        python -m sp_validation.cosmo_val.plots nz_tomo
+        --nz {inputs.nz_tomo} --realisations {inputs.realisations}
+        --summary {inputs.nz_summary} --out {output}
+      resources: { cpus: 1, memory: 8GB }
 
 decisions:
   source_photometry_join:
@@ -463,32 +482,32 @@ prior_insights:
 findings:
   bin_means:
     claim: >-
-      The v2.0.0 bins, with edges 0.10/0.38/0.55/0.75/1.20, have mean
+      The v2.0.1 bins, with edges 0.10/0.38/0.55/0.75/1.20, have mean
       redshifts 0.293, 0.456, 0.609 and 0.916, calibrated on 9,917 EGS
-      spectra; after the BPZ range and gold, 54% of the sample's shear
+      spectra; after the BPZ range and gold, 54.5% of the sample's shear
       weight is in a bin.
     evidence:
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.2926222953762953" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.4564429777233325" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.6089238172100198" }
-      - artifact: nz_summary
-        quote: { exact: "\"mean\": 0.9155490145464295" }
-      - artifact: nz_summary
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.2926398944616853" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.45644709118089677" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.6089306136575429" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"mean\": 0.9155317215210765" }
+      - artifact: nz_summary#v2_0_1
         quote: { exact: "\"n_calibrators\": 9917" }
-      - artifact: nz_summary
-        quote: { exact: "\"gold\": 0.5441574244037846" }
+      - artifact: nz_summary#v2_0_1
+        quote: { exact: "\"gold\": 0.5445582035776781" }
   bin_response_differs:
     claim: >-
       Bin 1's response (R₁₁ = 0.854) is 8.7% above the whole sample's
-      (0.786), and bin 4's (0.775) 1.3% below, so v2.0.0 applies each bin's
+      (0.786), and bin 4's (0.775) 1.3% below, so v2.0.1 applies each bin's
       own response when the bin is measured.
     evidence:
-      - artifact: bin_responses
-        quote: { exact: "0.8540098723066556" }
-      - artifact: bin_responses
-        quote: { exact: "0.7752978226636899" }
-      - artifact: bin_responses
-        quote: { exact: "0.7857610750514785" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.8539831309882339" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.7753024784257813" }
+      - artifact: bin_responses#v2_0_1
+        quote: { exact: "0.7857771128403301" }
