@@ -1,4 +1,4 @@
-"""One small Narcissus sky through the 3x2pt workflow itself, catalogues to
+"""Two small Narcissus skies through the 3x2pt workflow itself, catalogues to
 posterior, in harmonic and real space.
 
 Two lens and two source bins on a polar cap, at low resolution and with a short
@@ -151,7 +151,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
     run = dict(
         survey=str(recipe),
         blind="none",
-        catalogues=dict(narcissus=dict(seeds="1")),
+        catalogues=dict(narcissus=dict(seeds="1:2")),
         spaces=dict(harmonic={}, real=dict(xi_lmax=160)),
         chain=dict(n_eff=300, n_live=300),
     )
@@ -190,6 +190,12 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         for name, value in s8.items():
             mean, sd = summary[name]
             assert abs(mean - value) < 4 * sd, (space, name, mean, sd, value)
+        score = json.loads((out / f"recovery_{space}.json").read_text())
+        assert score["n_seed"] == 2
+        ensemble = json.loads((out / f"vectors_{space}.json").read_text())
+        assert np.isclose(ensemble["all"]["chi2"][0], chi2)
+        assert 0 < ensemble["cut"]["points"] <= len(x)
+        print({k: ensemble["all"][k] for k in ("scatter", "mean_theory", "mean_mock")})
     _check_blind(survey, recipe, out, tmp_path)
 
 

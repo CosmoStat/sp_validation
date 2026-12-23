@@ -11,7 +11,6 @@ Importing this module enables JAX's 64-bit mode (``jax_enable_x64``) process-wid
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import math
 
@@ -21,21 +20,22 @@ import numpy as np
 from cloelib.auxiliary.math_utils import simpsons_weights_avg
 from cloelib.auxiliary.units import SPEED_OF_LIGHT
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
-from cloelib.cosmology.cosmopower_jax_traced import (
-    MEAD2020_LOG_T_AGN,
-    TracedBackground,
-    TracedNonLinearPerturbations,
-    density_tables,
-)
-from cloelib.cosmology.cosmopower_jax_traced import _linear as _cloelib_linear
-from cloelib.cosmology.cosmopower_jax_traced import sigma8 as _cloelib_sigma8
+from cloelib.cosmology.cosmopower_jax_traced import MEAD2020_LOG_T_AGN
 from cloelib.observables.photo import PositionsTracer, ShearTracer
 from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
 
 from .. import sacc_io
 from .. import theory as fiducial_theory
 from . import networks, operators
+from .cosmology import (
+    Background,
+    Basis,
+    Perturbations,
+    log_a_from_s8,
+    nu_density_today,
+)
 from .data import STATISTICS, ZERO_COSMO_TYPES, Block, DataVector, tracer_label
+from .exact import ExactProjection
 from .nlbias import NonlinearBiasEngine
 from .systematics import NzShiftModel
 from .tatt import TATTEngine
@@ -66,15 +66,12 @@ RHO_CRITICAL = (
 )
 C1_RHO_CRIT = 5e-14 * RHO_CRITICAL
 
-#: Reference ln 10^10 A_s at which the S8 basis evaluates the sigma8 network.
-REFERENCE_LOGA = 3.044
-
 
 def default_correction_reference() -> dict[str, float]:
     """Reference cosmology for dark-matter-only ``mead2020`` from ``analysis_cosmology.json``."""
     ref = fiducial_theory.load_analysis_cosmology()
     h2 = ref.h**2
-    omega_nu = nu_density_today(ref.m_nu) / h2
+    omega_nu = float(nu_density_today(ref.m_nu)) / h2
     omega_c = ref.Omega_m - ref.Omega_b - omega_nu
     cosmo = {
         "omch2": jnp.asarray(omega_c * h2, dtype=float),
@@ -83,11 +80,8 @@ def default_correction_reference() -> dict[str, float]:
         "n_s": jnp.asarray(ref.n_s, dtype=float),
         "logT": jnp.asarray(MEAD2020_LOG_T_AGN, dtype=float),
     }
-    log_a = float(
-        _resolve_log_a_from_s8(
-            cosmo, jnp.asarray(ref.S8, dtype=float), ref.m_nu, "mead2020", False
-        )
-    )
+    cosmo |= dict(m_nu=ref.m_nu, w0=-1.0, wa=0.0, dark_energy="lcdm", n_nu=1)
+    log_a = float(log_a_from_s8(cosmo, ref.S8, "mead2020"))
     return {
         "Omega_c": float(omega_c),
         "Omega_b": float(ref.Omega_b),
@@ -97,14 +91,7 @@ def default_correction_reference() -> dict[str, float]:
     }
 
 
-#: Core cosmological parameters (with either ``logA`` or ``S8`` first).
-COSMOLOGY_BASE = ("omch2", "ombh2", "h", "n_s")
 DERIVED = ("sigma8", "S8", "Omega_m")
-
-
-def nu_density_today(m_nu: float) -> float:
-    """Present-day massive-neutrino physical density ``omega_nu(0)`` for one species."""
-    return float(density_tables(float(m_nu), int(m_nu > 0))[1][-1])
 
 
 class Grid:
@@ -131,63 +118,20 @@ class Grid:
         self.c1_rho_crit = C1_RHO_CRIT
 
 
-def _make_background(cosmo: dict, m_nu: float) -> TracedBackground:
-    h = cosmo["h"]
-    h2 = h**2
-    return TracedBackground(
-        H0=100.0 * h,
-        Omega_b0=cosmo["ombh2"] / h2,
-        Omega_cdm0=cosmo["omch2"] / h2,
-        Omega_k0=0.0,
-        As=1e-10 * jnp.exp(cosmo["logA"]),
-        ns=cosmo["n_s"],
-        mnu=m_nu,
-        w0=-1.0,
-        wa=0.0,
-        gamma_MG=0.545,
-        N_mnu=int(m_nu > 0),
-    )
-
-
-def _resolve_log_a_from_s8(
-    cosmo: dict, s8_val, m_nu: float, nonlinear_model: str, feedback: bool
-):
-    """Map ``S8`` to ``ln 10^10 A_s`` using cloelib's ``sigma8`` network."""
-    ref = {**cosmo, "logA": jnp.asarray(REFERENCE_LOGA)}
-    bg = _make_background(ref, m_nu)
-    sigma = _cloelib_sigma8(
-        bg,
-        ref["logT"] if feedback else None,
-        nonlinear_model,
-    )
-    target = s8_val / jnp.sqrt(bg.Omega_m0 / 0.3)
-    return REFERENCE_LOGA + 2.0 * jnp.log(target / sigma)
-
-
-@functools.partial(jax.jit, static_argnums=(2, 3, 4))
-def _jit_resolve_log_a_from_s8(
-    cosmo: dict, s8_val, m_nu: float, nonlinear_model: str, feedback: bool
-):
-    return _resolve_log_a_from_s8(cosmo, s8_val, m_nu, nonlinear_model, feedback)
-
-
-def normalize_cosmology(params: dict, *, feedback: bool = True) -> dict[str, float]:
+def normalize_cosmology(
+    params: dict, *, feedback: bool = True, n_massive_nu: int = 1
+) -> dict[str, float]:
     """Convert either CLOE native or UNIONS fiducial cosmology dicts to CLOE native keys.
 
     Accepts ``(omch2, ombh2)``, ``(Omega_c, Omega_b)``, or ``(Omega_m, Omega_b)``;
     amplitude as ``logA``, ``A_s``, ``S8``, ``sigma_8``, or ``sigma8``; feedback as
-    ``HMCode_logT_AGN`` or ``logT_AGN``. Enforces flat LCDM (``w0 = -1, wa = 0``).
+    ``HMCode_logT_AGN`` or ``logT_AGN``. ``w0`` and ``wa`` are kept where they
+    depart from a cosmological constant, which chooses the emulator.
     """
     p = dict(params)
-    if not np.isclose(float(p.get("w0", -1.0)), -1.0) or not np.isclose(
-        float(p.get("wa", 0.0)), 0.0
-    ):
-        raise ValueError(
-            "CLOE-JAX CosmoPower emulator supports flat LCDM only (w0=-1, wa=0)"
-        )
     h = float(p["h"])
     m_nu = float(p.get("m_nu", 0.06))
-    nu_today = nu_density_today(m_nu)
+    nu_today = float(nu_density_today(m_nu, n_massive_nu if m_nu > 0 else 0))
     if "ombh2" in p and "omch2" in p:
         ombh2 = float(p["ombh2"])
         omch2 = float(p["omch2"])
@@ -212,6 +156,11 @@ def normalize_cosmology(params: dict, *, feedback: bool = True) -> dict[str, flo
         "n_s": float(p["n_s"]),
         "m_nu": m_nu,
     }
+    w0, wa = float(p.get("w0", -1.0)), float(p.get("wa", 0.0))
+    if wa != 0.0:
+        out |= {"w0": w0, "wa": wa}
+    elif w0 != -1.0:
+        out["w0"] = w0
     if "logA" in p:
         out["logA"] = float(p["logA"])
     elif "A_s" in p:
@@ -261,56 +210,48 @@ _COSMOLOGY_INPUT_KEYS = frozenset(
 
 
 def in_emulator_box(
-    params: dict, *, engine: str = "cosmopower_mead2020_feedback"
+    params: dict,
+    *,
+    engine: str = "cosmopower_mead2020_feedback",
+    n_massive_nu: int = 1,
 ) -> bool:
     """Whether cosmology ``params`` (CLOE or UNIONS keys, ``logA`` or ``S8``) lies
     inside the CosmoPower-JAX emulator training box."""
     _, nonlinear_model = ENGINES[engine]
-    feedback = nonlinear_model == "mead2020_feedback"
-    norm = normalize_cosmology(params, feedback=feedback)
-    log_t = float(norm.get("HMCode_logT_AGN", MEAD2020_LOG_T_AGN))
-    checks = {
-        "ombh2": norm["ombh2"],
-        "omch2": norm["omch2"],
-        "H0": 100.0 * norm["h"],
-        "ns": norm["n_s"],
-        "logT_AGN": log_t,
+    norm = normalize_cosmology(
+        params,
+        feedback=nonlinear_model == "mead2020_feedback",
+        n_massive_nu=n_massive_nu,
+    )
+    cosmo = Basis.from_names(norm).resolve(
+        lambda name, default: jnp.asarray(norm.get(name, default), dtype=float),
+        log_t=jnp.asarray(norm.get("HMCode_logT_AGN", MEAD2020_LOG_T_AGN), float),
+        n_nu=n_massive_nu if norm["m_nu"] > 0 else 0,
+        nonlinear_model=nonlinear_model,
+    )
+    values = {
+        "ombh2": cosmo["ombh2"],
+        "omch2": cosmo["omch2"],
+        "H0": 100.0 * cosmo["h"],
+        "ns": cosmo["n_s"],
+        "logT_AGN": cosmo["logT"],
+        "mnu": cosmo["m_nu"],
+        "lnAs": cosmo["logA"],
+        "w0": cosmo["w0"],
+        "wa": cosmo["wa"],
     }
-    if norm["m_nu"] > 0:
-        checks["mnu"] = norm["m_nu"]
-    for name, val in checks.items():
-        lo, hi = CP_EMULATOR_BOUNDS[name]
-        if not (lo <= val <= hi):
-            return False
-    if "S8" in norm:
-        cosmo = {
-            "omch2": jnp.asarray(norm["omch2"], dtype=float),
-            "ombh2": jnp.asarray(norm["ombh2"], dtype=float),
-            "h": jnp.asarray(norm["h"], dtype=float),
-            "n_s": jnp.asarray(norm["n_s"], dtype=float),
-            "logT": jnp.asarray(log_t, dtype=float),
-        }
-        log_a = float(
-            _jit_resolve_log_a_from_s8(
-                cosmo,
-                jnp.asarray(norm["S8"], dtype=float),
-                norm["m_nu"],
-                nonlinear_model,
-                feedback,
-            )
-        )
-    else:
-        log_a = float(norm["logA"])
-    lo, hi = CP_EMULATOR_BOUNDS["lnAs"]
-    return bool(lo <= log_a <= hi)
+    return all(
+        CP_EMULATOR_BOUNDS[k][0] <= float(v) <= CP_EMULATOR_BOUNDS[k][1]
+        for k, v in values.items()
+    )
 
 
 class CloeTheory:
     """Pure-JAX forward model from parameter values to ``C_ell``, bandpowers, and
     derived parameters for one :class:`~.data.DataVector`.
 
-    Supports both ``logA`` and ``S8`` amplitude parameterisations natively,
-    realized-mean ``n(z)`` shifts via :class:`~.systematics.NzShiftModel`, NLA
+    ``basis`` (:class:`~.cosmology.Basis`) names the cosmological parameters it is
+    given. Supports realized-mean ``n(z)`` shifts via :class:`~.systematics.NzShiftModel`, NLA
     and pure-JAX one-loop TATT intrinsic alignments, linear and one-loop
     Eulerian nonlinear galaxy bias, magnification bias, and any
     :class:`~.systematics.AdditiveSystematic` attached to ``data_vector``.
@@ -324,8 +265,8 @@ class CloeTheory:
         self,
         data_vector: DataVector,
         *,
-        s8_basis: bool = False,
-        m_nu: float = 0.06,
+        basis: Basis = Basis(),
+        m_nu: float | None = None,
         correction_reference: dict[str, float] | None = None,
         newton_steps: int = 16,
         shift_bracket: float | None = None,
@@ -333,8 +274,8 @@ class CloeTheory:
         subtract_sig4: bool | None = None,
     ):
         self.vector = data_vector
-        self.s8_basis = bool(s8_basis)
-        self.m_nu = float(m_nu)
+        self.basis = basis
+        self.n_nu = 0 if m_nu == 0 else data_vector.n_massive_nu
         self.limber_precision = limber_precision
         self.grid = Grid(
             max(z[-1] for z, _ in data_vector.nz.values()), data_vector.engine
@@ -350,7 +291,6 @@ class CloeTheory:
         self.ells = np.asarray(data_vector.ells, dtype=float)
         self.ia_z_pivot = float(data_vector.ia_z_pivot)
         self.c1_rho_crit = float(self.grid.c1_rho_crit)
-        self.emulator_log_t_agn = MEAD2020_LOG_T_AGN
 
         self.tracers = [f"G{i}" for i in self.gc_bins] + [f"L{i}" for i in self.wl_bins]
         self._g_idx = [i for i, t in enumerate(self.tracers) if t[0] == "G"]
@@ -387,8 +327,13 @@ class CloeTheory:
             self.z,
             newton_steps=newton_steps,
             shift_bracket=shift_bracket,
+            modes=data_vector.nz_modes,
         )
-        k_pt = np.geomspace(*K_RANGE, 600)
+        self.k_pt = k_pt = np.geomspace(*K_RANGE, 600)
+        self.exact = data_vector.exact
+        self.rsd = data_vector.rsd
+        if self.exact:
+            self._build_exact(data_vector.exact_ell_max)
         self._nlbias_engine = (
             NonlinearBiasEngine(k_pt) if self.include_nl_bias else None
         )
@@ -409,6 +354,10 @@ class CloeTheory:
 
         self.correction_reference = None
         if not self.feedback:
+            if basis.dark_energy != "lcdm" or self.n_nu > 1 or m_nu is None:
+                raise ValueError(
+                    "the dark-matter-only engine is LCDM with one neutrino of fixed mass"
+                )
             ref = (
                 default_correction_reference()
                 if correction_reference is None
@@ -418,15 +367,26 @@ class CloeTheory:
                 k: float(ref[k]) for k in ("Omega_c", "Omega_b", "h", "n_s", "A_s")
             }
 
+    def _build_exact(self, ell_max):
+        """The transforms, and their interpolation onto the operators' multipoles."""
+        support = [
+            z[np.flatnonzero(p > 1e-6 * p.max())[-1]]
+            for z, p in self.vector.nz.values()
+        ]
+        self._projection = ExactProjection(self.z, max(support) + Z_MARGIN, ell_max)
+        nodes = self._projection.ells
+        self._exact_mask = self.ells <= nodes[-1]
+        rows = operators.interpolation_matrix(nodes, int(nodes[-1]))
+        self._exact_interp = rows[self.ells[self._exact_mask].astype(int)]
+
     @classmethod
     def parameter_spec(
-        cls, data_vector: DataVector, *, s8_basis: bool = False
+        cls, data_vector: DataVector, basis: Basis = Basis()
     ) -> tuple[set[str], set[str]]:
         """Return ``(required, allowed)`` parameter name sets for ``data_vector``."""
         _, nonlinear_model = ENGINES[data_vector.engine]
         feedback = nonlinear_model == "mead2020_feedback"
-        amp = "S8" if s8_basis else "logA"
-        required = {"m_nu", amp, *COSMOLOGY_BASE}
+        required = set(basis.names)
         required |= {f"bias_{i}" for i in data_vector.gc_bins}
         if data_vector.include_mag_bias:
             required |= {f"mag_slope_{i}" for i in data_vector.gc_bins}
@@ -450,37 +410,30 @@ class CloeTheory:
             if data_vector.ia_model == "TATT":
                 allowed |= {"A2_IA", "eta2_IA", "b_TA"}
             allowed |= {f"m_{i}" for i in data_vector.wl_bins}
+        if data_vector.nz_modes is not None:
+            tracers = [f"G{i}" for i in data_vector.gc_bins]
+            tracers += [f"L{i}" for i in data_vector.wl_bins]
+            z = next(iter(data_vector.nz.values()))[0]
+            allowed |= set(data_vector.nz_modes.on(tracers, z).names)
         for sys in data_vector.systematics:
             allowed |= sys.parameter_names(data_vector.wl_bins, data_vector.gc_bins)
         return required, allowed
 
     def cosmology(self, get_param) -> dict:
-        """Resolved cosmology dict with ``logA`` (converting from ``S8`` if needed)."""
-        cosmo = dict(
-            omch2=get_param("omch2", np.nan),
-            ombh2=get_param("ombh2", np.nan),
-            h=get_param("h", np.nan),
-            n_s=get_param("n_s", np.nan),
-            logT=get_param("HMCode_logT_AGN", self.emulator_log_t_agn),
+        """The emulators' inputs (:meth:`~.cosmology.Basis.resolve`)."""
+        return self.basis.resolve(
+            get_param,
+            log_t=get_param("HMCode_logT_AGN", MEAD2020_LOG_T_AGN),
+            n_nu=self.n_nu,
+            nonlinear_model=self.nonlinear_model,
         )
-        if self.s8_basis:
-            cosmo["logA"] = _resolve_log_a_from_s8(
-                cosmo,
-                get_param("S8", np.nan),
-                self.m_nu,
-                self.nonlinear_model,
-                self.feedback,
-            )
-        else:
-            cosmo["logA"] = get_param("logA", np.nan)
-        return cosmo
 
-    def _make_perturbations(self, bg: TracedBackground, cosmo: dict):
-        return TracedNonLinearPerturbations(
-            bg,
-            None,
+    def _make_perturbations(self, cosmo: dict) -> Perturbations:
+        return Perturbations(
+            Background.from_cosmo(cosmo),
             self.z_tab,
-            log10TAGN=cosmo["logT"] if self.feedback else None,
+            cosmo["logT"],
+            dark_energy=cosmo["dark_energy"],
             nonlinear_model=self.nonlinear_model,
             correction_reference=self.correction_reference,
             limber_precision=self.limber_precision,
@@ -545,6 +498,8 @@ class CloeTheory:
             return tensors[family]
 
         cls = jnp.stack([tensor(f)[:, i, j] for f, i, j in self._slots])
+        if self.exact:
+            cls = cls + self._exact_delta(get_param, pert, nz, tracers)
         if self.include_mag_bias:
             kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
             extra = []
@@ -560,16 +515,7 @@ class CloeTheory:
                 extra.append(val)
             cls = cls + jnp.stack(extra)
         if self.include_nl_bias or self._tatt_engine is not None:
-            k_pt = (
-                self._nlbias_engine.k_in
-                if self._nlbias_engine is not None
-                else self._tatt_engine.k_in
-            )
-            lin = _cloelib_linear(pert.background)
-            p_lin_z0 = jnp.asarray(
-                lin.matter_power_spectrum(jnp.array([0.0]), jnp.asarray(k_pt)),
-                dtype=float,
-            ).reshape(-1)
+            p_lin_z0 = pert.linear_today(self.k_pt)
             if self.include_nl_bias:
                 cls = cls + self._nlbias_delta(
                     get_param, pert, nz, tracers, ells, p_lin_z0
@@ -579,6 +525,73 @@ class CloeTheory:
                     get_param, pert, nz, tracers, ells, p_lin_z0
                 )
         return cls
+
+    def _exact_delta(self, get_param, pert, nz, tracers):
+        """Exact minus Limber projection of the linear spectrum, per slot, on the
+        multipoles up to the exact limit (zero above)."""
+        z, bg, proj = self.z, pert.background, self._projection
+        chi = bg.comoving_distance(z)
+        h_c = bg.hubble_parameter(z, units="1/Mpc")
+        growth = pert.growth_factor(z)
+        ells = jnp.asarray(self.ells[self._exact_mask])
+        nodes = proj.ells
+        k_lz = (nodes[:, None] + 0.5) / chi[None, :]
+        lnp = jnp.log(pert.linear_today(self.k_pt))
+        lnk = np.log(self.k_pt)
+        slope_lo = (lnp[1] - lnp[0]) / (lnk[1] - lnk[0])
+
+        def p_lin(k):
+            x = jnp.log(k)
+            low = slope_lo * jnp.minimum(x - lnk[0], 0.0)
+            return jnp.exp(jnp.interp(x, lnk, lnp) + low) * (k < self.k_pt[-1])
+
+        # Windows W(z) with growth, and their Limber factors at the exact nodes.
+        delta, limber = {}, {}
+        if self._g_idx and set(self.exact) & {"GG", "GL"}:
+            names = [self.tracers[j][1:] for j in self._g_idx]
+            unit = nz[jnp.asarray(self._g_idx)] * h_c
+            bias = jnp.stack([get_param(f"bias_{n}", np.nan) for n in names])
+            density = bias[:, None] * unit * growth
+            mag = (
+                tracers["M"].get_window_magnification(z) * growth
+                if self.include_mag_bias
+                else None
+            )
+            rsd = unit * growth * pert.growth_rate(z) if self.rsd else None
+            delta["G"] = proj.transfer(chi, density, rsd, mag)
+            limber["G"] = density[None]
+            if mag is not None:
+                kappa = nodes * (nodes + 1.0) / (nodes + 0.5) ** 2
+                limber["G"] = limber["G"] + kappa[:, None, None] * mag
+        if self._l_idx and set(self.exact) & {"GL", "LL"}:
+            shear = tracers["L"].get_window(z) * growth
+            delta["L"] = proj.transfer(chi, potential=shear, spin2=True)
+            limber["L"] = (proj.s_shear / (nodes + 0.5) ** 2)[:, None, None] * shear
+
+        k = proj.wavenumbers(chi)
+        p_k, p_lz = p_lin(k), p_lin(k_lz)
+        weights = jnp.asarray(simpsons_weights_avg(len(z)), float)
+        measure = weights * (z[1] - z[0]) / (h_c * chi**2)
+        extra = {}
+        for a, b in self.exact:
+            flat = jnp.einsum(
+                "lz,laz,lbz->lab",
+                p_lz * measure,
+                *(
+                    jnp.broadcast_to(limber[t], (len(nodes), *limber[t].shape[1:]))
+                    for t in (a, b)
+                ),
+            )
+            extra[a + b] = proj.spectra(delta[a], delta[b], k, p_k) - flat
+        zero = jnp.zeros(len(self.ells))
+        out = []
+        for family, i, j in self._slots:
+            if family not in extra:
+                out.append(zero)
+                continue
+            values = jnp.asarray(self._exact_interp) @ extra[family][:, i, j]
+            out.append(zero.at[: len(ells)].set(values))
+        return jnp.stack(out)
 
     def _nlbias_delta(self, get_param, pert, nz, tracers, ells, p_lin_z0):
         """Pure-JAX one-loop McDonald & Roy (2009) nonlinear galaxy-bias delta-C_ell."""
@@ -594,8 +607,7 @@ class CloeTheory:
         k_nl = self._nlbias_engine.k_in
         ker = self._nlbias_engine.kernels(p_lin_z0)
 
-        d_raw = jnp.asarray(pert.growth_factor(z, pert.k), dtype=float)
-        d_z = d_raw[:, 1] if d_raw.ndim == 2 else d_raw.reshape(-1)
+        d_z = pert.growth_factor(z)
         d4 = d_z**4
 
         k_lz = (ells[:, None] + 0.5) / chi[None, :]
@@ -753,8 +765,7 @@ class CloeTheory:
         k_pt = self._tatt_engine.k_in
         ker = self._tatt_engine.kernels(p_lin_z0)
 
-        d_raw = jnp.asarray(pert.growth_factor(z, pert.k), dtype=float)
-        d_z = d_raw[:, 1] if d_raw.ndim == 2 else d_raw.reshape(-1)
+        d_z = pert.growth_factor(z)
         d4 = d_z**4
 
         omega_m0 = bg.Omega_m0
@@ -860,9 +871,7 @@ class CloeTheory:
 
     def spectra(self, get_param, *, lnp=None):
         """``(C_ell_nodes, status)`` where ``status`` holds ``residual`` and ``in_box``."""
-        cosmo = self.cosmology(get_param)
-        bg = _make_background(cosmo, self.m_nu)
-        pert = self._make_perturbations(bg, cosmo)
+        pert = self._make_perturbations(self.cosmology(get_param))
         if lnp is not None:
             pert.lnp = lnp
         nz, residual = self.nz_model.evaluate(get_param)
@@ -880,11 +889,9 @@ class CloeTheory:
 
     def derived(self, get_param):
         """``(sigma8, S8, Omega_m)`` at the cosmology of ``get_param``."""
-        cosmo = self.cosmology(get_param)
-        bg = _make_background(cosmo, self.m_nu)
-        pert = self._make_perturbations(bg, cosmo)
+        pert = self._make_perturbations(self.cosmology(get_param))
         sigma8 = pert.sigma8_0()
-        omega_m = bg.Omega_m0
+        omega_m = pert.background.Omega_m0
         return jnp.stack([sigma8, sigma8 * jnp.sqrt(omega_m / 0.3), omega_m])
 
 
@@ -909,6 +916,8 @@ def _is_conditional_parameter(name: str) -> bool:
         "psf_eta",
     ):
         return True
+    if re.fullmatch(r"u_\d+(_\d+)?", name):  # amplitudes of n(z) modes
+        return True
     return bool(
         re.fullmatch(
             r"(bias|b2|bs2|b3nl|bk2|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
@@ -921,9 +930,12 @@ def _fixed_params_for(params: dict, data_vector: DataVector) -> dict[str, float]
     """Normalize ``params``, validate required and unknown keys, and retain keys
     consumed by ``data_vector``."""
     _, nonlinear_model = ENGINES[data_vector.engine]
-    out = normalize_cosmology(params, feedback=(nonlinear_model == "mead2020_feedback"))
-    s8_basis = "S8" in out
-    required, allowed = CloeTheory.parameter_spec(data_vector, s8_basis=s8_basis)
+    out = normalize_cosmology(
+        params,
+        feedback=nonlinear_model == "mead2020_feedback",
+        n_massive_nu=data_vector.n_massive_nu,
+    )
+    required, allowed = CloeTheory.parameter_spec(data_vector, Basis.from_names(out))
     unknown = []
     for k, val in params.items():
         if k in _COSMOLOGY_INPUT_KEYS:
@@ -940,6 +952,19 @@ def _fixed_params_for(params: dict, data_vector: DataVector) -> dict[str, float]
     return out
 
 
+#: What a :class:`~.data.DataVector` says of its model, for the cache of predictions.
+_MODEL_ATTRIBUTES = (
+    "engine",
+    "ia_model",
+    "ia_z_pivot",
+    "include_mag_bias",
+    "include_nl_bias",
+    "nlbias_coevolution",
+    "exact",
+    "exact_ell_max",
+    "rsd",
+    "n_massive_nu",
+)
 _PREDICT_CACHE_MAX = 8
 _PREDICT_CACHE: dict[tuple, tuple[CloeTheory, tuple[str, ...], object, object]] = {}
 
@@ -959,42 +984,31 @@ def _nz_digest(nz: dict[str, tuple[np.ndarray, np.ndarray]]) -> tuple:
 def _get_predict_bundle(
     vec: DataVector,
     lmax: int,
+    fixed: dict[str, float],
     *,
-    s8_basis: bool,
-    m_nu: float,
-    engine: str,
-    ia_z_pivot: float,
-    ia_model: str,
-    magnification: bool,
-    nonlinear_bias: bool,
-    nlbias_coevolution: bool,
     subtract_sig4: bool | None,
     correction_reference: dict[str, float] | None,
-    param_names: tuple[str, ...],
 ):
-    """Compiled spectra of ``vec`` as functions of the values of ``param_names``,
-    cached on everything that defines them. The parameters enter traced, so a
-    prediction is computed exactly as a sampled :class:`Likelihood` computes it."""
-    ref_key = (
+    """Compiled spectra of ``vec`` as functions of the values of the names in
+    ``fixed``, cached on everything that defines them. The parameters enter traced,
+    so a prediction is computed exactly as a sampled :class:`Likelihood` computes it."""
+    param_names = tuple(sorted(fixed))
+    reference = (
         None
         if correction_reference is None
         else tuple(sorted((k, float(v)) for k, v in correction_reference.items()))
     )
+    modes = vec.nz_modes
     key = (
         tuple(vec.keys),
         int(lmax),
-        bool(s8_basis),
-        float(m_nu),
-        engine,
-        float(ia_z_pivot),
-        ia_model,
-        bool(magnification),
-        bool(nonlinear_bias),
-        bool(nlbias_coevolution),
+        fixed["m_nu"],
+        *(getattr(vec, name) for name in _MODEL_ATTRIBUTES),
         subtract_sig4,
-        ref_key,
+        reference,
         param_names,
         _nz_digest(vec.nz),
+        None if modes is None else (modes.names, modes.directions.tobytes()),
     )
     cached = _PREDICT_CACHE.get(key)
     if cached is not None:
@@ -1003,7 +1017,7 @@ def _get_predict_bundle(
     kw = {"subtract_sig4": subtract_sig4}
     if correction_reference is not None:
         kw["correction_reference"] = correction_reference
-    theory = CloeTheory(vec, s8_basis=s8_basis, m_nu=m_nu, **kw)
+    theory = CloeTheory(vec, basis=Basis.from_names(fixed), m_nu=fixed["m_nu"], **kw)
     index = {name: i for i, name in enumerate(param_names)}
 
     def _getter(theta):
@@ -1036,18 +1050,18 @@ def predict_cl(
     nz: dict[str, tuple[np.ndarray, np.ndarray]],
     lmax: int,
     *,
-    engine: str = "cosmopower_mead2020_feedback",
     ia_z_pivot: float | None = None,
-    ia_model: str = "NLA",
-    magnification: bool = False,
-    nonlinear_bias: bool = False,
-    nlbias_coevolution: bool = False,
     subtract_sig4: bool = True,
     enforce_box: bool = True,
     correction_reference: dict[str, float] | None = None,
     return_derived: bool = True,
+    **model,
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Compute ``(n_pair, lmax + 1)`` angular power spectra and derived parameters."""
+    """Compute ``(n_pair, lmax + 1)`` angular power spectra and derived parameters.
+
+    ``model`` holds the model options of :class:`~.data.DataVector` (``engine``,
+    ``ia_model``, ``magnification``, ``nonlinear_bias``, ``exact``, ``rsd``, ...).
+    """
     pivot = (
         float(params.get("z_pivot_IA", 0.62))
         if ia_z_pivot is None
@@ -1056,29 +1070,16 @@ def predict_cl(
     vec = DataVector(
         [Block("cl", pairs, np.ones((1, int(lmax) + 1)))],
         nz,
-        engine=engine,
         ia_z_pivot=pivot,
-        ia_model=ia_model,
-        magnification=magnification,
-        nonlinear_bias=nonlinear_bias,
-        nlbias_coevolution=nlbias_coevolution,
+        **model,
     )
     fixed = _fixed_params_for(params, vec)
-    param_names = tuple(sorted(fixed))
-    _, _, eval_spectra, eval_both = _get_predict_bundle(
+    _, param_names, eval_spectra, eval_both = _get_predict_bundle(
         vec,
         int(lmax),
-        s8_basis=("S8" in fixed),
-        m_nu=fixed["m_nu"],
-        engine=engine,
-        ia_z_pivot=pivot,
-        ia_model=ia_model,
-        magnification=magnification,
-        nonlinear_bias=nonlinear_bias,
-        nlbias_coevolution=nlbias_coevolution,
+        fixed,
         subtract_sig4=subtract_sig4,
         correction_reference=correction_reference,
-        param_names=param_names,
     )
     theta = jnp.asarray([fixed[n] for n in param_names], dtype=float)
     if return_derived:
@@ -1099,20 +1100,18 @@ def predict(
     params: dict,
     s,
     *,
-    engine: str = "cosmopower_mead2020_feedback",
     ia_z_pivot: float | None = None,
-    ia_model: str = "NLA",
-    magnification: bool = False,
-    nonlinear_bias: bool = False,
-    nlbias_coevolution: bool = False,
     xi_operator: str = "hankel",
     xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
     cosebis_n_fine: int = operators.DEFAULT_COSEBIS_NFINE,
     cosebis_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
     enforce_box: bool = True,
     correction_reference: dict[str, float] | None = None,
+    **model,
 ) -> np.ndarray:
     """Pure CLOE-JAX theory prediction for every row of SACC ``s``.
+
+    ``model`` holds the model options of :class:`~.data.DataVector`.
 
     Dispatches each registered statistic in :data:`~.data.STATISTICS` via its
     ``prepare_predict`` and ``apply_predict`` hooks; B-modes and PSF ``rho``/``tau``
@@ -1165,29 +1164,16 @@ def predict(
     vec = DataVector(
         blocks,
         nz,
-        engine=engine,
         ia_z_pivot=pivot,
-        ia_model=ia_model,
-        magnification=magnification,
-        nonlinear_bias=nonlinear_bias,
-        nlbias_coevolution=nlbias_coevolution,
+        **model,
     )
     fixed = _fixed_params_for(params, vec)
-    param_names = tuple(sorted(fixed))
-    _, _, eval_spectra, _ = _get_predict_bundle(
+    _, param_names, eval_spectra, _ = _get_predict_bundle(
         vec,
         int(lmax),
-        s8_basis="S8" in fixed,
-        m_nu=fixed["m_nu"],
-        engine=engine,
-        ia_z_pivot=pivot,
-        ia_model=ia_model,
-        magnification=magnification,
-        nonlinear_bias=nonlinear_bias,
-        nlbias_coevolution=nlbias_coevolution,
+        fixed,
         subtract_sig4=None,
         correction_reference=correction_reference,
-        param_names=param_names,
     )
     cls_nodes, status = eval_spectra(
         jnp.asarray([fixed[n] for n in param_names], dtype=float)

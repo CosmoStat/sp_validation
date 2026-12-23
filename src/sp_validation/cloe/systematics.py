@@ -434,8 +434,80 @@ def _uniform_interp(x, xp, fp):
     return jnp.where((x < xp[0]) | (x > xp[-1]), 0.0, f)
 
 
+@dataclass
+class NzModes:
+    """n(z) uncertainty as a sum of fixed shapes, ``n = mean + sum_k a_k d_k``.
+
+    ``directions`` is ``(n_mode, n_tracer, n_z)`` on the n(z) grid ``z``, for tracers
+    labelled ``"G0"``, ``"L0"``, ...; one mode may move several bins. The amplitude
+    ``a_k`` is the sampled parameter ``names[k]``, read through the piecewise-linear
+    table ``percentiles[k]`` on ``gauss_grid`` where one is given (it maps a
+    unit-Gaussian parameter to a non-Gaussian amplitude).
+    """
+
+    names: tuple[str, ...]
+    tracers: tuple[str, ...]
+    z: np.ndarray
+    directions: np.ndarray
+    gauss_grid: np.ndarray | None = None
+    percentiles: np.ndarray | None = None
+
+    @classmethod
+    def load(cls, path) -> tuple[NzModes, GaussianTransform | None]:
+        """Modes and their prior from ``path`` (npz).
+
+        ``param_names`` lists the mode amplitudes, then any parameter that shares
+        their Gaussian ``prior_mean`` and ``prior_cov`` (the shear biases ``m_<i>``);
+        ``bins`` the tracers as ``g0``, ``l0``, ....
+        """
+        with np.load(path) as f:
+            names = tuple(str(n) for n in f["param_names"])
+            modes = cls(
+                names[: len(f["directions"])],
+                tuple(str(b).upper() for b in f["bins"]),
+                f["z"],
+                f["directions"],
+                f["gauss_grid"] if "gauss_grid" in f else None,
+                f["percentiles"] if "percentiles" in f else None,
+            )
+            prior = (
+                GaussianTransform(names, f["prior_mean"], f["prior_cov"])
+                if "prior_cov" in f
+                else None
+            )
+        return modes, prior
+
+    def on(self, tracers, z) -> NzModes:
+        """The modes that move ``tracers``, as directions of those tracers in order."""
+        if len(z) != len(self.z) or not np.allclose(z, self.z, rtol=0, atol=1e-9):
+            raise ValueError("the n(z) modes and the n(z) must share one redshift grid")
+        out = np.zeros((len(self.names), len(tracers), len(self.z)))
+        for i, t in enumerate(tracers):
+            if t in self.tracers:
+                out[:, i] = self.directions[:, self.tracers.index(t)]
+        keep = np.flatnonzero(np.any(out != 0, axis=(1, 2)))
+        return NzModes(
+            tuple(self.names[k] for k in keep),
+            tuple(tracers),
+            self.z,
+            out[keep],
+            self.gauss_grid,
+            None if self.percentiles is None else self.percentiles[keep],
+        )
+
+    def shift(self, get_param):
+        """``sum_k a_k d_k``, shape ``(n_tracer, n_z)``."""
+        import jax.numpy as jnp
+
+        a = [get_param(n, 0.0) for n in self.names]
+        if self.percentiles is not None:
+            a = [jnp.interp(u, self.gauss_grid, p) for u, p in zip(a, self.percentiles)]
+        return jnp.tensordot(jnp.stack(a), jnp.asarray(self.directions), axes=1)
+
+
 class NzShiftModel:
-    """Realized-mean ``delta_z`` + ``stretch`` shift and Akima regrid onto ``z_limber``."""
+    """n(z) on ``z_limber``: ``modes`` (:class:`NzModes`), then a realized-mean
+    ``delta_z`` + ``stretch`` shift, then an Akima regrid."""
 
     SHIFT_TOLERANCE = 1e-15
 
@@ -447,6 +519,7 @@ class NzShiftModel:
         *,
         newton_steps: int = 16,
         shift_bracket: float | None = None,
+        modes: NzModes | None = None,
     ):
         self.nz_names = list(nz_names)
         grids = [np.asarray(nz_dict[t][0], float) for t in self.nz_names]
@@ -460,6 +533,7 @@ class NzShiftModel:
         self.nz = np.stack([np.asarray(nz_dict[t][1], float) for t in self.nz_names])
         self._simpson_n = _scipy_simpson_weights(z_n)
         self.nz_mean = (self.nz @ (self._simpson_n * z_n)) / (self.nz @ self._simpson_n)
+        self.modes = None if modes is None else modes.on(self.nz_names, z_n)
         self._source_z = np.r_[
             z_n[0] - (z_n[1] - z_n[0]), z_n, z_n[-1] + (z_n[-1] - z_n[-2])
         ]
@@ -551,9 +625,12 @@ class NzShiftModel:
         stretch = jnp.stack(
             [get_param(f"stretch_{t[0]}_{t[1:]}", 1.0) for t in self.nz_names]
         )
-        nz, residual = jax.vmap(self.shift_one)(
-            jnp.asarray(self.nz), jnp.asarray(self.nz_mean), delta, stretch
-        )
+        nz, mean = jnp.asarray(self.nz), jnp.asarray(self.nz_mean)
+        if self.modes is not None and self.modes.names:
+            nz = nz + self.modes.shift(get_param)
+            nz = nz / (nz @ self._simpson_n)[:, None]
+            mean = nz @ (self._simpson_n * self.z_n)
+        nz, residual = jax.vmap(self.shift_one)(nz, mean, delta, stretch)
         x = self.z_n
         slopes = _akima_slopes(x, nz)
         i, s = self._regrid_i, self._regrid_s

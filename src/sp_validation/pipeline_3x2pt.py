@@ -104,13 +104,21 @@ def _cut_config(survey, cut, families, space="harmonic"):
     return cfg
 
 
-def _probe_config(survey, space="harmonic", xi_operator="angular", xi_lmax=None):
+def _probe_config(
+    survey,
+    space="harmonic",
+    xi_operator="angular",
+    xi_lmax=None,
+    point_mass=False,
+):
     kw = {}
     if space == "real":
         kw["statistic"] = "xi"
         kw["xi_operator"] = xi_operator
         if xi_lmax is not None:
             kw["xi_lmax"] = int(xi_lmax)
+        if point_mass:
+            kw["point_mass"] = point_mass
     return survey.probe(**kw)
 
 
@@ -123,6 +131,8 @@ def fisher(
     space="harmonic",
     xi_operator="angular",
     xi_lmax=None,
+    point_mass=False,
+    baryon_prior=None,
 ):
     """Fisher widths of sigma8, S8 and Omega_m from SACC ``s`` under the recipe's
     cut ``cut``, with the priors' widths (flat: (max - min) / sqrt 12) added."""
@@ -131,19 +141,37 @@ def fisher(
 
     from sp_validation.cloe.probe import build_model as build
 
-    priors = survey.priors
+    priors = (
+        survey.priors_with_baryon(baryon_prior)
+        if baryon_prior is not None
+        else survey.priors
+    )
     model = build(
-        _probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
+        _probe_config(
+            survey,
+            space,
+            xi_operator=xi_operator,
+            xi_lmax=xi_lmax,
+            point_mass=point_mass,
+        ),
         _cut_config(survey, cut, families, space),
         s,
         list(priors),
-        dict(m_nu=survey["cosmology"]["m_nu"]),
+        survey.fixed,
     )
-    theta = jnp.asarray([survey.truth[n] for n in model.names])
+    theta = jnp.asarray([survey.point[n] for n in model.names])
     jac = np.asarray(jax.jacfwd(model.model)(theta))
 
     def width(p):
-        return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
+        if p["dist"] == "norm":
+            return p["scale"]
+        if p["dist"] == "truncnorm":
+            from scipy.stats import truncnorm
+
+            return float(
+                truncnorm(p["a"], p["b"], loc=p["loc"], scale=p["scale"]).std()
+            )
+        return (p["max"] - p["min"]) / 12**0.5
 
     prior = np.diag([width(priors[n]) ** -2 for n in model.names])
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
@@ -161,6 +189,8 @@ def chain(
     space="harmonic",
     xi_operator="angular",
     xi_lmax=None,
+    point_mass=False,
+    baryon_prior=None,
     n_eff=4000,
     n_live=2000,
     seed=1,
@@ -176,13 +206,24 @@ def chain(
     from cloerun.chain import run_chain
 
     tmp = Path(sacc_path).parent
+    priors = (
+        survey.priors_with_baryon(baryon_prior)
+        if baryon_prior is not None
+        else survey.priors
+    )
     cfg = dict(
-        probe=_probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
+        probe=_probe_config(
+            survey,
+            space,
+            xi_operator=xi_operator,
+            xi_lmax=xi_lmax,
+            point_mass=point_mass,
+        ),
         data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=blind),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
-        fixed_parameters=dict(m_nu=survey["cosmology"]["m_nu"]),
-        sampled_parameters=survey.priors,
+        fixed_parameters=survey.fixed,
+        sampled_parameters=priors,
         derived_outputs=list(DERIVED),
         sampler=dict(
             kind="nautilus",
@@ -259,6 +300,12 @@ def main(argv=None):
     ap.add_argument(
         "--xi-operator", choices=("angular", "hankel", "points"), default="angular"
     )
+    ap.add_argument(
+        "--point-mass",
+        choices=("none", "geometric", "per_pair", "uniform_per_lens"),
+        default="none",
+    )
+    ap.add_argument("--baryon-prior", default=None)
     ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -440,6 +487,8 @@ def main(argv=None):
             space=a.space,
             xi_operator=a.xi_operator,
             xi_lmax=a.lmax,
+            point_mass=False if a.point_mass == "none" else a.point_mass,
+            baryon_prior=a.baryon_prior,
         )
         a.out.write_text(json.dumps(result))
         print(result)
@@ -475,6 +524,8 @@ def main(argv=None):
                 space=a.space,
                 xi_operator=a.xi_operator,
                 xi_lmax=a.lmax,
+                point_mass=False if a.point_mass == "none" else a.point_mass,
+                baryon_prior=a.baryon_prior,
                 n_eff=a.n_eff,
                 n_live=a.n_live,
                 cores=a.cores,

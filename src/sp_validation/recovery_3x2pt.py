@@ -7,6 +7,8 @@ and :mod:`sp_validation.mocks.threextwopt`::
         --expectation E --cut first [--families LL] [--noiseless N] --out predict.json
     python -m sp_validation.recovery_3x2pt collect     RECIPE --spectra S CHAIN ... --out chains.npz
     python -m sp_validation.recovery_3x2pt score       RECIPE --spectra S --chains chains.npz --out score.json
+    python -m sp_validation.recovery_3x2pt vectors     RECIPE --spectra S --gls G --space real --cut first \\
+        VECTOR ... --out vectors.json
     python -m sp_validation.recovery_3x2pt draw        RECIPE --noiseless N --seed k --out draw_k.json \\
         --recipe-out draw_k.yaml
     python -m sp_validation.recovery_3x2pt joint       RECIPE --sacc F --mock M --out joint_k.sacc
@@ -37,6 +39,14 @@ and the wall time. ``score`` is the ensemble's verdict: the mean offset in
 posterior widths with its error, coverage of the central 68% and 95%
 intervals, and the scatter of the posterior means over the mean width.
 
+``vectors`` compares the measured vectors, before any chain, with the covariance
+they carry, over every point and over those the cut keeps. ``scatter`` is the
+chi2 of the skies about their own mean per degree of freedom, which tests the
+covariance alone; ``chi2`` holds each sky's chi2 about the input theory; and
+``mean_theory`` and ``mean_mock`` the chi2 of the mean sky about the input theory
+and about the spectra the mocks' clipped, shell-binned fields hold. Each block
+has the same, with the ratio of its points' scatter to their error bars.
+
 ``draw`` and ``joint`` are a calibration whose coverage should be 68% and 95%
 in every parameter, which a fixed input inside informative priors does not
 give (posterior simulation-based calibration, Sailynoja et al. 2025). ``draw``
@@ -57,7 +67,13 @@ import numpy as np
 
 from sp_validation import blinding, sacc_io
 from sp_validation.cloe.survey import Survey
-from sp_validation.pipeline_3x2pt import DERIVED, measured_windows
+from sp_validation.pipeline_3x2pt import (
+    DERIVED,
+    FAMILIES,
+    _cut_config,
+    _probe_config,
+    measured_windows,
+)
 
 QUANTILES = (0.025, 0.16, 0.5, 0.84, 0.975)
 
@@ -100,10 +116,10 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
         survey.probe(),
         dict(survey["cuts"][cut], families=families),
     )
-    rest = (list(priors), dict(m_nu=survey["cosmology"]["m_nu"]))
+    rest = (list(priors), survey.fixed)
     model = build_model(*args, s, *rest)
     rows = np.rint(build_model(*args, numbered(s), *rest).data).astype(int)
-    theta = jnp.asarray([survey.truth[n] for n in model.names])
+    theta = jnp.asarray([survey.point[n] for n in model.names])
 
     def width(p):
         return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
@@ -211,12 +227,95 @@ def joint(s, bands):
     return out
 
 
+def rows_kept(survey, s, cut, space):
+    """The rows of SACC ``s`` that the recipe's cut ``cut`` keeps."""
+    from sp_validation.cloe.probe import build_model
+
+    model = build_model(
+        _probe_config(survey, space),
+        _cut_config(survey, cut, FAMILIES, space),
+        numbered(s),
+        list(survey.priors),
+        dict(m_nu=survey["cosmology"]["m_nu"]),
+    )
+    return np.sort(np.rint(model.data).astype(int))
+
+
+def ensemble(x, theory, mock, cov):
+    """The vectors ``x`` (n_sky, n_point) against ``cov``; see ``vectors``."""
+    n, m = x.shape
+    icov = np.linalg.inv(cov)
+
+    def chi2(d):
+        return np.einsum("...i,ij,...j->...", d, icov, d)
+
+    mean = x.mean(0)
+    each = chi2(x - theory)
+    out = dict(points=m, chi2=each.tolist(), chi2_per_point=float(each.mean() / m))
+    if n > 1:
+        own = chi2(x - mean) * n / (n - 1)
+        out.update(
+            scatter=float(own.mean() / m),
+            scatter_err=float(own.std(ddof=1) / np.sqrt(n) / m),
+            sigma_ratio=float(np.sqrt(np.mean(x.var(0, ddof=1) / np.diag(cov)))),
+        )
+    return dict(
+        out,
+        mean_theory=float(n * chi2(mean - theory)),
+        mean_mock=float(n * chi2(mean - mock)),
+    )
+
+
+def vectors(survey, saccs, cl, field_cl, space, cut):
+    """See the module docstring; ``cl`` the input spectra and ``field_cl`` those
+    the mocks' fields hold (``mocks.threextwopt gls``)."""
+    s = saccs[0]
+    x = np.array([v.mean for v in saccs])
+    index = {f: k for k, f in enumerate(survey.fields)}
+    held = np.array([field_cl[index[a], index[b]] for a, b in survey.pairs])
+    if space == "real":
+        from sp_validation.cloe.covariance import real_space_operators
+
+        ops = real_space_operators(survey)
+        row = {pair: k for k, pair in enumerate(survey.pairs)}
+        blocks = survey.real_blocks
+        names = [f"{st} {a} {b}" for _, st, a, b in blocks]
+        theory, mock = (
+            np.ravel([ops[st] @ c[row[a, b]] for _, st, a, b in blocks])
+            for c in (cl, held)
+        )
+    else:
+        op = measured_windows(survey, s)
+        names = [f"{a} {b}" for a, b in survey.pairs]
+        theory, mock = (np.einsum("pbl,pl->pb", op, c).ravel() for c in (cl, held))
+    cov = s.covariance.dense
+
+    def over(rows):
+        return ensemble(x[:, rows], theory[rows], mock[rows], cov[np.ix_(rows, rows)])
+
+    size = len(s.mean) // len(names)
+    return dict(
+        n_sky=len(saccs),
+        all=over(np.arange(len(s.mean))),
+        cut=over(rows_kept(survey, s, cut, space)),
+        blocks={
+            name: over(np.arange(k * size, (k + 1) * size))
+            for k, name in enumerate(names)
+        },
+    )
+
+
 def score(c):
     """The ensemble's verdict from ``collect``'s arrays ``c``."""
     n = len(c["mean"])
     pull = (c["mean"] - c["truth"]) / c["sd"]
     q = c["quantiles"]
-    out = dict(n_seed=n, chi2=float(np.mean(c["chi2"])), parameters={})
+    out = dict(
+        n_seed=n,
+        chi2=float(np.mean(c["chi2"])),
+        chi2_sd=float(np.std(c["chi2"], ddof=1)),
+        parameters={},
+    )
     for k, name in enumerate(c["names"]):
         t = c["truth"][:, k]
         inside = {
@@ -237,10 +336,11 @@ def score(c):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m sp_validation.recovery_3x2pt")
-    steps = ("expectation", "predict", "collect", "score", "draw", "joint")
+    steps = ("expectation", "predict", "collect", "score", "vectors")
+    steps += ("draw", "joint")
     ap.add_argument("step", choices=steps)
     ap.add_argument("recipe")
-    ap.add_argument("files", nargs="*", help="collect: the chains")
+    ap.add_argument("files", nargs="*", help="collect: chains; vectors: SACCs")
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "sacc", "gls", "clip", "covariance", "ssc"):
         ap.add_argument(f"--{name}")
@@ -250,6 +350,7 @@ def main(argv=None):
     ap.add_argument("--truths", nargs="+", help="collect: each chain's draw")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--cut", default="first")
+    ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
     ap.add_argument("--families", default="GG,GL,LL")
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
@@ -277,6 +378,11 @@ def main(argv=None):
         else:
             inputs = [truths(survey, np.load(a.spectra))] * len(a.files)
         np.savez(a.out, **collect(a.files, inputs))
+    elif a.step == "vectors":
+        saccs = [sacc_io.load(f, blind="none") for f in a.files]
+        cl, held = np.load(a.spectra)["cl"], np.load(a.gls)["field_cl"]
+        result = vectors(survey, saccs, cl, held, a.space, a.cut)
+        a.out.write_text(json.dumps(result, indent=1))
     elif a.step == "draw":
         import yaml
 
