@@ -302,7 +302,7 @@ rule x3_gaussian:
         runtime=240,
     shell:
         X3_STEP + " {params.step} {input.survey} --masks {input.masks}"
-        " --spectra {input.spectra} --processes 24 --out {output}"
+        " --spectra {input.spectra} --out {output}"
 
 
 rule x3_super_sample:
@@ -320,10 +320,8 @@ rule x3_super_sample:
         mem_mb=250000,
         runtime=240,
     shell:
-        # its workers fork after pyccl has run
-        "OMP_NUM_THREADS=1 " + X3_STEP + " {params.step} {input.survey}"
-        " --masks {input.masks} --covariance {input.gaussian}"
-        " --processes {threads} --out {output}"
+        X3_STEP + " {params.step} {input.survey}"
+        " --masks {input.masks} --covariance {input.gaussian} --out {output}"
 
 
 # ---- one realisation: data vector, chain, summary --------------------------- #
