@@ -1,0 +1,64 @@
+"""Likelihood inputs from the joint n(z) realizations of :func:`nz.export_cloe_inputs`.
+
+    python -m nz.write_modes RECIPE SACC REALISATIONS OUT [--cut first]
+
+RECIPE is the survey's (``config/unions_v2_lsx.yaml``), SACC a vector with its
+covariance, whose scale cut says which n(z) variations matter, and REALISATIONS the
+``realisations_joint.npz`` of a calibration, lenses first. OUT receives:
+
+- ``nz_lens.txt`` and ``nz_source.txt``: the mean n(z) on the survey's grid, for
+  ``lenses.nz`` and ``sources.nz``;
+- ``nz_modes.npz``: the modes about it, for ``probe.nz_modes``. They replace the
+  ``delta_z`` priors of the recipe, whose prior on m stays.
+"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+from sp_validation import sacc_io
+from sp_validation.cloe.probe import build_model
+from sp_validation.cloe.survey import Survey
+
+from .modes import compress, nz_fisher, save_modes
+
+
+def main(recipe, sacc, realisations, out, cut="first", n_modes=None):
+    survey = Survey.load(recipe)
+    truth = survey.truth
+    probe = survey.probe(correlated_priors=())
+    data = sacc_io.load(sacc, blind="none")
+    vector = build_model(probe, survey["cuts"][cut], data, [], truth).vector
+    with np.load(realisations) as f:
+        z, draws = f["z"], f["realisations"]
+    grid = survey.z
+    on_grid = np.apply_along_axis(
+        lambda n: np.interp(grid, z, n, left=0, right=0), -1, draws
+    )
+    on_grid /= np.trapezoid(on_grid, grid, axis=-1)[..., None]
+    nodes = grid[grid < min(z[-1], 3.0)][::2]
+    fisher = nz_fisher(vector, truth, [f.upper() for f in survey.fields], grid, nodes)
+    modes = compress(grid, on_grid, fisher, nodes, n_modes=n_modes)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    lens, source = np.split(modes.mean, [survey.n_lens])
+    for name, table in (("lens", lens), ("source", source)):
+        np.savetxt(out / f"nz_{name}.txt", np.c_[grid, table.T])
+    save_modes(out / "nz_modes.npz", survey.fields, modes, m_mean=[], m_cov=[[]])
+    print(
+        f"{modes.n_modes} modes lose chi2 {modes.chi2_left[modes.n_modes]:.3f} "
+        f"of {modes.chi2_left[0]:.2f}; next {np.round(modes.eigenvalues[:20], 3)}"
+    )
+    return modes
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("recipe")
+    p.add_argument("sacc")
+    p.add_argument("realisations")
+    p.add_argument("out")
+    p.add_argument("--cut", default="first")
+    p.add_argument("--n-modes", type=int)
+    main(**vars(p.parse_args()))
