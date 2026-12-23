@@ -30,7 +30,7 @@ over :class:`~.likelihood.Likelihood`::
       nz_modes: modes.npz       # n(z) modes and their prior (systematics.NzModes)
       point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
                                 # (statistic xi; harmonic spectra ignore it)
-      white_spectra: [GG, GL]   # marginalize a constant per lens bin in these
+      white_spectra: [GG, GL, LL]  # marginalize a constant per bin in these
                                 # (statistic cl; real space ignores it); GG always
                                 # with nonlinear_bias, whose constant is subtracted
       galaxies_trace: cb        # cold matter and baryons; matter (default) is total
