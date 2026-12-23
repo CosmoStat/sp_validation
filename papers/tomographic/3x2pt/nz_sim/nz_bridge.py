@@ -164,3 +164,73 @@ def calibrate_sky(
         source_counts=np.bincount(res.som.tom_bin)[1:],
     )
     return out
+
+
+def recombine(sky_dir: str | Path, cfg: SimConfig, injection: str, combine=None):
+    """Redo the combination of a sky written by :func:`calibrate_sky` from its pair counts.
+
+    ``combine`` is an ``nz.CombineConfig``. Returns ``(combination, truth)`` with the
+    ``nz.JointCombinationResult`` and the arrays of ``truth.npz``.
+    """
+    from types import SimpleNamespace
+
+    import nz
+    from nz.clustering import (
+        RawTracerPairs,
+        assemble_joint_measurement,
+        make_cosmology,
+    )
+
+    sky, inj = Path(sky_dir), INJECTIONS[injection]
+    with np.load(sky / "truth.npz") as f:
+        truth = {k: f[k] for k in f.files}
+    grid = truth["z"]
+    counts = [RawTracerPairs.load(p) for p in sorted(sky.glob("raw_pairs_*.npz"))]
+    counts.sort(key=lambda c: c.z_edges[0])
+    measurement = assemble_joint_measurement(
+        counts,
+        grid,
+        annulus=(cfg.wz_rmin_mpch, cfg.wz_rmax_mpch),
+        cosmo=make_cosmology(cfg.cosmology),
+    )
+    draws = truth["som_realisations"].astype(float)
+    mean_z = nz.combine.nz_moments(grid, draws)[0]
+    n_source = truth["source_counts"][: cfg.n_source_bins].astype(float)
+    som = SimpleNamespace(
+        nz=truth["som"],
+        realisations=draws,
+        mean_z_cov=np.cov(mean_z, rowvar=False),
+        weight_fractions=n_source / n_source.sum(),
+    )
+    config = combine or nz.CombineConfig()
+    lens_prior = _lens_prior(grid, truth["photoz_lenses"], config)
+    return (
+        nz.combine.run_joint_combination(
+            som,
+            lens_prior,
+            measurement,
+            config,
+            source_mag_c=np.full(cfg.n_source_bins, 5 * inj.source_mag_slope - 2),
+            lens_mag_c=5 * np.array(inj.lens_mag_slopes) - 2,
+        ),
+        truth,
+    )
+
+
+def _lens_prior(grid, photoz_nz, config):
+    """The shift-and-stretch ensemble of ``nz.combine.build_lens_photoz_prior``."""
+    from nz.combine import shift_stretch_draws
+
+    rng = np.random.default_rng(config.seed)
+    draws = [
+        shift_stretch_draws(
+            grid,
+            nz_k,
+            shift_sigma=config.lens_shift_prior,
+            ln_stretch_sigma=config.lens_ln_stretch_prior,
+            n_draw=config.lens_prior_draws,
+            rng=rng,
+        )[0]
+        for nz_k in photoz_nz
+    ]
+    return dict(photoz_nz=photoz_nz, realisations=np.stack(draws, axis=1))

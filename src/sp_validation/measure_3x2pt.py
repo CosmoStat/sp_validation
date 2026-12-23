@@ -30,14 +30,18 @@ over their normalisation; it depends on positions, weights and the lens mask
 only.
 
     python -m sp_validation.measure_3x2pt RECIPE --sources S --lenses L \
-        --lens-mask M [--covariance C --ssc X] --out vector.sacc
+        --lens-mask M --blind none [--covariance C --ssc X] --out vector.sacc
 
-Catalogues are npz files of arrays: sources ``ra, dec, e1, e2, w, bin`` (bin
-0..n_source-1, shears calibrated), lenses ``ra, dec, w, bin``. The lens mask is
+Catalogues are npz files of arrays: sources ``ra, dec, e1, e2, w, bin, blind``
+(bin 0..n_source-1, shears calibrated), lenses ``ra, dec, w, bin``. The lens mask is
 a HEALPix coverage map; its resolution sets ``lmax_mask`` for every field.
-The command line writes unblinded vectors and so measures mocks only: a vector
-of the real catalogues must leave through the blinding path
-(:mod:`sp_validation.blinding`), whose blinds do not yet shift lens spectra.
+
+Every source catalogue carries ``blind``: the name of the blind its signal is
+measured under, ``none`` for mocks and public data. Measuring takes that name
+(``--blind``) and stops when it is not the catalogue's or the catalogue has
+none (:func:`expect_blind`), so real galaxies declared to a blind cannot be
+measured without it. :func:`write_vector`, which the command line calls, adds
+the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 """
 
 import argparse
@@ -61,8 +65,38 @@ def load(path):
         return {k: d[k] for k in d.files}
 
 
-def fields(survey, sources, lenses, lens_mask):
-    """{field: NaMaster catalogue field} of every tracer of ``survey``."""
+def expect_blind(sources, blind):
+    """Stop unless ``sources`` declares the blind named ``blind``."""
+    declared = str(sources["blind"]) if "blind" in sources else None
+    if declared != blind:
+        raise ValueError(
+            f"the source catalogue declares blind {declared!r}, not {blind!r}; its "
+            "`blind` entry names the blind it must be measured under"
+        )
+
+
+def named_blind(name):
+    """The blind ``name``: ``none``, a record's path, or a name in the
+    registry (``paths.blinds`` of the catalogue config)."""
+    from sp_validation import blinding
+    from sp_validation.data_roots import load_yaml
+
+    if name.endswith(".blind.json"):
+        blind = blinding.Blind(blinding.name_of(name), Path(name))
+    else:
+        blind = blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
+    if blind.path is not None and "schema" not in blind.record():
+        raise blinding.BlindingError(
+            f"blind {blind.name} shifts cosmic shear only; a 3x2pt vector needs one "
+            "whose record holds a posterior draw (python -m sp_validation.blinding init)"
+        )
+    return blind
+
+
+def fields(survey, sources, lenses, lens_mask, blind="none"):
+    """{field: NaMaster catalogue field} of every tracer of ``survey``, from
+    sources declared to ``blind``."""
+    expect_blind(sources, blind)
     import healpy as hp
     import pymaster as nmt
 
@@ -190,21 +224,54 @@ def bands(survey, nmt_fields, norm):
     return np.array(out)
 
 
-def write_sacc(survey, nmt_fields, out, covariance=None, ssc=None, origin=""):
-    """Measure ``nmt_fields`` and save their bands, windows and (when given)
-    the forecast's covariance (``covariance`` npz ``gauss``, plus ``ssc`` npz
-    ``ssc``) as an unblinded SACC at ``out``."""
-    from sp_validation import blinding, sacc_io
+def write_vector(
+    survey,
+    sources,
+    lenses,
+    lens_mask,
+    out,
+    *,
+    blind,
+    space="harmonic",
+    covariance=None,
+    ssc=None,
+    origin="",
+    **real,
+):
+    """Measure the catalogues in ``space`` and save the vector at ``out``,
+    concealed under ``blind`` (a :class:`sp_validation.blinding.Blind`), with
+    the covariance (npz ``gauss``, plus ``ssc``) when given. ``real`` goes to
+    :func:`measure_real`. Returns the SACC as written: the measured signal of a
+    blinded catalogue stays inside this function."""
+    from sp_validation import sacc_io
 
-    op, norm = windows(survey, nmt_fields)
-    x = bands(survey, nmt_fields, norm)
     cov = None
     if covariance:
         cov = np.load(covariance)["gauss"]
         if ssc:
             cov = cov + np.load(ssc)["ssc"]
-    meta = dict(origin=origin, bandpowers="coupled", estimator=__name__)
-    sacc_io.save(survey.sacc(x, op, cov, meta), out, blind=blinding.NONE)
+    meta = dict(origin=origin, estimator=__name__)
+    if space == "real":
+        m = measure_real(
+            survey, sources, lenses, lens_mask=lens_mask, blind=blind.name, **real
+        )
+        s = survey.sacc_real(
+            m["values"],
+            m["theta"],
+            cov=cov,
+            metadata=dict(meta, space="real"),
+            theta_nom=m["theta_nom"],
+            npairs=m["npairs"],
+            weight=m["weight"],
+            var_noise=m["var_noise"],
+        )
+    else:
+        f = fields(survey, sources, lenses, lens_mask, blind.name)
+        op, norm = windows(survey, f)
+        s = survey.sacc(
+            bands(survey, f, norm), op, cov, dict(meta, bandpowers="coupled")
+        )
+    return sacc_io.save(s, out, blind=blind)
 
 
 # ---- real-space 3x2pt (TreeCorr) ------------------------------------------ #
@@ -262,9 +329,11 @@ def measure_real(
     rr_cache=None,
     max_randoms=None,
     subtract_randoms=True,
+    blind="none",
 ):
     """Measure real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) on catalogues
-    with TreeCorr in :attr:`Survey.real_blocks` order.
+    with TreeCorr in :attr:`Survey.real_blocks` order, from sources declared to
+    ``blind``.
 
     Shear sign matches :mod:`sp_validation.cosmo_val.real_space` (``g1 = e1,
     g2 = e2`` gives positive tangential shear around overdensities). Lens
@@ -280,6 +349,7 @@ def measure_real(
     import healpy as hp
     import treecorr
 
+    expect_blind(sources, blind)
     edges = survey.theta_edges
     rnom = survey.theta_nom
     n_th = len(rnom)
@@ -421,29 +491,6 @@ def measure_real(
     )
 
 
-def write_real_sacc(survey, meas, out, covariance=None, ssc=None, origin=""):
-    """Save a real-space 3x2pt measurement dict (from :func:`measure_real`) and
-    optional covariance (``gauss`` + ``ssc``) as an unblinded SACC at ``out``."""
-    from sp_validation import blinding, sacc_io
-
-    cov = None
-    if covariance:
-        cov = np.load(covariance)["gauss"]
-        if ssc:
-            cov = cov + np.load(ssc)["ssc"]
-    meta = dict(origin=origin, space="real", estimator=__name__)
-    s = survey.sacc_real(
-        meas["values"],
-        meas["theta"],
-        cov=cov,
-        metadata=meta,
-        theta_nom=meas["theta_nom"],
-        npairs=meas["npairs"],
-        weight=meas["weight"],
-    )
-    sacc_io.save(s, out, blind=blinding.NONE)
-
-
 def main(argv=None):
     import healpy as hp
 
@@ -466,28 +513,39 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--max-randoms", type=int, default=None)
     ap.add_argument("--origin", default="catalogues")
+    ap.add_argument(
+        "--blind",
+        required=True,
+        help="none, a blind's name in the registry, or a record's path",
+    )
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
+    real = {}
     if a.space == "real":
         if not a.randoms:
             raise SystemExit("--randoms is required for --space real")
-        meas = measure_real(
-            survey,
-            load(a.sources),
-            load(a.lenses),
-            load(a.randoms),
-            lens_mask,
+        real = dict(
+            randoms=load(a.randoms),
             bin_slop_gg=a.bin_slop,
             bin_slop_ng=a.bin_slop,
             bin_slop_nn=a.bin_slop_nn,
             num_threads=a.threads,
             max_randoms=a.max_randoms,
         )
-        write_real_sacc(survey, meas, a.out, a.covariance, a.ssc, a.origin)
-    else:
-        f = fields(survey, load(a.sources), load(a.lenses), lens_mask)
-        write_sacc(survey, f, a.out, a.covariance, a.ssc, a.origin)
+    write_vector(
+        survey,
+        load(a.sources),
+        load(a.lenses),
+        lens_mask,
+        a.out,
+        blind=named_blind(a.blind),
+        space=a.space,
+        covariance=a.covariance,
+        ssc=a.ssc,
+        origin=a.origin,
+        **real,
+    )
 
 
 if __name__ == "__main__":

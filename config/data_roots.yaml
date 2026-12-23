@@ -34,6 +34,7 @@ desi_dr1:
 unions_products:
   - /project/rrg-kyi/cdaley/unions/data/products                            # fir
   - /project/6001537/cdaley/unions/data/products                            # nibi
+  - /n17data/cdaley/unions/data/products                                    # candide
   - vos:cfis/cosmostat/sp-transfer/products                                  # anywhere else
 
 # Image-simulation inputs (staged CFIS campaign fields, SKiLLS + TRILEGAL

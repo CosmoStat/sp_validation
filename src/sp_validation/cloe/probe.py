@@ -8,6 +8,8 @@ over :class:`~.likelihood.Likelihood`::
       kind: sp_validation.cloe.probe
       engine: cosmopower_mead2020_feedback
       statistic: xi             # cl | xi | cosebis
+      xi_operator: angular      # full sky, averaged over each angular bin (default);
+                                # points: full sky at one angle; hankel: flat sky
       psf: true                 # enable PsfLeakage on xi_pm
       psf_use_eta: true         # 3-param (alpha, beta, eta); false for 2-param (alpha, beta)
       psf_include_tau: false    # defaults to false if correlated_priors targets psf_*, else true
@@ -139,7 +141,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         nlbias_coevolution=probe.get("nlbias_coevolution", False),
         statistic=probe.get("statistic"),
         grid=sc.get("grid", "reporting"),
-        xi_operator=probe.get("xi_operator", "hankel"),
+        xi_operator=probe.get("xi_operator", "angular"),
         xi_lmax=probe.get("xi_lmax", 25000),
         cosebis_n_fine=probe.get("cosebis_n_fine", 1000),
         cosebis_lmax=probe.get("cosebis_lmax", 25000),
