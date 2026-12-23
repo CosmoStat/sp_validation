@@ -16,9 +16,10 @@ throwaway hidden points on the edge of its range (:func:`blind_chi2`).
 throwaway blinds and compares what the tests and the fit say before and after
 (:func:`rehearse`).
 
-``--bias linear`` is the recipe's model; ``one-loop`` frees a quadratic bias and a
-k^2 term per lens bin, with the tidal and third-order biases at their
-coevolution values.
+``--model data`` is the recipe's model for the real sky (``Survey.for_data``:
+redshift-space distortions, TATT alignments, one-loop bias, a marginalised point
+mass), ``linear`` the same with linear bias, and ``mocks`` the recipe's model for
+the mocks, which has none of the four.
 """
 
 import argparse
@@ -47,18 +48,15 @@ ALL_SCALES = {
     "harmonic": dict(lens_ell_min=0, lens_k_max={"GG": 99.0, "GL": 99.0}),
     "real": dict(lens_autos_only=True),
 }
-ONE_LOOP_PRIORS = {
-    "b2_{i}": dict(dist="flat", min=-3.0, max=3.0),
-    "bk2_{i}": dict(dist="flat", min=-10.0, max=10.0),
-}
 #: Largest shift allowed, in sigma: 0.3 for a minor effect, 0.5 for a major one
-#: (DES Y6, arXiv:2601.14859).
+#: (DES Y6, arXiv:2601.14859, which counts baryons and galaxy bias as major in its
+#: LCDM 3x2pt).
 LIMITS = {
     "strong baryons": 0.5,
     "weak baryons": 0.3,
-    "nonlinear bias": 0.3,
+    "nonlinear bias": 0.5,
     "nonlinear bias off coevolution": 0.3,
-    "tidal alignment": 0.5,
+    "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
 }
@@ -72,17 +70,21 @@ def lazeyras_b2(b1):
 class Model:
     """The likelihood of a recipe over every point of its SACC, by its options."""
 
-    def __init__(self, survey, sacc, space, xi_lmax=10000, bias="linear"):
+    def __init__(self, survey, sacc, space, xi_lmax=10000, kind="data"):
+        if kind != "mocks":
+            survey = survey.for_data()
         self.survey, self.sacc, self.space = survey, sacc, space
-        self.xi_lmax, self.bias = xi_lmax, bias
-        self.priors, self.truth = dict(survey.priors), dict(survey.truth)
-        if bias == "one-loop":
-            for i in range(survey.n_lens):
-                self.priors |= {k.format(i=i): v for k, v in ONE_LOOP_PRIORS.items()}
-                self.truth |= {
-                    f"b2_{i}": lazeyras_b2(self.truth[f"bias_{i}"]),
-                    f"bk2_{i}": 0.0,
-                }
+        self.xi_lmax, self.kind = xi_lmax, kind
+        self.priors = dict(survey.priors)
+        self.truth = dict(survey.fixed) | dict(survey.point)
+        for i in range(survey.n_lens):
+            self.truth[f"b2_{i}"] = lazeyras_b2(self.truth[f"bias_{i}"])
+        if kind == "linear":
+            self.priors = {
+                n: p for n, p in self.priors.items() if not n.startswith("b2_")
+            }
+        for name in self.priors:
+            self.truth.setdefault(name, 0.0)
 
     def scales(self, scales=None):
         """The scale cuts ``scales``, or every scale of the vector."""
@@ -96,59 +98,54 @@ class Model:
         kept = np.array(select(self.survey, self.sacc, self.space, self.scales(scales)))
         return kept[like.vector.rows]
 
-    def likelihood(self, names=None, sacc=None, scales=None, **options):
-        """A :class:`~sp_validation.cloe.Likelihood` of ``names`` (default the
-        priors'), ``options`` replacing the recipe's probe settings."""
-        survey = self.survey
-        loop = self.bias == "one-loop"
-        probe = survey.probe(nonlinear_bias=loop, nlbias_coevolution=loop)
+    def likelihood(self, sacc=None, scales=None, extra=(), **options):
+        """A :class:`~sp_validation.cloe.Likelihood` of the priors' parameters and
+        ``extra`` ones, ``options`` replacing the recipe's probe settings."""
+        probe = self.survey.probe()
+        if self.kind == "linear":
+            probe |= dict(nonlinear_bias=False)
         if self.space == "real":
             probe |= dict(
                 statistic="xi", xi_operator="angular", xi_lmax=int(self.xi_lmax)
             )
-        probe |= options
+        else:
+            probe.pop("point_mass", None)
+        names = list(dict.fromkeys([*self.priors, *extra]))
+        fixed = {n: v for n, v in self.survey.fixed.items() if n not in names}
         return build_model(
-            probe,
+            probe | options,
             self.scales(scales),
             self.sacc if sacc is None else sacc,
-            list(self.priors) if names is None else names,
-            dict(m_nu=survey["cosmology"]["m_nu"]),
+            names,
+            fixed,
         )
+
+    def start(self, like):
+        """The input point, for the parameters ``like`` samples."""
+        return {n: self.truth[n] for n in like.names}
 
     def predict(self, extra=None, lnp=None, sacc=None, scales=None, **options):
         """The vector at the input point with ``extra`` parameters replaced or
         added, and optionally another ln P(z, k) or n(z)."""
-        point = {n: self.truth[n] for n in self.priors} | (extra or {})
-        like = self.likelihood(list(point), sacc, scales, **options)
-        point = {n: point[n] for n in like.names}
+        extra = extra or {}
+        like = self.likelihood(sacc, scales, tuple(extra), **options)
+        point = self.start(like) | {n: v for n, v in extra.items() if n in like.names}
         get = like.space.getter(like.params(point))
         cls, _ = like.theory.spectra(get, lnp=lnp)
         bands = np.einsum("pbl,pl->pb", like.theory._operators, np.asarray(cls))
         return bands.reshape(-1)[like.theory._selection]
 
 
-def hydro_lnp(model, like, response):
+def hydro_lnp(model, response):
     """ln P(z, k) of the gravity-only HMCode-2020 at the input point times the
     suppression of each FLAMINGO model in ``response``, held at its last value
     beyond the table."""
-    from cloelib.cosmology.cosmopower_jax_traced import TracedNonLinearPerturbations
     from scipy.interpolate import RegularGridInterpolator
 
-    from sp_validation.cloe.theory import _make_background
-
+    like = model.likelihood(engine="camb_mead2020")
     theory = like.theory
-    get = like.space.getter(like.params({n: model.truth[n] for n in like.names}))
-    background = _make_background(theory.cosmology(get), theory.m_nu)
-    gravity = TracedNonLinearPerturbations(
-        background,
-        None,
-        theory.z_tab,
-        nonlinear_model="mead2020",
-        correction_reference={
-            k: model.survey.reference[k]
-            for k in ("Omega_c", "Omega_b", "h", "n_s", "A_s")
-        },
-    )
+    get = like.space.getter(like.params(model.start(like)))
+    gravity = theory._make_perturbations(theory.cosmology(get))
     k = np.asarray(gravity.k) / model.truth["h"]
     zz, kk = np.meshgrid(
         np.clip(gravity.z, response["z"][0], response["z"][-1]),
@@ -170,41 +167,32 @@ def contaminations(model, realisations=None):
 
     - ``strong``/``weak baryons``: FLAMINGO with cluster gas fractions 8 sigma below
       and 2 sigma above the observed (the model has HMCode's one-parameter feedback);
-    - ``nonlinear bias``: the one-loop terms of galaxies that follow the halos'
-      b2(b1) and coevolution; ``off coevolution`` halves the tidal bias and drops the
-      third-order one;
-    - ``tidal alignment``: TATT at DES Y3's fiducial amplitudes (arXiv:2105.13548);
+    - ``nonlinear bias``, for linear bias: the one-loop terms of galaxies that follow
+      the halos' b2(b1) and coevolution; ``off coevolution`` halves the tidal bias
+      and drops the third-order one;
+    - ``alignment without density weighting``: b_TA = 0 where the model has 1;
     - ``measured magnification``: the slopes measured on LSx;
     - ``source n(z) shape``: the realisation of the source n(z) whose shape, at
       fixed means, changes the vector's chi^2 most.
     """
     truth, lenses = model.truth, range(model.survey.n_lens)
-    plain = Model(model.survey, model.sacc, model.space, model.xi_lmax)
     like = model.likelihood()
     base = model.predict()
     out = {}
     response = np.load(HERE / "flamingo_response.npz")
-    for name, lnp in hydro_lnp(model, like, response).items():
+    for name, lnp in hydro_lnp(model, response).items():
         out[f"{name} baryons"] = model.predict(lnp=lnp) - base
-    b2 = {f"b2_{i}": lazeyras_b2(truth[f"bias_{i}"]) for i in lenses}
+    b2 = {f"b2_{i}": truth[f"b2_{i}"] for i in lenses}
     loop = dict(nonlinear_bias=True, nlbias_coevolution=True)
-    line = plain.predict()
-    full = plain.predict(b2, **loop)
-    if model.bias == "linear":
-        out["nonlinear bias"] = full - line
+    if model.kind != "data":
+        out["nonlinear bias"] = model.predict(b2, **loop) - base
     off = {f"bs2_{i}": -2.0 / 7.0 * (truth[f"bias_{i}"] - 1) for i in lenses}
     off |= {f"b3nl_{i}": 0.0 for i in lenses}
-    other = plain.predict(b2 | off, **loop)
-    out["nonlinear bias off coevolution"] = other - (
-        line if model.bias == "linear" else full
-    )
-    out["tidal alignment"] = (
-        model.predict(
-            dict(A_IA=0.7, eta_IA=-1.7, A2_IA=-1.36, eta2_IA=-2.5, b_TA=1.0),
-            ia_model="TATT",
+    out["nonlinear bias off coevolution"] = model.predict(b2 | off, **loop) - base
+    if model.kind != "mocks":
+        out["alignment without density weighting"] = (
+            model.predict(dict(b_TA=0.0)) - base
         )
-        - base
-    )
     slopes = (0.30651689, 0.29761659, 0.39326796, 0.56439033, 0.80461868)
     out["measured magnification"] = (
         model.predict({f"mag_slope_{i}": s for i, s in enumerate(slopes)}) - base
@@ -219,7 +207,7 @@ def nz_shape(model, like, base, path, tries=20):
     source n(z), each shifted to the means of the fiducial."""
     z_file = np.load(path)
     z, draws = z_file["z"], z_file["realisations"]  # (draw, bin, z)
-    icov = np.linalg.inv(like.cov)
+    icov = like.icov
     worst, size = None, -1.0
     for draw in draws[:: max(1, len(draws) // tries)][:tries]:
         s = model.sacc.copy()
@@ -283,14 +271,13 @@ def select(survey, sacc, space, scales):
 
 def vectors(model, realisations):
     like = model.likelihood()
-    lin = LinearModel.from_likelihood(
-        like, model.priors, {n: model.truth[n] for n in like.names}
-    )
+    lin = LinearModel.from_likelihood(like, model.priors, model.start(like))
+    shapes = like.vector.point_mass_templates
     extra = contaminations(model, realisations)
-    # the likelihood's vector, the prediction used for the effects and the SACC's
-    # own noiseless vector are one
+    # the prediction used for the effects is the likelihood's and, for the mocks'
+    # model, the SACC's own noiseless vector
     assert np.allclose(model.predict(), lin.model0, rtol=1e-6)
-    if model.bias == "linear":
+    if model.kind == "mocks":
         sigma = np.sqrt(np.diag(like.cov))
         offset = np.abs(lin.model0 - model.sacc.mean[model.rows(like)]) / sigma
         assert offset.max() < 0.05, offset.max()
@@ -305,7 +292,8 @@ def vectors(model, realisations):
         cov=like.cov,
         rows=model.rows(like),
         space=model.space,
-        bias=model.bias,
+        kind=model.kind,
+        templates=np.zeros((len(like.cov), 0)) if shapes is None else shapes,
         extra_names=np.array(list(extra)),
         extra=np.array(list(extra.values())),
     )
@@ -327,16 +315,17 @@ def load_linear(path, model):
         z["derived0"],
         z["derived_jacobian"],
     )
-    return lin, z["cov"], z["rows"], dict(zip(map(str, z["extra_names"]), z["extra"]))
+    extra = dict(zip(map(str, z["extra_names"]), z["extra"]))
+    return lin, z["cov"], z["rows"], z["templates"], extra
 
 
 def cuts(model, path, samples):
-    lin, cov, rows, extra = load_linear(path, model)
+    lin, cov, rows, templates, extra = load_linear(path, model)
     where = {int(r): i for i, r in enumerate(rows)}
     out = {}
     for name, scales in ladder(model.survey, model.space).items():
         keep = [where[r] for r in select(model.survey, model.sacc, model.space, scales)]
-        post = LinearPosterior(lin, cov, np.sort(keep))
+        post = LinearPosterior(lin, cov, np.sort(keep), templates)
         out[name] = shifts(post, extra, n=samples)
         base = out[name]["baseline"]
         print(
@@ -362,13 +351,14 @@ def blind_chi2(model, scales, draw):
     reference, setting = draw["reference"], draw["draw"]
     step = setting["radius"] * np.sqrt(np.array(setting["covariance"])[0, 0])
     like = model.likelihood(scales=scales)
-    truth = like.model(like.params({n: model.truth[n] for n in like.names}))
-    shifted = Model(model.survey, model.sacc, model.space, model.xi_lmax)
-    names = [n for n in reference if n != "m_nu"]
+    truth = like.model(like.params(model.start(like)))
 
     def theory(point):
-        shifted.priors, shifted.truth = dict.fromkeys(names), point
-        return shifted.predict(scales=scales)
+        from sp_validation import blinding
+
+        s = model.sacc.copy()
+        s.keep_indices(model.rows(like, scales))
+        return blinding.cloe(point, s, **draw["theory"])
 
     clustering = np.array(
         [k.startswith((sacc_io.CL_GG, sacc_io.W_THETA)) for k, _ in like.labels]
@@ -384,11 +374,9 @@ def blind_chi2(model, scales, draw):
             fit = copy.copy(like)
             fit.data = np.asarray(truth) + shift
             fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-            best, chi2 = gauss_newton(
-                fit, model.priors, {n: model.truth[n] for n in like.names}
-            )
+            best, chi2 = gauss_newton(fit, model.priors, model.start(like))
             derived = np.asarray(fit.derived(fit.params(best)))
-            at_truth = np.asarray(fit.derived(fit.params(model.truth)))
+            at_truth = np.asarray(fit.derived(fit.params(model.start(fit))))
             r = np.asarray(fit.model(fit.params(best))) - fit.data
             out[f"S8 {sign * step:+.4f}, {name}"] = {
                 "chi2": chi2,
@@ -428,7 +416,7 @@ def rehearse(model, scales, blinds=4):
     from sp_validation.consistency import linear_tests, splits
 
     like = model.likelihood(scales=scales)
-    start = {n: model.truth[n] for n in like.names}
+    start = model.start(like)
     lin = LinearModel.from_likelihood(like, model.priors, start)
     rows = model.rows(like, scales)
     pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
@@ -440,6 +428,7 @@ def rehearse(model, scales, blinds=4):
     tests = splits(family, pairs, scale)
 
     mock = model.sacc.copy()
+    del mock.metadata[sacc_io.STAMP_KEY]
     noise = np.random.default_rng(11).multivariate_normal(
         np.zeros(len(mock.mean)), mock.covariance.dense, method="cholesky"
     )
@@ -453,7 +442,15 @@ def rehearse(model, scales, blinds=4):
         fit._jit_chi2 = jax.jit(fit._chi2_with_status)
         best, chi2 = gauss_newton(fit, model.priors, start)
         derived = np.asarray(fit.derived(fit.params(best)))
-        tested = linear_tests(lin, like.cov, data, tests, n=4000, n_draw=10000)
+        tested = linear_tests(
+            lin,
+            like.cov,
+            data,
+            tests,
+            templates=like.vector.point_mass_templates,
+            n=4000,
+            n_draw=10000,
+        )
         scores = {k: v["delta_ppd"] for k, v in tested.items()}
         return scores, derived, chi2
 
@@ -495,7 +492,7 @@ def main():
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
-    p.add_argument("--bias", choices=("linear", "one-loop"), default="linear")
+    p.add_argument("--model", choices=("data", "linear", "mocks"), default="data")
     p.add_argument("--xi-lmax", type=int, default=10000)
     p.add_argument(
         "--realisations", help="npz of z and realisations (draw, source bin, z)"
@@ -509,7 +506,7 @@ def main():
         sacc_io.load(a.sacc, blind="none"),
         a.space,
         a.xi_lmax,
-        a.bias,
+        a.model,
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))
