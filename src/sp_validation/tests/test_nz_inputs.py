@@ -141,21 +141,27 @@ def test_row_photometry_reads_shapepipe_fluxes_as_ab_magnitudes():
     flux = np.array([[10.0, 1.0, 100.0, 1.0, -2.0, np.nan]] * 2)
     error = np.array([[0.5] * 6, [0.5] * 3 + [1.5] + [0.5] * 2])
     usable = np.array([[True] * 5 + [False], [False] + [True] * 4 + [False]])
+    # A third row with u far below its error, which is its upper limit there.
+    flux = np.vstack([flux, [-3.0, 1.0, 100.0, 1.0, 1.0, np.nan]])
+    usable = np.vstack([usable, usable[0]])
+    error = np.vstack([error, [1.0] + [0.5] * 5])
     data = dict(
         {f"FLUX_SW_{b}": flux[:, k] for k, b in enumerate(inputs.BANDS)},
         **{f"OK_{b}": usable[:, k] for k, b in enumerate(inputs.BANDS)},
         **{f"FLUXERR_SW_{b}": error[:, k] for k, b in enumerate(inputs.BANDS)},
-        Z_PHOT=np.array([0.4, np.nan], np.float32),
+        Z_PHOT=np.array([0.4, np.nan, 0.5], np.float32),
     )
     mag, photoz = inputs.row_photometry(data)
     first = [21.4, 23.9, 18.9, 23.9, np.nan, np.nan]
     # The second row has no u data, and i below its error.
     second = [np.nan, 23.9, 18.9, np.nan, np.nan, np.nan]
-    np.testing.assert_allclose(mag, [first, second], rtol=1e-6)
+    third = [23.9, 23.9, 18.9, 23.9, 23.9, np.nan]
+    np.testing.assert_allclose(mag, [first, second, third], rtol=1e-6)
     error = inputs.magnitude_errors(data)
     np.testing.assert_array_equal(np.isnan(error), np.isnan(mag))
-    np.testing.assert_allclose(error[0, 0], 2.5 / np.log(10) * 0.05, rtol=1e-6)
-    np.testing.assert_allclose(photoz, [0.4, np.nan], rtol=1e-6)
+    expected = 2.5 / np.log(10) * np.array([0.05, 1.0])
+    np.testing.assert_allclose(error[[0, 2], 0], expected, rtol=1e-6)
+    np.testing.assert_allclose(photoz, [0.4, np.nan, 0.5], rtol=1e-6)
 
 
 def test_galaxies_of_one_object_all_take_its_photometry(tmp_path):
