@@ -9,7 +9,7 @@ from sp_validation.nz import modes as nz_modes
 
 def _sliced_sky(seed=5, shear=0.025, share=0.3, r_true=0.85, step=0.01):
     """Rows of the + and - simulation of each of three slices: a galaxy takes ``share``
-    of the shear of the slice's brightest galaxy within 5 arcsec if it lies within 1."""
+    of the shear of the slice's brightest galaxy within 2 arcsec if it lies within 1."""
     rng = np.random.default_rng(seed)
     n, side = 6000, 300.0
     xy, mag = rng.uniform(0, side, (n, 2)), rng.uniform(21, 26, n)
@@ -82,6 +82,26 @@ def test_a_row_without_a_partner_counts_alone():
     )
     lost_weight = minus["weight"][:5] * minus["shape"][:, :5]
     np.testing.assert_allclose((lost - both).sum((1, 2, 3, 4))[1:], lost_weight.sum(1))
+
+
+def test_distant_bright_neighbor_does_not_eclipse_close_neighbor():
+    """A brighter neighbor at 2–5 arcsec must not hide a fainter neighbor within reach."""
+    # Host at origin (mag 23), faint close neighbor at 0.4" (mag 24.5),
+    # brighter distant neighbor at 3.5" (mag 21.0), plus an isolated host with only 3.5".
+    xy = np.array([[0.0, 0.0], [0.4, 0.0], [3.5, 0.0], [50.0, 0.0], [53.5, 0.0]])
+    mag = np.array([23.0, 24.5, 21.0, 23.0, 21.0])
+    in_slice = np.array([False, True, True, False, True])
+    at = np.array([[0.0, 0.0], [50.0, 0.0]])
+    _, cell = zb.neighbor_cell(at, xy, mag, in_slice, reach=2.0)
+
+    sep_bin = cell // zb.N_CONTRAST
+    contrast_bin = cell % zb.N_CONTRAST
+    # Host 0 gets the 0.4" neighbor (sep bin 1: 0.3–0.5", contrast +1.5 -> bin 6)
+    assert sep_bin[0] == 1
+    assert contrast_bin[0] == np.digitize(1.5, zb.CONTRAST[1:-1])
+    # Host 1 has no <2" neighbor, so it falls back to the 3.5" neighbor (sep bin 7: 3–5")
+    assert sep_bin[1] == 7
+    assert contrast_bin[1] == np.digitize(-2.0, zb.CONTRAST[1:-1])
 
 
 def test_ngamma_mcal_prediction():

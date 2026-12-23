@@ -116,21 +116,30 @@ def brightest_within(at, xy, mag, radius):
     return out
 
 
-def neighbor_cell(at, xy, mag, in_slice, radius=1.0):
+def neighbor_cell(at, xy, mag, in_slice, radius=1.0, reach=2.0):
     """What each detection's galaxy has beside it in the sheared slice.
 
     ``at`` and the true galaxies ``xy`` are in arcsec. The galaxy is the brightest
-    within ``radius``, its neighbor the brightest one of the slice (``in_slice``)
-    around it. Returns the range of the galaxy's own magnitude and the neighbor's
-    cell, :data:`NO_NEIGHBOR` if there is none.
+    within ``radius``. Its neighbor in ``in_slice`` is the brightest within ``reach``
+    first, falling back to :data:`SEPARATION`[-1] only when none lies within ``reach``,
+    so a brighter distant galaxy never eclipses a close blend. Returns the range of the
+    galaxy's own magnitude and the neighbor's cell, :data:`NO_NEIGHBOR` if there is
+    none.
     """
     host = brightest_within(at, xy, mag, radius)
     own = np.digitize(np.where(host >= 0, mag[host], np.inf), OWN_MAGNITUDE)
     of = np.flatnonzero(in_slice)
     beside = np.full(len(at), -1)
-    beside[host >= 0] = brightest_within(
-        xy[host[host >= 0]], xy[of], mag[of], SEPARATION[-1]
-    )
+    remaining = np.flatnonzero(host >= 0)
+    if len(of):
+        radii = (reach, SEPARATION[-1]) if reach < SEPARATION[-1] else (SEPARATION[-1],)
+        for r_max in radii:
+            if not len(remaining):
+                break
+            found = brightest_within(xy[host[remaining]], xy[of], mag[of], r_max)
+            hit = found >= 0
+            beside[remaining[hit]] = found[hit]
+            remaining = remaining[~hit]
     cell, i = np.full(len(at), NO_NEIGHBOR), np.flatnonzero(beside >= 0)
     j, h = of[beside[i]], host[i]
     separation = np.hypot(*(xy[j] - xy[h]).T)
