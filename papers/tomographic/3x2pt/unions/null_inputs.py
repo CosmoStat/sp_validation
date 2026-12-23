@@ -17,6 +17,22 @@ rays), in the sources' footprint, off the CCDs whose PSF model is not used
 share a PSF residual that the galaxies hardly carry. Their weight is the sources' weight
 over the number of stars in each pixel of nside 128, so that the stars sample the
 sky as the sources do.
+
+``rows`` keeps, of the comprehensive catalogue, every galaxy of a tomographic bin
+that any of the five metacal images selects: shapes, signal to noise, size and
+weight on each image, the color cell and the properties.
+
+``properties`` has a column per property and ``cell``; ``<property>_calibration``,
+the bin's response (which the sources' shears carry) over that of the galaxy's half,
+matched in color cell (:func:`sp_validation.null_tests_3x2pt.halves_response`). The
+report beside it (``.json``) holds, per split and bin:
+
+- the response of each half, and its jackknife error;
+- ``dz_spec``, how far apart the matched halves' mean redshifts are among the
+  calibration spectra, compared inside one color group; ``dz_photo``, the same
+  for the sources' own photometric redshifts, compared inside one color cell;
+- ``dz_response``: halves of equal weight in every color cell still weigh the
+  cells' shears by each cell's response, so their effective redshifts differ.
 """
 
 import argparse
@@ -222,9 +238,9 @@ def _pixel(job):
     return dict(columns(spectra), object_id=ids[spectra])
 
 
-def rows(release, snap, out, workers):
-    """Write one file per pixel and ``spectra.npz``, the calibration spectra's
-    objects with the same columns."""
+def rows(release, snap, out, workers, part):
+    """Write one file per pixel of the ``part`` "k/n" of the sky and
+    ``spectra-k.npz``, the calibration spectra's objects with the same columns."""
     from sp_validation import io
     from sp_validation.sample import snapshot
 
@@ -236,7 +252,8 @@ def rows(release, snap, out, workers):
         ordered = [p for p in c.chunks]
     # the release's own order of pixels, then those it has no galaxy in
     pixels = ordered + [p for p in pixels if p not in set(ordered)]
-    jobs = [(p, out / f"{k:05d}.npz") for k, p in enumerate(pixels)]
+    k, n = map(int, part.split("/"))
+    jobs = [(p, out / f"{i:05d}.npz") for i, p in enumerate(pixels)][k::n]
     spectra = []
     with ProcessPoolExecutor(workers, initializer=_start, initargs=(release, tiles)) as x:
         for done, part in enumerate(x.map(_pixel, jobs), 1):
@@ -244,25 +261,220 @@ def rows(release, snap, out, workers):
             if done % 100 == 0:
                 print(f"{done}/{len(jobs)} pixels", flush=True)
     np.savez(
-        out / "spectra.npz",
+        out / f"spectra-{k}.npz",
         **{k: np.concatenate([s[k] for s in spectra], axis=-1) for k in spectra[0]},
     )
 
 
+# ---- the properties, and the response of the halves they make ----------------- #
+#: Property: its column in the rows. The first two are measured on each metacal image.
+PROPERTIES = dict(
+    snr="snr",
+    size_ratio="size",
+    psf_fwhm="psf_fwhm",
+    psf_e1="psf_e1",
+    psf_e2="psf_e2",
+    n_epoch="n_epoch",
+    r_mag="r_mag",
+    r_depth="r_depth",
+)
+
+
+def read_rows(directory):
+    """The rows of every pixel, ``index`` pointing at the release's sources."""
+    files = sorted(directory.glob("[0-9]*.npz"))
+    parts = [np.load(f) for f in files]
+    start = np.cumsum([0] + [p["bin"].size for p in parts])
+    out = {
+        k: np.concatenate([p[k] for p in parts], axis=-1)
+        for k in parts[0].files
+        if k != "index"
+    }
+    out["index"] = np.concatenate([p["index"] + s for p, s in zip(parts, start)])
+    out["r_depth"][~(out["r_depth"] > 0)] = np.nan
+    return out
+
+
+def spectra_split(half, bins, group, z, weight, rng, draws=500):
+    """``(shift, error, share)``: the mean of ``z`` of the upper half less the
+    lower's, compared inside a group of colors and averaged over the groups with
+    the sources' ``weight`` (groups with spectra in both halves, which hold the
+    ``share`` of it), and its bootstrap error."""
+
+    def shift(pick):
+        n, total = (
+            np.array(
+                [
+                    np.bincount(group[pick], (half[pick] == s) * x, len(weight))
+                    for s in (0, 1)
+                ]
+            )
+            for x in (np.ones(len(pick)), z[pick])
+        )
+        both = (n > 0).all(0)
+        mean = total[:, both] / n[:, both]
+        return np.average(mean[1] - mean[0], weights=weight[both]), both
+
+    rows = np.flatnonzero((half >= 0) & bins)
+    value, both = shift(rows)
+    boot = [shift(rng.choice(rows, len(rows)))[0] for _ in range(draws)]
+    return value, np.std(boot), weight[both].sum() / weight.sum()
+
+
+def properties(release, sources, directory, out):
+    from sp_validation import null_tests_3x2pt as nt
+    from sp_validation import response
+
+    rows = read_rows(directory)
+    index = rows.pop("index")
+    for k in ("ra", "dec", "bin"):
+        if not np.array_equal(rows[k][index], sources[k]):
+            raise ValueError(f"the rows are not the sources' in {k}")
+    if not np.array_equal(rows["w"][0][index], sources["w"]):
+        raise ValueError("the rows' weights are not the sources'")
+    print(f"{len(index)} sources among {len(rows['bin'])} galaxies", flush=True)
+    record = json.loads((release / "catalogs/response.json").read_text())
+    n_bin = int(sources["bin"].max()) + 1
+    applied = np.array(
+        [
+            np.diag(response.sample_response(record, "TOM_BIN_ID", b + 1))
+            for b in range(n_bin)
+        ]
+    )
+    region = np.unique(hp.ang2pix(8, rows["ra"], rows["dec"], lonlat=True), return_inverse=True)[1]
+    n_region = region.max() + 1
+    sample = dict(bin=sources["bin"], cell=rows["cell"][index], w=sources["w"])
+
+    model = np.load(release / "provenance/nz_som_model.npz")
+    arrays = np.load(release / "provenance/nz_calibration_arrays.npz")
+    group_map, n_group = model["group_map"], arrays["gold"].shape[1]
+    group = group_map[rows["cell"]]
+    calibrators = np.load(release / "provenance/nz_calibrators.npz")
+    parts = [np.load(f) for f in sorted(directory.glob("spectra-*.npz"))]
+    spectra = {k: np.concatenate([p[k] for p in parts], axis=-1) for k in parts[0].files}
+    order = np.argsort(calibrators["object_id"])
+    at = order[np.searchsorted(calibrators["object_id"], spectra["object_id"], sorter=order)]
+    z = calibrators["z"][at]
+    # those that would be sources: selected, in a bin
+    usable = (spectra["w"][0] > 0) & (spectra["bin"] >= 0)
+    spectra_group = group_map[np.maximum(spectra["cell"], 0)]
+    rng = np.random.default_rng(1)
+
+    def of(table, name, rows_=slice(None)):
+        c = table[PROPERTIES[name]]
+        return c[0][rows_] if c.ndim == 2 else c[rows_]
+
+    # mean redshift of the spectra of each bin and group, and the sources' weight there
+    count, total = (
+        np.array(
+            [np.bincount(arrays["cal_group"], (w > 0) * x, n_group) for w in arrays["cal_weights"]]
+        )
+        for x in (1.0, arrays["z"])
+    )
+    z_group = total / np.maximum(count, 1)
+
+    table = dict(cell=sample["cell"].astype(np.int32))
+    report = {}
+    for name in PROPERTIES:
+        column = of(rows, name, index).astype(np.float32)
+        half, factor = nt.halves(column, sample["w"].astype(float), sample["bin"], sample["cell"])
+        edges = nt.medians(column, sample["w"].astype(float), sample["bin"])
+        prop = rows[PROPERTIES[name]]
+        sums = nt.halves_response(
+            rows, prop, sample, column,
+            labels=rows["bin"].astype(np.int64) * n_region + region,
+        )  # fmt: skip
+        by_group = nt.halves_response(
+            rows, prop, sample, column,
+            labels=rows["bin"].astype(np.int64) * n_group + group,
+        )  # fmt: skip
+        calibration = np.ones(len(index), np.float32)
+        report[name] = []
+        weight = sample["w"] * factor
+        for b in range(n_bin):
+            labels = np.arange(b * n_region, min((b + 1) * n_region, sums["weight"].shape[1]))
+            labels = labels[sums["weight"][:, labels].sum((0, 2)) > 0]
+            R = nt.mean_response(sums, labels)
+            drawn = np.array(
+                [nt.mean_response(sums, np.delete(labels, k)).mean(1) for k in range(len(labels))]
+            )
+            drawn = np.column_stack([drawn, np.log(drawn[:, 1] / drawn[:, 0])])
+            error = np.sqrt((len(drawn) - 1) * drawn.var(0))
+            here = sample["bin"] == b
+            for s in (0, 1):
+                calibration[here & (half == s)] = applied[b].mean() / R[s].mean()
+            sel = R - (sums["rg"][:, labels].sum(1) / sums["weight"][:, labels, 0].sum(1)[:, None])
+
+            # cells' responses, from the groups of colors
+            g = slice(b * n_group, (b + 1) * n_group)
+            wg, eg, rg = (np.zeros((2, n_bin * n_group) + x.shape[2:]) for x in (by_group["weight"], by_group["e"], by_group["rg"]))
+            for full, x in ((wg, by_group["weight"]), (eg, by_group["e"]), (rg, by_group["rg"])):
+                full[:, : x.shape[1]] = x
+            wg, eg, rg = wg[:, g], eg[:, g], rg[:, g]
+            den = wg.sum(1)
+            # each group's part of a half's response: the terms of the weighted mean
+            part = rg.sum(-1) / 2 / den[:, None, 0]
+            for i, (p, m) in enumerate(((1, 2), (3, 4))):
+                part += (eg[..., p, i] / den[:, None, p] - eg[..., m, i] / den[:, None, m]) / 0.04
+            share = part / part.sum(1, keepdims=True)
+            known = count[b] > 0
+            dz_response = float(((share[1] - share[0]) * z_group[b])[known].sum())
+
+            matched = np.bincount(group[index][here], weight[here], n_group)
+            dz, dz_error, coverage = spectra_split(
+                nt.sides(of(spectra, name).astype(np.float32), spectra["bin"], edges),
+                usable & (spectra["bin"] == b), spectra_group, z, matched, rng,
+            )  # fmt: skip
+            photoz = rows["photoz"][index]
+            means = [
+                np.average(photoz[here & (half == s)], weights=weight[here & (half == s)])
+                for s in (0, 1)
+            ]
+            report[name].append(
+                dict(
+                    median=float(edges[b]),
+                    share_known=float(sample["w"][here & (half >= 0)].sum(dtype=float) / sample["w"][here].sum(dtype=float)),
+                    share_upper=float(sample["w"][here & (half == 1)].sum(dtype=float) / sample["w"][here].sum(dtype=float)),
+                    matched_share=float(4 * weight[here & (half == 0)].sum() / sample["w"][here].sum(dtype=float)),
+                    response=R.mean(1).tolist(),
+                    response_error=error[:2].tolist(),
+                    selection=sel.mean(1).tolist(),
+                    log_ratio=float(np.log(R[1].mean() / R[0].mean())),
+                    log_ratio_error=float(error[2]),
+                    component_split=(R[:, 0] - R[:, 1]).tolist(),
+                    calibration=(applied[b].mean() / R.mean(1)).tolist(),
+                    dz_spec=dz, dz_spec_error=dz_error, dz_spec_coverage=coverage,
+                    dz_photo=float(means[1] - means[0]),
+                    dz_response=dz_response,
+                )
+            )  # fmt: skip
+            print(name, b + 1, json.dumps(report[name][-1]), flush=True)
+        table[name] = column
+        table[f"{name}_calibration"] = calibration
+    np.savez(out, **table)
+    out.with_suffix(".json").write_text(json.dumps(report, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("step", choices=("stars", "rows"))
+    ap.add_argument("step", choices=("stars", "rows", "properties"))
     ap.add_argument("release", type=Path)
     ap.add_argument("--sources", type=Path)
     ap.add_argument("--snapshot", type=Path)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--rows", type=Path)
+    ap.add_argument("--part", default="0/1", help="rows: k/n of the pixels")
     a = ap.parse_args()
     if a.step == "rows":
-        rows(a.release, a.snapshot, a.out, a.workers)
+        rows(a.release, a.snapshot, a.out, a.workers, a.part)
+        return
+    with np.load(a.sources) as d:
+        sources = {k: d[k] for k in ("ra", "dec", "w", "bin")}
     if a.step == "stars":
-        with np.load(a.sources) as d:
-            stars(a.release, {k: d[k] for k in ("ra", "dec", "w")}, a.out)
+        stars(a.release, sources, a.out)
+    else:
+        properties(a.release, sources, a.rows, a.out)
 
 
 if __name__ == "__main__":
