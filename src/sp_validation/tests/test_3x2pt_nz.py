@@ -1048,3 +1048,18 @@ def test_lens_error_adds_the_scatter_it_names():
     np.testing.assert_allclose(m.std(0), 0.003, rtol=0.1)
     np.testing.assert_allclose(s.std(0) / s.mean(0), 0.04, rtol=0.1)
     np.testing.assert_allclose(m.mean(0), [0.3, 0.5], atol=3e-4)
+
+
+def test_bias_bend_gives_the_scatter_of_its_covariance():
+    """A bend that is small moves a bin's mean by the integral of its covariance."""
+    from nz.source_bias import bend_source_bias
+
+    z = np.arange(0.005, 2.0, 0.01)
+    n = np.exp(-0.5 * ((z - 0.93) / 0.2) ** 2)
+    n /= np.trapezoid(n, z)
+    out = bend_source_bias(z, np.tile(n, (4000, 1, 1)), scatter=0.1, length=0.25)
+    m = np.trapezoid(out * z, z)
+    pull = n * (z - 0.93) * 0.01
+    cov = 0.1**2 * np.exp(-0.5 * ((z[:, None] - z) / 0.25) ** 2)
+    np.testing.assert_allclose(m.std(), np.sqrt(pull @ cov @ pull), rtol=0.05)
+    np.testing.assert_allclose(m.mean(), 0.93, atol=2e-3)

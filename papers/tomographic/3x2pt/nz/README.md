@@ -87,14 +87,18 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    two agree ($\chi^2$ 56 for 56); the mean of source bin 4 moves by $-0.015$, $S_8$ by
    $0.37\sigma$, and the scatter $n(z)$ puts into $S_8$ falls by a third.
    `--no-second-field` skips it.
-6. **High-redshift tail (`tail.py`)**: `write_modes.py` gives each source bin its share of
+6. **Source bias (`source_bias.py`)**: clustering measures $n(z)$ times galaxy bias, and the
+   fit gives the bias a power law. `write_modes.py` lets each source bin's bias leave it
+   smoothly by 17%, which raises the error on the mean of source bin 4 from 0.009 to 0.015
+   and the scatter $n(z)$ puts into $S_8$ from 0.21 to $0.35\sigma$. `--no-bias-bend` skips it.
+7. **High-redshift tail (`tail.py`)**: `write_modes.py` gives each source bin its share of
    galaxies above $z=1.5$ (2 to 3%), measured on our own sources with 3D-HST redshifts in
    GOODS-N and EGS. Optical calibrating spectra hold too few of them, and leaving them out
    biases $S_8$ by $+0.18\sigma$. `--no-high-z-tail` skips it.
-7. **Modes for the likelihood (`modes.py`, `write_modes.py`)**: compresses the joint
+8. **Modes for the likelihood (`modes.py`, `write_modes.py`)**: compresses the joint
    realisations to the few directions that move the 3×2pt data vector (DES Y6's method,
    arXiv:2506.00758, through `sp_validation.nz.modes`), with the Fisher matrix taken from
-   `sp_validation.cloe` by automatic differentiation. On DES Y6's released source
+   `sp_validation.cloe` by automatic differentiation and marginalized over lens bias. On DES Y6's released source
    realisations, seven modes give the covariance their n(z) modes induce on the data vector
    to 3%. From a calibration's output,
 
