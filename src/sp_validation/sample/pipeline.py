@@ -89,6 +89,13 @@ _INT_DTYPES = {
 }
 
 
+def _sources(available):
+    """The columns behind the derived ones. A catalogue detected on each metacal
+    image places every row at ``RA``, ``DEC``; ``XWIN_WORLD``, ``YWIN_WORLD``
+    are the tile object's."""
+    return {**_SOURCE, "RA": "RA", "Dec": "DEC"} if "DEC" in available else _SOURCE
+
+
 def tile_key(tile_id):
     """Return tile IDs (strings ``"194.248"`` or floats) as integers, 194248."""
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
@@ -142,7 +149,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
         for q in _METACAL_QUANTITIES + _SNR_QUANTITIES[snr]
     ]
-    names += ["TILE_ID", "NUMBER", "N_EPOCH", *_SOURCE.values(), *metacal]
+    names += ["TILE_ID", "NUMBER", "N_EPOCH", *_sources(available).values(), *metacal]
     return sorted(set(names))
 
 
@@ -155,12 +162,15 @@ def with_derived(data, tiles):
     """
     names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
     columns = {name: data[name] for name in names}
-    columns.update({name: data[source] for name, source in _SOURCE.items()})
+    source = _sources(names)
+    columns.update({name: data[column] for name, column in source.items()})
     if PRIMARY in names:
         # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
     else:
-        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(
+            data, source["RA"], source["Dec"], tiles=tiles
+        )
     return columns
 
 
