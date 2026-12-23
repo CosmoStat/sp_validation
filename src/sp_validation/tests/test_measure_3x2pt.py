@@ -54,7 +54,13 @@ def _planted(rng, side=6.0, amplitude=0.05):
     e = np.c_[e, np.zeros((2, len(near)))]
     n = len(ra)
     sources = dict(
-        ra=ra, dec=dec, e1=e[0], e2=e[1], w=np.ones(n), bin=np.zeros(n, np.int8)
+        ra=ra,
+        dec=dec,
+        e1=e[0],
+        e2=e[1],
+        w=np.ones(n),
+        bin=np.zeros(n, np.int8),
+        blind="none",
     )
     k = len(lra)
     lenses = dict(ra=lra, dec=ldec, w=np.ones(k), bin=np.zeros(k, np.int8))
@@ -83,7 +89,7 @@ def test_mean_shear_of_each_bin_is_removed(tmp_path):
     n = len(ra)
     sources = dict(
         ra=ra, dec=dec, e1=np.full(n, 0.01), e2=np.full(n, -0.02),
-        w=rng.random(n), bin=np.zeros(n, np.int8),
+        w=rng.random(n), bin=np.zeros(n, np.int8), blind="none",
     )  # fmt: skip
     lenses = dict(ra=ra[:0], dec=dec[:0], w=ra[:0], bin=np.zeros(0, np.int8))
     for on, level in ((True, 0.0), (False, 0.01**2 + 0.02**2)):
@@ -105,7 +111,7 @@ def test_blocks_and_per_bin_randoms(tmp_path):
     n = 8_000
     sources = catalogue(
         n, 2, e1=0.2 * rng.standard_normal(n), e2=0.2 * rng.standard_normal(n),
-        w=rng.random(n),
+        w=rng.random(n), blind="none",
     )  # fmt: skip
     lenses = catalogue(1_000, 2, w=rng.random(1_000))
     randoms = catalogue(9_000, 2)

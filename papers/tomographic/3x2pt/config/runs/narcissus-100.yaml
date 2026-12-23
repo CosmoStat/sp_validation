@@ -1,0 +1,20 @@
+# 100 Narcissus skies of the UNIONS v2 x LSx survey, catalogues to posterior in
+# both spaces, scored against their input. From the repository root:
+#
+#     snakemake --profile workflow/profiles/candide \
+#         -s workflow/threextwopt/Snakefile threextwopt \
+#         --configfile papers/tomographic/3x2pt/config/runs/narcissus-100.yaml
+#
+# A second --configfile sets this machine's `threextwopt.output_dir` and `container`.
+threextwopt:
+  output_dir: results/3x2pt
+  runs:
+    narcissus:
+      survey: papers/tomographic/3x2pt/config/unions_v2_lsx.yaml
+      blind: none
+      catalogues:
+        narcissus: {seeds: "1:100"}
+      spaces:
+        harmonic: {cut: first}
+        real: {cut: first, xi_lmax: 2600}   # the mocks hold no power above their lmax
+      chain: {n_eff: 4000, n_live: 2000}
