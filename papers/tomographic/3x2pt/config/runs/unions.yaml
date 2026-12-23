@@ -11,14 +11,15 @@
 # the mocks' are, on v2.0.1's footprint: the coverage of LSx's own randoms, and ten points
 # per lens drawn in it.
 #
-# The blind `unions-3x2pt` is not drawn: until `python -m sp_validation.blinding init`
-# makes it, x3_measure stops before it reads a shear.
+# Every probe is shifted under the shear analysis's blind, `unions`, whose record is in
+# ~/.sp_validation/blinds (workflow/README.md, Blinding); the workflow stops as it
+# plans the measurement without it.
 threextwopt:
   output_dir: results/3x2pt
   runs:
     unions:
       survey: papers/tomographic/3x2pt/config/unions_v2_lsx.yaml
-      blind: unions-3x2pt
+      blind: unions
       # The real sky has effects the mocks do not, and v2.0.1 its own n(z), numbers,
       # footprint and shear bias: the recipe's model `data`, for every step.
       model: data
@@ -29,7 +30,6 @@ threextwopt:
       chains:
         harmonic: {space: harmonic, cut: first}
         real: {space: real, cut: first}
-        # No chain of shear alone: beside the blinded cosmic-shear analysis of the same
-        # galaxies its S8 would give the hidden shift away.
+        shear: {space: real, cut: first, families: LL}
       chain: {n_eff: 10000, n_live: 4000}
       nulls: {reference: narcissus}

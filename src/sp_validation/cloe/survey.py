@@ -83,7 +83,8 @@ class Survey:
         """The recipe at ``path``, in its variation ``model`` (:meth:`model`) if one is
         named; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths. A
-        relative path to the lenses' n(z) starts at the recipe's directory. A
+        relative path to the n(z) of the lenses or of a release, or to ``nz_modes``,
+        starts at the recipe's directory. A
         recipe with ``base``, another recipe beside it, holds only what differs."""
         recipe = load_yaml(path)
         if "base" in recipe:
@@ -91,10 +92,14 @@ class Survey:
             recipe = _merge(base, recipe)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
-        for block in (recipe, *recipe.get("models", {}).values()):
-            if "nz" in block.get("lenses", {}):
-                nz = Path(path).parent / block["lenses"]["nz"]
-                block["lenses"]["nz"] = str(nz.resolve())
+        variations = (recipe, *recipe.get("models", {}).values())
+        for block, key in (
+            *((v.get("lenses", {}), "nz") for v in variations),
+            *((r, "nz") for r in recipe.get("releases", {}).values()),
+            *((v.get("probe", {}), "nz_modes") for v in variations),
+        ):
+            if key in block:
+                block[key] = str((Path(path).parent / block[key]).resolve())
         survey = cls(recipe)
         return survey.model(model) if model else survey
 
@@ -220,7 +225,7 @@ class Survey:
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without either it is the binary source
+        map sums to the area of the randoms inside the source footprint. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
@@ -233,14 +238,18 @@ class Survey:
         out = np.zeros(len(source), dtype=np.float32)
         if "randoms" in lens:
             r = np.load(lens["randoms"])
+            ra, dec = r["ra"], r["dec"]
+            here = source[hp.ang2pix(nside, ra, dec, lonlat=True)]
+            ra, dec = ra[here], dec[here]
             nest = hp.ring2nest(nside, inside)
 
             def parent(k):
                 return hp.nest2ring(k, nest // (nside // k) ** 2)
 
             def counts(k):
-                pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
-                return np.bincount(pix, minlength=12 * k**2)
+                return np.bincount(
+                    hp.ang2pix(k, ra, dec, lonlat=True), minlength=12 * k**2
+                )
 
             k, j = lens["coverage"]
             covered = counts(k)[parent(k)] > 0
@@ -613,7 +622,9 @@ class Survey:
         (:func:`_merge`)."""
         recipe = copy.deepcopy(self.recipe)
         block = recipe.pop("models")[name]
-        unknown = sorted(set(block) - set(recipe) - {"fixed", "input", "covariance"})
+        unknown = sorted(
+            set(block) - set(recipe) - {"fixed", "input", "covariance", "measurement"}
+        )
         if unknown:
             raise ValueError(
                 f"models.{name} overrides nothing the recipe has: {unknown}"

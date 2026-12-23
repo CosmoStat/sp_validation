@@ -143,11 +143,13 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names.append(PRIMARY)
     if OBJECT_ID in available:
         names.append(OBJECT_ID)
-    snr = response.Cuts.from_config(selection["metacal"]).snr
+    snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
+    if snr == ("SNR",) and "NGMIX_SNR_R_NOSHEAR" in available:
+        snr += ("SNR_R",)
     metacal = [
         f"NGMIX_{q}_{response.SUFFIX[b]}"
         for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
-        for q in _METACAL_QUANTITIES + _SNR_QUANTITIES[snr]
+        for q in _METACAL_QUANTITIES + snr
     ]
     names += ["TILE_ID", "NUMBER", "N_EPOCH", *_sources(available).values(), *metacal]
     return sorted(set(names))

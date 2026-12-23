@@ -159,14 +159,15 @@ def _as_variation(path):
     return path
 
 
-def _launch(tmp, name, run):
-    """The workflow to the end of ``run``, under ``<tmp>/out/<name>``."""
+def _launch(tmp, name, run, target="threextwopt"):
+    """The workflow to ``target`` of ``run``, under ``<tmp>/out/<name>``; returns what it
+    printed."""
     config = tmp / f"{name}.yaml"
     block = dict(output_dir=str(tmp / "out"), runs={name: run})
     config.write_text(yaml.safe_dump(dict(threextwopt=block)))
     done = subprocess.run(
         ["snakemake", "--cores", CORES, "--workflow-profile", "none", "--notemp"]
-        + ["-s", str(REPO / "workflow/threextwopt/Snakefile"), "threextwopt"]
+        + ["-s", str(REPO / "workflow/threextwopt/Snakefile"), target]
         + ["--configfile", str(config), "--show-failed-logs"],
         cwd=tmp,
         text=True,
@@ -174,6 +175,7 @@ def _launch(tmp, name, run):
         stderr=subprocess.STDOUT,
     )
     assert done.returncode == 0, done.stdout[-6000:]
+    return done.stdout
 
 
 def test_small_sky_from_catalogues_to_posterior(tmp_path):
@@ -251,22 +253,32 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
 def _check_blind(survey, recipe, out, tmp_path, run):
     """The same sky as catalogue files declared to a throwaway blind, the route of real
     data: it cannot be measured without that blind, and through the workflow with it the
-    vectors leave stamped and shifted (clustering too unless the record holds it fixed),
-    the chains' S8 moves by the hidden shift, and no summary tells where to."""
-    from sp_validation import blinding, measure_3x2pt, sacc_io
-    from sp_validation.cloe.theory import normalize_cosmology
+    vectors of every probe leave stamped and shifted by a record like the survey's,
+    and the chains' S8 moves by the hidden shift. No file or
+    log of that run holds a point of the unshifted vector, until the command
+    that unblinds gives back the vector and the constraints of the bare sky."""
+    from smokescreen.datavector import draw_param_shifts
 
-    blind = blinding.init("toy", dict(paths=dict(blinds=str(tmp_path / "blinds"))))
+    from sp_validation import blinding, measure_3x2pt, sacc_io
+    from sp_validation.tests.blind_scan import assert_no_raw_values
+
+    blind = blinding.Blind("toy", tmp_path / "toy.blind.json")
+    fiducial = blinding.fiducial()
+    envelope = dict(S8=0.075, Omega_m=0.1)
+    record = dict(seed="toy", envelope=envelope, fiducial=fiducial)
+    blind.path.write_text(json.dumps(record))
     sky = measure_3x2pt.load(out / "1/sources.npz")
     np.savez(tmp_path / "declared.npz", **dict(sky, blind="toy"))
     del sky["blind"]
     np.savez(tmp_path / "undeclared.npz", **sky)
-    files = dict(
-        lenses=out / "1/lenses.npz",
-        randoms=out / "randoms.npz",
-        lens_mask=out / "lens_mask.fits",
+    # real catalogues lie outside the output folder, where no rule claims to make them
+    (tmp_path / "catalogues").mkdir()
+    made = dict(
+        lenses="1/lenses.npz", randoms="randoms.npz", lens_mask="lens_mask.fits"
     )
-    files = {k: str(v) for k, v in files.items()}
+    files = {
+        k: str(shutil.copy(out / v, tmp_path / "catalogues")) for k, v in made.items()
+    }
     for sources, name in (
         ("declared.npz", "none"),
         ("undeclared.npz", "none"),
@@ -284,25 +296,23 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     files["sources"] = str(tmp_path / "declared.npz")
     run = {k: v for k, v in run.items() if k != "nulls"}
     run.update(blind=str(blind.path), catalogues=dict(files=files))
-    _launch(tmp_path, "blinded", run)
-    hidden, reference = (
-        normalize_cosmology(p)["S8"]
-        for p in (blinding.hidden(blind.record()), blind.record()["reference"])
-    )
-    fixed = blind.record()["clustering"] == "fixed"
+    run.update(covariance_biases="first")
+    printed = _launch(tmp_path, "blinded", run)
+    offset = draw_param_shifts(envelope, "toy")["S8"]
+    raw, sealed = {}, {}
     for space in ("harmonic", "real"):
         here = tmp_path / f"out/blinded/data-toy/{space}"
         bare = sacc_io.load(out / f"1/{space}/vector.sacc", blind="none")
-        shift = sacc_io.load(here / "vector.sacc", blind="toy").mean - bare.mean
+        hid = sacc_io.load(here / "vector.sacc", blind="toy").mean
+        shift = hid - bare.mean
+        raw[space], sealed[space] = bare.mean[shift != 0], hid[shift != 0]
         expected = blinding.conceal(bare, blind).mean - bare.mean
-        np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
-        blocks = (
-            [a[0] == b[0] == "g" for a, b in survey.pairs]
-            if space == "harmonic"
-            else [stat == "w" for _, stat, _, _ in survey.real_blocks]
-        )
-        for moved, clustering in zip((shift != 0).reshape(len(blocks), -1), blocks):
-            assert not moved.any() if clustering and fixed else moved.any()
+        # to a thousandth of each block's largest shift: blocks differ by 1e4 in size
+        blocks = survey.pairs if space == "harmonic" else survey.real_blocks
+        got, want = (x.reshape(len(blocks), -1) for x in (shift, expected))
+        largest = np.abs(want).max(1, keepdims=True)
+        np.testing.assert_allclose(got / largest, want / largest, rtol=0, atol=1e-3)
+        assert np.all(shift != 0)
         nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
         for name, x in measure_3x2pt.load(here / "nulls.npz").items():
             np.testing.assert_allclose(
@@ -311,7 +321,6 @@ def _check_blind(survey, recipe, out, tmp_path, run):
 
         summary = json.loads((here / "summary.json").read_text())["chain"]
         assert summary["blind"] == "toy"
-        assert all(summary[k][0] is None for k in ("S8", "sigma8", "Omega_m"))
         mean = {}
         for name, path in (("bare", out / f"1/{space}"), ("blinded", here)):
             d = np.load(path / "chain.npz")
@@ -319,5 +328,33 @@ def _check_blind(survey, recipe, out, tmp_path, run):
             w = np.exp(d["samples"][:, columns.index("logweight")])
             mean[name] = np.average(d["samples"][:, columns.index("S8")], weights=w)
         moved = mean["blinded"] - mean["bare"]
-        print(space, f"S8 moved by {moved:.4f}, hidden {hidden - reference:.4f}")
-        assert abs(moved - (hidden - reference)) < 0.7 * summary["S8"][1]
+        print(space, f"S8 moved by {moved:.4f}, hidden {offset:.4f}")
+        assert abs(moved - offset) < 0.7 * summary["S8"][1]
+    here = tmp_path / "out/blinded"
+    assert not (here / "unblinded").exists()
+    # biases fitted before the blind would give its shift of the clustering away
+    assert not list(here.glob("data-toy/*/lens_biases.json"))
+    assert_no_raw_values(here, raw, expected=sealed, logs=printed)
+
+    _launch(tmp_path, "blinded", run, "threextwopt_unblind")
+    for space in ("harmonic", "real"):
+        bare = sacc_io.load(out / f"1/{space}/vector.sacc", blind="none")
+        opened = sacc_io.load(here / f"unblinded/{space}/vector.sacc", blind="none")
+        error = np.sqrt(np.diag(bare.covariance.dense))
+        assert np.all(np.abs(opened.mean - bare.mean) < 1e-3 * error)
+        first, again = (
+            json.loads((p / space / "summary.json").read_text())["chain"]
+            for p in (out / "1", here / "unblinded")
+        )
+        assert abs(again["S8"][0] - first["S8"][0]) < 0.5 * first["S8"][1]
+        # that chain fits the opened vector, its covariance at its own lens biases
+        there = here / f"unblinded/{space}"
+        rebuilt = sacc_io.load(there / "vector_new_covariance.sacc", blind="none")
+        np.testing.assert_array_equal(rebuilt.mean, opened.mean)
+        biases = json.loads((there / "lens_biases.json").read_text())
+        assert json.loads(rebuilt.metadata["covariance_at"]) == biases
+        print(space, "lens biases", biases)
+        ratio = np.array(list(biases.values())) / survey["lenses"]["bias"]
+        np.testing.assert_allclose(ratio, 1, atol=0.2)
+        moved = np.sqrt(np.diag(rebuilt.covariance.dense)) / error
+        assert 0 < np.abs(moved - 1).max() < 0.3

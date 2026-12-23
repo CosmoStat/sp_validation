@@ -14,8 +14,10 @@ it, and writes one file::
     python -m sp_validation.pipeline_3x2pt covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python -m sp_validation.pipeline_3x2pt ssc        RECIPE --masks M --covariance C --out ssc.npz
     python -m sp_validation.pipeline_3x2pt sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
+    python -m sp_validation.pipeline_3x2pt lens-biases RECIPE --sacc F --cut first --out biases.json
+    python -m sp_validation.pipeline_3x2pt new-covariance RECIPE --sacc F --covariance C --ssc X --at biases.json --out G.sacc
     python -m sp_validation.pipeline_3x2pt fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
-    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
+    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --blind none --cut first [--mocks G --mock-seed 1] --out chain.npz
     python -m sp_validation.pipeline_3x2pt constraints --out constraints.json NAME=FILE ...
 
 ``--nz``, ``--survey`` and ``--footprint`` name the sources' n(z), survey
@@ -33,7 +35,13 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
-SACC instead. ``fisher`` and ``chain`` read that SACC under the
+SACC instead. ``sacc-real`` is its real-space twin; it sums the correlation functions
+to the covariance's multipole, as the mocks hold them, or to ``--lmax``, 25000 for the
+vector that a chain on data fits exactly. ``lens-biases`` fits each lens bias to the clustering of a measured
+vector; ``--at`` has ``covariance``, ``ssc`` and their ``-real`` twins evaluate the
+matrix there, and ``new-covariance`` gives the vector that matrix. Both take open
+vectors only: a blind shifts the clustering, and biases fitted before the shift would
+give it away. The workflow does all of it for a run with ``covariance_biases``. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all)
 and with the recipe's variation ``--model`` (:meth:`Survey.model`);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
@@ -109,6 +117,29 @@ def covariance_spectra(survey, path):
     if survey.covariance_point is survey:
         return cl
     return spectra(survey.covariance_point, lmax=cl.shape[1] - 1)[0]
+
+
+def lens_biases(survey, s, cut, *, space="harmonic", xi_lmax=None):
+    """{``bias_i``: value} that fits the clustering of SACC ``s`` under the recipe's
+    ``cut``, every other parameter at the covariance's point: where the covariance's
+    clustering has the measured amplitude, which is what it depends on."""
+    from sp_validation.cloe.probe import build_model
+    from sp_validation.linear_posterior import gauss_newton
+
+    survey = survey.covariance_point
+    names = [f"bias_{i}" for i in range(survey.n_lens)]
+    others = (set(survey.priors) | set(survey.fixed)) - set(names)
+    model = build_model(
+        _probe_config(survey, space, xi_lmax=xi_lmax),
+        _cut_config(survey, cut, ("GG",), space),
+        s,
+        names,
+        {n: survey.point[n] for n in others},
+    )
+    best, chi2 = gauss_newton(model, survey.priors, survey.point)
+    best = {n: float(v) for n, v in best.items()}
+    print(f"lens biases {best}, chi2 {chi2:.1f} of {len(model.data)} points")
+    return best
 
 
 def weights_difference(survey, first, second):
@@ -293,9 +324,8 @@ def chain(
 
 def summarise(columns, samples, blind):
     """What may be printed of a chain: its ``blind``, effective sample size, smallest
-    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m. Of a
-    blinded vector the means are left out (None): beside another blinded analysis of
-    the same galaxies they would give the hidden shift away."""
+    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m,
+    which for a blinded vector hold the blind's shift."""
     lw = samples[:, columns.index("logweight")]
     w = np.exp(lw - lw.max())
     w /= w.sum()
@@ -309,7 +339,7 @@ def summarise(columns, samples, blind):
         x = samples[:, columns.index(k)]
         m = float(w @ x)
         sd = float(np.sqrt(w @ (x - m) ** 2))
-        out[k] = [m if blind == "none" else None, sd]
+        out[k] = [m, sd]
     return out
 
 
@@ -359,6 +389,7 @@ def main(argv=None):
         "windows",
         "pair-variances",
         "randoms",
+        "at",
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--model", help="a variation in the recipe's `models`")
@@ -400,6 +431,9 @@ def main(argv=None):
     survey = Survey.load(
         a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
     )
+    if a.at:
+        at = survey.recipe.setdefault("covariance", {}).setdefault("at", {})
+        at.update(json.loads(Path(a.at).read_text()))
     families = a.families.split(",")
 
     if a.step == "masks":
@@ -482,7 +516,11 @@ def main(argv=None):
             lmax_cov=lmax_cov,
         )
         p_cfg = survey["probe"]
-        if p_cfg.get("nonlinear_bias", False) or p_cfg.get("ia_model", "NLA") != "NLA":
+        if (
+            a.lmax
+            or p_cfg.get("nonlinear_bias", False)
+            or p_cfg.get("ia_model", "NLA") != "NLA"
+        ):
             from sp_validation import cloe
 
             n_blk, n_th = len(survey.real_blocks), len(survey.theta_nom)
@@ -492,7 +530,7 @@ def main(argv=None):
                 tmpl,
                 **model_options(survey),
                 xi_operator="angular",
-                xi_lmax=lmax_cov,
+                xi_lmax=a.lmax or lmax_cov,
             ).reshape(n_blk, n_th)
         else:
             real_ops = {
@@ -536,6 +574,18 @@ def main(argv=None):
         point = survey.covariance_point
         terms = bandpower_non_gaussian(point, masks, g["op"], survey.terms)
         np.savez(a.out, **terms, **weights_term(survey, "harmonic", g["transform"]))
+    elif a.step == "lens-biases":
+        s = sacc_io.load(a.sacc, blind="none")
+        best = lens_biases(survey, s, a.cut, space=a.space, xi_lmax=a.lmax)
+        a.out.write_text(json.dumps(best))
+    elif a.step == "new-covariance":
+        from sp_validation.cloe.covariance import total
+
+        measured = sacc_io.load(a.sacc, blind="none")
+        s = measured.copy()
+        s.add_covariance(total(a.covariance, a.ssc), overwrite=True)
+        s.metadata["covariance_at"] = json.dumps(survey.recipe["covariance"]["at"])
+        sacc_io.save(s, a.out, derived_from=[measured])
     elif a.step == "weights-difference":
         out = {}
         for pair in a.files:
