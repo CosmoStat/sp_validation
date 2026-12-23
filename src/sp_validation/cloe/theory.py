@@ -248,6 +248,12 @@ def in_emulator_box(
     )
 
 
+def halo_b2(b1):
+    """The quadratic bias of halos of linear bias ``b1`` (Lazeyras et al. 2016,
+    arXiv:1511.01096). Galaxies fill halos of many masses, and lie above it."""
+    return 0.412 - 2.143 * b1 + 0.929 * b1**2 + 0.008 * b1**3
+
+
 class CloeTheory:
     """Pure-JAX forward model from parameter values to ``C_ell``, bandpowers, and
     derived parameters for one :class:`~.data.DataVector`.
@@ -255,7 +261,8 @@ class CloeTheory:
     ``basis`` (:class:`~.cosmology.Basis`) names the cosmological parameters it is
     given. Supports realized-mean ``n(z)`` shifts via :class:`~.systematics.NzShiftModel`, NLA
     and pure-JAX one-loop TATT intrinsic alignments, linear and one-loop
-    Eulerian nonlinear galaxy bias, magnification bias, and any
+    Eulerian nonlinear galaxy bias (its quadratic term given as ``b2_<i>``, or as
+    ``db2_<i>`` above that of halos, :func:`halo_b2`), magnification bias, and any
     :class:`~.systematics.AdditiveSystematic` attached to ``data_vector``.
 
     Multiplicative shear bias scales shear spectra by ``(1 + m_i)(1 + m_j)`` and
@@ -397,7 +404,7 @@ class CloeTheory:
         if data_vector.include_nl_bias:
             allowed |= {
                 f"{p}_{i}"
-                for p in ("b2", "bs2", "b3nl", "bk2")
+                for p in ("b2", "db2", "bs2", "b3nl", "bk2")
                 for i in data_vector.gc_bins
             }
         if feedback:
@@ -662,7 +669,11 @@ class CloeTheory:
 
         names = self.tracers
         b1 = jnp.stack([get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx])
+        above_halos = jnp.stack(
+            [get_param(f"db2_{names[j][1:]}", np.nan) for j in self._g_idx]
+        )
         b2 = jnp.stack([get_param(f"b2_{names[j][1:]}", 0.0) for j in self._g_idx])
+        b2 = jnp.where(jnp.isnan(above_halos), b2, halo_b2(b1) + above_halos)
         bs2 = jnp.stack(
             [
                 get_param(
@@ -954,7 +965,7 @@ def _is_conditional_parameter(name: str) -> bool:
         return True
     return bool(
         re.fullmatch(
-            r"(bias|b2|bs2|b3nl|bk2|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
+            r"(bias|d?b2|bs2|b3nl|bk2|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
             name,
         )
     )

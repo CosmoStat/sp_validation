@@ -114,22 +114,29 @@ releases:
 # density weighting 0.4 sigma in S8 in real space, a 3e12 Msun point mass 0.3 sigma in S8,
 # one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
 models:
-  data:
+  # The bias model differs by space, for galaxies whose b2 is not that of halos of the
+  # same b1. Harmonic space: linear bias and a free constant per lens bin in clustering
+  # and in lensing. Real space, where a constant has no counterpart in w(theta):
+  # one-loop bias (`data_one_loop`). Each probe setting of one space is ignored in the other.
+  data: &data
     # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
     measurement: {angle_slop: 0.03}
-    probe:
+    probe: &data_probe
       exact: [GG]
       rsd: true
       ia_model: TATT
-      nonlinear_bias: true
-      nlbias_coevolution: true
-      point_mass: geometric
+      point_mass: geometric      # gamma_t
+      white_spectra: [GG, GL]    # harmonic spectra
+      scaled_bias: true          # b1 priors flat in b1 sigma8
       galaxies_trace: cb
       nz_modes: ../inputs/nz_v2.0.1/nz_modes.npz   # in place of each bin's shift
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
     fixed: {b_TA: 1.0}
+    # The quadratic bias of the galaxies above that of halos: they fill halos of many
+    # masses, and the relation curves upward (+0.36 to +0.75 for the occupations tried).
+    input: {db2_0: 0.45, db2_1: 0.45, db2_2: 0.45, db2_3: 0.45, db2_4: 0.45}
     sources: {release: v2.0.1}
     lenses:
       # The amplitude of w(theta) with the n(z) below: `lenses.bias` over the root of
@@ -140,13 +147,25 @@ models:
       # (23 Dec 2026). The integral of n^2 is 12% higher in bin 2 and 8% in bin 4 than
       # in the table the skies are drawn from.
       nz: ../inputs/nz_v2.0.1/nz_lenses.txt
-    priors:
+    priors: &data_priors
       cosmology:
+        # Wide enough for every point the blind can hide: with the box above, a hidden S8
+        # of +0.075 and Omega_m of -0.1 lies outside it and the fit misses S8 by 0.08.
+        logA: {dist: flat, min: 1.61, max: 5.0}
+        omch2: {dist: flat, min: 0.051, max: 0.2}
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
-      lenses:
-        b2_{i}: {dist: flat, min: -3.0, max: 3.0}
+      lenses: &data_lens_priors
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
+  # `data` with one-loop bias, b2 near that of the galaxies' halos.
+  data_one_loop:
+    <<: *data
+    probe: {<<: *data_probe, nonlinear_bias: true, nlbias_coevolution: true}
+    priors:
+      <<: *data_priors
+      lenses:
+        <<: *data_lens_priors
+        db2_{i}: {dist: norm, loc: 0.45, scale: 0.5}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
 # lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +

@@ -218,7 +218,15 @@ def test_recipe_priors_and_models(monkeypatch):
     assert "models" in mock.recipe and "models" not in data.recipe
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
-    assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
+    assert {"m_0_u", "m_3_u", "A2_IA"} <= set(data.priors)
+    # Real space adds one-loop bias to it, and changes nothing else.
+    loop = mock.model("data_one_loop")
+    added = {f"db2_{i}" for i in range(5)}
+    assert set(loop.priors) - set(data.priors) == added
+    assert loop.priors["db2_3"]["loc"] == loop.truth["db2_3"] == data.truth["db2_3"]
+    assert loop["probe"]["nonlinear_bias"] and "nonlinear_bias" not in data["probe"]
+    for key in ("sources", "lenses", "covariance", "measurement"):
+        assert loop[key] == data[key]
     # The redshift modes move every bin's n(z), so no bin is shifted as well.
     assert not [n for n in data.priors if n.startswith(("delta_z", "stretch"))]
     # The shear-bias prior follows the release, and the input with it.
@@ -237,7 +245,7 @@ def test_recipe_priors_and_models(monkeypatch):
     assert set(data.priors) <= set(data.point)
     assert data.truth["b_TA"] == 1.0 and "b_TA" not in mock.truth
     assert data.truth["mag_slope_4"] == data.priors["mag_slope_4"]["loc"] == 0.779
-    assert "m_0" not in data.priors and "b2_0" not in mock.priors
+    assert "m_0" not in data.priors and "db2_0" not in mock.priors
     m = mock.correlated[0]
     npt.assert_allclose(m.cov, 0.008**2 * (0.7 + 0.3 * np.eye(4)))
     pairs = [("G0", "G0"), ("G0", "L0"), ("L0", "L0")]
