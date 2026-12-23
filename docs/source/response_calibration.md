@@ -12,10 +12,11 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 | Quantity | Definition |
 | --- | --- |
-| Selection S_b | `flag == 0`, `snr_min < FLUX/FLUX_ERR < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
+| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
 | Per-object R_g | (e_i^{j+} − e_i^{j−})/(2h), all four elements, on S_ns |
 | DES table W | (Σ r)² / (n Σ \|e\|²/2) per (S/N, size) cell, unweighted, with r = (R_g,11 + R_g,22)/2, trained on S_ns |
-| DES weights | W evaluated at each branch's own S/N = FLUX/FLUX_ERR and size = T/T_PSF_RECONV |
+| DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_RECONV |
+| Score weights | e replaced by e_score, weighted by w_score, at each branch's own S/N, size and \|e\| ([below](#weights-that-depend-on-each-galaxys-shape)) |
 | IV weights | 1/(2σ_ε² + G1_ERR² + G2_ERR²), with each branch's own measured errors |
 | R_shear | A_ns(R_g) |
 | R_sel | (A_{j+}(e_ns) − A_{j−}(e_ns))/(2h); includes cuts, weight changes and cell migration |
@@ -23,6 +24,16 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 | R_joint | (A_{j+}(e_{j+}) − A_{j−}(e_{j−}))/(2h), the default applied response (`R`) |
 | c_e, c_g | c_e = A_ns(e), raw; c_g = R⁻¹ c_e |
 | Calibrated shear | R⁻¹ (e − c_e); R⁻¹ e for constant-shear simulations |
+
+### Two signal-to-noise ratios
+
+`gal_snr` in the `metacal` block names the S/N of the cuts and of the weight table:
+
+- `FLUX/FLUX_ERR` (the default): the fitted flux over its error. ShapePipe scales the error by the residuals of the fit.
+- `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
+
+On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
+A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
 
 ### Separate normalisation
 
@@ -71,14 +82,15 @@ Four things follow.
 
 The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
 The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
-A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for 0.2% of the selected galaxies on two real tiles.
+A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for about 0.5% of the galaxies `config/calibration/mask_per_image_detection.yaml` selects on 50 real tiles.
 A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies; `sp_validation.nz.inputs.sources` expects unique IDs and stops on such a catalogue.
 The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
 
 ## One weight, one set of sums
 
 Every weight is w = u × W[cell]: `cell` is the object's (S/N, size) cell on the branch being averaged, W a table on those cells, and u a per-object factor.
-DES weights have u = 1 and the fitted table; IV weights have the inverse variance as u and the all-ones table (`unit_table`); unit weights have u = 1 and the all-ones table.
+DES weights have u = 1 and the fitted table; IV weights have the inverse variance as u and the all-ones table (`unit_table`); unit weights have u = 1 and the all-ones table; score weights have u = 1, a shipped table, and e_score in place of e.
+{class}`~sp_validation.response.Weighting` reads the scheme, cuts and table from a `metacal` block, for every path that calibrates.
 Every branch mean is therefore a table contracted with per-cell, u-weighted sums of the selected rows.
 
 {class}`~sp_validation.response.Sums` holds those sums per spatial group (tile) and cell: for each branch Σu, the row count, Σu e_ns and Σu e_b over that branch's own selection in the cells of its own coordinates; Σu R_g on S_ns; and the table's unweighted training moments n, Σr and Σ|e|²/2 over S_ns rows whose shapes and response are finite.
@@ -94,6 +106,34 @@ Training counts stay unpooled, and a cell whose pooled n Σ|e|² is zero gets ze
 
 `fit_table(sums, min_count)` fits a table on the training moments of the sums; `write_table` and `read_table` keep it as a FITS product (`W_DES`, `W_COUNT`, `W_EDGES`; header `WGHTSCH`, `WSNRCOL`, `WSIZDEF`, `DESNMIN`, `DESMERGE`).
 
+## Weights that depend on each galaxy's shape
+
+`weight_scheme: score` weights a galaxy by its own ellipticity as well as its S/N and size: a round galaxy says more about the shear than an elongated one, because more of its ellipticity is shear.
+{mod}`sp_validation.score_weight` writes the estimator as Σ e W(|e|), with W fitted per (S/N, size) cell to give the most shear information, and hands every branch the shape `e_score = e W(|e|)/ρ` with the weight `w_score = ρ`, where ρ is the cell's mean response.
+The weighted mean of `e_score` is the shear estimate, and its response is measured on the catalogue like any other, so a table fitted elsewhere sets the noise and not the scale.
+
+A galaxy's share of the shear signal is its weight times its response, for any weights, so an n(z) that is to predict the shear is weighted by w × R, with R measured in groups of similar redshift (for instance the cells of a self-organizing map).
+Within a cell R still varies with redshift: on the simulated tiles the response of `e_score` rises from 0.95 to 1.06 times its mean between the redshift ranges 0.10 to 0.38 and 0.75 to 1.20, where that of the DES weights falls from 1.04 to 0.98.
+Weighting n(z) by `w_score` alone therefore shifts the mean redshift of a broad bin by several 10⁻³.
+
+For catalogues detected on each metacal image, {func}`~sp_validation.score_weight.accumulate` with `estimator="joint"` measures the response of each ellipticity bin from each branch's own rows, in that branch's own cells.
+
+`config/calibration/mask_per_image_detection.yaml` uses this scheme with `NGMIX_SNR` > 7 and size > 0.2 and the table `config/calibration/score_weights_per_image_detection.fits`:
+
+- It was fitted on 220 simulated tiles (SKiLLS galaxies, shear 0.025), in 7 S/N × 5 size cells, with `fit(sums, smooth=1)`.
+- One table serves all redshifts: a table per true-redshift bin changes the information by 1% at most.
+- `smooth` keeps W bounded, and zero or above, at ellipticities few simulated galaxies reach. Without it, single galaxies of another catalogue dominate the mean.
+
+Dropping the upper cuts (S/N 500, size 9) would add 12% to the information of the nearest redshift bin and 2 to 3% to the others.
+
+| | cuts of the block | shear information, 50 real tiles | m, 220 simulated tiles, 10⁻³ |
+| --- | --- | --- | --- |
+| DES weights | FLUX/FLUX_ERR > 10, size > 0.707 | 1 | −4.1 ± 1.1 |
+| score weights | NGMIX_SNR > 7, size > 0.2 | 1.61 ± 0.02 | −0.5 ± 0.9 |
+
+The shear information is R²/Var(⟨e⟩_w), the inverse variance of the mean shear; each m uses the response across the shear ([below](#image-simulation-m-and-c)), and tables fitted on the other half of the tiles.
+Stars do not limit the size cut at 0.2: 2 to 3% of the simulated detections of size 0.2 to 0.3 lie on no galaxy, against 4 to 13% between 0.1 and 0.2, and at the star-like sizes 0 to 0.2 the real tiles hold only 1.0 to 1.1 times as many detections as the simulated ones.
+
 ## Spatial uncertainties
 
 `jackknife(sums, table)` deletes each group from every branch and re-estimates, returning the deleted estimates and their covariance (K−1)/K Σ δδᵀ in the order R_shear, R_sel, R_total, R_joint (row-major), c_e, c_g (20 elements).
@@ -108,11 +148,13 @@ A table independent of the catalogue (the data's table, applied to simulations) 
 
 ```yaml
 metacal:
-  weight_scheme: des        # or iv; required
+  weight_scheme: des        # or iv, score; required
+  gal_snr: FLUX/FLUX_ERR    # S/N of the cuts and table; or NGMIX_SNR
   des_num_bins: 20
   des_min_count: 3
   sigma_eps_prior: 0.34     # IV weights
-  weight_table: /path.fits  # optional: weight with this DES table, not a fitted one
+  weight_table: /path.fits  # optional: weight with this DES table, not a fitted one;
+                            # required for score, relative to the repository root
   response_estimator: joint # default; set "total" for split R_shear + R_sel
   additive_correction: true # false for constant-shear simulations
 ```
@@ -135,7 +177,7 @@ w = cal["w"]  # their weights
 labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estimate
 ```
 
-A calibration record names the weight scheme its response was measured with (`weights`: `des` or `iv`), and the catalogue carries that weight as `w_<weights>`.
+A calibration record names the weight scheme its response was measured with (`weights`: `des`, `iv` or `score`), and the catalogue carries that weight as `w_<weights>`.
 Opening a calibrated HATS catalogue through `sp_validation.io.open_catalogue(path)` exposes the record on `cat.record` (and LSDB exposes the raw JSON string at `lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]`); `cosmo_val/cat_config.yaml` declares neither a record path nor `w_col`, taking both from the catalogue itself.
 
 The calibrated v2 sample (`sp_validation.sample.pipeline`, `scripts/calibration/README.md`) is the same calibration on a catalogue read one HEALPix pixel at a time: each pixel accumulates over the tiles it holds, `Sums.gather` adds them into every tile of the snapshot, and the build embeds the resulting record — response, additive bias, covariance, the 20 × 20 weight table (`response.read_table`), selection cuts, survey statistics and snapshot provenance — directly in `catalogs/calibrated/hats.properties`.
@@ -155,9 +197,15 @@ c_j = \frac{\hat g_j^+ + \hat g_j^-}{2}.
 `shear_bias(pairs, g_in, table)` measures them; `shear_bias_jackknife` deletes the same tile from every simulation at once and returns the full (m1, c1, m2, c2) covariance.
 Each mean uses the full selected population of its simulation with its own weights, as the data estimator does, so m includes the selection response of the weighted mean.
 
-The simulations take the data's selection and the data's DES table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
+A simulation's response is measured on images that already carry its shear.
+If the mean shape bends with shear, ⟨e⟩ = R₀ g (1 + a|g|²), the response along the shear is R₀(1 + 3a g²), and dividing by it leaves −2a g² in m; the response across it, R₀(1 + a g²), is exactly ⟨e⟩/g.
+`shear_bias(..., across=True)` therefore calibrates each component with the simulations sheared along the other one, and `im_mbias` does so for score weights, whose W(|e|) bends the mean shape: at g = 0.025 the two responses give m = +5.4 and −0.5 × 10⁻³ on the same 220 tiles.
+On the sky the effect cancels in the two-point functions of a Gaussian shear field.
+It does not cancel for a coherent shear g_t around clusters or at small separations from massive lenses, where m is about −4.5 g_t²: −1% at g_t = 0.05.
+
+The simulations take the data's selection and the data's weight table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.
-The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, or `unit`.
+The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, `unit`, or `config`, the table the selection's `metacal` block names.
 Residual m is a result, not a correction applied to catalogue shapes.
 
 ## Measuring a variant

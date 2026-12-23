@@ -264,10 +264,8 @@ def build_new(
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     selection = stack_selection(release, size_min)
-    metacal = selection["metacal"]
-    cuts = response.Cuts.from_config(metacal)
-    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
-    step = metacal.get("step", 0.01)
+    selection["metacal"]["response_estimator"] = estimator
+    weighting = response.Weighting.from_config(selection["metacal"])
     all_tiles = sorted(snapshot.read(snapshot_dir)["objects"])
     paths = final_cats(runs, tiles)
     missing = sorted(set(tiles) - set(paths))
@@ -297,28 +295,18 @@ def build_new(
         keep = kept[-1]
         tom = spbins.tomographic_bins(data, model, gold, offset)
         key = pipeline.tile_key(data["TILE_ID"])
-        sums_all.append(
-            response.accumulate(
-                data, cuts, edges, preselection=keep, groups=key, step=step
-            )
-        )
+        sums_all.append(weighting.accumulate(data, preselection=keep, groups=key))
         sums_bin.append(
-            response.accumulate(
-                data,
-                cuts,
-                edges,
-                preselection=keep,
-                groups=key * width + tom,
-                step=step,
-            )
+            weighting.accumulate(data, preselection=keep, groups=key * width + tom)
         )
-        ns = response.branch_columns(data, "ns")
-        sel = keep & response.select(ns, cuts)
+        ns = weighting.branch(data, "ns")
+        sel = keep & response.select(ns, weighting.cuts)
         flows.append([int(k.sum()) for k in kept] + [int(sel.sum())])
         r = pipeline._selected_rows(columns, ns, sel)
-        b = {k: response.branch_columns(data, k) for k in ("p1", "m1", "p2", "m2")}
+        b = {k: weighting.branch(data, k) for k in ("p1", "m1", "p2", "m2")}
         r["R_DIAG"] = (
-            (b["p1"]["g1"] - b["m1"]["g1"] + b["p2"]["g2"] - b["m2"]["g2"]) / (4 * step)
+            (b["p1"]["g1"] - b["m1"]["g1"] + b["p2"]["g2"] - b["m2"]["g2"])
+            / (4 * weighting.step)
         )[sel]
         r["TOM_BIN_ID"] = tom[sel].astype(np.int16)
         r["OBJECT_ID"] = ids[sel]
@@ -335,11 +323,10 @@ def build_new(
         ),
         width,
     )
-    min_count = metacal.get("des_min_count", 3)
-    table = response.fit_table(sums, min_count)
+    table = weighting.table(sums)
     est = response.estimate(sums, table, estimator=estimator)
-    _, _, cov = response.jackknife(sums, response.refit(min_count), estimator=estimator)
-    record = response.record(est, "des", cov)
+    _, _, cov = response.jackknife(sums, weighting.rule, estimator=estimator)
+    record = response.record(est, weighting.scheme, cov)
     record["R_total"] = est["total"].tolist()
     record["estimator"] = estimator
     record["weight_table"] = response.table_to_dict(table)
@@ -349,7 +336,7 @@ def build_new(
     for b in sorted(set(np.unique(tom).tolist()) - {0}):
         eb = response.estimate(per_bin[b], table, estimator=estimator)
         _, _, cb = response.jackknife(per_bin[b], table, estimator=estimator)
-        record["bins"]["records"][str(b)] = response.record(eb, "des", cb)
+        record["bins"]["records"][str(b)] = response.record(eb, weighting.scheme, cb)
     record["selection"] = pipeline._selection_summary(selection)
 
     e = response.calibrate(np.array([r["g1"], r["g2"]]), est)

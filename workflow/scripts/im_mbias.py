@@ -60,11 +60,10 @@ def repository(repo):
     }
 
 
-def _measure_pairs(pairs, g_in, table, estimator):
-    values = response.shear_bias(pairs, g_in, table, response=estimator)
-    tiles, _, covariance = response.shear_bias_jackknife(
-        pairs, g_in, table, response=estimator
-    )
+def _measure_pairs(pairs, g_in, table, estimator, across):
+    how = dict(response=estimator, across=across)
+    values = response.shear_bias(pairs, g_in, table, **how)
+    tiles, _, covariance = response.shear_bias_jackknife(pairs, g_in, table, **how)
     errors = np.sqrt(np.diag(covariance))
     out = {key: float(value) for key, value in values.items()}
     out.update({f"{key}_err": float(e) for key, e in zip(values, errors, strict=True)})
@@ -124,7 +123,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--weight-table",
         required=True,
-        help="DES weights path/vos: URI, 'self', or 'unit'",
+        help="DES weights path/vos: URI, 'self', 'unit', or 'config' (the table "
+        "the mask's metacal block names)",
     )
     parser.add_argument("--des-min-count", type=int, default=3)
     parser.add_argument("-o", "--output", required=True, help="results YAML path")
@@ -164,15 +164,20 @@ def main(argv=None):
         table = response.refit(args.des_min_count)
     elif choice == "unit":
         table = response.unit_table(next(iter(pairs.values()))[0].edges)
+    elif choice == "config":
+        table = response.Weighting.from_config(mask_config["metacal"]).fixed
     else:
         table = response.read_table(data_roots.local(choice))
+    # Shapes weighted by their own ellipticity bend at the simulations' shear.
+    across = mask_config.get("metacal", {}).get("weight_scheme") == "score"
 
     g_in = manifest["shear_amplitude"]
-    results, tiles = _measure_pairs(pairs, g_in, table, estimator)
+    results, tiles = _measure_pairs(pairs, g_in, table, estimator, across)
     results.update(
         jackknife_tiles=[str(t) for t in tiles],
         weight_table=choice,
         response_estimator=estimator,
+        response_across_shear=across,
         shear_amplitude=g_in,
         provenance={
             "manifest_sha256": hashlib.sha256(text).hexdigest(),
@@ -203,7 +208,7 @@ def main(argv=None):
                 for base, sums_b in loaded_b.items()
             }
             try:
-                entry, _ = _measure_pairs(bin_pairs, g_in, table, estimator)
+                entry, _ = _measure_pairs(bin_pairs, g_in, table, estimator, across)
             except ValueError as exc:
                 entry = {"status": "skipped", "reason": str(exc)}
             entry["bin"] = b

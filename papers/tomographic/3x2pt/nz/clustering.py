@@ -154,22 +154,26 @@ def build_patch_centers(
 
 
 def extract_jackknife_counts(
-    corr, n_patch: int, nbins: int
+    corr, n_patch: int, nbins: int, *, reference_only: bool = False
 ) -> tuple[np.ndarray, float, np.ndarray, np.ndarray]:
     """Exact delete-one-patch pair counts from a TreeCorr ``NNCorrelation``.
 
-    Works identically for auto-correlations (keys ``i <= j``) and
-    cross-correlations (all keys ``(i, j)``). Removing patch ``p`` subtracts
-    every patch pair touching ``p`` exactly once.
+    Removing patch ``p`` subtracts every patch pair touching ``p`` exactly once, for
+    auto-correlations (keys ``i <= j``) and cross-correlations (all keys ``(i, j)``).
+
+    With ``reference_only`` a patch is removed from the second catalogue alone. The
+    Davis-Peebles estimator needs this: where a patch is also cut out of the first
+    catalogue, reference galaxies along the cut lose neighbours, and the number of
+    those galaxies adds noise that the full sample does not have.
     """
     excl_w = np.zeros((n_patch, nbins), dtype=np.float64)
     excl_tot = np.zeros(n_patch, dtype=np.float64)
     for (i, j), sub in corr.results.items():
-        excl_w[i] += sub.weight
-        excl_tot[i] += sub.tot
-        if j != i:
-            excl_w[j] += sub.weight
-            excl_tot[j] += sub.tot
+        excl_w[j] += sub.weight
+        excl_tot[j] += sub.tot
+        if j != i and not reference_only:
+            excl_w[i] += sub.weight
+            excl_tot[i] += sub.tot
     w_tot = np.asarray(corr.weight, dtype=np.float64)
     tot_all = float(corr.tot)
     w_jk = w_tot[None, :] - excl_w
@@ -491,9 +495,11 @@ def correlate_tracer(
             ur = treecorr.NNCorrelation(**kw)
             ud.process(U, D)
             ur.process(U, R)
-            ud_w, ud_t, ud_jk, udt_jk = extract_jackknife_counts(ud, n_patch, n_rad)
-            ur_w, ur_t, ur_jk, urt_jk = extract_jackknife_counts(ur, n_patch, n_rad)
             gid = u_rand_group[name]
+            (ud_w, ud_t, ud_jk, udt_jk), (ur_w, ur_t, ur_jk, urt_jk) = (
+                extract_jackknife_counts(c, n_patch, n_rad, reference_only=gid is None)
+                for c in (ud, ur)
+            )
             if gid is not None:
                 (rud_w, rud_t, rud_jk, rudt_jk), (rur_w, rur_t, rur_jk, rurt_jk) = (
                     rand_cache[gid]

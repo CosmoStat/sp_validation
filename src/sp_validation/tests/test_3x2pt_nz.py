@@ -876,3 +876,47 @@ def test_modes_file_correlates_shear_bias_with_amplitudes(tmp_path):
         np.testing.assert_allclose(abs(f["prior_cov"][0, 1]), 0.01, rtol=0.05)
         np.testing.assert_allclose(f["prior_cov"][1, 1], 1.25e-4, rtol=0.05)
         np.testing.assert_allclose(f["prior_cov"][2, 2], 0.005**2)
+
+
+def test_davis_peebles_jackknife_matches_the_scatter():
+    """Unclustered points: the jackknife error equals the scatter between draws."""
+    import treecorr
+
+    from nz.clustering import (
+        build_patch_centers,
+        combine_counts_to_xi,
+        extract_jackknife_counts,
+        jackknife_covariance,
+    )
+
+    rng = np.random.default_rng(5)
+
+    def points(n):
+        sin_dec = rng.uniform(0.5, 0.95, n)
+        return rng.uniform(120, 240, n), np.degrees(np.arcsin(sin_dec))
+
+    centers = build_patch_centers(*points(20_000), 40)
+
+    def catalogue(n):
+        ra, dec = points(n)
+        return treecorr.Catalog(
+            ra=ra, dec=dec, ra_units="deg", dec_units="deg", patch_centers=centers
+        )
+
+    xi, var = [], []
+    for _ in range(60):
+        unknown, ref, randoms = catalogue(20_000), catalogue(1000), catalogue(5000)
+        counts = []
+        for other in (ref, randoms):
+            corr = treecorr.NNCorrelation(
+                min_sep=1, max_sep=4, nbins=1, sep_units="deg", num_threads=1
+            )
+            corr.process(unknown, other)
+            counts.append(extract_jackknife_counts(corr, 40, 1, reference_only=True))
+        (ud, ud_t, ud_jk, ud_tjk), (ur, ur_t, ur_jk, ur_tjk) = counts
+        none = (None,) * 4
+        xi.append(combine_counts_to_xi(ud, ud_t, *none, ur, ur_t, "DP")[0])
+        rows = combine_counts_to_xi(ud_jk, ud_tjk, *none, ur_jk, ur_tjk, "DP")
+        var.append(jackknife_covariance(rows)[0, 0])
+    ratio = np.sqrt(np.mean(var)) / np.std(xi, ddof=1)
+    assert 0.75 < ratio < 1.3
