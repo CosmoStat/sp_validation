@@ -11,6 +11,7 @@ Importing this module enables JAX's 64-bit mode (``jax_enable_x64``) process-wid
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import math
 
@@ -333,6 +334,7 @@ class CloeTheory:
         self.k_pt = k_pt = np.geomspace(*K_RANGE, 600)
         self.exact = data_vector.exact
         self.rsd = data_vector.rsd
+        self.cold = data_vector.galaxies_trace == "cb"
         if self.exact:
             self._build_exact(data_vector.exact_ell_max)
         self._nlbias_engine = (
@@ -491,10 +493,17 @@ class CloeTheory:
         ells = jnp.asarray(self.ells)
         tensors = {}
 
+        sectors = [pert, pert, pert]
+        if self.cold and self._g_idx:
+            sectors = [pert, *(pert.traced_by_galaxies(n) for n in (1, 2))]
+
         def tensor(family):
             if family not in tensors:
+                # cloelib projects the P(k) of the first tracer's perturbations.
+                first = copy.copy(tracers[family[0]])
+                first.perturbations = sectors[family.count("G")]
                 tensors[family] = AngularTwoPoint(
-                    tracers[family[0]], tracers[family[1]]
+                    first, tracers[family[1]]
                 ).get_Cl_tensor(ells, 0, pert.k)
             return tensors[family]
 
@@ -519,7 +528,12 @@ class CloeTheory:
             p_lin_z0 = pert.linear_today(self.k_pt)
             if self.include_nl_bias:
                 cls = cls + self._nlbias_delta(
-                    get_param, pert, nz, tracers, ells, p_lin_z0
+                    get_param,
+                    pert,
+                    nz,
+                    tracers,
+                    ells,
+                    pert.linear_today(self.k_pt, cold=self.cold),
                 )
             if self._tatt_engine is not None:
                 cls = cls + self._tatt_delta(
@@ -540,11 +554,19 @@ class CloeTheory:
         lnp = jnp.log(pert.linear_today(self.k_pt))
         lnk = np.log(self.k_pt)
         slope_lo = (lnp[1] - lnp[0]) / (lnk[1] - lnk[0])
+        k = proj.wavenumbers(chi)
 
         def p_lin(k):
             x = jnp.log(k)
             low = slope_lo * jnp.minimum(x - lnk[0], 0.0)
             return jnp.exp(jnp.interp(x, lnk, lnp) + low) * (k < self.k_pt[-1])
+
+        def cold_amplitude(k):
+            """sqrt(P_cb / P_m) today: what a galaxy density adds to the shared P_m."""
+            if not self.cold:
+                return jnp.ones_like(k)
+            half = 0.5 * (jnp.log(pert.linear_today(self.k_pt, cold=True)) - lnp)
+            return jnp.exp(jnp.interp(jnp.log(k), lnk, half))
 
         # Windows W(z) with growth, and their Limber factors at the exact nodes.
         delta, limber = {}, {}
@@ -552,15 +574,27 @@ class CloeTheory:
             names = [self.tracers[j][1:] for j in self._g_idx]
             unit = nz[jnp.asarray(self._g_idx)] * h_c
             bias = jnp.stack([get_param(f"bias_{n}", np.nan) for n in names])
-            density = bias[:, None] * unit * growth
+            growth_g = pert.growth_factor(z, cold=self.cold)
+            density = bias[:, None] * unit * growth_g
             mag = (
                 tracers["M"].get_window_magnification(z) * growth
                 if self.include_mag_bias
                 else None
             )
-            rsd = unit * growth * pert.growth_rate(z) if self.rsd else None
-            delta["G"] = proj.transfer(chi, density, rsd, mag)
-            limber["G"] = density[None]
+            rsd = (
+                unit * growth_g * pert.growth_rate(z, cold=self.cold)
+                if self.rsd
+                else None
+            )
+            if self.cold:
+                delta["G"] = (
+                    proj.transfer(chi, density, rsd) * cold_amplitude(k)[:, None]
+                )
+                if mag is not None:
+                    delta["G"] = delta["G"] + proj.transfer(chi, potential=mag)
+            else:
+                delta["G"] = proj.transfer(chi, density, rsd, mag)
+            limber["G"] = density * cold_amplitude(k_lz)[:, None]
             if mag is not None:
                 kappa = nodes * (nodes + 1.0) / (nodes + 0.5) ** 2
                 limber["G"] = limber["G"] + kappa[:, None, None] * mag
@@ -569,7 +603,6 @@ class CloeTheory:
             delta["L"] = proj.transfer(chi, potential=shear, spin2=True)
             limber["L"] = (proj.s_shear / (nodes + 0.5) ** 2)[:, None, None] * shear
 
-        k = proj.wavenumbers(chi)
         p_k, p_lz = p_lin(k), p_lin(k_lz)
         weights = jnp.asarray(simpsons_weights_avg(len(z)), float)
         measure = weights * (z[1] - z[0]) / (h_c * chi**2)
@@ -608,7 +641,7 @@ class CloeTheory:
         k_nl = self._nlbias_engine.k_in
         ker = self._nlbias_engine.kernels(p_lin_z0)
 
-        d_z = pert.growth_factor(z)
+        d_z = pert.growth_factor(z, cold=self.cold)
         d4 = d_z**4
 
         k_lz = (ells[:, None] + 0.5) / chi[None, :]
@@ -965,6 +998,7 @@ _MODEL_ATTRIBUTES = (
     "exact_ell_max",
     "rsd",
     "n_massive_nu",
+    "galaxies_trace",
 )
 _PREDICT_CACHE_MAX = 8
 _PREDICT_CACHE: dict[tuple, tuple[CloeTheory, tuple[str, ...], object, object]] = {}
@@ -1102,7 +1136,7 @@ def predict(
     s,
     *,
     ia_z_pivot: float | None = None,
-    xi_operator: str = "hankel",
+    xi_operator: str = "angular",
     xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
     cosebis_n_fine: int = operators.DEFAULT_COSEBIS_NFINE,
     cosebis_lmax: int = operators.DEFAULT_REALSPACE_LMAX,

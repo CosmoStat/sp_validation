@@ -30,7 +30,9 @@ over :class:`~.likelihood.Likelihood`::
       point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
                                 # (statistic xi; harmonic spectra ignore it)
       white_spectra: [GG, GL]   # marginalize a constant per lens bin in these
-                                # (statistic cl; real space ignores it)
+                                # (statistic cl; real space ignores it); GG always
+                                # with nonlinear_bias, whose constant is subtracted
+      galaxies_trace: cb        # cold matter and baryons; matter (default) is total
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -110,7 +112,7 @@ PROBE_KEYS = frozenset(
     psf psf_use_eta psf_include_tau correlated_priors nz_modes
     xi_operator xi_lmax cosebis_n_fine cosebis_lmax
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
-    exact exact_ell_max rsd n_massive_nu
+    exact exact_ell_max rsd n_massive_nu galaxies_trace
     point_mass point_mass_sigma white_spectra""".split()
 )
 
@@ -147,6 +149,9 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         sc.setdefault("reference", reference)
     kept = cut(s, **sc)
     vector_statistic = sc.get("statistic", "cl")
+    white = tuple(probe.get("white_spectra", ()))
+    if probe.get("nonlinear_bias") and "GG" not in white:
+        white += ("GG",)  # one-loop clustering is known up to a constant per bin
     vector = DataVector.from_sacc(
         kept,
         engine=probe["engine"],
@@ -172,9 +177,8 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         rsd=probe.get("rsd", False),
         n_massive_nu=probe.get("n_massive_nu", 1),
         nz_modes=nz_modes,
-        white_spectra=(
-            tuple(probe.get("white_spectra", ())) if vector_statistic == "cl" else ()
-        ),
+        white_spectra=white if vector_statistic == "cl" else (),
+        galaxies_trace=probe.get("galaxies_trace", "matter"),
     )
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}

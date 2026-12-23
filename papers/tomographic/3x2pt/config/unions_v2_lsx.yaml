@@ -65,7 +65,7 @@ probe:
 
 priors:
   cosmology:
-    logA: {dist: flat, min: 1.609, max: 3.664}
+    logA: {dist: flat, min: 1.61, max: 3.664}
     omch2: {dist: flat, min: 0.085, max: 0.2}
     ombh2: {dist: norm, loc: 0.0219961, scale: 0.00055}
     h: {dist: flat, min: 0.4, max: 0.91}
@@ -106,18 +106,27 @@ models:
       nonlinear_bias: true
       nlbias_coevolution: true
       point_mass: geometric
+      galaxies_trace: cb
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
     fixed: {b_TA: 1.0}
     sources: {release: v2.0.0}
-    lenses: {mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779]}   # measured on LSx
+    lenses:
+      mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779]   # measured on LSx
+      # Each bin's photo-z stack shifted and stretched to its clustering with DESI DR1
+      # (23 Dec 2026). The integral of n^2 is 12% higher in bin 2 and 8% in bin 4 than
+      # in the table the skies are drawn from.
+      nz: ../inputs/lens_lsx_v092/nz_lens_clustering.txt
     priors:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
       lenses:
         b2_{i}: {dist: flat, min: -3.0, max: 3.0}
+        # The lens bins' widths about the clustering fit, wider than its statistical
+        # errors (2 to 5%): on simulated skies it is off by up to 12%.
+        stretch_G_{i}: {dist: norm, loc: 1.0, scale: 0.05}
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.

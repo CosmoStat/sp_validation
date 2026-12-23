@@ -416,10 +416,12 @@ def cloe(params, s, **settings):
     are those of ``params`` (plain additive blinding at the reference bias),
     with magnification when ``params`` carries its slopes. ``settings`` go to
     :func:`~sp_validation.cloe.predict`; a record pins them, so every birth
-    under one blind is shifted by the same theory.
+    under one blind is shifted by the same theory. Real-space rows are the flat-sky
+    transform at each angle unless the record says otherwise.
     """
     from .cloe import predict
 
+    settings = {"xi_operator": "hankel", **settings}
     magnification = any(k.startswith("mag_slope_") for k in params)
     return predict(params, s, magnification=magnification, **settings)
 

@@ -169,7 +169,7 @@ class Likelihood:
         self.transforms = self.space.transforms
         self.derived_names = DERIVED + self.space.transformed_names
         self.s8_basis = basis.amplitude == "S8"
-        self.enforce_box = self.s8_basis if enforce_box is None else bool(enforce_box)
+        self.enforce_box = True if enforce_box is None else bool(enforce_box)
         self.theory = CloeTheory(
             data_vector,
             basis=basis,

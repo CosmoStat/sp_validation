@@ -78,6 +78,7 @@ MODEL = (
     "exact_ell_max",
     "rsd",
     "n_massive_nu",
+    "galaxies_trace",
 )
 
 

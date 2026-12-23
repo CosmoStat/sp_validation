@@ -70,9 +70,10 @@ class Survey:
         recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
-        if "nz" in recipe["lenses"]:
-            nz = Path(path).parent / recipe["lenses"]["nz"]
-            recipe["lenses"]["nz"] = str(nz.resolve())
+        for block in (recipe, *recipe.get("models", {}).values()):
+            if "nz" in block.get("lenses", {}):
+                nz = Path(path).parent / block["lenses"]["nz"]
+                block["lenses"]["nz"] = str(nz.resolve())
         return cls(recipe)
 
     def __getitem__(self, key):
@@ -443,7 +444,7 @@ class Survey:
     def truth(self):
         """The input point, by the likelihood's names: the cosmology, the lens biases
         and slopes, shifts and m, then the recipe's ``input`` (any other parameter),
-        its ``fixed`` values, and zero for a sampled parameter none of them names.
+        its ``fixed`` values, and zero (one for a stretch) for a sampled parameter none of them names.
         Without ``sources.m``, m is the mean of :attr:`shear_bias`."""
 
         def per_bin(sample, key, n):
@@ -463,7 +464,7 @@ class Survey:
             latent = {u for t in self.correlated for u in t.latent}
             basis = self._other_basis
             for name in set(self.priors) - latent - set(out):
-                out[name] = basis.get(name, 0.0)
+                out[name] = basis.get(name, float(name.startswith("stretch_")))
         return out
 
     @property
@@ -604,7 +605,7 @@ class Survey:
 
         recipe = copy.deepcopy(self.recipe)
         block = recipe.pop("models")[name]
-        unknown = sorted(set(block) - set(recipe) - {"fixed", "input"})
+        unknown = sorted(set(block) - set(recipe) - {"fixed", "input", "covariance"})
         if unknown:
             raise ValueError(
                 f"models.{name} overrides nothing the recipe has: {unknown}"
