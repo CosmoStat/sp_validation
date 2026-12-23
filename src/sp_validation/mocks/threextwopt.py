@@ -545,9 +545,10 @@ def ensemble(survey, gls, mix, galaxies, lens_mask, seeds, **sky_kwargs):
             survey, gls, mix, galaxies, footprint, int(s), **sky_kwargs
         )
         f = m3.fields(survey, src, lens, lens_mask)
+        close = m3.close_pairs(survey, src)
         del src, lens
         norm = m3.norms(survey, f)
-        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs]))
+        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs], close))
         wall.append(time.time() - start)
         over.append(n_over)
         print(f"seed {s}: {wall[-1]:.0f} s", flush=True)

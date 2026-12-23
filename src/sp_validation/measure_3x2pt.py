@@ -26,7 +26,9 @@ mask shot noise of a source bin's auto removed; the noise bias, which NaMaster
 removes from a catalogue field's auto, is ``Nf``: for shears sum (w e)^2 / 4 pi
 from the shapes themselves, so it holds the shear variance at the galaxies as
 well as the intrinsic scatter, and the window removes the matching mask shot
-noise. The window of each
+noise. Close neighbors have aligned shapes (blends, pieces of one galaxy), which
+adds white power to E and B; :func:`close_pairs` measures it from the pairs within
+``close_pair_arcsec`` and :func:`bands` takes it out. The window of each
 spectrum, :func:`windows`, is binning x NaMaster's coupling of its two masks
 over their normalisation; it depends on positions, weights and the lens mask
 only.
@@ -62,12 +64,15 @@ import numpy as np
 #: The estimator's choices; a recipe's ``measurement`` block overrides them.
 #: ``bin_slop`` is TreeCorr's tolerance for shear and lensing, ``bin_slop_w``
 #: for pair counts and ``angle_slop`` for the direction shears are projected on.
+#: ``close_pair_arcsec`` is the separation under which pairs of sources are left
+#: out of the harmonic shear spectra; 0 keeps them all.
 MEASUREMENT = dict(
     bin_slop=0.1,
     bin_slop_w=0.0,
     angle_slop=0.1,
     boost=True,
     subtract_mean_shear=True,
+    close_pair_arcsec=5.0,
 )
 
 
@@ -299,8 +304,45 @@ def windows(survey, nmt_fields):
     return np.array(op), np.array([norm[p] for p in survey.pairs]), np.array(leak)
 
 
-def bands(survey, nmt_fields, norm):
-    """(n_pair, n_band) coupled bandpowers of the fields, noise bias removed."""
+def close_pairs(survey, sources):
+    """{(a, b): coupled power} that pairs of sources closer than
+    ``close_pair_arcsec`` give the E and the B spectrum of every source pair.
+
+    A pair so close adds ``w w e.e / 4 pi`` to an auto at every multipole, as each
+    galaxy with itself adds ``w^2 e^2 / 8 pi``, the noise bias. In DES Y6 the excess
+    over lensing is 0.19 to 0.26% of the noise bias in the autos within 5 arcsec and
+    grows by at most 0.07% beyond; the lensing signal taken out with it is 0.02% or
+    less, so the theory needs no matching term."""
+    from scipy.spatial import cKDTree
+
+    radius = settings(survey)["close_pair_arcsec"]
+    if not radius:
+        return {}
+    fields = [f for f in survey.fields if f[0] == "l"]
+    bins = [source_bin(survey, sources, int(f[1:])) for f in fields]
+    ra, dec, w, e1, e2 = (np.concatenate(c) for c in zip(*bins))
+    of = np.repeat(np.arange(len(bins)), [len(b[0]) for b in bins])
+    ra, dec = np.radians(ra), np.radians(dec)
+    xyz = np.c_[np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
+    tree = cKDTree(xyz, balanced_tree=False, compact_nodes=False)
+    reach = 2 * np.sin(np.radians(radius / 3600) / 2)
+    i, j = tree.query_pairs(reach, output_type="ndarray").T
+    product = w[i] * w[j] * (e1[i] * e1[j] + e2[i] * e2[j])
+    n = len(bins)
+    total = np.bincount(of[i] * n + of[j], product, minlength=n * n).reshape(n, n)
+    # both orders of a pair enter its spectrum
+    power = (total + total.T) / (8 * np.pi)
+    index = {f: k for k, f in enumerate(fields)}
+    return {
+        (a, b): power[index[a], index[b]]
+        for a, b in survey.pairs
+        if a in index and b in index
+    }
+
+
+def bands(survey, nmt_fields, norm, close):
+    """(n_pair, n_band) coupled bandpowers of the fields, less the noise bias and
+    the power ``close`` of close pairs (:func:`close_pairs`)."""
     import pymaster as nmt
 
     B = survey.binning
@@ -308,17 +350,18 @@ def bands(survey, nmt_fields, norm):
     for (a, b), n in zip(survey.pairs, norm):
         # NaMaster removes the noise bias Nf of a catalogue field's auto
         cl = nmt.compute_coupled_cell(nmt_fields[a], nmt_fields[b])[0]
-        out.append(B @ cl / n)
+        out.append(B @ (cl - close.get((a, b), 0)) / n)
     return np.array(out)
 
 
-def nulls_harmonic(survey, nmt_fields, norm, leak):
+def nulls_harmonic(survey, nmt_fields, norm, leak, close):
     """The spectra in which lensing has no signal: ``BB`` and ``EB`` of every
     source pair (with ``BE`` where the bins differ) and ``gB``, lens density
     with source B modes. Each is (n_row, n_band), coupled and normalised as
     :func:`bands`. ``BB`` is less ``leak`` (:func:`windows`) times the measured
     EE, which takes out what the masks leak from E and with it the amplitude of
-    the signal, so that it can be read while the vector is blinded."""
+    the signal, so that it can be read while the vector is blinded. ``close``
+    (:func:`close_pairs`) is taken out of EE and BB."""
     import pymaster as nmt
 
     B, out = survey.binning, {}
@@ -329,6 +372,7 @@ def nulls_harmonic(survey, nmt_fields, norm, leak):
         if a[0] == "g":
             out.setdefault("gB", []).append(cl[1])
         else:
+            cl[[0, 3]] -= close.get((a, b), 0) * B.sum(1) / n
             out.setdefault("EB", []).append(cl[1])
             if a != b:
                 out["EB"].append(cl[2])
@@ -424,14 +468,15 @@ def write_vector(
     else:
         f = fields(survey, sources, lenses, lens_mask)
         op, norm, leak = windows(survey, f)
-        x = bands(survey, f, norm)
+        close = close_pairs(survey, sources)
+        x = bands(survey, f, norm, close)
         if "cl_correction" in lens:
             ell = np.arange(survey["lmax"] + 1)
             for k, (a, b) in enumerate(survey.pairs):
                 if a == b and a[0] == "g":
                     x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
         s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
-        empty = nulls_harmonic(survey, f, norm, leak) if nulls else {}
+        empty = nulls_harmonic(survey, f, norm, leak, close) if nulls else {}
     if unblind is not None:
         expect_sealed(s, sacc_io.load(unblind), blind)
         s.metadata["unblinded_from"] = blind.name
