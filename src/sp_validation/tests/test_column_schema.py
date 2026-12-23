@@ -40,6 +40,8 @@ NOT_COLUMNS = {
     "L",
     "M",
     "L{}",
+    # B-mode spectra kept as nulls (measure_3x2pt.py)
+    "EB",
     # FAST-PT TATT perturbation-theory kernel dict keys (cloe/tatt.py)
     "A_0B_0B",
     "A_0E_0E",
