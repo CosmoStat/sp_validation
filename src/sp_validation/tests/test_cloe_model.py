@@ -220,7 +220,8 @@ def test_recipe_priors_and_models(monkeypatch):
     assert mock.shear_bias == mock["shear_bias"]["drawn"]
     assert data.shear_bias == data["shear_bias"]["v2.0.0"]
     assert mock.truth["m_2"] == 0.0
-    assert data.truth["m_2"] == data.shear_bias["mean"] == data.correlated[0].mean[2]
+    assert data.truth["m_3"] == data.shear_bias["mean"][3] == data.correlated[0].mean[3]
+    assert data.truth["m_3"] != data.truth["m_2"]
     # Every sampled parameter has an input, and the fixed ones are in it.
     assert set(data.priors) <= set(data.point)
     assert data.truth["b_TA"] == 1.0 and "b_TA" not in mock.truth

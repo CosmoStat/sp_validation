@@ -81,17 +81,17 @@ priors:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
 
 # Multiplicative shear bias left in the shapes, by the release they come from
-# (sources.release): its mean and scale in every bin and the correlation between bins.
+# (sources.release): its mean (one, or one per bin), scale and correlation between bins.
 # It is the prior on m_{i}, and its mean is the input m where the recipe gives none.
 shear_bias:
   # Skies drawn without a bias, analyzed with the width expected of edge_per_image.
   drawn: {mean: 0.0, scale: 0.008, correlation: 0.7}
   # ShapePipe edge with galaxies detected on every sheared image.
-  edge_per_image: {mean: 0.0, scale: 0.008, correlation: 0.7}
-  # v2.0.0: galaxies detected once, bias not applied to the shapes. Wide enough for
-  # both image simulations of it, -0.017 +- 0.004 (synthetic sky) and -0.041 +- 0.010
-  # (real sky).
-  v2.0.0: {mean: -0.03, scale: 0.015, correlation: 0.7}
+  edge_per_image: {mean: 0.0, scale: 0.009, correlation: 0.7}
+  # Galaxies detected once, the bias not applied to the shapes; v2.0.1 as v2.0.0.
+  v2.0.0: {mean: [-0.009, -0.014, -0.014, -0.028], scale: 0.010, correlation: 0.7}
+  v2.0.1: {mean: [-0.009, -0.014, -0.014, -0.028], scale: 0.010, correlation: 0.7}
+  v2.1.0-rc.2: {mean: [-0.013, -0.014, -0.0175, -0.025], scale: 0.009, correlation: 0.7}
 
 # What the real sky has and the mocks do not (Survey.model("data")). Each is priced on this
 # survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
