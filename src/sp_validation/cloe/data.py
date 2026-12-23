@@ -26,6 +26,7 @@ from .systematics import (
     PSF_RHO_TYPES_2P,
     PSF_TAU_TYPES,
     PSF_TAU_TYPES_2P,
+    NzModes,
     PsfLeakage,
     _filter_grid,
 )
@@ -290,11 +291,12 @@ def _build_xi_blocks(
     xi_lmax=operators.DEFAULT_REALSPACE_LMAX,
     **_,
 ):
-    blocks, index, xi_meta = [], [], []
+    blocks, index, xi_meta, gammat_meta = [], [], [], []
     offset = 0
     for dtype in [d for d in s.get_data_types() if d in XI_STAT]:
         stat = XI_STAT[dtype]
         is_shear_xi = dtype in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
+        is_gammat = dtype == sacc_io.GAMMA_T
         sign = "plus" if dtype == sacc_io.XI_PLUS else "minus"
         for pair in s.get_tracer_combinations(dtype):
             idx = _filter_grid(s, s.indices(dtype, pair), grid)
@@ -309,8 +311,13 @@ def _build_xi_blocks(
                 a, b = int(tp[0][1:]), int(tp[1][1:])
                 for pos, pt in enumerate(pts):
                     xi_meta.append((offset + pos, sign, a, b, float(pt.tags["theta"])))
+            elif is_gammat:
+                g_tr, l_tr = (tp[0], tp[1]) if tp[0][0] == "G" else (tp[1], tp[0])
+                gi, lj = int(g_tr[1:]), int(l_tr[1:])
+                for pos, pt in enumerate(pts):
+                    gammat_meta.append((offset + pos, gi, lj, float(pt.tags["theta"])))
             offset += len(pts)
-    return blocks, index, {"xi_meta": xi_meta}
+    return blocks, index, {"xi_meta": xi_meta, "gammat_meta": gammat_meta}
 
 
 def _prepare_xi_predict(s, rows, *, xi_lmax=operators.DEFAULT_REALSPACE_LMAX, **_):
@@ -506,6 +513,187 @@ def cut(
 
 
 # --------------------------------------------------------------------------- #
+# Analytic real-space gamma_t point-mass marginalization (MacCrann et al. 2020)
+# --------------------------------------------------------------------------- #
+#: Valid modes for analytic real-space ``gamma_t(theta)`` point-mass marginalization.
+POINT_MASS_MODES: tuple[str, ...] = ("geometric", "per_pair", "uniform_per_lens")
+
+#: ``4 G (10^12 M_sun) / c^2`` in Mpc (CODATA/IAU 2015) — converts
+#: ``beta_ij [Mpc^-1] * theta_rad^-2`` into tangential shear per ``10^12 M_sun``.
+_FOUR_G_1E12MSUN_OVER_C2_MPC: float = 1.91416634e-7
+
+
+def _comoving_distance_grid(
+    z: np.ndarray, reference: dict[str, float] | None
+) -> np.ndarray:
+    """Comoving distance ``chi(z)`` [Mpc] using CAMB if ``reference`` is given, else flat LCDM."""
+    z = np.asarray(z, dtype=float)
+    if reference is not None:
+        bg = camb_background(reference)
+        return np.asarray(bg.comoving_distance(z), dtype=float)
+    from scipy.integrate import cumulative_trapezoid
+
+    om, h = 0.315, 0.67
+    c_over_h0 = 299792.458 / (100.0 * h)
+    z_fine = np.linspace(0.0, max(float(np.max(z)), 1e-3), 2048)
+    ez = np.sqrt(om * (1.0 + z_fine) ** 3 + (1.0 - om))
+    chi_fine = cumulative_trapezoid(c_over_h0 / ez, z_fine, initial=0.0)
+    return np.interp(z, z_fine, chi_fine)
+
+
+def point_mass_geometric_weights(
+    nz: dict[str, tuple[np.ndarray, np.ndarray]],
+    pairs: list[tuple[int, int]],
+    reference: dict[str, float] | None = None,
+) -> dict[tuple[int, int], float]:
+    """MacCrann et al. (2020, Eq. 7) inverse-critical geometric factor
+    ``beta_ij = <D_ls / (D_l D_s)>`` [Mpc^-1] for each ``(lens_bin, source_bin)`` pair."""
+    weights: dict[tuple[int, int], float] = {}
+    chi_cache: dict[bytes, np.ndarray] = {}
+
+    def _chi(z_arr: np.ndarray) -> np.ndarray:
+        key = np.asarray(z_arr, dtype=float).tobytes()
+        if key not in chi_cache:
+            chi_cache[key] = _comoving_distance_grid(z_arr, reference)
+        return chi_cache[key]
+
+    for gi, lj in sorted(set(pairs)):
+        zl, nl = nz[f"G{gi}"]
+        zs, ns = nz[f"L{lj}"]
+        nl = nl / np.trapezoid(nl, zl)
+        ns = ns / np.trapezoid(ns, zs)
+        chi_l = _chi(zl)
+        chi_s = _chi(zs)
+        # Inner source integral: int_{z_l}^inf dz_s n_s(z_s) (chi_s - chi_l) / chi_s
+        ratio = np.maximum(
+            0.0, (chi_s[None, :] - chi_l[:, None]) / np.maximum(chi_s[None, :], 1e-12)
+        )
+        src_int = np.trapezoid(ratio * ns[None, :], zs, axis=1)
+        geom = np.where(
+            chi_l > 0.0, (1.0 + zl) * src_int / np.maximum(chi_l, 1e-12), 0.0
+        )
+        weights[(gi, lj)] = float(np.trapezoid(nl * geom, zl))
+    return weights
+
+
+def point_mass_templates(
+    n_data: int,
+    gammat_meta: list[tuple[int, int, int, float]]
+    | tuple[tuple[int, int, int, float], ...],
+    *,
+    mode: str = "geometric",
+    nz: dict[str, tuple[np.ndarray, np.ndarray]] | None = None,
+    reference: dict[str, float] | None = None,
+) -> np.ndarray:
+    """Build the ``(n_data, n_modes)`` real-space ``gamma_t`` point-mass template matrix ``U``.
+
+    Modes (MacCrann et al. 2020, MNRAS 491, 5498):
+    - ``"geometric"``: one template per lens bin ``i`` with
+      ``U_{a,i} = (4 G 10^12 M_sun / c^2) * <D_ls/(D_l D_s)>_{ij} * theta_a^{-2}``.
+    - ``"per_pair"``: one independent ``theta_a^{-2}`` [arcmin^-2] template per
+      kept ``(lens_bin, source_bin)`` pair.
+    - ``"uniform_per_lens"``: one unweighted ``theta_a^{-2}`` [arcmin^-2] template
+      per lens bin ``i`` shared across source bins.
+    """
+    if mode not in POINT_MASS_MODES:
+        raise ValueError(
+            f"unknown point_mass mode {mode!r}; choose from {POINT_MASS_MODES}"
+        )
+    if not gammat_meta:
+        return np.zeros((n_data, 0), dtype=float)
+
+    if mode == "geometric":
+        if nz is None:
+            raise ValueError("nz is required for point_mass mode='geometric'")
+        lenses = sorted({gi for _, gi, _, _ in gammat_meta})
+        pairs = [(gi, lj) for _, gi, lj, _ in gammat_meta]
+        beta = point_mass_geometric_weights(nz, pairs, reference=reference)
+        col_of = {gi: k for k, gi in enumerate(lenses)}
+        u = np.zeros((n_data, len(lenses)), dtype=float)
+        for row, gi, lj, th_arcmin in gammat_meta:
+            th_rad = th_arcmin * operators.ARCMIN
+            u[row, col_of[gi]] = (
+                _FOUR_G_1E12MSUN_OVER_C2_MPC * beta[(gi, lj)] / (th_rad**2)
+            )
+        return u
+
+    if mode == "per_pair":
+        pairs_sorted = sorted({(gi, lj) for _, gi, lj, _ in gammat_meta})
+        col_of = {p: k for k, p in enumerate(pairs_sorted)}
+        u = np.zeros((n_data, len(pairs_sorted)), dtype=float)
+        for row, gi, lj, th_arcmin in gammat_meta:
+            u[row, col_of[(gi, lj)]] = 1.0 / (th_arcmin**2)
+        return u
+
+    # mode == "uniform_per_lens"
+    lenses = sorted({gi for _, gi, _, _ in gammat_meta})
+    col_of = {gi: k for k, gi in enumerate(lenses)}
+    u = np.zeros((n_data, len(lenses)), dtype=float)
+    for row, gi, _, th_arcmin in gammat_meta:
+        u[row, col_of[gi]] = 1.0 / (th_arcmin**2)
+    return u
+
+
+def point_mass_icov(
+    icov: np.ndarray,
+    templates: np.ndarray,
+    *,
+    prior_sigma: float | np.ndarray | None = None,
+) -> np.ndarray:
+    """Analytic Woodbury precision update marginalizing linear point-mass modes ``U``:
+
+        C_marg^{-1} = C^{-1} - C^{-1} U (Sigma_B^{-1} + U^T C^{-1} U)^{-1} U^T C^{-1}
+
+    With ``prior_sigma=None`` (MacCrann et al. 2020 uninformative limit ``sigma_B -> inf``),
+    every column of ``U`` lies exactly in the null space of ``C_marg^{-1}``.
+    """
+    icov = np.asarray(icov, dtype=float)
+    u = np.asarray(templates, dtype=float)
+    if u.ndim != 2 or u.shape[0] != icov.shape[0]:
+        raise ValueError(
+            f"templates must have shape ({icov.shape[0]}, n_modes); got {u.shape}"
+        )
+    n_modes = u.shape[1]
+    if n_modes == 0:
+        return 0.5 * (icov + icov.T)
+
+    if prior_sigma is not None:
+        sig_all = np.broadcast_to(np.asarray(prior_sigma, dtype=float), (n_modes,))
+        if not np.all(np.isfinite(sig_all)) or np.any(sig_all <= 0.0):
+            raise ValueError("prior_sigma must be strictly positive and finite")
+
+    # Drop any identically zero columns (e.g., lens bin with zero geometric efficiency)
+    cu = icov @ u
+    diag_gram = np.einsum("ij,ij->j", u, cu)
+    active = diag_gram > 0.0
+    if not np.any(active):
+        return 0.5 * (icov + icov.T)
+    u = u[:, active]
+    cu = cu[:, active]
+    diag_gram = diag_gram[active]
+
+    if prior_sigma is None:
+        # Column-normalize in the C^{-1} inner product so U^T C^{-1} U has unit diagonal
+        scale = np.sqrt(diag_gram)
+        u_s = u / scale[None, :]
+        cu_s = cu / scale[None, :]
+        gram = u_s.T @ cu_s
+        gram = 0.5 * (gram + gram.T)
+        fac = cho_factor(gram)
+        out = icov - cu_s @ cho_solve(fac, cu_s.T)
+    else:
+        sig = sig_all[active]
+        gram = u.T @ cu + np.diag(sig**-2)
+        gram = 0.5 * (gram + gram.T)
+        d = np.sqrt(np.diag(gram))
+        gram_s = gram / np.outer(d, d)
+        cu_s = cu / d[None, :]
+        fac = cho_factor(gram_s)
+        out = icov - cu_s @ cho_solve(fac, cu_s.T)
+    return 0.5 * (out + out.T)
+
+
+# --------------------------------------------------------------------------- #
 # DataVector
 # --------------------------------------------------------------------------- #
 class DataVector:
@@ -515,6 +703,12 @@ class DataVector:
     ``nz`` maps tracer labels (``"L0"``, ``"G0"``, ...) to ``(z, n(z))`` on one
     uniform redshift grid. ``data`` and ``cov`` follow block, pair, band order
     (:attr:`labels`), followed by any auxiliary points from :attr:`systematics`.
+
+    ``exact`` names the spectra (``"GG"``, ``"GL"``, ``"LL"``) projected without the
+    Limber approximation up to ``exact_ell_max`` (:mod:`.exact`), and ``rsd`` adds
+    redshift-space distortions to the galaxies there. ``n_massive_nu`` degenerate
+    neutrinos share ``m_nu``. ``nz_modes`` (:class:`~.systematics.NzModes`) adds
+    amplitudes of n(z) shapes to the parameters.
     """
 
     def __init__(
@@ -526,12 +720,21 @@ class DataVector:
         cov: np.ndarray | None = None,
         systematics: tuple = (),
         rows: np.ndarray | None = None,
+        gammat_meta: tuple = (),
+        point_mass: bool | str = False,
+        point_mass_sigma: float | np.ndarray | None = None,
+        point_mass_reference: dict[str, float] | None = None,
         ia_z_pivot: float = 0.62,
         ia_model: str = "NLA",
         magnification: bool = False,
         nonlinear_bias: bool = False,
         nlbias_coevolution: bool = False,
         engine: str = "cosmopower_mead2020_feedback",
+        exact: tuple[str, ...] = (),
+        exact_ell_max: int = 200,
+        rsd: bool = False,
+        n_massive_nu: int = 1,
+        nz_modes: NzModes | None = None,
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
         self.keys = [f"{b.name}:{x}x{y}" for b in blocks for x, y in b.pairs]
@@ -594,6 +797,39 @@ class DataVector:
         self.ia_model = str(ia_model)
         self.ia_z_pivot = float(ia_z_pivot)
         self.engine = engine
+        unknown = sorted(set(exact) - {"GG", "GL", "LL"})
+        if unknown:
+            raise ValueError(f"exact names spectra GG, GL, LL; got {unknown}")
+        if rsd and "GG" not in exact:
+            raise ValueError("rsd needs exact to hold 'GG'")
+        families = {"".join(sorted(x[0] + y[0])) for x, y in self.pairs}
+        self.exact = tuple(
+            f for f in ("GG", "GL", "LL") if f in exact and f in families
+        )
+        self.exact_ell_max = int(exact_ell_max)
+        self.rsd = bool(rsd and "GG" in self.exact)
+        self.n_massive_nu = int(n_massive_nu)
+        self.nz_modes = nz_modes
+
+        self.gammat_meta = tuple(gammat_meta)
+        self.icov_raw = self.icov.copy()
+        if point_mass is False or point_mass is None:
+            self.point_mass_mode = None
+            self.point_mass_templates = None
+        else:
+            pm_mode = "geometric" if point_mass is True else str(point_mass)
+            u_pm = point_mass_templates(
+                len(self.labels),
+                self.gammat_meta,
+                mode=pm_mode,
+                nz=self.nz,
+                reference=point_mass_reference,
+            )
+            self.point_mass_mode = pm_mode
+            self.point_mass_templates = u_pm
+            self.icov = point_mass_icov(
+                self.icov_raw, u_pm, prior_sigma=point_mass_sigma
+            )
 
     @property
     def psf(self) -> PsfLeakage | None:
@@ -618,6 +854,9 @@ class DataVector:
         psf: bool = False,
         psf_use_eta: bool = True,
         psf_include_tau: bool = True,
+        point_mass: bool | str = False,
+        point_mass_sigma: float | np.ndarray | None = None,
+        point_mass_reference: dict[str, float] | None = None,
         **kw,
     ) -> DataVector:
         """Build a :class:`DataVector` from SACC ``s`` for one registered statistic."""
@@ -633,6 +872,8 @@ class DataVector:
             raise ValueError(f"unknown statistic {statistic!r}")
         if psf and statistic != "xi":
             raise ValueError("psf=True is only supported for statistic='xi'")
+        if point_mass and statistic != "xi":
+            raise ValueError("point_mass is only supported for statistic='xi'")
 
         blocks, index, meta = STATISTICS[statistic].build_blocks(
             s,
@@ -683,5 +924,9 @@ class DataVector:
             cov=cov,
             systematics=tuple(systematics),
             rows=rows,
+            gammat_meta=tuple(meta.get("gammat_meta", ())),
+            point_mass=point_mass,
+            point_mass_sigma=point_mass_sigma,
+            point_mass_reference=point_mass_reference,
             **kw,
         )
