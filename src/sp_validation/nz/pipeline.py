@@ -106,7 +106,7 @@ def photoz_bins(config, src, output):
     group is gold. Writes ``tom_bin.parquet``, ``som_model.npz`` and
     ``calibration_arrays.npz``, which :mod:`sp_validation.sample.bins` reads,
     ``summary.json``, and ``sources.npz``, row-aligned with the catalogue: what
-    an n(z) calibration needs of the sources (``ra``, ``dec``, ``w``,
+    an n(z) calibration needs of the sources (``ra``, ``dec``, ``weight``,
     ``photoz``, ``mag`` and ``mag_err`` in u, g, r, i, z and z2, ``bin``,
     ``object_id``).
 
@@ -124,9 +124,8 @@ def photoz_bins(config, src, output):
     write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
     np.savez(output / "som_model.npz", **model)
     np.savez(output / "calibration_arrays.npz", gold=gold, edges=edges)
-    names = ("ra", "dec", "photoz", "mag", "mag_err", "object_id")
-    columns = {name: src[name] for name in names}
-    np.savez(output / "sources.npz", w=weight, bin=tom, **columns)
+    names = ("ra", "dec", "weight", "photoz", "mag", "mag_err", "object_id")
+    np.savez(output / "sources.npz", bin=tom, **{name: src[name] for name in names})
     total = float(weight.sum())
     in_bin = [tom == k for k in range(1, len(edges))]
     summary = dict(
