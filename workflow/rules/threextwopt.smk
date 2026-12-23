@@ -103,7 +103,9 @@ def x3_blind(w):
             raise WorkflowError(f"no record of the blind at {blind}")
     else:
         catalogues = common._data_roots.load_yaml(common._blinding.REPO_CAT_CONFIG)
-        common._blinding.open_blind(blind, catalogues)
+        record = common._blinding.open_blind(blind, catalogues).path
+        # a job's `~` is its working directory, so it gets the record's full path
+        blind = str(record) if record else blind
     return blind
 
 

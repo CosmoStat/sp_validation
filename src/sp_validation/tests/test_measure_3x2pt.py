@@ -299,3 +299,26 @@ def test_w_gets_back_what_its_mean_density_takes_out():
             [sum(p.sum() * x[p].mean() ** 2 for p in parts) / area for x in skies]
         )
         assert lost == pytest.approx(seen, rel=0.15)
+
+
+def test_lensing_noise_counts_the_lens_weights(tmp_path):
+    """The noise variance of gamma_t is the scatter over shape noise when the lenses'
+    weights differ, here to 1.9 times what equal weights would give."""
+    rng = np.random.default_rng(5)
+    survey = _survey(tmp_path)
+    (ra, dec), (lra, ldec) = _uniform(20_000, 4.0, rng), _uniform(400, 4.0, rng)
+    n, k = len(ra), len(lra)
+    lenses = dict(ra=lra, dec=ldec, w=rng.choice([0.1, 3.0], k), bin=np.zeros(k, int))
+    randoms = dict(zip(("ra", "dec"), _uniform(4_000, 4.0, rng)))
+    row = [i for i, b in enumerate(survey.real_blocks) if b[1] == "gammat"]
+    seen, said = [], []
+    for _ in range(60):
+        e1, e2 = 0.3 * rng.standard_normal((2, n))
+        sources = dict(ra=ra, dec=dec, e1=e1, e2=e2, w=np.ones(n))
+        sources.update(bin=np.zeros(n, int), blind="none")
+        m = m3.measure_real(survey, sources, lenses, randoms, blocks=row)
+        seen.append(m["values"][row[0]])
+        said.append(m["var_noise"][row[0]])
+    # the widest bins, where many lenses share a source, have noise pairs do not count
+    ratio = np.var(seen, axis=0) / np.mean(said, axis=0)
+    assert np.mean(ratio[:3]) == pytest.approx(1, abs=0.3)

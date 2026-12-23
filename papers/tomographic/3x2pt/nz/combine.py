@@ -29,7 +29,9 @@ from .clustering import (
     forward_design_terms,
     jackknife_covariance,
     jackknife_precision,
+    make_cosmology,
 )
+from .field_structure import with_field_structure
 from .posterior import fit_nz, populations
 from .schema import CombineConfig, LensCatalog, OutlierPrior
 from .som import SomResult
@@ -657,6 +659,7 @@ def combine_single_bin(
     seed: int = 42,
     bias_prior: BiasPrior | None = None,
     outliers: OutlierPrior | None = None,
+    tracers_excluded: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Combine the prior on ``n(z)`` with clustering-z for one lens or source bin.
 
@@ -664,7 +667,8 @@ def combine_single_bin(
     and stretch of ``fiducial_nz`` when ``adaptive_shift_stretch_prior`` is given; the
     posterior is sampled by :func:`.posterior.fit_nz`. The fit uses the slices in
     ``window``. With ``outliers`` it uses every slice, and n(z) may hold populations
-    outside the core. The clustering-only fit stays in ``window``.
+    outside the core. The clustering-only fit stays in ``window``. No fit uses the slices
+    of ``tracers_excluded``.
     """
     s_idx = wz.samples.index(sample_name)
     if fiducial_nz is not None:
@@ -683,6 +687,7 @@ def combine_single_bin(
         & np.isfinite(wz.nb[s_idx])
         & np.all(np.isfinite(wz.nb_jk[:, s_idx, :]), axis=0)
         & (wz.w_rr > 0)
+        & ~np.isin(wz.tracer, tracers_excluded)
     )
     if np.count_nonzero(mask) < 3:
         raise ValueError(
@@ -1119,6 +1124,17 @@ def run_joint_combination(
     if som is not None:
         n_src = som.nz.shape[0]
         source_fields = [f"l{k}" for k in range(n_src)]
+        source_prior = som.realisations
+        if cfg.source_structure_bias:
+            source_prior = with_field_structure(
+                z_grid,
+                source_prior,
+                som.nz,
+                make_cosmology(),
+                field=cfg.source_structure_field,
+                bias=cfg.source_structure_bias,
+                seed=cfg.seed,
+            )
 
         def combine_source(k, **options):
             win = (
@@ -1130,7 +1146,7 @@ def run_joint_combination(
             mc = 0.0 if source_mag_c is None else float(source_mag_c[k])
             return combine_single_bin(
                 z_grid,
-                som.realisations[:, k, :],
+                source_prior[:, k, :],
                 wz,
                 source_fields[k],
                 fiducial_nz=som.nz[k],
@@ -1144,6 +1160,7 @@ def run_joint_combination(
                 b0_prior=None,
                 seed=cfg.seed + 100 + k,
                 outliers=cfg.outliers,
+                tracers_excluded=cfg.source_tracers_excluded,
                 **options,
             )
 
@@ -1186,7 +1203,8 @@ def run_joint_combination(
     for k in range(n_lens):
         prior_cov[k, k] = lens_bins[k]["prior_mean_z_std"] ** 2
     if n_src > 0 and som is not None:
-        prior_cov[n_lens:, n_lens:] = som.mean_z_cov
+        source_means = nz_moments(z_grid, source_prior)[0]
+        prior_cov[n_lens:, n_lens:] = np.cov(source_means, rowvar=False)
 
     # WZ covariance with diagonal matched to each bin's pure-likelihood WZ variance
     wz_std_marg = np.array(

@@ -1,0 +1,214 @@
+"""The detection checks find what was put into a small made-up catalogue."""
+
+import h5py
+import healsparse as hsp
+import numpy as np
+import numpy.testing as npt
+import pytest
+import yaml
+from astropy.table import Table
+
+from sp_validation import detection_checks as checks
+from sp_validation import response, seen_only_in_r
+
+A, B = "254.289", "255.289"  # neighbors along RA
+TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
+SHEARS = 0.01 * np.array([(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
+G2 = 0.04  # variance of one shape component
+HOLE = (-300.0, 200.0, 60.0)  # center and radius, arcsec, in tile A
+LEAK, SHIFT, RESPONSE = 0.4, 0.01, 0.9
+
+
+def sky(rng):
+    """Galaxies over both tiles, half of them in pairs whose angle follows the
+    PSF ellipticity, in tile A's plane."""
+    p = np.stack(
+        np.meshgrid(np.arange(-2900, 950, 15.0), np.arange(-950, 950, 15.0)), -1
+    )
+    p = p.reshape(-1, 2) + rng.uniform(-5, 5, (p.size // 2, 2))
+    n = len(p)
+    e = rng.normal(0, 0.05, (n, 2))
+    # P(phi) = (1 + 2 LEAK e cos 2 (phi - phi_e)) has <cos 2 phi> = LEAK e
+    phi = rng.uniform(0, np.pi, (n, 20))
+    chance = 0.5 * (
+        1 + 2 * LEAK * (e[:, :1] * np.cos(2 * phi) + e[:, 1:] * np.sin(2 * phi))
+    )
+    phi = phi[np.arange(n), np.argmax(rng.uniform(size=phi.shape) < chance, 1)]
+    mate = p + 1.75 * np.column_stack([np.cos(phi), np.sin(phi)])
+    far = np.hypot(*(p - HOLE[:2]).T) > HOLE[2] + 5
+    return np.concatenate([p[far], mate[far]]), np.concatenate([e[far], e[far]])
+
+
+def write_tile(path, tile, p, psf, g, drop=()):
+    """One ``final_cat``; ``drop`` lists rows without a detection on 1P."""
+    n = len(p)
+    ra, dec = checks.to_sky(tile, p)
+    one, zero = np.ones(n), np.zeros(n)
+    cat = dict(
+        NUMBER=np.arange(n), NGMIX_SLOT=zero.astype(int), TILE_ID=np.full(n, float(tile)),
+        XWIN_WORLD=ra, YWIN_WORLD=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
+        N_EPOCH=3 * one, NGMIX_N_EPOCH=3 * one, MASK_4_Stars=zero.astype(bool),
+    )  # fmt: skip
+    for branch, shear in zip(response.BRANCHES, SHEARS):
+        s, seen = response.SUFFIX[branch], g + RESPONSE * np.array(shear)
+        cat |= {
+            f"NGMIX_RA_{s}": ra, f"NGMIX_DEC_{s}": dec, f"NGMIX_DETECTED_{s}": one.astype(int),
+            f"NGMIX_FLAGS_{s}": zero.astype(int), f"NGMIX_SNR_{s}": 20 * one, f"NGMIX_T_{s}": one,
+            f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": seen[:, 0], f"NGMIX_G2_{s}": seen[:, 1],
+            f"NGMIX_G1_PSF_ORIG_{s}": psf[:, 0], f"NGMIX_G2_PSF_ORIG_{s}": psf[:, 1],
+            f"NGMIX_T_PSF_ORIG_{s}": one,
+        }  # fmt: skip
+    cat["NGMIX_DETECTED_1P"] = np.where(np.isin(np.arange(n), drop), 0, 1)
+    with h5py.File(path, "w") as f:
+        for k, v in cat.items():
+            f[k] = v
+
+
+def write_release(path, ra, dec, only_r):
+    t = Table(dict(ALPHA_J2000=ra, DELTA_J2000=dec, Z_B=np.full(len(ra), 0.6)))
+    for b in ("u", "g", "r", "i", "z", "z2"):
+        t[f"MAG_GAAP_{b}"] = 23.0
+    for b in "gri":
+        t[f"FLUX_GAAP_{b}"] = 10 ** (0.4 * seen_only_in_r.ZEROPOINT[b]) * (
+            np.where(only_r, 0, 1) if b != "r" else 1
+        )
+        t[f"FLUXERR_GAAP_{b}"] = 0.1 * 10 ** (0.4 * seen_only_in_r.ZEROPOINT[b])
+        t[f"FLAG_GAAP_{b}"], t[f"EXTINCTION_{b}"] = 0, 0.0
+    t.write(path, format="fits")
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    """The two tiles, reduced and added up."""
+    d = tmp_path_factory.mktemp("checks")
+    rng = np.random.default_rng(3)
+    p, psf = sky(rng)
+    # a bleed trail through the star at (0, 0)
+    trail = np.column_stack([np.full(TRAIL, 1.0), np.linspace(-150, 150, TRAIL)])
+    p, psf = np.concatenate([trail, p]), np.concatenate([np.zeros((TRAIL, 2)), psf])
+    g = rng.normal(0, G2**0.5, p.shape).clip(-0.55, 0.55)
+    inner = np.flatnonzero((np.abs(p) < 700).all(1))
+    twins = p[inner[:TWINS]] + 0.2
+    ra, dec = checks.to_sky(A, p)
+
+    in_a = np.concatenate(
+        [np.abs(p).max(1) < checks.TILE_HALF - 2, np.ones(TWINS, bool)]
+    )
+    pa, ga = np.concatenate([p, twins])[in_a], np.concatenate([g, g[:TWINS]])[in_a]
+    psf_a = np.concatenate([psf, psf[inner[:TWINS]]])[in_a]
+    in_middle = np.flatnonzero((np.abs(pa) < 700).all(1))
+    write_tile(d / f"final_cat-{A}.hdf5", A, pa, psf_a, ga, drop=in_middle[:MISSING])
+    pb = checks.to_plane(B, ra, dec)
+    in_b = (np.abs(pb).max(1) < checks.TILE_HALF - 2) & (
+        rng.uniform(size=len(pb)) < 0.9
+    )
+    write_tile(d / f"final_cat-{B}.hdf5", B, pb[in_b], psf[in_b], g[in_b] + SHIFT)
+
+    sky_map = hsp.HealSparseMap.make_empty(32, 32768, bool)
+    sky_map.update_values_pos(
+        *checks.to_sky(A, np.array([[500.0, 500.0]])), True, lonlat=True
+    )
+    sky_map.write(str(d / "mask.hsp"))
+    only_r = np.zeros(len(p), bool)
+    only_r[inner[-ONLY_R:]] = True
+    extra = np.array(HOLE[:2]) + rng.uniform(-30, 30, (LOST, 2))
+    old = np.concatenate([p, extra])
+    for t in (A, B):
+        write_release(d / f"release-{t}.fits", ra, dec, only_r)
+        r, q = checks.to_sky(A, old)
+        np.savez(d / f"old-{t}.npz", ra=r, dec=q, w=np.ones(len(r)))
+        r, q = checks.to_sky(A, np.array([[0.0, 0.0], [-1900.0, -300.0]]))
+        np.savez(d / f"stars-{t}.npz", ra=r, dec=q, mag=np.array([13.0, 13.0]))
+    (d / "tiles.txt").write_text(f"{A}\n{B}\n")
+    metacal = dict(
+        gal_snr="NGMIX_SNR", gal_snr_min=7, gal_snr_max=500, gal_rel_size_min=0.2,
+        gal_rel_size_max=9, gal_size_corr_ell=False, weight_scheme="iv", sigma_eps_prior=0.3,
+    )  # fmt: skip
+    cut = [
+        dict(col_name="overlap", label="", kind="equal", value=True),
+        dict(col_name="MASK_4_Stars", label="", kind="equal", value=False),
+        dict(col_name="NGMIX_N_EPOCH", label="", kind="greater_equal", value=1),
+    ]
+    (d / "selection.yaml").write_text(yaml.safe_dump(dict(dat=cut, metacal=metacal)))
+    inputs = dict(
+        selection=str(d / "selection.yaml"), tiles=str(d / "tiles.txt"),
+        masks=dict(MASK_4_Stars=str(d / "mask.hsp")), stars=str(d / "stars-{tile}.npz"),
+        photometry=str(d / "release-{tile}.fits"), previous=str(d / "old-{tile}.npz"),
+    )  # fmt: skip
+    checks.reduce_all(d / "out", inputs, [d])
+    return d
+
+
+def test_measures_what_was_put_in(run):
+    tiles, d, q, each = checks.measure(run / "out")
+    value = {k: v for k, (v, _) in q.items()}
+    assert tiles == [A, B]
+    n = q["rows"][0]
+    npt.assert_allclose(value["twice"], TWINS / n)
+    npt.assert_allclose(value["1p over 1m"], -MISSING / n)
+    assert value["2p over 2m"] == value["twice between tiles"] == 0
+    # the hole, and at most the distance to the galaxies around it
+    empty = value["empty share"] * value["area"] * 3600
+    assert np.pi * (65 / 60) ** 2 < empty < np.pi * (75 / 60) ** 2
+    assert d["previous"][0, 1] == LOST
+    assert value["seen in r alone: rows"][0] == ONLY_R
+    # beyond 80 arcsec, 18 of the trail's rows on top of those by chance
+    columns, _ = q["star columns over rows"]
+    assert columns[1, -1] > 1
+    # the rows missing on 1P alone, as an additive bias
+    c, _ = q["c from the counts"]
+    npt.assert_allclose(c, [-MISSING / n * G2 / (0.02 * RESPONSE**2), 0], rtol=0.05)
+    slope, error = (x[1] for x in q["pair angle, PSF"])
+    assert abs(slope - LEAK) < 3 * error and error < 0.15
+    # A finds all that B has; B misses a tenth of A's
+    npt.assert_allclose(value["found by both tiles"], 0.95, atol=0.02)
+    npt.assert_allclose(value["shape difference between tiles"], -SHIFT, rtol=1e-3)
+
+
+def test_page_says_what_failed(run):
+    checks.write_page(run / "out", run / "first")
+    rows = checks.write_page(run / "out", run / "page", run / "first" / "checks.json")
+    passed = {r[0]: r[3] for r in rows}
+    assert not passed["One galaxy twice on an image, within 0.5″"]
+    assert passed["One galaxy in two tiles after the overlap cut"]
+    assert passed["Galaxies of the earlier catalogue without a row"]
+    text = (run / "page" / "checks.md").read_text()
+    assert text.count("arcmin²\n") == 2  # the heading and the one hole
+    assert (run / "page" / "checks.png").exists()
+
+
+def test_pairs_told_apart_on_the_sheared_image():
+    """Pairs seen as two beyond 1.7 arcsec on the image follow the shear."""
+    rng = np.random.default_rng(5)
+    n = 200_000
+    phi, r = rng.uniform(0, np.pi, n), np.sqrt(rng.uniform(1.5**2, 2**2, n))
+    d = r[:, None] * np.column_stack([np.cos(phi), np.sin(phi)])
+    first = 10.0 * np.column_stack([np.arange(n), np.zeros(n)])
+    sums = []
+    for g1, g2 in SHEARS:
+        seen = d @ np.array([[1 + g1, g2], [g2, 1 - g1]])
+        two = np.hypot(*seen.T) > 1.7
+        p = np.concatenate([first[two], first[two] + d[two]])
+        sums.append(checks.pair_sums(p, np.zeros_like(p)))
+    # <cos 2 phi> = g r0^2 / (r1^2 - r0^2) for a cut at r0 in a flat field to r1
+    slope = checks.angle_slope(np.array(sums))[2, 1]
+    npt.assert_allclose(slope, 1.7**2 / (2**2 - 1.7**2), rtol=0.05)
+
+
+def test_additive_bias_shows_in_the_counts():
+    """Galaxies kept with probability (1 + a e1) / 2 on each image: the uneven
+    numbers of rows and the mean shape give the same c."""
+    rng = np.random.default_rng(7)
+    n, a = 1_000_000, 0.1
+    e, chance = rng.normal(0, 0.25, (n // 2, 2)), rng.uniform(size=n // 2)
+    # each galaxy again turned by 90 degrees, against shape noise
+    e, chance = np.concatenate([e, -e]), np.tile(chance, 2)
+    count = np.zeros((1, 5, 5))
+    for b, shear in enumerate(SHEARS):
+        seen = e + RESPONSE * shear
+        seen = seen[chance < (1 + a * seen[:, 0]) / 2]
+        one = np.ones(len(seen))
+        count[0, b] = [len(seen), *(x.sum() for x in (one, *seen.T, (seen**2).mean(1)))]
+    from_counts, from_shapes = checks.additive(count)
+    npt.assert_allclose(from_shapes, [a * 0.25**2 / RESPONSE, 0], atol=5e-4)
+    npt.assert_allclose(from_counts, from_shapes, atol=5e-4)

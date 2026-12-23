@@ -1016,7 +1016,7 @@ def test_second_field_recovers_known_answers(tmp_path):
     pulls, spread = [], []
     for i in range(60):
         seen = shares(z, draws[i], edges).ravel()
-        seen = seen + rng.multivariate_normal(np.zeros(30), noise)
+        seen = (seen + rng.multivariate_normal(np.zeros(30), noise)).reshape(2, 15)
         path = tmp_path / "field.json"
         path.write_text(
             json.dumps(
@@ -1048,3 +1048,35 @@ def test_lens_error_adds_the_scatter_it_names():
     np.testing.assert_allclose(m.std(0), 0.003, rtol=0.1)
     np.testing.assert_allclose(s.std(0) / s.mean(0), 0.04, rtol=0.1)
     np.testing.assert_allclose(m.mean(0), [0.3, 0.5], atol=3e-4)
+
+
+def test_bias_bend_gives_the_scatter_of_its_covariance():
+    """A bend that is small moves a bin's mean by the integral of its covariance."""
+    from nz.source_bias import bend_source_bias
+
+    z = np.arange(0.005, 2.0, 0.01)
+    n = np.exp(-0.5 * ((z - 0.93) / 0.2) ** 2)
+    n /= np.trapezoid(n, z)
+    out = bend_source_bias(z, np.tile(n, (4000, 1, 1)), scatter=0.1, length=0.25)
+    m = np.trapezoid(out * z, z)
+    pull = n * (z - 0.93) * 0.01
+    cov = 0.1**2 * np.exp(-0.5 * ((z[:, None] - z) / 0.25) ** 2)
+    np.testing.assert_allclose(m.std(), np.sqrt(pull @ cov @ pull), rtol=0.05)
+    np.testing.assert_allclose(m.mean(), 0.93, atol=2e-3)
+
+
+def test_field_structure_keeps_the_mean_and_adds_local_freedom():
+    """Identical draws get scatter in neighboring slabs, the same in bins that overlap."""
+    from nz.field_structure import with_field_structure
+
+    z = np.arange(0.005, 2.0, 0.01)
+    n = np.exp(-0.5 * ((z - np.array([0.6, 0.9])[:, None]) / 0.2) ** 2)
+    n /= np.trapezoid(n, z)[:, None]
+    draws = np.repeat(n[None], 1500, axis=0)
+    field = dict(field=(2.0, 0.25), bias=1.3)
+    out = with_field_structure(z, draws, n, nz.make_cosmology(), **field)
+    np.testing.assert_allclose(out.mean(0), n, atol=0.05 * n.max())
+    slab = (z > 0.7) & (z < 0.8)
+    share = np.trapezoid(out * slab, z)
+    assert (share.std(0) / share.mean(0) > 0.05).all()
+    assert np.corrcoef(share.T)[0, 1] > 0.8
