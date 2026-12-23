@@ -3,6 +3,8 @@
     python -m sp_validation.null_tests_3x2pt catalogue RECIPE --sources S --lenses L \\
         --lens-mask M [--stars STARS] [--maps NAME=MAP ...] \\
         [--properties P --randoms R] --out nulls.npz
+    python -m sp_validation.null_tests_3x2pt jackknife RECIPE --sources S --lenses L \\
+        --lens-mask M --randoms R [--patches 100] [--blind B] --out jackknife.npz
     python -m sp_validation.null_tests_3x2pt score RECIPE --skies DIR ... \\
         [--reference DIR ...] [--blind B] [--cut first] --out nulls.json
 
@@ -31,6 +33,10 @@ The tests, by where they are measured:
   distances, not by the lens's mass, so its reference is the mocks' ratio at
   their n(z), not zero; a failure points to the n(z), the shear bias or
   alignments.
+
+``jackknife`` saves the covariance of the real-space vector from the catalogues
+alone (:func:`sp_validation.measure_3x2pt.measure_real`), to hold against the
+modelled one; the vector itself is not saved.
 
 A star catalogue is an npz of ``ra, dec, e1, e2, de1, de2`` and optionally
 ``w``: the PSF model's ellipticity at each star and the star's less the
@@ -406,7 +412,7 @@ def report(survey, skies, reference=(), blind="none", cut="first"):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m sp_validation.null_tests_3x2pt")
-    ap.add_argument("step", choices=("catalogue", "score"))
+    ap.add_argument("step", choices=("catalogue", "jackknife", "score"))
     ap.add_argument("recipe")
     ap.add_argument("--out", type=Path, required=True)
     for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars", "properties", "randoms"):
@@ -415,7 +421,8 @@ def main(argv=None):
     ap.add_argument("--threads", type=int)
     ap.add_argument("--skies", nargs="+", help="score: the skies' directories")
     ap.add_argument("--reference", nargs="*", default=[], help="score: the mocks'")
-    ap.add_argument("--blind", default="none", help="score: that of the skies")
+    ap.add_argument("--blind", default="none", help="that of the skies measured")
+    ap.add_argument("--patches", type=int, default=100)
     ap.add_argument("--cut", default="first")
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
@@ -435,6 +442,20 @@ def main(argv=None):
             a.threads,
         )
         np.savez(a.out, **result)
+    elif a.step == "jackknife":
+        import healpy as hp
+
+        measured = m3.measure_real(
+            survey,
+            m3.load(a.sources),
+            m3.load(a.lenses),
+            m3.load(a.randoms),
+            hp.read_map(a.lens_mask, dtype=np.float64),
+            num_threads=a.threads,
+            blind=a.blind,
+            jackknife=a.patches,
+        )
+        np.savez(a.out, covariance=measured["jackknife"], theta=measured["theta"])
     else:
         result = report(survey, a.skies, a.reference, a.blind, a.cut)
         a.out.write_text(json.dumps(result, indent=1))

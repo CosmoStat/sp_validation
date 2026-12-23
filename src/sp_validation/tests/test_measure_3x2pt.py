@@ -132,3 +132,30 @@ def test_an_unknown_setting_is_refused():
     survey = SimpleNamespace(recipe=dict(measurement=dict(bin_slp=0.1)))
     with pytest.raises(ValueError, match="bin_slp"):
         m3.settings(survey)
+
+
+def test_jackknife_errors_are_those_of_the_noise(tmp_path):
+    """Pure noise, where the pair counts give the errors, and the same vector
+    with patches as without."""
+    rng = np.random.default_rng(8)
+    sv = _survey(tmp_path)
+
+    def catalogue(n, **extra):
+        ra, dec = _uniform(n, 8.0, rng)
+        return dict(ra=ra, dec=dec, bin=np.zeros(n, np.int8), **extra)
+
+    n = 60_000
+    e = 0.2 * rng.standard_normal((2, n))
+    sources = catalogue(n, e1=e[0], e2=e[1], w=np.ones(n), blind="none")
+    lenses, randoms = catalogue(6_000, w=np.ones(6_000)), catalogue(30_000)
+    plain = m3.measure_real(sv, sources, lenses, randoms)
+    out = m3.measure_real(sv, sources, lenses, randoms, jackknife=60)
+    np.testing.assert_allclose(
+        out["values"], plain["values"], atol=0.5 * np.sqrt(plain["var_noise"].max(1)).max()
+    )
+    cov = out["jackknife"]
+    assert cov.shape == (4 * 5, 4 * 5)
+    ratio = np.diag(cov).reshape(4, 5) / out["var_noise"]
+    # w's pair-count variance leaves out the randoms' own noise
+    np.testing.assert_allclose(ratio[:3].mean(1), 1, atol=0.35)
+    assert np.all(ratio[3] > 0.5) and np.all(ratio[3] < 3)

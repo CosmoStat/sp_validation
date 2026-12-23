@@ -405,10 +405,10 @@ def _binning(survey, num_threads, **slop):
     return kw if num_threads is None else dict(kw, num_threads=int(num_threads))
 
 
-def _positions(ra, dec, w=None):
+def _positions(ra, dec, w=None, **kw):
     import treecorr
 
-    return treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
+    return treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg", **kw)
 
 
 def prepare_real_randoms(
@@ -421,12 +421,14 @@ def prepare_real_randoms(
     num_threads=None,
     max_randoms=None,
     count=True,
+    patches=None,
 ):
     """``(catalogues, RR)``: a TreeCorr random catalogue and its pair counts per
     lens bin, reused across mock seeds. Randoms with a ``bin`` column are each
     bin's own; without one every bin shares one catalogue and one ``RR``.
     ``lens_bins`` limits the work to those bins, and without ``count`` the
-    pairs, which only w(theta) needs, are left out.
+    pairs, which only w(theta) needs, are left out. ``patches`` are the
+    TreeCorr centers of a jackknife's.
 
     ``bin_slop`` defaults to the recipe's ``bin_slop_w``: Landy-Szalay
     ``(DD - 2DR + RR) / RR`` cancels O(1) pair counts to leave O(1e-3)
@@ -441,7 +443,9 @@ def prepare_real_randoms(
         if max_randoms is not None and len(rows) > int(max_randoms):
             rows = rows[np.linspace(0, len(rows) - 1, int(max_randoms), dtype=int)]
         w = randoms["w"][rows] if "w" in randoms else None
-        cat = _positions(randoms["ra"][rows], randoms["dec"][rows], w)
+        cat = _positions(
+            randoms["ra"][rows], randoms["dec"][rows], w, patch_centers=patches
+        )
         if not count:
             return cat, None
         rr = treecorr.NNCorrelation(**_binning(survey, num_threads, bin_slop=slop))
@@ -472,6 +476,7 @@ def measure_real(
     max_randoms=None,
     blocks=None,
     blind="none",
+    jackknife=0,
 ):
     """Real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) of catalogues with
     TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared to
@@ -490,6 +495,11 @@ def measure_real(
     summed over lens-source pairs over the number of random-source pairs. The
     pseudo-spectrum, which divides by the lens mask and not by pairs, is
     undiluted as it stands. ``boost: false`` leaves ``B`` out.
+
+    ``jackknife`` divides the sky into that many patches and adds ``jackknife``,
+    the covariance of the measured rows, in their order, from leaving out each in
+    turn. It knows nothing of theory, masks or noise models, which makes it the
+    check on them; modes larger than a patch are missing from it.
 
     ``blocks`` measures only those rows of :attr:`Survey.real_blocks`; the
     others are NaN.
@@ -520,6 +530,15 @@ def measure_real(
     )
     index = {r: (int(todo[r][2][1:]), int(todo[r][3][1:])) for r in range(len(todo))}
 
+    patches = None
+    if jackknife:
+        one = sources if len(sources["ra"]) else lenses
+        thin = np.linspace(0, len(one["ra"]) - 1, 200_000, dtype=int)
+        patches = _positions(
+            one["ra"][thin], one["dec"][thin], npatch=int(jackknife)
+        ).patch_centers
+        rand_cat = rr_cache = None
+
     used_lenses = sorted({index[r][0] for r in stat["gammat"] + stat["w"]})
     if used_lenses and (rand_cat is None or rr_cache is None):
         if randoms is None:
@@ -533,6 +552,7 @@ def measure_real(
             num_threads=num_threads,
             max_randoms=max_randoms,
             count=bool(stat["w"]),
+            patches=patches,
         )
 
     src = {}
@@ -542,11 +562,14 @@ def measure_real(
     ):
         ra, dec, w, g1, g2 = source_bin(survey, sources, i)
         src[i] = treecorr.Catalog(
-            ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg"
-        )
+            ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg",
+            patch_centers=patches,
+        )  # fmt: skip
     covered = inside(lens_mask, lenses["ra"], lenses["dec"]) if used_lenses else None
     lens = {
-        i: _positions(*lens_bin(survey, lenses, i, lens_mask, covered))
+        i: _positions(
+            *lens_bin(survey, lenses, i, lens_mask, covered), patch_centers=patches
+        )
         for i in used_lenses
     }
 
@@ -564,6 +587,10 @@ def measure_real(
     out["xi_im"] = np.full((n_shear, len(rnom)), np.nan)
     out["theta_nom"] = rnom
 
+    # low_mem drops the pairs of patches that a jackknife resums
+    low = dict(low_mem=not jackknife)
+    held = []  # (correlations, their estimator) of each measured row
+
     def put(r, corr, value, variance):
         out["values"][r] = value
         out["theta"][r] = np.where(corr.npairs > 0, corr.meanr, rnom)
@@ -574,29 +601,38 @@ def measure_real(
     for r in stat["xip"]:
         i, j = index[r]
         gg = treecorr.GGCorrelation(**kw_gg)
-        gg.process(src[i], None if i == j else src[j], low_mem=True)
+        gg.process(src[i], None if i == j else src[j], **low)
         put(r, gg, gg.xip, gg.varxip)
         put(r + 1, gg, gg.xim, gg.varxim)
         out["xi_im"][r], out["xi_im"][r + 1] = gg.xip_im, gg.xim_im
+        held.append(([gg], lambda gg: np.r_[gg.xip, gg.xim]))
 
     around = {}  # shear around each random catalogue, shared by lens bins that share it
     for r in stat["gammat"]:
         i, j = index[r]
         ng = treecorr.NGCorrelation(**kw_ng)
-        ng.process(lens[i], src[j], low_mem=True)
+        ng.process(lens[i], src[j], **low)
         key = id(rand_cat[i]), j
         if key not in around:
             around[key] = treecorr.NGCorrelation(**kw_ng)
-            around[key].process(rand_cat[i], src[j], low_mem=True)
+            around[key].process(rand_cat[i], src[j], **low)
         rg = around[key]
-        boost = np.divide(
-            ng.weight / lens[i].sumw,
-            rg.weight / rand_cat[i].sumw,
-            out=np.ones(len(rnom)),
-            where=rg.weight > 0,
-        )
+
+        def boosted(ng, rg, per_lens=rand_cat[i].sumw / lens[i].sumw):
+            return np.divide(
+                ng.weight * per_lens,
+                rg.weight,
+                out=np.ones(len(rnom)),
+                where=rg.weight > 0,
+            )
+
+        def lensing(ng, rg, boosted=boosted):
+            return (boosted(ng, rg) if cfg["boost"] else 1.0) * ng.xi - rg.xi
+
+        boost = boosted(ng, rg)
         b = boost if cfg["boost"] else 1.0
-        put(r, ng, b * ng.xi - rg.xi, b**2 * ng.varxi + rg.varxi)
+        held.append(([ng, rg], lensing))
+        put(r, ng, lensing(ng, rg), b**2 * ng.varxi + rg.varxi)
         p = i * survey.n_source + j
         out["gammax"][p] = b * ng.xi_im - rg.xi_im
         out["boost"][p] = boost
@@ -605,9 +641,19 @@ def measure_real(
     for r in stat["w"]:
         i = index[r][0]
         dd, dr = (treecorr.NNCorrelation(**kw_nn) for _ in range(2))
-        dd.process(lens[i], low_mem=True)
-        dr.process(lens[i], rand_cat[i], low_mem=True)
+        dd.process(lens[i], **low)
+        dr.process(lens[i], rand_cat[i], **low)
         put(r, dd, *dd.calculateXi(rr=rr_cache[i], dr=dr))
+        held.append(([dd], lambda dd: dd.xi))
+    if jackknife:
+
+        def vector(corrs):
+            corrs = iter(corrs)
+            return np.concatenate([f(*(next(corrs) for _ in c)) for c, f in held])
+
+        out["jackknife"] = treecorr.estimate_multi_cov(
+            sum((c for c, _ in held), []), "jackknife", func=vector
+        )
     return out
 
 
