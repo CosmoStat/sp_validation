@@ -155,12 +155,10 @@ def build_real_space_sacc(
     else:
         f_l = float(f_sky_source)
 
-    n_pix = 100_000
-    m_l = np.zeros(n_pix, dtype=float)
-    m_l[: max(1, int(round(f_l * n_pix)))] = 1.0
-    m_g = np.zeros(n_pix, dtype=float)
-    m_g[: max(1, int(round(f_g * n_pix)))] = 1.0
-    masks = {"g": m_g, "l": m_l}
+    # concentric polar caps of each sample's area (HEALPix rings start at a pole)
+    n_pix = 12 * 64**2
+    cap = np.arange(n_pix) / n_pix
+    masks = {"g": (cap < f_g).astype(float), "l": (cap < f_l).astype(float)}
 
     if cl is None:
         labels = [tuple(map(survey.label, p)) for p in survey.pairs]
@@ -187,7 +185,7 @@ def build_real_space_sacc(
         survey,
         masks,
         cl,
-        lmax_cov=lmax_use,
+        cv.Geometry(masks, lmax_use),
         noise_bias=nb,
         pair_variances=pair_variances,
         real_ops=ops_map,

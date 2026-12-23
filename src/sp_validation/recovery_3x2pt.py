@@ -258,13 +258,15 @@ def main(argv=None):
         x = expectation(survey, s, np.load(a.gls)["field_cl"], dict(np.load(a.clip)))
         np.savez(a.out, seeds=[0], cl=x[None])
     elif a.step == "predict":
+        from sp_validation.cloe.covariance import total
+
         gauss = np.load(a.covariance)["gauss"]
         result = predict(
             survey,
             sacc_io.load(a.sacc, blind="none"),
             a.cut,
             a.families.split(","),
-            dict(full=gauss + np.load(a.ssc)["ssc"], gaussian=gauss),
+            dict(full=total(a.covariance, a.ssc), gaussian=gauss),
             np.load(a.expectation)["cl"][0],
             np.load(a.noiseless) if a.noiseless else None,
         )

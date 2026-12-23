@@ -1122,7 +1122,7 @@ def full_sky_survey(tmp_path):
     )
 
 
-def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
+def test_full_sky_white_noise_covariance(full_sky_survey):
     """On the full sky the window is the binning, and white noise N alone gives
     Var(band) = sum_l w_l^2 2 N^2 / (2l + 1) for an auto (N^2 for counts x shear)."""
     from sp_validation.cloe import covariance as cv
@@ -1130,12 +1130,12 @@ def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
     sv = full_sky_survey
     npix = 12 * 16**2
     masks = {"g": np.ones(npix), "l": np.ones(npix)}
-    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "couplings")
-    op = cv.operators(sv, masks, couplings)
+    geometry = cv.Geometry(masks, sv["lmax"])
+    op = cv.operators(sv, masks, geometry)
     for o in op:
         npt.assert_allclose(o, sv.binning, rtol=1e-4, atol=1e-7)
     cl = np.zeros((len(sv.pairs), sv["lmax"] + 1))
-    cov = cv.gaussian(sv, masks, cl, couplings, processes=1)
+    cov = cv.gaussian(sv, masks, cl, geometry)
     noise = cv.noise(sv, masks)
     ell = np.arange(sv["lmax"] + 1)
     nb = len(sv.binning)
@@ -1146,7 +1146,7 @@ def test_full_sky_white_noise_covariance(full_sky_survey, tmp_path):
         npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
 
 
-def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey, tmp_path):
+def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey):
     """Masks given per field (``l0``) enter windows and covariance where the
     kind's (``l``) did: the same map either way gives the same result, and a
     given noise bias replaces the survey's."""
@@ -1161,24 +1161,23 @@ def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey, tmp_
     cl = np.array([1e-7 * 10 / (ell + 10)] * len(sv.pairs))
     out = []
     for masks in ({"g": cap, "l": cap}, {"g": cap, "l0": cap}):
-        couplings = cv.Couplings(masks, sv["lmax"], tmp_path / str(len(out)))
+        geometry = cv.Geometry(masks, sv["lmax"])
         noise = cv.noise(sv, masks)
-        cov = cv.gaussian(sv, masks, cl, couplings, 1, noise)
-        out.append((cv.operators(sv, masks, couplings), cov, noise))
+        cov = cv.gaussian(sv, masks, cl, geometry, noise)
+        out.append((cv.operators(sv, masks, geometry), cov, noise))
     npt.assert_allclose(out[0][0], out[1][0])
     npt.assert_allclose(out[0][1], out[1][1])
     assert out[0][2] == out[1][2]
     double = {f: 2 * n for f, n in out[0][2].items()}
     masks = {"g": cap, "l": cap}
-    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "0")
-    doubled = cv.gaussian(sv, masks, cl, couplings, 1, double)
+    doubled = cv.gaussian(sv, masks, cl, cv.Geometry(masks, sv["lmax"]), double)
     assert not np.allclose(doubled, out[0][1], rtol=0.1, atol=0)
 
 
-def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey, tmp_path):
-    """A source noise-variance map equal to its noise bias times the squared
-    mask gives the covariance of the noise bias on that mask; given estimator
-    norms divide it in place of the mask means."""
+def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey):
+    """A source noise-variance map proportional to the mask, with the survey's
+    noise bias, gives the covariance of thinned objects on that mask; given
+    estimator norms divide it in place of the mask means."""
     import healpy as hp
 
     from sp_validation.cloe import covariance as cv
@@ -1190,34 +1189,27 @@ def test_a_noise_variance_map_carries_the_noise_leg(full_sky_survey, tmp_path):
     cl = np.array([1e-7 * 10 / (ell + 10)] * len(sv.pairs))
     masks = {"g": cap, "l": cap}
     noise = cv.noise(sv, masks)
-    plain = cv.gaussian(
-        sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1
-    )
-    leg = dict(masks, vl0=noise["l0"] * cap**2)
-    split = cv.gaussian(sv, leg, cl, cv.Couplings(leg, sv["lmax"], tmp_path / "b"), 1)
-    npt.assert_allclose(split, plain, rtol=1e-5, atol=1e-6 * np.abs(plain).max())
+    geometry = cv.Geometry(masks, sv["lmax"])
+    plain = cv.gaussian(sv, masks, cl, geometry)
+    leg = dict(masks, vl0=noise["l0"] * np.mean(cap**2) / np.mean(cap) * cap)
+    split = cv.gaussian(sv, leg, cl, cv.Geometry(leg, sv["lmax"]))
+    npt.assert_allclose(split, plain, rtol=1e-9, atol=1e-12 * np.abs(plain).max())
     means = cv.mask_means(masks)
     norm = {(a, b): 2 * means[a[0], b[0]] for a, b in sv.pairs}
-    halved = cv.gaussian(
-        sv, masks, cl, cv.Couplings(masks, sv["lmax"], tmp_path / "a"), 1, norm=norm
-    )
-    nb = len(sv.binning)
-    i = sv.pairs.index(("l0", "l0"))
-    block = np.s_[i * nb : (i + 1) * nb]
-    npt.assert_allclose(halved[block, block], plain[block, block] / 4, rtol=1e-10)
-    couplings = cv.Couplings(masks, sv["lmax"], tmp_path / "a")
     npt.assert_allclose(
-        cv.operators(sv, masks, couplings, norm),
-        cv.operators(sv, masks, couplings) / 2,
+        cv.gaussian(sv, masks, cl, geometry, norm=norm), plain / 4, rtol=1e-10
+    )
+    npt.assert_allclose(
+        cv.operators(sv, masks, geometry, norm),
+        cv.operators(sv, masks, geometry) / 2,
         rtol=1e-12,
     )
 
 
-def test_a_galaxy_map_couples_without_its_shot_noise(tmp_path):
-    """Galaxies scattered uniformly over the sky make a map whose coupling,
-    its shot noise removed, is that of its mean: (n / 4 pi)^2 summed along a
-    row. With the shot noise left in, the row holds n / 4 pi times the power
-    of every multipole it reaches as well."""
+def test_a_galaxy_map_couples_without_its_shot_noise():
+    """Galaxies scattered uniformly over the sky make a map whose correlation
+    function, its shot noise removed, is its mean squared; with the shot noise
+    left in it rises at small separations."""
     import healpy as hp
 
     from sp_validation.cloe import covariance as cv
@@ -1228,15 +1220,103 @@ def test_a_galaxy_map_couples_without_its_shot_noise(tmp_path):
         nside, np.arccos(rng.uniform(-1, 1, n)), rng.uniform(0, 2 * np.pi, n)
     )
     v = np.bincount(pix, minlength=12 * nside**2) / hp.nside2pixarea(nside)
-    with_shot = cv.Couplings({"v": v}, lmax, tmp_path / "a")(("v",), ("v",), 2, 2)
-    without = cv.Couplings({"v": v}, lmax, tmp_path / "b", {"v": n / (4 * np.pi)})
-    rows = without(("v",), ("v",), 2, 2)[5:15].sum(1)
+    with_shot = cv.Geometry({"v": v}, lmax)
+    without = cv.Geometry({"v": v}, lmax, {"v": n / (4 * np.pi)})
     expect = (n / (4 * np.pi)) ** 2
-    npt.assert_allclose(rows, expect, rtol=0.02)
-    assert np.all(with_shot[5:15].sum(1) > 1.1 * expect)
+    near = np.argsort(without.theta)[:3]
+    npt.assert_allclose(without.xi(("v",), ("v",))[near], expect, rtol=0.1)
+    assert with_shot.xi(("v",), ("v",))[near[0]] > 1.25 * expect
 
 
-def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
+@pytest.mark.parametrize("spins", [(0, 0), (0, 2), (2, 2)])
+def test_the_coupling_is_namaster_s(spins):
+    """Rows seen through the mask's correlation function are the rows times
+    NaMaster's coupling matrix."""
+    nmt = pytest.importorskip("pymaster")
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    lmax, nside = 60, 32
+    theta, phi = hp.pix2ang(nside, np.arange(12 * nside**2))
+    masks = {"a": (theta < 1.1) * (1 + 0.5 * np.cos(4 * phi)), "b": theta < 0.9}
+    geometry = cv.Geometry(masks, lmax)
+    m = nmt.get_general_coupling_matrix(
+        geometry.spectrum(("a",), ("b",)), *spins, *spins, parity="even"
+    )[: lmax + 1, : lmax + 1]
+    ours = geometry.couple(np.eye(lmax + 1), ("a",), ("b",), cv._kernels(*spins))
+    npt.assert_allclose(ours[2:, 2:], m[2:, 2:], atol=1e-9 * np.abs(m).max())
+
+
+def test_gaussian_covariance_is_the_scatter_of_masked_skies():
+    """Gaussian E-mode skies with noise, on a mask full of holes: the scatter of
+    their correlation functions and bandpowers is the covariance's."""
+    from types import SimpleNamespace
+
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+    from sp_validation.cloe import operators as ops
+
+    nside, lmax, n_sky = 32, 64, 600
+    rng = np.random.default_rng(5)
+    npix = 12 * nside**2
+    theta, _ = hp.pix2ang(nside, np.arange(npix))
+    mask = (theta < 1.3) * (rng.uniform(size=npix) > 0.15)
+    ell = np.arange(lmax + 1.0)
+    pairs = [("g0", "g0"), ("g0", "l0"), ("l0", "l0")]
+    shape = (ell > 1) * (10 / (ell + 10)) ** 2
+    cl = np.array([1.0, 0.5, 1.0])[:, None] * shape
+    white = 0.1
+    edges = np.radians([8.0, 12.0, 17.0, 24.0])
+    blocks = [("xip", "l0", "l0"), ("xim", "l0", "l0")]
+    blocks += [("gammat", "g0", "l0"), ("w", "g0", "g0")]
+    band_edges = [4, 10, 20, 40]
+    binning = np.zeros((3, lmax + 1))
+    for i, (lo, hi) in enumerate(zip(band_edges, band_edges[1:])):
+        binning[i, lo:hi] = (2 * ell[lo:hi] + 1) / np.sum(2 * ell[lo:hi] + 1)
+    sv = SimpleNamespace(fields=["g0", "l0"], pairs=pairs)
+    masks = {"g": mask.astype(float), "l": mask.astype(float)}
+    geometry = cv.Geometry(masks, lmax)
+    rows = {st: ops.angular(st, edges, lmax) for st in ("xip", "xim", "gammat", "w")}
+    counts = geometry.annuli(("g",), ("l",), edges)
+    bias = dict.fromkeys(sv.fields, white * np.mean(mask) / np.mean(mask**2))
+    legs = cv._legs(sv, masks, cl, geometry, bias)
+    real = cv._wick(geometry, legs, blocks, rows, dict.fromkeys(blocks, counts))
+    bands = [("band", *p) for p in pairs]
+    harmonic = cv._wick(
+        geometry, legs, bands, {"band": binning}, dict.fromkeys(bands, np.mean(mask))
+    )
+
+    np.random.seed(5)
+    sigma = np.sqrt(white / hp.nside2pixarea(nside))
+    out = []
+    for _ in range(n_sky):
+        g, e = hp.synalm([cl[0], cl[2], 0 * ell, cl[1]], lmax=lmax, new=True)[:2]
+        noise = sigma * rng.standard_normal((3, npix))
+        g = hp.map2alm((hp.alm2map(g, nside) + noise[0]) * mask, lmax=lmax, iter=1)
+        q, u = hp.alm2map_spin([e, 0 * e], nside, 2, lmax)
+        maps = [(q + noise[1]) * mask, (u + noise[2]) * mask]
+        e, b = hp.map2alm_spin(maps, 2, lmax)
+        ee, bb = hp.alm2cl(e), hp.alm2cl(b)
+        gg, ge = hp.alm2cl(g), hp.alm2cl(g, e)
+        x = [rows["xip"] @ (ee + bb), rows["xim"] @ (ee - bb)]
+        x += [rows["gammat"] @ ge, rows["w"] @ gg]
+        out.append(
+            np.concatenate([np.ravel(x), np.ravel([binning @ c for c in (gg, ge, ee)])])
+        )
+    out = np.array(out)
+    n = real.shape[0]
+    for x, cov in (
+        (out[:, :n] * np.tile(1 / counts, 4), real),
+        (out[:, n:] / np.mean(mask), harmonic),
+    ):
+        ratio = x.std(0, ddof=1) / np.sqrt(np.diag(cov))
+        npt.assert_allclose(ratio, 1, atol=0.12)
+        npt.assert_allclose(np.mean(ratio), 1, atol=0.04)
+
+
+def test_decoupling_inverts_the_window_on_band_constant_spectra():
     """Decoupled bandpowers of a spectrum constant within each band are its band
     values, and chi^2 is the same in either form."""
     import healpy as hp
@@ -1249,7 +1329,7 @@ def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
     theta, _ = hp.pix2ang(16, np.arange(12 * 16**2))
     cap = (theta < 1.2).astype(float)
     masks = {"g": cap, "l": cap}
-    op = cv.operators(sv, masks, cv.Couplings(masks, sv["lmax"], tmp_path))
+    op = cv.operators(sv, masks, cv.Geometry(masks, sv["lmax"]))
     t = cv.decoupling(sv, op)
     values = np.array([4.0, 3.0, 2.0, 1.0])
     cl = np.zeros(sv["lmax"] + 1)
@@ -1272,7 +1352,7 @@ def test_decoupling_inverts_the_window_on_band_constant_spectra(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# Real-space 3x2pt, 1-loop NL bias, and pure-JAX TATT IA
+# Non-Gaussian covariance; real-space 3x2pt, 1-loop NL bias, pure-JAX TATT IA
 # --------------------------------------------------------------------------- #
 def _mini_real_survey(tmp_path):
     z = np.arange(0.005, 2.0, 0.01)
@@ -1330,6 +1410,46 @@ def _mini_real_survey(tmp_path):
     )
 
 
+def test_super_sample_term_is_pyccl_s(tmp_path):
+    """The super-sample covariance of cosmic shear is pyccl's own integral over
+    the same response and background variance, and lens magnification enters."""
+    ccl = pytest.importorskip("pyccl")
+    import healpy as hp
+
+    from sp_validation.cloe import covariance as cv
+
+    sv = _mini_real_survey(tmp_path)
+    nside, lmax = 32, 400
+    theta, _ = hp.pix2ang(nside, np.arange(12 * nside**2))
+    cap = (theta < 0.8).astype(float)
+    masks = {"g": cap, "l": cap}
+    ells = np.array([20, 100, 390])
+    rows = np.zeros((1, 3, lmax + 1))
+    rows[0, range(3), ells] = 1
+    ours = cv.non_gaussian(sv, masks, [("l1", "l1")], rows, ("ssc",))["ssc"]
+
+    cosmo = cv._cosmology(sv)
+    a, lk = np.linspace(0.2, 1, 64), np.linspace(np.log(1e-4), np.log(1e2), 400)
+    r0 = cv._responses(cosmo, a, np.exp(lk))[0]
+    tk = ccl.Tk3D(a_arr=a, lk_arr=lk, pk1_arr=r0, pk2_arr=r0, is_logt=False)
+    c = sv["cosmology"]
+    ia = c["A_IA"] * ((1 + sv.z) / (1 + sv["probe"]["ia_z_pivot"])) ** c["eta_IA"]
+    tracer = ccl.WeakLensingTracer(cosmo, dndz=(sv.z, sv.nz["l1"]), ia_bias=(sv.z, ia))
+    wl = hp.anafast(cap / (np.sum(cap) * hp.nside2pixarea(nside)), iter=0)
+    a_s = np.linspace(1 / 5.5, 1, 400)
+    s2 = ccl.sigma2_B_from_mask(cosmo, a_s, mask_wl=wl * (2 * np.arange(len(wl)) + 1))
+    theirs = ccl.angular_cl_cov_SSC(
+        cosmo, tracer, tracer, ell=ells, t_of_kk_a=tk, sigma2_B=(a_s, s2)
+    )
+    npt.assert_allclose(ours, theirs, rtol=0.01)
+
+    def lensing(slope):
+        sv.recipe["lenses"]["mag_slope"] = slope
+        return cv.non_gaussian(sv, masks, [("g1", "l1")], rows, ("ssc",))["ssc"]
+
+    assert np.all(np.diag(lensing(0.9)) != np.diag(lensing(0.4)))
+
+
 def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     """Real-space 3x2pt SACC roundtrip, lens_r_min scale cuts, and Gaussian cov."""
     import healpy as hp
@@ -1351,20 +1471,23 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     theta_p, _ = hp.pix2ang(16, np.arange(12 * 16**2))
     masks = {"g": (theta_p < 1.0).astype(float), "l": (theta_p < 1.2).astype(float)}
 
-    cov = cv.real_space_gaussian(sv, masks, cl)
+    geometry = cv.Geometry(masks, sv["lmax"])
+    cov = cv.real_space_gaussian(sv, masks, cl, geometry)
     assert cov.shape == (n_blk * n_th, n_blk * n_th)
     npt.assert_allclose(cov, cov.T, atol=1e-18)
     eigvals = np.linalg.eigvalsh(cov)
     assert eigvals.min() > 0
 
     # Pure-noise xi+ x xi- cross vanishes identically when signal = 0
-    cov_zero_sig = cv.real_space_gaussian(sv, masks, np.zeros_like(cl))
+    cov_zero_sig = cv.real_space_gaussian(sv, masks, np.zeros_like(cl), geometry)
     xip_x_xim = cov_zero_sig[:n_th, n_th : 2 * n_th]
     npt.assert_allclose(xip_x_xim, 0.0, atol=1e-22)
 
     # pair_variances replaces pure-noise diagonal cleanly
     pv = np.full((n_blk, n_th), 1e-10)
-    cov_pv = cv.real_space_gaussian(sv, masks, np.zeros_like(cl), pair_variances=pv)
+    cov_pv = cv.real_space_gaussian(
+        sv, masks, np.zeros_like(cl), geometry, pair_variances=pv
+    )
     npt.assert_allclose(np.diag(cov_pv), pv.ravel(), rtol=1e-12)
 
     # SACC roundtrip and real-space scale cuts (including lens_r_min)
@@ -1642,7 +1765,7 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     cl_zero = np.zeros((len(sv_mini.pairs), 601))
     nb_mini = cv.noise(sv_mini, masks_full)
     cov_n = cv.real_space_gaussian(
-        sv_mini, masks_full, cl_zero, lmax_cov=600, noise_bias=nb_mini
+        sv_mini, masks_full, cl_zero, cv.Geometry(masks_full, 600), noise_bias=nb_mini
     )
     edges_rad = sv_mini.theta_edges * cloe_ops.ARCMIN
     d_omega = 2.0 * np.pi * (np.cos(edges_rad[:-1]) - np.cos(edges_rad[1:]))

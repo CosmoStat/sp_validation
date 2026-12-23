@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> None:
     p_shells.add_argument("--processes", type=int, default=32)
     p_shells.add_argument("--nside-sim", type=int, default=2048)
 
-    p_gauss = sub.add_parser("fiducial-gauss", help="Compute Gaussian iNKA covariance (OMP=N for Couplings)")
+    p_gauss = sub.add_parser("fiducial-gauss", help="Compute Gaussian iNKA covariance")
     p_gauss.add_argument("--recipe", type=Path, required=True)
     p_gauss.add_argument("--masks", type=Path, required=True)
     p_gauss.add_argument("--spectra", type=Path, required=True)
@@ -96,9 +96,6 @@ def main(argv: list[str] | None = None) -> None:
         prepare_lightcone_cache(cfg, out, processes=a.processes)
         print(f"Shells cache ready: {out}", flush=True)
     elif a.cmd == "fiducial-gauss":
-        import os
-        import tempfile
-
         import numpy as np
 
         from sp_validation.cloe import covariance as cv
@@ -112,19 +109,9 @@ def main(argv: list[str] | None = None) -> None:
         bias = dict(zip(survey.fields, noise_arr))
         norm = dict(zip(survey.pairs, norm_arr))
         cl = np.load(a.spectra)["cl"]
-        tmp_root = os.environ.get("SLURM_TMPDIR") or str(a.out.parent)
-        with tempfile.TemporaryDirectory(dir=tmp_root) as tmp:
-            couplings = cv.Couplings(masks_d, survey["lmax"], tmp, shot)
-            op_cov = cv.operators(survey, masks_d, couplings, norm)
-            gauss = cv.gaussian(
-                survey,
-                masks_d,
-                cl,
-                couplings,
-                processes=a.processes,
-                noise_bias=bias,
-                norm=norm,
-            )
+        geometry = cv.Geometry(masks_d, survey["lmax"], shot)
+        op_cov = cv.operators(survey, masks_d, geometry, norm)
+        gauss = cv.gaussian(survey, masks_d, cl, geometry, bias, norm)
         np.savez(
             a.out,
             gauss=gauss,
@@ -141,8 +128,9 @@ def main(argv: list[str] | None = None) -> None:
 
         survey = Survey.load(a.recipe)
         op_cov = np.load(a.gauss)["op_cov"]
-        ssc = cv.super_sample(survey, survey.masks(), op_cov, processes=a.processes)
-        np.savez(a.out, ssc=ssc)
+        np.savez(
+            a.out, **cv.bandpower_non_gaussian(survey, survey.masks(), op_cov, ("ssc",))
+        )
         print(f"SSC covariance written: {a.out}", flush=True)
     elif a.cmd == "fiducial":
         cfg = SimConfig(density_scale=a.density_scale, nside_sim=a.nside_sim)
