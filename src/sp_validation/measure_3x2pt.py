@@ -767,7 +767,12 @@ def measure_real(
         boost = boosted(ng, rg)
         b = boost if cfg["boost"] else 1.0
         held.append(([ng, rg], lensing))
-        put(r, ng, lensing(ng, rg), b**2 * ng.varxi + rg.varxi)
+        # TreeCorr's varxi knows the sources' weights but takes each lens for one
+        lens_noise, random_noise = (
+            np.sum(c.w**2) / c.sumw for c in (lens[i], rand_cat[i])
+        )
+        noise = b**2 * lens_noise * ng.varxi + random_noise * rg.varxi
+        put(r, ng, lensing(ng, rg), noise)
         p = i * survey.n_source + j
         out["gammax"][p] = b * ng.xi_im - rg.xi_im
         out["boost"][p] = boost
