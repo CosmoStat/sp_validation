@@ -261,7 +261,7 @@ def test_recipe_priors_and_models(monkeypatch):
             **{
                 k: v
                 for k, v in data["probe"].items()
-                if k not in ("magnification", "point_mass", "nz_modes")
+                if k not in ("magnification", "point_mass", "nz_modes", "scaled_bias")
             },
         )
     )
