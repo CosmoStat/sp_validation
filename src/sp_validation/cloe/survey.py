@@ -58,7 +58,8 @@ class Survey:
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
         if "nz" in recipe["lenses"]:
-            recipe["lenses"]["nz"] = str(Path(path).parent / recipe["lenses"]["nz"])
+            nz = Path(path).parent / recipe["lenses"]["nz"]
+            recipe["lenses"]["nz"] = str(nz.resolve())
         return cls(recipe)
 
     def __getitem__(self, key):
