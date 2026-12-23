@@ -23,6 +23,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[3]
+STAR_SHAPES = ("e1", "e2", "de1", "de2")
 CORES = os.environ.get("SMALL_SKY_CORES", "4")
 
 pytestmark = [
@@ -142,14 +143,25 @@ def _recipe(tmp):
 
 
 def test_small_sky_from_catalogues_to_posterior(tmp_path):
-    from sp_validation import sacc_io
+    import healpy as hp
+
+    from sp_validation import null_tests_3x2pt, sacc_io
     from sp_validation.cloe.covariance import real_space_operators
     from sp_validation.cloe.survey import Survey
     from sp_validation.pipeline_3x2pt import measured_windows
 
     recipe = _recipe(tmp_path)
+    rng = np.random.default_rng(1)
+    stars = dict(ra=360 * rng.random(3000), dec=90 - 45 * rng.random(3000) ** 0.5)
+    stars.update({k: 0.03 * rng.standard_normal(3000) for k in STAR_SHAPES})
+    np.savez(tmp_path / "stars.npz", **stars)
+    hp.write_map(tmp_path / "depth.fits", rng.random(hp.nside2npix(8)))
     run = dict(
         survey=str(recipe),
+        nulls=dict(
+            stars=str(tmp_path / "stars.npz"),
+            maps=dict(depth=str(tmp_path / "depth.fits")),
+        ),
         blind="none",
         catalogues=dict(narcissus=dict(seeds="1:2")),
         spaces=dict(harmonic={}, real=dict(xi_lmax=160)),
@@ -196,6 +208,12 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         assert np.isclose(ensemble["all"]["chi2"][0], chi2)
         assert 0 < ensemble["cut"]["points"] <= len(x)
         print({k: ensemble["all"][k] for k in ("scatter", "mean_theory", "mean_mock")})
+    # two skies are too few to rank; that every test was measured is what shows here
+    assert "fewer" in json.loads((out / "nulls.json").read_text())["note"]
+    tests, _ = null_tests_3x2pt.read(survey, [out / "1", out / "2"], "none", "first")
+    names = {name for name, x in tests.items() if np.isfinite(x).all()}
+    assert {"harmonic/BB", "real/cross_shear", "catalogue/density_against_depth"} <= names
+    assert {"catalogue/shear_x_psf", "catalogue/shear_around_stars"} <= names
     _check_blind(survey, recipe, out, tmp_path)
 
 

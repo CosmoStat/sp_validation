@@ -44,6 +44,9 @@ measured under, ``none`` for mocks and public data. Measuring takes that name
 none (:func:`expect_blind`), so real galaxies declared to a blind cannot be
 measured without it. :func:`write_vector`, which the command line calls, adds
 the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
+``--nulls`` saves beside it, unblinded, the statistics of the same measurement
+that hold no signal (:func:`nulls_harmonic`, :func:`nulls_real`), which
+:mod:`sp_validation.null_tests_3x2pt` ranks among mocks.
 """
 
 import argparse
@@ -279,6 +282,44 @@ def bands(survey, nmt_fields, norm):
     return np.array(out)
 
 
+def nulls_harmonic(survey, nmt_fields, norm):
+    """The spectra in which lensing has no signal: ``BB`` and ``EB`` of every
+    source pair (with ``BE`` where the bins differ) and ``gB``, lens density
+    with source B modes. Each is (n_row, n_band), coupled and normalised as
+    :func:`bands`, so ``BB`` holds what the masks leak from E."""
+    import pymaster as nmt
+
+    B, out = survey.binning, {}
+    for (a, b), n in zip(survey.pairs, norm):
+        if b[0] != "l":
+            continue
+        cl = nmt.compute_coupled_cell(nmt_fields[a], nmt_fields[b]) @ B.T / n
+        if a[0] == "g":
+            out.setdefault("gB", []).append(cl[1])
+        else:
+            out.setdefault("EB", []).append(cl[1])
+            if a != b:
+                out["EB"].append(cl[2])
+            out.setdefault("BB", []).append(cl[3])
+    return {k: np.array(v) for k, v in out.items()}
+
+
+#: What :func:`measure_real` returns that holds no signal, by null-test name, and
+#: the boost, which is no null but is read beside them.
+REAL_NULLS = dict(
+    xi_imaginary="xi_im",
+    cross_shear="gammax",
+    shear_around_randoms="gammat_random",
+    cross_shear_around_randoms="gammax_random",
+    boost="boost",
+)
+
+
+def nulls_real(measured):
+    """The :data:`REAL_NULLS` of :func:`measure_real`'s output."""
+    return {k: measured[v] for k, v in REAL_NULLS.items()}
+
+
 def write_vector(
     survey,
     sources,
@@ -291,12 +332,14 @@ def write_vector(
     covariance=None,
     ssc=None,
     origin="",
+    nulls=None,
     **real,
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
     concealed under ``blind`` (a :class:`sp_validation.blinding.Blind`), with
     the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real`` goes to
-    :func:`measure_real`. Returns the SACC as written: the measured signal of a
+    :func:`measure_real`. ``nulls`` is where the statistics without signal go,
+    if anywhere. Returns the SACC as written: the measured signal of a
     blinded catalogue stays inside this function."""
     from sp_validation import sacc_io
     from sp_validation.cloe.covariance import total
@@ -319,12 +362,16 @@ def write_vector(
             weight=m["weight"],
             var_noise=m["var_noise"],
         )
+        empty = nulls_real(m)
     else:
         f = fields(survey, sources, lenses, lens_mask, blind.name)
         op, norm = windows(survey, f)
         s = survey.sacc(
             bands(survey, f, norm), op, cov, dict(meta, bandpowers="coupled")
         )
+        empty = nulls_harmonic(survey, f, norm) if nulls else {}
+    if nulls:
+        np.savez(nulls, **empty)
     return sacc_io.save(s, out, blind=blind)
 
 
@@ -431,7 +478,8 @@ def measure_real(
     others are NaN.
 
     Returns a dict of ``values``, ``theta`` (TreeCorr ``meanr``), ``npairs``,
-    ``weight``, ``var_noise`` (each ``(n_block, n_theta)``), ``theta_nom``, and
+    ``weight``, ``var_noise`` (each ``(n_block, n_theta)``), ``theta_nom``,
+    ``xi_im`` (the imaginary parts of ``xi_+`` and ``xi_-``, in the rows of those), and
     per lens-source pair, in the order of the ``gamma_t`` blocks, ``gammax``
     (the cross shear, treated as ``gamma_t``), ``boost``, and ``gammat_random``
     and ``gammax_random``, the shears around randoms.
@@ -495,6 +543,8 @@ def measure_real(
             for k in pairs
         }
     )
+    n_shear = survey.n_source * (survey.n_source + 1)
+    out["xi_im"] = np.full((n_shear, len(rnom)), np.nan)
     out["theta_nom"] = rnom
 
     def put(r, corr, value, variance):
@@ -510,6 +560,7 @@ def measure_real(
         gg.process(src[i], None if i == j else src[j], low_mem=True)
         put(r, gg, gg.xip, gg.varxip)
         put(r + 1, gg, gg.xim, gg.varxim)
+        out["xi_im"][r], out["xi_im"][r + 1] = gg.xip_im, gg.xim_im
 
     around = {}  # shear around each random catalogue, shared by lens bins that share it
     for r in stat["gammat"]:
@@ -558,6 +609,7 @@ def main(argv=None):
             dest=name,
             required=name in ("sources", "lenses", "lens_mask"),
         )
+    ap.add_argument("--nulls", help="where the statistics without signal go")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
     ap.add_argument("--bin-slop", type=float, help="over the recipe's, xi and gamma_t")
@@ -596,6 +648,7 @@ def main(argv=None):
         covariance=a.covariance,
         ssc=a.ssc,
         origin=a.origin,
+        nulls=a.nulls,
         **real,
     )
 

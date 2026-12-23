@@ -1,0 +1,345 @@
+"""Null tests of a 3x2pt measurement, with p-values from drawn skies.
+
+    python -m sp_validation.null_tests_3x2pt catalogue RECIPE --sources S --lenses L \\
+        --lens-mask M [--stars STARS] [--maps NAME=MAP ...] --out nulls.npz
+    python -m sp_validation.null_tests_3x2pt score RECIPE --skies DIR ... \\
+        [--reference DIR ...] [--blind B] [--cut first] --out nulls.json
+
+A null test here is an array that should hold nothing but noise and the known
+effects of masks, one row per tracer or pair. ``score`` never compares it with
+zero or with a formula: a sky is ranked among mocks of the same geometry,
+measured by the same code, so mask leakage, correlated points and few-mode bands
+are in the reference already.
+
+The tests, by where they are measured:
+
+- with the data vector (:func:`sp_validation.measure_3x2pt.write_vector`,
+  ``--nulls``): BB, EB and density-B spectra; the cross shear around lenses; both
+  shears around randoms; the imaginary parts of xi;
+- ``catalogue``, from the catalogues and what is known of the images: the density
+  of each lens bin (:func:`density_against_map`) and the mean shear of each
+  source bin (:func:`shear_against_map`) in ten equal parts of the sky ordered
+  by a survey property; and with a star catalogue (:func:`star_tests`) the shear
+  around stars, the shears correlated with the PSF and with the star-minus-PSF
+  residual, and both of those around lenses;
+- ``score``, from the vector as written, so concealed when it is blinded: the
+  ratios of gamma_t between source bins behind one lens bin
+  (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
+  distances, not by the lens's mass, so its reference is the mocks' ratio at
+  their n(z), not zero; a failure points to the n(z), the shear bias or
+  alignments.
+
+A star catalogue is an npz of ``ra, dec, e1, e2, de1, de2`` and optionally
+``w``: the PSF model's ellipticity at each star and the star's less the
+model's, in the shears' convention. A survey property is a HEALPix map (RING),
+UNSEEN or NaN where unknown.
+
+A run's directory holds ``<sky>/{harmonic,real,catalogue}/nulls.npz`` and
+``<sky>/real/vector.sacc``; ``score`` reads those that every sky has.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from sp_validation import measure_3x2pt as m3
+from sp_validation.cloe.survey import Survey
+
+#: Read beside the null tests, but not expected to vanish.
+DIAGNOSTICS = ("boost",)
+#: Fewest reference skies a p-value is quoted from.
+MIN_SKIES = 10
+
+
+# ---- tests on the catalogues ------------------------------------------------- #
+def _values(prop, ra, dec):
+    import healpy as hp
+
+    v = prop[hp.ang2pix(hp.npix2nside(len(prop)), ra, dec, lonlat=True)]
+    return np.where(v == hp.UNSEEN, np.nan, v)
+
+
+def _parts(v, weight, n):
+    """The ``n - 1`` values that divide ``v`` into parts of equal ``weight``."""
+    ok = np.isfinite(v)
+    order = np.argsort(v[ok])
+    cdf = np.cumsum(weight[ok][order])
+    at = np.searchsorted(cdf, cdf[-1] * np.arange(1, n) / n)
+    return v[ok][order][at]
+
+
+def density_against_map(survey, lenses, lens_mask, prop, n=10):
+    """(n_lens, n) weighted density of each lens bin, over its mean, in ``n``
+    equal areas of the lens mask ordered by the map ``prop``."""
+    import healpy as hp
+
+    # areas on the finer of the two grids, so every pixel of the map counts
+    nside = hp.npix2nside(max(len(lens_mask), len(prop)))
+    area = hp.ud_grade(lens_mask, nside)
+    pix = np.flatnonzero(area > 0)
+    area = area[pix]
+    v = _values(prop, *hp.pix2ang(nside, pix, lonlat=True))
+    edges = _parts(v, area, n)
+    ok = np.isfinite(v)
+    area = np.bincount(np.searchsorted(edges, v[ok]), area[ok], minlength=n)
+    out = []
+    for i in range(survey.n_lens):
+        ra, dec, w = m3.lens_bin(survey, lenses, i, lens_mask)
+        x = _values(prop, ra, dec)
+        ok = np.isfinite(x)
+        count = np.bincount(np.searchsorted(edges, x[ok]), w[ok], minlength=n)
+        out.append(count / area * area.sum() / count.sum())
+    return np.array(out)
+
+
+def shear_against_map(survey, sources, prop, n=10):
+    """(2 n_source, n) weighted mean e1 and e2 of each source bin in ``n`` parts
+    of equal weight ordered by the map ``prop``."""
+    out = []
+    for i in range(survey.n_source):
+        ra, dec, w, e1, e2 = m3.source_bin(survey, sources, i)
+        x = _values(prop, ra, dec)
+        ok = np.isfinite(x)
+        part = np.searchsorted(_parts(x, w, n), x[ok])
+        norm = np.bincount(part, w[ok], minlength=n)
+        out += [
+            np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)
+        ]
+    return np.array(out)
+
+
+def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
+    """The correlations of stars with sources and with lenses, each
+    ``(n_row, n_theta)``."""
+    import treecorr
+
+    cfg = m3.settings(survey)
+    kw = m3._binning(
+        survey, num_threads, bin_slop=cfg["bin_slop"], angle_slop=cfg["angle_slop"]
+    )
+    unit = dict(ra_units="deg", dec_units="deg")
+    at = dict(ra=stars["ra"], dec=stars["dec"], w=stars.get("w"), **unit)
+    position = treecorr.Catalog(**at)
+    shape = {
+        "psf": treecorr.Catalog(g1=stars["e1"], g2=stars["e2"], **at),
+        "psf_residual": treecorr.Catalog(g1=stars["de1"], g2=stars["de2"], **at),
+    }
+    out = {}
+
+    def add(name, *rows):
+        out.setdefault(name, []).extend(rows)
+
+    for i in range(survey.n_source):
+        ra, dec, w, g1, g2 = m3.source_bin(survey, sources, i)
+        src = treecorr.Catalog(ra=ra, dec=dec, w=w, g1=g1, g2=g2, **unit)
+        ng = treecorr.NGCorrelation(**kw)
+        ng.process(position, src)
+        add("shear_around_stars", ng.xi, ng.xi_im)
+        for name, cat in shape.items():
+            gg = treecorr.GGCorrelation(**kw)
+            gg.process(cat, src)
+            add(f"shear_x_{name}", gg.xip, gg.xim)
+    for i in range(survey.n_lens):
+        lens = m3._positions(*m3.lens_bin(survey, lenses, i, lens_mask))
+        for name, cat in shape.items():
+            ng = treecorr.NGCorrelation(**kw)
+            ng.process(lens, cat)
+            add(f"density_x_{name}", ng.xi, ng.xi_im)
+    return {k: np.array(v) for k, v in out.items()}
+
+
+def catalogue(
+    survey, sources, lenses, lens_mask, stars=None, maps=None, num_threads=None
+):
+    """Every test the ``stars`` and the property ``maps`` ({name: map}) allow."""
+    out = {}
+    for name, prop in (maps or {}).items():
+        out[f"density_against_{name}"] = density_against_map(
+            survey, lenses, lens_mask, prop
+        )
+        out[f"shear_against_{name}"] = shear_against_map(survey, sources, prop)
+    if stars is not None:
+        out.update(star_tests(survey, sources, lenses, lens_mask, stars, num_threads))
+    return out
+
+
+# ---- shear ratios, from the vector ------------------------------------------- #
+def ratio_rows(survey, s, cut):
+    """{lens bin: {source bin: rows of SACC ``s``}}: the gamma_t points below
+    the ones the cut ``cut`` keeps, for the pairs it keeps."""
+    from sp_validation.recovery_3x2pt import rows_kept
+
+    kept = np.zeros(len(s.mean), bool)
+    kept[rows_kept(survey, s, cut, "real")] = True
+    n, out = len(survey.theta_nom), {}
+    for k, (_, stat, a, b) in enumerate(survey.real_blocks):
+        rows = np.arange(k * n, (k + 1) * n)
+        if stat == "gammat" and kept[rows].any():
+            below = rows[: np.argmax(kept[rows])]
+            if len(below):
+                out.setdefault(int(a[1:]), {})[int(b[1:])] = below
+    return {i: v for i, v in out.items() if len(v) > 1}
+
+
+def shear_ratios(s, rows):
+    """(n_ratio, 1): for each lens bin of :func:`ratio_rows`, the amplitude of
+    gamma_t about a 1/theta profile in each source bin over that in the last."""
+    out = []
+    for pairs in rows.values():
+        amplitude = []
+        for r in pairs.values():
+            theta, var = (
+                np.array([s.data[k].tags[t] for k in r]) for t in ("theta", "var_noise")
+            )
+            weight = 1 / (theta**2 * var)
+            amplitude.append(np.sum(weight * theta * s.mean[r]) / weight.sum())
+        out += [[x / amplitude[-1]] for x in amplitude[:-1]]
+    return np.array(out)
+
+
+# ---- ranks among mocks ------------------------------------------------------- #
+def statistics(x):
+    """``(chi2, mean)``, each (n_sky, n_row + 1), of the skies ``x`` (n_sky,
+    n_row, n_point), every sky standardised by the mean and scatter of the
+    others: per row, then over all rows, the sum of the squares and the size of
+    the mean, which finds an offset too small to raise any one point."""
+    m = len(x)
+    x = x - x.mean(0)
+    mean = -x / (m - 1)
+    var = ((x**2).sum(0) - x**2 - (m - 1) * mean**2) / (m - 2)
+    live = np.isfinite(var).all(0) & (var > 0).all(0)
+    z = np.where(live, (x - mean) / np.sqrt(np.where(live, var, 1)), 0)
+    z = [*np.moveaxis(z, 1, 0), z.reshape(m, -1)]
+    return (
+        np.stack([(r**2).sum(1) for r in z], 1),
+        np.stack([np.abs(r.sum(1)) for r in z], 1),
+    )
+
+
+def ranks(t):
+    """Along the skies, the fraction with a statistic at least as large."""
+    order = np.sort(t, axis=0)
+    below = np.array(
+        [np.searchsorted(o, v) for o, v in zip(order.T, t.T, strict=True)]
+    ).T
+    return 1 - below / len(t)
+
+
+def score(tests):
+    """The p-values of the skies ``tests`` ({name: (n_sky, n_row, n_point)})
+    among one another: ``{name: {"chi2", "mean"}}`` of (n_sky, n_row + 1), the
+    last column over all rows, and ``all`` (n_sky,), the rank of the product of
+    those last columns, which allows for the number of tests and their
+    correlations. The skies are exchangeable where the null holds, so each
+    p-value is uniform to the resolution of their number."""
+    p = {}
+    for name, x in tests.items():
+        chi2, mean = statistics(x)
+        p[name] = dict(chi2=ranks(chi2), mean=ranks(mean))
+    product = sum(np.log(q[:, -1]) for v in p.values() for q in v.values())
+    return p, ranks(-product[:, None])[:, 0]
+
+
+def read(survey, skies, blind, cut):
+    """({test: (n_sky, n_row, n_point)}, {diagnostic: the same}) of the
+    directories ``skies``."""
+    from sp_validation import sacc_io
+
+    tests, rest = {}, {}
+    rows = None
+    for sky in map(Path, skies):
+        for f in sorted(sky.glob("*/nulls.npz")):
+            for name, x in m3.load(f).items():
+                into = rest if name in DIAGNOSTICS else tests
+                into.setdefault(f"{f.parent.name}/{name}", []).append(x)
+        vector = sky / "real/vector.sacc"
+        if vector.exists():
+            s = sacc_io.load(vector, blind=blind)
+            if rows is None:
+                rows = ratio_rows(survey, s, cut)
+            if rows:
+                tests.setdefault("real/shear_ratios", []).append(shear_ratios(s, rows))
+    return tuple(
+        {k: np.array(v) for k, v in d.items() if len(v) == len(skies)}
+        for d in (tests, rest)
+    )
+
+
+def report(survey, skies, reference=(), blind="none", cut="first"):
+    """The table of ``skies``: {sky: {"all": p, "tests": {name: {"p_chi2",
+    "p_mean", "rows_chi2", "rows_mean"}}}}, ranked among themselves or, each on
+    its own, with the ``reference`` skies."""
+    mine, beside = read(survey, skies, blind, cut)
+    if reference:
+        theirs, _ = read(survey, reference, "none", cut)
+        missing = set(mine) - set(theirs)
+        if missing:
+            raise ValueError(f"the reference skies lack {sorted(missing)}")
+        pools = [
+            {k: np.concatenate([mine[k][[i]], theirs[k]]) for k in mine}
+            for i in range(len(skies))
+        ]
+        where = [(i, 0) for i in range(len(skies))]
+    else:
+        pools, where = [mine], [(0, i) for i in range(len(skies))]
+    n = len(reference) or len(skies)
+    if n < MIN_SKIES:
+        return dict(n_reference=n, skies={}, note=f"fewer than {MIN_SKIES} skies")
+    scored = [score(pool) for pool in pools]
+    out = {}
+    for i, (pool, k) in enumerate(where):
+        p, total = scored[pool]
+        out[Path(skies[i]).name] = dict(
+            all=float(total[k]),
+            tests={
+                name: {
+                    "p_chi2": float(v["chi2"][k, -1]),
+                    "p_mean": float(v["mean"][k, -1]),
+                    "rows_chi2": v["chi2"][k, :-1].tolist(),
+                    "rows_mean": v["mean"][k, :-1].tolist(),
+                }
+                for name, v in p.items()
+            },
+            **{name: v[i].tolist() for name, v in beside.items()},
+        )
+    return dict(n_reference=n, skies=out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m sp_validation.null_tests_3x2pt")
+    ap.add_argument("step", choices=("catalogue", "score"))
+    ap.add_argument("recipe")
+    ap.add_argument("--out", type=Path, required=True)
+    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars"):
+        ap.add_argument(f"--{name}")
+    ap.add_argument("--maps", nargs="*", default=[], help="NAME=HEALPIX_MAP")
+    ap.add_argument("--threads", type=int)
+    ap.add_argument("--skies", nargs="+", help="score: the skies' directories")
+    ap.add_argument("--reference", nargs="*", default=[], help="score: the mocks'")
+    ap.add_argument("--blind", default="none", help="score: that of the skies")
+    ap.add_argument("--cut", default="first")
+    a = ap.parse_args(argv)
+    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    if a.step == "catalogue":
+        import healpy as hp
+
+        maps = dict(item.split("=", 1) for item in a.maps)
+        result = catalogue(
+            survey,
+            m3.load(a.sources),
+            m3.load(a.lenses),
+            hp.read_map(a.lens_mask, dtype=np.float64),
+            m3.load(a.stars) if a.stars else None,
+            {k: hp.read_map(v, dtype=np.float64) for k, v in maps.items()},
+            a.threads,
+        )
+        np.savez(a.out, **result)
+    else:
+        result = report(survey, a.skies, a.reference, a.blind, a.cut)
+        a.out.write_text(json.dumps(result, indent=1))
+
+
+if __name__ == "__main__":
+    main()
