@@ -13,6 +13,7 @@ from sp_validation import response, seen_only_in_r
 
 A, B = "254.289", "255.289"  # neighbors along RA
 TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
+SHEARS = 0.01 * np.array([(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
 G2 = 0.04  # variance of one shape component
 HOLE = (-300.0, 200.0, 60.0)  # center and radius, arcsec, in tile A
 LEAK, SHIFT, RESPONSE = 0.4, 0.01, 0.9
@@ -48,7 +49,7 @@ def write_tile(path, tile, p, psf, g, drop=()):
         XWIN_WORLD=ra, YWIN_WORLD=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
         N_EPOCH=3 * one, NGMIX_N_EPOCH=3 * one, MASK_4_Stars=zero.astype(bool),
     )  # fmt: skip
-    for branch, shear in zip(response.BRANCHES, checks.SHEARS):
+    for branch, shear in zip(response.BRANCHES, SHEARS):
         s, seen = response.SUFFIX[branch], g + RESPONSE * np.array(shear)
         cat |= {
             f"NGMIX_RA_{s}": ra, f"NGMIX_DEC_{s}": dec, f"NGMIX_DETECTED_{s}": one.astype(int),
@@ -159,8 +160,6 @@ def test_measures_what_was_put_in(run):
     npt.assert_allclose(c, [-MISSING / n * G2 / (0.02 * RESPONSE**2), 0], rtol=0.05)
     slope, error = (x[1] for x in q["pair angle, PSF"])
     assert abs(slope - LEAK) < 3 * error and error < 0.15
-    # sheared, a ring of pairs has <cos 2 phi> = g
-    npt.assert_allclose(value["pair angle, shear"][1], 1, atol=0.1)
     # A finds all that B has; B misses a tenth of A's
     npt.assert_allclose(value["found by both tiles"], 0.95, atol=0.02)
     npt.assert_allclose(value["shape difference between tiles"], -SHIFT, rtol=1e-3)
@@ -176,3 +175,21 @@ def test_page_says_what_failed(run):
     text = (run / "page" / "checks.md").read_text()
     assert text.count("arcmin²\n") == 2  # the heading and the one hole
     assert (run / "page" / "checks.png").exists()
+
+
+def test_pairs_told_apart_on_the_sheared_image():
+    """Pairs seen as two beyond 1.7 arcsec on the image follow the shear."""
+    rng = np.random.default_rng(5)
+    n = 200_000
+    phi, r = rng.uniform(0, np.pi, n), np.sqrt(rng.uniform(1.5**2, 2**2, n))
+    d = r[:, None] * np.column_stack([np.cos(phi), np.sin(phi)])
+    first = 10.0 * np.column_stack([np.arange(n), np.zeros(n)])
+    sums = []
+    for g1, g2 in SHEARS:
+        seen = d @ np.array([[1 + g1, g2], [g2, 1 - g1]])
+        two = np.hypot(*seen.T) > 1.7
+        p = np.concatenate([first[two], first[two] + d[two]])
+        sums.append(checks.pair_sums(p, np.zeros_like(p)))
+    # <cos 2 phi> = g r0^2 / (r1^2 - r0^2) for a cut at r0 in a flat field to r1
+    slope = checks.angle_slope(np.array(sums))[2, 1]
+    npt.assert_allclose(slope, 1.7**2 / (2**2 - 1.7**2), rtol=0.05)

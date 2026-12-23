@@ -64,9 +64,9 @@ ARCSEC = 206264.806
 TILE_HALF = 5000 * 0.18576  # half a tile's side
 CELL_HALF = 900.0  # half the side of the sky a tile owns
 STEP = 0.01  # metacal shear
-SHEARS = ((0, 0), (STEP, 0), (-STEP, 0), (0, STEP), (0, -STEP))  # as response.BRANCHES
 GRID = 4.0  # spacing of the points that measure area
-EMPTY = 20.0  # radius of a circle without any row: a hole
+EXPECTED = 14.0  # a circle where the tile's density predicts this many rows, and
+# none is there, is a hole: about 20 arcsec in radius on a tile of usual depth
 TWICE = 0.5  # two rows closer than this are one galaxy
 SAME = 0.5  # one galaxy in two tiles
 LOST = 1.0  # an earlier galaxy without a row this close is lost
@@ -127,12 +127,6 @@ def ecliptic_latitude(tile):
     return np.degrees(
         np.arcsin(np.sin(dec) * np.cos(tilt) - np.cos(dec) * np.sin(tilt) * np.sin(ra))
     )
-
-
-def shear_matrix(g1, g2):
-    """The matrix that takes the unsheared sky to the image as seen."""
-    m = np.array([[1 + g1, g2], [g2, 1 - g1]])
-    return m / np.sqrt(1 - g1**2 - g2**2)
 
 
 def spin2(d):
@@ -223,15 +217,15 @@ def release(path, ra, dec):
     return near, group, near & seen_only_in_r.flag(d)
 
 
-def pair_sums(p, shear, psf=None):
+def pair_sums(p, psf=None):
     """Sums over the pairs of rows at ``p`` in each separation bin.
 
-    Pairs are taken on the image as seen, under ``shear``. Columns: pairs, cos
+    ``p`` are positions on the unsheared sky, for the sheared images too.
+    Columns: pairs, cos
     and sin of twice the pair's angle; with ``psf`` ``(n, 2)`` also the mean
     PSF ellipticity of the two, its product with (cos, sin), its square, and
     the product with the pair turned by 45 degrees.
     """
-    p = p @ shear_matrix(*shear).T
     i, j = cKDTree(p).query_pairs(PAIR_EDGES[-1], output_type="ndarray").T
     d = p[j] - p[i]
     k = np.digitize(np.hypot(*d.T), PAIR_EDGES) - 1
@@ -274,18 +268,18 @@ def star_sums(stars, magnitude, points, p=None, w=None, e=None):
     )
 
 
-def holes(p, clear, rows):
-    """Where the grid points ``p`` ``(n, n, 2)`` lie in a circle of radius
-    :data:`EMPTY` about a clear point that holds no row; and its patches."""
+def holes(p, clear, rows, radius):
+    """Where the grid points ``p`` ``(n, n, 2)`` lie in a circle of ``radius``
+    about a clear point that holds no row; and its patches."""
     n = len(p)
     if not len(rows):
         empty = clear.copy()
     else:
-        far = cKDTree(rows).query(p.reshape(-1, 2), distance_upper_bound=EMPTY)[0]
+        far = cKDTree(rows).query(p.reshape(-1, 2), distance_upper_bound=radius)[0]
         empty = clear & np.isinf(far).reshape(n, n)
     if not empty.any():
         return empty, np.zeros((n, n), int), 0
-    inside = ndimage.distance_transform_edt(~empty) * GRID < EMPTY
+    inside = ndimage.distance_transform_edt(~empty) * GRID < radius
     return inside & clear, *ndimage.label(inside)
 
 
@@ -320,7 +314,7 @@ def reduce_tile(path, tile, inputs, tiles):
     )
     count, twice = np.zeros((len(GROUPS), 5, 5)), np.zeros(5)
     pairs = np.zeros((5, len(PAIR_EDGES) - 1, 8))
-    for b, (branch, shear) in enumerate(zip(response.BRANCHES, SHEARS)):
+    for b, branch in enumerate(response.BRANCHES):
         c = weighting.branch(data, branch)
         suffix = response.SUFFIX[branch]
         there = data[f"NGMIX_DETECTED_{suffix}"] == 1
@@ -336,14 +330,14 @@ def reduce_tile(path, tile, inputs, tiles):
             psf = np.column_stack(
                 [data[f"NGMIX_G{i}_PSF_ORIG_NOSHEAR"][k] for i in (1, 2)]
             )
-            pairs[0] = pair_sums(p, shear, psf)
+            pairs[0] = pair_sums(p, psf)
             close = cKDTree(p).query_pairs(TWICE, output_type="ndarray")
             twice[0] = len(close)
             note(
                 "twice", p[close[:, 0]], np.hypot(*(p[close[:, 0]] - p[close[:, 1]]).T)
             )
         else:
-            pairs[b, :, :3] = pair_sums(p, shear)
+            pairs[b, :, :3] = pair_sums(p)
             twice[b] = len(cKDTree(p).query_pairs(TWICE))
         for i, x in enumerate((None, w, *(w * e.T), w * (e**2).mean(1))):
             count[:, b, i] = np.bincount(group[k], x, len(GROUPS))
@@ -388,8 +382,11 @@ def reduce_tile(path, tile, inputs, tiles):
     clear = owned(tile, pra, pdec, tiles)
     clear[clear] = ~masked(inputs["masks"], pra[clear], pdec[clear])
     everything = to_plane(tile, ra[found], dec[found])
-    lost, label, n = holes(points, clear.reshape(points.shape[:2]), everything)
+    number = (found & own & clear_row).sum()
+    radius = np.sqrt(EXPECTED / np.pi * clear.sum() * GRID**2 / max(number, 1))
+    lost, label, n = holes(points, clear.reshape(points.shape[:2]), everything, radius)
     area = GRID**2 / 3600
+    out["hole_radius"] = np.array(radius)
     out["area"] = np.array([clear.sum(), lost.sum()]) * area
     if n:
         size = np.bincount(label[lost], minlength=n + 1)[1:] * area
@@ -549,7 +546,12 @@ def overlaps(tiles, load):
 def angle_slope(pairs):
     """From summed :func:`pair_sums` ``(image, separation, column)``: how the
     pairs' mean (cos, sin) follows the PSF ellipticity, the same turned by 45
-    degrees, and how it follows metacal shear."""
+    degrees, and how it follows metacal shear.
+
+    A shear stretches the image but not the detection, so two galaxies in line
+    with it are told apart at a smaller distance on the sky. An ellipticity that
+    the PSF leaves in the image does the opposite: the third slope is what the
+    first would be, up to its sign, if all of the PSF's ellipticity were left."""
     n, c, s, e1, e2, along, square, across = pairs[0].T
     spread = square - (e1**2 + e2**2) / n
     slope = ratio(along - (c * e1 + s * e2) / n, spread)
@@ -588,6 +590,7 @@ def measure(out):
         "previous",
         "seeing",
         "mask_differs",
+        "hole_radius",
     )
     rows = [np.load(out / f"{t}.npz") for t in tiles]
     d = {k: np.array([r[k] for r in rows]).astype(float) for k in keys}
@@ -602,6 +605,7 @@ def measure(out):
     q["area"] = d["area"][:, 0].sum() / 3600, 0
     q["rows"] = n[:, 0].sum(), 0
     q["mask columns differ from the maps"] = d["mask_differs"].mean(), 0
+    q["radius of a hole"] = np.median(d["hole_radius"]), np.std(d["hole_radius"])
     q["empty share"] = jackknife(lambda a: ratio(a[1], a[0]), d["area"])
     q["objects without a fit"] = jackknife(lambda a: ratio(a[1], a[0]), d["objects"])
     q["twice"] = jackknife(lambda a, b: ratio(a[0], b[0]), d["twice"], n)
@@ -726,7 +730,7 @@ def verdicts(q, ref=None):
         rows[-1][2] = text
 
     add(
-        "Clear sky without rows, circles of 20″ or more",
+        f"Clear sky without rows, in circles that should hold {EXPECTED:g}",
         "empty share",
         LIMITS["empty share"],
         100,
@@ -1088,6 +1092,7 @@ def write_page(out, page, reference=None):
         "", f"Rows whose mask columns differ from the maps: {100 * q['mask columns differ from the maps'][0]:.3g}%.",
         f"Seen in r alone: {q['seen in r alone: rows'][0][0]:.0f} rows. |g| > {ELONGATED} and over {AWAY:g}″ from the tile object: {q['elongated and away: rows'][0][0]:.0f}, of which g1 > {ELONGATED} for {q['elongated and away: g1 above and below 0'][0][0]:.0f} and g1 < −{ELONGATED} for {q['elongated and away: g1 above and below 0'][0][1]:.0f}.",
         "", "![checks](checks.png)", "", f"## Holes above {LIMITS['hole']:g} arcmin²", "",
+        f"A hole is a circle without a row where {EXPECTED:g} are expected: {q['radius of a hole'][0]:.0f}″ in radius on the median tile, with a scatter of {q['radius of a hole'][1]:.0f}″ between tiles.", "",
         *([f"- {o[0]} at {float(o[2]):.5f}, {float(o[3]):.5f}: {o[4]} arcmin²" for o in big] or ["None."]),
         "", f"## Tiles more than {SCATTER:g} times the scatter from the median", "",
         "| tile | ecliptic latitude | quantity | value | median | scatters |", "|---|---|---|---|---|---|",
