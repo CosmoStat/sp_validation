@@ -20,6 +20,12 @@ over :class:`~.likelihood.Likelihood`::
       magnification: true
       nonlinear_bias: false
       nlbias_coevolution: false
+      exact: [GG]               # spectra projected without Limber
+      exact_ell_max: 200        # ... up to this multipole
+      rsd: true                 # redshift-space distortions in the exact GG
+      n_massive_nu: 3           # degenerate massive neutrinos sharing m_nu
+      nz_modes: modes.npz       # n(z) modes and their prior (systematics.NzModes)
+      point_mass: geometric     # marginalize a point mass per lens bin in gamma_t
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -51,6 +57,7 @@ from .. import sacc_io
 from .data import DataVector, cut
 from .likelihood import Likelihood, reads
 from .priors import GaussianTransform
+from .systematics import NzModes
 
 multiprocessing.set_start_method("spawn", force=True)
 
@@ -96,6 +103,10 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
     """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
     reference = probe.get("reference")
     raw_transforms = _load_raw_transforms(probe)
+    nz_modes = None
+    if probe.get("nz_modes"):
+        nz_modes, prior = NzModes.load(probe["nz_modes"])
+        raw_transforms += () if prior is None else (prior,)
     sc = dict(scale_cuts)
     if "statistic" in probe and "statistic" not in sc:
         sc["statistic"] = probe["statistic"]
@@ -136,6 +147,11 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         point_mass=probe.get("point_mass", False),
         point_mass_sigma=probe.get("point_mass_sigma"),
         point_mass_reference=reference,
+        exact=tuple(probe.get("exact", ())),
+        exact_ell_max=probe.get("exact_ell_max", 200),
+        rsd=probe.get("rsd", False),
+        n_massive_nu=probe.get("n_massive_nu", 1),
+        nz_modes=nz_modes,
     )
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}

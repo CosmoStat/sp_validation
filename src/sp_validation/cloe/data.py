@@ -26,6 +26,7 @@ from .systematics import (
     PSF_RHO_TYPES_2P,
     PSF_TAU_TYPES,
     PSF_TAU_TYPES_2P,
+    NzModes,
     PsfLeakage,
     _filter_grid,
 )
@@ -702,6 +703,12 @@ class DataVector:
     ``nz`` maps tracer labels (``"L0"``, ``"G0"``, ...) to ``(z, n(z))`` on one
     uniform redshift grid. ``data`` and ``cov`` follow block, pair, band order
     (:attr:`labels`), followed by any auxiliary points from :attr:`systematics`.
+
+    ``exact`` names the spectra (``"GG"``, ``"GL"``, ``"LL"``) projected without the
+    Limber approximation up to ``exact_ell_max`` (:mod:`.exact`), and ``rsd`` adds
+    redshift-space distortions to the galaxies there. ``n_massive_nu`` degenerate
+    neutrinos share ``m_nu``. ``nz_modes`` (:class:`~.systematics.NzModes`) adds
+    amplitudes of n(z) shapes to the parameters.
     """
 
     def __init__(
@@ -723,6 +730,11 @@ class DataVector:
         nonlinear_bias: bool = False,
         nlbias_coevolution: bool = False,
         engine: str = "cosmopower_mead2020_feedback",
+        exact: tuple[str, ...] = (),
+        exact_ell_max: int = 200,
+        rsd: bool = False,
+        n_massive_nu: int = 1,
+        nz_modes: NzModes | None = None,
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
         self.keys = [f"{b.name}:{x}x{y}" for b in blocks for x, y in b.pairs]
@@ -785,6 +797,19 @@ class DataVector:
         self.ia_model = str(ia_model)
         self.ia_z_pivot = float(ia_z_pivot)
         self.engine = engine
+        unknown = sorted(set(exact) - {"GG", "GL", "LL"})
+        if unknown:
+            raise ValueError(f"exact names spectra GG, GL, LL; got {unknown}")
+        if rsd and "GG" not in exact:
+            raise ValueError("rsd needs exact to hold 'GG'")
+        families = {"".join(sorted(x[0] + y[0])) for x, y in self.pairs}
+        self.exact = tuple(
+            f for f in ("GG", "GL", "LL") if f in exact and f in families
+        )
+        self.exact_ell_max = int(exact_ell_max)
+        self.rsd = bool(rsd and "GG" in self.exact)
+        self.n_massive_nu = int(n_massive_nu)
+        self.nz_modes = nz_modes
 
         self.gammat_meta = tuple(gammat_meta)
         self.icov_raw = self.icov.copy()
