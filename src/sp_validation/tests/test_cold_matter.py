@@ -1,6 +1,5 @@
 """Galaxies trace cold matter and baryons, not the neutrinos."""
 
-import jax
 import numpy as np
 import numpy.testing as npt
 import pytest
@@ -15,7 +14,7 @@ INPUT = dict(
     Omega_b=0.049,
     h=0.67,
     n_s=0.96,
-    A_s_1e9=2.1,
+    A_s=2.1e-9,
     m_nu=0.06,
     HMCode_logT_AGN=7.7,
 )
@@ -27,22 +26,19 @@ def _terms(galaxies_trace):
     """Three terms of a lens bin's spectrum at multipoles 80 and 300: the density
     squared, the distortions squared and the second-order density squared."""
     z = np.arange(0.005, 1.0, 0.01)
-    vector = cloe.DataVector(
-        [cloe.Block("cl", [("G0", "G0")], np.eye(301)[[80, 300]])],
-        {"G0": (z, np.exp(-0.5 * ((z - 0.3) / 0.035) ** 2))},
-        exact=("GG",),
-        exact_ell_max=100,
-        rsd=True,
-        nonlinear_bias=True,
-        galaxies_trace=galaxies_trace,
-    )
-    model = cloe.Likelihood(vector, ["bias_0", "b2_0"], fixed=INPUT)
-    spectrum = jax.jit(model.model)
-    unbiased, plus, minus, second = (
-        np.asarray(spectrum(np.array(biases)))
-        for biases in ([0.0, 0.0], [1.0, 0.0], [-1.0, 0.0], [0.0, 1.0])
-    )
-    return (plus + minus) / 2 - unbiased, unbiased, second - unbiased
+    nz = {"G0": (z, np.exp(-0.5 * ((z - 0.3) / 0.035) ** 2))}
+    model = dict(exact=("GG",), exact_ell_max=100, rsd=True, nonlinear_bias=True)
+
+    def spectrum(bias, b2=0.0):
+        given = dict(INPUT, bias_0=bias, b2_0=b2)
+        cl, _ = cloe.predict_cl(
+            given, [("G0", "G0")], nz, 300, galaxies_trace=galaxies_trace, **model
+        )
+        return cl[0, [80, 300]]
+
+    unbiased = spectrum(0.0)
+    density = (spectrum(1.0) + spectrum(-1.0)) / 2 - unbiased
+    return density, unbiased, spectrum(0.0, 1.0) - unbiased
 
 
 def test_every_term_of_the_clustering_follows_cold_matter():
@@ -54,13 +50,13 @@ def test_every_term_of_the_clustering_follows_cold_matter():
     (density, distortions, second), (density_m, distortions_m, second_m) = map(
         _terms, ("cb", "matter")
     )
+    # Multipole 80 is in the exact projection, which ends at 100 and has the distortions.
     ratios = [
-        (density / density_m)[1],
+        *(density / density_m),
         (second / second_m)[1],
-        # the distortions are in the exact projection, which ends at multipole 100
         (distortions / density / (distortions_m / density_m))[0],
     ]
-    expected = (1 - F_NU) ** np.array([-2, -4, 2])
+    expected = (1 - F_NU) ** np.array([-2, -2, -4, 2])
     npt.assert_allclose(np.array(ratios) - 1, expected - 1, rtol=0.2)
 
 
