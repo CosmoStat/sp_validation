@@ -11,8 +11,8 @@ noiseless vectors.
 and its derivatives at the recipe's input point, and what each effect the model
 leaves out adds to it (:func:`contaminations`). ``cuts`` measures what they do to
 (Omega_m, S8) under each set of scale cuts (:func:`ladder`). ``halos`` fits the full
-model to galaxies placed in halos, whose small-scale clustering owes nothing to the
-bias expansion the model uses (:func:`halo_fits`). ``blind`` fits the
+model to galaxies placed in halos, whose pairs inside one halo are outside the bias
+expansion the model uses (:func:`halo_fits`). ``blind`` fits the
 full model to vectors blinded as ``config/blinding/draw.json`` blinds them, at
 throwaway hidden points on the edge of its range (:func:`blind_chi2`).
 ``rehearse`` blinds a noisy mock vector through ``sp_validation.blinding`` with
@@ -464,7 +464,7 @@ def halo_ratios(survey, z, k, satellites):
     for i, b in enumerate(survey["lenses"]["bias"]):
         nz = next(n for f, n in survey.nz.items() if survey.label(f) == f"G{i}")
         at = 1 / (1 + np.average(survey.z, weights=nz))
-        log_m = brentq(lambda m: large_scale(galaxies(m), at) - b, 10.0, 14.5)
+        log_m = brentq(lambda m: large_scale(galaxies(m), at) - b, 8.5, 14.5)
         profile = galaxies(log_m)
         scale = np.atleast_1d(large_scale(profile, a))[:, None]
         p_gm = ccl.halos.halomod_power_spectrum(
@@ -488,7 +488,9 @@ def halo_ratios(survey, z, k, satellites):
 
 def halo_vector(model, satellites):
     """The noiseless vector of ``model``, a linear-bias one, with each lens bin's
-    clustering and lensing given the scale dependence of :func:`halo_ratios`."""
+    clustering and lensing given the scale dependence of :func:`halo_ratios`, plus the
+    one-loop bias between halos (b2 of the halos, coevolution), which the halo model
+    leaves out."""
     like = model.likelihood()
     theory = like.theory
     get = like.space.getter(like.params(model.start(like)))
@@ -497,13 +499,15 @@ def halo_vector(model, satellites):
         model.survey, np.asarray(power.z), np.asarray(power.k), satellites
     )
     tracers = [k.split(":")[1].split("x") for k, _ in like.labels]
-    out = model.predict()
+    b2 = {n: v for n, v in model.truth.items() if n.startswith("b2_")}
+    base = model.predict()
+    out = model.predict(b2, nonlinear_bias=True, nlbias_coevolution=True)
     for i, pair in enumerate(ratios):
         for family, ratio in pair.items():
             new = model.predict(lnp=np.asarray(power.lnp) + ratio)
             for j, t in enumerate(tracers):
                 if f"G{i}" in t and "".join(sorted(x[0] for x in t)) == family:
-                    out[j] = new[j]
+                    out[j] += new[j] - base[j]
     return out, model.rows(like)
 
 
