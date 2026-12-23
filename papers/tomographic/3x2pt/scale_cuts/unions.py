@@ -430,9 +430,9 @@ class OwnShift:
     def point(self, ds8, dom):
         """The input point with S8 and Omega_m moved at fixed h and baryon density."""
         values = dict(self.start)
-        _, s8, om = map(float, self.derived(self.like.params(values)))
+        s8 = float(self.derived(self.like.params(values))[QUOTED["S8"]])
         values["omch2"] += dom * self.fixed["h"] ** 2
-        now = float(self.derived(self.like.params(values))[1])
+        now = float(self.derived(self.like.params(values))[QUOTED["S8"]])
         values["logA"] += 2 * np.log((s8 + ds8) / now)
         return values
 
