@@ -23,6 +23,10 @@ unions_v2:
   - /project/6001537/cdaley/unions/data/v2.x                                 # nibi
   - vos:cfis/weak_lensing/ShapePipe/v2.x                                     # anywhere else
 
+# DESI DR1 LSS catalogues (https://data.desi.lbl.gov/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/).
+desi_dr1:
+  - /project/6001537/cdaley/desi-dr1                                        # nibi
+
 # Named analysis products, `<name>/<version>/` with a README.md and MD5SUMS,
 # sealed once and never changed (a rebuild is a new version). The same tree
 # sits on each cluster and on the vault, which is how products move between
