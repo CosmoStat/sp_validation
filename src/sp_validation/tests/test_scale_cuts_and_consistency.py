@@ -221,6 +221,9 @@ def test_shifts_and_choice():
     npt.assert_allclose(r["marginal"]["S8"], r["box_free"]["S8"], atol=0.03)
     npt.assert_allclose(r["best_fit"]["S8"], r["box_free"]["S8"], atol=1e-6)
     assert res["tight"]["shifts"]["baryons"]["chi2"] == 0
+    assert abs(res["tight"]["shifts"]["baryons"]["chi2_refit"]) < 1e-9
+    for r in res.values():
+        assert r["shifts"]["baryons"]["chi2_refit"] <= r["shifts"]["baryons"]["chi2"]
     limit = {"baryons": 0.3}
     assert abs(r["box_free"]["S8"]) > 0.3
     assert choose(res, limit) == "tight"

@@ -333,7 +333,7 @@ def cuts(model, path, samples):
             f"s(Om)={base['sigma']['Omega_m']:.4f}",
             " ".join(
                 f"{k}: {r['marginal']['S8']:+.2f}/{r['box_free']['S8']:+.2f}"
-                f"/{r['marginal']['2d']:.2f}"
+                f"/{r['marginal']['2d']:.2f}/{r['chi2_refit']:.1f}"
                 for k, r in out[name]["shifts"].items()
             ),
             flush=True,
@@ -415,7 +415,6 @@ def rehearse(model, scales, blinds=4):
 
     like = model.likelihood(scales=scales)
     start = model.start(like)
-    lin = LinearModel.from_likelihood(like, model.priors, start)
     rows = model.rows(like, scales)
     pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
     family = ["".join(sorted(t[0] for t in p)) for p in pairs]
@@ -440,8 +439,10 @@ def rehearse(model, scales, blinds=4):
         fit._jit_chi2 = jax.jit(fit._chi2_with_status)
         best, chi2 = gauss_newton(fit, model.priors, start)
         derived = np.asarray(fit.derived(fit.params(best)))
+        # linearised where this vector is fitted: a blind moves S8 out of the range
+        # in which one expansion about the input serves every vector
         tested = linear_tests(
-            lin,
+            LinearModel.from_likelihood(like, model.priors, best),
             like.cov,
             data,
             tests,
