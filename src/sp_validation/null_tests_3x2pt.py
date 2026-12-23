@@ -291,7 +291,9 @@ def split_tests(
     difference between its :func:`halves` of ``xi_+`` and ``xi_-`` of each source
     bin and of ``gamma_t`` of every lens-source pair, from sources declared to ``blind``.
     Only differences leave, and between halves matched in redshift, which hold no
-    signal: without the column ``cell`` they are refused."""
+    signal: without the column ``cell`` they are refused, and so is a blinded
+    catalogue's property without ``<name>_calibration``, the shear factors of its
+    halves."""
     m3.expect_blind(sources, blind)
     if "cell" not in properties:
         raise ValueError("source splits need `cell`, the sources' color cells")
@@ -312,6 +314,8 @@ def split_tests(
     for name, prop in properties.items():
         if name == "cell" or name.endswith("_calibration"):
             continue
+        if blind != "none" and f"{name}_calibration" not in properties:
+            raise ValueError(f"a blinded split by {name} needs {name}_calibration")
         half, factor = halves(prop, w, sources["bin"], properties["cell"])
         scale = properties.get(f"{name}_calibration", np.ones(len(w)))
         # a mock's shear is added to shapes that respond to it with 1: the factor

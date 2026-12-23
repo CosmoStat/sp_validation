@@ -132,7 +132,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
                 np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
                 mine = cv.operators(sv, masks, geometry, n)
                 np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
-        bands.append(m3.bands(sv, nmt_fields, norm))
+        bands.append(m3.bands(sv, nmt_fields, norm, m3.close_pairs(sv, src)))
     bands = np.array(bands)
     spin = g3.spin_factor(LMAX)
     truth = {("g0", "g0"): gg, ("g0", "l0"): spin * gk, ("l0", "l0"): spin**2 * kk}

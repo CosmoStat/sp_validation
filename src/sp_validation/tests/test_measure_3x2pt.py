@@ -159,3 +159,44 @@ def test_jackknife_errors_are_those_of_the_noise(tmp_path):
     # w's pair-count variance leaves out the randoms' own noise
     np.testing.assert_allclose(ratio[:3].mean(1), 1, atol=0.25)
     assert 0.7 < ratio[3].mean() < 1.5
+
+
+def test_close_pairs_leave_no_power(tmp_path):
+    """Neighbors with one shape, in one bin and across two, some at the same place,
+    add white power to E and B; without them nothing is left."""
+    pytest.importorskip("pymaster")
+    rng = np.random.default_rng(5)
+    record = tmp_path / "survey.json"
+    record.write_text(json.dumps({"samples": {"bin1": {}, "bin2": {}}}))
+    recipe = dict(
+        lmax=600,
+        bands=dict(ell_min=50, ell_max=600, n=12),
+        sources=dict(survey=str(record)),
+        lenses=dict(bias=[]),
+    )
+    n = 40_000
+    ra, dec = _uniform(n, 50.0, rng)
+    e = 0.2 * rng.standard_normal((2, n))
+    step = np.where(np.arange(n) % 4 == 0, 0, 2 / 3600)
+    first, second = rng.integers(0, 2, (2, n))
+    sources = dict(
+        ra=np.r_[ra, ra],
+        dec=np.r_[dec, dec + step],
+        e1=np.r_[e[0], e[0]],
+        e2=np.r_[e[1], e[1]],
+        w=rng.uniform(0.5, 1.5, 2 * n),
+        bin=np.r_[first, second],
+    )
+    out = {}
+    for radius in (0, 5):
+        sv = Survey(dict(recipe, measurement=dict(close_pair_arcsec=radius)))
+        f = {b: m3.source_field(sv, sources, int(b[1]), 1535) for b in ("l0", "l1")}
+        norm = [m3.norms(sv, f)[p] for p in sv.pairs]
+        close = m3.close_pairs(sv, sources)
+        ee = m3.bands(sv, f, norm, close)
+        bb = m3.nulls_harmonic(sv, f, norm, np.zeros((3, 12)), close)["BB"]
+        noise = [np.sqrt(f[a].Nf * f[b].Nf) / k for (a, b), k in zip(sv.pairs, norm)]
+        out[radius] = np.array([ee, bb]).mean(-1) / np.array(noise)
+    # half of the pairs fall in one bin or the other: a share <w w'> / <w^2>
+    np.testing.assert_allclose(out[0], 0.5 * 12 / 13, atol=0.08)
+    np.testing.assert_allclose(out[5], 0, atol=0.08)
