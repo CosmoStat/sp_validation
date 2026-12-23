@@ -89,6 +89,7 @@ galaxy:
     NGMIX_FLUX_NOSHEAR: Flux, unsheared image.
     NGMIX_FLUX_ERR_NOSHEAR: Error on the flux, unsheared image.
     NGMIX_SNR_NOSHEAR: Matched-filter S/N of the fit, unsheared image.
+    NGMIX_SNR_R_NOSHEAR: Matched-filter S/N of the r epochs alone, unsheared image. Only in a joint fit with HSC z.
     NGMIX_FLAGS_NOSHEAR: Fit flags, unsheared image.
     NGMIX_T_PSF_RECONV_NOSHEAR: Size T of the reconvolution PSF, unsheared image.
     NGMIX_G1_1P: Ellipticity g1, image sheared by +h along g1.
@@ -100,6 +101,7 @@ galaxy:
     NGMIX_FLUX_1P: Flux, image sheared by +h along g1.
     NGMIX_FLUX_ERR_1P: Error on the flux, image sheared by +h along g1.
     NGMIX_SNR_1P: Matched-filter S/N of the fit, image sheared by +h along g1.
+    NGMIX_SNR_R_1P: Matched-filter S/N of the r epochs alone, image sheared by +h along g1. Only in a joint fit with HSC z.
     NGMIX_FLAGS_1P: Fit flags, image sheared by +h along g1.
     NGMIX_T_PSF_RECONV_1P: Size T of the reconvolution PSF, image sheared by +h along g1.
     NGMIX_G1_1M: Ellipticity g1, image sheared by -h along g1.
@@ -111,6 +113,7 @@ galaxy:
     NGMIX_FLUX_1M: Flux, image sheared by -h along g1.
     NGMIX_FLUX_ERR_1M: Error on the flux, image sheared by -h along g1.
     NGMIX_SNR_1M: Matched-filter S/N of the fit, image sheared by -h along g1.
+    NGMIX_SNR_R_1M: Matched-filter S/N of the r epochs alone, image sheared by -h along g1. Only in a joint fit with HSC z.
     NGMIX_FLAGS_1M: Fit flags, image sheared by -h along g1.
     NGMIX_T_PSF_RECONV_1M: Size T of the reconvolution PSF, image sheared by -h along g1.
     NGMIX_G1_2P: Ellipticity g1, image sheared by +h along g2.
@@ -122,6 +125,7 @@ galaxy:
     NGMIX_FLUX_2P: Flux, image sheared by +h along g2.
     NGMIX_FLUX_ERR_2P: Error on the flux, image sheared by +h along g2.
     NGMIX_SNR_2P: Matched-filter S/N of the fit, image sheared by +h along g2.
+    NGMIX_SNR_R_2P: Matched-filter S/N of the r epochs alone, image sheared by +h along g2. Only in a joint fit with HSC z.
     NGMIX_FLAGS_2P: Fit flags, image sheared by +h along g2.
     NGMIX_T_PSF_RECONV_2P: Size T of the reconvolution PSF, image sheared by +h along g2.
     NGMIX_G1_2M: Ellipticity g1, image sheared by -h along g2.
@@ -133,6 +137,7 @@ galaxy:
     NGMIX_FLUX_2M: Flux, image sheared by -h along g2.
     NGMIX_FLUX_ERR_2M: Error on the flux, image sheared by -h along g2.
     NGMIX_SNR_2M: Matched-filter S/N of the fit, image sheared by -h along g2.
+    NGMIX_SNR_R_2M: Matched-filter S/N of the r epochs alone, image sheared by -h along g2. Only in a joint fit with HSC z.
     NGMIX_FLAGS_2M: Fit flags, image sheared by -h along g2.
     NGMIX_T_PSF_RECONV_2M: Size T of the reconvolution PSF, image sheared by -h along g2.
 
