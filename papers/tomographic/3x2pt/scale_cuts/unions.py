@@ -454,7 +454,7 @@ def spread(like, lin, data, n=20000):
     out = {k: [float(d[:, i].mean()), float(d[:, i].std())] for k, i in QUOTED.items()}
     place = (draws.mean(0) - lin.lo) / (lin.hi - lin.lo)
     out["near a wall"] = {
-        k: float(f) for k, f in zip(lin.names, place) if not 0.1 < f < 0.9
+        k: float(f) for k, f in zip(lin.names, place) if np.isfinite(f) and not 0.1 < f < 0.9
     }
     return out
 
