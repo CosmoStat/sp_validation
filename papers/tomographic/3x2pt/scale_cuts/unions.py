@@ -4,6 +4,7 @@ noiseless vectors.
     python unions.py vectors RECIPE --sacc SACC --space real --out vectors.npz
     python unions.py cuts RECIPE --sacc SACC --vectors vectors.npz --out cuts.json
     python unions.py blind RECIPE --sacc SACC --space real --out blind.json
+    python unions.py rehearse RECIPE --sacc SACC --space real --out rehearsal.json
 
 ``vectors`` evaluates, on every point of the noiseless SACC, the model of the recipe
 and its derivatives at the recipe's input point, and what each effect the model
@@ -11,6 +12,9 @@ leaves out adds to it (:func:`contaminations`). ``cuts`` measures what they do t
 (Omega_m, S8) under each set of scale cuts (:func:`ladder`). ``blind`` fits the
 full model to vectors blinded as ``config/blinding/draw.json`` blinds them, at
 throwaway hidden points on the edge of its range (:func:`blind_chi2`).
+``rehearse`` blinds a noisy mock vector through ``sp_validation.blinding`` with
+throwaway blinds and compares what the tests and the fit say before and after
+(:func:`rehearse`).
 
 ``--bias linear`` is the recipe's model; ``one-loop`` frees a quadratic bias and a
 k^2 term per lens bin, with the tidal and third-order biases at their
@@ -317,9 +321,7 @@ def cuts(model, path, samples):
     where = {int(r): i for i, r in enumerate(rows)}
     out = {}
     for name, scales in ladder(model.survey, model.space).items():
-        keep = [
-            where[r] for r in select(model.survey, model.sacc, model.space, scales)
-        ]
+        keep = [where[r] for r in select(model.survey, model.sacc, model.space, scales)]
         post = LinearPosterior(lin, cov, np.sort(keep))
         out[name] = shifts(post, extra, n=samples)
         base = out[name]["baseline"]
@@ -400,15 +402,89 @@ def blind_chi2(model, scales, draw):
     return out
 
 
+def rehearse(model, scales, blinds=4):
+    """A noisy mock vector sealed under ``blinds`` throwaway blinds: Delta_PPD of
+    every test before and after, and the S8 the full model's best fit moves by,
+    less the hidden shift."""
+    import tempfile
+
+    import jax
+
+    from sp_validation import blinding
+    from sp_validation.consistency import linear_tests, splits
+
+    like = model.likelihood(scales=scales)
+    start = {n: model.truth[n] for n in like.names}
+    lin = LinearModel.from_likelihood(like, model.priors, start)
+    rows = like.vector.rows
+    pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
+    family = ["".join(sorted(t[0] for t in p)) for p in pairs]
+    tag = "ell" if model.space == "harmonic" else "theta"
+    scale = np.array([model.sacc.data[r].tags[tag] for r in rows])
+    if tag == "ell":
+        scale = 1 / scale  # splits() calls the lower half small scales
+    tests = splits(family, pairs, scale)
+
+    mock = model.sacc.copy()
+    noise = np.random.default_rng(11).multivariate_normal(
+        np.zeros(len(mock.mean)), mock.covariance.dense, method="cholesky"
+    )
+    for point, n in zip(mock.data, noise):
+        point.value += float(n)
+
+    def judge(s):
+        data = s.mean[rows]
+        fit = copy.copy(like)
+        fit.data = data
+        fit._jit_chi2 = jax.jit(fit._chi2_with_status)
+        best, chi2 = gauss_newton(fit, model.priors, start)
+        derived = np.asarray(fit.derived(fit.params(best)))
+        scores = linear_tests(lin, like.cov, data, tests, n=4000, n_draw=10000)
+        return scores, derived, chi2
+
+    plain, at_plain, chi2_plain = judge(mock)
+    out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
+    with tempfile.TemporaryDirectory() as registry:
+        for i in range(blinds):
+            blind = blinding.init(f"rehearsal-{i}", {"paths": {"blinds": registry}})
+            record = blind.record()
+            put_in = blinding.hidden(record)["S8"] - record["reference"]["S8"]
+            scores, at_blind, chi2 = judge(sacc_io.seal(mock, blind))
+            out["blinded"].append(
+                {
+                    "hidden shift of S8": put_in,
+                    "S8 found - hidden": float(at_blind[1] - at_plain[1] - put_in),
+                    "Omega_m moved": float(at_blind[2] - at_plain[2]),
+                    "chi2 change": chi2 - chi2_plain,
+                    "delta_ppd": scores,
+                    "largest change of a delta_ppd": max(
+                        abs(scores[k] - plain[k]) for k in plain
+                    ),
+                }
+            )
+            print(
+                {
+                    k: round(v, 4)
+                    for k, v in out["blinded"][-1].items()
+                    if k != "delta_ppd"
+                },
+                flush=True,
+            )
+    print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
+    return out
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("step", choices=("vectors", "cuts", "blind"))
+    p.add_argument("step", choices=("vectors", "cuts", "blind", "rehearse"))
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument("--bias", choices=("linear", "one-loop"), default="linear")
     p.add_argument("--xi-lmax", type=int, default=10000)
-    p.add_argument("--realisations", help="npz of z and realisations (draw, source bin, z)")
+    p.add_argument(
+        "--realisations", help="npz of z and realisations (draw, source bin, z)"
+    )
     p.add_argument("--vectors")
     p.add_argument("--samples", type=int, default=40000)
     p.add_argument("--out", type=Path, required=True)
@@ -425,6 +501,9 @@ def main():
         return
     if a.step == "cuts":
         out = cuts(model, a.vectors, a.samples)
+    elif a.step == "rehearse":
+        key = "cuts" if a.space == "harmonic" else "real_cuts"
+        out = rehearse(model, model.survey[key]["first"])
     else:
         from sp_validation.blinding import DRAW
 
