@@ -13,4 +13,4 @@ selection: config/calibration/mask_v2.0.yaml
 footprint_nside: 4096
 # The release directory: catalogs/calibrated/ and the files beside it, masks/
 # and provenance/ (sp_validation.sample.pipeline lists them).
-output: ${unions_v2}/v2.0.0
+output: ${unions_v2}/v2.0.1
