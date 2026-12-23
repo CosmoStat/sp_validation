@@ -791,7 +791,10 @@ class DataVector:
     Limber approximation up to ``exact_ell_max`` (:mod:`.exact`), and ``rsd`` adds
     redshift-space distortions to the galaxies there. ``n_massive_nu`` degenerate
     neutrinos share ``m_nu``. Galaxies trace the total matter or, with
-    ``galaxies_trace="cb"``, the cold matter and baryons. ``white_spectra`` (``"GG"``, ``"GL"``, ``"LL"``) marginalizes a
+    ``galaxies_trace="cb"``, the cold matter and baryons. ``nbody_power`` gives the
+    dark matter the power of N-body emulators, with their difference as the parameter
+    ``nbody_spread`` (:meth:`~.cosmology.Perturbations.with_nbody_power`).
+    ``white_spectra`` (``"GG"``, ``"GL"``, ``"LL"``) marginalizes a
     constant per bin in the harmonic clustering, lensing and own shear spectra
     (:func:`white_templates`). ``nz_modes`` (:class:`~.systematics.NzModes`) adds
     amplitudes of n(z) shapes to the parameters.
@@ -823,6 +826,7 @@ class DataVector:
         nz_modes: NzModes | None = None,
         white_spectra: tuple[str, ...] = (),
         galaxies_trace: str = "matter",
+        nbody_power: bool = False,
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
         self.keys = [f"{b.name}:{x}x{y}" for b in blocks for x, y in b.pairs]
@@ -907,6 +911,7 @@ class DataVector:
                 f"galaxies_trace is 'matter' or 'cb'; got {galaxies_trace!r}"
             )
         self.galaxies_trace = galaxies_trace
+        self.nbody_power = bool(nbody_power)
 
         self.gammat_meta = tuple(gammat_meta)
         self.icov_raw = self.icov.copy()

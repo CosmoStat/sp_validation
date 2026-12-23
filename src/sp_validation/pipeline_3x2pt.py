@@ -79,6 +79,7 @@ MODEL = (
     "rsd",
     "n_massive_nu",
     "galaxies_trace",
+    "nbody_power",
 )
 
 

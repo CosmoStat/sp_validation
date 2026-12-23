@@ -107,6 +107,9 @@ models:
       nlbias_coevolution: true
       point_mass: geometric
       galaxies_trace: cb
+      # HMCode2020 has 1 to 3% less dark matter power than N-body simulations at
+      # k = 0.5 to 3 h/Mpc: S8 +0.1 to +0.2 sigma if ignored, free to marginalize.
+      nbody_power: true
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
@@ -122,6 +125,7 @@ models:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+        nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
       lenses:
         b2_{i}: {dist: flat, min: -3.0, max: 3.0}
         # The lens bins' widths about the clustering fit, wider than its statistical
