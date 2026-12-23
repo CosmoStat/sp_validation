@@ -19,11 +19,11 @@ of a SACC. A record is one of two schemas:
   posterior covariance conditional on the other cosmological parameters
   (:func:`conditional_covariance`). The default theory is CLOE JAX
   (:func:`cloe`), parameters named as :mod:`sp_validation.cloe` names them.
+  The shift is additive, as in Muir et al. (arXiv:1911.05929).
   ``"clustering": "fixed"`` leaves galaxy clustering unshifted and moves each
-  lens bias to keep ``b sigma8`` (Muir et al., arXiv:1911.05929): the lens
-  positions are public, so a shifted w(theta) set beside an unblinded one gives
-  the hidden S8 away. Without the key every probe is shifted at the reference
-  biases.
+  lens bias to keep ``b sigma8``: the lens positions are public, so a shifted
+  w(theta) set beside an unblinded one gives the hidden S8 away. Without the
+  key every probe is shifted at the reference biases.
 - **Envelope** (no ``schema``: the ``unions`` blind of v2.0.0): a seed, the
   envelope and the fiducial point; Smokescreen draws hidden (S8, Ωm) uniformly
   in the envelope and the default theory is pyccl (:func:`shear`).
