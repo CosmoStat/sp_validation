@@ -16,6 +16,10 @@
 #                                              # real ones whose shapes they rotate, a
 #                                              # release's calibrated catalogue or the
 #                                              # .npz the `sources` step made of it
+#             nbody: {skies: [0, 1], copies: 8, galaxies: G}   # the same from public
+#                                              # N-body skies, for a recipe with a block
+#                                              # `nbody` (sp_validation.mocks.nbody):
+#                                              # `copies` footprints of each
 #             files: {sources: S, lenses: L, randoms: R, lens_mask: M}
 #                                              # without R or M, the recipe's footprint
 #                                              # makes them, as for the drawn skies
@@ -52,6 +56,7 @@ X3_RUN = X3_OUT + "/{run}"
 X3_SKY = X3_RUN + "/{sky}"
 X3_STEP = "python -m sp_validation.pipeline_3x2pt"
 X3_MOCK = "python -m sp_validation.mocks.threextwopt"
+X3_NBODY = "python -m sp_validation.mocks.nbody"
 
 for _name, _run in X3_RUNS.items():
     if "blind" not in _run:
@@ -59,9 +64,14 @@ for _name, _run in X3_RUNS.items():
             f"3x2pt run {_name} declares no `blind:`; declare `blind: none` "
             "(mocks, public data) or the name of a blind"
         )
-    if set(_run["catalogues"]) not in ({"narcissus"}, {"files"}, {"vectors"}):
+    if set(_run["catalogues"]) not in (
+        {"narcissus"},
+        {"nbody"},
+        {"files"},
+        {"vectors"},
+    ):
         raise WorkflowError(
-            f"3x2pt run {_name}: `catalogues` is `narcissus`, `files` or `vectors`"
+            f"3x2pt run {_name}: `catalogues` is `narcissus`, `nbody`, `files` or `vectors`"
         )
 
 
@@ -74,15 +84,30 @@ def x3_blind_name(run):
     return Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
 
 
+def x3_drawn(run):
+    """The settings of a run's drawn skies, None for catalogues or vectors given."""
+    catalogues = X3_RUNS[run]["catalogues"]
+    return catalogues.get("narcissus", catalogues.get("nbody"))
+
+
 def x3_skies(run):
     """A run's realisations: the seeds of its drawn skies, or `data`, with the name of
     the blind that hides it."""
-    drawn = X3_RUNS[run]["catalogues"].get("narcissus")
+    drawn = x3_drawn(run)
     if drawn is None:
         blind = x3_blind_name(run)
         return ["data" if blind == "none" else f"data-{blind}"]
+    if "skies" in drawn:
+        return list(range(1, len(drawn["skies"]) * drawn["copies"] + 1))
     lo, _, hi = str(drawn["seeds"]).partition(":")
     return list(range(int(lo), int(hi or lo) + 1))
+
+
+def x3_nbody_sky(w):
+    """The N-body sky, and which of its footprints, that realisation `w.sky` is."""
+    nbody = x3_drawn(w.run)
+    i, copy = divmod(int(w.sky) - 1, nbody["copies"])
+    return nbody["skies"][i], copy
 
 
 def x3_file(name):
@@ -106,7 +131,7 @@ def x3_noise_galaxies(w):
     catalogues = x3_run(w)["catalogues"]
     if "files" in catalogues:
         return catalogues["files"]["sources"]
-    given = str(catalogues["narcissus"].get("galaxies", ""))
+    given = str(x3_drawn(w.run).get("galaxies", ""))
     return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
@@ -168,6 +193,7 @@ def x3_null_skies(run):
 
 wildcard_constraints:
     run=r"[A-Za-z0-9_.-]+",
+    real=r"\d+",
     sky=r"\d+|data(-[A-Za-z0-9_.-]+)?",
     space="harmonic|real",
     chain=r"[A-Za-z0-9_-]+",
@@ -186,7 +212,8 @@ rule threextwopt:
             for run, r in X3_RUNS.items()
             if len(x3_skies(run)) > 1
             for chain in r["chains"]
-            for kind in ("recovery", "vectors")
+            # the N-body skies have no exact spectra to score their vectors against
+            for kind in (("recovery",) if "nbody" in r["catalogues"] else ("recovery", "vectors"))
         ],
         [
             f"{X3_OUT}/{run}/nulls.json"
@@ -218,7 +245,7 @@ rule x3_galaxies:
         model=x3_model,
         catalogue=lambda w: (
             "--catalogue " + g
-            if (g := x3_run(w)["catalogues"]["narcissus"].get("galaxies"))
+            if (g := x3_drawn(w.run).get("galaxies"))
             else ""
         ),
     resources:
@@ -292,19 +319,83 @@ rule x3_gaussian_spectra:
         " --covariance {input.covariance} --processes {threads} --out {output}"
 
 
-rule x3_sky:
-    """One Narcissus sky as a source and a lens catalogue."""
+rule x3_nbody_occupation:
+    """The galaxies each halo mass holds, from the halos of all the run's N-body skies."""
     input:
         survey=lambda w: x3_run(w)["survey"],
-        shells=rules.x3_shells.output,
-        gls=rules.x3_gaussian_spectra.output,
-        galaxies=x3_noise_galaxies,
+    output:
+        X3_RUN + "/nbody/occupation.json",
+    params:
+        skies=lambda w: x3_drawn(w.run)["skies"],
+    resources:
+        mem_mb=64000,
+        runtime=60,
+    shell:
+        X3_NBODY + " hod {input.survey} --real {params.skies} --out {output}"
+
+
+rule x3_nbody_shears:
+    input:
+        survey=lambda w: x3_run(w)["survey"],
+    output:
+        X3_RUN + "/nbody/shears_{real}.npz",
+    threads: 32
+    resources:
+        cpus_per_task=32,
+        mem_mb=100000,
+        runtime=120,
+    shell:
+        X3_NBODY + " sources {input.survey} --real {wildcards.real} --out {output}"
+
+
+rule x3_nbody_lenses:
+    input:
+        survey=lambda w: x3_run(w)["survey"],
+        occupation=rules.x3_nbody_occupation.output,
+    output:
+        X3_RUN + "/nbody/lenses_{real}.npz",
+    threads: 32
+    resources:
+        cpus_per_task=32,
+        mem_mb=120000,
+        runtime=120,
+    shell:
+        X3_NBODY + " lenses {input.survey} --real {wildcards.real}"
+        " --hod {input.occupation} --out {output}"
+
+
+def x3_sky_inputs(w):
+    given = dict(survey=x3_run(w)["survey"], galaxies=x3_noise_galaxies(w))
+    if "nbody" in x3_run(w)["catalogues"]:
+        full = f"{X3_OUT}/{w.run}/nbody/{{}}_{x3_nbody_sky(w)[0]}.npz"
+        return dict(given, shears=full.format("shears"), lenses=full.format("lenses"))
+    shared = {k: f"{X3_OUT}/{w.run}/{k}.npz" for k in ("shells", "gls")}
+    return dict(given, **shared)
+
+
+def x3_sky_command(w, input):
+    if "nbody" in x3_run(w)["catalogues"]:
+        return (
+            f"{X3_NBODY} catalogues {input.survey} --shear {input.shears}"
+            f" --lenses {input.lenses} --galaxies {input.galaxies}"
+            f" --copy {x3_nbody_sky(w)[1]}"
+        )
+    return (
+        f"{X3_MOCK} catalogues {input.survey} {x3_model(w)} --shells {input.shells}"
+        f" --gls {input.gls} --sources {input.galaxies} --blind {x3_run(w)['blind']}"
+    )
+
+
+rule x3_sky:
+    """One drawn sky, Narcissus's or a footprint of an N-body one, as a source and a
+    lens catalogue."""
+    input:
+        unpack(x3_sky_inputs),
     output:
         sources=temp(X3_SKY + "/sources.npz"),
         lenses=temp(X3_SKY + "/lenses.npz"),
     params:
-        model=x3_model,
-        blind=lambda w: x3_run(w)["blind"],
+        command=x3_sky_command,
     wildcard_constraints:
         sky=r"\d+",
     threads: 24
@@ -313,9 +404,7 @@ rule x3_sky:
         mem_mb=120000,
         runtime=120,
     shell:
-        X3_MOCK + " catalogues {input.survey} {params.model} --shells {input.shells}"
-        " --gls {input.gls} --sources {input.galaxies} --seed {wildcards.sky}"
-        " --blind {params.blind}"
+        "{params.command} --seed {wildcards.sky}"
         " --out {output.sources} --lenses-out {output.lenses}"
 
 
