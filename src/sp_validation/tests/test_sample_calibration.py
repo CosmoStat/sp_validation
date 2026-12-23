@@ -124,6 +124,32 @@ def test_each_bin_recovers_its_input_shear(release):
         assert np.all(np.abs(off) > 0.05), off
 
 
+def test_steps_of_seeing_give_every_pair_the_same_response():
+    """A bin whose response rises with the seeing while its density falls: with
+    its mean response a pair weights the shear wrongly, with each step's it
+    does not."""
+    R = np.array([RESPONSES[2], RESPONSES[1]])  # sharp, blurred
+    n = np.array([3000, 1000])  # galaxies of each, on two equal areas
+    mean = np.tensordot(n, R, 1) / n.sum()
+    t_psf = np.repeat([0.16, 0.24], n)
+    seeing = dict(edges=[0.74], R=R.tolist())
+    rec = dict(
+        R=mean.tolist(),
+        bins=dict(column="TOM_BIN_ID", records={"1": dict(R=mean.tolist())}),
+    )
+    raw = np.einsum("nij,j->in", np.repeat(R, n, axis=0), G_IN)
+
+    def pair_response(calibrating):  # xi+ at separations within one area
+        g = response.recalibrate(raw, calibrating)
+        means = [g[:, :3000].mean(1), g[:, 3000:].mean(1)]
+        return (n**2 @ np.square(means).sum(1)) / (n**2).sum() / np.sum(G_IN**2)
+
+    assert pair_response(response.sample_response(rec, "TOM_BIN_ID", 1)) < 0.9
+    rec["bins"]["records"]["1"]["seeing"] = seeing
+    stepped = response.sample_response(rec, "TOM_BIN_ID", 1, t_psf)
+    np.testing.assert_allclose(pair_response(stepped), 1, rtol=1e-12)
+
+
 def test_whole_sample_is_the_released_shear_centred(release):
     cv, catalogue, _, _ = release
     e = np.array([catalogue["e1"], catalogue["e2"]])

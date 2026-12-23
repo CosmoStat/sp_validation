@@ -25,6 +25,7 @@ from test_sample import SELECTION, TILES, build, shapes
 from sp_validation import io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
+from sp_validation.mocks.threextwopt import source_galaxies
 from sp_validation.nz import calibration as nz
 from sp_validation.nz import inputs
 from sp_validation.nz import pipeline as nz_pipeline
@@ -228,6 +229,51 @@ def test_each_row_carries_its_bin_and_whole_sample_shear_recalibrates_per_bin(re
         assert e_bin.shape == expected.shape
         responses.append(bin_rec["R"][0][0])
     assert np.ptp(responses) > 1e-3  # the bins' responses differ
+
+
+def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
+    out = tmp_path / "release"
+    shutil.copytree(release["root"] / "release", out)
+    edges = [0.65, 0.75]  # arcsec; the PSF areas span 0.60 to 0.85
+    selection = SELECTION | dict(
+        metacal=SELECTION["metacal"] | dict(seeing_edges=edges)
+    )
+    (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
+    inputs = dict(selection=str(tmp_path / "selection.yaml"))
+    entry = bins.run(release["recipe"], out, workers=2, inputs=inputs)
+
+    data, target = release["data"], out / "catalogs/calibrated"
+    tom, keep = in_memory_bins(data, out)[0], preselected(data)
+    table = response.read_table(target)
+    cuts = response.Cuts.from_config(SELECTION["metacal"])
+    step = response.seeing_step(data[bins.T_PSF], edges)
+    assert np.all(np.bincount(step) > 100)
+    for b, record in entry["records"].items():
+        without = {k: v for k, v in record.items() if k != "seeing"}
+        assert without == release["entry"]["records"][b]
+        assert record["seeing"]["edges"] == edges
+        for s, R in enumerate(record["seeing"]["R"]):
+            rows = keep & (tom == int(b)) & (step == s)
+            sums = response.accumulate(data, cuts, table[:2], preselection=rows)
+            npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+
+    # The catalogue's own PSF area gives each galaxy its step's response.
+    cat, written = catalogue(out), io.read_record(target)
+    rows = cat["TOM_BIN_ID"] == 2
+    R = response.sample_response(written, "TOM_BIN_ID", 2, cat["T_PSF"][rows])
+    own = response.seeing_step(cat["T_PSF"][rows], edges)
+    npt.assert_array_equal(R, np.array(entry["records"]["2"]["seeing"]["R"])[own])
+    with pytest.raises(ValueError, match="T_PSF"):
+        response.sample_response(written, "TOM_BIN_ID", 2)
+
+    # The 3x2pt measurement's sources carry it.
+    e = np.array([cat["e1"][rows], cat["e2"][rows]])
+    g = response.calibrated_shear(e, cat["w_des"][rows], R, written["R"])
+    sources = source_galaxies(target, 4)
+    own = sources["bin"] == 1
+    ours, theirs = np.argsort(cat["RA"][rows]), np.argsort(sources["ra"][own])
+    npt.assert_allclose(sources["ra"][own][theirs], cat["RA"][rows][ours])
+    npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
 
 
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):

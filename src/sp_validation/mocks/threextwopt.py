@@ -410,10 +410,10 @@ def source_galaxies(path, n_source):
     from sp_validation import io, response
 
     weight = io.weight_column(path)
-    rows = io.read_catalogue(
-        path, columns=["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
-    )
     record = io.read_record(path)
+    by_seeing = "seeing" in record["bins"]["records"]["1"]
+    columns = ["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
+    rows = io.read_catalogue(path, columns=columns + ["T_PSF"] * by_seeing)
     tom = np.asarray(rows["TOM_BIN_ID"])
     keep = (tom >= 1) & (tom <= n_source)
     rows, tom = rows[keep], tom[keep]
@@ -421,7 +421,8 @@ def source_galaxies(path, n_source):
     w = np.asarray(rows[weight], float)
     for b in range(1, n_source + 1):
         m = tom == b
-        rb = response.sample_response(record, "TOM_BIN_ID", b)
+        t_psf = np.asarray(rows["T_PSF"])[m] if by_seeing else None
+        rb = response.sample_response(record, "TOM_BIN_ID", b, t_psf)
         e[:, m] = response.calibrated_shear(e[:, m], w[m], rb, np.array(record["R"]))
     return dict(
         ra=np.asarray(rows["RA"], float),

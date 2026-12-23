@@ -911,12 +911,30 @@ def calibrate(g, result, additive=True):
     return np.linalg.solve(result["R"], g)
 
 
-def sample_response(record, column=None, value=None):
+def seeing_step(t_psf, edges):
+    """Step of seeing, 0 to ``len(edges)``, of galaxies with PSF area ``t_psf``.
+
+    ``t_psf`` is ``NGMIX_T_PSF_ORIG_NOSHEAR`` (2 sigma^2, arcsec^2) and ``edges``
+    are values of the seeing, the FWHM of a Gaussian of that area, in arcsec.
+    """
+    fwhm = 2.0 * np.sqrt(np.log(2.0) * np.asarray(t_psf, dtype=float))
+    return np.digitize(fwhm, edges)
+
+
+def sample_response(record, column=None, value=None, t_psf=None):
     """Return the 2 × 2 response matrix of a sample from a calibration record.
 
     Without ``column``, returns the whole sample's ``R``; with ``column`` and
     ``value`` (e.g. ``"TOM_BIN_ID"``, ``1``), returns that bin's ``R`` from
-    ``record["bins"]``, failing if the record holds none.
+    ``record["bins"]``, failing if the record holds none. Where the bin's record
+    holds responses in steps of seeing (``seeing``), ``t_psf``, the PSF area of
+    each of its n galaxies, is needed and each galaxy gets its step's response,
+    (n, 2, 2).
+
+    A two-point function weights each galaxy by its neighbours' weights, which
+    follow the seeing as the response does. Calibrated in steps of seeing, a bin's
+    pairs respond like its mean
+    (``docs/source/response_calibration.md``).
     """
     if column is None:
         return np.array(record["R"])
@@ -927,16 +945,28 @@ def sample_response(record, column=None, value=None):
             f"{value}; that sample is calibrated with its own response, which the "
             "release build writes under the record's 'bins'."
         )
-    return np.array(bins["records"][str(value)]["R"])
+    found = bins["records"][str(value)]
+    if "seeing" not in found:
+        return np.array(found["R"])
+    if t_psf is None:
+        raise ValueError(
+            f"The sample {column} == {value} is calibrated in steps of seeing: give "
+            "each galaxy's PSF area (the catalogue's T_PSF) as t_psf."
+        )
+    seeing = found["seeing"]
+    return np.array(seeing["R"])[seeing_step(t_psf, seeing["edges"])]
 
 
 def recalibrate(e, response, applied=None):
     """``response^-1 applied e``: shapes ``e`` (2, n) that carry the 2 × 2
     response ``applied`` (none: raw shapes) calibrated with ``response``
-    instead, before any additive correction."""
+    instead, one (2, 2) or each galaxy's own (n, 2, 2), before any additive
+    correction."""
     g = np.asarray(e, dtype=float)
     if applied is not None:
         g = np.asarray(applied) @ g
+    if np.ndim(response) == 3:
+        return np.linalg.solve(response, g.T[..., None])[..., 0].T
     return np.linalg.solve(response, g)
 
 
@@ -946,7 +976,7 @@ def calibrated_shear(e, w, response, applied=None):
 
     ``e`` (2, n) are the sample's shapes and ``w`` their weights; the shapes
     carry the 2 × 2 response ``applied`` (none: raw shapes), and ``response``
-    is the sample's own (:func:`sample_response`). A released catalogue's
+    is the sample's own (:func:`sample_response`), or its galaxies'. A released catalogue's
     ``e1``, ``e2`` carry the whole sample's ``R``, so the shear of one of its
     tomographic bins is ``calibrated_shear(e, w, sample_response(record,
     "TOM_BIN_ID", k), record["R"])``.

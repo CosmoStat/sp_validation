@@ -1,111 +1,87 @@
 """Unit tests for sp_validation.zslice_blending."""
 
 import numpy as np
-import pytest
 
-from sp_validation import response, zslice_blending as zb
+from sp_validation import zslice_blending as zb
 from sp_validation.nz import calibration as nz_cal
 from sp_validation.nz import modes as nz_modes
 
 
-def _synthetic_catalog(n_obj, n_tiles, rng, g_applied_1, g_applied_2, r_true=0.85, sigma_e=0.05):
-    """Build a synthetic 5-branch NGMIX catalogue with known linear shear response."""
-    tiles = rng.integers(0, n_tiles, size=n_obj)
-    e1_int = rng.normal(0.0, sigma_e, size=n_obj)
-    e2_int = rng.normal(0.0, sigma_e, size=n_obj)
-    snr = rng.uniform(20.0, 120.0, size=n_obj)
-    size = rng.uniform(1.1, 4.0, size=n_obj)
-    step = 0.01
+def _sliced_sky(seed=5, shear=0.025, share=0.3, r_true=0.85, step=0.01):
+    """Rows of the + and - simulation of each of three slices: a galaxy takes ``share``
+    of the shear of the slice's brightest galaxy within 5 arcsec if it lies within 1."""
+    rng = np.random.default_rng(seed)
+    n, side = 6000, 300.0
+    xy, mag = rng.uniform(0, side, (n, 2)), rng.uniform(21, 26, n)
+    slices, seen = rng.integers(0, 3, n), np.flatnonzero(mag < 24.5)
+    seen = seen[zb.brightest_within(xy[seen], xy, mag, 1.0) == seen]
+    noise, weight = rng.normal(0, 0.2, (2, len(seen))), rng.uniform(0.5, 1, len(seen))
+    patch = (xy[seen] / side * 3).astype(int) @ [3, 1]
+    metacal = step * np.array([[0, 1, -1, 0, 0], [0, 0, 0, 1, -1]])
+    simulations, takes = [], np.zeros((3, len(seen)))
+    for s in range(3):
+        own, cell = zb.neighbor_cell(xy[seen], xy, mag, slices == s)
+        close = cell < np.searchsorted(zb.SEPARATION, 1.0) * zb.N_CONTRAST
+        takes[s] = np.where(slices[seen] == s, 1.0, share * close)
+        near = np.min(np.hypot(*(xy[seen][:, None] - xy[slices == s]).T), 0) <= 5
+        for sign in (1, -1):
+            e = noise + r_true * sign * shear * takes[s]
+            e = (e[..., None] + r_true * metacal[:, None]).reshape(2, -1)
+            rows = dict(
+                at=xy[seen], group=slices[seen], patch=patch, own=own, cell=cell
+            )
+            rows |= dict(weight=weight, near=near)
+            rows = {k: np.repeat(v, 5, 0) for k, v in rows.items()}
+            simulations.append(
+                rows | dict(shape=e, image=np.tile(np.arange(5), len(seen)))
+            )
+    weights = np.array([weight * (slices[seen] == g) for g in range(3)])
+    return simulations, weights @ takes.T / weights.sum(1, keepdims=True), patch
 
-    g1_ns = e1_int + r_true * g_applied_1
-    g2_ns = e2_int + r_true * g_applied_2
 
-    rows = {}
-    for b, (dg1, dg2) in [
-        ("NOSHEAR", (0.0, 0.0)),
-        ("1P", (step, 0.0)),
-        ("1M", (-step, 0.0)),
-        ("2P", (0.0, step)),
-        ("2M", (0.0, -step)),
-    ]:
-        rows[f"NGMIX_G1_{b}"] = g1_ns + r_true * dg1
-        rows[f"NGMIX_G2_{b}"] = g2_ns + r_true * dg2
-        rows[f"NGMIX_FLUX_{b}"] = snr
-        rows[f"NGMIX_FLUX_ERR_{b}"] = np.ones(n_obj)
-        rows[f"NGMIX_T_{b}"] = size
-        rows[f"NGMIX_T_PSF_RECONV_{b}"] = np.ones(n_obj)
-        rows[f"NGMIX_FLAGS_{b}"] = np.zeros(n_obj, dtype=np.int32)
-    return rows, tiles
-
-
-def test_ngamma_exact_closure_and_blending_matrix():
-    """Known cross-redshift blending response is recovered exactly in both minus and zero modes."""
-    rng_base = np.random.default_rng(123)
-    n_obj, n_tiles = 6000, 12
-    g_in = 0.025
-    # Suppose objects in bin i respond with weights N_true across 4 slices, summing to 1 + m_true
-    n_true = np.array([0.04, 0.18, 0.72, 0.035])
-    r_bar_true = n_true.sum()  # 0.975 -> m = -0.025
-
-    cuts = response.Cuts(10.0, 500.0, 0.707, 9.0, False)
-    edges = response.table_edges(cuts, num_bins=5)
-    tab = response.unit_table(edges)
-    labels = np.arange(n_tiles)
-
-    def make_sums(slice_shears_1, slice_shears_2):
-        # Shared noise realization across every branch
-        rng = np.random.default_rng(999)
-        g_eff_1 = float(np.dot(n_true, slice_shears_1))
-        g_eff_2 = float(np.dot(n_true, slice_shears_2))
-        rows, tiles = _synthetic_catalog(n_obj, n_tiles, rng, g_eff_1, g_eff_2)
-        return response.accumulate(rows, cuts, edges, groups=tiles, labels=labels)
-
-    ones = np.ones(4)
-    s_1p = make_sums(+g_in * ones, 0.0 * ones)
-    s_1m = make_sums(-g_in * ones, 0.0 * ones)
-    s_2p = make_sums(0.0 * ones, +g_in * ones)
-    s_2m = make_sums(0.0 * ones, -g_in * ones)
-
-    # Mode A: DES Y3 minus-background (+g in slice a, -g outside)
-    slice_1_minus = []
-    slice_2_minus = []
-    for a in range(4):
-        sh = -g_in * ones
-        sh[a] = +g_in
-        slice_1_minus.append((make_sums(sh, 0.0 * ones), s_1m))
-        slice_2_minus.append((make_sums(0.0 * ones, sh), s_2m))
-
-    jk_minus = zb.ngamma_jackknife(
-        {0: (s_1p, s_1m), 1: (s_2p, s_2m)},
-        {0: slice_1_minus, 1: slice_2_minus},
-        g_in,
-        tab,
+def test_slice_response_and_neighbor_response():
+    """Both estimators return the share of its shear each group takes from each slice."""
+    shear, own = 0.025, np.arange(3)
+    simulations, truth, _ = _sliced_sky(shear=shear)
+    assert 0.002 < truth[0, 1] < 0.1
+    columns = ("group", "image", "patch", "weight", "shape")
+    sums = np.stack(
+        [zb.slice_sums(*(t[k] for k in columns), 3, 9, t["near"]) for t in simulations]
     )
-    est = jk_minus["estimate"]
-    np.testing.assert_allclose(est["R_bar"], r_bar_true, atol=1e-12)
-    np.testing.assert_allclose(est["N_gamma"], n_true, atol=1e-12)
-    np.testing.assert_allclose(est["closure_residual"], 0.0, atol=1e-12)
-    assert jk_minus["cov"].shape == (5, 5)
+    table, far = zb.slice_response(sums.sum(-1), own, shear)
+    other = ~np.eye(3, dtype=bool)
+    np.testing.assert_allclose(table[other], truth[other], atol=1e-12)
+    np.testing.assert_allclose(np.diag(table), 1 + 2 * shear**2, atol=1e-12)
+    np.testing.assert_allclose(far[other], 0, atol=1e-12)
 
-    # Mode B: paired +-g around zero
-    slice_1_zero = []
-    slice_2_zero = []
-    for a in range(4):
-        sh_p = np.zeros(4)
-        sh_p[a] = +g_in
-        sh_m = np.zeros(4)
-        sh_m[a] = -g_in
-        slice_1_zero.append((make_sums(sh_p, 0.0 * ones), make_sums(sh_m, 0.0 * ones)))
-        slice_2_zero.append((make_sums(0.0 * ones, sh_p), make_sums(0.0 * ones, sh_m)))
+    changes = [zb.neighbor_sums(*simulations[2 * s : 2 * s + 2], 3, 9) for s in own]
+    calibration = zb.metacal_response(sums[:, :3].sum((0, -1)))
+    np.testing.assert_allclose(calibration, 0.85, atol=1e-12)
+    pooled = zb.NeighborResponse(np.stack(changes, 3), calibration, own, shear)
+    value, deviations = zb.patch_jackknife(pooled.table, 9)
+    np.testing.assert_allclose(value, truth * other, atol=1e-12)
+    assert deviations.shape == (9, 3, 3)
+    np.testing.assert_allclose(pooled.alike(np.eye(3)), 1, atol=1e-12)
 
-    jk_zero = zb.ngamma_jackknife(
-        {0: (s_1p, s_1m), 1: (s_2p, s_2m)},
-        {0: slice_1_zero, 1: slice_2_zero},
-        g_in,
-        tab,
+    # The neighbors of some patches alone, with the pair response of all.
+    half = np.arange(9) < 4
+    some = zb.NeighborResponse(
+        np.stack(changes, 3), calibration, own, shear, count_in=half
     )
-    np.testing.assert_allclose(jk_zero["estimate"]["N_gamma"], n_true, atol=1e-12)
-    np.testing.assert_allclose(jk_zero["estimate"]["closure_residual"], 0.0, atol=1e-12)
+    alone = zb.NeighborResponse(np.stack(changes, 3)[:, half], calibration, own, shear)
+    np.testing.assert_allclose(some.table(), alone.table(), atol=1e-12)
+
+
+def test_a_row_without_a_partner_counts_alone():
+    simulations, _, _ = _sliced_sky()
+    plus, minus = simulations[:2]
+    fewer = {k: v[..., 5:] if k == "shape" else v[5:] for k, v in minus.items()}
+    both, lost = (
+        zb.neighbor_sums(plus, minus, 3, 9),
+        zb.neighbor_sums(plus, fewer, 3, 9),
+    )
+    lost_weight = minus["weight"][:5] * minus["shape"][:, :5]
+    np.testing.assert_allclose((lost - both).sum((1, 2, 3, 4))[1:], lost_weight.sum(1))
 
 
 def test_ngamma_mcal_prediction():
@@ -128,7 +104,9 @@ def test_match_truth_and_blended_mags():
     det_ra = np.array([150.0 + 0.2 / 3600.0, 150.1, 151.0])
     det_dec = np.array([30.0, 30.0, 30.0])
 
-    m = zb.match_truth(det_ra, det_dec, truth_ra, truth_dec, truth_z, truth_flux, max_radius_arcsec=1.0)
+    m = zb.match_truth(
+        det_ra, det_dec, truth_ra, truth_dec, truth_z, truth_flux, max_radius_arcsec=1.0
+    )
     assert list(m["matched"]) == [True, True, False]
     assert list(m["n_within"]) == [2, 1, 0]
     # Detection 0 is closer to galaxy 1 (0.1") than galaxy 0 (0.2"), but galaxy 0 is brighter
@@ -169,9 +147,8 @@ def test_fit_ngamma_model_recovers_known_m_and_dz():
     """Smooth MacCrann+22 fitter recovers injected (m, Delta z) within <0.2 sigma."""
     z = np.linspace(0.0, 2.5, 251)
     # Realistic UNIONS-like bin 3 n(z) centred near 0.61
-    nz_mcal = (z ** 4.0) * np.exp(-((z / 0.55) ** 2.2))
+    nz_mcal = (z**4.0) * np.exp(-((z / 0.55) ** 2.2))
     nz_mcal /= np.trapezoid(nz_mcal, z)
-    zbar_mcal = np.trapezoid(z * nz_mcal, z)
 
     z_slices = [(0.0, 0.38), (0.38, 0.55), (0.55, 0.75), (0.75, 1.05), (1.05, 2.5)]
     # Inject a known shift dz = -0.015 and multiplicative bias m = -0.022
@@ -180,11 +157,20 @@ def test_fit_ngamma_model_recovers_known_m_and_dz():
     nz_true = (1.0 + m_inj) * np.interp(z - dz_inj, z, nz_mcal, left=0.0, right=0.0)
     r_bar_obs = float(np.trapezoid(nz_true, z))
     n_gamma_obs = zb._integrate_slices(z, nz_true, z_slices)
-    cov = np.diag([0.002 ** 2] + [0.0025 ** 2] * len(z_slices))
+    cov = np.diag([0.002**2] + [0.0025**2] * len(z_slices))
 
     fit = zb.fit_ngamma_model(
-        z, nz_mcal, z_slices, r_bar_obs, n_gamma_obs, cov,
-        n_walkers=12, n_steps=1500, burn_in=500, thin=4, seed=11,
+        z,
+        nz_mcal,
+        z_slices,
+        r_bar_obs,
+        n_gamma_obs,
+        cov,
+        n_walkers=12,
+        n_steps=1500,
+        burn_in=500,
+        thin=4,
+        seed=11,
     )
     assert abs(fit["m_mean"] - m_inj) < 0.0015
     assert abs(fit["dz_mean"] - dz_inj) < 0.0025
@@ -195,9 +181,9 @@ def test_fit_ngamma_model_recovers_known_m_and_dz():
 def test_project_shift_onto_modes():
     z = np.linspace(0.0, 2.0, 41)
     rng = np.random.default_rng(42)
-    base = np.stack([
-        np.exp(-0.5 * ((z - z0) / 0.12) ** 2) for z0 in (0.3, 0.5, 0.7, 0.95)
-    ])
+    base = np.stack(
+        [np.exp(-0.5 * ((z - z0) / 0.12) ** 2) for z0 in (0.3, 0.5, 0.7, 0.95)]
+    )
     base /= np.trapezoid(base, z, axis=-1)[..., None]
     # Ensemble of shifted realisations
     shifts = rng.normal(0.0, 0.015, size=(300, 4))
@@ -205,6 +191,8 @@ def test_project_shift_onto_modes():
     fisher = np.eye(4 * len(z))
     m = nz_modes.fit(z, reals, nz_modes.fisher_metric(fisher), n_modes=4)
 
-    shifted = nz_modes.shift_stretch(z, base, np.array([-0.008, -0.010, -0.006, -0.012]), np.ones(4))
+    shifted = nz_modes.shift_stretch(
+        z, base, np.array([-0.008, -0.010, -0.006, -0.012]), np.ones(4)
+    )
     proj = zb.project_shift_onto_modes(m, base, shifted)
     np.testing.assert_allclose(proj["dz_reconstructed"], proj["dz_true"], atol=1e-3)

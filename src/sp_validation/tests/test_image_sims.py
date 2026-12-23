@@ -92,6 +92,7 @@ def _synthetic_branch_table(
         ("NGMIX_N_EPOCH", "i4"),
         ("NGMIX_G1_PSF_ORIG_NOSHEAR", "f8"),
         ("NGMIX_G2_PSF_ORIG_NOSHEAR", "f8"),
+        ("NGMIX_T_PSF_ORIG_NOSHEAR", "f8"),
     ]
     for b in response.BRANCHES:
         sfx = response.SUFFIX[b]
@@ -118,6 +119,7 @@ def _synthetic_branch_table(
     arr["NGMIX_N_EPOCH"] = 4
     arr["NGMIX_G1_PSF_ORIG_NOSHEAR"] = 0.01
     arr["NGMIX_G2_PSF_ORIG_NOSHEAR"] = -0.01
+    arr["NGMIX_T_PSF_ORIG_NOSHEAR"] = 0.18
 
     shifts = {
         "ns": (0.0, 0.0),
@@ -337,7 +339,8 @@ def test_accumulate_simulation_handles_empty_bin_chunk(tmp_path):
 @pytest.mark.parametrize("name", ["mask_v2.0", "mask_per_image_detection"])
 def test_im_sim_mask_matches_data_cuts(name):
     """Each ``*_im_sim.yaml`` matches the data's file on all cuts but the sky
-    masks and the list of real exposure CCDs."""
+    masks and the list of real exposure CCDs, and on the weights and response but
+    for the steps of seeing, which calibrate the data's redshift bins."""
     data_cfg, sim_cfg = (
         yaml.safe_load(
             (REPO / "config" / "calibration" / f"{name}{x}.yaml").read_text()
@@ -355,6 +358,7 @@ def test_im_sim_mask_matches_data_cuts(name):
     expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in data_only_cols]
     assert sim_cfg["dat"] == expected_dat
 
+    data_cfg["metacal"].pop("seeing_edges", None)
     assert sim_cfg["metacal"] == data_cfg["metacal"]
 
 

@@ -82,6 +82,10 @@ def shapes(seed=3):
             rng.uniform(size=N) < 0.02, -10, rng.normal(0, 0.02, N)
         )
     intrinsic = rng.normal(0, 0.25, (2, N))
+    # From its own generator, so that every other column keeps its draws.
+    d["NGMIX_T_PSF_ORIG_NOSHEAR"] = np.random.default_rng(seed + 1).uniform(
+        0.13, 0.26, N
+    )
     flux = 10 ** rng.uniform(0.8, 2.9, N)
     size = 10 ** rng.uniform(-0.3, 1.1, N)
     matrix = np.array([[0.8, 0.02], [-0.01, 0.75]])
@@ -509,3 +513,22 @@ def test_accumulate_catalogue_reads_chunked_hdf5_and_matches_in_memory(built, tm
     hats_est = response.estimate(hats_sums, table)
     npt.assert_allclose(hats_est["total"], cal["result"]["total"], rtol=1e-10)
     assert hats_est["counts"] == cal["result"]["counts"]
+
+
+def test_overlap_keeps_each_position_once_across_0h():
+    """Around RA 0 the first and the last tile of a row share the sky."""
+    tiles = ["659.227", "660.227", "000.227", "001.227"]
+    ra = (np.linspace(-0.8, 0.8, 2001) + 1e-5) % 360
+    dec = np.full(len(ra), 23.5)
+    kept = sum(
+        classification_galaxy_overlap_ra_dec(
+            {
+                "TILE_ID": np.full(len(ra), float(t)),
+                "XWIN_WORLD": ra,
+                "YWIN_WORLD": dec,
+            },
+            tiles=tiles,
+        ).astype(int)
+        for t in tiles
+    )
+    assert (kept == 1).all()
