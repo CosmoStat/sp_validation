@@ -1,0 +1,134 @@
+"""Known answers of the real-space 3x2pt estimator on planted catalogues."""
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+pytest.importorskip("treecorr")
+
+from sp_validation import measure_3x2pt as m3  # noqa: E402
+from sp_validation.cloe.survey import Survey  # noqa: E402
+
+
+def _survey(tmp_path, n_lens=1, n_source=1, **measurement):
+    record = tmp_path / "survey.json"
+    record.write_text(
+        json.dumps({"samples": {f"bin{i + 1}": {} for i in range(n_source)}})
+    )
+    return Survey(
+        dict(
+            sources=dict(survey=str(record)),
+            lenses=dict(bias=[1.0] * n_lens),
+            theta=dict(min_arcmin=2.0, max_arcmin=40.0, nbins=5),
+            measurement=measurement,
+        )
+    )
+
+
+def _uniform(n, side, rng):
+    s = np.sin(np.radians(side / 2))
+    ra = 180 + side * (rng.random(n) - 0.5)
+    return ra, np.degrees(np.arcsin(s * (2 * rng.random(n) - 1)))
+
+
+def _planted(rng, side=6.0, amplitude=0.05):
+    """Isolated lenses with gamma_t = amplitude / theta[arcmin] around each, a
+    background that carries it, and galaxies tied to the lenses that do not."""
+    grid = np.linspace(-side / 2 + 0.75, side / 2 - 0.75, 4)
+    lra, ldec = (x.ravel() for x in np.meshgrid(180 + grid, grid))
+    sra, sdec = _uniform(200_000, side, rng)
+    near = rng.integers(0, len(lra), 6_000)
+    r, phi = 0.3 * rng.random(len(near)), 2 * np.pi * rng.random(len(near))
+    tra = lra[near] + r * np.cos(phi) / np.cos(np.radians(ldec[near]))
+    tdec = ldec[near] + r * np.sin(phi)
+    e = np.zeros((2, len(sra)))
+    for a, d in zip(lra, ldec):
+        x, y = (sra - a) * np.cos(np.radians(sdec)), sdec - d
+        rad = np.hypot(x, y) * 60
+        phi = np.arctan2(y, x)
+        shear = np.where((rad > 1) & (rad < 42), amplitude / np.maximum(rad, 1), 0)
+        e -= shear * np.array([np.cos(2 * phi), -np.sin(2 * phi)])
+    ra, dec = np.r_[sra, tra], np.r_[sdec, tdec]
+    e = np.c_[e, np.zeros((2, len(near)))]
+    n = len(ra)
+    sources = dict(
+        ra=ra,
+        dec=dec,
+        e1=e[0],
+        e2=e[1],
+        w=np.ones(n),
+        bin=np.zeros(n, np.int8),
+        blind="none",
+    )
+    k = len(lra)
+    lenses = dict(ra=lra, dec=ldec, w=np.ones(k), bin=np.zeros(k, np.int8))
+    return sources, lenses
+
+
+def test_boost_undoes_the_dilution_by_galaxies_tied_to_the_lenses(tmp_path):
+    rng = np.random.default_rng(3)
+    sources, lenses = _planted(rng)
+    ra, dec = _uniform(20_000, 4.5, rng)
+    randoms = dict(ra=ra, dec=dec)
+    on = m3.measure_real(_survey(tmp_path, boost=True), sources, lenses, randoms)
+    off = m3.measure_real(_survey(tmp_path, boost=False), sources, lenses, randoms)
+    row = 2  # xi+, xi-, gamma_t, w
+    truth = 0.05 / on["theta"][row]
+    inner = on["theta"][row] < 15
+    assert np.all(on["boost"][0][inner] > 1.15)
+    np.testing.assert_allclose(on["values"][row][inner], truth[inner], rtol=0.05)
+    assert np.all(off["values"][row][inner] < 0.9 * truth[inner])
+    assert np.all(np.abs(on["gammax"][0]) < 0.1 * truth)
+
+
+def test_mean_shear_of_each_bin_is_removed(tmp_path):
+    rng = np.random.default_rng(4)
+    ra, dec = _uniform(20_000, 3.0, rng)
+    n = len(ra)
+    sources = dict(
+        ra=ra, dec=dec, e1=np.full(n, 0.01), e2=np.full(n, -0.02),
+        w=rng.random(n), bin=np.zeros(n, np.int8), blind="none",
+    )  # fmt: skip
+    lenses = dict(ra=ra[:0], dec=dec[:0], w=ra[:0], bin=np.zeros(0, np.int8))
+    for on, level in ((True, 0.0), (False, 0.01**2 + 0.02**2)):
+        sv = _survey(tmp_path, subtract_mean_shear=on)
+        out = m3.measure_real(sv, sources, lenses, blocks=[0])
+        np.testing.assert_allclose(out["values"][0], level, atol=1e-12)
+
+
+def test_blocks_and_per_bin_randoms(tmp_path):
+    """Rows measured on their own equal the full vector's, and randoms with a
+    ``bin`` column serve only their own lens bin."""
+    rng = np.random.default_rng(5)
+    sv = _survey(tmp_path, n_lens=2, n_source=2)
+
+    def catalogue(n, bins, **extra):
+        ra, dec = _uniform(n, 3.0, rng)
+        return dict(ra=ra, dec=dec, bin=rng.integers(0, bins, n), **extra)
+
+    n = 8_000
+    sources = catalogue(
+        n, 2, e1=0.2 * rng.standard_normal(n), e2=0.2 * rng.standard_normal(n),
+        w=rng.random(n), blind="none",
+    )  # fmt: skip
+    lenses = catalogue(1_000, 2, w=rng.random(1_000))
+    randoms = catalogue(9_000, 2)
+    full = m3.measure_real(sv, sources, lenses, randoms)
+    assert np.all(np.isfinite(full["values"]))
+    parts = [
+        m3.measure_real(sv, sources, lenses, randoms, blocks=[r])["values"]
+        for r in range(len(sv.real_blocks))
+    ]
+    np.testing.assert_allclose(np.nanmax(parts, axis=0), full["values"], rtol=1e-10)
+    own = {k: v[randoms["bin"] == 1] for k, v in randoms.items() if k != "bin"}
+    last = len(sv.real_blocks) - 1
+    alone = m3.measure_real(sv, sources, lenses, own, blocks=[last])["values"][last]
+    np.testing.assert_allclose(alone, full["values"][last], rtol=1e-10)
+
+
+def test_an_unknown_setting_is_refused():
+    survey = SimpleNamespace(recipe=dict(measurement=dict(bin_slp=0.1)))
+    with pytest.raises(ValueError, match="bin_slp"):
+        m3.settings(survey)

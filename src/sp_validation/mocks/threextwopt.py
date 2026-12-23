@@ -532,8 +532,8 @@ def ensemble_real(
     randoms_dict,
     seeds,
     *,
-    bin_slop=0.1,
-    bin_slop_nn=0.0,
+    bin_slop=None,
+    bin_slop_nn=None,
     num_threads=None,
     max_randoms=None,
     **sky_kwargs,
@@ -661,8 +661,8 @@ def main(argv=None):
     ap.add_argument("--processes", type=int, default=96)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--device", default="auto", choices=("auto", "cpu", "gpu"))
-    ap.add_argument("--bin-slop", type=float, default=0.1)
-    ap.add_argument("--bin-slop-nn", type=float, default=0.0)
+    ap.add_argument("--bin-slop", type=float)
+    ap.add_argument("--bin-slop-nn", type=float)
     ap.add_argument("--max-randoms", type=int, default=None)
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)

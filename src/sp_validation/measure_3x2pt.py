@@ -10,11 +10,13 @@ mask map against that map, weighted, and with ``lenses.region_weights`` in the r
 weight divided by its imaging region's density over the bin's mean
 (:func:`region_weights`).
 
-Catalogue shears are in the data's convention, e1 > 0 along RA and e2 > 0
-along RA = Dec, in which TreeCorr (g1 = e1, g2 = e2) finds positive tangential
-shear around lenses: the HEALPix shear is ``(Q, U) = (-e1, e2)``
-(:func:`healpix_shear`). The ``[e1, -e2]`` map of cosmo_val is minus this,
-which shear autos cannot see and a lens-shear spectrum can.
+Catalogue shears are in the data's convention, TreeCorr's (g1 = e1, g2 = e2) and
+that of an image with west along x: e1 > 0 along RA and e2 > 0 along RA = -Dec,
+so the shear is tangential around mass at position angle phi, from +RA towards
++Dec, when (e1, e2) = -|gamma| (cos 2phi, -sin 2phi). The HEALPix shear is
+``(Q, U) = (-e1, e2)`` (:func:`healpix_shear`). The ``[e1, -e2]`` map of
+cosmo_val is minus this, which shear autos cannot see and a lens-shear spectrum
+can.
 
 The bandpowers are those of :mod:`sp_validation.cloe.covariance`: the coupled
 pseudo-spectrum, E modes, over the normalisation of the two masks, binned
@@ -49,9 +51,31 @@ from pathlib import Path
 
 import numpy as np
 
+#: The estimator's choices; a recipe's ``measurement`` block overrides them.
+#: ``bin_slop`` is TreeCorr's tolerance for shear and lensing, ``bin_slop_w``
+#: for pair counts and ``angle_slop`` for the direction shears are projected on.
+MEASUREMENT = dict(
+    bin_slop=0.1,
+    bin_slop_w=0.0,
+    angle_slop=0.1,
+    boost=True,
+    subtract_mean_shear=True,
+)
+
+
+def settings(survey, **override):
+    """:data:`MEASUREMENT` with the recipe's ``measurement`` block and the
+    ``override`` values that are not None on top."""
+    recipe = survey.recipe.get("measurement", {})
+    override = {k: v for k, v in override.items() if v is not None}
+    unknown = (set(recipe) | set(override)) - set(MEASUREMENT)
+    if unknown:
+        raise ValueError(f"unknown measurement settings {sorted(unknown)}")
+    return {**MEASUREMENT, **recipe, **override}
+
 
 def healpix_shear(e1, e2):
-    """HEALPix (Q, U) of catalogue shears (e1 along RA, e2 along RA = Dec)."""
+    """HEALPix (Q, U) of catalogue shears (e1 along RA, e2 along RA = -Dec)."""
     return -e1, e2
 
 
@@ -63,6 +87,41 @@ def load(path):
     """A catalogue npz as a dict of arrays."""
     with np.load(path) as d:
         return {k: d[k] for k in d.files}
+
+
+def source_bin(survey, sources, i):
+    """``ra, dec, w, e1, e2`` of source bin ``i``, each shear component less its
+    weighted mean over the bin (the additive bias, which has no cosmological
+    signal over a wide survey) unless ``subtract_mean_shear`` is off."""
+    rows = sources["bin"] == i
+    ra, dec, w, e1, e2 = (sources[k][rows] for k in ("ra", "dec", "w", "e1", "e2"))
+    if settings(survey)["subtract_mean_shear"]:
+        w = np.asarray(w, np.float64)
+        e1, e2 = (e - np.average(e, weights=w) for e in (e1, e2))
+    return ra, dec, w, e1, e2
+
+
+def inside(lens_mask, ra, dec):
+    """Whether each position falls in a covered pixel of the lens mask."""
+    import healpy as hp
+
+    if lens_mask is None:
+        return np.ones(len(ra), dtype=bool)
+    nside = hp.npix2nside(len(lens_mask))
+    return lens_mask[hp.ang2pix(nside, ra, dec, lonlat=True)] > 0
+
+
+def lens_bin(survey, lenses, i, lens_mask, covered=None):
+    """``ra, dec, w`` of the lenses of bin ``i`` inside the lens mask, weighted
+    by :func:`region_weights` when the recipe asks for them. The harmonic and
+    the real-space vector are both measured from this selection."""
+    if covered is None:
+        covered = inside(lens_mask, lenses["ra"], lenses["dec"])
+    rows = (lenses["bin"] == i) & covered
+    ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
+    if survey["lenses"].get("region_weights") and lens_mask is not None:
+        w = w * region_weights(survey, ra, dec, w, lens_mask)
+    return ra, dec, w
 
 
 def expect_blind(sources, blind):
@@ -101,17 +160,13 @@ def fields(survey, sources, lenses, lens_mask, blind="none"):
     import pymaster as nmt
 
     lmax = survey["lmax"]
-    nside = hp.npix2nside(len(lens_mask))
-    lmax_mask = 3 * nside - 1
-    covered = lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
+    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+    covered = inside(lens_mask, lenses["ra"], lenses["dec"])
     out = {}
     for f in survey.fields:
         i = int(f[1:])
         if f[0] == "g":
-            rows = (lenses["bin"] == i) & covered
-            ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
-            if survey["lenses"].get("region_weights"):
-                w = w * region_weights(survey, ra, dec, w, lens_mask)
+            ra, dec, w = lens_bin(survey, lenses, i, lens_mask, covered)
             out[f] = nmt.NmtFieldCatalogClustering(
                 [ra, dec],
                 w,
@@ -130,11 +185,11 @@ def source_field(survey, sources, i, lmax_mask):
     """The NaMaster catalogue field of source bin ``i``."""
     import pymaster as nmt
 
-    rows = sources["bin"] == i
+    ra, dec, w, e1, e2 = source_bin(survey, sources, i)
     return nmt.NmtFieldCatalog(
-        [sources["ra"][rows], sources["dec"][rows]],
-        sources["w"][rows],
-        healpix_shear(sources["e1"][rows], sources["e2"][rows]),
+        [ra, dec],
+        w,
+        healpix_shear(e1, e2),
         survey["lmax"],
         lmax_mask=lmax_mask,
         spin=2,
@@ -290,43 +345,67 @@ def write_vector(
 
 
 # ---- real-space 3x2pt (TreeCorr) ------------------------------------------ #
-def prepare_real_randoms(
-    survey,
-    randoms,
-    *,
-    bin_slop=0.0,
-    num_threads=None,
-    max_randoms=None,
-):
-    """Build a TreeCorr random catalogue and precompute its ``RR`` pair counts
-    once, to be reused across all lens bins and mock seeds.
-
-    Defaults to ``bin_slop=0.0`` (exact bin assignment): Landy-Szalay
-    ``(DD - 2DR + RR) / RR`` subtracts O(1) pair counts to isolate O(1e-3)
-    clustering, so nonzero tree slop induces an O((bin_slop * bin_size)^2)
-    partition mismatch between D and R trees."""
-    import treecorr
-
-    ra, dec = randoms["ra"], randoms["dec"]
-    w = randoms.get("w")
-    if max_randoms is not None and len(ra) > int(max_randoms):
-        idx = np.linspace(0, len(ra) - 1, int(max_randoms), dtype=np.int64)
-        ra, dec = ra[idx], dec[idx]
-        w = None if w is None else w[idx]
-    rcat = treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
+def _binning(survey, num_threads, **slop):
     edges = survey.theta_edges
     kw = dict(
         min_sep=float(edges[0]),
         max_sep=float(edges[-1]),
         nbins=len(edges) - 1,
         sep_units="arcmin",
-        bin_slop=float(bin_slop),
+        **slop,
     )
-    if num_threads is not None:
-        kw["num_threads"] = int(num_threads)
-    rr = treecorr.NNCorrelation(**kw)
-    rr.process(rcat)
-    return rcat, rr
+    return kw if num_threads is None else dict(kw, num_threads=int(num_threads))
+
+
+def _positions(ra, dec, w=None):
+    import treecorr
+
+    return treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
+
+
+def prepare_real_randoms(
+    survey,
+    randoms,
+    *,
+    lens_mask=None,
+    lens_bins=None,
+    bin_slop=None,
+    num_threads=None,
+    max_randoms=None,
+    count=True,
+):
+    """``(catalogues, RR)``: a TreeCorr random catalogue and its pair counts per
+    lens bin, reused across mock seeds. Randoms with a ``bin`` column are each
+    bin's own; without one every bin shares one catalogue and one ``RR``.
+    ``lens_bins`` limits the work to those bins, and without ``count`` the
+    pairs, which only w(theta) needs, are left out.
+
+    ``bin_slop`` defaults to the recipe's ``bin_slop_w``: Landy-Szalay
+    ``(DD - 2DR + RR) / RR`` cancels O(1) pair counts to leave O(1e-3)
+    clustering, so a tolerance large enough to bin D and R pairs differently
+    biases it."""
+    import treecorr
+
+    slop = settings(survey, bin_slop_w=bin_slop)["bin_slop_w"]
+    keep = inside(lens_mask, randoms["ra"], randoms["dec"])
+
+    def one(rows):
+        if max_randoms is not None and len(rows) > int(max_randoms):
+            rows = rows[np.linspace(0, len(rows) - 1, int(max_randoms), dtype=int)]
+        w = randoms["w"][rows] if "w" in randoms else None
+        cat = _positions(randoms["ra"][rows], randoms["dec"][rows], w)
+        if not count:
+            return cat, None
+        rr = treecorr.NNCorrelation(**_binning(survey, num_threads, bin_slop=slop))
+        rr.process(cat)
+        return cat, rr
+
+    bins = range(survey.n_lens) if lens_bins is None else lens_bins
+    if "bin" in randoms:
+        made = {i: one(np.flatnonzero(keep & (randoms["bin"] == i))) for i in bins}
+    else:
+        made = dict.fromkeys(bins, one(np.flatnonzero(keep)))
+    return {i: c for i, (c, _) in made.items()}, {i: r for i, (_, r) in made.items()}
 
 
 def measure_real(
@@ -336,174 +415,148 @@ def measure_real(
     randoms=None,
     lens_mask=None,
     *,
-    bin_slop_gg=0.1,
-    bin_slop_ng=0.1,
-    bin_slop_nn=0.0,
+    bin_slop_gg=None,
+    bin_slop_ng=None,
+    bin_slop_nn=None,
     num_threads=None,
     rand_cat=None,
     rr_cache=None,
     max_randoms=None,
-    subtract_randoms=True,
+    blocks=None,
     blind="none",
 ):
-    """Measure real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) on catalogues
-    with TreeCorr in :attr:`Survey.real_blocks` order, from sources declared to
-    ``blind``.
+    """Real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) of catalogues with
+    TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared to
+    ``blind``. The choices are the recipe's :func:`settings`; the ``bin_slop``
+    arguments override its tolerances.
 
-    Shear sign matches :mod:`sp_validation.cosmo_val.real_space` (``g1 = e1,
-    g2 = e2`` gives positive tangential shear around overdensities). Lens
-    galaxies are filtered to ``lens_mask > 0`` when ``lens_mask`` is supplied,
-    and multiplied by :func:`region_weights` when ``lenses.region_weights`` is
-    enabled in the recipe.
+    Shears follow TreeCorr's sign (``g1 = e1, g2 = e2`` gives positive
+    tangential shear around overdensities). Sources and lenses are those of the
+    harmonic fields (:func:`source_bin`, :func:`lens_bin`), and the randoms are
+    cut to the same lens mask.
 
-    Returns a dict with ``values``, ``theta`` (TreeCorr ``meanr``),
-    ``theta_nom``, ``npairs``, ``weight``, ``var_noise`` (all shape
-    ``(n_block, n_theta)`` except ``theta_nom``), and ``gammax``
-    ``(n_lens * n_source, n_theta)``.
+    ``gamma_t`` is ``B gamma_t(lenses) - gamma_t(randoms)``, with the boost
+    ``B``, the weighted source pairs around lenses over those around randoms,
+    each per unit lens weight. Sources physically tied to a lens carry none of
+    its shear and dilute the mean around it by ``1/B``; the product is the shear
+    summed over lens-source pairs over the number of random-source pairs. The
+    pseudo-spectrum, which divides by the lens mask and not by pairs, is
+    undiluted as it stands. ``boost: false`` leaves ``B`` out.
+
+    ``blocks`` measures only those rows of :attr:`Survey.real_blocks`; the
+    others are NaN.
+
+    Returns a dict of ``values``, ``theta`` (TreeCorr ``meanr``), ``npairs``,
+    ``weight``, ``var_noise`` (each ``(n_block, n_theta)``), ``theta_nom``, and
+    per lens-source pair, in the order of the ``gamma_t`` blocks, ``gammax``
+    (the cross shear, treated as ``gamma_t``), ``boost``, and ``gammat_random``
+    and ``gammax_random``, the shears around randoms.
     """
-    import healpy as hp
     import treecorr
 
     expect_blind(sources, blind)
-    edges = survey.theta_edges
-    rnom = survey.theta_nom
-    n_th = len(rnom)
-    base_kw = dict(
-        min_sep=float(edges[0]),
-        max_sep=float(edges[-1]),
-        nbins=n_th,
-        sep_units="arcmin",
-    )
-    if num_threads is not None:
-        base_kw["num_threads"] = int(num_threads)
-    kw_gg = dict(base_kw, bin_slop=float(bin_slop_gg))
-    kw_ng = dict(base_kw, bin_slop=float(bin_slop_ng))
-    kw_nn = dict(base_kw, bin_slop=float(bin_slop_nn))
+    cfg = settings(survey, bin_slop=bin_slop_gg, bin_slop_w=bin_slop_nn)
+    angle = float(cfg["angle_slop"])
+    slop_ng = cfg["bin_slop"] if bin_slop_ng is None else bin_slop_ng
+    kw_gg = _binning(survey, num_threads, bin_slop=cfg["bin_slop"], angle_slop=angle)
+    kw_ng = _binning(survey, num_threads, bin_slop=slop_ng, angle_slop=angle)
+    kw_nn = _binning(survey, num_threads, bin_slop=cfg["bin_slop_w"])
 
-    if rand_cat is None or rr_cache is None:
+    todo = list(survey.real_blocks)
+    chosen = range(len(todo)) if blocks is None else sorted(blocks)
+    stat = {k: [r for r in chosen if todo[r][1] == k] for k in ("xip", "gammat", "w")}
+    # xi_- comes with xi_+, the row before it
+    stat["xip"] = sorted(
+        {r - (todo[r][1] == "xim") for r in chosen if todo[r][1][:2] == "xi"}
+    )
+    index = {r: (int(todo[r][2][1:]), int(todo[r][3][1:])) for r in range(len(todo))}
+
+    used_lenses = sorted({index[r][0] for r in stat["gammat"] + stat["w"]})
+    if used_lenses and (rand_cat is None or rr_cache is None):
         if randoms is None:
             raise ValueError("measure_real requires randoms or (rand_cat, rr_cache)")
         rand_cat, rr_cache = prepare_real_randoms(
             survey,
             randoms,
+            lens_mask=lens_mask,
+            lens_bins=used_lenses,
             bin_slop=bin_slop_nn,
             num_threads=num_threads,
             max_randoms=max_randoms,
+            count=bool(stat["w"]),
         )
 
-    # Source catalogues (one per tomographic bin)
-    src_cats = []
-    for i in range(survey.n_source):
-        rows = sources["bin"] == i
-        src_cats.append(
-            treecorr.Catalog(
-                ra=sources["ra"][rows],
-                dec=sources["dec"][rows],
-                g1=sources["e1"][rows],
-                g2=sources["e2"][rows],
-                w=sources["w"][rows],
-                ra_units="deg",
-                dec_units="deg",
-            )
+    src = {}
+    for i in sorted(
+        {i for r in stat["xip"] for i in index[r]}
+        | {index[r][1] for r in stat["gammat"]}
+    ):
+        ra, dec, w, g1, g2 = source_bin(survey, sources, i)
+        src[i] = treecorr.Catalog(
+            ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg"
         )
+    covered = inside(lens_mask, lenses["ra"], lenses["dec"]) if used_lenses else None
+    lens = {
+        i: _positions(*lens_bin(survey, lenses, i, lens_mask, covered))
+        for i in used_lenses
+    }
 
-    # Lens catalogues (masked and region-weighted identically to harmonic fields)
-    if lens_mask is not None:
-        nside = hp.npix2nside(len(lens_mask))
-        covered = (
-            lens_mask[hp.ang2pix(nside, lenses["ra"], lenses["dec"], lonlat=True)] > 0
-        )
-    else:
-        covered = np.ones(len(lenses["ra"]), dtype=bool)
-    use_rw = bool(survey["lenses"].get("region_weights") and lens_mask is not None)
-    lens_cats = []
-    for i in range(survey.n_lens):
-        rows = (lenses["bin"] == i) & covered
-        ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
-        if use_rw:
-            w = w * region_weights(survey, ra, dec, w, lens_mask)
-        lens_cats.append(
-            treecorr.Catalog(ra=ra, dec=dec, w=w, ra_units="deg", dec_units="deg")
-        )
-
-    n_blk = len(survey.real_blocks)
-    values = np.zeros((n_blk, n_th), dtype=float)
-    theta = np.zeros((n_blk, n_th), dtype=float)
-    npairs = np.zeros((n_blk, n_th), dtype=float)
-    weight = np.zeros((n_blk, n_th), dtype=float)
-    var_noise = np.zeros((n_blk, n_th), dtype=float)
-    gammax = np.zeros((survey.n_lens * survey.n_source, n_th), dtype=float)
-
-    # 1. Cosmic shear xi+, xi- (pair-major)
-    idx = 0
-    for i in range(survey.n_source):
-        for j in range(i, survey.n_source):
-            gg = treecorr.GGCorrelation(**kw_gg)
-            if i == j:
-                gg.process(src_cats[i])
-            else:
-                gg.process(src_cats[i], src_cats[j])
-            mr = np.where(gg.npairs > 0, gg.meanr, rnom)
-            for off, xi, var in ((0, gg.xip, gg.varxip), (1, gg.xim, gg.varxim)):
-                values[idx + off] = xi
-                theta[idx + off] = mr
-                npairs[idx + off] = gg.npairs
-                weight[idx + off] = gg.weight
-                var_noise[idx + off] = var
-            idx += 2
-
-    # 2. Galaxy-galaxy lensing gamma_t (with optional random subtraction NG - RG)
-    rg_list = []
-    if subtract_randoms:
-        for j in range(survey.n_source):
-            rg = treecorr.NGCorrelation(**kw_ng)
-            rg.process(rand_cat, src_cats[j])
-            rg_list.append(rg)
-
-    gx_idx = 0
-    for i in range(survey.n_lens):
-        for j in range(survey.n_source):
-            ng = treecorr.NGCorrelation(**kw_ng)
-            ng.process(lens_cats[i], src_cats[j])
-            mr = np.where(ng.npairs > 0, ng.meanr, rnom)
-            if subtract_randoms:
-                values[idx] = ng.xi - rg_list[j].xi
-                gammax[gx_idx] = ng.xi_im - rg_list[j].xi_im
-                var_noise[idx] = ng.varxi + rg_list[j].varxi
-            else:
-                values[idx] = ng.xi
-                gammax[gx_idx] = ng.xi_im
-                var_noise[idx] = ng.varxi
-            theta[idx] = mr
-            npairs[idx] = ng.npairs
-            weight[idx] = ng.weight
-            idx += 1
-            gx_idx += 1
-
-    # 3. Galaxy angular clustering w(theta) via Landy-Szalay (DD - 2DR + RR) / RR
-    for i in range(survey.n_lens):
-        dd = treecorr.NNCorrelation(**kw_nn)
-        dr = treecorr.NNCorrelation(**kw_nn)
-        dd.process(lens_cats[i])
-        dr.process(lens_cats[i], rand_cat)
-        xi_w, var_w = dd.calculateXi(rr=rr_cache, dr=dr)
-        mr = np.where(dd.npairs > 0, dd.meanr, rnom)
-        values[idx] = xi_w
-        theta[idx] = mr
-        npairs[idx] = dd.npairs
-        weight[idx] = dd.weight
-        var_noise[idx] = var_w
-        idx += 1
-
-    return dict(
-        values=values,
-        theta=theta,
-        theta_nom=rnom,
-        npairs=npairs,
-        weight=weight,
-        var_noise=var_noise,
-        gammax=gammax,
+    rnom = survey.theta_nom
+    rows = ("values", "theta", "npairs", "weight", "var_noise")
+    pairs = ("gammax", "boost", "gammat_random", "gammax_random")
+    out = {k: np.full((len(todo), len(rnom)), np.nan) for k in rows}
+    out.update(
+        {
+            k: np.full((survey.n_lens * survey.n_source, len(rnom)), np.nan)
+            for k in pairs
+        }
     )
+    out["theta_nom"] = rnom
+
+    def put(r, corr, value, variance):
+        out["values"][r] = value
+        out["theta"][r] = np.where(corr.npairs > 0, corr.meanr, rnom)
+        out["npairs"][r] = corr.npairs
+        out["weight"][r] = corr.weight
+        out["var_noise"][r] = variance
+
+    for r in stat["xip"]:
+        i, j = index[r]
+        gg = treecorr.GGCorrelation(**kw_gg)
+        gg.process(src[i], None if i == j else src[j], low_mem=True)
+        put(r, gg, gg.xip, gg.varxip)
+        put(r + 1, gg, gg.xim, gg.varxim)
+
+    around = {}  # shear around each random catalogue, shared by lens bins that share it
+    for r in stat["gammat"]:
+        i, j = index[r]
+        ng = treecorr.NGCorrelation(**kw_ng)
+        ng.process(lens[i], src[j], low_mem=True)
+        key = id(rand_cat[i]), j
+        if key not in around:
+            around[key] = treecorr.NGCorrelation(**kw_ng)
+            around[key].process(rand_cat[i], src[j], low_mem=True)
+        rg = around[key]
+        boost = np.divide(
+            ng.weight / lens[i].sumw,
+            rg.weight / rand_cat[i].sumw,
+            out=np.ones(len(rnom)),
+            where=rg.weight > 0,
+        )
+        b = boost if cfg["boost"] else 1.0
+        put(r, ng, b * ng.xi - rg.xi, b**2 * ng.varxi + rg.varxi)
+        p = i * survey.n_source + j
+        out["gammax"][p] = b * ng.xi_im - rg.xi_im
+        out["boost"][p] = boost
+        out["gammat_random"][p], out["gammax_random"][p] = rg.xi, rg.xi_im
+
+    for r in stat["w"]:
+        i = index[r][0]
+        dd, dr = (treecorr.NNCorrelation(**kw_nn) for _ in range(2))
+        dd.process(lens[i], low_mem=True)
+        dr.process(lens[i], rand_cat[i], low_mem=True)
+        put(r, dd, *dd.calculateXi(rr=rr_cache[i], dr=dr))
+    return out
 
 
 def main(argv=None):
@@ -523,8 +576,8 @@ def main(argv=None):
         )
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
-    ap.add_argument("--bin-slop", type=float, default=0.1)
-    ap.add_argument("--bin-slop-nn", type=float, default=0.0)
+    ap.add_argument("--bin-slop", type=float, help="over the recipe's, xi and gamma_t")
+    ap.add_argument("--bin-slop-nn", type=float, help="over the recipe's, w(theta)")
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--max-randoms", type=int, default=None)
     ap.add_argument("--origin", default="catalogues")
