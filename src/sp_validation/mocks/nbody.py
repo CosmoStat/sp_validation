@@ -28,9 +28,9 @@ harmonic coefficients are divided by its root. They are painted on real galaxies
 
 **Lenses.** Host halos get central and satellite galaxies from
 ``narcissus.galaxies.clustering.populate_halos_hod``, at the halos' lensed
-positions and with their peculiar velocities. In each lens bin and matter shell
-(one simulation snapshot) the occupation has the recipe's linear bias, by Tinker et al. (2010),
-and at least the bin's density there (:func:`occupation`); the galaxies are then
+positions (public to the pixel, :func:`spread_in_pixels`) and with their peculiar
+velocities. In each lens bin and matter shell (one simulation snapshot) the
+occupation has the recipe's linear bias, by Tinker et al. (2010), and at least the bin's density there (:func:`occupation`); the galaxies are then
 thinned to n(z) in observed redshift. The satellite slope is
 ``alpha_max`` unless the halos the simulation resolves are too biased for that,
 where it falls until the bias fits. Numbers per halo mass are those the catalogues
@@ -375,6 +375,18 @@ def fit_occupations(survey, reals):
     return out
 
 
+def spread_in_pixels(theta, phi, nside, rng):
+    """Points drawn uniformly in the pixels of ``nside`` that hold ``(theta, phi)``. The
+    public halos' lensed positions are the centers of the maps' pixels, 0.86 arcmin
+    apart, and such a grid makes the pair counts of narrow separation bins oscillate."""
+    import healpy as hp
+
+    fine = 256
+    child = rng.integers(fine**2, size=len(theta))
+    pixel = hp.ang2pix(nside, theta, phi, nest=True)
+    return hp.pix2ang(nside * fine, pixel * fine**2 + child, nest=True)
+
+
 def region_step(survey):
     """(n_lens, n_region) density of the imaging regions; ones without them."""
     regions = survey["lenses"].get("regions")
@@ -412,8 +424,12 @@ def full_sky_lenses(survey, real, hod):
         rows = slice(*np.searchsorted(halos["plane"], [s, s + 1]))
         h = {k: np.asarray(v[rows]) for k, v in halos.items()}
         h = {k: v[h["pid"] == -1] for k, v in h.items()}
+        h = {k: v.astype(float) if k in (theta, phi) else v for k, v in h.items()}
         kappa = None
         if cfg["magnification"]:
+            h[theta], h[phi] = spread_in_pixels(
+                h[theta], h[phi], cfg["nside"], np.random.default_rng([real, 12, s])
+            )
             maps = [plane_map(_file(cfg, real, k), "kappa") for k in (s - 1, s) if k]
             kappa = [np.array(m) for m in maps]
         for i in range(survey.n_lens):
@@ -422,8 +438,8 @@ def full_sky_lenses(survey, real, hod):
                 continue
             some = h["m200b"] > 10 ** (o["log10_m_min"] - 4 * cfg["scatter"])
             g = populate_halos_hod(
-                np.degrees(h[phi][some].astype(float)) % 360,
-                90 - np.degrees(h[theta][some].astype(float)),
+                np.degrees(h[phi][some]) % 360,
+                90 - np.degrees(h[theta][some]),
                 h["z"][some],
                 h["m200b"][some] / c["h"],
                 cosmo,
