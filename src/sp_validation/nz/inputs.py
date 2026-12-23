@@ -29,7 +29,7 @@ MAGS = [f"MAG_GAAP_{band}" for band in BANDS]
 FLUXES = [f"FLUX_SW_{band}" for band in BANDS]
 USABLE = [f"OK_{band}" for band in BANDS]
 FLUX_ERRORS = [f"FLUXERR_SW_{band}" for band in BANDS]
-#: Flux over error from which a band counts as detected, PhotoPipe's rule.
+#: Flux over error from which a band other than u counts as detected.
 MIN_SNR = 1
 MICROJANSKY = 23.9
 #: ``status`` of a source the photometry was not looked up for or lacks.
@@ -50,9 +50,7 @@ def row_photometry(data):
     rows of ``data``, a structured array or a dict of columns.
 
     Magnitudes are PhotoPipe's GAaP ones as delivered, or AB magnitudes of
-    ShapePipe's fluxes, NaN in a band without data or with a flux below its
-    error. Detection in every band is what keeps asteroids, bright in r and
-    elsewhere absent, out of the bins.
+    ShapePipe's fluxes (:func:`_detected_fluxes`), NaN in an undetected band.
 
     @sc [decision:redshifts.source_photometry_join]
     """
@@ -60,23 +58,31 @@ def row_photometry(data):
     photoz = np.array(data[names[0]], dtype=np.float64)
     if names[0] == "Z_B":
         return np.column_stack([data[m] for m in MAGS]).astype(np.float32), photoz
+    flux, _ = _detected_fluxes(data)
+    return (MICROJANSKY - 2.5 * np.log10(flux)).astype(np.float32), photoz
+
+
+def _detected_fluxes(data):
+    """Return ShapePipe's fluxes and errors, NaN where a band is undetected.
+
+    A band is detected with data and a flux of at least its error. Asteroids,
+    bright in r and elsewhere absent, fail this in g, i or z, which keeps them
+    out of the bins. u needs only data: a flux below its error is raised to it,
+    an upper limit that gives a map of colors a finite magnitude.
+    """
     flux = np.column_stack([data[f] for f in FLUXES]).astype(np.float64)
-    error = np.column_stack([data[e] for e in FLUX_ERRORS])
+    error = np.column_stack([data[e] for e in FLUX_ERRORS]).astype(np.float64)
+    flux[:, 0] = np.maximum(flux[:, 0], MIN_SNR * error[:, 0])
     seen = np.column_stack([data[ok] for ok in USABLE]).astype(bool)
     seen &= (error > 0) & (flux >= MIN_SNR * error)
-    mag = MICROJANSKY - 2.5 * np.log10(flux, where=seen, out=np.full_like(flux, np.nan))
-    return mag.astype(np.float32), photoz
+    return np.where(seen, flux, np.nan), np.where(seen, error, np.nan)
 
 
 def magnitude_errors(data):
     """Return the errors of the magnitudes of ShapePipe's fluxes that
     :func:`row_photometry` gives, NaN where it gives none."""
-    mag, _ = row_photometry(data)
-    flux = np.column_stack([data[f] for f in FLUXES])
-    error = np.column_stack([data[e] for e in FLUX_ERRORS])
-    seen = np.isfinite(mag)
-    out = np.full_like(mag, np.nan)
-    return 2.5 / np.log(10) * np.divide(error, flux, where=seen, out=out)
+    flux, error = _detected_fluxes(data)
+    return (2.5 / np.log(10) * error / flux).astype(np.float32)
 
 
 def calibrators(photometry, surveys, field, z_min, offset, workers=1):

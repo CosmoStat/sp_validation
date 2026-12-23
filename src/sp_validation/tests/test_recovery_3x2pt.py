@@ -79,3 +79,30 @@ def test_chain_readers_see_the_correlated_parameters(tmp_path):
     row = recovery_3x2pt.reduce(survey, tmp_path / "chain.npz", survey.truth)
     at = [row["names"].index(n) for n in t.parameters]
     assert row["sd"][at] == pytest.approx(0.008, rel=0.05)
+
+
+def test_real_prediction_of_unbiased_mocks_has_no_shift(tmp_path):
+    """Mocks whose fields hold the input spectra move no parameter in real space."""
+    _, survey = _survey(tmp_path)
+    cl = pipeline_3x2pt.spectra(survey)[0]
+    n = len(survey.fields)
+    held = np.zeros((n, n, cl.shape[1]))
+    for x, (a, b) in zip(cl, survey.pairs):
+        i, j = survey.fields.index(a), survey.fields.index(b)
+        held[i, j] = held[j, i] = x
+    clip = {f"g{i}_g{i}": np.ones(cl.shape[1]) for i in range(survey.n_lens)}
+    x = recovery_3x2pt.expectation(survey, None, held, clip, "real")
+    cov = np.diag((0.1 * np.abs(x).ravel() + 1e-7) ** 2)
+    out = recovery_3x2pt.predict(
+        survey,
+        survey.sacc_real(x, cov=cov),
+        "first",
+        ["GG", "GL", "LL"],
+        dict(full=cov),
+        x,
+        space="real",
+        xi_lmax=survey["lmax"],
+    )
+    rows = out["parameters"].values()
+    assert max(abs(r["shift"]) for r in rows) < 0.01
+    assert all(0 <= r["scatter_full"] < 1 for r in rows)
