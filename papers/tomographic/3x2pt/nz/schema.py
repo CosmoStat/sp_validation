@@ -447,8 +447,10 @@ class OutlierPrior:
     core: tuple[float, float] = (0.05, 0.95)
     #: prior probability that a population is absent
     absent: float = 0.5
-    #: mean of the exponential prior on the fraction of a population that is present
-    mean_fraction: float = 0.03
+    #: the fraction of a population that is present has an equal mixture of exponential
+    #: priors with these means. Spread over decades, it makes small fractions common and
+    #: leaves large ones to be claimed by the data
+    mean_fractions: tuple[float, ...] = (0.001, 0.003, 0.01, 0.03, 0.1)
     #: scatter of ln(bias of the outliers / the bin's b(z))
     bias_scatter: float = 0.3
 
@@ -474,7 +476,7 @@ class CombineConfig:
     source_core_windows: list[tuple[float, float]] | None = None
     lens_window_pad: float = 0.12
     # populations of photo-z outliers outside each bin's core; None fits the core alone
-    outliers: OutlierPrior | None = field(default_factory=OutlierPrior)
+    outliers: OutlierPrior | None = None
     n_joint_draws: int = 2000
     seed: int = 42
 

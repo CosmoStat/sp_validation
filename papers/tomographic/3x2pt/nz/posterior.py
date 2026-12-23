@@ -34,7 +34,11 @@ from .schema import OutlierPrior
 
 
 def populations(
-    z: np.ndarray, nz: np.ndarray, prior: OutlierPrior, z_lo: np.ndarray, z_hi: np.ndarray
+    z: np.ndarray,
+    nz: np.ndarray,
+    prior: OutlierPrior,
+    z_lo: np.ndarray,
+    z_hi: np.ndarray,
 ) -> np.ndarray:
     """Unit-integral triangles ``(n_pop, n_z)`` at the nodes outside the core of ``nz``.
 
@@ -63,7 +67,9 @@ class _Design:
     ``b0^2 (1-F)^2 eig``.
     """
 
-    def __init__(self, y, noise_cov, ops, b_r, ref_mag_c, use_mag, templates, anomalies):
+    def __init__(
+        self, y, noise_cov, ops, b_r, ref_mag_c, use_mag, templates, anomalies
+    ):
         self.white = np.linalg.inv(np.linalg.cholesky(noise_cov))
         self.y, self.ops, self.use_mag = y, ops, use_mag
         self.ref_mag_c = ref_mag_c
@@ -78,7 +84,12 @@ class _Design:
         op = self.ops.R_mat * tilt
         mag = self.ops.M_u_to_r * tilt * self.inv[:, None] * self.use_mag
         op = op + mag * self.ref_mag_c[:, None]
-        x = self.anomalies @ op.T @ self.white.T / np.sqrt(max(len(self.anomalies) - 1, 1))
+        x = (
+            self.anomalies
+            @ op.T
+            @ self.white.T
+            / np.sqrt(max(len(self.anomalies) - 1, 1))
+        )
         eig, rot = np.linalg.eigh(x.T @ x)
         turn = self.white.T @ rot
         return dict(
@@ -217,12 +228,14 @@ def fit_nz(
             # g, the fraction times the outliers' relative bias, is what the data see.
             # Its proposal is half its prior, half a positive Gaussian at the estimate.
             bias = np.exp(outliers.bias_scatter * rng.standard_normal((n, n_pop)))
-            scale = outliers.mean_fraction * bias
+            means = np.reshape(outliers.mean_fractions, (-1, 1, 1))
+            scale = means * bias
             lower = norm.sf(-centre / width)
             gauss = norm.isf(rng.random((n, n_pop)) * lower) * width + centre
-            g = np.where(rng.random((n, n_pop)) < 0.5, rng.exponential(scale), gauss)
+            drawn = rng.choice(outliers.mean_fractions, (n, n_pop)) * bias
+            g = np.where(rng.random((n, n_pop)) < 0.5, rng.exponential(drawn), gauss)
             absent = rng.random((n, n_pop)) < q_absent
-            prior = np.exp(-g / scale) / scale
+            prior = np.mean(np.exp(-g / scale) / scale, axis=0)
             prop = 0.5 * prior + 0.5 * norm.pdf(g, centre, width) / lower
             log_ratio = np.where(
                 absent,

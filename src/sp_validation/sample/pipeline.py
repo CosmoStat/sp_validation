@@ -32,7 +32,16 @@ import yaml
 from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
-from .. import astra_options, bundle, ccds, fetch, io, masks, response
+from .. import (
+    astra_options,
+    bundle,
+    ccds,
+    fetch,
+    io,
+    masks,
+    response,
+    seen_only_in_r,
+)
 from ..assembly.object_id import OBJECT_ID, object_ids
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
@@ -80,6 +89,13 @@ _INT_DTYPES = {
 }
 
 
+def _sources(available):
+    """The columns behind the derived ones. A catalogue detected on each metacal
+    image places every row at ``RA``, ``DEC``; ``XWIN_WORLD``, ``YWIN_WORLD``
+    are the tile object's."""
+    return {**_SOURCE, "RA": "RA", "Dec": "DEC"} if "DEC" in available else _SOURCE
+
+
 def tile_key(tile_id):
     """Return tile IDs (strings ``"194.248"`` or floats) as integers, 194248."""
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
@@ -99,7 +115,8 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
 
     ``available`` names the catalogue's columns; ``PRIMARY`` and ``OBJECT_ID``
     are read when they are among them. A cut on a CCD list
-    (``selection["ccds"]``) reads each object's epochs.
+    (``selection["ccds"]``) reads each object's epochs, and a cut on
+    ``SEEN_ONLY_IN_R`` its photometry.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     matched = {"NGMIX_MCAL_TYPES_FAIL", "NGMIX_MCAL_FLAGS"} & set(cuts)
@@ -114,8 +131,12 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     names = [
         name
         for name in cuts
-        if name != "overlap" and name not in _SOURCE and name not in lists
+        if name not in ("overlap", seen_only_in_r.COLUMN)
+        and name not in _SOURCE
+        and name not in lists
     ]
+    if seen_only_in_r.COLUMN in cuts:
+        names += seen_only_in_r.columns(available)
     if any(name in lists for name in cuts):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
@@ -128,7 +149,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
         for q in _METACAL_QUANTITIES + _SNR_QUANTITIES[snr]
     ]
-    names += ["TILE_ID", "NUMBER", "N_EPOCH", *_SOURCE.values(), *metacal]
+    names += ["TILE_ID", "NUMBER", "N_EPOCH", *_sources(available).values(), *metacal]
     return sorted(set(names))
 
 
@@ -141,12 +162,15 @@ def with_derived(data, tiles):
     """
     names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
     columns = {name: data[name] for name in names}
-    columns.update({name: data[source] for name, source in _SOURCE.items()})
+    source = _sources(names)
+    columns.update({name: data[column] for name, column in source.items()})
     if PRIMARY in names:
         # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
     else:
-        columns["overlap"] = classification_galaxy_overlap_ra_dec(data, tiles=tiles)
+        columns["overlap"] = classification_galaxy_overlap_ra_dec(
+            data, source["RA"], source["Dec"], tiles=tiles
+        )
     return columns
 
 
@@ -492,7 +516,9 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
         available = catalogue.whole.dtype.names
     with dask_client(workers):
         results = (
-            lsdb.open_catalog(source, columns=source_columns(selection, available))
+            open_shapes(
+                config["catalogue"], source_columns(selection, available), available
+            )
             .map_partitions(
                 _measure_partition,
                 selection=selection,
@@ -545,9 +571,10 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             "code_commit": commit,
             io.CALIBRATION_PROPERTY: calibration_property(result),
         }
-        calibrated = lsdb.open_catalog(
-            source,
-            columns=source_columns(selection, available, metacal_only_noshear=True),
+        calibrated = open_shapes(
+            config["catalogue"],
+            source_columns(selection, available, metacal_only_noshear=True),
+            available,
         ).map_partitions(
             _calibrate_partition,
             selection=selection,
@@ -568,6 +595,19 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
         if len(written) != selected:
             raise ValueError(f"wrote {len(written)} rows, selected {selected}")
     return result
+
+
+def open_shapes(path, columns, available):
+    """Open the shape catalogue at ``path`` through LSDB with ``columns``: those
+    of ``available`` from the shapes, the others from the collection's
+    PhotoPipe extension, null where it has no row."""
+    joined = sorted(set(columns) - set(available))
+    if not joined:
+        return lsdb.open_catalog(io.hats_catalogue_dir(path), columns=columns)
+    own = sorted({OBJECT_ID, *(name for name in columns if name in available)})
+    return lsdb.open_catalog(path, columns=own).load_extension(
+        "photopipe", columns=joined
+    )
 
 
 def input_arguments(parser):
