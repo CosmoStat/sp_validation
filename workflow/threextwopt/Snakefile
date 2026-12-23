@@ -1,0 +1,24 @@
+"""Standalone entry point of the 3x2pt pipeline: catalogues to blinded posterior.
+
+    snakemake --profile workflow/profiles/candide \\
+        -s workflow/threextwopt/Snakefile \\
+        threextwopt --configfile papers/tomographic/3x2pt/config/runs/<run>.yaml
+
+It needs only a ``threextwopt`` config block; ``workflow/rules/threextwopt.smk``
+describes it.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.realpath(os.path.join(str(workflow.basedir), "..")))
+import common
+
+common.inject_checkout_pythonpath(config)
+common.forward_root_overrides()
+
+
+container: common.resolve_container(config.get("container"))
+
+
+include: "../rules/threextwopt.smk"

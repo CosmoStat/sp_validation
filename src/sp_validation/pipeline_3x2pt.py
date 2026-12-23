@@ -165,6 +165,7 @@ def chain(
     n_live=2000,
     seed=1,
     cores=64,
+    blind="none",
 ):
     """A nautilus chain through cloerun on the SACC at ``sacc_path``
     (:mod:`sp_validation.cloe.probe`): cloerun's samples and columns, the run
@@ -177,7 +178,7 @@ def chain(
     tmp = Path(sacc_path).parent
     cfg = dict(
         probe=_probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
-        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind="none"),
+        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=blind),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
         fixed_parameters=dict(m_nu=survey["cosmology"]["m_nu"]),
@@ -252,6 +253,9 @@ def main(argv=None):
     ap.add_argument("--n-eff", type=int, default=4000)
     ap.add_argument("--n-live", type=int, default=2000)
     ap.add_argument("--mock-seed", type=int, default=1)
+    ap.add_argument(
+        "--blind", default="none", help="chain: the blind the SACC must be stamped with"
+    )
     a = ap.parse_args(argv)
     if a.step == "constraints":
         table = {}
@@ -485,6 +489,7 @@ def main(argv=None):
                 n_eff=a.n_eff,
                 n_live=a.n_live,
                 cores=a.cores,
+                blind=a.blind,
             )
         np.savez(a.out, **result)
         print(result["summary"])
