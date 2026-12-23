@@ -551,7 +551,8 @@ def accumulate(
     preselection : numpy.ndarray of bool, optional
         rows that enter the metacal selection at all
     groups : numpy.ndarray, optional
-        spatial group (e.g. tile) of each row; ``None`` makes one group
+        group (e.g. tile) of each row, or ``(5, n)``, its group on each branch
+        in :data:`BRANCHES` order; ``None`` makes one group
     labels : numpy.ndarray, optional
         the sorted labels of all groups, shared by every chunk; defaults to the
         labels present in ``groups``
@@ -587,7 +588,7 @@ def accumulate(
     if pick is not None:
         ns_g1 = ns_g1[pick]
         ns_g2 = ns_g2[pick]
-        groups = None if groups is None else np.asarray(groups)[pick]
+        groups = None if groups is None else np.asarray(groups)[..., pick]
     n = len(ns_g1)
     if groups is None:
         labels, group = None, np.zeros(n, dtype=np.int64)
@@ -597,6 +598,7 @@ def accumulate(
         group = np.searchsorted(labels, groups)
         if np.any(labels[np.minimum(group, len(labels) - 1)] != groups):
             raise ValueError("groups hold a label that labels lacks")
+    group = np.broadcast_to(group, (len(BRANCHES), n))
     n_size = len(edges[1]) - 1
     cells = (len(edges[0]) - 1) * n_size
     arrays = _empty(1 if labels is None else len(labels), cells)
@@ -607,7 +609,7 @@ def accumulate(
         rows_b = np.flatnonzero(select(c, cuts))
         if not len(rows_b):
             continue
-        index = group[rows_b] * cells + (
+        index = group[k, rows_b] * cells + (
             cell_index(c["snr"][rows_b], edges[0]) * n_size
             + cell_index(c["size"][rows_b], edges[1])
         )

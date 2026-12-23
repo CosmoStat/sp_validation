@@ -42,15 +42,16 @@ from .. import (
     response,
     seen_only_in_r,
 )
-from ..assembly.object_id import OBJECT_ID, object_ids
+from ..assembly.object_id import OBJECT_ID, SLOT, object_ids
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
 from . import snapshot
 
 
-def columns(scheme):
-    """The calibrated catalogue's columns; its weights are ``w_<scheme>``."""
+def columns(scheme, available=()):
+    """The calibrated catalogue's columns; its weights are ``w_<scheme>``.
+    ``NGMIX_SLOT`` is among them when it is among ``available``."""
     return (
         "RA",
         "Dec",
@@ -67,6 +68,7 @@ def columns(scheme):
         "TILE_ID",
         "NUMBER",
         OBJECT_ID,
+        *((SLOT,) if per_image_detection(available) else ()),
         SPATIAL_INDEX_COLUMN,
     )
 
@@ -88,6 +90,7 @@ _INT_DTYPES = {
     "TILE_KEY": "int32",
     "NUMBER": "int32",
     OBJECT_ID: "int64",
+    SLOT: "int16",
 }
 
 
@@ -106,7 +109,7 @@ def tile_key(tile_id):
 def per_image_detection(available):
     """Whether a catalogue with the columns ``available`` was detected on each
     metacal image separately."""
-    return "NGMIX_SLOT" in available
+    return SLOT in available
 
 
 def source_columns(selection, available=(), *, metacal_only_noshear=False):
@@ -143,8 +146,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
-    if OBJECT_ID in available:
-        names.append(OBJECT_ID)
+    names += {OBJECT_ID, SLOT} & set(available)
     snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
     if snr == ("SNR",) and "NGMIX_SNR_R_NOSHEAR" in available:
         snr += ("SNR_R",)
@@ -190,8 +192,7 @@ def preselect(data, selection, tiles):
 
 def _selected_rows(columns, ns, keep, *, ns_keep=None):
     names = ["RA", "Dec", "e1_PSF", "e2_PSF", "T_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
-    if OBJECT_ID in columns:
-        names.append(OBJECT_ID)
+    names += {OBJECT_ID, SLOT} & set(columns)
     rows = {name: columns[name][keep] for name in names}
     nk = keep if ns_keep is None else ns_keep
     rows.update(
@@ -321,7 +322,10 @@ def calibrate(rows, table, estimate):
         },
     )
     order = np.argsort(healpix, kind="stable")
-    return pa.table({name: out[name] for name in columns(table.scheme)}).take(order)
+    if SLOT in rows:
+        out[SLOT] = np.asarray(rows[SLOT], dtype=np.int16)
+    names = columns(table.scheme, rows)
+    return pa.table({name: out[name] for name in names}).take(order)
 
 
 def _frame_to_columns(frame):
@@ -340,10 +344,10 @@ def _frame_to_columns(frame):
     }
 
 
-def _empty_frame(scheme):
+def _empty_frame(scheme, available):
     cols = {
         c: pd.Series([], dtype=f"{_INT_DTYPES.get(c, 'double')}[pyarrow]")
-        for c in columns(scheme)[:-1]
+        for c in columns(scheme, available)[:-1]
     }
     return pd.DataFrame(
         cols, index=pd.Index([], dtype="int64[pyarrow]", name=SPATIAL_INDEX_COLUMN)
@@ -377,18 +381,19 @@ def _measure_partition(frame, selection, tiles, edges, nside):
 
 
 def _calibrate_partition(frame, selection, tiles, table, estimate):
+    empty = _empty_frame(table.scheme, frame)
     if not len(frame):
-        return _empty_frame(table.scheme)
+        return empty
     data = _frame_to_columns(frame)
     columns, kept = preselect(data, selection, tiles)
     pick = np.flatnonzero(kept[-1])
     if not len(pick):
-        return _empty_frame(table.scheme)
+        return empty
     weighting = response.Weighting.from_config(selection["metacal"])
     ns = weighting.branch(data, "ns", selection=pick)
     sel_ns = response.select(ns, weighting.cuts)
     if not np.any(sel_ns):
-        return _empty_frame(table.scheme)
+        return empty
     return (
         calibrate(
             _selected_rows(columns, ns, pick[sel_ns], ns_keep=sel_ns), table, estimate
@@ -585,7 +590,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             tiles=tiles,
             table=table,
             estimate=estimate,
-            meta=_empty_frame(weighting.scheme),
+            meta=_empty_frame(weighting.scheme, available),
         )
         write_hats(
             calibrated,

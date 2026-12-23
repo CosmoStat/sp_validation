@@ -170,7 +170,7 @@ python scripts/calibration/calibrate_nz.py config/calibration/nz/v2.yaml --worke
 The products go to the recipe's `output`, the release's `nz/`; `--output
 DIRECTORY` writes them elsewhere. They are (`sp_validation.nz.pipeline`)
 `nz_tomo.txt`, `nz_nontomo.txt` (their sum), `tom_bin.parquet` (`OBJECT_ID`,
-`TOM_BIN_ID` and `ZBAND`, row-aligned with the catalogue; `TOM_BIN_ID` is 1 to
+`NGMIX_SLOT` for a catalogue detected on each metacal image, `TOM_BIN_ID` and `ZBAND`, row-aligned with the catalogue; `TOM_BIN_ID` is 1 to
 4 for the four bins and 0 for a galaxy in no bin, and cosmo_val drops IDs ≤ 0),
 `realisations.npz`, `calibrators.npz`, `calibration_arrays.npz`,
 `som_model.npz`, `summary.json` and `recipe.yaml`, the recipe file byte for
@@ -199,7 +199,14 @@ responses read these where the catalogue has no `MAG_GAAP_<band>`
 below its error is undetected, which keeps asteroids out of the bins. u needs
 only data: a flux below its error becomes that error, an upper limit, and the
 galaxy stays. Such a catalogue may be detected on each metacal image, where several
-galaxies share one tile object, its `OBJECT_ID`, its photometry and its bin.
+galaxies share one tile object, its `OBJECT_ID`, its photometry and its bin;
+`NGMIX_SLOT` tells them apart.
+
+Where ShapePipe also measured every galaxy on each metacal image (its module
+`aperture_photometry`: `FLUX_AP_<band>_<TYPE>`, `FLUXERR_AP_<band>_<TYPE>` and
+`Z_PHOT_<TYPE>`), these replace the tile object's photometry. The sources and
+their n(z) take the unsheared image's, and a bin's response averages each
+image's galaxies in the bins of that image's photometry.
 
 **Without calibrators.** No spectra are matched to ShapePipe's own photometry,
 so `config/calibration/nz/shapepipe_photometry.yaml` names no `calibrators`:

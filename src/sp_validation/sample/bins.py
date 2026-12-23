@@ -9,9 +9,12 @@ n(z) stage's (:mod:`sp_validation.nz`), which gives ``TOM_BIN_ID`` to the
 galaxies the sample selects. The selection response also needs the galaxies a
 sheared metacal branch selects and the no-shear branch does not, which have no
 ``TOM_BIN_ID``. So :func:`run` gives every preselected row its bin from its
-photometry with the n(z) stage's saved model (:func:`tomographic_bins`), the
-bin held fixed across the branches, and reduces the rows to sums per
-(tile, bin) and cell in one pass over the shapes' HEALPix pixels.
+photometry with the n(z) stage's saved model (:func:`tomographic_bins`), and
+reduces the rows to sums per (tile, bin) and cell in one pass over the shapes'
+HEALPix pixels. Where the catalogue holds photometry of each metacal image
+(:func:`.nz.inputs.of_each_image`), a branch's rows are binned on that image's own,
+so the response counts the galaxies that shear carries across a bin's edge;
+otherwise a row's bin is the same on every branch.
 
 Two checks make the bins' sums the release's, and the run stops unless both
 hold:
@@ -56,11 +59,11 @@ import pyarrow.parquet as pq
 import yaml
 
 from .. import bundle, io, masks, response
-from ..assembly.object_id import OBJECT_ID, object_ids
+from ..assembly.object_id import OBJECT_ID, SLOT, object_ids, row_ids
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
 from ..nz import calibration as nz
-from ..nz.inputs import photometry_columns, row_photometry
+from ..nz.inputs import of_each_image, photometry_columns, row_photometry
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
@@ -77,17 +80,27 @@ SOURCES = "nz/sources.npz"
 COLOR_CELLS, COLOR_TRAINING = 10, 200_000
 
 
-def tomographic_bins(data, model, gold, offset):
-    """Return the ``TOM_BIN_ID`` of every row of ``data`` from its photometry.
+def on_each_branch(label, data):
+    """Return ``label(branch)``, one integer per row of ``data`` from its
+    photometry, on every metacal branch: ``(5, n)`` in :data:`.response.BRANCHES`
+    order. It is computed once where the photometry is the same on all."""
+    if of_each_image(data.dtype.names if hasattr(data, "dtype") else data):
+        return np.array([label(branch) for branch in response.BRANCHES])
+    return np.array([label("ns")] * len(response.BRANCHES))
+
+
+def tomographic_bins(data, model, gold, offset, branch="ns"):
+    """Return the ``TOM_BIN_ID`` of every row of ``data`` from its photometry on
+    the metacal image ``branch``.
 
     The n(z) stage's assignment (:func:`.nz.calibration.source_groups`, the
     map's groups, :func:`.nz.calibration.tom_bin_ids`) with its saved
     ``model``, ``gold`` mask and z2 ``offset``. A row without an object ID
     has no photometry, as in :func:`.nz.inputs.sources`, and is in no bin.
-    Every row counts as weighted, so a row's bin does not depend on the
-    metacal branch.
+    Every row counts as weighted, so a row's bin depends on the branch through
+    its photometry alone.
     """
-    mag, photoz = row_photometry(data)
+    mag, photoz = row_photometry(data, branch)
     missing = np.asarray(data["NUMBER"]) < 0
     mag[missing], photoz[missing] = np.nan, np.nan
     prelim, cell, _ = nz.source_groups(
@@ -147,8 +160,16 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
         gold=gold,
         offset=offset,
         colors=colors,
-        columns=pipeline.source_columns(selection, available)
-        + photometry_columns(available),
+        columns=sorted(
+            {
+                *pipeline.source_columns(selection, available),
+                *(
+                    c
+                    for b in response.BRANCHES
+                    for c in photometry_columns(available, b)
+                ),
+            }
+        ),
         seeing_edges=selection["metacal"].get("seeing_edges"),
     )
 
@@ -156,11 +177,12 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
 def measure(pixel):
     """One pixel: its sums per (tile, bin), per color cell (``None`` without a
     map of colors) and per (step of seeing, bin) (``None`` without steps), and the
-    object IDs (-1 for none) and bins of the galaxies the sample selects."""
+    IDs (:func:`.row_ids`, -1 for none) and bins of the galaxies the sample selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     weighting = _state["weighting"]
-    tom = tomographic_bins(data, _state["model"], _state["gold"], _state["offset"])
+    saved = _state["model"], _state["gold"], _state["offset"]
+    tom = on_each_branch(lambda b: tomographic_bins(data, *saved, b), data)
     width = len(_state["gold"]) + 1
     sums = weighting.accumulate(
         data,
@@ -169,7 +191,10 @@ def measure(pixel):
     )
     by_color = None
     if _state["colors"] is not None:
-        cell = color_cells(row_photometry(data)[0], _state["colors"], _state["offset"])
+        colors = _state["colors"], _state["offset"]
+        cell = on_each_branch(
+            lambda b: color_cells(row_photometry(data, b)[0], *colors), data
+        )
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     by_seeing = None
     if _state["seeing_edges"] is not None:
@@ -178,8 +203,8 @@ def measure(pixel):
             data, preselection=keep, groups=step * width + tom
         )
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
-    ids = np.asarray(object_ids(data).fill_null(-1))
-    return sums, by_color, by_seeing, ids[selected], tom[selected]
+    ids = row_ids(object_ids(data).fill_null(-1), data)
+    return sums, by_color, by_seeing, ids[selected], tom[0, selected]
 
 
 def seeing_responses(sums, table, edges, estimator):
@@ -239,6 +264,16 @@ def sample_cuts(selection, record):
     return selection
 
 
+def released_bins(release):
+    """The row IDs (:func:`.row_ids`, -1 for none) and bins of ``tom_bin.parquet``."""
+    table = pq.read_table(release / NZ["bins"])
+    table = {
+        name: table[name] for name in {OBJECT_ID, SLOT, COLUMN} & {*table.column_names}
+    }
+    ids = row_ids(table[OBJECT_ID].fill_null(-1), table)
+    return ids, np.asarray(table[COLUMN])
+
+
 def check_bins(ids, bins, release, width):
     """Fail unless every galaxy of the release's ``tom_bin.parquet`` that has
     an object ID is one of ``ids`` (-1 for none) with the same bin in ``bins``
@@ -250,9 +285,7 @@ def check_bins(ids, bins, release, width):
     A row the release holds without an ID is not compared: the row has no
     other key, and the n(z) stage, which joins photometry by ID, gave it bin 0.
     """
-    table = pq.read_table(release / NZ["bins"], columns=[OBJECT_ID, COLUMN])
-    theirs = np.asarray(table[OBJECT_ID].fill_null(-1))
-    released = np.asarray(table[COLUMN])
+    theirs, released = released_bins(release)
     order = np.argsort(ids)
     at = order[np.minimum(np.searchsorted(ids, theirs, sorter=order), len(ids) - 1)]
     named = theirs >= 0
@@ -314,7 +347,7 @@ def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
         np.load(ids_path, mmap_mode="r"),
         np.load(bins_path, mmap_mode="r"),
     )
-    ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
+    ids = row_ids(out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1), out)
     at = np.minimum(np.searchsorted(ids_sorted, ids), len(ids_sorted) - 1)
     tom = np.where((ids >= 0) & (ids_sorted[at] == ids), bins_sorted[at], 0).astype(
         bins_sorted.dtype
@@ -330,11 +363,9 @@ def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
 def attach_bins(release, workers, *, record=None):
     """Attach ``TOM_BIN_ID`` from ``nz/tom_bin.parquet`` to ``catalogs/calibrated`` via LSDB."""
     target = Path(release) / "catalogs" / "calibrated"
-    table = pq.read_table(Path(release) / NZ["bins"], columns=[OBJECT_ID, COLUMN])
-    table = table.filter(table[OBJECT_ID].is_valid())
-    ids = np.asarray(table[OBJECT_ID])
+    ids, tom = released_bins(Path(release))
     order = np.argsort(ids)
-    bin_arrow_type = table.schema.field(COLUMN).type
+    bin_arrow_type = pa.from_numpy_dtype(tom.dtype)
     catalog = lsdb.open_catalog(target, columns="all")
     meta = catalog.meta.copy()
     meta[COLUMN] = pd.Series([], index=meta.index, dtype=pd.ArrowDtype(bin_arrow_type))
@@ -347,7 +378,7 @@ def attach_bins(release, workers, *, record=None):
     with tempfile.TemporaryDirectory(dir=target.parent) as tmpdir:
         tmp = Path(tmpdir)
         np.save(tmp / "ids.npy", ids[order])
-        np.save(tmp / "bins.npy", np.asarray(table[COLUMN])[order])
+        np.save(tmp / "bins.npy", tom[order])
         staged = tmp / "calibrated"
         with dask_client(workers):
             write_hats(
