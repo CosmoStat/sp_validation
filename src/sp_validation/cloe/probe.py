@@ -213,10 +213,6 @@ def build_likelihood(cfg):
     # would hold tens of threads each and exhaust the user's limit on a node.
     os.environ["PJRT_NPROC"] = str(threads)
     worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
-    if worker:
-        cores = sorted(os.sched_getaffinity(0))
-        first = (worker[-1] - 1) * threads % len(cores)
-        os.sched_setaffinity(0, cores[first : first + threads])
     s = sacc_io.load(cfg.data.sacc, blind=cfg.data.expect_blind)
     model = build_model(
         cfg.probe,

@@ -50,6 +50,10 @@ the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 ``--nulls`` saves beside it, unblinded, the statistics of the same measurement
 that hold no signal (:func:`nulls_harmonic`, :func:`nulls_real`), which
 :mod:`sp_validation.null_tests_3x2pt` ranks among mocks.
+
+``--unblind SEALED`` unblinds: the same catalogues under the same ``--blind`` are
+measured again and saved without its shift, once that shift is seen to give back
+``SEALED``, the vector the blinded analysis used (:func:`expect_sealed`).
 """
 
 import argparse
@@ -151,15 +155,29 @@ def raw(sources, blind):
     return dict(sources, blind="none")
 
 
-def named_blind(name):
-    """The blind ``name``: ``none``, a record's path, or a name in the
-    registry (``paths.blinds`` of the catalogue config)."""
-    from sp_validation import blinding
-    from sp_validation.data_roots import load_yaml
+def expect_sealed(s, sealed, blind, tolerance=1e-3):
+    """Stop unless ``blind``'s shift takes the measured ``s`` to ``sealed``, every point
+    within ``tolerance`` of its error: the catalogues, masks, n(z) and settings are then
+    those of the blinded analysis, and the shift is the one it was hidden by."""
+    from sp_validation import blinding, sacc_io
 
-    if name.endswith(".blind.json"):
-        return blinding.Blind(blinding.name_of(name), Path(name))
-    return blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
+    if blind.name == blinding.NONE.name:
+        raise ValueError("nothing to unblind: the blind is none")
+    sacc_io.expect(sealed, blind)
+    again = blinding.conceal(s, blind)
+    rows = [[(p.data_type, p.tracers) for p in x.data] for x in (again, sealed)]
+    if rows[0] != rows[1]:
+        raise ValueError(
+            "the vector measured again has other rows than the blinded one"
+        )
+    error = np.sqrt(np.diag(sealed.covariance.dense))
+    off = np.abs(again.mean - sealed.mean) / error
+    # a point that is not finite is no match
+    if not np.all(off < tolerance):
+        raise ValueError(
+            f"{np.sum(~(off < tolerance))} of {len(off)} points measured again miss the "
+            f"blinded vector by up to {np.max(off):.2g} of their error: not unblinded"
+        )
 
 
 def fields(survey, sources, lenses, lens_mask):
@@ -397,6 +415,7 @@ def write_vector(
     ssc=None,
     origin="",
     nulls=None,
+    unblind=None,
     null_cut="first",
     **real,
 ):
@@ -412,8 +431,10 @@ def write_vector(
     (:func:`sp_validation.null_tests_3x2pt.shear_ratios`). Those are taken before
     the blind, which would move them: they hold distances, not S8.
     Returns the SACC as written: the measured signal of a
-    blinded catalogue stays inside this function."""
-    from sp_validation import sacc_io
+    blinded catalogue stays inside this function, unless ``unblind``, the vector this
+    concealed before, is given: then the vector is saved without the shift, if
+    :func:`expect_sealed` passes."""
+    from sp_validation import blinding, sacc_io
     from sp_validation.cloe.covariance import total
 
     sources = raw(sources, blind.name)
@@ -456,6 +477,10 @@ def write_vector(
                     x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
         s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
         empty = nulls_harmonic(survey, f, norm, leak, close) if nulls else {}
+    if unblind is not None:
+        expect_sealed(s, sacc_io.load(unblind), blind)
+        s.metadata["unblinded_from"] = blind.name
+        blind = blinding.NONE
     if nulls:
         np.savez(nulls, **empty)
     return sacc_io.save(s, out, blind=blind)
@@ -735,6 +760,7 @@ def measure_real(
 def main(argv=None):
     import healpy as hp
 
+    from sp_validation import blinding
     from sp_validation.cloe.survey import Survey
 
     ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
@@ -762,6 +788,11 @@ def main(argv=None):
         required=True,
         help="none, a blind's name in the registry, or a record's path",
     )
+    ap.add_argument(
+        "--unblind",
+        metavar="SEALED",
+        help="save the vector without the blind's shift, if the shift gives SEALED back",
+    )
     a = ap.parse_args(argv)
     survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
@@ -783,12 +814,13 @@ def main(argv=None):
         load(a.lenses),
         lens_mask,
         a.out,
-        blind=named_blind(a.blind),
+        blind=blinding.named(a.blind),
         space=a.space,
         covariance=a.covariance,
         ssc=a.ssc,
         origin=a.origin,
         nulls=a.nulls,
+        unblind=a.unblind,
         null_cut=a.null_cut,
         **real,
     )

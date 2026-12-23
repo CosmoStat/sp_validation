@@ -43,8 +43,8 @@ measured by the same code. Mocks rank among themselves; data name a mock run as
 `nulls.reference`. Nothing is compared with zero, because masks alone put power in
 BB. Stars, survey-property maps and a table of source properties, named under
 `nulls`, add the tests that need them. The statistics leave the measurement
-unblinded, since they hold no signal; the shear ratios are taken before the blind,
-on the scales the cuts discard.
+unblinded, since they hold no signal; the shear ratios are taken before the
+blind, which would move them.
 
 ## Directory layout
 

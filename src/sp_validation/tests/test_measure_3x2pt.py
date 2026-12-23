@@ -200,3 +200,31 @@ def test_close_pairs_leave_no_power(tmp_path):
     # half of the pairs fall in one bin or the other: a share <w w'> / <w^2>
     np.testing.assert_allclose(out[0], 0.5 * 12 / 13, atol=0.08)
     np.testing.assert_allclose(out[5], 0, atol=0.08)
+
+
+def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
+    """The blind's shift must take the new measurement to the sealed vector: a point
+    that moved by more than a thousandth of its error, or is not finite, stops it."""
+    import sacc
+
+    from sp_validation import blinding, sacc_io
+
+    def vector(values):
+        s = sacc.Sacc()
+        s.add_tracer("Misc", "source_0")
+        for v in values:
+            s.add_data_point("galaxy_shear_cl_ee", ("source_0",) * 2, v, ell=10)
+        s.add_covariance(np.eye(len(values)))
+        return s
+
+    monkeypatch.setattr(blinding, "_shift", lambda s, *_: np.full(len(s.mean), 0.5))
+    monkeypatch.setattr(sacc_io, "expect", lambda *_: None)
+    toy, sealed = blinding.Blind("toy"), vector([1.5, 2.5])
+    m3.expect_sealed(vector([1.0, 2.0]), sealed, toy)
+    for values in ([1.0, 2.01], [1.0, np.nan]):
+        with pytest.raises(ValueError, match="1 of 2 points"):
+            m3.expect_sealed(vector(values), sealed, toy)
+    with pytest.raises(ValueError, match="other rows"):
+        m3.expect_sealed(vector([1.0]), sealed, toy)
+    with pytest.raises(ValueError, match="nothing to unblind"):
+        m3.expect_sealed(vector([1.0, 2.0]), sealed, blinding.NONE)
