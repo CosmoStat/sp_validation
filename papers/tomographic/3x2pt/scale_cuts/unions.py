@@ -49,7 +49,7 @@ from sp_validation.linear_posterior import (
     gauss_newton,
     marginalised,
 )
-from sp_validation.scale_cuts import shifts
+from sp_validation.scale_cuts import choose, passes, shifts
 
 HERE = Path(__file__).parent
 STATISTIC = {"harmonic": "cl", "real": "xi"}
@@ -57,18 +57,22 @@ ALL_SCALES = {
     "harmonic": dict(lens_ell_min=0, lens_k_max={"GG": 99.0, "GL": 99.0}),
     "real": dict(lens_autos_only=True),
 }
-#: Largest shift allowed, in sigma: 0.3 for a minor effect, 0.5 for a major one
-#: (DES Y6, arXiv:2601.14859, which counts baryons and galaxy bias as major in its
-#: LCDM 3x2pt).
+#: Largest shift of the posterior mean allowed, in sigma: 0.3 for a minor effect, 0.5
+#: for a major one (DES Y6, arXiv:2601.14859, which counts extreme baryons and galaxy
+#: bias as major in its LCDM 3x2pt).
 LIMITS = {
+    "fiducial baryons": 0.3,
     "strong baryons": 0.5,
-    "weak baryons": 0.3,
+    "weak baryons": 0.5,
     "nonlinear bias": 0.5,
     "nonlinear bias off coevolution": 0.3,
     "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
 }
+#: Largest chi^2 an effect may leave after the refit: a fifth of the scatter of the
+#: chi^2 of 300 points.
+CHI2_LEFT = 5.0
 
 
 def lazeyras_b2(b1):
@@ -367,6 +371,16 @@ def cuts(model, path, samples):
             ),
             flush=True,
         )
+    for scale in (1.0, 0.6):  # the limits, and 0.3 sigma for the major effects too
+        limits = {n: v if v == 0.3 else scale * v for n, v in LIMITS.items()}
+        best = choose(out, limits, metrics=("marginal",), chi2=CHI2_LEFT)
+        ok = [
+            n
+            for n, r in out.items()
+            if n.startswith("recipe")
+            and passes(r, limits, metrics=("marginal",), chi2=CHI2_LEFT)
+        ]
+        print(f"major effects under {0.5 * scale}: {best}; recipe cuts that pass: {ok}")
     return out
 
 
