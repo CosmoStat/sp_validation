@@ -32,7 +32,17 @@ def driver():
 
 @pytest.fixture
 def survey(tmp_path):
-    return Survey.load(_recipe(tmp_path))
+    """The small-sky survey with two models of the real sky, as the UNIONS recipe has."""
+    survey = Survey.load(_recipe(tmp_path))
+    flat = dict(dist="flat", min=-3.0, max=3.0)
+    sky = dict(exact=["GG"], rsd=True, ia_model="TATT", point_mass="geometric")
+    loop = dict(nonlinear_bias=True, nlbias_coevolution=True)
+    data = dict(fixed=dict(b_TA=1.0), probe=sky)
+    data["priors"] = dict(cosmology=dict(A2_IA=flat))
+    one_loop = dict(data, probe=sky | loop)
+    one_loop["priors"] = dict(data["priors"], lenses={"db2_{i}": flat})
+    survey.recipe["models"] = dict(data=data, data_one_loop=one_loop)
+    return survey
 
 
 def _numbered(survey, space):
@@ -63,3 +73,16 @@ def test_the_blinds_shift_lands_on_its_own_rows(space, driver, survey, monkeypat
     monkeypatch.setattr(blinding, "joint", lambda point, s: point["S8"] * s.mean)
     shift = driver.Shift(model, like, cut)
     np.testing.assert_allclose(shift(0.5, 0.0), 0.5 * like.data)
+
+
+@pytest.mark.parametrize("kind", ["data", "data_one_loop"])
+def test_a_fit_of_the_real_sky_has_the_recipes_model(kind, driver, survey):
+    """``--model`` names one of the recipe's models, and the likelihood has its theory,
+    its parameters and what it holds fixed."""
+    s = _numbered(survey, "real")
+    like = driver.Model(survey, s, "real", xi_lmax=200, kind=kind).likelihood()
+    vector, one_loop = like.vector, kind == "data_one_loop"
+    assert (vector.rsd, vector.ia_model) == (True, "TATT")
+    assert vector.point_mass_mode == "geometric"
+    assert vector.include_nl_bias == one_loop == ("db2_0" in like.names)
+    assert like.fixed["b_TA"] == 1.0
