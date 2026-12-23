@@ -455,9 +455,7 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         npt.assert_allclose(grad[idx], fd, rtol=1e-4)
 
     kept_cos = cloe.cut(s, statistic="cosebis", scale_cut=(12.0, 83.0), modes=(1, 4))
-    vec_cos = cloe.DataVector.from_sacc(
-        kept_cos, cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel"
-    )
+    vec_cos = cloe.DataVector.from_sacc(kept_cos, cosebis_lmax=2000, cosebis_n_fine=200)
     model_cos = cloe.Likelihood(vec_cos, ["S8", "omch2", "h", "A_IA"], fixed=fixed)
     th_cos = jnp.array([0.8, 0.12, 0.68, 0.5])
     model_cos.fill(th_cos)
@@ -476,7 +474,6 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
             "engine": "cosmopower_mead2020_feedback",
             "statistic": "xi",
             "psf": True,
-            "xi_operator": "hankel",
             "xi_lmax": 2000,
         },
         {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
@@ -554,7 +551,7 @@ def test_predict_multi_stat_sacc_in_box_and_box_edge_fraction():
     sampled_theta = jnp.asarray([native[k] for k in sampled_names], dtype=float)
     for stat, extra in [
         ("xi", dict(xi_lmax=2000)),
-        ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel")),
+        ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200)),
         ("cl", {}),
     ]:
         sub = cloe.cut(s, statistic=stat)
