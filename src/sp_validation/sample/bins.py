@@ -31,6 +31,10 @@ through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
 ``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
 ``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
 
+Where the selection's ``metacal`` block names ``seeing_edges``, each bin's record
+also holds the bin's response in each step of seeing, ``seeing: {edges, R}``,
+which then calibrates the bin's galaxies (:func:`sp_validation.response.sample_response`).
+
 Where the n(z) stage left a table of sources for a later n(z) calibration
 (``nz/sources.npz``), the same pass measures the response of groups of alike
 colors and magnitudes, and gives each source the weight its redshift has in the
@@ -60,6 +64,7 @@ from ..nz.inputs import photometry_columns, row_photometry
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
+T_PSF = "NGMIX_T_PSF_ORIG_NOSHEAR"
 NZ = dict(
     bins="nz/tom_bin.parquet",
     model="provenance/nz_som_model.npz",
@@ -144,13 +149,14 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
         colors=colors,
         columns=pipeline.source_columns(selection, available)
         + photometry_columns(available),
+        seeing_edges=selection["metacal"].get("seeing_edges"),
     )
 
 
 def measure(pixel):
-    """One pixel: its sums per (tile, bin) and per color cell (``None`` without
-    a map of colors), and the object IDs (-1 for none) and bins of the galaxies
-    the sample selects."""
+    """One pixel: its sums per (tile, bin), per color cell (``None`` without a
+    map of colors) and per (step of seeing, bin) (``None`` without steps), and the
+    object IDs (-1 for none) and bins of the galaxies the sample selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     weighting = _state["weighting"]
@@ -165,9 +171,32 @@ def measure(pixel):
     if _state["colors"] is not None:
         cell = color_cells(row_photometry(data)[0], _state["colors"], _state["offset"])
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
+    by_seeing = None
+    if _state["seeing_edges"] is not None:
+        step = response.seeing_step(data[T_PSF], _state["seeing_edges"])
+        by_seeing = weighting.accumulate(
+            data, preselection=keep, groups=step * width + tom
+        )
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
     ids = np.asarray(object_ids(data).fill_null(-1))
-    return sums, by_color, ids[selected], tom[selected]
+    return sums, by_color, by_seeing, ids[selected], tom[selected]
+
+
+def seeing_responses(sums, table, edges, estimator):
+    """One bin's response in each step of seeing between ``edges``, from its
+    ``sums`` grouped by step: ``{edges, R}``, for a response record. A step that
+    the survey's sky does not reach takes the bin's mean response."""
+
+    def measured(steps):
+        arrays = {k: v[..., steps, :] for k, v in sums.arrays.items()}
+        return response.estimate(
+            replace(sums, arrays=arrays), table, estimator=estimator
+        )["R"].tolist()
+
+    reached = sums.arrays["count"].sum(axis=-1).all(axis=0)
+    mean = measured(slice(None))
+    R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
+    return dict(edges=list(edges), R=R)
 
 
 def weight_sources(path, sums, table, colors, offset, estimator):
@@ -384,13 +413,16 @@ def run(recipe, output=None, *, workers=1, inputs=None):
 
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
-    ids, bins, by_color = [], [], []
+    ids, bins, by_color, by_seeing = [], [], [], []
     start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
 
         def parts():
-            for done, (sums, color, i, b) in enumerate(pool.map(measure, pixels), 1):
+            for done, (sums, color, seeing, i, b) in enumerate(
+                pool.map(measure, pixels), 1
+            ):
                 by_color.append(color)
+                by_seeing.append(seeing)
                 ids.append(i)
                 bins.append(b)
                 if done % 100 == 0:
@@ -416,6 +448,12 @@ def run(recipe, output=None, *, workers=1, inputs=None):
             scheme,
             covariance,
         )
+    edges = selection["metacal"].get("seeing_edges")
+    if edges is not None:
+        groups = np.arange((len(edges) + 1) * width)
+        steps = split(response.Sums.gather(by_seeing, groups), width)
+        for b, rec in records.items():
+            rec["seeing"] = seeing_responses(steps[int(b)], table, edges, estimator)
     entry = dict(column=COLUMN, records=records)
     attach_bins(release, workers, record=record | dict(bins=entry))
     return entry

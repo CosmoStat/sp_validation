@@ -59,6 +59,7 @@ def columns(scheme):
         f"w_{scheme}",
         "e1_PSF",
         "e2_PSF",
+        "T_PSF",
         "SIZE_RATIO",
         "SNR",
         "N_EPOCH",
@@ -78,6 +79,7 @@ _SOURCE = {
     "mag": "MAG_AUTO",
     "e1_PSF": "NGMIX_G1_PSF_ORIG_NOSHEAR",
     "e2_PSF": "NGMIX_G2_PSF_ORIG_NOSHEAR",
+    "T_PSF": "NGMIX_T_PSF_ORIG_NOSHEAR",
 }
 PRIMARY = "PRIMARY"
 _METACAL_STAGE = "metacal (S/N, size, flags)"
@@ -156,7 +158,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
 
 
 def with_derived(data, tiles):
-    """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, and ``overlap``.
+    """Return ``data``'s columns with ``RA``, ``Dec``, ``mag``, ``e*_PSF``, ``T_PSF``, and ``overlap``.
 
     @sc [decision:catalogue.overlap_cut] overlap-neighbours-are-snapshot-tiles
     A tile's neighbours are looked up among ``tiles``, every tile of the
@@ -187,7 +189,7 @@ def preselect(data, selection, tiles):
 
 
 def _selected_rows(columns, ns, keep, *, ns_keep=None):
-    names = ["RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
+    names = ["RA", "Dec", "e1_PSF", "e2_PSF", "T_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
     if OBJECT_ID in columns:
         names.append(OBJECT_ID)
     rows = {name: columns[name][keep] for name in names}

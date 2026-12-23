@@ -278,4 +278,25 @@ At measurement, `cosmo_val` reads `cat.record` directly from the catalogue and r
 
 with `c_k` the weighted mean of `R_k⁻¹ R_all e` over the bin.
 Non-tomographic statistics use the whole-sample shear directly (with its weighted mean subtracted).
+
+### In steps of seeing
+
+A mean shear responds with the mean response of its galaxies. A two-point function does not: it counts pairs, so a galaxy weighs by its neighbours' weights as well as its own, and a pair of bins a, b at separation θ responds as
+
+```math
+\frac{\langle W_a R_a \, W_b R_b \rangle_\theta}{\langle W_a W_b \rangle_\theta} ,
+```
+
+with W(x) the density of weight on the sky and R(x) the response there.
+Where W and R vary together over more than θ this differs from R_a R_b, by the same fraction for ξ₊ and ξ₋.
+Both follow the seeing: with the cuts and weights of `mask_per_image_detection.yaml`, blurred sky holds fewer selected galaxies and a higher mean response, +0.2 to +0.4 per arcsec of FWHM on 180 real tiles.
+Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of −1.2 to −3.0 × 10⁻³, most at small separations and in the second bin.
+
+`metacal: seeing_edges` lists edges in seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`).
+`sp_validation.sample.bins` then also measures each bin's response in each step and writes `seeing: {edges, R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response, given the catalogue's `T_PSF`.
+Within a step R still varies; the eight steps of `mask_per_image_detection.yaml` leave less than 0.2 × 10⁻³.
+A step's response has the noise of its own galaxies, so the edges suit catalogues of 100 tiles or more.
+
+Other causes stay: at equal seeing, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
+With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles, measured from W and R alone.
 An entry without a calibration record is calibrated as one sample when it is read: `(e − c)/R` with its scalar `shear.R` (or DES's mean `R11`, `R22`) and its weighted mean shape `c`.

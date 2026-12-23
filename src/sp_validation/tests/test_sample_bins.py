@@ -230,6 +230,42 @@ def test_each_row_carries_its_bin_and_whole_sample_shear_recalibrates_per_bin(re
     assert np.ptp(responses) > 1e-3  # the bins' responses differ
 
 
+def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
+    out = tmp_path / "release"
+    shutil.copytree(release["root"] / "release", out)
+    edges = [0.65, 0.75]  # arcsec; the PSF areas span 0.60 to 0.85
+    selection = SELECTION | dict(
+        metacal=SELECTION["metacal"] | dict(seeing_edges=edges)
+    )
+    (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
+    inputs = dict(selection=str(tmp_path / "selection.yaml"))
+    entry = bins.run(release["recipe"], out, workers=2, inputs=inputs)
+
+    data, target = release["data"], out / "catalogs/calibrated"
+    tom, keep = in_memory_bins(data, out)[0], preselected(data)
+    table = response.read_table(target)
+    cuts = response.Cuts.from_config(SELECTION["metacal"])
+    step = response.seeing_step(data[bins.T_PSF], edges)
+    assert np.all(np.bincount(step) > 100)
+    for b, record in entry["records"].items():
+        without = {k: v for k, v in record.items() if k != "seeing"}
+        assert without == release["entry"]["records"][b]
+        assert record["seeing"]["edges"] == edges
+        for s, R in enumerate(record["seeing"]["R"]):
+            rows = keep & (tom == int(b)) & (step == s)
+            sums = response.accumulate(data, cuts, table[:2], preselection=rows)
+            npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+
+    # The catalogue's own PSF area gives each galaxy its step's response.
+    cat, written = catalogue(out), io.read_record(target)
+    rows = cat["TOM_BIN_ID"] == 2
+    R = response.sample_response(written, "TOM_BIN_ID", 2, cat["T_PSF"][rows])
+    own = response.seeing_step(cat["T_PSF"][rows], edges)
+    npt.assert_array_equal(R, np.array(entry["records"]["2"]["seeing"]["R"])[own])
+    with pytest.raises(ValueError, match="T_PSF"):
+        response.sample_response(written, "TOM_BIN_ID", 2)
+
+
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
     out = tmp_path / "release"
     shutil.copytree(release["root"] / "release", out)

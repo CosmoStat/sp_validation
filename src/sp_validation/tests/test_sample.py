@@ -82,6 +82,10 @@ def shapes(seed=3):
             rng.uniform(size=N) < 0.02, -10, rng.normal(0, 0.02, N)
         )
     intrinsic = rng.normal(0, 0.25, (2, N))
+    # From its own generator, so that every other column keeps its draws.
+    d["NGMIX_T_PSF_ORIG_NOSHEAR"] = np.random.default_rng(seed + 1).uniform(
+        0.13, 0.26, N
+    )
     flux = 10 ** rng.uniform(0.8, 2.9, N)
     size = 10 ** rng.uniform(-0.3, 1.1, N)
     matrix = np.array([[0.8, 0.02], [-0.01, 0.75]])

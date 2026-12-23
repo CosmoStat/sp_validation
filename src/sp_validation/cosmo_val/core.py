@@ -759,7 +759,10 @@ class CosmologyValidation(
         record = getattr(catalog, "record", None)
         if record is not None:
             column = None if tomo_bin == "all" else shear["tomo_bin_col"]
-            return sample_response(record, column, tomo_bin), record["R"]
+            t_psf = None
+            if column and "seeing" in record["bins"]["records"].get(str(tomo_bin), {}):
+                t_psf = np.asarray(catalog["T_PSF"])[rows]
+            return sample_response(record, column, tomo_bin, t_psf), record["R"]
         if "R11" in shear:
             R = [np.mean(np.asarray(catalog[shear[k]])[rows]) for k in ("R11", "R22")]
             return np.diag(R), None

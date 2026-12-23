@@ -73,7 +73,7 @@ additive bias `c_e` of the whole sample, and their delete-one-tile jackknife;
 then writes each pixel with `w_des` and `e = R⁻¹(g − c_e)`. The products, laid out as a release:
 
 - `catalogs/calibrated/`: self-contained HATS catalogue of `RA`, `Dec`,
-  whole-sample calibrated `e1`, `e2`, `w_des`, `e1_PSF`, `e2_PSF`,
+  whole-sample calibrated `e1`, `e2`, `w_des`, `e1_PSF`, `e2_PSF`, `T_PSF`,
   `SIZE_RATIO`, `SNR`, `N_EPOCH`, `TILE_KEY`, `TILE_ID`, `NUMBER` and
   `OBJECT_ID`. Its HATS header (`hats.properties`, `calibration` property)
   stores the full calibration record: weight scheme, `R` and its shear and
