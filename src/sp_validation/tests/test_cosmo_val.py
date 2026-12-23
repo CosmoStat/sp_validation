@@ -903,8 +903,8 @@ class TestCosmologyValidation:
         blinded = cv.calculate_2pcf_version(version, compute_tomography=True)
 
         assert sacc_io.stamp(cv.xi_tomo_parts[version, "reporting"]) == "toy"
-        for key in public:
-            assert not np.allclose(blinded[key].xip, public[key].xip)
+        for key in public:  # exact: a random draw can hide a shift of any size
+            assert np.all(blinded[key].xip != public[key].xip)
 
     def test_a_blinded_catalogue_conceals_tomographic_pseudo_cl(
         self, tmp_path, monkeypatch

@@ -10,15 +10,18 @@ coverage fraction. Lenses are given by their total count, area, linear biases
 and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
 column per bin, as the sources' table) or, without one, a top hat in estimated
 redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
-a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
-source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
-or, without them, the source footprint above the galactic latitude that leaves
-``area_deg2``. With randoms, ``regions`` gives each bin's density in each
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is the coverage map ``footprint``,
+or a coverage of the source footprint built from the sample's ``randoms``
+(:meth:`Survey.lens_footprint`) or, without either, the source footprint above
+the galactic latitude that leaves ``area_deg2``. With randoms, ``regions`` gives each bin's density in each
 imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
 over its mean, a step the mock lenses carry, and ``region_weights: true`` has
 the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.threextwopt`).
+
+``data`` holds the parts of the recipe that differ on the real sky
+(:meth:`Survey.for_data`): its ``probe`` options, their ``priors`` and ``fixed``.
 
 The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
 (one, or one per bin) and, zero where the recipe has none, ``delta_z`` of
@@ -52,9 +55,14 @@ class Survey:
     @classmethod
     def load(cls, path, **sources):
         """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
-        ``footprint``) name those files in place of the recipe's paths."""
-        recipe = localise(load_yaml(path))
+        ``footprint``) name those files in place of the recipe's paths. A
+        relative path to the lenses' n(z) starts at the recipe's directory."""
+        recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
+        recipe = localise(recipe)
+        if "nz" in recipe["lenses"]:
+            nz = Path(path).parent / recipe["lenses"]["nz"]
+            recipe["lenses"]["nz"] = str(nz.resolve())
         return cls(recipe)
 
     def __getitem__(self, key):
@@ -165,21 +173,24 @@ class Survey:
     def lens_footprint(self):
         """The lenses' coverage at the source footprint's resolution.
 
+        With ``footprint``, a coverage map of the lenses, it is that map.
         With ``randoms`` (an npz of ``ra``, ``dec`` and ``density`` per deg²)
         and ``coverage: [k, j]``, a source-footprint pixel is covered where its
         nside-k pixel holds a random, by the randoms' density over the
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without randoms it is the binary source
+        map sums to the randoms' area. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
         source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
         nside = hp.npix2nside(len(source))
+        lens = self["lenses"]
+        if "footprint" in lens:
+            return hp.ud_grade(hp.read_map(lens["footprint"], dtype=np.float32), nside)
         inside = np.flatnonzero(source)
         out = np.zeros(len(source), dtype=np.float32)
-        lens = self["lenses"]
         if "randoms" in lens:
             r = np.load(lens["randoms"])
             nest = hp.ring2nest(nside, inside)
@@ -290,6 +301,12 @@ class Survey:
             out.append((sacc_io.W_THETA, "w", f"g{i}", f"g{i}"))
         return out
 
+    @property
+    def terms(self):
+        """The non-Gaussian terms of the covariance: ``covariance.terms``, or the
+        super-sample (``ssc``) and connected (``cng``) ones."""
+        return tuple(self.recipe.get("covariance", {}).get("terms", ("ssc", "cng")))
+
     # ---- data vector ------------------------------------------------------ #
     def sacc(self, bands, op, cov=None, metadata=None):
         """A SACC of ``bands`` (n_pair, n_band) in :attr:`pairs` order, with
@@ -323,12 +340,13 @@ class Survey:
         theta_nom=None,
         npairs=None,
         weight=None,
+        var_noise=None,
         grid="reporting",
     ):
         """A real-space 3x2pt SACC of ``values`` ``(n_block, n_theta)`` in
         :attr:`real_blocks` order, with angular separations ``theta`` (either
         ``(n_theta,)`` or ``(n_block, n_theta)``), nominal centres ``theta_nom``,
-        optional TreeCorr ``npairs``/``weight``, and covariance ``cov``."""
+        optional TreeCorr ``npairs``/``weight``/``var_noise``, and covariance ``cov``."""
         lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
         source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
         s = sacc_io.new_sacc(source, metadata, lens)
@@ -358,6 +376,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, slice(k, k + 2)),
                 )
                 k += 2
             elif dtype == sacc_io.GAMMA_T:
@@ -371,6 +390,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             elif dtype == sacc_io.W_THETA:
@@ -383,6 +403,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             else:
@@ -446,12 +467,92 @@ class Survey:
     @property
     def priors(self):
         """cloerun priors: ``priors.cosmology`` as given, then each entry of
-        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``)."""
+        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``), then a
+        unit Gaussian for each latent parameter of :attr:`correlated`."""
         p = self["priors"]
         out = dict(p["cosmology"])
         for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
             for name, prior in p[group].items():
                 out.update({name.format(i=i): prior for i in range(n)})
+        for t in self.correlated:
+            out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
+        return out
+
+    @property
+    def fixed(self):
+        """Parameters the likelihood holds fixed: ``m_nu`` at the input point unless
+        it is sampled, and the recipe's ``fixed``."""
+        out = {"m_nu": self["cosmology"]["m_nu"], **self.recipe.get("fixed", {})}
+        return {k: v for k, v in out.items() if k not in self.priors}
+
+    def for_data(self):
+        """This survey with the recipe's ``data`` block merged in: what the real sky
+        has and the mocks do not (distortions, tidal torquing, nonlinear bias)."""
+
+        def merge(base, extra):
+            for k, v in extra.items():
+                if isinstance(v, dict) and isinstance(base.get(k), dict):
+                    merge(base[k], v)
+                else:
+                    base[k] = v
+            return base
+
+        recipe = copy.deepcopy(self.recipe)
+        return Survey(merge(recipe, recipe.pop("data", {})))
+
+    @cached_property
+    def correlated(self):
+        """The jointly Gaussian priors, as :class:`~.priors.GaussianTransform`: the
+        entries of ``priors.correlated``, each with ``parameters``, ``mean``,
+        ``scale`` and a common ``correlation``, and the prior that comes with the
+        n(z) modes of ``probe.nz_modes``."""
+        from .priors import GaussianTransform
+        from .systematics import NzModes
+
+        out = []
+        for entry in self.recipe.get("priors", {}).get("correlated", ()):
+            names = [
+                name.format(i=i)
+                for name in entry["parameters"]
+                for i in (range(self.n_source) if "{i}" in name else (0,))
+            ]
+            scale = np.broadcast_to(np.asarray(entry["scale"], float), len(names))
+            rho = float(entry["correlation"])
+            cov = np.outer(scale, scale) * (rho + (1 - rho) * np.eye(len(names)))
+            mean = np.broadcast_to(np.asarray(entry["mean"], float), len(names))
+            out.append(GaussianTransform(names, mean, cov))
+        if self["probe"].get("nz_modes"):
+            prior = NzModes.load(self["probe"]["nz_modes"])[1]
+            out += [] if prior is None else [prior]
+        return out
+
+    @property
+    def point(self):
+        """:attr:`truth` with the latent parameters of :attr:`correlated` that give
+        it (an amplitude the input does not name is zero)."""
+        out = dict(self.truth)
+        for t in self.correlated:
+            values = [out.get(name, 0.0) for name in t.parameters]
+            out.update(zip(t.latent, t.inverse(np.array(values)).tolist()))
+        return out
+
+    def priors_with_baryon(self, preset: str = "uninformative") -> dict:
+        """Return :attr:`priors` with ``HMCode_logT_AGN`` set to a named baryon prior preset.
+
+        Looks up ``preset`` in ``recipe["baryon_priors"]`` first, falling back to
+        :data:`sp_validation.cloe.priors.BARYON_PRIOR_PRESETS` (``"uninformative"``
+        or ``"lsx_ggl_ksz_tsz"``, i.e. ``log10(T_AGN/K) = 7.70 +/- 0.12``).
+        """
+        from .priors import BARYON_PRIOR_PRESETS
+
+        presets = dict(BARYON_PRIOR_PRESETS)
+        presets.update(self.recipe.get("baryon_priors", {}))
+        if preset not in presets:
+            raise ValueError(
+                f"unknown baryon prior preset {preset!r}; choose from {sorted(presets)}"
+            )
+        out = self.priors
+        out["HMCode_logT_AGN"] = dict(presets[preset])
         return out
 
     def probe(self, **kw):
@@ -463,5 +564,15 @@ class Survey:
             chunk=1,
             **self["probe"],
         )
+        given = self.recipe.get("priors", {}).get("correlated", ())
+        if given:
+            out["correlated_priors"] = [
+                dict(
+                    parameters=list(t.parameters),
+                    mean=t.mean.tolist(),
+                    cov=t.cov.tolist(),
+                )
+                for t in self.correlated[: len(given)]
+            ]
         out.update(kw)
         return out

@@ -1,9 +1,9 @@
 # UNIONS v2 sources x LSx lenses, 3x2pt in harmonic space: the survey of this
 # paper's forecast and of its GLASS 3x2pt mocks (sp_validation.cloe.survey),
-# read by forecast.py and sp_validation.mocks.threextwopt.
+# read by sp_validation.pipeline_3x2pt and sp_validation.mocks.threextwopt.
 #
-# Sources: the v2.0.0 release; the analysis's recipes name the three source
-# files as inputs, and the paths below are the same files in the release tree.
+# Sources: the v2.0.0 release's n(z), survey numbers and footprint, as the
+# product 3x2pt-twin/v2.0.0-lsx-v0.92 carries them.
 # Lenses: Calum Murray's LSx v0.92 SPHEREx-selected sample cut to the source
 # footprint (the product lsx/v0.92, from Nibi; inputs/lens_lsx_v092/RESULT.md).
 
@@ -14,10 +14,9 @@ theta: {min_arcmin: 1.0, max_arcmin: 250.0, nbins: 20}   # real-space log angula
 z_grid: [0.005, 3.995, 0.01]     # the common n(z) grid [first, last, step]
 
 sources:
-  nz: ${unions_v2}/v2.0.0/nz/nz_tomo.txt
-  survey: ${unions_v2}/v2.0.0/catalogs/survey_tomo.json    # n_eff, sigma_e per bin
-  footprint: ${unions_v2}/v2.0.0/masks/footprint-tomo-nside4096-ring.fits
-  catalogue: ${unions_v2}/v2.0.0/catalogs/calibrated     # the catalogue mocks' galaxies
+  nz: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/nz_tomo.txt
+  survey: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/survey_tomo.json    # n_eff, sigma_e per bin
+  footprint: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/footprint-tomo-nside4096-ring.fits.gz
 
 # @sc [decision:lens_sample]
 lenses:
@@ -26,7 +25,7 @@ lenses:
   randoms: ${unions_products}/lsx/v0.92/randoms.npz  # the footprint is built from them:
   coverage: [512, 64]            # pixels holding a random at nside 512, times the
                                  # randoms' share of them at nside 64
-  nz: inputs/lens_lsx_v092/nz_lens.txt   # n_photoz_fit_fine of each bin
+  nz: ../inputs/lens_lsx_v092/nz_lens.txt   # n_photoz_fit_fine of each bin
   bias: [1.05, 1.19, 1.37, 1.35, 1.53]           # linear bias from w(theta)
   fractions: [1182991, 2292362, 2343694, 1796419, 919394]  # galaxies per bin
   mag_slope: 0.4                 # magnification slope s of every bin
@@ -79,7 +78,37 @@ priors:
     mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   sources:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
-    m_{i}: {dist: norm, loc: 0.0, scale: 0.01}
+  # Shear bias left after calibration, for ShapePipe edge with galaxies detected on
+  # every image: 0 +- 0.008 in every bin, correlated at 0.7 between bins.
+  correlated:
+    - {parameters: ["m_{i}"], mean: 0.0, scale: 0.008, correlation: 0.7}
+
+# What the real sky has and the mocks do not (Survey.for_data). Each is priced on this
+# survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
+# density weighting 0.4 sigma in S8 in real space, a 3e12 Msun point mass 0.3 sigma in S8,
+# one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
+data:
+  probe:
+    exact: [GG]
+    rsd: true
+    ia_model: TATT
+    nonlinear_bias: true
+    nlbias_coevolution: true
+    point_mass: geometric
+  fixed: {b_TA: 1.0}
+  priors:
+    cosmology:
+      A2_IA: {dist: flat, min: -3.0, max: 3.0}
+      eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+    lenses:
+      b2_{i}: {dist: flat, min: -3.0, max: 3.0}
+
+# Pre-registered selectable HMCode-2020 baryon-feedback priors.
+# lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +
+# CIB-deprojected tSZ on identical LSx halos; zero cosmic-shear/S_8 circularity).
+baryon_priors:
+  uninformative: {dist: flat, min: 7.3, max: 8.5}
+  lsx_ggl_ksz_tsz: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
 
 # @sc [decision:scale_cut]
 # Scale cuts (sp_validation.cloe.cut). Lenses: 20 < ell < k_max h chi(<z>),

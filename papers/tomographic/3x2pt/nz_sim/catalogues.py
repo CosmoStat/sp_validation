@@ -671,6 +671,7 @@ def generate_correlated_catalogues(
         mag_err=s_merr,
         z_phot=s_zphot,
         z_true=src_zt,
+        blind="none",
     )
 
     # ---- Assemble & observe LENSES photometry, selection, photo-z ---- #

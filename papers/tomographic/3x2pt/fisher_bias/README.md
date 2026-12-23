@@ -1,6 +1,6 @@
 # `fisher_bias` — UNIONS 3×2pt Systematic-to-$S_8$ Desk Calculator
 
-Fast linear-response desk calculator built on the differentiable CLOE-JAX 3×2pt likelihood (`sp_validation.cloe`) and `papers/tomographic/3x2pt/forecast.py`.
+Fast linear-response desk calculator built on the differentiable CLOE-JAX 3×2pt likelihood (`sp_validation.cloe`) and `sp_validation.pipeline_3x2pt`.
 Maps any data-vector perturbation $\Delta d$ or nuisance shift ($\Delta m_i$, $\Delta z_i$, $n(z)$ shape swap, NLA/TATT IA, 1-loop nonlinear bias, lens/source magnification, real-space PSF leakage) to $(\Delta S_8, \Delta \Omega_m, \Delta \sigma_8)$ in raw and $\sigma$ units in both harmonic ($C_\ell$) and real ($\xi_\pm, \gamma_t, w$) space.
 
 ## Quick start (single-process CPU)
