@@ -173,18 +173,24 @@ def classification_galaxy_overlap_ra_dec(
         ra, dec = cfis.get_tile_coord_from_nixy([f"{nix:03d}"], [f"{niy:03d}"])
         return ra[0].value, dec[0].value
 
+    def offset(ra, ra_cen):
+        """RA from a tile's centre, in (-180, 180] across 0 h."""
+        return (ra - ra_cen + 180) % 360 - 180
+
     half = (cfis.Cfis().size["tile"] / 2).value
-    ra_lower, ra_upper, dec_cen = (np.empty(len(ids)) for _ in range(3))
+    ra_cen, ra_lower, ra_upper, dec_cen = (np.empty(len(ids)) for _ in range(4))
     for i, tile in enumerate(ids):
         nix, niy = (int(n) for n in cfis.get_tile_number(tile))
-        ra_cen, dec_cen[i] = centre(nix, niy)
+        ra_cen[i], dec_cen[i] = centre(nix, niy)
+        # A row counts its tiles from 0 h; the last one before 24 h borders the first
+        in_row = int(np.ceil(720 * np.cos(np.radians(dec_cen[i]))))
         # Without a neighbour there is no cut on that side
-        ra_lower[i], ra_upper[i] = -1, 370
-        if f"{nix - 1:03d}.{niy:03d}" in tiles:
-            ra_lower[i] = (ra_cen + centre(nix - 1, niy)[0]) / 2
-        if f"{nix + 1:03d}.{niy:03d}" in tiles:
-            ra_upper[i] = (ra_cen + centre(nix + 1, niy)[0]) / 2
-    ra, dec = dd[ra_key], dd[dec_key]
+        ra_lower[i], ra_upper[i] = -180, 180
+        for bound, step in ((ra_lower, -1), (ra_upper, 1)):
+            neighbour = (nix + step) % in_row
+            if f"{neighbour:03d}.{niy:03d}" in tiles:
+                bound[i] = offset(centre(neighbour, niy)[0], ra_cen[i]) / 2
+    ra, dec = offset(np.asarray(dd[ra_key]), ra_cen[inverse]), dd[dec_key]
     return (
         (ra >= ra_lower[inverse])
         & (ra < ra_upper[inverse])
