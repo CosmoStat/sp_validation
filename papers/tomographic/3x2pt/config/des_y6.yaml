@@ -26,7 +26,8 @@ lenses:
   w_correction: ${des_y6}/w_correction.txt
   cl_correction: ${des_y6}/cl_correction.txt
 
-measurement: {bin_slop: 0.005, bin_slop_w: 0.005, angle_slop: 0.01}
+# DES's w(theta) has no integral constraint added back.
+measurement: {bin_slop: 0.005, bin_slop_w: 0.005, angle_slop: 0.01, integral_constraint: false}
 
 # The cosmology of the covariance: DES's best fit, without intrinsic alignments.
 cosmology:

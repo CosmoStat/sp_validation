@@ -151,7 +151,9 @@ def test_jackknife_errors_are_those_of_the_noise(tmp_path):
     plain = m3.measure_real(sv, sources, lenses, randoms)
     out = m3.measure_real(sv, sources, lenses, randoms, jackknife=60)
     np.testing.assert_allclose(
-        out["values"], plain["values"], atol=0.5 * np.sqrt(plain["var_noise"].max(1)).max()
+        out["values"],
+        plain["values"],
+        atol=0.5 * np.sqrt(plain["var_noise"].max(1)).max(),
     )
     cov = out["jackknife"]
     assert cov.shape == (4 * 5, 4 * 5)
@@ -267,3 +269,33 @@ def test_bb_holds_no_signal_that_the_mask_leaks(tmp_path):
     raw, left = np.mean(raw, 0), np.mean(left, 0)
     assert np.all(raw[:6] > 0)
     assert np.abs(left[:6]).sum() < 0.2 * raw[:6].sum()
+
+
+def test_w_gets_back_what_its_mean_density_takes_out():
+    """Weights that set the mean of each half of a cap apart remove the variance of
+    each half's mean from w; many skies of a known spectrum say how much."""
+    hp = pytest.importorskip("healpy")
+    nside, lmax = 64, 128
+    ell = np.arange(lmax + 1)
+    cl = np.where(ell > 0, 1e-3 / (ell + 5.0), 0)
+    ra, dec = hp.pix2ang(nside, np.arange(hp.nside2npix(nside)), lonlat=True)
+    mask = ((dec > 40) & (ra < 200)).astype(float)
+    half = (dec > 55).astype(int)
+    survey = SimpleNamespace(pairs=[("g0", "g0")], lens_regions=half)
+    np.random.seed(3)
+    skies = [hp.synfast(cl, nside, lmax=lmax) for _ in range(600)]
+    for by_region, parts in (
+        (False, [mask > 0]),
+        (True, [mask * half > 0, mask * (1 - half) > 0]),
+    ):
+        survey_ = type(
+            "S",
+            (),
+            dict(vars(survey), __getitem__=lambda s, k: dict(region_weights=by_region)),
+        )()
+        lost = m3.integral_constraint(survey_, mask, cl[None], nside=nside)[0]
+        area = sum(p.sum() for p in parts)
+        seen = np.mean(
+            [sum(p.sum() * x[p].mean() ** 2 for p in parts) / area for x in skies]
+        )
+        assert lost == pytest.approx(seen, rel=0.15)

@@ -211,14 +211,26 @@ def test_recipe_priors_and_models(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     recipe = yaml.safe_load(path.read_text())
-    probe = recipe["models"]["data"]["probe"]
-    probe["nz_modes"] = path.parent / probe["nz_modes"]
+    for name in ("data", "data_one_loop"):
+        probe = recipe["models"][name]["probe"]
+        probe["nz_modes"] = path.parent / probe["nz_modes"]
     mock = Survey(recipe)
     data = mock.model("data")
     assert "models" in mock.recipe and "models" not in data.recipe
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
-    assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
+    assert {"m_0_u", "m_3_u", "A2_IA"} <= set(data.priors)
+    # The clustering of the data is cut at larger separations, that of the mocks is not.
+    cut = [x["real_cuts"]["first"]["lens_r_min"] for x in (mock, data)]
+    assert cut == [{"GG": 8.0, "GL": 6.0}, {"GG": 12.0, "GL": 6.0}]
+    # The model for comparison adds one-loop bias, and changes nothing else.
+    loop = mock.model("data_one_loop")
+    added = {f"db2_{i}" for i in range(5)}
+    assert set(loop.priors) - set(data.priors) == added
+    assert loop.priors["db2_3"]["loc"] == loop.truth["db2_3"] == data.truth["db2_3"]
+    assert loop["probe"]["nonlinear_bias"] and "nonlinear_bias" not in data["probe"]
+    for key in ("sources", "lenses", "covariance", "measurement", "real_cuts"):
+        assert loop[key] == data[key]
     # The redshift modes move every bin's n(z), so no bin is shifted as well.
     assert not [n for n in data.priors if n.startswith(("delta_z", "stretch"))]
     # The shear-bias prior follows the release, and the input with it.
@@ -237,7 +249,7 @@ def test_recipe_priors_and_models(monkeypatch):
     assert set(data.priors) <= set(data.point)
     assert data.truth["b_TA"] == 1.0 and "b_TA" not in mock.truth
     assert data.truth["mag_slope_4"] == data.priors["mag_slope_4"]["loc"] == 0.779
-    assert "m_0" not in data.priors and "b2_0" not in mock.priors
+    assert "m_0" not in data.priors and "db2_0" not in mock.priors
     m = mock.correlated[0]
     npt.assert_allclose(m.cov, 0.008**2 * (0.7 + 0.3 * np.eye(4)))
     pairs = [("G0", "G0"), ("G0", "L0"), ("L0", "L0")]
@@ -249,7 +261,7 @@ def test_recipe_priors_and_models(monkeypatch):
             **{
                 k: v
                 for k, v in data["probe"].items()
-                if k not in ("magnification", "point_mass", "nz_modes")
+                if k not in ("magnification", "point_mass", "nz_modes", "scaled_bias")
             },
         )
     )
@@ -446,7 +458,7 @@ def test_angular_cuts_read_the_nominal_centers():
         sacc_io.add_xi(
             s, (0, 0), theta, zero, zero, grid="reporting", theta_nom=nominal
         )
-        kept.append(len(cloe.cut(s, statistic="xi", theta=[10.1, 40.0]).mean))
+        kept.append(len(cloe.cut(s, statistic="xi", theta=[10.1, 45.0]).mean))
     assert kept == [4, 4]
 
 
@@ -568,3 +580,57 @@ def test_modes_that_make_n_z_negative_are_refused():
             lambda n, v, a=amplitude: jnp.asarray(a if n == "u_0" else v)
         )
         assert (float(residual) < 1e-9) is kept
+
+
+def test_nbody_power_spans_its_two_emulators():
+    """Shear and clustering rise with the table's power; the ends of the spread are
+    the emulators, and the linear scales do not move."""
+    from sp_validation.cloe.cosmology import nbody_table
+
+    ln_k, z, mean, half = nbody_table()
+    at = np.argmin(abs(ln_k)), np.argmin(abs(z - 0.3))
+    npt.assert_allclose((mean + half)[at[1], at[0]], 0.022, atol=0.006)
+    plain = _likelihood(["Omega_m"], galaxies_trace="cb")
+    model = _likelihood(["nbody_spread"], nbody_power=True, galaxies_trace="cb")
+    base = np.asarray(plain.model(jnp.array([TRUTH["Omega_m"]]))).reshape(4, -1)
+    ends = [
+        np.asarray(model.model(jnp.array([x]))).reshape(4, -1) / base - 1
+        for x in (-1.0, 0.0, 1.0)
+    ]
+    npt.assert_allclose(ends[1], 0.5 * (ends[0] + ends[2]), atol=2e-4)
+    # Shear at ell = 1500 sees k near 1 h/Mpc, where the emulators have more power.
+    vector = [
+        DataVector(
+            [Block("cl", [("L0", "L0")], np.eye(1501)[1500:])], NZ, nbody_power=on
+        )
+        for on in (False, True)
+    ]
+    lenses = ("bias_", "mag_slope_", "Omega_m")
+    held = {k: v for k, v in TRUTH.items() if not k.startswith(lenses)}
+    small = [
+        float(
+            cloe.Likelihood(v, ["Omega_m"], fixed=held | f).model(jnp.array([0.31]))[0]
+        )
+        for v, f in (
+            (vector[0], {}),
+            (vector[1], {"nbody_spread": -1.0}),
+            (vector[1], {"nbody_spread": 1.0}),
+        )
+    ]
+    assert 1.002 < small[1] / small[0] < small[2] / small[0] < 1.04
+    assert np.abs(np.array(ends)[:, 1, 0]).max() < 0.012
+    assert np.abs(np.array(ends)).max() < 0.05
+
+
+@pytest.mark.parametrize("trace", ["matter", "cb"])
+def test_a_power_spectrum_given_by_hand_moves_every_probe(trace):
+    """P(k) times 0.8 is every nonlinear Limber spectrum times 0.8."""
+    theory = _likelihood(["Omega_m"], galaxies_trace=trace).theory
+
+    def get_param(name, default):
+        return jnp.asarray(TRUTH.get(name, default), dtype=float)
+
+    pert = theory._make_perturbations(theory.cosmology(get_param))
+    before, _ = theory.spectra(get_param)
+    after, _ = theory.spectra(get_param, lnp=pert.lnp + np.log(0.8))
+    npt.assert_allclose(after / before, 0.8, rtol=1e-6)

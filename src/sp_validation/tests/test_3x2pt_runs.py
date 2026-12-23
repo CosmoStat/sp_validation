@@ -1,5 +1,6 @@
 """The 3x2pt run files and the workflow's plan for them, without running a step."""
 
+import itertools
 import os
 import shutil
 import subprocess
@@ -37,6 +38,32 @@ def test_unions_run_fits_the_real_sky_under_the_shear_analysis_blind():
     survey = Survey(recipe).model(run["model"])
     assert survey["probe"]["exact"] == ["GG"] and survey["probe"]["rsd"]
     assert survey["sources"]["release"] == "v2.0.1"
+
+
+def test_unions_priors_hold_every_point_the_blind_can_hide():
+    """A hidden point outside the prior box is one the blinded chains cannot reach: they
+    pile up on the box's walls and miss the hidden S8."""
+    import jax.numpy as jnp
+
+    from sp_validation import blinding
+    from sp_validation.cloe.cosmology import Basis
+    from sp_validation.cloe.theory import normalize_cosmology
+
+    recipe = yaml.safe_load((PAPER / "config/unions_v2_lsx.yaml").read_text())
+    priors = recipe["models"]["data"]["priors"]["cosmology"]
+    for ds8, dom in itertools.product((-0.075, 0.075), (-0.1, 0.1)):
+        point = blinding.fiducial()
+        point["S8"] += ds8
+        point["Omega_m"] += dom
+        names = normalize_cosmology(point)
+        at = Basis.from_names(names).resolve(
+            lambda name, default: jnp.asarray(names.get(name, default), float),
+            log_t=jnp.asarray(names["HMCode_logT_AGN"], float),
+            n_nu=1,
+            nonlinear_model="mead2020_feedback",
+        )
+        for name in ("logA", "omch2"):
+            assert priors[name]["min"] < float(at[name]) < priors[name]["max"], name
 
 
 def test_unions_source_nz_holds_the_calibrated_tail():

@@ -25,10 +25,9 @@ input (:func:`chain`): what a linearised posterior cannot show, the volume of th
 priors included.
 
 ``--model data`` is the recipe's model for the real sky (``Survey.model("data")``:
-redshift-space distortions, TATT alignments, one-loop bias, a marginalised point
-mass), ``linear`` the same with linear bias, and ``mocks`` the recipe's model for
-the mocks, which has none of the four. ``--white GG GL`` marginalises a constant per
-lens bin in those harmonic spectra, the counterpart of the point mass.
+redshift-space distortions, TATT alignments, linear bias with its small-scale
+constants marginalised), ``data_one_loop`` the same with one-loop bias, and ``mocks``
+the recipe's model for the mocks.
 """
 
 import argparse
@@ -44,6 +43,7 @@ from sp_validation.cloe.operators import DEFAULT_REALSPACE_LMAX
 from sp_validation.cloe.priors import prior_box, prior_gaussian
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.theory import halo_b2
 from sp_validation.linear_posterior import (
     LinearModel,
     LinearPosterior,
@@ -76,11 +76,6 @@ LIMITS = {
 CHI2_LEFT = 5.0
 
 
-def lazeyras_b2(b1):
-    """The quadratic bias of halos of linear bias ``b1`` (Lazeyras et al. 2016)."""
-    return 0.412 - 2.143 * b1 + 0.929 * b1**2 + 0.008 * b1**3
-
-
 class Model:
     """The likelihood of a recipe over every point of its SACC, by its options."""
 
@@ -91,28 +86,22 @@ class Model:
         space,
         xi_lmax=None,
         kind="data",
-        white=(),
         baryon_prior="uninformative",
-        options=None,
         free=None,
         truth=None,
     ):
-        self.options = dict(options or {})
         if kind != "mocks":
-            survey = survey.model("data")
+            survey = survey.model(kind)
         self.survey, self.sacc, self.space = survey, sacc, space
         if xi_lmax is None:  # the mocks hold no power above the recipe's limit
             xi_lmax = survey.real_lmax if kind == "mocks" else DEFAULT_REALSPACE_LMAX
-        self.xi_lmax, self.kind, self.white = xi_lmax, kind, list(white)
+        self.xi_lmax, self.kind = xi_lmax, kind
         self.priors = dict(survey.priors_with_baryon(baryon_prior))
         self.priors |= free or {}
         self.truth = dict(survey.fixed) | dict(survey.point)
         for i in range(survey.n_lens):
-            self.truth[f"b2_{i}"] = lazeyras_b2(self.truth[f"bias_{i}"])
-        if kind == "linear":
-            self.priors = {
-                n: p for n, p in self.priors.items() if not n.startswith("b2_")
-            }
+            above = self.truth.setdefault(f"db2_{i}", 0.0)
+            self.truth[f"b2_{i}"] = halo_b2(self.truth[f"bias_{i}"]) + above
         for name in self.priors:
             self.truth.setdefault(name, 0.0)
         self.truth |= truth or {}
@@ -147,16 +136,11 @@ class Model:
     def probe(self, **options):
         """The probe settings of the likelihood, ``options`` replacing them."""
         probe = self.survey.probe()
-        if self.kind == "linear":
-            probe |= dict(nonlinear_bias=False)
         if self.space == "real":
             probe |= dict(
                 statistic="xi", xi_operator="angular", xi_lmax=int(self.xi_lmax)
             )
-        else:
-            probe.pop("point_mass", None)
-            probe["white_spectra"] = self.white
-        return probe | self.options | options
+        return probe | options
 
     def start(self, like):
         """The input point, for the parameters ``like`` samples."""
@@ -222,7 +206,7 @@ def contaminations(model, realisations=None):
         out[f"{name} baryons"] = model.predict(lnp=lnp) - base
     b2 = {f"b2_{i}": truth[f"b2_{i}"] for i in lenses}
     loop = dict(nonlinear_bias=True, nlbias_coevolution=True)
-    if model.kind != "data":
+    if not model.probe().get("nonlinear_bias"):
         out["nonlinear bias"] = model.predict(b2, **loop) - base
     off = {f"bs2_{i}": -2.0 / 7.0 * (truth[f"bias_{i}"] - 1) for i in lenses}
     off |= {f"b3nl_{i}": 0.0 for i in lenses}
@@ -416,15 +400,66 @@ class Shift:
         return (blinding.joint(hidden, self.sacc) - self.at_fiducial)[self.rows]
 
 
+class OwnShift:
+    """The change of the fitted model itself from its input to the hidden point: a
+    blind that a fit can follow exactly, against which :class:`Shift` is judged."""
+
+    def __init__(self, model, like):
+        import jax
+
+        self.like, self.start = like, model.start(like)
+        self.fixed = model.truth
+        self.vector, self.derived = jax.jit(like.model), jax.jit(like.derived)
+
+    def point(self, ds8, dom):
+        """The input point with S8 and Omega_m moved at fixed h and baryon density."""
+        values = dict(self.start)
+        s8 = float(self.derived(self.like.params(values))[QUOTED["S8"]])
+        values["omch2"] += dom * self.fixed["h"] ** 2
+        now = float(self.derived(self.like.params(values))[QUOTED["S8"]])
+        values["logA"] += 2 * np.log((s8 + ds8) / now)
+        return values
+
+    def __call__(self, ds8, dom):
+        at = [self.like.params(v) for v in (self.point(ds8, dom), self.start)]
+        return np.asarray(self.vector(at[0])) - np.asarray(self.vector(at[1]))
+
+
+def spread(like, lin, data, n=20000):
+    """The posterior mean and width of S8 and Omega_m given ``data``, the model
+    linearised in ``lin`` and the prior box kept, and the parameters whose mean lies
+    within a tenth of the box of one of its walls."""
+    import jax
+
+    post = LinearPosterior(lin, like.cov, templates=marginalised(like.vector))
+    draws = post.sample(data, n, 0)
+    derived = jax.jit(jax.vmap(like.derived))
+    d = np.concatenate([derived(x) for x in np.array_split(draws, n // 1000)])
+    out = {k: [float(d[:, i].mean()), float(d[:, i].std())] for k, i in QUOTED.items()}
+    place = (draws.mean(0) - lin.lo) / (lin.hi - lin.lo)
+    out["near a wall"] = {
+        k: float(f)
+        for k, f in zip(lin.names, place)
+        if np.isfinite(f) and not 0.1 < f < 0.9
+    }
+    return out
+
+
+#: The parameters compared with the hidden point, by their place in ``derived``.
+QUOTED = {"S8": 1, "Omega_m": 2}
+
+
 def families(like):
     """The probe of each point (``LL``, ``GL``, ``GG``) and its tracers."""
     pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
     return ["".join(sorted(t[0] for t in p)) for p in pairs], pairs
 
 
-def blind_fits(model, scales, noisy=0, processes=1, points=None):
+def blind_fits(model, scales, noisy=0, processes=1, points=None, own=False):
     """The best fit to a noiseless vector blinded at each of :func:`hidden_points`: how
-    far S8 and Omega_m land from the hidden point and the chi^2 left.
+    far S8 and Omega_m land from the hidden point and the chi^2 left, and how far the
+    posterior means move from those of the clean vector, less the hidden offset.
+    ``own`` shifts by the fitted model's theory in place of the blind's.
 
     ``noisy`` vectors also go through every consistency
     test, each beside the vector of the same noise that the best fit would have made:
@@ -437,9 +472,12 @@ def blind_fits(model, scales, noisy=0, processes=1, points=None):
     start = model.start(like)
     truth = np.asarray(like.model(like.params(start)))
     derived = np.asarray(like.derived(like.params(start)))
-    shift = Shift(model, like, scales)
+    shift = OwnShift(model, like) if own else Shift(model, like, scales)
+    lin = LinearModel.from_likelihood(like, model.priors, start)
+    clean = spread(like, lin, truth)
+    print("clean:", clean, flush=True)
     tests = splits(*families(like))
-    out = {}
+    out = {"clean": clean}
     for ds8, dom in points or hidden_points():
         fit = copy.copy(like)
         fit.data = truth + shift(ds8, dom)
@@ -455,9 +493,13 @@ def blind_fits(model, scales, noisy=0, processes=1, points=None):
             "S8 found - hidden": float(found[1] - ds8),
             "Omega_m found - hidden": float(found[2] - dom),
         }
-        print(f"{name}:", {k: round(v, 4) for k, v in got.items()}, flush=True)
+        lin = LinearModel.from_likelihood(fit, model.priors, best)
+        got["posterior"] = spread(fit, lin, fit.data)
+        for k, hidden in (("S8", ds8), ("Omega_m", dom)):
+            moved = got["posterior"][k][0] - clean[k][0]
+            got[f"{k} mean moved - hidden"] = moved - hidden
+        print(f"{name}:", json.dumps(got), flush=True)
         if noisy:
-            lin = LinearModel.from_likelihood(fit, model.priors, best)
             got["alarm"] = {}
             for kind, extra in (("clean", 0.0), ("blinded", -r)):
                 scores = clean_tests(
@@ -782,8 +824,9 @@ def main():
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
-    p.add_argument("--model", choices=("data", "linear", "mocks"), default="data")
-    p.add_argument("--white", nargs="*", choices=("GG", "GL"), default=())
+    p.add_argument(
+        "--model", choices=("data", "data_one_loop", "mocks"), default="data"
+    )
     p.add_argument("--xi-lmax", type=int, help="default: the recipe's for mocks")
     p.add_argument("--baryon-prior", default="uninformative")
     p.add_argument(
@@ -801,7 +844,7 @@ def main():
         action="append",
         default=[],
         metavar=("NAME", "MIN", "MAX"),
-        help="sample a parameter the recipe fixes, with a flat prior",
+        help="give a parameter a flat prior, in place of the recipe's prior or value",
     )
     p.add_argument(
         "--truth",
@@ -823,12 +866,24 @@ def main():
     p.add_argument(
         "--noisy", type=int, default=0, help="blind: vectors through the tests"
     )
-    p.add_argument("--cores", type=int, default=24)
     p.add_argument(
-        "--scaled-bias",
+        "--shear-alone",
         action="store_true",
-        help="priors flat in b1 sigma8 and b2 sigma8^2",
+        help="blind: fit cosmic shear without the lenses",
     )
+    p.add_argument(
+        "--own-shift",
+        action="store_true",
+        help="blind: shift by the fitted model's own theory",
+    )
+    p.add_argument(
+        "--hidden",
+        type=float,
+        nargs=2,
+        metavar=("S8", "OMEGA_M"),
+        help="chain: blind the vector at these offsets",
+    )
+    p.add_argument("--cores", type=int, default=24)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     model = Model(
@@ -837,9 +892,7 @@ def main():
         a.space,
         a.xi_lmax,
         a.model,
-        a.white,
         a.baryon_prior,
-        dict(scaled_bias=True) if a.scaled_bias else None,
         {n: dict(dist="flat", min=float(lo), max=float(hi)) for n, lo, hi in a.free},
         {n: float(v) for n, v in a.truth},
     )
@@ -849,7 +902,7 @@ def main():
     if a.step == "chain":
         if a.effect == "halos":
             linear = Model(
-                Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "linear"
+                Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "data"
             )
             vector, rows = halo_vector(linear, 1.3)
         else:
@@ -858,12 +911,14 @@ def main():
                 z = np.load(a.vectors)
                 assert np.array_equal(z["rows"], rows)
                 vector = vector + z["extra"][list(z["extra_names"]).index(a.effect)]
+        if a.hidden:
+            vector = vector + Shift(model, model.likelihood(), None)(*a.hidden)
         cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
         out = chain(model, vector, rows, cut, a.out, a.cores)
     elif a.step == "cuts":
         out = cuts(model, a.vectors, a.samples)
     elif a.step == "halos":
-        linear = Model(Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "linear")
+        linear = Model(Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "data")
         out = halo_fits(model, linear)
     elif a.step == "rehearse":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
@@ -873,8 +928,13 @@ def main():
         for name in a.cuts:
             print(name, flush=True)
             scales = model.survey[key][name]
+            if a.shear_alone:
+                scales = scales | dict(families=["LL"])
+                lens = ("bias_", "db2_", "mag_slope_", "delta_z_G_")
+                for k in [k for k in model.priors if k.startswith(lens)]:
+                    del model.priors[k]
             points = hidden_points()[slice(*a.points)]
-            out[name] = blind_fits(model, scales, a.noisy, a.cores, points)
+            out[name] = blind_fits(model, scales, a.noisy, a.cores, points, a.own_shift)
     a.out.write_text(json.dumps(out, indent=1, default=float))
 
 

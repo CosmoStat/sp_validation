@@ -22,7 +22,7 @@ over :class:`~.likelihood.Likelihood`::
       magnification: true
       nonlinear_bias: false
       nlbias_coevolution: false
-      scaled_bias: true         # flat bias priors are flat in b1 sigma8, b2 sigma8^2
+      scaled_bias: true         # flat priors on b1 are flat in b1 sigma8
       exact: [GG]               # spectra projected without Limber
       exact_ell_max: 200        # ... up to this multipole
       rsd: true                 # redshift-space distortions in the exact GG
@@ -33,6 +33,8 @@ over :class:`~.likelihood.Likelihood`::
       white_spectra: [GG, GL, LL]  # marginalize a constant per bin in these
                                 # (statistic cl; real space ignores it); GG always
                                 # with nonlinear_bias, whose constant is subtracted
+      nbody_power: true         # dark matter power of N-body emulators, their
+                                # difference the parameter nbody_spread ~ N(0, 1)
       galaxies_trace: cb        # cold matter and baryons; matter (default) is total
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
@@ -113,7 +115,7 @@ PROBE_KEYS = frozenset(
     psf psf_use_eta psf_include_tau correlated_priors nz_modes
     xi_operator xi_lmax cosebis_n_fine cosebis_lmax
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
-    exact exact_ell_max rsd n_massive_nu galaxies_trace
+    exact exact_ell_max rsd n_massive_nu galaxies_trace nbody_power
     point_mass point_mass_sigma white_spectra scaled_bias""".split()
 )
 
@@ -180,6 +182,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         nz_modes=nz_modes,
         white_spectra=white if vector_statistic == "cl" else (),
         galaxies_trace=probe.get("galaxies_trace", "matter"),
+        nbody_power=probe.get("nbody_power", False),
     )
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}
