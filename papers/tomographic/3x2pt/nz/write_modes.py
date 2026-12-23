@@ -1,10 +1,12 @@
 """Likelihood inputs from the joint n(z) realizations of :func:`nz.export_cloe_inputs`.
 
-    python -m nz.write_modes RECIPE SACC REALISATIONS OUT [--cut first]
+    python -m nz.write_modes RECIPE SACC REALISATIONS OUT [--cut first] [--no-high-z-tail]
 
 RECIPE is the survey's (``config/unions_v2_lsx.yaml``), SACC a vector with its
 covariance, whose scale cut says which n(z) variations matter, and REALISATIONS the
-``realisations_joint.npz`` of a calibration, lenses first. OUT receives:
+``realisations_joint.npz`` of a calibration, lenses first. The sources get the
+high-redshift tail that the calibrating spectra miss (:mod:`nz.tail`) unless
+``--no-high-z-tail``. OUT receives:
 
 - ``nz_lens.txt`` and ``nz_source.txt``: the mean n(z) on the survey's grid, for
   ``lenses.nz`` and ``sources.nz``;
@@ -22,9 +24,10 @@ from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 
 from .modes import compress, nz_fisher, save_modes
+from .tail import with_high_z_tail
 
 
-def main(recipe, sacc, realisations, out, cut="first", n_modes=None):
+def main(recipe, sacc, realisations, out, cut="first", n_modes=None, high_z_tail=True):
     survey = Survey.load(recipe)
     truth = survey.truth
     probe = survey.probe(correlated_priors=())
@@ -32,6 +35,9 @@ def main(recipe, sacc, realisations, out, cut="first", n_modes=None):
     vector = build_model(probe, survey["cuts"][cut], data, [], truth).vector
     with np.load(realisations) as f:
         z, draws = f["z"], f["realisations"]
+    if high_z_tail:
+        lens, source = np.split(draws, [survey.n_lens], axis=1)
+        draws = np.concatenate([lens, with_high_z_tail(z, source)], axis=1)
     grid = survey.z
     on_grid = np.apply_along_axis(
         lambda n: np.interp(grid, z, n, left=0, right=0), -1, draws
@@ -61,4 +67,5 @@ if __name__ == "__main__":
     p.add_argument("out")
     p.add_argument("--cut", default="first")
     p.add_argument("--n-modes", type=int)
+    p.add_argument("--no-high-z-tail", dest="high_z_tail", action="store_false")
     main(**vars(p.parse_args()))
