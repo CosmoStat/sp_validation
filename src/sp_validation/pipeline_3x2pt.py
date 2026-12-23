@@ -449,11 +449,7 @@ def main(argv=None):
             vals = cloe.predict(
                 survey.truth,
                 tmpl,
-                ia_z_pivot=p_cfg["ia_z_pivot"],
-                ia_model=p_cfg.get("ia_model", "NLA"),
-                magnification=p_cfg.get("magnification", False),
-                nonlinear_bias=p_cfg.get("nonlinear_bias", False),
-                nlbias_coevolution=p_cfg.get("nlbias_coevolution", False),
+                **{k: p_cfg[k] for k in MODEL if k in p_cfg},
                 xi_operator="angular",
                 xi_lmax=lmax_cov,
             ).reshape(n_blk, n_th)

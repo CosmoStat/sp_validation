@@ -216,6 +216,15 @@ def test_recipe_priors_and_models(monkeypatch):
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
     assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
+    # The shear-bias prior follows the release, and the input with it.
+    assert mock.shear_bias == mock["shear_bias"]["drawn"]
+    assert data.shear_bias == data["shear_bias"]["v2.0.0"]
+    assert mock.truth["m_2"] == 0.0
+    assert data.truth["m_2"] == data.shear_bias["mean"] == data.correlated[0].mean[2]
+    # Every sampled parameter has an input, and the fixed ones are in it.
+    assert set(data.priors) <= set(data.point)
+    assert data.truth["b_TA"] == 1.0 and "b_TA" not in mock.truth
+    assert data.truth["mag_slope_4"] == data.priors["mag_slope_4"]["loc"] == 0.779
     assert "m_0" not in data.priors and "b2_0" not in mock.priors
     m = mock.correlated[0]
     npt.assert_allclose(m.cov, 0.008**2 * (0.7 + 0.3 * np.eye(4)))
@@ -258,3 +267,154 @@ def test_white_spectra_leave_the_likelihood_blind_to_constants():
     shift[3] = scale
     shift = shift.ravel()
     npt.assert_allclose(shift @ vector.icov @ shift, shift @ vector.icov_raw @ shift)
+
+
+@pytest.fixture
+def small_survey(monkeypatch):
+    """Two lens and one source bin, with a model that changes every part."""
+    from sp_validation.cloe.survey import Survey
+
+    nz = {k.lower(): v[1] / np.trapezoid(v[1], Z) for k, v in NZ.items()}
+    monkeypatch.setattr(Survey, "nz", nz)
+    monkeypatch.setattr(Survey, "n_source", 1)
+    flat = dict(dist="flat", min=-3.0, max=3.0)
+    return Survey(
+        dict(
+            lmax=300,
+            z_grid=[0.005, 1.995, 0.01],
+            lenses=dict(bias=[1.3, 1.6], mag_slope=0.4),
+            sources=dict(release="drawn"),
+            shear_bias=dict(
+                drawn=dict(mean=0.0, scale=0.01, correlation=0.5),
+                real=dict(mean=-0.02, scale=0.005, correlation=0.5),
+            ),
+            cosmology=dict(
+                logA=3.044,
+                omch2=0.12,
+                ombh2=0.022,
+                h=0.67,
+                n_s=0.96,
+                HMCode_logT_AGN=7.7,
+                m_nu=0.06,
+                A_IA=0.8,
+                eta_IA=0.0,
+            ),
+            probe=dict(
+                engine="cosmopower_mead2020_feedback",
+                ia_z_pivot=0.62,
+                magnification=True,
+            ),
+            priors=dict(
+                cosmology=dict(
+                    logA=dict(dist="flat", min=2.0, max=4.0),
+                    A_IA=dict(dist="norm", loc=0.8, scale=0.8),
+                ),
+                lenses={"bias_{i}": flat, "delta_z_G_{i}": flat},
+                sources={"delta_z_L_{i}": flat},
+            ),
+            models=dict(
+                sky=dict(
+                    probe=dict(
+                        exact=["GG"],
+                        rsd=True,
+                        ia_model="TATT",
+                        nonlinear_bias=True,
+                        nlbias_coevolution=True,
+                    ),
+                    fixed=dict(b_TA=1.0),
+                    sources=dict(release="real"),
+                    priors=dict(
+                        cosmology=dict(A_IA=dict(flat), A2_IA=flat),
+                        lenses={"b2_{i}": flat, "delta_z_G_{i}": None},
+                    ),
+                )
+            ),
+        )
+    )
+
+
+def test_a_named_model_predicts_what_its_likelihood_holds(small_survey):
+    """The spectra at the input point are the likelihood's there, fixed values and
+    all; without the density weighting they are not."""
+    from sp_validation.cloe.probe import build_model
+    from sp_validation.pipeline_3x2pt import spectra
+
+    sky = small_survey.model("sky")
+    assert sky.priors["A_IA"] == dict(dist="flat", min=-3.0, max=3.0)
+    assert "delta_z_G_0" not in sky.priors and "delta_z_L_0" in sky.priors
+    cl, _ = spectra(sky)
+    n_pair = len(sky.pairs)
+    windows = np.broadcast_to(np.eye(301)[20:300:40], (n_pair, 7, 301))
+    sky.recipe["bands"] = dict(ell_min=10, ell_max=300, n=7)
+    bands = np.einsum("pbl,pl->pb", windows, cl)
+    s = sky.sacc(bands, windows, np.diag((0.01 * bands.ravel()) ** 2))
+    cuts = dict(lens_ell_min=0, lens_k_max=dict(GG=9.0, GL=9.0), lens_source_pairs=[])
+    held = {k: v for k, v in sky.truth.items() if k not in sky.priors}
+    held = {k: v for k, v in held.items() if k != "m_0"}  # its prior produces it
+    model = build_model(sky.probe(), cuts, s, list(sky.priors), held)
+    theta = model.params({n: sky.point[n] for n in model.names})
+    assert float(model.chi2(theta)) < 1e-6 * len(model.data)
+    sky.recipe["input"] = {"b_TA": 0.0}
+    without = np.einsum("pbl,pl->pb", windows, spectra(sky)[0])
+    assert np.abs(without / bands - 1).max() > 1e-3
+
+
+def test_inputs_outside_the_recipe_and_other_bases(small_survey):
+    sky = small_survey.model("sky")
+    moved = sky.at({"A2_IA": 0.7, "bias_1": 2.0, "logA": 3.1})
+    assert (moved.truth["A2_IA"], moved.truth["bias_1"]) == (0.7, 2.0)
+    assert moved.truth["logA"] == 3.1 and sky.truth["A2_IA"] == 0.0
+    recipe = small_survey.recipe
+    recipe["priors"]["cosmology"]["Omega_m"] = dict(dist="flat", min=0.1, max=0.6)
+    truth = small_survey.truth
+    npt.assert_allclose(truth["Omega_m"], (0.12 + 0.022 + 0.06 / 93.0) / 0.67**2, 1e-4)
+    with pytest.raises(ValueError, match="not input parameters"):
+        small_survey.at({"Omega_m": 0.3})
+
+
+def test_modes_replace_the_shifts_and_the_shear_prior(small_survey, tmp_path):
+    d = np.zeros((1, 1, len(Z)))
+    d[0, 0] = 0.01 * np.gradient(NZ["L0"][1])
+    np.savez(
+        tmp_path / "modes.npz",
+        param_names=["u_0", "m_0"],
+        bins=["l0"],
+        z=Z,
+        directions=d,
+        prior_mean=np.array([0.0, 0.003]),
+        prior_cov=np.array([[1.0, 1e-3], [1e-3, 1e-4]]),
+    )
+    small_survey.recipe["probe"]["nz_modes"] = str(tmp_path / "modes.npz")
+    assert "delta_z_L_0" not in small_survey.priors
+    assert "delta_z_G_0" in small_survey.priors
+    assert [t.parameters for t in small_survey.correlated] == [("u_0", "m_0")]
+    assert "correlated_priors" not in small_survey.probe()
+
+
+def test_misspelled_recipe_keys_are_refused(small_survey):
+    from sp_validation.cloe.probe import build_model
+
+    with pytest.raises(ValueError, match="RSD"):
+        build_model(small_survey.probe(RSD=True), {}, None, [], {})
+    small_survey.recipe["models"]["sky"]["prior"] = {}
+    with pytest.raises(ValueError, match="prior"):
+        small_survey.model("sky")
+    small_survey.recipe["priors"]["lens"] = {}
+    with pytest.raises(ValueError, match="lens"):
+        small_survey.priors
+
+
+def test_angular_cuts_read_the_nominal_centers():
+    from sp_validation import sacc_io
+
+    nz = [(Z, NZ["L0"][1])]
+    nominal = np.array([10.0, 20.0, 40.0])
+    kept = []
+    for theta in (nominal, 1.02 * nominal):
+        s = sacc_io.new_sacc(nz)
+        zero = np.zeros(3)
+        sacc_io.add_xi(
+            s, (0, 0), theta, zero, zero, grid="reporting", theta_nom=nominal
+        )
+        kept.append(len(cloe.cut(s, statistic="xi", theta=[10.1, 40.0]).mean))
+    assert kept == [4, 4]

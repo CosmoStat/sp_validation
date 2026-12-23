@@ -197,6 +197,7 @@ _COSMOLOGY_INPUT_KEYS = frozenset(
         "m_nu",
         "logA",
         "A_s",
+        "A_s_1e9",
         "S8",
         "sigma_8",
         "sigma8",

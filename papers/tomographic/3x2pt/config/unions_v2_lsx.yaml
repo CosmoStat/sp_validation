@@ -14,6 +14,7 @@ theta: {min_arcmin: 1.0, max_arcmin: 250.0, nbins: 20}   # real-space log angula
 z_grid: [0.005, 3.995, 0.01]     # the common n(z) grid [first, last, step]
 
 sources:
+  release: drawn                 # whose shear bias the shapes carry (shear_bias below)
   nz: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/nz_tomo.txt
   survey: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/survey_tomo.json    # n_eff, sigma_e per bin
   footprint: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/footprint-tomo-nside4096-ring.fits.gz
@@ -78,10 +79,19 @@ priors:
     mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   sources:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
-  # Shear bias left after calibration, for ShapePipe edge with galaxies detected on
-  # every image: 0 +- 0.008 in every bin, correlated at 0.7 between bins.
-  correlated:
-    - {parameters: ["m_{i}"], mean: 0.0, scale: 0.008, correlation: 0.7}
+
+# Multiplicative shear bias left in the shapes, by the release they come from
+# (sources.release): its mean and scale in every bin and the correlation between bins.
+# It is the prior on m_{i}, and its mean is the input m where the recipe gives none.
+shear_bias:
+  # Skies drawn without a bias, analyzed with the width expected of edge_per_image.
+  drawn: {mean: 0.0, scale: 0.008, correlation: 0.7}
+  # ShapePipe edge with galaxies detected on every sheared image.
+  edge_per_image: {mean: 0.0, scale: 0.008, correlation: 0.7}
+  # v2.0.0: galaxies detected once, bias not applied to the shapes. Wide enough for
+  # both image simulations of it, -0.017 +- 0.004 (synthetic sky) and -0.041 +- 0.010
+  # (real sky).
+  v2.0.0: {mean: -0.03, scale: 0.015, correlation: 0.7}
 
 # What the real sky has and the mocks do not (Survey.model("data")). Each is priced on this
 # survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
@@ -97,12 +107,15 @@ models:
       nlbias_coevolution: true
       point_mass: geometric
     fixed: {b_TA: 1.0}
+    sources: {release: v2.0.0}
+    lenses: {mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779]}   # measured on LSx
     priors:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
       lenses:
         b2_{i}: {dist: flat, min: -3.0, max: 3.0}
+        mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
 # lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +

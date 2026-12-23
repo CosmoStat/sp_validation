@@ -104,8 +104,22 @@ def _select_transforms(
     return tuple(kept), dropped_latents
 
 
+#: Every key of a probe section; an unknown one is refused.
+PROBE_KEYS = frozenset(
+    """kind engine statistic threads chunk reference enforce_box
+    psf psf_use_eta psf_include_tau correlated_priors nz_modes
+    xi_operator xi_lmax cosebis_n_fine cosebis_lmax
+    ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
+    exact exact_ell_max rsd n_massive_nu
+    point_mass point_mass_sigma white_spectra""".split()
+)
+
+
 def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
     """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
+    unknown = sorted(set(probe) - PROBE_KEYS)
+    if unknown:
+        raise ValueError(f"unknown keys of the probe section: {unknown}")
     reference = probe.get("reference")
     raw_transforms = _load_raw_transforms(probe)
     nz_modes = None
@@ -206,6 +220,8 @@ def build_likelihood(cfg):
         raise ValueError(
             f"sampled parameters {unread} are not read: set prune_parameters: true"
         )
+    if unread and not worker:
+        print(f"parameters this data vector does not depend on, not sampled: {unread}")
     model.scalar = jax.jit(model.loglike)
     model.scalar_derived = jax.jit(model.derived)
     model.batch = model._batched(model.loglike, cfg.probe["chunk"])

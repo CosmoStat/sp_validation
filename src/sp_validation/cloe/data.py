@@ -278,7 +278,9 @@ def _select_xi(
             if family == "GL" and pairs is not None:
                 if (int(a[1:]), int(b[1:])) not in pairs:
                     continue
-            th = float(point.get_tag("theta"))
+            # The nominal center where there is one, so a measured vector and a
+            # predicted one keep the same bins.
+            th = float(point.tags.get("theta_nom", point.tags["theta"]))
             bnds = _bounds(bounds[dt], a, b)
             if bnds is None and bounds[dt] is not None:
                 continue
