@@ -26,9 +26,9 @@ priors:
     A_IA: {dist: norm, loc: 0.0, scale: 0.78}
 
 models:
-  # The model for data, with the sources, lens n(z), bias, magnification and unit
-  # weights these skies are drawn with.
-  data:
+  # The two models of unions_v2_lsx.yaml, with the sources, lens n(z), bias,
+  # magnification and unit weights these skies are drawn with.
+  data: &sky
     probe: {nz_modes: null}
     covariance: {lens_noise: null}
     sources: {release: drawn}
@@ -39,40 +39,7 @@ models:
     priors:
       lenses:
         mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
-  # The data model with linear bias and a free constant per lens bin in the clustering
-  # and in the lensing spectra; the bias priors are flat in b1 sigma8.
-  linear_constants:
-    probe: &sky
-      exact: [GG]
-      rsd: true
-      ia_model: TATT
-      point_mass: geometric
-      galaxies_trace: cb
-      nbody_power: true
-      scaled_bias: true
-      white_spectra: [GG, GL]
-    fixed: {b_TA: 1.0}
-    priors: &alignments
-      cosmology:
-        A2_IA: {dist: flat, min: -3.0, max: 3.0}
-        eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
-        nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}
-      lenses:
-        mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
-  # The data model with one-loop bias, b2 within 0.5 of the halos' at the same b1
-  # (Lazeyras et al. 2016).
-  one_loop_halo_b2:
-    probe:
-      <<: *sky
-      white_spectra: []
-      nonlinear_bias: true
-      nlbias_coevolution: true
-    fixed: {b_TA: 1.0}
-    priors:
-      <<: *alignments
-      lenses:
-        mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
-        b2_{i}: {dist: norm, loc: [-0.805, -0.809, -0.76, -0.768, -0.663], scale: 0.5}
+  data_one_loop: *sky
   # linear bias and the Limber approximation, with only the point mass added
   point_mass:
     probe: {point_mass: geometric}
