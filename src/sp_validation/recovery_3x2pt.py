@@ -136,12 +136,12 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
         for name, c in mocks.items()
     }
     names = model.names + list(model.derived_names)
-    volume = np.zeros(len(names))
+    # an amplitude of a correlated prior is not collected: its offset stays zero
+    offset = {}
     if noiseless is not None:
-        at = [list(noiseless["names"]).index(n) for n in names]
-        volume = ((noiseless["mean"][0] - noiseless["truth"][0]) / noiseless["sd"][0])[
-            at
-        ]
+        z = (noiseless["mean"][0] - noiseless["truth"][0]) / noiseless["sd"][0]
+        offset = dict(zip(noiseless["names"].tolist(), z))
+    volume = np.array([offset.get(n, 0.0) for n in names])
     total = shift + volume
 
     def covered(level, spread):
