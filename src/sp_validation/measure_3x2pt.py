@@ -65,7 +65,8 @@ import numpy as np
 #: ``bin_slop`` is TreeCorr's tolerance for shear and lensing, ``bin_slop_w``
 #: for pair counts and ``angle_slop`` for the direction shears are projected on.
 #: ``close_pair_arcsec`` is the separation under which pairs of sources are left
-#: out of the harmonic shear spectra; 0 keeps them all.
+#: out of the harmonic shear spectra; 0 keeps them all. ``integral_constraint``
+#: gives w(theta) back what measuring its mean density on the survey takes out.
 MEASUREMENT = dict(
     bin_slop=0.1,
     bin_slop_w=0.0,
@@ -73,6 +74,7 @@ MEASUREMENT = dict(
     boost=True,
     subtract_mean_shear=True,
     close_pair_arcsec=5.0,
+    integral_constraint=True,
 )
 
 
@@ -251,6 +253,35 @@ def region_weights(survey, ra, dec, w, lens_mask):
     return 1 / density[gal]
 
 
+def integral_constraint(survey, lens_mask, cl, nside=512):
+    """What w(theta) of each lens bin loses at every angle because its mean density
+    is measured on the survey itself: the variance of that mean,
+    ``sum_l (2l + 1) C_l M_l / A^2`` with ``M`` the lens mask's spectrum, ``A`` its
+    area and ``cl`` the ``(n_pair, n_ell)`` spectra expected. :func:`region_weights`
+    set the mean of each imaging region apart, and the loss is then the mean over
+    the regions, by area, of the variance of each."""
+    import healpy as hp
+
+    m = np.maximum(hp.ud_grade(np.asarray(lens_mask, float), nside), 0)
+    parts = [m]
+    if survey["lenses"].get("region_weights"):
+        regions = survey.lens_regions
+        k = hp.npix2nside(len(regions))
+        ra, dec = hp.pix2ang(nside, np.arange(len(m)), lonlat=True)
+        r = regions[hp.ang2pix(k, ra, dec, lonlat=True)]
+        parts = [m * (r == i) for i in range(int(regions.max()) + 1)]
+    # the variance comes from modes as large as a region: l below a few hundred
+    lmax = min(2 * nside, np.shape(cl)[1] - 1)
+    ell, pix = np.arange(lmax + 1), hp.nside2pixarea(nside)
+    rows = [k for k, (a, b) in enumerate(survey.pairs) if a == b and a[0] == "g"]
+    lost = np.zeros(len(rows))
+    for part in parts:
+        if (area := part.sum() * pix) > 0:
+            power = hp.anafast(part, lmax=lmax, iter=1)
+            lost += np.asarray(cl)[rows, : lmax + 1] @ ((2 * ell + 1) * power) / area
+    return lost / (m.sum() * pix)
+
+
 def _mask_key(survey, field):
     """Fields that share a mask share its couplings: the lens bins all use one."""
     return "g" if field[0] == "g" else field
@@ -417,6 +448,7 @@ def write_vector(
     nulls=None,
     unblind=None,
     null_cut="first",
+    spectra=None,
     **real,
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
@@ -424,7 +456,8 @@ def write_vector(
     the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real``
     goes to :func:`measure_real`. The recipe's ``lenses.w_correction`` and
     ``lenses.cl_correction`` are added to the clustering autos before the vector is
-    concealed. ``nulls`` is where the statistics without signal go, if anywhere:
+    concealed; so is :func:`integral_constraint`, to w(theta), when the expected
+    ``spectra`` (npz ``cl``) are given. ``nulls`` is where the statistics without signal go, if anywhere:
     :func:`nulls_harmonic`, or :func:`nulls_real` and, where there is a covariance
     to cut with, the ratios of gamma_t between source bins on the scales the
     recipe's cut ``null_cut`` discards
@@ -445,6 +478,11 @@ def write_vector(
     lens = survey["lenses"]
     if space == "real":
         m = measure_real(survey, sources, lenses, lens_mask=lens_mask, **real)
+        if spectra and settings(survey)["integral_constraint"]:
+            lost = integral_constraint(survey, lens_mask, load(spectra)["cl"])
+            for k, (_, stat, a, _) in enumerate(survey.real_blocks):
+                if stat == "w":
+                    m["values"][k] += lost[int(a[1:])]
         if "w_correction" in lens:
             for k, (_, stat, a, _) in enumerate(survey.real_blocks):
                 if stat == "w":
@@ -778,6 +816,7 @@ def main(argv=None):
     ap.add_argument("--null-cut", default="first", help="the shear ratios' cut")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
+    ap.add_argument("--spectra", help="those expected, for w's integral constraint")
     ap.add_argument("--bin-slop", type=float, help="over the recipe's, xi and gamma_t")
     ap.add_argument("--bin-slop-nn", type=float, help="over the recipe's, w(theta)")
     ap.add_argument("--threads", type=int, default=None)
@@ -822,6 +861,7 @@ def main(argv=None):
         nulls=a.nulls,
         unblind=a.unblind,
         null_cut=a.null_cut,
+        spectra=a.spectra,
         **real,
     )
 

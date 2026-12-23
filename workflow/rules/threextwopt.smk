@@ -617,6 +617,7 @@ rule x3_measure:
         lenses=x3_file("lenses"),
         randoms=x3_file("randoms"),
         lens_mask=x3_file("lens_mask"),
+        spectra=rules.x3_spectra.output[0],
         gaussian=X3_RUN + "/{space}/gaussian.npz",
         super_sample=X3_RUN + "/{space}/super_sample.npz",
         blinded=x3_blinded_vector,
@@ -637,7 +638,7 @@ rule x3_measure:
         "python -m sp_validation.measure_3x2pt {input.survey} {params.model} --space {wildcards.space}"
         " --sources {input.sources} --lenses {input.lenses} --randoms {input.randoms}"
         " --lens-mask {input.lens_mask} --covariance {input.gaussian}"
-        " --ssc {input.super_sample} --threads {threads} --blind {params.blind} {params.unblind}"
+        " --ssc {input.super_sample} --spectra {input.spectra} --threads {threads} --blind {params.blind} {params.unblind}"
         " --origin '{wildcards.run}, realisation {wildcards.sky}' --nulls {output.nulls}"
         " --null-cut {params.cut} --out {output.vector}"
 
