@@ -28,6 +28,7 @@ MAGS = [f"MAG_GAAP_{band}" for band in BANDS]
 #: fitted to these fluxes.
 FLUXES = [f"FLUX_SW_{band}" for band in BANDS]
 USABLE = [f"OK_{band}" for band in BANDS]
+FLUX_ERRORS = [f"FLUXERR_SW_{band}" for band in BANDS]
 MICROJANSKY = 23.9
 #: ``status`` of a source the photometry was not looked up for or lacks.
 NO_ID, UNMATCHED = -2, -1
@@ -59,6 +60,17 @@ def row_photometry(data):
     seen = np.column_stack([data[ok] for ok in USABLE]).astype(bool) & (flux > 0)
     mag = MICROJANSKY - 2.5 * np.log10(flux, where=seen, out=np.full_like(flux, np.nan))
     return mag.astype(np.float32), photoz
+
+
+def magnitude_errors(data):
+    """Return the errors of the magnitudes of ShapePipe's fluxes that
+    :func:`row_photometry` gives, NaN where it gives none."""
+    mag, _ = row_photometry(data)
+    flux = np.column_stack([data[f] for f in FLUXES])
+    error = np.column_stack([data[e] for e in FLUX_ERRORS])
+    seen = np.isfinite(mag)
+    out = np.full_like(mag, np.nan)
+    return 2.5 / np.log(10) * np.divide(error, flux, where=seen, out=out)
 
 
 def calibrators(photometry, surveys, field, z_min, offset, workers=1):
@@ -118,7 +130,7 @@ def calibrators(photometry, surveys, field, z_min, offset, workers=1):
     )
 
 
-def sources(catalogue, photometry, workers=1):
+def sources(catalogue, photometry, workers=1, errors=False):
     """Return the photometry, photometric redshift and weight of every catalogue row.
 
     ``catalogue`` is a calibrated shear catalogue with ``TILE_ID``, ``NUMBER``
@@ -128,7 +140,8 @@ def sources(catalogue, photometry, workers=1):
     object (0 photometry, 1 its tile has PhotoPipe but not the object, 2 its
     tile has no PhotoPipe), 0 for ShapePipe's own photometry, which covers
     every object; ``NO_ID`` for a row with no ID and ``UNMATCHED`` for an ID
-    the photometry lacks, both with NaN photometry.
+    the photometry lacks, both with NaN photometry. ``errors`` adds
+    ``mag_err``, the magnitudes' errors, for ShapePipe's own photometry.
 
     @sc [decision:redshifts.source_photometry_join] photometry-is-the-tile-objects
     Photometry belongs to the tile's object. Rows sharing an ``OBJECT_ID``, the
@@ -149,6 +162,7 @@ def sources(catalogue, photometry, workers=1):
     n = len(objects)
     mag = np.full((n, len(BANDS)), np.nan, np.float32)
     photoz = np.full(n, np.nan)
+    mag_err = np.full_like(mag, np.nan) if errors else None
     status = np.where(objects < 0, NO_ID, UNMATCHED).astype(np.int8)
 
     def match(view):
@@ -156,12 +170,15 @@ def sources(catalogue, photometry, workers=1):
         at = np.minimum(np.searchsorted(objects, part[OBJECT_ID]), n - 1)
         found = (objects[at] == part[OBJECT_ID]) & (part[OBJECT_ID] >= 0)
         part = {name: values[found] for name, values in part.items()}
+        if errors:
+            mag_err[at[found]] = magnitude_errors(part)
         return at[found], part.get("PHOTOPIPE_STATUS", 0), row_photometry(part)
 
     with Catalogue(photometry) as collection, ThreadPoolExecutor(workers) as pool:
         available = collection.whole.dtype.names
         columns = [OBJECT_ID, *photometry_columns(available)]
         columns += {"PHOTOPIPE_STATUS"} & set(available)
+        columns += FLUX_ERRORS if errors else []
         for at, state, (magnitudes, redshifts) in pool.map(
             match, collection.chunks.values()
         ):
@@ -172,6 +189,7 @@ def sources(catalogue, photometry, workers=1):
         mag=mag[row],
         photoz=photoz[row],
         status=status[row],
+        **(dict(mag_err=mag_err[row]) if errors else {}),
     )
 
 

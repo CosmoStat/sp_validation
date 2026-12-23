@@ -406,6 +406,7 @@ def per_image_shapes(rng):
     mag, _, photoz = photometry(n, rng)
     ids = 10**12 + np.asarray(object_id(data["TILE_ID"], data["NUMBER"]))
     seen = np.abs(mag) < 50
+    flux = np.where(seen, 10 ** (0.4 * (23.9 - mag)), np.nan)
     snr = {
         f"NGMIX_SNR_{s}": data[f"NGMIX_FLUX_{s}"] / 1.45
         for s in response.SUFFIX.values()
@@ -415,13 +416,15 @@ def per_image_shapes(rng):
         [
             *inputs.FLUXES,
             *inputs.USABLE,
+            *inputs.FLUX_ERRORS,
             "Z_PHOT",
             OBJECT_ID,
             *snr,
         ],
         [
-            *np.where(seen, 10 ** (0.4 * (23.9 - mag)), np.nan).T.astype(np.float32),
+            *flux.T.astype(np.float32),
             *seen.T,
+            *(0.1 * flux).T.astype(np.float32),
             photoz.astype(np.float32),
             ids,
             *snr.values(),
@@ -511,6 +514,8 @@ def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):
     ).items():
         npt.assert_array_equal(table[name][order], cat[column][rows])
     assert table["mag"].shape == (len(rows), 6)
+    error = np.where(np.isfinite(table["mag"]), 0.25 / np.log(10), np.nan)
+    npt.assert_allclose(table["mag_err"], error, rtol=1e-5)
     fractions = [b["weight_fraction_of_all"] for b in per_image["summary"]["bins"]]
     npt.assert_allclose(fractions, np.mean(fractions), rtol=0.02)
 

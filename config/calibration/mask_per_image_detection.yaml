@@ -169,8 +169,8 @@ metacal:
   gal_snr_min: 7
   gal_snr_max: 500
 
-  # Moment ratio T_gal / T_PSF. Below 0.2 one detection in twenty to one in
-  # six lies on a star or on no galaxy.
+  # Moment ratio T_gal / T_PSF. Between 0.1 and 0.2, 4 to 13% of simulated
+  # detections lie on a star or on no galaxy; just above 0.2, 2 to 3%.
   gal_rel_size_min: 0.2
   gal_rel_size_max: 9
 

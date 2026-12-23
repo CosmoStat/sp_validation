@@ -204,8 +204,8 @@ so `config/calibration/nz/shapepipe_photometry.yaml` names no `calibrators`:
 the four bins are intervals of `Z_PHOT` holding equal shear weight, with no map
 and no gold selection. The run writes `tom_bin.parquet`, the files the bin
 responses read, `summary.json`, and `sources.npz`, row-aligned with the
-catalogue: `ra`, `dec`, `w`, `photoz`, `mag` (u, g, r, i, z, z2), `bin` and
-`object_id`, which `papers/tomographic/3x2pt/nz` reads as its `SourceCatalog`.
+catalogue: `ra`, `dec`, `w`, `photoz`, `mag` and `mag_err` (u, g, r,
+i, z, z2), `bin` and `object_id`, which `papers/tomographic/3x2pt/nz` reads as its `SourceCatalog`.
 From ShapePipe's shapes to the bins' responses:
 
 ```bash

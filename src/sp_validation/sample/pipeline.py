@@ -85,14 +85,31 @@ def tile_key(tile_id):
     return np.rint(np.asarray(tile_id, dtype=np.float64) * 1000).astype(np.int64)
 
 
+def per_image_detection(available):
+    """Whether a catalogue with the columns ``available`` was detected on each
+    metacal image separately."""
+    return "NGMIX_SLOT" in available
+
+
 def source_columns(selection, available=(), *, metacal_only_noshear=False):
     """Return the catalogue columns the build of ``selection`` reads.
 
+    A catalogue detected on each metacal image must not be cut on a fit on all
+    five: that removes the detection response, and biases m by -0.006.
+
     ``available`` names the catalogue's columns; ``PRIMARY`` and ``OBJECT_ID``
-    are read when they are among them. A cut on a CCD list (``selection["ccds"]``) reads each object's
-    epochs.
+    are read when they are among them. A cut on a CCD list
+    (``selection["ccds"]``) reads each object's epochs.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
+    matched = {"NGMIX_MCAL_TYPES_FAIL", "NGMIX_MCAL_FLAGS"} & set(cuts)
+    if matched and per_image_detection(available):
+        raise ValueError(
+            f"This catalogue was detected on each metacal image (NGMIX_SLOT), and "
+            f"the selection cuts on {sorted(matched)}, a fit on all five images. "
+            "Select with config/calibration/mask_per_image_detection.yaml, or "
+            "mask_per_image_detection_im_sim.yaml for simulations."
+        )
     lists = selection.get("ccds") or {}
     names = [
         name

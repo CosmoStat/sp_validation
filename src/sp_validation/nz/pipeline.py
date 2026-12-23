@@ -68,7 +68,7 @@ def run(recipe, output=None, *, workers=1, sources=None, collection=None):
             sample["photometry"] = collection
     output = Path(output or config["output"])
     if "calibrators" not in given:
-        src = inputs.sources(**given["sources"], workers=workers)
+        src = inputs.sources(**given["sources"], workers=workers, errors=True)
         position = read_catalogue(given["sources"]["catalogue"], columns=["RA", "Dec"])
         summary = photoz_bins(
             config, dict(src, ra=position["RA"], dec=position["Dec"]), output
@@ -100,14 +100,15 @@ def write_bins(path, object_id, tom, channel):
 def photoz_bins(config, src, output):
     """Bin sources ``src`` on their photometric redshift alone and write the products.
 
-    ``src`` holds the arrays of :func:`.inputs.sources` and the positions
-    ``ra``, ``dec``. The edges and the sources they bin (complete ugriz, photo-z
+    ``src`` holds the arrays of :func:`.inputs.sources`, magnitude errors
+    included, and the positions ``ra``, ``dec``. The edges and the sources they bin (complete ugriz, photo-z
     in range) are those of :func:`calibrate`; the map has one cell, and every
     group is gold. Writes ``tom_bin.parquet``, ``som_model.npz`` and
     ``calibration_arrays.npz``, which :mod:`sp_validation.sample.bins` reads,
     ``summary.json``, and ``sources.npz``, row-aligned with the catalogue: what
     an n(z) calibration needs of the sources (``ra``, ``dec``, ``w``,
-    ``photoz``, ``mag`` in u, g, r, i, z and z2, ``bin``, ``object_id``).
+    ``photoz``, ``mag`` and ``mag_err`` in u, g, r, i, z and z2, ``bin``,
+    ``object_id``).
 
     @sc [decision:redshifts.tomographic_bins]
     """
@@ -123,12 +124,9 @@ def photoz_bins(config, src, output):
     write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
     np.savez(output / "som_model.npz", **model)
     np.savez(output / "calibration_arrays.npz", gold=gold, edges=edges)
-    np.savez(
-        output / "sources.npz",
-        w=weight,
-        bin=tom,
-        **{name: src[name] for name in ("ra", "dec", "photoz", "mag", "object_id")},
-    )
+    names = ("ra", "dec", "photoz", "mag", "mag_err", "object_id")
+    columns = {name: src[name] for name in names}
+    np.savez(output / "sources.npz", w=weight, bin=tom, **columns)
     total = float(weight.sum())
     in_bin = [tom == k for k in range(1, len(edges))]
     summary = dict(

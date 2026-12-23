@@ -86,7 +86,35 @@ def spectra(survey, *, lmax=None):
         nonlinear_bias=survey["probe"].get("nonlinear_bias", False),
         nlbias_coevolution=survey["probe"].get("nlbias_coevolution", False),
         engine=survey["probe"]["engine"],
+        **{
+            k: survey["probe"][k]
+            for k in ("exact", "exact_ell_max", "rsd", "n_massive_nu")
+            if k in survey["probe"]
+        },
     )
+
+
+def covariance_spectra(survey, path):
+    """The spectra of the covariance: those of the file ``path``, or, where the
+    recipe's ``covariance.at`` moves the matrix off the input point
+    (:attr:`Survey.covariance_point`), the ones there to the same multipole."""
+    cl = np.load(path)["cl"]
+    if survey.covariance_point is survey:
+        return cl
+    return spectra(survey.covariance_point, lmax=cl.shape[1] - 1)[0]
+
+
+def weights_difference(survey, first, second):
+    """(n_lens, n) difference of the clustering autos of two data vectors of
+    :attr:`Survey` layout, measured with two weightings of the lenses under one
+    blind."""
+    if first.metadata.get("space") == "real":
+        rows = [i for i, b in enumerate(survey.real_blocks) if b[1] == "w"]
+        n_block = len(survey.real_blocks)
+    else:
+        rows = [survey.pairs.index((f"g{i}",) * 2) for i in range(survey.n_lens)]
+        n_block = len(survey.pairs)
+    return (first.mean - second.mean).reshape(n_block, -1)[rows]
 
 
 def measured_windows(survey, s):
@@ -104,13 +132,21 @@ def _cut_config(survey, cut, families, space="harmonic"):
     return cfg
 
 
-def _probe_config(survey, space="harmonic", xi_operator="angular", xi_lmax=None):
+def _probe_config(
+    survey,
+    space="harmonic",
+    xi_operator="angular",
+    xi_lmax=None,
+    point_mass=False,
+):
     kw = {}
     if space == "real":
         kw["statistic"] = "xi"
         kw["xi_operator"] = xi_operator
         if xi_lmax is not None:
             kw["xi_lmax"] = int(xi_lmax)
+        if point_mass:
+            kw["point_mass"] = point_mass
     return survey.probe(**kw)
 
 
@@ -123,6 +159,8 @@ def fisher(
     space="harmonic",
     xi_operator="angular",
     xi_lmax=None,
+    point_mass=False,
+    baryon_prior=None,
 ):
     """Fisher widths of sigma8, S8 and Omega_m from SACC ``s`` under the recipe's
     cut ``cut``, with the priors' widths (flat: (max - min) / sqrt 12) added."""
@@ -131,19 +169,37 @@ def fisher(
 
     from sp_validation.cloe.probe import build_model as build
 
-    priors = survey.priors
+    priors = (
+        survey.priors_with_baryon(baryon_prior)
+        if baryon_prior is not None
+        else survey.priors
+    )
     model = build(
-        _probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
+        _probe_config(
+            survey,
+            space,
+            xi_operator=xi_operator,
+            xi_lmax=xi_lmax,
+            point_mass=point_mass,
+        ),
         _cut_config(survey, cut, families, space),
         s,
         list(priors),
-        dict(m_nu=survey["cosmology"]["m_nu"]),
+        survey.fixed,
     )
-    theta = jnp.asarray([survey.truth[n] for n in model.names])
+    theta = jnp.asarray([survey.point[n] for n in model.names])
     jac = np.asarray(jax.jacfwd(model.model)(theta))
 
     def width(p):
-        return p["scale"] if p["dist"] == "norm" else (p["max"] - p["min"]) / 12**0.5
+        if p["dist"] == "norm":
+            return p["scale"]
+        if p["dist"] == "truncnorm":
+            from scipy.stats import truncnorm
+
+            return float(
+                truncnorm(p["a"], p["b"], loc=p["loc"], scale=p["scale"]).std()
+            )
+        return (p["max"] - p["min"]) / 12**0.5
 
     prior = np.diag([width(priors[n]) ** -2 for n in model.names])
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
@@ -161,6 +217,8 @@ def chain(
     space="harmonic",
     xi_operator="angular",
     xi_lmax=None,
+    point_mass=False,
+    baryon_prior=None,
     n_eff=4000,
     n_live=2000,
     seed=1,
@@ -176,13 +234,24 @@ def chain(
     from cloerun.chain import run_chain
 
     tmp = Path(sacc_path).parent
+    priors = (
+        survey.priors_with_baryon(baryon_prior)
+        if baryon_prior is not None
+        else survey.priors
+    )
     cfg = dict(
-        probe=_probe_config(survey, space, xi_operator=xi_operator, xi_lmax=xi_lmax),
+        probe=_probe_config(
+            survey,
+            space,
+            xi_operator=xi_operator,
+            xi_lmax=xi_lmax,
+            point_mass=point_mass,
+        ),
         data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=blind),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
-        fixed_parameters=dict(m_nu=survey["cosmology"]["m_nu"]),
-        sampled_parameters=survey.priors,
+        fixed_parameters=survey.fixed,
+        sampled_parameters=priors,
         derived_outputs=list(DERIVED),
         sampler=dict(
             kind="nautilus",
@@ -222,6 +291,20 @@ def chain(
     )
 
 
+def _read_masks(survey, path):
+    """``(masks, noise bias, norm, shot)`` of a ``masks`` file; ``norm`` is None
+    for coverage maps, whose noise bias is the survey's."""
+    from sp_validation.cloe import covariance as cv
+
+    masks = dict(np.load(path))
+    noise, norm = masks.pop("noise", None), masks.pop("norm", None)
+    shot = json.loads(str(masks.pop("shot", "{}")))
+    noise = (
+        cv.noise(survey, masks) if noise is None else dict(zip(survey.fields, noise))
+    )
+    return masks, noise, norm if norm is None else dict(zip(survey.pairs, norm)), shot
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m sp_validation.pipeline_3x2pt")
     ap.add_argument("step")
@@ -245,6 +328,12 @@ def main(argv=None):
     ap.add_argument(
         "--xi-operator", choices=("angular", "hankel", "points"), default="angular"
     )
+    ap.add_argument(
+        "--point-mass",
+        choices=("none", "geometric", "per_pair", "uniform_per_lens"),
+        default="none",
+    )
+    ap.add_argument("--baryon-prior", default=None)
     ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -254,7 +343,7 @@ def main(argv=None):
     ap.add_argument("--n-live", type=int, default=2000)
     ap.add_argument("--mock-seed", type=int, default=1)
     ap.add_argument(
-        "--blind", default="none", help="chain: the blind the SACC must be stamped with"
+        "--blind", default="none", help="the blind the SACCs read must be stamped with"
     )
     a = ap.parse_args(argv)
     if a.step == "constraints":
@@ -296,33 +385,19 @@ def main(argv=None):
     elif a.step == "covariance-real":
         from sp_validation.cloe import covariance as cv
 
-        masks = dict(np.load(a.masks))
-        given = masks.pop("noise", None)
-        masks.pop("norm", None)
-        masks.pop("shot", None)
-        noise_bias = (
-            dict(zip(survey.fields, given))
-            if given is not None
-            else cv.noise(
-                survey, {k: m for k, m in masks.items() if not k.startswith("v")}
-            )
-        )
-        cl = np.load(a.spectra)["cl"]
+        masks, noise_bias, _, shot = _read_masks(survey, a.masks)
+        cl = covariance_spectra(survey, a.spectra)
         lmax_cov = int(cl.shape[1] - 1 if a.lmax is None else a.lmax)
         pv = None
         if a.pair_variances:
-            pv_d = np.load(a.pair_variances)
-            pv = (
-                pv_d["var_noise"].mean(0)
-                if pv_d["var_noise"].ndim == 3
-                else pv_d["var_noise"]
-            )
+            pv = np.load(a.pair_variances)["var_noise"]
+            pv = pv.mean(0) if pv.ndim == 3 else pv
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
         gauss = cv.real_space_gaussian(
             survey,
             masks,
             cl,
-            lmax_cov=lmax_cov,
+            cv.Geometry(masks, lmax_cov, shot),
             noise_bias=noise_bias,
             pair_variances=pv,
             real_ops=real_ops,
@@ -336,28 +411,26 @@ def main(argv=None):
             **{f"op_{k}": v for k, v in real_ops.items()},
         )
     elif a.step == "ssc-real":
-        from sp_validation.cloe.covariance import real_space_ssc
+        from sp_validation.cloe import covariance as cv
 
-        masks = dict(np.load(a.masks))
-        masks.pop("noise", None)
-        masks.pop("norm", None)
-        masks.pop("shot", None)
+        masks = _read_masks(survey, a.masks)[0]
         lmax_cov = int(survey["lmax"] if a.lmax is None else a.lmax)
-        np.savez(
-            a.out,
-            ssc=real_space_ssc(survey, masks, lmax_cov=lmax_cov, processes=a.processes),
-            lmax_cov=lmax_cov,
+        real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
+        terms = cv.real_space_non_gaussian(
+            survey.covariance_point, masks, real_ops, survey.terms
         )
+        terms |= cv.weights_term(survey, "real")
+        np.savez(a.out, **terms, lmax_cov=lmax_cov)
     elif a.step == "sacc-real":
-        from sp_validation.cloe.covariance import real_space_operators
+        from sp_validation.cloe.covariance import real_space_operators, total
 
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
         lmax_cov = int(g["lmax_cov"]) if "lmax_cov" in g else (cl.shape[1] - 1)
-        cov = g["gauss"] + (np.load(a.ssc)["ssc"] if a.ssc else 0.0)
+        cov = total(a.covariance, a.ssc)
         meta = dict(
             origin="noiseless real-space forecast",
-            covariance="Gaussian real-space + SSC" if a.ssc else "Gaussian real-space",
+            covariance=" + ".join(["gauss", *survey.terms] if a.ssc else ["gauss"]),
             space="real",
             lmax_cov=lmax_cov,
         )
@@ -396,19 +469,11 @@ def main(argv=None):
     elif a.step == "covariance":
         from sp_validation.cloe import covariance as cv
 
-        masks = dict(np.load(a.masks))
-        given, norm = masks.pop("noise", None), masks.pop("norm", None)
-        shot = json.loads(str(masks.pop("shot", "{}")))
-        noise = cv.noise(survey, masks)
-        if given is not None:
-            noise = dict(zip(survey.fields, given))
-        if norm is not None:
-            norm = dict(zip(survey.pairs, norm))
-        cl = np.load(a.spectra)["cl"]
-        with tempfile.TemporaryDirectory(dir=os.environ.get("SLURM_TMPDIR")) as tmp:
-            couplings = cv.Couplings(masks, survey["lmax"], tmp, shot)
-            op = cv.operators(survey, masks, couplings, norm)
-            gauss = cv.gaussian(survey, masks, cl, couplings, a.processes, noise, norm)
+        masks, noise, norm, shot = _read_masks(survey, a.masks)
+        geometry = cv.Geometry(masks, survey["lmax"], shot)
+        op = cv.operators(survey, masks, geometry, norm)
+        cl = covariance_spectra(survey, a.spectra)
+        gauss = cv.gaussian(survey, masks, cl, geometry, noise, norm)
         t = np.broadcast_to(np.eye(op.shape[1]), (len(op),) + op.shape[1:2] * 2)
         if a.bandpowers == "decoupled":
             t = cv.decoupling(survey, op)
@@ -421,22 +486,32 @@ def main(argv=None):
             bandpowers=a.bandpowers,
         )
     elif a.step == "ssc":
-        from sp_validation.cloe.covariance import super_sample
+        from sp_validation.cloe.covariance import bandpower_non_gaussian, weights_term
 
-        masks = dict(np.load(a.masks))
+        masks = _read_masks(survey, a.masks)[0]
         op = np.load(a.covariance)["op"]
-        np.savez(a.out, ssc=super_sample(survey, masks, op, a.processes))
+        terms = bandpower_non_gaussian(survey.covariance_point, masks, op, survey.terms)
+        np.savez(a.out, **terms, **weights_term(survey, "harmonic"))
+    elif a.step == "weights-difference":
+        out = {}
+        for pair in a.files:
+            first, second = (sacc_io.load(f, blind=a.blind) for f in pair.split(","))
+            space = first.metadata.get("space", "harmonic")
+            out[space] = weights_difference(survey, first, second)
+        np.savez(a.out, **out)
     elif a.step == "sacc":
+        from sp_validation.cloe.covariance import total
+
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
         op = g["op"]
         if a.windows:
             op = measured_windows(survey, sacc_io.load(a.windows, blind="none"))
         bands = np.einsum("pbl,pl->pb", op, cl)
-        cov = g["gauss"] + np.load(a.ssc)["ssc"]
+        cov = total(a.covariance, a.ssc)
         meta = dict(
             origin="noiseless forecast",
-            covariance="Gaussian iNKA + SSC",
+            covariance=" + ".join(["gauss", *survey.terms]),
             bandpowers=str(g["bandpowers"]),
         )
         s = survey.sacc(bands, op, cov, meta)
@@ -451,6 +526,8 @@ def main(argv=None):
             space=a.space,
             xi_operator=a.xi_operator,
             xi_lmax=a.lmax,
+            point_mass=False if a.point_mass == "none" else a.point_mass,
+            baryon_prior=a.baryon_prior,
         )
         a.out.write_text(json.dumps(result))
         print(result)
@@ -486,6 +563,8 @@ def main(argv=None):
                 space=a.space,
                 xi_operator=a.xi_operator,
                 xi_lmax=a.lmax,
+                point_mass=False if a.point_mass == "none" else a.point_mass,
+                baryon_prior=a.baryon_prior,
                 n_eff=a.n_eff,
                 n_live=a.n_live,
                 cores=a.cores,

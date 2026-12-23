@@ -22,9 +22,9 @@ description: >-
   tomographic sources with LSx v0.92 lenses (with DR9N/DR10S region weights),
   downstream of the catalogue and release analysis (papers/tomographic/catalog).
   Covers harmonic (NaMaster catalogue-field) and real-space (TreeCorr xi+-,
-  gamma_t, w(theta)) 3x2pt estimators, catalogue-mask Gaussian + SSC
-  covariances, 300 twin-mock parameter-recovery chains, 200-draw posterior
-  simulation-based calibration (max |z_diff| = 1.79 across 34 parameters),
+  gamma_t, w(theta)) 3x2pt estimators, Gaussian, super-sample and connected
+  covariances on the catalogues' masks, parameter recovery on Narcissus skies,
+  posterior simulation-based calibration,
   joint source + lens SOM + DESI DR1 clustering-z calibration (nz/), and an
   end-to-end correlated lightcone redshift forward simulation (nz_sim/).
 tags: [unions, weak-lensing, 3x2pt]
@@ -90,13 +90,13 @@ outputs:
       resources: { cpus: 64, memory: 200GB }
 
   super_sample_covariance:
-    label: Super-sample covariance
+    label: Super-sample and connected covariance
     type: data
     format: npz
     description: >-
-      The super-sample term of the bandpower covariance, from pyccl's
+      The super-sample term of the bandpower covariance (ssc), from pyccl's
       halo-model response and the variance of the background mode over each
-      pair's window.
+      pair's window, and the connected term (cng), from its trispectrum.
     inputs: [masks, covariance, catalog.redshifts.nz_tomo, catalog.footprint.survey_tomo]
     decisions: [lens_sample]
     recipe:
@@ -373,63 +373,70 @@ outputs:
         --bandpowers {decisions.bandpower_form} --processes 32 --out {output}
       resources: { cpus: 64, memory: 200GB }
 
-  twin_mock_recovery_300:
-    label: Parameter recovery across 300 twin-mock Nautilus chains
+  narcissus_recovery:
+    label: Recovery of the input on 100 Narcissus skies
     type: table
     format: json
     description: >-
-      Ensemble recovery verdict (recovery_3x2pt collect + score, sp_validation
-      edge 7cbdfc84) across 300 twin-mock chains under the first scale cut
-      (100 seeds each for 3x2pt on catalogue-mask covariance, cosmic shear
-      alone, and binary forecast covariance; 315 bands, mean best-fit
-      chi^2 = 303.25 +/- 2.21). Every cosmological parameter, lens bias and
-      source shift matches its pre-run prediction within 1.7 sigma: S_8
-      +0.088 +/- 0.056 sigma (predicted +0.070, scatter/width 0.57 vs 0.58,
-      68%/95% coverage 93%/100%), Omega_m +0.033 +/- 0.094 sigma (coverage
-      69%/97%), ln(10^10 A_s) -0.479 +/- 0.081 sigma (predicted -0.481 from
-      prior volume and lens clipping). Paired against shear alone across 100
-      seeds, 3x2pt narrows sigma(S_8) by 1.300 +/- 0.013x (0.0276 -> 0.0212),
-      sigma(Omega_m) by 2.650 +/- 0.076x (0.1017 -> 0.0384), and sigma(sigma_8)
-      by 2.096 +/- 0.034x.
-    inputs:
-      [mock_ensemble, mock_vector, catalogue_mask_covariance,
-       super_sample_covariance, spectra, chain_3x2pt]
-    decisions: [scale_cut, estimator_space]
-    recipe:
-      command: >-
-        python -m sp_validation.recovery_3x2pt score config/unions_v2_lsx.yaml
-        --spectra {inputs.spectra} --mocks {inputs.mock_ensemble}
-        --windows {inputs.mock_vector} --cut {decisions.scale_cut}
-        --space {decisions.estimator_space} --out {output}
-      resources: { cpus: 64, memory: 200GB }
-
-  posterior_sbc_200:
-    label: 200-draw posterior simulation-based calibration verdict (34 parameters)
-    type: table
-    format: json
-    description: >-
-      Posterior simulation-based calibration (Sailynoja et al. 2025;
-      recovery_3x2pt draw + glass_3x2pt + recovery_3x2pt joint + pipeline_3x2pt chain
-      on the C/2 joint likelihood, sp_validation edge 7cbdfc84). 200
-      independent draws from the noiseless 3x2pt posterior realized as fresh
-      GLASS catalogue skies and sampled with Nautilus (0 failures, mean
-      best-fit chi^2 = 152.27). Passes across all 34 parameters (31 sampled +
-      3 derived): max |z_diff| = 1.79 sigma (A_IA) against pre-run clipping
-      predictions; 68% empirical coverage spans 62.5%-74.0% (binomial 1 sigma
-      +/- 3.3%), 95% coverage spans 91.0%-98.0% (+/- 1.5%), and scatter/width
-      spans 0.90-1.13 (S_8 -0.096 +/- 0.069 sigma, 71.0%/96.0%; Omega_m
-      +0.081 +/- 0.066 sigma, 74.0%/96.0%; ln 10^10 A_s -0.177 +/- 0.069 sigma
-      vs -0.182 predicted, 70.0%/93.5%).
-    inputs:
-      [forecast_data_vector, chain_3x2pt, mock_source_galaxies,
-       mock_lens_mask, catalogue_mask_covariance, super_sample_covariance]
+      The 3x2pt pipeline (workflow/threextwopt) on 100 Narcissus skies painted
+      on the release's source galaxies, from catalogues to a chain per sky, in
+      harmonic and real space. For each space: `recovery`, the pulls, coverage
+      and best-fit chi^2 of the chains against the input, and `vectors`, the
+      chi^2 of the measured vectors about the input theory and about their own
+      mean. The scale cut applies in harmonic space; real space keeps the run
+      config's. Real catalogues go through the same rules.
+    inputs: [mock_source_galaxies]
     decisions: [scale_cut]
     recipe:
       command: >-
-        python -m sp_validation.recovery_3x2pt score config/unions_v2_lsx.yaml
-        --sacc {inputs.forecast_data_vector} --noiseless {inputs.chain_3x2pt}
-        --cut {decisions.scale_cut} --draws 200 --out {output}
-      resources: { cpus: 192, memory: 700GB }
+        run="$PWD/run/narcissus_{decisions.scale_cut}" && mkdir -p "$run" &&
+        snakemake --profile ../../../workflow/profiles/default
+        -s ../../../workflow/threextwopt/Snakefile
+        --directory ../../.. --cores 48 threextwopt
+        --configfile config/runs/narcissus-100.yaml
+        --config "threextwopt={{output_dir: $run, runs: {{narcissus: {{catalogues:
+        {{narcissus: {{galaxies: $(realpath {inputs.mock_source_galaxies})}}}},
+        spaces: {{harmonic: {{cut: {decisions.scale_cut}}}}}}}}}}}" &&
+        python3 -c "import json, sys; print(json.dumps(dict((p.split('/')[-1][:-5],
+        json.load(open(p))) for p in sys.argv[1:])))"
+        "$run"/narcissus/recovery_*.json "$run"/narcissus/vectors_*.json > {output}
+      resources: { cpus: 48, memory: 370GB }
+
+  posterior_sbc_200:
+    label: 200-draw posterior simulation-based calibration (34 parameters)
+    type: table
+    format: json
+    description: >-
+      Posterior simulation-based calibration (Sailynoja et al. 2025). Each of
+      200 inputs is a draw from the noiseless 3x2pt posterior; a Narcissus sky
+      made there is measured, averaged with the noiseless vector, and sampled
+      with half the covariance, so that every parameter's 68% and 95% intervals
+      should hold the draw 68% and 95% of the time.
+    inputs:
+      [forecast_data_vector, chain_3x2pt, mock_source_galaxies, mock_lens_mask,
+       covariance]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        W=$(dirname {output})/sbc_work && mkdir -p $W &&
+        R="python -m sp_validation.recovery_3x2pt" &&
+        M="python -m sp_validation.mocks.threextwopt" && C=config/unions_v2_lsx.yaml &&
+        for k in $(seq 200); do D=$W/draw_$k &&
+        $R draw $C --noiseless {inputs.chain_3x2pt} --seed $k --out $D.json --recipe-out $D.yaml &&
+        $M shells $D.yaml --out $D.shells.npz &&
+        $M gls $D.yaml --shells $D.shells.npz --covariance {inputs.covariance}
+        --processes 48 --out $D.gls.npz &&
+        $M ensemble $D.yaml --shells $D.shells.npz --gls $D.gls.npz
+        --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
+        --seeds $k:$k --out $D.mock.npz &&
+        $R joint $C --sacc {inputs.forecast_data_vector} --mock $D.mock.npz --out $D.sacc &&
+        OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain $C --sacc $D.sacc
+        --cut {decisions.scale_cut} --cores 48 --out $D.chain.npz || exit 1; done &&
+        $R collect $C $(for k in $(seq 200); do echo $W/draw_$k.chain.npz; done)
+        --truths $(for k in $(seq 200); do echo $W/draw_$k.json; done)
+        --out $W/chains.npz &&
+        $R score $C --chains $W/chains.npz --out {output}
+      resources: { cpus: 48, memory: 250GB }
 
   joint_nz_calibration:
     label: Joint source + lens SOM and DESI DR1 clustering-z n(z) calibration
