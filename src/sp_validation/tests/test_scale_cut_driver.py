@@ -119,3 +119,62 @@ def test_the_model_stops_at_the_band_limit_of_what_it_fits(
     np.testing.assert_allclose(model.predict(), s.mean[rows], rtol=1e-3)
     sky = driver.Model(survey, s, "real", kind="data")
     assert sky.probe()["xi_lmax"] >= 25000
+
+
+def test_read_catches_raised_lensing_and_passes_clean_vector(
+    driver, survey, tmp_path, monkeypatch
+):
+    """``read`` judges a measured vector: on the model's own vector the lensing
+    consistency test passes; raising galaxy-galaxy lensing by 20% makes it fail."""
+    # Keep the core 3x2pt parameters (logA, omch2, lens biases) free and fix the rest
+    # at the input point so Gauss-Newton converges in seconds without finite-differencing
+    # redshift shifts.
+    kept = {"logA", "omch2", "bias_0", "bias_1"}
+    survey.recipe["fixed"] = dict(survey.fixed) | {
+        k: v for k, v in survey.point.items() if k not in kept
+    }
+    survey.recipe["priors"] = dict(
+        cosmology={
+            k: survey.recipe["priors"]["cosmology"][k] for k in ("logA", "omch2")
+        },
+        lenses={"bias_{i}": survey.recipe["priors"]["lenses"]["bias_{i}"]},
+        sources={},
+    )
+    monkeypatch.setattr(
+        driver,
+        "scoring",
+        lambda like: dict(templates=driver.marginalised(like.vector), n=500, n_draw=1000),
+    )
+
+    base = _numbered(survey, "harmonic")
+    model = driver.Model(survey, base, "harmonic", kind="mocks")
+    like = model.likelihood()
+    signal = model.predict()
+    rows = model.rows(like)
+
+    def make_sacc(lensing_scale):
+        values = np.zeros(len(base.mean))
+        values[rows] = signal
+        s = base.copy()
+        for point, val in zip(s.data, values):
+            is_gl = point.data_type == sacc_io.CL_GE
+            point.value = float(val * (lensing_scale if is_gl else 1.0))
+        sigma = np.maximum(0.03 * np.abs(values), 1e-12)
+        s.add_covariance(np.diag(sigma**2), overwrite=True)
+        return s
+
+    cut = survey["cuts"]["first"]
+    clean_out = tmp_path / "clean.json"
+    clean = driver.read(
+        driver.Model(survey, make_sacc(1.0), "harmonic", kind="mocks"), cut, clean_out
+    )
+    assert clean_out.is_file() and clean_out.with_suffix(".npz").is_file()
+    assert clean["chi2"] < 1e-3
+    assert clean["tests"]["probe GL"]["delta_ppd"] > 0.1
+
+    raised_out = tmp_path / "raised.json"
+    raised = driver.read(
+        driver.Model(survey, make_sacc(1.2), "harmonic", kind="mocks"), cut, raised_out
+    )
+    assert raised["tests"]["probe GL"]["delta_ppd"] < 0.01
+    assert raised["chi2 data"] > 10.0
