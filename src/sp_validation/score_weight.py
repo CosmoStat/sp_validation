@@ -305,7 +305,7 @@ def fit(sums, min_count=100, ridge=1e-9, snr=SNR_COLUMNS[0], smooth=0.0):
     needs it: a cell's galaxies stop short of the largest ``|e|``, and a ``W``
     fitted on a handful there runs to values that one galaxy of the other
     catalogue can carry into the mean. ``W`` follows the data where galaxies are
-    many and is a straight line where they are few.
+    many and is a straight line where they are few, held at zero or above.
     """
     R = sums.R
     second = np.diff(np.eye(R.shape[1]), 2, axis=0)
@@ -316,6 +316,8 @@ def fit(sums, min_count=100, ridge=1e-9, snr=SNR_COLUMNS[0], smooth=0.0):
         live = (d > 0) | (smooth > 0)
         C = sums.C[c] + ridge * d.max() * np.eye(len(d)) + d.mean() * bend
         a[c, live] = np.linalg.solve(C[np.ix_(live, live)], R[c, live])
+    if smooth:
+        a = np.maximum(a, 0)
     rho = np.divide(
         np.einsum("ck,ck->c", R, a), sums.n, out=np.zeros(len(R)), where=sums.n > 0
     )
@@ -382,7 +384,7 @@ def cell_weights(table, cuts):
 def write_table(path, table):
     """Write ``table`` to a FITS file that :func:`read_table` reads."""
     header = fits.Header()
-    header["WGHTSCH"] = "score"
+    header["WGHTSCH"] = "score_coefficients"
     header["WSNRCOL"] = table.snr
     header["WSIZDEF"] = "T/T_PSF_RECONV"
     header["R0"] = (float(table.knots[0]), "floor of W in |e|")
@@ -399,7 +401,7 @@ def write_table(path, table):
 def read_table(path):
     """Read a :class:`Table` written by :func:`write_table`."""
     with fits.open(path) as hdus:
-        if hdus[0].header.get("WGHTSCH") != "score":
+        if hdus[0].header.get("WGHTSCH") != "score_coefficients":
             raise ValueError(f"{path} is not a score-weight table")
         arrays = (np.array(hdus[k.upper()].data) for k in Table._fields[:-1])
         return Table(*arrays, hdus[0].header["WSNRCOL"])

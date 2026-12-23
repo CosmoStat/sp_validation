@@ -82,7 +82,7 @@ Four things follow.
 
 The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
 The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
-A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for 0.2% of the selected galaxies on two real tiles.
+A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for about 0.5% of the galaxies `config/calibration/mask_per_image_detection.yaml` selects on 50 real tiles.
 A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies; `sp_validation.nz.inputs.sources` expects unique IDs and stops on such a catalogue.
 The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
 
@@ -111,15 +111,20 @@ Training counts stay unpooled, and a cell whose pooled n Σ|e|² is zero gets ze
 `weight_scheme: score` weights a galaxy by its own ellipticity as well as its S/N and size: a round galaxy says more about the shear than an elongated one, because more of its ellipticity is shear.
 {mod}`sp_validation.score_weight` writes the estimator as Σ e W(|e|), with W fitted per (S/N, size) cell to give the most shear information, and hands every branch the shape `e_score = e W(|e|)/ρ` with the weight `w_score = ρ`, where ρ is the cell's mean response.
 The weighted mean of `e_score` is the shear estimate, and its response is measured on the catalogue like any other, so a table fitted elsewhere sets the noise and not the scale.
-`w_score` depends on S/N and size only, so it is also the weight for n(z).
+
+A galaxy's share of the shear signal is its weight times its response, for any weights, so an n(z) that is to predict the shear is weighted by w × R, with R measured in groups of similar redshift (for instance the cells of a self-organizing map).
+Within a cell R still varies with redshift: on the simulated tiles the response of `e_score` rises from 0.95 to 1.06 times its mean between the redshift ranges 0.10 to 0.38 and 0.75 to 1.20, where that of the DES weights falls from 1.04 to 0.98.
+Weighting n(z) by `w_score` alone therefore shifts the mean redshift of a broad bin by several 10⁻³.
 
 For catalogues detected on each metacal image, {func}`~sp_validation.score_weight.accumulate` with `estimator="joint"` measures the response of each ellipticity bin from each branch's own rows, in that branch's own cells.
 
 `config/calibration/mask_per_image_detection.yaml` uses this scheme with `NGMIX_SNR` > 7 and size > 0.2 and the table `config/calibration/score_weights_per_image_detection.fits`:
 
-- It was fitted on 220 simulated tiles (SKiLLS galaxies, shear 0.025), in 7 S/N × 5 size cells, with `fit(sums, smooth=1)`. Fifty real tiles are too few to fit it.
+- It was fitted on 220 simulated tiles (SKiLLS galaxies, shear 0.025), in 7 S/N × 5 size cells, with `fit(sums, smooth=1)`.
 - One table serves all redshifts: a table per true-redshift bin changes the information by 1% at most.
-- `smooth` keeps W bounded at ellipticities few simulated galaxies reach. Without it, single galaxies of another catalogue dominate the mean.
+- `smooth` keeps W bounded, and zero or above, at ellipticities few simulated galaxies reach. Without it, single galaxies of another catalogue dominate the mean.
+
+Dropping the upper cuts (S/N 500, size 9) would add 12% to the information of the nearest redshift bin and 2 to 3% to the others.
 
 | | cuts of the block | shear information, 50 real tiles | m, 220 simulated tiles, 10⁻³ |
 | --- | --- | --- | --- |
@@ -127,7 +132,7 @@ For catalogues detected on each metacal image, {func}`~sp_validation.score_weigh
 | score weights | NGMIX_SNR > 7, size > 0.2 | 1.61 ± 0.02 | −0.5 ± 0.9 |
 
 The shear information is R²/Var(⟨e⟩_w), the inverse variance of the mean shear; each m uses the response across the shear ([below](#image-simulation-m-and-c)), and tables fitted on the other half of the tiles.
-Real tiles hold no more stars at sizes 0 to 0.2 than the simulated ones, where 3.5% of the detections with S/N 7 to 10 and size 0.2 to 0.3 lie on no galaxy, against 5% to 17% between 0.1 and 0.2.
+Stars do not limit the size cut at 0.2: 2 to 3% of the simulated detections of size 0.2 to 0.3 lie on no galaxy, against 4 to 13% between 0.1 and 0.2, and at the star-like sizes 0 to 0.2 the real tiles hold only 1.0 to 1.1 times as many detections as the simulated ones.
 
 ## Spatial uncertainties
 
@@ -195,7 +200,8 @@ Each mean uses the full selected population of its simulation with its own weigh
 A simulation's response is measured on images that already carry its shear.
 If the mean shape bends with shear, ⟨e⟩ = R₀ g (1 + a|g|²), the response along the shear is R₀(1 + 3a g²), and dividing by it leaves −2a g² in m; the response across it, R₀(1 + a g²), is exactly ⟨e⟩/g.
 `shear_bias(..., across=True)` therefore calibrates each component with the simulations sheared along the other one, and `im_mbias` does so for score weights, whose W(|e|) bends the mean shape: at g = 0.025 the two responses give m = +5.4 and −0.5 × 10⁻³ on the same 220 tiles.
-On the sky the effect cancels at this order in a two-point function, for Gaussian shear in every direction.
+On the sky the effect cancels in the two-point functions of a Gaussian shear field.
+It does not cancel for a coherent shear g_t around clusters or at small separations from massive lenses, where m is about −4.5 g_t²: −1% at g_t = 0.05.
 
 The simulations take the data's selection and the data's weight table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.

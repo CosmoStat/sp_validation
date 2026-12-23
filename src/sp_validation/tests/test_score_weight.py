@@ -268,7 +268,8 @@ def test_score_table_must_share_the_cuts_snr(tmp_path):
 
 def test_shipped_per_image_config_weights_what_it_selects():
     """The table of ``mask_per_image_detection.yaml`` reads with its cuts, every
-    cell has weight, and W is bounded, and positive where most shapes are."""
+    cell has weight, and W is bounded, never negative, and positive where most
+    shapes are."""
     path = response.ROOT / "config/calibration/mask_per_image_detection.yaml"
     weighting = response.Weighting.from_config(
         yaml.safe_load(path.read_text())["metacal"]
@@ -278,4 +279,4 @@ def test_shipped_per_image_config_weights_what_it_selects():
     r = np.linspace(0, 1, 101)
     cells = range(weighting.score.rho.size)
     W = np.array([weighting.score.weight(r, np.full(101, c)) for c in cells])
-    assert np.abs(W).max() < 200 and W[:, 10:41].min() > 0
+    assert W.min() >= 0 and W.max() < 200 and W[:, 10:41].min() > 0
