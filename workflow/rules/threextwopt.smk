@@ -7,6 +7,9 @@
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
 #           blind: none                  # or the name of a blind; required
+#           model: data                  # optional: the variation of the recipe's
+#                                        # `models` for the covariance and, unless
+#                                        # they name their own, the chains
 #           catalogues:                  # one of
 #             narcissus: {seeds: "1:100"}      # drawn skies; `galaxies:` names the
 #                                              # real ones whose shapes they rotate, a
@@ -96,6 +99,12 @@ def x3_noise_galaxies(w):
     return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
+def x3_model(w):
+    """The option for the recipe's variation that the covariance is made in."""
+    model = x3_run(w).get("model")
+    return f"--model {model}" if model else ""
+
+
 def x3_chain_config(w):
     return x3_run(w)["chains"][w.chain]
 
@@ -113,7 +122,7 @@ def x3_chain_options(w):
         space=c["space"],
         cut=c.get("cut", "first"),
         families=c.get("families"),
-        model=c.get("model"),
+        model=c.get("model", x3_run(w).get("model")),
         lmax=c.get("xi_lmax"),
         **x3_run(w).get("chain", {}),
     )
@@ -293,13 +302,15 @@ rule x3_spectra:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/spectra.npz",
+    params:
+        model=x3_model,
     threads: 16
     resources:
         cpus_per_task=16,
         mem_mb=32000,
         runtime=30,
     shell:
-        X3_STEP + " spectra {input.survey} --out {output}"
+        X3_STEP + " spectra {input.survey} {params.model} --out {output}"
 
 
 rule x3_masks:
@@ -310,14 +321,16 @@ rule x3_masks:
         lens_mask=x3_file("lens_mask"),
     output:
         X3_RUN + "/masks.npz",
+    params:
+        model=x3_model,
     threads: 24
     resources:
         cpus_per_task=24,
         mem_mb=120000,
         runtime=120,
     shell:
-        X3_STEP + " masks {input.survey} --sources {input.galaxies}"
-        " --lens-mask {input.lens_mask} --out {output}"
+        X3_STEP + " masks {input.survey} {params.model}"
+        " --sources {input.galaxies} --lens-mask {input.lens_mask} --out {output}"
 
 
 rule x3_gaussian:
@@ -325,9 +338,13 @@ rule x3_gaussian:
         survey=lambda w: x3_run(w)["survey"],
         masks=rules.x3_masks.output,
         spectra=rules.x3_spectra.output,
+        # their noise is in the real-space estimator; harmonic space uses the mask
+        randoms=lambda w: x3_file("randoms")(w) if w.space == "real" else [],
     output:
         X3_RUN + "/{space}/gaussian.npz",
     params:
+        model=x3_model,
+        randoms=lambda w, input: f"--randoms {input.randoms}" if input.randoms else "",
         step=lambda w: {
             "harmonic": "covariance --bandpowers coupled",
             "real": "covariance-real",
@@ -338,8 +355,9 @@ rule x3_gaussian:
         mem_mb=250000,
         runtime=240,
     shell:
-        X3_STEP + " {params.step} {input.survey} --masks {input.masks}"
-        " --spectra {input.spectra} --out {output}"
+        X3_STEP + " {params.step} {input.survey} {params.model}"
+        " {params.randoms} --masks {input.masks} --spectra {input.spectra}"
+        " --out {output}"
 
 
 rule x3_super_sample:
@@ -350,6 +368,7 @@ rule x3_super_sample:
     output:
         X3_RUN + "/{space}/super_sample.npz",
     params:
+        model=x3_model,
         step=lambda w: {"harmonic": "ssc", "real": "ssc-real"}[w.space],
     threads: 48
     resources:
@@ -357,7 +376,7 @@ rule x3_super_sample:
         mem_mb=250000,
         runtime=240,
     shell:
-        X3_STEP + " {params.step} {input.survey}"
+        X3_STEP + " {params.step} {input.survey} {params.model}"
         " --masks {input.masks} --covariance {input.gaussian} --out {output}"
 
 

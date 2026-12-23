@@ -325,6 +325,7 @@ def main(argv=None):
         "lens-mask",
         "windows",
         "pair-variances",
+        "randoms",
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--model", help="a variation in the recipe's `models`")
@@ -399,6 +400,12 @@ def main(argv=None):
             pv = np.load(a.pair_variances)["var_noise"]
             pv = pv.mean(0) if pv.ndim == 3 else pv
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
+        density = None
+        if a.randoms:
+            r = np.load(a.randoms)
+            w = r["w"] if "w" in r else np.ones(len(r["ra"]))
+            count = w.sum() ** 2 / np.sum(w**2)
+            density = count / (4 * np.pi * np.mean(masks["g"]))
         gauss = cv.real_space_gaussian(
             survey,
             masks,
@@ -407,6 +414,7 @@ def main(argv=None):
             noise_bias=noise_bias,
             pair_variances=pv,
             real_ops=real_ops,
+            randoms=density,
         )
         np.savez(
             a.out,
