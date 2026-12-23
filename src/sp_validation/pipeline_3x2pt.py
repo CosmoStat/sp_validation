@@ -30,8 +30,7 @@ covariance is then that of the catalogue mocks' measurement.
 ``covariance`` holds the bandpower windows and their Gaussian covariance
 (:mod:`sp_validation.cloe.covariance`), for ``coupled`` bandpowers or, mapped
 band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
-super-sample term (run it with ``OMP_NUM_THREADS=1``: its worker processes fork
-after pyccl has run). ``sacc`` is the noiseless data vector, the windows applied
+super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
 SACC instead. A chain on the catalogue mocks needs that: the covariance on their
@@ -342,7 +341,6 @@ def main(argv=None):
     ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
-    ap.add_argument("--processes", type=int, default=48)
     ap.add_argument("--cores", type=int, default=64)
     ap.add_argument("--n-eff", type=int, default=4000)
     ap.add_argument("--n-live", type=int, default=2000)

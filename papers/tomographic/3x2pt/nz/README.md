@@ -77,9 +77,16 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    from their priors, clustering covariance is propagated across all bins, and correlated
    joint realisations are ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`,
    `nz_lenses.txt`, `realisations_joint.npz` and `priors.json`.
-4. **Modes for the likelihood (`modes.py`)**: compresses the joint realisations to the few
-   directions that move the 3×2pt data vector (DES Y6's method, arXiv:2506.00758), with the
-   Fisher matrix taken from `sp_validation.cloe` by automatic differentiation, and writes the
-   file `sp_validation.cloe.systematics.NzModes` reads, with the shear biases in the same
-   Gaussian prior. On DES Y6's released source realisations, seven modes give the
-   covariance their n(z) modes induce on the data vector to 3%.
+4. **Modes for the likelihood (`modes.py`, `write_modes.py`)**: compresses the joint
+   realisations to the few directions that move the 3×2pt data vector (DES Y6's method,
+   arXiv:2506.00758, through `sp_validation.nz.modes`), with the Fisher matrix taken from
+   `sp_validation.cloe` by automatic differentiation. On DES Y6's released source
+   realisations, seven modes give the covariance their n(z) modes induce on the data vector
+   to 3%. From a calibration's output,
+
+   ```bash
+   python -m nz.write_modes config/unions_v2_lsx.yaml data.sacc realisations_joint.npz OUT
+   ```
+
+   writes `nz_lens.txt` and `nz_source.txt` (the recipe's `lenses.nz`, `sources.nz`) and
+   `nz_modes.npz` (its `probe.nz_modes`, in place of the `delta_z` priors).
