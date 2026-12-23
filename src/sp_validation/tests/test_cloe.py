@@ -1581,6 +1581,19 @@ def test_covariance_moves_to_its_own_point_and_takes_a_weights_difference(tmp_pa
     assert not np.any(np.diag(term).reshape(-1, n)[~np.array(w)])
 
 
+def test_total_refuses_what_is_not_a_term(tmp_path):
+    from sp_validation.cloe import covariance as cv
+
+    gauss, terms, eye = tmp_path / "g.npz", tmp_path / "t.npz", np.eye(3)
+    np.savez(gauss, gauss=eye)
+    np.savez(terms, ssc=eye, cng=eye, lmax_cov=5)
+    npt.assert_array_equal(cv.total(gauss, terms), 3 * eye)
+    for wrong in (dict(ssc=np.eye(2)), dict(ssc=eye, total=eye)):
+        np.savez(terms, **wrong)
+        with pytest.raises(ValueError, match="is no term"):
+            cv.total(gauss, terms)
+
+
 def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     """Real-space 3x2pt SACC roundtrip, lens_r_min scale cuts, and Gaussian cov."""
     import healpy as hp

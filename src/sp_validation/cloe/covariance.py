@@ -599,12 +599,18 @@ def weights_term(survey, space, transform=None):
 
 
 def total(gaussian, terms=None):
-    """The covariance in the file ``gaussian`` plus every term in the file
-    ``terms``."""
+    """The covariance in the file ``gaussian`` plus the ``ssc``, ``cng`` and
+    ``weights`` terms in the file ``terms``, which may also hold its ``lmax_cov``."""
     cov = np.load(gaussian)["gauss"]
     if terms:
-        extra = np.load(terms)
-        cov = cov + sum(extra[k] for k in extra.files if extra[k].shape == cov.shape)
+        extra = dict(np.load(terms))
+        extra.pop("lmax_cov", None)
+        for name, term in extra.items():
+            if name not in ("ssc", "cng", "weights") or term.shape != cov.shape:
+                raise ValueError(
+                    f"{terms}: {name} {term.shape} is no term of a {cov.shape} covariance"
+                )
+            cov = cov + term
     return cov
 
 
