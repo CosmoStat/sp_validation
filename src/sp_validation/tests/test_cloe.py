@@ -1443,6 +1443,10 @@ def test_super_sample_term_is_pyccl_s(tmp_path):
         cosmo, tracer, tracer, ell=ells, t_of_kk_a=tk, sigma2_B=(a_s, s2)
     )
     npt.assert_allclose(ours, theirs, rtol=0.01)
+    from_zero = Survey(dict(sv.recipe, z_grid=[0.0, 1.99, 0.01]))
+    both = cv.non_gaussian(from_zero, masks, [("l1", "l1")], rows)
+    npt.assert_allclose(both["ssc"], ours, rtol=0.01)
+    assert np.all(np.isfinite(both["cng"]))
 
     def lensing(slope):
         sv.recipe["lenses"]["mag_slope"] = slope
