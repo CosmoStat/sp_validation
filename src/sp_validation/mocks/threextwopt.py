@@ -65,9 +65,14 @@ ZNODES = np.r_[np.arange(0.0, 0.75, 0.01), np.arange(0.75, 2.10001, 0.05)]
 Z_FINE = np.linspace(0.002, 2.1, 2500)
 
 
+def shell_nodes(survey):
+    """The shells' redshift nodes: the recipe's ``mock.znodes``, or :data:`ZNODES`."""
+    return np.asarray(survey.recipe.get("mock", {}).get("znodes", ZNODES), float)
+
+
 def config(survey, seed=0, nside=None, *, device="auto"):
     """Mock configuration for a survey: input cosmology by ``As``, shells
-    between :data:`ZNODES`, exact ``delta_tot`` Limber spectra to ``lmax``."""
+    between :func:`shell_nodes`, exact ``delta_tot`` Limber spectra to ``lmax``."""
     import camb
 
     c = survey["cosmology"]
@@ -79,7 +84,7 @@ def config(survey, seed=0, nside=None, *, device="auto"):
         nside=nside or survey["nside"],
         harmonic_lmax=survey["lmax"],
         seed=seed,
-        znodes=tuple(ZNODES),
+        znodes=tuple(shell_nodes(survey)),
         h=h,
         Om=(c["omch2"] + c["ombh2"]) / h**2 + neutrinos,
         Ob=c["ombh2"] / h**2,
@@ -143,13 +148,12 @@ def mixing(survey, params, windows, *, quadrature: bool = True):
     nla = -c["A_IA"] * C1_RHO_CRIT * float(params.omegam) / growth(zeff)
     nla = nla * ((1 + zeff) / (1 + pivot)) ** c["eta_IA"]
     lensing = born_matrix(params, windows, quadrature=quadrature)
+    top = shell_nodes(survey)[-1]
     out = np.zeros((len(survey.fields), len(windows)), dtype=np.float64)
     for a, f in enumerate(survey.fields):
         nz = shifted(f)
-        if np.any(nz[survey.z > ZNODES[-1]] > 0):
-            raise ValueError(
-                f"n(z) of {f} reaches above the top shell, z = {ZNODES[-1]}"
-            )
+        if np.any(nz[survey.z > top] > 0):
+            raise ValueError(f"n(z) of {f} reaches above the top shell, z = {top}")
         n = np.nan_to_num(Akima1DInterpolator(survey.z, nz)(Z_FINE))
         n[(Z_FINE < survey.z[0]) | (Z_FINE > survey.z[-1])] = 0
         x = shell_weights(Z_FINE, n / np.trapezoid(n, Z_FINE), windows)
