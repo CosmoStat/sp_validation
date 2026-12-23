@@ -184,7 +184,9 @@ def x3_null_files(run):
 def x3_null_cut(run):
     """The cut whose discarded scales the shear ratios use: the first real chain's."""
     chains = X3_RUNS[run]["chains"].values()
-    return next((c.get("cut", "first") for c in chains if c["space"] == "real"), "first")
+    return next(
+        (c.get("cut", "first") for c in chains if c["space"] == "real"), "first"
+    )
 
 
 def x3_null_skies(run):
@@ -213,7 +215,11 @@ rule threextwopt:
             if len(x3_skies(run)) > 1
             for chain in r["chains"]
             # the N-body skies have no exact spectra to score their vectors against
-            for kind in (("recovery",) if "nbody" in r["catalogues"] else ("recovery", "vectors"))
+            for kind in (
+                ("recovery",)
+                if "nbody" in r["catalogues"]
+                else ("recovery", "vectors")
+            )
         ],
         [
             f"{X3_OUT}/{run}/nulls.json"
@@ -241,18 +247,17 @@ rule x3_galaxies:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/galaxies.npz",
-    params:
-        model=x3_model,
-        catalogue=lambda w: (
-            "--catalogue " + g
-            if (g := x3_drawn(w.run).get("galaxies"))
-            else ""
-        ),
     resources:
         mem_mb=64000,
         runtime=60,
+    params:
+        model=x3_model,
+        catalogue=lambda w: (
+            "--catalogue " + g if (g := x3_drawn(w.run).get("galaxies")) else ""
+        ),
     shell:
-        X3_MOCK + " sources {input.survey} {params.model} {params.catalogue} --out {output}"
+        X3_MOCK
+        + " sources {input.survey} {params.model} {params.catalogue} --out {output}"
 
 
 rule x3_lens_mask:
@@ -260,11 +265,11 @@ rule x3_lens_mask:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/lens_mask.fits",
-    params:
-        model=x3_model,
     resources:
         mem_mb=16000,
         runtime=30,
+    params:
+        model=x3_model,
     shell:
         X3_MOCK + " lens-mask {input.survey} {params.model} --out {output}"
 
@@ -274,11 +279,11 @@ rule x3_randoms:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/randoms.npz",
-    params:
-        model=x3_model,
     resources:
         mem_mb=32000,
         runtime=30,
+    params:
+        model=x3_model,
     shell:
         X3_MOCK + " randoms {input.survey} {params.model} --out {output}"
 
@@ -289,13 +294,13 @@ rule x3_shells:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/shells.npz",
-    params:
-        model=x3_model,
     threads: 16
     resources:
         cpus_per_task=16,
         mem_mb=64000,
         runtime=120,
+    params:
+        model=x3_model,
     shell:
         X3_MOCK + " shells {input.survey} {params.model} --out {output}"
 
@@ -307,13 +312,13 @@ rule x3_gaussian_spectra:
         covariance=X3_RUN + "/harmonic/gaussian.npz",
     output:
         X3_RUN + "/gls.npz",
-    params:
-        model=x3_model,
     threads: 48
     resources:
         cpus_per_task=48,
         mem_mb=200000,
         runtime=120,
+    params:
+        model=x3_model,
     shell:
         X3_MOCK + " gls {input.survey} {params.model} --shells {input.shells}"
         " --covariance {input.covariance} --processes {threads} --out {output}"
@@ -325,11 +330,11 @@ rule x3_nbody_occupation:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/nbody/occupation.json",
-    params:
-        skies=lambda w: x3_drawn(w.run)["skies"],
     resources:
         mem_mb=64000,
         runtime=60,
+    params:
+        skies=lambda w: x3_drawn(w.run)["skies"],
     shell:
         X3_NBODY + " hod {input.survey} --real {params.skies} --out {output}"
 
@@ -394,8 +399,6 @@ rule x3_sky:
     output:
         sources=temp(X3_SKY + "/sources.npz"),
         lenses=temp(X3_SKY + "/lenses.npz"),
-    params:
-        command=x3_sky_command,
     wildcard_constraints:
         sky=r"\d+",
     threads: 24
@@ -403,6 +406,8 @@ rule x3_sky:
         cpus_per_task=24,
         mem_mb=120000,
         runtime=120,
+    params:
+        command=x3_sky_command,
     shell:
         "{params.command} --seed {wildcards.sky}"
         " --out {output.sources} --lenses-out {output.lenses}"
@@ -414,13 +419,13 @@ rule x3_spectra:
         survey=lambda w: x3_run(w)["survey"],
     output:
         X3_RUN + "/spectra.npz",
-    params:
-        model=x3_model,
     threads: 16
     resources:
         cpus_per_task=16,
         mem_mb=32000,
         runtime=30,
+    params:
+        model=x3_model,
     shell:
         X3_STEP + " spectra {input.survey} {params.model} --out {output}"
 
@@ -433,13 +438,13 @@ rule x3_masks:
         lens_mask=x3_file("lens_mask"),
     output:
         X3_RUN + "/masks.npz",
-    params:
-        model=x3_model,
     threads: 24
     resources:
         cpus_per_task=24,
         mem_mb=120000,
         runtime=120,
+    params:
+        model=x3_model,
     shell:
         X3_STEP + " masks {input.survey} {params.model}"
         " --sources {input.galaxies} --lens-mask {input.lens_mask} --out {output}"
@@ -455,6 +460,11 @@ rule x3_gaussian:
         lens_mask=x3_file("lens_mask"),
     output:
         X3_RUN + "/{space}/gaussian.npz",
+    threads: 48
+    resources:
+        cpus_per_task=48,
+        mem_mb=250000,
+        runtime=240,
     params:
         model=x3_model,
         randoms=lambda w, input: (
@@ -466,11 +476,6 @@ rule x3_gaussian:
             "harmonic": "covariance --bandpowers coupled",
             "real": "covariance-real",
         }[w.space],
-    threads: 48
-    resources:
-        cpus_per_task=48,
-        mem_mb=250000,
-        runtime=240,
     shell:
         X3_STEP + " {params.step} {input.survey} {params.model}"
         " {params.randoms} --masks {input.masks} --spectra {input.spectra}"
@@ -484,14 +489,14 @@ rule x3_super_sample:
         gaussian=X3_RUN + "/{space}/gaussian.npz",
     output:
         X3_RUN + "/{space}/super_sample.npz",
-    params:
-        model=x3_model,
-        step=lambda w: {"harmonic": "ssc", "real": "ssc-real"}[w.space],
     threads: 48
     resources:
         cpus_per_task=48,
         mem_mb=250000,
         runtime=240,
+    params:
+        model=x3_model,
+        step=lambda w: {"harmonic": "ssc", "real": "ssc-real"}[w.space],
     shell:
         X3_STEP + " {params.step} {input.survey} {params.model}"
         " --masks {input.masks} --covariance {input.gaussian} --out {output}"
@@ -512,15 +517,15 @@ rule x3_measure:
     output:
         vector=X3_SKY + "/{space}/vector.sacc",
         nulls=X3_SKY + "/{space}/nulls.npz",
-    params:
-        model=x3_model,
-        blind=lambda w: x3_run(w)["blind"],
-        cut=lambda w: x3_null_cut(w.run),
     threads: 48
     resources:
         cpus_per_task=48,
         mem_mb=200000,
         runtime=360,
+    params:
+        model=x3_model,
+        blind=lambda w: x3_run(w)["blind"],
+        cut=lambda w: x3_null_cut(w.run),
     shell:
         "python -m sp_validation.measure_3x2pt {input.survey} {params.model} --space {wildcards.space}"
         " --sources {input.sources} --lenses {input.lenses} --randoms {input.randoms}"
@@ -536,14 +541,14 @@ rule x3_chain:
         vector=x3_vector,
     output:
         X3_SKY + "/{chain}/chain.npz",
-    params:
-        blind=lambda w: x3_run(w)["blind"],
-        options=x3_chain_options,
     threads: 48
     resources:
         cpus_per_task=48,
         mem_mb=120000,
         runtime=720,
+    params:
+        blind=lambda w: x3_run(w)["blind"],
+        options=x3_chain_options,
     shell:
         "OMP_NUM_THREADS=1 " + X3_STEP + " chain {input.survey}"
         " --sacc {input.vector} --blind {params.blind} {params.options}"
@@ -596,13 +601,13 @@ rule x3_vectors:
         ],
     output:
         X3_RUN + "/vectors_{chain}.json",
+    resources:
+        mem_mb=32000,
+        runtime=60,
     params:
         model=x3_model,
         space=lambda w: x3_chain_config(w)["space"],
         cut=lambda w: x3_chain_config(w).get("cut", "first"),
-    resources:
-        mem_mb=32000,
-        runtime=60,
     shell:
         "python -m sp_validation.recovery_3x2pt vectors {input.survey} {params.model}"
         " --spectra {input.spectra} --gls {input.gls} --space {params.space}"
@@ -624,6 +629,11 @@ rule x3_catalogue_nulls:
         randoms=x3_file("randoms"),
     output:
         X3_SKY + "/catalogue/nulls.npz",
+    threads: 48
+    resources:
+        cpus_per_task=48,
+        mem_mb=120000,
+        runtime=360,
     params:
         model=x3_model,
         stars=lambda w, input: f"--stars {input.stars}" if input.stars else "",
@@ -634,11 +644,6 @@ rule x3_catalogue_nulls:
             f"--properties {input.properties}" if input.properties else ""
         ),
         blind=lambda w: x3_run(w)["blind"],
-    threads: 48
-    resources:
-        cpus_per_task=48,
-        mem_mb=120000,
-        runtime=360,
     shell:
         "python -m sp_validation.null_tests_3x2pt catalogue {input.survey} {params.model}"
         " --sources {input.sources} --lenses {input.lenses}"
@@ -654,12 +659,12 @@ rule x3_null_tests:
         lambda w: x3_null_files(r) if (r := x3_nulls(w.run).get("reference")) else [],
     output:
         X3_RUN + "/nulls.json",
-    params:
-        skies=lambda w: x3_null_skies(w.run),
-        reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
     resources:
         mem_mb=32000,
         runtime=30,
+    params:
+        skies=lambda w: x3_null_skies(w.run),
+        reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
     shell:
         "python -m sp_validation.null_tests_3x2pt score"
         " --skies {params.skies} --reference {params.reference} --out {output}"
