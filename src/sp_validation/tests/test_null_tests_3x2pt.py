@@ -192,7 +192,7 @@ def test_the_calibration_of_a_half_leaves_a_mocks_shear_alone(tmp_path):
     def split(e, **true):
         sources = dict(ra=ra, dec=dec, e1=e[0], e2=e[1], w=np.ones(n), **true)
         sources |= dict(bin=np.zeros(n, np.int8), blind="none")
-        table = dict(size=prop, size_calibration=scale)
+        table = dict(size=prop, size_calibration=scale, cell=np.zeros(n, int))
         out = nt.split_tests(_survey(tmp_path), sources, lenses, randoms, None, table, 4)
         return out["split_by_size_shear"][0, 0]
 
