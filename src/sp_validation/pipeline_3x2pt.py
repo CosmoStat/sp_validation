@@ -82,6 +82,11 @@ MODEL = (
 )
 
 
+def model_options(survey):
+    """The recipe's :data:`MODEL` options, for every prediction of the theory."""
+    return {k: survey["probe"][k] for k in MODEL if k in survey["probe"]}
+
+
 def spectra(survey, *, lmax=None):
     """(n_pair, lmax + 1) C_ell of :attr:`Survey.pairs` at :attr:`Survey.truth`, with
     every prefactor (spin-2, magnification), as the likelihood predicts them."""
@@ -94,7 +99,7 @@ def spectra(survey, *, lmax=None):
         labels,
         nz,
         max(survey["lmax"], survey.real_lmax) if lmax is None else int(lmax),
-        **{k: survey["probe"][k] for k in MODEL if k in survey["probe"]},
+        **model_options(survey),
     )
 
 
@@ -173,6 +178,7 @@ def fisher(
 
     from sp_validation.cloe.priors import prior_moments
     from sp_validation.cloe.probe import build_model as build
+    from sp_validation.linear_posterior import model_jacobian
 
     priors = (
         survey.priors_with_baryon(baryon_prior)
@@ -193,7 +199,7 @@ def fisher(
         survey.fixed,
     )
     theta = jnp.asarray([survey.point[n] for n in model.names])
-    jac = np.asarray(jax.jacfwd(model.model)(theta))
+    jac = model_jacobian(model.model, theta, model.names)
 
     prior = np.diag([prior_moments(priors[n])[1] ** -2 for n in model.names])
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
@@ -448,7 +454,7 @@ def main(argv=None):
             vals = cloe.predict(
                 survey.truth,
                 tmpl,
-                **{k: p_cfg[k] for k in MODEL if k in p_cfg},
+                **model_options(survey),
                 xi_operator="angular",
                 xi_lmax=lmax_cov,
             ).reshape(n_blk, n_th)

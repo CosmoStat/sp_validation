@@ -2008,3 +2008,46 @@ def test_real_space_point_mass_marginalization_and_lsx_baryon_prior(tmp_path):
     assert p_flat["HMCode_logT_AGN"] == {"dist": "flat", "min": 7.3, "max": 8.5}
     with pytest.raises(ValueError, match="unknown baryon prior preset"):
         sv.priors_with_baryon("nonexistent_preset")
+
+
+def test_scaled_bias_prior_is_the_jacobian_of_b1_sigma8_and_b2_sigma8_squared(
+    tmp_path,
+):
+    """``scaled_bias`` adds ln sigma8 per sampled b1 and 2 ln sigma8 per sampled b2 to
+    the log-likelihood, and nothing to chi2 or for biases held fixed."""
+    from sp_validation.cloe import probe as cloe_probe
+
+    sv = _mini_real_survey(tmp_path)
+    n = len(sv.real_blocks) * len(sv.theta_nom)
+    s = sv.sacc_real(
+        np.zeros((len(sv.real_blocks), len(sv.theta_nom))), cov=1e-8 * np.eye(n)
+    )
+    truth = dict(sv.truth) | {"b2_0": -0.5}
+
+    def build(names, **kw):
+        return cloe_probe.build_model(
+            sv.probe(
+                statistic="xi",
+                xi_operator="angular",
+                xi_lmax=600,
+                nonlinear_bias=True,
+                **kw,
+            ),
+            {"statistic": "xi", "families": ["GG", "GL", "LL"]},
+            s,
+            names,
+            {k: v for k, v in truth.items() if k not in names},
+        )
+
+    for names, power in ((["logA", "bias_0", "b2_0"], 3), (["logA"], 0)):
+        flat, scaled = build(names), build(names, scaled_bias=True)
+        assert scaled.sigma8_power == power
+        for logA in (2.9, 3.1):
+            x = flat.params(dict(truth, logA=logA))
+            sigma8 = float(flat.derived(x)[0])
+            npt.assert_allclose(
+                float(scaled.loglike(x) - flat.loglike(x)),
+                power * np.log(sigma8),
+                atol=1e-6,
+            )
+            npt.assert_allclose(scaled.chi2(x), flat.chi2(x), rtol=1e-12)

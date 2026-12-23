@@ -594,6 +594,8 @@ def _parallel_ensemble(argv, seeds, workers, out, keys=("seeds", "cl", "wall", "
     import sys
     import tempfile
 
+    from sp_validation import measure_3x2pt as m3
+
     threads = max(1, len(os.sched_getaffinity(0)) // workers)
     env = dict(os.environ, OMP_NUM_THREADS=str(threads))
     with tempfile.TemporaryDirectory(dir=Path(out).parent) as tmp:
@@ -609,7 +611,7 @@ def _parallel_ensemble(argv, seeds, workers, out, keys=("seeds", "cl", "wall", "
             parts.append(part)
         if any(p.wait() for p in procs):
             raise RuntimeError("an ensemble worker failed")
-        loaded = [np.load(p) for p in parts]
+        loaded = [m3.load(p) for p in parts]
         merged = {k: np.concatenate([d[k] for d in loaded]) for k in keys}
         if "theta_nom" in loaded[0]:
             merged["theta_nom"] = loaded[0]["theta_nom"]

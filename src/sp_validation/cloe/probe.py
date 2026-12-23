@@ -22,6 +22,7 @@ over :class:`~.likelihood.Likelihood`::
       magnification: true
       nonlinear_bias: false
       nlbias_coevolution: false
+      scaled_bias: true         # flat bias priors are flat in b1 sigma8, b2 sigma8^2
       exact: [GG]               # spectra projected without Limber
       exact_ell_max: 200        # ... up to this multipole
       rsd: true                 # redshift-space distortions in the exact GG
@@ -113,7 +114,7 @@ PROBE_KEYS = frozenset(
     xi_operator xi_lmax cosebis_n_fine cosebis_lmax
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
     exact exact_ell_max rsd n_massive_nu galaxies_trace
-    point_mass point_mass_sigma white_spectra""".split()
+    point_mass point_mass_sigma white_spectra scaled_bias""".split()
 )
 
 
@@ -186,6 +187,8 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         kw["correction_reference"] = reference
     if "enforce_box" in probe:
         kw["enforce_box"] = probe["enforce_box"]
+    if "scaled_bias" in probe:
+        kw["scaled_bias"] = probe["scaled_bias"]
     return Likelihood(
         vector,
         [n for n in sampled if n not in dropped_latents and reads(vector, n)],

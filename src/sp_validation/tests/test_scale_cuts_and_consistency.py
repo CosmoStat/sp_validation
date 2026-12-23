@@ -228,6 +228,9 @@ def test_shifts_and_choice():
     assert abs(r["box_free"]["S8"]) > 0.3
     assert choose(res, limit) == "tight"
     assert choose(res, {"baryons": 99.0}) == "wide"
+    left = {k: r["shifts"]["baryons"]["chi2_refit"] for k, r in res.items()}
+    assert left["tight"] < left["wide"]
+    assert choose(res, {"baryons": 99.0}, chi2=left["wide"]) == "tight"
     npt.assert_allclose(contour_sigma(1.5151729), 1, atol=1e-3)
     cut = angular_cuts([3.0, 1.0, 0.1, 0.1], np.eye(4), ["a"] * 4, [1, 2, 3, 4], 0.5)
     assert cut == {"a": 3.0}
