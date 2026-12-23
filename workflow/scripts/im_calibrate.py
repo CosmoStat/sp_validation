@@ -2,8 +2,10 @@
 """Accumulate global and optional per-true-z-bin metacalibration sums.
 
 Reads a ShapePipe HDF5 catalogue (``final_cat_{sim}.hdf5``) or a HATS catalogue
-directory together with the selection mask config, writes per-tile
-:class:`sp_validation.response.Sums` for the global sample, and when
+directory together with the selection mask config (``--mask-per-image`` for a
+catalogue detected on each metacal image), writes per-tile
+:class:`sp_validation.response.Sums` for the global sample and the selection it
+used, and when
 ``--z-bin-edges`` is set, matches detections to ``truth.fits`` and writes one
 standard :class:`response.Sums` file per bin alongside a YAML match summary.
 """
@@ -13,7 +15,9 @@ import sys
 
 import yaml
 
+from sp_validation import io
 from sp_validation.image_sims import accumulate_simulation
+from sp_validation.sample.pipeline import per_image_detection
 
 
 def parse_args(argv=None):
@@ -22,6 +26,15 @@ def parse_args(argv=None):
         "--catalogue", required=True, help="ShapePipe HDF5 file or HATS directory"
     )
     parser.add_argument("--mask", required=True, help="selection mask YAML")
+    parser.add_argument(
+        "--mask-per-image",
+        default=None,
+        help="selection mask YAML of a catalogue detected on each metacal image "
+        "(it has NGMIX_SLOT); default: --mask",
+    )
+    parser.add_argument(
+        "--selection-out", default=None, help="copy of the selection mask YAML used"
+    )
     parser.add_argument(
         "--sums-out", required=True, help="global response_sums_*.npz output"
     )
@@ -66,8 +79,17 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    with open(args.mask) as fh:
-        selection = yaml.safe_load(fh)
+    mask = args.mask
+    if args.mask_per_image:
+        with io.Catalogue(args.catalogue) as catalogue:
+            if per_image_detection(catalogue.whole.dtype.names):
+                mask = args.mask_per_image
+    with open(mask) as fh:
+        text = fh.read()
+    selection = yaml.safe_load(text)
+    if args.selection_out:
+        with open(args.selection_out, "w") as fh:
+            fh.write(text)
 
     global_sums, bin_sums, summary = accumulate_simulation(
         args.catalogue,

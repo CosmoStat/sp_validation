@@ -126,7 +126,8 @@ if CATALOGUES is None:
     if PSF_MODEL == "fake" and not PSF_DICT:
         raise ValueError("image_sims: 'psf_dict' is required for psf_model='fake' on pre-built images")
 
-SHAPE, MASK_CONFIG = IMSIM["shape"], IMSIM["mask_config"]
+SHAPE = IMSIM["shape"]
+MASK_CONFIG, MASK_PER_IMAGE = IMSIM["mask_config"], IMSIM["mask_config_per_image"]
 Z_BIN_EDGES = [float(e) for e in IMSIM["z_bin_edges"]] if IMSIM["z_bin_edges"] is not None else None
 Z_BIN_IDS = list(range(1, len(Z_BIN_EDGES))) if Z_BIN_EDGES is not None else []
 Z_MATCH, Z_MATCH_RADIUS = IMSIM["z_match"], float(IMSIM["z_match_radius_arcsec"])
@@ -241,7 +242,7 @@ def _local_or_hats(path):
 _WT_INPUT = (
     _STAGE_INPUTS["weight_table"]
     if _STAGE_INPUTS["weight_table"]
-    else ([] if WEIGHT_TABLE in ("self", "unit", "config") else [_local_or_hats(WEIGHT_TABLE)])
+    else ([] if WEIGHT_TABLE in ("self", "unit") else [_local_or_hats(WEIGHT_TABLE)])
 )
 
 
@@ -477,11 +478,13 @@ rule im_calibrate:
     input:
         cat=lambda wc: _local_or_hats(_catalogue_path(wc.sim)),
         mask=os.path.join(SPV_REPO, MASK_CONFIG),
+        mask_per_image=os.path.join(SPV_REPO, MASK_PER_IMAGE),
         truth=lambda wc: [_truth_path(wc.sim)] if Z_BIN_IDS else [],
         stars=lambda wc: [_stars_path(wc.sim)] if (_stars_path(wc.sim) and STAR_MASK != "none") else [],
         skills=_STAGE_INPUTS["skills"],
     output:
         sums=f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}.npz",
+        selection=f"{OUTPUT_DIR}/{{sim}}/selection_{SHAPE}.yaml",
         zbins=[f"{OUTPUT_DIR}/{{sim}}/response_sums_{SHAPE}_zbin{b}.npz" for b in Z_BIN_IDS],
         match_summary=f"{OUTPUT_DIR}/{{sim}}/truth_match_{SHAPE}.yaml" if Z_BIN_IDS else [],
     params:
@@ -492,6 +495,7 @@ rule im_calibrate:
     shell:
         "python {SPV_REPO}/workflow/scripts/im_calibrate.py "
         "--catalogue {params.cat_path} --mask {input.mask} "
+        "--mask-per-image {input.mask_per_image} --selection-out {output.selection} "
         "--sums-out {output.sums} {params.z_args}"
 
 
@@ -499,7 +503,7 @@ rule im_mbias:
     """Global and optional per-true-z-bin multiplicative/additive shear bias."""
     input:
         manifest=MANIFEST,
-        mask=os.path.join(SPV_REPO, MASK_CONFIG),
+        mask=f"{OUTPUT_DIR}/{SIMS[0]}/selection_{SHAPE}.yaml",
         sums=list(_SUMS_MAP.values()),
         zbins=[p for d in _ZBIN_MAP.values() for p in d.values()] if _ZBIN_MAP else [],
         match_summaries=list(_MATCH_MAP.values()) if _MATCH_MAP else [],
