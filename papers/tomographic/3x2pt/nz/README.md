@@ -78,7 +78,11 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    from their priors, clustering covariance is propagated across all bins, and correlated
    joint realisations are ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`,
    `nz_lenses.txt`, `realisations_joint.npz` and `priors.json`.
-4. **Modes for the likelihood (`modes.py`, `write_modes.py`)**: compresses the joint
+4. **High-redshift tail (`tail.py`)**: `write_modes.py` gives each source bin its share of
+   galaxies above $z=1.5$ (2 to 3%), measured on our own sources with 3D-HST redshifts in
+   GOODS-N and EGS. Optical calibrating spectra hold too few of them, and leaving them out
+   biases $S_8$ by $+0.18\sigma$. `--no-high-z-tail` skips it.
+5. **Modes for the likelihood (`modes.py`, `write_modes.py`)**: compresses the joint
    realisations to the few directions that move the 3×2pt data vector (DES Y6's method,
    arXiv:2506.00758, through `sp_validation.nz.modes`), with the Fisher matrix taken from
    `sp_validation.cloe` by automatic differentiation. On DES Y6's released source

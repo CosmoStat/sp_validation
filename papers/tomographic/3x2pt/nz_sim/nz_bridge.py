@@ -35,7 +35,9 @@ def to_joint_nz_inputs(
 
     # Magnification slope c = 5*s - 2 = 2*(alpha - 1)
     src_s = inj.source_mag_slope if pass_true_magnification else 0.4
-    lens_s = inj.lens_mag_slopes if pass_true_magnification else (0.4,) * len(cfg.lens_bias)
+    lens_s = (
+        inj.lens_mag_slopes if pass_true_magnification else (0.4,) * len(cfg.lens_bias)
+    )
     ref_s = inj.ref_mag_slope if pass_true_magnification else 0.4
 
     sources_dict: dict[str, Any] = dict(
@@ -63,7 +65,7 @@ def to_joint_nz_inputs(
         z_phot=lns["z_phot"],
         bin=(lns["bin"].astype(np.int32) + 1),  # 1-based per nz/schema.py
         region=lns["region"],
-        sigma_z=np.full(len(lns["ra"]), 0.030, dtype=np.float32) * (1.0 + lns["z_phot"]),
+        sigma_z=lns["sigma_z"],
         mag_c=np.array([5.0 * s - 2.0 for s in lens_s], dtype=np.float64),
     )
 
@@ -105,7 +107,12 @@ def to_joint_nz_inputs(
 
 
 def calibrate_sky(
-    cfg: SimConfig, injection: str, seed: int, work_dir: str | Path, *, threads: int = 32
+    cfg: SimConfig,
+    injection: str,
+    seed: int,
+    work_dir: str | Path,
+    *,
+    threads: int = 32,
 ) -> Path:
     """Draw one sky and calibrate it with ``nz``, every source and lens in the pair counts.
 
