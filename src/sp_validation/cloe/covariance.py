@@ -1,94 +1,153 @@
-"""Coupled pseudo-C_ell bandpowers of a :class:`~.survey.Survey` and their
-covariance: Gaussian (improved narrow-kernel approximation, iNKA) plus
-super-sample.
+"""Covariance of a :class:`~.survey.Survey`'s 3x2pt vector, in harmonic and in
+real space: Gaussian, super-sample and connected non-Gaussian terms.
 
-The estimator is the coupled pseudo-spectrum of the mask-weighted fields, E modes
-only, divided by the mean of the product of the two masks and binned
-(:attr:`Survey.binning`), less the noise bias on autos. Its expectation is a fixed
-linear map of the true C_ell, :func:`operators`, B @ M_ab / <W_a W_b>, with M_ab
-NaMaster's EE coupling matrix of the two masks; that map is the bandpower window
-the data vector carries. No coupling matrix is inverted, so every one of the
-45 spectra of a 3x2pt vector, with spins 0 and 2 mixed, has its window and
-covariance in closed form from the mask couplings. :func:`decoupling` is the
-band-space map from these to decoupled bandpowers, for a data vector in that
-form.
+Every estimator here is a linear map of coupled pseudo-spectra of the
+mask-weighted fields. A bandpower is the mean of the pseudo-spectrum over the
+band over the estimator's normalisation (<W_a W_b> for maps), less the noise
+bias on autos; it is not decoupled, so its expectation is the true C_ell through
+the window :func:`operators`, B @ M_ab / <W_a W_b>, with M_ab the EE coupling
+matrix of the two masks. (:func:`decoupling` maps coupled bandpowers to decoupled
+ones.) A pair-count correlation function is the Legendre transform of the
+pseudo-spectrum over that of the masks: the sum over pairs of the weighted
+fields over the sum over pairs of the weights. The two spaces therefore share
+one Gaussian covariance, :func:`_wick`, and differ in the rows applied to the
+pseudo-spectra.
 
-Gaussian covariance (iNKA, Garcia-Garcia et al. 2019): for bands of spectra ab and
-cd, with N_ab the estimator's normalisation (<W_a W_b> for a map estimator),
+Gaussian term. In the improved narrow-kernel approximation (iNKA, Garcia-Garcia
+et al. 2019) the pseudo-spectra of ab and cd have covariance T(ac, bd) +
+T(ad, bc), with
 
-    Cov = [T(ac, bd) + T(ad, bc)] / (N_ab N_cd),
-    T(ac, bd) = 1/2 B [sum_legs Xi(P, Q) * (u v^T + v u^T)] B^T,
+    T(ac, bd)_ll' = sum over legs (P, u) of ac and (Q, v) of bd of
+                    Xi(P, Q)_ll' (u_l v_l' + v_l u_l') / 2.
 
-summed over the legs (P, u) of the two-point function ac and (Q, v) of bd. The
-signal leg of ac has window P = W_a W_c and u its coupled spectrum over the
-mask mean; noise on an auto is a leg of its own whose window is the
-noise-variance map, unit spectrum (Nicola et al. 2021), or, without such a
-map, rides on the signal's as the noise bias. Xi is the coupling matrix of the
-two windows over (2l+1) (EE for two shear legs, spin-0 otherwise). White shape
-noise needs no E-B term: its pseudo-E covariance is the ++ coupling of its
-window.
+A leg of a two-point function is a window and a spectrum: the signal on the
+product of the two masks with its coupled spectrum over the mask mean; on an
+auto also the noise, white, on its variance map (Nicola et al. 2021). Xi is the
+coupling matrix of the two windows over 2l' + 1, and is never built. With omega
+the correlation function of the windows (:class:`Geometry`),
 
-Super-sample covariance: pyccl's ``angular_cl_cov_SSC`` with a halo-model
-response (``halomod_Tk3D_SSC_linear_bias``, linear lens bias and the number-counts
-counter-term) and sigma_B^2 of the window products of each pair, on log-spaced
-multipole nodes, interpolated in ln ell and projected with :func:`operators`.
+    Xi_ll' = 1/2 int dx omega(x) d^l_st(x) d^l'_st(x),
+
+so the covariance of two rows r, r' is a one-dimensional integral over the
+transforms of r u and r' v. In real space the noise-noise part is the pair count
+in each bin, exactly diagonal, and is written down as such (or taken from the
+measurement's own pairs).
+
+Non-Gaussian terms, :func:`non_gaussian`: Limber integrals of the halo model's
+super-sample response (linear lens bias, with the counter-term of densities
+measured against the survey's own mean) and of its matter trispectrum, with
+every kernel of a tracer, magnification and alignments among them.
 """
 
-import multiprocessing as mp
 import os
-import sys
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
+import ducc0
 import numpy as np
+from threadpoolctl import threadpool_limits
+
+from . import operators as ops
 
 
 def _spin(field):
     return 2 if field[0] == "l" else 0
 
 
-class Couplings:
-    """EE coupling matrices of mask products, from the masks' cross-spectra,
-    cached as npz in ``cache``.
+def _kernels(s, t):
+    """The Wigner indices (m, n) whose d^l_mn products average to the parity-even
+    coupling of a spin-``s`` with a spin-``t`` leg."""
+    return [(2, 2), (2, -2)] if s == t == 2 else [(max(s, t), min(s, t))]
+
+
+class Geometry:
+    """Correlation functions of mask products, at the quadrature nodes that make
+    every coupling to ``lmax`` exact.
 
     ``masks``: {key: map}. A window is a tuple of keys, the product of their
     maps (``("g", "l")``); ``shot``: {key: white power} of maps that are sums
-    over galaxies, removed from a window's spectrum with itself so the coupling
-    holds distinct galaxies only."""
+    over galaxies, removed from a window's spectrum with itself so that only
+    pairs of distinct galaxies count."""
 
-    def __init__(self, masks, lmax, cache, shot=None):
+    def __init__(self, masks, lmax, shot=None):
         self.masks, self.lmax, self.shot = masks, lmax, shot or {}
-        self.cache = Path(cache)
-        self.cache.mkdir(parents=True, exist_ok=True)
         nside = int(np.sqrt(len(next(iter(masks.values()))) / 12))
         self.lmax_mask = min(2 * lmax, 3 * nside - 1)
-        self._alms = {}
+        n = (2 * lmax + self.lmax_mask) // 2 + 1
+        self.theta = ducc0.misc.GL_thetas(n)
+        self.weights = ducc0.misc.GL_weights(n, 1) / (2 * np.pi)
+        self._alm, self._xi, self._d = {}, {}, {}
+        self._legendre = None
 
-    def alm(self, window):
+    def spectrum(self, p, q):
+        """The cross-spectrum of windows ``p`` and ``q``."""
         import healpy as hp
 
-        if window not in self._alms:
-            m = np.prod([self.masks[w] for w in window], axis=0)
-            self._alms[window] = hp.map2alm(m, lmax=self.lmax_mask, iter=3)
-        return self._alms[window]
+        p, q = tuple(sorted(p)), tuple(sorted(q))
+        for w in (p, q):
+            if w not in self._alm:
+                m = np.prod([self.masks[k] for k in w], axis=0)
+                self._alm[w] = hp.map2alm(m, lmax=self.lmax_mask, iter=3)
+        cl = hp.alm2cl(self._alm[p], self._alm[q])
+        return cl - self.shot.get(p[0], 0.0) if p == q and len(p) == 1 else cl
 
-    def __call__(self, wa, wb, sa, sb):
-        """The EE <- EE coupling of windows ``wa``, ``wb`` at spins ``sa``, ``sb``."""
-        import healpy as hp
-        import pymaster as nmt
+    def xi(self, p, q):
+        """The correlation function of windows ``p`` and ``q`` at the nodes: the
+        sky average of the product of their maps a distance theta apart."""
+        key = tuple(sorted((tuple(sorted(p)), tuple(sorted(q)))))
+        if key not in self._xi:
+            if self._legendre is None:
+                self._legendre = _wigner_d(self.lmax_mask, 0, 0, self.theta)
+            power = (2 * np.arange(self.lmax_mask + 1) + 1) * self.spectrum(p, q)
+            self._xi[key] = power @ self._legendre / (4 * np.pi)
+        return self._xi[key]
 
-        wa, wb = tuple(sorted(wa)), tuple(sorted(wb))
-        if (wb, sb) < (wa, sa):
-            wa, wb, sa, sb = wb, wa, sb, sa
-        path = self.cache / f"{'.'.join(wa)}_{'.'.join(wb)}_{sa}{sb}.npz"
-        if not path.exists():
-            cl = hp.alm2cl(self.alm(wa), self.alm(wb))
-            if wa == wb and len(wa) == 1:
-                cl = cl - self.shot.get(wa[0], 0.0)
-            m = nmt.get_general_coupling_matrix(cl, sa, sb, sa, sb, parity="even")
-            tmp = path.with_suffix(".tmp.npz")
-            np.savez(tmp, ee=m[: self.lmax + 1, : self.lmax + 1].astype(np.float32))
-            os.replace(tmp, path)
-        return np.load(path)["ee"]
+    def annuli(self, p, q, edges):
+        """:meth:`xi` averaged over the annuli between ``edges`` (radians)."""
+        return self._annuli(tuple(edges)) @ self.spectrum(p, q)
+
+    def _annuli(self, edges):
+        key = ("annuli", edges)
+        if key not in self._d:
+            self._d[key] = _angular("w", edges, self.lmax_mask)
+        return self._d[key]
+
+    def d(self, m, n):
+        """d^l_mn at the nodes, (lmax + 1, n_node)."""
+        if (m, n) not in self._d:
+            self._d[m, n] = _wigner_d(self.lmax, m, n, self.theta)
+        return self._d[m, n]
+
+    def couple(self, rows, p, q, kernels):
+        """``rows`` (n, lmax + 1) @ M: the rows seen through the coupling matrix
+        of windows ``p``, ``q``, averaged over the Wigner ``kernels``."""
+        weight = self.weights * self.xi(p, q)
+        out = 0.0
+        for k in kernels:
+            out = out + ((rows @ self.d(*k)) * weight) @ self.d(*k).T
+        ell = np.arange(self.lmax + 1)
+        return 0.5 * out / len(kernels) * (2 * ell + 1)
+
+
+def _wigner_d(lmax, m, n, theta):
+    """:func:`operators.wigner_d`, the angles shared among threads."""
+    workers = len(os.sched_getaffinity(0))
+    with ThreadPoolExecutor(workers) as pool:
+        chunks = np.array_split(theta, workers)
+        parts = pool.map(lambda t: ops.wigner_d(lmax, m, n, t), chunks)
+        return np.concatenate(list(parts), axis=1)
+
+
+def _angular(stat, edges, lmax):
+    """:func:`operators.angular`, each annulus with the quadrature its width needs
+    at multipole ``lmax``, shared among threads."""
+
+    def annulus(i):
+        lo, hi = edges[i], edges[i + 1]
+        nodes = max(48, int(np.ceil(0.6 * lmax * (hi - lo))) + 16)
+        return ops.angular(stat, np.array([lo, hi]), lmax, nodes)
+
+    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
+        return np.concatenate(list(pool.map(annulus, range(len(edges) - 1))))
 
 
 def _key(masks, field):
@@ -114,16 +173,15 @@ def noise(survey, masks):
     return out
 
 
-def operators(survey, masks, couplings, norm=None):
+def operators(survey, masks, geometry, norm=None):
     """(n_pair, n_band, lmax + 1): the bandpower window of each spectrum, over
     ``norm`` (:func:`gaussian`'s; the mask means by default)."""
     means = mask_means(masks)
-    B = survey.binning
     out = []
     for a, b in survey.pairs:
         ka, kb = _key(masks, a), _key(masks, b)
-        m = couplings((ka,), (kb,), _spin(a), _spin(b))
-        out.append(B @ m / (norm[a, b] if norm else means[ka, kb]))
+        m = geometry.couple(survey.binning, (ka,), (kb,), _kernels(_spin(a), _spin(b)))
+        out.append(m / (norm[a, b] if norm else means[ka, kb]))
     return np.array(out)
 
 
@@ -148,111 +206,153 @@ def transform(t, cov):
     return out.reshape(n * nb, n * nb)
 
 
-def gaussian(survey, masks, cl, couplings, processes=48, noise_bias=None, norm=None):
-    """The Gaussian (iNKA) covariance of the bands, (n_pair n_band)^2 in pair-major
+def _legs(survey, masks, cl, geometry, noise_bias):
+    """{(a, c): [(window, {part: spectrum}, is noise)]} of the pairs of fields.
+
+    The parts are the spectrum as the statistics see it. A signal keeps its
+    whole power in ``count``, ``+`` and ``-``: pair counts of masked shears hold
+    the B modes the masks make of E modes (xi_+- are E +- B), and the loss of E
+    modes is in the kernels. The E-mode bandpowers drop the B modes. Their
+    spectrum on the diagonal is the EE coupling's, with that power lost, and away
+    from it the whole one; ``band`` is the mean of the two, which matches the
+    scatter of masked Gaussian skies where either alone is up to 10% off at
+    ell < 40. White noise has E and B alike, so N in ``band`` and ``count``, 2N
+    in ``+`` and nothing in ``-``.
+
+    The noise of a field is white on its variance map ``v`` + field where
+    ``masks`` holds one (the white power per unit area at each point), else on
+    its mask: a coverage map thins the objects, so their noise power follows the
+    mask itself, not its square."""
+    means = mask_means(masks)
+    mk = {f: _key(masks, f) for f in survey.fields}
+    n = geometry.lmax + 1
+    modes = 2 * np.arange(n) + 1.0
+    legs = {}
+    for i, (a, c) in enumerate(survey.pairs):
+        window = (mk[a], mk[c])
+
+        def coupled(kernels):
+            row = cl[i][None, :n] * modes
+            out = geometry.couple(row, window[:1], window[1:], kernels)
+            return out[0] / modes / means[window]
+
+        spins = _spin(a), _spin(c)
+        whole = coupled([(2, 2)] if spins == (2, 2) else [(0, 0)])
+        signal = dict.fromkeys(("count", "+", "-"), whole)
+        signal["band"] = (whole + coupled(_kernels(*spins))) / 2
+        legs[a, c] = [(window, signal, False)]
+        if a == c:
+            if "v" + a in masks:
+                window, power = ("v" + a,), 1.0
+            else:
+                window = (mk[a],)
+                power = noise_bias[a] * means[mk[a], mk[a]] / np.mean(masks[mk[a]])
+            white = np.full(n, power)
+            parts = {"band": white, "count": white, "+": 2 * white, "-": 0 * white}
+            legs[a, a].append((window, parts, True))
+    return legs
+
+
+def _contractions(st1, st2, one, two):
+    """The Wick contractions of the pairs ``one`` and ``two`` seen by statistics
+    ``st1`` and ``st2``: ``(leg, leg, [(Wigner kernel, part, part, weight)])``.
+
+    The product of xi's of four shears averages the product gamma gamma* gamma
+    gamma* over the two ways to conjugate the second pair. Each way pairs shears
+    with conjugates (``+``) or with each other (``-``) in both legs or, between
+    xi_+ and xi_-, in one of them."""
+    (a, b), (c, d) = one, two
+    for p, q in (((a, c), (b, d)), ((a, d), (b, c))):
+        p, q = tuple(sorted(p)), tuple(sorted(q))
+        shear = [_spin(x) == _spin(y) == 2 for x, y in (p, q)]
+        kernels = _kernels(*(2 if x else 0 for x in shear))
+        if all(shear) and st1 in ("xip", "xim"):
+            same, flip = kernels if st1 == "xip" else kernels[::-1]
+            if st1 == st2:
+                terms = [(same, "+", "+", 0.5), (flip, "-", "-", 0.5)]
+            else:
+                terms = [(k, *x, 0.25) for k in kernels for x in ("+-", "-+")]
+        else:
+            part = "band" if st1 == "band" else "count"
+            terms = [(k, part, part, 1 / len(kernels)) for k in kernels]
+        yield p, q, terms
+
+
+def _wick(geometry, legs, blocks, rows, norm, noise_noise=True):
+    """The Gaussian covariance over ``blocks`` of ``(row key, a, b)``: of
+    ``rows[row key]`` (n, lmax + 1) of the pseudo-spectrum of ab, over
+    ``norm[block]`` (a number, or one for each row). Without ``noise_noise``,
+    less the product of the two noise legs."""
+    n = len(next(iter(rows.values())))
+
+    # the transforms of every row times every leg's spectrum, a product a kernel
+    need = {}
+    for i, (st1, *one) in enumerate(blocks):
+        for st2, *two in blocks[i:]:
+            for p, q, terms in _contractions(st1, st2, one, two):
+                for k, x, y, _ in terms:
+                    for st in (st1, st2):
+                        need.setdefault(k, set()).update({(st, p, x), (st, q, y)})
+                for wx, _, _ in legs[p]:
+                    for wy, _, _ in legs[q]:
+                        geometry.xi(wx, wy)
+    transforms = {}
+    for k, keys in need.items():
+        keys = [(*key, x) for key in sorted(keys) for x in range(len(legs[key[1]]))]
+        stack = [rows[st] * legs[leg][x][1][part] for st, leg, part, x in keys]
+        stack = (np.concatenate(stack) @ geometry.d(*k)).reshape(len(keys), n, -1)
+        transforms.update({(*key, k): t for key, t in zip(keys, stack)})
+
+    def block(one, two):
+        total = np.zeros((n, n))
+        st1, st2 = one[0], two[0]
+        for p, q, terms in _contractions(st1, st2, one[1:], two[1:]):
+            for x, (wx, _, nx) in enumerate(legs[p]):
+                for y, (wy, _, ny) in enumerate(legs[q]):
+                    if nx and ny and not noise_noise:
+                        continue
+                    omega = geometry.weights * geometry.xi(wx, wy)
+                    for k, u, v, weight in terms:
+                        if (nx and u == "-") or (ny and v == "-"):
+                            continue
+                        left = transforms[st1, p, u, x, k] * omega
+                        right = transforms[st1, q, v, y, k] * omega
+                        pair = left @ transforms[st2, q, v, y, k].T
+                        pair += right @ transforms[st2, p, u, x, k].T
+                        total += weight / 4 * pair
+        left, right = (np.broadcast_to(norm[x], n) for x in (one, two))
+        return total / left[:, None] / right
+
+    out = np.zeros((len(blocks), n, len(blocks), n))
+    pairs = [(i, j) for i in range(len(blocks)) for j in range(i, len(blocks))]
+    workers = len(os.sched_getaffinity(0))
+    with threadpool_limits(1), ThreadPoolExecutor(workers) as pool:
+        done = pool.map(lambda ij: block(blocks[ij[0]], blocks[ij[1]]), pairs)
+        for (i, j), m in zip(pairs, done):
+            out[i, :, j, :] = m
+            out[j, :, i, :] = m.T
+    return out.reshape(len(blocks) * n, len(blocks) * n)
+
+
+def gaussian(survey, masks, cl, geometry, noise_bias=None, norm=None):
+    """The Gaussian covariance of the bands, (n_pair n_band)^2 in pair-major
     order. ``cl``: (n_pair, lmax + 1) true spectra in :attr:`Survey.pairs` order;
     ``noise_bias``: {field: noise bias}, :func:`noise` by default; ``norm``:
-    {pair: the estimator's normalisation}, the mask means by default.
-
-    Each two-point function of the fields is a sum of legs, a window and a
-    spectrum: the signal on the product of the two masks, and on an auto the
-    noise. A field with a noise-variance map in ``masks`` (``v`` + field, the
-    white power per unit area at each point) has its noise leg on that map
-    with unit spectrum; otherwise the noise bias rides on the squared mask."""
-    pairs, B = survey.pairs, survey.binning
-    edges, lmax = survey.edges, survey["lmax"]
-    means, nb = mask_means(masks), noise_bias or noise(survey, masks)
-    mk = {f: _key(masks, f) for f in survey.fields}
-    norm = norm or {(a, b): means[mk[a], mk[b]] for a, b in pairs}
-    ell = np.arange(lmax + 1)
-    index = {p: i for i, p in enumerate(pairs)}
-    lo, hi = int(edges[0]), int(edges[-1])
-
-    def spectrum(a, b):
-        return cl[index[(a, b)] if (a, b) in index else index[(b, a)]]
-
-    def kind(a, c):
-        return 2 if _spin(a) == 2 and _spin(c) == 2 else 0
-
-    # legs of each two-point function: (window, kind, spectrum), the signal's
-    # coupled spectrum over its mask mean
-    legs = {}
-    for a in survey.fields:
-        for c in survey.fields:
-            m = couplings((mk[a],), (mk[c],), _spin(a), _spin(c))
-            u = m @ spectrum(a, c) / means[mk[a], mk[c]]
-            window = tuple(sorted((mk[a], mk[c])))
-            legs[a, c] = [(window, u)]
-            if a == c and "v" + a in masks:
-                legs[a, c].append((("v" + a,), np.ones(lmax + 1)))
-            elif a == c:
-                legs[a, c] = [(window, u + nb[a])]
-            legs[a, c] = [(w, kind(a, c), x[lo:hi]) for w, x in legs[a, c]]
-
-    def key(x, y):
-        return (x, y) if x <= y else (y, x)
-
-    need = set()
-    for i, (a, b) in enumerate(pairs):
-        for c, d in pairs[i:]:
-            for p, q in ((a, c), (b, d)), ((a, d), (b, c)):
-                for x in legs[p]:
-                    for y in legs[q]:
-                        need.add(key(x[:2], y[:2]))
-    starts = np.array(edges[:-1]) - lo
-    w = np.concatenate([B[i, edges[i] : edges[i + 1]] for i in range(len(B))])
-    xi = {}
-    for (p, s), (q, t) in sorted(need):
-        ee = couplings(p, q, s, t) / (2 * ell + 1)
-        xi[(p, s), (q, t)] = np.asarray(ee[lo:hi, lo:hi], float) * w[:, None] * w
-
-    def rebin(m):
-        return np.add.reduceat(np.add.reduceat(m, starts, 0), starts, 1)
-
-    def term(a, c, b, d):
-        out = 0.0
-        for x in legs[a, c]:
-            for y in legs[b, d]:
-                u, v = x[2], y[2]
-                out = out + xi[key(x[:2], y[:2])] * (u[:, None] * v + v[:, None] * u)
-        return 0.5 * rebin(out)
-
-    def row(i):
-        a, b = pairs[i]
-        return [
-            (term(a, c, b, d) + term(a, d, b, c)) / (norm[a, b] * norm[c, d])
-            for c, d in pairs[i:]
-        ]
-
-    n, k = len(pairs), len(B)
-    cov = np.zeros((n, k, n, k))
-    global _row
-    _row = row
-    if processes > 1 and "jax" not in sys.modules:
-        with mp.get_context("fork").Pool(processes) as pool:
-            for i, blocks in enumerate(pool.imap(_call_row, range(n))):
-                for j, m in enumerate(blocks):
-                    cov[i, :, i + j, :] = m
-                    cov[i + j, :, i, :] = m.T
-    else:
-        for i in range(n):
-            for j, m in enumerate(row(i)):
-                cov[i, :, i + j, :] = m
-                cov[i + j, :, i, :] = m.T
-    return cov.reshape(n * k, n * k)
-
-
-_row = None
-
-
-def _call_row(i):
-    return _row(i)
+    {pair: the estimator's normalisation}, the mask means by default."""
+    means = mask_means(masks)
+    legs = _legs(survey, masks, cl, geometry, noise_bias or noise(survey, masks))
+    blocks = [("band", a, b) for a, b in survey.pairs]
+    norms = {
+        (k, a, b): norm[a, b] if norm else means[_key(masks, a), _key(masks, b)]
+        for k, a, b in blocks
+    }
+    return _wick(geometry, legs, blocks, {"band": survey.binning}, norms)
 
 
 def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     """The masks, noise and normalisation of the catalogue estimator
     (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
-    default): ``(masks, noise, norm, shot)`` for :class:`Couplings` and
+    default): ``(masks, noise, norm, shot)`` for :class:`Geometry` and
     :func:`gaussian`.
 
     ``masks``: ``g`` the lens coverage; ``l<i>`` source bin i's weighted
@@ -310,20 +410,91 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     return masks, bias, norm, shot
 
 
-def _ssc_setup(survey, masks):
-    """Shared pyccl cosmology, tracers, halo-model SSC response, and mask sigma_B^2."""
-    import healpy as hp
+# ---- real space ------------------------------------------------------------- #
+def real_space_operators(survey, lmax=None):
+    """Annulus-averaged full-sky Wigner operators ``{stat: (n_theta, lmax + 1)}``
+    for ``xip``, ``xim``, ``gammat``, and ``w`` on :attr:`Survey.theta_edges`."""
+    lmax = int(survey["lmax"] if lmax is None else lmax)
+    edges = survey.theta_edges * ops.ARCMIN
+    return {st: _angular(st, edges, lmax) for st in ("xip", "xim", "gammat", "w")}
+
+
+def pair_noise(survey, masks, geometry, noise_bias=None):
+    """Shot and shape noise of each block and angular bin of
+    :attr:`Survey.real_blocks`, from the pair counts the masks hold: the pairs of
+    noise variance over the square of the pairs of weight."""
+    noise_bias = noise_bias or noise(survey, masks)
+    edges = survey.theta_edges * ops.ARCMIN
+    area = 2.0 * np.pi * -np.diff(np.cos(edges))
+
+    def variance(f):
+        if "v" + f in masks:
+            return ("v" + f,), 1.0
+        k = _key(masks, f)
+        return (k,), noise_bias[f] * np.mean(masks[k] ** 2) / np.mean(masks[k])
+
+    out = []
+    for _, st, a, b in survey.real_blocks:
+        (va, na), (vb, nb) = variance(a), variance(b)
+        pairs = geometry.annuli((_key(masks, a),), (_key(masks, b),), edges)
+        noisy = na * nb * geometry.annuli(va, vb, edges)
+        # both components enter xi_+-; an auto counts each pair twice
+        factor = (2.0 if st in ("xip", "xim") else 1.0) * (2.0 if a == b else 1.0)
+        out.append(factor * noisy / pairs**2 / (4 * np.pi * area))
+    return np.array(out)
+
+
+def real_space_gaussian(
+    survey, masks, cl, geometry, *, noise_bias=None, pair_variances=None, real_ops=None
+):
+    """The Gaussian covariance of the pair-count correlation functions, in
+    :attr:`Survey.real_blocks` order, to the ``geometry``'s ``lmax``.
+
+    ``pair_variances`` (n_block, n_theta), the measurement's own shot and shape
+    noise, replaces :func:`pair_noise`. ``cl``, ``noise_bias`` as in
+    :func:`gaussian`."""
+    lmax = geometry.lmax
+    if cl.shape[1] < lmax + 1:
+        raise ValueError(f"spectra end at {cl.shape[1] - 1}, below lmax {lmax}")
+    noise_bias = noise_bias or noise(survey, masks)
+    real_ops = real_ops or real_space_operators(survey, lmax=lmax)
+    edges = survey.theta_edges * ops.ARCMIN
+    blocks = [(st, a, b) for _, st, a, b in survey.real_blocks]
+    pairs = {
+        (st, a, b): geometry.annuli((_key(masks, a),), (_key(masks, b),), edges)
+        for st, a, b in blocks
+    }
+    legs = _legs(survey, masks, cl, geometry, noise_bias)
+    cov = _wick(geometry, legs, blocks, real_ops, pairs, noise_noise=False)
+    if pair_variances is None:
+        pair_variances = pair_noise(survey, masks, geometry, noise_bias)
+    cov += np.diag(np.asarray(pair_variances, float).ravel())
+    return 0.5 * (cov + cov.T)
+
+
+def total(gaussian, terms=None):
+    """The covariance in the file ``gaussian`` plus every term in the file
+    ``terms``."""
+    cov = np.load(gaussian)["gauss"]
+    if terms:
+        extra = np.load(terms)
+        cov = cov + sum(extra[k] for k in extra.files if extra[k].shape == cov.shape)
+    return cov
+
+
+# ---- non-Gaussian terms --------------------------------------------------- #
+def _cosmology(survey):
     import pyccl as ccl
 
     c = survey["cosmology"]
-    cosmo = ccl.Cosmology(
+    return ccl.Cosmology(
         Omega_c=c["omch2"] / c["h"] ** 2,
         Omega_b=c["ombh2"] / c["h"] ** 2,
         h=c["h"],
         n_s=c["n_s"],
         A_s=1e-10 * np.exp(c["logA"]),
         m_nu=c["m_nu"],
-        mass_split="single",
+        mass_split=c.get("mass_split", "single"),
         transfer_function="boltzmann_camb",
         matter_power_spectrum="camb",
         extra_parameters=dict(
@@ -334,27 +505,53 @@ def _ssc_setup(survey, masks):
             )
         ),
     )
-    # tracers: unit bias (bias is in the response) and NLA (pyccl's sign);
-    # magnification is left out (see super_sample)
-    pivot, eta = survey["probe"]["ia_z_pivot"], c["eta_IA"]
-    tracers, bias = {}, {}
-    for f in survey.fields:
-        nz, z = survey.nz[f], survey.z
-        if f[0] == "g":
-            tracers[f] = ccl.NumberCountsTracer(
-                cosmo, has_rsd=False, dndz=(z, nz), bias=(z, np.ones_like(z))
-            )
-            bias[f] = survey["lenses"]["bias"][int(f[1:])]
-        else:
-            ia = (z, c["A_IA"] * ((1 + z) / (1 + pivot)) ** eta)
-            tracers[f] = ccl.WeakLensingTracer(cosmo, dndz=(z, nz), ia_bias=ia)
-            bias[f] = 1.0
 
-    # response pieces on an (a, k) grid: R0 = (47/21 - dlnP/dlnk / 3) P_L + I_1^2,
-    # P_hm = P_L + I_0^2 (pyccl's halomod_Tk3D_SSC_linear_bias, term by term)
-    a_arr = np.linspace(1 / (1 + 4.0), 1.0, 48)
-    lk = np.linspace(np.log(1e-4), np.log(1e2), 160)
-    k = np.exp(lk)
+
+def _tracer_kernels(survey, cosmo, a, ell):
+    """{field: [(kernel on (ell, a), response bias, is a density)]}: a lens
+    bin's density and, where its slope is not 0.4, its magnification; a source
+    bin's lensing with its alignment. Everything but the lens density follows
+    matter with bias one."""
+    import pyccl as ccl
+
+    chi = cosmo.comoving_radial_distance(a)
+    c, pivot, z = survey["cosmology"], survey["probe"]["ia_z_pivot"], survey.z
+    magnify = survey["probe"].get("magnification", False)
+
+    def kernel(tracer):
+        out = 0.0
+        for w, f, der, t in zip(
+            tracer.get_kernel(chi),
+            tracer.get_f_ell(ell),
+            tracer.get_bessel_derivative(),
+            tracer.get_transfer(np.zeros(1), a),
+        ):
+            # a -1 derivative is j_l / x^2, and x = l + 1/2 in Limber
+            out = out + np.outer(f * (ell + 0.5) ** (2.0 * min(der, 0)), w * t[0])
+        return out
+
+    truth, one, out = survey.truth, np.ones_like(z), {}
+    for f, nz in survey.nz.items():
+        i = f[1:]
+        if f[0] == "g":
+            kw = dict(has_rsd=False, dndz=(z, nz))
+            t = ccl.NumberCountsTracer(cosmo, bias=(z, one), **kw)
+            out[f] = [(kernel(t), truth[f"bias_{i}"], True)]
+            slope = truth[f"mag_slope_{i}"]
+            if magnify and slope != 0.4:
+                t = ccl.NumberCountsTracer(cosmo, mag_bias=(z, slope * one), **kw)
+                out[f].append((kernel(t), 1.0, False))
+        else:
+            ia = c["A_IA"] * ((1 + z) / (1 + pivot)) ** c["eta_IA"]
+            t = ccl.WeakLensingTracer(cosmo, dndz=(z, nz), ia_bias=(z, ia))
+            out[f] = [(kernel(t), 1.0, False)]
+    return out
+
+
+def _halo_model(cosmo):
+    """The halo model of the non-Gaussian terms: Tinker haloes with NFW profiles."""
+    import pyccl as ccl
+
     md = ccl.halos.MassDef200m
     hmc = ccl.halos.HMCalculator(
         mass_function=ccl.halos.MassFuncTinker08(mass_def=md),
@@ -366,8 +563,18 @@ def _ssc_setup(survey, masks):
         concentration=ccl.halos.ConcentrationDuffy08(mass_def=md),
         fourier_analytic=True,
     )
+    return hmc, prof
+
+
+def _responses(cosmo, a_arr, k):
+    """On (a, k): the response of the matter power spectrum to a long mode,
+    (47/21 - dlnP/dlnk / 3) P_L + I_1^2, and the power P_L + I_0^2 that the
+    counter-term of a density multiplies."""
+    import pyccl as ccl
+
+    hmc, prof = _halo_model(cosmo)
     pl, p2 = cosmo.get_linear_power(), ccl.halos.Profile2pt()
-    r0, phm = np.zeros((len(a_arr), len(k))), np.zeros((len(a_arr), len(k)))
+    r0, phm = np.zeros((2, len(a_arr), len(k)))
     for i, a in enumerate(a_arr):
         norm = prof.get_normalization(cosmo, a, hmc=hmc) ** 2
         pk = pl(k, a)
@@ -375,365 +582,121 @@ def _ssc_setup(survey, masks):
         i0 = hmc.I_0_2(cosmo, k, a, prof, prof2=prof, prof_2pt=p2)
         r0[i] = (47 / 21 - pl(k, a, derivative=True) / 3) * pk + i1 / norm
         phm[i] = pk + i0 / norm
-
-    def response(a, b):
-        counter = (a[0] == "g") * bias[a] + (b[0] == "g") * bias[b]
-        return bias[a] * bias[b] * (r0 - counter * phm)
-
-    # sigma_B^2 of each pair's window, the product of its two masks
-    w_g = masks["g"]
-    w_l = masks["l"] if "l" in masks else masks["l0"]
-    m_kind = {"g": w_g, "l": w_l}
-    nside = hp.npix2nside(len(w_g))
-    products = ("gg", "gl", "ll")
-    alm = {w: hp.map2alm(m_kind[w[0]] * m_kind[w[1]], iter=0) for w in products}
-    area = {w: 4 * np.pi * np.mean(m_kind[w[0]] * m_kind[w[1]]) for w in products}
-    a_s2 = np.linspace(1 / (1 + 4.5), 1.0, 96)
-    sigma2 = {}
-    for u in products:
-        for v in products:
-            wl = (2 * np.arange(3 * nside) + 1) * hp.alm2cl(alm[u], alm[v])
-            wl = wl / (area[u] * area[v])
-            sigma2[u, v] = (a_s2, ccl.sigma2_B_from_mask(cosmo, a_s2, mask_wl=wl))
-
-    return cosmo, tracers, a_arr, lk, response, sigma2
+    return r0, phm
 
 
-def super_sample(survey, masks, op, processes=24):
-    """The super-sample covariance of the bands (layout of :func:`gaussian`);
-    ``op`` from :func:`operators`.
-
-    Lens magnification is not in this term: a counts tracer here carries its bias
-    in the halo-model response, which a magnification kernel (bias one, matter
-    response) cannot share, so it would need each spectrum split into its density
-    and magnification parts. It vanishes for slopes s = 0.4 (5s - 2 = 0)."""
+def non_gaussian(survey, masks, blocks, rows, terms=("ssc", "cng")):
+    """{term: covariance} of ``rows`` (n_block, n, lmax + 1) of the true spectra
+    of ``blocks`` of ``(a, b)``: ``ssc`` the super-sample term, on the variance of
+    the background across the mask of each pair; ``cng`` the connected term of
+    the halo-model matter trispectrum (one to four haloes), with linear lens
+    bias."""
+    import healpy as hp
     import pyccl as ccl
-    from scipy.interpolate import CubicSpline
 
-    cosmo, tracers, a_arr, lk, response, sigma2 = _ssc_setup(survey, masks)
+    cosmo = _cosmology(survey)
+    a_nodes = np.linspace(1 / (1 + 4.0), 1.0, 48)
+    lk = np.linspace(np.log(1e-4), np.log(1e2), 400)
+    z = np.linspace(survey.z[0], min(survey.z[-1], 4.0), 400)
+    chi = cosmo.comoving_radial_distance(1 / (1 + z))
+    a = 1 / (1 + z)
+    dchi = np.gradient(chi)
+    dchi[[0, -1]] /= 2
 
-    # multipole nodes, and the spline of l(l+1) l'(l'+1) Cov in ln l to every ell
-    lmax = survey["lmax"]
-    nodes = np.geomspace(2, lmax, 36)
-    ell = np.arange(lmax + 1.0)
-    interp = np.zeros((lmax + 1, len(nodes)))
-    for n in range(len(nodes)):
-        spline = CubicSpline(np.log(nodes), np.eye(len(nodes))[n])
-        interp[2:, n] = (
-            spline(np.log(ell[2:]))
-            * nodes[n]
-            * (nodes[n] + 1)
-            / (ell[2:] * (ell[2:] + 1))
+    lmax = rows.shape[-1] - 1
+    ell = np.geomspace(2, lmax, 80)
+    project = rows @ ops.interpolation_matrix(ell, lmax)
+    kernels = _tracer_kernels(survey, cosmo, a, ell)
+    lnk = np.clip(np.log((ell[:, None] + 0.5) / chi), lk[0], lk[-1])
+    shape = len(blocks) * rows.shape[1]
+    out = {}
+
+    def at_limber(table):
+        from scipy.interpolate import RectBivariateSpline
+
+        return RectBivariateSpline(a_nodes, lk, table).ev(a[None, :], lnk)
+
+    if "ssc" in terms:
+        r0, phm = map(at_limber, _responses(cosmo, a_nodes, np.exp(lk)))
+        signal = []
+        for (f, g), p in zip(blocks, project):
+            total = 0.0
+            for kf, bf, df in kernels[f]:
+                for kg, bg, dg in kernels[g]:
+                    total = total + kf * kg * bf * bg * (r0 - (df * bf + dg * bg) * phm)
+            signal.append(p @ total / chi**2)
+        # background variance across the masks of each pair of pairs
+        window = [tuple(sorted(_key(masks, f) for f in pair)) for pair in blocks]
+        nside = hp.npix2nside(len(next(iter(masks.values()))))
+        alm = {
+            w: hp.map2alm(m / np.sum(m) * len(m) / (4 * np.pi), iter=0)
+            for w in set(window)
+            for m in [masks[w[0]] * masks[w[1]]]
+        }
+        modes = np.arange(3 * nside)
+        pl = cosmo.get_linear_power()
+        power = np.array([pl((modes + 0.5) / x, y) / x**2 for x, y in zip(chi, a)])
+        variance = {}
+        for u in alm:
+            for v in alm:
+                if (v, u) not in variance:
+                    wl = (2 * modes + 1) * hp.alm2cl(alm[u], alm[v])
+                    variance[u, v] = power @ wl
+        ssc = np.zeros((len(blocks), rows.shape[1]) * 2)
+        for i, u in enumerate(window):
+            for j, v in enumerate(window):
+                s2 = variance[(u, v) if (u, v) in variance else (v, u)]
+                ssc[i, :, j, :] = (signal[i] * dchi * s2) @ signal[j].T
+        out["ssc"] = ssc.reshape(shape, shape)
+
+    if "cng" in terms:
+        hmc, prof = _halo_model(cosmo)
+        a_t = np.linspace(a_nodes[0], 1.0, 24)
+        lk_t = np.linspace(np.log(1e-3), lk[-1], 72)
+        tk = ccl.halos.halomod_Tk3D_cNG(
+            cosmo, hmc, prof, lk_arr=lk_t, a_arr=a_t, use_log=False
         )
-    opi = np.einsum("ibl,ln->ibn", op, interp)
-    pairs = survey.pairs
-
-    def window(a, b):
-        return "".join(sorted((a[0], b[0])))
-
-    def block(ij):
-        i, j = ij
-        (a, b), (c, d) = pairs[i], pairs[j]
-        tk = ccl.Tk3D(
-            a_arr=a_arr,
-            lk_arr=lk,
-            pk1_arr=response(a, b),
-            pk2_arr=response(c, d),
-            is_logt=False,
-        )
-        cov = ccl.angular_cl_cov_SSC(
-            cosmo,
-            tracers[a],
-            tracers[b],
-            tracer3=tracers[c],
-            tracer4=tracers[d],
-            ell=nodes,
-            t_of_kk_a=tk,
-            sigma2_B=sigma2[window(a, b), window(c, d)],
-        ).T
-        return i, j, opi[i] @ cov @ opi[j].T
-
-    n, nb = len(pairs), op.shape[1]
-    out = np.zeros((n, nb, n, nb))
-    global _block
-    _block = block
-    todo = [(i, j) for i in range(n) for j in range(i, n)]
-    if processes > 1 and "jax" not in sys.modules:
-        with mp.get_context("fork").Pool(processes) as pool:
-            results = list(pool.imap_unordered(_call_block, todo, chunksize=4))
-    else:
-        results = [block(ij) for ij in todo]
-    for i, j, m in results:
-        out[i, :, j, :] = m
-        out[j, :, i, :] = m.T
-    out = out.reshape(n * nb, n * nb)
-    return 0.5 * (out + out.T)
+        keys = [tuple(_key(masks, f) for f in pair) for pair in blocks]
+        means = {p: np.mean(masks[p[0]] * masks[p[1]]) for p in set(keys)}
+        area = {}
+        for u in means:
+            for v in means:
+                four = np.mean(masks[u[0]] * masks[u[1]] * masks[v[0]] * masks[v[1]])
+                area[u, v] = four / (means[u] * means[v]) / (4 * np.pi)
+        overlap = np.array([[area[u, v] for v in keys] for u in keys])
+        cng = np.zeros((shape, shape))
+        reach = np.array(
+            [
+                p[..., None]
+                * sum(
+                    kf * kg * bf * bg
+                    for kf, bf, _ in kernels[f]
+                    for kg, bg, _ in kernels[g]
+                )
+                for (f, g), p in zip(blocks, project)
+            ]
+        ).reshape(shape, len(ell), len(chi))
+        for i in range(len(chi)):
+            k = (ell + 0.5) / chi[i]
+            seen = (k > 1e-3) & (k < 1e2)
+            t = tk(k[seen], a[i])
+            r = reach[:, seen, i]
+            cng += dchi[i] / chi[i] ** 6 * (r @ t @ r.T)
+        n = rows.shape[1]
+        out["cng"] = cng * np.repeat(np.repeat(overlap, n, 0), n, 1)
+    return {k: 0.5 * (v + v.T) for k, v in out.items()}
 
 
-_block = None
+def bandpower_non_gaussian(survey, masks, op, terms=("ssc", "cng")):
+    """:func:`non_gaussian` of the bands (layout of :func:`gaussian`); ``op``
+    from :func:`operators`."""
+    return non_gaussian(survey, masks, survey.pairs, op, terms)
 
 
-def _call_block(ij):
-    return _block(ij)
-
-
-# ---- real-space 3x2pt covariance ------------------------------------------ #
-def real_space_operators(survey, lmax=None, nodes=None):
-    """Annulus-averaged full-sky Wigner operators ``{stat: (n_theta, lmax + 1)}``
-    for ``xip``, ``xim``, ``gammat``, and ``w`` on :attr:`Survey.theta_edges`.
-
-    When ``nodes`` is omitted, the Gauss-Legendre order scales with
-    ``lmax * max(diff(edges_rad))`` so high-multipole Wigner oscillations in
-    wide outer annuli never alias.
-    """
-    from . import operators as ops
-
-    lmax = int(survey["lmax"] if lmax is None else lmax)
-    edges_rad = survey.theta_edges * ops.ARCMIN
-    if nodes is None:
-        max_dth = float(np.max(np.diff(edges_rad)))
-        nodes = max(48, int(np.ceil(0.6 * lmax * max_dth)) + 16)
-    return {
-        stat: ops.angular(stat, edges_rad, lmax, nodes=nodes)
-        for stat in ("xip", "xim", "gammat", "w")
-    }
-
-
-def real_space_gaussian(
-    survey,
-    masks,
-    cl,
-    *,
-    lmax_cov=None,
-    noise_bias=None,
-    pair_variances=None,
-    real_ops=None,
-):
-    """Full correlated real-space 3x2pt Gaussian covariance in :attr:`Survey.real_blocks`
-    order (shape ``(n_block * n_theta, n_block * n_theta)``).
-
-    Projects the harmonic Gaussian mode covariance (signal and mixed signal-noise)
-    through the annulus-averaged Wigner operators using the mask effective sky
-    fractions ``<W_a W_b> <W_c W_d> / <W_a W_b W_c W_d>``. Supports both binary
-    coverage maps (``{"g", "l"}``) and per-bin catalogue masks
-    (``{"g", "l0", ..., "vl0", ...}`` from :func:`catalogue_masks`), where the
-    mixed signal-noise leg uses each field's noise-variance map ``v<field>`` when
-    present.
-
-    Pure shape/shot noise is strictly diagonal in angular bin and vanishes
-    identically for ``xi+ x xi-``; when ``pair_variances`` ``(n_block, n_theta)``
-    (measured TreeCorr shot/shape noise variance) is provided, that exact
-    catalogue pair-count diagonal is used, otherwise the exact closed-form
-    annulus limit ``c * N_a N_b * inv_fsky / (4 pi Delta_Omega_b)`` is used so
-    small angular bins never suffer finite-``lmax`` white-noise truncation.
-    """
-    from . import operators as ops
-
-    lmax = int(cl.shape[1] - 1 if lmax_cov is None else lmax_cov)
-    if cl.shape[1] < lmax + 1:
-        raise ValueError(f"cl lmax ({cl.shape[1] - 1}) < lmax_cov ({lmax})")
-    ops_map = real_ops or real_space_operators(survey, lmax=lmax)
-    blocks = survey.real_blocks
-    n_blk = len(blocks)
-    n_th = len(survey.theta_nom)
-
-    pair_idx = {p: k for k, p in enumerate(survey.pairs)}
-
-    def get_cl(a, b):
-        return cl[pair_idx[(a, b)] if (a, b) in pair_idx else pair_idx[(b, a)]][
-            : lmax + 1
-        ]
-
-    mk = {f: _key(masks, f) for f in survey.fields}
-    base_masks = {k: m for k, m in masks.items() if not k.startswith("v")}
-    nb = noise_bias or noise(survey, base_masks)
-
-    # Precompute <W_a W_b> and 4-point mask overlaps; for a noise leg on field a
-    # with a noise-variance map v<a>, its normalized window is V_a / <V_a>.
-    w_norm_mean = {k: float(np.mean(masks[k])) for k in masks}
-    m2 = {}
-
-    def mean2(ka, kb):
-        key = (ka, kb) if ka <= kb else (kb, ka)
-        if key not in m2:
-            m2[key] = float(np.mean(masks[ka] * masks[kb]))
-        return m2[key]
-
-    m4 = {}
-
-    def inv_fsky(ka, kb, kc, kd, kp1, kq1, kp2, kq2, v1=None, v2=None):
-        """Effective 1/f_sky for Cov(ab, cd) contraction (p1 q1)(p2 q2) with
-        at most one noise-variance map ``v1`` (replacing p1 q1) or ``v2`` (p2 q2)."""
-        denom = mean2(ka, kb) * mean2(kc, kd)
-        if v1 is None and v2 is None:
-            key = tuple(sorted((ka, kb, kc, kd)))
-            if key not in m4:
-                m4[key] = float(np.mean(masks[ka] * masks[kb] * masks[kc] * masks[kd]))
-            return m4[key] / denom
-        if v1 is not None:
-            key = ("v1", v1, tuple(sorted((kp2, kq2))))
-            if key not in m4:
-                m4[key] = float(np.mean(masks[v1] * masks[kp2] * masks[kq2]))
-            scale = mean2(kp1, kq1) / w_norm_mean[v1]
-            return m4[key] * scale / denom
-        key = ("v1", v2, tuple(sorted((kp1, kq1))))
-        if key not in m4:
-            m4[key] = float(np.mean(masks[v2] * masks[kp1] * masks[kq1]))
-        scale = mean2(kp2, kq2) / w_norm_mean[v2]
-        return m4[key] * scale / denom
-
-    def v_key(field):
-        vk = "v" + field
-        return vk if vk in masks else None
-
-    ell = np.arange(lmax + 1, dtype=float)
-    inv_2l1 = np.zeros_like(ell)
-    inv_2l1[2:] = 1.0 / (2.0 * ell[2:] + 1.0)
-
-    cov_sv_mix = np.zeros((n_blk, n_th, n_blk, n_th), dtype=float)
-
-    for i in range(n_blk):
-        _, st1, a, b = blocks[i]
-        t1 = ops_map[st1]
-        ka, kb = mk[a], mk[b]
-        for j in range(i, n_blk):
-            _, st2, c, d = blocks[j]
-            t2 = ops_map[st2]
-            kc, kd = mk[c], mk[d]
-
-            # Two Wick contractions: (ac)(bd) + (ad)(bc)
-            sv_mix_ell = np.zeros(lmax + 1, dtype=float)
-
-            for p1, q1, p2, q2, kp1, kq1, kp2, kq2 in (
-                (a, c, b, d, ka, kc, kb, kd),
-                (a, d, b, c, ka, kd, kb, kc),
-            ):
-                s1 = get_cl(p1, q1)
-                s2 = get_cl(p2, q2)
-                # Signal x signal
-                sv_mix_ell += s1 * s2 * inv_fsky(ka, kb, kc, kd, kp1, kq1, kp2, kq2)
-                # Mixed signal x noise
-                if p1 == q1:
-                    sv_mix_ell += (
-                        nb[p1]
-                        * s2
-                        * inv_fsky(ka, kb, kc, kd, kp1, kq1, kp2, kq2, v1=v_key(p1))
-                    )
-                if p2 == q2:
-                    sv_mix_ell += (
-                        s1
-                        * nb[p2]
-                        * inv_fsky(ka, kb, kc, kd, kp1, kq1, kp2, kq2, v2=v_key(p2))
-                    )
-
-            blk_sv = (t1 * (sv_mix_ell * inv_2l1)[None, :]) @ t2.T
-            cov_sv_mix[i, :, j, :] = blk_sv
-            cov_sv_mix[j, :, i, :] = blk_sv.T
-
-    cov_noise = np.zeros((n_blk, n_th, n_blk, n_th), dtype=float)
-    if pair_variances is not None:
-        pv = np.asarray(pair_variances, float)
-        if pv.shape != (n_blk, n_th):
-            raise ValueError(
-                f"pair_variances must have shape {(n_blk, n_th)}, got {pv.shape}"
-            )
-        for i in range(n_blk):
-            cov_noise[i, np.arange(n_th), i, np.arange(n_th)] = pv[i]
-    else:
-        edges_rad = survey.theta_edges * ops.ARCMIN
-        d_omega = 2.0 * np.pi * (np.cos(edges_rad[:-1]) - np.cos(edges_rad[1:]))
-        for i, (_, st, a, b) in enumerate(blocks):
-            ka, kb = mk[a], mk[b]
-            bb_factor = 2.0 if st in ("xip", "xim") else 1.0
-            sym_factor = 2.0 if a == b else 1.0
-            fsky_inv = inv_fsky(ka, kb, ka, kb, ka, ka, kb, kb)
-            diag_n = (bb_factor * sym_factor * nb[a] * nb[b] * fsky_inv) / (
-                4.0 * np.pi * d_omega
-            )
-            cov_noise[i, np.arange(n_th), i, np.arange(n_th)] = diag_n
-
-    cov = (cov_sv_mix + cov_noise).reshape(n_blk * n_th, n_blk * n_th)
-    return 0.5 * (cov + cov.T)
-
-
-def real_space_ssc(survey, masks, *, lmax_cov=None, processes=24, real_ops=None):
-    """Super-sample covariance of the real-space 3x2pt vector in
-    :attr:`Survey.real_blocks` order, projecting ``pyccl``'s halo-model SSC
-    through the annulus-averaged Wigner operators."""
-    import pyccl as ccl
-    from scipy.interpolate import CubicSpline
-
-    lmax = int(survey["lmax"] if lmax_cov is None else lmax_cov)
-    ops_map = real_ops or real_space_operators(survey, lmax=lmax)
-    cosmo, tracers, a_arr, lk, response, sigma2 = _ssc_setup(survey, masks)
-
-    nodes = np.geomspace(2, lmax, 40)
-    ell = np.arange(lmax + 1.0)
-    interp = np.zeros((lmax + 1, len(nodes)))
-    for n in range(len(nodes)):
-        spline = CubicSpline(np.log(nodes), np.eye(len(nodes))[n])
-        interp[2:, n] = (
-            spline(np.log(ell[2:]))
-            * nodes[n]
-            * (nodes[n] + 1)
-            / (ell[2:] * (ell[2:] + 1))
-        )
-    proj = {st: op @ interp for st, op in ops_map.items()}
-    blocks = survey.real_blocks
-    unique_pairs = sorted({(a, b) for _, _, a, b in blocks})
-    pair_to_idx = {p: i for i, p in enumerate(unique_pairs)}
-
-    def window(a, b):
-        return "".join(sorted((a[0], b[0])))
-
-    def ssc_pair(ij):
-        i, j = ij
-        (a, b), (c, d) = unique_pairs[i], unique_pairs[j]
-        tk = ccl.Tk3D(
-            a_arr=a_arr,
-            lk_arr=lk,
-            pk1_arr=response(a, b),
-            pk2_arr=response(c, d),
-            is_logt=False,
-        )
-        cov = ccl.angular_cl_cov_SSC(
-            cosmo,
-            tracers[a],
-            tracers[b],
-            tracer3=tracers[c],
-            tracer4=tracers[d],
-            ell=nodes,
-            t_of_kk_a=tk,
-            sigma2_B=sigma2[window(a, b), window(c, d)],
-        ).T
-        return i, j, cov
-
-    global _block
-    _block = ssc_pair
-    todo = [
-        (i, j) for i in range(len(unique_pairs)) for j in range(i, len(unique_pairs))
-    ]
-    pair_cov = {}
-    if processes > 1 and "jax" not in sys.modules:
-        with mp.get_context("fork").Pool(processes) as pool:
-            results = list(pool.imap_unordered(_call_block, todo, chunksize=4))
-    else:
-        results = [ssc_pair(ij) for ij in todo]
-    for i, j, m in results:
-        pair_cov[i, j] = m
-        pair_cov[j, i] = m.T
-
-    n_blk = len(blocks)
-    n_th = len(survey.theta_nom)
-    out = np.zeros((n_blk, n_th, n_blk, n_th), dtype=float)
-    for i in range(n_blk):
-        _, st1, a, b = blocks[i]
-        pi = pair_to_idx[(a, b)]
-        for j in range(i, n_blk):
-            _, st2, c, d = blocks[j]
-            pj = pair_to_idx[(c, d)]
-            m = proj[st1] @ pair_cov[pi, pj] @ proj[st2].T
-            out[i, :, j, :] = m
-            out[j, :, i, :] = m.T
-    out = out.reshape(n_blk * n_th, n_blk * n_th)
-    return 0.5 * (out + out.T)
+def real_space_non_gaussian(survey, masks, real_ops, terms=("ssc", "cng")):
+    """:func:`non_gaussian` of the correlation functions, in
+    :attr:`Survey.real_blocks` order; ``real_ops`` from
+    :func:`real_space_operators`."""
+    blocks = [(a, b) for _, _, a, b in survey.real_blocks]
+    rows = np.array([real_ops[st] for _, st, _, _ in survey.real_blocks])
+    return non_gaussian(survey, masks, blocks, rows, terms)

@@ -106,10 +106,11 @@ rule threextwopt:
     input:
         x3_targets("summary.json"),
         [
-            f"{X3_OUT}/{run}/recovery_{space}.json"
+            f"{X3_OUT}/{run}/{kind}_{space}.json"
             for run, r in X3_RUNS.items()
             if len(x3_skies(run)) > 1
             for space in r["spaces"]
+            for kind in ("recovery", "vectors")
         ],
 
 
@@ -376,6 +377,28 @@ rule x3_recovery:
         " --spectra {input.spectra} --out {output.chains} {input.chains} && "
         "python -m sp_validation.recovery_3x2pt score {input.survey}"
         " --chains {output.chains} --out {output.score}"
+
+
+rule x3_vectors:
+    """The drawn skies' vectors against the covariance they carry."""
+    input:
+        survey=lambda w: x3_run(w)["survey"],
+        spectra=rules.x3_spectra.output,
+        gls=rules.x3_gaussian_spectra.output,
+        vectors=lambda w: [
+            f"{X3_OUT}/{w.run}/{sky}/{w.space}/vector.sacc" for sky in x3_skies(w.run)
+        ],
+    output:
+        X3_RUN + "/vectors_{space}.json",
+    params:
+        cut=lambda w: x3_space(w, "cut", "first"),
+    resources:
+        mem_mb=32000,
+        runtime=60,
+    shell:
+        "python -m sp_validation.recovery_3x2pt vectors {input.survey}"
+        " --spectra {input.spectra} --gls {input.gls} --space {wildcards.space}"
+        " --cut {params.cut} --out {output} {input.vectors}"
 
 
 localrules:
