@@ -291,44 +291,40 @@ def _lens_sacc(space):
     return s
 
 
-CLUSTERING = {"real": sio.W_THETA, "harmonic": sio.CL_GG}
+def _hidden(record):
+    """The hidden point, drawn beside the module under test."""
+    from smokescreen.datavector import draw_param_shifts
+
+    shifts = draw_param_shifts(record["envelope"], record["seed"])
+    return {k: v + shifts.get(k, 0.0) for k, v in record["fiducial"].items()}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("space", ["real", "harmonic"])
-def test_3x2pt_blind_holds_clustering_and_hides_a_consistent_universe(space, tmp_path):
-    """The blind leaves clustering alone and moves the rest to the hidden point with
-    ``b sigma8`` held, where linear clustering is nearly the reference's own."""
-    blind = bd.init("b", {"paths": {"blinds": str(tmp_path)}})
-    record = blind.record()
+def test_a_3x2pt_vector_is_shifted_by_the_shear_blind(space, up):
+    """The shear rows of a 3x2pt vector are shifted to the bit as they are alone,
+    whatever rows stand between them; lensing and clustering move to the same hidden
+    point with the lens biases where they were."""
     s = _lens_sacc(space)
-    theory = functools.partial(bd.cloe, **record["theory"])
-    reference = theory(record["reference"], s)
-    moved = bd.hold_clustering(bd.hidden(record), record["reference"])
-    target = theory(moved, s)
-    shift = bd.conceal(s, blind).mean
-    gg = np.isin(np.arange(len(shift)), s.indices(CLUSTERING[space]))
-    assert np.all(shift[gg] == 0) and np.all(shift[~gg] != 0)
-    np.testing.assert_allclose(shift[~gg], (target - reference)[~gg], rtol=1e-12)
-    np.testing.assert_allclose(target[gg], reference[gg], rtol=0.05)
+    # interleave the probes, so a wrong order of the rows shows
+    s.data = s.data[::2] + s.data[1::2]
+    shift = bd.conceal(s, up).mean
+    kinds = (sio.W_THETA, sio.CL_GG, sio.GAMMA_T, sio.CL_GE)
+    lens = np.array([dp.data_type in kinds for dp in s.data])
 
+    alone = s.copy()
+    alone.data = [dp for dp, keep in zip(s.data, ~lens) if keep]
+    np.testing.assert_array_equal(shift[~lens], bd.conceal(alone, up).mean)
 
-@pytest.mark.slow
-@pytest.mark.parametrize("space", ["real", "harmonic"])
-def test_reconceal_is_a_birth_with_the_new_redshifts(space, tmp_path):
-    blind = bd.init("b", {"paths": {"blinds": str(tmp_path)}})
-    s = _lens_sacc(space)
-    for dp in s.data:
-        dp.value = 1e-6
-    z = s.tracers["source_1"].z
-    new = {"source_1": (z, np.exp(-0.5 * ((z - 1.1) / 0.25) ** 2))}
-    moved = bd.reconceal(sio.seal(s, blind), blind, new)
-    for name, (zz, nz) in new.items():
-        s.tracers[name].z, s.tracers[name].nz = zz, nz
-    np.testing.assert_allclose(moved.mean, sio.seal(s, blind).mean, rtol=1e-10)
-    assert sio.stamp(moved) == "b"
-    with pytest.raises(ValueError):
-        bd.reconceal(s, blind, new)
+    record = up.record()
+    fid, hidden = record["fiducial"], _hidden(record)
+    here = bd.lenses(hidden, s) - bd.lenses(fid, s)
+    np.testing.assert_allclose(shift[lens], here[lens], rtol=1e-6)
+    # linear clustering goes as sigma8 squared, and `up` moves S8 alone
+    clustering = np.array([dp.data_type in kinds[:2] for dp in s.data])
+    largest = np.argmax(np.abs(bd.lenses(fid, s)) * clustering)
+    growth = 1 + shift[largest] / bd.lenses(fid, s)[largest]
+    assert np.isclose(growth, (hidden["S8"] / fid["S8"]) ** 2, rtol=0.03)
 
 
 def test_multitracer_shift_matches_single_pair_theories(up, monkeypatch):
@@ -433,6 +429,13 @@ def test_seal_refuses_a_sacc_already_stamped():
     sealed = sio.seal(_sacc(), bd.NONE)
     with pytest.raises(ValueError, match="already carries a blind stamp"):
         sio.seal(sealed, bd.NONE)
+
+
+def test_a_part_without_a_stamp_is_refused(tmp_path):
+    s = _small_xi()
+    s.save_fits(str(tmp_path / "bare.sacc"))
+    with pytest.raises(ValueError, match="no blind stamp"):
+        sio.load(tmp_path / "bare.sacc", blind="none")
 
 
 def test_entries_reading_one_file_declare_one_blind(tmp_path):

@@ -14,8 +14,10 @@ it, and writes one file::
     python -m sp_validation.pipeline_3x2pt covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
     python -m sp_validation.pipeline_3x2pt ssc        RECIPE --masks M --covariance C --out ssc.npz
     python -m sp_validation.pipeline_3x2pt sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
+    python -m sp_validation.pipeline_3x2pt lens-biases RECIPE --sacc F --cut first --out biases.json
+    python -m sp_validation.pipeline_3x2pt new-covariance RECIPE --sacc F --covariance C --ssc X --at biases.json --out G.sacc
     python -m sp_validation.pipeline_3x2pt fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
-    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
+    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --blind none --cut first [--mocks G --mock-seed 1] --out chain.npz
     python -m sp_validation.pipeline_3x2pt constraints --out constraints.json NAME=FILE ...
 
 ``--nz``, ``--survey`` and ``--footprint`` name the sources' n(z), survey
@@ -33,9 +35,11 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
-SACC instead. A chain on the catalogue mocks needs that: the covariance on their
-masks smooths each source bin's density (:func:`catalogue_masks`), which moves
-its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that SACC under the
+SACC instead. ``lens-biases`` fits each lens bias to the clustering of a measured
+vector; ``--at`` has ``covariance``, ``ssc`` and their ``-real`` twins evaluate the
+matrix there, and ``new-covariance`` gives the vector that matrix. Both take open
+vectors only: a blind shifts the clustering, and biases fitted before the shift would
+give it away. The workflow does all of it for a run with ``covariance_biases``. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all)
 and with the recipe's variation ``--model`` (:meth:`Survey.model`);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
@@ -78,6 +82,7 @@ MODEL = (
     "exact_ell_max",
     "rsd",
     "n_massive_nu",
+    "galaxies_trace",
 )
 
 
@@ -112,17 +117,47 @@ def covariance_spectra(survey, path):
     return spectra(survey.covariance_point, lmax=cl.shape[1] - 1)[0]
 
 
+def lens_biases(survey, s, cut, *, space="harmonic", xi_lmax=None):
+    """{``bias_i``: value} that fits the clustering of SACC ``s`` under the recipe's
+    ``cut``, every other parameter at the covariance's point: where the covariance's
+    clustering has the measured amplitude, which is what it depends on."""
+    from sp_validation.cloe.probe import build_model
+    from sp_validation.linear_posterior import gauss_newton
+
+    survey = survey.covariance_point
+    names = [f"bias_{i}" for i in range(survey.n_lens)]
+    others = (set(survey.priors) | set(survey.fixed)) - set(names)
+    model = build_model(
+        _probe_config(survey, space, xi_lmax=xi_lmax),
+        _cut_config(survey, cut, ("GG",), space),
+        s,
+        names,
+        {n: survey.point[n] for n in others},
+    )
+    best, chi2 = gauss_newton(model, survey.priors, survey.point)
+    best = {n: float(v) for n, v in best.items()}
+    print(f"lens biases {best}, chi2 {chi2:.1f} of {len(model.data)} points")
+    return best
+
+
 def weights_difference(survey, first, second):
     """(n_lens, n) difference of the clustering autos of two data vectors of
     :attr:`Survey` layout, measured with two weightings of the lenses under one
-    blind."""
+    blind. Each is the fit of (1/x, 1, x), x the angle or multipole, to the
+    measured difference, by the errors of ``first``: the noise of the data stays
+    out of the matrix."""
     if first.metadata.get("space") == "real":
         rows = [i for i, b in enumerate(survey.real_blocks) if b[1] == "w"]
-        n_block = len(survey.real_blocks)
+        n_block, x = len(survey.real_blocks), survey.theta_nom
     else:
         rows = [survey.pairs.index((f"g{i}",) * 2) for i in range(survey.n_lens)]
-        n_block = len(survey.pairs)
-    return (first.mean - second.mean).reshape(n_block, -1)[rows]
+        n_block, x = len(survey.pairs), survey.binning @ np.arange(survey["lmax"] + 1)
+    x = x / np.exp(np.mean(np.log(x)))
+    basis = np.array([1 / x, np.ones(len(x)), x]).T
+    raw = (first.mean - second.mean).reshape(n_block, -1)[rows]
+    error = np.sqrt(np.diag(first.covariance.dense)).reshape(n_block, -1)[rows]
+    fits = [np.linalg.lstsq(basis / e[:, None], d / e)[0] for d, e in zip(raw, error)]
+    return np.array(fits) @ basis.T
 
 
 def measured_windows(survey, s):
@@ -222,12 +257,12 @@ def chain(
     n_live=2000,
     seed=1,
     cores=64,
-    blind="none",
+    blind,
 ):
     """A nautilus chain through cloerun on the SACC at ``sacc_path``
     (:mod:`sp_validation.cloe.probe`): cloerun's samples and columns, the run
-    configuration, the wall time, and ``summary`` (posterior mean and standard
-    deviation of sigma8, S8, Omega_m; effective sample size)."""
+    configuration, the wall time, the ``blind`` of the vector, and ``summary``
+    (:func:`summarise`)."""
     import yaml
     from cloerun._core.config import RunConfig
     from cloerun.chain import run_chain
@@ -246,7 +281,7 @@ def chain(
             xi_lmax=xi_lmax,
             point_mass=point_mass,
         ),
-        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=blind),
+        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=str(blind)),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
         fixed_parameters=survey.fixed,
@@ -273,35 +308,65 @@ def chain(
     result = run_chain(RunConfig.from_yaml(str(path)))
     wall = time.time() - start
     columns = list(result.columns)
-    lw = result.samples[:, columns.index("logweight")]
-    w = np.exp(lw - lw.max())
-    w /= w.sum()
-    summary = dict(wall=wall, n_eff=float(1 / np.sum(w**2)))
-    for k in DERIVED:
-        x = result.samples[:, columns.index(k)]
-        m = float(w @ x)
-        summary[k] = [m, float(np.sqrt(w @ (x - m) ** 2))]
+    blind = blinding.name_of(blind)
+    summary = dict(wall=wall, **summarise(columns, result.samples, blind))
     return dict(
         samples=result.samples,
         columns=np.array(columns),
         config=path.read_text(),
         wall=wall,
+        blind=blind,
         summary=json.dumps(summary),
     )
 
 
+def summarise(columns, samples, blind):
+    """What may be printed of a chain: its ``blind``, effective sample size, smallest
+    chi2, and the posterior mean and standard deviation of sigma8, S8 and Omega_m,
+    which for a blinded vector hold the blind's shift."""
+    lw = samples[:, columns.index("logweight")]
+    w = np.exp(lw - lw.max())
+    w /= w.sum()
+    like = next(c for c in columns if c.startswith("loglike"))
+    out = dict(
+        blind=blind,
+        n_eff=float(1 / np.sum(w**2)),
+        chi2=float(-2 * samples[:, columns.index(like)].max()),
+    )
+    for k in DERIVED:
+        x = samples[:, columns.index(k)]
+        m = float(w @ x)
+        sd = float(np.sqrt(w @ (x - m) ** 2))
+        out[k] = [m, sd]
+    return out
+
+
+def save_masks(survey, path, masks, noise, norm, mask_spectra):
+    """The output of :func:`sp_validation.cloe.covariance.catalogue_masks` as a
+    ``masks`` file."""
+    np.savez(
+        path,
+        **masks,
+        noise=[noise[f] for f in survey.fields],
+        norm=[norm[p] for p in survey.pairs],
+        mask_pairs=[" ".join(k) for k in mask_spectra],
+        mask_spectra=list(mask_spectra.values()),
+    )
+
+
 def _read_masks(survey, path):
-    """``(masks, noise bias, norm, shot)`` of a ``masks`` file; ``norm`` is None
-    for coverage maps, whose noise bias is the survey's."""
+    """``(masks, noise bias, norm, mask spectra)`` of a ``masks`` file; ``norm``
+    is None for coverage maps, whose noise bias is the survey's and whose spectra
+    are the maps'."""
     from sp_validation.cloe import covariance as cv
 
     masks = dict(np.load(path))
-    noise, norm = masks.pop("noise", None), masks.pop("norm", None)
-    shot = json.loads(str(masks.pop("shot", "{}")))
-    noise = (
-        cv.noise(survey, masks) if noise is None else dict(zip(survey.fields, noise))
-    )
-    return masks, noise, norm if norm is None else dict(zip(survey.pairs, norm)), shot
+    if "noise" not in masks:
+        return masks, cv.noise(survey, masks), None, {}
+    noise = dict(zip(survey.fields, masks.pop("noise")))
+    norm = dict(zip(survey.pairs, masks.pop("norm")))
+    keys = [tuple(k.split()) for k in masks.pop("mask_pairs")]
+    return masks, noise, norm, dict(zip(keys, masks.pop("mask_spectra")))
 
 
 def main(argv=None):
@@ -322,6 +387,7 @@ def main(argv=None):
         "windows",
         "pair-variances",
         "randoms",
+        "at",
     ):
         ap.add_argument(f"--{name}")
     ap.add_argument("--model", help="a variation in the recipe's `models`")
@@ -343,9 +409,13 @@ def main(argv=None):
     ap.add_argument("--n-live", type=int, default=2000)
     ap.add_argument("--mock-seed", type=int, default=1)
     ap.add_argument(
-        "--blind", default="none", help="the blind the SACCs read must be stamped with"
+        "--blind",
+        help="the blind (none, a name or a record's path) the SACCs read must be "
+        "stamped with; chain and weights-difference need it",
     )
     a = ap.parse_args(argv)
+    if a.step in ("chain", "weights-difference") and a.blind is None:
+        ap.error(f"{a.step} needs --blind")
     if a.step == "constraints":
         table = {}
         for item in [a.recipe, *a.files]:
@@ -356,9 +426,12 @@ def main(argv=None):
                 table[name] = json.loads(str(np.load(path)["summary"]))
         a.out.write_text(json.dumps(table, indent=1))
         return
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
-    if a.model:
-        survey = survey.model(a.model)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
+    if a.at:
+        at = survey.recipe.setdefault("covariance", {}).setdefault("at", {})
+        at.update(json.loads(Path(a.at).read_text()))
     families = a.families.split(",")
 
     if a.step == "masks":
@@ -368,16 +441,10 @@ def main(argv=None):
             from sp_validation import measure_3x2pt
             from sp_validation.cloe.covariance import catalogue_masks
 
-            masks, bias, norm, shot = catalogue_masks(
+            masks = catalogue_masks(
                 survey, measure_3x2pt.load(a.sources), hp.read_map(a.lens_mask)
             )
-            np.savez(
-                a.out,
-                **masks,
-                noise=[bias[f] for f in survey.fields],
-                norm=[norm[p] for p in survey.pairs],
-                shot=json.dumps(shot),
-            )
+            save_masks(survey, a.out, *masks)
         else:
             np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
@@ -387,7 +454,7 @@ def main(argv=None):
     elif a.step == "covariance-real":
         from sp_validation.cloe import covariance as cv
 
-        masks, noise_bias, _, shot = _read_masks(survey, a.masks)
+        masks, noise_bias, _, mask_spectra = _read_masks(survey, a.masks)
         cl = covariance_spectra(survey, a.spectra)
         lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
         cl = cl[:, : lmax_cov + 1]
@@ -396,21 +463,23 @@ def main(argv=None):
             pv = np.load(a.pair_variances)["var_noise"]
             pv = pv.mean(0) if pv.ndim == 3 else pv
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
-        density = None
+        randoms = None
         if a.randoms:
-            r = np.load(a.randoms)
-            w = r["w"] if "w" in r else np.ones(len(r["ra"]))
-            count = w.sum() ** 2 / np.sum(w**2)
-            density = count / (4 * np.pi * np.mean(masks["g"]))
+            import healpy as hp
+
+            from sp_validation.measure_3x2pt import load
+
+            mask = hp.read_map(a.lens_mask)
+            randoms = cv.random_power(survey, load(a.randoms), mask)
         gauss = cv.real_space_gaussian(
             survey,
             masks,
             cl,
-            cv.Geometry(masks, lmax_cov, shot),
+            cv.Geometry(masks, lmax_cov, mask_spectra),
             noise_bias=noise_bias,
             pair_variances=pv,
             real_ops=real_ops,
-            randoms=density,
+            randoms=randoms,
         )
         np.savez(
             a.out,
@@ -475,8 +544,8 @@ def main(argv=None):
     elif a.step == "covariance":
         from sp_validation.cloe import covariance as cv
 
-        masks, noise, norm, shot = _read_masks(survey, a.masks)
-        geometry = cv.Geometry(masks, survey["lmax"], shot)
+        masks, noise, norm, mask_spectra = _read_masks(survey, a.masks)
+        geometry = cv.Geometry(masks, survey["lmax"], mask_spectra)
         op = cv.operators(survey, masks, geometry, norm)
         cl = covariance_spectra(survey, a.spectra)[:, : survey["lmax"] + 1]
         gauss = cv.gaussian(survey, masks, cl, geometry, noise, norm)
@@ -495,9 +564,22 @@ def main(argv=None):
         from sp_validation.cloe.covariance import bandpower_non_gaussian, weights_term
 
         masks = _read_masks(survey, a.masks)[0]
-        op = np.load(a.covariance)["op"]
-        terms = bandpower_non_gaussian(survey.covariance_point, masks, op, survey.terms)
-        np.savez(a.out, **terms, **weights_term(survey, "harmonic"))
+        g = np.load(a.covariance)
+        point = survey.covariance_point
+        terms = bandpower_non_gaussian(point, masks, g["op"], survey.terms)
+        np.savez(a.out, **terms, **weights_term(survey, "harmonic", g["transform"]))
+    elif a.step == "lens-biases":
+        s = sacc_io.load(a.sacc, blind="none")
+        best = lens_biases(survey, s, a.cut, space=a.space, xi_lmax=a.lmax)
+        a.out.write_text(json.dumps(best))
+    elif a.step == "new-covariance":
+        from sp_validation.cloe.covariance import total
+
+        measured = sacc_io.load(a.sacc, blind="none")
+        s = measured.copy()
+        s.add_covariance(total(a.covariance, a.ssc), overwrite=True)
+        s.metadata["covariance_at"] = json.dumps(survey.recipe["covariance"]["at"])
+        sacc_io.save(s, a.out, derived_from=[measured])
     elif a.step == "weights-difference":
         out = {}
         for pair in a.files:
@@ -523,7 +605,7 @@ def main(argv=None):
         s = survey.sacc(bands, op, cov, meta)
         sacc_io.save(s, a.out, blind=blinding.NONE)
     elif a.step == "fisher":
-        s = sacc_io.load(a.sacc, blind="none")
+        s = sacc_io.load(a.sacc, blind=a.blind)
         result = fisher(
             survey,
             s,

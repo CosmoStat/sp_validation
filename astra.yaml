@@ -115,14 +115,13 @@ decisions:
           record's fiducial, Ωb and h fixed; the shift is pyccl ξ± and Cℓ_EE.
           The v2.0.0 `unions` blind.
       conditional_s8:
-        label: S8 from its conditional posterior, CLOE JAX shift
+        label: S8 alone, CLOE JAX shift
         description: >-
-          S8 drawn uniformly within ±3σ of its posterior conditional on
-          (ω_c, h, n_s, ω_b), from the CLOE JAX posterior of the noiseless
-          tomographic ξ± mock (config/blinding/draw.json), the rest of the
-          cosmology at the reference; the shift is sp_validation.cloe.predict
-          on every row (ξ±, COSEBIs, Cℓ of shear, galaxy–shear and galaxy
-          density). What blinding.init draws.
+          S8 drawn uniformly within ±0.08 of the reference
+          (config/blinding/draw.json), the rest of the cosmology at the
+          reference; the shift is sp_validation.cloe.predict on every row (ξ±,
+          COSEBIs, Cℓ of shear and galaxy–shear), with b σ8 held and galaxy
+          clustering left as measured. What blinding.init draws.
       conditional_s8_omega_c_3x2pt:
         label: (S8, ω_c) from the 3×2pt conditional posterior
         description: >-

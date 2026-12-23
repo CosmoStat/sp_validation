@@ -183,6 +183,28 @@ def field_spectra(survey, cls, mix):
     return out * spin[:, None] * spin[None]
 
 
+def clip_ratio(survey, gls, mix, seeds=range(8), **sky_kw):
+    """``{"g<i>_g<i>": (lmax + 1,)}``: the spectrum of each lens bin's galaxy density on
+    a full sky, clipped at zero as :func:`lenses` draws from it and over its mean, over
+    that of the field itself; the mean over ``seeds``. The nearest bin's ratio scatters
+    by 0.3% between skies, the others' by 0.1%."""
+    import healpy as hp
+
+    nside, lmax = survey["mock"]["nside"], survey["lmax"]
+    out = {f"{f}_{f}": [] for f in survey.fields if f[0] == "g"}
+    for seed in seeds:
+        for alm, f in zip(sky(survey, gls, mix, seed, **sky_kw), survey.fields):
+            if f[0] == "g":
+                mu = 1 + hp.alm2map(alm, nside, lmax=lmax)
+                clipped = np.clip(mu, 0, None)
+                whole, cut = (
+                    hp.anafast(m, lmax=lmax, iter=0, use_pixel_weights=False)
+                    for m in (mu, clipped / clipped.mean())
+                )
+                out[f"{f}_{f}"].append(cut / whole)
+    return {k: np.mean(v, axis=0) for k, v in out.items()}
+
+
 def bands(survey, cl, op):
     """Bands of field spectra ``cl`` ``(n_field, n_field, lmax + 1)`` through ``op``."""
     index = {f: i for i, f in enumerate(survey.fields)}
@@ -432,12 +454,13 @@ def drawn_galaxies(survey, footprint, seed=0):
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
     """One seed's source catalogue painted with exact off-grid shear, declared
-    ``blind: none``: each galaxy's own shape is turned by a random angle."""
+    ``blind: none``: each galaxy's own shape is turned by a random angle.
+    ``g1, g2`` are the shear each was given."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
     e1 = np.empty(len(galaxies["ra"]), np.float32)
-    e2 = np.empty_like(e1)
+    e2, true1, true2 = (np.empty_like(e1) for _ in range(3))
     index = {f: i for i, f in enumerate(survey.fields)}
     for i in range(survey.n_source):
         rows = np.flatnonzero(galaxies["bin"] == i)
@@ -455,8 +478,17 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
                 rng,
             )
             e1[r], e2[r] = p["e1"], p["e2"]
+            true1[r], true2[r] = p["g1_true"], p["g2_true"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}
-    return dict(out, e1=e1, e2=e2, blind="none")
+    return dict(out, e1=e1, e2=e2, g1=true1, g2=true2, blind="none")
+
+
+def declare(sources, blind):
+    """A drawn sky's ``sources`` declared to ``blind`` (a name or a record's path),
+    to rehearse a blinded measurement."""
+    from sp_validation.blinding import name_of
+
+    return dict(sources, blind=name_of(blind))
 
 
 def _threads():
@@ -515,9 +547,10 @@ def ensemble(survey, gls, mix, galaxies, lens_mask, seeds, **sky_kwargs):
             survey, gls, mix, galaxies, footprint, int(s), **sky_kwargs
         )
         f = m3.fields(survey, src, lens, lens_mask)
+        close = m3.close_pairs(survey, src)
         del src, lens
         norm = m3.norms(survey, f)
-        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs]))
+        cl.append(m3.bands(survey, f, [norm[p] for p in survey.pairs], close))
         wall.append(time.time() - start)
         over.append(n_over)
         print(f"seed {s}: {wall[-1]:.0f} s", flush=True)
@@ -630,6 +663,7 @@ def main(argv=None):
         choices=(
             "shells",
             "gls",
+            "clip",
             "mock",
             "sources",
             "lens-mask",
@@ -659,6 +693,7 @@ def main(argv=None):
         "lenses_out",
     ):
         ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--seeds", default="1")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
@@ -667,8 +702,13 @@ def main(argv=None):
     ap.add_argument("--bin-slop", type=float)
     ap.add_argument("--bin-slop-nn", type=float)
     ap.add_argument("--max-randoms", type=int, default=None)
+    ap.add_argument(
+        "--blind", default="none", help="catalogues: the throwaway blind they declare"
+    )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
     if a.step == "shells":
         cfg = config(survey, device=a.device)
         params = build_camb_params(cfg)
@@ -708,6 +748,9 @@ def main(argv=None):
         return
     gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
     sky_kw = dict(device=a.device)
+    if a.step == "clip":
+        np.savez(a.out, **clip_ratio(survey, gls, mix, **sky_kw))
+        return
     if a.step == "mock":
         masks = dict(np.load(a.masks))
         cov = np.load(a.covariance)
@@ -743,7 +786,7 @@ def main(argv=None):
             survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         np.savez(a.lenses_out, **lens, over=over)
-        np.savez(a.out, **src)
+        np.savez(a.out, **declare(src, a.blind))
         return
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     if a.step in ("vector", "vector-real"):

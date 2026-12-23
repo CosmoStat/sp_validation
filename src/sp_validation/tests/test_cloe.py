@@ -455,9 +455,7 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
         npt.assert_allclose(grad[idx], fd, rtol=1e-4)
 
     kept_cos = cloe.cut(s, statistic="cosebis", scale_cut=(12.0, 83.0), modes=(1, 4))
-    vec_cos = cloe.DataVector.from_sacc(
-        kept_cos, cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel"
-    )
+    vec_cos = cloe.DataVector.from_sacc(kept_cos, cosebis_lmax=2000, cosebis_n_fine=200)
     model_cos = cloe.Likelihood(vec_cos, ["S8", "omch2", "h", "A_IA"], fixed=fixed)
     th_cos = jnp.array([0.8, 0.12, 0.68, 0.5])
     model_cos.fill(th_cos)
@@ -476,7 +474,6 @@ def test_rung1_noiseless_readback_xi_cosebis_and_psf():
             "engine": "cosmopower_mead2020_feedback",
             "statistic": "xi",
             "psf": True,
-            "xi_operator": "hankel",
             "xi_lmax": 2000,
         },
         {"theta": (10.0, 100.0), "drop_bins": (1,), "grid": "reporting"},
@@ -554,7 +551,7 @@ def test_predict_multi_stat_sacc_in_box_and_box_edge_fraction():
     sampled_theta = jnp.asarray([native[k] for k in sampled_names], dtype=float)
     for stat, extra in [
         ("xi", dict(xi_lmax=2000)),
-        ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200, xi_operator="hankel")),
+        ("cosebis", dict(cosebis_lmax=2000, cosebis_n_fine=200)),
         ("cl", {}),
     ]:
         sub = cloe.cut(s, statistic=stat)
@@ -1147,6 +1144,33 @@ def test_full_sky_white_noise_covariance(full_sky_survey):
         npt.assert_allclose(np.diag(block), expect, rtol=1e-4)
 
 
+def test_weighted_lenses_and_the_random_points_kept_set_their_noise(full_sky_survey):
+    """``covariance.lens_noise`` scales a lens bin's shot noise; the random points
+    count inside the lens mask only, per bin where each bin has its own."""
+    from sp_validation.cloe import covariance as cv
+
+    sv = full_sky_survey
+    lens_mask = (np.arange(12 * 16**2) < 6 * 16**2).astype(float)  # the north
+    masks = {"g": lens_mask, "l": lens_mask}
+    weighted = Survey({**sv.recipe, "covariance": {"lens_noise": [1.5]}})
+    before, after = (cv.noise(s, masks) for s in (sv, weighted))
+    npt.assert_allclose(after["g0"], 1.5 * before["g0"])
+    assert after["l0"] == before["l0"]
+
+    rng = np.random.default_rng(1)
+    ra, z = rng.uniform(0, 360, 400), rng.uniform(-1, 1, 400)
+    north = z > 0.1
+    randoms = dict(ra=ra, dec=np.degrees(np.arcsin(np.where(abs(z) > 0.1, z, -0.5))))
+    assert cv.random_power(sv, randoms, lens_mask) == {
+        ("g0", "g0"): pytest.approx(2 * np.pi / north.sum())
+    }
+    own = dict(randoms, bin=(np.arange(400) % 4 > 0).astype(int))
+    kept = np.sum(north & (own["bin"] == 0))
+    assert cv.random_power(sv, own, lens_mask) == {
+        ("g0", "g0"): pytest.approx(2 * np.pi / kept)
+    }
+
+
 def test_a_field_s_own_mask_is_read_in_place_of_its_kind_s(full_sky_survey):
     """Masks given per field (``l0``) enter windows and covariance where the
     kind's (``l``) did: the same map either way gives the same result, and a
@@ -1222,7 +1246,8 @@ def test_a_galaxy_map_couples_without_its_shot_noise():
     )
     v = np.bincount(pix, minlength=12 * nside**2) / hp.nside2pixarea(nside)
     with_shot = cv.Geometry({"v": v}, lmax)
-    without = cv.Geometry({"v": v}, lmax, {"v": n / (4 * np.pi)})
+    cl = hp.anafast(v, lmax=3 * nside - 1) - n / (4 * np.pi)
+    without = cv.Geometry({"v": v}, lmax, {("v", "v"): cl})
     expect = (n / (4 * np.pi)) ** 2
     near = np.argsort(without.theta)[:3]
     npt.assert_allclose(without.xi(("v",), ("v",))[near], expect, rtol=0.1)
@@ -1315,6 +1340,9 @@ def test_gaussian_covariance_is_the_scatter_of_masked_skies():
         ratio = x.std(0, ddof=1) / np.sqrt(np.diag(cov))
         npt.assert_allclose(ratio, 1, atol=0.12)
         npt.assert_allclose(np.mean(ratio), 1, atol=0.04)
+        d = x - x.mean(0)
+        chi2 = np.einsum("si,ij,sj->", d, np.linalg.inv(cov), d) / (n_sky - 1)
+        npt.assert_allclose(chi2 / len(cov), 1, atol=0.1)
 
 
 def test_random_points_add_noise_common_to_the_lens_bins():
@@ -1345,9 +1373,16 @@ def test_random_points_add_noise_common_to_the_lens_bins():
     lmax = 40
     masks = {k: np.ones(12 * 16**2) for k in "gl"}
     geometry, cl = cv.Geometry(masks, lmax), np.zeros((len(pairs), lmax + 1))
-    cov = cv.real_space_gaussian(
-        sv, masks, cl, geometry, randoms=n_random / (4 * np.pi)
+    shared = dict.fromkeys(
+        [("g0", "g0"), ("g0", "g1"), ("g1", "g1")], 4 * np.pi / n_random
     )
+    cov = cv.real_space_gaussian(sv, masks, cl, geometry, randoms=shared)
+    # a measured pair noise has each row's own share already, not the common one
+    own = np.diag(cov).reshape(len(blocks), -1)
+    given = cv.real_space_gaussian(
+        sv, masks, cl, geometry, randoms=shared, pair_variances=own
+    )
+    npt.assert_allclose(given, cov, rtol=1e-10, atol=1e-12 * own.min())
 
     rng = np.random.default_rng(3)
 
@@ -1552,15 +1587,35 @@ def test_covariance_moves_to_its_own_point_and_takes_a_weights_difference(tmp_pa
 
     # a difference confined to w, as one vector a lens bin
     n, w = len(sv.theta_nom), [b[1] == "w" for b in sv.real_blocks]
-    x = np.random.default_rng(1).normal(size=(2, len(w), n))
-    pair = [sv.sacc_real(v, metadata=dict(space="real")) for v in x]
-    delta = weights_difference(sv, *pair)
-    npt.assert_allclose(delta, (x[0] - x[1])[w])
+    t = sv.theta_nom
+    shape = np.array([1 + t / t[-1] + t[0] / t, 0.3 * t / t[-1]])[: sv.n_lens]
+    x = np.zeros((2, len(w), n))
+    x[0, w] = shape
+    noise = np.random.default_rng(1).normal(size=x.shape)
+    kw = dict(metadata=dict(space="real"), cov=np.eye(len(w) * n))
+    delta = weights_difference(sv, *(sv.sacc_real(v, **kw) for v in x))
+    npt.assert_allclose(delta, shape, atol=1e-10)
+    # the fit keeps three combinations of the noise of a difference
+    rough = weights_difference(sv, *(sv.sacc_real(v, **kw) for v in noise))
+    assert np.sum(rough**2) < 0.9 * np.sum((noise[0] - noise[1])[w] ** 2)
     np.savez(tmp_path / "delta.npz", real=delta)
     term = cv.weights_term(moved, "real")["weights"]
     npt.assert_allclose(np.diag(term).reshape(-1, n)[w], delta**2)
     assert np.linalg.matrix_rank(term) == sv.n_lens
     assert not np.any(np.diag(term).reshape(-1, n)[~np.array(w)])
+
+
+def test_total_refuses_what_is_not_a_term(tmp_path):
+    from sp_validation.cloe import covariance as cv
+
+    gauss, terms, eye = tmp_path / "g.npz", tmp_path / "t.npz", np.eye(3)
+    np.savez(gauss, gauss=eye)
+    np.savez(terms, ssc=eye, cng=eye, lmax_cov=5)
+    npt.assert_array_equal(cv.total(gauss, terms), 3 * eye)
+    for wrong in (dict(ssc=np.eye(2)), dict(ssc=eye, total=eye)):
+        np.savez(terms, **wrong)
+        with pytest.raises(ValueError, match="is no term"):
+            cv.total(gauss, terms)
 
 
 def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):

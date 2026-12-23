@@ -1126,13 +1126,21 @@ STAMP_KEY = "blind"
 
 
 def stamp(s):
-    """The blind ``s`` was saved under: its ``blind`` metadata, ``none`` if absent."""
-    return s.metadata.get(STAMP_KEY, "none")
+    """The blind ``s`` was saved under, its ``blind`` metadata."""
+    if STAMP_KEY not in s.metadata:
+        raise ValueError(
+            "this SACC carries no blind stamp, so nothing says whether it is "
+            "concealed; write it with sacc_io.save"
+        )
+    return s.metadata[STAMP_KEY]
 
 
 def expect(part, blind):
-    """Refuse a part from a different blind before consuming its signal."""
-    name = blind if isinstance(blind, str) else blind.name
+    """Refuse a part from a different blind before consuming its signal. ``blind``
+    is a :class:`sp_validation.blinding.Blind`, a name or a record's path."""
+    from .blinding import name_of
+
+    name = name_of(blind) if isinstance(blind, str) else blind.name
     if stamp(part) != name:
         raise ValueError(
             f"part is stamped {stamp(part)}, but the catalogue is declared under {name}"
@@ -1158,16 +1166,17 @@ def seal(s, blind, theory=None):
 
 
 def derived_stamp(parts):
-    """The common stamp inherited by a derivation, for SACC and NPZ alike."""
+    """The metadata a derivation inherits, for SACC and NPZ alike: its parts' common
+    stamp."""
     stamps = {stamp(p) for p in parts}
     if len(stamps) != 1:
         raise ValueError(f"input parts carry different blinds: {sorted(stamps)}")
-    return stamps.pop()
+    return {STAMP_KEY: stamps.pop()}
 
 
 def save_npz(arrays, path, *, derived_from):
     """Save a cosmological array cache with the same inheritance as SACC."""
-    np.savez(path, **{**arrays, STAMP_KEY: derived_stamp(derived_from)})
+    np.savez(path, **{**arrays, **derived_stamp(derived_from)})
 
 
 def load_npz(path, *, blind):
@@ -1177,8 +1186,8 @@ def load_npz(path, *, blind):
     with np.load(path, allow_pickle=False) as data:
         if STAMP_KEY not in data:
             raise ValueError("cosmological NPZ is missing its blind stamp")
-        part = SimpleNamespace(metadata={STAMP_KEY: str(data[STAMP_KEY].item())})
-        expect(part, blind)
+        stamped = {STAMP_KEY: str(data[STAMP_KEY].item())}
+        expect(SimpleNamespace(metadata=stamped), blind)
         return {k: data[k] for k in data.files if k != STAMP_KEY}
 
 
@@ -1187,10 +1196,9 @@ def save(s, path, *, blind=None, theory=None, derived_from=None):
 
     - ``save(s, path, blind=b)``: a birth. ``b`` is a
       :class:`sp_validation.blinding.Blind`; unless it is ``none``, every row
-      of ``s`` is shifted by t(hidden) − t(reference), t being ``theory``
-      (:mod:`sp_validation.blinding` describes a theory; the default is the
-      record's, see :func:`sp_validation.blinding.conceal`). The output is stamped with
-      ``b``'s name.
+      of ``s`` is shifted by t(hidden) − t(fiducial), t being ``theory``
+      (:mod:`sp_validation.blinding` describes a theory and has the default). The
+      output is stamped with ``b``'s name.
     - ``save(s, path, derived_from=parts)``: a derivation (COSEBIs, pure-E/B,
       an assembly); the parts must share one :func:`stamp`, which ``s`` takes,
       unshifted. With ``blind=b`` too, that stamp must be ``b``'s name.
@@ -1200,9 +1208,8 @@ def save(s, path, *, blind=None, theory=None, derived_from=None):
     signal never leaves that function.
     """
     if derived_from is not None:
-        name = derived_stamp(derived_from)
         out = s.copy()
-        out.metadata[STAMP_KEY] = name
+        out.metadata.update(derived_stamp(derived_from))
         if blind is not None:
             expect(out, blind)
     elif blind is not None:

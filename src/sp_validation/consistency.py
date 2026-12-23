@@ -173,15 +173,18 @@ def linear_tests(
     return out
 
 
-def clean_tests(model, cov, truths, tests, *, noise=1.0, seed=0, processes=1, **kw):
+def clean_tests(
+    model, cov, truths, tests, *, noise=1.0, offset=0.0, seed=0, processes=1, **kw
+):
     """:func:`linear_tests` on one vector per row of ``truths`` (parameters), each
     the model there plus Gaussian noise of covariance ``noise * cov``: the scores of
     data with nothing wrong. ``noise`` other than 1 is a covariance the analysis
-    gets wrong. Returns ``{test: {"delta_ppd": scores, "depth": scores}}``."""
+    gets wrong, and ``offset`` a vector added to every one, something the data hold and
+    the model lacks. Returns ``{test: {"delta_ppd": scores, "depth": scores}}``."""
     from multiprocessing import get_context
 
     chol = np.linalg.cholesky(noise * np.asarray(cov, float))
-    signal = model.predict(np.atleast_2d(truths))
+    signal = model.predict(np.atleast_2d(truths)) + offset
     draws = np.random.default_rng(seed).standard_normal(signal.shape)
     jobs = [
         (model, cov, v, tests, {**kw, "seed": seed + i})
