@@ -305,9 +305,10 @@ def read_rows(directory):
     return out
 
 
-def spectra_split(half, z, color, weight, rng, neighbours=100, draws=500):
+def spectra_split(half, z, color, weight, patch, rng, neighbours=100, draws=500):
     """``(shift, error)``: how much higher the redshifts ``z`` of the upper half's
-    spectra are than the lower's at the same ``color``, and its bootstrap error.
+    spectra are than the lower's at the same ``color``, and its error from drawing
+    sky patches (``patch``), since galaxies cluster and the images' properties follow the sky.
 
     Redshift and half are each predicted from the colors of the nearest spectra (a
     linear fit that leaves out the spectrum itself); the slope of one residual on the
@@ -326,7 +327,11 @@ def spectra_split(half, z, color, weight, rng, neighbours=100, draws=500):
         dz, dh = left[0][pick], left[1][pick]
         return np.sum(weight[pick] * dz * dh) / np.sum(weight[pick] * dh**2)
 
-    boot = [slope(rng.integers(0, len(z), len(z))) for _ in range(draws)]
+    members = [np.flatnonzero(patch == p) for p in np.unique(patch)]
+    boot = [
+        slope(np.concatenate([members[i] for i in rng.integers(0, len(members), len(members))]))
+        for _ in range(draws)
+    ]
     return float(slope(np.arange(len(z)))), float(np.std(boot))
 
 
@@ -383,6 +388,8 @@ def properties(release, sources, directory, out):
     order = np.argsort(calibrators["object_id"])
     at = order[np.searchsorted(calibrators["object_id"], spectra["object_id"], sorter=order)]
     z = calibrators["z"][at]
+    # of about 0.23 degrees, a pointing of the images' CCDs or two
+    patch = hp.ang2pix(256, calibrators["ra"][at], calibrators["dec"][at], lonlat=True)
     color = (nz.features(calibrators["mag"][at]) - model["center"]) / model["scale"]
     rng = np.random.default_rng(1)
 
@@ -450,7 +457,7 @@ def properties(release, sources, directory, out):
             side = nt.sides(of(spectra, name).astype(np.float32), spectra["bin"], edges)
             k = np.flatnonzero((spectra["w"][0] > 0) & (spectra["bin"] == b) & (side >= 0))
             dz, dz_error = spectra_split(
-                side[k], z[k], color[k], arrays["cal_weights"][b][at][k], rng
+                side[k], z[k], color[k], arrays["cal_weights"][b][at][k], patch[k], rng
             )
             photoz = rows["photoz"][index]
             means = [
