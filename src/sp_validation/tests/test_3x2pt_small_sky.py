@@ -334,7 +334,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
             mean[name] = np.average(d["samples"][:, columns.index("S8")], weights=w)
         moved = mean["blinded"] - mean["bare"]
         print(space, f"S8 moved by {moved:.4f}, hidden {offset:.4f}")
-        assert abs(moved - offset) < 0.7 * summary["S8"][1]
+        assert abs(moved - offset) < 0.5 * summary["S8"][1]
     here = tmp_path / "out/blinded"
     assert not (here / "unblinded").exists()
     # biases fitted before the blind would give its shift of the clustering away
