@@ -39,6 +39,7 @@ measured against the survey's own mean) and of its matter trispectrum, with
 every kernel of a tracer, magnification and alignments among them.
 """
 
+import itertools
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -64,14 +65,16 @@ class Geometry:
     every coupling to ``lmax`` exact.
 
     ``masks``: {key: map}. A window is a tuple of keys, the product of their
-    maps (``("g", "l")``); ``shot``: {key: white power} of maps that are sums
-    over galaxies, removed from a window's spectrum with itself so that only
-    pairs of distinct galaxies count."""
+    maps (``("g", "l")``); ``spectra``: {(key, key): cross-spectrum of two masks},
+    in sorted order, used in place of the maps' own: those of masks that are
+    galaxies (:func:`catalogue_masks`), with every scale of their clustering."""
 
-    def __init__(self, masks, lmax, shot=None):
-        self.masks, self.lmax, self.shot = masks, lmax, shot or {}
+    def __init__(self, masks, lmax, spectra=None):
+        self.masks, self.lmax, self.spectra = masks, lmax, spectra or {}
         nside = int(np.sqrt(len(next(iter(masks.values()))) / 12))
-        self.lmax_mask = min(2 * lmax, 3 * nside - 1)
+        known = [3 * nside - 1, *(len(c) - 1 for c in self.spectra.values())]
+        self.lmax_mask = min(2 * lmax, max(known))
+        self.lmax_map = min(self.lmax_mask, 3 * nside - 1)
         n = (2 * lmax + self.lmax_mask) // 2 + 1
         self.theta = ducc0.misc.GL_thetas(n)
         self.weights = ducc0.misc.GL_weights(n, 1) / (2 * np.pi)
@@ -83,12 +86,17 @@ class Geometry:
         import healpy as hp
 
         p, q = tuple(sorted(p)), tuple(sorted(q))
+        out = np.zeros(self.lmax_mask + 1)
+        if (key := tuple(sorted(p + q))) in self.spectra and len(p) == len(q) == 1:
+            cl = self.spectra[key][: len(out)]
+            out[: len(cl)] = cl
+            return out
         for w in (p, q):
             if w not in self._alm:
                 m = np.prod([self.masks[k] for k in w], axis=0)
-                self._alm[w] = hp.map2alm(m, lmax=self.lmax_mask, iter=3)
-        cl = hp.alm2cl(self._alm[p], self._alm[q])
-        return cl - self.shot.get(p[0], 0.0) if p == q and len(p) == 1 else cl
+                self._alm[w] = hp.map2alm(m, lmax=self.lmax_map, iter=3)
+        out[: self.lmax_map + 1] = hp.alm2cl(self._alm[p], self._alm[q])
+        return out
 
     def xi(self, p, q):
         """The correlation function of windows ``p`` and ``q`` at the nodes: the
@@ -209,22 +217,26 @@ def transform(t, cov):
 def _legs(survey, masks, cl, geometry, noise_bias, randoms=None):
     """{(a, c): [(window, {part: spectrum}, is noise)]} of the pairs of fields.
 
-    The parts are the spectrum as the statistics see it. A signal keeps its
-    whole power in ``count``, ``+`` and ``-``: pair counts of masked shears hold
-    the B modes the masks make of E modes (xi_+- are E +- B), and the loss of E
-    modes is in the kernels. The E-mode bandpowers drop the B modes. Their
-    spectrum on the diagonal is the EE coupling's, with that power lost, and away
-    from it the whole one; ``band`` is the mean of the two, which matches the
-    scatter of masked Gaussian skies where either alone is up to 10% off at
-    ell < 40. White noise has E and B alike, so N in ``band`` and ``count``, 2N
-    in ``+`` and nothing in ``-``.
+    The parts are the spectrum as the statistics see it. Holes in the masks turn
+    E modes into B modes: a pair of shears has the coupled power ``+`` = EE + BB
+    and the difference EE - BB, one through each of the two Wigner kernels. The
+    kernel of a contraction loses the same share of power again, so a leg holds
+    the geometric mean of ``+`` and what its statistic sees: EE in ``band``, for
+    bandpowers and gamma_t, and EE - BB in ``x``, between xi_+ and xi_-. The
+    ``-`` leg of xi_+ or xi_- with itself holds the whole power, its kernel alone
+    taking the loss. A lens-shear pair is its own coupled spectrum in ``band``
+    and the uncoupled-spin one in ``+``, for gamma_t.
+    Against 4000 Gaussian skies on a mask with 15% of its pixels missing, chi^2
+    per point is 1.00 for bandpowers and gamma_t and 0.995 for xi_+- at the
+    noise of DES, and 0.99 and 0.92 at a tenth of it; without the means it is up
+    to 1.13 and 1.33 there. White noise has E and B alike: N in ``band``, 2N in
+    ``+`` and nothing in ``-`` and ``x``.
 
     The noise of a field is white on its variance map ``v`` + field where
     ``masks`` holds one (the white power per unit area at each point), else on
     its mask: a coverage map thins the objects, so their noise power follows the
-    mask itself, not its square. ``randoms``, the density of the random points
-    (per steradian), adds their noise to every pair of lens bins, since all bins
-    subtract the same points."""
+    mask itself, not its square. ``randoms`` ({pair of lens bins: white power},
+    :func:`random_power`) adds the noise of the random points."""
     means = mask_means(masks)
     mk = {f: _key(masks, f) for f in survey.fields}
     n = geometry.lmax + 1
@@ -239,9 +251,14 @@ def _legs(survey, masks, cl, geometry, noise_bias, randoms=None):
             return out[0] / modes / means[window]
 
         spins = _spin(a), _spin(c)
-        whole = coupled([(2, 2)] if spins == (2, 2) else [(0, 0)])
-        signal = dict.fromkeys(("count", "+", "-"), whole)
-        signal["band"] = (whole + coupled(_kernels(*spins))) / 2
+        if spins == (2, 2):
+            whole, flip = coupled([(2, 2)]), coupled([(2, -2)])
+            signal = {"+": whole, "-": whole}
+            for part, held in (("band", (whole + flip) / 2), ("x", flip)):
+                product = np.maximum(whole * held, 0)
+                signal[part] = np.sign(whole) * np.sqrt(product)
+        else:
+            signal = {"band": coupled(_kernels(*spins)), "+": coupled([(0, 0)])}
         legs[a, c] = [(window, signal, False)]
         if a == c:
             if "v" + a in masks:
@@ -250,11 +267,11 @@ def _legs(survey, masks, cl, geometry, noise_bias, randoms=None):
                 window = (mk[a],)
                 power = noise_bias[a] * means[mk[a], mk[a]] / np.mean(masks[mk[a]])
             white = np.full(n, power)
-            parts = {"band": white, "count": white, "+": 2 * white, "-": 0 * white}
+            parts = {"band": white, "+": 2 * white, "-": 0 * white, "x": 0 * white}
             legs[a, a].append((window, parts, True))
-        if randoms and a[0] == c[0] == "g":
-            white = np.full(n, 1 / randoms)
-            legs[a, c].append(((mk[a],), {"band": white, "count": white}, True))
+        if randoms and (a, c) in randoms:
+            white = np.full(n, randoms[a, c])
+            legs[a, c].append(((mk[a],), {"band": white}, True))
     return legs
 
 
@@ -265,7 +282,7 @@ def _contractions(st1, st2, one, two):
     The product of xi's of four shears averages the product gamma gamma* gamma
     gamma* over the two ways to conjugate the second pair. Each way pairs shears
     with conjugates (``+``) or with each other (``-``) in both legs or, between
-    xi_+ and xi_-, in one of them."""
+    xi_+ and xi_-, in one of them (``x``)."""
     (a, b), (c, d) = one, two
     for p, q in (((a, c), (b, d)), ((a, d), (b, c))):
         p, q = tuple(sorted(p)), tuple(sorted(q))
@@ -276,10 +293,13 @@ def _contractions(st1, st2, one, two):
             if st1 == st2:
                 terms = [(same, "+", "+", 0.5), (flip, "-", "-", 0.5)]
             else:
-                terms = [(k, *x, 0.25) for k in kernels for x in ("+-", "-+")]
+                terms = [(k, *x, 0.25) for k in kernels for x in ("+x", "x+")]
         else:
-            part = "band" if st1 == "band" else "count"
-            terms = [(k, part, part, 1 / len(kernels)) for k in kernels]
+            parts = [
+                "+" if st1 != "band" and _spin(x) != _spin(y) else "band"
+                for x, y in (p, q)
+            ]
+            terms = [(k, *parts, 1 / len(kernels)) for k in kernels]
         yield p, q, terms
 
 
@@ -318,7 +338,7 @@ def _wick(geometry, legs, blocks, rows, norm, noise_noise=True):
                         continue
                     omega = geometry.weights * geometry.xi(wx, wy)
                     for k, u, v, weight in terms:
-                        if (nx and u == "-") or (ny and v == "-"):
+                        if (nx and u in "-x") or (ny and v in "-x"):
                             continue
                         left = transforms[st1, p, u, x, k] * omega
                         right = transforms[st1, q, v, y, k] * omega
@@ -357,16 +377,19 @@ def gaussian(survey, masks, cl, geometry, noise_bias=None, norm=None):
 def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     """The masks, noise and normalisation of the catalogue estimator
     (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
-    default): ``(masks, noise, norm, shot)`` for :class:`Geometry` and
+    default): ``(masks, noise, norm, spectra)`` for :class:`Geometry` and
     :func:`gaussian`.
 
     ``masks``: ``g`` the lens coverage; ``l<i>`` source bin i's weighted
     density, the source footprint's coverage times its galaxies' sum of w per
-    nside-``coarse`` pixel over the covered area there, which keeps the
-    galaxies' shot noise out of the mask; ``vl<i>`` its noise-variance map,
-    sum w^2 (e1^2 + e2^2) / 2 per area, whose own shot noise ``shot`` holds.
-    ``norm``: the estimator's normalisation of each pair
-    (:func:`measure_3x2pt.norms` on the catalogue fields and ``lens_mask``);
+    nside-``coarse`` pixel over the covered area there; ``vl<i>`` its
+    noise-variance map, sum w^2 (e1^2 + e2^2) / 2 per area. The maps serve in
+    products, where the galaxies' shot noise would not average out.
+    ``spectra``: the cross-spectra of every two of these masks from the
+    positions themselves, less the power of each galaxy with itself. They hold
+    the galaxies' clustering, a fifth of <W^2> of the UNIONS bins, as the
+    estimator's windows, normalisation and pair counts do.
+    ``norm``: that normalisation of each pair (:func:`measure_3x2pt.norms`);
     ``noise``: each field's noise bias, a source bin's its mean noise variance
     over its normalisation.
     ``sources``: the catalogue mocks' galaxies (``ra, dec, e1, e2, w, bin``)."""
@@ -384,7 +407,10 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     )
     area = np.bincount(parent, footprint, minlength=12 * coarse**2)
     area = area * hp.nside2pixarea(nside)
-    shot = {}
+    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+    lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
+    fields = {f: lens for f in survey.fields if f[0] == "g"}
+    points = {"g": lens}
     for i in range(survey.n_source):
         rows = sources["bin"] == i
         ra, dec = sources["ra"][rows], sources["dec"][rows]
@@ -392,27 +418,27 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
         pix = hp.ang2pix(coarse, ra, dec, lonlat=True)
         density = np.bincount(pix, w, minlength=len(area)) / np.where(area > 0, area, 1)
         masks[f"l{i}"] = footprint * density[parent]
-        v = (
-            w**2
-            * (sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2)
-            / 2
-        )
+        e2 = sources["e1"][rows].astype(float) ** 2 + sources["e2"][rows] ** 2
+        v = w**2 * e2 / 2
         pix = hp.ang2pix(nside, ra, dec, lonlat=True)
         masks[f"vl{i}"] = np.bincount(pix, v, minlength=len(footprint))
         masks[f"vl{i}"] /= hp.nside2pixarea(nside)
-        shot[f"vl{i}"] = float(np.sum(v**2) / (4 * np.pi))
-
-    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
-    lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
-    fields = {f: lens for f in survey.fields if f[0] == "g"}
-    for i in range(survey.n_source):
         fields[f"l{i}"] = measure_3x2pt.source_field(survey, sources, i, lmax_mask)
+        points[f"l{i}"] = fields[f"l{i}"]
+        points[f"vl{i}"] = nmt.NmtFieldCatalog(
+            [ra, dec], v, None, survey["lmax"], lmax_mask=lmax_mask, spin=2, lonlat=True
+        )
+    alms = {k: x.get_mask_alms() for k, x in points.items()}
+    spectra = {}
+    for x, y in itertools.combinations_with_replacement(sorted(points), 2):
+        own = points[x].Nw if x == y else 0.0
+        spectra[x, y] = hp.alm2cl(alms[x], alms[y]) - own
     norm = measure_3x2pt.norms(survey, fields)
     bias = noise(survey, {k: m for k, m in masks.items() if k[0] != "v"})
     for i in range(survey.n_source):
         f = f"l{i}"
         bias[f] = float(np.mean(masks["v" + f]) / norm[f, f])
-    return masks, bias, norm, shot
+    return masks, bias, norm, spectra
 
 
 # ---- real space ------------------------------------------------------------- #
@@ -449,10 +475,31 @@ def pair_noise(survey, masks, geometry, noise_bias=None):
     return np.array(out)
 
 
+def random_power(survey, randoms, lens_mask):
+    """{(lens bin, lens bin): white power} of the random points the real-space
+    estimator subtracts (:func:`measure_3x2pt.prepare_real_randoms`): those inside
+    ``lens_mask``, each bin's own where they have a ``bin`` column, else one set
+    whose noise all the bins share."""
+    from sp_validation.measure_3x2pt import inside
+
+    keep = inside(lens_mask, randoms["ra"], randoms["dec"])
+    w = np.asarray(randoms.get("w", np.ones(len(keep))), float)
+    area = 4 * np.pi * np.mean(lens_mask)
+
+    def power(rows):
+        return float(area * np.sum(w[rows] ** 2) / np.sum(w[rows]) ** 2)
+
+    bins = [f for f in survey.fields if f[0] == "g"]
+    if "bin" in randoms:
+        return {(f, f): power(keep & (randoms["bin"] == int(f[1:]))) for f in bins}
+    pairs = itertools.combinations_with_replacement(bins, 2)
+    return dict.fromkeys(pairs, power(keep))
+
+
 def random_pair_noise(survey, masks, geometry, noise_bias, randoms):
-    """What random points of density ``randoms`` (per steradian), subtracted from
-    every lens bin, add to :func:`pair_noise`: more noise in each bin, and noise
-    common to the lens bins in w and, behind one source bin, in gamma_t."""
+    """What the random points (``randoms``, :func:`random_power`) add to
+    :func:`pair_noise`: more noise in each bin, and noise common to the lens
+    bins in w and, behind one source bin, in gamma_t."""
     edges = survey.theta_edges * ops.ARCMIN
     area = 4 * np.pi * 2 * np.pi * -np.diff(np.cos(edges))
     blocks, n = survey.real_blocks, len(edges) - 1
@@ -461,17 +508,18 @@ def random_pair_noise(survey, masks, geometry, noise_bias, randoms):
         for j, (_, st2, c, d) in enumerate(blocks):
             if st != st2 or st not in ("gammat", "w") or (st == "gammat" and b != d):
                 continue
+            power = randoms.get((min(a, c), max(a, c)), 0.0)
             g = _key(masks, a)
             lens = noise_bias[a] * np.mean(masks[g] ** 2) / np.mean(masks[g])
             lens = lens if a == c else 0.0
             if st == "w":
-                partner, power = (g,), 2 * ((lens + 1 / randoms) ** 2 - lens**2)
+                partner, power = (g,), 2 * ((lens + power) ** 2 - lens**2)
             else:
                 k = _key(masks, b)
                 source = noise_bias[b] * np.mean(masks[k] ** 2) / np.mean(masks[k])
                 own = "v" + b in masks
                 partner = ("v" + b,) if own else (k,)
-                power = (1.0 if own else source) / randoms
+                power = (1.0 if own else source) * power
             noisy = power * geometry.annuli((g,), partner, edges)
             for x, y in ((a, b), (c, d)):
                 keys = (_key(masks, x),), (_key(masks, y),)
@@ -495,9 +543,9 @@ def real_space_gaussian(
     :attr:`Survey.real_blocks` order, to the ``geometry``'s ``lmax``.
 
     ``pair_variances`` (n_block, n_theta), the measurement's own shot and shape
-    noise, replaces :func:`pair_noise`. ``cl``, ``noise_bias`` as in
-    :func:`gaussian`. ``randoms``, the density per steradian of the random points
-    subtracted from every lens bin, adds their noise."""
+    noise, replaces :func:`pair_noise` and holds the random points' share of each
+    row's. ``cl``, ``noise_bias`` as in :func:`gaussian`. ``randoms``
+    (:func:`random_power`) adds the noise of the random points."""
     lmax = geometry.lmax
     if cl.shape[1] < lmax + 1:
         raise ValueError(f"spectra end at {cl.shape[1] - 1}, below lmax {lmax}")
@@ -511,15 +559,17 @@ def real_space_gaussian(
     }
     legs = _legs(survey, masks, cl, geometry, noise_bias, randoms)
     cov = _wick(geometry, legs, blocks, real_ops, pairs, noise_noise=False)
-    if pair_variances is None:
+    measured = pair_variances is not None
+    if not measured:
         pair_variances = pair_noise(survey, masks, geometry, noise_bias)
     cov += np.diag(np.asarray(pair_variances, float).ravel())
     if randoms:
-        cov += random_pair_noise(survey, masks, geometry, noise_bias, randoms)
+        extra = random_pair_noise(survey, masks, geometry, noise_bias, randoms)
+        cov += extra - np.diag(np.diag(extra)) if measured else extra
     return 0.5 * (cov + cov.T)
 
 
-def weights_term(survey, space):
+def weights_term(survey, space, transform=None):
     """{``weights``: covariance} of the choice of clustering weights, or {} where
     the recipe names none.
 
@@ -527,7 +577,8 @@ def weights_term(survey, space):
     between two weightings, ``harmonic`` (n_lens, n_band) and ``real`` (n_lens,
     n_theta). As in DES Y6 (arXiv:2601.14484), the change is a systematic of unit
     amplitude, one per lens bin and independent between bins: the term adds
-    ``delta delta^T`` to the bin's auto block."""
+    ``delta delta^T`` to the bin's auto block. ``transform`` (:func:`decoupling`)
+    takes the measured, coupled bands to those of the matrix."""
     path = survey.recipe.get("covariance", {}).get("weights")
     if not path:
         return {}
@@ -542,6 +593,7 @@ def weights_term(survey, space):
     out = np.zeros((len(blocks) * n,) * 2)
     for i in np.flatnonzero(auto):
         d = delta[int(blocks[i][0][1:])]
+        d = d if transform is None else transform[i] @ d
         out[i * n : (i + 1) * n, i * n : (i + 1) * n] = np.outer(d, d)
     return {"weights": out}
 

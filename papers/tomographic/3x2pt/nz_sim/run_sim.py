@@ -100,24 +100,20 @@ def main(argv: list[str] | None = None) -> None:
 
         from sp_validation.cloe import covariance as cv
         from sp_validation.cloe.survey import Survey
+        from sp_validation.pipeline_3x2pt import _read_masks
 
         survey = Survey.load(a.recipe)
-        masks_d = dict(np.load(a.masks))
-        noise_arr = masks_d.pop("noise")
-        norm_arr = masks_d.pop("norm")
-        shot = json.loads(str(masks_d.pop("shot")))
-        bias = dict(zip(survey.fields, noise_arr))
-        norm = dict(zip(survey.pairs, norm_arr))
+        masks_d, bias, norm, spectra = _read_masks(survey, a.masks)
         cl = np.load(a.spectra)["cl"]
-        geometry = cv.Geometry(masks_d, survey["lmax"], shot)
+        geometry = cv.Geometry(masks_d, survey["lmax"], spectra)
         op_cov = cv.operators(survey, masks_d, geometry, norm)
         gauss = cv.gaussian(survey, masks_d, cl, geometry, bias, norm)
         np.savez(
             a.out,
             gauss=gauss,
             op_cov=op_cov,
-            norm=norm_arr,
-            noise=noise_arr,
+            norm=[norm[p] for p in survey.pairs],
+            noise=[bias[f] for f in survey.fields],
         )
         print(f"Gaussian iNKA covariance written: {a.out}", flush=True)
     elif a.cmd == "fiducial-ssc":

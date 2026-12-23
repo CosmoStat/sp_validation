@@ -67,7 +67,7 @@ def _survey(tmp_path):
             mock=dict(nside=64),
         )
     )
-    sv.__dict__["source_survey"] = [{}]
+    sv.__dict__["source_survey"] = [dict(n_eff=1.0, sigma_e_per_component=0.25)]
     return sv
 
 
@@ -86,6 +86,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
     import healpy as hp
 
     from sp_validation import measure_3x2pt as m3
+    from sp_validation.cloe import covariance as cv
     from sp_validation.mocks import threextwopt as g3
 
     sv = _survey(tmp_path)
@@ -118,6 +119,19 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
         nmt_fields = m3.fields(sv, src, lens, lens_mask)
         if seed == 1:
             op, norm = m3.windows(sv, nmt_fields)
+            # the covariance's windows are the estimator's, clustered galaxies or not
+            half = rng.uniform(size=len(ra)) < 0.5
+            east = half | (np.sin(np.radians(40 * ra)) > 0)
+            for keep in (np.ones(len(ra), bool), east):
+                part = {k: v[keep] for k, v in src.items() if k != "blind"}
+                part["blind"] = src["blind"]
+                f = m3.fields(sv, part, lens, lens_mask)
+                masks, noise, n, spectra = cv.catalogue_masks(sv, part, lens_mask)
+                geometry = cv.Geometry(masks, LMAX, spectra)
+                measured, expect = m3.windows(sv, f)
+                np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
+                mine = cv.operators(sv, masks, geometry, n)
+                np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
         bands.append(m3.bands(sv, nmt_fields, norm))
     bands = np.array(bands)
     spin = g3.spin_factor(LMAX)

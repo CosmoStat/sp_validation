@@ -340,11 +340,16 @@ rule x3_gaussian:
         spectra=rules.x3_spectra.output,
         # their noise is in the real-space estimator; harmonic space uses the mask
         randoms=lambda w: x3_file("randoms")(w) if w.space == "real" else [],
+        lens_mask=x3_file("lens_mask"),
     output:
         X3_RUN + "/{space}/gaussian.npz",
     params:
         model=x3_model,
-        randoms=lambda w, input: f"--randoms {input.randoms}" if input.randoms else "",
+        randoms=lambda w, input: (
+            f"--randoms {input.randoms} --lens-mask {input.lens_mask}"
+            if input.randoms
+            else ""
+        ),
         step=lambda w: {
             "harmonic": "covariance --bandpowers coupled",
             "real": "covariance-real",
