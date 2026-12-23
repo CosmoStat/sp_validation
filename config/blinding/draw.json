@@ -38,6 +38,7 @@
   },
   "source": "Variance of S8 conditional on (omch2, h, n_s, ombh2), from the CLOE JAX + Nautilus posterior of the noiseless v2.0.0 tomographic xi_pm vector at Planck 2018 (12-83 arcmin, mock priors)."
  },
+ "clustering": "fixed",
  "theory": {
   "engine": "cosmopower_mead2020_feedback",
   "ia_z_pivot": 0.62,
