@@ -97,6 +97,16 @@ def systematic_prior_sensitivity(
 ) -> dict[str, dict[str, Any]]:
     """Quantify sensitivity of calibrated ``<z>`` to magnification and bias-evolution priors."""
     base = base_config or CombineConfig()
+
+    def per_bin(source, lens):
+        """Each bin's bias slope free under its own prior, instead of a shared one."""
+        return replace(
+            base,
+            source_bias="per_bin",
+            source_alpha_prior=source,
+            lens_alpha_prior=lens,
+        )
+
     variants: list[
         tuple[str, CombineConfig, bool, np.ndarray | None, np.ndarray | None]
     ] = [
@@ -110,29 +120,38 @@ def systematic_prior_sensitivity(
             None if lens_mag_c is None else 2.0 * lens_mag_c,
         ),
         (
+            "shared_bias_loose",
+            replace(
+                base, source_bias_amplitude_scatter=0.3, source_bias_slope_scatter=2.0
+            ),
+            True,
+            source_mag_c,
+            lens_mag_c,
+        ),
+        (
             "alpha_fixed_0",
-            replace(base, source_alpha_prior=(0.0, 0.05), lens_alpha_prior=(0.0, 0.05)),
+            per_bin((0.0, 0.05), (0.0, 0.05)),
             True,
             source_mag_c,
             lens_mag_c,
         ),
         (
             "alpha_tight_1_0p5",
-            replace(base, source_alpha_prior=(1.0, 0.5), lens_alpha_prior=(0.0, 0.5)),
+            per_bin((1.0, 0.5), (0.0, 0.5)),
             True,
             source_mag_c,
             lens_mag_c,
         ),
         (
             "alpha_wide_0_2",
-            replace(base, source_alpha_prior=(0.0, 2.0), lens_alpha_prior=(0.0, 2.0)),
+            per_bin((0.0, 2.0), (0.0, 2.0)),
             True,
             source_mag_c,
             lens_mag_c,
         ),
         (
             "alpha_high_2_1",
-            replace(base, source_alpha_prior=(2.0, 1.0), lens_alpha_prior=(1.0, 1.0)),
+            per_bin((2.0, 1.0), (1.0, 1.0)),
             True,
             source_mag_c,
             lens_mag_c,
