@@ -659,6 +659,7 @@ def main(argv=None):
         "lenses_out",
     ):
         ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--seeds", default="1")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
@@ -668,7 +669,9 @@ def main(argv=None):
     ap.add_argument("--bin-slop-nn", type=float)
     ap.add_argument("--max-randoms", type=int, default=None)
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
     if a.step == "shells":
         cfg = config(survey, device=a.device)
         params = build_camb_params(cfg)

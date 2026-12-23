@@ -46,7 +46,8 @@ they carry, over every point and over those the cut keeps. ``scatter`` is the
 chi2 of the skies about their own mean per degree of freedom, which tests the
 covariance alone; ``chi2`` holds each sky's chi2 about the input theory; and
 ``mean_theory`` and ``mean_mock`` the chi2 of the mean sky about the input theory
-and about the spectra the mocks' clipped, shell-binned fields hold. Each block
+and about the spectra the mocks' shell-binned fields hold, clipped where ``--clip``
+gives the ratio; without it the clipping counts as a misfit of the clustering. Each block
 has the same, with the ratio of its points' scatter to their error bars.
 
 ``draw`` and ``joint`` are a calibration whose coverage should be 68% and 95%
@@ -90,23 +91,29 @@ def real_blocks_of(survey, cl):
     return np.array([ops[st] @ cl[row[a, b]] for _, st, a, b in survey.real_blocks])
 
 
-def expectation(survey, s, field_cl, clip, space="harmonic"):
-    """Mean of the catalogue mocks: (n_pair, n_band) through ``s``'s windows, or
-    their correlation functions (:func:`real_blocks_of`)."""
+def held_spectra(survey, field_cl, clip=None):
+    """(n_pair, lmax + 1) spectra the mocks' fields hold: ``field_cl``, with the lens
+    fields clipped at zero where ``clip`` gives the ratio."""
     ratio = {f: np.ones(survey["lmax"] + 1) for f in survey.fields}
-    for i in range(survey.n_lens):
+    for i in range(survey.n_lens if clip is not None else 0):
         x = clip[f"g{i}_g{i}"].copy()
         x[:2] = 1
         ratio[f"g{i}"] = np.convolve(
             np.pad(x, 20, mode="edge"), np.ones(41) / 41, "valid"
         )
     index = {f: k for k, f in enumerate(survey.fields)}
-    cl = np.array(
+    return np.array(
         [
             field_cl[index[a], index[b]] * np.sqrt(ratio[a] * ratio[b])
             for a, b in survey.pairs
         ]
     )
+
+
+def expectation(survey, s, field_cl, clip, space="harmonic"):
+    """Mean of the catalogue mocks: (n_pair, n_band) through ``s``'s windows, or
+    their correlation functions (:func:`real_blocks_of`)."""
+    cl = held_spectra(survey, field_cl, clip)
     if space == "real":
         return real_blocks_of(survey, cl)
     return np.einsum("pbl,pl->pb", measured_windows(survey, s), cl)
@@ -305,13 +312,11 @@ def ensemble(x, theory, mock, cov):
     )
 
 
-def vectors(survey, saccs, cl, field_cl, space, cut):
-    """See the module docstring; ``cl`` the input spectra and ``field_cl`` those
-    the mocks' fields hold (``mocks.threextwopt gls``)."""
+def vectors(survey, saccs, cl, held, space, cut):
+    """See the module docstring; ``cl`` the input spectra and ``held`` those the
+    mocks' fields hold (:func:`held_spectra`)."""
     s = saccs[0]
     x = np.array([v.mean for v in saccs])
-    index = {f: k for k, f in enumerate(survey.fields)}
-    held = np.array([field_cl[index[a], index[b]] for a, b in survey.pairs])
     if space == "real":
         names = [f"{st} {a} {b}" for _, st, a, b in survey.real_blocks]
         theory, mock = (real_blocks_of(survey, c).ravel() for c in (cl, held))
@@ -377,6 +382,7 @@ def main(argv=None):
         ap.add_argument(f"--{name}")
     for name in ("expectation", "noiseless", "spectra", "chains", "mock"):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--recipe-out", type=Path)
     ap.add_argument("--truths", nargs="+", help="collect: each chain's draw")
     ap.add_argument("--seed", type=int)
@@ -385,7 +391,7 @@ def main(argv=None):
     ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
     ap.add_argument("--families", default="GG,GL,LL")
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     if a.step == "expectation":
         s = sacc_io.load(a.sacc, blind="none")
         held, clip = np.load(a.gls)["field_cl"], dict(np.load(a.clip))
@@ -415,7 +421,9 @@ def main(argv=None):
         np.savez(a.out, **collect(survey, a.files, inputs))
     elif a.step == "vectors":
         saccs = [sacc_io.load(f, blind="none") for f in a.files]
-        cl, held = np.load(a.spectra)["cl"], np.load(a.gls)["field_cl"]
+        clip = dict(np.load(a.clip)) if a.clip else None
+        cl = np.load(a.spectra)["cl"]
+        held = held_spectra(survey, np.load(a.gls)["field_cl"], clip)
         result = vectors(survey, saccs, cl, held, a.space, a.cut)
         a.out.write_text(json.dumps(result, indent=1))
     elif a.step == "draw":
