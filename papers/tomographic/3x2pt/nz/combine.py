@@ -30,7 +30,8 @@ from .clustering import (
     jackknife_covariance,
     jackknife_precision,
 )
-from .schema import CombineConfig, LensCatalog
+from .posterior import fit_nz, populations
+from .schema import CombineConfig, LensCatalog, OutlierPrior
 from .som import SomResult
 
 
@@ -655,8 +656,16 @@ def combine_single_bin(
     wz_only_draws: int = 3000,
     seed: int = 42,
     bias_prior: BiasPrior | None = None,
+    outliers: OutlierPrior | None = None,
 ) -> dict[str, Any]:
-    """Combine prior ``n(z)`` realisations with clustering-z for one lens or source bin."""
+    """Combine the prior on ``n(z)`` with clustering-z for one lens or source bin.
+
+    The prior is the Gaussian with the mean and covariance of ``prior_draws``, or a shift
+    and stretch of ``fiducial_nz`` when ``adaptive_shift_stretch_prior`` is given; the
+    posterior is sampled by :func:`.posterior.fit_nz`. The fit uses the slices in
+    ``window``. With ``outliers`` it uses every slice, and n(z) may hold populations
+    outside the core. The clustering-only fit stays in ``window``.
+    """
     s_idx = wz.samples.index(sample_name)
     if fiducial_nz is not None:
         fid_nz = np.maximum(np.asarray(fiducial_nz, dtype=np.float64), 0.0)
@@ -692,9 +701,11 @@ def combine_single_bin(
     fid_width = float(fid_width_arr)
     z_pivot = fid_mean
 
+    if alphas is None:
+        alphas = np.round(np.arange(-3.0, 5.001, 0.2), 3)
     if adaptive_shift_stretch_prior is not None:
         shift_sig, lns_sig = adaptive_shift_stretch_prior
-        comb = adaptive_shift_stretch_wz(
+        first = adaptive_shift_stretch_wz(
             z_grid,
             fid_nz,
             y,
@@ -716,38 +727,72 @@ def combine_single_bin(
             bias_prior=bias_prior,
             seed=seed,
         )
-        eval_draws = comb["draws"]
-        eval_log_offset = comb["log_prior_offset"]
+        # Draws concentrated where the clustering puts them, weighted back to the prior
+        cores, core_log_weight = first["draws"], first["log_prior_offset"]
+        anomalies = None
         pm_mean, pm_std = fid_mean, float(shift_sig)
         pw_mean = fid_width
         pw_std = float(fid_width * lns_sig)
     else:
-        eval_draws = prior_draws
-        eval_log_offset = np.zeros(len(prior_draws), dtype=np.float64)
+        cores = prior_draws.mean(axis=0, keepdims=True)
+        core_log_weight = np.zeros(1)
+        anomalies = prior_draws - cores
         prior_means_raw, prior_widths_raw = nz_moments(z_grid, prior_draws)
-        _, pm_std = _weighted_moments(prior_means_raw, np.ones(len(prior_means_raw)))
-        _, pw_std = _weighted_moments(prior_widths_raw, np.ones(len(prior_widths_raw)))
-        pm_mean, pw_mean = fid_mean, fid_width
-        comb = wz_log_likelihood_batch(
-            eval_draws,
-            y,
-            prec,
-            ops_m,
-            b_r_m,
-            c_r_m,
-            alpha_prior=alpha_prior,
-            alphas=alphas,
-            mag_c_u=mag_c_u,
-            mag_c_u_sigma=mag_c_u_sigma,
-            ref_mag_c_sigma=ref_mag_c_sigma,
-            use_magnification=use_magnification,
-            b0_prior=b0_prior,
-            z_pivot=z_pivot,
-            bias_prior=bias_prior,
+        pm_mean, pm_std = fid_mean, float(prior_means_raw.std())
+        pw_mean, pw_std = fid_width, float(prior_widths_raw.std())
+
+    fit_mask, noise_cov, pops = mask, np.linalg.inv(prec), None
+    if outliers is not None:
+        # The jackknife has too few patches for the covariance of every slice, so slices
+        # outside the window enter with their variances only
+        fit_mask = (
+            np.isfinite(wz.nb[s_idx])
+            & np.all(np.isfinite(wz.nb_jk[:, s_idx, :]), axis=0)
+            & (wz.w_rr > 0)
+        )
+        core_cov, inside = noise_cov, mask[fit_mask]
+        noise_cov = np.diag(
+            np.diag(jackknife_covariance(wz.nb_jk[:, s_idx, fit_mask]))
+        )
+        noise_cov[np.ix_(inside, inside)] = core_cov
+        pops = populations(
+            z_grid, fid_nz, outliers, wz.z_lo[fit_mask], wz.z_hi[fit_mask]
         )
 
+    if bias_prior is not None:
+        log_alpha = bias_prior.log_alpha - np.log(bias_prior.b0_sigma)
+        amplitude = (bias_prior.b0_mean, bias_prior.b0_sigma)
+    else:
+        log_alpha = -0.5 * ((alphas - alpha_prior[0]) / alpha_prior[1]) ** 2
+        amplitude = None
+        if b0_prior is not None:
+            amplitude = tuple(np.full(len(alphas), float(v)) for v in b0_prior)
+    comb = fit_nz(
+        z_grid,
+        cores,
+        core_log_weight,
+        anomalies,
+        wz.nb[s_idx, fit_mask],
+        noise_cov,
+        _slice_operators(wz.operators, fit_mask),
+        wz.b_r[fit_mask],
+        wz.ref_mag_c[fit_mask],
+        alphas=alphas,
+        log_alpha=log_alpha,
+        b0_prior=amplitude,
+        z_pivot=z_pivot,
+        mag_c_u=mag_c_u,
+        mag_c_u_sigma=mag_c_u_sigma,
+        ref_mag_c_sigma=ref_mag_c_sigma,
+        use_magnification=use_magnification,
+        pops=pops,
+        outliers=outliers,
+        seed=seed,
+    )
+    eval_draws = comb["draws"]
+    w = np.full(len(eval_draws), 1.0 / len(eval_draws))
+
     eval_means, eval_widths = nz_moments(z_grid, eval_draws)
-    w = comb["weights"]
     post_nz = w @ eval_draws
     post_nz = post_nz / np.maximum(np.trapezoid(post_nz, z_grid), 1e-30)
     post_mean, post_std = _weighted_moments(eval_means, w)
@@ -777,39 +822,9 @@ def combine_single_bin(
     )
     nb_mag_only = nb_model_all - comb["b0_mean"] * t_lin_nomag
 
-    # Leave-one-patch-out posterior <z> for exact cross-bin WZ covariance propagation!
-    # Fix alpha at posterior mean and marginalise b0 per patch using precomputed design terms.
-    t_lin_m, t_const_m = forward_design_terms(
-        eval_draws,
-        ops_m,
-        b_r_m,
-        wz.ref_mag_c[mask],
-        alpha=comb["alpha_mean"],
-        z_pivot=z_pivot,
-        mag_c_u=mag_c_u,
-        use_magnification=use_magnification,
-    )
-    tau_b = 0.0 if b0_prior is None else 1.0 / (float(b0_prior[1]) ** 2)
-    mu_b = 0.0 if b0_prior is None else float(b0_prior[0])
-    pt = t_lin_m @ prec
-    a_val = np.sum(t_lin_m * pt, axis=1) + tau_b
-    jk_post_mean_z = np.empty(wz.n_patch, dtype=np.float64)
-    for p in range(wz.n_patch):
-        yp = rows_jk[p]
-        rp = yp[None, :] - t_const_m
-        b_val = np.sum(t_lin_m * (rp @ prec), axis=1) + tau_b * mu_b
-        b0_p = np.clip(b_val / np.maximum(a_val, 1e-30), 0.0, None)
-        res_p = rp - b0_p[:, None] * t_lin_m
-        chi2_p = np.sum(res_p * (res_p @ prec), axis=1)
-        if tau_b > 0:
-            chi2_p = chi2_p + tau_b * (b0_p - mu_b) ** 2
-        lw_p = -0.5 * chi2_p - 0.5 * np.log(np.maximum(a_val, 1e-30)) + eval_log_offset
-        lw_p -= logsumexp(lw_p)
-        jk_post_mean_z[p] = float(np.sum(np.exp(lw_p) * eval_means))
-
     # Clustering-only shift-and-stretch fit around fiducial_nz via exact AIS
     wz_only_res = None
-    jk_wz_only_mean_z = jk_post_mean_z.copy()
+    jk_wz_only_mean_z = np.empty(wz.n_patch, dtype=np.float64)
     gauss_fusion = None
     if compute_wz_only:
         wzo = adaptive_shift_stretch_wz(
@@ -944,10 +959,10 @@ def combine_single_bin(
         mag_c_u=float(mag_c_u),
         nb_model_all=nb_model_all,
         nb_mag_only_all=nb_mag_only,
-        jk_post_mean_z=jk_post_mean_z,
         jk_wz_only_mean_z=jk_wz_only_mean_z,
         wz_only=wz_only_res,
         gaussian_fusion=gauss_fusion,
+        outliers=comb["outliers"],
     )
 
 
@@ -1092,6 +1107,7 @@ def run_joint_combination(
                 wz_only_ln_stretch_sigma=cfg.lens_ln_stretch_prior,
                 wz_only_draws=cfg.lens_prior_draws,
                 seed=cfg.seed + k,
+                outliers=cfg.outliers,
             )
             lens_bins.append(res_k)
             lens_draws_list.append(res_k["eval_draws"])
@@ -1129,6 +1145,7 @@ def run_joint_combination(
                 use_magnification=use_magnification,
                 b0_prior=None,
                 seed=cfg.seed + 100 + k,
+                outliers=cfg.outliers,
                 **options,
             )
 
@@ -1254,6 +1271,7 @@ def run_joint_combination(
             bias_alpha=float(b["alpha_mean"]),
             bias_alpha_std=float(b["alpha_std"]),
             mag_c=float(b["mag_c_u"]),
+            outliers=b["outliers"],
             chi2=float(b["chi2"]),
             dof=int(b["dof"]),
             ess=float(b["ess"]),
@@ -1280,6 +1298,7 @@ def run_joint_combination(
             bias_alpha=float(b["alpha_mean"]),
             bias_alpha_std=float(b["alpha_std"]),
             mag_c=float(b["mag_c_u"]),
+            outliers=b["outliers"],
             chi2=float(b["chi2"]),
             dof=int(b["dof"]),
             ess=float(b["ess"]),
