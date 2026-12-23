@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from ..assembly.object_id import OBJECT_ID, object_id
-from ..io import Catalogue, read_catalogue
+from ..io import Catalogue, read_catalogue, weight_column
 from . import calibration as nz
 
 BANDS = ("u", "g", "r", "i", "z", "z2")
@@ -82,10 +82,10 @@ def calibrators(photometry, surveys, field, z_min, offset, workers=1):
 
 
 def sources(catalogue, photometry, workers=1):
-    """Return PhotoPipe magnitudes, BPZ and ``w_des`` for every catalogue row.
+    """Return PhotoPipe magnitudes, BPZ and the weight of every catalogue row.
 
     ``catalogue`` is a calibrated shear catalogue with ``TILE_ID``, ``NUMBER``
-    and ``w_des``; ``photometry`` is the collection holding ``OBJECT_ID`` and
+    and its weight (:func:`sp_validation.io.weight_column`); ``photometry`` is the collection holding ``OBJECT_ID`` and
     the PhotoPipe columns. ``status`` is PhotoPipe's join state for the object
     (0 photometry, 1 its tile has PhotoPipe but not the object, 2 its tile has
     no PhotoPipe), ``NO_ID`` for a row with no DR6 number and ``UNMATCHED``
@@ -97,7 +97,8 @@ def sources(catalogue, photometry, workers=1):
     photometry included: ``tom_bin.parquet`` is written in this order, and row
     order is the only key it has for rows with no ``OBJECT_ID``.
     """
-    shear = read_catalogue(catalogue, columns=["TILE_ID", "NUMBER", "w_des"])
+    weight = weight_column(catalogue)
+    shear = read_catalogue(catalogue, columns=["TILE_ID", "NUMBER", weight])
     ids = np.asarray(object_id(shear["TILE_ID"], shear["NUMBER"]).fill_null(-1))
     n = len(ids)
     order = np.argsort(ids, kind="stable")
@@ -107,7 +108,7 @@ def sources(catalogue, photometry, workers=1):
         raise ValueError(f"{catalogue} repeats an OBJECT_ID")
     out = dict(
         object_id=ids,
-        weight=shear["w_des"].astype("f8"),
+        weight=shear[weight].astype("f8"),
         mag=np.full((n, len(BANDS)), np.nan, np.float32),
         photoz=np.full(n, np.nan),
         status=np.where(ids < 0, NO_ID, UNMATCHED).astype(np.int8),

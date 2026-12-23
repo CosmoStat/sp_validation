@@ -23,7 +23,6 @@ from sp_validation.cloe.data import DataVector
 from sp_validation.cloe.data import cut as cut_sacc
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.theory import _make_background
 
 FAMILIES: tuple[str, ...] = tuple(pipeline_3x2pt.FAMILIES)
 DERIVED: tuple[str, ...] = tuple(pipeline_3x2pt.DERIVED)
@@ -155,12 +154,10 @@ def build_real_space_sacc(
     else:
         f_l = float(f_sky_source)
 
-    n_pix = 100_000
-    m_l = np.zeros(n_pix, dtype=float)
-    m_l[: max(1, int(round(f_l * n_pix)))] = 1.0
-    m_g = np.zeros(n_pix, dtype=float)
-    m_g[: max(1, int(round(f_g * n_pix)))] = 1.0
-    masks = {"g": m_g, "l": m_l}
+    # concentric polar caps of each sample's area (HEALPix rings start at a pole)
+    n_pix = 12 * 64**2
+    cap = np.arange(n_pix) / n_pix
+    masks = {"g": (cap < f_g).astype(float), "l": (cap < f_l).astype(float)}
 
     if cl is None:
         labels = [tuple(map(survey.label, p)) for p in survey.pairs]
@@ -187,7 +184,7 @@ def build_real_space_sacc(
         survey,
         masks,
         cl,
-        lmax_cov=lmax_use,
+        cv.Geometry(masks, lmax_use),
         noise_bias=nb,
         pair_variances=pair_variances,
         real_ops=ops_map,
@@ -965,9 +962,7 @@ class FisherBiasCalculator:
             @jax.jit
             def _eval(nz_limber, theta):
                 get_param = space.getter(theta)
-                cosmo = theory.cosmology(get_param)
-                bg = _make_background(cosmo, theory.m_nu)
-                pert = theory._make_perturbations(bg, cosmo)
+                pert = theory._make_perturbations(theory.cosmology(get_param))
                 cls = theory._project(get_param, pert, nz_limber)
                 bands = jnp.einsum("pbl,pl->pb", theory._operators, cls).reshape(-1)
                 return bands[theory._selection]

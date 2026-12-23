@@ -295,16 +295,15 @@ def write_vector(
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
     concealed under ``blind`` (a :class:`sp_validation.blinding.Blind`), with
-    the covariance (npz ``gauss``, plus ``ssc``) when given. ``real`` goes to
+    the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real`` goes to
     :func:`measure_real`. Returns the SACC as written: the measured signal of a
     blinded catalogue stays inside this function."""
     from sp_validation import sacc_io
+    from sp_validation.cloe.covariance import total
 
     cov = None
     if covariance:
-        cov = np.load(covariance)["gauss"]
-        if ssc:
-            cov = cov + np.load(ssc)["ssc"]
+        cov = total(covariance, ssc)
     meta = dict(origin=origin, estimator=__name__)
     if space == "real":
         m = measure_real(

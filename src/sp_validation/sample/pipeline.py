@@ -12,7 +12,7 @@ LSDB passes over the shape catalogue's HEALPix pixels:
    moments and occupied footprint pixels. Fit the DES weight table, response
    ``R``, additive bias ``c_e``, delete-one-tile jackknife covariance and
    exact survey statistics.
-2. Calibrate each pixel's selected galaxies (``R⁻¹ (g − c_e)`` and ``w_des``)
+2. Calibrate each pixel's selected galaxies (``R⁻¹ (g − c_e)`` and ``w_<scheme>``)
    and write ``catalogs/calibrated/`` via :func:`sp_validation.hats.write_hats`,
    carrying the snapshot (:mod:`.snapshot`) and ``calibration`` record in
    ``hats.properties``, alongside ``masks/footprint-nside<N>-ring.fits``.
@@ -39,30 +39,30 @@ from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
 from . import snapshot
 
-COLUMNS = (
-    "RA",
-    "Dec",
-    "e1",
-    "e2",
-    "w_des",
-    "e1_PSF",
-    "e2_PSF",
-    "SIZE_RATIO",
-    "SNR",
-    "N_EPOCH",
-    "TILE_KEY",
-    "TILE_ID",
-    "NUMBER",
-    OBJECT_ID,
-    SPATIAL_INDEX_COLUMN,
-)
 
-_METACAL_QUANTITIES = ("FLAGS", "G1", "G2", "FLUX", "FLUX_ERR", "T", "T_PSF_RECONV")
-_METACAL = [
-    f"NGMIX_{q}_{response.SUFFIX[b]}"
-    for b in response.BRANCHES
-    for q in _METACAL_QUANTITIES
-]
+def columns(scheme):
+    """The calibrated catalogue's columns; its weights are ``w_<scheme>``."""
+    return (
+        "RA",
+        "Dec",
+        "e1",
+        "e2",
+        f"w_{scheme}",
+        "e1_PSF",
+        "e2_PSF",
+        "SIZE_RATIO",
+        "SNR",
+        "N_EPOCH",
+        "TILE_KEY",
+        "TILE_ID",
+        "NUMBER",
+        OBJECT_ID,
+        SPATIAL_INDEX_COLUMN,
+    )
+
+
+_METACAL_QUANTITIES = ("FLAGS", "G1", "G2", "T", "T_PSF_RECONV")
+_SNR_QUANTITIES = {"FLUX/FLUX_ERR": ("FLUX", "FLUX_ERR"), "NGMIX_SNR": ("SNR",)}
 _SOURCE = {
     "RA": "XWIN_WORLD",
     "Dec": "YWIN_WORLD",
@@ -103,11 +103,12 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
-    metacal = (
-        [f"NGMIX_{q}_NOSHEAR" for q in _METACAL_QUANTITIES]
-        if metacal_only_noshear
-        else _METACAL
-    )
+    snr = response.Cuts.from_config(selection["metacal"]).snr
+    metacal = [
+        f"NGMIX_{q}_{response.SUFFIX[b]}"
+        for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
+        for q in _METACAL_QUANTITIES + _SNR_QUANTITIES[snr]
+    ]
     names += ["TILE_ID", "NUMBER", "N_EPOCH", *_SOURCE.values(), *metacal]
     return sorted(set(names))
 
@@ -171,15 +172,11 @@ def select(data, selection, tiles):
     flow = [np.bincount(tile[keep], minlength=len(keys)) for keep in kept]
     keep = kept[-1]
 
-    metacal = selection["metacal"]
-    cuts = response.Cuts.from_config(metacal)
-    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
-    sums = response.accumulate(
-        data, cuts, edges, preselection=keep, groups=key, step=metacal.get("step", 0.01)
-    )
+    weighting = response.Weighting.from_config(selection["metacal"])
+    sums = weighting.accumulate(data, preselection=keep, groups=key)
     pick = np.flatnonzero(keep)
-    ns = response.branch_columns(data, "ns", selection=pick)
-    sel_ns = response.select(ns, cuts)
+    ns = weighting.branch(data, "ns", selection=pick)
+    sel_ns = response.select(ns, weighting.cuts)
     keep_idx = pick[sel_ns]
     flow.append(np.bincount(tile[keep_idx], minlength=len(keys)))
     return dict(
@@ -204,15 +201,10 @@ def accumulate_catalogue(path, selection, *, subsamples=None, extra_keep=None):
     function then returns ``(global_sums, {key: sums})`` sharing the same tile
     labels in a single pass.
     """
-    metacal = selection["metacal"]
-    scheme = metacal.get("weight_scheme", "des")
-    cuts = response.Cuts.from_config(metacal)
-    edges = response.table_edges(cuts, metacal.get("des_num_bins", 20))
-    sigma_e = metacal["sigma_eps_prior"] if scheme == "iv" else None
-    step = metacal.get("step", 0.01)
+    weighting = response.Weighting.from_config(selection["metacal"])
     with io.Catalogue(path) as catalogue:
         columns = source_columns(selection, catalogue.whole.dtype.names)
-        if sigma_e is not None:
+        if weighting.sigma_e is not None:
             columns = sorted(
                 set(columns)
                 | {
@@ -239,32 +231,14 @@ def accumulate_catalogue(path, selection, *, subsamples=None, extra_keep=None):
             if extra_keep is not None:
                 keep = keep & np.asarray(extra_keep(derived, keep), dtype=bool)
             groups = tile_key(data["TILE_ID"])
-            parts.append(
-                response.accumulate(
-                    data,
-                    cuts,
-                    edges,
-                    preselection=keep,
-                    groups=groups,
-                    sigma_e=sigma_e,
-                    step=step,
-                )
-            )
+            parts.append(weighting.accumulate(data, preselection=keep, groups=groups))
             if subsamples is not None:
                 masks_chunk = subsamples(derived, keep)
                 if sub_parts is None:
                     sub_parts = {key: [] for key in masks_chunk}
                 for key, sub_mask in masks_chunk.items():
                     sub_parts[key].append(
-                        response.accumulate(
-                            data,
-                            cuts,
-                            edges,
-                            preselection=sub_mask,
-                            groups=groups,
-                            sigma_e=sigma_e,
-                            step=step,
-                        )
+                        weighting.accumulate(data, preselection=sub_mask, groups=groups)
                     )
     tile_keys = tile_key(tiles)
     global_sums = response.Sums.gather(parts, tile_keys)
@@ -281,7 +255,7 @@ def calibrate(rows, table, estimate):
 
     @sc [decision:catalogue.additive_bias,decision:catalogue.leakage_correction] calibrated-e-is-inverse-R-of-centred-g
     ``(e1, e2) = R⁻¹ (g − c_e)`` with the sample's one ``R`` and ``c_e``, and
-    ``w_des`` is the sample's table at the galaxy's own S/N and size.
+    ``w_<scheme>`` is the sample's table at the galaxy's own S/N and size.
     """
     e1, e2 = response.calibrate(np.array([rows["g1"], rows["g2"]]), estimate)
     healpix = compute_spatial_index(rows["RA"], rows["Dec"])
@@ -289,16 +263,16 @@ def calibrate(rows, table, estimate):
         rows,
         e1=e1,
         e2=e2,
-        w_des=table.evaluate(rows["SNR"], rows["SIZE_RATIO"]),
         N_EPOCH=np.asarray(rows["N_EPOCH"], dtype=np.int16),
         TILE_KEY=tile_key(rows["TILE_ID"]).astype(np.int32),
         **{
+            f"w_{table.scheme}": table.evaluate(rows["SNR"], rows["SIZE_RATIO"]),
             OBJECT_ID: object_id(rows["TILE_ID"], rows["NUMBER"]),
             SPATIAL_INDEX_COLUMN: healpix,
         },
     )
     order = np.argsort(healpix, kind="stable")
-    return pa.table({name: out[name] for name in COLUMNS}).take(order)
+    return pa.table({name: out[name] for name in columns(table.scheme)}).take(order)
 
 
 def _frame_to_columns(frame):
@@ -312,10 +286,10 @@ def _frame_to_columns(frame):
     }
 
 
-def _empty_frame():
+def _empty_frame(scheme):
     cols = {
         c: pd.Series([], dtype=f"{_INT_DTYPES.get(c, 'double')}[pyarrow]")
-        for c in COLUMNS[:-1]
+        for c in columns(scheme)[:-1]
     }
     return pd.DataFrame(
         cols, index=pd.Index([], dtype="int64[pyarrow]", name=SPATIAL_INDEX_COLUMN)
@@ -350,16 +324,17 @@ def _measure_partition(frame, selection, tiles, edges, nside):
 
 def _calibrate_partition(frame, selection, tiles, table, estimate):
     if not len(frame):
-        return _empty_frame()
+        return _empty_frame(table.scheme)
     data = _frame_to_columns(frame)
     columns, kept = preselect(data, selection, tiles)
     pick = np.flatnonzero(kept[-1])
     if not len(pick):
-        return _empty_frame()
-    ns = response.branch_columns(data, "ns", selection=pick)
-    sel_ns = response.select(ns, response.Cuts.from_config(selection["metacal"]))
+        return _empty_frame(table.scheme)
+    weighting = response.Weighting.from_config(selection["metacal"])
+    ns = weighting.branch(data, "ns", selection=pick)
+    sel_ns = response.select(ns, weighting.cuts)
     if not np.any(sel_ns):
-        return _empty_frame()
+        return _empty_frame(table.scheme)
     return (
         calibrate(
             _selected_rows(columns, ns, pick[sel_ns], ns_keep=sel_ns), table, estimate
@@ -473,10 +448,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
     # The universe's option replaces the selection config's estimator.
     if "response_estimator" in config:
         metacal["response_estimator"] = config["response_estimator"]
-    estimator = response._check_estimator(metacal.get("response_estimator", "joint"))
-    edges = response.table_edges(
-        response.Cuts.from_config(metacal), metacal.get("des_num_bins", 20)
-    )
+    weighting = response.Weighting.from_config(metacal)
     nside = config["footprint_nside"]
 
     snap = snapshot.read(config["snapshot"])
@@ -499,7 +471,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
                 _measure_partition,
                 selection=selection,
                 tiles=tiles,
-                edges=edges,
+                edges=weighting.edges,
                 nside=nside,
                 meta=pd.DataFrame({"res": pd.Series([], dtype=object)}),
             )
@@ -514,11 +486,10 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             )
 
         sums = response.Sums.gather((r["sums"] for r in results), tile_key(tiles))
-        min_count = metacal.get("des_min_count", 3)
-        table = response.fit_table(sums, min_count)
-        estimate = response.estimate(sums, table, estimator=estimator)
+        table = weighting.table(sums)
+        estimate = response.estimate(sums, table, estimator=weighting.estimator)
         _, _, covariance = response.jackknife(
-            sums, response.refit(min_count), estimator=estimator
+            sums, weighting.rule, estimator=weighting.estimator
         )
 
         moments = sum(r["moments"] for r in results)
@@ -528,7 +499,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
         commit = code_commit()
         selected = estimate["counts"]["ns"]
         result = dict(
-            response.record(estimate, "des", covariance),
+            response.record(estimate, weighting.scheme, covariance),
             raw_rows=int(flow[0].sum()),
             preselection=int(flow[-2].sum()),
             selected_rows=selected,
@@ -557,7 +528,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             tiles=tiles,
             table=table,
             estimate=estimate,
-            meta=_empty_frame(),
+            meta=_empty_frame(weighting.scheme),
         )
         write_hats(
             calibrated,

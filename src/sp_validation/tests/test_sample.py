@@ -282,7 +282,7 @@ def test_run_writes_the_in_memory_sample_as_hats(built):
         assert catalogue.whole.record == catalogue.record
         assert catalogue.whole[:5].record == catalogue.record
         out = catalogue.read()
-    assert out.dtype.names == pipeline.COLUMNS
+    assert out.dtype.names == pipeline.columns("des")
     cal, expected = in_memory(built["data"])
     order = np.argsort(out[OBJECT_ID])
     npt.assert_array_equal(out[OBJECT_ID][order], expected["id"])

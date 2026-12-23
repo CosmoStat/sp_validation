@@ -67,7 +67,8 @@ image_sims:
   # The catalogue's response_estimator option (separate_normalisation or
   # joint); null -> the universe's, through the catalogue analysis' options.yaml.
   response_estimator: null
-  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
+  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit',
+                        # 'config' (the table mask_config names; score weights)
   des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
 
   # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null

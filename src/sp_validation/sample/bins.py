@@ -101,13 +101,15 @@ def split(sums, width):
 _state = {}
 
 
-def _start(catalogue, selection, tiles, edges, model, gold, offset):
+def _start(catalogue, selection, tiles, table, model, gold, offset):
     catalogue = io.Catalogue(catalogue)
+    weighting = response.Weighting.from_config(selection["metacal"])
     _state.update(
+        # The sample's own table and cells.
+        weighting=replace(weighting, fixed=table, edges=table[:2]),
         catalogue=catalogue,
         selection=selection,
         tiles=tiles,
-        edges=edges,
         model=model,
         gold=gold,
         offset=offset,
@@ -121,19 +123,15 @@ def measure(pixel):
     and bins of the galaxies the sample selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
-    metacal = _state["selection"]["metacal"]
-    cuts = response.Cuts.from_config(metacal)
+    weighting = _state["weighting"]
     tom = tomographic_bins(data, _state["model"], _state["gold"], _state["offset"])
     width = len(_state["gold"]) + 1
-    sums = response.accumulate(
+    sums = weighting.accumulate(
         data,
-        cuts,
-        _state["edges"],
         preselection=keep,
         groups=pipeline.tile_key(data["TILE_ID"]) * width + tom,
-        step=metacal.get("step", 0.01),
     )
-    selected = keep & response.select(response.branch_columns(data, "ns"), cuts)
+    selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
     ids = object_id(data["TILE_ID"][selected], data["NUMBER"][selected])
     return sums, np.asarray(ids.fill_null(-1)), tom[selected]
 
@@ -326,7 +324,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
     ids, bins = [], []
-    start = (source, selection, tiles, table[:2], model, gold, offset)
+    start = (source, selection, tiles, table, model, gold, offset)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
 
         def parts():

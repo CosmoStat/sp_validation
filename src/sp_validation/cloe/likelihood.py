@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 
+from .cosmology import Basis
 from .data import DataVector
 from .priors import GaussianTransform
 from .theory import DERIVED, CloeTheory, _is_conditional_parameter
@@ -20,9 +21,8 @@ def reads(data_vector: DataVector, name: str) -> bool:
     latent names) return ``True`` so :class:`ParameterSpace` validates them
     instead of silently dropping them.
     """
-    _, allowed_loga = CloeTheory.parameter_spec(data_vector, s8_basis=False)
-    _, allowed_s8 = CloeTheory.parameter_spec(data_vector, s8_basis=True)
-    if name in (allowed_loga | allowed_s8):
+    _, allowed = CloeTheory.parameter_spec(data_vector)
+    if name in allowed | Basis.all_names():
         return True
     return not _is_conditional_parameter(name)
 
@@ -81,10 +81,6 @@ class ParameterSpace:
         unknown = sorted((set(self.names) | set(self.fixed)) - effective_allowed)
         if unknown:
             raise ValueError(f"Likelihood does not evaluate {unknown}")
-        if "m_nu" in self.names or "m_nu" in produced:
-            raise ValueError(
-                "m_nu cannot be sampled: the neutrino tables and emulator m_nu are fixed at build"
-            )
         both = sorted(set(self.names) & set(self.fixed))
         if both:
             raise ValueError(f"{both} are both sampled and fixed")
@@ -141,8 +137,9 @@ class Likelihood:
     """Gaussian log-likelihood composing a :class:`~.data.DataVector`,
     :class:`~.theory.CloeTheory`, and :class:`ParameterSpace`.
 
-    Supports sampling in either ``logA`` or ``S8`` basis (selected automatically
-    from ``names`` / ``fixed``), and optional correlated Gaussian prior
+    The names given in ``names`` / ``fixed`` choose the cosmological basis
+    (:class:`~.cosmology.Basis`: ``logA``, ``A_s_1e9`` or ``S8``; ``omch2`` or
+    ``Omega_m``; ``w0``, ``wa``). Supports optional correlated Gaussian prior
     reparameterizations via ``transforms`` (:class:`~.priors.GaussianTransform`).
     In the ``S8`` basis, points whose mapped ``ln 10^10 A_s`` falls outside the
     CosmoPower-JAX training box are rejected (``loglike = -1e300``) by default
@@ -163,20 +160,20 @@ class Likelihood:
     ):
         transforms = tuple(transforms)
         transformed_targets = {p for t in transforms for p in t.parameters}
-        s8_basis = "S8" in names or "S8" in fixed or "S8" in transformed_targets
-        required, allowed = CloeTheory.parameter_spec(data_vector, s8_basis=s8_basis)
+        basis = Basis.from_names({*names, *fixed, *transformed_targets})
+        required, allowed = CloeTheory.parameter_spec(data_vector, basis)
         self.space = ParameterSpace(
             names, fixed, required=required, allowed=allowed, transforms=transforms
         )
         self.vector = data_vector
         self.transforms = self.space.transforms
         self.derived_names = DERIVED + self.space.transformed_names
-        self.s8_basis = s8_basis
-        self.enforce_box = s8_basis if enforce_box is None else bool(enforce_box)
+        self.s8_basis = basis.amplitude == "S8"
+        self.enforce_box = self.s8_basis if enforce_box is None else bool(enforce_box)
         self.theory = CloeTheory(
             data_vector,
-            s8_basis=s8_basis,
-            m_nu=float(self.space.fixed["m_nu"]),
+            basis=basis,
+            m_nu=self.space.fixed.get("m_nu"),
             **theory_kw,
         )
         self.data = np.asarray(data_vector.data, float)
