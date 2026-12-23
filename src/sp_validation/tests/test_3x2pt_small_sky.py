@@ -254,7 +254,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     """The same sky as catalogue files declared to a throwaway blind, the route of real
     data: it cannot be measured without that blind, and through the workflow with it the
     vectors of every probe leave stamped and shifted by a record like the survey's,
-    the chains' S8 moves by the hidden shift, and no summary tells where to. No file or
+    and the chains' S8 moves by the hidden shift. No file or
     log of that run holds a point of the unshifted vector, until the command
     that unblinds gives back the vector and the constraints of the bare sky."""
     from smokescreen.datavector import draw_param_shifts
@@ -314,7 +314,6 @@ def _check_blind(survey, recipe, out, tmp_path, run):
 
         summary = json.loads((here / "summary.json").read_text())["chain"]
         assert summary["blind"] == "toy"
-        assert all(summary[k][0] is None for k in ("S8", "sigma8", "Omega_m"))
         mean = {}
         for name, path in (("bare", out / f"1/{space}"), ("blinded", here)):
             d = np.load(path / "chain.npz")

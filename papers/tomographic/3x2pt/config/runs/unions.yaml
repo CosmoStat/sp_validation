@@ -30,5 +30,6 @@ threextwopt:
       chains:
         harmonic: {space: harmonic, cut: first}
         real: {space: real, cut: first}
+        shear: {space: real, cut: first, families: LL}
       chain: {n_eff: 10000, n_live: 4000}
       nulls: {reference: narcissus}

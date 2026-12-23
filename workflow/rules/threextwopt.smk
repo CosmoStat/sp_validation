@@ -95,6 +95,28 @@ def x3_run(w):
     return X3_RUNS[w.run]
 
 
+def x3_nz(w):
+    """The n(z) tables and modes of the run's recipe in its variation (``Survey.load``
+    reads them): an edited one remakes what was made with it."""
+    path, model = Path(x3_run(w)["survey"]), x3_run(w).get("model")
+    recipes = [common._data_roots.load_yaml(path)]
+    if "base" in recipes[0]:
+        recipes.append(common._data_roots.load_yaml(path.parent / recipes[0]["base"]))
+    layers = [r.get("models", {}).get(model, {}) for r in recipes] + recipes
+
+    def first(block, key):
+        return next((x[block][key] for x in layers if key in x.get(block, {})), None)
+
+    tables = [
+        first("lenses", "nz"),
+        first("sources", "nz") or first("releases", first("sources", "release"))["nz"],
+        first("probe", "nz_modes"),
+    ]
+    # without a table the lenses' n(z) is a formula; one on VOSpace is fetched later
+    files = [common._plain(path.parent / t) for t in tables if t]
+    return [str(f) for f in files if f.is_file()]
+
+
 def x3_blind_name(run):
     """The name a run's vectors are stamped with; `blind:` may be a record's path."""
     return Path(X3_RUNS[run]["blind"]).name.removesuffix(".blind.json")
@@ -235,7 +257,8 @@ rule threextwopt:
         [
             f"{X3_OUT}/{run}/{kind}_{chain}.json"
             for run, r in X3_RUNS.items()
-            if len(x3_skies(run)) > 1
+            # a blinded rehearsal has no input to recover
+            if len(x3_skies(run)) > 1 and r["blind"] == "none"
             for chain in r["chains"]
             # the N-body skies have no exact spectra to score their vectors against
             for kind in (
@@ -325,6 +348,7 @@ rule x3_shells:
     """Spectra of the matter shells, and their mixing into the survey's fields."""
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,
     output:
         X3_RUN + "/shells.npz",
     threads: 16
@@ -424,6 +448,26 @@ def x3_sky_command(w, input):
     )
 
 
+rule x3_clip:
+    """What clipping the lens density at zero takes out of its spectra."""
+    input:
+        survey=lambda w: x3_run(w)["survey"],
+        shells=rules.x3_shells.output,
+        gls=rules.x3_gaussian_spectra.output,
+    output:
+        X3_RUN + "/clip.npz",
+    threads: 24
+    resources:
+        cpus_per_task=24,
+        mem_mb=120000,
+        runtime=60,
+    params:
+        model=x3_model,
+    shell:
+        X3_MOCK + " clip {input.survey} {params.model} --shells {input.shells}"
+        " --gls {input.gls} --out {output}"
+
+
 rule x3_sky:
     """One drawn sky, Narcissus's or a footprint of an N-body one, as a source and a
     lens catalogue."""
@@ -450,6 +494,7 @@ rule x3_sky:
 rule x3_spectra:
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,
     output:
         X3_RUN + "/spectra.npz",
     threads: 16
@@ -541,6 +586,7 @@ rule x3_measure:
     the statistics of the same measurement that hold no signal."""
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,  # the vector carries it, and the blind's shift is predicted with it
         sources=x3_file("sources"),
         lenses=x3_file("lenses"),
         randoms=x3_file("randoms"),
@@ -574,6 +620,7 @@ rule x3_chain:
     input:
         survey=lambda w: x3_run(w)["survey"],
         vector=x3_vector,
+        nz=x3_nz,
     output:
         X3_SKY + "/{chain}/chain.npz",
     threads: 48
@@ -630,6 +677,7 @@ rule x3_vectors:
         survey=lambda w: x3_run(w)["survey"],
         spectra=rules.x3_spectra.output,
         gls=rules.x3_gaussian_spectra.output,
+        clip=rules.x3_clip.output,
         vectors=lambda w: [
             f"{X3_OUT}/{w.run}/{sky}/{x3_chain_config(w)['space']}/vector.sacc"
             for sky in x3_skies(w.run)
@@ -645,7 +693,8 @@ rule x3_vectors:
         cut=lambda w: x3_chain_config(w).get("cut", "first"),
     shell:
         "python -m sp_validation.recovery_3x2pt vectors {input.survey} {params.model}"
-        " --spectra {input.spectra} --gls {input.gls} --space {params.space}"
+        " --spectra {input.spectra} --gls {input.gls} --clip {input.clip}"
+        " --space {params.space}"
         " --cut {params.cut} --out {output} {input.vectors}"
 
 
