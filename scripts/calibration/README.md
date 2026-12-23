@@ -124,7 +124,7 @@ and 40 GiB plus 2.5 GiB per core.
 
 The selection response needs the rows a sheared metacal branch selects and
 the no-shear branch does not, which have no `TOM_BIN_ID`. So every
-preselected row gets its bin from its PhotoPipe photometry with the n(z)
+preselected row gets its bin from its object's photometry with the n(z)
 stage's saved model, as that stage assigns it (a row without an object ID has
 no photometry and is in no bin), and keeps that bin on every branch. The rows
 are reduced to sums per (tile, bin) and cell, and the run stops unless
@@ -190,6 +190,37 @@ object ID, `OBJECT_ID` (`sp_validation.nz.inputs.sources`); no positions are
 compared. `summary.json` reports, under `match`, the shear weight of rows
 with no ID, with an ID the collection lacks, in a tile without PhotoPipe,
 absent from PhotoPipe in a tile it covers, and undetected in each band.
+
+A shape catalogue of ShapePipe's own detections carries its photometry itself:
+the dereddened Tractor fluxes `FLUX_SW_<band>` in µJy with `OK_<band>`, and
+`Z_PHOT`, the photometric redshift fitted to them. The n(z) stage and the bin
+responses read these where the catalogue has no `MAG_GAAP_<band>`
+(`sp_validation.nz.inputs.row_photometry`); a flux below zero is an undetected
+band. Such a catalogue may be detected on each metacal image, where several
+galaxies share one tile object, its `OBJECT_ID`, its photometry and its bin.
+
+**Without calibrators.** No spectra are matched to ShapePipe's own photometry,
+so `config/calibration/nz/shapepipe_photometry.yaml` names no `calibrators`:
+the four bins are intervals of `Z_PHOT` holding equal shear weight, with no map
+and no gold selection. The run writes `tom_bin.parquet`, the files the bin
+responses read, `summary.json`, and `sources.npz`, row-aligned with the
+catalogue: `ra`, `dec`, `weight`, `photoz`, `mag` and `mag_err` (u, g, r, i, z,
+z2), `bin` and `object_id`. The bin responses then measure the response of each
+cell of a 10 × 10 map of the sources' colors and magnitude, and write the
+release's `nz/sources.npz` with it (`response`) and with `w`, the shear weight
+times that response: the weight a galaxy's redshift has in the bin's mean shear.
+`papers/tomographic/3x2pt/nz` reads this table as its `SourceCatalog`.
+From ShapePipe's shapes to the bins' responses:
+
+```bash
+sample=config/calibration/sample/per_image_detection.yaml
+python scripts/calibration/calibrate_sample.py $sample \
+    --snapshot SNAPSHOT --catalogue SHAPES --output SAMPLE
+python scripts/calibration/calibrate_nz.py config/calibration/nz/shapepipe_photometry.yaml \
+    --sources SAMPLE --collection SHAPES --output NZ
+python scripts/calibration/bin_responses.py $sample \
+    --snapshot SNAPSHOT --catalogue SHAPES --sample SAMPLE --nz NZ --output RELEASE
+```
 
 **Calibrators** are a selection on the same collection's spec-z extension
 (`specz/`, PhotoPipe's matches to its own objects, joined on `OBJECT_ID`;

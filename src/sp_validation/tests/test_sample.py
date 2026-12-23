@@ -220,6 +220,23 @@ def test_run_reads_primary_from_the_catalogue(tmp_path):
     assert result["result"]["selected_rows"] == len(expected["id"])
 
 
+def test_a_catalogue_with_null_object_ids_builds(tmp_path):
+    data = shapes()
+    data["NUMBER"][:600] = -1
+    ids = object_id(data["TILE_ID"], data["NUMBER"])
+    frame = pd.DataFrame({name: data[name] for name in data.dtype.names})
+    frame[OBJECT_ID] = pd.Series(ids, dtype=pd.ArrowDtype(ids.type))
+    columns = pipeline._frame_to_columns(frame)
+    npt.assert_array_equal(columns[OBJECT_ID][:600], -1)
+    result = pipeline.select(columns, SELECTION, TILES)
+    table = response.fit_table(result["sums"], 3)
+    estimate = response.estimate(result["sums"], table)
+    out = pipeline.calibrate(result["rows"], table, estimate)
+    number = out["NUMBER"].to_numpy()
+    assert (number < 0).any()
+    npt.assert_array_equal(out[OBJECT_ID].is_null().to_numpy(False), number < 0)
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     """A snapshot, its shapes as HATS, a recipe, and the sample built from it."""

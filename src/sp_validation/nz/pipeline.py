@@ -20,6 +20,11 @@ themselves, and writes:
 - ``calibrators.npz`` (and ``calibrators_selection.npz``, the alternative
   calibrators), ``som_model.npz`` and ``calibration_arrays.npz``;
 - ``recipe.yaml``: the recipe file, byte for byte.
+
+A recipe without ``calibrators`` has no spectra with the sources' photometry to
+train a map on. Its bins are then the intervals of photometric redshift alone
+(:func:`photoz_bins`), and the n(z) is left to a calibration that reads the
+table of sources it writes (``papers/tomographic/3x2pt/nz``).
 """
 
 import argparse
@@ -35,6 +40,7 @@ import pyarrow.parquet as pq
 from .. import bundle, fetch
 from ..assembly.object_id import OBJECT_ID
 from ..data_roots import load_yaml
+from ..io import read_catalogue
 from . import calibration as nz
 from . import ensemble, inputs
 
@@ -58,9 +64,17 @@ def run(recipe, output=None, *, workers=1, sources=None, collection=None):
     if sources:
         given["sources"]["catalogue"] = sources
     if collection:
-        given["sources"]["photometry"] = collection
-        given["calibrators"]["photometry"] = collection
+        for sample in given.values():
+            sample["photometry"] = collection
     output = Path(output or config["output"])
+    if "calibrators" not in given:
+        src = inputs.sources(**given["sources"], workers=workers, errors=True)
+        position = read_catalogue(given["sources"]["catalogue"], columns=["RA", "Dec"])
+        summary = photoz_bins(
+            config, dict(src, ra=position["RA"], dec=position["Dec"]), output
+        )
+        shutil.copyfile(recipe, output / "recipe.yaml")
+        return summary
     spectra = dict(config["inputs"]["calibrators"], offset=config["z2_offset"])
     cal = inputs.calibrators(**spectra, workers=workers)
     selection = config.get("ensemble", {}).get("specz_selection")
@@ -72,6 +86,68 @@ def run(recipe, output=None, *, workers=1, sources=None, collection=None):
     src = inputs.sources(**config["inputs"]["sources"], workers=workers)
     summary = calibrate(config, cal, src, output, alternative, workers=workers)
     shutil.copyfile(recipe, output / "recipe.yaml")
+    return summary
+
+
+def write_bins(path, object_id, tom, channel):
+    """Write ``tom_bin.parquet``: each source's ID, bin and z channel."""
+    ids = pa.array(object_id, mask=object_id < 0)
+    pq.write_table(
+        pa.table({OBJECT_ID: ids, "TOM_BIN_ID": tom, "ZBAND": channel}), path
+    )
+
+
+def photoz_bins(config, src, output):
+    """Bin sources ``src`` on their photometric redshift alone and write the products.
+
+    ``src`` holds the arrays of :func:`.inputs.sources`, magnitude errors
+    included, and the positions ``ra``, ``dec``. The edges and the sources they bin (complete ugriz, photo-z
+    in range) are those of :func:`calibrate`; the map has one cell, and every
+    group is gold. Writes ``tom_bin.parquet``, ``som_model.npz`` and
+    ``calibration_arrays.npz``, which :mod:`sp_validation.sample.bins` reads,
+    ``summary.json``, and ``sources.npz``, row-aligned with the catalogue: what
+    an n(z) calibration needs of the sources (``ra``, ``dec``, ``weight``,
+    ``photoz``, ``mag`` and ``mag_err`` in u, g, r, i, z and z2, ``bin``,
+    ``object_id``).
+
+    @sc [decision:redshifts.tomographic_bins]
+    """
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    offset = config["z2_offset"]
+    mag, photoz, weight = src["mag"], src["photoz"], src["weight"]
+    edges = nz.quantile_edges(mag, photoz, weight, offset=offset, **config["bins"])
+    model = dict(nz.one_cell(), group_map=np.zeros(1, int), edges=edges)
+    gold = np.ones((len(edges) - 1, 1), bool)
+    prelim, cell, channel = nz.source_groups(mag, photoz, weight, model, offset=offset)
+    tom = nz.tom_bin_ids(prelim, cell, gold)
+    write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
+    np.savez(output / "som_model.npz", **model)
+    np.savez(output / "calibration_arrays.npz", gold=gold, edges=edges)
+    names = ("ra", "dec", "weight", "photoz", "mag", "mag_err", "object_id")
+    np.savez(output / "sources.npz", bin=tom, **{name: src[name] for name in names})
+    total = float(weight.sum())
+    in_bin = [tom == k for k in range(1, len(edges))]
+    summary = dict(
+        name=config["name"],
+        limitation=config["limitation"],
+        bins=[
+            dict(
+                bin=k + 1,
+                edges=edges[k : k + 2].tolist(),
+                n_rows=int(rows.sum()),
+                weight_fraction_of_all=float(weight[rows].sum() / total),
+                mean_photoz=float(np.average(photoz[rows], weights=weight[rows])),
+            )
+            for k, rows in enumerate(in_bin)
+        ],
+        n_rows=len(weight),
+        n_objects=len(np.unique(src["object_id"])),
+        total_weight=total,
+        match=inputs.match_report(src["status"], mag, weight),
+        edges=edges.tolist(),
+    )
+    (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
 
@@ -143,16 +219,7 @@ def calibrate(config, cal, src, output, alternative=None, *, workers=1):
     nz.write_nz(output / "nz_tomo.txt", grid, est["bin_hists"], fractions)
     mixture = (np.asarray(fractions) / np.sum(fractions)) @ est["bin_hists"]
     nz.write_nz(output / "nz_nontomo.txt", grid, mixture[None], [1.0])
-    pq.write_table(
-        pa.table(
-            dict(
-                **{OBJECT_ID: pa.array(src["object_id"], mask=src["object_id"] < 0)},
-                TOM_BIN_ID=tom,
-                ZBAND=channel,
-            )
-        ),
-        output / "tom_bin.parquet",
-    )
+    write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
     np.savez(output / "som_model.npz", **model)
     eligible = cell >= 0
     n_cells = len(model["code"])

@@ -1,0 +1,76 @@
+# Masking and calibration of image simulations detected on each metacal image
+# (per_image_detection: true; the catalogue has NGMIX_SLOT).
+#
+# The cuts and weights of config/calibration/mask_per_image_detection.yaml, which
+# gives their reasons, without the masks and CCD list that only the survey has
+# (MASK_4_Stars, MASK_8_Manual, MASK_1024_Maximask, MASK_64_r, MASK_PSF_CCD).
+# A test keeps the two files in step.
+
+params:
+  input_path: shape_catalog_comprehensive_ngmix.fits
+  cmatrices: False
+  sky_regions: False
+  verbose: True
+
+dat:
+  - col_name: FLAGS
+    label: SE FLAGS
+    kind: smaller_equal
+    value: 0
+    ignore_bits: 19
+
+  - col_name: overlap
+    label: tile overlap
+    kind: equal
+    value: True
+
+  - col_name: N_EPOCH
+    label: r"$n_{\rm epoch}$"
+    kind: greater_equal
+    value: 2
+
+  - col_name: mag
+    label: mag range
+    kind: range
+    value: [15, 30]
+
+  - col_name: NGMIX_N_EPOCH
+    label: "ngmix never fit"
+    kind: greater_equal
+    value: 1
+
+  - col_name: NGMIX_G1_PSF_ORIG_NOSHEAR
+    label: "bad PSF ellipticity comp 1"
+    kind: not_equal
+    value: -10
+
+  - col_name: NGMIX_G2_PSF_ORIG_NOSHEAR
+    label: "bad PSF ellipticity comp 2"
+    kind: not_equal
+    value: -10
+
+# Metacal parameters
+metacal:
+  # The S/N of the cuts and of the weights: the fit's matched-filter S/N,
+  # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is about 1.45 times it on these images.
+  gal_snr: NGMIX_SNR
+  gal_snr_min: 7
+  gal_snr_max: 500
+
+  # Moment ratio T_gal / T_PSF. Between 0.1 and 0.2, 4 to 13% of simulated
+  # detections lie on a star or on no galaxy; just above 0.2, 2 to 3%.
+  gal_rel_size_min: 0.2
+  gal_rel_size_max: 9
+
+  # Correct relative size for ellipticity?
+  gal_size_corr_ell: False
+
+  # @sc [decision:catalogue.galaxy_weights,decision:catalogue.weight_table]
+  # Each galaxy is weighted by its own ellipticity (sp_validation.score_weight):
+  # its shape is replaced by e_score, its weight is w_score, both from the table
+  # below at that image's own S/N and size. The table was fitted on simulated
+  # tiles; the response is measured on the catalogue it weights
+  # (docs/source/response_calibration.md).
+  weight_scheme: score
+  weight_table: config/calibration/score_weights_per_image_detection.fits
+  response_estimator: joint
