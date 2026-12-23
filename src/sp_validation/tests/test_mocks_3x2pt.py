@@ -431,3 +431,17 @@ def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
     for idx in range(len(sv.fields)):
         ratio = mean_auto[idx, sl].sum() / expected[idx, idx, sl].sum()
         assert abs(ratio - 1.0) < 0.12, (sv.fields[idx], ratio)
+
+
+def test_lens_coverage_ignores_randoms_outside_the_footprint(tmp_path):
+    """Randoms made for a wider footprint give the coverage of those inside it."""
+    sv = _survey(tmp_path)
+    inside = sv.lens_footprint()
+    assert inside.max() < 1.2
+    r = dict(np.load(tmp_path / "randoms.npz"))
+    dec = np.degrees(np.arcsin(np.random.default_rng(3).uniform(-1, 0.2, 500_000)))
+    r["ra"] = np.append(r["ra"], np.full(dec.size, 10.0))
+    r["dec"] = np.append(r["dec"], dec)
+    r["region"] = np.append(r["region"], np.zeros(dec.size, np.int64))
+    np.savez(tmp_path / "randoms.npz", **r)
+    np.testing.assert_array_equal(sv.lens_footprint(), inside)

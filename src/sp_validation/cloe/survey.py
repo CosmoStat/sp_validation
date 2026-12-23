@@ -220,7 +220,7 @@ class Survey:
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without either it is the binary source
+        map sums to the area of the randoms inside the source footprint. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
@@ -233,14 +233,18 @@ class Survey:
         out = np.zeros(len(source), dtype=np.float32)
         if "randoms" in lens:
             r = np.load(lens["randoms"])
+            ra, dec = r["ra"], r["dec"]
+            here = source[hp.ang2pix(nside, ra, dec, lonlat=True)]
+            ra, dec = ra[here], dec[here]
             nest = hp.ring2nest(nside, inside)
 
             def parent(k):
                 return hp.nest2ring(k, nest // (nside // k) ** 2)
 
             def counts(k):
-                pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
-                return np.bincount(pix, minlength=12 * k**2)
+                return np.bincount(
+                    hp.ang2pix(k, ra, dec, lonlat=True), minlength=12 * k**2
+                )
 
             k, j = lens["coverage"]
             covered = counts(k)[parent(k)] > 0
