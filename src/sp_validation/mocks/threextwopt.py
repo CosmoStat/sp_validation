@@ -374,15 +374,16 @@ def source_galaxies(path, n_source):
     """The release's tomographic sample calibrated per bin with its own response."""
     from sp_validation import io, response
 
+    weight = io.weight_column(path)
     rows = io.read_catalogue(
-        path, columns=["RA", "Dec", "e1", "e2", "w_des", "TOM_BIN_ID"]
+        path, columns=["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
     )
     record = io.read_record(path)
     tom = np.asarray(rows["TOM_BIN_ID"])
     keep = (tom >= 1) & (tom <= n_source)
     rows, tom = rows[keep], tom[keep]
     e = np.array([rows["e1"], rows["e2"]], float)
-    w = np.asarray(rows["w_des"], float)
+    w = np.asarray(rows[weight], float)
     for b in range(1, n_source + 1):
         m = tom == b
         rb = response.sample_response(record, "TOM_BIN_ID", b)

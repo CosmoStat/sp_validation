@@ -4,7 +4,7 @@ For galaxies in a cell (a group, such as a tomographic bin, crossed with an
 (S/N, size) cell of that group), every spin-2 shear estimator built from the
 shape alone has the form ``psi(e) = e W(|e|)``. With ``W = sum_k a_k phi_k`` on
 hat functions ``phi_k`` in ``|e|``, the response of ``sum psi`` to shear is
-``R . a``, with ``R[k]`` the metacal response (shear plus selection) of
+``R . a``, with ``R[k]`` the metacal response of
 ``e phi_k(|e|)`` summed over the cell, and its variance per component is
 ``a^T C a`` with ``C[k, l] = sum |e|^2 phi_k phi_l / 2``. The information
 ``(R . a)^2 / a^T C a`` is largest at ``a = C^-1 R``, where it is ``R . a``.
@@ -24,17 +24,30 @@ Too few galaxies sit there to fit it: a ``W`` fitted down to ``|e| = 0`` swings
 with noise in the brightest cells, carries no cross-validated information,
 and makes ``psi`` respond non-linearly to shears as small as the sky's.
 
-Cells are each branch's own: the shear response is ``psi`` of the sheared
-branches' shapes in the no-shear cell over the no-shear selection, and the
-selection response is ``psi`` of the no-shear shapes in each sheared branch's
-cell over that branch's selection. All sums are bincounts, so they add over
-catalogue chunks::
+The response is measured in one of two ways (``estimator``, as in
+:mod:`sp_validation.response`):
+
+- ``total``, for catalogues that measure one list of objects on every branch:
+  the shear response is ``psi`` of the sheared branches' shapes in the no-shear
+  cell over the no-shear selection, and the selection response is ``psi`` of the
+  no-shear shapes in each sheared branch's cell over that branch's selection;
+- ``joint``, for catalogues detected on each metacal image: the difference
+  between the sums of ``psi`` over each sheared branch's own rows, each row with
+  its own shape, selection and cell. No object is followed across branches.
+
+All sums are bincounts, so they add over catalogue chunks::
 
     edges = quantile_edges(snr[0], size[0], group, sel[0], n_groups=5)
     sums = sum(accumulate(*branches(rows, cuts), group, edges) for rows, group in chunks)
     table = fit(sums)
     write_table(path, table)
     e_score, w_score = evaluate(table, e, snr, size, group)
+
+A table fitted on one catalogue can weight another, such as image simulations'
+the sky's: ``weight_scheme: score`` in a ``metacal`` config block names it, and
+:class:`sp_validation.response.Weighting` then averages ``e_score`` with
+``w_score`` on every branch and measures the response of that mean on the
+catalogue it weights. The table then sets the noise of the shear, not its scale.
 """
 
 from dataclasses import dataclass, replace
@@ -43,7 +56,8 @@ from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
 
-from .response import BRANCHES, branch_columns, select
+from . import response
+from .response import BRANCHES, SNR_COLUMNS, branch_columns, select
 from .response import PAIRS as _RESPONSE_PAIRS
 
 KNOTS = np.array(
@@ -119,7 +133,7 @@ def branches(rows, cuts):
     """Shapes ``g`` (5, 2, n), ``snr`` and ``size`` (5, n) and selection ``sel``
     (5, n) of the five metacal branches of catalogue ``rows``, each selected
     with ``cuts`` on its own columns (:func:`sp_validation.response.select`)."""
-    columns = [branch_columns(rows, b) for b in BRANCHES]
+    columns = [branch_columns(rows, b, snr=cuts.snr) for b in BRANCHES]
     return (
         np.array([[c["g1"], c["g2"]] for c in columns]),
         np.array([c["snr"] for c in columns]),
@@ -167,16 +181,15 @@ def cells(edges, snr, size, group):
 class Sums:
     """Per-cell sums over one set of galaxies, cells flat (group-major).
 
-    ``n`` (cells,): no-shear-selected galaxies; ``C`` (cells, K, K); ``R_shear``
-    and ``R_selection`` (cells, K): the responses of ``e phi_k``, averaged over
-    the two components. ``edges`` and ``knots`` are those of :func:`accumulate`.
+    ``n`` (cells,): no-shear-selected galaxies; ``C`` (cells, K, K); ``R``
+    (cells, K): the response of ``e phi_k``, averaged over the two components.
+    ``edges`` and ``knots`` are those of :func:`accumulate`.
     Sums of disjoint galaxies add with ``+``.
     """
 
     n: np.ndarray
     C: np.ndarray
-    R_shear: np.ndarray
-    R_selection: np.ndarray
+    R: np.ndarray
     edges: tuple
     knots: np.ndarray
 
@@ -196,60 +209,55 @@ class Sums:
             self,
             n=self.n + other.n,
             C=self.C + other.C,
-            R_shear=self.R_shear + other.R_shear,
-            R_selection=self.R_selection + other.R_selection,
+            R=self.R + other.R,
         )
 
     __radd__ = __add__
 
 
-def accumulate(g, snr, size, sel, group, edges, r0=KNOTS[0], step=0.01):
+def accumulate(
+    g, snr, size, sel, group, edges, r0=KNOTS[0], step=0.01, estimator="total"
+):
     """Reduce galaxies to :class:`Sums`.
 
     ``g`` (5, 2, n), ``snr``, ``size`` and ``sel`` (5, n) are per branch in
     :data:`~sp_validation.response.BRANCHES` order (:func:`branches`);
     ``group`` (n,) indexes ``edges`` (:func:`quantile_edges`), galaxies outside
     it are left out; ``r0`` is the floor of ``W``; ``step`` the metacal shear
-    step.
+    step; ``estimator`` how the response is measured, ``joint`` for catalogues
+    detected on each metacal image.
     """
+    response._check_estimator(estimator)
     knots = knots_from(r0)
     n_groups = len(edges[0])
     ncell = n_groups * (edges[0].shape[1] + 1) * (edges[1].shape[1] + 1)
-    in_group = (group >= 0) & (group < n_groups) & np.isfinite(g[0]).all(axis=0)
-    r_all = np.hypot(
-        np.asarray(g[0, 0], dtype=np.float64), np.asarray(g[0, 1], dtype=np.float64)
-    )
-    ns_idx = np.flatnonzero(sel[0] & in_group)
-    c0_raw = cells(edges, snr[0][ns_idx], size[0][ns_idx], group[ns_idx])
-    ok0 = c0_raw >= 0
-    ns_idx = ns_idx[ok0]
-    c0 = c0_raw[ok0]
-    r = r_all[ns_idx]
-    R_shear = np.zeros((ncell, len(knots)))
-    R_selection = np.zeros((ncell, len(knots)))
+
+    def rows(b, shapes):
+        """Rows ``b`` selects and their cells there, with finite ``shapes``."""
+        keep = sel[b] & (group >= 0) & (group < n_groups)
+        idx = np.flatnonzero(keep & np.isfinite(shapes).all(axis=0))
+        cell = cells(edges, snr[b][idx], size[b][idx], group[idx])
+        return idx[cell >= 0], cell[cell >= 0]
+
+    def psi(shapes, i, idx, cell):
+        """``sum e_i phi_k(|e|)`` of ``shapes`` over rows ``idx``."""
+        x = np.asarray(shapes[:, idx], dtype=np.float64)
+        return _vec(cell, ncell, np.hypot(*x), x[i], knots)
+
+    ns, c0 = rows(0, g[0])
+    R = np.zeros((2, ncell, len(knots)))
     for i, pair in enumerate(PAIRS):
         for b, s in zip(pair, (1, -1), strict=True):
-            xb0 = np.asarray(g[b, 0, ns_idx], dtype=np.float64)
-            xb1 = np.asarray(g[b, 1, ns_idx], dtype=np.float64)
-            rb = np.hypot(xb0, xb1)
-            xbi = xb0 if i == 0 else xb1
-            R_shear += s * _vec(c0, ncell, rb, xbi, knots)
-            del xb0, xb1, rb
-
-            kb = np.flatnonzero(sel[b] & in_group)
-            cb_raw = cells(edges, snr[b][kb], size[b][kb], group[kb])
-            okb = cb_raw >= 0
-            kb = kb[okb]
-            cb = cb_raw[okb]
-            rk = r_all[kb]
-            g0_i = np.asarray(g[0, i, kb], dtype=np.float64)
-            R_selection += s * _vec(cb, ncell, rk, g0_i, knots)
-            del rk, g0_i
+            if estimator == "joint":
+                R[0] += s * psi(g[b], i, *rows(b, g[b]))
+            else:
+                R[0] += s * psi(g[b], i, ns, c0)
+                R[1] += s * psi(g[0], i, *rows(b, g[0]))
+    r = np.hypot(*np.asarray(g[0][:, ns], dtype=np.float64))
     return Sums(
         np.bincount(c0, minlength=ncell).astype(float),
         _mat(c0, ncell, r, r**2 / 2, knots),
-        R_shear / (4 * step),
-        R_selection / (4 * step),
+        R[0] / (4 * step) + R[1] / (4 * step),
         tuple(edges),
         knots,
     )
@@ -262,7 +270,8 @@ class Table(NamedTuple):
     interior cell edges; ``knots`` (K,) the hats in ``|e|``, the first being
     the floor ``r0``; ``a`` (G, S Z, K) the coefficients of ``W``; ``rho``
     (G, S Z) the mean response of ``psi`` and ``n`` (G, S Z) the number of
-    no-shear-selected galaxies, per cell, size index fastest.
+    no-shear-selected galaxies, per cell, size index fastest. ``snr`` names
+    the S/N of the cells (:data:`~sp_validation.response.SNR_COLUMNS`).
     """
 
     snr_edges: np.ndarray
@@ -271,6 +280,7 @@ class Table(NamedTuple):
     a: np.ndarray
     rho: np.ndarray
     n: np.ndarray
+    snr: str = SNR_COLUMNS[0]
 
     def information(self):
         """Shear information per cell and component, ``R . a = n rho``."""
@@ -283,14 +293,14 @@ class Table(NamedTuple):
         return a[cell, j] * (1 - t) + a[cell, j + 1] * t
 
 
-def fit(sums, min_count=100, ridge=1e-9):
+def fit(sums, min_count=100, ridge=1e-9, snr=SNR_COLUMNS[0]):
     """Optimal coefficients ``a = C^-1 R`` per cell of ``sums``.
 
     Hats no galaxy touches are left out of the solve; ``ridge`` times the
     largest diagonal of ``C`` is added to it. Cells under ``min_count`` get
-    ``a = 0``.
+    ``a = 0``. ``snr`` names the S/N the cells are in.
     """
-    R = sums.R_shear + sums.R_selection
+    R = sums.R
     a = np.zeros_like(R)
     for c in np.flatnonzero(sums.n >= min_count):
         d = np.diag(sums.C[c])
@@ -307,6 +317,7 @@ def fit(sums, min_count=100, ridge=1e-9):
         a.reshape(*shape, len(sums.knots)),
         rho.reshape(shape),
         sums.n.reshape(shape),
+        snr,
     )
 
 
@@ -325,11 +336,45 @@ def evaluate(table, e, snr, size, group):
     return np.divide(psi, rho, out=np.zeros_like(psi), where=rho > 0), rho
 
 
+def score_shapes(table, columns):
+    """``e_score`` (2, n) of one branch's :func:`~sp_validation.response.branch_columns`
+    under a table with one group; NaN where the shape is."""
+    e = np.array([columns["g1"], columns["g2"]], dtype=np.float64)
+    group = np.zeros(e.shape[1], dtype=np.intp)
+    score, _ = evaluate(table, e, columns["snr"], columns["size"], group)
+    return np.where(np.isfinite(e), score, np.nan)
+
+
+def cell_weights(table, cuts):
+    """``w_score`` of a table with one group, as a
+    :class:`sp_validation.response.Table` between ``cuts``."""
+    if len(table.rho) != 1:
+        raise ValueError(
+            f"one table weights a catalogue; this one has {len(table.rho)}"
+        )
+
+    def edges(low, interior, high):
+        return np.r_[min(low, interior[0]), interior, max(high, interior[-1])]
+
+    snr = edges(cuts.snr_min, table.snr_edges[0], cuts.snr_max)
+    size = edges(cuts.size_min, table.size_edges[0], cuts.size_max)
+    shape = len(snr) - 1, len(size) - 1
+    return response.Table(
+        snr,
+        size,
+        table.rho.reshape(shape),
+        table.n.reshape(shape).astype(np.int64),
+        0,
+        "score",
+        table.snr,
+    )
+
+
 def write_table(path, table):
     """Write ``table`` to a FITS file that :func:`read_table` reads."""
     header = fits.Header()
     header["WGHTSCH"] = "score"
-    header["WSNRCOL"] = "FLUX/FLUX_ERR"
+    header["WSNRCOL"] = table.snr
     header["WSIZDEF"] = "T/T_PSF_RECONV"
     header["R0"] = (float(table.knots[0]), "floor of W in |e|")
     fits.HDUList(
@@ -337,6 +382,7 @@ def write_table(path, table):
         + [
             fits.ImageHDU(np.asarray(v), name=k.upper())
             for k, v in table._asdict().items()
+            if k != "snr"
         ]
     ).writeto(path, overwrite=True)
 
@@ -346,4 +392,5 @@ def read_table(path):
     with fits.open(path) as hdus:
         if hdus[0].header.get("WGHTSCH") != "score":
             raise ValueError(f"{path} is not a score-weight table")
-        return Table(*(np.array(hdus[k.upper()].data) for k in Table._fields))
+        arrays = (np.array(hdus[k.upper()].data) for k in Table._fields[:-1])
+        return Table(*arrays, hdus[0].header["WSNRCOL"])

@@ -7,7 +7,9 @@ shear; additivity over chunks, the floor ``r0`` and the FITS round trip.
 """
 
 import numpy as np
+import pytest
 
+from sp_validation import response
 from sp_validation import score_weight as sw
 
 STEP = 0.01
@@ -54,7 +56,7 @@ def test_gaussian_optimum_is_the_standard_estimator():
     table = sw.fit(sums)
     # the fit's excess over the standard information is the noise of its
     # coefficients, relative ~ K / n; its rho is the standard 1 / sigma^2
-    R = sums.R_shear + sums.R_selection
+    R = sums.R
     standard = R.sum(1) ** 2 / sums.C.sum((1, 2))
     np.testing.assert_allclose(table.information().ravel(), standard, rtol=3e-3)
     sigma2 = sums.C.sum((1, 2)) / sums.n
@@ -71,7 +73,7 @@ def test_weighted_mean_of_e_score_recovers_shear():
     assert np.all(table.information() > 0)
     # the mixture's score is not linear in e: the optimum gains over W = 1
     sums = sw.accumulate(*population(e, cut=0.6), group, edges)
-    R = sums.R_shear + sums.R_selection
+    R = sums.R
     assert table.information().sum() > 1.2 * (R.sum(1) ** 2 / sums.C.sum((1, 2))).sum()
     for shear in [(0.005, -0.003), (-0.004, 0.002)]:
         g, snr, size, sel = population(e, shear, cut=0.6)
@@ -97,7 +99,7 @@ def test_sums_add_over_chunks_and_floor_flattens_w():
         )
         for s in (slice(None, half), slice(half, None))
     )
-    for k in ("n", "C", "R_shear", "R_selection"):
+    for k in ("n", "C", "R"):
         np.testing.assert_allclose(getattr(parts, k), getattr(whole, k), atol=1e-9)
     assert whole.n.sum() == np.sum(sel[0] & (group == 0))
     table = sw.fit(whole)
@@ -136,8 +138,7 @@ def test_nonfinite_noshear_shape_and_coordinates_do_not_crash_or_weight():
     edges = edges_2x2(1)
     sums = sw.accumulate(g, snr, size, sel, group, edges)
     assert np.all(np.isfinite(sums.C))
-    assert np.all(np.isfinite(sums.R_shear))
-    assert np.all(np.isfinite(sums.R_selection))
+    assert np.all(np.isfinite(sums.R))
     table = sw.fit(sums)
     e_score, w_score = sw.evaluate(table, g[0], snr[0], size[0], group)
     assert w_score[0] == 0.0 and w_score[1] == 0.0 and w_score[2] == 0.0
@@ -157,3 +158,93 @@ def test_sums_add_rejects_mismatched_edges_or_knots():
         pass
     else:
         raise AssertionError("Adding Sums with different knots must raise ValueError")
+
+
+def per_image_rows(n, shear=(0.0, 0.0), seed=7):
+    """A catalogue detected on each metacal image: every image holds its own
+    subset of the galaxies, in its own row order, with a size cut and a shape
+    that respond to shear."""
+    rng = np.random.default_rng(seed)
+    e = mixture(n // 2, seed)
+    n = e.shape[1]
+    snr = np.exp(rng.uniform(np.log(8), np.log(200), n))
+    size = rng.uniform(0.2, 3, n)
+    rows = {}
+    for b, step in zip(sw.BRANCHES, SHIFT, strict=True):
+        g = e + (step + shear)[:, None]
+        # Round galaxies are detected more often, so detection responds to shear.
+        found = np.flatnonzero(np.hypot(*g) < 0.6)
+        found = np.random.default_rng(len(rows)).permutation(found)
+        pad = n - len(found)
+        s = response.SUFFIX[b]
+        for name, v in dict(
+            G1=g[0], G2=g[1], SNR=snr, FLUX=1.6 * snr, T=size, T_PSF_RECONV=1 + 0 * snr
+        ).items():
+            rows[f"NGMIX_{name}_{s}"] = np.r_[v[found], np.zeros(pad)]
+        rows[f"NGMIX_FLUX_ERR_{s}"] = np.ones(n)
+        rows[f"NGMIX_FLAGS_{s}"] = np.r_[np.zeros(len(found)), np.ones(pad)]
+    return rows
+
+
+METACAL = dict(
+    gal_snr="NGMIX_SNR",
+    gal_snr_min=10,
+    gal_snr_max=500,
+    gal_rel_size_min=0.4,
+    gal_rel_size_max=9,
+    gal_size_corr_ell=False,
+)
+
+
+def per_image_table(rows):
+    """The table of ``rows``, with the response of each image's own rows."""
+    g, snr, size, sel = sw.branches(rows, response.Cuts.from_config(METACAL))
+    group = np.zeros(g.shape[-1], int)
+    edges = sw.quantile_edges(snr[0], size[0], group, sel[0], 1, shape=(2, 2))
+    sums = sw.accumulate(g, snr, size, sel, group, edges, estimator="joint")
+    return sw.fit(sums, snr="NGMIX_SNR")
+
+
+def test_joint_response_does_not_depend_on_row_order():
+    rows = per_image_rows(40_000)
+    shuffled = dict(rows)
+    order = np.random.default_rng(0).permutation(len(rows["NGMIX_G1_1P"]))
+    for name in rows:
+        if name.endswith("_1P"):
+            shuffled[name] = rows[name][order]
+    np.testing.assert_allclose(per_image_table(shuffled).a, per_image_table(rows).a)
+
+
+def test_score_scheme_calibrates_a_per_image_catalogue(tmp_path):
+    # Fitted on one catalogue, applied to others with a known shear.
+    path = tmp_path / "score.fits"
+    sw.write_table(path, per_image_table(per_image_rows(400_000, seed=1)))
+    score = METACAL | dict(weight_scheme="score", weight_table=str(path))
+    unit = METACAL | dict(weight_scheme="des", des_num_bins=1)
+    g_in = 0.02
+    mean, error = {}, {}
+    for name, metacal in (("score", score), ("unit", unit)):
+        plus, minus = (
+            response.calibrate_catalogue(
+                per_image_rows(400_000, (s * g_in, 0)),
+                metacal | dict(additive_correction=False),
+            )
+            for s in (1, -1)
+        )
+        mean[name] = (
+            np.average(plus["e"][0], weights=plus["w"])
+            - np.average(minus["e"][0], weights=minus["w"])
+        ) / 2
+        w, e = plus["w"], plus["e"]
+        error[name] = np.sqrt(np.sum(w**2 * e**2) / 2) / w.sum()
+        np.testing.assert_allclose(mean[name], g_in, rtol=0.02)
+    assert error["score"] < 0.9 * error["unit"]
+
+
+def test_score_table_must_share_the_cuts_snr(tmp_path):
+    path = tmp_path / "score.fits"
+    sw.write_table(path, per_image_table(per_image_rows(20_000)))
+    metacal = METACAL | dict(weight_scheme="score", weight_table=str(path))
+    assert response.Weighting.from_config(metacal).fixed.scheme == "score"
+    with pytest.raises(ValueError, match="S/N"):
+        response.Weighting.from_config(metacal | dict(gal_snr="FLUX/FLUX_ERR"))
