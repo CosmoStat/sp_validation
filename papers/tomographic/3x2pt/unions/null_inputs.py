@@ -26,11 +26,12 @@ from pathlib import Path
 
 import healpy as hp
 import numpy as np
+import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 SELECTION = ROOT / "config/calibration/mask_v2.0.yaml"
-SHARP = 0.55  # arcsec, the FWHM of an exposure's mean PSF
+SHARP = 0.55  # arcsec, the median PSF FWHM of an exposure's stars
 SIZE_RESIDUAL = 0.3
 
 
@@ -64,11 +65,9 @@ def stars(release, sources, out):
             selection, s, cuts=["MASK_8_Manual"], ra_col="RA", dec_col="DEC"
         ),
     )
-    # an exposure's seeing is that of all its stars, before the cuts below
-    _, exposure = np.unique(s["EXPOSURE"], return_inverse=True)
-    seeing = fwhm(
-        np.bincount(exposure, s["HSM_T_PSF"]) / np.bincount(exposure)
-    )[exposure]
+    # an exposure's seeing is the median of all its stars', before the cuts below
+    T = pd.Series(s["HSM_T_PSF"]).groupby(s["EXPOSURE"]).transform("median")
+    seeing = fwhm(T.to_numpy())
     sharp = np.unique(s["EXPOSURE"][seeing < SHARP])
     cut("exposure not sharper than 0.55 arcsec", seeing >= SHARP)
     cut("PSF model used", ~ccds.on_list(s, ccds.read(ccds.RUN1)))
@@ -103,7 +102,6 @@ def stars(release, sources, out):
     )
     out.with_suffix(".json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
-    return sharp
 
 
 # ---- one pass over the release: every galaxy any metacal image selects -------- #

@@ -432,12 +432,13 @@ def drawn_galaxies(survey, footprint, seed=0):
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
     """One seed's source catalogue painted with exact off-grid shear, declared
-    ``blind: none``: each galaxy's own shape is turned by a random angle."""
+    ``blind: none``: each galaxy's own shape is turned by a random angle.
+    ``g1, g2`` are the shear each was given."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
     e1 = np.empty(len(galaxies["ra"]), np.float32)
-    e2 = np.empty_like(e1)
+    e2, true1, true2 = (np.empty_like(e1) for _ in range(3))
     index = {f: i for i, f in enumerate(survey.fields)}
     for i in range(survey.n_source):
         rows = np.flatnonzero(galaxies["bin"] == i)
@@ -455,8 +456,9 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
                 rng,
             )
             e1[r], e2[r] = p["e1"], p["e2"]
+            true1[r], true2[r] = p["g1_true"], p["g2_true"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}
-    return dict(out, e1=e1, e2=e2, blind="none")
+    return dict(out, e1=e1, e2=e2, g1=true1, g2=true2, blind="none")
 
 
 def _threads():
