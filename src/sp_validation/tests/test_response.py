@@ -965,3 +965,27 @@ def test_joint_response_follows_no_object_across_branches():
     assert not np.isfinite(unmatched["total"]).all()
     with pytest.raises(ValueError, match="joint response"):
         estimate(sums[1], table, estimator="total")
+
+
+def test_across_response_leaves_the_simulations_shear_out_of_m():
+    """Shapes that bend with shear, ``e -> e exp(-|e|^2 / 2 s^2)``: calibrated
+    with the response along the shear m is ``-2 a g^2``, across it zero."""
+    rng = np.random.default_rng(0)
+    e0 = rng.normal(0, 0.05, (2, 100_000))
+    # Every galaxy in four orientations, so that shape noise cancels.
+    e0 = np.concatenate([e0, -e0, [-e0[1], e0[0]], [e0[1], -e0[0]]], axis=1)
+    g_in, n = 0.025, e0.shape[1]
+    edges = (np.array([0.0, 2.0]), np.array([0.0, 2.0]))
+    cuts = Cuts(0.0, 2.0, 0.0, 2.0, False)
+
+    def sums(shear):
+        g = {b: e0 + np.array(SHIFT[b])[:, None] + shear[:, None] for b in BRANCHES}
+        g = {b: x * np.exp(-(x**2).sum(0) / (2 * 0.1**2)) for b, x in g.items()}
+        return accumulate(rows_from(g, *[{b: np.ones(n) for b in g}] * 2), cuts, edges)
+
+    pairs = {j: tuple(sums(s * g_in * np.eye(2)[j]) for s in (1, -1)) for j in (0, 1)}
+    table = unit_table(edges)
+    along, across = (shear_bias(pairs, g_in, table, across=x) for x in (False, True))
+    for key in ("m1", "m2"):
+        assert along[key] > 0.03
+        assert abs(across[key]) < 0.1 * along[key]

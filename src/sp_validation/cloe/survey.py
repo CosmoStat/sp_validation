@@ -18,7 +18,10 @@ imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
 over its mean, a step the mock lenses carry, and ``region_weights: true`` has
 the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
-(:mod:`sp_validation.mocks.threextwopt`).
+(:mod:`sp_validation.mocks.threextwopt`). ``covariance`` holds the matrix's
+``terms`` (:attr:`Survey.terms`), the point it is evaluated ``at``
+(:attr:`Survey.covariance_point`) and the clustering ``weights`` difference
+(:func:`sp_validation.cloe.covariance.weights_term`).
 
 ``data`` holds the parts of the recipe that differ on the real sky
 (:meth:`Survey.for_data`): its ``probe`` options, their ``priors`` and ``fixed``.
@@ -306,6 +309,13 @@ class Survey:
         """The non-Gaussian terms of the covariance: ``covariance.terms``, or the
         super-sample (``ssc``) and connected (``cng``) ones."""
         return tuple(self.recipe.get("covariance", {}).get("terms", ("ssc", "cng")))
+
+    @cached_property
+    def covariance_point(self):
+        """The survey at the point its covariance is evaluated at: ``covariance.at``
+        ({parameter: value}, a chain's best fit say), by default the input point."""
+        point = self.recipe.get("covariance", {}).get("at")
+        return self.at(point) if point else self
 
     # ---- data vector ------------------------------------------------------ #
     def sacc(self, bands, op, cov=None, metadata=None):

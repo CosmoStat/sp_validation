@@ -130,7 +130,7 @@ def prepare(config):
     import pyarrow.parquet as pq
     import treecorr
 
-    from ..io import read_catalogue
+    from ..io import read_catalogue, weight_column
 
     cl = config["clustering"]
     for tracer in cl["reference"]["slices"]:
@@ -159,9 +159,9 @@ def prepare(config):
                 w=d["WEIGHT"].astype("f8"),
             )
 
-    cat = read_catalogue(
-        config["inputs"]["sources"]["catalogue"], columns=["RA", "Dec", "w_des"]
-    )
+    catalogue = config["inputs"]["sources"]["catalogue"]
+    weight = weight_column(catalogue)
+    cat = read_catalogue(catalogue, columns=["RA", "Dec", weight])
     tom = pq.read_table(
         Path(config["output"]) / "tom_bin.parquet", columns=["TOM_BIN_ID"]
     )["TOM_BIN_ID"].to_numpy()
@@ -172,7 +172,7 @@ def prepare(config):
         data / "sources.npz",
         ra=cat["RA"][keep].astype("f8"),
         dec=cat["Dec"][keep].astype("f8"),
-        w=cat["w_des"][keep].astype("f4"),
+        w=cat[weight][keep].astype("f4"),
         bin=tom[keep],
     )
 
