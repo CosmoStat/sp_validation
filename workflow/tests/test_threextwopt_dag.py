@@ -108,6 +108,20 @@ def test_nbody_skies_are_drawn_once_and_cut_into_footprints(toy, tmp_path):
     assert sorted(i.split("_")[-1] for i in skies) == ["0.npz"] * 2 + ["4.npz"] * 2
 
 
+def test_a_blind_named_by_the_registry_reaches_its_job_as_a_path(toy, tmp_path):
+    """A job runs with its working directory as home, where ``~`` finds no record."""
+    record = tmp_path / "home/.sp_validation/blinds/toy.blind.json"
+    record.parent.mkdir(parents=True)
+    record.touch()
+    toy.env = dict(toy.env, HOME=str(tmp_path / "home"))
+    files = dict(files=_files(tmp_path))
+    result = _dry_run(toy, tmp_path, blind="toy", catalogues=files)
+    assert result.returncode == 0, result.stdout
+    (measure,) = (x for x in result.stdout.splitlines() if ".measure_3x2pt " in x)
+    assert f"--blind {record} " in measure
+    assert "data-toy/" in measure
+
+
 def test_a_run_without_a_blind_stops_the_launch(toy, tmp_path):
     result = _dry_run(toy, tmp_path, catalogues=dict(files=_files(tmp_path)))
     assert result.returncode != 0
