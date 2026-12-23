@@ -52,7 +52,8 @@ probe:
   rsd: true
   n_massive_nu: 3
   nz_modes: ${des_y6}/nz_modes.npz    # with the prior its amplitudes share with m
-  point_mass: geometric
+  point_mass: geometric              # in gamma_t, as DES does
+  white_spectra: [GL]                # and its harmonic form
   chunk: 8
 
 fixed: {HMCode_logT_AGN: 7.7, b_TA: 1.0}
