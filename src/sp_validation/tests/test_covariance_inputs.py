@@ -124,3 +124,24 @@ def test_lens_weights_add_noise_to_the_data_and_none_to_the_drawn_skies():
     for i in range(drawn.n_lens):
         assert drawn.variance(f"g{i}") == 1
         assert data.variance(f"g{i}") > 1
+
+
+def test_windows_hold_the_clustering_of_the_sources(whole_sky):
+    """The mask of a source bin is its galaxies, whose clustering is a fifth of its
+    power in UNIONS. The covariance's bandpower windows hold it as the estimator's do,
+    in a bin and across two."""
+    windows = whole_sky.windows
+    np.testing.assert_allclose(
+        whole_sky.harmonic["op"], windows, atol=1e-3 * windows.max()
+    )
+
+
+def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
+    """Clustered sources have more pairs at small separations, and less shape noise
+    there. The covariance counts those pairs as TreeCorr does, in a bin and across
+    two."""
+    sv = whole_sky.survey
+    shear = [r for r, b in enumerate(sv.real_blocks) if b[1] in ("xip", "xim")]
+    measured = m3.measure_real(sv, whole_sky.sources, None, blocks=shear)["var_noise"]
+    covariance = np.diag(whole_sky.real["gauss"]).reshape(measured.shape)
+    np.testing.assert_allclose(covariance[shear], measured[shear], rtol=0.01)
