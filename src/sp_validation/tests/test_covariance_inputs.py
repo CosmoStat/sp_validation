@@ -1,0 +1,173 @@
+"""The covariance describes the lenses, sources and random points as the estimator
+uses them.
+
+:mod:`sp_validation.measure_3x2pt` weighs, pairs and subtracts the objects of the
+catalogues; the covariance takes their noise and their clustering from the same
+catalogues and from the recipe. One small survey, with two bins of lenses and two of
+sources, holds the covariance of the workflow's steps against the estimator, bin by bin
+and between bins.
+"""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import healpy as hp
+import numpy as np
+import pytest
+import yaml
+
+from sp_validation import measure_3x2pt as m3
+from sp_validation import pipeline_3x2pt
+from sp_validation.cloe import covariance as cv
+from sp_validation.cloe.survey import SR_TO_DEG2, Survey
+
+
+@pytest.fixture(scope="module")
+def whole_sky(tmp_path_factory):
+    """Catalogues over the whole sky, the estimator's fields and windows, and what the
+    workflow's steps make of them for the covariance, without signal.
+
+    The lenses of the first bin have unequal weights. The two bins of sources lie in the
+    same clumps, a degree wide, which the covariance's maps are too coarse to show."""
+    path = tmp_path_factory.mktemp("whole_sky")
+    rng = np.random.default_rng(1)
+
+    def directions(n):
+        x = rng.standard_normal((n, 3))
+        return x / np.linalg.norm(x, axis=1)[:, None]
+
+    def catalogue(x, **columns):
+        ra, dec = hp.vec2ang(x, lonlat=True)
+        return dict(ra=ra, dec=dec, bin=np.arange(len(x)) % 2, **columns)
+
+    n = 8_000
+    lenses = catalogue(directions(n))
+    lenses["w"] = np.where(lenses["bin"] == 0, rng.choice([1.0, 5.0], n), 2.0)
+    weights = [lenses["w"][lenses["bin"] == i] for i in range(2)]
+    n = 40_000
+    clumps = np.repeat(directions(n // 20), 20, axis=0)
+    angle = rng.uniform(0, 2 * np.pi, n)
+    sources = catalogue(
+        clumps + 0.02 * rng.standard_normal((n, 3)),
+        e1=0.3 * np.cos(angle),
+        e2=0.3 * np.sin(angle),
+        w=rng.uniform(0.5, 1.5, n),
+        blind="none",
+    )
+    lens_mask = np.ones(12 * 64**2)
+
+    np.savez(path / "sources.npz", **sources)
+    np.savez(path / "spectra.npz", cl=np.zeros((10, 65)))
+    hp.write_map(path / "mask.fits", lens_mask)
+    sample = dict(n_eff=1.0, sigma_e_per_component=0.2)
+    record = dict(samples=dict(bin1=sample, bin2=sample))
+    (path / "survey.json").write_text(json.dumps(record))
+    footprint = str(path / "mask.fits")
+    recipe = dict(
+        nside=4,
+        lmax=64,
+        bands=dict(ell_min=8, ell_max=60, n=4),
+        theta=dict(min_arcmin=120, max_arcmin=600, nbins=4),
+        sources=dict(footprint=footprint, survey=str(path / "survey.json")),
+        lenses=dict(
+            footprint=footprint,
+            count=len(lenses["w"]),
+            fractions=[1, 1],
+            area_deg2=4 * np.pi * SR_TO_DEG2,
+            bias=[1.0, 1.0],
+        ),
+        covariance=dict(
+            lens_noise=[float(len(w) * w @ w / w.sum() ** 2) for w in weights]
+        ),
+    )
+    (path / "recipe.yaml").write_text(yaml.safe_dump(recipe))
+
+    def step(name, **files):
+        options = [f"--{k.replace('_', '-')}={path / v}" for k, v in files.items()]
+        out = path / f"{name}.npz"
+        pipeline_3x2pt.main([name, str(path / "recipe.yaml"), *options, f"--out={out}"])
+        return np.load(out)
+
+    step("masks", sources="sources.npz", lens_mask="mask.fits")
+    made = dict(masks="masks.npz", spectra="spectra.npz")
+    survey = Survey.load(path / "recipe.yaml")
+    fields = m3.fields(survey, sources, lenses, lens_mask)
+    windows, norm, _ = m3.windows(survey, fields)
+    return SimpleNamespace(
+        survey=survey,
+        sources=sources,
+        fields=fields,
+        windows=windows,
+        norm=dict(zip(survey.pairs, norm)),
+        harmonic=step("covariance", **made),
+        real=step("covariance-real", **made),
+    )
+
+
+def test_each_lens_bin_has_the_noise_of_its_own_weights(whole_sky):
+    """Unequal weights add noise to the lenses' spectrum. The covariance takes
+    N sum w^2 / (sum w)^2 of each bin from the recipe, which makes its shot noise the
+    one NaMaster removes from that bin."""
+    noise = dict(zip(whole_sky.survey.fields, whole_sky.harmonic["noise"]))
+    for f in ("g0", "g1"):
+        removed = whole_sky.fields[f].Nf / whole_sky.norm[f, f]
+        assert noise[f] == pytest.approx(removed, rel=1e-3)
+
+
+def test_lens_weights_add_noise_to_the_data_and_none_to_the_drawn_skies():
+    """LSx's weights scatter, by what the recipe's model of the real sky states for each
+    bin; the drawn skies have lenses of unit weight."""
+    path = "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
+    recipe = (Path(__file__).parents[3] / path).read_text()
+    drawn = Survey(yaml.safe_load(recipe))
+    data = drawn.model("data")
+    for i in range(drawn.n_lens):
+        assert drawn.variance(f"g{i}") == 1
+        assert data.variance(f"g{i}") > 1
+
+
+def test_windows_hold_the_clustering_of_the_sources(whole_sky):
+    """The mask of a source bin is its galaxies, whose clustering is a fifth of its
+    power in UNIONS. The covariance's bandpower windows hold it as the estimator's do,
+    in a bin and across two."""
+    windows = whole_sky.windows
+    np.testing.assert_allclose(
+        whole_sky.harmonic["op"], windows, atol=1e-3 * windows.max()
+    )
+
+
+def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
+    """Clustered sources have more pairs at small separations, and less shape noise
+    there. The covariance counts those pairs as TreeCorr does, in a bin and across
+    two."""
+    sv = whole_sky.survey
+    shear = [r for r, b in enumerate(sv.real_blocks) if b[1] in ("xip", "xim")]
+    measured = m3.measure_real(sv, whole_sky.sources, None, blocks=shear)["var_noise"]
+    covariance = np.diag(whole_sky.real["gauss"]).reshape(measured.shape)
+    np.testing.assert_allclose(covariance[shear], measured[shear], rtol=0.01)
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_random_points_add_noise_to_the_lens_bins_they_are_subtracted_from(
+    whole_sky, own
+):
+    """Two lens bins have noise in common where the estimator subtracts one set of
+    random points from both, and only points inside the lens mask count."""
+    rng = np.random.default_rng(2)
+    n = 400
+    randoms = dict(ra=rng.uniform(0, 360, n), dec=rng.uniform(-80, 80, n))
+    randoms["w"] = rng.uniform(0.5, 1.5, n)
+    if own:
+        randoms["bin"] = (np.arange(n) % 4 == 0).astype(int)
+    north = (hp.pix2vec(16, np.arange(12 * 16**2))[2] > 0).astype(float)
+    points, _ = m3.prepare_real_randoms(
+        whole_sky.survey, randoms, lens_mask=north, count=False
+    )
+    power = cv.random_power(whole_sky.survey, randoms, north)
+    for i, j in ((0, 0), (0, 1), (1, 1)):
+        common = 0
+        if points[i] is points[j]:
+            w = points[i].w
+            common = 4 * np.pi * north.mean() * w @ w / w.sum() ** 2
+        assert power.get((f"g{i}", f"g{j}"), 0) == pytest.approx(common)
