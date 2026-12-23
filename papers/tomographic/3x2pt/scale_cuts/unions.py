@@ -416,15 +416,64 @@ class Shift:
         return (blinding.joint(hidden, self.sacc) - self.at_fiducial)[self.rows]
 
 
+class OwnShift:
+    """The change of the fitted model itself from its input to the hidden point: a
+    blind that a fit can follow exactly, against which :class:`Shift` is judged."""
+
+    def __init__(self, model, like):
+        import jax
+
+        self.like, self.start = like, model.start(like)
+        self.fixed = model.truth
+        self.vector, self.derived = jax.jit(like.model), jax.jit(like.derived)
+
+    def point(self, ds8, dom):
+        """The input point with S8 and Omega_m moved at fixed h and baryon density."""
+        values = dict(self.start)
+        _, s8, om = map(float, self.derived(self.like.params(values)))
+        values["omch2"] += dom * self.fixed["h"] ** 2
+        now = float(self.derived(self.like.params(values))[1])
+        values["logA"] += 2 * np.log((s8 + ds8) / now)
+        return values
+
+    def __call__(self, ds8, dom):
+        at = [self.like.params(v) for v in (self.point(ds8, dom), self.start)]
+        return np.asarray(self.vector(at[0])) - np.asarray(self.vector(at[1]))
+
+
+def spread(like, lin, data, n=20000):
+    """The posterior mean and width of S8 and Omega_m given ``data``, the model
+    linearised in ``lin`` and the prior box kept, and the parameters whose mean lies
+    within a tenth of the box of one of its walls."""
+    import jax
+
+    post = LinearPosterior(lin, like.cov, templates=marginalised(like.vector))
+    draws = post.sample(data, n, 0)
+    derived = jax.jit(jax.vmap(like.derived))
+    d = np.concatenate([derived(x) for x in np.array_split(draws, n // 1000)])
+    out = {k: [float(d[:, i].mean()), float(d[:, i].std())] for k, i in QUOTED.items()}
+    place = (draws.mean(0) - lin.lo) / (lin.hi - lin.lo)
+    out["near a wall"] = {
+        k: float(f) for k, f in zip(lin.names, place) if not 0.1 < f < 0.9
+    }
+    return out
+
+
+#: The parameters compared with the hidden point, by their place in ``derived``.
+QUOTED = {"S8": 1, "Omega_m": 2}
+
+
 def families(like):
     """The probe of each point (``LL``, ``GL``, ``GG``) and its tracers."""
     pairs = [tuple(k.split(":")[1].split("x")) for k, _ in like.labels]
     return ["".join(sorted(t[0] for t in p)) for p in pairs], pairs
 
 
-def blind_fits(model, scales, noisy=0, processes=1, points=None):
+def blind_fits(model, scales, noisy=0, processes=1, points=None, own=False):
     """The best fit to a noiseless vector blinded at each of :func:`hidden_points`: how
-    far S8 and Omega_m land from the hidden point and the chi^2 left.
+    far S8 and Omega_m land from the hidden point and the chi^2 left, and how far the
+    posterior means move from those of the clean vector, less the hidden offset.
+    ``own`` shifts by the fitted model's theory in place of the blind's.
 
     ``noisy`` vectors also go through every consistency
     test, each beside the vector of the same noise that the best fit would have made:
@@ -437,9 +486,12 @@ def blind_fits(model, scales, noisy=0, processes=1, points=None):
     start = model.start(like)
     truth = np.asarray(like.model(like.params(start)))
     derived = np.asarray(like.derived(like.params(start)))
-    shift = Shift(model, like, scales)
+    shift = OwnShift(model, like) if own else Shift(model, like, scales)
+    lin = LinearModel.from_likelihood(like, model.priors, start)
+    clean = spread(like, lin, truth)
+    print("clean:", clean, flush=True)
     tests = splits(*families(like))
-    out = {}
+    out = {"clean": clean}
     for ds8, dom in points or hidden_points():
         fit = copy.copy(like)
         fit.data = truth + shift(ds8, dom)
@@ -455,9 +507,13 @@ def blind_fits(model, scales, noisy=0, processes=1, points=None):
             "S8 found - hidden": float(found[1] - ds8),
             "Omega_m found - hidden": float(found[2] - dom),
         }
-        print(f"{name}:", {k: round(v, 4) for k, v in got.items()}, flush=True)
+        lin = LinearModel.from_likelihood(fit, model.priors, best)
+        got["posterior"] = spread(fit, lin, fit.data)
+        for k, hidden in (("S8", ds8), ("Omega_m", dom)):
+            moved = got["posterior"][k][0] - clean[k][0]
+            got[f"{k} mean moved - hidden"] = moved - hidden
+        print(f"{name}:", json.dumps(got), flush=True)
         if noisy:
-            lin = LinearModel.from_likelihood(fit, model.priors, best)
             got["alarm"] = {}
             for kind, extra in (("clean", 0.0), ("blinded", -r)):
                 scores = clean_tests(
@@ -801,7 +857,7 @@ def main():
         action="append",
         default=[],
         metavar=("NAME", "MIN", "MAX"),
-        help="sample a parameter the recipe fixes, with a flat prior",
+        help="give a parameter a flat prior, in place of the recipe's prior or value",
     )
     p.add_argument(
         "--truth",
@@ -822,6 +878,18 @@ def main():
     )
     p.add_argument(
         "--noisy", type=int, default=0, help="blind: vectors through the tests"
+    )
+    p.add_argument(
+        "--own-shift",
+        action="store_true",
+        help="blind: shift by the fitted model's own theory",
+    )
+    p.add_argument(
+        "--hidden",
+        type=float,
+        nargs=2,
+        metavar=("S8", "OMEGA_M"),
+        help="chain: blind the vector at these offsets",
     )
     p.add_argument("--cores", type=int, default=24)
     p.add_argument(
@@ -858,6 +926,8 @@ def main():
                 z = np.load(a.vectors)
                 assert np.array_equal(z["rows"], rows)
                 vector = vector + z["extra"][list(z["extra_names"]).index(a.effect)]
+        if a.hidden:
+            vector = vector + Shift(model, model.likelihood(), None)(*a.hidden)
         cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
         out = chain(model, vector, rows, cut, a.out, a.cores)
     elif a.step == "cuts":
@@ -874,7 +944,9 @@ def main():
             print(name, flush=True)
             scales = model.survey[key][name]
             points = hidden_points()[slice(*a.points)]
-            out[name] = blind_fits(model, scales, a.noisy, a.cores, points)
+            out[name] = blind_fits(
+                model, scales, a.noisy, a.cores, points, a.own_shift
+            )
     a.out.write_text(json.dumps(out, indent=1, default=float))
 
 
