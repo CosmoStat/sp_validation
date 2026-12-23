@@ -829,7 +829,7 @@ def shear_bias(pairs, g_in, table, response="joint", across=False):
     shear, ``R0 g (1 + a |g|^2)``, has the derivative ``R0 (1 + 3 a g^2)`` along
     ``g`` and ``R0 (1 + a g^2)``, its ratio to ``g``, across it: only the second
     leaves the simulations' large shear out of m. Shapes weighted by their own
-    ellipticity (``score``) bend; unweighted ones hardly do.
+    ellipticity (``score``) bend most.
 
     @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations
     Each simulation's mean is over its whole selection with its own response

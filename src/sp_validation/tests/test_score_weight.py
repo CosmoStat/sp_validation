@@ -8,6 +8,7 @@ shear; additivity over chunks, the floor ``r0`` and the FITS round trip.
 
 import numpy as np
 import pytest
+import yaml
 
 from sp_validation import response
 from sp_validation import score_weight as sw
@@ -263,3 +264,18 @@ def test_score_table_must_share_the_cuts_snr(tmp_path):
     assert response.Weighting.from_config(metacal).fixed.scheme == "score"
     with pytest.raises(ValueError, match="S/N"):
         response.Weighting.from_config(metacal | dict(gal_snr="FLUX/FLUX_ERR"))
+
+
+def test_shipped_per_image_config_weights_what_it_selects():
+    """The table of ``mask_per_image_detection.yaml`` reads with its cuts, every
+    cell has weight, and W stays bounded and positive where shapes are found."""
+    path = response.ROOT / "config/calibration/mask_per_image_detection.yaml"
+    weighting = response.Weighting.from_config(
+        yaml.safe_load(path.read_text())["metacal"]
+    )
+    assert weighting.scheme == "score" and weighting.cuts.snr == "NGMIX_SNR"
+    assert np.all(weighting.fixed.w > 0)
+    r = np.linspace(0, 0.4, 41)
+    cells = range(weighting.score.rho.size)
+    W = np.array([weighting.score.weight(r, np.full(41, c)) for c in cells])
+    assert W.min() > 0 and W.max() < 200

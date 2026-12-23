@@ -163,25 +163,26 @@ dat:
 
 # Metacal parameters
 metacal:
-  # Ellipticity dispersion
-  sigma_eps_prior: 0.34
-
-  # Signal-to-noise range
-  gal_snr_min: 10
+  # The S/N of the cuts and of the weights: the fit's matched-filter S/N,
+  # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is about 1.45 times it on these images.
+  gal_snr: NGMIX_SNR
+  gal_snr_min: 7
   gal_snr_max: 500
 
-  # Moment ratio T_gal / T_PSF; admit galaxies below 9.
-  gal_rel_size_min: 0.707
+  # Moment ratio T_gal / T_PSF. Below 0.2 one detection in twenty to one in
+  # six lies on a star or on no galaxy.
+  gal_rel_size_min: 0.2
   gal_rel_size_max: 9
 
   # Correct relative size for ellipticity?
   gal_size_corr_ell: False
 
   # @sc [decision:catalogue.galaxy_weights,decision:catalogue.weight_table]
-  # DES weights: one table fitted on the no-shear branch, evaluated on each
-  # branch's own S/N and size (docs/source/response_calibration.md).
-  weight_scheme: des
-  des_num_bins: 20
-  # Default response estimator is "joint" (R_joint); set "total" to reproduce
-  # v2.0.0's split R_shear + R_selection.
+  # Each galaxy is weighted by its own ellipticity (sp_validation.score_weight):
+  # its shape is replaced by e_score, its weight is w_score, both from the table
+  # below at that image's own S/N and size. The table was fitted on simulated
+  # tiles; the response is measured on the catalogue it weights
+  # (docs/source/response_calibration.md).
+  weight_scheme: score
+  weight_table: config/calibration/score_weights_per_image_detection.fits
   response_estimator: joint

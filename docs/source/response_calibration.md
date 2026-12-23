@@ -32,7 +32,7 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 - `FLUX/FLUX_ERR` (the default): the fitted flux over its error. ShapePipe scales the error by the residuals of the fit.
 - `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
 
-On images filtered by ShapePipe's per-image metacalibration the first is 1.5 to 1.65 times the second, on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about the galaxies of `NGMIX_SNR > 6.3`.
+On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
 A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
 
 ### Separate normalisation
@@ -106,6 +106,29 @@ Training counts stay unpooled, and a cell whose pooled n Σ|e|² is zero gets ze
 
 `fit_table(sums, min_count)` fits a table on the training moments of the sums; `write_table` and `read_table` keep it as a FITS product (`W_DES`, `W_COUNT`, `W_EDGES`; header `WGHTSCH`, `WSNRCOL`, `WSIZDEF`, `DESNMIN`, `DESMERGE`).
 
+## Weights that depend on each galaxy's shape
+
+`weight_scheme: score` weights a galaxy by its own ellipticity as well as its S/N and size: a round galaxy says more about the shear than an elongated one, because more of its ellipticity is shear.
+{mod}`sp_validation.score_weight` writes the estimator as Σ e W(|e|), with W fitted per (S/N, size) cell to give the most shear information, and hands every branch the shape `e_score = e W(|e|)/ρ` with the weight `w_score = ρ`, where ρ is the cell's mean response.
+The weighted mean of `e_score` is the shear estimate, and its response is measured on the catalogue like any other, so a table fitted elsewhere sets the noise and not the scale.
+`w_score` depends on S/N and size only, so it is also the weight for n(z).
+
+For catalogues detected on each metacal image, {func}`~sp_validation.score_weight.accumulate` with `estimator="joint"` measures the response of each ellipticity bin from each branch's own rows, in that branch's own cells.
+
+`config/calibration/mask_per_image_detection.yaml` uses this scheme with `NGMIX_SNR` > 7 and size > 0.2 and the table `config/calibration/score_weights_per_image_detection.fits`:
+
+- It was fitted on 220 simulated tiles (SKiLLS galaxies, shear 0.025), in 7 S/N × 5 size cells, with `fit(sums, smooth=1)`. Fifty real tiles are too few to fit it.
+- One table serves all redshifts: a table per true-redshift bin changes the information by 1% at most.
+- `smooth` keeps W bounded at ellipticities few simulated galaxies reach. Without it, single galaxies of another catalogue dominate the mean.
+
+| | cuts of the block | shear information, 50 real tiles | m, 220 simulated tiles, 10⁻³ |
+| --- | --- | --- | --- |
+| DES weights | FLUX/FLUX_ERR > 10, size > 0.707 | 1 | −4.1 ± 1.1 |
+| score weights | NGMIX_SNR > 7, size > 0.2 | 1.61 ± 0.02 | −0.5 ± 0.9 |
+
+The shear information is R²/Var(⟨e⟩_w), the inverse variance of the mean shear; each m uses the response across the shear ([below](#image-simulation-m-and-c)), and tables fitted on the other half of the tiles.
+Real tiles hold no more stars at sizes 0 to 0.2 than the simulated ones, where 3.5% of the detections with S/N 7 to 10 and size 0.2 to 0.3 lie on no galaxy, against 5% to 17% between 0.1 and 0.2.
+
 ## Spatial uncertainties
 
 `jackknife(sums, table)` deletes each group from every branch and re-estimates, returning the deleted estimates and their covariance (K−1)/K Σ δδᵀ in the order R_shear, R_sel, R_total, R_joint (row-major), c_e, c_g (20 elements).
@@ -169,9 +192,14 @@ c_j = \frac{\hat g_j^+ + \hat g_j^-}{2}.
 `shear_bias(pairs, g_in, table)` measures them; `shear_bias_jackknife` deletes the same tile from every simulation at once and returns the full (m1, c1, m2, c2) covariance.
 Each mean uses the full selected population of its simulation with its own weights, as the data estimator does, so m includes the selection response of the weighted mean.
 
-The simulations take the data's selection and the data's DES table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
+A simulation's response is measured on images that already carry its shear.
+If the mean shape bends with shear, ⟨e⟩ = R₀ g (1 + a|g|²), the response along the shear is R₀(1 + 3a g²), and dividing by it leaves −2a g² in m; the response across it, R₀(1 + a g²), is exactly ⟨e⟩/g.
+`shear_bias(..., across=True)` therefore calibrates each component with the simulations sheared along the other one, and `im_mbias` does so for score weights, whose W(|e|) bends the mean shape: at g = 0.025 the two responses give m = +5.4 and −0.5 × 10⁻³ on the same 220 tiles.
+On the sky the effect cancels at this order in a two-point function, for Gaussian shear in every direction.
+
+The simulations take the data's selection and the data's weight table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.
-The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, or `unit`.
+The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, `unit`, or `config`, the table the selection's `metacal` block names.
 Residual m is a result, not a correction applied to catalogue shapes.
 
 ## Measuring a variant
