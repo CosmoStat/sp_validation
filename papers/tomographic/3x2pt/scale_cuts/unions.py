@@ -880,6 +880,11 @@ def main():
         "--noisy", type=int, default=0, help="blind: vectors through the tests"
     )
     p.add_argument(
+        "--shear-alone",
+        action="store_true",
+        help="blind: fit cosmic shear without the lenses",
+    )
+    p.add_argument(
         "--own-shift",
         action="store_true",
         help="blind: shift by the fitted model's own theory",
@@ -943,6 +948,11 @@ def main():
         for name in a.cuts:
             print(name, flush=True)
             scales = model.survey[key][name]
+            if a.shear_alone:
+                scales = scales | dict(families=["LL"])
+                lens = ("bias_", "b2_", "mag_slope_", "delta_z_G_")
+                for k in [k for k in model.priors if k.startswith(lens)]:
+                    del model.priors[k]
             points = hidden_points()[slice(*a.points)]
             out[name] = blind_fits(
                 model, scales, a.noisy, a.cores, points, a.own_shift
