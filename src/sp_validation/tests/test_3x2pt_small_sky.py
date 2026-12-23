@@ -212,7 +212,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         print({k: ensemble["all"][k] for k in ("scatter", "mean_theory", "mean_mock")})
     # two skies are too few to rank; that every test was measured is what shows here
     assert "fewer" in json.loads((out / "nulls.json").read_text())["note"]
-    tests, _ = null_tests_3x2pt.read(survey, [out / "1", out / "2"], "none", "first")
+    tests, _ = null_tests_3x2pt.read([out / "1", out / "2"])
     names = {name for name, x in tests.items() if np.isfinite(x).all()}
     assert {"harmonic/BB", "real/cross_shear", "catalogue/density_against_depth"} <= names
     assert {"catalogue/shear_x_psf", "catalogue/shear_around_stars"} <= names
@@ -237,6 +237,8 @@ def _check_blind(survey, recipe, out, tmp_path):
         args += ["--lenses", str(out / "1/lenses.npz"), "--out", str(path)]
         args += ["--randoms", str(out / "randoms.npz"), "--space", "real"]
         args += ["--lens-mask", str(out / "lens_mask.fits"), "--blind", str(name)]
+        args += ["--covariance", str(out / "real/gaussian.npz")]
+        args += ["--nulls", str(tmp_path / "blinded_nulls.npz")]
         measure_3x2pt.main([*args, "--threads", CORES])
         return sacc_io.load(path, blind="toy")
 
@@ -250,9 +252,12 @@ def _check_blind(survey, recipe, out, tmp_path):
     assert not (tmp_path / "blinded.sacc").exists()
 
     bare = sacc_io.load(out / "1/real/vector.sacc", blind="none")
+    bare_nulls = measure_3x2pt.load(out / "1/real/nulls.npz")
     shift = measure("declared.npz", blind.path).mean - bare.mean
     expected = blinding.conceal(bare, blind).mean - bare.mean
     np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
+    for name, x in measure_3x2pt.load(tmp_path / "blinded_nulls.npz").items():
+        np.testing.assert_allclose(x, bare_nulls[name], rtol=1e-6, err_msg=name)
     n = len(survey.theta_nom)
     fixed = {"w"} if blind.record()["clustering"] == "fixed" else set()
     for k, (_, stat, a, b) in enumerate(survey.real_blocks):

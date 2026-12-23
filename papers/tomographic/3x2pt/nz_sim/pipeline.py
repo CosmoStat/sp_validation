@@ -183,7 +183,7 @@ def build_fiducial_assets(
                 survey, cat_fid["sources"], lens_mask
             )
             nmt_f = measure_3x2pt.fields(survey, cat_fid["sources"], cat_fid["lenses"], lens_mask)
-            op_meas, _ = measure_3x2pt.windows(survey, nmt_f)
+            op_meas, *_ = measure_3x2pt.windows(survey, nmt_f)
             del nmt_f, cat_fid
 
             np.savez(
@@ -447,7 +447,7 @@ def run_seed_pipeline(
     print(f"[{injection_name} seed={seed}] Measuring 3x2pt pseudo-C_ell via measure_3x2pt...", flush=True)
     t_m = time.time()
     nmt_f = measure_3x2pt.fields(survey_meas, cat["sources"], cat["lenses"], lens_mask)
-    op, norm = measure_3x2pt.windows(survey_meas, nmt_f)
+    op, norm, _ = measure_3x2pt.windows(survey_meas, nmt_f)
     bands = measure_3x2pt.bands(survey_meas, nmt_f, norm)
     del nmt_f
     print(f"[{injection_name} seed={seed}] Measured 45 3x2pt spectra in {time.time() - t_m:.1f}s.", flush=True)

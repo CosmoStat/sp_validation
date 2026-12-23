@@ -131,7 +131,9 @@ def test_halves_matched_in_color_see_the_same_signal(tmp_path):
         assert out["split_by_size_lensing"].shape == (1, 4)
         return out["split_by_size_shear"][0, 0]
 
-    alone, matched = split({}), split(dict(cell=cell))
+    with pytest.raises(ValueError, match="color cells"):
+        split({})
+    alone, matched = split(dict(cell=0 * cell)), split(dict(cell=cell))
     assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
     signal = 0.02**2  # both halves hold the two cells equally
     np.testing.assert_allclose(split(dict(cell=cell), 0.1) , -0.21 * signal, rtol=0.1)
