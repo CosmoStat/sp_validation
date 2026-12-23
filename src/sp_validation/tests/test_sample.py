@@ -207,6 +207,21 @@ def test_catalogue_without_primary_cuts_overlap_on_ra_dec():
     )
 
 
+def test_rows_with_their_own_position_are_placed_there():
+    """``RA``, ``DEC`` of a catalogue detected on each metacal image are the
+    row's; its tile object may be elsewhere."""
+    there = shapes()
+    data = append_fields(
+        there, ["RA", "DEC"], [there["XWIN_WORLD"], there["YWIN_WORLD"]], usemask=False
+    )
+    data["XWIN_WORLD"] = data["YWIN_WORLD"] = 0
+    read = pipeline.source_columns(SELECTION, data.dtype.names)
+    assert {"RA", "DEC"} <= set(read) and "XWIN_WORLD" not in read
+    own, tile = (pipeline.with_derived(d, TILES) for d in (data, there))
+    for name in ("RA", "Dec", "overlap"):
+        npt.assert_array_equal(own[name], tile[name])
+
+
 def test_run_reads_primary_from_the_catalogue(tmp_path):
     data = with_primary(shapes())
     result = build(tmp_path, data)
