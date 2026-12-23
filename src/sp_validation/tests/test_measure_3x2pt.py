@@ -157,5 +157,5 @@ def test_jackknife_errors_are_those_of_the_noise(tmp_path):
     assert cov.shape == (4 * 5, 4 * 5)
     ratio = np.diag(cov).reshape(4, 5) / out["var_noise"]
     # w's pair-count variance leaves out the randoms' own noise
-    np.testing.assert_allclose(ratio[:3].mean(1), 1, atol=0.35)
-    assert np.all(ratio[3] > 0.5) and np.all(ratio[3] < 3)
+    np.testing.assert_allclose(ratio[:3].mean(1), 1, atol=0.25)
+    assert 0.7 < ratio[3].mean() < 1.5

@@ -499,7 +499,10 @@ def measure_real(
     ``jackknife`` divides the sky into that many patches and adds ``jackknife``,
     the covariance of the measured rows, in their order, from leaving out each in
     turn. It knows nothing of theory, masks or noise models, which makes it the
-    check on them; modes larger than a patch are missing from it.
+    check on them; modes larger than a patch are missing from it. Pairs across
+    two patches are weighted to count once (Mohammad & Percival 2022): dropped
+    with each, they inflate the variance by up to 1.6 where the angle nears a
+    patch's size.
 
     ``blocks`` measures only those rows of :attr:`Survey.real_blocks`; the
     others are NaN.
@@ -535,8 +538,9 @@ def measure_real(
         one = sources if len(sources["ra"]) else lenses
         thin = np.linspace(0, len(one["ra"]) - 1, 200_000, dtype=int)
         patches = _positions(
-            one["ra"][thin], one["dec"][thin], npatch=int(jackknife)
-        ).patch_centers
+            one["ra"][thin], one["dec"][thin], npatch=int(jackknife),
+            rng=np.random.default_rng(0),
+        ).patch_centers  # fmt: skip
         rand_cat = rr_cache = None
 
     used_lenses = sorted({index[r][0] for r in stat["gammat"] + stat["w"]})
@@ -652,7 +656,10 @@ def measure_real(
             return np.concatenate([f(*(next(corrs) for _ in c)) for c, f in held])
 
         out["jackknife"] = treecorr.estimate_multi_cov(
-            sum((c for c, _ in held), []), "jackknife", func=vector
+            sum((c for c, _ in held), []),
+            "jackknife",
+            func=vector,
+            cross_patch_weight="match",
         )
     return out
 
