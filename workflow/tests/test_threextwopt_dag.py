@@ -147,6 +147,11 @@ def test_a_run_can_rebuild_its_covariance_at_its_lens_biases(toy, tmp_path):
             assert masks in job.input
             assert any(str(p).endswith("lens_biases.json") for p in job.input)
 
+    # a blind moves the clustering the biases would come from
+    result = _dry_run(toy, tmp_path, catalogues=files, **dict(run, blind="toy"))
+    assert result.returncode == 0, result.stdout
+    assert {j.rule for j in parse_jobs(result.stdout)} == STEPS | {"threextwopt"}
+
     vector = tmp_path / "v.sacc"
     vector.touch()
     given = dict(vectors=dict(real=str(vector)))

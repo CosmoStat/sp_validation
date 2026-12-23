@@ -30,7 +30,9 @@
 #           chain: {n_eff: 4000, n_live: 2000}   # every chain's sampler settings
 #           covariance_biases: first     # optional: fit the lens biases to the vector's
 #                                        # clustering under this cut of the recipe and
-#                                        # rebuild the covariance there, for the chains
+#                                        # rebuild the covariance there, for the chains.
+#                                        # A blind shifts the clustering, so a blinded
+#                                        # run does this when it is unblinded
 #           nulls:                       # optional
 #             stars: <npz>               # for the PSF null tests
 #             maps: {<property>: <HEALPix map>}
@@ -50,7 +52,8 @@
 # The target `threextwopt_unblind` unblinds: it measures each blinded catalogue again,
 # checks that the blind's shift gives back the vector the blinded analysis used, and
 # makes the same chains from the unshifted one, all in <output_dir>/<run>/unblinded/,
-# with the covariance as it was. No other target asks for that folder.
+# with the covariance as it was unless the run has `covariance_biases`. No other target asks for that folder.
+import re
 from pathlib import Path
 
 import common
@@ -188,7 +191,9 @@ def x3_vector(w):
     given = x3_run(w)["catalogues"].get("vectors")
     if given:
         return given[space]
-    name = "vector_new_covariance" if "covariance_biases" in x3_run(w) else "vector"
+    is_open = x3_blind_name(w.run) == "none" or w.sky == "unblinded"
+    rebuilt = is_open and "covariance_biases" in x3_run(w)
+    name = "vector_new_covariance" if rebuilt else "vector"
     return f"{X3_OUT}/{w.run}/{w.sky}/{space}/{name}.sacc"
 
 
@@ -234,7 +239,8 @@ def x3_null_skies(run):
 
 
 wildcard_constraints:
-    run=r"[A-Za-z0-9_.-]+",
+    # a file of another run's folder is an input like any other, not one to make
+    run="|".join(map(re.escape, X3_RUNS)) or "none",
     real=r"\d+",
     sky=r"\d+|data(-[A-Za-z0-9_.-]+)?|unblinded",
     space="harmonic|real",
@@ -598,7 +604,6 @@ rule x3_lens_biases:
         X3_SKY + "/{space}/lens_biases.json",
     params:
         model=x3_model,
-        blind=lambda w: x3_run(w)["blind"],
         cut=lambda w: x3_run(w)["covariance_biases"],
     threads: 16
     resources:
@@ -607,7 +612,7 @@ rule x3_lens_biases:
         runtime=60,
     shell:
         X3_STEP + " lens-biases {input.survey} {params.model} --space {wildcards.space}"
-        " --sacc {input.vector} --blind {params.blind} --cut {params.cut} --out {output}"
+        " --sacc {input.vector} --cut {params.cut} --out {output}"
 
 
 use rule x3_gaussian as x3_gaussian_at_biases with:
@@ -638,14 +643,12 @@ rule x3_new_covariance:
         X3_SKY + "/{space}/vector_new_covariance.sacc",
     params:
         model=x3_model,
-        blind=lambda w: x3_run(w)["blind"],
     resources:
         mem_mb=16000,
         runtime=15,
     shell:
         X3_STEP + " new-covariance {input.survey} {params.model} --sacc {input.vector}"
-        " --blind {params.blind} --covariance {input.gaussian}"
-        " --ssc {input.super_sample} --at {input.biases} --out {output}"
+        " --covariance {input.gaussian} --ssc {input.super_sample} --at {input.biases} --out {output}"
 
 
 rule x3_chain:
