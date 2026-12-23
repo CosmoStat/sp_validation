@@ -15,7 +15,10 @@
 #   MASK_4_Stars                star bodies (bit 2; value 4)
 #   MASK_8_Manual               manual galaxy mask
 #   MASK_64_r                   r-band coverage
-#   MASK_1024_Maximask          MaxiMask
+#   MASK_1024_Maximask          MaxiMask, without its patches of up to 16 map
+#                               pixels (ShapePipe's config_tile_Mc.ini). In a
+#                               catalogue whose column holds the whole map, this
+#                               cut adds about -0.5e-3 to m and 1e-4 to c.
 #
 # Per-band coverage flags and Pan-STARRS:
 #

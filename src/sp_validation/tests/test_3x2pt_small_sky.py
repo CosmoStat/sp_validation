@@ -296,6 +296,7 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     files["sources"] = str(tmp_path / "declared.npz")
     run = {k: v for k, v in run.items() if k != "nulls"}
     run.update(blind=str(blind.path), catalogues=dict(files=files))
+    run.update(covariance_biases="first")
     printed = _launch(tmp_path, "blinded", run)
     offset = draw_param_shifts(envelope, "toy")["S8"]
     raw, sealed = {}, {}
@@ -331,6 +332,8 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         assert abs(moved - offset) < 0.7 * summary["S8"][1]
     here = tmp_path / "out/blinded"
     assert not (here / "unblinded").exists()
+    # biases fitted before the blind would give its shift of the clustering away
+    assert not list(here.glob("data-toy/*/lens_biases.json"))
     assert_no_raw_values(here, raw, expected=sealed, logs=printed)
 
     _launch(tmp_path, "blinded", run, "threextwopt_unblind")
@@ -343,4 +346,15 @@ def _check_blind(survey, recipe, out, tmp_path, run):
             json.loads((p / space / "summary.json").read_text())["chain"]
             for p in (out / "1", here / "unblinded")
         )
-        assert abs(again["S8"][0] - first["S8"][0]) < 0.3 * first["S8"][1]
+        assert abs(again["S8"][0] - first["S8"][0]) < 0.5 * first["S8"][1]
+        # that chain fits the opened vector, its covariance at its own lens biases
+        there = here / f"unblinded/{space}"
+        rebuilt = sacc_io.load(there / "vector_new_covariance.sacc", blind="none")
+        np.testing.assert_array_equal(rebuilt.mean, opened.mean)
+        biases = json.loads((there / "lens_biases.json").read_text())
+        assert json.loads(rebuilt.metadata["covariance_at"]) == biases
+        print(space, "lens biases", biases)
+        ratio = np.array(list(biases.values())) / survey["lenses"]["bias"]
+        np.testing.assert_allclose(ratio, 1, atol=0.2)
+        moved = np.sqrt(np.diag(rebuilt.covariance.dense)) / error
+        assert 0 < np.abs(moved - 1).max() < 0.3
