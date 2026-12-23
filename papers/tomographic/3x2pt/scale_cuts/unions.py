@@ -361,11 +361,16 @@ def load_linear(path, model):
     return lin, z["cov"], z["rows"], marginalised(like.vector), extra
 
 
-def cuts(model, path, samples):
+def cuts(model, path, samples, near=None):
+    """:func:`shifts` under every cut of :func:`ladder`, and the cut the limits choose.
+    ``near`` sets the lens cuts at that quantile of each lens bin's distance in place of
+    its mean."""
     lin, cov, rows, templates, extra = load_linear(path, model)
     where = {int(r): i for i, r in enumerate(rows)}
     out = {}
     for name, scales in ladder(model.survey, model.space).items():
+        if near is not None:
+            scales = scales | dict(lens_distance_quantile=near)
         keep = [where[r] for r in select(model.survey, model.sacc, model.space, scales)]
         post = LinearPosterior(lin, cov, np.sort(keep), templates)
         out[name] = shifts(post, extra, n=samples)
@@ -852,6 +857,11 @@ def main():
     p.add_argument("--vectors")
     p.add_argument("--samples", type=int, default=40000)
     p.add_argument(
+        "--near",
+        type=float,
+        help="cuts: lens cuts at this quantile of each lens bin's distance",
+    )
+    p.add_argument(
         "--effect",
         help="chain: 'halos', or an effect in --vectors to add; default none",
     )
@@ -933,7 +943,7 @@ def main():
         cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
         out = chain(model, vector, rows, cut, a.out, a.cores)
     elif a.step == "cuts":
-        out = cuts(model, a.vectors, a.samples)
+        out = cuts(model, a.vectors, a.samples, a.near)
     elif a.step == "halos":
         linear = Model(Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "data")
         out = halo_fits(model, linear)
