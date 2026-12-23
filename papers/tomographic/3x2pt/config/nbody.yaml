@@ -10,7 +10,7 @@ lenses:
 # WMAP9 with massless neutrinos and sigma8 = 0.82, dark matter only. The
 # emulator needs a feedback temperature; its lowest is the nearest to none.
 cosmology:
-  logA: 3.0
+  logA: 3.0833   # of the simulations' own linear P(k)
   omch2: 0.11417
   ombh2: 0.02254
   h: 0.7
