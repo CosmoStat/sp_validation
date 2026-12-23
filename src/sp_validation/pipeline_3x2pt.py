@@ -1,18 +1,22 @@
-"""The harmonic 3x2pt forecast of the UNIONS v2 x LSx survey, step by step: the
-recipes of this paper's analysis (``astra.yaml``), run from this directory.
+"""The steps of the 3x2pt pipeline that need no catalogue in memory: masks,
+theory, covariance, the noiseless vector, Fisher widths and chains. The mocks
+(:mod:`sp_validation.mocks.threextwopt`) and the measurement
+(:mod:`sp_validation.measure_3x2pt`) are the others, and
+``workflow/rules/threextwopt.smk`` joins them.
 
-Each step reads the survey recipe (``config/unions_v2_lsx.yaml``, a
+Each step reads the survey recipe (for UNIONS v2 x LSx,
+``papers/tomographic/3x2pt/config/unions_v2_lsx.yaml``; a
 :class:`sp_validation.cloe.survey.Survey`) and the products of the steps before
 it, and writes one file::
 
-    python forecast.py masks      RECIPE [--sources SOURCES --lens-mask L] --out masks.npz
-    python forecast.py spectra    RECIPE --out spectra.npz
-    python forecast.py covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
-    python forecast.py ssc        RECIPE --masks M --covariance C --out ssc.npz
-    python forecast.py sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
-    python forecast.py fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
-    python forecast.py chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
-    python forecast.py constraints --out constraints.json NAME=FILE ...
+    python -m sp_validation.pipeline_3x2pt masks      RECIPE [--sources SOURCES --lens-mask L] --out masks.npz
+    python -m sp_validation.pipeline_3x2pt spectra    RECIPE --out spectra.npz
+    python -m sp_validation.pipeline_3x2pt covariance RECIPE --masks M --spectra S --bandpowers coupled --out cov.npz
+    python -m sp_validation.pipeline_3x2pt ssc        RECIPE --masks M --covariance C --out ssc.npz
+    python -m sp_validation.pipeline_3x2pt sacc       RECIPE --spectra S --covariance C --ssc X [--windows V] --out forecast.sacc
+    python -m sp_validation.pipeline_3x2pt fisher     RECIPE --sacc F --cut first [--families LL] --out fisher.json
+    python -m sp_validation.pipeline_3x2pt chain      RECIPE --sacc F --cut first [--mocks G --mock-seed 1] --out chain.npz
+    python -m sp_validation.pipeline_3x2pt constraints --out constraints.json NAME=FILE ...
 
 ``--nz``, ``--survey`` and ``--footprint`` name the sources' n(z), survey
 statistics and footprint in place of the recipe's paths.
@@ -36,8 +40,8 @@ its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
 (:mod:`sp_validation.mocks.threextwopt`: the map mocks with the forecast's
-SACC, the catalogue mocks with one that has their measured windows) in place of the noiseless vector. ``recovery.py`` reads
-an ensemble of such chains. A
+SACC, the catalogue mocks with one that has their measured windows) in place of the noiseless vector.
+:mod:`sp_validation.recovery_3x2pt` reads an ensemble of such chains. A
 chain is cloerun's nested sampling (nautilus) on :mod:`sp_validation.cloe.probe`:
 its samples, columns, run configuration, wall time and a summary.
 ``constraints`` collects the widths and posteriors of the named Fisher and
@@ -218,7 +222,7 @@ def chain(
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python forecast.py")
+    ap = argparse.ArgumentParser(prog="python -m sp_validation.pipeline_3x2pt")
     ap.add_argument("step")
     ap.add_argument("recipe")
     ap.add_argument("files", nargs="*", help="constraints: NAME=FILE ...")

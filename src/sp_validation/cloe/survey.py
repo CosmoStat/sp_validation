@@ -52,9 +52,13 @@ class Survey:
     @classmethod
     def load(cls, path, **sources):
         """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
-        ``footprint``) name those files in place of the recipe's paths."""
-        recipe = localise(load_yaml(path))
+        ``footprint``) name those files in place of the recipe's paths. A
+        relative path to the lenses' n(z) starts at the recipe's directory."""
+        recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
+        recipe = localise(recipe)
+        if "nz" in recipe["lenses"]:
+            recipe["lenses"]["nz"] = str(Path(path).parent / recipe["lenses"]["nz"])
         return cls(recipe)
 
     def __getitem__(self, key):

@@ -18,7 +18,7 @@ Steps, each reading the survey recipe and the products named::
         --covariance COVARIANCE --out gls.npz
     python -m sp_validation.mocks.threextwopt mock RECIPE --shells shells.npz \
         --gls gls.npz --masks MASKS --covariance COVARIANCE --seeds 10 --out mocks.npz
-    python -m sp_validation.mocks.threextwopt sources RECIPE --catalogue CAL \
+    python -m sp_validation.mocks.threextwopt sources RECIPE [--catalogue CAL] \
         --out sources.npz
     python -m sp_validation.mocks.threextwopt lens-mask RECIPE --out lens_mask.fits
     python -m sp_validation.mocks.threextwopt randoms RECIPE --out randoms.npz
@@ -31,6 +31,12 @@ Steps, each reading the survey recipe and the products named::
     python -m sp_validation.mocks.threextwopt catalogues RECIPE --shells shells.npz \
         --gls gls.npz --sources sources.npz --seed S --out sources_S.npz \
         --lenses-out lenses_S.npz
+
+``sources`` takes the galaxies whose shapes the mocks rotate from a release's
+calibrated catalogue or, without ``--catalogue``, draws them from the survey's
+own numbers (:func:`drawn_galaxies`): each bin's ``n_eff`` uniform over the
+source footprint with Gaussian shapes of its ``sigma_e``. Drawn galaxies have
+no depth variation and unit weights.
 """
 
 import argparse
@@ -397,6 +403,25 @@ def source_galaxies(path, n_source):
     )
 
 
+def drawn_galaxies(survey, footprint, seed=0):
+    """Source galaxies from the survey's numbers alone, laid out as
+    :func:`source_galaxies`: each bin's effective density uniform over the source
+    ``footprint``, unit weights, Gaussian shapes of its ``sigma_e``."""
+    import healpy as hp
+
+    rng = np.random.default_rng([seed, 6])
+    area = np.sum(footprint) * hp.nside2pixarea(hp.npix2nside(len(footprint)))
+    out = {k: [] for k in ("ra", "dec", "e1", "e2", "w", "bin")}
+    for i in range(survey.n_source):
+        n = rng.poisson(survey.density(f"l{i}") * area)
+        ra, dec = uniform_points(footprint, n, rng)
+        e = survey.sigma_e[i] * rng.standard_normal((2, n), dtype=np.float32)
+        columns = (ra, dec, *e, np.ones(n, np.float32), np.full(n, i, np.int8))
+        for k, x in zip(out, columns):
+            out[k].append(x)
+    return {k: np.concatenate(v) for k, v in out.items()}
+
+
 def sources(survey, alms, galaxies, seed, block=8_000_000):
     """One seed's source catalogue painted with exact off-grid shear."""
     from .painted import evaluate_alm, paint_shear, shear_alm
@@ -647,6 +672,12 @@ def main(argv=None):
         cl = field_spectra(survey, realised, d["mixing"])
         op = np.load(a.covariance)["op"]
         np.savez(a.out, gls=gls, field_cl=cl, expectation=bands(survey, cl, op))
+        return
+    if a.step == "sources" and not a.catalogue:
+        import healpy as hp
+
+        footprint = hp.read_map(survey["sources"]["footprint"], dtype=np.float32)
+        np.savez(a.out, **drawn_galaxies(survey, footprint))
         return
     if a.step == "sources":
         from sp_validation import bundle
