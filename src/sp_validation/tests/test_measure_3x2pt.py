@@ -228,3 +228,42 @@ def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
         m3.expect_sealed(vector([1.0]), sealed, toy)
     with pytest.raises(ValueError, match="nothing to unblind"):
         m3.expect_sealed(vector([1.0, 2.0]), sealed, blinding.NONE)
+
+
+def test_bb_holds_no_signal_that_the_mask_leaks(tmp_path):
+    """Pure E shears on a patch with holes: most of the BB that the mask makes of
+    them is gone from the null statistics, which are saved in the open."""
+    pytest.importorskip("pymaster")
+    import healpy as hp
+
+    rng = np.random.default_rng(6)
+    record = tmp_path / "survey.json"
+    record.write_text(json.dumps({"samples": {"bin1": {}}}))
+    sv = Survey(
+        dict(
+            lmax=500,
+            bands=dict(ell_min=20, ell_max=500, n=12),
+            sources=dict(survey=str(record)),
+            lenses=dict(bias=[]),
+        )
+    )
+    ra, dec = _uniform(300_000, 40.0, rng)
+    kept = np.hypot((ra + 1) % 3 - 1.5, (dec + 1) % 3 - 1.5) > 0.6
+    ra, dec = ra[kept], dec[kept]
+    ell = np.arange(501)
+    cl = 1e-4 * (ell + 30.0) ** -1.2 * (ell > 1)
+    raw, left = [], []
+    for seed in range(6):
+        np.random.seed(seed)
+        e = hp.synalm(cl, lmax=500)
+        q, u = hp.alm2map_spin([e, 0 * e], 1024, 2, 500)
+        q, u = (hp.get_interp_val(m, ra, dec, lonlat=True) for m in (q, u))
+        sources = dict(ra=ra, dec=dec, e1=-q, e2=u, w=np.ones(len(ra)))
+        sources["bin"] = np.zeros(len(ra), np.int8)
+        f = {"l0": m3.source_field(sv, sources, 0, 3071)}
+        _, norm, leak = m3.windows(sv, f)
+        for out, r in ((raw, 0 * leak), (left, leak)):
+            out.append(m3.nulls_harmonic(sv, f, norm, r, {})["BB"][0])
+    raw, left = np.mean(raw, 0), np.mean(left, 0)
+    assert np.all(raw[:6] > 0)
+    assert np.abs(left[:6]).sum() < 0.2 * raw[:6].sum()
