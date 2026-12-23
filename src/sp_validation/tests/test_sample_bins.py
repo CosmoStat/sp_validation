@@ -513,3 +513,14 @@ def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):
     assert table["mag"].shape == (len(rows), 6)
     fractions = [b["weight_fraction_of_all"] for b in per_image["summary"]["bins"]]
     npt.assert_allclose(fractions, np.mean(fractions), rtol=0.02)
+
+
+def test_galaxies_sharing_an_id_are_checked_one_by_one(tmp_path):
+    path = tmp_path / bins.NZ["bins"]
+    path.parent.mkdir()
+    pq.write_table(pa.table({OBJECT_ID: [7, 7, 8], "TOM_BIN_ID": [1, 1, 2]}), path)
+    ids = np.array([8, 7, 7])
+    bins.check_bins(ids, np.array([2, 1, 1]), tmp_path, 5)
+    for i, b in (([8, 7], [2, 1]), ([8, 7, 7, 7], [2, 1, 1, 1]), (ids, [2, 1, 3])):
+        with pytest.raises(ValueError, match="does not hold the sample's bins"):
+            bins.check_bins(np.array(i), np.array(b), tmp_path, 5)

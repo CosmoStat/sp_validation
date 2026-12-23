@@ -280,10 +280,15 @@ def calibrate(rows, table, estimate):
 
 
 def _frame_to_columns(frame):
+    """The numpy columns of ``frame``; a null is NaN, -1 or False by its type."""
+
+    def null(dtype):
+        if pd.api.types.is_float_dtype(dtype):
+            return np.nan
+        return -1 if pd.api.types.is_integer_dtype(dtype) else False
+
     return {
-        c: frame[c].to_numpy(
-            na_value=np.nan if pd.api.types.is_float_dtype(frame[c].dtype) else False
-        )
+        c: frame[c].to_numpy(na_value=null(frame[c].dtype))
         if frame[c].isna().any()
         else frame[c].to_numpy()
         for c in frame.columns

@@ -154,9 +154,9 @@ def check_bins(ids, bins, release, width):
     """Fail unless every galaxy of the release's ``tom_bin.parquet`` that has
     an object ID is one of ``ids`` (-1 for none) with the same bin in ``bins``
     (0 to ``width - 1``), and the galaxies here it does not name by ID are as
-    many as its rows without one. Galaxies sharing an ID share a bin. Returns
-    what was compared, with the bins here of the galaxies it does not name
-    (``unnamed_per_bin``).
+    many as its rows without one. An ID several galaxies share must have as
+    many here, all in its bin. Returns what was compared, with the bins here of
+    the galaxies it does not name (``unnamed_per_bin``).
 
     A row the release holds without an ID is not compared: the row has no
     other key, and the n(z) stage, which joins photometry by ID, gave it bin 0.
@@ -173,7 +173,11 @@ def check_bins(ids, bins, release, width):
     np.add.at(moved, (released[found], bins[at[found]]), 1)
     differ = moved.sum() - np.trace(moved)
     absent = np.count_nonzero(named & ~found)
-    if differ or absent or np.count_nonzero(here) != np.count_nonzero(~named):
+    same = np.array_equal(
+        np.sort(ids[~here] * width + bins[~here]),
+        np.sort(theirs[named] * width + released[named]),
+    )
+    if not same or np.count_nonzero(here) != np.count_nonzero(~named):
         pairs = ", ".join(
             f"{n} from {a} to {b}"
             for (a, b), n in np.ndenumerate(moved)
@@ -184,7 +188,8 @@ def check_bins(ids, bins, release, width):
             f"another bin here ({pairs or 'none'}), {absent} of its galaxies with "
             f"an object ID are not selected here, and {np.count_nonzero(here)} "
             f"selected here are not among its {np.count_nonzero(named)} with an "
-            f"ID, while it has {np.count_nonzero(~named)} without one"
+            f"ID ({np.count_nonzero(~here)} here have one of those IDs), while it "
+            f"has {np.count_nonzero(~named)} without one"
         )
     return dict(
         matched_by_object_id=int(np.count_nonzero(found)),
