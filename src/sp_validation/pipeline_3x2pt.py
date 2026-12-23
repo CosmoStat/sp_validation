@@ -35,7 +35,9 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
-SACC instead. ``lens-biases`` fits each lens bias to the clustering of a measured
+SACC instead. ``sacc-real`` is its real-space twin; it sums the correlation functions
+to the covariance's multipole, as the mocks hold them, or to ``--lmax``, 25000 for the
+vector that a chain on data fits exactly. ``lens-biases`` fits each lens bias to the clustering of a measured
 vector; ``--at`` has ``covariance``, ``ssc`` and their ``-real`` twins evaluate the
 matrix there, and ``new-covariance`` gives the vector that matrix. Both take open
 vectors only: a blind shifts the clustering, and biases fitted before the shift would
@@ -514,7 +516,11 @@ def main(argv=None):
             lmax_cov=lmax_cov,
         )
         p_cfg = survey["probe"]
-        if p_cfg.get("nonlinear_bias", False) or p_cfg.get("ia_model", "NLA") != "NLA":
+        if (
+            a.lmax
+            or p_cfg.get("nonlinear_bias", False)
+            or p_cfg.get("ia_model", "NLA") != "NLA"
+        ):
             from sp_validation import cloe
 
             n_blk, n_th = len(survey.real_blocks), len(survey.theta_nom)
@@ -524,7 +530,7 @@ def main(argv=None):
                 tmpl,
                 **model_options(survey),
                 xi_operator="angular",
-                xi_lmax=lmax_cov,
+                xi_lmax=a.lmax or lmax_cov,
             ).reshape(n_blk, n_th)
         else:
             real_ops = {
