@@ -3,9 +3,10 @@
 #
 #     snakemake --profile workflow/profiles/candide \
 #         -s workflow/threextwopt/Snakefile threextwopt \
-#         --configfile papers/tomographic/3x2pt/config/runs/unions.yaml
+#         --configfile papers/tomographic/3x2pt/config/runs/{narcissus-100,unions}.yaml
 #
-# A second --configfile sets this machine's `threextwopt.output_dir` and `container`.
+# The null tests rank the data among the Narcissus skies, so both runs are configured.
+# One more --configfile sets this machine's `threextwopt.output_dir` and `container`.
 # unions/convert.py writes the two catalogues. The lens mask and the randoms are the
 # mocks': the coverage of LSx's own randoms, and ten points per lens drawn in it.
 #
@@ -27,3 +28,4 @@ threextwopt:
         real: {space: real, cut: first, model: data}
         shear: {space: real, cut: first, families: LL, model: data}
       chain: {n_eff: 10000, n_live: 4000}
+      nulls: {reference: narcissus}
