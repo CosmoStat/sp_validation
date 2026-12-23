@@ -447,7 +447,7 @@ outputs:
       holds the inputs: desi-dr1-v1.5/, lsx/, nz-v2/ and tomo-weight/.
     inputs:
       [catalog.redshifts.tomographic_sample, catalog.catalogue.collection]
-    decisions: [lens_sample, nz_calibration_method]
+    decisions: [lens_sample]
     recipe:
       command: >-
         W=$(dirname {output})/nz_work && mkdir -p $W &&
@@ -474,7 +474,7 @@ outputs:
       measurement, and CLOE-JAX / Nautilus cosmological inference across
       baseline and 6 systematic injections (6/6 unit + CLOE chi^2 == 0 tests).
     inputs: [joint_nz_calibration]
-    decisions: [nz_calibration_method, scale_cut]
+    decisions: [scale_cut]
     recipe:
       command: >-
         W=$(dirname {output})/nz_sim_work && S="python -m nz_sim.run_sim" &&
