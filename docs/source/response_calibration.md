@@ -292,7 +292,7 @@ A mean shear responds with the mean response of its galaxies. A two-point functi
 with W(x) the density of weight on the sky and R(x) the response there.
 Where W and R vary together over more than θ this differs from R_a R_b, by the same fraction for ξ₊ and ξ₋.
 Both follow the seeing: with the cuts and weights of `mask_per_image_detection.yaml`, blurred sky holds fewer selected galaxies and a higher mean response, +0.2 to +0.4 per arcsec of FWHM on 180 real tiles.
-Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of −1.2 to −3.0 × 10⁻³, most at small separations and in the second bin.
+Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of about −1 to −3 × 10⁻³, most at small separations and in the second bin; the size depends on how the response goes on above 0.8 arcsec, which few of the tiles reach.
 
 `metacal: seeing_edges` lists edges in seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`).
 `sp_validation.sample.bins` then also measures each bin's response in each step and writes `seeing: {edges, R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response, given the catalogue's `T_PSF`.
@@ -300,5 +300,5 @@ Within a step R still varies; the eight steps of `mask_per_image_detection.yaml`
 A step's response has the noise of its own galaxies, so the edges suit catalogues of 100 tiles or more.
 
 Other causes stay: at equal seeing, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
-With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles, measured from W and R alone.
+With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles from all causes, measured from W and R alone.
 An entry without a calibration record is calibrated as one sample when it is read: `(e − c)/R` with its scalar `shear.R` (or DES's mean `R11`, `R22`) and its weighted mean shape `c`.
