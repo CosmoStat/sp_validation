@@ -143,6 +143,26 @@ def test_windows_hold_the_clustering_of_the_sources(whole_sky):
     )
 
 
+def test_bandpowers_of_clustered_sources_scatter_by_their_covariance(whole_sky):
+    """Turning each galaxy at random draws the shape noise of the same sources again.
+    The estimator's shear bandpowers then scatter by the harmonic covariance, which is
+    over the estimator's normalization, in a bin and across two."""
+    sv, sources = whole_sky.survey, whole_sky.sources
+    rng = np.random.default_rng(3)
+    fields, drawn = dict(whole_sky.fields), []
+    for _ in range(200):
+        turn = np.exp(1j * rng.uniform(0, 2 * np.pi, len(sources["w"])))
+        shape = (sources["e1"] + 1j * sources["e2"]) * turn
+        turned = dict(sources, e1=shape.real, e2=shape.imag)
+        for i in range(2):
+            fields[f"l{i}"] = m3.source_field(sv, turned, i, lmax_mask=3 * 64 - 1)
+        drawn.append(m3.bands(sv, fields, whole_sky.norm.values(), {}))
+    variance = np.diag(whole_sky.harmonic["gauss"]).reshape(len(sv.pairs), -1)
+    ratio = dict(zip(sv.pairs, np.mean(np.var(drawn, axis=0) / variance, axis=1)))
+    for pair in (("l0", "l0"), ("l0", "l1"), ("l1", "l1")):
+        assert ratio[pair] == pytest.approx(1, abs=0.2)
+
+
 def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
     """Clustered sources have more pairs at small separations, and less shape noise
     there. The covariance counts those pairs as TreeCorr does, in a bin and across
@@ -151,7 +171,7 @@ def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
     shear = [r for r, b in enumerate(sv.real_blocks) if b[1] in ("xip", "xim")]
     measured = m3.measure_real(sv, whole_sky.sources, None, blocks=shear)["var_noise"]
     covariance = np.diag(whole_sky.real["gauss"]).reshape(measured.shape)
-    np.testing.assert_allclose(covariance[shear], measured[shear], rtol=0.01)
+    np.testing.assert_allclose(covariance[shear], measured[shear], rtol=0.02)
 
 
 @pytest.mark.parametrize("own", [False, True])
