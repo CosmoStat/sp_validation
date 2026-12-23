@@ -505,13 +505,14 @@ class FisherBiasCalculator:
         return clone
 
     def _compute_jacobian(self, theta_j) -> np.ndarray:
-        """Forward-mode JAX Jacobian with central FD on ``delta_z_*`` parameters
-        to avoid the piecewise-linear interpolation knot at ``delta_z = 0``."""
+        """Forward-mode JAX Jacobian with central FD on ``delta_z_*`` and
+        ``stretch_*``, to avoid the piecewise-linear interpolation knot where the n(z)
+        does not move."""
         jac = np.array(self._jac_jit(theta_j), dtype=float, copy=True)
         eps = float(self.dz_fd_eps)
         if eps > 0:
             for k, name in enumerate(self.names):
-                if name.startswith("delta_z_"):
+                if name.startswith(("delta_z_", "stretch_")):
                     tp = theta_j.at[k].add(eps)
                     tm = theta_j.at[k].add(-eps)
                     dp = np.asarray(self._model_jit(tp), dtype=float)

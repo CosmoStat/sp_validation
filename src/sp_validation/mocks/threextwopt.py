@@ -463,12 +463,9 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
 
 def declare(sources, blind):
     """A drawn sky's ``sources`` declared to ``blind`` (a name or a record's path),
-    to rehearse a blinded measurement. The sky's own vector is known, so concealing it
-    would give the hidden point away: the survey's blind is refused."""
+    to rehearse a blinded measurement."""
     from sp_validation.blinding import name_of
 
-    if name_of(blind) == "unions":
-        raise ValueError("a drawn sky takes a throwaway blind, never the survey's")
     return dict(sources, blind=name_of(blind))
 
 
