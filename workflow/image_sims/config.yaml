@@ -64,11 +64,13 @@ image_sims:
   # --- calibration & optional per-true-z-bin m(z) -----------------------
   shape: ngmix
   mask_config: config/calibration/mask_v2.0_im_sim.yaml
+  # Used instead when the catalogue was detected on each metacal image (it has
+  # the column NGMIX_SLOT). Its weights come with their own table.
+  mask_config_per_image: config/calibration/mask_per_image_detection_im_sim.yaml
   # The catalogue's response_estimator option (separate_normalisation or
   # joint); null -> the universe's, through the catalogue analysis' options.yaml.
   response_estimator: null
-  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit',
-                        # 'config' (the table mask_config names; score weights)
+  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
   des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
 
   # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null

@@ -122,7 +122,9 @@ def test_dag_end_to_end_generate_with_zbins(tmp_path):
     assert any("response_sums_ngmix_zbin4.npz" in o for o in cal_job.output)
     assert any("truth_match_ngmix.yaml" in o for o in cal_job.output)
     mbias_job = next(j for j in jobs if j.rule == "im_mbias")
-    assert any("mask_v2.0_im_sim.yaml" in i for i in mbias_job.input)
+    assert any("selection_ngmix.yaml" in i for i in mbias_job.input)
+    for name in ("mask_v2.0_im_sim.yaml", "mask_per_image_detection_im_sim.yaml"):
+        assert any(name in i for i in cal_job.input)
 
 
 def test_dag_prebuilt_images_without_zbins(tmp_path):
