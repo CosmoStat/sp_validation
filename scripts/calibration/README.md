@@ -204,8 +204,12 @@ so `config/calibration/nz/shapepipe_photometry.yaml` names no `calibrators`:
 the four bins are intervals of `Z_PHOT` holding equal shear weight, with no map
 and no gold selection. The run writes `tom_bin.parquet`, the files the bin
 responses read, `summary.json`, and `sources.npz`, row-aligned with the
-catalogue: `ra`, `dec`, `w`, `photoz`, `mag` and `mag_err` (u, g, r,
-i, z, z2), `bin` and `object_id`, which `papers/tomographic/3x2pt/nz` reads as its `SourceCatalog`.
+catalogue: `ra`, `dec`, `weight`, `photoz`, `mag` and `mag_err` (u, g, r, i, z,
+z2), `bin` and `object_id`. The bin responses then measure the response of each
+cell of a 10 × 10 map of the sources' colors and magnitude, and write the
+release's `nz/sources.npz` with it (`response`) and with `w`, the shear weight
+times that response: the weight a galaxy's redshift has in the bin's mean shear.
+`papers/tomographic/3x2pt/nz` reads this table as its `SourceCatalog`.
 From ShapePipe's shapes to the bins' responses:
 
 ```bash

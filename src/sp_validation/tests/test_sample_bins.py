@@ -505,12 +505,12 @@ def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
 
 def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):
     cat = catalogue(per_image["out"])
-    with np.load(per_image["nz"] / "sources.npz") as f:
+    with np.load(per_image["out"] / bins.SOURCES) as f:
         table = dict(f)
-    order = np.lexsort([table["w"], table["ra"]])
+    order = np.lexsort([table["weight"], table["ra"]])
     rows = np.lexsort([cat["w_score"], cat["RA"]])
     for name, column in dict(
-        ra="RA", dec="Dec", w="w_score", object_id=OBJECT_ID, bin="TOM_BIN_ID"
+        ra="RA", dec="Dec", weight="w_score", object_id=OBJECT_ID, bin="TOM_BIN_ID"
     ).items():
         npt.assert_array_equal(table[name][order], cat[column][rows])
     assert table["mag"].shape == (len(rows), 6)
@@ -529,3 +529,22 @@ def test_galaxies_sharing_an_id_are_checked_one_by_one(tmp_path):
     for i, b in (([8, 7], [2, 1]), ([8, 7, 7, 7], [2, 1, 1, 1]), (ids, [2, 1, 3])):
         with pytest.raises(ValueError, match="does not hold the sample's bins"):
             bins.check_bins(np.array(i), np.array(b), tmp_path, 5)
+
+
+def test_sources_weigh_by_the_response_of_their_color_cell(per_image):
+    data, release = per_image["data"], per_image["out"]
+    with np.load(release / bins.SOURCES) as f:
+        table = dict(f)
+    npt.assert_allclose(table["w"], table["weight"] * table["response"], rtol=1e-14)
+    colors = bins.color_map(table["mag"], OFFSET)
+    cell = bins.color_cells(inputs.row_photometry(data)[0], colors, OFFSET)
+    of_sources = bins.color_cells(table["mag"], colors, OFFSET)
+    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    keep = pipeline.preselect(data, selection, TILES)[1][-1]
+    weights = response.read_table(release / "catalogs/calibrated")
+    weighting = response.Weighting.from_config(selection["metacal"])
+    for k in np.unique(of_sources)[::10]:
+        rows = weighting.accumulate(data, preselection=keep & (cell == k))
+        R = response.estimate(rows, weights)["R"]
+        npt.assert_allclose(table["response"][of_sources == k], np.trace(R) / 2)
+    assert np.ptp(table["response"]) > 0
