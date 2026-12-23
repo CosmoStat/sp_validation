@@ -72,12 +72,15 @@ def tracer_label(name: str) -> str:
 @dataclass
 class Block:
     """One statistic block: tracer pairs, linear operator ``(n_pair, n_band, lmax+1)``
-    or ``(n_band, lmax+1)``, and optional boolean keep mask."""
+    or ``(n_band, lmax+1)``, and optional boolean keep mask. ``bands`` names the
+    bands whatever a cut dropped: nominal angles [arcmin], effective multipoles or
+    mode numbers; without it they are numbered."""
 
     name: str
     pairs: list
     operator: np.ndarray
     keep: np.ndarray | None = None
+    bands: list | None = None
 
 
 def camb_background(cosmology: dict[str, float]):
@@ -116,14 +119,23 @@ class StatisticSpec:
 # --------------------------------------------------------------------------- #
 # Registered statistics: cl, xi, cosebis
 # --------------------------------------------------------------------------- #
-def _lens_chi_bar(s, reference) -> dict[str, float]:
-    """Comoving distance [Mpc] at the mean redshift of each lens tracer in ``s``."""
+def _lens_chi_bar(s, reference, quantile=None) -> dict[str, float]:
+    """Comoving distance [Mpc] that turns a scale into an angle for each lens tracer
+    in ``s``: at its mean redshift or, with ``quantile``, below which that share of
+    its clustering kernel n(z)^2 H / chi^2 lies."""
     background = camb_background(reference)
     chi = {}
     for name, t in s.tracers.items():
         if name.startswith("lens_"):
-            zbar = np.trapezoid(t.z * t.nz, t.z) / np.trapezoid(t.nz, t.z)
-            chi[tracer_label(name)] = float(background.comoving_distance(zbar))
+            if quantile is None:
+                zbar = np.trapezoid(t.z * t.nz, t.z) / np.trapezoid(t.nz, t.z)
+                chi[tracer_label(name)] = float(background.comoving_distance(zbar))
+                continue
+            z = np.linspace(max(t.z[0], 1e-3), t.z[-1], 4000)
+            x = np.asarray(background.comoving_distance(z), float)
+            n = np.interp(z, t.z, t.nz) / np.gradient(x, z)
+            share = np.cumsum((n / x) ** 2 * np.gradient(x))
+            chi[tracer_label(name)] = float(np.interp(quantile, share / share[-1], x))
     return chi
 
 
@@ -146,9 +158,11 @@ def _select_cl(
     lens_k_max=None,
     lens_bins=None,
     lens_source_pairs=None,
+    lens_crosses=(),
+    lens_distance_quantile=None,
     reference=None,
 ):
-    chi = _lens_chi_bar(s, reference) if lens_k_max else {}
+    chi = _lens_chi_bar(s, reference, lens_distance_quantile) if lens_k_max else {}
     pairs = {tuple(p) for p in lens_source_pairs or ()}
     keep = []
     for i, point in enumerate(s.data):
@@ -170,7 +184,8 @@ def _select_cl(
                 continue
             lo, hi = bounds
         elif family == "GG" and (
-            a != b or (lens_bins is not None and int(a[1:]) not in lens_bins)
+            (a != b and [int(a[1:]), int(b[1:])] not in list(map(list, lens_crosses)))
+            or (lens_bins is not None and int(a[1:]) not in lens_bins)
         ):
             continue
         elif family == "GL" and (int(a[1:]), int(b[1:])) not in pairs:
@@ -194,7 +209,10 @@ def _build_cl_blocks(s, *, grid="reporting", **_):
             window = s.get_bandpower_windows(idx)
             op = np.zeros((len(idx), int(window.values.max()) + 1))
             op[:, window.values.astype(int)] = window.weight.T
-            blocks.append(Block(dtype, [tuple(map(tracer_label, pair))], op[None]))
+            bands = [float(s.data[i].tags["ell"]) for i in idx]
+            blocks.append(
+                Block(dtype, [tuple(map(tracer_label, pair))], op[None], bands=bands)
+            )
             index.append(idx)
     return blocks, index, {}
 
@@ -238,6 +256,7 @@ def _select_xi(
     lens_r_min=None,
     lens_source_pairs=None,
     lens_autos_only=False,
+    lens_distance_quantile=None,
     reference=None,
     include_psf=False,
     psf_use_eta=True,
@@ -249,7 +268,7 @@ def _select_xi(
         sacc_io.GAMMA_T: gammat if gammat is not None else theta,
         sacc_io.W_THETA: w if w is not None else theta,
     }
-    chi = _lens_chi_bar(s, reference) if lens_r_min else {}
+    chi = _lens_chi_bar(s, reference, lens_distance_quantile) if lens_r_min else {}
     if lens_r_min:
         invalid = set(lens_r_min) - {"GG", "GL"}
         if invalid:
@@ -278,7 +297,9 @@ def _select_xi(
             if family == "GL" and pairs is not None:
                 if (int(a[1:]), int(b[1:])) not in pairs:
                     continue
-            th = float(point.get_tag("theta"))
+            # The nominal center where there is one, so a measured vector and a
+            # predicted one keep the same bins.
+            th = float(point.tags.get("theta_nom", point.tags["theta"]))
             bnds = _bounds(bounds[dt], a, b)
             if bnds is None and bounds[dt] is not None:
                 continue
@@ -303,7 +324,7 @@ def _build_xi_blocks(
     s,
     *,
     grid="reporting",
-    xi_operator="hankel",
+    xi_operator="angular",
     xi_lmax=operators.DEFAULT_REALSPACE_LMAX,
     **_,
 ):
@@ -321,7 +342,8 @@ def _build_xi_blocks(
             pts = [s.data[i] for i in idx]
             op = operators.xi_points(stat, pts, xi_lmax, xi_operator)
             tp = tuple(map(tracer_label, pair))
-            blocks.append(Block(dtype, [tp], op[None]))
+            bands = [float(p.tags.get("theta_nom", p.tags["theta"])) for p in pts]
+            blocks.append(Block(dtype, [tp], op[None], bands=bands))
             index.append(idx)
             if is_shear_xi:
                 a, b = int(tp[0][1:]), int(tp[1][1:])
@@ -353,7 +375,7 @@ def _apply_xi_predict(
     pair_index,
     out,
     *,
-    xi_operator="hankel",
+    xi_operator="angular",
     xi_lmax=operators.DEFAULT_REALSPACE_LMAX,
     **_,
 ):
@@ -395,7 +417,7 @@ def _build_cosebis_blocks(
     cosebis_scale_cut=None,
     cosebis_n_fine=operators.DEFAULT_COSEBIS_NFINE,
     cosebis_lmax=operators.DEFAULT_REALSPACE_LMAX,
-    xi_operator="hankel",
+    xi_operator="angular",
     **_,
 ):
     cuts = sorted(
@@ -432,7 +454,12 @@ def _build_cosebis_blocks(
         )
         op = full_op[[m - 1 for m in modes]]
         blocks.append(
-            Block(sacc_io.COSEBI_EE, [tuple(map(tracer_label, pair))], op[None])
+            Block(
+                sacc_io.COSEBI_EE,
+                [tuple(map(tracer_label, pair))],
+                op[None],
+                bands=modes,
+            )
         )
         index.append(idx)
     return blocks, index, {}
@@ -459,7 +486,7 @@ def _apply_cosebis_predict(
     *,
     cosebis_n_fine=operators.DEFAULT_COSEBIS_NFINE,
     cosebis_lmax=operators.DEFAULT_REALSPACE_LMAX,
-    xi_operator="hankel",
+    xi_operator="angular",
     **_,
 ):
     for (pair, tmin, tmax), idx in groups.items():
@@ -661,7 +688,8 @@ def white_templates(
     noise that is not Poisson, and the white part of nonlinear bias. ``"GL"`` gives
     one per lens bin in its lensing spectra, scaled between source bins as a mass at
     the lens (:func:`point_mass_geometric_weights`): the harmonic form of the point
-    mass in ``gamma_t``. Each column peaks at one.
+    mass in ``gamma_t``. ``"LL"`` gives one per source bin in its own shear spectrum:
+    blended or repeated galaxies whose shapes are correlated. Each column peaks at one.
     """
     ell = np.asarray(vector.ells, float)
     spin2 = np.sqrt((ell + 2) * (ell + 1) * ell * (ell - 1)) / (ell + 0.5) ** 2
@@ -671,13 +699,13 @@ def white_templates(
     bands = vector.operators.shape[1]
     columns = []
     for family in families:
-        for lens in vector.gc_bins:
+        for i in vector.wl_bins if family == "LL" else vector.gc_bins:
             full = np.zeros(vector.operators.shape[:2])
             for p, (a, b) in enumerate(pairs):
-                if a != f"G{lens}" or a[0] + b[0] != family:
+                if a != f"{family[0]}{i}" or a[0] + b[0] != family:
                     continue
                 if family == "GL":
-                    full[p] = vector.operators[p] @ spin2 * beta[lens, int(b[1:])]
+                    full[p] = vector.operators[p] @ spin2 * beta[i, int(b[1:])]
                 elif a == b:
                     full[p] = vector.operators[p].sum(-1)
             kept = np.zeros(len(vector.labels))
@@ -757,13 +785,14 @@ class DataVector:
 
     ``nz`` maps tracer labels (``"L0"``, ``"G0"``, ...) to ``(z, n(z))`` on one
     uniform redshift grid. ``data`` and ``cov`` follow block, pair, band order
-    (:attr:`labels`), followed by any auxiliary points from :attr:`systematics`.
+    (:attr:`labels`: the spectrum, and the band as :class:`Block` names it), followed by any auxiliary points from :attr:`systematics`.
 
     ``exact`` names the spectra (``"GG"``, ``"GL"``, ``"LL"``) projected without the
     Limber approximation up to ``exact_ell_max`` (:mod:`.exact`), and ``rsd`` adds
     redshift-space distortions to the galaxies there. ``n_massive_nu`` degenerate
-    neutrinos share ``m_nu``. ``white_spectra`` (``"GG"``, ``"GL"``) marginalizes a
-    constant per lens bin in the harmonic clustering and lensing spectra
+    neutrinos share ``m_nu``. Galaxies trace the total matter or, with
+    ``galaxies_trace="cb"``, the cold matter and baryons. ``white_spectra`` (``"GG"``, ``"GL"``, ``"LL"``) marginalizes a
+    constant per bin in the harmonic clustering, lensing and own shear spectra
     (:func:`white_templates`). ``nz_modes`` (:class:`~.systematics.NzModes`) adds
     amplitudes of n(z) shapes to the parameters.
     """
@@ -793,6 +822,7 @@ class DataVector:
         n_massive_nu: int = 1,
         nz_modes: NzModes | None = None,
         white_spectra: tuple[str, ...] = (),
+        galaxies_trace: str = "matter",
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
         self.keys = [f"{b.name}:{x}x{y}" for b in blocks for x, y in b.pairs]
@@ -815,7 +845,11 @@ class DataVector:
         self.indices = np.flatnonzero(np.stack(keep).ravel())
         self.systematics = tuple(systematics)
         self.rows = None if rows is None else np.asarray(rows, dtype=int)
-        self.labels = [(self.keys[i // nband], int(i % nband)) for i in self.indices]
+        bands = [b.bands for b in blocks for _ in b.pairs]
+        self.labels = [
+            (self.keys[p], int(k) if bands[p] is None else bands[p][k])
+            for p, k in (divmod(int(i), nband) for i in self.indices)
+        ]
         for sys in self.systematics:
             self.labels = self.labels + list(sys.extra_labels)
         n = len(self.labels)
@@ -868,6 +902,11 @@ class DataVector:
         self.rsd = bool(rsd and "GG" in self.exact)
         self.n_massive_nu = int(n_massive_nu)
         self.nz_modes = nz_modes
+        if galaxies_trace not in ("matter", "cb"):
+            raise ValueError(
+                f"galaxies_trace is 'matter' or 'cb'; got {galaxies_trace!r}"
+            )
+        self.galaxies_trace = galaxies_trace
 
         self.gammat_meta = tuple(gammat_meta)
         self.icov_raw = self.icov.copy()
@@ -892,9 +931,9 @@ class DataVector:
         if white_spectra:
             if any(b.name in XI_STAT for b in blocks):
                 raise ValueError("white_spectra applies to harmonic spectra")
-            unknown = sorted(set(white_spectra) - {"GG", "GL"})
+            unknown = sorted(set(white_spectra) - {"GG", "GL", "LL"})
             if unknown:
-                raise ValueError(f"white_spectra names GG and GL; got {unknown}")
+                raise ValueError(f"white_spectra names GG, GL and LL; got {unknown}")
             self.white_templates = white_templates(
                 self, tuple(white_spectra), point_mass_reference
             )
@@ -915,7 +954,7 @@ class DataVector:
         *,
         statistic: str | None = None,
         grid: str | None = "reporting",
-        xi_operator: str = "hankel",
+        xi_operator: str = "angular",
         xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
         cosebis_scale_cut: tuple[float, float] | None = None,
         cosebis_n_fine: int = operators.DEFAULT_COSEBIS_NFINE,

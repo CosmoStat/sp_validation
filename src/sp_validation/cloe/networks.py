@@ -24,8 +24,8 @@ URL = (
 )
 #: file -> sha256, by the repository commit each is read from. HMcode-2020 + feedback
 #: total and cold P(k), sigma8, and the linear total and cold P(k), for LCDM with one
-#: massive neutrino (4 Oct 2026) and for LCDM with three degenerate neutrinos, wCDM
-#: and w0wa CDM (25 Nov 2026).
+#: massive neutrino (4 Oct 2026) and for LCDM with massless or three degenerate
+#: neutrinos, wCDM and w0wa CDM (25 Nov 2026).
 PINS = {
     "61144e21f807a59025b2e4f7aebf2e17f3c86e65": {
         "lcdm-1mass-nonlinear.npz": "25dfe45bc34ddd8b6d837b5728324f7f8cb9691438c9264c3aef1380c38ee5ac",
@@ -35,6 +35,11 @@ PINS = {
         "lcdm-1mass-cb-linear.npz": "7bef62326b01058ca2df8c24b519e480161ca5ce50c5bf00bdcf6dea7bf83911",
     },
     "9518925fb96fbd7abbe87a6b60a66665e4ef0392": {
+        "lcdm-0mass-cb-linear.npz": "a3454dd7012f83c0668c245109de6a68054913ed9a1c5eaeb373a5f233dac7f4",
+        "lcdm-0mass-cb-nonlinear.npz": "1a0c9bf17515740998cfcfe54316a6715968e03f4a06bbfdc6ad2dc26f99ad07",
+        "lcdm-0mass-linear.npz": "9cb69f83ea48c6bdd24a373df8ca067763fc13ae0504921337fa9aab1d10b516",
+        "lcdm-0mass-nonlinear.npz": "b11d91eff290c60a416cb3f0e55f977a420bd2c4d85bae816b2ff917b4c99e3a",
+        "lcdm-0mass-s8-fs8.npz": "2c2973e4bc26435762ffc935149dbd60357c8f05545911a6ddd1cbab42d794a1",
         "lcdm-3mass-cb-linear.npz": "954871c7cc4550e8e6b4ffc4f95faa6131c79613b2627b4b02c1337aebc5c82d",
         "lcdm-3mass-cb-nonlinear.npz": "b2ddd4840892b3943116b8d87235a015a72894338ef0071f42587597caca7f97",
         "lcdm-3mass-linear.npz": "d8bbc6e761d11b763de3f6262d95b4380011b7527da49705f15f0240c2d2f889",

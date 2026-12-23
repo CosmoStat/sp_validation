@@ -20,12 +20,21 @@ threextwopt:
           randoms: ${des_y6}/randoms.npz
           lens_mask: ${des_y6}/lens_mask.fits
       chains:
-        shear: {space: real, cut: shear, model: nla, families: LL, xi_lmax: 40000}
-        lensing_clustering: {space: real, cut: linear, families: "GG,GL", xi_lmax: 40000}
-        all: {space: real, cut: linear, xi_lmax: 40000}
-        all_nonlinear: {space: real, cut: nonlinear, model: nonlinear, xi_lmax: 40000}
+        shear: &shear {space: real, cut: shear, model: nla, families: LL, xi_lmax: 40000}
+        lensing_clustering: &lensing_clustering {space: real, cut: linear, families: "GG,GL", xi_lmax: 40000}
+        all: &all {space: real, cut: linear, xi_lmax: 40000}
+        all_nonlinear: &all_nonlinear {space: real, cut: nonlinear, model: nonlinear, xi_lmax: 40000}
+        harmonic_shear: {space: harmonic, cut: shear, model: nla, families: LL}
+        harmonic_lensing_clustering: {space: harmonic, cut: linear, families: "GG,GL"}
+        harmonic_all: {space: harmonic, cut: linear}
+        harmonic_all_nonlinear: {space: harmonic, cut: nonlinear, model: nonlinear}
       chain: {n_eff: 10000, n_live: 4000}
     public:
       <<: *des
       catalogues:
         vectors: {real: "${des_y6}/public.sacc"}
+      chains:
+        shear: *shear
+        lensing_clustering: *lensing_clustering
+        all: *all
+        all_nonlinear: *all_nonlinear

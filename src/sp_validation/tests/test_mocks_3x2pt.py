@@ -67,7 +67,7 @@ def _survey(tmp_path):
             mock=dict(nside=64),
         )
     )
-    sv.__dict__["source_survey"] = [{}]
+    sv.__dict__["source_survey"] = [dict(n_eff=1.0, sigma_e_per_component=0.25)]
     return sv
 
 
@@ -86,6 +86,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
     import healpy as hp
 
     from sp_validation import measure_3x2pt as m3
+    from sp_validation.cloe import covariance as cv
     from sp_validation.mocks import threextwopt as g3
 
     sv = _survey(tmp_path)
@@ -117,8 +118,21 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
         src = g3.sources(sv, alms, galaxies, seed)
         nmt_fields = m3.fields(sv, src, lens, lens_mask)
         if seed == 1:
-            op, norm = m3.windows(sv, nmt_fields)
-        bands.append(m3.bands(sv, nmt_fields, norm))
+            op, norm, _ = m3.windows(sv, nmt_fields)
+            # the covariance's windows are the estimator's, clustered galaxies or not
+            half = rng.uniform(size=len(ra)) < 0.5
+            east = half | (np.sin(np.radians(40 * ra)) > 0)
+            for keep in (np.ones(len(ra), bool), east):
+                part = {k: v[keep] for k, v in src.items() if k != "blind"}
+                part["blind"] = src["blind"]
+                f = m3.fields(sv, part, lens, lens_mask)
+                masks, noise, n, spectra = cv.catalogue_masks(sv, part, lens_mask)
+                geometry = cv.Geometry(masks, LMAX, spectra)
+                measured, expect, _ = m3.windows(sv, f)
+                np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
+                mine = cv.operators(sv, masks, geometry, n)
+                np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
+        bands.append(m3.bands(sv, nmt_fields, norm, m3.close_pairs(sv, src)))
     bands = np.array(bands)
     spin = g3.spin_factor(LMAX)
     truth = {("g0", "g0"): gg, ("g0", "l0"): spin * gk, ("l0", "l0"): spin**2 * kk}
@@ -417,3 +431,43 @@ def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
     for idx in range(len(sv.fields)):
         ratio = mean_auto[idx, sl].sum() / expected[idx, idx, sl].sum()
         assert abs(ratio - 1.0) < 0.12, (sv.fields[idx], ratio)
+
+
+def test_clipping_the_lens_density_is_measured(monkeypatch, tmp_path):
+    """The ratio is one where no density is negative, and that of the lenses' own
+    clipped field where many are."""
+    import healpy as hp
+
+    from sp_validation.mocks import threextwopt as m3x
+
+    sv = _nz_survey(tmp_path)
+    sv.recipe["lmax"] = 32
+    sv.recipe["mock"] = dict(nside=32)
+    ell = np.arange(33.0)
+    np.random.seed(3)
+    cl = np.where(ell > 1, 1 / (ell + 1) ** 2, 0)
+    alm = hp.synalm(cl, lmax=32)
+    for amplitude in (1e-3, 3.0):
+        alms = np.array([amplitude * alm for _ in sv.fields])
+        monkeypatch.setattr(m3x, "sky", lambda *a, **k: alms)
+        ratio = m3x.clip_ratio(sv, None, None)
+        assert set(ratio) == {f"g{i}_g{i}" for i in range(sv.n_lens)}
+        x = ratio["g0_g0"][2:]
+        if amplitude < 1:
+            np.testing.assert_allclose(x, 1, rtol=1e-6)
+        else:
+            assert np.all(np.isfinite(x)) and abs(np.median(x) - 1) > 0.05
+
+
+def test_lens_coverage_ignores_randoms_outside_the_footprint(tmp_path):
+    """Randoms made for a wider footprint give the coverage of those inside it."""
+    sv = _survey(tmp_path)
+    inside = sv.lens_footprint()
+    assert inside.max() < 1.2
+    r = dict(np.load(tmp_path / "randoms.npz"))
+    dec = np.degrees(np.arcsin(np.random.default_rng(3).uniform(-1, 0.2, 500_000)))
+    r["ra"] = np.append(r["ra"], np.full(dec.size, 10.0))
+    r["dec"] = np.append(r["dec"], dec)
+    r["region"] = np.append(r["region"], np.zeros(dec.size, np.int64))
+    np.savez(tmp_path / "randoms.npz", **r)
+    np.testing.assert_array_equal(sv.lens_footprint(), inside)

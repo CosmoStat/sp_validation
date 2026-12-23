@@ -2,8 +2,8 @@
 # paper's forecast and of its GLASS 3x2pt mocks (sp_validation.cloe.survey),
 # read by sp_validation.pipeline_3x2pt and sp_validation.mocks.threextwopt.
 #
-# Sources: the v2.0.0 release's n(z), survey numbers and footprint, as the
-# product 3x2pt-twin/v2.0.0-lsx-v0.92 carries them.
+# Sources: the simulated skies carry the v2.0.0 release's n(z), survey numbers and
+# footprint; the data are v2.0.1 (`releases` below, products 3x2pt-twin/<release>-lsx-v0.92).
 # Lenses: Calum Murray's LSx v0.92 SPHEREx-selected sample cut to the source
 # footprint (the product lsx/v0.92, from Nibi; inputs/lens_lsx_v092/RESULT.md).
 
@@ -14,9 +14,7 @@ theta: {min_arcmin: 1.0, max_arcmin: 250.0, nbins: 20}   # real-space log angula
 z_grid: [0.005, 3.995, 0.01]     # the common n(z) grid [first, last, step]
 
 sources:
-  nz: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/nz_tomo.txt
-  survey: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/survey_tomo.json    # n_eff, sigma_e per bin
-  footprint: ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/footprint-tomo-nside4096-ring.fits.gz
+  release: drawn                 # the entry of `releases` below
 
 # @sc [decision:lens_sample]
 lenses:
@@ -64,7 +62,7 @@ probe:
 
 priors:
   cosmology:
-    logA: {dist: flat, min: 1.609, max: 3.664}
+    logA: {dist: flat, min: 1.61, max: 3.664}
     omch2: {dist: flat, min: 0.085, max: 0.2}
     ombh2: {dist: norm, loc: 0.0219961, scale: 0.00055}
     h: {dist: flat, min: 0.4, max: 0.91}
@@ -78,10 +76,38 @@ priors:
     mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   sources:
     delta_z_L_{i}: {dist: norm, loc: 0.0, scale: 0.024}
-  # Shear bias left after calibration, for ShapePipe edge with galaxies detected on
-  # every image: 0 +- 0.008 in every bin, correlated at 0.7 between bins.
-  correlated:
-    - {parameters: ["m_{i}"], mean: 0.0, scale: 0.008, correlation: 0.7}
+
+# What changes with the source shapes, by the release they come from (sources.release):
+# n(z), survey numbers (n_eff and sigma_e per bin), footprint, and the multiplicative shear
+# bias left in the shapes: its mean (one, or one per bin), scale and correlation between
+# bins. That is the prior on m_{i}, and its mean is the input m where the recipe gives none.
+releases:
+  # Skies drawn without a bias on v2.0.0's geometry, analyzed with the width expected of
+  # edge_per_image.
+  drawn:
+    nz: &nz200 ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/nz_tomo.txt
+    survey: &survey200 ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/survey_tomo.json
+    footprint: &footprint200 ${unions_products}/3x2pt-twin/v2.0.0-lsx-v0.92/footprint-tomo-nside4096-ring.fits.gz
+    shear_bias: {mean: 0.0, scale: 0.008, correlation: 0.7}
+  # v2.0.0 and v2.0.1 detect galaxies once, and their bias is not applied to the shapes.
+  v2.0.0:
+    nz: *nz200
+    survey: *survey200
+    footprint: *footprint200
+    shear_bias: &detected_once {mean: [-0.009, -0.014, -0.014, -0.028], scale: 0.010, correlation: 0.7}
+  v2.0.1:
+    # The color map calibrated with clustering, not the release's own table; it goes with
+    # the lenses' n(z) and the modes of the model `data` (inputs/nz_v2.0.1/README.md).
+    nz: ../inputs/nz_v2.0.1/nz_sources.txt
+    survey: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/survey_tomo.json
+    footprint: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/footprint-tomo-nside4096-ring.fits
+    shear_bias: *detected_once
+  # No 3x2pt products yet: only the shear bias is known.
+  v2.1.0-rc.2:
+    shear_bias: {mean: [-0.013, -0.014, -0.0175, -0.025], scale: 0.009, correlation: 0.7}
+  # ShapePipe edge with galaxies detected on every sheared image.
+  edge_per_image:
+    shear_bias: {mean: 0.0, scale: 0.009, correlation: 0.7}
 
 # What the real sky has and the mocks do not (Survey.model("data")). Each is priced on this
 # survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
@@ -89,6 +115,8 @@ priors:
 # one-loop bias 0.3 sigma in S8 (real) and 0.7 sigma in Omega_m (harmonic).
 models:
   data:
+    # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
+    measurement: {angle_slop: 0.03}
     probe:
       exact: [GG]
       rsd: true
@@ -96,16 +124,29 @@ models:
       nonlinear_bias: true
       nlbias_coevolution: true
       point_mass: geometric
+      galaxies_trace: cb
+      nz_modes: ../inputs/nz_v2.0.1/nz_modes.npz   # in place of each bin's shift
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
     fixed: {b_TA: 1.0}
+    sources: {release: v2.0.1}
+    lenses:
+      # The amplitude of w(theta) with the n(z) below: `lenses.bias` over the root of
+      # the ratio of the two integrals of n^2. config/blinding/draw.json repeats them.
+      bias: [1.04, 1.18, 1.29, 1.34, 1.47]
+      mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779]   # measured on LSx
+      # Each bin's photo-z stack shifted and stretched to its clustering with DESI DR1
+      # (23 Dec 2026). The integral of n^2 is 12% higher in bin 2 and 8% in bin 4 than
+      # in the table the skies are drawn from.
+      nz: ../inputs/nz_v2.0.1/nz_lenses.txt
     priors:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
       lenses:
         b2_{i}: {dist: flat, min: -3.0, max: 3.0}
+        mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
 # lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +

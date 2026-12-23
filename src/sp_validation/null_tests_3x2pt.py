@@ -62,6 +62,7 @@ from pathlib import Path
 
 import numpy as np
 
+from sp_validation import blinding
 from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 
@@ -122,9 +123,7 @@ def shear_against_map(survey, sources, prop, n=10):
         ok = np.isfinite(x)
         part = np.searchsorted(_parts(x, w, n), x[ok])
         norm = np.bincount(part, w[ok], minlength=n)
-        out += [
-            np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)
-        ]
+        out += [np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)]
     return np.array(out)
 
 
@@ -292,7 +291,9 @@ def split_tests(
     difference between its :func:`halves` of ``xi_+`` and ``xi_-`` of each source
     bin and of ``gamma_t`` of every lens-source pair, from sources declared to ``blind``.
     Only differences leave, and between halves matched in redshift, which hold no
-    signal: without the column ``cell`` they are refused."""
+    signal: without the column ``cell`` they are refused, and so is a blinded
+    catalogue's property without ``<name>_calibration``, the shear factors of its
+    halves."""
     m3.expect_blind(sources, blind)
     if "cell" not in properties:
         raise ValueError("source splits need `cell`, the sources' color cells")
@@ -303,9 +304,7 @@ def split_tests(
             if stat == "xip" and a == b
             for k in (0, 1)
         ],
-        "lensing": [
-            r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"
-        ],
+        "lensing": [r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"],
     }
     rand_cat, rr = m3.prepare_real_randoms(
         survey, randoms, lens_mask=lens_mask, num_threads=num_threads, count=False
@@ -315,6 +314,8 @@ def split_tests(
     for name, prop in properties.items():
         if name == "cell" or name.endswith("_calibration"):
             continue
+        if blind != "none" and f"{name}_calibration" not in properties:
+            raise ValueError(f"a blinded split by {name} needs {name}_calibration")
         half, factor = halves(prop, w, sources["bin"], properties["cell"])
         scale = properties.get(f"{name}_calibration", np.ones(len(w)))
         # a mock's shear is added to shapes that respond to it with 1: the factor
@@ -331,7 +332,7 @@ def split_tests(
                 w=(w * factor)[rows],
                 e1=e[0][rows],
                 e2=e[1][rows],
-                blind="none",
+                blind="none",  # only the difference of the halves is returned
             )
             measured.append(
                 m3.measure_real(
@@ -534,8 +535,18 @@ def main(argv=None):
     ap.add_argument("step", choices=("catalogue", "jackknife", "score"))
     ap.add_argument("recipe", nargs="?", help="of the survey; not for score")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars", "properties", "randoms"):
+    for name in (
+        "nz",
+        "survey",
+        "sources",
+        "lenses",
+        "lens-mask",
+        "stars",
+        "properties",
+        "randoms",
+    ):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--maps", nargs="*", default=[], help="NAME=HEALPIX_MAP")
     ap.add_argument("--threads", type=int)
     ap.add_argument("--skies", nargs="+", help="score: the skies' directories")
@@ -546,8 +557,8 @@ def main(argv=None):
     if a.step == "score":
         a.out.write_text(json.dumps(report(a.skies, a.reference), indent=1))
         return
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
-    sources = m3.load(a.sources)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
+    sources, blind = m3.load(a.sources), blinding.name_of(a.blind)
     if a.step == "catalogue":
         import healpy as hp
 
@@ -562,16 +573,15 @@ def main(argv=None):
             m3.load(a.properties) if a.properties else None,
             m3.load(a.randoms) if a.randoms else None,
             a.threads,
-            a.blind,
+            blind,
         )
         np.savez(a.out, **result)
     else:
         import healpy as hp
 
-        m3.expect_blind(sources, a.blind)
         measured = m3.measure_real(
             survey,
-            dict(sources, blind="none"),
+            m3.raw(sources, blind),
             m3.load(a.lenses),
             m3.load(a.randoms),
             hp.read_map(a.lens_mask, dtype=np.float64),

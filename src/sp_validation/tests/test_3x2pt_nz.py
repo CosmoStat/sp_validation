@@ -979,3 +979,58 @@ def test_davis_peebles_jackknife_matches_the_scatter():
         var.append(jackknife_covariance(rows)[0, 0])
     ratio = np.sqrt(np.mean(var)) / np.std(xi, ddof=1)
     assert 0.75 < ratio < 1.3
+
+
+def test_high_z_tail_has_the_measured_shares():
+    """Each source bin gets its measured share above z 1.5; its core keeps its shape."""
+    from nz.tail import TAIL_FILE, with_high_z_tail
+
+    t = json.loads(TAIL_FILE.read_text())
+    z = np.arange(0.005, 4.0, 0.01)
+    n = np.exp(-0.5 * ((z - np.array([0.3, 0.5, 0.6, 0.9])[:, None]) / 0.2) ** 2)
+    out = with_high_z_tail(z, np.repeat(n[None], 4000, axis=0))
+    np.testing.assert_allclose(np.trapezoid(out, z), 1, rtol=1e-10)
+    above = np.trapezoid(out * (z >= 1.5), z)
+    np.testing.assert_allclose(above.mean(0), t["share"], rtol=0.03)
+    np.testing.assert_allclose(above.std(0), t["share_error"], rtol=0.1)
+    core = z < 1.5
+    np.testing.assert_allclose(
+        out[0][:, core] / out[0][:, core].max(1)[:, None],
+        n[:, core] / n[:, core].max(1)[:, None],
+    )
+
+
+def test_second_field_recovers_known_answers(tmp_path):
+    """Conditioning on a field drawn from a truth is unbiased, with the errors it claims."""
+    from nz.second_field import shares, with_second_field
+
+    rng = np.random.default_rng(3)
+    z = np.arange(0.005, 2.0, 0.01)
+    means = np.array([0.4, 0.9]) + 0.03 * rng.standard_normal((2000, 2))
+    draws = np.exp(-0.5 * ((z - means[..., None]) / 0.15) ** 2)
+    draws /= np.trapezoid(draws, z)[..., None]
+    edges = np.arange(0, 1.51, 0.1)
+    noise = np.zeros((30, 30))
+    for k, p in enumerate(shares(z, draws.mean(0), edges)):
+        noise[k * 15 :, k * 15 :][:15, :15] = (np.diag(p) - np.outer(p, p)) / 100
+    pulls, spread = [], []
+    for i in range(60):
+        seen = shares(z, draws[i], edges).ravel()
+        seen = seen + rng.multivariate_normal(np.zeros(30), noise)
+        path = tmp_path / "field.json"
+        path.write_text(
+            json.dumps(
+                dict(
+                    z_edges=edges.tolist(),
+                    shares=seen.tolist(),
+                    covariance=noise.tolist(),
+                )
+            )
+        )
+        m = np.trapezoid(with_second_field(z, draws, path) * z, z)
+        pulls.append((m.mean(0) - means[i]) / m.std(0))
+        spread.append(m.std(0))
+    assert np.abs(np.mean(pulls)) < 0.25
+    assert 0.8 < np.std(pulls) < 1.2
+    # 100 galaxies of width 0.15 measure a mean to 0.015, beside the prior's 0.03
+    np.testing.assert_allclose(np.mean(spread, 0), 0.0134, rtol=0.1)
