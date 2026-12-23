@@ -23,7 +23,8 @@ throwaway blinds at those points and compares what the tests and the fit say bef
 and after (:func:`rehearse`). ``read`` judges a measured vector, under the blind it
 declares: goodness of fit, consistency tests and parameters against their priors
 (:func:`read`). ``chain`` samples the full posterior of a noiseless vector, the
-model's own or one with an effect added, and gives the offset of the means from the
+model's own or one with an effect added, or of the SACC's own with noise
+(``--noise``), blinded or not (``--hidden``), and gives the offset of the means from the
 input (:func:`chain`): what a linearised posterior cannot show, the volume of the
 priors included.
 
@@ -803,7 +804,19 @@ def read(model, scales, out, clean=0, processes=1):
     return got
 
 
-def rehearse(model, scales):
+def noisy(sacc, seed):
+    """``sacc`` with a draw of its own covariance added to every point."""
+    out = sacc.copy()
+    out.metadata.pop(sacc_io.STAMP_KEY, None)
+    noise = np.random.default_rng(seed).multivariate_normal(
+        np.zeros(len(out.mean)), out.covariance.dense, method="cholesky"
+    )
+    for point, n in zip(out.data, noise):
+        point.value += float(n)
+    return out
+
+
+def rehearse(model, scales, seed):
     """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
     envelope: Delta_PPD of every test before and after, and how far the posterior means
     of S8 and Omega_m move, less the hidden offsets."""
@@ -812,13 +825,7 @@ def rehearse(model, scales):
     like = model.likelihood(scales=scales)
     rows = model.rows(like, scales)
 
-    mock = model.sacc.copy()
-    del mock.metadata[sacc_io.STAMP_KEY]
-    noise = np.random.default_rng(11).multivariate_normal(
-        np.zeros(len(mock.mean)), mock.covariance.dense, method="cholesky"
-    )
-    for point, n in zip(mock.data, noise):
-        point.value += float(n)
+    mock = noisy(model.sacc, seed)
 
     def scored(s):
         data = s.mean[rows]
@@ -992,6 +999,13 @@ def main():
         help="blind: shift by the fitted model's own theory",
     )
     p.add_argument(
+        "--noise",
+        type=int,
+        metavar="SEED",
+        help="rehearse, chain: the noise added to the SACC's own vector (rehearse: 11;"
+        " chain: none, and the vector is the model's)",
+    )
+    p.add_argument(
         "--hidden",
         type=float,
         nargs=2,
@@ -1026,6 +1040,9 @@ def main():
                 z = np.load(a.vectors)
                 assert np.array_equal(z["rows"], rows)
                 vector = vector + z["extra"][list(z["extra_names"]).index(a.effect)]
+        if a.noise is not None:
+            assert not a.effect, "--noise takes the SACC's own vector, without effects"
+            vector = noisy(model.sacc, a.noise).mean[rows]
         if a.hidden:
             vector = vector + Shift(model, model.likelihood(), None)(*a.hidden)
         cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
@@ -1037,7 +1054,9 @@ def main():
         out = halo_fits(model, linear)
     elif a.step == "rehearse":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
-        out = rehearse(model, model.survey[key]["first"])
+        out = rehearse(
+            model, model.survey[key]["first"], 11 if a.noise is None else a.noise
+        )
     elif a.step == "read":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
         out = read(model, model.survey[key][a.cut], a.out, a.noisy, a.cores)
