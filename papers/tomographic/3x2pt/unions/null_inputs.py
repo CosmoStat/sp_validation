@@ -29,8 +29,8 @@ report beside it (``.json``) holds, per split and bin:
 
 - the response of each half, and its jackknife error;
 - ``dz_spec``, how far apart the matched halves' mean redshifts are among the
-  calibration spectra, compared inside one color group; ``dz_photo``, the same
-  for the sources' own photometric redshifts, compared inside one color cell;
+  calibration spectra of the same colors (:func:`spectra_split`); ``dz_photo``, the
+  same for the sources' own photometric redshifts, inside one color cell;
 - ``dz_response``: halves of equal weight in every color cell still weigh the
   cells' shears by each cell's response, so their effective redshifts differ.
 """
@@ -44,11 +44,13 @@ import healpy as hp
 import numpy as np
 import pandas as pd
 import yaml
+from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[4]
 SELECTION = ROOT / "config/calibration/mask_v2.0.yaml"
 SHARP = 0.55  # arcsec, the median PSF FWHM of an exposure's stars
 SIZE_RESIDUAL = 0.3
+ZERO_POINT = 30.0  # of the ngmix fluxes
 
 
 def fwhm(T):
@@ -192,6 +194,14 @@ def _pixel(job):
             k: np.array([b[k][rows] for b in branches], np.float32)
             for k in ("g1", "g2", "snr", "size")
         }
+        with np.errstate(divide="ignore", invalid="ignore"):
+            c["mag"] = np.array(
+                [
+                    ZERO_POINT - 2.5 * np.log10(data[f"NGMIX_FLUX_{s}"][rows])
+                    for s in map(response.SUFFIX.get, response.BRANCHES)
+                ],
+                np.float32,
+            )
         c["w"] = np.array(
             [
                 np.where(s[rows], table.evaluate(b["snr"][rows], b["size"][rows]), 0)
@@ -209,7 +219,6 @@ def _pixel(job):
             psf_e1=data["NGMIX_G1_PSF_ORIG_NOSHEAR"][rows].astype(np.float32),
             psf_e2=data["NGMIX_G2_PSF_ORIG_NOSHEAR"][rows].astype(np.float32),
             n_epoch=data["N_EPOCH"][rows].astype(np.float32),
-            r_mag=data["MAG_AUTO"][rows].astype(np.float32),
             r_depth=data["MAG_LIM_r"][rows].astype(np.float32),
         )
 
@@ -267,7 +276,8 @@ def rows(release, snap, out, workers, part):
 
 
 # ---- the properties, and the response of the halves they make ----------------- #
-#: Property: its column in the rows. The first two are measured on each metacal image.
+#: Property: its column in the rows. Signal to noise, size and
+#: magnitude are measured on each metacal image, so their cuts' response is too.
 PROPERTIES = dict(
     snr="snr",
     size_ratio="size",
@@ -275,7 +285,7 @@ PROPERTIES = dict(
     psf_e1="psf_e1",
     psf_e2="psf_e2",
     n_epoch="n_epoch",
-    r_mag="r_mag",
+    r_mag="mag",
     r_depth="r_depth",
 )
 
@@ -295,35 +305,49 @@ def read_rows(directory):
     return out
 
 
-def spectra_split(half, bins, group, z, weight, rng, draws=500):
-    """``(shift, error, share)``: the mean of ``z`` of the upper half less the
-    lower's, compared inside a group of colors and averaged over the groups with
-    the sources' ``weight`` (groups with spectra in both halves, which hold the
-    ``share`` of it), and its bootstrap error."""
+def spectra_split(half, z, color, weight, rng, neighbours=100, draws=500):
+    """``(shift, error)``: how much higher the redshifts ``z`` of the upper half's
+    spectra are than the lower's at the same ``color``, and its bootstrap error.
 
-    def shift(pick):
-        n, total = (
-            np.array(
-                [
-                    np.bincount(group[pick], (half[pick] == s) * x, len(weight))
-                    for s in (0, 1)
-                ]
-            )
-            for x in (np.ones(len(pick)), z[pick])
-        )
-        both = (n > 0).all(0)
-        mean = total[:, both] / n[:, both]
-        return np.average(mean[1] - mean[0], weights=weight[both]), both
+    Redshift and half are each predicted from the colors of the nearest spectra (a
+    linear fit that leaves out the spectrum itself); the slope of one residual on the
+    other is the shift, and weighs the colors as the matched halves do, by the
+    product of the shares of both halves."""
+    near = cKDTree(color).query(color, neighbours + 1)[1][:, 1:]
+    x = color[near] - color[:, None]
+    x = np.concatenate([np.ones((*x.shape[:2], 1)), x], axis=2)
+    square = np.einsum("nki,nkj->nij", x, x) + 1e-3 * np.eye(x.shape[2])
+    left = []
+    for y in (z, half.astype(float)):
+        fit = np.linalg.solve(square, np.einsum("nki,nk->ni", x, y[near])[..., None])
+        left.append(y - fit[:, 0, 0])
 
-    rows = np.flatnonzero((half >= 0) & bins)
-    value, both = shift(rows)
-    boot = [shift(rng.choice(rows, len(rows)))[0] for _ in range(draws)]
-    return value, np.std(boot), weight[both].sum() / weight.sum()
+    def slope(pick):
+        dz, dh = left[0][pick], left[1][pick]
+        return np.sum(weight[pick] * dz * dh) / np.sum(weight[pick] * dh**2)
+
+    boot = [slope(rng.integers(0, len(z), len(z))) for _ in range(draws)]
+    return float(slope(np.arange(len(z)))), float(np.std(boot))
+
+
+def bin_responses(rows, n_bin):
+    """(n_bin, 2) diagonal response of every bin's rows, unsplit."""
+
+    def mean(x, b):
+        w = rows["w"][b].astype(float)
+        return np.bincount(rows["bin"], w * x, n_bin) / np.bincount(rows["bin"], w, n_bin)
+
+    out = []
+    for g, p, m in (("g1", 1, 2), ("g2", 3, 4)):
+        own = (rows[g][p].astype(float) - rows[g][m]) / 0.02
+        out.append(mean(own, 0) + (mean(rows[g][0], p) - mean(rows[g][0], m)) / 0.02)
+    return np.array(out).T
 
 
 def properties(release, sources, directory, out):
     from sp_validation import null_tests_3x2pt as nt
     from sp_validation import response
+    from sp_validation.nz import calibration as nz
 
     rows = read_rows(directory)
     index = rows.pop("index")
@@ -341,6 +365,10 @@ def properties(release, sources, directory, out):
             for b in range(n_bin)
         ]
     )
+    found = bin_responses(rows, n_bin)
+    print("responses of the bins, here less the release's", (found - applied).tolist())
+    if not np.allclose(found, applied, atol=1e-4):
+        raise ValueError("the rows do not give the release's responses")
     region = np.unique(hp.ang2pix(8, rows["ra"], rows["dec"], lonlat=True), return_inverse=True)[1]
     n_region = region.max() + 1
     sample = dict(bin=sources["bin"], cell=rows["cell"][index], w=sources["w"])
@@ -355,9 +383,7 @@ def properties(release, sources, directory, out):
     order = np.argsort(calibrators["object_id"])
     at = order[np.searchsorted(calibrators["object_id"], spectra["object_id"], sorter=order)]
     z = calibrators["z"][at]
-    # those that would be sources: selected, in a bin
-    usable = (spectra["w"][0] > 0) & (spectra["bin"] >= 0)
-    spectra_group = group_map[np.maximum(spectra["cell"], 0)]
+    color = (nz.features(calibrators["mag"][at]) - model["center"]) / model["scale"]
     rng = np.random.default_rng(1)
 
     def of(table, name, rows_=slice(None)):
@@ -420,11 +446,12 @@ def properties(release, sources, directory, out):
             known = count[b] > 0
             dz_response = float(((share[1] - share[0]) * z_group[b])[known].sum())
 
-            matched = np.bincount(group[index][here], weight[here], n_group)
-            dz, dz_error, coverage = spectra_split(
-                nt.sides(of(spectra, name).astype(np.float32), spectra["bin"], edges),
-                usable & (spectra["bin"] == b), spectra_group, z, matched, rng,
-            )  # fmt: skip
+            # the bin's spectra that the shape cuts select too
+            side = nt.sides(of(spectra, name).astype(np.float32), spectra["bin"], edges)
+            k = np.flatnonzero((spectra["w"][0] > 0) & (spectra["bin"] == b) & (side >= 0))
+            dz, dz_error = spectra_split(
+                side[k], z[k], color[k], arrays["cal_weights"][b][at][k], rng
+            )
             photoz = rows["photoz"][index]
             means = [
                 np.average(photoz[here & (half == s)], weights=weight[here & (half == s)])
@@ -443,7 +470,7 @@ def properties(release, sources, directory, out):
                     log_ratio_error=float(error[2]),
                     component_split=(R[:, 0] - R[:, 1]).tolist(),
                     calibration=(applied[b].mean() / R.mean(1)).tolist(),
-                    dz_spec=dz, dz_spec_error=dz_error, dz_spec_coverage=coverage,
+                    spectra=len(k), dz_spec=dz, dz_spec_error=dz_error,
                     dz_photo=float(means[1] - means[0]),
                     dz_response=dz_response,
                 )
