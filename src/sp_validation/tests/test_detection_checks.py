@@ -193,3 +193,22 @@ def test_pairs_told_apart_on_the_sheared_image():
     # <cos 2 phi> = g r0^2 / (r1^2 - r0^2) for a cut at r0 in a flat field to r1
     slope = checks.angle_slope(np.array(sums))[2, 1]
     npt.assert_allclose(slope, 1.7**2 / (2**2 - 1.7**2), rtol=0.05)
+
+
+def test_additive_bias_shows_in_the_counts():
+    """Galaxies kept with probability (1 + a e1) / 2 on each image: the uneven
+    numbers of rows and the mean shape give the same c."""
+    rng = np.random.default_rng(7)
+    n, a = 1_000_000, 0.1
+    e, chance = rng.normal(0, 0.25, (n // 2, 2)), rng.uniform(size=n // 2)
+    # each galaxy again turned by 90 degrees, against shape noise
+    e, chance = np.concatenate([e, -e]), np.tile(chance, 2)
+    count = np.zeros((1, 5, 5))
+    for b, shear in enumerate(SHEARS):
+        seen = e + RESPONSE * shear
+        seen = seen[chance < (1 + a * seen[:, 0]) / 2]
+        one = np.ones(len(seen))
+        count[0, b] = [len(seen), *(x.sum() for x in (one, *seen.T, (seen**2).mean(1)))]
+    from_counts, from_shapes = checks.additive(count)
+    npt.assert_allclose(from_shapes, [a * 0.25**2 / RESPONSE, 0], atol=5e-4)
+    npt.assert_allclose(from_counts, from_shapes, atol=5e-4)
