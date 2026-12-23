@@ -170,6 +170,7 @@ def fisher(
     import jax
     import jax.numpy as jnp
 
+    from sp_validation.cloe.priors import prior_moments
     from sp_validation.cloe.probe import build_model as build
 
     priors = (
@@ -193,18 +194,7 @@ def fisher(
     theta = jnp.asarray([survey.point[n] for n in model.names])
     jac = np.asarray(jax.jacfwd(model.model)(theta))
 
-    def width(p):
-        if p["dist"] == "norm":
-            return p["scale"]
-        if p["dist"] == "truncnorm":
-            from scipy.stats import truncnorm
-
-            return float(
-                truncnorm(p["a"], p["b"], loc=p["loc"], scale=p["scale"]).std()
-            )
-        return (p["max"] - p["min"]) / 12**0.5
-
-    prior = np.diag([width(priors[n]) ** -2 for n in model.names])
+    prior = np.diag([prior_moments(priors[n])[1] ** -2 for n in model.names])
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.asarray(jax.jacobian(model.derived)(theta))
     sd = np.sqrt(np.diag(d @ cov @ d.T))
