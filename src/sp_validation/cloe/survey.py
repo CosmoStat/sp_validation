@@ -297,6 +297,12 @@ class Survey:
             out.append((sacc_io.W_THETA, "w", f"g{i}", f"g{i}"))
         return out
 
+    @property
+    def terms(self):
+        """The non-Gaussian terms of the covariance: ``covariance.terms``, or the
+        super-sample (``ssc``) and connected (``cng``) ones."""
+        return tuple(self.recipe.get("covariance", {}).get("terms", ("ssc", "cng")))
+
     # ---- data vector ------------------------------------------------------ #
     def sacc(self, bands, op, cov=None, metadata=None):
         """A SACC of ``bands`` (n_pair, n_band) in :attr:`pairs` order, with

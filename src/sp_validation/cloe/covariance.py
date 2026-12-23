@@ -96,8 +96,9 @@ class Geometry:
         key = tuple(sorted((tuple(sorted(p)), tuple(sorted(q)))))
         if key not in self._xi:
             if self._legendre is None:
-                self._legendre = ops.points("w", self.theta, self.lmax_mask)
-            self._xi[key] = self._legendre @ self.spectrum(p, q)
+                self._legendre = _wigner_d(self.lmax_mask, 0, 0, self.theta)
+            power = (2 * np.arange(self.lmax_mask + 1) + 1) * self.spectrum(p, q)
+            self._xi[key] = power @ self._legendre / (4 * np.pi)
         return self._xi[key]
 
     def annuli(self, p, q, edges):
@@ -107,14 +108,13 @@ class Geometry:
     def _annuli(self, edges):
         key = ("annuli", edges)
         if key not in self._d:
-            nodes = _nodes(self.lmax_mask, np.array(edges))
-            self._d[key] = ops.angular("w", np.array(edges), self.lmax_mask, nodes)
+            self._d[key] = _angular("w", edges, self.lmax_mask)
         return self._d[key]
 
     def d(self, m, n):
         """d^l_mn at the nodes, (lmax + 1, n_node)."""
         if (m, n) not in self._d:
-            self._d[m, n] = ops.wigner_d(self.lmax, m, n, self.theta)
+            self._d[m, n] = _wigner_d(self.lmax, m, n, self.theta)
         return self._d[m, n]
 
     def couple(self, rows, p, q, kernels):
@@ -128,10 +128,26 @@ class Geometry:
         return 0.5 * out / len(kernels) * (2 * ell + 1)
 
 
-def _nodes(lmax, edges):
-    """Gauss-Legendre order that resolves multipole ``lmax`` across the widest
-    annulus."""
-    return max(48, int(np.ceil(0.6 * lmax * np.max(np.diff(edges)))) + 16)
+def _wigner_d(lmax, m, n, theta):
+    """:func:`operators.wigner_d`, the angles shared among threads."""
+    workers = len(os.sched_getaffinity(0))
+    with ThreadPoolExecutor(workers) as pool:
+        chunks = np.array_split(theta, workers)
+        parts = pool.map(lambda t: ops.wigner_d(lmax, m, n, t), chunks)
+        return np.concatenate(list(parts), axis=1)
+
+
+def _angular(stat, edges, lmax):
+    """:func:`operators.angular`, each annulus with the quadrature its width needs
+    at multipole ``lmax``, shared among threads."""
+
+    def annulus(i):
+        lo, hi = edges[i], edges[i + 1]
+        nodes = max(48, int(np.ceil(0.6 * lmax * (hi - lo))) + 16)
+        return ops.angular(stat, np.array([lo, hi]), lmax, nodes)
+
+    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
+        return np.concatenate(list(pool.map(annulus, range(len(edges) - 1))))
 
 
 def _key(masks, field):
@@ -394,21 +410,12 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
 
 
 # ---- real space ------------------------------------------------------------- #
-def real_space_operators(survey, lmax=None, nodes=None):
+def real_space_operators(survey, lmax=None):
     """Annulus-averaged full-sky Wigner operators ``{stat: (n_theta, lmax + 1)}``
-    for ``xip``, ``xim``, ``gammat``, and ``w`` on :attr:`Survey.theta_edges`.
-
-    When ``nodes`` is omitted, the Gauss-Legendre order scales with
-    ``lmax * max(diff(edges_rad))`` so high-multipole Wigner oscillations in
-    wide outer annuli never alias.
-    """
+    for ``xip``, ``xim``, ``gammat``, and ``w`` on :attr:`Survey.theta_edges`."""
     lmax = int(survey["lmax"] if lmax is None else lmax)
-    edges_rad = survey.theta_edges * ops.ARCMIN
-    nodes = nodes or _nodes(lmax, edges_rad)
-    return {
-        stat: ops.angular(stat, edges_rad, lmax, nodes=nodes)
-        for stat in ("xip", "xim", "gammat", "w")
-    }
+    edges = survey.theta_edges * ops.ARCMIN
+    return {st: _angular(st, edges, lmax) for st in ("xip", "xim", "gammat", "w")}
 
 
 def pair_noise(survey, masks, geometry, noise_bias=None):
@@ -462,6 +469,16 @@ def real_space_gaussian(
         pair_variances = pair_noise(survey, masks, geometry, noise_bias)
     cov += np.diag(np.asarray(pair_variances, float).ravel())
     return 0.5 * (cov + cov.T)
+
+
+def total(gaussian, terms=None):
+    """The covariance in the file ``gaussian`` plus every term in the file
+    ``terms``."""
+    cov = np.load(gaussian)["gauss"]
+    if terms:
+        extra = np.load(terms)
+        cov = cov + sum(extra[k] for k in extra.files if extra[k].shape == cov.shape)
+    return cov
 
 
 # ---- non-Gaussian terms --------------------------------------------------- #

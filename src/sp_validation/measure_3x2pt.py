@@ -195,14 +195,13 @@ def write_sacc(survey, nmt_fields, out, covariance=None, ssc=None, origin=""):
     the forecast's covariance (``covariance`` npz ``gauss``, plus ``ssc`` npz
     ``ssc``) as an unblinded SACC at ``out``."""
     from sp_validation import blinding, sacc_io
+    from sp_validation.cloe.covariance import total
 
     op, norm = windows(survey, nmt_fields)
     x = bands(survey, nmt_fields, norm)
     cov = None
     if covariance:
-        cov = np.load(covariance)["gauss"]
-        if ssc:
-            cov = cov + np.load(ssc)["ssc"]
+        cov = total(covariance, ssc)
     meta = dict(origin=origin, bandpowers="coupled", estimator=__name__)
     sacc_io.save(survey.sacc(x, op, cov, meta), out, blind=blinding.NONE)
 
@@ -425,12 +424,11 @@ def write_real_sacc(survey, meas, out, covariance=None, ssc=None, origin=""):
     """Save a real-space 3x2pt measurement dict (from :func:`measure_real`) and
     optional covariance (``gauss`` + ``ssc``) as an unblinded SACC at ``out``."""
     from sp_validation import blinding, sacc_io
+    from sp_validation.cloe.covariance import total
 
     cov = None
     if covariance:
-        cov = np.load(covariance)["gauss"]
-        if ssc:
-            cov = cov + np.load(ssc)["ssc"]
+        cov = total(covariance, ssc)
     meta = dict(origin=origin, space="real", estimator=__name__)
     s = survey.sacc_real(
         meas["values"],
