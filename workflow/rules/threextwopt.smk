@@ -346,6 +346,10 @@ rule x3_summary:
         chain=rules.x3_chain.output,
     output:
         X3_SKY + "/{space}/summary.json",
+    resources:
+        cpus_per_task=1,
+        mem_mb=8000,
+        runtime=15,
     shell:
         X3_STEP + " constraints chain={input.chain} --out {output}"
 
@@ -372,4 +376,3 @@ rule x3_recovery:
 localrules:
     threextwopt,
     threextwopt_vectors,
-    x3_summary,
