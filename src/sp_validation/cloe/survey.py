@@ -10,10 +10,10 @@ coverage fraction. Lenses are given by their total count, area, linear biases
 and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
 column per bin, as the sources' table) or, without one, a top hat in estimated
 redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
-a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
-source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
-or, without them, the source footprint above the galactic latitude that leaves
-``area_deg2``. With randoms, ``regions`` gives each bin's density in each
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is the coverage map ``footprint``,
+or a coverage of the source footprint built from the sample's ``randoms``
+(:meth:`Survey.lens_footprint`) or, without either, the source footprint above
+the galactic latitude that leaves ``area_deg2``. With randoms, ``regions`` gives each bin's density in each
 imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
 over its mean, a step the mock lenses carry, and ``region_weights: true`` has
 the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
@@ -169,21 +169,24 @@ class Survey:
     def lens_footprint(self):
         """The lenses' coverage at the source footprint's resolution.
 
+        With ``footprint``, a coverage map of the lenses, it is that map.
         With ``randoms`` (an npz of ``ra``, ``dec`` and ``density`` per deg²)
         and ``coverage: [k, j]``, a source-footprint pixel is covered where its
         nside-k pixel holds a random, by the randoms' density over the
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without randoms it is the binary source
+        map sums to the randoms' area. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
         source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
         nside = hp.npix2nside(len(source))
+        lens = self["lenses"]
+        if "footprint" in lens:
+            return hp.ud_grade(hp.read_map(lens["footprint"], dtype=np.float32), nside)
         inside = np.flatnonzero(source)
         out = np.zeros(len(source), dtype=np.float32)
-        lens = self["lenses"]
         if "randoms" in lens:
             r = np.load(lens["randoms"])
             nest = hp.ring2nest(nside, inside)
