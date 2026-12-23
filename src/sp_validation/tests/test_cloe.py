@@ -1773,7 +1773,8 @@ def test_nlbias_and_tatt_pure_jax(tmp_path):
     for b_i, (_, st, a, b) in enumerate(sv_mini.real_blocks):
         c_fac = (2.0 if st in ("xip", "xim") else 1.0) * (2.0 if a == b else 1.0)
         expect = c_fac * nb_mini[a] * nb_mini[b] / (4.0 * np.pi * d_omega)
-        npt.assert_allclose(diag_n[b_i], expect, rtol=1e-12)
+        # to the pixel quadrature of the nside-16 mask's monopole
+        npt.assert_allclose(diag_n[b_i], expect, rtol=1e-4)
     # Off-diagonal blocks vanish for pure noise
     npt.assert_allclose(cov_n - np.diag(np.diag(cov_n)), 0.0, atol=1e-30)
 

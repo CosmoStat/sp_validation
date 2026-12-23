@@ -373,6 +373,7 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     masks = survey.masks(nside)
     nside = hp.npix2nside(len(masks["l"]))
     footprint = masks.pop("l")
+    coarse = min(coarse, nside)
     parent = hp.nest2ring(
         coarse, hp.ring2nest(nside, np.arange(len(footprint))) // (nside // coarse) ** 2
     )

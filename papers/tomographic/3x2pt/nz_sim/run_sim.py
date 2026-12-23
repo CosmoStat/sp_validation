@@ -54,6 +54,14 @@ def main(argv: list[str] | None = None) -> None:
     p_run.add_argument("--nside-sim", type=int, default=2048)
     p_run.add_argument("--max-unknown-wz", type=int, default=1_000_000)
 
+    p_cal = sub.add_parser("calibrate", help="Draw one sky and calibrate it with the nz package, all sources used")
+    p_cal.add_argument("--work-dir", type=Path, required=True)
+    p_cal.add_argument("--injection", choices=list(INJECTIONS.keys()), required=True)
+    p_cal.add_argument("--seed", type=int, required=True)
+    p_cal.add_argument("--threads", type=int, default=32)
+    p_cal.add_argument("--density-scale", type=float, default=1.0)
+    p_cal.add_argument("--nside-sim", type=int, default=2048)
+
     p_ch = sub.add_parser("chain", help="Run CLOE-JAX + Nautilus chain on a measured SACC")
     p_ch.add_argument("--work-dir", type=Path, required=True)
     p_ch.add_argument("--injection", choices=list(INJECTIONS.keys()), required=True)
@@ -139,6 +147,11 @@ def main(argv: list[str] | None = None) -> None:
             max_unknown_wz=a.max_unknown_wz if a.max_unknown_wz > 0 else None,
         )
         print(f"Completed {a.injection} seed={a.seed} -> {out}", flush=True)
+    elif a.cmd == "calibrate":
+        from .nz_bridge import calibrate_sky
+
+        cfg = SimConfig(density_scale=a.density_scale, nside_sim=a.nside_sim)
+        print(calibrate_sky(cfg, a.injection, a.seed, a.work_dir, threads=a.threads), flush=True)
     elif a.cmd == "chain":
         run_dir = a.work_dir / "runs" / a.injection / f"seed_{a.seed:03d}"
         recipe = run_dir / f"recipe_{a.variant}.yaml"

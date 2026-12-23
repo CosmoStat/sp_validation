@@ -8,9 +8,10 @@
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
 #           blind: none                  # or the name of a blind; required
 #           catalogues:                  # one of
-#             narcissus: {seeds: "1:100"}      # drawn skies; `galaxies:` names a
-#                                              # release's calibrated catalogue
-#                                              # whose shapes they rotate
+#             narcissus: {seeds: "1:100"}      # drawn skies; `galaxies:` names the
+#                                              # real ones whose shapes they rotate, a
+#                                              # release's calibrated catalogue or the
+#                                              # .npz the `sources` step made of it
 #             files: {sources: S, lenses: L, randoms: R, lens_mask: M}
 #           spaces:
 #             harmonic: {cut: first}
@@ -73,9 +74,13 @@ def x3_file(name):
 
 
 def x3_noise_galaxies(w):
-    """The source galaxies whose weights and shapes set the covariance."""
-    files = x3_run(w)["catalogues"].get("files")
-    return files["sources"] if files else f"{X3_OUT}/{w.run}/galaxies.npz"
+    """The source galaxies whose weights and shapes set the covariance: the
+    run's sources, or the ones its drawn skies shear."""
+    catalogues = x3_run(w)["catalogues"]
+    if "files" in catalogues:
+        return catalogues["files"]["sources"]
+    given = str(catalogues["narcissus"].get("galaxies", ""))
+    return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
 def x3_space(w, key, default=None):
@@ -196,7 +201,7 @@ rule x3_sky:
         survey=lambda w: x3_run(w)["survey"],
         shells=rules.x3_shells.output,
         gls=rules.x3_gaussian_spectra.output,
-        galaxies=rules.x3_galaxies.output,
+        galaxies=x3_noise_galaxies,
     output:
         sources=temp(X3_SKY + "/sources.npz"),
         lenses=temp(X3_SKY + "/lenses.npz"),
@@ -346,6 +351,10 @@ rule x3_summary:
         chain=rules.x3_chain.output,
     output:
         X3_SKY + "/{space}/summary.json",
+    resources:
+        cpus_per_task=1,
+        mem_mb=8000,
+        runtime=15,
     shell:
         X3_STEP + " constraints chain={input.chain} --out {output}"
 

@@ -381,7 +381,10 @@ def randoms(survey, footprint, seed=0):
 
 
 def source_galaxies(path, n_source):
-    """The release's tomographic sample calibrated per bin with its own response."""
+    """The release's tomographic sample calibrated per bin with its own response.
+    These are real shapes: they declare no blind, so
+    :mod:`sp_validation.measure_3x2pt` refuses them until :func:`sources` has
+    rotated them."""
     from sp_validation import io, response
 
     rows = io.read_catalogue(
@@ -427,7 +430,8 @@ def drawn_galaxies(survey, footprint, seed=0):
 
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
-    """One seed's source catalogue painted with exact off-grid shear."""
+    """One seed's source catalogue painted with exact off-grid shear, declared
+    ``blind: none``: each galaxy's own shape is turned by a random angle."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
@@ -451,7 +455,7 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
             )
             e1[r], e2[r] = p["e1"], p["e2"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}
-    return dict(out, e1=e1, e2=e2)
+    return dict(out, e1=e1, e2=e2, blind="none")
 
 
 def _threads():
@@ -739,42 +743,34 @@ def main(argv=None):
         np.savez(a.out, **src)
         return
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
-    if a.step == "vector":
+    if a.step in ("vector", "vector-real"):
+        from sp_validation import blinding
+
         src, lens, _ = catalogues(
             survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
-        m3.write_sacc(
-            survey,
-            m3.fields(survey, src, lens, lens_mask),
-            a.out,
-            covariance=a.covariance,
-            ssc=a.ssc,
-            origin=f"Narcissus 3x2pt catalogue mock, seed {a.seed}",
-        )
-        return
-    if a.step == "vector-real":
-        src, lens, _ = catalogues(
-            survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
-        )
-        meas = m3.measure_real(
+        real = {}
+        if a.step == "vector-real":
+            real = dict(
+                randoms=m3.load(a.randoms),
+                bin_slop_gg=a.bin_slop,
+                bin_slop_ng=a.bin_slop,
+                bin_slop_nn=a.bin_slop_nn,
+                num_threads=_threads(),
+                max_randoms=a.max_randoms,
+            )
+        m3.write_vector(
             survey,
             src,
             lens,
-            m3.load(a.randoms),
             lens_mask,
-            bin_slop_gg=a.bin_slop,
-            bin_slop_ng=a.bin_slop,
-            bin_slop_nn=a.bin_slop_nn,
-            num_threads=_threads(),
-            max_randoms=a.max_randoms,
-        )
-        m3.write_real_sacc(
-            survey,
-            meas,
             a.out,
+            blind=blinding.NONE,
+            space="real" if real else "harmonic",
             covariance=a.covariance,
             ssc=a.ssc,
-            origin=f"Narcissus 3x2pt real-space catalogue mock, seed {a.seed}",
+            origin=f"Narcissus 3x2pt catalogue mock, seed {a.seed}",
+            **real,
         )
         return
     seeds = _seeds(a.seeds)
