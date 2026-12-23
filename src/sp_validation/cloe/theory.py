@@ -413,6 +413,8 @@ class CloeTheory:
             if data_vector.ia_model == "TATT":
                 allowed |= {"A2_IA", "eta2_IA", "b_TA"}
             allowed |= {f"m_{i}" for i in data_vector.wl_bins}
+        if data_vector.nbody_power:
+            allowed.add("nbody_spread")
         if data_vector.nz_modes is not None:
             tracers = [f"G{i}" for i in data_vector.gc_bins]
             tracers += [f"L{i}" for i in data_vector.wl_bins]
@@ -904,9 +906,15 @@ class CloeTheory:
         return jnp.stack(extra)
 
     def spectra(self, get_param, *, lnp=None):
-        """``(C_ell_nodes, status)`` where ``status`` holds ``residual`` and ``in_box``."""
+        """``(C_ell_nodes, status)`` where ``status`` holds ``residual`` and ``in_box``.
+        ``lnp`` replaces ln P(k, z) of total matter on the table; what galaxies trace
+        changes by the same factor."""
         pert = self._make_perturbations(self.cosmology(get_param))
+        if self.vector.nbody_power:
+            pert = pert.with_nbody_power(get_param("nbody_spread", 0.0))
         if lnp is not None:
+            # As a factor, so that cold matter's P(k) takes it too.
+            pert.ln_ratio = pert.ln_ratio + lnp - pert.lnp
             pert.lnp = lnp
         nz, residual = self.nz_model.evaluate(get_param)
         cls = self._project(get_param, pert, nz)
@@ -944,6 +952,7 @@ def _is_conditional_parameter(name: str) -> bool:
         "A2_IA",
         "eta2_IA",
         "b_TA",
+        "nbody_spread",
         "m",
         "psf_alpha",
         "psf_beta",
@@ -999,6 +1008,7 @@ _MODEL_ATTRIBUTES = (
     "rsd",
     "n_massive_nu",
     "galaxies_trace",
+    "nbody_power",
 )
 _PREDICT_CACHE_MAX = 8
 _PREDICT_CACHE: dict[tuple, tuple[CloeTheory, tuple[str, ...], object, object]] = {}
