@@ -271,12 +271,14 @@ def _check_blind(survey, recipe, out, tmp_path, run):
     np.savez(tmp_path / "declared.npz", **dict(sky, blind="toy"))
     del sky["blind"]
     np.savez(tmp_path / "undeclared.npz", **sky)
-    files = dict(
-        lenses=out / "1/lenses.npz",
-        randoms=out / "randoms.npz",
-        lens_mask=out / "lens_mask.fits",
+    # real catalogues lie outside the output folder, where no rule claims to make them
+    (tmp_path / "catalogues").mkdir()
+    made = dict(
+        lenses="1/lenses.npz", randoms="randoms.npz", lens_mask="lens_mask.fits"
     )
-    files = {k: str(v) for k, v in files.items()}
+    files = {
+        k: str(shutil.copy(out / v, tmp_path / "catalogues")) for k, v in made.items()
+    }
     for sources, name in (
         ("declared.npz", "none"),
         ("undeclared.npz", "none"),
