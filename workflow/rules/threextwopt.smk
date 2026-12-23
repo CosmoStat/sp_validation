@@ -13,6 +13,8 @@
 #                                              # release's calibrated catalogue or the
 #                                              # .npz the `sources` step made of it
 #             files: {sources: S, lenses: L, randoms: R, lens_mask: M}
+#                                              # without R or M, the recipe's footprint
+#                                              # makes them, as for the drawn skies
 #             vectors: {real: V}       # finished vectors with their covariance (SACC)
 #           chains:                      # one posterior each, all from one vector per space
 #             harmonic: {space: harmonic, cut: first}
@@ -34,7 +36,6 @@ X3_RUNS = X3.get("runs", {})
 X3_OUT = str(common._plain(X3.get("output_dir", "results/3x2pt")))
 X3_RUN = X3_OUT + "/{run}"
 X3_SKY = X3_RUN + "/{sky}"
-X3_FILES = ("sources", "lenses", "randoms", "lens_mask")
 X3_STEP = "python -m sp_validation.pipeline_3x2pt"
 X3_MOCK = "python -m sp_validation.mocks.threextwopt"
 
@@ -64,11 +65,11 @@ def x3_skies(run):
 
 
 def x3_file(name):
-    """Catalogue `name` of a realisation: the run's file, or the one it draws."""
+    """Catalogue `name` of a realisation: the run's file, or the one made here."""
 
     def path(w):
-        files = x3_run(w)["catalogues"].get("files")
-        if files:
+        files = x3_run(w)["catalogues"].get("files", {})
+        if name in files:
             return files[name]
         shared = {"randoms": "randoms.npz", "lens_mask": "lens_mask.fits"}
         if name in shared:
