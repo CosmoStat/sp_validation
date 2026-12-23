@@ -7,11 +7,12 @@ into the exact catalogue-agnostic schema of ``nz.run_joint_nz_calibration``
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from .config import InjectionSpec, SimConfig
+from .config import INJECTIONS, InjectionSpec, SimConfig
 
 
 def to_joint_nz_inputs(
@@ -101,3 +102,65 @@ def to_joint_nz_inputs(
         lenses=lenses_dict,
         references=references,
     )
+
+
+def calibrate_sky(
+    cfg: SimConfig, injection: str, seed: int, work_dir: str | Path, *, threads: int = 32
+) -> Path:
+    """Draw one sky and calibrate it with ``nz``, every source and lens in the pair counts.
+
+    Writes ``work_dir/calibration/<injection>/seed_<seed>/``: the outputs of
+    ``nz.run_joint_nz_calibration`` (n(z) tables, priors, joint realisations and the raw
+    pair counts, from which the combination can be redone) and ``truth.npz`` with the
+    true n(z) of the calibrated bins and the SOM ensemble. The magnification responses
+    given to the model are the simulation's own.
+    """
+    import nz
+
+    from .calibration import true_nz_from_catalogue
+    from .catalogues import DEFAULT_SOURCE_ZPHOT_EDGES, generate_correlated_catalogues
+    from .geometry import build_geometry
+    from .lightcone import prepare_lightcone_cache
+
+    inj = INJECTIONS[injection]
+    work = Path(work_dir)
+    out = work / "calibration" / injection / f"seed_{seed:03d}"
+    cache = prepare_lightcone_cache(
+        cfg, work / "fiducial" / "shells_gls.npz", processes=threads
+    )
+    cat = generate_correlated_catalogues(
+        cfg, inj, build_geometry(cfg, inj), cache, seed=seed, nthreads=threads
+    )
+    config = nz.JointNzConfig(
+        cosmology=cfg.cosmology,
+        som=nz.SomConfig(
+            bin_edges=DEFAULT_SOURCE_ZPHOT_EDGES, use_z2=False, workers=threads
+        ),
+        clustering=nz.ClusteringConfig(
+            r_min=cfg.wz_rmin_mpch,
+            r_max=cfg.wz_rmax_mpch,
+            n_rad_bins=cfg.wz_n_rbins,
+            annulus=(cfg.wz_rmin_mpch, cfg.wz_rmax_mpch),
+            n_patches=cfg.wz_npatch,
+            threads=threads,
+        ),
+    )
+    res = nz.run_joint_nz_calibration(
+        **to_joint_nz_inputs(cat, cfg, inj, pass_true_magnification=True),
+        config=config,
+        outdir=out,
+    )
+    grid, src = res.z_grid, cat["sources"]
+    calibrated = dict(z_true=src["z_true"], w=src["w"], bin=res.som.tom_bin - 1)
+    n_lens = len(cfg.lens_bias)
+    np.savez_compressed(
+        out / "truth.npz",
+        z=grid,
+        sources=true_nz_from_catalogue(calibrated, cfg.n_source_bins, grid),
+        lenses=true_nz_from_catalogue(cat["lenses"], n_lens, grid),
+        som=res.som.nz,
+        som_realisations=res.som.realisations.astype(np.float32),
+        photoz_lenses=res.lens_prior["photoz_nz"],
+        source_counts=np.bincount(res.som.tom_bin)[1:],
+    )
+    return out
