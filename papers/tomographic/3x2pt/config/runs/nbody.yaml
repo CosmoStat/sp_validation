@@ -20,6 +20,10 @@ threextwopt:
       chains:
         harmonic: {space: harmonic, cut: first, model: data}
         real: {space: real, cut: first, model: data}
+        harmonic_linear_constants: {space: harmonic, cut: first, model: linear_constants}
+        harmonic_one_loop: {space: harmonic, cut: first, model: one_loop_halo_b2}
+        real_linear_constants: {space: real, cut: first, model: linear_constants}
+        real_one_loop: {space: real, cut: first, model: one_loop_halo_b2}
         harmonic_linear: {space: harmonic, cut: first}
         real_linear: {space: real, cut: first}
         real_point_mass: {space: real, cut: first, model: point_mass}
