@@ -9,16 +9,16 @@
   "m_nu": 0.06,
   "A_IA": 0.83,
   "eta_IA": 0.0,
-  "bias_0": 1.05,
-  "bias_1": 1.19,
-  "bias_2": 1.37,
-  "bias_3": 1.35,
-  "bias_4": 1.53,
-  "mag_slope_0": 0.4,
-  "mag_slope_1": 0.4,
-  "mag_slope_2": 0.4,
-  "mag_slope_3": 0.4,
-  "mag_slope_4": 0.4
+  "bias_0": 1.04,
+  "bias_1": 1.18,
+  "bias_2": 1.29,
+  "bias_3": 1.34,
+  "bias_4": 1.47,
+  "mag_slope_0": 0.293,
+  "mag_slope_1": 0.302,
+  "mag_slope_2": 0.397,
+  "mag_slope_3": 0.57,
+  "mag_slope_4": 0.779
  },
  "draw": {
   "parameters": [
@@ -36,9 +36,8 @@
     1.3
    ]
   },
-  "source": "S8 uniform within 0.08 of the reference: wider than the 0.056 between Planck and DES, so a draw seldom excludes either. The reference has the alignment amplitude and lens biases of the UNIONS x LSx recipe."
+  "source": "S8 uniform within 0.08 of the reference: wider than the 0.056 between Planck and DES, so a draw seldom excludes either. The reference has the alignment amplitude, lens biases and magnification slopes of the UNIONS x LSx recipe's model `data`."
  },
- "clustering": "fixed",
  "theory": {
   "engine": "cosmopower_mead2020_feedback",
   "ia_z_pivot": 0.62,

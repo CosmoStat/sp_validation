@@ -158,16 +158,16 @@ class LinearModel:
 
 
 def model_jacobian(model, theta, names, *, dz_step=5e-3):
-    """Jacobian of ``model`` at ``theta``. Redshift shifts are differenced over
-    ``dz_step``: the shifted n(z) is interpolated linearly, so its derivative at
-    zero shift is one-sided."""
+    """Jacobian of ``model`` at ``theta``. Redshift shifts and stretches
+    are differenced over ``dz_step``: the moved n(z) is interpolated linearly, so its
+    derivative where nothing moves is one-sided."""
     import jax
 
     jit = jax.jit(model)
     jac = np.array(jax.jit(jax.jacfwd(model))(theta), float)
     if dz_step:
         for k, name in enumerate(names):
-            if name.startswith("delta_z_"):
+            if name.startswith(("delta_z_", "stretch_")):
                 up, down = theta.at[k].add(dz_step), theta.at[k].add(-dz_step)
                 jac[:, k] = (np.asarray(jit(up)) - np.asarray(jit(down))) / (
                     2 * dz_step
