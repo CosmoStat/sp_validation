@@ -34,6 +34,7 @@ NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
+    "PJRT_NPROC",
     "XLA_FLAGS",
     # cloe tracer families (galaxy, lensing, magnification)
     "G",

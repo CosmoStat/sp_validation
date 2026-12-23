@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from sp_validation import sacc_io
+from sp_validation import blinding, sacc_io
 from sp_validation.cosmo_val import bmode_ptes
 from sp_validation.dashboard import tomography
 
@@ -89,7 +89,7 @@ def test_an_offset_shared_by_one_group_shows_in_its_amplitude(data_vector):
 @pytest.mark.parametrize("figure", tomography.FIGURES)
 def test_every_figure_draws_from_the_files(data_vector, tmp_path, figure):
     path, ptes, out = (tmp_path / n for n in ("dv.sacc", "ptes.json", "figure.png"))
-    data_vector.save_fits(str(path))
+    sacc_io.save(data_vector, path, blind=blinding.NONE)
     ptes.write_text(
         json.dumps(bmode_ptes.ptes(data_vector, REPORTING, (12, 83), (300, 1600)))
     )

@@ -142,7 +142,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
         src = g3.sources(sv, alms, galaxies, seed)
         nmt_fields = m3.fields(sv, src, lens, lens_mask)
         if seed == 1:
-            op, norm = m3.windows(sv, nmt_fields)
+            op, norm, _ = m3.windows(sv, nmt_fields)
             # the covariance's windows are the estimator's, clustered galaxies or not
             half = rng.uniform(size=len(ra)) < 0.5
             east = half | (np.sin(np.radians(40 * ra)) > 0)
@@ -155,7 +155,7 @@ def test_catalogue_mock_recovers_its_sky(tmp_path):
                     sv, part, lens_mask, coarse=4
                 )
                 geometry = cv.Geometry(masks, LMAX, spectra)
-                measured, expect = m3.windows(sv, f)
+                measured, expect, _ = m3.windows(sv, f)
                 np.testing.assert_allclose([n[p] for p in sv.pairs], expect, rtol=1e-6)
                 mine = cv.operators(sv, masks, geometry, n)
                 np.testing.assert_allclose(mine, measured, atol=2e-3 * measured.max())
@@ -459,3 +459,17 @@ def test_narcissus_3x2pt_sky_recovers_field_spectra(tmp_path):
     for idx in range(len(sv.fields)):
         ratio = mean_auto[idx, sl].sum() / expected[idx, idx, sl].sum()
         assert abs(ratio - 1.0) < 0.12, (sv.fields[idx], ratio)
+
+
+def test_lens_coverage_ignores_randoms_outside_the_footprint(tmp_path):
+    """Randoms made for a wider footprint give the coverage of those inside it."""
+    sv = _survey(tmp_path)
+    inside = sv.lens_footprint()
+    assert inside.max() < 1.2
+    r = dict(np.load(tmp_path / "randoms.npz"))
+    dec = np.degrees(np.arcsin(np.random.default_rng(3).uniform(-1, 0.2, 500_000)))
+    r["ra"] = np.append(r["ra"], np.full(dec.size, 10.0))
+    r["dec"] = np.append(r["dec"], dec)
+    r["region"] = np.append(r["region"], np.zeros(dec.size, np.int64))
+    np.savez(tmp_path / "randoms.npz", **r)
+    np.testing.assert_array_equal(sv.lens_footprint(), inside)
