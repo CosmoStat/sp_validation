@@ -779,8 +779,8 @@ def read(model, scales, out, clean=0, processes=1):
 
 def rehearse(model, scales):
     """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
-    envelope: Delta_PPD of every test before and after, and how far S8 and Omega_m of the
-    full model's best fit move, less the hidden offsets."""
+    envelope: Delta_PPD of every test before and after, and how far the posterior means
+    of S8 and Omega_m move, less the hidden offsets."""
     import tempfile
 
     like = model.likelihood(scales=scales)
@@ -795,13 +795,15 @@ def rehearse(model, scales):
         point.value += float(n)
 
     def scored(s):
-        best, chi2, _, _, tested = judge(model, like, s.mean[rows], scales)
-        derived = np.asarray(like.derived(like.params(best)))
-        return {k: v["delta_ppd"] for k, v in tested.items()}, derived, chi2
+        data = s.mean[rows]
+        _, chi2, lin, _, tested = judge(model, like, data, scales)
+        fit = spread(like, lin, data)
+        return {k: v["delta_ppd"] for k, v in tested.items()}, fit, chi2
 
     plain, at_plain, chi2_plain = scored(mock)
-    out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
-    print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
+    out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain, "posterior": at_plain}}
+    out["blinded"] = []
+    print("unblinded", at_plain, {k: round(v, 4) for k, v in plain.items()}, flush=True)
     with tempfile.TemporaryDirectory() as folder:
         for i, (ds8, dom) in enumerate(hidden_points()[:4]):
             record = {
@@ -813,14 +815,15 @@ def rehearse(model, scales):
             path.write_text(json.dumps(record))
             blind = blinding.Blind(blinding.name_of(path), path)
             scores, at_blind, chi2 = scored(sacc_io.seal(mock, blind))
-            moved = at_blind - at_plain
+            moved = {k: at_blind[k][0] - at_plain[k][0] for k in QUOTED}
             change = {k: abs(scores[k] - plain[k]) for k in plain}
             crossed = [k for k in plain if (scores[k] < 0.01) != (plain[k] < 0.01)]
             out["blinded"].append(
                 {
                     "hidden offsets": [ds8, dom],
-                    "S8 found - hidden": float(moved[1] - ds8),
-                    "Omega_m found - hidden": float(moved[2] - dom),
+                    "S8 mean moved - hidden": moved["S8"] - ds8,
+                    "Omega_m mean moved - hidden": moved["Omega_m"] - dom,
+                    "posterior": at_blind,
                     "chi2 change": chi2 - chi2_plain,
                     "delta_ppd": scores,
                     "largest change of a delta_ppd": max(change.values()),
