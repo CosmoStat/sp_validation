@@ -355,18 +355,20 @@ def prepare_lensing_spectra(config, cache_dir, workers=1):
 
 
 def shear_alm(kappa_alm):
-    """Shear E-mode alm of a convergence alm.
+    """Shear E-mode alm of a convergence alm, in healpy's (E, B) convention.
 
-    The spherical spin factor ``-sqrt((l+2)(l-1)/(l(l+1)))``, as GLASS's
-    ``from_convergence(..., shear=True)`` applies it. The shear maps and the
-    painted catalogue both derive from this function.
+    The spherical spin factor ``sqrt((l+2)(l-1)/(l(l+1)))``: through
+    ``healpy.alm2map_spin`` or :func:`evaluate_alm` the shear around a peak of
+    convergence is tangential, as lensing makes it (GLASS's
+    ``from_convergence`` writes the same field as a spin-2 alm, ``-(E + iB)``).
+    The shear maps and the painted catalogues all derive from this function.
     """
     import healpy as hp
 
     lmax = hp.Alm.getlmax(len(kappa_alm))
     ell = np.arange(lmax + 1, dtype=float)
     factor = np.zeros_like(ell)
-    factor[2:] = -np.sqrt((ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1)))
+    factor[2:] = np.sqrt((ell[2:] + 2) * (ell[2:] - 1) / (ell[2:] * (ell[2:] + 1)))
     return hp.almxfl(kappa_alm, factor)
 
 
@@ -572,7 +574,9 @@ def paint_shear(
     as ``g1_true/g2_true`` in either case.
     ``e_noise`` is the intrinsic rotated epsilon, not e_mock minus g, because
     ellipticity composition is nonlinear. ``e_injected`` is added afterwards.
-    Catalogue e2 is ``pol_factor`` times the HEALPix component.
+    The catalogue is ``-(gamma1 + i pol_factor gamma2)``: cosmo_val's map
+    ``(e1, pol_factor * e2)`` of it is minus the HEALPix shear, and for
+    ``pol_factor=-1`` HEALPix ``(Q, U) = (-e1, e2)``, the data's convention.
     """
     kap, gamma1, gamma2 = (np.asarray(v, dtype=float) for v in signal)
     e1, e2 = np.asarray(e1), np.asarray(e2)
@@ -587,7 +591,7 @@ def paint_shear(
         raise ValueError("pol_factor must be 1 or -1")
     if shear == "reduced" and np.any(np.abs(1 - kap) < 1e-8):
         raise ValueError("Reduced shear is singular at kappa=1")
-    g = gamma1 + 1j * pol_factor * gamma2
+    g = -(gamma1 + 1j * pol_factor * gamma2)
     if shear == "reduced":
         g /= 1 - kap
     noise = np.hypot(e1, e2) * np.exp(2j * rng.uniform(0, np.pi, size))
@@ -600,7 +604,7 @@ def paint_shear(
     if b_signal is not None:
         if any(np.shape(v) != (size,) for v in b_signal):
             raise ValueError("B-mode signal and row counts differ")
-        injection += b_signal[0] + 1j * pol_factor * np.asarray(b_signal[1])
+        injection -= b_signal[0] + 1j * pol_factor * np.asarray(b_signal[1])
     mock += injection
     return dict(
         e1=mock.real,

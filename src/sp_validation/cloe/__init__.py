@@ -14,6 +14,8 @@ Modules form a strict one-way dependency DAG:
 - :mod:`.likelihood`: :class:`~.likelihood.Likelihood`, :class:`~.likelihood.ParameterSpace`,
   :func:`~.likelihood.reads`, and :func:`~.likelihood.box_edge_fraction`.
 - :mod:`.probe`: ``cloerun`` external-probe interface for nested sampling.
+- :mod:`.survey`: harmonic 3x2pt forecast survey specification.
+- :mod:`.covariance`: NaMaster Gaussian and ``pyccl`` SSC harmonic 3x2pt covariance.
 """
 
 from importlib import import_module
@@ -23,6 +25,8 @@ _EXPORTS = {
     "DataVector": ".data",
     "cut": ".data",
     "GaussianTransform": ".priors",
+    "NonlinearBiasEngine": ".nlbias",
+    "TATTEngine": ".tatt",
     "PsfLeakage": ".systematics",
     "CloeTheory": ".theory",
     "in_emulator_box": ".theory",
