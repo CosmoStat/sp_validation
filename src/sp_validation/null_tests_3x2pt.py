@@ -1,7 +1,8 @@
 """Null tests of a 3x2pt measurement, with p-values from drawn skies.
 
     python -m sp_validation.null_tests_3x2pt catalogue RECIPE --sources S --lenses L \\
-        --lens-mask M [--stars STARS] [--maps NAME=MAP ...] --out nulls.npz
+        --lens-mask M [--stars STARS] [--maps NAME=MAP ...] \\
+        [--properties P --randoms R] --out nulls.npz
     python -m sp_validation.null_tests_3x2pt score RECIPE --skies DIR ... \\
         [--reference DIR ...] [--blind B] [--cut first] --out nulls.json
 
@@ -21,7 +22,9 @@ The tests, by where they are measured:
   source bin (:func:`shear_against_map`) in ten equal parts of the sky ordered
   by a survey property; and with a star catalogue (:func:`star_tests`) the shear
   around stars, the shears correlated with the PSF and with the star-minus-PSF
-  residual, and both of those around lenses;
+  residual, and both of those around lenses; and with a table of the sources'
+  properties (:func:`split_tests`) the shear correlations and the lensing of the
+  half with the lower value less those of the other;
 - ``score``, from the vector as written, so concealed when it is blinded: the
   ratios of gamma_t between source bins behind one lens bin
   (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
@@ -32,7 +35,11 @@ The tests, by where they are measured:
 A star catalogue is an npz of ``ra, dec, e1, e2, de1, de2`` and optionally
 ``w``: the PSF model's ellipticity at each star and the star's less the
 model's, in the shears' convention. A survey property is a HEALPix map (RING),
-UNSEEN or NaN where unknown.
+UNSEEN or NaN where unknown. A table of properties is an npz of columns in the
+sources' row order, so it serves the mocks sheared on the same galaxies too: one
+per split, ``cell`` (each source's color cell, by which the halves are matched
+in redshift) and, where the halves respond differently to shear,
+``<property>_calibration``, the factor their shears take in that split.
 
 A run's directory holds ``<sky>/{harmonic,real,catalogue}/nulls.npz`` and
 ``<sky>/real/vector.sacc``; ``score`` reads those that every sky has.
@@ -150,11 +157,101 @@ def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
     return {k: np.array(v) for k, v in out.items()}
 
 
-def catalogue(
-    survey, sources, lenses, lens_mask, stars=None, maps=None, num_threads=None
+def halves(prop, w, bins, cell=None):
+    """``(half, factor)`` per source: 0 below and 1 above the weighted median of
+    ``prop`` in its tomographic bin (-1 where unknown), and the factor on its
+    weight that gives both halves of a bin the same weight in every ``cell``.
+
+    Sources of one color cell share a redshift distribution, so the matched
+    halves have one n(z) and see one signal, whatever the cosmology."""
+    half = np.full(len(prop), -1, np.int8)
+    for i in np.unique(bins):
+        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
+        half[rows] = prop[rows] > _parts(prop[rows], w[rows], 2)[0]
+    if cell is None:
+        return half, np.ones(len(prop))
+    _, group = np.unique(np.stack([bins, cell]), axis=1, return_inverse=True)
+    group = group.ravel()
+    weight = np.array([np.bincount(group, w * (half == s)) for s in (0, 1)])
+    both = np.maximum(weight.sum(0), np.finfo(float).tiny)
+    return half, np.where(half >= 0, (weight[::-1] / both)[half, group], 0)
+
+
+def split_tests(
+    survey, sources, lenses, randoms, lens_mask, properties, num_threads=None
 ):
-    """Every test the ``stars`` and the property ``maps`` ({name: map}) allow."""
+    """{test: (n_row, n_theta)}: for each column of ``properties``, the
+    difference between its :func:`halves` of ``xi_+`` and ``xi_-`` of each source
+    bin and of ``gamma_t`` of every lens-source pair. Only differences leave."""
+    chosen = {
+        "shear": [
+            r + k
+            for r, (_, stat, a, b) in enumerate(survey.real_blocks)
+            if stat == "xip" and a == b
+            for k in (0, 1)
+        ],
+        "lensing": [
+            r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"
+        ],
+    }
+    rand_cat, rr = m3.prepare_real_randoms(
+        survey, randoms, lens_mask=lens_mask, num_threads=num_threads, count=False
+    )
+    w = np.asarray(sources["w"], float)
     out = {}
+    for name, prop in properties.items():
+        if name == "cell" or name.endswith("_calibration"):
+            continue
+        half, factor = halves(prop, w, sources["bin"], properties.get("cell"))
+        scale = properties.get(f"{name}_calibration", np.ones(len(w)))
+        sides = []
+        for s in (0, 1):
+            rows = (half == s) & (factor > 0)
+            side = {k: sources[k][rows] for k in ("ra", "dec", "bin")}
+            side.update(
+                w=(w * factor)[rows],
+                e1=(sources["e1"] * scale)[rows],
+                e2=(sources["e2"] * scale)[rows],
+                blind=sources["blind"],
+            )
+            sides.append(
+                m3.measure_real(
+                    survey,
+                    side,
+                    lenses,
+                    lens_mask=lens_mask,
+                    rand_cat=rand_cat,
+                    rr_cache=rr,
+                    blocks=sum(chosen.values(), []),
+                    blind=str(sources["blind"]),
+                    num_threads=num_threads,
+                )["values"]
+            )
+        for kind, rows in chosen.items():
+            out[f"split_by_{name}_{kind}"] = (sides[0] - sides[1])[rows]
+    return out
+
+
+def catalogue(
+    survey,
+    sources,
+    lenses,
+    lens_mask,
+    stars=None,
+    maps=None,
+    properties=None,
+    randoms=None,
+    num_threads=None,
+):
+    """Every test that the ``stars``, the property ``maps`` ({name: map}) and the
+    sources' ``properties`` ({name: column}) allow."""
+    out = {}
+    if properties:
+        out.update(
+            split_tests(
+                survey, sources, lenses, randoms, lens_mask, properties, num_threads
+            )
+        )
     for name, prop in (maps or {}).items():
         out[f"density_against_{name}"] = density_against_map(
             survey, lenses, lens_mask, prop
@@ -312,7 +409,7 @@ def main(argv=None):
     ap.add_argument("step", choices=("catalogue", "score"))
     ap.add_argument("recipe")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars"):
+    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars", "properties", "randoms"):
         ap.add_argument(f"--{name}")
     ap.add_argument("--maps", nargs="*", default=[], help="NAME=HEALPIX_MAP")
     ap.add_argument("--threads", type=int)
@@ -333,6 +430,8 @@ def main(argv=None):
             hp.read_map(a.lens_mask, dtype=np.float64),
             m3.load(a.stars) if a.stars else None,
             {k: hp.read_map(v, dtype=np.float64) for k, v in maps.items()},
+            m3.load(a.properties) if a.properties else None,
+            m3.load(a.randoms) if a.randoms else None,
             a.threads,
         )
         np.savez(a.out, **result)

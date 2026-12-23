@@ -22,6 +22,7 @@
 #           nulls:                       # optional
 #             stars: <npz>               # for the PSF null tests
 #             maps: {<property>: <HEALPix map>}
+#             properties: <npz>          # columns to split the sources by
 #             reference: <run>           # the drawn skies that rank this run's; a
 #                                        # run of many skies ranks its own
 #
@@ -130,7 +131,8 @@ def x3_null_files(run):
     given = x3_nulls(run)
     kinds = [f"{s}/nulls.npz" for s in spaces]
     kinds += ["real/vector.sacc"] if "real" in spaces else []
-    kinds += ["catalogue/nulls.npz"] if given.get("stars") or given.get("maps") else []
+    if any(given.get(k) for k in ("stars", "maps", "properties")):
+        kinds.append("catalogue/nulls.npz")
     return [f"{X3_OUT}/{run}/{sky}/{k}" for sky in x3_skies(run) for k in kinds]
 
 
@@ -468,7 +470,8 @@ rule x3_vectors:
 
 # ---- null tests -------------------------------------------------------------- #
 rule x3_catalogue_nulls:
-    """The lens densities and shears against survey properties and stars."""
+    """The lens densities and shears against survey properties and stars, and the
+    sources split by theirs."""
     input:
         survey=lambda w: x3_run(w)["survey"],
         sources=x3_file("sources"),
@@ -476,6 +479,8 @@ rule x3_catalogue_nulls:
         lens_mask=x3_file("lens_mask"),
         stars=lambda w: x3_nulls(w.run).get("stars") or [],
         maps=lambda w: list(x3_nulls(w.run).get("maps", {}).values()),
+        properties=lambda w: x3_nulls(w.run).get("properties") or [],
+        randoms=x3_file("randoms"),
     output:
         X3_SKY + "/catalogue/nulls.npz",
     params:
@@ -483,15 +488,19 @@ rule x3_catalogue_nulls:
         maps=lambda w: " ".join(
             f"{k}={v}" for k, v in x3_nulls(w.run).get("maps", {}).items()
         ),
-    threads: 24
+        properties=lambda w, input: (
+            f"--properties {input.properties}" if input.properties else ""
+        ),
+    threads: 48
     resources:
-        cpus_per_task=24,
-        mem_mb=64000,
-        runtime=120,
+        cpus_per_task=48,
+        mem_mb=120000,
+        runtime=360,
     shell:
         "python -m sp_validation.null_tests_3x2pt catalogue {input.survey}"
         " --sources {input.sources} --lenses {input.lenses}"
         " --lens-mask {input.lens_mask} {params.stars} --maps {params.maps}"
+        " {params.properties} --randoms {input.randoms}"
         " --threads {threads} --out {output}"
 
 

@@ -57,6 +57,7 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     assert {j.rule for j in parse_jobs(mock.stdout)} == STEPS | DRAWING | {
         "x3_recovery",
         "x3_vectors",
+        "x3_null_tests",
         "threextwopt",
     }
     files = _files(tmp_path)
@@ -96,3 +97,38 @@ def test_one_vector_feeds_several_chains(toy, tmp_path):
     jobs = parse_jobs(fit.stdout)
     assert {j.rule for j in jobs} == {"x3_chain", "x3_summary", "threextwopt"}
     assert all(str(vector) in j.input for j in jobs if j.rule == "x3_chain")
+
+
+def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
+    """Data alone has nothing to be ranked with; naming a mock run draws and
+    measures its skies, and stars or maps add the tests on the catalogues."""
+    survey = tmp_path / "survey.yaml"
+    for name in ("survey.yaml", "stars", "depth"):
+        (tmp_path / name).touch()
+    given = dict(stars=str(tmp_path / "stars"), maps=dict(depth=str(tmp_path / "depth")))
+    common = dict(survey=str(survey), blind="none", chains=CHAINS)
+    mocks = dict(common, catalogues=dict(narcissus=dict(seeds="1:3")), nulls=given)
+    data = dict(
+        common,
+        catalogues=dict(files=_files(tmp_path)),
+        nulls=dict(given, reference="mocks"),
+    )
+    out = tmp_path / "out"
+    config = tmp_path / "nulls.yaml"
+    block = dict(output_dir=str(out), runs=dict(mocks=mocks, data=data))
+    config.write_text(yaml.safe_dump(dict(threextwopt=block)))
+    result = toy.snakemake(
+        "-n",
+        "-s",
+        str(toy.root / "workflow/threextwopt/Snakefile"),
+        str(out / "data/nulls.json"),
+        "--configfile",
+        str(config),
+    )
+    assert result.returncode == 0, result.stdout
+    jobs = parse_jobs(result.stdout)
+    rules = [j.rule for j in jobs]
+    assert rules.count("x3_catalogue_nulls") == 4 and rules.count("x3_measure") == 8
+    assert "x3_chain" not in rules
+    (test,) = (j for j in jobs if j.rule == "x3_null_tests")
+    assert str(out / "mocks/3/real/vector.sacc") in test.input

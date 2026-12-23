@@ -91,7 +91,7 @@ def test_planted_systematics_show_in_their_own_test(tmp_path):
     stars = dict(ra=ra, dec=dec, e1=p1, e2=p2, de1=noise[0], de2=noise[1])
 
     out = nt.catalogue(
-        _survey(tmp_path), sources, lenses, mask, stars, dict(depth=prop), 4
+        _survey(tmp_path), sources, lenses, mask, stars, dict(depth=prop), num_threads=4
     )
     density = out["density_against_depth"][0]
     assert np.all(np.diff(density) > 0)
@@ -102,3 +102,34 @@ def test_planted_systematics_show_in_their_own_test(tmp_path):
     xi = out["shear_x_psf"][0]
     np.testing.assert_allclose(xi[0], 0.1 * 0.05**2, rtol=0.15)
     assert np.all(np.abs(out["shear_x_psf_residual"][0]) < 0.05 * xi[0])
+
+
+def test_halves_matched_in_color_see_the_same_signal(tmp_path):
+    """Two color cells at two redshifts, so two shears, and a property that
+    prefers one of them: the halves differ until they are matched, and a shear
+    bias of one half survives the matching."""
+    pytest.importorskip("treecorr")
+    rng = np.random.default_rng(6)
+    n = 200_000
+    ra, dec = 180 + 6 * rng.random(n), 6 * rng.random(n)
+    cell = rng.integers(0, 2, n)
+    prop = rng.random(n) + 0.5 * cell
+    g = (0.01 + 0.02 * cell) * np.array([np.cos(ra * 4), np.sin(ra * 4)])
+    lenses = dict(ra=ra[:2000], dec=dec[:2000], w=np.ones(2000))
+    lenses["bin"] = np.zeros(2000, np.int8)
+    randoms = dict(ra=180 + 6 * rng.random(9000), dec=6 * rng.random(9000))
+    survey = _survey(tmp_path)
+
+    def split(cells, bias=0.0):
+        high = 1 + bias * (prop > np.median(prop))
+        sources = dict(ra=ra, dec=dec, e1=g[0] * high, e2=g[1] * high, w=np.ones(n))
+        sources |= dict(bin=np.zeros(n, np.int8), blind="none")
+        table = dict(size=prop, **cells)
+        out = nt.split_tests(survey, sources, lenses, randoms, None, table, 4)
+        assert out["split_by_size_lensing"].shape == (1, 4)
+        return out["split_by_size_shear"][0, 0]
+
+    alone, matched = split({}), split(dict(cell=cell))
+    assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
+    signal = 0.02**2  # both halves hold the two cells equally
+    np.testing.assert_allclose(split(dict(cell=cell), 0.1) , -0.21 * signal, rtol=0.1)
