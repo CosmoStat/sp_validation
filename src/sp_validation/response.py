@@ -761,7 +761,8 @@ def record(result, weights, covariance=None):
     covariance when given (in :data:`ESTIMATES` order, matrices row-major).
 
     ``weights`` names the weight scheme the response was measured with
-    (``des`` or ``iv``); the catalogue's weight column is ``w_<weights>``.
+    (``des``, ``iv`` or ``score``); the catalogue's weight column is
+    ``w_<weights>``.
     """
     out = dict(
         weights=weights,
@@ -811,7 +812,7 @@ def additive_bias(e, w, groups=None):
 # Image-simulation shear bias
 
 
-def shear_bias(pairs, g_in, table, response="joint"):
+def shear_bias(pairs, g_in, table, response="joint", across=False):
     """Multiplicative and additive bias from simulations sheared by +-g_in.
 
     ``pairs`` maps shear component j (0, 1) to the :class:`Sums` of its ``+g``
@@ -823,24 +824,35 @@ def shear_bias(pairs, g_in, table, response="joint"):
     ``table`` is as in :func:`estimate`, used by every simulation. Returns
     ``{m1, c1, m2, c2}`` for the given components.
 
+    ``across`` calibrates component j with the mean response of the simulations
+    sheared along the other component instead. A mean shape that bends with
+    shear, ``R0 g (1 + a |g|^2)``, has the derivative ``R0 (1 + 3 a g^2)`` along
+    ``g`` and ``R0 (1 + a g^2)``, its ratio to ``g``, across it: only the second
+    leaves the simulations' large shear out of m. Shapes weighted by their own
+    ellipticity (``score``) bend; unweighted ones hardly do.
+
     @sc [decision:shear_calibration.simulation_shear_bias] m-from-full-populations
     Each simulation's mean is over its whole selection with its own response
     and weights; no objects are matched between simulations.
     @sc [decision:shear_calibration.simulation_weight_table] one-table-for-every-simulation
     The one ``table`` weights every simulation of every pair.
     """
+    estimates = {j: [estimate(s, table) for s in sims] for j, sims in pairs.items()}
     result = {}
-    for j, sims in pairs.items():
-        g = []
-        for sums in sims:
-            est = estimate(sums, table)
-            g.append(np.linalg.solve(est[response], est["c_e"])[j])
+    for j, sims in estimates.items():
+        if across:
+            matrices = [np.mean([e[response] for e in estimates[1 - j]], axis=0)] * 2
+        else:
+            matrices = [e[response] for e in sims]
+        g = [
+            np.linalg.solve(R, e["c_e"])[j] for R, e in zip(matrices, sims, strict=True)
+        ]
         result[f"m{j + 1}"] = (g[0] - g[1]) / (2 * g_in) - 1
         result[f"c{j + 1}"] = (g[0] + g[1]) / 2
     return result
 
 
-def shear_bias_jackknife(pairs, g_in, table, response="joint"):
+def shear_bias_jackknife(pairs, g_in, table, response="joint", across=False):
     """Delete each group from every simulation at once and re-measure.
 
     All simulations' sums must share their group labels (the tiles the
@@ -860,7 +872,7 @@ def shear_bias_jackknife(pairs, g_in, table, response="joint"):
     for retained in zip(*(s.deletions() for s in sims), strict=True):
         it = iter(retained)
         deleted = {j: (next(it), next(it)) for j in pairs}
-        samples.append(shear_bias(deleted, g_in, table, response))
+        samples.append(shear_bias(deleted, g_in, table, response, across))
     deleted = {key: np.array([s[key] for s in samples]) for key in samples[0]}
     return labels, deleted, _covariance(np.array([list(s.values()) for s in samples]))
 

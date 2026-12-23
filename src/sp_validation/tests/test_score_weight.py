@@ -85,6 +85,21 @@ def test_weighted_mean_of_e_score_recovers_shear():
         np.testing.assert_allclose(mean, shear, rtol=0.01)
 
 
+def test_smooth_table_is_bounded_where_it_was_fitted_on_few_galaxies():
+    # Shapes that reach |e| = 0.6 in only a handful of the fitted galaxies.
+    rng = np.random.default_rng(4)
+    e = rng.normal(size=(2, 100_000)) * 0.14
+    g, snr, size, sel = population(e)
+    g = g + rng.normal(size=g.shape) * 0.05  # each image has its own noise
+    sums = sw.accumulate(g, snr, size, sel, np.zeros(e.shape[1], int), ONE_CELL)
+    expected = 1 / (0.14**2 + 0.05**2)
+    r, cell = np.linspace(0.05, 1, 50), np.zeros(50, int)
+    rough = sw.fit(sums).weight(r, cell) / expected
+    smooth = sw.fit(sums, smooth=1.0).weight(r, cell) / expected
+    assert np.abs(rough - 1).max() > 0.5
+    np.testing.assert_allclose(smooth, 1, atol=0.25)
+
+
 def test_sums_add_over_chunks_and_floor_flattens_w():
     e = mixture(20_000)
     g, snr, size, sel = population(e, cut=0.6)

@@ -12,10 +12,11 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 | Quantity | Definition |
 | --- | --- |
-| Selection S_b | `flag == 0`, `snr_min < FLUX/FLUX_ERR < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
+| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
 | Per-object R_g | (e_i^{j+} − e_i^{j−})/(2h), all four elements, on S_ns |
 | DES table W | (Σ r)² / (n Σ \|e\|²/2) per (S/N, size) cell, unweighted, with r = (R_g,11 + R_g,22)/2, trained on S_ns |
-| DES weights | W evaluated at each branch's own S/N = FLUX/FLUX_ERR and size = T/T_PSF_RECONV |
+| DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_RECONV |
+| Score weights | e replaced by e_score, weighted by w_score, at each branch's own S/N, size and \|e\| ([below](#weights-that-depend-on-each-galaxys-shape)) |
 | IV weights | 1/(2σ_ε² + G1_ERR² + G2_ERR²), with each branch's own measured errors |
 | R_shear | A_ns(R_g) |
 | R_sel | (A_{j+}(e_ns) − A_{j−}(e_ns))/(2h); includes cuts, weight changes and cell migration |
@@ -23,6 +24,16 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 | R_joint | (A_{j+}(e_{j+}) − A_{j−}(e_{j−}))/(2h), the default applied response (`R`) |
 | c_e, c_g | c_e = A_ns(e), raw; c_g = R⁻¹ c_e |
 | Calibrated shear | R⁻¹ (e − c_e); R⁻¹ e for constant-shear simulations |
+
+### Two signal-to-noise ratios
+
+`gal_snr` in the `metacal` block names the S/N of the cuts and of the weight table:
+
+- `FLUX/FLUX_ERR` (the default): the fitted flux over its error. ShapePipe scales the error by the residuals of the fit.
+- `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
+
+On images filtered by ShapePipe's per-image metacalibration the first is 1.5 to 1.65 times the second, on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about the galaxies of `NGMIX_SNR > 6.3`.
+A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
 
 ### Separate normalisation
 
@@ -78,7 +89,8 @@ The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at
 ## One weight, one set of sums
 
 Every weight is w = u × W[cell]: `cell` is the object's (S/N, size) cell on the branch being averaged, W a table on those cells, and u a per-object factor.
-DES weights have u = 1 and the fitted table; IV weights have the inverse variance as u and the all-ones table (`unit_table`); unit weights have u = 1 and the all-ones table.
+DES weights have u = 1 and the fitted table; IV weights have the inverse variance as u and the all-ones table (`unit_table`); unit weights have u = 1 and the all-ones table; score weights have u = 1, a shipped table, and e_score in place of e.
+{class}`~sp_validation.response.Weighting` reads the scheme, cuts and table from a `metacal` block, for every path that calibrates.
 Every branch mean is therefore a table contracted with per-cell, u-weighted sums of the selected rows.
 
 {class}`~sp_validation.response.Sums` holds those sums per spatial group (tile) and cell: for each branch Σu, the row count, Σu e_ns and Σu e_b over that branch's own selection in the cells of its own coordinates; Σu R_g on S_ns; and the table's unweighted training moments n, Σr and Σ|e|²/2 over S_ns rows whose shapes and response are finite.
@@ -108,11 +120,13 @@ A table independent of the catalogue (the data's table, applied to simulations) 
 
 ```yaml
 metacal:
-  weight_scheme: des        # or iv; required
+  weight_scheme: des        # or iv, score; required
+  gal_snr: FLUX/FLUX_ERR    # S/N of the cuts and table; or NGMIX_SNR
   des_num_bins: 20
   des_min_count: 3
   sigma_eps_prior: 0.34     # IV weights
-  weight_table: /path.fits  # optional: weight with this DES table, not a fitted one
+  weight_table: /path.fits  # optional: weight with this DES table, not a fitted one;
+                            # required for score, relative to the repository root
   response_estimator: joint # default; set "total" for split R_shear + R_sel
   additive_correction: true # false for constant-shear simulations
 ```
@@ -135,7 +149,7 @@ w = cal["w"]  # their weights
 labels, deleted, covariance = cal["jackknife"]  # tile jackknife of every estimate
 ```
 
-A calibration record names the weight scheme its response was measured with (`weights`: `des` or `iv`), and the catalogue carries that weight as `w_<weights>`.
+A calibration record names the weight scheme its response was measured with (`weights`: `des`, `iv` or `score`), and the catalogue carries that weight as `w_<weights>`.
 Opening a calibrated HATS catalogue through `sp_validation.io.open_catalogue(path)` exposes the record on `cat.record` (and LSDB exposes the raw JSON string at `lsdb.open_catalog(path).hc_structure.catalog_info.model_extra["calibration"]`); `cosmo_val/cat_config.yaml` declares neither a record path nor `w_col`, taking both from the catalogue itself.
 
 The calibrated v2 sample (`sp_validation.sample.pipeline`, `scripts/calibration/README.md`) is the same calibration on a catalogue read one HEALPix pixel at a time: each pixel accumulates over the tiles it holds, `Sums.gather` adds them into every tile of the snapshot, and the build embeds the resulting record — response, additive bias, covariance, the 20 × 20 weight table (`response.read_table`), selection cuts, survey statistics and snapshot provenance — directly in `catalogs/calibrated/hats.properties`.

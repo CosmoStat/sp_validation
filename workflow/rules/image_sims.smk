@@ -241,7 +241,7 @@ def _local_or_hats(path):
 _WT_INPUT = (
     _STAGE_INPUTS["weight_table"]
     if _STAGE_INPUTS["weight_table"]
-    else ([] if WEIGHT_TABLE in ("self", "unit") else [_local_or_hats(WEIGHT_TABLE)])
+    else ([] if WEIGHT_TABLE in ("self", "unit", "config") else [_local_or_hats(WEIGHT_TABLE)])
 )
 
 

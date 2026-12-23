@@ -293,20 +293,29 @@ class Table(NamedTuple):
         return a[cell, j] * (1 - t) + a[cell, j + 1] * t
 
 
-def fit(sums, min_count=100, ridge=1e-9, snr=SNR_COLUMNS[0]):
+def fit(sums, min_count=100, ridge=1e-9, snr=SNR_COLUMNS[0], smooth=0.0):
     """Optimal coefficients ``a = C^-1 R`` per cell of ``sums``.
 
-    Hats no galaxy touches are left out of the solve; ``ridge`` times the
-    largest diagonal of ``C`` is added to it. Cells under ``min_count`` get
+    Hats no galaxy touches are left out of the solve unless ``smooth`` reaches
+    them; ``ridge`` times the largest diagonal of ``C`` is added to it. Cells under ``min_count`` get
     ``a = 0``. ``snr`` names the S/N the cells are in.
+
+    ``smooth`` adds a penalty on the second difference of ``a`` along the knots,
+    in units of the mean diagonal of ``C``. A table meant for another catalogue
+    needs it: a cell's galaxies stop short of the largest ``|e|``, and a ``W``
+    fitted on a handful there runs to values that one galaxy of the other
+    catalogue can carry into the mean. ``W`` follows the data where galaxies are
+    many and is a straight line where they are few.
     """
     R = sums.R
+    second = np.diff(np.eye(R.shape[1]), 2, axis=0)
+    bend = smooth * second.T @ second
     a = np.zeros_like(R)
     for c in np.flatnonzero(sums.n >= min_count):
         d = np.diag(sums.C[c])
-        live = d > 0
-        C = sums.C[c][np.ix_(live, live)] + ridge * d.max() * np.eye(live.sum())
-        a[c, live] = np.linalg.solve(C, R[c, live])
+        live = (d > 0) | (smooth > 0)
+        C = sums.C[c] + ridge * d.max() * np.eye(len(d)) + d.mean() * bend
+        a[c, live] = np.linalg.solve(C[np.ix_(live, live)], R[c, live])
     rho = np.divide(
         np.einsum("ck,ck->c", R, a), sums.n, out=np.zeros(len(R)), where=sums.n > 0
     )
