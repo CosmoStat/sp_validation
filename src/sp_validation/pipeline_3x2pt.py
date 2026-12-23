@@ -223,7 +223,7 @@ def chain(
     n_live=2000,
     seed=1,
     cores=64,
-    blind="none",
+    blind,
 ):
     """A nautilus chain through cloerun on the SACC at ``sacc_path``
     (:mod:`sp_validation.cloe.probe`): cloerun's samples and columns, the run
@@ -247,7 +247,7 @@ def chain(
             xi_lmax=xi_lmax,
             point_mass=point_mass,
         ),
-        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=blind),
+        data=dict(sacc=str(Path(sacc_path).resolve()), expect_blind=str(blind)),
         scale_cuts=_cut_config(survey, cut, families, space),
         prune_parameters=True,
         fixed_parameters=survey.fixed,
@@ -274,6 +274,7 @@ def chain(
     result = run_chain(RunConfig.from_yaml(str(path)))
     wall = time.time() - start
     columns = list(result.columns)
+    blind = blinding.name_of(blind)
     summary = dict(wall=wall, **summarise(columns, result.samples, blind))
     return dict(
         samples=result.samples,
@@ -360,9 +361,13 @@ def main(argv=None):
     ap.add_argument("--n-live", type=int, default=2000)
     ap.add_argument("--mock-seed", type=int, default=1)
     ap.add_argument(
-        "--blind", default="none", help="the blind the SACCs read must be stamped with"
+        "--blind",
+        help="the blind (none, a name or a record's path) the SACCs read must be "
+        "stamped with; chain and weights-difference need it",
     )
     a = ap.parse_args(argv)
+    if a.step in ("chain", "weights-difference") and a.blind is None:
+        ap.error(f"{a.step} needs --blind")
     if a.step == "constraints":
         table = {}
         for item in [a.recipe, *a.files]:

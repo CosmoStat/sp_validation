@@ -6,7 +6,8 @@
 #       runs:
 #         <name>:
 #           survey: <recipe YAML, a sp_validation.cloe.survey.Survey>
-#           blind: none                  # or the name of a blind; required
+#           blind: none                  # or a blind's name or record path; required.
+#                                        # Drawn skies take a throwaway record
 #           model: data                  # optional: the variation of the recipe's
 #                                        # `models` for every step; a chain can fit
 #                                        # another one, to the same vector and n(z)
@@ -304,6 +305,7 @@ rule x3_sky:
         lenses=temp(X3_SKY + "/lenses.npz"),
     params:
         model=x3_model,
+        blind=lambda w: x3_run(w)["blind"],
     wildcard_constraints:
         sky=r"\d+",
     threads: 24
@@ -314,6 +316,7 @@ rule x3_sky:
     shell:
         X3_MOCK + " catalogues {input.survey} {params.model} --shells {input.shells}"
         " --gls {input.gls} --sources {input.galaxies} --seed {wildcards.sky}"
+        " --blind {params.blind}"
         " --out {output.sources} --lenses-out {output.lenses}"
 
 
@@ -439,7 +442,7 @@ rule x3_chain:
     output:
         X3_SKY + "/{chain}/chain.npz",
     params:
-        blind=lambda w: x3_blind_name(w.run),
+        blind=lambda w: x3_run(w)["blind"],
         options=x3_chain_options,
     threads: 48
     resources:
@@ -560,7 +563,7 @@ rule x3_null_tests:
         model=x3_model,
         skies=lambda w: x3_null_skies(w.run),
         reference=lambda w: x3_null_skies(x3_nulls(w.run).get("reference")),
-        blind=lambda w: x3_blind_name(w.run),
+        blind=lambda w: x3_run(w)["blind"],
         cut=lambda w: x3_null_cut(w.run),
     resources:
         mem_mb=32000,
