@@ -454,6 +454,25 @@ class Survey:
                 out.update({name.format(i=i): prior for i in range(n)})
         return out
 
+    def priors_with_baryon(self, preset: str = "uninformative") -> dict:
+        """Return :attr:`priors` with ``HMCode_logT_AGN`` set to a named baryon prior preset.
+
+        Looks up ``preset`` in ``recipe["baryon_priors"]`` first, falling back to
+        :data:`sp_validation.cloe.priors.BARYON_PRIOR_PRESETS` (``"uninformative"``
+        or ``"lsx_ggl_ksz_tsz"``, i.e. ``log10(T_AGN/K) = 7.70 +/- 0.12``).
+        """
+        from .priors import BARYON_PRIOR_PRESETS
+
+        presets = dict(BARYON_PRIOR_PRESETS)
+        presets.update(self.recipe.get("baryon_priors", {}))
+        if preset not in presets:
+            raise ValueError(
+                f"unknown baryon prior preset {preset!r}; choose from {sorted(presets)}"
+            )
+        out = self.priors
+        out["HMCode_logT_AGN"] = dict(presets[preset])
+        return out
+
     def probe(self, **kw):
         """The probe section of a cloerun run (:mod:`.probe`)."""
         out = dict(
