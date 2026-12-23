@@ -713,8 +713,9 @@ def read(model, scales, out, clean=0, processes=1):
     fit of the full model and its chi^2, the consistency tests, each parameter against
     its prior, and the posterior mean and width of S8 and Omega_m, which hold the shift
     of a blind. ``clean`` vectors that the best fit would have made say how often data
-    with nothing wrong score as low, and 1000 how often their chi^2 is as high. The
-    points and their fit go beside ``out``."""
+    with nothing wrong score as low, and 1000 how often their chi^2 is as high. ``out``
+    is written before those are scored, which takes a minute each on one core; the
+    points and their fit go beside it."""
     from sp_validation.consistency import calibrate, clean_tests, prior_pulls
 
     like = model.likelihood(scales=scales)
@@ -744,14 +745,13 @@ def read(model, scales, out, clean=0, processes=1):
         "parameters": prior_pulls(post.sample(data, 20000, 0), lin.names, *prior),
         "tests": scores,
     }
-    print(json.dumps(got, default=float), flush=True)
+    out.write_text(json.dumps(got, indent=1, default=float))
     if clean:
         truths = np.tile(lin.theta0, (clean, 1))
         made = clean_tests(
             lin, cov, truths, tests, processes=processes, **scoring(like)
         )
         got["tests against clean vectors"] = calibrate(scores, made)
-        print(json.dumps(got["tests against clean vectors"]), flush=True)
     return got
 
 
