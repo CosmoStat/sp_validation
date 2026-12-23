@@ -39,6 +39,7 @@ NOT_COLUMNS = {
     "G",
     "L",
     "M",
+    "L{}",
     # FAST-PT TATT perturbation-theory kernel dict keys (cloe/tatt.py)
     "A_0B_0B",
     "A_0E_0E",

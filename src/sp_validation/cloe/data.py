@@ -634,6 +634,45 @@ def point_mass_templates(
     return u
 
 
+def white_templates(
+    vector: DataVector,
+    families: tuple[str, ...],
+    reference: dict[str, float] | None = None,
+) -> np.ndarray:
+    """Constant spectra of a harmonic data vector, ``(n_data, n_modes)``.
+
+    ``"GG"`` gives one constant per lens bin in its own clustering spectrum: shot
+    noise that is not Poisson, and the white part of nonlinear bias. ``"GL"`` gives
+    one per lens bin in its lensing spectra, scaled between source bins as a mass at
+    the lens (:func:`point_mass_geometric_weights`): the harmonic form of the point
+    mass in ``gamma_t``. Each column peaks at one.
+    """
+    ell = np.asarray(vector.ells, float)
+    spin2 = np.sqrt((ell + 2) * (ell + 1) * ell * (ell - 1)) / (ell + 0.5) ** 2
+    pairs = [tuple(sorted(p)) for p in vector.pairs]
+    lensing = [(int(a[1:]), int(b[1:])) for a, b in pairs if a[0] + b[0] == "GL"]
+    beta = point_mass_geometric_weights(vector.nz, lensing, reference=reference)
+    bands = vector.operators.shape[1]
+    columns = []
+    for family in families:
+        for lens in vector.gc_bins:
+            full = np.zeros(vector.operators.shape[:2])
+            for p, (a, b) in enumerate(pairs):
+                if a != f"G{lens}" or a[0] + b[0] != family:
+                    continue
+                if family == "GL":
+                    full[p] = vector.operators[p] @ spin2 * beta[lens, int(b[1:])]
+                elif a == b:
+                    full[p] = vector.operators[p].sum(-1)
+            kept = np.zeros(len(vector.labels))
+            kept[: len(vector.indices)] = full.reshape(-1, bands).ravel()[
+                vector.indices
+            ]
+            if np.any(kept):
+                columns.append(kept / np.abs(kept).max())
+    return np.array(columns).reshape(-1, len(vector.labels)).T
+
+
 def point_mass_icov(
     icov: np.ndarray,
     templates: np.ndarray,
@@ -707,7 +746,9 @@ class DataVector:
     ``exact`` names the spectra (``"GG"``, ``"GL"``, ``"LL"``) projected without the
     Limber approximation up to ``exact_ell_max`` (:mod:`.exact`), and ``rsd`` adds
     redshift-space distortions to the galaxies there. ``n_massive_nu`` degenerate
-    neutrinos share ``m_nu``. ``nz_modes`` (:class:`~.systematics.NzModes`) adds
+    neutrinos share ``m_nu``. ``white_spectra`` (``"GG"``, ``"GL"``) marginalizes a
+    constant per lens bin in the harmonic clustering and lensing spectra
+    (:func:`white_templates`). ``nz_modes`` (:class:`~.systematics.NzModes`) adds
     amplitudes of n(z) shapes to the parameters.
     """
 
@@ -735,6 +776,7 @@ class DataVector:
         rsd: bool = False,
         n_massive_nu: int = 1,
         nz_modes: NzModes | None = None,
+        white_spectra: tuple[str, ...] = (),
     ):
         self.pairs = [p for b in blocks for p in b.pairs]
         self.keys = [f"{b.name}:{x}x{y}" for b in blocks for x, y in b.pairs]
@@ -830,6 +872,17 @@ class DataVector:
             self.icov = point_mass_icov(
                 self.icov_raw, u_pm, prior_sigma=point_mass_sigma
             )
+        self.white_templates = None
+        if white_spectra:
+            if any(b.name in XI_STAT for b in blocks):
+                raise ValueError("white_spectra applies to harmonic spectra")
+            unknown = sorted(set(white_spectra) - {"GG", "GL"})
+            if unknown:
+                raise ValueError(f"white_spectra names GG and GL; got {unknown}")
+            self.white_templates = white_templates(
+                self, tuple(white_spectra), point_mass_reference
+            )
+            self.icov = point_mass_icov(self.icov, self.white_templates)
 
     @property
     def psf(self) -> PsfLeakage | None:

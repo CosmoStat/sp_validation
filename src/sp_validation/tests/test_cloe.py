@@ -1451,6 +1451,44 @@ def test_super_sample_term_is_pyccl_s(tmp_path):
     assert np.all(np.diag(lensing(0.9)) != np.diag(lensing(0.4)))
 
 
+def test_covariance_moves_to_its_own_point_and_takes_a_weights_difference(tmp_path):
+    from sp_validation.cloe import covariance as cv
+    from sp_validation.pipeline_3x2pt import (
+        covariance_spectra,
+        spectra,
+        weights_difference,
+    )
+
+    sv = _mini_real_survey(tmp_path)
+    assert sv.covariance_point is sv
+    assert cv.weights_term(sv, "real") == {}
+    cl = spectra(sv, lmax=60)[0]
+    np.savez(tmp_path / "cl.npz", cl=cl)
+    npt.assert_array_equal(covariance_spectra(sv, tmp_path / "cl.npz"), cl)
+
+    # twice the bias: four times the clustering, the shear unchanged
+    bias = {k: 2 * v for k, v in sv.truth.items() if k.startswith("bias_")}
+    sv.recipe["covariance"] = dict(at=bias, weights=str(tmp_path / "delta.npz"))
+    moved = type(sv)(sv.recipe)
+    new = covariance_spectra(moved, tmp_path / "cl.npz")
+    kinds = [a[0] + b[0] for a, b in sv.pairs]
+    ratio = {"gg": 4, "gl": 2, "ll": 1}
+    for k, a, b in zip(kinds, new, cl):
+        npt.assert_allclose(a[10:], ratio[k] * b[10:], rtol=1e-6)
+
+    # a difference confined to w, as one vector a lens bin
+    n, w = len(sv.theta_nom), [b[1] == "w" for b in sv.real_blocks]
+    x = np.random.default_rng(1).normal(size=(2, len(w), n))
+    pair = [sv.sacc_real(v, metadata=dict(space="real")) for v in x]
+    delta = weights_difference(sv, *pair)
+    npt.assert_allclose(delta, (x[0] - x[1])[w])
+    np.savez(tmp_path / "delta.npz", real=delta)
+    term = cv.weights_term(moved, "real")["weights"]
+    npt.assert_allclose(np.diag(term).reshape(-1, n)[w], delta**2)
+    assert np.linalg.matrix_rank(term) == sv.n_lens
+    assert not np.any(np.diag(term).reshape(-1, n)[~np.array(w)])
+
+
 def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     """Real-space 3x2pt SACC roundtrip, lens_r_min scale cuts, and Gaussian cov."""
     import healpy as hp

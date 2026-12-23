@@ -16,6 +16,7 @@ import yaml
 from astropy.io import fits
 from astropy.table import Table
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
+from numpy.lib import recfunctions as rfn
 
 from sp_validation import response
 from sp_validation.hats import write_hats
@@ -28,6 +29,7 @@ from sp_validation.image_sims import (
     match_truth,
     stage,
 )
+from sp_validation.sample import pipeline
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -332,12 +334,16 @@ def test_accumulate_simulation_handles_empty_bin_chunk(tmp_path):
     assert summary["bin_preselected"] == [3, 1]
 
 
-def test_mask_v2_im_sim_matches_data_cuts():
-    """mask_v2.0_im_sim.yaml matches mask_v2.0.yaml on all cuts but the sky
+@pytest.mark.parametrize("name", ["mask_v2.0", "mask_per_image_detection"])
+def test_im_sim_mask_matches_data_cuts(name):
+    """Each ``*_im_sim.yaml`` matches the data's file on all cuts but the sky
     masks and the list of real exposure CCDs."""
-    with open(REPO / "config" / "calibration" / "mask_v2.0.yaml") as fh:
-        data_cfg = yaml.safe_load(fh)
-    sim_cfg = _selection()
+    data_cfg, sim_cfg = (
+        yaml.safe_load(
+            (REPO / "config" / "calibration" / f"{name}{x}.yaml").read_text()
+        )
+        for x in ("", "_im_sim")
+    )
 
     data_only_cols = {
         "MASK_4_Stars",
@@ -349,18 +355,17 @@ def test_mask_v2_im_sim_matches_data_cuts():
     expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in data_only_cols]
     assert sim_cfg["dat"] == expected_dat
 
-    for key in (
-        "sigma_eps_prior",
-        "gal_snr_min",
-        "gal_snr_max",
-        "gal_rel_size_min",
-        "gal_rel_size_max",
-        "gal_size_corr_ell",
-        "weight_scheme",
-        "des_num_bins",
-        "response_estimator",
-    ):
-        assert sim_cfg["metacal"][key] == data_cfg["metacal"][key]
+    assert sim_cfg["metacal"] == data_cfg["metacal"]
+
+
+def test_a_per_image_catalogue_refuses_a_cut_on_all_five_images():
+    """The matched selection stops on a catalogue with ``NGMIX_SLOT``; the
+    per-image one reads it."""
+    config = REPO / "config" / "calibration" / "mask_per_image_detection_im_sim.yaml"
+    pipeline.source_columns(_selection(), ["NUMBER"])
+    pipeline.source_columns(yaml.safe_load(config.read_text()), ["NGMIX_SLOT"])
+    with pytest.raises(ValueError, match="NGMIX_MCAL_TYPES_FAIL"):
+        pipeline.source_columns(_selection(), ["NGMIX_SLOT"])
 
 
 def test_stage_nearest_and_exposures(tmp_path):
@@ -676,3 +681,59 @@ def test_apply_star_mask_and_accumulate_veto(tmp_path):
     )
     assert int(g_masked.total().arrays["count"][0].sum()) == 2
     assert int(g_unmasked.total().arrays["count"][0].sum()) == 3
+
+
+def test_cli_selects_a_per_image_catalogue_with_its_own_config(tmp_path):
+    """im_calibrate takes ``--mask-per-image`` for a catalogue with
+    ``NGMIX_SLOT``, and im_mbias weights it with that config's own table."""
+    import subprocess
+    import sys
+
+    config, scripts = REPO / "config" / "calibration", REPO / "workflow" / "scripts"
+    per_image = config / "mask_per_image_detection_im_sim.yaml"
+    n = 400
+    ra, dec = np.linspace(150.0, 150.1, n), np.linspace(30.0, 30.1, n)
+    tiles = np.where(np.arange(n) % 2 == 0, b"253.246", b"253.247")
+    sims = {
+        "1p2z": (0.02, 0),
+        "1m2z": (-0.02, 0),
+        "1z2p": (0, 0.02),
+        "1z2m": (0, -0.02),
+    }
+    pairs = [
+        dict(component=0, plus="1p2z", minus="1m2z"),
+        dict(component=1, plus="1z2p", minus="1z2m"),
+    ]
+    (tmp_path / "manifest.yaml").write_text(
+        yaml.safe_dump(dict(shear_amplitude=0.02, pairs=pairs))
+    )
+    command = [sys.executable, str(scripts / "im_mbias.py"), "--weight-table", "unit"]
+    for b, (g1, g2) in sims.items():
+        arr = _synthetic_branch_table(
+            ra, dec, tiles, (np.full(n, 1.02 * g1), np.full(n, 1.02 * g2))
+        )
+        extra = {"NGMIX_SLOT": np.zeros(n, np.int16)}
+        for x in response.SUFFIX.values():
+            extra[f"NGMIX_SNR_{x}"] = (
+                arr[f"NGMIX_FLUX_{x}"] / arr[f"NGMIX_FLUX_ERR_{x}"]
+            )
+        arr = rfn.append_fields(arr, list(extra), list(extra.values()), usemask=False)
+        _write_hdf5_cat(tmp_path / f"{b}.hdf5", arr)
+        used = tmp_path / f"{b}.yaml"
+        subprocess.run(
+            [sys.executable, str(scripts / "im_calibrate.py")]
+            + ["--catalogue", str(tmp_path / f"{b}.hdf5")]
+            + ["--mask", str(config / "mask_v2.0_im_sim.yaml")]
+            + ["--mask-per-image", str(per_image), "--selection-out", str(used)]
+            + ["--sums-out", str(tmp_path / f"{b}.npz")],
+            check=True,
+        )
+        assert used.read_text() == per_image.read_text()
+        command += ["--sums", f"{b}={tmp_path / f'{b}.npz'}"]
+    command += ["--manifest", str(tmp_path / "manifest.yaml"), "--mask", str(used)]
+    subprocess.run([*command, "-o", str(tmp_path / "results.yaml")], check=True)
+    results = yaml.safe_load((tmp_path / "results.yaml").read_text())
+    assert results["response_across_shear"] is True
+    assert results["weight_table"].endswith("score_weights_per_image_detection.fits")
+    for key in ("m1", "m2"):
+        assert results[key] == pytest.approx(0.02, abs=0.01)

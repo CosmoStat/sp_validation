@@ -83,7 +83,13 @@ Four things follow.
 The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
 The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
 A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for about 0.5% of the galaxies `config/calibration/mask_per_image_detection.yaml` selects on 50 real tiles.
-A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies; `sp_validation.nz.inputs.sources` expects unique IDs and stops on such a catalogue.
+A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies, and galaxies of one object share its tomographic bin (`sp_validation.nz.inputs.sources`).
+
+A bin's response so leaves out galaxies that would cross the bin's edges if their photometry were measured on each metacal image.
+On 220 simulated tiles, against bins made again from photometry of each image, bins in photometric redshift move m by −0.004 ± 0.001 in the lowest of four bins and by at most about 0.003 in the others.
+Bins in a magnitude measured on the tile move it by up to 0.032 and should not be used; `MAG_AUTO` also makes PSF leakage.
+The simulated colors of an isolated galaxy do not respond to shear, so color gradients are not in these numbers.
+
 The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
 
 ## One weight, one set of sums
@@ -205,7 +211,8 @@ It does not cancel for a coherent shear g_t around clusters or at small separati
 
 The simulations take the data's selection and the data's weight table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.
-The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, `unit`, or `config`, the table the selection's `metacal` block names.
+The image-sims workflow's `im_calibrate` rule (`workflow/scripts/im_calibrate.py`) accumulates per-tile sums directly from each simulation's ShapePipe HDF5 or HATS catalogue via `sp_validation.image_sims.accumulate_simulation` (plus optional per-true-redshift-bin sums when `z_bin_edges` is set), and `im_mbias` (`workflow/scripts/im_mbias.py`) reads those sums and writes `m_bias_results.yaml` (`m1`, `m1_err`, …, `mc_covariance`, `covariance_order`, and `z_bins` when configured); the workflow's `weight_table` key names a calibrated HATS catalogue (or DES weight-table FITS file), `self`, or `unit`; score weights always take the table their selection names.
+`im_calibrate` selects a catalogue detected on each metacal image with `mask_per_image_detection_im_sim.yaml`, the data's cuts and weights without the survey-only masks, and any other with `mask_config`; it writes the selection it used, which `im_mbias` reads.
 Residual m is a result, not a correction applied to catalogue shapes.
 
 ## Measuring a variant

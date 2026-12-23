@@ -10,6 +10,7 @@ run whose bins or whole-sample record disagree must fail.
 
 import json
 import shutil
+from dataclasses import replace
 
 import lsdb
 import numpy as np
@@ -390,3 +391,141 @@ def test_legacy_record_without_response_estimator_uses_split_total(release, tmp_
             np.array(rec["R_shear"]) + np.array(rec["R_selection"]),
             rtol=1e-12,
         )
+
+
+PER_IMAGE = dict(selection="config/calibration/mask_per_image_detection.yaml")
+
+
+def per_image_shapes(rng):
+    """``test_sample.shapes`` as a catalogue detected on each metacal image, with
+    ShapePipe's own IDs and photometry: one row in ten is a second galaxy of
+    another row's object, with that object's ID, position, masks and photometry
+    but its own shapes, and each image misses some rows."""
+    data = shapes()
+    n = len(data)
+    mag, _, photoz = photometry(n, rng)
+    ids = 10**12 + np.asarray(object_id(data["TILE_ID"], data["NUMBER"]))
+    seen = np.abs(mag) < 50
+    flux = np.where(seen, 10 ** (0.4 * (23.9 - mag)), np.nan)
+    snr = {
+        f"NGMIX_SNR_{s}": data[f"NGMIX_FLUX_{s}"] / 1.45
+        for s in response.SUFFIX.values()
+    }
+    data = append_fields(
+        data,
+        [
+            *inputs.FLUXES,
+            *inputs.USABLE,
+            *inputs.FLUX_ERRORS,
+            "Z_PHOT",
+            OBJECT_ID,
+            *snr,
+        ],
+        [
+            *flux.T.astype(np.float32),
+            *seen.T,
+            *(0.1 * flux).T.astype(np.float32),
+            photoz.astype(np.float32),
+            ids,
+            *snr.values(),
+        ],
+        usemask=False,
+    )
+    second = rng.choice(n, n // 10, replace=False)
+    first = rng.choice(np.setdiff1d(np.arange(n), second), len(second))
+    for name in data.dtype.names:
+        if not name.startswith("NGMIX_"):
+            data[name][second] = data[name][first]
+    for branch in response.BRANCHES:
+        flags = data[f"NGMIX_FLAGS_{response.SUFFIX[branch]}"]
+        flags[rng.uniform(size=n) < 0.05] = 1
+    return data
+
+
+@pytest.fixture(scope="module")
+def per_image(tmp_path_factory):
+    """A per-image catalogue through the sample, bins in photometric redshift
+    without calibrators, and the bins' responses."""
+    root = tmp_path_factory.mktemp("per_image")
+    data = per_image_shapes(np.random.default_rng(11))
+    built = build(root, data, PER_IMAGE)
+    recipe = root / "nz.yaml"
+    config = {k: NZ_CONFIG[k] for k in ("name", "limitation", "z2_offset", "bins")}
+    recipe.write_text(yaml.safe_dump(dict(config, inputs=dict(sources={}))))
+    summary = nz_pipeline.run(
+        recipe,
+        root / "nz_run",
+        sources=root / "release/catalogs/calibrated",
+        collection=root / "shapes",
+    )
+    out = root / "binned"
+    bins.assemble(out, root / "release", root / "nz_run")
+    entry = bins.run(built["recipe"], out, workers=2, inputs=PER_IMAGE)
+    return dict(built, out=out, nz=root / "nz_run", summary=summary, entry=entry)
+
+
+def test_galaxies_of_one_object_share_its_photoz_bin(per_image):
+    data, cat = per_image["data"], catalogue(per_image["out"])
+    ids, count = np.unique(cat[OBJECT_ID], return_counts=True)
+    assert (count > 1).sum() > 10
+    assert (ids > 10**12).all()
+    # The bin of each object: its interval of Z_PHOT, given complete ugriz.
+    edges = np.array(per_image["summary"]["edges"])
+    mag, photoz = inputs.row_photometry(data)
+    complete = nz.detected(nz.z_magnitudes(mag, OFFSET)[0]).all(1)
+    tom = np.searchsorted(edges, photoz, side="right")
+    tom = np.where(complete & (tom < len(edges)), tom, 0)
+    expected = dict(zip(data[OBJECT_ID].tolist(), tom.tolist()))
+    npt.assert_array_equal(
+        cat["TOM_BIN_ID"], [expected[i] for i in cat[OBJECT_ID].tolist()]
+    )
+    assert len(np.unique(cat["TOM_BIN_ID"])) == 5
+
+
+def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
+    data, target = per_image["data"], per_image["out"] / "catalogs/calibrated"
+    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    keep = pipeline.preselect(data, selection, TILES)[1][-1]
+    model = dict(np.load(per_image["nz"] / "som_model.npz"))
+    gold = np.load(per_image["nz"] / "calibration_arrays.npz")["gold"]
+    tom = bins.tomographic_bins(data, model, gold, OFFSET)
+    table = response.read_table(target)
+    weighting = response.Weighting.from_config(selection["metacal"])
+    weighting = replace(weighting, fixed=table, edges=table[:2])
+    for b, record in per_image["entry"]["records"].items():
+        sums = weighting.accumulate(
+            data,
+            preselection=keep & (tom == int(b)),
+            groups=pipeline.tile_key(data["TILE_ID"]),
+        )
+        expected = response.estimate(sums, table)
+        npt.assert_allclose(record["R"], expected["joint"], rtol=1e-10)
+        assert record["branch_counts"] == expected["counts"]
+
+
+def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):
+    cat = catalogue(per_image["out"])
+    with np.load(per_image["nz"] / "sources.npz") as f:
+        table = dict(f)
+    order = np.lexsort([table["w"], table["ra"]])
+    rows = np.lexsort([cat["w_score"], cat["RA"]])
+    for name, column in dict(
+        ra="RA", dec="Dec", w="w_score", object_id=OBJECT_ID, bin="TOM_BIN_ID"
+    ).items():
+        npt.assert_array_equal(table[name][order], cat[column][rows])
+    assert table["mag"].shape == (len(rows), 6)
+    error = np.where(np.isfinite(table["mag"]), 0.25 / np.log(10), np.nan)
+    npt.assert_allclose(table["mag_err"], error, rtol=1e-5)
+    fractions = [b["weight_fraction_of_all"] for b in per_image["summary"]["bins"]]
+    npt.assert_allclose(fractions, np.mean(fractions), rtol=0.02)
+
+
+def test_galaxies_sharing_an_id_are_checked_one_by_one(tmp_path):
+    path = tmp_path / bins.NZ["bins"]
+    path.parent.mkdir()
+    pq.write_table(pa.table({OBJECT_ID: [7, 7, 8], "TOM_BIN_ID": [1, 1, 2]}), path)
+    ids = np.array([8, 7, 7])
+    bins.check_bins(ids, np.array([2, 1, 1]), tmp_path, 5)
+    for i, b in (([8, 7], [2, 1]), ([8, 7, 7, 7], [2, 1, 1, 1]), (ids, [2, 1, 3])):
+        with pytest.raises(ValueError, match="does not hold the sample's bins"):
+            bins.check_bins(np.array(i), np.array(b), tmp_path, 5)

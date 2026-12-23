@@ -123,8 +123,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--weight-table",
         required=True,
-        help="DES weights path/vos: URI, 'self', 'unit', or 'config' (the table "
-        "the mask's metacal block names)",
+        help="DES weights path/vos: URI, 'self', or 'unit'; score weights "
+        "always take the table their mask names",
     )
     parser.add_argument("--des-min-count", type=int, default=3)
     parser.add_argument("-o", "--output", required=True, help="results YAML path")
@@ -160,16 +160,19 @@ def main(argv=None):
         for p in manifest["pairs"]
     }
     choice = args.weight_table
-    if choice == "self":
+    # Shapes weighted by their own ellipticity come with their table, and bend at
+    # the simulations' shear.
+    metacal = mask_config.get("metacal", {})
+    across = metacal.get("weight_scheme") == "score"
+    if across:
+        choice = metacal["weight_table"]
+        table = response.Weighting.from_config(metacal).fixed
+    elif choice == "self":
         table = response.refit(args.des_min_count)
     elif choice == "unit":
         table = response.unit_table(next(iter(pairs.values()))[0].edges)
-    elif choice == "config":
-        table = response.Weighting.from_config(mask_config["metacal"]).fixed
     else:
         table = response.read_table(data_roots.local(choice))
-    # Shapes weighted by their own ellipticity bend at the simulations' shear.
-    across = mask_config.get("metacal", {}).get("weight_scheme") == "score"
 
     g_in = manifest["shear_amplitude"]
     results, tiles = _measure_pairs(pairs, g_in, table, estimator, across)
