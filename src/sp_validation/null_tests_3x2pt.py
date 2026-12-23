@@ -32,9 +32,8 @@ The tests, by where they are measured:
   (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
   distances, not by the lens's mass, so its reference is the mocks' ratio at
   their n(z), not zero; a failure points to the n(z), the shear bias or
-  alignments. A blind leaves them alone: at its 3-sigma edge in S8 it moves
-  those of UNIONS x LSx by up to 0.35 of their errors, or 0.7 if clustering is
-  shifted too.
+  alignments. A blind hardly moves them: 0.05 in both S8 and Omega_m shifts
+  those of UNIONS x LSx by at most 0.6 of their errors.
 
 ``jackknife`` saves the covariance of the real-space vector from the catalogues
 alone (:func:`sp_validation.measure_3x2pt.measure_real`), to hold against the
