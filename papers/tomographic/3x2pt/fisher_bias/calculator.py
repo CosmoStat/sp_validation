@@ -21,6 +21,7 @@ from sp_validation import cloe, pipeline_3x2pt, sacc_io
 from sp_validation.cloe import covariance as cv
 from sp_validation.cloe.data import DataVector
 from sp_validation.cloe.data import cut as cut_sacc
+from sp_validation.cloe.priors import prior_box, prior_moments
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 
@@ -31,20 +32,6 @@ DERIVED: tuple[str, ...] = tuple(pipeline_3x2pt.DERIVED)
 # shifts (e.g. one-sided b_TA in [0, 2] or wide flat 1-loop bias b2/bs2 in [-3, 3])
 # that local Gaussian Fisher cannot see at Delta d = 0.
 PRIOR_VOLUME_SENSITIVE_PREFIXES = ("b2_", "bs2_", "b_TA", "eta2_IA")
-
-
-def _prior_width(prior: dict[str, Any]) -> float:
-    """Equivalent Gaussian standard deviation of a recipe prior entry."""
-    if prior["dist"] == "norm":
-        return float(prior["scale"])
-    return float(prior["max"] - prior["min"]) / np.sqrt(12.0)
-
-
-def _prior_mean(prior: dict[str, Any]) -> float:
-    """Mean of a recipe prior entry."""
-    if prior["dist"] == "norm":
-        return float(prior["loc"])
-    return 0.5 * float(prior["min"] + prior["max"])
 
 
 def load_survey(
@@ -368,7 +355,7 @@ class FisherBiasCalculator:
                 priors[name] = copy.deepcopy(spec)
         self.priors = priors
 
-        fixed = {"m_nu": self.survey["cosmology"]["m_nu"]}
+        fixed = {k: v for k, v in self.survey.fixed.items() if k not in priors}
         fixed.update(self.fixed_overrides)
         self.fixed = fixed
 
@@ -383,7 +370,7 @@ class FisherBiasCalculator:
         self._name_idx: dict[str, int] = {n: i for i, n in enumerate(self.names)}
 
         # Fiducial expansion point
-        truth = dict(self.survey.truth)
+        truth = dict(self.survey.point)
         for i in range(self.survey.n_lens):
             truth.setdefault(f"b2_{i}", 0.0)
             truth.setdefault(f"bs2_{i}", 0.0)
@@ -391,7 +378,8 @@ class FisherBiasCalculator:
         truth.setdefault("eta2_IA", 0.0)
         truth.setdefault("b_TA", 0.0)
         for name in self.names:
-            truth.setdefault(name, _prior_mean(self.priors[name]))
+            truth.setdefault(name, prior_moments(self.priors[name])[0])
+        truth.update(self.fixed)
         truth.update(self.fiducial)
         self.truth = truth
         self.theta0 = np.array([float(truth[n]) for n in self.names], dtype=float)
@@ -416,7 +404,7 @@ class FisherBiasCalculator:
         self.icov = np.asarray(self.model.icov, dtype=float)
         self.cov = np.asarray(self.model.cov, dtype=float)
         self.prior_sd = np.array(
-            [_prior_width(self.priors[n]) for n in self.names], dtype=float
+            [prior_moments(self.priors[n])[1] for n in self.names], dtype=float
         )
         self.prior_precision = self._build_prior_precision(self.prior_covariance)
         self._solve_fisher()
@@ -506,7 +494,7 @@ class FisherBiasCalculator:
                 priors[name] = copy.deepcopy(spec)
         clone.priors = priors
         clone.prior_sd = np.array(
-            [_prior_width(priors[n]) for n in self.names], dtype=float
+            [prior_moments(priors[n])[1] for n in self.names], dtype=float
         )
         cov_blocks = dict(self.prior_covariance)
         if prior_covariance:
@@ -536,16 +524,59 @@ class FisherBiasCalculator:
     ) -> np.ndarray:
         prec = np.diag(self.prior_sd**-2)
         for group, cov_mat in cov_blocks.items():
-            idx = [self._name_idx[n] for n in group if n in self._name_idx]
+            steps = np.array([self.step({n: 1.0}) for n in group])  # d theta / d group
+            idx = np.flatnonzero(np.any(steps != 0, axis=0))
             if len(idx) != len(group):
-                present = [i for i, n in enumerate(group) if n in self._name_idx]
-                if not present:
-                    continue
-                cov_sub = np.asarray(cov_mat, dtype=float)[np.ix_(present, present)]
-            else:
-                cov_sub = np.asarray(cov_mat, dtype=float)
-            prec[np.ix_(idx, idx)] = np.linalg.inv(cov_sub)
+                raise ValueError(
+                    f"a prior covariance of {group} must cover every parameter that "
+                    f"the recipe correlates with them: {[self.names[i] for i in idx]}"
+                )
+            to = steps[:, idx].T
+            block = to @ np.asarray(cov_mat, dtype=float) @ to.T
+            prec[np.ix_(idx, idx)] = np.linalg.inv(block)
         return prec
+
+    def _expand(self, shifts: dict[str, float]) -> dict[str, float]:
+        """``shifts`` with a name that stands for every bin (``m``, ``delta_z_L``,
+        ``delta_z_G``, ``mag_slope``) written out bin by bin."""
+        bins = dict(
+            m=self.survey.n_source,
+            delta_z_L=self.survey.n_source,
+            delta_z_G=self.survey.n_lens,
+            mag_slope=self.survey.n_lens,
+        )
+        out: dict[str, float] = {}
+        for k, v in shifts.items():
+            if k in bins and k not in self._name_idx:
+                out.update({f"{k}_{i}": float(v) for i in range(bins[k])})
+            else:
+                out[k] = float(v)
+        return out
+
+    def _sampled_transform(self, name: str):
+        """The model's joint Gaussian prior that gives physical parameter ``name``
+        from latent ones it samples, or ``None``."""
+        return next((t for t in self.model.transforms if name in t.parameters), None)
+
+    def samples(self, name: str) -> bool:
+        """Whether the model varies ``name``, itself or through latent parameters."""
+        return name in self._name_idx or self._sampled_transform(name) is not None
+
+    def step(self, shifts: dict[str, float]) -> np.ndarray:
+        """The step in the sampled parameters that moves the physical ones by
+        ``shifts``. Raises for a parameter the model does not vary."""
+        out = np.zeros(len(self.names))
+        for name, v in self._expand(shifts).items():
+            if name in self._name_idx:
+                out[self._name_idx[name]] += v
+                continue
+            t = self._sampled_transform(name)
+            if t is None:
+                raise KeyError(f"{name!r} is not varied by the model: {self.names}")
+            move = np.where(np.array(t.parameters) == name, v, 0.0)
+            idx = [self._name_idx[u] for u in t.latent]
+            out[idx] += t.inverse(t.mean + move)
+        return out
 
     def _solve_fisher(self) -> None:
         self.fisher_data = self.jacobian.T @ self.icov @ self.jacobian
@@ -596,9 +627,9 @@ class FisherBiasCalculator:
         wall_hits: list[str] = []
         for i, name in enumerate(self.names):
             p = self.priors[name]
-            if p["dist"] != "flat":
+            lo, hi = prior_box(p)
+            if not np.isfinite(hi - lo):
                 continue
-            lo, hi = float(p["min"]), float(p["max"])
             margin = 0.02 * (hi - lo)
             val = float(self.theta0[i] + delta_theta[i])
             if val <= lo + margin or val >= hi - margin:
@@ -609,7 +640,7 @@ class FisherBiasCalculator:
 
         if wall_hits:
             warnings.append(
-                f"Linearized shift hits/crosses flat prior bound on {', '.join(wall_hits)}."
+                f"Linearized shift hits/crosses prior bound on {', '.join(wall_hits)}."
             )
         if degen:
             warnings.append(
@@ -753,19 +784,7 @@ class FisherBiasCalculator:
         real-sky-injection ``m(z)`` prior centers) at fixed data.
         """
         t0 = time.perf_counter()
-        dmu = np.zeros(len(self.names), dtype=float)
-        for name, shift in delta_prior_mean.items():
-            if name == "m":
-                for i in range(self.survey.n_source):
-                    k = f"m_{i}"
-                    if k in self._name_idx:
-                        dmu[self._name_idx[k]] += float(shift)
-            elif name in self._name_idx:
-                dmu[self._name_idx[name]] += float(shift)
-            else:
-                raise KeyError(
-                    f"Parameter {name!r} is not in sampled model parameters {self.names}"
-                )
+        dmu = self.step(delta_prior_mean)
         delta_theta = self.prior_response_params @ dmu
         # Equivalent data-space residual from moving the posterior by delta_theta
         dd_eq = self.jacobian @ delta_theta
@@ -836,37 +855,15 @@ class FisherBiasCalculator:
         import jax.numpy as jnp
 
         t0 = time.perf_counter()
-        # Expand uniform shorthands ("m", "delta_z_L", "delta_z_G", "mag_slope")
-        expanded: dict[str, float] = {}
-        for k, v in shifts.items():
-            if k == "m":
-                for i in range(self.survey.n_source):
-                    expanded[f"m_{i}"] = float(v)
-            elif k == "delta_z_L":
-                for i in range(self.survey.n_source):
-                    expanded[f"delta_z_L_{i}"] = float(v)
-            elif k == "delta_z_G":
-                for i in range(self.survey.n_lens):
-                    expanded[f"delta_z_G_{i}"] = float(v)
-            elif k == "mag_slope":
-                for i in range(self.survey.n_lens):
-                    expanded[f"mag_slope_{i}"] = float(v)
-            else:
-                expanded[k] = float(v)
-
-        all_in_model = all(k in self._name_idx for k in expanded)
+        expanded = self._expand(shifts)
+        all_in_model = all(self.samples(k) for k in expanded)
         need_alt_probe = bool(probe_overrides) or not all_in_model
 
         if not exact_delta_d and all_in_model and not probe_overrides:
             # Pure first-order Jacobian pushforward: Delta d = J[:, k] * Delta nu_k
-            dnu = np.zeros(len(self.names), dtype=float)
-            for k, v in expanded.items():
-                dnu[self._name_idx[k]] = v
-            dd = self.jacobian @ dnu
+            dd = self.jacobian @ self.step(expanded)
         elif not need_alt_probe:
-            theta_pert = self.theta0.copy()
-            for k, v in expanded.items():
-                theta_pert[self._name_idx[k]] += v
+            theta_pert = self.theta0 + self.step(expanded)
             d_pert = np.asarray(self._model_jit(jnp.asarray(theta_pert)), dtype=float)
             dd = d_pert - self.d0
         else:
@@ -1133,17 +1130,24 @@ class FisherBiasCalculator:
         selected = list(self.names) if params is None else list(params)
         out: dict[str, dict[str, float]] = {}
         for name in selected:
-            if name not in self._name_idx:
-                continue
-            k = self._name_idx[name]
+            step = self.step({name: 1.0})
             if mode == "data_shift":
-                vec = self.response_derived @ self.jacobian[:, k]
+                vec = self.response_derived @ self.jacobian @ step
             elif mode == "prior_shift":
-                vec = self.prior_response_derived[:, k]
+                vec = self.prior_response_derived @ step
             else:
                 raise ValueError(
                     f"mode must be 'data_shift' or 'prior_shift', got {mode!r}"
                 )
+            t = self._sampled_transform(name)
+            row = np.zeros(len(self.names))  # d(name) / d(sampled parameters)
+            if name in self._name_idx:
+                row[self._name_idx[name]] = 1.0
+            else:
+                idx = [self._name_idx[u] for u in t.latent]
+                row[idx] = t.cholesky[t.parameters.index(name)]
+            prior_sd = float(np.sqrt(row @ np.linalg.inv(self.prior_precision) @ row))
+            post_sd = float(np.sqrt(row @ self.param_cov @ row))
             out[name] = {
                 "dS8": float(vec[1]),
                 "dS8_sigma": float(vec[1] / self.fisher_sigma["S8"]),
@@ -1151,7 +1155,7 @@ class FisherBiasCalculator:
                 "dOmega_m_sigma": float(vec[2] / self.fisher_sigma["Omega_m"]),
                 "dsigma8": float(vec[0]),
                 "dsigma8_sigma": float(vec[0] / self.fisher_sigma["sigma8"]),
-                "prior_sd": float(self.prior_sd[k]),
-                "post_over_prior": float(self.param_sd[k] / self.prior_sd[k]),
+                "prior_sd": prior_sd,
+                "post_over_prior": post_sd / prior_sd,
             }
         return out

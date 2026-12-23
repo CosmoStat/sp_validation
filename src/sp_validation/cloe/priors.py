@@ -34,6 +34,44 @@ BARYON_PRIOR_PRESETS: dict[str, dict[str, object]] = {
 }
 
 
+def prior_box(prior):
+    """The hard edges of a recipe prior (infinite where it has none). ``flat`` has
+    ``min`` and ``max``; ``truncnorm`` has ``a`` and ``b`` in units of ``scale`` from
+    ``loc``, as scipy defines them; ``norm`` may have ``min`` and ``max``."""
+    if prior["dist"] == "flat":
+        return float(prior["min"]), float(prior["max"])
+    if prior["dist"] == "truncnorm":
+        loc, scale = float(prior["loc"]), float(prior["scale"])
+        return loc + float(prior["a"]) * scale, loc + float(prior["b"]) * scale
+    if prior["dist"] == "norm":
+        return float(prior.get("min", -np.inf)), float(prior.get("max", np.inf))
+    raise ValueError(f"unknown prior {prior['dist']!r}")
+
+
+def prior_gaussian(prior):
+    """The mean and width of the Gaussian inside a recipe prior's edges (width
+    infinite if flat)."""
+    prior_box(prior)  # rejects what it does not know
+    if prior["dist"] == "flat":
+        return 0.0, np.inf
+    return float(prior["loc"]), float(prior["scale"])
+
+
+def prior_moments(prior):
+    """The mean and standard deviation of a recipe prior, edges included: the
+    Gaussian that stands for it in a Fisher matrix."""
+    from scipy.stats import truncnorm
+
+    lo, hi = prior_box(prior)
+    loc, scale = prior_gaussian(prior)
+    if np.isinf(scale):
+        return 0.5 * (lo + hi), (hi - lo) / 12**0.5
+    if np.isinf(lo) and np.isinf(hi):
+        return loc, scale
+    d = truncnorm((lo - loc) / scale, (hi - loc) / scale, loc=loc, scale=scale)
+    return float(d.mean()), float(d.std())
+
+
 class GaussianTransform:
     """Affine map from unit-Gaussian latent variables ``u ~ N(0, I)`` to
     correlated physical parameters ``x = mean + L @ u`` with ``L @ L.T = cov``.

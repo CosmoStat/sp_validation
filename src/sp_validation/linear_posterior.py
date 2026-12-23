@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import lsq_linear
 
+from .cloe.priors import prior_box, prior_gaussian
+
 
 def precision(cov, templates=None):
     """Inverse of ``cov`` with the amplitudes of ``templates`` (columns, over the
@@ -131,8 +133,8 @@ class LinearModel:
     @classmethod
     def from_likelihood(cls, likelihood, priors, theta0, *, dz_step=5e-3):
         """Linearise a :class:`sp_validation.cloe.Likelihood` at ``theta0`` (a
-        mapping), with ``priors`` in the recipe's form (``{dist: norm, loc, scale}``
-        or ``{dist: flat, min, max}``)."""
+        mapping), with ``priors`` in the recipe's form
+        (:func:`~sp_validation.cloe.priors.prior_box`)."""
         import jax
         import jax.numpy as jnp
 
@@ -153,20 +155,6 @@ class LinearModel:
             np.asarray(jax.jit(likelihood.derived)(x)),
             np.asarray(jax.jit(jax.jacobian(likelihood.derived))(x)),
         )
-
-
-def prior_box(prior):
-    """The hard edges of a recipe prior."""
-    if prior["dist"] == "norm":
-        return float(prior.get("min", -np.inf)), float(prior.get("max", np.inf))
-    return float(prior["min"]), float(prior["max"])
-
-
-def prior_gaussian(prior):
-    """The mean and width of a recipe prior's Gaussian (width infinite if flat)."""
-    if prior["dist"] == "norm":
-        return float(prior["loc"]), float(prior["scale"])
-    return 0.0, np.inf
 
 
 def model_jacobian(model, theta, names, *, dz_step=5e-3):
@@ -240,11 +228,23 @@ class LinearPosterior:
         return m.theta0 + self.param_cov @ (self._gain @ r + pull * m.prior_sd**-2.0)
 
     def sample(self, data, n=20000, rng=None, **kw):
-        """``n`` draws from the posterior inside the prior box."""
+        """``n`` draws from the posterior inside the prior box.
+
+        Flat parameters get a Gaussian about the box's centre three boxes wide, flat
+        inside it to 1%: a trajectory in a direction the data do not read otherwise
+        crosses the box hundreds of times per draw.
+        """
         rng = np.random.default_rng(rng)
-        return truncated_gaussian(
-            self.mean(data), self.param_cov, self.model.lo, self.model.hi, n, rng, **kw
-        )
+        lo, hi = self.model.lo, self.model.hi
+        boxed = np.isfinite(lo) & np.isfinite(hi) & np.isinf(self.model.prior_sd)
+        weight, centre = np.zeros(len(lo)), np.zeros(len(lo))
+        weight[boxed] = 0.1 / (hi - lo)[boxed] ** 2
+        centre[boxed] = 0.5 * (lo + hi)[boxed]
+        fisher = self.fisher + np.diag(weight)
+        scale = np.sqrt(np.diag(fisher))
+        cov = np.linalg.inv(fisher / np.outer(scale, scale)) / np.outer(scale, scale)
+        mean = cov @ (self.fisher @ self.mean(data) + weight * centre)
+        return truncated_gaussian(mean, 0.5 * (cov + cov.T), lo, hi, n, rng, **kw)
 
     def chi2(self, data, theta, *, priors=True):
         """chi^2 of ``data`` at rows ``theta``, with the Gaussian priors' terms."""

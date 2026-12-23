@@ -228,6 +228,31 @@ def test_shifts_and_choice():
     assert abs(r["box_free"]["S8"]) > 0.3
     assert choose(res, limit) == "tight"
     assert choose(res, {"baryons": 99.0}) == "wide"
+    left = {k: r["shifts"]["baryons"]["chi2_refit"] for k, r in res.items()}
+    assert left["tight"] < left["wide"]
+    assert choose(res, {"baryons": 99.0}, chi2=left["wide"]) == "tight"
     npt.assert_allclose(contour_sigma(1.5151729), 1, atol=1e-3)
     cut = angular_cuts([3.0, 1.0, 0.1, 0.1], np.eye(4), ["a"] * 4, [1, 2, 3, 4], 0.5)
     assert cut == {"a": 3.0}
+
+
+def test_priors_read_one_way():
+    from scipy.stats import truncnorm
+
+    from sp_validation.cloe.priors import (
+        BARYON_PRIOR_PRESETS,
+        prior_box,
+        prior_gaussian,
+        prior_moments,
+    )
+
+    flat, cut = (BARYON_PRIOR_PRESETS[k] for k in ("uninformative", "lsx_ggl_ksz_tsz"))
+    npt.assert_allclose(prior_box(flat), prior_box(cut))
+    assert prior_gaussian(cut) == (7.7, 0.12)
+    assert np.isinf(prior_gaussian(flat)[1])
+    npt.assert_allclose(prior_moments(flat), (7.9, 1.2 / 12**0.5))
+    d = truncnorm(cut["a"], cut["b"], loc=cut["loc"], scale=cut["scale"])
+    npt.assert_allclose(prior_moments(cut), (d.mean(), d.std()))
+    assert prior_moments(dict(dist="norm", loc=1.0, scale=2.0)) == (1.0, 2.0)
+    with pytest.raises(ValueError):
+        prior_box(dict(dist="beta"))

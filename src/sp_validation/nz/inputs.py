@@ -29,6 +29,8 @@ MAGS = [f"MAG_GAAP_{band}" for band in BANDS]
 FLUXES = [f"FLUX_SW_{band}" for band in BANDS]
 USABLE = [f"OK_{band}" for band in BANDS]
 FLUX_ERRORS = [f"FLUXERR_SW_{band}" for band in BANDS]
+#: Flux over error from which a band counts as detected, PhotoPipe's rule.
+MIN_SNR = 1
 MICROJANSKY = 23.9
 #: ``status`` of a source the photometry was not looked up for or lacks.
 NO_ID, UNMATCHED = -2, -1
@@ -40,7 +42,7 @@ def photometry_columns(available):
     own."""
     if MAGS[0] in available:
         return ["Z_B", *MAGS]
-    return ["Z_PHOT", *FLUXES, *USABLE]
+    return ["Z_PHOT", *FLUXES, *FLUX_ERRORS, *USABLE]
 
 
 def row_photometry(data):
@@ -48,7 +50,9 @@ def row_photometry(data):
     rows of ``data``, a structured array or a dict of columns.
 
     Magnitudes are PhotoPipe's GAaP ones as delivered, or AB magnitudes of
-    ShapePipe's fluxes, NaN in a band without data or with a flux below zero.
+    ShapePipe's fluxes, NaN in a band without data or with a flux below its
+    error. Detection in every band is what keeps asteroids, bright in r and
+    elsewhere absent, out of the bins.
 
     @sc [decision:redshifts.source_photometry_join]
     """
@@ -57,7 +61,9 @@ def row_photometry(data):
     if names[0] == "Z_B":
         return np.column_stack([data[m] for m in MAGS]).astype(np.float32), photoz
     flux = np.column_stack([data[f] for f in FLUXES]).astype(np.float64)
-    seen = np.column_stack([data[ok] for ok in USABLE]).astype(bool) & (flux > 0)
+    error = np.column_stack([data[e] for e in FLUX_ERRORS])
+    seen = np.column_stack([data[ok] for ok in USABLE]).astype(bool)
+    seen &= (error > 0) & (flux >= MIN_SNR * error)
     mag = MICROJANSKY - 2.5 * np.log10(flux, where=seen, out=np.full_like(flux, np.nan))
     return mag.astype(np.float32), photoz
 
@@ -178,7 +184,6 @@ def sources(catalogue, photometry, workers=1, errors=False):
         available = collection.whole.dtype.names
         columns = [OBJECT_ID, *photometry_columns(available)]
         columns += {"PHOTOPIPE_STATUS"} & set(available)
-        columns += FLUX_ERRORS if errors else []
         for at, state, (magnitudes, redshifts) in pool.map(
             match, collection.chunks.values()
         ):

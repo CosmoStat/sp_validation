@@ -206,7 +206,7 @@ def transform(t, cov):
     return out.reshape(n * nb, n * nb)
 
 
-def _legs(survey, masks, cl, geometry, noise_bias):
+def _legs(survey, masks, cl, geometry, noise_bias, randoms=None):
     """{(a, c): [(window, {part: spectrum}, is noise)]} of the pairs of fields.
 
     The parts are the spectrum as the statistics see it. A signal keeps its
@@ -222,7 +222,9 @@ def _legs(survey, masks, cl, geometry, noise_bias):
     The noise of a field is white on its variance map ``v`` + field where
     ``masks`` holds one (the white power per unit area at each point), else on
     its mask: a coverage map thins the objects, so their noise power follows the
-    mask itself, not its square."""
+    mask itself, not its square. ``randoms``, the density of the random points
+    (per steradian), adds their noise to every pair of lens bins, since all bins
+    subtract the same points."""
     means = mask_means(masks)
     mk = {f: _key(masks, f) for f in survey.fields}
     n = geometry.lmax + 1
@@ -250,6 +252,9 @@ def _legs(survey, masks, cl, geometry, noise_bias):
             white = np.full(n, power)
             parts = {"band": white, "count": white, "+": 2 * white, "-": 0 * white}
             legs[a, a].append((window, parts, True))
+        if randoms and a[0] == c[0] == "g":
+            white = np.full(n, 1 / randoms)
+            legs[a, c].append(((mk[a],), {"band": white, "count": white}, True))
     return legs
 
 
@@ -444,15 +449,55 @@ def pair_noise(survey, masks, geometry, noise_bias=None):
     return np.array(out)
 
 
+def random_pair_noise(survey, masks, geometry, noise_bias, randoms):
+    """What random points of density ``randoms`` (per steradian), subtracted from
+    every lens bin, add to :func:`pair_noise`: more noise in each bin, and noise
+    common to the lens bins in w and, behind one source bin, in gamma_t."""
+    edges = survey.theta_edges * ops.ARCMIN
+    area = 4 * np.pi * 2 * np.pi * -np.diff(np.cos(edges))
+    blocks, n = survey.real_blocks, len(edges) - 1
+    out = np.zeros((len(blocks), n, len(blocks), n))
+    for i, (_, st, a, b) in enumerate(blocks):
+        for j, (_, st2, c, d) in enumerate(blocks):
+            if st != st2 or st not in ("gammat", "w") or (st == "gammat" and b != d):
+                continue
+            g = _key(masks, a)
+            lens = noise_bias[a] * np.mean(masks[g] ** 2) / np.mean(masks[g])
+            lens = lens if a == c else 0.0
+            if st == "w":
+                partner, power = (g,), 2 * ((lens + 1 / randoms) ** 2 - lens**2)
+            else:
+                k = _key(masks, b)
+                source = noise_bias[b] * np.mean(masks[k] ** 2) / np.mean(masks[k])
+                own = "v" + b in masks
+                partner = ("v" + b,) if own else (k,)
+                power = (1.0 if own else source) / randoms
+            noisy = power * geometry.annuli((g,), partner, edges)
+            for x, y in ((a, b), (c, d)):
+                keys = (_key(masks, x),), (_key(masks, y),)
+                noisy = noisy / geometry.annuli(*keys, edges)
+            out[i, :, j, :] = np.diag(noisy / area)
+    return out.reshape(len(blocks) * n, -1)
+
+
 def real_space_gaussian(
-    survey, masks, cl, geometry, *, noise_bias=None, pair_variances=None, real_ops=None
+    survey,
+    masks,
+    cl,
+    geometry,
+    *,
+    noise_bias=None,
+    pair_variances=None,
+    real_ops=None,
+    randoms=None,
 ):
     """The Gaussian covariance of the pair-count correlation functions, in
     :attr:`Survey.real_blocks` order, to the ``geometry``'s ``lmax``.
 
     ``pair_variances`` (n_block, n_theta), the measurement's own shot and shape
     noise, replaces :func:`pair_noise`. ``cl``, ``noise_bias`` as in
-    :func:`gaussian`."""
+    :func:`gaussian`. ``randoms``, the density per steradian of the random points
+    subtracted from every lens bin, adds their noise."""
     lmax = geometry.lmax
     if cl.shape[1] < lmax + 1:
         raise ValueError(f"spectra end at {cl.shape[1] - 1}, below lmax {lmax}")
@@ -464,11 +509,13 @@ def real_space_gaussian(
         (st, a, b): geometry.annuli((_key(masks, a),), (_key(masks, b),), edges)
         for st, a, b in blocks
     }
-    legs = _legs(survey, masks, cl, geometry, noise_bias)
+    legs = _legs(survey, masks, cl, geometry, noise_bias, randoms)
     cov = _wick(geometry, legs, blocks, real_ops, pairs, noise_noise=False)
     if pair_variances is None:
         pair_variances = pair_noise(survey, masks, geometry, noise_bias)
     cov += np.diag(np.asarray(pair_variances, float).ravel())
+    if randoms:
+        cov += random_pair_noise(survey, masks, geometry, noise_bias, randoms)
     return 0.5 * (cov + cov.T)
 
 

@@ -95,11 +95,12 @@ def shifts(
     }
 
 
-def passes(result, limits, *, metrics=("marginal", "box_free")):
+def passes(result, limits, *, metrics=("marginal", "box_free"), chi2=np.inf):
     """Whether every contaminant of :func:`shifts`'s ``result`` stays under its
-    limit, in each parameter and in the plane, on every metric. ``limits`` maps a
-    contaminant to its largest shift in sigma."""
-    return all(
+    limit, in each parameter and in the plane, on every metric, and leaves less than
+    ``chi2`` after the refit. ``limits`` maps a contaminant to its largest shift in
+    sigma."""
+    return all(r["chi2_refit"] < chi2 for r in result["shifts"].values()) and all(
         abs(v) < limits[name]
         for name, r in result["shifts"].items()
         for metric in metrics
@@ -107,13 +108,13 @@ def passes(result, limits, *, metrics=("marginal", "box_free")):
     )
 
 
-def choose(results, limits, *, parameter="S8", metrics=("marginal", "box_free")):
+def choose(results, limits, *, parameter="S8", **rule):
     """The passing cut with the smallest error on ``parameter`` among ``results``
-    (cut name -> :func:`shifts` result), or ``None``."""
+    (cut name -> :func:`shifts` result), or ``None``. ``rule`` goes to :func:`passes`."""
     good = {
         k: r["baseline"]["sigma"][parameter]
         for k, r in results.items()
-        if passes(r, limits, metrics=metrics)
+        if passes(r, limits, **rule)
     }
     return min(good, key=good.get) if good else None
 
