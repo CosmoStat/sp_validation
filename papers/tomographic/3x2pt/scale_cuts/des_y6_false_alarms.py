@@ -36,6 +36,7 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--vectors", type=int, default=2000)
     p.add_argument("--processes", type=int, default=1)
+    p.add_argument("--fit", nargs="*", default=("no lens bin 2", "all"))
     a = p.parse_args()
     results = a.products / "results"
     rows, data, cov = read_data(a.fits)
@@ -61,7 +62,7 @@ def main():
         "posterior, noise -5%": (drawn, 0.95),
     }
     out, raw = {}, {}
-    for k in ("no lens bin 2", "all"):
+    for k in a.fit:
         m = keep[k]
         tests = splits(family[m], [q for q, u in zip(pairs, m) if u], scale[m])
         kw = dict(rows=m, templates=masses[k])
@@ -87,8 +88,8 @@ def main():
             print(f"\n{k}, clean vectors at {name}", flush=True)
             for t, r in out[k][name].items():
                 print(f"  {t:18s}", {q: round(v, 4) for q, v in r.items()}, flush=True)
-        a.out.write_text(json.dumps(out, indent=1))
-        np.savez(a.out.with_suffix(".npz"), **raw)
+            a.out.write_text(json.dumps(out, indent=1))
+            np.savez(a.out.with_suffix(".npz"), **raw)
 
 
 if __name__ == "__main__":

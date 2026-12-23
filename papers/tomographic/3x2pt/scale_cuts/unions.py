@@ -6,6 +6,7 @@ noiseless vectors.
     python unions.py blind RECIPE --sacc SACC --space real --out blind.json
     python unions.py halos RECIPE --sacc SACC --space real --out halos.json
     python unions.py rehearse RECIPE --sacc SACC --space real --out rehearsal.json
+    python unions.py chain RECIPE --sacc SACC --space real --effect halos --out DIR/chain.json
 
 ``vectors`` evaluates, on every point of the noiseless SACC, the model of the recipe
 and its derivatives at the recipe's input point, and what each effect the model
@@ -17,7 +18,10 @@ full model to vectors blinded as ``config/blinding/draw.json`` blinds them, at
 throwaway hidden points on the edge of its range (:func:`blind_chi2`).
 ``rehearse`` blinds a noisy mock vector through ``sp_validation.blinding`` with
 throwaway blinds and compares what the tests and the fit say before and after
-(:func:`rehearse`).
+(:func:`rehearse`). ``chain`` samples the full posterior of a noiseless vector, the
+model's own or one with an effect added, and gives the offset of the means from the
+input (:func:`chain`): what a linearised posterior cannot show, the volume of the
+priors included.
 
 ``--model data`` is the recipe's model for the real sky (``Survey.model("data")``:
 redshift-space distortions, TATT alignments, one-loop bias, a marginalised point
@@ -45,7 +49,7 @@ from sp_validation.linear_posterior import (
     gauss_newton,
     marginalised,
 )
-from sp_validation.scale_cuts import shifts
+from sp_validation.scale_cuts import choose, passes, shifts
 
 HERE = Path(__file__).parent
 STATISTIC = {"harmonic": "cl", "real": "xi"}
@@ -53,18 +57,22 @@ ALL_SCALES = {
     "harmonic": dict(lens_ell_min=0, lens_k_max={"GG": 99.0, "GL": 99.0}),
     "real": dict(lens_autos_only=True),
 }
-#: Largest shift allowed, in sigma: 0.3 for a minor effect, 0.5 for a major one
-#: (DES Y6, arXiv:2601.14859, which counts baryons and galaxy bias as major in its
-#: LCDM 3x2pt).
+#: Largest shift of the posterior mean allowed, in sigma: 0.3 for a minor effect, 0.5
+#: for a major one (DES Y6, arXiv:2601.14859, which counts extreme baryons and galaxy
+#: bias as major in its LCDM 3x2pt).
 LIMITS = {
+    "fiducial baryons": 0.3,
     "strong baryons": 0.5,
-    "weak baryons": 0.3,
+    "weak baryons": 0.5,
     "nonlinear bias": 0.5,
     "nonlinear bias off coevolution": 0.3,
     "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
 }
+#: Largest chi^2 an effect may leave after the refit: a fifth of the scatter of the
+#: chi^2 of 300 points.
+CHI2_LEFT = 5.0
 
 
 def lazeyras_b2(b1):
@@ -84,7 +92,10 @@ class Model:
         kind="data",
         white=(),
         baryon_prior="uninformative",
+        options=None,
+        free=None,
     ):
+        self.options = dict(options or {})
         if kind != "mocks":
             survey = survey.model("data")
         self.survey, self.sacc, self.space = survey, sacc, space
@@ -92,6 +103,7 @@ class Model:
             xi_lmax = survey.real_lmax if kind == "mocks" else DEFAULT_REALSPACE_LMAX
         self.xi_lmax, self.kind, self.white = xi_lmax, kind, list(white)
         self.priors = dict(survey.priors_with_baryon(baryon_prior))
+        self.priors |= free or {}
         self.truth = dict(survey.fixed) | dict(survey.point)
         for i in range(survey.n_lens):
             self.truth[f"b2_{i}"] = lazeyras_b2(self.truth[f"bias_{i}"])
@@ -117,6 +129,20 @@ class Model:
     def likelihood(self, sacc=None, scales=None, extra=(), **options):
         """A :class:`~sp_validation.cloe.Likelihood` of the priors' parameters and
         ``extra`` ones, ``options`` replacing the recipe's probe settings."""
+        names = list(dict.fromkeys([*self.priors, *extra]))
+        return build_model(
+            self.probe(**options),
+            self.scales(scales),
+            self.sacc if sacc is None else sacc,
+            names,
+            self.fixed(names),
+        )
+
+    def fixed(self, names):
+        return {n: v for n, v in self.survey.fixed.items() if n not in names}
+
+    def probe(self, **options):
+        """The probe settings of the likelihood, ``options`` replacing them."""
         probe = self.survey.probe()
         if self.kind == "linear":
             probe |= dict(nonlinear_bias=False)
@@ -127,15 +153,7 @@ class Model:
         else:
             probe.pop("point_mass", None)
             probe["white_spectra"] = self.white
-        names = list(dict.fromkeys([*self.priors, *extra]))
-        fixed = {n: v for n, v in self.survey.fixed.items() if n not in names}
-        return build_model(
-            probe | options,
-            self.scales(scales),
-            self.sacc if sacc is None else sacc,
-            names,
-            fixed,
-        )
+        return probe | self.options | options
 
     def start(self, like):
         """The input point, for the parameters ``like`` samples."""
@@ -355,6 +373,16 @@ def cuts(model, path, samples):
             ),
             flush=True,
         )
+    for scale in (1.0, 0.6):  # the limits, and 0.3 sigma for the major effects too
+        limits = {n: v if v == 0.3 else scale * v for n, v in LIMITS.items()}
+        best = choose(out, limits, metrics=("marginal",), chi2=CHI2_LEFT)
+        ok = [
+            n
+            for n, r in out.items()
+            if n.startswith("recipe")
+            and passes(r, limits, metrics=("marginal",), chi2=CHI2_LEFT)
+        ]
+        print(f"major effects under {0.5 * scale}: {best}; recipe cuts that pass: {ok}")
     return out
 
 
@@ -651,9 +679,73 @@ def rehearse(model, scales, blinds=4):
     return out
 
 
+def chain(model, vector, rows, scales, out, cores, n_live=2000, n_eff=4000):
+    """A nested-sampling chain of ``model`` on ``vector`` (values of the SACC rows
+    ``rows``) under ``scales``, written beside ``out``. Per derived parameter: the
+    input, the posterior mean and width, and the mean's offset from the input in
+    widths."""
+    import yaml
+    from cloerun._core.config import RunConfig
+    from cloerun.chain import run_chain
+
+    from sp_validation import blinding
+
+    folder = out.resolve().parent / out.stem
+    folder.mkdir(parents=True, exist_ok=True)
+    s = model.sacc.copy()
+    s.metadata.pop(sacc_io.STAMP_KEY, None)
+    for r, v in zip(rows, vector):
+        s.data[r].value = float(v)
+    sacc_io.save(s, str(folder / "data.sacc"), blind=blinding.NONE)
+    names = ["sigma8", "S8", "Omega_m"]
+    config = dict(
+        probe=model.probe(chunk=8),
+        data=dict(sacc=str(folder / "data.sacc"), expect_blind="none"),
+        scale_cuts=model.scales(scales) | dict(statistic=STATISTIC[model.space]),
+        prune_parameters=True,
+        fixed_parameters=model.fixed(model.priors),
+        sampled_parameters=model.priors,
+        derived_outputs=names,
+        sampler=dict(
+            kind="nautilus",
+            settings=dict(
+                n_live=n_live,
+                n_batch=32 * cores,
+                vectorized=True,
+                pool=[cores, min(cores, 32)],
+                seed=1,
+                filepath=str(folder / "nautilus.hdf5"),
+                resume=True,
+            ),
+            run_settings=dict(n_eff=n_eff, discard_exploration=True, verbose=True),
+        ),
+        output=dict(directory=str(folder), name="chain"),
+    )
+    run = folder / "run.yaml"
+    run.write_text(yaml.safe_dump(json.loads(json.dumps(config, default=float))))
+    result = run_chain(RunConfig.from_yaml(str(run)))
+    columns = list(result.columns)
+    np.savez(folder / "samples.npz", samples=result.samples, columns=np.array(columns))
+    w = result.samples[:, columns.index("logweight")]
+    w = np.exp(w - w.max())
+    w /= w.sum()
+    like = model.likelihood(scales=scales)
+    truth = np.asarray(like.derived(like.params(model.start(like))))
+    summary = dict(n_eff=float(1 / np.sum(w**2)), points=len(like.data))
+    for name, t in zip(names, truth):
+        x = result.samples[:, columns.index(name)]
+        mean = float(w @ x)
+        sd = float(np.sqrt(w @ (x - mean) ** 2))
+        summary[name] = dict(input=float(t), mean=mean, sd=sd, offset=(mean - t) / sd)
+    print(summary, flush=True)
+    return summary
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("step", choices=("vectors", "cuts", "halos", "blind", "rehearse"))
+    p.add_argument(
+        "step", choices=("vectors", "cuts", "halos", "blind", "rehearse", "chain")
+    )
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
@@ -666,6 +758,25 @@ def main():
     )
     p.add_argument("--vectors")
     p.add_argument("--samples", type=int, default=40000)
+    p.add_argument(
+        "--effect",
+        help="chain: 'halos', or an effect in --vectors to add; default none",
+    )
+    p.add_argument(
+        "--free",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("NAME", "MIN", "MAX"),
+        help="sample a parameter the recipe fixes, with a flat prior",
+    )
+    p.add_argument("--cut", default="first", help="chain: a cut of the recipe")
+    p.add_argument("--cores", type=int, default=24)
+    p.add_argument(
+        "--scaled-bias",
+        action="store_true",
+        help="priors flat in b1 sigma8 and b2 sigma8^2",
+    )
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     model = Model(
@@ -676,11 +787,27 @@ def main():
         a.model,
         a.white,
         a.baryon_prior,
+        dict(scaled_bias=True) if a.scaled_bias else None,
+        {n: dict(dist="flat", min=float(lo), max=float(hi)) for n, lo, hi in a.free},
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))
         return
-    if a.step == "cuts":
+    if a.step == "chain":
+        if a.effect == "halos":
+            linear = Model(
+                Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "linear"
+            )
+            vector, rows = halo_vector(linear, 1.3)
+        else:
+            vector, rows = model.predict(), model.rows(model.likelihood())
+            if a.effect:
+                z = np.load(a.vectors)
+                assert np.array_equal(z["rows"], rows)
+                vector = vector + z["extra"][list(z["extra_names"]).index(a.effect)]
+        cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
+        out = chain(model, vector, rows, cut, a.out, a.cores)
+    elif a.step == "cuts":
         out = cuts(model, a.vectors, a.samples)
     elif a.step == "halos":
         linear = Model(Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "linear")
