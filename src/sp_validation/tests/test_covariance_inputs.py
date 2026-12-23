@@ -19,14 +19,14 @@ import yaml
 
 from sp_validation import measure_3x2pt as m3
 from sp_validation import pipeline_3x2pt
-from sp_validation.cloe import covariance as cv
 from sp_validation.cloe.survey import SR_TO_DEG2, Survey
 
 
 @pytest.fixture(scope="module")
 def whole_sky(tmp_path_factory):
     """Catalogues over the whole sky, the estimator's fields and windows, and what the
-    workflow's steps make of them for the covariance, without signal.
+    workflow's steps make of them for the covariance, without signal. ``step`` runs
+    one of those steps again.
 
     The lenses of the first bin have unequal weights. The two bins of sources lie in the
     same clumps, a degree wide, which the covariance's maps are too coarse to show."""
@@ -83,11 +83,11 @@ def whole_sky(tmp_path_factory):
     )
     (path / "recipe.yaml").write_text(yaml.safe_dump(recipe))
 
-    def step(name, **files):
-        options = [f"--{k.replace('_', '-')}={path / v}" for k, v in files.items()]
-        out = path / f"{name}.npz"
-        pipeline_3x2pt.main([name, str(path / "recipe.yaml"), *options, f"--out={out}"])
-        return np.load(out)
+    def step(name, *options, **files):
+        files = [f"--{k.replace('_', '-')}={path / v}" for k, v in files.items()]
+        files += [f"--out={path / name}.npz"]
+        pipeline_3x2pt.main([name, str(path / "recipe.yaml"), *options, *files])
+        return m3.load(path / f"{name}.npz")
 
     step("masks", sources="sources.npz", lens_mask="mask.fits")
     made = dict(masks="masks.npz", spectra="spectra.npz")
@@ -100,8 +100,10 @@ def whole_sky(tmp_path_factory):
         fields=fields,
         windows=windows,
         norm=dict(zip(survey.pairs, norm)),
-        harmonic=step("covariance", **made),
+        harmonic=step("covariance", "--bandpowers=coupled", **made),
         real=step("covariance-real", **made),
+        path=path,
+        step=step,
     )
 
 
@@ -178,8 +180,10 @@ def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
 def test_random_points_add_noise_to_the_lens_bins_they_are_subtracted_from(
     whole_sky, own
 ):
-    """Two lens bins have noise in common where the estimator subtracts one set of
-    random points from both, and only points inside the lens mask count."""
+    """The matrix holds the noise of the random points the estimator subtracts from a
+    lens bin, those inside the lens mask, as it holds the lenses' own. Two bins have it
+    in common where one set is subtracted from both."""
+    sv, path = whole_sky.survey, whole_sky.path
     rng = np.random.default_rng(2)
     n = 400
     randoms = dict(ra=rng.uniform(0, 360, n), dec=rng.uniform(-80, 80, n))
@@ -187,13 +191,30 @@ def test_random_points_add_noise_to_the_lens_bins_they_are_subtracted_from(
     if own:
         randoms["bin"] = (np.arange(n) % 4 == 0).astype(int)
     north = (hp.pix2vec(16, np.arange(12 * 16**2))[2] > 0).astype(float)
-    points, _ = m3.prepare_real_randoms(
-        whole_sky.survey, randoms, lens_mask=north, count=False
-    )
-    power = cv.random_power(whole_sky.survey, randoms, north)
+    points, _ = m3.prepare_real_randoms(sv, randoms, lens_mask=north, count=False)
+    np.savez(path / "randoms.npz", **randoms)
+    np.savez(path / "signal.npz", cl=np.full((10, 65), 1e-3))
+    hp.write_map(path / "north.fits", north, overwrite=True)
+
+    # gamma_t of the two lens bins around the first bin of sources
+    rows = [r for r, b in enumerate(sv.real_blocks) if b[1] == "gammat"][:: sv.n_source]
+
+    def lensing(**files):
+        files.update(masks="masks.npz", spectra="signal.npz")
+        gauss = whole_sky.step("covariance-real", **files)["gauss"]
+        shape = (len(sv.real_blocks), len(sv.theta_nom)) * 2
+        return gauss.reshape(shape)[rows][:, :, rows]
+
+    alone = lensing()
+    added = lensing(randoms="randoms.npz", lens_mask="north.fits") - alone
+    # the two bins differ in the noise of their lenses alone: what a unit of noise adds
+    noise = whole_sky.harmonic["noise"]
+    unit = (alone[0, :, 0] - alone[1, :, 1]) / (noise[0] - noise[1])
     for i, j in ((0, 0), (0, 1), (1, 1)):
         common = 0
         if points[i] is points[j]:
             w = points[i].w
             common = 4 * np.pi * north.mean() * w @ w / w.sum() ** 2
-        assert power.get((f"g{i}", f"g{j}"), 0) == pytest.approx(common)
+        np.testing.assert_allclose(
+            added[i, :, j], common * unit, atol=1e-4 * unit.max()
+        )
