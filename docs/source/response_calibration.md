@@ -91,7 +91,7 @@ With all the noise of the shape fit's r flux in the colors, the most it can be, 
 Bins in a magnitude measured on the tile move it by up to 0.032 and should not be used; `MAG_AUTO` also makes PSF leakage.
 The simulated colors of an isolated galaxy do not respond to shear, so color gradients are not in these numbers.
 
-The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
+The calibrated sample's `RA` and `Dec`, its sky masks and its tile overlap are the row's own (`RA`, `DEC`, the centre of the stamp its five images are fitted on). A catalogue without these columns takes the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is there at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
 
 ## One weight, one set of sums
 

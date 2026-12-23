@@ -171,7 +171,10 @@ decisions:
       shear weight. A ShapePipe catalogue of its own detections has its own
       OBJECT_ID (the same plus 10¹²), Tractor fluxes and photo-z, read from
       the shapes on the same key; a band whose flux is below its error is
-      undetected, as in PhotoPipe, and a source needs all five. Galaxies detected separately on the metacal
+      undetected, and a source needs g, r, i and z. It needs data in u, where
+      a flux below its error is raised to it: S/N 1 in g, i and z lets 4.5% of
+      known asteroids through, against 3.6% with u in the rule, and keeps 97%
+      of the shear weight instead of 87%. Galaxies detected separately on the metacal
       images of one object repeat its ID and take its photometry and bin, the
       same on every metacal image: on 220 simulated tiles that moves m by
       at most 0.002 ± 0.001 in a redshift bin, against photometry made again
