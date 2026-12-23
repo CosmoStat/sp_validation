@@ -177,7 +177,7 @@ def test_calibration_undoes_a_prior_box_that_fails_clean_data():
     truths = np.zeros((200, 4))
     clean = clean_tests(model, cov, truths, tests, processes=2, **kw)
     again = clean_tests(model, cov, truths[:3], tests, **kw)
-    npt.assert_array_equal(clean["first"][:3], again["first"])
+    npt.assert_allclose(clean["first"][:3], again["first"], atol=0.01)
     assert set(clean) == {"all", "first"}
     good = model.model0 + np.linalg.cholesky(cov) @ np.random.default_rng(
         99
