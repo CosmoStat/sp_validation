@@ -313,6 +313,44 @@ def test_3x2pt_blind_holds_clustering_and_hides_a_consistent_universe(space, tmp
     np.testing.assert_allclose(target[gg], reference[gg], rtol=0.05)
 
 
+def _hidden(record):
+    """The hidden point, drawn beside the module under test."""
+    from smokescreen.datavector import draw_param_shifts
+
+    shifts = draw_param_shifts(record["envelope"], record["seed"])
+    return {k: v + shifts.get(k, 0.0) for k, v in record["fiducial"].items()}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("space", ["real", "harmonic"])
+def test_envelope_blind_is_the_shear_blind_with_lensing_beside_it(space, up):
+    """The shear rows of a 3x2pt vector are shifted to the bit as they are alone,
+    whatever rows stand between them; lensing moves to the same hidden point with
+    ``b sigma8`` held; clustering stays as measured."""
+    blind = up
+    s = _lens_sacc(space)
+    # interleave the probes, so a wrong order of the rows shows
+    s.data = s.data[::2] + s.data[1::2]
+    shift = bd.conceal(s, blind).mean
+    kind = np.array([dp.data_type for dp in s.data])
+    clustering = np.isin(kind, (sio.W_THETA, sio.CL_GG))
+    lensing = np.isin(kind, (sio.GAMMA_T, sio.CL_GE))
+    cosmic = ~clustering & ~lensing
+    assert np.all(shift[clustering] == 0) and np.all(shift[~clustering] != 0)
+
+    alone = s.copy()
+    alone.data = [dp for dp, keep in zip(s.data, cosmic) if keep]
+    np.testing.assert_array_equal(shift[cosmic], bd.conceal(alone, blind).mean)
+
+    record = blind.record()
+    fid, hidden = record["fiducial"], _hidden(record)
+    here = [bd.lenses(p, s, fiducial=fid) for p in (fid, hidden)]
+    np.testing.assert_allclose(shift[lensing], (here[1] - here[0])[lensing], rtol=1e-6)
+    # a hidden point in S8 alone, at held b sigma8, moves linear clustering little
+    s8 = bd.lenses({**fid, "S8": fid["S8"] + 0.05}, s, fiducial=fid)
+    np.testing.assert_allclose(s8[clustering], here[0][clustering], rtol=0.05)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("space", ["real", "harmonic"])
 def test_reconceal_is_a_birth_with_the_new_redshifts(space, tmp_path):
@@ -411,7 +449,8 @@ def test_saved_blind_is_secret_free(tmp_path, capfd):
     for secret in secrets:
         assert secret.encode() not in path.read_bytes()
         assert secret not in captured.out + captured.err
-    assert written.metadata == {**s.metadata, "blind": blind.name}
+    stamps = {"blind": blind.name, "blind_record": blind.digest()}
+    assert written.metadata == {**s.metadata, **stamps}
     loaded = sio.load(path)
     assert loaded.metadata == written.metadata
     np.testing.assert_array_equal(loaded.mean, written.mean)
@@ -433,6 +472,33 @@ def test_seal_refuses_a_sacc_already_stamped():
     sealed = sio.seal(_sacc(), bd.NONE)
     with pytest.raises(ValueError, match="already carries a blind stamp"):
         sio.seal(sealed, bd.NONE)
+
+
+def test_a_part_without_a_stamp_is_refused(tmp_path):
+    s = _small_xi()
+    s.save_fits(str(tmp_path / "bare.sacc"))
+    with pytest.raises(ValueError, match="no blind stamp"):
+        sio.load(tmp_path / "bare.sacc", blind="none")
+
+
+def test_another_record_of_the_same_name_is_refused(tmp_path):
+    """The stamp carries the record's hash, through derivations too, and a record
+    path stands for its name."""
+    one, two = (
+        bd.init("b", {"paths": {"blinds": str(tmp_path / d)}}) for d in ("one", "two")
+    )
+    part = sio.save(_small_xi(), tmp_path / "p.sacc", blind=one, theory=_linear)
+    derived = sio.save(_small_xi(), tmp_path / "d.sacc", derived_from=[part])
+    sio.save_npz({"x": np.ones(2)}, tmp_path / "d.npz", derived_from=[part])
+    for blind in (one, "b", str(one.path)):
+        sio.expect(part, blind)
+        sio.expect(derived, blind)
+        assert list(sio.load_npz(tmp_path / "d.npz", blind=blind)) == ["x"]
+    for blind in (two, str(two.path)):
+        with pytest.raises(ValueError, match="another record"):
+            sio.expect(derived, blind)
+        with pytest.raises(ValueError, match="another record"):
+            sio.load_npz(tmp_path / "d.npz", blind=blind)
 
 
 def test_entries_reading_one_file_declare_one_blind(tmp_path):

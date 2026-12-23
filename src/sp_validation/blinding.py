@@ -26,7 +26,9 @@ of a SACC. A record is one of two schemas:
   key every probe is shifted at the reference biases.
 - **Envelope** (no ``schema``: the ``unions`` blind of v2.0.0): a seed, the
   envelope and the fiducial point; Smokescreen draws hidden (S8, Ωm) uniformly
-  in the envelope and the default theory is pyccl (:func:`shear`).
+  in the envelope. The default theory (:func:`joint`) is pyccl for cosmic shear and,
+  in a 3x2pt vector, CLOE for galaxy-galaxy lensing at the same hidden point, with
+  clustering as measured: its shear rows are shifted exactly as they are alone.
 
 A theory is a function ``theory(params, s)``:
 
@@ -56,6 +58,7 @@ standard library.
 import argparse
 import dataclasses
 import functools
+import hashlib
 import json
 import math
 import os
@@ -85,6 +88,13 @@ class Blind:
     def record(self):
         """The blind's record (its keys depend on its schema; see the module)."""
         return json.loads(self.path.read_text())
+
+    def digest(self):
+        """A short hash of the record, which tells two blinds of one name apart and,
+        the seed being random, says nothing of the hidden point."""
+        if self.path is None:
+            return "none"
+        return hashlib.sha256(self.path.read_bytes()).hexdigest()[:12]
 
 
 NONE = Blind("none")
@@ -166,7 +176,7 @@ def conceal(s, blind, theory=None):
     """A copy of SACC ``s`` with ``blind``'s shift added to every row.
 
     The shift is t(hidden) − t(reference), t being ``theory`` (default: the
-    record schema's, :func:`cloe` with the record's settings or :func:`shear`). A failure raises
+    record schema's, :func:`cloe` with the record's settings or :func:`joint`). A failure raises
     :class:`BlindingError` naming only the exception type, so no message or
     traceback shows the hidden point.
     """
@@ -222,11 +232,12 @@ def _shift(s, blind, theory):
         else:
             from smokescreen.datavector import concealing_factor
 
+            theory = theory or functools.partial(joint, fiducial=record["fiducial"])
             shift = concealing_factor(
                 record["fiducial"],
                 record["envelope"],
                 seed=record["seed"],
-                theory_fn=lambda params: (theory or shear)(params, s),
+                theory_fn=lambda params: theory(params, s),
             )
     except Exception as err:
         failure = type(err).__name__
@@ -282,7 +293,7 @@ def init(name, catalogues, draw=DRAW):
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = where / f"{name}.blind.json"
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o440)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     except FileExistsError:
         raise BlindingError(f"blind {name} exists at {path}") from None
     with os.fdopen(fd, "w") as f:
@@ -426,11 +437,63 @@ def cloe(params, s, **settings):
     return predict(params, s, magnification=magnification, **settings)
 
 
+def joint(params, s, *, fiducial):
+    """The theory of a cosmic-shear or 3x2pt vector: :func:`shear` for its shear
+    rows, :func:`lenses` for galaxy-galaxy lensing, zeros for galaxy clustering."""
+    import numpy as np
+
+    from . import sacc_io
+
+    kind = np.array([dp.data_type for dp in s.data])
+    lensing = np.isin(kind, (sacc_io.CL_GE, sacc_io.GAMMA_T))
+    clustering = np.isin(kind, (sacc_io.CL_GG, sacc_io.W_THETA))
+    out = np.zeros(len(kind))
+    for rows, theory in (
+        (~lensing & ~clustering, shear),
+        (lensing, functools.partial(lenses, fiducial=fiducial)),
+    ):
+        if rows.any():
+            out[rows] = theory(params, select(s, rows))
+    return out
+
+
+def select(s, keep):
+    """The rows ``keep`` (a mask) of ``s``, in their order, without covariance."""
+    if keep.all():
+        return s
+    out = s.copy()
+    out.covariance = None
+    out.data = [dp for dp, k in zip(s.data, keep) if k]
+    return out
+
+
 def shear(params, s):
     """Cosmic-shear ξ± and Cℓ_EE via :func:`sp_validation.theory.shear`."""
     from . import theory
 
     return theory.shear(params, s)
+
+
+def lenses(params, s, *, fiducial):
+    """Lensing around, and clustering of, the lenses of :data:`LENSES` by CLOE JAX
+    (:func:`sp_validation.cloe.predict`), in either space. Each lens bias moves with
+    the cosmology to keep ``b sigma8``, which clustering measures, at its value at
+    ``fiducial``."""
+    from .cloe import predict
+
+    sample = json.loads(DRAW.read_text())
+
+    def sigma8(p):
+        return p["S8"] / math.sqrt(p["Omega_m"] / 0.3)
+
+    ratio = sigma8(fiducial) / sigma8(params)
+    point = dict(params)
+    for name, value in sample["reference"].items():
+        if name.startswith("bias_"):
+            point[name] = value * ratio
+        elif name.startswith("mag_slope_"):
+            point[name] = value
+    return predict(point, s, magnification=True, **sample["theory"])
 
 
 def cosmology(params):

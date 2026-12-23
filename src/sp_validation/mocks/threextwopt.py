@@ -432,12 +432,13 @@ def drawn_galaxies(survey, footprint, seed=0):
 
 def sources(survey, alms, galaxies, seed, block=8_000_000):
     """One seed's source catalogue painted with exact off-grid shear, declared
-    ``blind: none``: each galaxy's own shape is turned by a random angle."""
+    ``blind: none``: each galaxy's own shape is turned by a random angle.
+    ``g1, g2`` are the shear each was given."""
     from .painted import evaluate_alm, paint_shear, shear_alm
 
     rng = np.random.default_rng([seed, 3])
     e1 = np.empty(len(galaxies["ra"]), np.float32)
-    e2 = np.empty_like(e1)
+    e2, true1, true2 = (np.empty_like(e1) for _ in range(3))
     index = {f: i for i, f in enumerate(survey.fields)}
     for i in range(survey.n_source):
         rows = np.flatnonzero(galaxies["bin"] == i)
@@ -455,8 +456,20 @@ def sources(survey, alms, galaxies, seed, block=8_000_000):
                 rng,
             )
             e1[r], e2[r] = p["e1"], p["e2"]
+            true1[r], true2[r] = p["g1_true"], p["g2_true"]
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}
-    return dict(out, e1=e1, e2=e2, blind="none")
+    return dict(out, e1=e1, e2=e2, g1=true1, g2=true2, blind="none")
+
+
+def declare(sources, blind):
+    """A drawn sky's ``sources`` declared to ``blind`` (a name or a record's path),
+    to rehearse a blinded measurement. The sky's own vector is known, so concealing it
+    would give the hidden point away: the survey's blind is refused."""
+    from sp_validation.blinding import name_of
+
+    if name_of(blind) == "unions":
+        raise ValueError("a drawn sky takes a throwaway blind, never the survey's")
+    return dict(sources, blind=name_of(blind))
 
 
 def _threads():
@@ -659,6 +672,7 @@ def main(argv=None):
         "lenses_out",
     ):
         ap.add_argument(f"--{name.replace('_', '-')}", dest=name)
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--seeds", default="1")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--processes", type=int, default=96)
@@ -667,8 +681,13 @@ def main(argv=None):
     ap.add_argument("--bin-slop", type=float)
     ap.add_argument("--bin-slop-nn", type=float)
     ap.add_argument("--max-randoms", type=int, default=None)
+    ap.add_argument(
+        "--blind", default="none", help="catalogues: the throwaway blind they declare"
+    )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
     if a.step == "shells":
         cfg = config(survey, device=a.device)
         params = build_camb_params(cfg)
@@ -743,7 +762,7 @@ def main(argv=None):
             survey, gls, mix, galaxies, survey.lens_footprint(), a.seed, **sky_kw
         )
         np.savez(a.lenses_out, **lens, over=over)
-        np.savez(a.out, **src)
+        np.savez(a.out, **declare(src, a.blind))
         return
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     if a.step in ("vector", "vector-real"):

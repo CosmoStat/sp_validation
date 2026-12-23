@@ -2,11 +2,11 @@
 
     python -m sp_validation.null_tests_3x2pt catalogue RECIPE --sources S --lenses L \\
         --lens-mask M [--stars STARS] [--maps NAME=MAP ...] \\
-        [--properties P --randoms R] --out nulls.npz
+        [--properties P --randoms R] [--blind B] --out nulls.npz
     python -m sp_validation.null_tests_3x2pt jackknife RECIPE --sources S --lenses L \\
         --lens-mask M --randoms R [--patches 100] [--blind B] --out jackknife.npz
-    python -m sp_validation.null_tests_3x2pt score RECIPE --skies DIR ... \\
-        [--reference DIR ...] [--blind B] [--cut first] --out nulls.json
+    python -m sp_validation.null_tests_3x2pt score --skies DIR ... \\
+        [--reference DIR ...] --out nulls.json
 
 A null test here is an array that should hold nothing but noise and the known
 effects of masks, one row per tracer or pair. ``score`` never compares it with
@@ -17,8 +17,13 @@ are in the reference already.
 The tests, by where they are measured:
 
 - with the data vector (:func:`sp_validation.measure_3x2pt.write_vector`,
-  ``--nulls``): BB, EB and density-B spectra; the cross shear around lenses; both
-  shears around randoms; the imaginary parts of xi;
+  ``--nulls``): BB, less what the masks leak from E, EB and density-B spectra;
+  the cross shear around lenses; both shears around randoms; the imaginary parts
+  of xi; and the ratios of gamma_t between source bins behind one lens bin
+  (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
+  distances, not by the lens's mass, so its reference is the mocks' ratio at
+  their n(z), not zero; a failure points to the n(z), the shear bias or
+  alignments;
 - ``catalogue``, from the catalogues and what is known of the images: the density
   of each lens bin (:func:`density_against_map`) and the mean shear of each
   source bin (:func:`shear_against_map`) in ten equal parts of the sky ordered
@@ -26,15 +31,10 @@ The tests, by where they are measured:
   around stars, the shears correlated with the PSF and with the star-minus-PSF
   residual, and both of those around lenses; and with a table of the sources'
   properties (:func:`split_tests`) the shear correlations and the lensing of the
-  half with the lower value less those of the other;
-- ``score``, from the vector as written, so concealed when it is blinded: the
-  ratios of gamma_t between source bins behind one lens bin
-  (:func:`shear_ratios`), on the scales the cut discards. The ratio is set by
-  distances, not by the lens's mass, so its reference is the mocks' ratio at
-  their n(z), not zero; a failure points to the n(z), the shear bias or
-  alignments. A blind leaves them alone: at its 3-sigma edge in S8 it moves
-  those of UNIONS x LSx by up to 0.35 of their errors, or 0.7 if clustering is
-  shifted too.
+  half with the lower value less those of the other.
+
+What is saved holds no amplitude of the signal, so it can be read while the
+vector is blinded.
 
 ``jackknife`` saves the covariance of the real-space vector from the catalogues
 alone (:func:`sp_validation.measure_3x2pt.measure_real`), to hold against the
@@ -47,10 +47,13 @@ UNSEEN or NaN where unknown. A table of properties is an npz of columns in the
 sources' row order, so it serves the mocks sheared on the same galaxies too: one
 per split, ``cell`` (each source's color cell, by which the halves are matched
 in redshift) and, where the halves respond differently to shear,
-``<property>_calibration``, the factor their shears take in that split.
+``<property>_calibration``, the factor their shears take in that split: their
+bin's response over their matched half's (:func:`halves_response`). A mock's
+galaxies respond with 1, so its catalogue names the shear it was given, ``g1, g2``,
+and the factor takes only the rest, the shape noise.
 
-A run's directory holds ``<sky>/{harmonic,real,catalogue}/nulls.npz`` and
-``<sky>/real/vector.sacc``; ``score`` reads those that every sky has.
+A run's directory holds ``<sky>/{harmonic,real,catalogue}/nulls.npz``; ``score``
+reads those that every sky has.
 """
 
 import argparse
@@ -59,6 +62,7 @@ from pathlib import Path
 
 import numpy as np
 
+from sp_validation import blinding
 from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 
@@ -119,9 +123,7 @@ def shear_against_map(survey, sources, prop, n=10):
         ok = np.isfinite(x)
         part = np.searchsorted(_parts(x, w, n), x[ok])
         norm = np.bincount(part, w[ok], minlength=n)
-        out += [
-            np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)
-        ]
+        out += [np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)]
     return np.array(out)
 
 
@@ -165,6 +167,25 @@ def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
     return {k: np.array(v) for k, v in out.items()}
 
 
+def medians(prop, w, bins):
+    """{bin: weighted median of ``prop``}: the upper half lies strictly above it."""
+    out = {}
+    for i in np.unique(bins):
+        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
+        if len(rows):
+            out[int(i)] = _parts(prop[rows], w[rows], 2)[0]
+    return out
+
+
+def sides(prop, bins, edges):
+    """0 below and 1 above the :func:`medians` ``edges``, -1 where unknown."""
+    half = np.full(len(prop), -1, np.int8)
+    for i, edge in edges.items():
+        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
+        half[rows] = prop[rows] > edge
+    return half
+
+
 def halves(prop, w, bins, cell=None):
     """``(half, factor)`` per source: 0 below and 1 above the weighted median of
     ``prop`` in its tomographic bin (-1 where unknown), and the factor on its
@@ -172,25 +193,108 @@ def halves(prop, w, bins, cell=None):
 
     Sources of one color cell share a redshift distribution, so the matched
     halves have one n(z) and see one signal, whatever the cosmology."""
-    half = np.full(len(prop), -1, np.int8)
-    for i in np.unique(bins):
-        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
-        half[rows] = prop[rows] > _parts(prop[rows], w[rows], 2)[0]
+    half = sides(prop, bins, medians(prop, w, bins))
     if cell is None:
         return half, np.ones(len(prop))
-    _, group = np.unique(np.stack([bins, cell]), axis=1, return_inverse=True)
-    group = group.ravel()
+    group = _group(bins, cell)
+    return half, _apply(_matching(half, w, group), half, group)
+
+
+def _group(bins, cell):
+    return np.asarray(bins, np.int64) * 1_000_000 + cell
+
+
+def _matching(half, w, group):
+    """The factor of each (half, group): the share of the group's weight that the
+    other half holds."""
     weight = np.array([np.bincount(group, w * (half == s)) for s in (0, 1)])
     both = np.maximum(weight.sum(0), np.finfo(float).tiny)
-    return half, np.where(half >= 0, (weight[::-1] / both)[half, group], 0)
+    return weight[::-1] / both
+
+
+def _apply(table, half, group):
+    inside = (half >= 0) & (group < table.shape[1])
+    return np.where(inside, table[half, np.where(inside, group, 0)], 0)
+
+
+def halves_response(rows, prop, sources, column, step=0.01, labels=None):
+    """The metacal response of the :func:`halves` of the ``sources`` split by their
+    ``column``, matched in color cell.
+
+    ``rows`` are the galaxies that any metacal image selects, the sources among
+    them, with their ``bin`` and ``cell``: ``g1``, ``g2`` (raw shapes) and ``w``
+    (zero where not selected), each (5, n) in the order of
+    :data:`sp_validation.response.BRANCHES`. ``prop`` is the property they are
+    split by, (5, n) if shearing an image changes it, else (n,).
+
+    A sheared image's galaxies fall on a side by the property measured in that
+    image, at the medians and with the matching factors of the sources, which are
+    means over the sky and so do not follow a local shear. The response is that
+    of the weighted mean, the mean of each galaxy's own plus the part from
+    selection and weights, as the release's bins have.
+
+    Returns sums that :func:`mean_response` reads: arrays (2 halves, n_label,
+    ...), over the ``labels`` (integers per row) if given."""
+    bins, w = sources["bin"], np.asarray(sources["w"], float)
+    edges = medians(column, w, bins)
+    table = _matching(sides(column, bins, edges), w, _group(bins, sources["cell"]))
+    group = _group(rows["bin"], rows["cell"])
+    label = np.zeros(len(group), np.int64) if labels is None else labels
+    n = label.max() + 1
+    out = dict(
+        weight=np.zeros((2, n, 5)), e=np.zeros((2, n, 5, 2)), rg=np.zeros((2, n, 2))
+    )
+    pairs = ((1, 2), (3, 4))
+    for b in range(5):
+        use = np.flatnonzero(rows["w"][b] > 0)
+        half = sides((prop[b] if prop.ndim == 2 else prop)[use], rows["bin"][use], edges)
+        weight = rows["w"][b][use] * _apply(table, half, group[use])
+        known = half >= 0
+        use, weight = use[known], weight[known]
+        at = half[known].astype(np.int64) * n + label[use]
+
+        def total(x):
+            return np.bincount(at, weight * x, minlength=2 * n).reshape(2, n)
+
+        out["weight"][..., b] = total(1.0)
+        for i, g in enumerate(("g1", "g2")):
+            out["e"][..., b, i] = total(rows[g][0][use])
+            if b == 0:
+                plus, minus = (rows[g][k][use].astype(float) for k in pairs[i])
+                out["rg"][..., i] = total((plus - minus) / (2 * step))
+    out["step"] = step
+    return out
+
+
+def mean_response(sums, keep=slice(None)):
+    """(2 halves, 2): the diagonal response ``(R_11, R_22)`` of the labels ``keep``
+    of :func:`halves_response` together."""
+    weight, e, rg = (sums[k][:, keep].sum(1) for k in ("weight", "e", "rg"))
+    mean = e / weight[..., None]
+    selection = np.stack(
+        [mean[:, 1, 0] - mean[:, 2, 0], mean[:, 3, 1] - mean[:, 4, 1]], 1
+    ) / (2 * sums["step"])
+    return rg / weight[:, :1] + selection
 
 
 def split_tests(
-    survey, sources, lenses, randoms, lens_mask, properties, num_threads=None
+    survey,
+    sources,
+    lenses,
+    randoms,
+    lens_mask,
+    properties,
+    num_threads=None,
+    blind="none",
 ):
     """{test: (n_row, n_theta)}: for each column of ``properties``, the
     difference between its :func:`halves` of ``xi_+`` and ``xi_-`` of each source
-    bin and of ``gamma_t`` of every lens-source pair. Only differences leave."""
+    bin and of ``gamma_t`` of every lens-source pair, from sources declared to ``blind``.
+    Only differences leave, and between halves matched in redshift, which hold no
+    signal: without the column ``cell`` they are refused."""
+    m3.expect_blind(sources, blind)
+    if "cell" not in properties:
+        raise ValueError("source splits need `cell`, the sources' color cells")
     chosen = {
         "shear": [
             r + k
@@ -198,9 +302,7 @@ def split_tests(
             if stat == "xip" and a == b
             for k in (0, 1)
         ],
-        "lensing": [
-            r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"
-        ],
+        "lensing": [r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"],
     }
     rand_cat, rr = m3.prepare_real_randoms(
         survey, randoms, lens_mask=lens_mask, num_threads=num_threads, count=False
@@ -210,19 +312,25 @@ def split_tests(
     for name, prop in properties.items():
         if name == "cell" or name.endswith("_calibration"):
             continue
-        half, factor = halves(prop, w, sources["bin"], properties.get("cell"))
+        half, factor = halves(prop, w, sources["bin"], properties["cell"])
         scale = properties.get(f"{name}_calibration", np.ones(len(w)))
-        sides = []
+        # a mock's shear is added to shapes that respond to it with 1: the factor
+        # belongs to their noise alone
+        e = [
+            scale * (sources[f"e{i}"] - g) + g
+            for i, g in ((i, sources.get(f"g{i}", 0.0)) for i in (1, 2))
+        ]
+        measured = []
         for s in (0, 1):
             rows = (half == s) & (factor > 0)
             side = {k: sources[k][rows] for k in ("ra", "dec", "bin")}
             side.update(
                 w=(w * factor)[rows],
-                e1=(sources["e1"] * scale)[rows],
-                e2=(sources["e2"] * scale)[rows],
-                blind=sources["blind"],
+                e1=e[0][rows],
+                e2=e[1][rows],
+                blind="none",  # only the difference of the halves is returned
             )
-            sides.append(
+            measured.append(
                 m3.measure_real(
                     survey,
                     side,
@@ -231,12 +339,11 @@ def split_tests(
                     rand_cat=rand_cat,
                     rr_cache=rr,
                     blocks=sum(chosen.values(), []),
-                    blind=str(sources["blind"]),
                     num_threads=num_threads,
                 )["values"]
             )
         for kind, rows in chosen.items():
-            out[f"split_by_{name}_{kind}"] = (sides[0] - sides[1])[rows]
+            out[f"split_by_{name}_{kind}"] = (measured[0] - measured[1])[rows]
     return out
 
 
@@ -250,14 +357,24 @@ def catalogue(
     properties=None,
     randoms=None,
     num_threads=None,
+    blind="none",
 ):
     """Every test that the ``stars``, the property ``maps`` ({name: map}) and the
-    sources' ``properties`` ({name: column}) allow."""
+    sources' ``properties`` ({name: column}) allow, from sources declared to
+    ``blind``."""
+    m3.expect_blind(sources, blind)
     out = {}
     if properties:
         out.update(
             split_tests(
-                survey, sources, lenses, randoms, lens_mask, properties, num_threads
+                survey,
+                sources,
+                lenses,
+                randoms,
+                lens_mask,
+                properties,
+                num_threads,
+                blind,
             )
         )
     for name, prop in (maps or {}).items():
@@ -353,38 +470,28 @@ def score(tests):
     return p, ranks(-product[:, None])[:, 0], ranks(largest.max(0)[:, None])[:, 0]
 
 
-def read(survey, skies, blind, cut):
+def read(skies):
     """({test: (n_sky, n_row, n_point)}, {diagnostic: the same}) of the
     directories ``skies``."""
-    from sp_validation import sacc_io
-
     tests, rest = {}, {}
-    rows = None
     for sky in map(Path, skies):
         for f in sorted(sky.glob("*/nulls.npz")):
             for name, x in m3.load(f).items():
                 into = rest if name in DIAGNOSTICS else tests
                 into.setdefault(f"{f.parent.name}/{name}", []).append(x)
-        vector = sky / "real/vector.sacc"
-        if vector.exists():
-            s = sacc_io.load(vector, blind=blind)
-            if rows is None:
-                rows = ratio_rows(survey, s, cut)
-            if rows:
-                tests.setdefault("real/shear_ratios", []).append(shear_ratios(s, rows))
     return tuple(
         {k: np.array(v) for k, v in d.items() if len(v) == len(skies)}
         for d in (tests, rest)
     )
 
 
-def report(survey, skies, reference=(), blind="none", cut="first"):
+def report(skies, reference=()):
     """The table of ``skies``: {sky: {"all": p, "worst": p, "tests": {name: {"p_chi2",
     "p_mean", "rows_chi2", "rows_mean"}}}}, ranked among themselves or, each on
     its own, with the ``reference`` skies."""
-    mine, beside = read(survey, skies, blind, cut)
+    mine, beside = read(skies)
     if reference:
-        theirs, _ = read(survey, reference, "none", cut)
+        theirs, _ = read(reference)
         missing = set(mine) - set(theirs)
         if missing:
             raise ValueError(f"the reference skies lack {sorted(missing)}")
@@ -422,26 +529,39 @@ def report(survey, skies, reference=(), blind="none", cut="first"):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m sp_validation.null_tests_3x2pt")
     ap.add_argument("step", choices=("catalogue", "jackknife", "score"))
-    ap.add_argument("recipe")
+    ap.add_argument("recipe", nargs="?", help="of the survey; not for score")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars", "properties", "randoms"):
+    for name in (
+        "nz",
+        "survey",
+        "sources",
+        "lenses",
+        "lens-mask",
+        "stars",
+        "properties",
+        "randoms",
+    ):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--maps", nargs="*", default=[], help="NAME=HEALPIX_MAP")
     ap.add_argument("--threads", type=int)
     ap.add_argument("--skies", nargs="+", help="score: the skies' directories")
     ap.add_argument("--reference", nargs="*", default=[], help="score: the mocks'")
-    ap.add_argument("--blind", default="none", help="that of the skies measured")
+    ap.add_argument("--blind", default="none", help="that the sources declare")
     ap.add_argument("--patches", type=int, default=100)
-    ap.add_argument("--cut", default="first")
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    if a.step == "score":
+        a.out.write_text(json.dumps(report(a.skies, a.reference), indent=1))
+        return
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
+    sources, blind = m3.load(a.sources), blinding.name_of(a.blind)
     if a.step == "catalogue":
         import healpy as hp
 
         maps = dict(item.split("=", 1) for item in a.maps)
         result = catalogue(
             survey,
-            m3.load(a.sources),
+            sources,
             m3.load(a.lenses),
             hp.read_map(a.lens_mask, dtype=np.float64),
             m3.load(a.stars) if a.stars else None,
@@ -449,25 +569,22 @@ def main(argv=None):
             m3.load(a.properties) if a.properties else None,
             m3.load(a.randoms) if a.randoms else None,
             a.threads,
+            blind,
         )
         np.savez(a.out, **result)
-    elif a.step == "jackknife":
+    else:
         import healpy as hp
 
         measured = m3.measure_real(
             survey,
-            m3.load(a.sources),
+            m3.raw(sources, blind),
             m3.load(a.lenses),
             m3.load(a.randoms),
             hp.read_map(a.lens_mask, dtype=np.float64),
             num_threads=a.threads,
-            blind=a.blind,
             jackknife=a.patches,
         )
         np.savez(a.out, covariance=measured["jackknife"], theta=measured["theta"])
-    else:
-        result = report(survey, a.skies, a.reference, a.blind, a.cut)
-        a.out.write_text(json.dumps(result, indent=1))
 
 
 if __name__ == "__main__":

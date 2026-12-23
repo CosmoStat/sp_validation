@@ -7,7 +7,8 @@ to the points they keep; the harmonic cut is the smallest scale at which the sam
 effect adds no more than that. Shear: a stronger baryon feedback, one largest
 multipole per pair of bins, against that pair's xi_+ and xi_- together. Clustering
 and lensing: one-loop galaxy bias, one largest k per family, against all of its kept
-points, with the point mass marginalized where the real-space likelihood does.
+points, with the likelihood's free templates (point mass, white spectra) fitted on
+each. That k stops at K_ONE_LOOP, beyond which one-loop bias is no yardstick.
 ``--run`` is the run's folder, with both spaces' covariances.
 """
 
@@ -22,6 +23,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 FEEDBACK = 8.0  # log10 T_AGN of the strong feedback, BAHAMAS's highest
 LMIN = 10
+K_ONE_LOOP = 0.3  # h/Mpc
 
 
 def main():
@@ -69,7 +71,7 @@ def main():
     )
 
     def vector(space, cut, families, model=None, b2=False, feedback=None):
-        """(labels, vector, covariance) of the points a cut keeps."""
+        """(labels, vector, (covariance, marginalized templates)) of a cut's points."""
         s = survey.model(model) if model else survey
         joint = {n for t in s.correlated for n in t.parameters}
         point = {n: v for n, v in s.point.items() if n not in joint}
@@ -88,10 +90,20 @@ def main():
             {},
         )
         x = np.asarray(jax.jit(m.model)(np.array([point[n] for n in m.names])))
-        return m.labels, x, np.linalg.inv(m.icov)
+        v = m.vector
+        free = [t for t in (v.point_mass_templates, v.white_templates) if t is not None]
+        return m.labels, x, (v.cov, np.hstack([np.zeros((len(x), 0)), *free]))
 
-    def chi2(d, cov, rows):
-        return float(d[rows] @ np.linalg.solve(cov[np.ix_(rows, rows)], d[rows]))
+    def chi2(d, noise, rows):
+        """chi^2 of ``d`` on ``rows``, the free templates fitted there."""
+        cov, free = noise
+        white = np.linalg.cholesky(cov[np.ix_(rows, rows)])
+        y = np.linalg.solve(white, d[rows])
+        u = np.linalg.solve(white, free[rows])
+        u = u[:, np.any(u != 0, axis=0)]
+        u = u / np.linalg.norm(u, axis=0)
+        r = y - u @ np.linalg.lstsq(u, y, rcond=None)[0]
+        return float(r @ r)
 
     def pair(label):
         """``(tracer, tracer)`` of a point."""
@@ -129,7 +141,7 @@ def main():
             r_x, r_cov = vector("real", cut, [family])[1:]
             r_d = vector("real", cut, [family], "nonlinear", True)[1] - r_x
             budget = chi2(r_d, r_cov, np.arange(len(r_d)))
-            edges = np.arange(0.03, 0.6, 0.005)
+            edges = np.linspace(0.03, K_ONE_LOOP, 55)
             grow = [chi2(d, cov, np.flatnonzero(k < e)) for e in edges]
             n = int(np.searchsorted(grow, budget, side="right"))
             entry = out.setdefault(cut, {})

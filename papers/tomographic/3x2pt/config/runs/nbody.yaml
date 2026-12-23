@@ -1,0 +1,26 @@
+# Footprints of the public N-body skies of Takahashi et al. (2017), catalogues to
+# posterior, fitted with the model for data and with simpler ones. From the
+# repository root:
+#
+#     snakemake --profile workflow/profiles/rorqual \
+#         -s workflow/threextwopt/Snakefile threextwopt \
+#         --configfile papers/tomographic/3x2pt/config/runs/nbody.yaml
+#
+# The recipe's `nbody` block says where the public files are. A second --configfile sets
+# this machine's `threextwopt.output_dir`, `container` and the `galaxies` whose shapes the
+# skies shear.
+threextwopt:
+  output_dir: results/3x2pt
+  runs:
+    nbody:
+      survey: papers/tomographic/3x2pt/config/nbody.yaml
+      blind: none
+      catalogues:
+        nbody: {skies: [0, 1, 2, 3, 4, 7], copies: 8}   # these six hold every nearby box
+      chains:
+        harmonic: {space: harmonic, cut: first, model: data}
+        real: {space: real, cut: first, model: data}
+        harmonic_linear: {space: harmonic, cut: first}
+        real_linear: {space: real, cut: first}
+        real_point_mass: {space: real, cut: first, model: point_mass}
+      chain: {n_eff: 4000, n_live: 2000}

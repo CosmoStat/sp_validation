@@ -106,3 +106,16 @@ def test_real_prediction_of_unbiased_mocks_has_no_shift(tmp_path):
     rows = out["parameters"].values()
     assert max(abs(r["shift"]) for r in rows) < 0.01
     assert all(0 <= r["scatter_full"] < 1 for r in rows)
+
+
+def test_summary_of_a_blinded_chain_has_no_means():
+    """Widths and chi2 leave a blinded chain; where its posterior sits does not."""
+    columns = ["logweight", "loglikelihood", *pipeline_3x2pt.DERIVED]
+    samples = np.random.default_rng(1).normal(0.8, 0.02, (2000, len(columns)))
+    samples[:, 0] = 0
+    bare = pipeline_3x2pt.summarise(columns, samples, "none")
+    blinded = pipeline_3x2pt.summarise(columns, samples, "toy")
+    assert blinded["blind"] == "toy"
+    for name in pipeline_3x2pt.DERIVED:
+        assert bare[name][0] == pytest.approx(0.8, abs=0.01)
+        assert blinded[name] == [None, bare[name][1]]

@@ -3,7 +3,9 @@ input cosmology, priors and scale cuts, read from one recipe YAML.
 
 The recipe (``papers/tomographic/3x2pt/config/unions_v2_lsx.yaml`` is UNIONS v2
 sources with LSx lenses) names each input with its source, its paths through
-:mod:`sp_validation.data_roots`. Sources are read from a release: n(z) on its
+:mod:`sp_validation.data_roots`. The sources' ``release`` names the entry of
+``releases`` that holds what changes with the shapes: ``nz``, ``survey``, ``footprint``
+and ``shear_bias``, each of which the ``sources`` block can also give itself. n(z) is on its
 nodes (linear between them), ``n_eff`` and ``sigma_e`` per component from
 ``survey_tomo.json``, and the binary footprint, averaged onto ``nside`` as a
 coverage fraction. Lenses are given by their total count, area, linear biases
@@ -58,26 +60,49 @@ ARCMIN2_PER_SR = (180 * 60 / np.pi) ** 2
 SR_TO_DEG2 = (180 / np.pi) ** 2
 
 
+def _merge(base, extra):
+    """``base`` with ``extra`` merged into it key by key, except that a prior (a mapping
+    with ``dist``) replaces the one it overrides whole, and an empty value (null)
+    removes the key."""
+    for k, v in extra.items():
+        if v is None:
+            del base[k]
+        elif isinstance(v, dict) and isinstance(base.get(k), dict) and "dist" not in v:
+            _merge(base[k], v)
+        else:
+            base[k] = v
+    return base
+
+
 @dataclass
 class Survey:
     recipe: dict
 
     @classmethod
-    def load(cls, path, **sources):
-        """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
+    def load(cls, path, model=None, **sources):
+        """The recipe at ``path``, in its variation ``model`` (:meth:`model`) if one is
+        named; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths. A
-        relative path to the lenses' n(z) starts at the recipe's directory."""
+        relative path to the lenses' n(z) starts at the recipe's directory. A
+        recipe with ``base``, another recipe beside it, holds only what differs."""
         recipe = load_yaml(path)
+        if "base" in recipe:
+            base = load_yaml(Path(path).parent / recipe.pop("base"))
+            recipe = _merge(base, recipe)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
         for block in (recipe, *recipe.get("models", {}).values()):
             if "nz" in block.get("lenses", {}):
                 nz = Path(path).parent / block["lenses"]["nz"]
                 block["lenses"]["nz"] = str(nz.resolve())
-        return cls(recipe)
+        survey = cls(recipe)
+        return survey.model(model) if model else survey
 
     def __getitem__(self, key):
-        return self.recipe[key]
+        value = self.recipe[key]
+        if key == "sources" and "release" in value:
+            return {**self.recipe["releases"][value["release"]], **value}
+        return value
 
     # ---- tracers ---------------------------------------------------------- #
     @property
@@ -195,7 +220,7 @@ class Survey:
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without either it is the binary source
+        map sums to the area of the randoms inside the source footprint. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
@@ -208,14 +233,18 @@ class Survey:
         out = np.zeros(len(source), dtype=np.float32)
         if "randoms" in lens:
             r = np.load(lens["randoms"])
+            ra, dec = r["ra"], r["dec"]
+            here = source[hp.ang2pix(nside, ra, dec, lonlat=True)]
+            ra, dec = ra[here], dec[here]
             nest = hp.ring2nest(nside, inside)
 
             def parent(k):
                 return hp.nest2ring(k, nest // (nside // k) ** 2)
 
             def counts(k):
-                pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
-                return np.bincount(pix, minlength=12 * k**2)
+                return np.bincount(
+                    hp.ang2pix(k, ra, dec, lonlat=True), minlength=12 * k**2
+                )
 
             k, j = lens["coverage"]
             covered = counts(k)[parent(k)] > 0
@@ -484,9 +513,8 @@ class Survey:
     @property
     def shear_bias(self):
         """Mean, scale and common correlation of the source bins' multiplicative
-        bias: the recipe's ``shear_bias`` entry for ``sources.release``, or None."""
-        release = self["sources"].get("release")
-        return None if release is None else self["shear_bias"][release]
+        bias, ``sources.shear_bias``, or None."""
+        return self["sources"].get("shear_bias")
 
     @property
     def _nuisances(self):
@@ -585,24 +613,8 @@ class Survey:
         return {k: v for k, v in out.items() if k not in self.priors}
 
     def model(self, name):
-        """This survey with the recipe's block ``models.<name>`` merged over it: key
-        by key, except that a prior (a mapping with ``dist``) replaces the one it
-        overrides whole, and an empty value (null) removes the key."""
-
-        def merge(base, extra):
-            for k, v in extra.items():
-                if v is None:
-                    del base[k]
-                elif (
-                    isinstance(v, dict)
-                    and isinstance(base.get(k), dict)
-                    and "dist" not in v
-                ):
-                    merge(base[k], v)
-                else:
-                    base[k] = v
-            return base
-
+        """This survey with the recipe's block ``models.<name>`` merged over it
+        (:func:`_merge`)."""
         recipe = copy.deepcopy(self.recipe)
         block = recipe.pop("models")[name]
         unknown = sorted(set(block) - set(recipe) - {"fixed", "input", "covariance"})
@@ -610,7 +622,7 @@ class Survey:
             raise ValueError(
                 f"models.{name} overrides nothing the recipe has: {unknown}"
             )
-        return Survey(merge(recipe, block))
+        return Survey(_merge(recipe, block))
 
     @cached_property
     def correlated(self):

@@ -13,7 +13,7 @@ import healpy as hp
 import numpy as np
 import yaml
 
-from sp_validation import blinding, measure_3x2pt, sacc_io
+from sp_validation import blinding, measure_3x2pt, pipeline_3x2pt, sacc_io
 from sp_validation.cloe.survey import Survey
 
 from .calibration import calibrate_all, common_z_grid
@@ -179,20 +179,12 @@ def build_fiducial_assets(
             print(f"[fiducial] Input cosmology derived truth: {derived}", flush=True)
 
             print("[fiducial] Extracting catalogue masks and measured windows...", flush=True)
-            masks_cat, bias, norm, shot = cv.catalogue_masks(
-                survey, cat_fid["sources"], lens_mask
-            )
+            masks_cat = cv.catalogue_masks(survey, cat_fid["sources"], lens_mask)
             nmt_f = measure_3x2pt.fields(survey, cat_fid["sources"], cat_fid["lenses"], lens_mask)
-            op_meas, _ = measure_3x2pt.windows(survey, nmt_f)
+            op_meas, *_ = measure_3x2pt.windows(survey, nmt_f)
             del nmt_f, cat_fid
 
-            np.savez(
-                masks_tmp,
-                **masks_cat,
-                noise=np.array([bias[f] for f in survey.fields]),
-                norm=np.array([norm[p] for p in survey.pairs]),
-                shot=json.dumps(shot),
-            )
+            pipeline_3x2pt.save_masks(survey, masks_tmp, *masks_cat)
             np.savez(op_meas_tmp, op_meas=op_meas)
         else:
             print("[fiducial] Reusing cached fiducial masks & theory spectra.", flush=True)
@@ -447,7 +439,7 @@ def run_seed_pipeline(
     print(f"[{injection_name} seed={seed}] Measuring 3x2pt pseudo-C_ell via measure_3x2pt...", flush=True)
     t_m = time.time()
     nmt_f = measure_3x2pt.fields(survey_meas, cat["sources"], cat["lenses"], lens_mask)
-    op, norm = measure_3x2pt.windows(survey_meas, nmt_f)
+    op, norm, _ = measure_3x2pt.windows(survey_meas, nmt_f)
     bands = measure_3x2pt.bands(survey_meas, nmt_f, norm)
     del nmt_f
     print(f"[{injection_name} seed={seed}] Measured 45 3x2pt spectra in {time.time() - t_m:.1f}s.", flush=True)

@@ -42,7 +42,8 @@ Every source catalogue carries ``blind``: the name of the blind its signal is
 measured under, ``none`` for mocks and public data. Measuring takes that name
 (``--blind``) and stops when it is not the catalogue's or the catalogue has
 none (:func:`expect_blind`), so real galaxies declared to a blind cannot be
-measured without it. :func:`write_vector`, which the command line calls, adds
+measured without it. :func:`fields` and :func:`measure_real` return raw signal, so
+they take only catalogues declared ``none``. :func:`write_vector`, which the command line calls, adds
 the blind's shift (:func:`sp_validation.blinding.conceal`) before it writes.
 ``--nulls`` saves beside it, unblinded, the statistics of the same measurement
 that hold no signal (:func:`nulls_harmonic`, :func:`nulls_real`), which
@@ -137,6 +138,14 @@ def expect_blind(sources, blind):
         )
 
 
+def raw(sources, blind):
+    """``sources``, declared to the blind named ``blind``, relabeled ``none`` so that
+    :func:`fields` and :func:`measure_real` take them: only for a function that
+    conceals the signal, or takes it out, before it returns."""
+    expect_blind(sources, blind)
+    return dict(sources, blind="none")
+
+
 def named_blind(name):
     """The blind ``name``: ``none``, a record's path, or a name in the
     registry (``paths.blinds`` of the catalogue config)."""
@@ -144,21 +153,14 @@ def named_blind(name):
     from sp_validation.data_roots import load_yaml
 
     if name.endswith(".blind.json"):
-        blind = blinding.Blind(blinding.name_of(name), Path(name))
-    else:
-        blind = blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
-    if blind.path is not None and "schema" not in blind.record():
-        raise blinding.BlindingError(
-            f"blind {blind.name} shifts cosmic shear only; a 3x2pt vector needs one "
-            "whose record holds a posterior draw (python -m sp_validation.blinding init)"
-        )
-    return blind
+        return blinding.Blind(blinding.name_of(name), Path(name))
+    return blinding.open_blind(name, load_yaml(blinding.REPO_CAT_CONFIG))
 
 
-def fields(survey, sources, lenses, lens_mask, blind="none"):
+def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``, from
-    sources declared to ``blind``."""
-    expect_blind(sources, blind)
+    sources declared ``none``."""
+    expect_blind(sources, "none")
     import healpy as hp
     import pymaster as nmt
 
@@ -248,15 +250,21 @@ def norms(survey, nmt_fields):
 
 
 def windows(survey, nmt_fields):
-    """``(op, norm)``: op (n_pair, n_band, lmax + 1) the bandpower window of
-    each spectrum, norm (n_pair,) its mask normalisation."""
+    """``(op, norm, leak)``: op (n_pair, n_band, lmax + 1) the bandpower window
+    of each spectrum, norm (n_pair,) its mask normalisation, and leak (n_pair,
+    n_band) the BB that the masks make of E over the EE they leave, zero for
+    pairs with lenses. ``leak`` takes one spectrum, ``(ell + 30)^-1.2``, for
+    every pair: with the lensing spectra of UNIONS in its place the leakage
+    changes by less than a tenth."""
     import pymaster as nmt
 
     lmax, B = survey["lmax"], survey.binning
     bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
     norm = norms(survey, nmt_fields)
     done = {}
-    op = []
+    op, leak = [], []
+    shape = (np.arange(lmax + 1) + 30.0) ** -1.2
+    shape[:2] = 0
     for a, b in survey.pairs:
         # lens bins share one mask: their couplings with a given field are equal
         key = (_mask_key(survey, a), _mask_key(survey, b), a == b)
@@ -264,9 +272,13 @@ def windows(survey, nmt_fields):
             w = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
             m = w.get_coupling_matrix()
             n = m.shape[0] // (lmax + 1)
-            done[key] = m[0::n, 0::n]
-        op.append(B @ done[key] / norm[a, b])
-    return np.array(op), np.array([norm[p] for p in survey.pairs])
+            kept = B @ m[0::n, 0::n]
+            shear = a[0] == b[0] == "l"
+            leaked = B @ m[3::n, 0::n] @ shape if shear else np.zeros(len(B))
+            done[key] = kept, leaked / (kept @ shape)
+        op.append(done[key][0] / norm[a, b])
+        leak.append(done[key][1])
+    return np.array(op), np.array([norm[p] for p in survey.pairs]), np.array(leak)
 
 
 def bands(survey, nmt_fields, norm):
@@ -282,15 +294,17 @@ def bands(survey, nmt_fields, norm):
     return np.array(out)
 
 
-def nulls_harmonic(survey, nmt_fields, norm):
+def nulls_harmonic(survey, nmt_fields, norm, leak):
     """The spectra in which lensing has no signal: ``BB`` and ``EB`` of every
     source pair (with ``BE`` where the bins differ) and ``gB``, lens density
     with source B modes. Each is (n_row, n_band), coupled and normalised as
-    :func:`bands`, so ``BB`` holds what the masks leak from E."""
+    :func:`bands`. ``BB`` is less ``leak`` (:func:`windows`) times the measured
+    EE, which takes out what the masks leak from E and with it the amplitude of
+    the signal, so that it can be read while the vector is blinded."""
     import pymaster as nmt
 
     B, out = survey.binning, {}
-    for (a, b), n in zip(survey.pairs, norm):
+    for (a, b), n, r in zip(survey.pairs, norm, leak):
         if b[0] != "l":
             continue
         cl = nmt.compute_coupled_cell(nmt_fields[a], nmt_fields[b]) @ B.T / n
@@ -300,7 +314,7 @@ def nulls_harmonic(survey, nmt_fields, norm):
             out.setdefault("EB", []).append(cl[1])
             if a != b:
                 out["EB"].append(cl[2])
-            out.setdefault("BB", []).append(cl[3])
+            out.setdefault("BB", []).append(cl[3] - r * cl[0])
     return {k: np.array(v) for k, v in out.items()}
 
 
@@ -339,6 +353,7 @@ def write_vector(
     ssc=None,
     origin="",
     nulls=None,
+    null_cut="first",
     **real,
 ):
     """Measure the catalogues in ``space`` and save the vector at ``out``,
@@ -346,21 +361,25 @@ def write_vector(
     the covariance (npz ``gauss``, plus every term in ``ssc``) when given. ``real``
     goes to :func:`measure_real`. The recipe's ``lenses.w_correction`` and
     ``lenses.cl_correction`` are added to the clustering autos before the vector is
-    concealed. ``nulls`` is where the statistics without signal go, if anywhere.
+    concealed. ``nulls`` is where the statistics without signal go, if anywhere:
+    :func:`nulls_harmonic`, or :func:`nulls_real` and, where there is a covariance
+    to cut with, the ratios of gamma_t between source bins on the scales the
+    recipe's cut ``null_cut`` discards
+    (:func:`sp_validation.null_tests_3x2pt.shear_ratios`). Those are taken before
+    the blind, which would move them: they hold distances, not S8.
     Returns the SACC as written: the measured signal of a
     blinded catalogue stays inside this function."""
     from sp_validation import sacc_io
     from sp_validation.cloe.covariance import total
 
+    sources = raw(sources, blind.name)
     cov = None
     if covariance:
         cov = total(covariance, ssc)
-    meta = dict(origin=origin, estimator=__name__)
+    meta = dict(origin=origin, estimator="sp_validation.measure_3x2pt")
     lens = survey["lenses"]
     if space == "real":
-        m = measure_real(
-            survey, sources, lenses, lens_mask=lens_mask, blind=blind.name, **real
-        )
+        m = measure_real(survey, sources, lenses, lens_mask=lens_mask, **real)
         if "w_correction" in lens:
             for k, (_, stat, a, _) in enumerate(survey.real_blocks):
                 if stat == "w":
@@ -376,9 +395,14 @@ def write_vector(
             var_noise=m["var_noise"],
         )
         empty = nulls_real(m)
+        if nulls and cov is not None:
+            from sp_validation.null_tests_3x2pt import ratio_rows, shear_ratios
+
+            if rows := ratio_rows(survey, s, null_cut):
+                empty["shear_ratios"] = shear_ratios(s, rows)
     else:
-        f = fields(survey, sources, lenses, lens_mask, blind.name)
-        op, norm = windows(survey, f)
+        f = fields(survey, sources, lenses, lens_mask)
+        op, norm, leak = windows(survey, f)
         x = bands(survey, f, norm)
         if "cl_correction" in lens:
             ell = np.arange(survey["lmax"] + 1)
@@ -386,7 +410,7 @@ def write_vector(
                 if a == b and a[0] == "g":
                     x[k] += op[k] @ _column(lens["cl_correction"], a, ell)
         s = survey.sacc(x, op, cov, dict(meta, bandpowers="coupled"))
-        empty = nulls_harmonic(survey, f, norm) if nulls else {}
+        empty = nulls_harmonic(survey, f, norm, leak) if nulls else {}
     if nulls:
         np.savez(nulls, **empty)
     return sacc_io.save(s, out, blind=blind)
@@ -475,12 +499,11 @@ def measure_real(
     rr_cache=None,
     max_randoms=None,
     blocks=None,
-    blind="none",
     jackknife=0,
 ):
     """Real-space 3x2pt (``xi_+, xi_-, gamma_t, w(theta)``) of catalogues with
-    TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared to
-    ``blind``. The choices are the recipe's :func:`settings`; the ``bin_slop``
+    TreeCorr, in :attr:`Survey.real_blocks` order, from sources declared
+    ``none``. The choices are the recipe's :func:`settings`; the ``bin_slop``
     arguments override its tolerances.
 
     Shears follow TreeCorr's sign (``g1 = e1, g2 = e2`` gives positive
@@ -516,7 +539,7 @@ def measure_real(
     """
     import treecorr
 
-    expect_blind(sources, blind)
+    expect_blind(sources, "none")
     cfg = settings(survey, bin_slop=bin_slop_gg, bin_slop_w=bin_slop_nn)
     angle = float(cfg["angle_slop"])
     slop_ng = cfg["bin_slop"] if bin_slop_ng is None else bin_slop_ng
@@ -679,7 +702,9 @@ def main(argv=None):
             dest=name,
             required=name in ("sources", "lenses", "lens_mask"),
         )
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--nulls", help="where the statistics without signal go")
+    ap.add_argument("--null-cut", default="first", help="the shear ratios' cut")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
     ap.add_argument("--bin-slop", type=float, help="over the recipe's, xi and gamma_t")
@@ -693,7 +718,7 @@ def main(argv=None):
         help="none, a blind's name in the registry, or a record's path",
     )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     real = {}
     if a.space == "real":
@@ -719,6 +744,7 @@ def main(argv=None):
         ssc=a.ssc,
         origin=a.origin,
         nulls=a.nulls,
+        null_cut=a.null_cut,
         **real,
     )
 
