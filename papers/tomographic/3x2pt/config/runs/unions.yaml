@@ -12,8 +12,8 @@
 # per lens drawn in it.
 #
 # Every probe is shifted under the shear analysis's blind, `unions`, whose record is in
-# ~/.sp_validation/blinds (workflow/README.md, Blinding); the workflow stops at its start
-# without it.
+# ~/.sp_validation/blinds (workflow/README.md, Blinding); the workflow stops as it
+# plans the measurement without it.
 threextwopt:
   output_dir: results/3x2pt
   runs:

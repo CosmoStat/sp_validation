@@ -79,20 +79,21 @@ for _name, _run in X3_RUNS.items():
         )
 
 
-onstart:
-    for _run in X3_RUNS.values():  # a missing record stops here, not after measuring
-        _blind = _run["blind"]
-        if _blind.endswith(".blind.json"):
-            _found = Path(common._data_roots.local(_blind)).is_file()
-        else:
-            _roots = common._data_roots.load_yaml(common._blinding.REPO_CAT_CONFIG)
-            _found = common._blinding.open_blind(_blind, _roots)
-        if not _found:
-            raise WorkflowError(f"no record of the blind at {_blind}")
-
-
 def x3_run(w):
     return X3_RUNS[w.run]
+
+
+def x3_blind(w):
+    """The run's blind, for a step that reads shears. A missing record stops the
+    workflow as it plans that step, not after hours of computing."""
+    blind = x3_run(w)["blind"]
+    if blind.endswith(".blind.json"):
+        if not Path(common._data_roots.local(blind)).is_file():
+            raise WorkflowError(f"no record of the blind at {blind}")
+    else:
+        catalogues = common._data_roots.load_yaml(common._blinding.REPO_CAT_CONFIG)
+        common._blinding.open_blind(blind, catalogues)
+    return blind
 
 
 def x3_nz(w):
@@ -604,7 +605,7 @@ rule x3_measure:
         runtime=360,
     params:
         model=x3_model,
-        blind=lambda w: x3_run(w)["blind"],
+        blind=x3_blind,
         unblind=lambda w, input: f"--unblind {input.blinded}" if input.blinded else "",
         cut=lambda w: x3_null_cut(w.run),
     shell:
@@ -727,7 +728,7 @@ rule x3_catalogue_nulls:
         properties=lambda w, input: (
             f"--properties {input.properties}" if input.properties else ""
         ),
-        blind=lambda w: x3_run(w)["blind"],
+        blind=x3_blind,
     shell:
         "python -m sp_validation.null_tests_3x2pt catalogue {input.survey} {params.model}"
         " --sources {input.sources} --lenses {input.lenses}"

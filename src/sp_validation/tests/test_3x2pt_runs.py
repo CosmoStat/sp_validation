@@ -116,10 +116,11 @@ def test_drawn_skies_are_scored_against_what_their_fields_hold(tmp_path):
 
 @planned
 def test_a_blinded_rehearsal_on_several_skies_is_planned_without_scores(tmp_path):
-    run = dict(
-        blind=str(tmp_path / "toy.blind.json"),
-        catalogues=dict(narcissus=dict(seeds="1:2")),
-    )
+    record = tmp_path / "toy.blind.json"
+    run = dict(blind=str(record), catalogues=dict(narcissus=dict(seeds="1:2")))
+    code, plan = _plan(tmp_path, dict(sky=run))
+    assert code != 0 and "no record of the blind" in plan
+    record.touch()
     code, plan = _plan(tmp_path, dict(sky=run))
     assert code == 0, plan
     assert "rule x3_chain" in plan
