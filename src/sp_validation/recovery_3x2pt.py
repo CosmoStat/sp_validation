@@ -1,21 +1,21 @@
 """Parameter recovery on the 3x2pt mocks: what their chains should return, and
-what they return. Run from this directory, on the products of ``forecast.py``
+what they return, on the products of :mod:`sp_validation.pipeline_3x2pt`
 and :mod:`sp_validation.mocks.threextwopt`::
 
-    python recovery.py expectation RECIPE --sacc F --gls G --clip K --out expectation.npz
-    python recovery.py predict     RECIPE --sacc F --covariance C --ssc X \\
+    python -m sp_validation.recovery_3x2pt expectation RECIPE --sacc F --gls G --clip K --out expectation.npz
+    python -m sp_validation.recovery_3x2pt predict     RECIPE --sacc F --covariance C --ssc X \\
         --expectation E --cut first [--families LL] [--noiseless N] --out predict.json
-    python recovery.py collect     RECIPE --spectra S CHAIN ... --out chains.npz
-    python recovery.py score       RECIPE --spectra S --chains chains.npz --out score.json
-    python recovery.py draw        RECIPE --noiseless N --seed k --out draw_k.json \\
+    python -m sp_validation.recovery_3x2pt collect     RECIPE --spectra S CHAIN ... --out chains.npz
+    python -m sp_validation.recovery_3x2pt score       RECIPE --spectra S --chains chains.npz --out score.json
+    python -m sp_validation.recovery_3x2pt draw        RECIPE --noiseless N --seed k --out draw_k.json \\
         --recipe-out draw_k.yaml
-    python recovery.py joint       RECIPE --sacc F --mock M --out joint_k.sacc
+    python -m sp_validation.recovery_3x2pt joint       RECIPE --sacc F --mock M --out joint_k.sacc
 
 ``expectation`` is the catalogue mocks' mean vector through the windows of SACC
 ``F``: the spectra their fields realise, lens fields clipped at zero (``clip``,
 the ratio of clipped to unclipped spectra of one full sky, smoothed over 41
 multipoles). It has the layout of a mock ensemble with the one seed 0, so
-``forecast.py chain --mocks`` fits it.
+``pipeline_3x2pt chain --mocks`` fits it.
 
 ``predict`` linearises the posterior about the input. With ``J`` the model's
 derivatives, ``C`` the likelihood's covariance, ``P`` the posterior covariance
@@ -45,7 +45,7 @@ takes one input from the posterior of the noiseless vector ``F``, the chain
 mock's bands ``M`` (``sp_validation.mocks.threextwopt ensemble``, one seed) with ``F``: the input is a draw from ``F``'s posterior, so
 the posterior given both holds it as often as it claims. Both have the same
 model and covariance ``C``, so their joint likelihood is that of their mean
-with covariance ``C / 2``, the SACC written here for ``forecast.py chain``.
+with covariance ``C / 2``, the SACC written here for ``pipeline_3x2pt chain``.
 ``collect --truths`` then scores each chain against its own draw.
 """
 
@@ -54,10 +54,10 @@ import json
 from pathlib import Path
 
 import numpy as np
-from forecast import DERIVED, measured_windows
 
 from sp_validation import blinding, sacc_io
 from sp_validation.cloe.survey import Survey
+from sp_validation.pipeline_3x2pt import DERIVED, measured_windows
 
 QUANTILES = (0.025, 0.16, 0.5, 0.84, 0.975)
 
@@ -145,7 +145,7 @@ def predict(survey, s, cut, families, mocks, expected, noiseless=None):
 
 def truths(survey, spectra):
     """The input of every sampled and derived parameter; ``spectra`` is
-    ``forecast.py spectra``'s file, with the derived ones."""
+    ``pipeline_3x2pt spectra``'s file, with the derived ones."""
     return dict(survey.truth, **{k: float(spectra[k]) for k in DERIVED})
 
 
@@ -236,7 +236,7 @@ def score(c):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python recovery.py")
+    ap = argparse.ArgumentParser(prog="python -m sp_validation.recovery_3x2pt")
     steps = ("expectation", "predict", "collect", "score", "draw", "joint")
     ap.add_argument("step", choices=steps)
     ap.add_argument("recipe")

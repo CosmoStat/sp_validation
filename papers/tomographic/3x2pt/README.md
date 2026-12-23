@@ -13,7 +13,7 @@ and `workflow/`; see `papers/README.md` for the boundary.
 with LSx lenses on the CLOE JAX likelihood (`sp_validation.cloe`): coverage
 maps, theory spectra, bandpower windows with Gaussian and super-sample
 covariance, the noiseless SACC, ten narcissus 3×2pt mocks, Fisher widths, three
-chains and the table of constraints. `forecast.py` holds the steps (its
+chains and the table of constraints. `sp_validation.pipeline_3x2pt` holds the steps (its
 docstring lists them) and `config/unions_v2_lsx.yaml` the survey. The whole
 set takes about an hour on 96 cores; the 3×2pt chain is ten minutes of it.
 

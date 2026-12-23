@@ -10,10 +10,10 @@ coverage fraction. Lenses are given by their total count, area, linear biases
 and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
 column per bin, as the sources' table) or, without one, a top hat in estimated
 redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
-a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
-source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
-or, without them, the source footprint above the galactic latitude that leaves
-``area_deg2``. With randoms, ``regions`` gives each bin's density in each
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is the coverage map ``footprint``,
+or a coverage of the source footprint built from the sample's ``randoms``
+(:meth:`Survey.lens_footprint`) or, without either, the source footprint above
+the galactic latitude that leaves ``area_deg2``. With randoms, ``regions`` gives each bin's density in each
 imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
 over its mean, a step the mock lenses carry, and ``region_weights: true`` has
 the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
@@ -52,9 +52,13 @@ class Survey:
     @classmethod
     def load(cls, path, **sources):
         """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
-        ``footprint``) name those files in place of the recipe's paths."""
-        recipe = localise(load_yaml(path))
+        ``footprint``) name those files in place of the recipe's paths. A
+        relative path to the lenses' n(z) starts at the recipe's directory."""
+        recipe = load_yaml(path)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
+        recipe = localise(recipe)
+        if "nz" in recipe["lenses"]:
+            recipe["lenses"]["nz"] = str(Path(path).parent / recipe["lenses"]["nz"])
         return cls(recipe)
 
     def __getitem__(self, key):
@@ -165,21 +169,24 @@ class Survey:
     def lens_footprint(self):
         """The lenses' coverage at the source footprint's resolution.
 
+        With ``footprint``, a coverage map of the lenses, it is that map.
         With ``randoms`` (an npz of ``ra``, ``dec`` and ``density`` per deg²)
         and ``coverage: [k, j]``, a source-footprint pixel is covered where its
         nside-k pixel holds a random, by the randoms' density over the
         expected in the covered part of its nside-j pixel: the sample's
         exclusions down to nside k, and the share lost to holes smaller than
         that, averaged at nside j where the randoms' shot noise is small. The
-        map sums to the randoms' area. Without randoms it is the binary source
+        map sums to the randoms' area. Without either it is the binary source
         footprint above the galactic latitude that leaves ``area_deg2``."""
         import healpy as hp
 
         source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
         nside = hp.npix2nside(len(source))
+        lens = self["lenses"]
+        if "footprint" in lens:
+            return hp.ud_grade(hp.read_map(lens["footprint"], dtype=np.float32), nside)
         inside = np.flatnonzero(source)
         out = np.zeros(len(source), dtype=np.float32)
-        lens = self["lenses"]
         if "randoms" in lens:
             r = np.load(lens["randoms"])
             nest = hp.ring2nest(nside, inside)
@@ -323,12 +330,13 @@ class Survey:
         theta_nom=None,
         npairs=None,
         weight=None,
+        var_noise=None,
         grid="reporting",
     ):
         """A real-space 3x2pt SACC of ``values`` ``(n_block, n_theta)`` in
         :attr:`real_blocks` order, with angular separations ``theta`` (either
         ``(n_theta,)`` or ``(n_block, n_theta)``), nominal centres ``theta_nom``,
-        optional TreeCorr ``npairs``/``weight``, and covariance ``cov``."""
+        optional TreeCorr ``npairs``/``weight``/``var_noise``, and covariance ``cov``."""
         lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
         source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
         s = sacc_io.new_sacc(source, metadata, lens)
@@ -358,6 +366,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, slice(k, k + 2)),
                 )
                 k += 2
             elif dtype == sacc_io.GAMMA_T:
@@ -371,6 +380,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             elif dtype == sacc_io.W_THETA:
@@ -383,6 +393,7 @@ class Survey:
                     theta_nom=rnom,
                     npairs=_row(npairs, k),
                     weight=_row(weight, k),
+                    var_noise=_row(var_noise, k),
                 )
                 k += 1
             else:
