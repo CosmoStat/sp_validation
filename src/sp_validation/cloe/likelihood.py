@@ -146,13 +146,11 @@ class Likelihood:
     via ``enforce_box``.
 
     With ``scaled_bias`` the log-likelihoods carry the Jacobian that makes flat
-    priors on the galaxy biases flat in ``b1 sigma8`` and ``b2 sigma8^2``
+    priors on the linear galaxy biases flat in ``b1 sigma8``
     (:meth:`log_volume`); :meth:`chi2` never does.
     """
 
     DERIVED = DERIVED
-    #: Power of sigma8 in the combination the data measure, per bias parameter.
-    BIAS_POWERS = {"bias_": 1, "b2_": 2, "bs2_": 2, "b3nl_": 2}
 
     def __init__(
         self,
@@ -178,10 +176,7 @@ class Likelihood:
         self.s8_basis = basis.amplitude == "S8"
         self.enforce_box = True if enforce_box is None else bool(enforce_box)
         self.sigma8_power = scaled_bias * sum(
-            power
-            for name in names
-            for prefix, power in self.BIAS_POWERS.items()
-            if name.startswith(prefix)
+            name.startswith("bias_") for name in names
         )
         self.theory = CloeTheory(
             data_vector,
@@ -236,9 +231,9 @@ class Likelihood:
 
     def log_volume(self, theta):
         """``sigma8_power * ln sigma8``: ln of the prior density in the sampled
-        biases of a prior flat in ``b1 sigma8`` and ``b2 sigma8^2``. The data fix
-        those products, so with priors flat in the biases themselves the room each
-        one has grows as sigma8 falls, and the posterior drifts to low sigma8."""
+        linear biases of a prior flat in ``b1 sigma8``. The data fix that product, so
+        with a prior flat in b1 the room each bias has grows as sigma8 falls, and the
+        posterior drifts to low sigma8."""
         if not self.sigma8_power:
             return 0.0
         return self.sigma8_power * jnp.log(self.derived(theta)[0])

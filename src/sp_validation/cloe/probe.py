@@ -22,7 +22,7 @@ over :class:`~.likelihood.Likelihood`::
       magnification: true
       nonlinear_bias: false
       nlbias_coevolution: false
-      scaled_bias: true         # flat bias priors are flat in b1 sigma8, b2 sigma8^2
+      scaled_bias: true         # flat priors on b1 are flat in b1 sigma8
       exact: [GG]               # spectra projected without Limber
       exact_ell_max: 200        # ... up to this multipole
       rsd: true                 # redshift-space distortions in the exact GG

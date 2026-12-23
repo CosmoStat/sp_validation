@@ -129,7 +129,9 @@ def shear_against_map(survey, sources, prop, n=10):
 
 def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
     """The correlations of stars with sources and with lenses, each
-    ``(n_row, n_theta)``."""
+    ``(n_row, n_theta)``. The shear around stars counts each star once: weights
+    that match the stars to the galaxies' sky follow the galaxies' density, whose
+    lensing would appear in it."""
     import treecorr
 
     cfg = m3.settings(survey)
@@ -137,8 +139,9 @@ def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
         survey, num_threads, bin_slop=cfg["bin_slop"], angle_slop=cfg["angle_slop"]
     )
     unit = dict(ra_units="deg", dec_units="deg")
-    at = dict(ra=stars["ra"], dec=stars["dec"], w=stars.get("w"), **unit)
+    at = dict(ra=stars["ra"], dec=stars["dec"], **unit)
     position = treecorr.Catalog(**at)
+    at["w"] = stars.get("w")
     shape = {
         "psf": treecorr.Catalog(g1=stars["e1"], g2=stars["e2"], **at),
         "psf_residual": treecorr.Catalog(g1=stars["de1"], g2=stars["de2"], **at),
