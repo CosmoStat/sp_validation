@@ -37,6 +37,9 @@ models:
     priors:
       lenses:
         mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
+  # linear bias and the Limber approximation, with only the point mass added
+  point_mass:
+    probe: {point_mass: geometric}
 
 nbody:
   path: /scratch/cdaley/takahashi
