@@ -346,19 +346,17 @@ def blind_chi2(model, scales, draw):
     ``draw``, clustering held fixed or shifted with the rest."""
     import jax
 
-    from sp_validation.blinding import hold_clustering
+    from sp_validation import blinding
 
     reference, setting = draw["reference"], draw["draw"]
     step = setting["radius"] * np.sqrt(np.array(setting["covariance"])[0, 0])
     like = model.likelihood(scales=scales)
     truth = like.model(like.params(model.start(like)))
 
-    def theory(point):
-        from sp_validation import blinding
+    rows = model.rows(like, scales)
 
-        s = model.sacc.copy()
-        s.keep_indices(model.rows(like, scales))
-        return blinding.cloe(point, s, **draw["theory"])
+    def theory(point):
+        return blinding.cloe(point, model.sacc, **draw["theory"])[rows]
 
     clustering = np.array(
         [k.startswith((sacc_io.CL_GG, sacc_io.W_THETA)) for k, _ in like.labels]
@@ -366,7 +364,7 @@ def blind_chi2(model, scales, draw):
     at_reference, out = theory(reference), {}
     for sign in (-1, 1):
         hidden = dict(reference, S8=reference["S8"] + sign * step)
-        held = theory(hold_clustering(hidden, reference)) - at_reference
+        held = theory(blinding.hold_clustering(hidden, reference)) - at_reference
         for name, shift in {
             "every probe shifted": theory(hidden) - at_reference,
             "clustering fixed": np.where(clustering, 0.0, held),
