@@ -117,9 +117,10 @@ models:
   # Linear galaxy bias, with what small scales leak into large ones marginalized:
   # harmonic spectra by a constant per lens bin in clustering and in lensing, gamma_t by
   # a point mass; neither is read in the other space. w(theta) has no such term, so its
-  # cut is larger here. The b1 priors are flat: on noiseless vectors that keeps the
-  # posterior means of S8 and Omega_m within 0.3 sigma of the input in both spaces, and
-  # flat in b1 sigma8 does not (Omega_m -0.4 sigma).
+  # cut is larger here. The b1 priors are flat: on noiseless vectors at `input` that
+  # keeps the posterior means of S8 and Omega_m within 0.3 sigma of it in both spaces, and
+  # flat in b1 sigma8 does not (Omega_m -0.4 sigma). At the N-body skies' cosmology the
+  # real-space mean of Omega_m is still 0.4 sigma low: quote the best fit beside the mean.
   data: &data
     # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
     measurement: {angle_slop: 0.03}
