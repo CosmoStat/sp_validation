@@ -543,7 +543,8 @@ def real_space_gaussian(
     :attr:`Survey.real_blocks` order, to the ``geometry``'s ``lmax``.
 
     ``pair_variances`` (n_block, n_theta), the measurement's own shot and shape
-    noise, replaces :func:`pair_noise` and holds the random points' share of each
+    noise, replaces :func:`pair_noise`, which w multiplies by 1 + w(theta), the excess
+    of pairs clustering makes, and holds the random points' share of each
     row's. ``cl``, ``noise_bias`` as in :func:`gaussian`. ``randoms``
     (:func:`random_power`) adds the noise of the random points."""
     lmax = geometry.lmax
@@ -562,6 +563,10 @@ def real_space_gaussian(
     measured = pair_variances is not None
     if not measured:
         pair_variances = pair_noise(survey, masks, geometry, noise_bias)
+        rows = {pair: k for k, pair in enumerate(survey.pairs)}
+        for i, (st, a, b) in enumerate(blocks):
+            if st == "w":  # clustered lenses make 1 + w times the random pairs
+                pair_variances[i] *= 1 + real_ops["w"] @ cl[rows[a, b], : lmax + 1]
     cov += np.diag(np.asarray(pair_variances, float).ravel())
     if randoms:
         extra = random_pair_noise(survey, masks, geometry, noise_bias, randoms)
