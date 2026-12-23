@@ -446,12 +446,51 @@ class Survey:
     @property
     def priors(self):
         """cloerun priors: ``priors.cosmology`` as given, then each entry of
-        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``)."""
+        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``), then a
+        unit Gaussian for each latent parameter of :attr:`correlated`."""
         p = self["priors"]
         out = dict(p["cosmology"])
         for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
             for name, prior in p[group].items():
                 out.update({name.format(i=i): prior for i in range(n)})
+        for t in self.correlated:
+            out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
+        return out
+
+    @cached_property
+    def correlated(self):
+        """The jointly Gaussian priors, as :class:`~.priors.GaussianTransform`: the
+        entries of ``priors.correlated``, each with ``parameters``, ``mean``,
+        ``scale`` and a common ``correlation``, and the prior that comes with the
+        n(z) modes of ``probe.nz_modes``."""
+        from .priors import GaussianTransform
+        from .systematics import NzModes
+
+        out = []
+        for entry in self["priors"].get("correlated", ()):
+            names = [
+                name.format(i=i)
+                for name in entry["parameters"]
+                for i in (range(self.n_source) if "{i}" in name else (0,))
+            ]
+            scale = np.broadcast_to(np.asarray(entry["scale"], float), len(names))
+            rho = float(entry["correlation"])
+            cov = np.outer(scale, scale) * (rho + (1 - rho) * np.eye(len(names)))
+            mean = np.broadcast_to(np.asarray(entry["mean"], float), len(names))
+            out.append(GaussianTransform(names, mean, cov))
+        if self["probe"].get("nz_modes"):
+            prior = NzModes.load(self["probe"]["nz_modes"])[1]
+            out += [] if prior is None else [prior]
+        return out
+
+    @property
+    def point(self):
+        """:attr:`truth` with the latent parameters of :attr:`correlated` that give
+        it (an amplitude the input does not name is zero)."""
+        out = dict(self.truth)
+        for t in self.correlated:
+            values = [out.get(name, 0.0) for name in t.parameters]
+            out.update(zip(t.latent, t.inverse(np.array(values)).tolist()))
         return out
 
     def priors_with_baryon(self, preset: str = "uninformative") -> dict:
@@ -482,5 +521,14 @@ class Survey:
             chunk=1,
             **self["probe"],
         )
+        if self["priors"].get("correlated"):
+            out["correlated_priors"] = [
+                dict(
+                    parameters=list(t.parameters),
+                    mean=t.mean.tolist(),
+                    cov=t.cov.tolist(),
+                )
+                for t in self.correlated[: len(self["priors"]["correlated"])]
+            ]
         out.update(kw)
         return out

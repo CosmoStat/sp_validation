@@ -571,8 +571,9 @@ def test_predict_multi_stat_sacc_in_box_and_box_edge_fraction():
     assert cloe.in_emulator_box(native) is True
     assert cloe.in_emulator_box({**fid, "S8": 0.20, "Omega_m": 0.55}) is False
 
-    with pytest.raises(ValueError, match="flat LCDM"):
-        cloe.predict({**fid, "w0": -0.9}, s, xi_lmax=500, cosebis_lmax=500)
+    lcdm = cloe.predict(fid, sub, xi_lmax=500, cosebis_lmax=500)
+    same = cloe.predict({**fid, "w0": -1.0}, sub, xi_lmax=500, cosebis_lmax=500)
+    npt.assert_array_equal(same, lcdm)
     with pytest.raises(ValueError, match="emulator training box"):
         cloe.predict(
             {**fid, "S8": 0.20, "Omega_m": 0.55}, s, xi_lmax=500, cosebis_lmax=500
