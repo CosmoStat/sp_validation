@@ -704,17 +704,34 @@ def points(model, like, scales):
     return *families(like), np.array([model.sacc.data[r].tags[tag] for r in rows])
 
 
-def judge(model, like, data, scales):
-    """The full model's best fit to ``data`` with its chi^2, the model linearised there,
-    the points of every consistency test and their scores."""
+def minima(model, like, data, starts=(0.0, -ENVELOPE["Omega_m"], ENVELOPE["Omega_m"])):
+    """The full model's best fits to ``data`` from the input point and from Omega_m
+    moved by each of ``starts``: ``(parameters, chi^2, derived)`` of each that ends
+    elsewhere, the lowest chi^2 first. In harmonic space noise can leave two, far apart
+    in Omega_m, with nearly the same chi^2."""
     import jax
-
-    from sp_validation.consistency import linear_tests, splits
 
     fit = copy.copy(like)
     fit.data = data
     fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-    best, chi2 = gauss_newton(fit, model.priors, model.start(like))
+    move, found = OwnShift(model, like), []
+    for dom in starts:
+        best, chi2 = gauss_newton(fit, model.priors, move.point(0.0, dom))
+        found.append((best, chi2, np.asarray(like.derived(like.params(best)))))
+    out = []
+    for new in sorted(found, key=lambda f: f[1]):
+        if all(abs(new[2][2] - old[2][2]) > 0.02 for old in out):
+            out.append(new)
+    return out
+
+
+def judge(model, like, data, scales):
+    """:func:`minima` of the full model's fit to ``data``, the model linearised at the
+    lowest, the points of every consistency test and their scores there."""
+    from sp_validation.consistency import linear_tests, splits
+
+    found = minima(model, like, data)
+    best = found[0][0]
     # linearised where this vector is fitted: a blind moves S8 out of the range
     # in which one expansion about the input serves every vector
     lin = LinearModel.from_likelihood(like, model.priors, best)
@@ -722,7 +739,14 @@ def judge(model, like, data, scales):
     # splits() calls the lower half small scales
     tests = splits(*probes, 1 / scale if model.space == "harmonic" else scale)
     scores = linear_tests(lin, like.cov, data, tests, **scoring(like))
-    return best, chi2, lin, tests, scores
+    return found, lin, tests, scores
+
+
+def summary(fit):
+    """A fit of :func:`minima` by name."""
+    best, chi2, derived = fit
+    out = {k: float(derived[i]) for k, i in QUOTED.items()}
+    return {"chi2": chi2} | out | {"parameters": best}
 
 
 def scoring(like):
@@ -732,7 +756,7 @@ def scoring(like):
 
 def read(model, scales, out, clean=0, processes=1):
     """The vector of ``model``'s SACC, blinded or not, judged under ``scales``: the best
-    fit of the full model and its chi^2, the consistency tests, each parameter against
+    fit of the full model and its chi^2, other minima where there are any, the consistency tests, each parameter against
     its prior, and the posterior mean and width of S8 and Omega_m, which hold the shift
     of a blind. ``clean`` vectors that the best fit would have made say how often data
     with nothing wrong score as low, and 1000 how often their chi^2 is as high. ``out``
@@ -742,7 +766,8 @@ def read(model, scales, out, clean=0, processes=1):
 
     like = model.likelihood(scales=scales)
     data, cov = np.asarray(like.data), np.asarray(like.cov)
-    best, chi2, lin, tests, scores = judge(model, like, data, scales)
+    found, lin, tests, scores = judge(model, like, data, scales)
+    best, chi2, _ = found[0]
     probe, tracers, scale = points(model, like, scales)
     np.savez(
         out.with_suffix(".npz"),
@@ -764,6 +789,7 @@ def read(model, scales, out, clean=0, processes=1):
         "chi2 p": float(np.mean(scatter >= chi2)),
         "posterior": spread(like, lin, data),
         "best fit": best,
+        "minima": [summary(f) for f in found],
         "parameters": prior_pulls(post.sample(data, 20000, 0), lin.names, *prior),
         "tests": scores,
     }
@@ -796,9 +822,9 @@ def rehearse(model, scales):
 
     def scored(s):
         data = s.mean[rows]
-        _, chi2, lin, _, tested = judge(model, like, data, scales)
-        fit = spread(like, lin, data)
-        return {k: v["delta_ppd"] for k, v in tested.items()}, fit, chi2
+        found, lin, _, tested = judge(model, like, data, scales)
+        fit = spread(like, lin, data) | {"minima": [summary(f) for f in found]}
+        return {k: v["delta_ppd"] for k, v in tested.items()}, fit, found[0][1]
 
     plain, at_plain, chi2_plain = scored(mock)
     out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain, "posterior": at_plain}}
