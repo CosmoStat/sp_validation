@@ -306,7 +306,11 @@ def _check_blind(survey, recipe, out, tmp_path, run):
         shift = hid - bare.mean
         raw[space], sealed[space] = bare.mean[shift != 0], hid[shift != 0]
         expected = blinding.conceal(bare, blind).mean - bare.mean
-        np.testing.assert_allclose(shift, expected, rtol=1e-3, atol=1e-9)
+        # to a thousandth of each block's largest shift: blocks differ by 1e4 in size
+        blocks = survey.pairs if space == "harmonic" else survey.real_blocks
+        got, want = (x.reshape(len(blocks), -1) for x in (shift, expected))
+        largest = np.abs(want).max(1, keepdims=True)
+        np.testing.assert_allclose(got / largest, want / largest, rtol=0, atol=1e-3)
         assert np.all(shift != 0)
         nulls = measure_3x2pt.load(out / f"1/{space}/nulls.npz")
         for name, x in measure_3x2pt.load(here / "nulls.npz").items():
