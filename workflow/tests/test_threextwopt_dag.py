@@ -56,6 +56,7 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     assert mock.returncode == 0, mock.stdout
     assert {j.rule for j in parse_jobs(mock.stdout)} == STEPS | DRAWING | {
         "x3_recovery",
+        "x3_vectors",
         "threextwopt",
     }
     files = _files(tmp_path)
