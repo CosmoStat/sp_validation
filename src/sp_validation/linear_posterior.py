@@ -276,7 +276,9 @@ class LinearPosterior:
         grid = best + sd * np.linspace(-n_sigma, n_sigma, points)
         dchi2 = np.array([self.best_fit(data, (name, v))[1] for v in grid]) - chi2
         inside = [np.interp(1.0, dchi2[points // 2 :], grid[points // 2 :])]
-        inside.insert(0, np.interp(1.0, dchi2[points // 2 :: -1], grid[points // 2 :: -1]))
+        inside.insert(
+            0, np.interp(1.0, dchi2[points // 2 :: -1], grid[points // 2 :: -1])
+        )
         return {
             "best": best,
             "interval": tuple(map(float, inside)),

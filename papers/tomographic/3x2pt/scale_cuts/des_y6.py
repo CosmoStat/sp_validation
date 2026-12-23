@@ -29,7 +29,11 @@ from sp_validation.scale_cuts import shifts
 
 PUBLISHED = {
     "shifts_2d": {"nonlinear bias": 0.13, "high baryons": 0.30, "low baryons": 0.10},
-    "shifts_S8alpha": {"nonlinear bias": 0.03, "high baryons": 0.66, "low baryons": 0.22},
+    "shifts_S8alpha": {
+        "nonlinear bias": 0.03,
+        "high baryons": 0.66,
+        "low baryons": 0.22,
+    },
     "ppd": {"all": 0.006, "no lens bin 2": 0.059},
     "ppd_gammat_given_rest": {"all": 0.000, "no lens bin 2": 0.053},
     "projection": {"S8": -0.65, "Omega_m": 0.91},
@@ -122,7 +126,9 @@ def main():
     ini = results / "ini_A" / "params.ini"
     rows, data, cov = read_data(a.fits)
     dv = np.load(results / "gate1" / "dv.npz")
-    model = linear_model(results / "inject" / "jac.npz", results / "ini_A" / "priors.ini")
+    model = linear_model(
+        results / "inject" / "jac.npz", results / "ini_A" / "priors.ini"
+    )
     out = {"published": PUBLISHED}
 
     keep = {k: cuts(ini, s, rows) for k, s in LIKELIHOODS.items()}
@@ -143,7 +149,10 @@ def main():
         print(
             k,
             "2D %.2f (DES %.2f)"
-            % (out["scale cuts"]["shifts"][k]["marginal"]["2d"], PUBLISHED["shifts_2d"][k]),
+            % (
+                out["scale cuts"]["shifts"][k]["marginal"]["2d"],
+                PUBLISHED["shifts_2d"][k],
+            ),
             "S8alpha %.2f (DES %.2f)"
             % (
                 out["scale cuts S8alpha"]["shifts"][k]["marginal"]["S8alpha"],
@@ -164,7 +173,10 @@ def main():
     }
     family = np.array([FAMILY[r[0]] for r in rows])
     pairs = [
-        (("L%d" if r[0][0] == "x" else "G%d") % r[1], ("G%d" if r[0][0] == "w" else "L%d") % r[2])
+        (
+            ("L%d" if r[0][0] == "x" else "G%d") % r[1],
+            ("G%d" if r[0][0] == "w" else "L%d") % r[2],
+        )
         for r in rows
     ]
     scale = np.array([r[3] for r in rows])
@@ -185,11 +197,20 @@ def main():
             alone = LinearPosterior(model, cov, rest, masses[k])
             exact = model.predict(alone.sample(data, a.samples, 2))[:, m]
             r[name] = {
-                "all-data posterior": ppd(t[:, m], data[m], cc, test, templates=u, rng=1),
-                "rest-only posterior": ppd(exact, data[m], cc, test, templates=u, rng=1),
+                "all-data posterior": ppd(
+                    t[:, m], data[m], cc, test, templates=u, rng=1
+                ),
+                "rest-only posterior": ppd(
+                    exact, data[m], cc, test, templates=u, rng=1
+                ),
                 "rest-only, file covariance": ppd(exact, data[m], cc, test, rng=1),
             }
-            print("  ", name, {c: round(v["delta_ppd"], 4) for c, v in r[name].items()}, flush=True)
+            print(
+                "  ",
+                name,
+                {c: round(v["delta_ppd"], 4) for c, v in r[name].items()},
+                flush=True,
+            )
         linear = LinearPosterior(model, cov, m, masses[k])
         x = linear.sample(data, a.samples, 2)
         r["linear model, goodness of fit"] = ppd(
@@ -199,11 +220,23 @@ def main():
             x, model.names, model.lo, model.hi, model.prior_mean, model.prior_sd
         )
         r["pulls that fire"] = {n: v for n, v in pulls.items() if v["fires"]}
-        r["linear S8"] = [float(v) for v in (model.derived(x)[:, 0].mean(), model.derived(x)[:, 0].std())]
+        r["linear S8"] = [
+            float(v)
+            for v in (model.derived(x)[:, 0].mean(), model.derived(x)[:, 0].std())
+        ]
         r["profile S8"] = {
-            q: v for q, v in linear.profile(data, "S8").items() if q in ("best", "interval")
+            q: v
+            for q, v in linear.profile(data, "S8").items()
+            if q in ("best", "interval")
         }
-        print("  linear", r["linear model, goodness of fit"]["delta_ppd"], r["linear S8"], r["profile S8"], list(r["pulls that fire"]), flush=True)
+        print(
+            "  linear",
+            r["linear model, goodness of fit"]["delta_ppd"],
+            r["linear S8"],
+            r["profile S8"],
+            list(r["pulls that fire"]),
+            flush=True,
+        )
         out[k] = r
     Path(a.out).write_text(json.dumps(out, indent=1, default=float))
 

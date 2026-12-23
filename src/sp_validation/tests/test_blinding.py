@@ -250,6 +250,87 @@ def test_posterior_draw_blind_shifts_e_modes_by_the_cloe_difference(tmp_path):
     )
 
 
+def _lens_sacc(space):
+    """One lens and two source bins, every probe, in one space; zero signal."""
+    from sp_validation.cloe.data import STATISTICS  # noqa: F401  (needs the extra)
+
+    z = np.linspace(0.0, 3.0, 300)
+
+    def nz(c, w):
+        return z, np.exp(-0.5 * ((z - c) / w) ** 2)
+
+    s = sio.new_sacc({0: nz(0.6, 0.2), 1: nz(1.0, 0.2)})
+    s.add_tracer("NZ", "lens_0", *nz(0.4, 0.05))
+    pairs = {
+        "shear": [("source_0", "source_1"), ("source_1", "source_1")],
+        "lensing": [("lens_0", "source_1")],
+        "clustering": [("lens_0", "lens_0")],
+    }
+    if space == "real":
+        kinds = {
+            "shear": (sio.XI_PLUS, sio.XI_MINUS),
+            "lensing": (sio.GAMMA_T,),
+            "clustering": (sio.W_THETA,),
+        }
+        for probe, types in kinds.items():
+            for t in types:
+                for pair in pairs[probe]:
+                    for x in (10.0, 30.0, 90.0):
+                        s.add_data_point(t, pair, 0.0, theta=x, grid="reporting")
+        return s
+    import sacc
+
+    ell = np.arange(0.0, 801.0)
+    w = np.array([(ell >= a) & (ell < 2 * a) for a in (100, 200, 400)]).T
+    window = sacc.BandpowerWindow(ell, w / w.sum(0))
+    kinds = {"shear": sio.CL_EE, "lensing": sio.CL_GE, "clustering": sio.CL_GG}
+    for probe, t in kinds.items():
+        for pair in pairs[probe]:
+            for k, x in enumerate((150.0, 300.0, 600.0)):
+                s.add_data_point(t, pair, 0.0, ell=x, window=window, window_ind=k)
+    return s
+
+
+CLUSTERING = {"real": sio.W_THETA, "harmonic": sio.CL_GG}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("space", ["real", "harmonic"])
+def test_3x2pt_blind_holds_clustering_and_hides_a_consistent_universe(space, tmp_path):
+    """The blind leaves clustering alone and moves the rest to the hidden point with
+    ``b sigma8`` held, where linear clustering is nearly the reference's own."""
+    blind = bd.init("b", {"paths": {"blinds": str(tmp_path)}})
+    record = blind.record()
+    s = _lens_sacc(space)
+    theory = functools.partial(bd.cloe, **record["theory"])
+    reference = theory(record["reference"], s)
+    moved = bd.hold_clustering(bd.hidden(record), record["reference"])
+    target = theory(moved, s)
+    shift = bd.conceal(s, blind).mean
+    gg = np.isin(np.arange(len(shift)), s.indices(CLUSTERING[space]))
+    assert np.all(shift[gg] == 0) and np.all(shift[~gg] != 0)
+    np.testing.assert_allclose(shift[~gg], (target - reference)[~gg], rtol=1e-12)
+    np.testing.assert_allclose(target[gg], reference[gg], rtol=0.05)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("space", ["real", "harmonic"])
+def test_reconceal_is_a_birth_with_the_new_redshifts(space, tmp_path):
+    blind = bd.init("b", {"paths": {"blinds": str(tmp_path)}})
+    s = _lens_sacc(space)
+    for dp in s.data:
+        dp.value = 1e-6
+    z = s.tracers["source_1"].z
+    new = {"source_1": (z, np.exp(-0.5 * ((z - 1.1) / 0.25) ** 2))}
+    moved = bd.reconceal(sio.seal(s, blind), blind, new)
+    for name, (zz, nz) in new.items():
+        s.tracers[name].z, s.tracers[name].nz = zz, nz
+    np.testing.assert_allclose(moved.mean, sio.seal(s, blind).mean, rtol=1e-10)
+    assert sio.stamp(moved) == "b"
+    with pytest.raises(ValueError):
+        bd.reconceal(s, blind, new)
+
+
 def test_multitracer_shift_matches_single_pair_theories(up, monkeypatch):
     import pyccl as ccl
     from smokescreen.datavector import draw_param_shifts

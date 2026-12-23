@@ -19,6 +19,11 @@ of a SACC. A record is one of two schemas:
   posterior covariance conditional on the other cosmological parameters
   (:func:`conditional_covariance`). The default theory is CLOE JAX
   (:func:`cloe`), parameters named as :mod:`sp_validation.cloe` names them.
+  ``"clustering": "fixed"`` leaves galaxy clustering unshifted and moves each
+  lens bias to keep ``b sigma8`` (Muir et al., arXiv:1911.05929): the lens
+  positions are public, so a shifted w(theta) set beside an unblinded one gives
+  the hidden S8 away. Without the key every probe is shifted at the reference
+  biases.
 - **Envelope** (no ``schema``: the ``unions`` blind of v2.0.0): a seed, the
   envelope and the fiducial point; Smokescreen draws hidden (S8, Ωm) uniformly
   in the envelope and the default theory is pyccl (:func:`shear`).
@@ -165,13 +170,55 @@ def conceal(s, blind, theory=None):
     :class:`BlindingError` naming only the exception type, so no message or
     traceback shows the hidden point.
     """
+    shift = _shift(s, blind, theory)
+    out = s.copy()
+    for dp, d in zip(out.data, shift):
+        dp.value += float(d)
+    return out
+
+
+def reconceal(s, blind, tracers, theory=None):
+    """Concealed SACC ``s`` with its n(z) replaced by ``tracers`` (name ->
+    ``(z, nz)``) and its shift by the one those n(z) give.
+
+    The additive shift depends on the n(z), so a new redshift calibration of a
+    concealed vector moves both, in memory: the result is what concealing the
+    signal with the new n(z) would have given. Keep only one of the two vectors:
+    their difference scales with the hidden shift.
+    """
+    from . import sacc_io
+
+    sacc_io.expect(s, blind)
+    if blind.name == NONE.name:
+        raise BlindingError("the vector carries no blind: change its tracers directly")
+    out = s.copy()
+    for name, (z, nz) in tracers.items():
+        if name not in out.tracers:
+            raise ValueError(f"the vector has no tracer {name}")
+        out.tracers[name].z, out.tracers[name].nz = z, nz
+    change = _shift(out, blind, theory) - _shift(s, blind, theory)
+    for dp, d in zip(out.data, change):
+        dp.value += float(d)
+    return out
+
+
+def _shift(s, blind, theory):
+    """The shift of every row of ``s`` under ``blind``: secret."""
     import numpy as np
 
     record, failure = blind.record(), None
     try:
         if "schema" in record:
             theory = theory or functools.partial(cloe, **record["theory"])
-            shift = theory(hidden(record), s) - theory(record["reference"], s)
+            clustering = record.get("clustering", "shifted")
+            if clustering not in ("shifted", "fixed"):
+                raise ValueError("clustering must be shifted or fixed")
+            point = hidden(record)
+            if clustering == "fixed":
+                point = hold_clustering(point, record["reference"])
+            shift = theory(point, s) - theory(record["reference"], s)
+            if clustering == "fixed":
+                shift = np.where(_clustering_rows(s), 0.0, shift)
         else:
             from smokescreen.datavector import concealing_factor
 
@@ -191,10 +238,30 @@ def conceal(s, blind, theory=None):
             f"the theory returned {shift.shape[0] if shift.ndim else 0} values for "
             f"{len(s.mean)} rows"
         )
-    out = s.copy()
-    for dp, d in zip(out.data, shift):
-        dp.value += float(d)
-    return out
+    return shift
+
+
+def hold_clustering(point, reference):
+    """``point`` with each lens bias rescaled to the reference's ``b sigma8``, which
+    linear galaxy clustering measures."""
+    from .cloe.theory import normalize_cosmology, nu_density_today
+
+    def sigma8(p):
+        c = normalize_cosmology(p)
+        matter = c["omch2"] + c["ombh2"] + nu_density_today(c["m_nu"])
+        return c["S8"] / math.sqrt(matter / c["h"] ** 2 / 0.3)
+
+    ratio = sigma8(reference) / sigma8(point)
+    return {n: v * ratio if n.startswith("bias_") else v for n, v in point.items()}
+
+
+def _clustering_rows(s):
+    import numpy as np
+
+    from . import sacc_io
+
+    kinds = (sacc_io.CL_GG, sacc_io.W_THETA)
+    return np.array([dp.data_type in kinds for dp in s.data])
 
 
 def init(name, catalogues, draw=DRAW):
@@ -209,6 +276,7 @@ def init(name, catalogues, draw=DRAW):
         "reference": config["reference"],
         "draw": config["draw"],
         "theory": config["theory"],
+        "clustering": config["clustering"],
     }
     where = registry(catalogues)
     where.mkdir(mode=0o700, parents=True, exist_ok=True)
