@@ -93,6 +93,7 @@ class Model:
         white=(),
         baryon_prior="uninformative",
         options=None,
+        free=None,
     ):
         self.options = dict(options or {})
         if kind != "mocks":
@@ -102,6 +103,7 @@ class Model:
             xi_lmax = survey.real_lmax if kind == "mocks" else DEFAULT_REALSPACE_LMAX
         self.xi_lmax, self.kind, self.white = xi_lmax, kind, list(white)
         self.priors = dict(survey.priors_with_baryon(baryon_prior))
+        self.priors |= free or {}
         self.truth = dict(survey.fixed) | dict(survey.point)
         for i in range(survey.n_lens):
             self.truth[f"b2_{i}"] = lazeyras_b2(self.truth[f"bias_{i}"])
@@ -760,6 +762,14 @@ def main():
         "--effect",
         help="chain: 'halos', or an effect in --vectors to add; default none",
     )
+    p.add_argument(
+        "--free",
+        nargs=3,
+        action="append",
+        default=[],
+        metavar=("NAME", "MIN", "MAX"),
+        help="sample a parameter the recipe fixes, with a flat prior",
+    )
     p.add_argument("--cut", default="first", help="chain: a cut of the recipe")
     p.add_argument("--cores", type=int, default=24)
     p.add_argument(
@@ -778,6 +788,7 @@ def main():
         a.white,
         a.baryon_prior,
         dict(scaled_bias=True) if a.scaled_bias else None,
+        {n: dict(dist="flat", min=float(lo), max=float(hi)) for n, lo, hi in a.free},
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))
