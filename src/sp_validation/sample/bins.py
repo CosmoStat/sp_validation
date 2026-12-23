@@ -30,6 +30,11 @@ property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
 through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
 ``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
 ``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
+
+Where the n(z) stage left a table of sources for a later n(z) calibration
+(``nz/sources.npz``), the same pass measures the response of groups of alike
+colors and magnitudes, and gives each source the weight its redshift has in the
+bin's shear (:func:`weight_sources`).
 """
 
 import argparse
@@ -61,6 +66,10 @@ NZ = dict(
     arrays="provenance/nz_calibration_arrays.npz",
     recipe="provenance/nz_recipe.yaml",
 )
+SOURCES = "nz/sources.npz"
+#: Cells a side of the map of colors and magnitude whose responses weight the
+#: sources of an n(z), and the sources it is trained on.
+COLOR_CELLS, COLOR_TRAINING = 10, 200_000
 
 
 def tomographic_bins(data, model, gold, offset):
@@ -83,6 +92,26 @@ def tomographic_bins(data, model, gold, offset):
     return nz.tom_bin_ids(prelim, group, gold)
 
 
+def color_map(mag, offset):
+    """Train a small map of the colors and magnitude ``mag`` of the sources."""
+    mag, _ = nz.z_magnitudes(mag, offset)
+    rows = np.flatnonzero(nz.detected(mag).all(1))
+    if len(rows) > COLOR_TRAINING:
+        rows = np.random.default_rng(1).choice(rows, COLOR_TRAINING, replace=False)
+    return nz.train(mag[rows], side=COLOR_CELLS)
+
+
+def color_cells(mag, colors, offset):
+    """Return each row's cell of the map ``colors``, from 1; 0 without
+    complete photometry."""
+    mag, _ = nz.z_magnitudes(mag, offset)
+    cell = np.zeros(len(mag), np.int64)
+    rows = nz.detected(mag).all(1)
+    if rows.any():
+        cell[rows] = nz.assign(mag[rows], colors)[1] + 1
+    return cell
+
+
 def split(sums, width):
     """Return the sums of bins 0 to ``width - 1``, each grouped by tile, from
     ``sums`` grouped by ``tile key * width + bin``."""
@@ -99,7 +128,7 @@ def split(sums, width):
 _state = {}
 
 
-def _start(catalogue, selection, tiles, table, model, gold, offset):
+def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
     catalogue = io.Catalogue(catalogue)
     weighting = response.Weighting.from_config(selection["metacal"])
     available = catalogue.whole.dtype.names
@@ -112,14 +141,16 @@ def _start(catalogue, selection, tiles, table, model, gold, offset):
         model=model,
         gold=gold,
         offset=offset,
+        colors=colors,
         columns=pipeline.source_columns(selection, available)
         + photometry_columns(available),
     )
 
 
 def measure(pixel):
-    """One pixel: its sums per (tile, bin), and the object IDs (-1 for none)
-    and bins of the galaxies the sample selects."""
+    """One pixel: its sums per (tile, bin) and per color cell (``None`` without
+    a map of colors), and the object IDs (-1 for none) and bins of the galaxies
+    the sample selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     weighting = _state["weighting"]
@@ -130,9 +161,38 @@ def measure(pixel):
         preselection=keep,
         groups=pipeline.tile_key(data["TILE_ID"]) * width + tom,
     )
+    by_color = None
+    if _state["colors"] is not None:
+        cell = color_cells(row_photometry(data)[0], _state["colors"], _state["offset"])
+        by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
     ids = np.asarray(object_ids(data).fill_null(-1))
-    return sums, ids[selected], tom[selected]
+    return sums, by_color, ids[selected], tom[selected]
+
+
+def weight_sources(path, sums, table, colors, offset, estimator):
+    """Give the sources of ``path`` (``sources.npz``) their weight in an n(z).
+
+    A bin's mean shear is the mean of its galaxies' shears weighted by shear
+    weight times response, so its n(z) takes that weight. A galaxy's own
+    response cannot be measured where each metacal image has its own
+    detections; its color cell's can, from the cell's ``sums``. Adds
+    ``response``, that response (half the trace of ``R``), and ``w``, the
+    shear weight ``weight`` times it.
+
+    @sc [decision:redshifts.source_photometry_join]
+    """
+    with np.load(path) as f:
+        sources = dict(f)
+    cell = color_cells(sources["mag"], colors, offset)
+    groups = split(sums, len(colors["code"]) + 1)
+    by_cell = np.full(len(groups), np.nan)
+    for k in np.unique(cell):
+        R = response.estimate(groups[k], table, estimator=estimator)["R"]
+        by_cell[k] = np.trace(R) / 2
+    sources["response"] = by_cell[cell]
+    sources["w"] = sources["weight"] * sources["response"]
+    np.savez(path, **sources)
 
 
 def sample_cuts(selection, record):
@@ -315,17 +375,22 @@ def run(recipe, output=None, *, workers=1, inputs=None):
     model = dict(np.load(release / NZ["model"]))
     gold = np.load(release / NZ["arrays"])["gold"]
     offset = yaml.safe_load((release / NZ["recipe"]).read_text())["z2_offset"]
+    colors = None
+    if (release / SOURCES).exists():
+        with np.load(release / SOURCES) as f:
+            colors = color_map(f["mag"], offset)
     width = len(gold) + 1
     labels = (pipeline.tile_key(tiles)[:, None] * width + np.arange(width)).ravel()
 
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
-    ids, bins = [], []
-    start = (source, selection, tiles, table, model, gold, offset)
+    ids, bins, by_color = [], [], []
+    start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
 
         def parts():
-            for done, (sums, i, b) in enumerate(pool.map(measure, pixels), 1):
+            for done, (sums, color, i, b) in enumerate(pool.map(measure, pixels), 1):
+                by_color.append(color)
                 ids.append(i)
                 bins.append(b)
                 if done % 100 == 0:
@@ -339,6 +404,10 @@ def run(recipe, output=None, *, workers=1, inputs=None):
 
     scheme = record["weights"]
     estimator = record.get("response_estimator", "total")
+    if colors is not None:
+        cells = np.arange(len(colors["code"]) + 1)
+        sums = response.Sums.gather(by_color, cells)
+        weight_sources(release / SOURCES, sums, table, colors, offset, estimator)
     records = {}
     for b in range(1, width):
         _, _, covariance = response.jackknife(per_bin[b], table, estimator=estimator)
@@ -368,6 +437,8 @@ def assemble(release, sample, calibration):
         for key, name in sources.items():
             (release / NZ[key]).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(nz_dir / name, release / NZ[key])
+        if (nz_dir / "sources.npz").exists():
+            shutil.copyfile(nz_dir / "sources.npz", release / SOURCES)
 
 
 def main(argv=None):
