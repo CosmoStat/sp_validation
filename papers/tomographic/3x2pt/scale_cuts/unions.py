@@ -4,12 +4,15 @@ noiseless vectors.
     python unions.py vectors RECIPE --sacc SACC --space real --out vectors.npz
     python unions.py cuts RECIPE --sacc SACC --vectors vectors.npz --out cuts.json
     python unions.py blind RECIPE --sacc SACC --space real --out blind.json
+    python unions.py halos RECIPE --sacc SACC --space real --out halos.json
     python unions.py rehearse RECIPE --sacc SACC --space real --out rehearsal.json
 
 ``vectors`` evaluates, on every point of the noiseless SACC, the model of the recipe
 and its derivatives at the recipe's input point, and what each effect the model
 leaves out adds to it (:func:`contaminations`). ``cuts`` measures what they do to
-(Omega_m, S8) under each set of scale cuts (:func:`ladder`). ``blind`` fits the
+(Omega_m, S8) under each set of scale cuts (:func:`ladder`). ``halos`` fits the full
+model to galaxies placed in halos, whose small-scale clustering owes nothing to the
+bias expansion the model uses (:func:`halo_fits`). ``blind`` fits the
 full model to vectors blinded as ``config/blinding/draw.json`` blinds them, at
 throwaway hidden points on the edge of its range (:func:`blind_chi2`).
 ``rehearse`` blinds a noisy mock vector through ``sp_validation.blinding`` with
@@ -405,6 +408,151 @@ def blind_chi2(model, scales, draw):
     return out
 
 
+def halo_ratios(survey, z, k, satellites):
+    """``ln[P_gg / (b^2 P_mm)]`` and ``ln[P_gm / (b P_mm)]`` over ``(z, k)`` (k in
+    1/Mpc) of each lens bin's galaxies in the halo model, ``b`` being their bias on
+    large scales. The occupation is Zheng et al. (2005)'s with scatter 0.4 dex and
+    slope 1; the halo mass where a central appears is set by the bin's bias, and
+    ``satellites`` is log10 of the mass that hosts one satellite over it. Lower values
+    put more pairs inside halos."""
+    import pyccl as ccl
+    from scipy.optimize import brentq
+
+    c = survey["cosmology"]
+    cosmo = ccl.Cosmology(
+        Omega_c=c["omch2"] / c["h"] ** 2,
+        Omega_b=c["ombh2"] / c["h"] ** 2,
+        h=c["h"],
+        n_s=c["n_s"],
+        A_s=1e-10 * np.exp(c["logA"]),
+        m_nu=c["m_nu"],
+    )
+    mass_def = ccl.halos.MassDef200m
+    mass_function = ccl.halos.MassFuncTinker10(mass_def=mass_def)
+    halo_bias = ccl.halos.HaloBiasTinker10(mass_def=mass_def)
+    concentration = ccl.halos.ConcentrationDuffy08(mass_def=mass_def)
+    halo_model = ccl.halos.HMCalculator(
+        mass_function=mass_function, halo_bias=halo_bias, mass_def=mass_def
+    )
+    matter = ccl.halos.HaloProfileNFW(mass_def=mass_def, concentration=concentration)
+    keep = (z <= 1.5) & (z >= 0)
+    order = np.argsort(-z[keep])
+    a = 1 / (1 + z[keep][order])
+
+    def galaxies(log_m):
+        return ccl.halos.HaloProfileHOD(
+            mass_def=mass_def,
+            concentration=concentration,
+            log10Mmin_0=log_m,
+            log10M0_0=log_m,
+            log10M1_0=log_m + satellites,
+            siglnM_0=0.4 * np.log(10),
+            alpha_0=1.0,
+        )
+
+    def large_scale(profile, at):
+        return ccl.halos.halomod_bias_1pt(cosmo, halo_model, 1e-4, at, profile)
+
+    def damped(at):  # mass conservation: no one-halo power of matter at low k
+        return 0.01
+
+    pairs = ccl.halos.Profile2ptHOD()
+    p_mm = ccl.halos.halomod_power_spectrum(
+        cosmo, halo_model, k, a, matter, suppress_1h=damped
+    )
+    out = []
+    for i, b in enumerate(survey["lenses"]["bias"]):
+        nz = next(n for f, n in survey.nz.items() if survey.label(f) == f"G{i}")
+        at = 1 / (1 + np.average(survey.z, weights=nz))
+        log_m = brentq(lambda m: large_scale(galaxies(m), at) - b, 10.0, 14.5)
+        profile = galaxies(log_m)
+        scale = np.atleast_1d(large_scale(profile, a))[:, None]
+        p_gm = ccl.halos.halomod_power_spectrum(
+            cosmo, halo_model, k, a, profile, prof2=matter, suppress_1h=damped
+        )
+        p_gg = ccl.halos.halomod_power_spectrum(
+            cosmo, halo_model, k, a, profile, prof_2pt=pairs
+        )
+        pair = {}
+        for name, x in (("GG", p_gg / scale**2 / p_mm), ("GL", p_gm / scale / p_mm)):
+            full = np.zeros((len(z), len(k)))
+            at_z = np.empty_like(x)
+            at_z[order] = np.log(x)
+            full[keep] = at_z
+            full[~keep] = at_z[np.argmax(z[keep])]
+            pair[name] = full
+        out.append(pair)
+        print(f"lens bin {i}: b = {b}, log10 Mmin = {log_m:.2f}", flush=True)
+    return out
+
+
+def halo_vector(model, satellites):
+    """The noiseless vector of ``model``, a linear-bias one, with each lens bin's
+    clustering and lensing given the scale dependence of :func:`halo_ratios`."""
+    like = model.likelihood()
+    theory = like.theory
+    get = like.space.getter(like.params(model.start(like)))
+    power = theory._make_perturbations(theory.cosmology(get))
+    ratios = halo_ratios(
+        model.survey, np.asarray(power.z), np.asarray(power.k), satellites
+    )
+    tracers = [k.split(":")[1].split("x") for k, _ in like.labels]
+    out = model.predict()
+    for i, pair in enumerate(ratios):
+        for family, ratio in pair.items():
+            new = model.predict(lnp=np.asarray(power.lnp) + ratio)
+            for j, t in enumerate(tracers):
+                if f"G{i}" in t and "".join(sorted(x[0] for x in t)) == family:
+                    out[j] = new[j]
+    return out, model.rows(like)
+
+
+def halo_fits(model, linear, satellites=(1.3, 1.0)):
+    """The best fit of the full ``model`` to :func:`halo_vector`, over cuts that reach
+    smaller scales one after another: S8 and Omega_m less the input in units of the
+    posterior's width there, and the chi^2 left."""
+    import jax
+
+    harmonic = model.space == "harmonic"
+    first = model.survey["cuts" if harmonic else "real_cuts"]["first"]
+    key, steps = (
+        ("lens_k_max", [(0.1, 0.1), (0.15, 0.15), (0.2, 0.15), (0.2, 0.2), (0.3, 0.3)])
+        if harmonic
+        else ("lens_r_min", [(12, 12), (8, 8), (8, 6), (6, 6), (4, 4)])
+    )
+    out = {}
+    for ratio in satellites:
+        vector, rows = halo_vector(linear, ratio)
+        where = {int(r): i for i, r in enumerate(rows)}
+        for gg, gl in steps:
+            cut = first | {key: dict(GG=float(gg), GL=float(gl))}
+            fit = model.likelihood(scales=cut)
+            fit.data = vector[[where[int(r)] for r in model.rows(fit, cut)]]
+            fit._jit_chi2 = jax.jit(fit._chi2_with_status)
+            start = model.start(fit)
+            truth = np.asarray(fit.derived(fit.params(start)))
+            best, chi2 = gauss_newton(fit, model.priors, start)
+            lin = LinearModel.from_likelihood(fit, model.priors, best)
+            post = LinearPosterior(lin, fit.cov, templates=marginalised(fit.vector))
+            sd = lin.derived(post.sample(fit.data, 10000, 0)).std(0)
+            shift = (np.asarray(fit.derived(fit.params(best))) - truth) / sd
+            name = f"satellites {ratio}, {key} {gg} {gl}"
+            out[name] = {
+                "S8": float(shift[1]),
+                "Omega_m": float(shift[2]),
+                "sigma": dict(S8=float(sd[1]), Omega_m=float(sd[2])),
+                "chi2": chi2,
+                "points": len(fit.data),
+                "best fit": best,
+            }
+            print(
+                f"{name:40s} n={len(fit.data):4d} S8 {shift[1]:+.2f} Omega_m",
+                f"{shift[2]:+.2f} chi2 {chi2:.2f} s(S8) {sd[1]:.4f}",
+                flush=True,
+            )
+    return out
+
+
 def rehearse(model, scales, blinds=4):
     """A noisy mock vector sealed under ``blinds`` throwaway blinds: Delta_PPD of
     every test before and after, and the S8 the full model's best fit moves by,
@@ -490,7 +638,7 @@ def rehearse(model, scales, blinds=4):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("step", choices=("vectors", "cuts", "blind", "rehearse"))
+    p.add_argument("step", choices=("vectors", "cuts", "halos", "blind", "rehearse"))
     p.add_argument("recipe")
     p.add_argument("--sacc", required=True)
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
@@ -517,6 +665,9 @@ def main():
         return
     if a.step == "cuts":
         out = cuts(model, a.vectors, a.samples)
+    elif a.step == "halos":
+        linear = Model(Survey.load(a.recipe), model.sacc, a.space, a.xi_lmax, "linear")
+        out = halo_fits(model, linear)
     elif a.step == "rehearse":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
         out = rehearse(model, model.survey[key]["first"])
