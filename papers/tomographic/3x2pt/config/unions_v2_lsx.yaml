@@ -97,8 +97,8 @@ releases:
     shear_bias: &detected_once {mean: [-0.009, -0.014, -0.014, -0.028], scale: 0.010, correlation: 0.7}
   v2.0.1:
     # The color map calibrated with clustering, not the release's own table; it goes with
-    # the lenses' n(z) and the modes of the model `data` (inputs/nz_v2.0.1/README.md).
-    nz: ../inputs/nz_v2.0.1/nz_sources.txt
+    # the lenses' n(z) and the modes of the model `data` (inputs/nz_v2.0.1_elais_n1/README.md).
+    nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
     survey: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/survey_tomo.json
     footprint: ${unions_products}/3x2pt-twin/v2.0.1-lsx-v0.92/footprint-tomo-nside4096-ring.fits
     shear_bias: *detected_once
@@ -134,7 +134,7 @@ models:
       # HMCode2020 has 1 to 3% less dark matter power than N-body simulations at
       # k = 0.5 to 3 h/Mpc: S8 +0.1 to +0.2 sigma if ignored, free to marginalize.
       nbody_power: true
-      nz_modes: ../inputs/nz_v2.0.1/nz_modes.npz   # in place of each bin's shift
+      nz_modes: ../inputs/nz_v2.0.1_elais_n1/nz_modes.npz   # in place of each bin's shift
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
@@ -152,7 +152,7 @@ models:
       # Each bin's photo-z stack shifted and stretched to its clustering with DESI DR1
       # (23 Dec 2026). The integral of n^2 is 12% higher in bin 2 and 8% in bin 4 than
       # in the table the skies are drawn from.
-      nz: ../inputs/nz_v2.0.1/nz_lenses.txt
+      nz: ../inputs/nz_v2.0.1_elais_n1/nz_lenses.txt
     priors: &data_priors
       cosmology:
         # Wide enough for every point the blind can hide: with the box above, a hidden S8
