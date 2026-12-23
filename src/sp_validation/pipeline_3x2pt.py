@@ -33,9 +33,7 @@ band by band, ``decoupled`` ones, with the map itself. ``ssc`` is the
 super-sample and connected terms. ``sacc`` is the noiseless data vector, the windows applied
 to those spectra, as a SACC with lens and source tracers, windows and
 covariance, stamped unblinded; ``--windows`` takes the windows from a measured
-SACC instead. A chain on the catalogue mocks needs that: the covariance on their
-masks smooths each source bin's density (:func:`catalogue_masks`), which moves
-its shear windows by 2% from the estimator's. ``fisher`` and ``chain`` read that SACC under the
+SACC instead. ``fisher`` and ``chain`` read that SACC under the
 recipe's scale cut ``--cut``, for spectrum families ``GG,GL,LL`` (default all)
 and with the recipe's variation ``--model`` (:meth:`Survey.model`);
 with ``--mocks`` a chain fits one seed of the narcissus mocks
@@ -116,14 +114,21 @@ def covariance_spectra(survey, path):
 def weights_difference(survey, first, second):
     """(n_lens, n) difference of the clustering autos of two data vectors of
     :attr:`Survey` layout, measured with two weightings of the lenses under one
-    blind."""
+    blind. Each is the fit of (1/x, 1, x), x the angle or multipole, to the
+    measured difference, by the errors of ``first``: the noise of the data stays
+    out of the matrix."""
     if first.metadata.get("space") == "real":
         rows = [i for i, b in enumerate(survey.real_blocks) if b[1] == "w"]
-        n_block = len(survey.real_blocks)
+        n_block, x = len(survey.real_blocks), survey.theta_nom
     else:
         rows = [survey.pairs.index((f"g{i}",) * 2) for i in range(survey.n_lens)]
-        n_block = len(survey.pairs)
-    return (first.mean - second.mean).reshape(n_block, -1)[rows]
+        n_block, x = len(survey.pairs), survey.binning @ np.arange(survey["lmax"] + 1)
+    x = x / np.exp(np.mean(np.log(x)))
+    basis = np.array([1 / x, np.ones(len(x)), x]).T
+    raw = (first.mean - second.mean).reshape(n_block, -1)[rows]
+    error = np.sqrt(np.diag(first.covariance.dense)).reshape(n_block, -1)[rows]
+    fits = [np.linalg.lstsq(basis / e[:, None], d / e)[0] for d, e in zip(raw, error)]
+    return np.array(fits) @ basis.T
 
 
 def measured_windows(survey, s):
@@ -308,18 +313,32 @@ def summarise(columns, samples, blind):
     return out
 
 
+def save_masks(survey, path, masks, noise, norm, mask_spectra):
+    """The output of :func:`sp_validation.cloe.covariance.catalogue_masks` as a
+    ``masks`` file."""
+    np.savez(
+        path,
+        **masks,
+        noise=[noise[f] for f in survey.fields],
+        norm=[norm[p] for p in survey.pairs],
+        mask_pairs=[" ".join(k) for k in mask_spectra],
+        mask_spectra=list(mask_spectra.values()),
+    )
+
+
 def _read_masks(survey, path):
-    """``(masks, noise bias, norm, shot)`` of a ``masks`` file; ``norm`` is None
-    for coverage maps, whose noise bias is the survey's."""
+    """``(masks, noise bias, norm, mask spectra)`` of a ``masks`` file; ``norm``
+    is None for coverage maps, whose noise bias is the survey's and whose spectra
+    are the maps'."""
     from sp_validation.cloe import covariance as cv
 
     masks = dict(np.load(path))
-    noise, norm = masks.pop("noise", None), masks.pop("norm", None)
-    shot = json.loads(str(masks.pop("shot", "{}")))
-    noise = (
-        cv.noise(survey, masks) if noise is None else dict(zip(survey.fields, noise))
-    )
-    return masks, noise, norm if norm is None else dict(zip(survey.pairs, norm)), shot
+    if "noise" not in masks:
+        return masks, cv.noise(survey, masks), None, {}
+    noise = dict(zip(survey.fields, masks.pop("noise")))
+    norm = dict(zip(survey.pairs, masks.pop("norm")))
+    keys = [tuple(k.split()) for k in masks.pop("mask_pairs")]
+    return masks, noise, norm, dict(zip(keys, masks.pop("mask_spectra")))
 
 
 def main(argv=None):
@@ -390,16 +409,10 @@ def main(argv=None):
             from sp_validation import measure_3x2pt
             from sp_validation.cloe.covariance import catalogue_masks
 
-            masks, bias, norm, shot = catalogue_masks(
+            masks = catalogue_masks(
                 survey, measure_3x2pt.load(a.sources), hp.read_map(a.lens_mask)
             )
-            np.savez(
-                a.out,
-                **masks,
-                noise=[bias[f] for f in survey.fields],
-                norm=[norm[p] for p in survey.pairs],
-                shot=json.dumps(shot),
-            )
+            save_masks(survey, a.out, *masks)
         else:
             np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
@@ -409,7 +422,7 @@ def main(argv=None):
     elif a.step == "covariance-real":
         from sp_validation.cloe import covariance as cv
 
-        masks, noise_bias, _, shot = _read_masks(survey, a.masks)
+        masks, noise_bias, _, mask_spectra = _read_masks(survey, a.masks)
         cl = covariance_spectra(survey, a.spectra)
         lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)
         cl = cl[:, : lmax_cov + 1]
@@ -418,21 +431,23 @@ def main(argv=None):
             pv = np.load(a.pair_variances)["var_noise"]
             pv = pv.mean(0) if pv.ndim == 3 else pv
         real_ops = cv.real_space_operators(survey, lmax=lmax_cov)
-        density = None
+        randoms = None
         if a.randoms:
-            r = np.load(a.randoms)
-            w = r["w"] if "w" in r else np.ones(len(r["ra"]))
-            count = w.sum() ** 2 / np.sum(w**2)
-            density = count / (4 * np.pi * np.mean(masks["g"]))
+            import healpy as hp
+
+            from sp_validation.measure_3x2pt import load
+
+            mask = hp.read_map(a.lens_mask)
+            randoms = cv.random_power(survey, load(a.randoms), mask)
         gauss = cv.real_space_gaussian(
             survey,
             masks,
             cl,
-            cv.Geometry(masks, lmax_cov, shot),
+            cv.Geometry(masks, lmax_cov, mask_spectra),
             noise_bias=noise_bias,
             pair_variances=pv,
             real_ops=real_ops,
-            randoms=density,
+            randoms=randoms,
         )
         np.savez(
             a.out,
@@ -497,8 +512,8 @@ def main(argv=None):
     elif a.step == "covariance":
         from sp_validation.cloe import covariance as cv
 
-        masks, noise, norm, shot = _read_masks(survey, a.masks)
-        geometry = cv.Geometry(masks, survey["lmax"], shot)
+        masks, noise, norm, mask_spectra = _read_masks(survey, a.masks)
+        geometry = cv.Geometry(masks, survey["lmax"], mask_spectra)
         op = cv.operators(survey, masks, geometry, norm)
         cl = covariance_spectra(survey, a.spectra)[:, : survey["lmax"] + 1]
         gauss = cv.gaussian(survey, masks, cl, geometry, noise, norm)
@@ -517,9 +532,10 @@ def main(argv=None):
         from sp_validation.cloe.covariance import bandpower_non_gaussian, weights_term
 
         masks = _read_masks(survey, a.masks)[0]
-        op = np.load(a.covariance)["op"]
-        terms = bandpower_non_gaussian(survey.covariance_point, masks, op, survey.terms)
-        np.savez(a.out, **terms, **weights_term(survey, "harmonic"))
+        g = np.load(a.covariance)
+        point = survey.covariance_point
+        terms = bandpower_non_gaussian(point, masks, g["op"], survey.terms)
+        np.savez(a.out, **terms, **weights_term(survey, "harmonic", g["transform"]))
     elif a.step == "weights-difference":
         out = {}
         for pair in a.files:
