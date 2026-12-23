@@ -940,7 +940,6 @@ def test_modes_file_correlates_shear_bias_with_amplitudes(tmp_path):
 def test_davis_peebles_jackknife_matches_the_scatter():
     """Unclustered points: the jackknife error equals the scatter between draws."""
     import treecorr
-
     from nz.clustering import (
         build_patch_centers,
         combine_counts_to_xi,
@@ -1000,9 +999,9 @@ def test_high_z_tail_has_the_measured_shares():
     )
 
 
-def test_second_field_recovers_known_answers(tmp_path):
+def test_other_field_recovers_known_answers(tmp_path):
     """Conditioning on a field drawn from a truth is unbiased, with the errors it claims."""
-    from nz.second_field import shares, with_second_field
+    from nz.other_fields import shares, with_field
 
     rng = np.random.default_rng(3)
     z = np.arange(0.005, 2.0, 0.01)
@@ -1027,7 +1026,7 @@ def test_second_field_recovers_known_answers(tmp_path):
                 )
             )
         )
-        m = np.trapezoid(with_second_field(z, draws, path) * z, z)
+        m = np.trapezoid(with_field(z, draws, path) * z, z)
         pulls.append((m.mean(0) - means[i]) / m.std(0))
         spread.append(m.std(0))
     assert np.abs(np.mean(pulls)) < 0.25

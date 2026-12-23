@@ -1,13 +1,18 @@
-"""A second calibration field: the source n(z) conditioned on redshifts measured in it.
+"""Redshifts of our own sources in other fields: the source n(z) conditioned on them.
 
-The calibrating spectra come from one field, EGS, and carry its structure. The file
-``second_field.json`` holds, for each source bin, the histogram below z 1.5 of our own
-sources that have a 3D-HST redshift in GOODS-N, and the covariance of all of them:
-galaxy numbers, and the structure of that field.
+The calibrating spectra come from one field, EGS, and carry its structure. Each file in
+``fields/`` holds, for every source bin, the histogram below z 1.5 of our own sources in
+one more field, and its covariance, which includes that field's structure:
+
+- ``goods_n.json``: 3D-HST redshifts, 0.04 deg2;
+- ``elais_n1.json``: 4.8 deg2, with redshifts of the COSMOS galaxies nearest in magnitude
+  and colors (CLAUDS and HSC, u to y). Its covariance includes COSMOS's own structure,
+  which stays inside the range of redshifts that a galaxy's colors allow.
 
 Each bin is conditioned on its own histogram alone. The structure is shared, so one bin's
 histogram says something about the others, but only as far as a Gaussian describes it, and
-bin 3 holds a concentration at z 0.45 that is 3.7 sigma: shared, it moves bin 4 by -0.01.
+bin 3 holds a concentration in GOODS-N at z 0.45 that is 3.7 sigma: shared, it moves bin 4
+by -0.01.
 """
 
 import json
@@ -15,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-FIELD_FILE = Path(__file__).parent / "second_field.json"
+FIELD_FILES = sorted((Path(__file__).parent / "fields").glob("*.json"))
 
 
 def shares(z, n, edges):
@@ -25,8 +30,8 @@ def shares(z, n, edges):
     return s / s.sum(-1, keepdims=True)
 
 
-def with_second_field(z, sources, field=FIELD_FILE, seed=0):
-    """Source realizations ``(n_draw, n_bin, n_z)`` conditioned on the field.
+def with_field(z, sources, field, seed=0):
+    """Source realizations ``(n_draw, n_bin, n_z)`` conditioned on one field.
 
     The realizations' own covariance is the prior, and each one is compared with the
     field's histogram plus a draw of its noise, so that the result is a sample of the
@@ -50,3 +55,10 @@ def with_second_field(z, sources, field=FIELD_FILE, seed=0):
         out[:, k] = sources[:, k] + (a.T @ (b @ solved) / (n_draw - 1)).T
     out = np.clip(out, 0, None)
     return out / np.trapezoid(out, z, axis=-1)[..., None]
+
+
+def with_other_fields(z, sources, fields=FIELD_FILES):
+    """Source realizations conditioned on each field in turn."""
+    for seed, field in enumerate(fields):
+        sources = with_field(z, sources, field, seed)
+    return sources
