@@ -143,7 +143,9 @@ def test_read_catches_raised_lensing_and_passes_clean_vector(
     monkeypatch.setattr(
         driver,
         "scoring",
-        lambda like: dict(templates=driver.marginalised(like.vector), n=500, n_draw=1000),
+        lambda like: dict(
+            templates=driver.marginalised(like.vector), n=500, n_draw=1000
+        ),
     )
 
     base = _numbered(survey, "harmonic")
