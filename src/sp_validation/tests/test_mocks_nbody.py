@@ -32,14 +32,25 @@ def test_files_read_back(tmp_path):
         np.testing.assert_array_equal(x, table[k][:5])
 
 
-def test_planes_give_the_lensing_kernel():
+def test_planes_give_the_shear_power():
+    """Limber power of the weighted planes, as the simulation projects matter,
+    against the one of n(z), for a power law P(k)."""
     z = np.arange(0.005, 3, 0.01)
+    edges = nbody.SHELL * np.arange(35)
+    x = np.linspace(0.5, edges[-1] - 0.5, int(edges[-1]))  # 1 Mpc/h steps
+    shell = np.digitize(x, edges) - 1
+    middle = nbody.shell_distance(shell + 1)
+    volume = np.diff(edges**3) / 3 / nbody.SHELL
+    limber = x ** (-2 - nbody.SLOPE)
     for mean in (0.3, 0.6, 1.0):
         nz = z**2 * np.exp(-0.5 * ((z - mean) / 0.15) ** 2)
-        w, error = nbody.plane_weights(z, nz, 34)
-        assert np.all(w >= 0)
-        assert w.sum() == pytest.approx(1, abs=0.03)
-        assert np.abs(error).max() < 0.01
+        w = nbody.plane_weights(z, nz, 34)
+        planes = nbody.SHELL * np.arange(1, 35)
+        eff = np.where(planes >= middle[:, None], 1 - middle[:, None] / planes, 0) @ w
+        got = middle * (1 + nbody.redshift(middle)) * eff * x**2 / volume[shell]
+        real = np.clip(1 - x[:, None] / nbody.distance(z), 0, None) @ nz / nz.sum()
+        real = x * (1 + nbody.redshift(x)) * real
+        assert limber @ got**2 == pytest.approx(limber @ real**2, rel=0.01)
 
 
 def test_occupation_has_the_density_and_bias():
