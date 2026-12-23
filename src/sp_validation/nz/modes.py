@@ -81,7 +81,9 @@ class NzModes:
             return cls(**{k: f[k] for k in cls.__dataclass_fields__})
 
 
-def fit(z, realisations, metric, threshold=0.01, n_modes=None, rtol=1e-12):
+def fit(
+    z, realisations, metric, threshold=0.01, n_modes=None, rtol=1e-12, chi2_max=None
+):
     """Find the modes of an n(z) ensemble under an observable's χ² metric.
 
     Parameters
@@ -101,6 +103,9 @@ def fit(z, realisations, metric, threshold=0.01, n_modes=None, rtol=1e-12):
     rtol : float
         Ensemble directions with variance below ``rtol`` times the largest are
         treated as fixed.
+    chi2_max : float, optional
+        Keep the fewest modes whose discarded expected χ² is below this value,
+        in place of ``threshold``.
     """
     real = np.asarray(realisations, float)
     _, n_bin, n_z = real.shape
@@ -118,7 +123,8 @@ def fit(z, realisations, metric, threshold=0.01, n_modes=None, rtol=1e-12):
 
     if n_modes is None:
         tail = np.append(np.cumsum(lam_g[::-1])[::-1], 0.0)
-        n_modes = int(np.argmax(tail < threshold * tail[0]))
+        limit = threshold * tail[0] if chi2_max is None else chi2_max
+        n_modes = int(np.argmax(tail < limit))
     vg = vec_g[:, :n_modes]
     decoder = np.tensordot(vg.T, directions, axes=1)
     encoder = ((vec / np.sqrt(lam)) @ vg).T.reshape(n_modes, n_bin, n_z)
