@@ -2,7 +2,9 @@
 # are detected on each metacal image (per_image_detection: true; the catalogue
 # has NGMIX_SLOT). It is mask_v2.0.yaml without the cuts that need an object to
 # be measured on all five images or that repeat the tile's decisions about blends
-# (docs/source/response_calibration.md).
+# (docs/source/response_calibration.md), and without the list of exposure CCDs
+# whose PSF model is not used: psf_ccds_run1.csv judges the models of ShapePipe
+# run 1, and these catalogues have models of their own.
 #
 # ShapePipe v2 replaces the single IMAFLAGS_ISO column with per-reason boolean
 # mask columns MASK_<bit>_<label>, where True means MASKED. They are therefore
@@ -47,13 +49,6 @@ params:
 # fetched once into ~/.cache/sp_validation/masks (sp_validation.masks.map_path).
 maps:
   MASK_8_Manual: arc:home/mhudson/masks/mask_ugriz_nside131072_n8.hsp
-
-# CCD lists for mask columns a catalogue lacks: a cut on such a column reads
-# whether each row lies on a listed exposure CCD, a star on it or a galaxy with
-# an epoch its shape used on it (sp_validation.ccds). Paths are relative to the
-# repository root.
-ccds:
-  MASK_PSF_CCD: config/calibration/psf_ccds_run1.csv
 
 # Masks
 ## Cuts on catalogue columns, in the v2 grammar (sp_validation.grammar)
@@ -166,14 +161,6 @@ dat:
     label: "bad PSF ellipticity comp 2"
     kind: not_equal
     value: -10
-
-  # CCDs whose PSF model was trained on galaxies or cannot be trusted; the
-  # list gives each one's reason. A galaxy goes with any epoch it used there.
-  # @sc [decision:catalogue.psf_ccd_cut]
-  - col_name: MASK_PSF_CCD
-    label: "untrusted PSF model"
-    kind: equal
-    value: False
 
 # Metacal parameters
 metacal:
