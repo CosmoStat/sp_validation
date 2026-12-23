@@ -35,6 +35,8 @@ import numpy as np
 
 from sp_validation import sacc_io
 from sp_validation.cloe.data import STATISTICS
+from sp_validation.cloe.operators import DEFAULT_REALSPACE_LMAX
+from sp_validation.cloe.priors import prior_box, prior_gaussian
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 from sp_validation.linear_posterior import (
@@ -42,8 +44,6 @@ from sp_validation.linear_posterior import (
     LinearPosterior,
     gauss_newton,
     marginalised,
-    prior_box,
-    prior_gaussian,
 )
 from sp_validation.scale_cuts import shifts
 
@@ -75,12 +75,23 @@ def lazeyras_b2(b1):
 class Model:
     """The likelihood of a recipe over every point of its SACC, by its options."""
 
-    def __init__(self, survey, sacc, space, xi_lmax=10000, kind="data", white=()):
+    def __init__(
+        self,
+        survey,
+        sacc,
+        space,
+        xi_lmax=None,
+        kind="data",
+        white=(),
+        baryon_prior="uninformative",
+    ):
         if kind != "mocks":
             survey = survey.model("data")
         self.survey, self.sacc, self.space = survey, sacc, space
+        if xi_lmax is None:  # the mocks hold no power above the recipe's limit
+            xi_lmax = survey.real_lmax if kind == "mocks" else DEFAULT_REALSPACE_LMAX
         self.xi_lmax, self.kind, self.white = xi_lmax, kind, list(white)
-        self.priors = dict(survey.priors)
+        self.priors = dict(survey.priors_with_baryon(baryon_prior))
         self.truth = dict(survey.fixed) | dict(survey.point)
         for i in range(survey.n_lens):
             self.truth[f"b2_{i}"] = lazeyras_b2(self.truth[f"bias_{i}"])
@@ -648,7 +659,8 @@ def main():
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument("--model", choices=("data", "linear", "mocks"), default="data")
     p.add_argument("--white", nargs="*", choices=("GG", "GL"), default=())
-    p.add_argument("--xi-lmax", type=int, default=10000)
+    p.add_argument("--xi-lmax", type=int, help="default: the recipe's for mocks")
+    p.add_argument("--baryon-prior", default="uninformative")
     p.add_argument(
         "--realisations", help="npz of z and realisations (draw, source bin, z)"
     )
@@ -663,6 +675,7 @@ def main():
         a.xi_lmax,
         a.model,
         a.white,
+        a.baryon_prior,
     )
     if a.step == "vectors":
         np.savez(a.out, **vectors(model, a.realisations))

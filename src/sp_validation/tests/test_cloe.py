@@ -1317,6 +1317,76 @@ def test_gaussian_covariance_is_the_scatter_of_masked_skies():
         npt.assert_allclose(np.mean(ratio), 1, atol=0.04)
 
 
+def test_random_points_add_noise_common_to_the_lens_bins():
+    """Unclustered lenses in two bins and unlensed sources, one set of random
+    points subtracted from both: the scatter over draws of all three is the
+    covariance's, within a bin and between the bins."""
+    from types import SimpleNamespace
+
+    import treecorr
+
+    from sp_validation.cloe import covariance as cv
+
+    n_lens, n_source, n_random, sigma = 300, 500, 600, 0.3
+    edges = np.geomspace(8.0, 20.0, 3)
+    fields = ["g0", "g1", "l0"]
+    pairs = [(a, b) for i, a in enumerate(fields) for b in fields[i:]]
+    blocks = [("", "gammat", "g0", "l0"), ("", "gammat", "g1", "l0")]
+    blocks += [("", "w", "g0", "g0"), ("", "w", "g1", "g1")]
+    count = dict(g0=n_lens, g1=n_lens, l0=n_source)
+    sv = SimpleNamespace(
+        fields=fields,
+        pairs=pairs,
+        real_blocks=blocks,
+        theta_edges=edges * 60,
+        density=lambda f: count[f] / (4 * np.pi),
+        variance=lambda f: sigma**2 if f[0] == "l" else 1.0,
+    )
+    lmax = 40
+    masks = {k: np.ones(12 * 16**2) for k in "gl"}
+    geometry, cl = cv.Geometry(masks, lmax), np.zeros((len(pairs), lmax + 1))
+    cov = cv.real_space_gaussian(
+        sv, masks, cl, geometry, randoms=n_random / (4 * np.pi)
+    )
+
+    rng = np.random.default_rng(3)
+
+    def catalogue(n, **kw):
+        ra, dec = rng.uniform(0, 2 * np.pi, n), np.arcsin(rng.uniform(-1, 1, n))
+        return treecorr.Catalog(ra=ra, dec=dec, ra_units="rad", dec_units="rad", **kw)
+
+    def correlate(kind, *cats):
+        x = kind(
+            min_sep=edges[0],
+            max_sep=edges[-1],
+            nbins=len(edges) - 1,
+            sep_units="deg",
+            metric="Arc",
+            bin_slop=0,
+            num_threads=1,
+        )
+        x.process(*cats)
+        return x
+
+    out = []
+    for _ in range(700):
+        randoms = catalogue(n_random)
+        e1, e2 = sigma * rng.standard_normal((2, n_source))
+        sources = catalogue(n_source, g1=e1, g2=e2)
+        lenses = [catalogue(n_lens) for _ in range(2)]
+        ng, nn = treecorr.NGCorrelation, treecorr.NNCorrelation
+        rg, rr = correlate(ng, randoms, sources).xi, correlate(nn, randoms)
+        x = [correlate(ng, c, sources).xi - rg for c in lenses]
+        for c in lenses:
+            dr = correlate(nn, c, randoms)
+            x.append(correlate(nn, c).calculateXi(rr=rr, dr=dr)[0])
+        out.append(np.ravel(x))
+    scatter = np.cov(np.array(out).T)
+    sd = np.sqrt(np.diag(cov))
+    npt.assert_allclose(scatter / np.outer(sd, sd), cov / np.outer(sd, sd), atol=0.18)
+    assert cov[0, 2] / (sd[0] * sd[2]) > 0.3 and cov[4, 6] / (sd[4] * sd[6]) > 0.1
+
+
 def test_decoupling_inverts_the_window_on_band_constant_spectra():
     """Decoupled bandpowers of a spectrum constant within each band are its band
     values, and chi^2 is the same in either form."""
