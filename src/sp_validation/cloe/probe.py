@@ -209,6 +209,9 @@ def build_likelihood(cfg):
         f"intra_op_parallelism_threads={threads}"
     )
     os.environ["OMP_NUM_THREADS"] = str(threads)
+    # XLA sizes its thread pools by the node's cores; the workers, which inherit this,
+    # would hold tens of threads each and exhaust the user's limit on a node.
+    os.environ["PJRT_NPROC"] = str(threads)
     worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
     if worker:
         cores = sorted(os.sched_getaffinity(0))
