@@ -268,6 +268,24 @@ def test_white_spectra_leave_the_likelihood_blind_to_constants():
     shift[3] = scale
     shift = shift.ravel()
     npt.assert_allclose(shift @ vector.icov @ shift, shift @ vector.icov_raw @ shift)
+    shear = _likelihood(["Omega_m"], white_spectra=("LL",)).vector
+    assert shear.white_templates.shape == (40, 1)
+    assert shift @ shear.icov @ shift < 1e-6 * (shift @ shear.icov_raw @ shift)
+
+
+def test_labels_name_the_band_whatever_a_cut_drops():
+    from sp_validation import sacc_io
+
+    nominal = np.array([10.0, 20.0, 40.0])
+    s = sacc_io.new_sacc([(Z, NZ["L0"][1])])
+    zero = np.zeros(3)
+    sacc_io.add_xi(
+        s, (0, 0), 1.02 * nominal, zero, zero, grid="reporting", theta_nom=nominal
+    )
+    s.add_covariance(np.eye(6))
+    kept = cloe.cut(s, statistic="xi", theta=[15.0, 50.0])
+    labels = DataVector.from_sacc(kept, statistic="xi", xi_lmax=300).labels
+    assert [band for _, band in labels] == [20.0, 40.0] * 2
 
 
 @pytest.fixture
