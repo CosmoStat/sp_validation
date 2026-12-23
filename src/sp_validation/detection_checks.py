@@ -79,6 +79,7 @@ GROUPS = ("no bin", "bin 1", "bin 2", "bin 3", "bin 4")
 ELONGATED, AWAY = 0.6, 1.0  # |g| and distance (arcsec) to the tile object
 STAR_MAG = np.array([0.0, 11.0, 14.0, 16.0, 18.0])
 STAR_RADII = np.array([2.0, 4.0, 7.0, 12.0, 20.0, 40.0, 80.0, 160.0])
+BESIDE = 6.0  # half width (arcsec) of the strips along the chip columns and rows
 NEVER_FITTED = (
     "NGMIX_N_EPOCH",
     "NGMIX_G1_PSF_ORIG_NOSHEAR",
@@ -117,6 +118,15 @@ def to_sky(tile, p):
     ra = ra0 + np.arctan2(x, depth)
     dec = np.arctan2(np.sin(dec0) + y * np.cos(dec0), np.hypot(x, depth))
     return np.degrees(ra) % 360, np.degrees(dec)
+
+
+def ecliptic_latitude(tile):
+    """Degrees. Asteroids, and what is lost with them, follow it."""
+    ra, dec = np.radians(center(tile))
+    tilt = np.radians(23.4393)
+    return np.degrees(
+        np.arcsin(np.sin(dec) * np.cos(tilt) - np.cos(dec) * np.sin(tilt) * np.sin(ra))
+    )
 
 
 def shear_matrix(g1, g2):
@@ -237,8 +247,10 @@ def pair_sums(p, shear, psf=None):
 
 
 def star_sums(stars, magnitude, points, p=None, w=None, e=None):
-    """Per star magnitude and distance: number of ``points``, or of rows with
-    their weight and weighted shape along and across the direction to the star."""
+    """Per star magnitude and distance: number of ``points``; of those in the
+    strip through the star along the chip columns (north) and along the chip
+    rows; and for the rows of a catalogue their weight and weighted shape along
+    and across the direction to the star."""
     pairs = cKDTree(stars).sparse_distance_matrix(
         cKDTree(points), STAR_RADII[-1], output_type="coo_matrix"
     )
@@ -248,9 +260,10 @@ def star_sums(stars, magnitude, points, p=None, w=None, e=None):
     i, j, m, k = i[use], j[use], m[use], k[use]
     shape = (len(STAR_MAG) - 1, len(STAR_RADII) - 1)
     cell = m * shape[1] + k
-    columns = [np.ones(len(i))]
+    d = points[j] - stars[i]
+    columns = [np.ones(len(i)), *(np.abs(d.T) < BESIDE)]
     if w is not None:
-        c, s = spin2(points[j] - stars[i])
+        c, s = spin2(d)
         columns += [
             w[j],
             w[j] * (e[j, 0] * c + e[j, 1] * s),
@@ -305,7 +318,7 @@ def reduce_tile(path, tile, inputs, tiles):
     near[pick], group[pick], only_r[pick] = release(
         named("photometry"), ra[pick], dec[pick]
     )
-    count, twice = np.zeros((len(GROUPS), 5, 4)), np.zeros(5)
+    count, twice = np.zeros((len(GROUPS), 5, 5)), np.zeros(5)
     pairs = np.zeros((5, len(PAIR_EDGES) - 1, 8))
     for b, (branch, shear) in enumerate(zip(response.BRANCHES, SHEARS)):
         c = weighting.branch(data, branch)
@@ -332,7 +345,7 @@ def reduce_tile(path, tile, inputs, tiles):
         else:
             pairs[b, :, :3] = pair_sums(p, shear)
             twice[b] = len(cKDTree(p).query_pairs(TWICE))
-        for i, x in enumerate((None, w, w * e[:, 0], w * e[:, 1])):
+        for i, x in enumerate((None, w, *(w * e.T), w * (e**2).mean(1))):
             count[:, b, i] = np.bincount(group[k], x, len(GROUPS))
     out.update(count=count, twice=twice, pairs=pairs)
     sel, k, w, e, p = (ns[n] for n in ("sel", "k", "w", "e", "p"))
@@ -397,7 +410,7 @@ def reduce_tile(path, tile, inputs, tiles):
     star = np.load(named("stars"))
     s = to_plane(tile, star["ra"], star["dec"])
     out["star_rows"] = star_sums(s, star["mag"], p, w=w, e=e)
-    out["star_area"] = star_sums(s, star["mag"], flat[clear])[0]
+    out["star_area"] = star_sums(s, star["mag"], flat[clear])
 
     # Galaxies of the earlier catalogue
     old = np.load(named("previous"))
@@ -546,6 +559,17 @@ def angle_slope(pairs):
     return np.array([slope, cross, shear])
 
 
+def additive(count):
+    """The additive bias (c1, c2) twice, from summed ``count`` ``(group, image,
+    column)``: as the preference for one orientation that the numbers of rows
+    on 1p against 1m, and 2p against 2m, amount to; and as the mean shape."""
+    n, w, e1, e2, square = count.sum(0).T
+    e = np.array([e1, e2]) / w
+    r = np.array([e[0, 1] - e[0, 2], e[1, 3] - e[1, 4]]) / (2 * STEP)
+    uneven = np.array([n[1] / n[2], n[3] / n[4]]) - 1
+    return np.array([uneven * square[0] / w[0] / (2 * STEP * r**2), e[:, 0] / r])
+
+
 def measure(out):
     """Every quantity of the page: ``{name: (value, error)}``, and the numbers
     of each tile that outliers are sought in."""
@@ -588,6 +612,8 @@ def measure(out):
     q["sheared over unsheared"] = jackknife(lambda a: a[1:].mean() / a[0] - 1, n)
     q["1p over 1m"] = jackknife(lambda a: a[1] / a[2] - 1, n)
     q["2p over 2m"] = jackknife(lambda a: a[3] / a[4] - 1, n)
+    v, e = jackknife(additive, d["count"])
+    q["c from the counts"], q["c from the mean shape"] = zip(v, e)
     v, e = jackknife(angle_slope, d["pairs"])
     q["pair angle, PSF"], q["pair angle, PSF turned"], q["pair angle, shear"] = zip(
         v, e
@@ -618,12 +644,15 @@ def measure(out):
     )
 
     clear = d["area"][:, 0] * 3600 / GRID**2
-    expected = d["star_area"] * ratio(n[:, 0], clear)[:, None, None]
+    expected = d["star_area"][:, 0] * ratio(n[:, 0], clear)[:, None, None]
     q["star excess"] = jackknife(
         lambda a, b: ratio(a[0], b) - 1, d["star_rows"], np.nan_to_num(expected)
     )
-    q["star shape along"] = jackknife(lambda a: ratio(a[2], a[1]), d["star_rows"])
-    q["star shape across"] = jackknife(lambda a: ratio(a[3], a[1]), d["star_rows"])
+    q["star shape along"] = jackknife(lambda a: ratio(a[4], a[3]), d["star_rows"])
+    q["star shape across"] = jackknife(lambda a: ratio(a[5], a[3]), d["star_rows"])
+    q["star columns over rows"] = jackknife(
+        lambda a, b: ratio(a[1] * b[2], a[2] * b[1]) - 1, d["star_rows"], d["star_area"]
+    )
     q["earlier galaxies lost"] = jackknife(lambda a: ratio(a[1], a[0]), d["previous"])
     q["earlier weight lost"] = jackknife(lambda a: ratio(a[3], a[2]), d["previous"])
     q["mean e, no bin and bins"] = jackknife(
@@ -670,7 +699,7 @@ def star_difference(q, ref):
     """How far rows around stars differ from the reference run's, in errors:
     ``(name, magnitude, distance)`` arrays of excess and shape."""
     out = {}
-    for name in ("star excess", "star shape along"):
+    for name in ("star excess", "star shape along", "star columns over rows"):
         (v, e), (rv, re) = q[name], ref[name]
         out[name] = ratio(v - np.array(rv, float), np.hypot(e, np.array(re, float)))
     return out
@@ -730,6 +759,9 @@ def verdicts(q, ref=None):
             errors=3,
         )
         limit("within 0.5 or three errors")
+    for name in ("c from the counts", "c from the mean shape"):
+        add(f"Additive bias c1, c2 {name[2:]} (10⁻⁴)", name, None, 1e4)
+        limit("for comparison")
     bins = [f"{a:g} to {b:g}″" for a, b in zip(PAIR_EDGES, PAIR_EDGES[1:])]
     for where, at, tail in [
         *((b, i, "") for i, b in enumerate(bins)),
@@ -772,13 +804,15 @@ def verdicts(q, ref=None):
     if ref:
         far = star_difference(q, ref)
         worst = [
-            np.nanmax(x) for x in (far["star excess"], np.abs(far["star shape along"]))
+            np.nanmax(far["star excess"]),
+            np.nanmax(np.abs(far["star shape along"])),
+            np.nanmax(far["star columns over rows"]),
         ]
         cells = far["star excess"].size
         rows.append(
             [
-                f"Rows around stars against the reference: largest of {cells} excesses, and shapes (errors)",
-                f"{worst[0]:.1f}, {worst[1]:.1f}",
+                f"Rows around stars against the reference: largest of {cells} excesses, shapes, and excesses along the chip columns (errors)",
+                ", ".join(f"{x:.1f}" for x in worst),
                 "below 4",
                 bool(max(worst) < 4),
             ]
@@ -851,7 +885,7 @@ def figure(path, tiles, q, ref, bad):
             "axes.titlesize": 9,
         }
     )
-    fig, ax = plt.subplots(2, 3, figsize=(12.5, 7.2), layout="constrained")
+    fig, ax = plt.subplots(2, 4, figsize=(16.5, 7.2), layout="constrained")
 
     a = ax[0, 0]
     at = np.array([center(t) for t in tiles])
@@ -943,6 +977,11 @@ def figure(path, tiles, q, ref, bad):
             "star shape along",
             "Their mean shape along the direction to the star",
         ),
+        (
+            ax[1, 3],
+            "star columns over rows",
+            "Rows on the star's chip columns over chip rows, minus 1",
+        ),
     ):
         for m, color in enumerate(ramp[::-1]):
             v, e = (z[m] for z in q[name])
@@ -1002,6 +1041,18 @@ def figure(path, tiles, q, ref, bad):
         title="What rows that may be no galaxies add to the mean shear", ylabel="10⁻⁴"
     )
     a.legend(frameon=False)
+
+    a = ax[0, 3]
+    for i, (name, color) in enumerate(
+        (("c from the counts", blue), ("c from the mean shape", orange))
+    ):
+        v, e = q[name]
+        x = np.arange(2) + 0.2 * i - 0.1
+        a.errorbar(x, 1e4 * v, 1e4 * e, fmt="o", c=color, ms=6, lw=2, label=name[2:])
+    a.axhline(0, c=soft, lw=0.8)
+    a.set_xticks(range(2), ["c1", "c2"])
+    a.set(title="Additive bias", ylabel="10⁻⁴", xlim=(-0.6, 1.6))
+    a.legend(frameon=False)
     fig.savefig(path, dpi=130)
     plt.close(fig)
 
@@ -1039,8 +1090,8 @@ def write_page(out, page, reference=None):
         "", "![checks](checks.png)", "", f"## Holes above {LIMITS['hole']:g} arcmin²", "",
         *([f"- {o[0]} at {float(o[2]):.5f}, {float(o[3]):.5f}: {o[4]} arcmin²" for o in big] or ["None."]),
         "", f"## Tiles more than {SCATTER:g} times the scatter from the median", "",
-        "| tile | quantity | value | median | scatters |", "|---|---|---|---|---|",
-        *(f"| {t} | {n} | {v:.4g} | {m:.4g} | {z:+.1f} |" for t, n, v, m, z in off),
+        "| tile | ecliptic latitude | quantity | value | median | scatters |", "|---|---|---|---|---|---|",
+        *(f"| {t} | {ecliptic_latitude(t):.0f}° | {n} | {v:.4g} | {m:.4g} | {z:+.1f} |" for t, n, v, m, z in off),
     ]  # fmt: skip
     (page / "checks.md").write_text("\n".join(text) + "\n")
     return checks

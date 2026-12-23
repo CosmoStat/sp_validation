@@ -12,9 +12,10 @@ from sp_validation import detection_checks as checks
 from sp_validation import response, seen_only_in_r
 
 A, B = "254.289", "255.289"  # neighbors along RA
-TWINS, MISSING, LOST, ONLY_R = 60, 9, 30, 7
+TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
+G2 = 0.04  # variance of one shape component
 HOLE = (-300.0, 200.0, 60.0)  # center and radius, arcsec, in tile A
-LEAK, SHIFT = 0.4, 0.01
+LEAK, SHIFT, RESPONSE = 0.4, 0.01, 0.9
 
 
 def sky(rng):
@@ -47,11 +48,12 @@ def write_tile(path, tile, p, psf, g, drop=()):
         XWIN_WORLD=ra, YWIN_WORLD=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
         N_EPOCH=3 * one, NGMIX_N_EPOCH=3 * one, MASK_4_Stars=zero.astype(bool),
     )  # fmt: skip
-    for s in response.SUFFIX.values():
+    for branch, shear in zip(response.BRANCHES, checks.SHEARS):
+        s, seen = response.SUFFIX[branch], g + RESPONSE * np.array(shear)
         cat |= {
             f"NGMIX_RA_{s}": ra, f"NGMIX_DEC_{s}": dec, f"NGMIX_DETECTED_{s}": one.astype(int),
             f"NGMIX_FLAGS_{s}": zero.astype(int), f"NGMIX_SNR_{s}": 20 * one, f"NGMIX_T_{s}": one,
-            f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": g[:, 0], f"NGMIX_G2_{s}": g[:, 1],
+            f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": seen[:, 0], f"NGMIX_G2_{s}": seen[:, 1],
             f"NGMIX_G1_PSF_ORIG_{s}": psf[:, 0], f"NGMIX_G2_PSF_ORIG_{s}": psf[:, 1],
             f"NGMIX_T_PSF_ORIG_{s}": one,
         }  # fmt: skip
@@ -80,7 +82,10 @@ def run(tmp_path_factory):
     d = tmp_path_factory.mktemp("checks")
     rng = np.random.default_rng(3)
     p, psf = sky(rng)
-    g = rng.normal(0, 0.2, p.shape).clip(-0.55, 0.55)
+    # a bleed trail through the star at (0, 0)
+    trail = np.column_stack([np.full(TRAIL, 1.0), np.linspace(-150, 150, TRAIL)])
+    p, psf = np.concatenate([trail, p]), np.concatenate([np.zeros((TRAIL, 2)), psf])
+    g = rng.normal(0, G2**0.5, p.shape).clip(-0.55, 0.55)
     inner = np.flatnonzero((np.abs(p) < 700).all(1))
     twins = p[inner[:TWINS]] + 0.2
     ra, dec = checks.to_sky(A, p)
@@ -146,6 +151,12 @@ def test_measures_what_was_put_in(run):
     assert np.pi * (65 / 60) ** 2 < empty < np.pi * (75 / 60) ** 2
     assert d["previous"][0, 1] == LOST
     assert value["seen in r alone: rows"][0] == ONLY_R
+    # beyond 80 arcsec, 18 of the trail's rows on top of those by chance
+    columns, _ = q["star columns over rows"]
+    assert columns[1, -1] > 1
+    # the rows missing on 1P alone, as an additive bias
+    c, _ = q["c from the counts"]
+    npt.assert_allclose(c, [-MISSING / n * G2 / (0.02 * RESPONSE**2), 0], rtol=0.05)
     slope, error = (x[1] for x in q["pair angle, PSF"])
     assert abs(slope - LEAK) < 3 * error and error < 0.15
     # sheared, a ring of pairs has <cos 2 phi> = g
