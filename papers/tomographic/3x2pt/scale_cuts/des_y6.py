@@ -58,6 +58,17 @@ def read_data(path):
     return [r for r, k in zip(rows, keep) if k], np.array(values)[keep], cov
 
 
+def tracer_pairs(rows):
+    """The tracer pair of each point: ``("G2", "L3")`` for lens bin 2, source bin 3."""
+    return [
+        (
+            ("L%d" if t[0] == "x" else "G%d") % a,
+            ("G%d" if t[0] == "w" else "L%d") % b,
+        )
+        for t, a, b, _ in rows
+    ]
+
+
 def cuts(ini, section, rows):
     """The points a CosmoSIS likelihood section keeps."""
     cp = configparser.RawConfigParser()
@@ -172,13 +183,7 @@ def main():
         ),
     }
     family = np.array([FAMILY[r[0]] for r in rows])
-    pairs = [
-        (
-            ("L%d" if r[0][0] == "x" else "G%d") % r[1],
-            ("G%d" if r[0][0] == "w" else "L%d") % r[2],
-        )
-        for r in rows
-    ]
+    pairs = tracer_pairs(rows)
     scale = np.array([r[3] for r in rows])
     for k, t in theory.items():
         t = t[np.all(np.isfinite(t), axis=1)]
