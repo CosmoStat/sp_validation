@@ -129,7 +129,7 @@ class Model:
         added, and optionally another ln P(z, k) or n(z)."""
         extra = extra or {}
         like = self.likelihood(sacc, scales, tuple(extra), **options)
-        point = self.start(like) | {n: v for n, v in extra.items() if n in like.names}
+        point = {n: extra[n] if n in extra else self.truth[n] for n in like.names}
         get = like.space.getter(like.params(point))
         cls, _ = like.theory.spectra(get, lnp=lnp)
         bands = np.einsum("pbl,pl->pb", like.theory._operators, np.asarray(cls))
