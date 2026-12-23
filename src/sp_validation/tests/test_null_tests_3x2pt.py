@@ -104,6 +104,12 @@ def test_planted_systematics_show_in_their_own_test(tmp_path):
     xi = out["shear_x_psf"][0]
     np.testing.assert_allclose(xi[0], 0.1 * 0.05**2, rtol=0.15)
     assert np.all(np.abs(out["shear_x_psf_residual"][0]) < 0.05 * xi[0])
+    # the stars' weights enter through their shapes and not through their places
+    weighted = dict(stars, w=at(ra, dec) ** 4)
+    again = nt.star_tests(_survey(tmp_path), sources, lenses, mask, weighted, 4)
+    around = "shear_around_stars"
+    np.testing.assert_allclose(again[around], out[around])
+    assert not np.allclose(again["shear_x_psf"], out["shear_x_psf"])
 
 
 def test_halves_matched_in_color_see_the_same_signal(tmp_path):

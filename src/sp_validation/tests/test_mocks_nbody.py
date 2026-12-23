@@ -64,3 +64,14 @@ def test_occupation_has_the_density_and_bias():
         assert o["density"] >= need * (1 - 1e-9)
         assert o["bias"] == pytest.approx(target, abs=0.02)
         assert 0 <= o["satellites"] < 1
+
+
+def test_halos_are_spread_in_their_pixels():
+    hp = pytest.importorskip("healpy")
+    pixel = np.repeat([5, 1000, 3071], 4000)
+    theta, phi = nbody.spread_in_pixels(
+        *hp.pix2ang(16, pixel), 16, np.random.default_rng(1)
+    )
+    np.testing.assert_array_equal(hp.ang2pix(16, theta, phi), pixel)
+    quarter = hp.ang2pix(32, theta, phi, nest=True) % 4
+    assert np.bincount(quarter).min() > 2800
