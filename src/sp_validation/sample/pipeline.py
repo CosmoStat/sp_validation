@@ -33,7 +33,7 @@ from cs_util.cat import mask_area_deg2
 from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
 from .. import astra_options, bundle, ccds, fetch, io, masks, response
-from ..assembly.object_id import OBJECT_ID, object_id
+from ..assembly.object_id import OBJECT_ID, object_ids
 from ..data_roots import load_yaml
 from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
@@ -97,9 +97,9 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     A catalogue detected on each metacal image must not be cut on a fit on all
     five: that removes the detection response, and biases m by -0.006.
 
-    ``available`` names the catalogue's columns; ``PRIMARY`` is read when it is
-    among them. A cut on a CCD list (``selection["ccds"]``) reads each object's
-    epochs.
+    ``available`` names the catalogue's columns; ``PRIMARY`` and ``OBJECT_ID``
+    are read when they are among them. A cut on a CCD list
+    (``selection["ccds"]``) reads each object's epochs.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     matched = {"NGMIX_MCAL_TYPES_FAIL", "NGMIX_MCAL_FLAGS"} & set(cuts)
@@ -120,6 +120,8 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
+    if OBJECT_ID in available:
+        names.append(OBJECT_ID)
     snr = response.Cuts.from_config(selection["metacal"]).snr
     metacal = [
         f"NGMIX_{q}_{response.SUFFIX[b]}"
@@ -159,7 +161,9 @@ def preselect(data, selection, tiles):
 
 
 def _selected_rows(columns, ns, keep, *, ns_keep=None):
-    names = ("RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER")
+    names = ["RA", "Dec", "e1_PSF", "e2_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
+    if OBJECT_ID in columns:
+        names.append(OBJECT_ID)
     rows = {name: columns[name][keep] for name in names}
     nk = keep if ns_keep is None else ns_keep
     rows.update(
@@ -284,7 +288,7 @@ def calibrate(rows, table, estimate):
         TILE_KEY=tile_key(rows["TILE_ID"]).astype(np.int32),
         **{
             f"w_{table.scheme}": table.evaluate(rows["SNR"], rows["SIZE_RATIO"]),
-            OBJECT_ID: object_id(rows["TILE_ID"], rows["NUMBER"]),
+            OBJECT_ID: object_ids(rows),
             SPATIAL_INDEX_COLUMN: healpix,
         },
     )
@@ -293,10 +297,15 @@ def calibrate(rows, table, estimate):
 
 
 def _frame_to_columns(frame):
+    """The numpy columns of ``frame``; a null is NaN, -1 or False by its type."""
+
+    def null(dtype):
+        if pd.api.types.is_float_dtype(dtype):
+            return np.nan
+        return -1 if pd.api.types.is_integer_dtype(dtype) else False
+
     return {
-        c: frame[c].to_numpy(
-            na_value=np.nan if pd.api.types.is_float_dtype(frame[c].dtype) else False
-        )
+        c: frame[c].to_numpy(na_value=null(frame[c].dtype))
         if frame[c].isna().any()
         else frame[c].to_numpy()
         for c in frame.columns

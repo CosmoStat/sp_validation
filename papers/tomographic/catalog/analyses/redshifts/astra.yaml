@@ -162,13 +162,19 @@ outputs:
 
 decisions:
   source_photometry_join:
-    label: Source photometry joined on the DR6 object ID
+    label: Source photometry joined on the object ID
     rationale: >-
       Each catalogue row takes PhotoPipe photometry and BPZ from the
       collection by OBJECT_ID = 10⁶ × tile + NUMBER, an exact integer key. A
       row with no DR6 number, or an ID the collection lacks, keeps NaN
       photometry and gets no bin; summary.json reports its share of the
-      shear weight.
+      shear weight. A ShapePipe catalogue of its own detections has its own
+      OBJECT_ID (the same plus 10¹²), Tractor fluxes and photo-z, read from
+      the shapes on the same key. Galaxies detected separately on the metacal
+      images of one object repeat its ID and take its photometry and bin, the
+      same on every metacal image: on 220 simulated tiles that moves m by
+      −0.004 ± 0.001 in the lowest redshift bin and at most about 0.003 in
+      the others, against photometry made again on every image.
       Values: nz.inputs.OBJECT_ID = "OBJECT_ID".
     options:
       object_id:
@@ -190,7 +196,9 @@ decisions:
       calibrators are split by the same edges. Gold then removes a different
       share of each bin, so the delivered bins hold only roughly equal
       weight. Equal weight gives the bins comparable signal-to-noise; the
-      range is where BPZ on ugriz is usable.
+      range is where BPZ on ugriz is usable. Sources with photometry no
+      spectra are matched to (ShapePipe's own) are cut the same way on its
+      photo-z, without calibrators or gold.
       Values: v2.yaml#bins.count = 4; v2.yaml#bins.range = [0.1, 1.2].
     options:
       equal_weight_quartiles:

@@ -1,0 +1,13 @@
+name: shapepipe_photometry_bins
+limitation: Bins in photometric redshift only; no spectra are matched to this photometry, so no n(z).
+# Sources whose shape catalogue carries ShapePipe's own photometry (FLUX_SW_*,
+# OK_*, Z_PHOT). Paths are given on the command line: --sources, the calibrated
+# sample; --collection, its shape catalogue; --output.
+# @sc [decision:redshifts.source_photometry_join]
+inputs: {sources: {}}
+# @sc [decision:redshifts.tomographic_bins]
+bins: {count: 4, range: [0.10, 1.20]}
+# @sc [decision:redshifts.z2_offset]
+# HSC z takes precedence over Pan-STARRS z2. The offset is the one measured on
+# PhotoPipe's magnitudes.
+z2_offset: -0.1104888916015625
