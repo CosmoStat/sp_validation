@@ -129,6 +129,9 @@ models:
       white_spectra: [GG, GL]    # harmonic spectra
       scaled_bias: true          # b1 priors flat in b1 sigma8
       galaxies_trace: cb
+      # HMCode2020 has 1 to 3% less dark matter power than N-body simulations at
+      # k = 0.5 to 3 h/Mpc: S8 +0.1 to +0.2 sigma if ignored, free to marginalize.
+      nbody_power: true
       nz_modes: ../inputs/nz_v2.0.1/nz_modes.npz   # in place of each bin's shift
     covariance:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
@@ -156,6 +159,7 @@ models:
         omch2: {dist: flat, min: 0.051, max: 0.2}
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+        nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
       lenses: &data_lens_priors
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
   # For comparison: `data` with one-loop bias, b2 near where galaxies lie.
