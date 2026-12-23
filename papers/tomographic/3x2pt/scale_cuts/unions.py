@@ -66,7 +66,11 @@ LIMITS = {
     "strong baryons": 0.5,
     "weak baryons": 0.5,
     "nonlinear bias": 0.5,
+    "nonlinear bias, b2 0.5 higher": 0.5,
+    "nonlinear bias, b2 0.5 lower": 0.5,
     "nonlinear bias off coevolution": 0.3,
+    "galaxies in halos": 0.5,
+    "galaxies in halos, more satellites": 0.5,
     "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
@@ -158,16 +162,23 @@ class Model:
         return bands.reshape(-1)[like.theory._selection]
 
 
+def matter_power(model, like):
+    """The matter power of ``like`` at the input point, with the N-body correction
+    where the model has it."""
+    get = like.space.getter(like.params(model.start(like)))
+    power = like.theory._make_perturbations(like.theory.cosmology(get))
+    return power.with_nbody_power(0.0) if like.vector.nbody_power else power
+
+
 def hydro_lnp(model, response):
-    """ln P(z, k) of the gravity-only HMCode-2020 at the input point times the
+    """ln P(z, k) of the model's gravity-only power at the input point times the
     suppression of each FLAMINGO model in ``response``, held at its last value
     beyond the table."""
     from scipy.interpolate import RegularGridInterpolator
 
-    like = model.likelihood(engine="camb_mead2020")
-    theory = like.theory
-    get = like.space.getter(like.params(model.start(like)))
-    gravity = theory._make_perturbations(theory.cosmology(get))
+    gravity = matter_power(
+        model, model.likelihood(engine="camb_mead2020", galaxies_trace="matter")
+    )
     k = np.asarray(gravity.k) / model.truth["h"]
     zz, kk = np.meshgrid(
         np.clip(gravity.z, response["z"][0], response["z"][-1]),
@@ -189,9 +200,12 @@ def contaminations(model, realisations=None):
 
     - ``strong``/``weak baryons``: FLAMINGO with cluster gas fractions 8 sigma below
       and 2 sigma above the observed (the model has HMCode's one-parameter feedback);
-    - ``nonlinear bias``, for linear bias: the one-loop terms of galaxies that follow
-      the halos' b2(b1) and coevolution; ``off coevolution`` halves the tidal bias
-      and drops the third-order one;
+    - ``nonlinear bias``, for linear bias: the one-loop terms of galaxies at the
+      input's b2 (the halos' b2(b1) plus the recipe's ``db2``) and coevolution, and
+      with b2 0.5 to either side; ``off coevolution`` halves the tidal bias and drops
+      the third-order one;
+    - ``galaxies in halos``, for linear bias: the one-loop terms and the pairs inside
+      one halo (:func:`halo_vector`), for few and for more satellites;
     - ``alignment without density weighting``: b_TA = 0 where the model has 1;
     - ``measured magnification``: the slopes measured on LSx;
     - ``source n(z) shape``: the realisation of the source n(z) whose shape, at
@@ -208,6 +222,11 @@ def contaminations(model, realisations=None):
     loop = dict(nonlinear_bias=True, nlbias_coevolution=True)
     if not model.probe().get("nonlinear_bias"):
         out["nonlinear bias"] = model.predict(b2, **loop) - base
+        for name, step in (("higher", 0.5), ("lower", -0.5)):
+            moved = {n: v + step for n, v in b2.items()}
+            out[f"nonlinear bias, b2 0.5 {name}"] = model.predict(moved, **loop) - base
+        for name, satellites in (("", 1.3), (", more satellites", 1.0)):
+            out[f"galaxies in halos{name}"] = halo_vector(model, satellites)[0] - base
     off = {f"bs2_{i}": -2.0 / 7.0 * (truth[f"bias_{i}"] - 1) for i in lenses}
     off |= {f"b3nl_{i}": 0.0 for i in lenses}
     out["nonlinear bias off coevolution"] = model.predict(b2 | off, **loop) - base
@@ -255,7 +274,7 @@ def ladder(survey, space):
     if space == "harmonic":
         shear = [[300, 1600]] + [[20, hi] for hi in (800, 1200, 1600, 2000, 3000)]
         lens = [(0.05, 0.05), (0.08, 0.08), (0.1, 0.1), (0.15, 0.15), (0.2, 0.15)]
-        lens += [(0.3, 0.25)]
+        lens += [(0.2, 0.2), (0.2, 0.3), (0.3, 0.25), (0.3, 0.3)]
         for lo, hi in shear:
             for gg, gl in lens:
                 out[f"shear {lo}-{hi}, k_max {gg} {gl}"] = dict(
@@ -266,7 +285,8 @@ def ladder(survey, space):
                 )
         return out
     shear = [(2.5, 25), (5, 50), (7, 70), (12, 12), (12, 83), (20, 120)]
-    lens = [(4, 4), (6, 6), (8, 6), (8, 8), (12, 8), (12, 12), (16, 12), (20, 20)]
+    lens = [(4, 4), (6, 6), (8, 6), (8, 8), (12, 12), (16, 12), (20, 20)]
+    lens += [(12, 4), (12, 6), (12, 8)]
     for plus, minus in shear:
         for gg, gl in lens:
             out[f"xi {plus} {minus}, r_min {gg} {gl}"] = dict(
@@ -604,12 +624,9 @@ def halo_ratios(survey, z, k, satellites):
 def halo_vector(model, satellites):
     """The noiseless vector of ``model``, a linear-bias one, with each lens bin's
     clustering and lensing given the scale dependence of :func:`halo_ratios`, plus the
-    one-loop bias between halos (b2 of the halos, coevolution), which the halo model
-    leaves out."""
+    one-loop bias (the input's b2, coevolution), which the halo model leaves out."""
     like = model.likelihood()
-    theory = like.theory
-    get = like.space.getter(like.params(model.start(like)))
-    power = theory._make_perturbations(theory.cosmology(get))
+    power = matter_power(model, like)
     ratios = halo_ratios(
         model.survey, np.asarray(power.z), np.asarray(power.k), satellites
     )
