@@ -210,12 +210,17 @@ def test_recipe_priors_and_models(monkeypatch):
     path = root / "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
     if not path.exists():
         pytest.skip("the papers directory is not installed")
-    mock = Survey(yaml.safe_load(path.read_text()))
+    recipe = yaml.safe_load(path.read_text())
+    probe = recipe["models"]["data"]["probe"]
+    probe["nz_modes"] = path.parent / probe["nz_modes"]
+    mock = Survey(recipe)
     data = mock.model("data")
     assert "models" in mock.recipe and "models" not in data.recipe
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
     assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
+    # The redshift modes move every bin's n(z), so no bin is shifted as well.
+    assert not [n for n in data.priors if n.startswith(("delta_z", "stretch"))]
     # The shear-bias prior follows the release, and the input with it.
     assert mock.shear_bias == mock["releases"]["drawn"]["shear_bias"]
     assert data.shear_bias == data["releases"]["v2.0.1"]["shear_bias"]
@@ -244,7 +249,7 @@ def test_recipe_priors_and_models(monkeypatch):
             **{
                 k: v
                 for k, v in data["probe"].items()
-                if k not in ("magnification", "point_mass")
+                if k not in ("magnification", "point_mass", "nz_modes")
             },
         )
     )

@@ -183,6 +183,26 @@ def field_spectra(survey, cls, mix):
     return out * spin[:, None] * spin[None]
 
 
+def clip_ratio(survey, gls, mix, seed=0, **sky_kw):
+    """``{"g<i>_g<i>": (lmax + 1,)}``: the spectrum of each lens bin's galaxy density on
+    one full sky, clipped at zero as :func:`lenses` draws from it and over its mean,
+    over that of the field itself. The same modes are in both, so one sky will do."""
+    import healpy as hp
+
+    nside, lmax = survey["mock"]["nside"], survey["lmax"]
+    out = {}
+    for alm, f in zip(sky(survey, gls, mix, seed, **sky_kw), survey.fields):
+        if f[0] == "g":
+            mu = 1 + hp.alm2map(alm, nside, lmax=lmax)
+            clipped = np.clip(mu, 0, None)
+            whole, cut = (
+                hp.anafast(m, lmax=lmax, iter=0, use_pixel_weights=False)
+                for m in (mu, clipped / clipped.mean())
+            )
+            out[f"{f}_{f}"] = cut / whole
+    return out
+
+
 def bands(survey, cl, op):
     """Bands of field spectra ``cl`` ``(n_field, n_field, lmax + 1)`` through ``op``."""
     index = {f: i for i, f in enumerate(survey.fields)}
@@ -640,6 +660,7 @@ def main(argv=None):
         choices=(
             "shells",
             "gls",
+            "clip",
             "mock",
             "sources",
             "lens-mask",
@@ -724,6 +745,9 @@ def main(argv=None):
         return
     gls, mix = np.load(a.gls)["gls"], np.load(a.shells)["mixing"]
     sky_kw = dict(device=a.device)
+    if a.step == "clip":
+        np.savez(a.out, **clip_ratio(survey, gls, mix, **sky_kw))
+        return
     if a.step == "mock":
         masks = dict(np.load(a.masks))
         cov = np.load(a.covariance)

@@ -83,7 +83,8 @@ class Survey:
         """The recipe at ``path``, in its variation ``model`` (:meth:`model`) if one is
         named; ``sources`` (``nz``, ``survey``,
         ``footprint``) name those files in place of the recipe's paths. A
-        relative path to the lenses' n(z) starts at the recipe's directory. A
+        relative path to the n(z) of the lenses or of a release, or to ``nz_modes``,
+        starts at the recipe's directory. A
         recipe with ``base``, another recipe beside it, holds only what differs."""
         recipe = load_yaml(path)
         if "base" in recipe:
@@ -91,10 +92,14 @@ class Survey:
             recipe = _merge(base, recipe)
         recipe["sources"].update({k: v for k, v in sources.items() if v})
         recipe = localise(recipe)
-        for block in (recipe, *recipe.get("models", {}).values()):
-            if "nz" in block.get("lenses", {}):
-                nz = Path(path).parent / block["lenses"]["nz"]
-                block["lenses"]["nz"] = str(nz.resolve())
+        variations = (recipe, *recipe.get("models", {}).values())
+        for block, key in (
+            *((v.get("lenses", {}), "nz") for v in variations),
+            *((r, "nz") for r in recipe.get("releases", {}).values()),
+            *((v.get("probe", {}), "nz_modes") for v in variations),
+        ):
+            if key in block:
+                block[key] = str((Path(path).parent / block[key]).resolve())
         survey = cls(recipe)
         return survey.model(model) if model else survey
 
