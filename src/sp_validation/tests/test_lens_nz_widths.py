@@ -41,7 +41,8 @@ def unions_clustering(monkeypatch, **probe):
 
 def test_each_lens_width_is_free_and_sets_the_clustering(monkeypatch):
     """One sigma of the sampled parameters, in the direction that keeps a lens bin's
-    mean redshift, widens it by more than 1% and lowers its clustering by as much."""
+    mean redshift, widens it by more than 0.3% and lowers its clustering by as much. The
+    width is 1 / int n^2 dz, which sets the clustering whatever the shape of the n(z)."""
     # Limber and linear bias, which compile fast, on the run's own n(z).
     fast = dict(exact=[], rsd=False, nonlinear_bias=False)
     survey, model = unions_clustering(monkeypatch, **fast)
@@ -52,7 +53,7 @@ def test_each_lens_width_is_free_and_sets_the_clustering(monkeypatch):
     def mean_and_width(theta):
         n = np.asarray(redshifts(theta)[0])[: survey.n_lens]
         n = n / n.sum(1, keepdims=True)
-        return np.array([n @ z, np.sqrt(n @ z**2 - (n @ z) ** 2)])
+        return np.array([n @ z, 1 / (n**2).sum(1)])
 
     def clustering(theta):
         return np.asarray(spectra(theta)).reshape(survey.n_lens, -1)
@@ -69,5 +70,5 @@ def test_each_lens_width_is_free_and_sets_the_clustering(monkeypatch):
         mean, width = moments[:, :, i].T
         direction = width - mean * np.linalg.lstsq(mean[:, None], width)[0]
         wider = np.linalg.norm(direction)
-        assert wider > 0.01
+        assert wider > 0.003
         npt.assert_allclose(direction @ amplitudes[:, i] / wider, -wider, rtol=0.15)
