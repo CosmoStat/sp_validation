@@ -465,6 +465,12 @@ class CombineConfig:
     source_bias_amplitude_scatter: float = 0.15
     source_bias_slope_scatter: float = 1.0
     source_alpha_prior: tuple[float, float] = (1.0, 1.0)
+    # galaxy bias of the calibrating field's structure and the field in degrees
+    # (field_structure.py); 0 leaves that structure to the SOM realisations alone
+    source_structure_bias: float = 1.3
+    source_structure_field: tuple[float, float] = (2.0, 0.25)
+    # tracers whose slices the source fits leave out
+    source_tracers_excluded: tuple[str, ...] = ()
     lens_alpha_prior: tuple[float, float] = (0.0, 1.0)
     alpha_grid: tuple[float, float, float] = (-3.0, 5.0, 0.2)
     source_mag_c_sigma: float = 0.5

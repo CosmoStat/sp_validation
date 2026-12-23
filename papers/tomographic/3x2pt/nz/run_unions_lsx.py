@@ -70,7 +70,8 @@ DESI_TRACER_SPECS: dict[str, dict[str, Any]] = {
 }
 DESI_OVERLAPS = [("LRG", "ELG_LOPnotqso", 0.80, 1.10)]
 # DESI gives fibers to LRGs before ELGs, so ELGs are missing within a few arcminutes of
-# an LRG, and of the lenses that are LRGs. The loss is gone beyond 3 Mpc/h.
+# an LRG. LRGs cluster, so around galaxies at LRG redshifts the loss persists beyond
+# 3 Mpc/h at a third of the signal: ELGs check the fits but the source fits leave them out.
 TRACER_ANNULI = {"ELG_LOPnotqso": (3.0, 10.0)}
 
 # Coarse slice grid for fast high-S/N split stability checks
@@ -1252,6 +1253,7 @@ def cmd_combine(args: argparse.Namespace) -> None:
     )
     comb_cfg = nz.CombineConfig(
         source_alpha_prior=(1.0, 1.0),
+        source_tracers_excluded=("ELG_LOPnotqso",),
         lens_alpha_prior=(0.0, 1.0),
         source_mag_c_sigma=0.5,
         lens_mag_c_sigma=0.25,
@@ -1506,6 +1508,7 @@ def cmd_combine(args: argparse.Namespace) -> None:
     # 5. Matched BGS+LRG baseline (z <= 1.10) for apples-to-apples LS vs DP & LRG completeness checks
     bgs_lrg_cfg = nz.CombineConfig(
         source_alpha_prior=(1.0, 1.0),
+        source_tracers_excluded=("ELG_LOPnotqso",),
         lens_alpha_prior=(0.0, 1.0),
         source_mag_c_sigma=0.5,
         lens_mag_c_sigma=0.25,

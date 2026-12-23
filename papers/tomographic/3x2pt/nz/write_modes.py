@@ -6,9 +6,9 @@ RECIPE is the survey's (``config/unions_v2_lsx.yaml``), SACC a vector with its
 covariance, whose scale cut says which n(z) variations matter, and REALISATIONS the
 ``realisations_joint.npz`` of a calibration, lenses first. The lens
 bins get the extra freedom that simulated skies call for (:mod:`nz.lens_error`, unless
-``--no-lens-error``). The sources are
-conditioned on the redshifts of a second field (:mod:`nz.second_field`), get room for
-their bias to leave its power law (:mod:`nz.source_bias`) and the high-redshift tail that
+``--no-lens-error``). The sources get
+room for their bias to leave its power law (:mod:`nz.source_bias`), are conditioned on the
+redshifts of a second field (:mod:`nz.second_field`), and get the high-redshift tail that
 the calibrating spectra miss (:mod:`nz.tail`), unless ``--no-second-field``,
 ``--no-bias-bend`` or ``--no-high-z-tail``. OUT receives:
 
@@ -56,10 +56,10 @@ def main(
     lens, source = np.split(draws, [survey.n_lens], axis=1)
     if lens_error:
         lens = widen_lenses(z, lens)
-    if second_field:
-        source = with_second_field(z, source)
     if bias_bend:
         source = bend_source_bias(z, source)
+    if second_field:
+        source = with_second_field(z, source)
     if high_z_tail:
         source = with_high_z_tail(z, source)
     draws = np.concatenate([lens, source], axis=1)

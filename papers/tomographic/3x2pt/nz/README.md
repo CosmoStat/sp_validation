@@ -78,19 +78,21 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    from their priors, clustering covariance is propagated across all bins, and correlated
    joint realisations are ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`,
    `nz_lenses.txt`, `realisations_joint.npz` and `priors.json`.
+   The source prior also holds the structure of the calibrating field
+   (`field_structure.py`), which the SOM groups cannot cancel within their own width: on the
+   real data it improves the evidence by $e^{10}$ and takes source bin 3 from $\chi^2$ 48 to
+   18 for 17. The source fits leave out DESI's ELGs, which lose fibers to LRGs at every
+   scale used.
 4. **Lens errors (`lens_error.py`)**: `write_modes.py` adds a scatter of 0.003 to each lens
    mean and 4% to each lens width, the size of the misses on a simulated sky with photo-z as
    good as LSx's. `--no-lens-error` skips it.
-5. **Second field (`second_field.py`)**: the calibrating spectra come from EGS alone.
-   `write_modes.py` conditions the source realisations on the 3D-HST redshifts of our own
-   sources in GOODS-N, with the noise of galaxy numbers and of that field's structure. The
-   two agree ($\chi^2$ 56 for 56); the mean of source bin 4 moves by $-0.015$, $S_8$ by
-   $0.37\sigma$, and the scatter $n(z)$ puts into $S_8$ falls by a third.
-   `--no-second-field` skips it.
-6. **Source bias (`source_bias.py`)**: clustering measures $n(z)$ times galaxy bias, and the
+5. **Source bias (`source_bias.py`)**: clustering measures $n(z)$ times galaxy bias, and the
    fit gives the bias a power law. `write_modes.py` lets each source bin's bias leave it
-   smoothly by 17%, which raises the error on the mean of source bin 4 from 0.009 to 0.015
-   and the scatter $n(z)$ puts into $S_8$ from 0.21 to $0.35\sigma$. `--no-bias-bend` skips it.
+   smoothly by 17%, which moves the mean of source bin 4 by 0.012. `--no-bias-bend` skips it.
+6. **Second field (`second_field.py`)**: the calibrating spectra come from EGS alone.
+   `write_modes.py` conditions each source bin on the 3D-HST redshifts of its own galaxies
+   in GOODS-N, with the noise of galaxy numbers and of that field's structure.
+   `--no-second-field` skips it.
 7. **High-redshift tail (`tail.py`)**: `write_modes.py` gives each source bin its share of
    galaxies above $z=1.5$ (2 to 3%), measured on our own sources with 3D-HST redshifts in
    GOODS-N and EGS. Optical calibrating spectra hold too few of them, and leaving them out
