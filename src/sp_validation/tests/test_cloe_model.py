@@ -217,8 +217,14 @@ def test_recipe_priors_and_models(monkeypatch):
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
     assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)
     # The shear-bias prior follows the release, and the input with it.
-    assert mock.shear_bias == mock["shear_bias"]["drawn"]
-    assert data.shear_bias == data["shear_bias"]["v2.0.0"]
+    assert mock.shear_bias == mock["releases"]["drawn"]["shear_bias"]
+    assert data.shear_bias == data["releases"]["v2.0.1"]["shear_bias"]
+    # and so do its n(z), numbers and footprint, unless the sources give their own.
+    for key in ("nz", "survey", "footprint"):
+        assert "v2.0.0" in mock["sources"][key] and "v2.0.1" in data["sources"][key]
+    data.recipe["sources"]["nz"] = "own.txt"
+    assert data["sources"]["nz"] == "own.txt"
+    assert "v2.0.1" in data["sources"]["survey"]
     assert mock.truth["m_2"] == 0.0
     assert data.truth["m_3"] == data.shear_bias["mean"][3] == data.correlated[0].mean[3]
     assert data.truth["m_3"] != data.truth["m_2"]
@@ -285,9 +291,9 @@ def small_survey(monkeypatch):
             z_grid=[0.005, 1.995, 0.01],
             lenses=dict(bias=[1.3, 1.6], mag_slope=0.4),
             sources=dict(release="drawn"),
-            shear_bias=dict(
-                drawn=dict(mean=0.0, scale=0.01, correlation=0.5),
-                real=dict(mean=-0.02, scale=0.005, correlation=0.5),
+            releases=dict(
+                drawn=dict(shear_bias=dict(mean=0.0, scale=0.01, correlation=0.5)),
+                real=dict(shear_bias=dict(mean=-0.02, scale=0.005, correlation=0.5)),
             ),
             cosmology=dict(
                 logA=3.044,

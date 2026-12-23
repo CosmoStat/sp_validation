@@ -142,6 +142,23 @@ def _recipe(tmp):
     return path
 
 
+def _as_variation(path):
+    """The recipe at ``path`` with its sources in the variation ``sky``, and a decoy
+    in their place: the two n(z) swapped. A step of the run that does not follow the
+    run's ``model`` predicts or labels the wrong bins."""
+    recipe = yaml.safe_load(path.read_text())
+    table = np.loadtxt(recipe["sources"]["nz"])
+    decoy = path.parent / "nz_decoy.txt"
+    np.savetxt(decoy, table[:, [0, 2, 1]])
+    recipe["releases"] = dict(
+        sky=recipe["sources"], decoy=dict(recipe["sources"], nz=str(decoy))
+    )
+    recipe["sources"] = dict(release="decoy")
+    recipe["models"] = dict(sky=dict(sources=dict(release="sky")))
+    path.write_text(yaml.safe_dump(recipe))
+    return path
+
+
 def test_small_sky_from_catalogues_to_posterior(tmp_path):
     import healpy as hp
 
@@ -150,7 +167,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
     from sp_validation.cloe.survey import Survey
     from sp_validation.pipeline_3x2pt import measured_windows
 
-    recipe = _recipe(tmp_path)
+    recipe = _as_variation(_recipe(tmp_path))
     rng = np.random.default_rng(1)
     stars = dict(ra=360 * rng.random(3000), dec=90 - 45 * rng.random(3000) ** 0.5)
     stars.update({k: 0.03 * rng.standard_normal(3000) for k in STAR_SHAPES})
@@ -163,6 +180,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
             maps=dict(depth=str(tmp_path / "depth.fits")),
         ),
         blind="none",
+        model="sky",
         catalogues=dict(narcissus=dict(seeds="1:2")),
         chains=dict(
             harmonic=dict(space="harmonic"), real=dict(space="real", xi_lmax=160)
@@ -183,7 +201,7 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
     )
     assert done.returncode == 0, done.stdout[-6000:]
 
-    survey = Survey.load(recipe)
+    survey = Survey.load(recipe, "sky")
     out = tmp_path / "out/small"
     cl = np.load(out / "spectra.npz")["cl"]
     s8 = {k: float(np.load(out / "spectra.npz")[k]) for k in ("S8", "Omega_m")}
@@ -195,6 +213,8 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
             model = np.einsum("pbl,pl->pb", measured_windows(survey, s), cl)
         else:
             model = [ops[st] @ cl[row[a, b]] for _, st, a, b in survey.real_blocks]
+        for i in range(survey.n_source):
+            np.testing.assert_allclose(s.tracers[f"source_{i}"].nz, survey.nz[f"l{i}"])
         x = s.mean - np.ravel(model)
         chi2 = x @ np.linalg.solve(s.covariance.dense, x)
         sigma = (chi2 - len(x)) / np.sqrt(2 * len(x))
@@ -214,7 +234,11 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
     assert "fewer" in json.loads((out / "nulls.json").read_text())["note"]
     tests, _ = null_tests_3x2pt.read(survey, [out / "1", out / "2"], "none", "first")
     names = {name for name, x in tests.items() if np.isfinite(x).all()}
-    assert {"harmonic/BB", "real/cross_shear", "catalogue/density_against_depth"} <= names
+    assert {
+        "harmonic/BB",
+        "real/cross_shear",
+        "catalogue/density_against_depth",
+    } <= names
     assert {"catalogue/shear_x_psf", "catalogue/shear_around_stars"} <= names
     _check_blind(survey, recipe, out, tmp_path)
 
@@ -233,7 +257,7 @@ def _check_blind(survey, recipe, out, tmp_path):
 
     def measure(sources, name):
         path = tmp_path / "blinded.sacc"
-        args = [str(recipe), "--sources", str(tmp_path / sources)]
+        args = [str(recipe), "--model", "sky", "--sources", str(tmp_path / sources)]
         args += ["--lenses", str(out / "1/lenses.npz"), "--out", str(path)]
         args += ["--randoms", str(out / "randoms.npz"), "--space", "real"]
         args += ["--lens-mask", str(out / "lens_mask.fits"), "--blind", str(name)]

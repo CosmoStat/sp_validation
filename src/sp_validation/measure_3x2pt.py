@@ -679,6 +679,7 @@ def main(argv=None):
             dest=name,
             required=name in ("sources", "lenses", "lens_mask"),
         )
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--nulls", help="where the statistics without signal go")
     ap.add_argument("--covariance", help="the forecast's covariance npz")
     ap.add_argument("--ssc", help="the super-sample covariance npz")
@@ -693,7 +694,7 @@ def main(argv=None):
         help="none, a blind's name in the registry, or a record's path",
     )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     lens_mask = hp.read_map(a.lens_mask, dtype=np.float64)
     real = {}
     if a.space == "real":

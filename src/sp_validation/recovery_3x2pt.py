@@ -377,6 +377,7 @@ def main(argv=None):
         ap.add_argument(f"--{name}")
     for name in ("expectation", "noiseless", "spectra", "chains", "mock"):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--recipe-out", type=Path)
     ap.add_argument("--truths", nargs="+", help="collect: each chain's draw")
     ap.add_argument("--seed", type=int)
@@ -385,7 +386,7 @@ def main(argv=None):
     ap.add_argument("--space", choices=("harmonic", "real"), default="harmonic")
     ap.add_argument("--families", default="GG,GL,LL")
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     if a.step == "expectation":
         s = sacc_io.load(a.sacc, blind="none")
         held, clip = np.load(a.gls)["field_cl"], dict(np.load(a.clip))

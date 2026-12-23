@@ -357,9 +357,9 @@ def main(argv=None):
                 table[name] = json.loads(str(np.load(path)["summary"]))
         a.out.write_text(json.dumps(table, indent=1))
         return
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey, footprint=a.footprint)
-    if a.model:
-        survey = survey.model(a.model)
+    survey = Survey.load(
+        a.recipe, a.model, nz=a.nz, survey=a.survey, footprint=a.footprint
+    )
     families = a.families.split(",")
 
     if a.step == "masks":

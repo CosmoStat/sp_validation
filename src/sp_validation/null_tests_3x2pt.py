@@ -119,9 +119,7 @@ def shear_against_map(survey, sources, prop, n=10):
         ok = np.isfinite(x)
         part = np.searchsorted(_parts(x, w, n), x[ok])
         norm = np.bincount(part, w[ok], minlength=n)
-        out += [
-            np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)
-        ]
+        out += [np.bincount(part, w[ok] * e[ok], minlength=n) / norm for e in (e1, e2)]
     return np.array(out)
 
 
@@ -198,9 +196,7 @@ def split_tests(
             if stat == "xip" and a == b
             for k in (0, 1)
         ],
-        "lensing": [
-            r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"
-        ],
+        "lensing": [r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"],
     }
     rand_cat, rr = m3.prepare_real_randoms(
         survey, randoms, lens_mask=lens_mask, num_threads=num_threads, count=False
@@ -424,8 +420,18 @@ def main(argv=None):
     ap.add_argument("step", choices=("catalogue", "jackknife", "score"))
     ap.add_argument("recipe")
     ap.add_argument("--out", type=Path, required=True)
-    for name in ("nz", "survey", "sources", "lenses", "lens-mask", "stars", "properties", "randoms"):
+    for name in (
+        "nz",
+        "survey",
+        "sources",
+        "lenses",
+        "lens-mask",
+        "stars",
+        "properties",
+        "randoms",
+    ):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
     ap.add_argument("--maps", nargs="*", default=[], help="NAME=HEALPIX_MAP")
     ap.add_argument("--threads", type=int)
     ap.add_argument("--skies", nargs="+", help="score: the skies' directories")
@@ -434,7 +440,7 @@ def main(argv=None):
     ap.add_argument("--patches", type=int, default=100)
     ap.add_argument("--cut", default="first")
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe, nz=a.nz, survey=a.survey)
+    survey = Survey.load(a.recipe, a.model, nz=a.nz, survey=a.survey)
     if a.step == "catalogue":
         import healpy as hp
 
