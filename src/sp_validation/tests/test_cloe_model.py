@@ -195,7 +195,7 @@ def test_nz_modes_load_and_move_their_bins(tmp_path):
         modes.on(["L0"], Z + 0.001)
 
 
-def test_recipe_priors_and_data_block(monkeypatch):
+def test_recipe_priors_and_models(monkeypatch):
     """UNIONS's recipe: the shear biases share one Gaussian, and the data block
     names only parameters the likelihood reads."""
     from pathlib import Path
@@ -211,8 +211,8 @@ def test_recipe_priors_and_data_block(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     mock = Survey(yaml.safe_load(path.read_text()))
-    data = mock.for_data()
-    assert "data" in mock.recipe and "data" not in data.recipe
+    data = mock.model("data")
+    assert "models" in mock.recipe and "models" not in data.recipe
     assert data["probe"]["rsd"] and "rsd" not in mock["probe"]
     assert data.fixed == {"m_nu": 0.06, "b_TA": 1.0}
     assert {"m_0_u", "m_3_u", "b2_4", "A2_IA"} <= set(data.priors)

@@ -494,7 +494,7 @@ def _cosmology(survey):
         n_s=c["n_s"],
         A_s=1e-10 * np.exp(c["logA"]),
         m_nu=c["m_nu"],
-        mass_split=c.get("mass_split", "single"),
+        mass_split="equal" if survey["probe"].get("n_massive_nu", 1) == 3 else "single",
         transfer_function="boltzmann_camb",
         matter_power_spectrum="camb",
         extra_parameters=dict(

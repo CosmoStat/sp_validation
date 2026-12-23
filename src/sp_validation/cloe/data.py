@@ -127,6 +127,14 @@ def _lens_chi_bar(s, reference) -> dict[str, float]:
     return chi
 
 
+def _bounds(limits, a, b):
+    """The range of the pair ``a``, ``b`` (tracer labels): ``limits`` itself, or its
+    entry ``"i-j"`` when it gives one range per pair. None when it has none."""
+    if isinstance(limits, dict):
+        return limits.get(f"{a[1:]}-{b[1:]}")
+    return limits
+
+
 def _select_cl(
     s,
     *,
@@ -136,6 +144,7 @@ def _select_cl(
     shear=None,
     lens_ell_min=None,
     lens_k_max=None,
+    lens_bins=None,
     lens_source_pairs=None,
     reference=None,
 ):
@@ -156,8 +165,13 @@ def _select_cl(
             if shear is None:
                 keep.append(i)
                 continue
-            lo, hi = shear
-        elif family == "GG" and a != b:
+            bounds = _bounds(shear, a, b)
+            if bounds is None:
+                continue
+            lo, hi = bounds
+        elif family == "GG" and (
+            a != b or (lens_bins is not None and int(a[1:]) not in lens_bins)
+        ):
             continue
         elif family == "GL" and (int(a[1:]), int(b[1:])) not in pairs:
             continue
@@ -265,7 +279,9 @@ def _select_xi(
                 if (int(a[1:]), int(b[1:])) not in pairs:
                     continue
             th = float(point.get_tag("theta"))
-            bnds = bounds[dt]
+            bnds = _bounds(bounds[dt], a, b)
+            if bnds is None and bounds[dt] is not None:
+                continue
             if bnds is not None and not (bnds[0] <= th <= bnds[1]):
                 continue
             if lens_r_min and family in lens_r_min:

@@ -37,6 +37,11 @@ unions_products:
   - /n17data/cdaley/unions/data/products                                    # candide
   - vos:cfis/cosmostat/sp-transfer/products                                  # anywhere else
 
+# DES Year 6 as inputs of the 3x2pt pipeline: catalogues, tables and public vector,
+# written by papers/tomographic/3x2pt/des_y6/convert.py from DES's public files.
+des_y6:
+  - /n23data1/cdaley/3x2pt/des/y6                                           # candide
+
 # Image-simulation inputs (staged CFIS campaign fields, SKiLLS + TRILEGAL
 # catalogues, run-1/run-2 PSFEx models): fields/, skills/, exp_psf/.
 unions_imsim:

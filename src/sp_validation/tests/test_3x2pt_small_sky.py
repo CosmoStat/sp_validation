@@ -152,7 +152,9 @@ def test_small_sky_from_catalogues_to_posterior(tmp_path):
         survey=str(recipe),
         blind="none",
         catalogues=dict(narcissus=dict(seeds="1:2")),
-        spaces=dict(harmonic={}, real=dict(xi_lmax=160)),
+        chains=dict(
+            harmonic=dict(space="harmonic"), real=dict(space="real", xi_lmax=160)
+        ),
         chain=dict(n_eff=300, n_live=300),
     )
     config = tmp_path / "run.yaml"

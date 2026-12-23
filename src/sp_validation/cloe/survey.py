@@ -20,8 +20,14 @@ the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 ``mock`` configures the catalogue mocks
 (:mod:`sp_validation.mocks.threextwopt`).
 
-``data`` holds the parts of the recipe that differ on the real sky
-(:meth:`Survey.for_data`): its ``probe`` options, their ``priors`` and ``fixed``.
+``models`` holds named variations of the recipe (:meth:`Survey.model`): the ``probe``
+options, ``priors`` and ``fixed`` of another way to fit the same vector.
+
+``lmax`` is the band limit of the harmonic bandpowers and, unless ``theta.lmax``
+gives it another, of the real-space covariance. ``lenses.w_correction`` and
+``lenses.cl_correction`` are tables (separation in arcmin or ell, then one column per
+lens bin) that the estimator adds to each bin's clustering: what the weights that
+clean the lens density took out of it, calibrated on mocks.
 
 The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
 (one, or one per bin) and, zero where the recipe has none, ``delta_z`` of
@@ -268,6 +274,11 @@ class Survey:
             out[i, s] = (2 * ell[s] + 1) / np.sum(2 * ell[s] + 1)
         return out
 
+    @property
+    def real_lmax(self):
+        """Band limit of the real-space covariance: ``theta.lmax``, or ``lmax``."""
+        return int(self.recipe.get("theta", {}).get("lmax", self["lmax"]))
+
     # ---- real-space angular binning --------------------------------------- #
     @cached_property
     def theta_edges(self):
@@ -467,13 +478,17 @@ class Survey:
     @property
     def priors(self):
         """cloerun priors: ``priors.cosmology`` as given, then each entry of
-        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``), then a
-        unit Gaussian for each latent parameter of :attr:`correlated`."""
+        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``), where a
+        list holds one value per bin, then a unit Gaussian for each latent parameter
+        of :attr:`correlated`."""
         p = self["priors"]
         out = dict(p["cosmology"])
         for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
             for name, prior in p[group].items():
-                out.update({name.format(i=i): prior for i in range(n)})
+                for i in range(n):
+                    out[name.format(i=i)] = {
+                        k: v[i] if isinstance(v, list) else v for k, v in prior.items()
+                    }
         for t in self.correlated:
             out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
         return out
@@ -485,9 +500,8 @@ class Survey:
         out = {"m_nu": self["cosmology"]["m_nu"], **self.recipe.get("fixed", {})}
         return {k: v for k, v in out.items() if k not in self.priors}
 
-    def for_data(self):
-        """This survey with the recipe's ``data`` block merged in: what the real sky
-        has and the mocks do not (distortions, tidal torquing, nonlinear bias)."""
+    def model(self, name):
+        """This survey with the recipe's block ``models.<name>`` merged over it."""
 
         def merge(base, extra):
             for k, v in extra.items():
@@ -498,7 +512,7 @@ class Survey:
             return base
 
         recipe = copy.deepcopy(self.recipe)
-        return Survey(merge(recipe, recipe.pop("data", {})))
+        return Survey(merge(recipe, recipe.pop("models")[name]))
 
     @cached_property
     def correlated(self):
@@ -562,8 +576,8 @@ class Survey:
             reference=self.reference,
             threads=1,
             chunk=1,
-            **self["probe"],
         )
+        out.update(self["probe"])
         given = self.recipe.get("priors", {}).get("correlated", ())
         if given:
             out["correlated_priors"] = [
