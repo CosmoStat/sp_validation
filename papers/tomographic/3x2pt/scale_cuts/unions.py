@@ -205,7 +205,7 @@ def nz_shape(model, like, base, path, tries=20):
     """The change of the vector for the worst of ``tries`` realisations of the
     source n(z), each shifted to the means of the fiducial."""
     z_file = np.load(path)
-    z, draws = z_file["z"], z_file["nz"]  # (draw, bin, z)
+    z, draws = z_file["z"], z_file["realisations"]  # (draw, bin, z)
     icov = np.linalg.inv(like.cov)
     worst, size = None, -1.0
     for draw in draws[:: max(1, len(draws) // tries)][:tries]:
@@ -408,7 +408,7 @@ def main():
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument("--bias", choices=("linear", "one-loop"), default="linear")
     p.add_argument("--xi-lmax", type=int, default=10000)
-    p.add_argument("--realisations", help="npz of z and nz (draw, source bin, z)")
+    p.add_argument("--realisations", help="npz of z and realisations (draw, source bin, z)")
     p.add_argument("--vectors")
     p.add_argument("--samples", type=int, default=40000)
     p.add_argument("--out", type=Path, required=True)
