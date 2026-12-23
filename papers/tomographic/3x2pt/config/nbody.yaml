@@ -48,6 +48,7 @@ models:
       ia_model: TATT
       point_mass: geometric
       galaxies_trace: cb
+      nbody_power: true
       scaled_bias: true
       white_spectra: [GG, GL]
     fixed: {b_TA: 1.0}
@@ -55,6 +56,7 @@ models:
       cosmology:
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+        nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}
       lenses:
         mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   # The data model with one-loop bias, b2 within 0.5 of the halos' at the same b1
