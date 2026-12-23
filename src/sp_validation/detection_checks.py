@@ -384,7 +384,9 @@ def reduce_tile(path, tile, inputs, tiles):
     everything = to_plane(tile, ra[found], dec[found])
     number = (found & own & clear_row).sum()
     radius = np.sqrt(EXPECTED / np.pi * clear.sum() * GRID**2 / max(number, 1))
-    lost, label, n = holes(points, clear.reshape(points.shape[:2]), everything, radius)
+    # a circle must fit on the tile, which ends the sky of one without a neighbor
+    inner = clear & (np.abs(flat).max(1) < TILE_HALF - radius)
+    lost, label, n = holes(points, inner.reshape(points.shape[:2]), everything, radius)
     area = GRID**2 / 3600
     out["hole_radius"] = np.array(radius)
     out["area"] = np.array([clear.sum(), lost.sum()]) * area
@@ -428,10 +430,12 @@ def reduce_tile(path, tile, inputs, tiles):
 
     # Rows of the strips shared with other tiles
     full = to_plane(tile, ra, dec)
+    # tiles of one row come closer toward the pole
+    narrowing = 10 * np.tan(np.radians(center(tile)[1]))
     strip = (
         found
         & (data["NGMIX_FLAGS_NOSHEAR"] == 0)
-        & (np.abs(full).max(1) > CELL_HALF - STRIP)
+        & (np.abs(full).max(1) > CELL_HALF - STRIP - narrowing)
     )
     i = np.flatnonzero(strip)
     out.update(
@@ -563,12 +567,12 @@ def angle_slope(pairs):
 
 def additive(count):
     """The additive bias (c1, c2) twice, from summed ``count`` ``(group, image,
-    column)``: as the preference for one orientation that the numbers of rows
-    on 1p against 1m, and 2p against 2m, amount to; and as the mean shape."""
-    n, w, e1, e2, square = count.sum(0).T
+    column)``: as the preference for one orientation that the summed weights of
+    1p against 1m, and 2p against 2m, amount to; and as the mean shape."""
+    _, w, e1, e2, square = count.sum(0).T
     e = np.array([e1, e2]) / w
     r = np.array([e[0, 1] - e[0, 2], e[1, 3] - e[1, 4]]) / (2 * STEP)
-    uneven = np.array([n[1] / n[2], n[3] / n[4]]) - 1
+    uneven = np.array([w[1] / w[2], w[3] / w[4]]) - 1
     return np.array([uneven * square[0] / w[0] / (2 * STEP * r**2), e[:, 0] / r])
 
 
@@ -592,20 +596,23 @@ def measure(out):
         "mask_differs",
         "hole_radius",
     )
-    rows = [np.load(out / f"{t}.npz") for t in tiles]
+
+    def load(tile, keys):
+        with np.load(out / f"{tile}.npz") as f:
+            return {k: f[k] for k in keys}
+
+    rows = [load(t, keys) for t in tiles]
     d = {k: np.array([r[k] for r in rows]).astype(float) for k in keys}
-    over = overlaps(
-        tiles,
-        lambda t: {
-            k: v for k, v in np.load(out / f"{t}.npz").items() if k.startswith("strip")
-        },
-    )
+    strips = [f"strip_{k}" for k in ("at", "g", "snr", "use", "sel", "own")]
+    over = overlaps(tiles, lambda t: load(t, strips))
     n = d["count"][:, :, :, 0].sum(1)  # tile, image
     q = {}
     q["area"] = d["area"][:, 0].sum() / 3600, 0
     q["rows"] = n[:, 0].sum(), 0
-    q["mask columns differ from the maps"] = d["mask_differs"].mean(), 0
-    q["radius of a hole"] = np.median(d["hole_radius"]), np.std(d["hole_radius"])
+    q["mask columns differ from the maps"] = np.nanmean(d["mask_differs"]), 0
+    middle = np.median(d["hole_radius"])
+    spread = 1.4826 * np.median(np.abs(d["hole_radius"] - middle))
+    q["radius of a hole"] = middle, spread
     q["empty share"] = jackknife(lambda a: ratio(a[1], a[0]), d["area"])
     q["objects without a fit"] = jackknife(lambda a: ratio(a[1], a[0]), d["objects"])
     q["twice"] = jackknife(lambda a, b: ratio(a[0], b[0]), d["twice"], n)
@@ -720,7 +727,7 @@ def verdicts(q, ref=None):
         text = ", ".join(f"{a * scale:.3g} ± {b * scale:.2g}" for a, b in zip(v, e))
         far = v - base if below else np.abs(v - base)
         ok = (
-            bool(np.all(far < np.maximum(limit, errors * e)))
+            bool(np.all(far < (np.maximum(limit, errors * e) if errors else limit)))
             if limit is not None
             else None
         )
@@ -844,6 +851,8 @@ def outliers(tiles, each):
     beyond :data:`SCATTER`. The scatter is the robust one between tiles, and
     at least the counting noise of the tile."""
     rows = []
+    empty = np.flatnonzero(np.asarray(each["rows per arcmin2"][0]) == 0)
+    rows += [(tiles[i], "no rows", 0.0, np.nan, np.inf) for i in empty]
     for name, (a, b) in each.items():
         a, b = np.asarray(a, float), np.asarray(b, float)
         v = ratio(a, b)
@@ -859,10 +868,6 @@ def outliers(tiles, each):
         rows += [
             (tiles[i], name, v[i], middle, far[i])
             for i in np.flatnonzero(np.abs(far) > SCATTER)
-        ]
-        rows += [
-            (tiles[i], name, np.nan, middle, np.inf)
-            for i in np.flatnonzero(~np.isfinite(v))
         ]
     return sorted(rows, key=lambda r: -abs(r[4]))
 
