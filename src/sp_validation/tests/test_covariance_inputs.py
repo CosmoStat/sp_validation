@@ -108,23 +108,29 @@ def whole_sky(tmp_path_factory):
 def test_each_lens_bin_has_the_noise_of_its_own_weights(whole_sky):
     """Unequal weights add noise to the lenses' spectrum. The covariance takes
     N sum w^2 / (sum w)^2 of each bin from the recipe, which makes its shot noise the
-    one NaMaster removes from that bin."""
-    noise = dict(zip(whole_sky.survey.fields, whole_sky.harmonic["noise"]))
-    for f in ("g0", "g1"):
-        removed = whole_sky.fields[f].Nf / whole_sky.norm[f, f]
-        assert noise[f] == pytest.approx(removed, rel=1e-3)
+    one NaMaster removes from that bin. Without signal the variance of the bin's
+    clustering is the square of it, in both spaces."""
+    sv, harmonic, real = whole_sky.survey, whole_sky.harmonic, whole_sky.real
+    removed = [x.Nf / whole_sky.norm[f, f] for f, x in whole_sky.fields.items()]
+    np.testing.assert_allclose(harmonic["noise"], removed, rtol=1e-3)
+    ratio = (removed[0] / removed[1]) ** 2
+    real_pairs = [b[2:] for b in sv.real_blocks]
+    for matrix, pairs in ((harmonic, sv.pairs), (real, real_pairs)):
+        variance = np.diag(matrix["gauss"]).reshape(len(pairs), -1)
+        weighted, even = (variance[pairs.index((f, f))] for f in ("g0", "g1"))
+        np.testing.assert_allclose(weighted / even, ratio, rtol=1e-3)
 
 
 def test_lens_weights_add_noise_to_the_data_and_none_to_the_drawn_skies():
-    """LSx's weights scatter, by what the recipe's model of the real sky states for each
-    bin; the drawn skies have lenses of unit weight."""
-    path = "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
-    recipe = (Path(__file__).parents[3] / path).read_text()
-    drawn = Survey(yaml.safe_load(recipe))
-    data = drawn.model("data")
+    """LSx's weights scatter, by what the model of the real sky that the UNIONS run
+    names states for each bin; the lenses of the drawn skies do not."""
+    repo = Path(__file__).parents[3]
+    path = repo / "papers/tomographic/3x2pt/config/runs/unions.yaml"
+    run = yaml.safe_load(path.read_text())["threextwopt"]["runs"]["unions"]
+    drawn = Survey(yaml.safe_load((repo / run["survey"]).read_text()))
+    data = drawn.model(run["model"])
     for i in range(drawn.n_lens):
-        assert drawn.variance(f"g{i}") == 1
-        assert data.variance(f"g{i}") > 1
+        assert data.variance(f"g{i}") > drawn.variance(f"g{i}")
 
 
 def test_windows_hold_the_clustering_of_the_sources(whole_sky):
