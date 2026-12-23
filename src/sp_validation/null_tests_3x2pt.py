@@ -46,7 +46,10 @@ UNSEEN or NaN where unknown. A table of properties is an npz of columns in the
 sources' row order, so it serves the mocks sheared on the same galaxies too: one
 per split, ``cell`` (each source's color cell, by which the halves are matched
 in redshift) and, where the halves respond differently to shear,
-``<property>_calibration``, the factor their shears take in that split.
+``<property>_calibration``, the factor their shears take in that split: their
+bin's response over their matched half's (:func:`halves_response`). A mock's
+galaxies respond with 1, so its catalogue names the shear it was given, ``g1, g2``,
+and the factor takes only the rest, the shape noise.
 
 A run's directory holds ``<sky>/{harmonic,real,catalogue}/nulls.npz`` and
 ``<sky>/real/vector.sacc``; ``score`` reads those that every sky has.
@@ -163,6 +166,25 @@ def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
     return {k: np.array(v) for k, v in out.items()}
 
 
+def medians(prop, w, bins):
+    """{bin: weighted median of ``prop``}: the upper half lies strictly above it."""
+    out = {}
+    for i in np.unique(bins):
+        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
+        if len(rows):
+            out[int(i)] = _parts(prop[rows], w[rows], 2)[0]
+    return out
+
+
+def sides(prop, bins, edges):
+    """0 below and 1 above the :func:`medians` ``edges``, -1 where unknown."""
+    half = np.full(len(prop), -1, np.int8)
+    for i, edge in edges.items():
+        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
+        half[rows] = prop[rows] > edge
+    return half
+
+
 def halves(prop, w, bins, cell=None):
     """``(half, factor)`` per source: 0 below and 1 above the weighted median of
     ``prop`` in its tomographic bin (-1 where unknown), and the factor on its
@@ -170,17 +192,88 @@ def halves(prop, w, bins, cell=None):
 
     Sources of one color cell share a redshift distribution, so the matched
     halves have one n(z) and see one signal, whatever the cosmology."""
-    half = np.full(len(prop), -1, np.int8)
-    for i in np.unique(bins):
-        rows = np.flatnonzero((bins == i) & np.isfinite(prop))
-        half[rows] = prop[rows] > _parts(prop[rows], w[rows], 2)[0]
+    half = sides(prop, bins, medians(prop, w, bins))
     if cell is None:
         return half, np.ones(len(prop))
-    _, group = np.unique(np.stack([bins, cell]), axis=1, return_inverse=True)
-    group = group.ravel()
+    group = _group(bins, cell)
+    return half, _apply(_matching(half, w, group), half, group)
+
+
+def _group(bins, cell):
+    return np.asarray(bins, np.int64) * 1_000_000 + cell
+
+
+def _matching(half, w, group):
+    """The factor of each (half, group): the share of the group's weight that the
+    other half holds."""
     weight = np.array([np.bincount(group, w * (half == s)) for s in (0, 1)])
     both = np.maximum(weight.sum(0), np.finfo(float).tiny)
-    return half, np.where(half >= 0, (weight[::-1] / both)[half, group], 0)
+    return weight[::-1] / both
+
+
+def _apply(table, half, group):
+    inside = (half >= 0) & (group < table.shape[1])
+    return np.where(inside, table[half, np.where(inside, group, 0)], 0)
+
+
+def halves_response(rows, prop, sources, column, step=0.01, labels=None):
+    """The metacal response of the :func:`halves` of the ``sources`` split by their
+    ``column``, matched in color cell.
+
+    ``rows`` are the galaxies that any metacal image selects, the sources among
+    them, with their ``bin`` and ``cell``: ``g1``, ``g2`` (raw shapes) and ``w``
+    (zero where not selected), each (5, n) in the order of
+    :data:`sp_validation.response.BRANCHES`. ``prop`` is the property they are
+    split by, (5, n) if shearing an image changes it, else (n,).
+
+    A sheared image's galaxies fall on a side by the property measured in that
+    image, at the medians and with the matching factors of the sources, which are
+    means over the sky and so do not follow a local shear. The response is that
+    of the weighted mean, the mean of each galaxy's own plus the part from
+    selection and weights, as the release's bins have.
+
+    Returns sums that :func:`mean_response` reads: arrays (2 halves, n_label,
+    ...), over the ``labels`` (integers per row) if given."""
+    bins, w = sources["bin"], np.asarray(sources["w"], float)
+    edges = medians(column, w, bins)
+    table = _matching(sides(column, bins, edges), w, _group(bins, sources["cell"]))
+    group = _group(rows["bin"], rows["cell"])
+    label = np.zeros(len(group), np.int64) if labels is None else labels
+    n = label.max() + 1
+    out = dict(
+        weight=np.zeros((2, n, 5)), e=np.zeros((2, n, 5, 2)), rg=np.zeros((2, n, 2))
+    )
+    pairs = ((1, 2), (3, 4))
+    for b in range(5):
+        use = np.flatnonzero(rows["w"][b] > 0)
+        half = sides((prop[b] if prop.ndim == 2 else prop)[use], rows["bin"][use], edges)
+        weight = rows["w"][b][use] * _apply(table, half, group[use])
+        known = half >= 0
+        use, weight = use[known], weight[known]
+        at = half[known].astype(np.int64) * n + label[use]
+
+        def total(x):
+            return np.bincount(at, weight * x, minlength=2 * n).reshape(2, n)
+
+        out["weight"][..., b] = total(1.0)
+        for i, g in enumerate(("g1", "g2")):
+            out["e"][..., b, i] = total(rows[g][0][use])
+            if b == 0:
+                plus, minus = (rows[g][k][use].astype(float) for k in pairs[i])
+                out["rg"][..., i] = total((plus - minus) / (2 * step))
+    out["step"] = step
+    return out
+
+
+def mean_response(sums, keep=slice(None)):
+    """(2 halves, 2): the diagonal response ``(R_11, R_22)`` of the labels ``keep``
+    of :func:`halves_response` together."""
+    weight, e, rg = (sums[k][:, keep].sum(1) for k in ("weight", "e", "rg"))
+    mean = e / weight[..., None]
+    selection = np.stack(
+        [mean[:, 1, 0] - mean[:, 2, 0], mean[:, 3, 1] - mean[:, 4, 1]], 1
+    ) / (2 * sums["step"])
+    return rg / weight[:, :1] + selection
 
 
 def split_tests(
@@ -208,17 +301,23 @@ def split_tests(
             continue
         half, factor = halves(prop, w, sources["bin"], properties.get("cell"))
         scale = properties.get(f"{name}_calibration", np.ones(len(w)))
-        sides = []
+        # a mock's shear is added to shapes that respond to it with 1: the factor
+        # belongs to their noise alone
+        e = [
+            scale * (sources[f"e{i}"] - g) + g
+            for i, g in ((i, sources.get(f"g{i}", 0.0)) for i in (1, 2))
+        ]
+        measured = []
         for s in (0, 1):
             rows = (half == s) & (factor > 0)
             side = {k: sources[k][rows] for k in ("ra", "dec", "bin")}
             side.update(
                 w=(w * factor)[rows],
-                e1=(sources["e1"] * scale)[rows],
-                e2=(sources["e2"] * scale)[rows],
+                e1=e[0][rows],
+                e2=e[1][rows],
                 blind="none",  # only the difference of the halves is returned
             )
-            sides.append(
+            measured.append(
                 m3.measure_real(
                     survey,
                     side,
@@ -231,7 +330,7 @@ def split_tests(
                 )["values"]
             )
         for kind, rows in chosen.items():
-            out[f"split_by_{name}_{kind}"] = (sides[0] - sides[1])[rows]
+            out[f"split_by_{name}_{kind}"] = (measured[0] - measured[1])[rows]
     return out
 
 
