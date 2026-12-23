@@ -1034,3 +1034,17 @@ def test_second_field_recovers_known_answers(tmp_path):
     assert 0.8 < np.std(pulls) < 1.2
     # 100 galaxies of width 0.15 measure a mean to 0.015, beside the prior's 0.03
     np.testing.assert_allclose(np.mean(spread, 0), 0.0134, rtol=0.1)
+
+
+def test_lens_error_adds_the_scatter_it_names():
+    """Identical lens draws come back with the added scatter in mean and width."""
+    from nz.lens_error import widen_lenses
+
+    z = np.arange(0.005, 1.0, 0.005)
+    n = np.exp(-0.5 * ((z - np.array([0.3, 0.5])[:, None]) / 0.04) ** 2)
+    out = widen_lenses(z, np.repeat(n[None], 3000, axis=0), mean=0.003, width=0.04)
+    m = np.trapezoid(out * z, z)
+    s = np.sqrt(np.trapezoid(out * (z - m[..., None]) ** 2, z))
+    np.testing.assert_allclose(m.std(0), 0.003, rtol=0.1)
+    np.testing.assert_allclose(s.std(0) / s.mean(0), 0.04, rtol=0.1)
+    np.testing.assert_allclose(m.mean(0), [0.3, 0.5], atol=3e-4)

@@ -4,7 +4,9 @@
 
 RECIPE is the survey's (``config/unions_v2_lsx.yaml``), SACC a vector with its
 covariance, whose scale cut says which n(z) variations matter, and REALISATIONS the
-``realisations_joint.npz`` of a calibration, lenses first. The sources are
+``realisations_joint.npz`` of a calibration, lenses first. The lens
+bins get the extra freedom that simulated skies call for (:mod:`nz.lens_error`, unless
+``--no-lens-error``). The sources are
 conditioned on the redshifts of a second field (:mod:`nz.second_field`) and get the
 high-redshift tail that the calibrating spectra miss (:mod:`nz.tail`), unless
 ``--no-second-field`` or ``--no-high-z-tail``. OUT receives:
@@ -24,6 +26,7 @@ from sp_validation import sacc_io
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 
+from .lens_error import widen_lenses
 from .modes import compress, nz_fisher, save_modes
 from .second_field import with_second_field
 from .tail import with_high_z_tail
@@ -36,6 +39,7 @@ def main(
     out,
     cut="first",
     n_modes=None,
+    lens_error=True,
     second_field=True,
     high_z_tail=True,
 ):
@@ -47,6 +51,8 @@ def main(
     with np.load(realisations) as f:
         z, draws = f["z"], f["realisations"]
     lens, source = np.split(draws, [survey.n_lens], axis=1)
+    if lens_error:
+        lens = widen_lenses(z, lens)
     if second_field:
         source = with_second_field(z, source)
     if high_z_tail:
@@ -81,6 +87,7 @@ if __name__ == "__main__":
     p.add_argument("out")
     p.add_argument("--cut", default="first")
     p.add_argument("--n-modes", type=int)
+    p.add_argument("--no-lens-error", dest="lens_error", action="store_false")
     p.add_argument("--no-second-field", dest="second_field", action="store_false")
     p.add_argument("--no-high-z-tail", dest="high_z_tail", action="store_false")
     main(**vars(p.parse_args()))
