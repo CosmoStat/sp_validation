@@ -162,7 +162,9 @@ def expect_sealed(s, sealed, blind, tolerance=1e-3):
     again = blinding.conceal(s, blind)
     rows = [[(p.data_type, p.tracers) for p in x.data] for x in (again, sealed)]
     if rows[0] != rows[1]:
-        raise ValueError("the vector measured again has other rows than the blinded one")
+        raise ValueError(
+            "the vector measured again has other rows than the blinded one"
+        )
     error = np.sqrt(np.diag(sealed.covariance.dense))
     off = np.abs(again.mean - sealed.mean) / error
     # a point that is not finite is no match
