@@ -86,7 +86,7 @@ decisions:
     label: Blinding
     rationale: >-
       v2 cosmic shear is blind. Every cosmological statistic is shifted by
-      t(hidden) − t(fiducial) before it is written, so no unblinded E-mode
+      t(hidden) − t(reference) before it is written, so no unblinded E-mode
       statistic exists on disk; B-modes, covariances, ρ/τ and n(z) are not
       shifted. Unblinding is a collaboration decision, not an analysis
       choice, so it is not an option here.
@@ -94,8 +94,8 @@ decisions:
       theory_shift:
         label: Shift by a hidden cosmology at measurement
         description: >-
-          sp_validation.blinding.conceal adds t(hidden) − t(fiducial) to
-          every ξ±, pseudo-Cℓ E-mode and galaxy-galaxy lensing statistic, and to
+          sp_validation.blinding.conceal adds t(hidden) − t(reference) to
+          every ξ±, COSEBIs E_n, pseudo-Cℓ E-mode and galaxy spectrum, and to
           every statistic derived from them, as it is saved.
       unblinded:
         label: Unblinded
@@ -115,14 +115,13 @@ decisions:
           record's fiducial, Ωb and h fixed; the shift is pyccl ξ± and Cℓ_EE.
           The v2.0.0 `unions` blind.
       conditional_s8:
-        label: S8 from its conditional posterior, CLOE JAX shift
+        label: S8 alone, CLOE JAX shift
         description: >-
-          S8 drawn uniformly within ±3σ of its posterior conditional on
-          (ω_c, h, n_s, ω_b), from the CLOE JAX posterior of the noiseless
-          tomographic ξ± mock (config/blinding/draw.json), the rest of the
-          cosmology at the reference; the shift is sp_validation.cloe.predict
-          on every row (ξ±, COSEBIs, Cℓ of shear, galaxy–shear and galaxy
-          density). What blinding.init draws.
+          S8 drawn uniformly within ±0.08 of the reference
+          (config/blinding/draw.json), the rest of the cosmology at the
+          reference; the shift is sp_validation.cloe.predict on every row (ξ±,
+          COSEBIs, Cℓ of shear and galaxy–shear), with b σ8 held and galaxy
+          clustering left as measured. What blinding.init draws.
       conditional_s8_omega_c_3x2pt:
         label: (S8, ω_c) from the 3×2pt conditional posterior
         description: >-

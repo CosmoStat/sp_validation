@@ -7,6 +7,7 @@ not a symlink: one catalogue cannot legitimately declare two different blinds.
 """
 
 import copy
+import functools
 import logging
 import runpy
 import shutil
@@ -278,14 +279,11 @@ def produce(config_path, version, blind, output):
 
 
 def shift_for(part, blind):
-    """Independent oracle: evaluate t(hidden)-t(fiducial), not conceal/save."""
-    from smokescreen.datavector import draw_param_shifts
-
+    """Independent oracle: evaluate t(hidden)-t(reference), not conceal/save."""
     record = blind.record()  # A newly generated tmp test blind ONLY.
-    fiducial = record["fiducial"]
-    drawn = draw_param_shifts(record["envelope"], record["seed"])
-    hidden = {k: v + drawn.get(k, 0.0) for k, v in fiducial.items()}
-    return blinding.shear(hidden, part) - blinding.shear(fiducial, part)
+    reference = record["reference"]
+    theory = functools.partial(blinding.cloe, **record["theory"])
+    return theory(blinding.hidden(record), part) - theory(reference, part)
 
 
 def references_and_shifts(

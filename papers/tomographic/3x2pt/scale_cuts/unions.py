@@ -389,12 +389,22 @@ def cuts(model, path, samples):
     return out
 
 
-def corners():
-    """The hidden points farthest from the fiducial that the survey's blind can draw:
-    the corners of its envelope and the middles of its sides, as offsets in S8 and
-    Omega_m."""
-    ds, dm = blinding.ENVELOPE["S8"], blinding.ENVELOPE["Omega_m"]
-    return [(i * ds, j * dm) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
+#: How far the shear analysis's blind can move the hidden (S8, Omega_m).
+ENVELOPE = {"S8": 0.075, "Omega_m": 0.1}
+
+
+def hidden_points():
+    """Offsets in S8 and Omega_m to try, and whether clustering is shifted too: the
+    corners and side middles of :data:`ENVELOPE` with clustering as measured, two
+    corners with every probe shifted, and the ends of the S8-only draw of
+    ``config/blinding/draw.json``, clustering as measured."""
+    ds, dm = ENVELOPE["S8"], ENVELOPE["Omega_m"]
+    draw = json.loads(blinding.DRAW.read_text())["draw"]
+    only = draw["radius"] * np.sqrt(draw["covariance"][0][0])
+    held = [(i * ds, j * dm, False) for i in (-1, 1) for j in (-1, 1)]
+    held += [(-only, 0.0, False), (only, 0.0, False)]
+    held += [(0.0, -dm, False), (0.0, dm, False), (-ds, 0.0, False), (ds, 0.0, False)]
+    return held + [(-ds, -dm, True), (ds, dm, True)]
 
 
 class Shift:
@@ -433,10 +443,9 @@ def families(like):
     return ["".join(sorted(t[0] for t in p)) for p in pairs], pairs
 
 
-def blind_fits(model, scales, noisy=0, processes=1):
-    """The best fit to a noiseless vector blinded at each of :func:`corners`, with
-    clustering as measured or shifted with the rest: how far S8 and Omega_m land from
-    the hidden point and the chi^2 left.
+def blind_fits(model, scales, noisy=0, processes=1, points=None):
+    """The best fit to a noiseless vector blinded at each of :func:`hidden_points`: how
+    far S8 and Omega_m land from the hidden point and the chi^2 left.
 
     ``noisy`` vectors with clustering as measured also go through every consistency
     test, each beside the vector of the same noise that the best fit would have made:
@@ -452,84 +461,83 @@ def blind_fits(model, scales, noisy=0, processes=1):
     shift = Shift(model, like, scales)
     tests = splits(*families(like))
     out = {}
-    for ds8, dom in corners():
-        for shifted in (False, True):
-            fit = copy.copy(like)
-            fit.data = truth + shift(ds8, dom, shifted)
-            fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-            best, chi2 = gauss_newton(fit, model.priors, start)
-            found = np.asarray(fit.derived(fit.params(best))) - derived
-            r = np.asarray(fit.model(fit.params(best))) - fit.data
-            name = f"S8 {ds8:+.3f}, Omega_m {dom:+.3f}, clustering "
-            name += "shifted" if shifted else "as measured"
-            got = {
-                "chi2": chi2,
-                "chi2 data": float(r @ fit.icov @ r),
-                "points": len(r),
-                "S8 found - hidden": float(found[1] - ds8),
-                "Omega_m found - hidden": float(found[2] - dom),
-            }
-            print(f"{name}:", {k: round(v, 4) for k, v in got.items()}, flush=True)
-            if noisy and not shifted:
-                lin = LinearModel.from_likelihood(fit, model.priors, best)
-                got["alarm"] = {}
-                for kind, extra in (("clean", 0.0), ("blinded", -r)):
-                    scores = clean_tests(
-                        lin,
-                        like.cov,
-                        np.tile(lin.theta0, (noisy, 1)),
-                        tests,
-                        offset=extra,
-                        processes=processes,
-                        templates=marginalised(like.vector),
-                    )
-                    got["alarm"][kind] = {
-                        k: [
-                            float(np.mean(v["delta_ppd"] < 0.01)),
-                            float(np.mean(v["delta_ppd"])),
-                        ]
-                        for k, v in scores.items()
-                    }
-                print(json.dumps(got["alarm"]), flush=True)
-            out[name] = got | {"best fit": best}
+    for ds8, dom, shifted in points or hidden_points():
+        fit = copy.copy(like)
+        fit.data = truth + shift(ds8, dom, shifted)
+        fit._jit_chi2 = jax.jit(fit._chi2_with_status)
+        best, chi2 = gauss_newton(fit, model.priors, start)
+        found = np.asarray(fit.derived(fit.params(best))) - derived
+        r = np.asarray(fit.model(fit.params(best))) - fit.data
+        name = f"S8 {ds8:+.3f}, Omega_m {dom:+.3f}, clustering "
+        name += "shifted" if shifted else "as measured"
+        got = {
+            "chi2": chi2,
+            "chi2 data": float(r @ fit.icov @ r),
+            "points": len(r),
+            "S8 found - hidden": float(found[1] - ds8),
+            "Omega_m found - hidden": float(found[2] - dom),
+        }
+        print(f"{name}:", {k: round(v, 4) for k, v in got.items()}, flush=True)
+        if noisy and not shifted:
+            lin = LinearModel.from_likelihood(fit, model.priors, best)
+            got["alarm"] = {}
+            for kind, extra in (("clean", 0.0), ("blinded", -r)):
+                scores = clean_tests(
+                    lin,
+                    like.cov,
+                    np.tile(lin.theta0, (noisy, 1)),
+                    tests,
+                    offset=extra,
+                    processes=processes,
+                    templates=marginalised(like.vector),
+                )
+                got["alarm"][kind] = {
+                    k: [
+                        float(np.mean(v["delta_ppd"] < 0.01)),
+                        float(np.mean(v["delta_ppd"])),
+                    ]
+                    for k, v in scores.items()
+                }
+            print(json.dumps(got["alarm"]), flush=True)
+        out[name] = got | {"best fit": best}
     return out
 
 
 def blind_seen(model, scales):
     """What the blinded vector itself says of the hidden point when clustering is left
-    as measured: the posterior widths of the hidden offsets in S8 and Omega_m, sampled
-    beside every parameter of the model within the blind's envelope, and the widths the
-    envelope has before any data."""
+    as measured: the posterior widths of the hidden offsets, sampled beside every
+    parameter of the model within the range the blind draws them from, and the widths of
+    that range. For the shear analysis's draw and for the one in S8 alone."""
     like = model.likelihood(scales=scales)
     lin = LinearModel.from_likelihood(like, model.priors, model.start(like))
     shift = Shift(model, like, scales)
-    ds, dm = blinding.ENVELOPE["S8"], blinding.ENVELOPE["Omega_m"]
-    columns = [
-        (shift(ds / 2, 0) - shift(-ds / 2, 0)) / ds,
-        (shift(0, dm / 2) - shift(0, -dm / 2)) / dm,
-    ]
-    wide = LinearModel(
-        (*lin.names, "hidden_S8", "hidden_Omega_m"),
-        np.append(lin.theta0, [0.0, 0.0]),
-        lin.model0,
-        np.column_stack([lin.jacobian, *columns]),
-        np.append(lin.lo, [-ds, -dm]),
-        np.append(lin.hi, [ds, dm]),
-        np.append(lin.prior_mean, [0.0, 0.0]),
-        np.append(lin.prior_sd, [np.inf, np.inf]),
-        lin.derived_names,
-        lin.derived0,
-        np.column_stack([lin.derived_jacobian, np.zeros((len(lin.derived0), 2))]),
-    )
-    post = LinearPosterior(wide, like.cov, templates=marginalised(like.vector))
-    x = post.sample(lin.model0, 40000, 0)[:, -2:]
-    out = {
-        "width in S8": float(x[:, 0].std()),
-        "width in Omega_m": float(x[:, 1].std()),
-        "before any data": [ds / np.sqrt(3), dm / np.sqrt(3)],
-        "without the envelope": np.sqrt(np.diag(post.param_cov)[-2:]).tolist(),
-    }
-    print(out, flush=True)
+    only = hidden_points()[5][0]
+    out = {}
+    for name, reach in {"S8 and Omega_m": ENVELOPE, "S8 alone": {"S8": only}}.items():
+        k = len(reach)
+        edge = np.array(list(reach.values()))
+        half = np.pad(np.diag(edge / 2), ((0, 0), (0, 2 - k)))
+        columns = [(shift(*h) - shift(*-h)) / (2 * h.sum()) for h in half]
+        wide = LinearModel(
+            (*lin.names, *(f"hidden_{p}" for p in reach)),
+            np.append(lin.theta0, np.zeros(k)),
+            lin.model0,
+            np.column_stack([lin.jacobian, *columns]),
+            np.append(lin.lo, -edge),
+            np.append(lin.hi, edge),
+            np.append(lin.prior_mean, np.zeros(k)),
+            np.append(lin.prior_sd, np.full(k, np.inf)),
+            lin.derived_names,
+            lin.derived0,
+            np.column_stack([lin.derived_jacobian, np.zeros((len(lin.derived0), k))]),
+        )
+        post = LinearPosterior(wide, like.cov, templates=marginalised(like.vector))
+        x = post.sample(lin.model0, 40000, 0)[:, -k:]
+        out[name] = {
+            p: dict(width=float(x[:, i].std()), drawn=float(edge[i] / np.sqrt(3)))
+            for i, p in enumerate(reach)
+        }
+        print(name, out[name], flush=True)
     return out
 
 
@@ -684,7 +692,7 @@ def halo_fits(model, linear, satellites=(1.3, 1.0)):
 
 def rehearse(model, scales):
     """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
-    envelope: Delta_PPD of every test before and after, and how far S8 and Omega_m of
+    envelope and the ends of the S8-only draw: Delta_PPD of every test before and after, and how far S8 and Omega_m of
     the full model's best fit move, less the hidden offsets."""
     import tempfile
 
@@ -734,7 +742,7 @@ def rehearse(model, scales):
     out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
     print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
     with tempfile.TemporaryDirectory() as folder:
-        for i, (ds8, dom) in enumerate(p for p in corners() if all(p)):
+        for i, (ds8, dom, _) in enumerate(hidden_points()[:6]):
             record = {
                 "seed": f"{i}",
                 "envelope": {"S8": [ds8, ds8], "Omega_m": [dom, dom]},
@@ -866,6 +874,13 @@ def main():
     p.add_argument("--cut", default="first", help="chain: a cut of the recipe")
     p.add_argument("--cuts", nargs="+", default=["first", "aggressive"], help="blind")
     p.add_argument(
+        "--points",
+        type=int,
+        nargs=2,
+        default=(0, None),
+        help="blind: only these hidden points, from and to",
+    )
+    p.add_argument(
         "--noisy", type=int, default=0, help="blind: vectors through the tests"
     )
     p.add_argument("--cores", type=int, default=24)
@@ -920,7 +935,9 @@ def main():
             scales = model.survey[key][name]
             out[name] = {
                 "seen": blind_seen(model, scales),
-                "fits": blind_fits(model, scales, a.noisy, a.cores),
+                "fits": blind_fits(
+                    model, scales, a.noisy, a.cores, hidden_points()[slice(*a.points)]
+                ),
             }
     a.out.write_text(json.dumps(out, indent=1, default=float))
 

@@ -940,6 +940,7 @@ def test_modes_file_correlates_shear_bias_with_amplitudes(tmp_path):
 def test_davis_peebles_jackknife_matches_the_scatter():
     """Unclustered points: the jackknife error equals the scatter between draws."""
     import treecorr
+
     from nz.clustering import (
         build_patch_centers,
         combine_counts_to_xi,

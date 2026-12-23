@@ -1,9 +1,9 @@
 """Unit tests for sp_validation.zslice_blending."""
 
 import numpy as np
+import pytest
 
-from sp_validation import response
-from sp_validation import zslice_blending as zb
+from sp_validation import response, zslice_blending as zb
 from sp_validation.nz import calibration as nz_cal
 from sp_validation.nz import modes as nz_modes
 
