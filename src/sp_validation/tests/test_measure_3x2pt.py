@@ -217,7 +217,7 @@ def test_unblinding_needs_the_vector_that_was_hidden(monkeypatch):
         s.add_covariance(np.eye(len(values)))
         return s
 
-    monkeypatch.setattr(blinding, "_shift", lambda s, *_: np.full(len(s.mean), 0.5))
+    monkeypatch.setattr(blinding, "conceal", lambda s, _: vector(s.mean + 0.5))
     monkeypatch.setattr(sacc_io, "expect", lambda *_: None)
     toy, sealed = blinding.Blind("toy"), vector([1.5, 2.5])
     m3.expect_sealed(vector([1.0, 2.0]), sealed, toy)
