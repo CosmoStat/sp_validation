@@ -66,8 +66,11 @@ class Modes:
 
 def compress(draws, fisher, basis, *, chi2_max=0.025, n_modes=None) -> Modes:
     """Compress ``draws`` ``(n_draw, n_bin, n_node)``, the realizations at the nodes of
-    ``basis``, to the fewest modes that lose less than ``chi2_max`` on average, or to
-    ``n_modes``."""
+    ``basis``, to the fewest modes that lose less than ``chi2_max`` per bin on average,
+    or to ``n_modes``.
+
+    The default is DES Y6's threshold "for each galaxy sample" (arXiv:2506.00758); over
+    their four source bins it comes to 0.1, where they accept 0.14 (arXiv:2510.23566)."""
     n_draw, n_bin, n_node = draws.shape
     flat = np.asarray(draws, float).reshape(n_draw, -1)
     mean = flat.mean(axis=0)
@@ -80,7 +83,7 @@ def compress(draws, fisher, basis, *, chi2_max=0.025, n_modes=None) -> Modes:
     chi2, rot = np.clip(chi2[::-1], 0, None), rot[:, ::-1]
     if n_modes is None:
         lost = chi2.sum() - np.cumsum(chi2)
-        n_modes = int(np.argmax(lost < chi2_max)) + 1
+        n_modes = int(np.argmax(lost < chi2_max * n_bin)) + 1
     rot = rot[:, :n_modes]
     return Modes(
         mean=mean.reshape(n_bin, n_node) @ basis,
