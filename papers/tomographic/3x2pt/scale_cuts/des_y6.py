@@ -58,6 +58,17 @@ def read_data(path):
     return [r for r, k in zip(rows, keep) if k], np.array(values)[keep], cov
 
 
+def tracer_pairs(rows):
+    """The tracer pair of each point: ``("G2", "L3")`` for lens bin 2, source bin 3."""
+    return [
+        (
+            ("L%d" if t[0] == "x" else "G%d") % a,
+            ("G%d" if t[0] == "w" else "L%d") % b,
+        )
+        for t, a, b, _ in rows
+    ]
+
+
 def cuts(ini, section, rows):
     """The points a CosmoSIS likelihood section keeps."""
     cp = configparser.RawConfigParser()
@@ -86,7 +97,7 @@ def point_mass(icov, cov, keep):
 
 
 def linear_model(path, priors_ini):
-    """DES's model linearised at its fiducial, with S8(alpha = 0.636) added."""
+    """DES's model linearised at its fiducial."""
     z = np.load(path)
     cp = configparser.RawConfigParser()
     cp.read(priors_ini)
@@ -97,9 +108,6 @@ def linear_model(path, priors_ini):
         gauss = spec and spec[0] == "gaussian"
         mean.append(float(spec[1]) if gauss else 0.0)
         sd.append(float(spec[2]) if gauss else np.inf)
-    s8, sig8, om = z["D0"]
-    alpha = sig8 * (om / 0.3) ** 0.636
-    d_alpha = alpha * (z["dD"][1] / sig8 + 0.636 * z["dD"][2] / om)
     return LinearModel(
         tuple(map(str, z["names"])),
         z["p0"],
@@ -109,10 +117,27 @@ def linear_model(path, priors_ini):
         z["hi"],
         np.array(mean),
         np.array(sd),
-        ("S8", "sigma8", "Omega_m", "S8alpha"),
-        np.array([s8, sig8, om, alpha]),
-        np.vstack([z["dD"], d_alpha]),
+        ("S8", "sigma8", "Omega_m"),
+        z["D0"],
+        z["dD"],
     )
+
+
+def alpha_shifts(post, extra, n=40000, alpha=0.636):
+    """Shifts of the mean of sigma8 (Omega_m / 0.3)^alpha, in sigma, computed from
+    the samples' S8 and Omega_m."""
+    model = post.model
+    pick = [model.derived_names.index(k) for k in ("S8", "Omega_m")]
+
+    def draw(data):
+        s8, om = model.derived(post.sample(data, n, 0))[:, pick].T
+        return s8 * (om / 0.3) ** (alpha - 0.5)
+
+    base = draw(model.model0)
+    return {
+        k: float((draw(model.model0 + v).mean() - base.mean()) / base.std())
+        for k, v in extra.items()
+    }
 
 
 def main():
@@ -144,7 +169,7 @@ def main():
     extra = {names[k]: dv[f"t_{k}"] - dv[f"t_{b}"] for k, b in base.items()}
     post = LinearPosterior(model, cov, keep["all"], masses["all"])
     out["scale cuts"] = shifts(post, extra)
-    out["scale cuts S8alpha"] = shifts(post, extra, plane=("Omega_m", "S8alpha"))
+    out["scale cuts S8alpha"] = alpha_shifts(post, extra)
     for k in extra:
         print(
             k,
@@ -155,7 +180,7 @@ def main():
             ),
             "S8alpha %.2f (DES %.2f)"
             % (
-                out["scale cuts S8alpha"]["shifts"][k]["marginal"]["S8alpha"],
+                out["scale cuts S8alpha"][k],
                 PUBLISHED["shifts_S8alpha"][k],
             ),
             "box-free 2D %.2f" % out["scale cuts"]["shifts"][k]["box_free"]["2d"],
@@ -172,13 +197,7 @@ def main():
         ),
     }
     family = np.array([FAMILY[r[0]] for r in rows])
-    pairs = [
-        (
-            ("L%d" if r[0][0] == "x" else "G%d") % r[1],
-            ("G%d" if r[0][0] == "w" else "L%d") % r[2],
-        )
-        for r in rows
-    ]
+    pairs = tracer_pairs(rows)
     scale = np.array([r[3] for r in rows])
     for k, t in theory.items():
         t = t[np.all(np.isfinite(t), axis=1)]

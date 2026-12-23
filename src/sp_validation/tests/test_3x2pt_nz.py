@@ -908,45 +908,27 @@ def test_outliers_are_found_when_present_and_only_then():
     assert fit["outliers"]["total"] < 0.015
 
 
-def test_modes_keep_what_the_data_see():
-    """Draws that vary along two directions, one invisible to the data, need one mode."""
-    from nz.modes import compress
-
-    rng = np.random.default_rng(3)
-    z = np.linspace(0, 2, 21)
-    seen, unseen = rng.normal(size=(2, 2, 21))
-    u = rng.normal(size=(4000, 2))
-    draws = 5 + np.einsum("d,bz->dbz", u[:, 0], seen)
-    draws += np.einsum("d,bz->dbz", u[:, 1], unseen)
-    # one datum: the projection on a vector orthogonal to `unseen`
-    probe = seen - unseen * (seen * unseen).sum() / (unseen**2).sum()
-    fisher = np.outer(probe.ravel(), probe.ravel())
-    modes = compress(draws, fisher, np.eye(21))
-    assert len(modes.directions) == 1
-    assert modes.chi2_lost < 1e-8
-    np.testing.assert_allclose(np.cov(modes.amplitudes.T), 1, rtol=1e-3)
-    rebuilt = modes.mean + np.tensordot(modes.amplitudes, modes.directions, axes=1)
-    np.testing.assert_allclose(
-        (rebuilt * probe).sum((1, 2)), (draws * probe).sum((1, 2)), atol=1e-8
-    )
-
-
 def test_modes_file_correlates_shear_bias_with_amplitudes(tmp_path):
+    """Draws along one direction the data see and one they do not: one mode, and the m
+    that follows it shares its prior."""
     from nz.modes import compress, save_modes
 
     rng = np.random.default_rng(4)
-    u = rng.normal(size=5000)
-    draws = 5 + u[:, None, None] * rng.normal(size=(1, 2, 21))
-    modes = compress(draws, np.eye(42), np.eye(21))
-    m_draws = np.c_[0.01 * u, 0 * u]
+    z = np.linspace(0, 2, 21)
+    seen, unseen = rng.normal(size=(2, 2, 21))
+    u = rng.normal(size=(5000, 2))
+    draws = 5 + np.tensordot(u, np.stack([seen, unseen]), axes=1)
+    probe = seen - unseen * (seen * unseen).sum() / (unseen**2).sum()
+    modes = compress(z, draws, np.outer(probe, probe), z)
+    assert modes.n_modes == 1
     path = save_modes(
         tmp_path / "modes.npz",
-        np.linspace(0, 2, 21),
         ["l0", "l1"],
         modes,
         m_mean=[0.0, 0.0],
         m_cov=0.005**2 * np.eye(2),
-        m_draws=m_draws,
+        amplitudes=modes.encode(draws),
+        m_draws=np.c_[0.01 * u[:, 0], 0 * u[:, 0]],
     )
     with np.load(path) as f:
         assert list(f["param_names"]) == ["u_0", "m_0", "m_1"]

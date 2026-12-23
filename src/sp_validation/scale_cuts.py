@@ -14,7 +14,9 @@ partly set by where the prior box ends:
 - ``best_fit``: of the maximum of the posterior inside the box.
 
 ``from_truth`` is where the contaminated mean lies from the input: the shift plus
-the projection offset the baseline already has.
+the projection offset the baseline already has. ``chi2`` is what the contaminant
+adds at the input point and ``chi2_refit`` what remains at the best fit: large with
+small shifts, it says that a wrong model would show in the goodness of fit.
 """
 
 from __future__ import annotations
@@ -59,14 +61,14 @@ def shifts(
     def fit(data):
         x = model.derived(posterior.sample(data, n, np.random.default_rng(seed)))
         free = model.derived(posterior.mean(data))[pick]
-        best = model.derived(posterior.best_fit(data)[0])[pick]
-        return x[:, pick], free, best
+        theta, chi2 = posterior.best_fit(data)
+        return x[:, pick], free, model.derived(theta)[pick], chi2
 
-    base, base_free, base_best = fit(model.model0)
+    base, base_free, base_best, base_chi2 = fit(model.model0)
     cov, mean = np.cov(base.T), base.mean(0)
     out = {}
     for name, extra in contaminations.items():
-        x, free, best = fit(model.model0 + extra)
+        x, free, best, chi2 = fit(model.model0 + extra)
         kept = np.asarray(extra)[posterior.rows]
         out[name] = {
             "marginal": _score(x.mean(0) - mean, cov, plane),
@@ -74,6 +76,7 @@ def shifts(
             "best_fit": _score(best - base_best, cov, plane),
             "from_truth": _score(x.mean(0) - truth, cov, plane),
             "chi2": float(kept @ posterior.icov @ kept),
+            "chi2_refit": chi2 - base_chi2,
         }
     jac = model.derived_jacobian[pick]
     return {

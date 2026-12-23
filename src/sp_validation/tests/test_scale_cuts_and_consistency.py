@@ -5,7 +5,14 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from sp_validation.consistency import ppd, prior_pulls, splits
+from sp_validation.consistency import (
+    calibrate,
+    clean_tests,
+    linear_tests,
+    ppd,
+    prior_pulls,
+    splits,
+)
 from sp_validation.linear_posterior import (
     LinearModel,
     LinearPosterior,
@@ -161,6 +168,34 @@ def test_ppd_is_unchanged_by_a_shift_of_data_and_theory():
         assert a == pytest.approx(b, abs=1e-3)
 
 
+def test_calibration_undoes_a_prior_box_that_fails_clean_data():
+    """A box that shuts out the truth makes clean data fail too often; read against
+    clean vectors the same scores are ordinary, and a bad block still is not."""
+    model, cov, _ = toy(lo=0.5, hi=4.0)
+    tests = {"first": np.arange(60) < 10}
+    kw = dict(n=200, n_draw=500)
+    truths = np.zeros((200, 4))
+    clean = clean_tests(model, cov, truths, tests, processes=2, **kw)
+    again = clean_tests(model, cov, truths[:3], tests, **kw)
+    # equal seeds; the sampler's reflections amplify round-off, so not to the last digit
+    npt.assert_allclose(clean["first"]["depth"][:3], again["first"]["depth"], rtol=0.05)
+    assert set(clean) == {"all", "first"}
+    good = model.model0 + np.linalg.cholesky(cov) @ np.random.default_rng(
+        99
+    ).standard_normal(60)
+    bad = good.copy()
+    bad[:10] += 8 * np.sqrt(np.diag(cov))[:10]
+    level = 0.05
+    good, bad = (
+        calibrate(linear_tests(model, cov, d, tests, **kw), clean, level)
+        for d in (good, bad)
+    )
+    assert good["all"]["false_alarm"] > 2 * level
+    assert good["any"]["false_alarm_calibrated"] <= 2 * level + 0.02
+    assert good["any"]["p"] > level
+    assert bad["first"]["p"] < 0.02 and bad["any"]["p"] < level
+
+
 def test_splits_and_pulls():
     fam = ["LL", "LL", "GL", "GL", "GG", "GG"]
     tr = [("L0", "L0")] * 2 + [("G0", "L0")] * 2 + [("G0", "G0")] * 2
@@ -187,6 +222,8 @@ def test_shifts_and_choice():
     npt.assert_allclose(r["marginal"]["S8"], r["box_free"]["S8"], atol=0.03)
     npt.assert_allclose(r["best_fit"]["S8"], r["box_free"]["S8"], atol=1e-6)
     assert res["tight"]["shifts"]["baryons"]["chi2"] == 0
+    assert abs(res["tight"]["shifts"]["baryons"]["chi2_refit"]) < 1e-9
+    assert 0 < r["chi2_refit"] < r["chi2"]
     limit = {"baryons": 0.3}
     assert abs(r["box_free"]["S8"]) > 0.3
     assert choose(res, limit) == "tight"
