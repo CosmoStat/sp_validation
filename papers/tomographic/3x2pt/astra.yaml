@@ -430,7 +430,7 @@ outputs:
         --sources {inputs.mock_source_galaxies} --lens-mask {inputs.mock_lens_mask}
         --seeds $k:$k --out $D.mock.npz &&
         $R joint $C --sacc {inputs.forecast_data_vector} --mock $D.mock.npz --out $D.sacc &&
-        OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain $C --sacc $D.sacc
+        OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain $C --sacc $D.sacc --blind none
         --cut {decisions.scale_cut} --cores 48 --out $D.chain.npz || exit 1; done &&
         $R collect $C $(for k in $(seq 200); do echo $W/draw_$k.chain.npz; done)
         --truths $(for k in $(seq 200); do echo $W/draw_$k.json; done)
@@ -506,7 +506,7 @@ outputs:
     recipe:
       command: >-
         OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain config/unions_v2_lsx.yaml
-        --sacc {inputs.forecast_data_vector}
+        --sacc {inputs.forecast_data_vector} --blind none
         --survey {inputs.catalog.footprint.survey_tomo}
         --cut {decisions.scale_cut} --n-eff 16000 --cores 64 --out {output}
       resources: { cpus: 64, memory: 200GB }
@@ -521,7 +521,7 @@ outputs:
     recipe:
       command: >-
         OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain config/unions_v2_lsx.yaml
-        --sacc {inputs.forecast_data_vector}
+        --sacc {inputs.forecast_data_vector} --blind none
         --survey {inputs.catalog.footprint.survey_tomo}
         --cut {decisions.scale_cut} --families LL --n-eff 16000 --cores 64
         --out {output}
@@ -539,7 +539,7 @@ outputs:
     recipe:
       command: >-
         OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain config/unions_v2_lsx.yaml
-        --sacc {inputs.forecast_data_vector} --mocks {inputs.glass_mocks}
+        --sacc {inputs.forecast_data_vector} --mocks {inputs.glass_mocks} --blind none
         --mock-seed 1 --survey {inputs.catalog.footprint.survey_tomo}
         --cut {decisions.scale_cut} --cores 64 --out {output}
       resources: { cpus: 64, memory: 200GB }

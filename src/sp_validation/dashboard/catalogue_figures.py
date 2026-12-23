@@ -60,6 +60,8 @@ def plot_selection_mag(summary_path, out):
             g = groups[gi]
             hist = np.asarray(g["mag_hist"], dtype=np.float64) / 1e7
             lbl = f"{g['label']} ({g['cumulative_pct']:.1f}%)"
+            if plt.rcParams["text.usetex"]:
+                lbl = lbl.replace("&", r"\&").replace("%", r"\%")
             is_final = gi == indices[-1]
             if is_final:
                 ax.stairs(hist, edges, color=S.INK, lw=1.6, zorder=5, label=lbl)

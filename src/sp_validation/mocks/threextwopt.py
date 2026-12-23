@@ -183,24 +183,26 @@ def field_spectra(survey, cls, mix):
     return out * spin[:, None] * spin[None]
 
 
-def clip_ratio(survey, gls, mix, seed=0, **sky_kw):
+def clip_ratio(survey, gls, mix, seeds=range(8), **sky_kw):
     """``{"g<i>_g<i>": (lmax + 1,)}``: the spectrum of each lens bin's galaxy density on
-    one full sky, clipped at zero as :func:`lenses` draws from it and over its mean,
-    over that of the field itself. The same modes are in both, so one sky will do."""
+    a full sky, clipped at zero as :func:`lenses` draws from it and over its mean, over
+    that of the field itself; the mean over ``seeds``. The nearest bin's ratio scatters
+    by 0.3% between skies, the others' by 0.1%."""
     import healpy as hp
 
     nside, lmax = survey["mock"]["nside"], survey["lmax"]
-    out = {}
-    for alm, f in zip(sky(survey, gls, mix, seed, **sky_kw), survey.fields):
-        if f[0] == "g":
-            mu = 1 + hp.alm2map(alm, nside, lmax=lmax)
-            clipped = np.clip(mu, 0, None)
-            whole, cut = (
-                hp.anafast(m, lmax=lmax, iter=0, use_pixel_weights=False)
-                for m in (mu, clipped / clipped.mean())
-            )
-            out[f"{f}_{f}"] = cut / whole
-    return out
+    out = {f"{f}_{f}": [] for f in survey.fields if f[0] == "g"}
+    for seed in seeds:
+        for alm, f in zip(sky(survey, gls, mix, seed, **sky_kw), survey.fields):
+            if f[0] == "g":
+                mu = 1 + hp.alm2map(alm, nside, lmax=lmax)
+                clipped = np.clip(mu, 0, None)
+                whole, cut = (
+                    hp.anafast(m, lmax=lmax, iter=0, use_pixel_weights=False)
+                    for m in (mu, clipped / clipped.mean())
+                )
+                out[f"{f}_{f}"].append(cut / whole)
+    return {k: np.mean(v, axis=0) for k, v in out.items()}
 
 
 def bands(survey, cl, op):

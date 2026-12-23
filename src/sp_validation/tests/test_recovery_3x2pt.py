@@ -23,8 +23,11 @@ def _survey(tmp_path, **probe):
     return path, Survey.load(path)
 
 
-def test_real_noiseless_vector_is_the_likelihoods_model(tmp_path):
-    """``sacc-real`` predicts with every option of the recipe's probe."""
+@pytest.mark.parametrize("beyond", (False, True))
+def test_real_noiseless_vector_is_the_likelihoods_model(tmp_path, beyond):
+    """``sacc-real`` predicts with every option of the recipe's probe, up to the
+    covariance's multipole as for the mocks or, as for data, to the ``--lmax`` a
+    chain's correlation functions sum to."""
     path, survey = _survey(
         tmp_path,
         exact=["GG"],
@@ -41,11 +44,12 @@ def test_real_noiseless_vector_is_the_likelihoods_model(tmp_path):
     pipeline_3x2pt.main(
         ["sacc-real", str(path), "--spectra", str(tmp_path / "cl.npz")]
         + ["--covariance", str(tmp_path / "cov.npz"), "--out", str(out)]
+        + (["--lmax", "25000"] if beyond else [])
     )
     from sp_validation.cloe.probe import build_model
 
     model = build_model(
-        pipeline_3x2pt._probe_config(survey, "real", xi_lmax=lmax),
+        pipeline_3x2pt._probe_config(survey, "real", xi_lmax=None if beyond else lmax),
         pipeline_3x2pt._cut_config(survey, "first", ["GG", "GL", "LL"], "real"),
         sacc_io.load(out, blind="none"),
         list(survey.priors),

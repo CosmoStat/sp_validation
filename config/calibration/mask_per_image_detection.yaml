@@ -15,7 +15,10 @@
 #   MASK_4_Stars                star bodies (bit 2; value 4)
 #   MASK_8_Manual               manual galaxy mask
 #   MASK_64_r                   r-band coverage
-#   MASK_1024_Maximask          MaxiMask
+#   MASK_1024_Maximask          MaxiMask, without its patches of up to 16 map
+#                               pixels (ShapePipe's config_tile_Mc.ini). In a
+#                               catalogue whose column holds the whole map, this
+#                               cut adds about -0.5e-3 to m and 1e-4 to c.
 #
 # Per-band coverage flags and Pan-STARRS:
 #
@@ -176,6 +179,8 @@ dat:
 metacal:
   # The S/N of the cuts and of the weights: the fit's matched-filter S/N,
   # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is about 1.45 times it on these images.
+  # Where HSC z was fitted too, the weights use the S/N of both bands and the
+  # cuts that of r alone, NGMIX_SNR_R_<TYPE>.
   gal_snr: NGMIX_SNR
   gal_snr_min: 7
   gal_snr_max: 500
