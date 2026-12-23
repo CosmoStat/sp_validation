@@ -68,12 +68,13 @@ Each input accepts a dataclass (`SourceCatalog`, `SpecCalibratorCatalog`, `LensC
    clustering conditions it exactly; a lens bin's core is a shift and stretch of its photo-z
    stack. The bias amplitude and its slope in $b_u(z) \propto [(1+z)/(1+z_p)]^\alpha$ are
    integrated on a grid; for source bins their prior comes from the amplitudes of the other
-   bins (`source_bias = "shared"`; `"per_bin"` fits each bin alone). Each bin may also hold
-   **outlier populations**, broad triangles at redshifts outside its core that the fit sees in
-   every reference slice (`CombineConfig.outliers`, `None` to switch off). Each population is
-   absent with prior probability one half, so a clean bin is hardly moved; `priors.json`
-   reports the signal to noise, probability and fraction of each. Outliers beyond the
-   reference sample (z > 1.9 with DESI) are not modelled. Magnification responses are sampled
+   bins (`source_bias = "shared"`; `"per_bin"` fits each bin alone). With
+   `CombineConfig(outliers=OutlierPrior())` each bin may also hold **outlier populations**,
+   broad triangles at redshifts outside its core that the fit sees in every reference slice;
+   `priors.json` then reports the signal to noise, probability and fraction of each. This is
+   a sensitivity test and is off by default: on full simulated skies DESI clustering does
+   not detect 5 to 7% of outliers in a source bin, and marginalizing over them multiplies
+   the scatter n(z) puts in $S_8$ by up to six. Magnification responses are sampled
    from their priors, clustering covariance is propagated across all bins, and correlated
    joint realisations are ordered `[g0..g_{Nl-1}, l0..l_{Ns-1}]`. Exports `nz_sources.txt`,
    `nz_lenses.txt`, `realisations_joint.npz` and `priors.json`.

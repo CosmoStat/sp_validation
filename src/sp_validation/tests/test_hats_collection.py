@@ -17,6 +17,7 @@ from hats.io.validation import is_valid_catalog, is_valid_collection
 from sp_validation import io
 from sp_validation.assembly.hats_collection import build
 from sp_validation.assembly.specz_merge import MATCH_COLUMNS
+from sp_validation.sample.pipeline import open_shapes
 
 N = 1000
 
@@ -132,6 +133,16 @@ def test_build_writes_the_collection_a_recipe_describes(tmp_path):
     npt.assert_array_equal(out["G1"], frame["G1"].to_numpy()[row])
     expected = np.append(photo["MAG_GAAP_r"].to_numpy(), np.nan)[row]
     npt.assert_array_equal(out["MAG_GAAP_r"], expected)
+    # The sample build reads the photometry a cut needs through LSDB.
+    opened = open_shapes(
+        collection, ["NUMBER", "MAG_GAAP_r"], ["NUMBER", "G1", "OBJECT_ID"]
+    ).compute()
+    assert len(opened) == N
+    order = np.argsort(opened["NUMBER"].to_numpy())
+    npt.assert_array_equal(
+        opened["MAG_GAAP_r"].to_numpy(na_value=np.nan)[order],
+        np.append(photo["MAG_GAAP_r"].to_numpy(), np.nan),
+    )
     npt.assert_array_equal(out["PHOTOPIPE_STATUS"], np.where(row == N - 1, 1, 0))
     z = np.full(N, np.nan)
     z[north] = matches["z_spec_spec"]

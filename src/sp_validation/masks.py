@@ -17,7 +17,7 @@ import numpy as np
 from astropy.io import fits
 from scipy import stats
 
-from . import ccds
+from . import ccds, seen_only_in_r
 
 _KIND_ALIASES = {"smaller_equal": "less_equal"}
 
@@ -157,6 +157,22 @@ class CCDColumns:
             return self._cat[col]
         except (KeyError, ValueError):
             return ccds.on_list(self._cat, ccds.read(self._lists[col]))
+
+
+class OnlyInRColumn:
+    """A catalogue with the column ``SEEN_ONLY_IN_R``, made from its
+    photometry (:mod:`sp_validation.seen_only_in_r`)."""
+
+    def __init__(self, cat):
+        self._cat = cat
+
+    def __len__(self):
+        return len(self._cat)
+
+    def __getitem__(self, col):
+        if col == seen_only_in_r.COLUMN:
+            return seen_only_in_r.flag(self._cat)
+        return self._cat[col]
 
 
 def correlation_matrix(masks, confidence_level=0.9):
@@ -507,6 +523,7 @@ def get_masks_from_config(
     config's ``maps`` (column name -> healsparse map path or ``arc:``/``vos:``
     URL), at ``dat``'s ``ra_col``/``dec_col`` (see :class:`MapColumns`), or
     from its ``ccds`` (column name -> CCD list, see :class:`CCDColumns`).
+    ``SEEN_ONLY_IN_R`` is made from the photometry (:class:`OnlyInRColumn`).
 
     Parameters
     ----------
@@ -530,6 +547,8 @@ def get_masks_from_config(
         list of indices for given mask column name (label)
 
     """
+    if any(c["col_name"] == seen_only_in_r.COLUMN for c in catalogue_cuts(config)):
+        dat = OnlyInRColumn(dat)
     if config.get("maps"):
         dat = MapColumns(dat, config["maps"], ra_col=ra_col, dec_col=dec_col)
     if config.get("ccds"):
