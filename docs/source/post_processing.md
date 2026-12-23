@@ -18,6 +18,8 @@ Snakemake rule (`workflow/rules/calibrate.smk`), driven by a recipe such as
 2. **Calibrate tomographic n(z)** (`scripts/calibration/calibrate_nz.py`,
    `sp_validation.nz.pipeline`): trains the SOM on DR6 photometry and writes
    `nz/nz_tomo.txt`, `nz/nz_nontomo.txt`, `nz/tom_bin.parquet`, and realisations.
+   A recipe without calibrators bins on photometric redshift alone and writes
+   `tom_bin.parquet` and `sources.npz`, the table an n(z) calibration reads.
 3. **Measure per-bin responses** (`scripts/calibration/bin_responses.py`,
    `sp_validation.sample.bins`): measures each tomographic bin's `R`, `c`, and
    jackknife covariance with the sample's weight table held fixed, attaches

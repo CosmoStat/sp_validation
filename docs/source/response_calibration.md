@@ -83,7 +83,13 @@ Four things follow.
 The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
 The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
 A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for 0.2% of the selected galaxies on two real tiles.
-A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies; `sp_validation.nz.inputs.sources` expects unique IDs and stops on such a catalogue.
+A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies, and galaxies of one object share its tomographic bin (`sp_validation.nz.inputs.sources`).
+
+A bin's response so leaves out galaxies that would cross the bin's edges if their photometry were measured on each metacal image.
+On 220 simulated tiles, against bins made again from photometry of each image, bins in photometric redshift move m by −0.004 ± 0.001 in the lowest of four bins and by at most about 0.003 in the others.
+Bins in a magnitude measured on the tile move it by up to 0.032 and should not be used.
+The simulated colors of an isolated galaxy do not respond to shear, so color gradients are not in these numbers.
+
 The calibrated sample's `RA` and `Dec` are the tile row's: the galaxy itself, at `NGMIX_RA_NOSHEAR` and `NGMIX_DEC_NOSHEAR`, is at a median 0.03 arcsec from it, more than 1 arcsec for 0.4%, and never more than 3.6 arcsec.
 
 ## One weight, one set of sums

@@ -47,11 +47,11 @@ import pyarrow.parquet as pq
 import yaml
 
 from .. import bundle, io, masks, response
-from ..assembly.object_id import OBJECT_ID, object_id
+from ..assembly.object_id import OBJECT_ID, object_ids
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
 from ..nz import calibration as nz
-from ..nz.inputs import MAGS
+from ..nz.inputs import photometry_columns, row_photometry
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
@@ -68,15 +68,13 @@ def tomographic_bins(data, model, gold, offset):
 
     The n(z) stage's assignment (:func:`.nz.calibration.source_groups`, the
     map's groups, :func:`.nz.calibration.tom_bin_ids`) with its saved
-    ``model``, ``gold`` mask and z2 ``offset``. A row without a DR6 object ID
+    ``model``, ``gold`` mask and z2 ``offset``. A row without an object ID
     has no photometry, as in :func:`.nz.inputs.sources`, and is in no bin.
     Every row counts as weighted, so a row's bin does not depend on the
     metacal branch.
     """
-    mag = np.column_stack([data[name] for name in MAGS]).astype(np.float32)
-    photoz = np.array(data["Z_B"], dtype=np.float64)
-    missing = object_id(data["TILE_ID"], data["NUMBER"]).is_null()
-    missing = missing.to_numpy(zero_copy_only=False)
+    mag, photoz = row_photometry(data)
+    missing = np.asarray(data["NUMBER"]) < 0
     mag[missing], photoz[missing] = np.nan, np.nan
     prelim, cell, _ = nz.source_groups(
         mag, photoz, np.ones(len(photoz)), model, offset=offset
@@ -104,6 +102,7 @@ _state = {}
 def _start(catalogue, selection, tiles, table, model, gold, offset):
     catalogue = io.Catalogue(catalogue)
     weighting = response.Weighting.from_config(selection["metacal"])
+    available = catalogue.whole.dtype.names
     _state.update(
         # The sample's own table and cells.
         weighting=replace(weighting, fixed=table, edges=table[:2]),
@@ -113,8 +112,8 @@ def _start(catalogue, selection, tiles, table, model, gold, offset):
         model=model,
         gold=gold,
         offset=offset,
-        columns=pipeline.source_columns(selection, catalogue.whole.dtype.names)
-        + ["Z_B", *MAGS],
+        columns=pipeline.source_columns(selection, available)
+        + photometry_columns(available),
     )
 
 
@@ -132,8 +131,8 @@ def measure(pixel):
         groups=pipeline.tile_key(data["TILE_ID"]) * width + tom,
     )
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
-    ids = object_id(data["TILE_ID"][selected], data["NUMBER"][selected])
-    return sums, np.asarray(ids.fill_null(-1)), tom[selected]
+    ids = np.asarray(object_ids(data).fill_null(-1))
+    return sums, ids[selected], tom[selected]
 
 
 def sample_cuts(selection, record):
@@ -155,8 +154,9 @@ def check_bins(ids, bins, release, width):
     """Fail unless every galaxy of the release's ``tom_bin.parquet`` that has
     an object ID is one of ``ids`` (-1 for none) with the same bin in ``bins``
     (0 to ``width - 1``), and the galaxies here it does not name by ID are as
-    many as its rows without one. Returns what was compared, with the bins
-    here of the galaxies it does not name (``unnamed_per_bin``).
+    many as its rows without one. Galaxies sharing an ID share a bin. Returns
+    what was compared, with the bins here of the galaxies it does not name
+    (``unnamed_per_bin``).
 
     A row the release holds without an ID is not compared: the row has no
     other key, and the n(z) stage, which joins photometry by ID, gave it bin 0.
@@ -168,8 +168,7 @@ def check_bins(ids, bins, release, width):
     at = order[np.minimum(np.searchsorted(ids, theirs, sorter=order), len(ids) - 1)]
     named = theirs >= 0
     found = named & (ids[at] == theirs)
-    here = np.ones(len(ids), dtype=bool)
-    here[at[found]] = False
+    here = ~np.isin(ids, theirs[named])
     moved = np.zeros((width, width), np.int64)
     np.add.at(moved, (released[found], bins[at[found]]), 1)
     differ = moved.sum() - np.trace(moved)
@@ -221,14 +220,7 @@ def _attach_partition(frame, ids_path, bins_path, bin_arrow_type):
         np.load(ids_path, mmap_mode="r"),
         np.load(bins_path, mmap_mode="r"),
     )
-    if OBJECT_ID in out.columns:
-        ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
-    else:
-        ids = np.asarray(
-            object_id(
-                out["TILE_ID"].to_numpy(dtype=np.float64), out["NUMBER"].to_numpy()
-            ).fill_null(-1)
-        )
+    ids = out[OBJECT_ID].to_numpy(dtype=np.int64, na_value=-1)
     at = np.minimum(np.searchsorted(ids_sorted, ids), len(ids_sorted) - 1)
     tom = np.where((ids >= 0) & (ids_sorted[at] == ids), bins_sorted[at], 0).astype(
         bins_sorted.dtype
@@ -312,7 +304,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         yaml.safe_load((pipeline.ROOT / config["selection"]).read_text()), record
     )
     tiles = sorted(snapshot.read(config["snapshot"])["objects"])
-    # The collection, so the shapes' rows come with their PhotoPipe extension.
+    # A collection's shapes come with their PhotoPipe extension.
     source = config["catalogue"]
     table = response.table_from_dict(record["weight_table"])
     model = dict(np.load(release / NZ["model"]))

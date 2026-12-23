@@ -4,7 +4,7 @@ Photometry is detected when finite and between 0 and 50 magnitudes.
 The map uses all ten ugriz colours and r, standardized per feature.
 Each BPZ bin has its own gold mask and source-weight/calibrator-count ratios.
 The spectroscopic calibration sample's fiducial Z_B is supplied as ``cal_z``;
-``photoz`` always means DR6 BPZ Z_B.
+``photoz`` always means the sources' photometric redshift, DR6 BPZ Z_B in v2.
 """
 
 import numpy as np
@@ -57,6 +57,11 @@ def train(mag, side=101, epochs=60, seed=42, workers=1):
         good = den.ravel() > 1e-15
         code[good] = num.reshape(-1, x.shape[1])[good] / den.ravel()[good, None]
     return dict(code=code, center=center, scale=scale, side=np.array(side))
+
+
+def one_cell():
+    """Return a map of a single cell, which holds every source."""
+    return dict(code=np.zeros((1, 11)), center=np.zeros(11), scale=np.ones(11), side=1)
 
 
 def assign(mag, model, workers=1):
