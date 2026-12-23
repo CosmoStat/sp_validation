@@ -3,6 +3,10 @@ name: Create and publish a Docker image
 on:
   push:
 
+# One build per branch at a time; of the pushes made meanwhile, only the newest waits.
+concurrency:
+  group: image-${{ github.ref }}
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
