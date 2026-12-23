@@ -19,6 +19,7 @@ import yaml
 
 from sp_validation import measure_3x2pt as m3
 from sp_validation import pipeline_3x2pt
+from sp_validation.cloe import covariance as cv
 from sp_validation.cloe.survey import SR_TO_DEG2, Survey
 
 
@@ -145,3 +146,28 @@ def test_clustered_sources_have_the_shape_noise_of_their_pairs(whole_sky):
     measured = m3.measure_real(sv, whole_sky.sources, None, blocks=shear)["var_noise"]
     covariance = np.diag(whole_sky.real["gauss"]).reshape(measured.shape)
     np.testing.assert_allclose(covariance[shear], measured[shear], rtol=0.01)
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_random_points_add_noise_to_the_lens_bins_they_are_subtracted_from(
+    whole_sky, own
+):
+    """Two lens bins have noise in common where the estimator subtracts one set of
+    random points from both, and only points inside the lens mask count."""
+    rng = np.random.default_rng(2)
+    n = 400
+    randoms = dict(ra=rng.uniform(0, 360, n), dec=rng.uniform(-80, 80, n))
+    randoms["w"] = rng.uniform(0.5, 1.5, n)
+    if own:
+        randoms["bin"] = (np.arange(n) % 4 == 0).astype(int)
+    north = (hp.pix2vec(16, np.arange(12 * 16**2))[2] > 0).astype(float)
+    points, _ = m3.prepare_real_randoms(
+        whole_sky.survey, randoms, lens_mask=north, count=False
+    )
+    power = cv.random_power(whole_sky.survey, randoms, north)
+    for i, j in ((0, 0), (0, 1), (1, 1)):
+        common = 0
+        if points[i] is points[j]:
+            w = points[i].w
+            common = 4 * np.pi * north.mean() * w @ w / w.sum() ** 2
+        assert power.get((f"g{i}", f"g{j}"), 0) == pytest.approx(common)
