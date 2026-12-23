@@ -18,14 +18,16 @@ threextwopt:
     unions:
       survey: papers/tomographic/3x2pt/config/unions_v2_lsx.yaml
       blind: unions-3x2pt
+      # The real sky has effects the mocks do not: the recipe's model `data`, for the
+      # covariance and every chain.
+      model: data
       catalogues:
         files:
           sources: ${unions_products}/3x2pt-catalogues/v2.0.0-lsx-v0.92/sources.npz
           lenses: ${unions_products}/3x2pt-catalogues/v2.0.0-lsx-v0.92/lenses.npz
-      # The real sky has effects the mocks do not: the recipe's model `data`.
       chains:
-        harmonic: {space: harmonic, cut: first, model: data}
-        real: {space: real, cut: first, model: data}
-        shear: {space: real, cut: first, families: LL, model: data}
+        harmonic: {space: harmonic, cut: first}
+        real: {space: real, cut: first}
+        shear: {space: real, cut: first, families: LL}
       chain: {n_eff: 10000, n_live: 4000}
       nulls: {reference: narcissus}
