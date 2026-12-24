@@ -678,7 +678,9 @@ def _tracer_kernels(survey, cosmo, a, ell):
                 t = ccl.NumberCountsTracer(cosmo, mag_bias=(z, slope * one), **kw)
                 out[f].append((kernel(t), 1.0, False))
         else:
-            ia = c["A_IA"] * ((1 + z) / (1 + pivot)) ** c["eta_IA"]
+            amp = truth.get(f"A_IA_{i}", truth.get("A_IA", c.get("A_IA", 0.0)))
+            eta = truth.get("eta_IA", c.get("eta_IA", 0.0))
+            ia = amp * ((1 + z) / (1 + pivot)) ** eta
             t = ccl.WeakLensingTracer(cosmo, dndz=(z, nz), ia_bias=(z, ia))
             out[f] = [(kernel(t), 1.0, False)]
     return out
