@@ -717,6 +717,15 @@ def white_templates(
     return np.array(columns).reshape(-1, len(vector.labels)).T
 
 
+def w_constants(vector: DataVector) -> np.ndarray:
+    """One constant per lens bin in its own ``w(theta)``, ``(n_data, n_modes)``: what
+    density fluctuations larger than the survey's angles add, from imaging trends the
+    galaxy weights left in to the mean density being measured on the survey itself."""
+    keys = [key for key, _ in vector.labels]
+    own = [f"{sacc_io.W_THETA}:G{i}xG{i}" for i in vector.gc_bins]
+    return np.array([[float(k == key) for key in own if key in keys] for k in keys])
+
+
 def point_mass_icov(
     icov: np.ndarray,
     templates: np.ndarray,
@@ -796,7 +805,8 @@ class DataVector:
     ``nbody_spread`` (:meth:`~.cosmology.Perturbations.with_nbody_power`).
     ``white_spectra`` (``"GG"``, ``"GL"``, ``"LL"``) marginalizes a
     constant per bin in the harmonic clustering, lensing and own shear spectra
-    (:func:`white_templates`). ``nz_modes`` (:class:`~.systematics.NzModes`) adds
+    (:func:`white_templates`), and ``w_constant`` one per lens bin in ``w(theta)``
+    (:func:`w_constants`). ``nz_modes`` (:class:`~.systematics.NzModes`) adds
     amplitudes of n(z) shapes to the parameters.
     """
 
@@ -825,6 +835,7 @@ class DataVector:
         n_massive_nu: int = 1,
         nz_modes: NzModes | None = None,
         white_spectra: tuple[str, ...] = (),
+        w_constant: bool = False,
         galaxies_trace: str = "matter",
         nbody_power: bool = False,
     ):
@@ -942,6 +953,9 @@ class DataVector:
             self.white_templates = white_templates(
                 self, tuple(white_spectra), point_mass_reference
             )
+            self.icov = point_mass_icov(self.icov, self.white_templates)
+        if w_constant:
+            self.white_templates = w_constants(self)
             self.icov = point_mass_icov(self.icov, self.white_templates)
 
     @property

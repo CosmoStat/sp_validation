@@ -23,7 +23,8 @@ throwaway blinds at those points and compares what the tests and the fit say bef
 and after (:func:`rehearse`). ``read`` judges a measured vector, under the blind it
 declares: goodness of fit, consistency tests and parameters against their priors
 (:func:`read`). ``chain`` samples the full posterior of a noiseless vector, the
-model's own or one with an effect added, and gives the offset of the means from the
+model's own or one with an effect added, or of the SACC's own with noise
+(``--noise``), blinded or not (``--hidden``), and gives the offset of the means from the
 input (:func:`chain`): what a linearised posterior cannot show, the volume of the
 priors included.
 
@@ -704,17 +705,34 @@ def points(model, like, scales):
     return *families(like), np.array([model.sacc.data[r].tags[tag] for r in rows])
 
 
-def judge(model, like, data, scales):
-    """The full model's best fit to ``data`` with its chi^2, the model linearised there,
-    the points of every consistency test and their scores."""
+def minima(model, like, data, starts=(0.0, -ENVELOPE["Omega_m"], ENVELOPE["Omega_m"])):
+    """The full model's best fits to ``data`` from the input point and from Omega_m
+    moved by each of ``starts``: ``(parameters, chi^2, derived)`` of each that ends
+    elsewhere, the lowest chi^2 first. In harmonic space noise can leave two, far apart
+    in Omega_m, with nearly the same chi^2."""
     import jax
-
-    from sp_validation.consistency import linear_tests, splits
 
     fit = copy.copy(like)
     fit.data = data
     fit._jit_chi2 = jax.jit(fit._chi2_with_status)
-    best, chi2 = gauss_newton(fit, model.priors, model.start(like))
+    move, found = OwnShift(model, like), []
+    for dom in starts:
+        best, chi2 = gauss_newton(fit, model.priors, move.point(0.0, dom))
+        found.append((best, chi2, np.asarray(like.derived(like.params(best)))))
+    out = []
+    for new in sorted(found, key=lambda f: f[1]):
+        if all(abs(new[2][2] - old[2][2]) > 0.02 for old in out):
+            out.append(new)
+    return out
+
+
+def judge(model, like, data, scales):
+    """:func:`minima` of the full model's fit to ``data``, the model linearised at the
+    lowest, the points of every consistency test and their scores there."""
+    from sp_validation.consistency import linear_tests, splits
+
+    found = minima(model, like, data)
+    best = found[0][0]
     # linearised where this vector is fitted: a blind moves S8 out of the range
     # in which one expansion about the input serves every vector
     lin = LinearModel.from_likelihood(like, model.priors, best)
@@ -722,7 +740,14 @@ def judge(model, like, data, scales):
     # splits() calls the lower half small scales
     tests = splits(*probes, 1 / scale if model.space == "harmonic" else scale)
     scores = linear_tests(lin, like.cov, data, tests, **scoring(like))
-    return best, chi2, lin, tests, scores
+    return found, lin, tests, scores
+
+
+def summary(fit):
+    """A fit of :func:`minima` by name."""
+    best, chi2, derived = fit
+    out = {k: float(derived[i]) for k, i in QUOTED.items()}
+    return {"chi2": chi2} | out | {"parameters": best}
 
 
 def scoring(like):
@@ -732,7 +757,7 @@ def scoring(like):
 
 def read(model, scales, out, clean=0, processes=1):
     """The vector of ``model``'s SACC, blinded or not, judged under ``scales``: the best
-    fit of the full model and its chi^2, the consistency tests, each parameter against
+    fit of the full model and its chi^2, other minima where there are any, the consistency tests, each parameter against
     its prior, and the posterior mean and width of S8 and Omega_m, which hold the shift
     of a blind. ``clean`` vectors that the best fit would have made say how often data
     with nothing wrong score as low, and 1000 how often their chi^2 is as high. ``out``
@@ -742,7 +767,8 @@ def read(model, scales, out, clean=0, processes=1):
 
     like = model.likelihood(scales=scales)
     data, cov = np.asarray(like.data), np.asarray(like.cov)
-    best, chi2, lin, tests, scores = judge(model, like, data, scales)
+    found, lin, tests, scores = judge(model, like, data, scales)
+    best, chi2, _ = found[0]
     probe, tracers, scale = points(model, like, scales)
     np.savez(
         out.with_suffix(".npz"),
@@ -764,6 +790,7 @@ def read(model, scales, out, clean=0, processes=1):
         "chi2 p": float(np.mean(scatter >= chi2)),
         "posterior": spread(like, lin, data),
         "best fit": best,
+        "minima": [summary(f) for f in found],
         "parameters": prior_pulls(post.sample(data, 20000, 0), lin.names, *prior),
         "tests": scores,
     }
@@ -777,31 +804,39 @@ def read(model, scales, out, clean=0, processes=1):
     return got
 
 
-def rehearse(model, scales):
+def noisy(sacc, seed):
+    """``sacc`` with a draw of its own covariance added to every point."""
+    out = sacc.copy()
+    out.metadata.pop(sacc_io.STAMP_KEY, None)
+    noise = np.random.default_rng(seed).multivariate_normal(
+        np.zeros(len(out.mean)), out.covariance.dense, method="cholesky"
+    )
+    for point, n in zip(out.data, noise):
+        point.value += float(n)
+    return out
+
+
+def rehearse(model, scales, seed):
     """A noisy mock vector sealed under throwaway blinds at the corners of the survey's
-    envelope: Delta_PPD of every test before and after, and how far S8 and Omega_m of the
-    full model's best fit move, less the hidden offsets."""
+    envelope: Delta_PPD of every test before and after, and how far the posterior means
+    of S8 and Omega_m move, less the hidden offsets."""
     import tempfile
 
     like = model.likelihood(scales=scales)
     rows = model.rows(like, scales)
 
-    mock = model.sacc.copy()
-    del mock.metadata[sacc_io.STAMP_KEY]
-    noise = np.random.default_rng(11).multivariate_normal(
-        np.zeros(len(mock.mean)), mock.covariance.dense, method="cholesky"
-    )
-    for point, n in zip(mock.data, noise):
-        point.value += float(n)
+    mock = noisy(model.sacc, seed)
 
     def scored(s):
-        best, chi2, _, _, tested = judge(model, like, s.mean[rows], scales)
-        derived = np.asarray(like.derived(like.params(best)))
-        return {k: v["delta_ppd"] for k, v in tested.items()}, derived, chi2
+        data = s.mean[rows]
+        found, lin, _, tested = judge(model, like, data, scales)
+        fit = spread(like, lin, data) | {"minima": [summary(f) for f in found]}
+        return {k: v["delta_ppd"] for k, v in tested.items()}, fit, found[0][1]
 
     plain, at_plain, chi2_plain = scored(mock)
-    out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain}, "blinded": []}
-    print("unblinded", {k: round(v, 4) for k, v in plain.items()}, flush=True)
+    out = {"unblinded": {"delta_ppd": plain, "chi2": chi2_plain, "posterior": at_plain}}
+    out["blinded"] = []
+    print("unblinded", at_plain, {k: round(v, 4) for k, v in plain.items()}, flush=True)
     with tempfile.TemporaryDirectory() as folder:
         for i, (ds8, dom) in enumerate(hidden_points()[:4]):
             record = {
@@ -813,14 +848,15 @@ def rehearse(model, scales):
             path.write_text(json.dumps(record))
             blind = blinding.Blind(blinding.name_of(path), path)
             scores, at_blind, chi2 = scored(sacc_io.seal(mock, blind))
-            moved = at_blind - at_plain
+            moved = {k: at_blind[k][0] - at_plain[k][0] for k in QUOTED}
             change = {k: abs(scores[k] - plain[k]) for k in plain}
             crossed = [k for k in plain if (scores[k] < 0.01) != (plain[k] < 0.01)]
             out["blinded"].append(
                 {
                     "hidden offsets": [ds8, dom],
-                    "S8 found - hidden": float(moved[1] - ds8),
-                    "Omega_m found - hidden": float(moved[2] - dom),
+                    "S8 mean moved - hidden": moved["S8"] - ds8,
+                    "Omega_m mean moved - hidden": moved["Omega_m"] - dom,
+                    "posterior": at_blind,
                     "chi2 change": chi2 - chi2_plain,
                     "delta_ppd": scores,
                     "largest change of a delta_ppd": max(change.values()),
@@ -963,6 +999,13 @@ def main():
         help="blind: shift by the fitted model's own theory",
     )
     p.add_argument(
+        "--noise",
+        type=int,
+        metavar="SEED",
+        help="rehearse, chain: the noise added to the SACC's own vector (rehearse: 11;"
+        " chain: none, and the vector is the model's)",
+    )
+    p.add_argument(
         "--hidden",
         type=float,
         nargs=2,
@@ -997,6 +1040,9 @@ def main():
                 z = np.load(a.vectors)
                 assert np.array_equal(z["rows"], rows)
                 vector = vector + z["extra"][list(z["extra_names"]).index(a.effect)]
+        if a.noise is not None:
+            assert not a.effect, "--noise takes the SACC's own vector, without effects"
+            vector = noisy(model.sacc, a.noise).mean[rows]
         if a.hidden:
             vector = vector + Shift(model, model.likelihood(), None)(*a.hidden)
         cut = model.survey["cuts" if a.space == "harmonic" else "real_cuts"][a.cut]
@@ -1008,7 +1054,9 @@ def main():
         out = halo_fits(model, linear)
     elif a.step == "rehearse":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
-        out = rehearse(model, model.survey[key]["first"])
+        out = rehearse(
+            model, model.survey[key]["first"], 11 if a.noise is None else a.noise
+        )
     elif a.step == "read":
         key = "cuts" if a.space == "harmonic" else "real_cuts"
         out = read(model, model.survey[key][a.cut], a.out, a.noisy, a.cores)

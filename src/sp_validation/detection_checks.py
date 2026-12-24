@@ -55,7 +55,7 @@ from astropy.io import fits
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import galaxy, masks, response, seen_only_in_r
+from . import circles, galaxy, masks, response, seen_only_in_r
 from .data_roots import load_yaml
 from .hats import ROOT
 from .sample import pipeline
@@ -141,8 +141,8 @@ def owned(tile, ra, dec, tiles):
     return galaxy.classification_galaxy_overlap_ra_dec(rows, "RA", "Dec", tiles=tiles)
 
 
-def masked(maps, ra, dec):
-    """Whether any of the maps masks each position."""
+def masked(maps, ra, dec, circle_lists=None):
+    """Whether any of the maps or circle lists masks each position."""
     out = np.zeros(len(ra), bool)
     for path in maps.values():
         cover = hsp.HealSparseCoverage.read(path)
@@ -151,6 +151,8 @@ def masked(maps, ra, dec):
         if len(pixels):
             sky = hsp.HealSparseMap.read(path, pixels=pixels)
             out |= sky.get_values_pos(ra, dec, lonlat=True).astype(bool)
+    for path in (circle_lists or {}).values():
+        out |= circles.inside(ra, dec, circles.read(path))
     return out
 
 
@@ -376,13 +378,19 @@ def reduce_tile(path, tile, inputs, tiles):
         note(name, p[q], g[0][q], g[1][q], snr[q])
 
     # The clear sky the tile owns, and holes in it
+    circle_lists = selection.get("circles")
     points = grid()
     flat = points.reshape(-1, 2)
     pra, pdec = to_sky(tile, flat)
     clear = owned(tile, pra, pdec, tiles)
-    clear[clear] = ~masked(inputs["masks"], pra[clear], pdec[clear])
+    clear[clear] = ~masked(inputs["masks"], pra[clear], pdec[clear], circle_lists)
     everything = to_plane(tile, ra[found], dec[found])
-    number = (found & own & clear_row).sum()
+    clear_sky_row = (
+        clear_row & ~masked({}, data["XWIN_WORLD"], data["YWIN_WORLD"], circle_lists)
+        if circle_lists
+        else clear_row
+    )
+    number = (found & own & clear_sky_row).sum()
     radius = np.sqrt(EXPECTED / np.pi * clear.sum() * GRID**2 / max(number, 1))
     # a circle must fit on the tile, which ends the sky of one without a neighbor
     inner = clear & (np.abs(flat).max(1) < TILE_HALF - radius)
@@ -417,7 +425,7 @@ def reduce_tile(path, tile, inputs, tiles):
     use = owned(tile, old["ra"], old["dec"], tiles) & (
         np.abs(q).max(1) < TILE_HALF - EDGE
     )
-    use[use] = ~masked(inputs["masks"], old["ra"][use], old["dec"][use])
+    use[use] = ~masked(inputs["masks"], old["ra"][use], old["dec"][use], circle_lists)
     q = q[use]
     gone = (
         np.isinf(cKDTree(everything).query(q, distance_upper_bound=LOST)[0])

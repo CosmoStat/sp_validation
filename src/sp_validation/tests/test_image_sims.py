@@ -350,6 +350,7 @@ def test_im_sim_mask_matches_data_cuts(name):
 
     data_only_cols = {
         "MASK_4_Stars",
+        "MASK_BRIGHT_STARS",
         "MASK_8_Manual",
         "MASK_1024_Maximask",
         "MASK_64_r",

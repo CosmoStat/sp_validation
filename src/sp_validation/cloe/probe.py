@@ -33,6 +33,8 @@ over :class:`~.likelihood.Likelihood`::
       white_spectra: [GG, GL, LL]  # marginalize a constant per bin in these
                                 # (statistic cl; real space ignores it); GG always
                                 # with nonlinear_bias, whose constant is subtracted
+      w_constant: true          # marginalize a constant per lens bin in w(theta)
+                                # (statistic xi; harmonic spectra ignore it)
       nbody_power: true         # dark matter power of N-body emulators, their
                                 # difference the parameter nbody_spread ~ N(0, 1)
       galaxies_trace: cb        # cold matter and baryons; matter (default) is total
@@ -116,7 +118,7 @@ PROBE_KEYS = frozenset(
     xi_operator xi_lmax cosebis_n_fine cosebis_lmax
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
     exact exact_ell_max rsd n_massive_nu galaxies_trace nbody_power
-    point_mass point_mass_sigma white_spectra scaled_bias""".split()
+    point_mass point_mass_sigma white_spectra w_constant scaled_bias""".split()
 )
 
 
@@ -181,6 +183,7 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         n_massive_nu=probe.get("n_massive_nu", 1),
         nz_modes=nz_modes,
         white_spectra=white if vector_statistic == "cl" else (),
+        w_constant=vector_statistic == "xi" and probe.get("w_constant", False),
         galaxies_trace=probe.get("galaxies_trace", "matter"),
         nbody_power=probe.get("nbody_power", False),
     )

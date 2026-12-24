@@ -40,7 +40,7 @@ def precision(cov, templates=None):
 def marginalised(vector):
     """The shapes the likelihood of ``vector`` (:class:`sp_validation.cloe.data.
     DataVector`) marginalises analytically, one per column: the point mass of
-    gamma_t in real space, constants in harmonic spectra. ``None`` without any."""
+    gamma_t and constants in w(theta) in real space, constants in harmonic spectra. ``None`` without any."""
     shapes = [
         t
         for t in (
