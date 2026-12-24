@@ -53,12 +53,13 @@ def of_each_image(available):
 
 def photometry_columns(available, branch="ns"):
     """Return the columns :func:`row_photometry` reads from a catalogue whose
-    columns are ``available``: PhotoPipe's where it has them, else ShapePipe's
-    own, that of the metacal image ``branch`` where each image has one."""
-    if MAGS[0] in available:
-        return ["Z_B", *MAGS]
+    columns are ``available``: that of the metacal image ``branch`` where each
+    image has its own, else PhotoPipe's where it has them, else ShapePipe's of the
+    tile."""
     if of_each_image(available):
         return [name.format(SUFFIX[branch]) for name in OF_IMAGE]
+    if MAGS[0] in available:
+        return ["Z_B", *MAGS]
     return ["Z_PHOT", *FLUXES, *FLUX_ERRORS, *USABLE]
 
 

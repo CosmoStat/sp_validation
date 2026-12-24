@@ -600,6 +600,8 @@ def test_a_branchs_galaxies_are_in_the_bin_of_their_own_photometry(each_image):
                 np.average(columns[g][own], weights=w[own]) for g in ("g1", "g2")
             ]
     assert (tom["ns"] != tom["p1"]).mean() > 0.05
+    names = [*data.dtype.names, "Z_B", *inputs.MAGS]  # with PhotoPipe's beside it
+    assert inputs.photometry_columns(names, "p1")[0] == "Z_PHOT_1P"
     for b in range(1, 5):
         R = np.column_stack(
             [
