@@ -130,12 +130,14 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
             "mask_per_image_detection_im_sim.yaml for simulations."
         )
     lists = selection.get("ccds") or {}
+    circle_lists = selection.get("circles") or {}
     names = [
         name
         for name in cuts
         if name not in ("overlap", seen_only_in_r.COLUMN)
         and name not in _SOURCE
         and name not in lists
+        and name not in circle_lists
     ]
     if seen_only_in_r.COLUMN in cuts:
         names += seen_only_in_r.columns(available)

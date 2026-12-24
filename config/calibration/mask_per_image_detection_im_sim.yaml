@@ -3,7 +3,7 @@
 #
 # The cuts and weights of config/calibration/mask_per_image_detection.yaml, which
 # gives their reasons, without the masks that only the survey has
-# (MASK_4_Stars, MASK_8_Manual, MASK_1024_Maximask, MASK_64_r).
+# (MASK_4_Stars, MASK_BRIGHT_STARS, MASK_8_Manual, MASK_1024_Maximask, MASK_64_r).
 # A test keeps the two files in step.
 
 params:

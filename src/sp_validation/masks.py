@@ -17,7 +17,7 @@ import numpy as np
 from astropy.io import fits
 from scipy import stats
 
-from . import ccds, seen_only_in_r
+from . import ccds, circles, seen_only_in_r
 
 _KIND_ALIASES = {"smaller_equal": "less_equal"}
 
@@ -157,6 +157,36 @@ class CCDColumns:
             return self._cat[col]
         except (KeyError, ValueError):
             return ccds.on_list(self._cat, ccds.read(self._lists[col]))
+
+
+class CircleColumns:
+    """A catalogue whose missing columns say which rows fall in listed sky circles.
+
+    ``lists`` takes a column name to a circle list (:mod:`sp_validation.circles`).
+    A column the catalogue has is read from the catalogue; a column it lacks is
+    True for each row inside a listed circle at ``ra_col``/``dec_col``.
+    """
+
+    def __init__(self, cat, lists, ra_col="RA", dec_col="Dec"):
+        self._cat = cat
+        self._lists = lists
+        self._ra_col = ra_col
+        self._dec_col = dec_col
+
+    def __len__(self):
+        return len(self._cat)
+
+    def __getitem__(self, col):
+        if col not in self._lists:
+            return self._cat[col]
+        try:
+            return self._cat[col]
+        except (KeyError, ValueError):
+            return circles.inside(
+                self._cat[self._ra_col],
+                self._cat[self._dec_col],
+                circles.read(self._lists[col]),
+            )
 
 
 class OnlyInRColumn:
@@ -507,9 +537,13 @@ def catalogue_cuts(config):
 
 def without_cut(config, column):
     """A copy of mask config ``config`` without its cut on ``column`` and
-    without the CCD list that column reads (its ``ccds`` entry)."""
+    without any CCD or circle list that column reads."""
     out = dict(config, dat=[c for c in config["dat"] if c["col_name"] != column])
     out["ccds"] = {k: v for k, v in (config.get("ccds") or {}).items() if k != column}
+    if config.get("circles"):
+        out["circles"] = {
+            k: v for k, v in config["circles"].items() if k != column
+        }
     return out
 
 
@@ -553,6 +587,8 @@ def get_masks_from_config(
         dat = MapColumns(dat, config["maps"], ra_col=ra_col, dec_col=dec_col)
     if config.get("ccds"):
         dat = CCDColumns(dat, config["ccds"])
+    if config.get("circles"):
+        dat = CircleColumns(dat, config["circles"], ra_col=ra_col, dec_col=dec_col)
 
     # List to store all mask objects
     masks = []

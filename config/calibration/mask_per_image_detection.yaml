@@ -50,6 +50,12 @@ params:
 maps:
   MASK_8_Manual: arc:home/mhudson/masks/mask_ugriz_nside131072_n8.hsp
 
+# Sky circles whose interior is masked (sp_validation.circles): bright stars
+# left out of DR6 MASK_4_Stars and the unmasked outer halo of NGC 2419. Paths
+# are relative to the repository root, or absolute.
+circles:
+  MASK_BRIGHT_STARS: config/calibration/bright_stars_dr6.csv
+
 # Masks
 ## Cuts on catalogue columns, in the v2 grammar (sp_validation.grammar)
 dat:
@@ -74,6 +80,10 @@ dat:
   # ShapePipe masks (boolean, True = masked)
   - col_name: MASK_4_Stars
     label: "star bodies"
+    kind: equal
+    value: False
+  - col_name: MASK_BRIGHT_STARS
+    label: "bright stars (DR6 gap)"
     kind: equal
     value: False
   - col_name: MASK_8_Manual
