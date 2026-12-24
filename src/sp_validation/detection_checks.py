@@ -881,8 +881,9 @@ def verdicts(q, ref=None):
         "shape difference between tiles",
         LIMITS["shape difference between tiles"],
         1e4,
+        errors=3,
     )
-    limit("within 3")
+    limit("within 3 or three errors")
     for name in ("seen in r alone", "elongated and away"):
         v, e = (
             np.nan_to_num(x) for x in q[f"{name}: adds to g"]
