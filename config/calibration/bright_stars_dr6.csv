@@ -1,6 +1,7 @@
 # Sky circles masked by sp_validation.circles (MASK_BRIGHT_STARS) to cover bright
-# stars left out of DR6 MASK_4_Stars (mask_ugriz_nside131072_n4.hsp) and the
-# unmasked outer halo of the globular cluster NGC 2419.
+# stars left out of DR6 MASK_4_Stars (mask_ugriz_nside131072_n4.hsp), the
+# unmasked outer halo of the globular cluster NGC 2419, and eleven nearby galaxies
+# left out of DR6 MASK_8_Manual.
 #
 # Stars: Gaia DR3 (Dec > 28 deg, epoch propagated to 2020.0) merged with Hipparcos
 # (I/239) and Yale BSC (V/50) for the brightest stars absent from Gaia DR3, within
@@ -13,14 +14,20 @@
 # Globular cluster: NGC 2419 (Harris 1997; MASK_8_Manual stops at 2.3', blended
 # cluster stars extend to 4.5' across four tiles).
 #
+# Nearby galaxies: the RC3 galaxies with D25 > 4' within 0.30 deg of a tile center whose centers
+# MASK_8_Manual leaves out. Radius D25 / 2, except for the Milky Way's satellites
+# Draco and Ursa Minor, whose stars enter the shear sample: 12' and 15', where the
+# density of selected objects is back within 10% of the field's (tiles 276.296,
+# 178.314).
+#
 # Columns:
 #   ra, dec         ICRS degrees (epoch 2020.0 for stars)
 #   radius_arcmin   circular mask radius in arcmin
 #   g_mag           Gaia G magnitude (or V, B-V -> G for Hipparcos/BSC-only stars;
-#                   integrated V for NGC 2419)
+#                   integrated V for NGC 2419; empty for nearby galaxies)
 #   reason          bright_star (G < 6.5), bright_star_unmasked_dr6 (6.5 <= G < 8.0),
-#                   or globular_cluster_halo
-#   name            Bayer/Flamsteed, Hipparcos, Gaia DR3, or NGC identifier
+#                   globular_cluster_halo, or nearby_galaxy
+#   name            Bayer/Flamsteed, Hipparcos, Gaia DR3, NGC, or RC3 identifier
 ra,dec,radius_arcmin,g_mag,reason,name
 165.930351,61.750837,7.50,1.57,bright_star,50Alp UMa
 17.434215,35.619934,7.50,1.59,bright_star,43Bet And
@@ -1336,3 +1343,14 @@ ra,dec,radius_arcmin,g_mag,reason,name
 166.335307,43.531991,2.04,7.91,bright_star_unmasked_dr6,DR3_778947814402602752
 234.558543,36.247410,2.01,7.96,bright_star_unmasked_dr6,HIP76566
 114.535417,38.881944,4.50,10.39,globular_cluster_halo,NGC 2419
+134.752300,39.209500,2.05,,nearby_galaxy,UGC 4704
+149.825200,30.733400,2.55,,nearby_galaxy,Leo A
+160.685300,34.458400,2.35,,nearby_galaxy,A 1039+34
+177.721500,38.880600,2.05,,nearby_galaxy,A 1148+39
+179.624900,38.075900,2.50,,nearby_galaxy,A 1155+38
+186.924900,43.494000,2.15,,nearby_galaxy,A 1225+43
+188.200300,31.533400,3.25,,nearby_galaxy,A 1230+31
+196.456200,37.605900,3.00,,nearby_galaxy,IC 4182
+208.688700,53.904800,2.15,,nearby_galaxy,Holmberg IV
+227.200500,67.183400,15.00,,nearby_galaxy,Ursa Minor
+260.052200,57.915300,12.00,,nearby_galaxy,Draco
