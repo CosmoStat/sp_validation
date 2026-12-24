@@ -31,8 +31,8 @@ The tests, by where they are measured:
   around stars, the shears correlated with the PSF and with the star-minus-PSF
   residual, and both of those around lenses; and with a table of the sources'
   properties (:func:`split_tests`) the lensing and the shear correlations of the
-  half with the lower value less those of the other. Splits by signal to noise and
-  magnitude are measured but not ranked (:data:`DIAGNOSTICS`).
+  half with the lower value less those of the other. Splits by signal to noise,
+  magnitude and size are measured but not ranked (:data:`DIAGNOSTICS`).
 
 What is saved holds no amplitude of the signal, so it can be read while the
 vector is blinded.
@@ -71,8 +71,9 @@ from sp_validation.cloe.survey import Survey
 #: vanish. No matching makes one signal of halves in signal to noise or magnitude:
 #: the color cells hold the noisy r magnitude, so weighting halves to them sorts
 #: galaxies by noise their shapes share, and coarser groups leave the brighter half
-#: at lower redshift.
-DIAGNOSTICS = ("boost", "split_by_snr_", "split_by_r_mag_")
+#: at lower redshift. Halves in size differ by intrinsic alignment, which small
+#: galaxies of one color show more of than large ones, and the mocks give all alike.
+DIAGNOSTICS = ("boost", "split_by_snr_", "split_by_r_mag_", "split_by_size_ratio_")
 #: Fewest reference skies a p-value is quoted from.
 MIN_SKIES = 10
 #: Annuli (arcmin) in which the halves of a split are compared.
