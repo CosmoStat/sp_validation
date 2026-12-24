@@ -322,3 +322,51 @@ def test_lensing_noise_counts_the_lens_weights(tmp_path):
     # the widest bins, where many lenses share a source, have noise pairs do not count
     ratio = np.var(seen, axis=0) / np.mean(said, axis=0)
     assert np.mean(ratio[:3]) == pytest.approx(1, abs=0.3)
+
+
+def test_region_weights_handles_unassigned_and_missing_regions():
+    """Galaxies in unassigned pixels (region == -1) get weight 1.0 instead of
+    indexing the last region, and sub-footprints missing a region stay finite."""
+    hp = pytest.importorskip("healpy")
+    k, nside = 16, 32
+    npix_k, npix = hp.nside2npix(k), hp.nside2npix(nside)
+    ra_k, dec_k = hp.pix2ang(k, np.arange(npix_k), lonlat=True)
+    # Three regions (0, 1, 2) plus unassigned pixels (-1) at dec < -30
+    regions = np.full(npix_k, -1, dtype=int)
+    regions[(dec_k >= -30) & (dec_k < 0)] = 0
+    regions[(dec_k >= 0) & (dec_k < 30)] = 1
+    regions[dec_k >= 30] = 2
+    survey = SimpleNamespace(lens_regions=regions)
+
+    # Full mask covering regions 0, 1, 2, plus one galaxy at dec = -60 (region -1)
+    ra_n, dec_n = hp.pix2ang(nside, np.arange(npix), lonlat=True)
+    mask_full = (dec_n >= -30).astype(float)
+    pix0 = np.flatnonzero(regions == 0)
+    pix1 = np.flatnonzero(regions == 1)
+    pix2 = np.flatnonzero(regions == 2)
+    pix_un = np.flatnonzero(regions == -1)
+    # Deliberately give region 2 half the density of region 0 so indexing density[-1] would give ~1.5
+    sel_pix = np.r_[pix0, pix1, pix2[: len(pix2) // 2], pix_un[:2]]
+    ra, dec = hp.pix2ang(k, sel_pix, lonlat=True)
+    w = np.ones(len(sel_pix))
+
+    gal, density = m3.region_densities(survey, ra, dec, w, mask_full)
+    rw = m3.region_weights(survey, ra, dec, w, mask_full)
+    assert np.all(np.isfinite(density))
+    assert np.all(np.isfinite(rw))
+    assert density[-1] < 0.7  # confirms region 2 differs from 1.0
+    np.testing.assert_allclose(rw[gal == -1], 1.0)
+    np.testing.assert_allclose(rw[gal >= 0], 1.0 / density[gal[gal >= 0]])
+
+    # Sub-footprint mask missing region 2 entirely (area[2] == 0): no NaN/Inf
+    mask_sub = ((dec_n >= -30) & (dec_n < 30)).astype(float)
+    sub_pix = np.r_[pix0, pix1[: len(pix1) // 2], pix_un[:2]]
+    ra_s, dec_s = hp.pix2ang(k, sub_pix, lonlat=True)
+    w_s = np.ones(len(sub_pix))
+    gal_s, density_s = m3.region_densities(survey, ra_s, dec_s, w_s, mask_sub)
+    rw_s = m3.region_weights(survey, ra_s, dec_s, w_s, mask_sub)
+    assert np.all(np.isfinite(density_s))
+    assert density_s[2] == pytest.approx(1.0)
+    assert np.all(np.isfinite(rw_s))
+    np.testing.assert_allclose(rw_s[gal_s == -1], 1.0)
+    np.testing.assert_allclose(rw_s[gal_s >= 0], 1.0 / density_s[gal_s[gal_s >= 0]])

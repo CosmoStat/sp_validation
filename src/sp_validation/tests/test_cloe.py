@@ -1570,6 +1570,35 @@ def test_super_sample_term_is_pyccl_s(tmp_path):
     assert np.all(np.diag(lensing(0.9)) != np.diag(lensing(0.4)))
 
 
+def test_non_gaussian_kernels_read_per_bin_ia_amplitude(tmp_path):
+    """_tracer_kernels reads per-bin A_IA_<i> when present in survey.truth and
+    falls back to scalar A_IA / eta_IA otherwise."""
+    pytest.importorskip("pyccl")
+    from sp_validation.cloe import covariance as cv
+
+    sv_scalar = _mini_real_survey(tmp_path)
+    cosmo = cv._cosmology(sv_scalar)
+    a = 1 / (1 + np.linspace(0.05, 1.8, 40))
+    ell = np.array([20.0, 100.0, 300.0])
+
+    k_scalar = cv._tracer_kernels(sv_scalar, cosmo, a, ell)
+
+    # Override bin 1 with A_IA_1 = 2.5 while keeping bin 0 on fallback scalar A_IA
+    sv_per_bin = Survey(
+        dict(sv_scalar.recipe, input=dict(A_IA_1=2.5))
+    )
+    k_per_bin = cv._tracer_kernels(sv_per_bin, cosmo, a, ell)
+    npt.assert_allclose(k_per_bin["l0"][0][0], k_scalar["l0"][0][0], rtol=1e-12)
+    assert not np.allclose(k_per_bin["l1"][0][0], k_scalar["l1"][0][0], rtol=1e-3)
+
+    # Matching per-bin A_IA_1 to scalar A_IA reproduces scalar kernel exactly
+    sv_match = Survey(
+        dict(sv_scalar.recipe, input=dict(A_IA_1=sv_scalar["cosmology"]["A_IA"]))
+    )
+    k_match = cv._tracer_kernels(sv_match, cosmo, a, ell)
+    npt.assert_allclose(k_match["l1"][0][0], k_scalar["l1"][0][0], rtol=1e-12)
+
+
 def test_covariance_moves_to_its_own_point_and_takes_a_weights_difference(tmp_path):
     from sp_validation.cloe import covariance as cv
     from sp_validation.pipeline_3x2pt import (

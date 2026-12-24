@@ -68,9 +68,9 @@ import numpy as np
 #: out of the harmonic shear spectra; 0 keeps them all. ``integral_constraint``
 #: gives w(theta) back what measuring its mean density on the survey takes out.
 MEASUREMENT = dict(
-    bin_slop=0.1,
+    bin_slop=0.005,
     bin_slop_w=0.0,
-    angle_slop=0.1,
+    angle_slop=0.01,
     boost=True,
     subtract_mean_shear=True,
     close_pair_arcsec=5.0,
@@ -230,30 +230,45 @@ def source_field(survey, sources, i, lmax_mask):
 def region_densities(survey, ra, dec, w, lens_mask):
     """(region of each lens, weighted density of each imaging region over the
     mean): sum w over the lens mask's area in each region of
-    :attr:`Survey.lens_regions`."""
+    :attr:`Survey.lens_regions`. Regions absent from ``lens_mask`` receive
+    relative density 1.0."""
     import healpy as hp
 
     regions = survey.lens_regions
     k, nside = hp.npix2nside(len(regions)), hp.npix2nside(len(lens_mask))
     inside = np.flatnonzero(lens_mask > 0)
     parent = hp.nest2ring(k, hp.ring2nest(nside, inside) // (nside // k) ** 2)
-    n = int(regions.max()) + 1
+    n = max(int(regions.max()) + 1, 0)
     parent_reg = regions[parent]
     ok_p = parent_reg >= 0
     area = np.bincount(parent_reg[ok_p], lens_mask[inside][ok_p], minlength=n)
     gal = regions[hp.ang2pix(k, ra, dec, lonlat=True)]
     ok_g = gal >= 0
     sw = np.bincount(gal[ok_g], w[ok_g], minlength=n)
-    return gal, (sw / area) / (sw.sum() / area.sum())
+    density = np.ones(n, dtype=float)
+    total_area = float(area.sum())
+    total_w = float(sw.sum())
+    if total_area > 0 and total_w > 0:
+        mean = total_w / total_area
+        present = area > 0
+        density[present] = (sw[present] / area[present]) / mean
+    return gal, density
 
 
 def region_weights(survey, ra, dec, w, lens_mask):
     """Per lens, the inverse of its region's weighted density over the mean
     (:func:`region_densities`): weights that take a density step between
     imaging regions out of the lens field, estimated from the lenses
-    themselves."""
+    themselves. Lenses outside any assigned region (``region < 0``) or in an
+    empty region receive weight 1.0."""
     gal, density = region_densities(survey, ra, dec, w, lens_mask)
-    return 1 / density[gal]
+    out = np.ones(len(gal), dtype=float)
+    ok = (gal >= 0) & (gal < len(density))
+    if np.any(ok):
+        d = density[gal[ok]]
+        valid = np.isfinite(d) & (d > 0)
+        out[ok] = np.where(valid, 1.0 / np.where(valid, d, 1.0), 1.0)
+    return out
 
 
 def integral_constraint(survey, lens_mask, cl, nside=512):
