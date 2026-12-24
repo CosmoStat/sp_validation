@@ -55,7 +55,7 @@ from sp_validation.linear_posterior import (
     gauss_newton,
     marginalised,
 )
-from sp_validation.scale_cuts import choose, passes, shifts
+from sp_validation.scale_cuts import bmode_contaminations, choose, passes, shifts
 
 HERE = Path(__file__).parent
 STATISTIC = {"harmonic": "cl", "real": "xi"}
@@ -79,6 +79,8 @@ LIMITS = {
     "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
+    "bmode_E": 0.3,
+    "bmode_E_h1": 0.3,
 }
 #: Largest chi^2 an effect may leave after the refit: a fifth of the scatter of the
 #: chi^2 of 300 points.
@@ -245,6 +247,7 @@ def contaminations(model, realisations=None):
     )
     if realisations is not None:
         out["source n(z) shape"] = nz_shape(model, like, base, realisations)
+    out.update(bmode_contaminations(like, ("bmode_E", "bmode_E_h1")))
     return out
 
 
@@ -944,7 +947,14 @@ def main():
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument(
         "--model",
-        choices=("data", "data_one_loop", "data_alignment_per_bin", "mocks"),
+        choices=(
+            "data",
+            "data_one_loop",
+            "data_alignment_per_bin",
+            "data_free_bta",
+            "data_alignment_per_bin_free_bta",
+            "mocks",
+        ),
         default="data",
     )
     p.add_argument("--xi-lmax", type=int, help="default: the recipe's for mocks")

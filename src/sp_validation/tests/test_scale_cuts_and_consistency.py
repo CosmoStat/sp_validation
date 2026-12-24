@@ -256,3 +256,49 @@ def test_priors_read_one_way():
     assert prior_moments(dict(dist="norm", loc=1.0, scale=2.0)) == (1.0, 2.0)
     with pytest.raises(ValueError):
         prior_box(dict(dist="beta"))
+
+
+def test_bmode_template_and_projection():
+    from types import SimpleNamespace
+
+    from sp_validation.scale_cuts import (
+        BMODE_TEMPLATE_AMP,
+        bmode_contaminations,
+        bmode_data_vector,
+        bmode_template,
+    )
+
+    ells = np.array([0.0, 1000.0, 2000.0])
+    npt.assert_allclose(
+        bmode_template(ells, 0.79),
+        0.79 * BMODE_TEMPLATE_AMP * np.exp(-((ells / 2000.0) ** 2)),
+    )
+
+    # Mock a likelihood with GG, GL, LL (xi+, xi-), and LL (cl) slots
+    ops = np.eye(3)[None, :, :].repeat(4, axis=0)
+    theory = SimpleNamespace(
+        ells=ells,
+        _slots=[("GG", 0, 0), ("GL", 0, 0), ("LL", 0, 0), ("LL", 0, 0)],
+        _bb_sign=[0.0, 0.0, 1.0, -1.0],
+        _operators=ops,
+        _selection=np.arange(12),
+    )
+    like = SimpleNamespace(theory=theory)
+    contams = bmode_contaminations(like, ("bmode_E", "bmode_E_h1", "bmode_EB", "bmode_B"))
+    t079 = bmode_template(ells, 0.79)
+    t116 = bmode_template(ells, 1.16)
+    # GG and GL are always zero
+    npt.assert_allclose(contams["bmode_E"][:6], 0.0)
+    # bmode_E puts E into both xi+ and xi- identically
+    npt.assert_allclose(contams["bmode_E"][6:9], t079)
+    npt.assert_allclose(contams["bmode_E"][9:12], t079)
+    npt.assert_allclose(contams["bmode_E_h1"][6:9], t116)
+    # bmode_EB doubles xi+ (E+B) and cancels xi- (E-B = 0)
+    npt.assert_allclose(contams["bmode_EB"][6:9], 2.0 * t079)
+    npt.assert_allclose(contams["bmode_EB"][9:12], 0.0, atol=1e-25)
+    # bmode_B puts +B into xi+ and -B into xi-
+    npt.assert_allclose(contams["bmode_B"][6:9], t079)
+    npt.assert_allclose(contams["bmode_B"][9:12], -t079)
+    npt.assert_allclose(bmode_data_vector(like, ee=0.0, bb=0.0), 0.0)
+    with pytest.raises(ValueError):
+        bmode_contaminations(like, ("unknown_bmode",))

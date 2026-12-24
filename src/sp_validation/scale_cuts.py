@@ -140,3 +140,68 @@ def angular_cuts(extra, cov, groups, scales, limit):
                 out[g] = float(scales[keep[0]])
                 break
     return out
+
+
+#: Measured UNIONS additive B-mode template normalization and Gaussian roll-off
+#: scale (Calum Murray, ``calumhrmurray/unions_validation:scale_cuts/engine.py``).
+BMODE_TEMPLATE_AMP = 2.6e-11
+BMODE_TEMPLATE_L0 = 2000.0
+
+#: Standard B-mode-derived additive shear contaminants as ``(ee_amp, bb_amp)``
+#: multiples of :func:`bmode_template` (Calum Murray,
+#: ``calumhrmurray/unions_validation:scale_cuts/contaminants.py``):
+#: ``bmode_E`` is the measured E-mode counterpart (A = 0.79), ``bmode_E_h1`` the
+#: protocol H1(2) upper envelope (0.76 + 2 * 0.20 = 1.16), ``bmode_EB`` an equal
+#: E = B spin-2 field, and ``bmode_B`` the B-mode excess alone (invisible to E
+#: bandpowers, opposite signs in xi+ and xi-).
+BMODE_CONTAMINANTS: dict[str, tuple[float, float]] = {
+    "bmode_E": (0.79, 0.0),
+    "bmode_E_h1": (1.16, 0.0),
+    "bmode_EB": (0.79, 0.79),
+    "bmode_B": (0.0, 0.79),
+}
+
+
+def bmode_template(ell, amplitude=0.79):
+    """Additive B-mode excess template ``A * 2.6e-11 * exp(-(ell / 2000)^2)``.
+
+    Applied uniformly to every tomographic shear bin pair ``(i, j)``.
+    """
+    ell = np.asarray(ell, float)
+    return float(amplitude) * BMODE_TEMPLATE_AMP * np.exp(-((ell / BMODE_TEMPLATE_L0) ** 2))
+
+
+def bmode_data_vector(like, *, ee=0.79, bb=0.0):
+    """Project additive ``(ee, bb)`` :func:`bmode_template` shear power through
+    ``like``'s exact harmonic or real-space operators.
+
+    In harmonic space (``statistic == "cl"``), ``ee`` enters every ``LL`` pair's
+    E-mode bandpowers and ``bb`` is zero. In real space (``statistic == "xi"``),
+    ``xi_+`` receives ``ee + bb`` and ``xi_-`` receives ``ee - bb`` via
+    ``like.theory._bb_sign``. Non-shear probes (``GG``, ``GL``) receive zero.
+    """
+    theory = like.theory
+    ells = np.asarray(theory.ells, float)
+    cl_e = bmode_template(ells, ee) if ee else np.zeros_like(ells)
+    cl_b = bmode_template(ells, bb) if bb else np.zeros_like(ells)
+    cls = np.zeros((len(theory._slots), len(ells)), dtype=float)
+    for k, ((family, _i, _j), bb_sign) in enumerate(
+        zip(theory._slots, theory._bb_sign)
+    ):
+        if family == "LL":
+            cls[k] = cl_e + float(bb_sign) * cl_b
+    bands = np.einsum("pbl,pl->pb", np.asarray(theory._operators, float), cls)
+    return bands.reshape(-1)[np.asarray(theory._selection)]
+
+
+def bmode_contaminations(like, names=("bmode_E", "bmode_E_h1")):
+    """Dictionary of named B-mode-derived additive shear vectors for ``like``."""
+    out = {}
+    for name in names:
+        if name not in BMODE_CONTAMINANTS:
+            raise ValueError(
+                f"unknown B-mode contaminant {name!r}; choose from {sorted(BMODE_CONTAMINANTS)}"
+            )
+        ee, bb = BMODE_CONTAMINANTS[name]
+        out[name] = bmode_data_vector(like, ee=ee, bb=bb)
+    return out

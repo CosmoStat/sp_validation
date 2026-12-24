@@ -211,7 +211,13 @@ def test_recipe_priors_and_models(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     recipe = yaml.safe_load(path.read_text())
-    for name in ("data", "data_one_loop", "data_alignment_per_bin"):
+    for name in (
+        "data",
+        "data_one_loop",
+        "data_alignment_per_bin",
+        "data_free_bta",
+        "data_alignment_per_bin_free_bta",
+    ):
         probe = recipe["models"][name]["probe"]
         probe["nz_modes"] = path.parent / probe["nz_modes"]
     mock = Survey(recipe)
@@ -239,6 +245,16 @@ def test_recipe_priors_and_models(monkeypatch):
     assert aligned["A_IA_3"] == {"dist": "norm", "loc": 0.01, "scale": 0.5}
     assert [aligned_sv.truth[f"A_IA_{i}"] for i in range(4)] == [0.69, 0.73, 0.29, 0.01]
     assert aligned_sv.truth["db2_0"] == data.truth["db2_0"] == 0.45
+    # Free-b_TA models drop b_TA from fixed and add a flat [-2, 2] prior.
+    for mname, base_p in (
+        ("data_free_bta", data.priors),
+        ("data_alignment_per_bin_free_bta", aligned),
+    ):
+        fb = mock.model(mname)
+        assert "b_TA" not in fb.fixed
+        assert fb.priors["b_TA"] == {"dist": "flat", "min": -2.0, "max": 2.0}
+        assert set(fb.priors) - set(base_p) == {"b_TA"}
+        assert fb.truth["b_TA"] == 0.0
     # The redshift modes move every bin's n(z), so no bin is shifted as well.
     assert not [n for n in data.priors if n.startswith(("delta_z", "stretch"))]
     # The shear-bias prior follows the release, and the input with it.
@@ -664,3 +680,27 @@ def test_a_power_spectrum_given_by_hand_moves_every_probe(trace):
     before, _ = theory.spectra(get_param)
     after, _ = theory.spectra(get_param, lnp=pert.lnp + np.log(0.8))
     npt.assert_allclose(after / before, 0.8, rtol=1e-6)
+
+
+def test_tatt_decoupled_density_alignment_matches_bta_and_noncancels():
+    """Decoupled A1d_IA / A1d_IA_<i> reproduces b_TA * A_IA_<i> to machine precision
+    and produces a non-zero TATT density-weighted signal when A_IA_<i> = 0."""
+    vector = DataVector(
+        [Block("cl", PAIRS, np.eye(301)[10:300:30])],
+        NZ,
+        magnification=True,
+        ia_model="TATT",
+    )
+    extra = {"A2_IA": 0.25, "eta2_IA": 0.0, "eta_IA": 0.0}
+    fixed_base = {k: v for k, v in TRUTH.items() if k != "A_IA"} | extra
+    base_like = cloe.Likelihood(vector, ["A_IA_0", "b_TA"], fixed=fixed_base)
+    dec_like = cloe.Likelihood(vector, ["A_IA_0", "A1d_IA_0"], fixed=fixed_base)
+
+    v_std = np.asarray(base_like.model(jnp.array([0.8, -0.35])))
+    v_dec = np.asarray(dec_like.model(jnp.array([0.8, 0.8 * -0.35])))
+    npt.assert_allclose(v_dec, v_std, rtol=1e-12, atol=1e-18)
+
+    # Non-cancellation: when A_IA_0 = 0, b_TA gives zero density term, whereas A1d_IA_0 != 0 does not
+    v_zero = np.asarray(dec_like.model(jnp.array([0.0, 0.0])))
+    v_noncancel = np.asarray(dec_like.model(jnp.array([0.0, 0.40])))
+    assert np.max(np.abs(v_noncancel - v_zero)) > 1e-12
