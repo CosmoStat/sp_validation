@@ -11,7 +11,8 @@ correlation, so they need no blinding.
     python -m sp_validation.detection_checks tiles OUT INPUTS.yaml ROOT [ROOT ...]
     python -m sp_validation.detection_checks page OUT PAGE [--reference PAGE/checks.json]
 
-``tiles`` reduces every ``final_cat-<tile>.hdf5`` below the ROOTs to
+``tiles`` reduces every ``final_cat-<tile>.hdf5`` below the ROOTs, with the
+photometry of its rows in ``aperture_phot-<tile>.parquet`` beside it, to
 ``OUT/<tile>.npz``, skipping those done, and can run while tiles still arrive.
 ``page`` adds the tiles up and writes ``checks.md``, ``checks.json``,
 ``checks.png`` and ``odd.csv`` (positions of what to look at) into PAGE.
@@ -29,11 +30,12 @@ INPUTS.yaml names, with ``{tile}`` standing for a tile's ID:
 ``stars``
     per tile, an ``.npz`` with ``ra``, ``dec``, ``mag`` of the stars in and
     around it;
-``photometry``
-    per tile, PhotoPipe's catalogue, for redshifts and for rows seen in r alone;
 ``previous``
     per tile, an ``.npz`` with ``ra``, ``dec``, ``w`` of an earlier catalogue's
     galaxies on the sky the tile owns.
+
+A row's sky, masks and photometry are read at the row's own position. Slices
+are in the r magnitude that the fit gives the row on the image in question.
 
 Positions are in arcsec from the tile's center on the tangent plane, ``u`` to
 the west and ``v`` to the north, the frame of ngmix's ``g1`` and ``g2``.
@@ -50,8 +52,8 @@ import h5py
 import healsparse as hsp
 import hpgeom
 import numpy as np
+import pyarrow.parquet as pq
 import yaml
-from astropy.io import fits
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
@@ -67,15 +69,19 @@ STEP = 0.01  # metacal shear
 GRID = 4.0  # spacing of the points that measure area
 EXPECTED = 14.0  # a circle where the tile's density predicts this many rows, and
 # none is there, is a hole: about 20 arcsec in radius on a tile of usual depth
-TWICE = 0.5  # two rows closer than this are one galaxy
+TWICE = 0.8  # two rows closer than this are one galaxy. ShapePipe drops the later
+# of two within 0.5 arcsec, so what is left lies beyond
 SAME = 0.5  # one galaxy in two tiles
 LOST = 1.0  # an earlier galaxy without a row this close is lost
 STRIP = 45.0  # rows this near the border of the owned sky are kept for the overlaps
 EDGE = 10.0  # rows this near a tile's edge are not compared
 OVERLAP_SNR = 10.0
 PAIR_EDGES = np.array([1.0, 1.5, 2.0, 3.0])
-Z_EDGES = (0.10, 0.38, 0.55, 0.75, 1.20)
-GROUPS = ("no bin", "bin 1", "bin 2", "bin 3", "bin 4")
+MAG_EDGES = (22.0, 23.0, 24.0)
+GROUPS = ("r < 22", "22 to 23", "23 to 24", "r > 24")
+CELL = 26.928  # side of the cells ShapePipe searches one by one, one of them
+# centered on the tile
+BORDER = 1.0  # rows this near a cell's border are compared with the others
 ELONGATED, AWAY = 0.6, 1.0  # |g| and distance (arcsec) to the tile object
 STAR_MAG = np.array([0.0, 11.0, 14.0, 16.0, 18.0])
 STAR_RADII = np.array([2.0, 4.0, 7.0, 12.0, 20.0, 40.0, 80.0, 160.0])
@@ -164,7 +170,9 @@ def read_rows(path, selection):
     images = [response.SUFFIX[b] for b in response.BRANCHES]
     with h5py.File(path) as f:
         names = set(pipeline.source_columns(selection, set(f))) & set(f)
-        names |= {f"NGMIX_{c}_{i}" for c in ("RA", "DEC", "DETECTED") for i in images}
+        names |= {
+            f"NGMIX_{c}_{i}" for c in ("RA", "DEC", "DETECTED", "FLUX") for i in images
+        }
         names |= {"NGMIX_SLOT", "NGMIX_T_PSF_ORIG_NOSHEAR", "XWIN_WORLD", "YWIN_WORLD"}
         return {name: f[name][()] for name in names}
 
@@ -174,7 +182,7 @@ def passes(data, selection, tiles, maps):
     passing every cut but that one; passing those that don't ask for a fit;
     and outside the masks.
 
-    The ``MASK_`` columns are read from ``maps`` at the tile object's position.
+    The ``MASK_`` columns are read from ``maps``.
     """
     data = {k: v for k, v in data.items() if k not in maps}
     selection = dict(selection, maps=maps)
@@ -188,35 +196,48 @@ def passes(data, selection, tiles, maps):
         pre &= ok
         if cut["col_name"] not in NEVER_FITTED:
             fit &= ok
-    clear = ~masked(maps, data["XWIN_WORLD"], data["YWIN_WORLD"])
+    clear = ~masked(maps, columns["RA"], columns["Dec"])
     return columns["overlap"], pre & clear, fit & clear, clear
 
 
-def release(path, ra, dec):
-    """Of the PhotoPipe object within 1 arcsec of each position: whether there
-    is one, the redshift group (index into :data:`GROUPS`) and whether it is
-    seen in r alone."""
-    n = len(ra)
-    none = np.zeros(n, bool), np.zeros(n, int), np.zeros(n, bool)
-    if not n or not os.path.exists(path):
-        return none
-    names = ["ALPHA_J2000", "DELTA_J2000", "Z_B", *seen_only_in_r.PHOTOPIPE]
-    names += [f"MAG_GAAP_{b}" for b in ("u", "g", "r", "i", "z", "z2")]
-    with fits.open(path) as f:
-        d = {name: np.array(f[1].data[name]) for name in names}
-    xyz = hpgeom.angle_to_vector(ra, dec)
-    at = hpgeom.angle_to_vector(*(d[c].astype(float) for c in names[:2]))
-    r, i = cKDTree(at).query(xyz)
-    near = r * ARCSEC < 1
-    d = {name: column[i] for name, column in d.items()}
-    good = {
-        b: (d[f"MAG_GAAP_{b}"] > 0) & (d[f"MAG_GAAP_{b}"] < 90)
-        for b in ("u", "g", "r", "i", "z", "z2")
-    }
-    five = good["u"] & good["g"] & good["r"] & good["i"] & (good["z"] | good["z2"])
-    group = np.digitize(d["Z_B"], Z_EDGES)
-    group[~(near & five) | (group == len(Z_EDGES))] = 0
-    return near, group, near & seen_only_in_r.flag(d)
+def only_in_r(path):
+    """Whether each row, by its own photometry on the unsheared image, is seen in
+    r alone (:mod:`sp_validation.seen_only_in_r`)."""
+    names = [
+        f"FLUX{x}_AP_{b}_NOSHEAR" for b in seen_only_in_r.BANDS for x in ("", "ERR")
+    ]
+    d = {n: c.to_numpy() for n, c in zip(names, pq.read_table(path, columns=names))}
+    own = {n.replace("_AP_", "_SW_").removesuffix("_NOSHEAR"): v for n, v in d.items()}
+    own |= {f"OK_{b}": np.isfinite(own[f"FLUX_SW_{b}"]) for b in seen_only_in_r.BANDS}
+    return seen_only_in_r.flag(own)
+
+
+def slices(flux):
+    """Index into :data:`GROUPS` of each flux (zero point 30)."""
+    mag = 30 - 2.5 * np.log10(np.maximum(flux, 1e-9))
+    return np.digitize(mag, MAG_EDGES)
+
+
+def empty_cells(points, clear, rows):
+    """Of the search cells on clear sky, how many hold no row; how many of as
+    large squares do on average, on the grid moved by half a cell along one
+    axis or both; and the number of cells. What the first has more than the
+    second are cells lost as a whole, too small for a hole."""
+    number = []
+    for move in ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)):
+        n = int(TILE_HALF // CELL)
+        edges = [(np.arange(-n, n + 1) + 0.5 + m) * CELL for m in move]
+        every, area, held = (
+            np.histogram2d(*p.T, bins=edges)[0] for p in (points, points[clear], rows)
+        )
+        whole = area > 0.9 * every
+        number.append(((held == 0) & whole).sum())
+    return np.array([number[0], np.mean(number[1:]), whole.sum()])
+
+
+def near_border(p):
+    """Whether positions lie within :data:`BORDER` of a search cell's border."""
+    return (np.abs((p + CELL / 2) / CELL % 1 - 0.5) > 0.5 - BORDER / CELL).any(1)
 
 
 def pair_sums(p, psf=None):
@@ -298,6 +319,7 @@ def reduce_tile(path, tile, inputs, tiles):
     data = read_rows(path, selection)
     own, pre, fit, clear_row = passes(data, selection, tiles, inputs["masks"])
     named = lambda key: inputs[key].format(tile=tile)  # noqa: E731
+    position = [pipeline.with_derived(data, tiles)[c] for c in ("RA", "Dec")]
     ra, dec = data["NGMIX_RA_NOSHEAR"], data["NGMIX_DEC_NOSHEAR"]
     found = (data["NGMIX_DETECTED_NOSHEAR"] == 1) & np.isfinite(ra)
     out, odd = {}, []
@@ -309,12 +331,8 @@ def reduce_tile(path, tile, inputs, tiles):
             odd.append((what, *q, " ".join(f"{a:.3g}" for a in x)))
 
     # The sample on each image
-    near, group, only_r = np.zeros((3, len(ra)), int)
-    pick = np.flatnonzero(own & found)
-    near[pick], group[pick], only_r[pick] = release(
-        named("photometry"), ra[pick], dec[pick]
-    )
-    count, twice = np.zeros((len(GROUPS), 5, 5)), np.zeros(5)
+    only_r = only_in_r(path.with_name(f"aperture_phot-{tile}.parquet"))
+    count, twice, border = np.zeros((len(GROUPS), 5, 5)), np.zeros(5), np.zeros(5)
     pairs = np.zeros((5, len(PAIR_EDGES) - 1, 8))
     for b, branch in enumerate(response.BRANCHES):
         c = weighting.branch(data, branch)
@@ -327,8 +345,10 @@ def reduce_tile(path, tile, inputs, tiles):
         p = to_plane(
             tile, data[f"NGMIX_RA_{suffix}"][k], data[f"NGMIX_DEC_{suffix}"][k]
         )
+        border[b] = near_border(p).sum()
+        group = slices(data[f"NGMIX_FLUX_{suffix}"][k])
         if b == 0:
-            ns = dict(sel=sel, k=k, w=w, e=e, p=p)
+            ns = dict(sel=sel, k=k, w=w, e=e, p=p, group=group)
             psf = np.column_stack(
                 [data[f"NGMIX_G{i}_PSF_ORIG_NOSHEAR"][k] for i in (1, 2)]
             )
@@ -342,9 +362,9 @@ def reduce_tile(path, tile, inputs, tiles):
             pairs[b, :, :3] = pair_sums(p)
             twice[b] = len(cKDTree(p).query_pairs(TWICE))
         for i, x in enumerate((None, w, *(w * e.T), w * (e**2).mean(1))):
-            count[:, b, i] = np.bincount(group[k], x, len(GROUPS))
-    out.update(count=count, twice=twice, pairs=pairs)
-    sel, k, w, e, p = (ns[n] for n in ("sel", "k", "w", "e", "p"))
+            count[:, b, i] = np.bincount(group, x, len(GROUPS))
+    out.update(count=count, twice=twice, border=border, pairs=pairs)
+    sel, k, w, e, p, group = (ns[n] for n in ("sel", "k", "w", "e", "p", "group"))
 
     # Rows that may be no galaxies: what they add to the mean shape
     g = np.array([data[f"NGMIX_G{i}_NOSHEAR"][k] for i in (1, 2)])
@@ -352,15 +372,14 @@ def reduce_tile(path, tile, inputs, tiles):
         *(p - to_plane(tile, data["XWIN_WORLD"][k], data["YWIN_WORLD"][k])).T
     )
     kinds = {
-        "seen in r alone": only_r[k] == 1,
+        "seen in r alone": only_r[k],
         "elongated, away from the tile object": (np.hypot(*g) > ELONGATED)
         & (offset > AWAY),
-        "in no other catalogue": near[k] == 0,
     }
     out["strange"] = np.array(
         [
             [
-                np.bincount(group[k][q], x[q], len(GROUPS))
+                np.bincount(group[q], x[q], len(GROUPS))
                 for x in (np.ones(len(k)), w, w * e[:, 0], w * e[:, 1])
             ]
             for q in kinds.values()
@@ -386,14 +405,13 @@ def reduce_tile(path, tile, inputs, tiles):
     clear[clear] = ~masked(inputs["masks"], pra[clear], pdec[clear], circle_lists)
     everything = to_plane(tile, ra[found], dec[found])
     clear_sky_row = (
-        clear_row & ~masked({}, data["XWIN_WORLD"], data["YWIN_WORLD"], circle_lists)
-        if circle_lists
-        else clear_row
+        clear_row & ~masked({}, *position, circle_lists) if circle_lists else clear_row
     )
     number = (found & own & clear_sky_row).sum()
     radius = np.sqrt(EXPECTED / np.pi * clear.sum() * GRID**2 / max(number, 1))
     # a circle must fit on the tile, which ends the sky of one without a neighbor
     inner = clear & (np.abs(flat).max(1) < TILE_HALF - radius)
+    out["cells"] = empty_cells(flat, clear, everything)
     lost, label, n = holes(points, inner.reshape(points.shape[:2]), everything, radius)
     area = GRID**2 / 3600
     out["hole_radius"] = np.array(radius)
@@ -591,6 +609,8 @@ def measure(out):
     keys = (
         "count",
         "twice",
+        "border",
+        "cells",
         "pairs",
         "strange",
         "g1_sign",
@@ -622,10 +642,15 @@ def measure(out):
     spread = 1.4826 * np.median(np.abs(d["hole_radius"] - middle))
     q["radius of a hole"] = middle, spread
     q["empty share"] = jackknife(lambda a: ratio(a[1], a[0]), d["area"])
+    q["search cells lost"] = jackknife(lambda a: ratio(a[0] - a[1], a[2]), d["cells"])
     q["objects without a fit"] = jackknife(lambda a: ratio(a[1], a[0]), d["objects"])
     q["twice"] = jackknife(lambda a, b: ratio(a[0], b[0]), d["twice"], n)
     q["twice, five images"] = jackknife(
         lambda a, b: ratio(a.sum(), b.sum()), d["twice"], n
+    )
+    share = 1 - (1 - 2 * BORDER / CELL) ** 2  # of the sky, near a border
+    q["at the borders of search cells"] = jackknife(
+        lambda a, b: ratio(a.sum(), b.sum() * share) - 1, d["border"], n
     )
     q["twice between tiles"] = jackknife(lambda a, b: ratio(a[5], b[0]), over, n)
     q["sheared over unsheared"] = jackknife(lambda a: a[1:].mean() / a[0] - 1, n)
@@ -648,11 +673,9 @@ def measure(out):
     q["rows compared between tiles"] = over[:, 0].sum(), 0
 
     # tile, kind, quantity, group -> kind, group with the whole sample first
-    add = lambda x: np.concatenate([x.sum(-1, keepdims=True), x[..., 1:]], -1)  # noqa: E731
+    add = lambda x: np.concatenate([x.sum(-1, keepdims=True), x], -1)  # noqa: E731
     w = add(d["count"][:, :, 0, 1])
-    for i, name in enumerate(
-        ("seen in r alone", "elongated and away", "in no other catalogue")
-    ):
+    for i, name in enumerate(("seen in r alone", "elongated and away")):
         s = add(d["strange"][:, i])
         q[f"{name}: share"] = jackknife(lambda a, b: ratio(a[1], b), s, w)
         q[f"{name}: adds to g"] = jackknife(lambda a, b: ratio(a[2:4], b), s, w)
@@ -674,12 +697,13 @@ def measure(out):
     )
     q["earlier galaxies lost"] = jackknife(lambda a: ratio(a[1], a[0]), d["previous"])
     q["earlier weight lost"] = jackknife(lambda a: ratio(a[3], a[2]), d["previous"])
-    q["mean e, no bin and bins"] = jackknife(
+    q["mean e by magnitude"] = jackknife(
         lambda a: ratio(a[:, 0, 2:4], a[:, 0, 1:2]).T, d["count"]
     )
 
     each = {  # numerator, denominator
         "empty share": (d["area"][:, 1], d["area"][:, 0]),
+        "search cells without a row": (d["cells"][:, 0], d["cells"][:, 2]),
         "rows per arcmin2": (n[:, 0], d["area"][:, 0]),
         "found twice": (d["twice"].sum(1), n.sum(1)),
         "objects without a fit": d["objects"].T[::-1],
@@ -697,20 +721,22 @@ def measure(out):
 # The page
 
 LIMITS = {
-    "empty share": 1e-3,
+    "empty share": 5e-4,
+    "search cells lost": 1e-4,
     "hole": 1.0,  # arcmin², each larger one is listed
-    "twice": 6e-4,
+    "twice": 1e-4,
+    "at the borders of search cells": 5e-3,
     "twice between tiles": 1e-5,
     "sheared over unsheared": 5e-4,
     "plus over minus": 5e-5,
     "leakage": 0.01,
     "found by both tiles": 3e-3,
     "shape difference between tiles": 3e-4,
-    "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, bins 1 to 4
+    "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, slices
     "earlier galaxies lost": 1.5e-3,
 }
 """What passes. ``adds to g``, a share of rows that may be no galaxies, holds
-for the whole sample first, then the redshift bins."""
+for the whole sample first, then the slices in magnitude."""
 SCATTER = 4.0  # a tile this many times the scatter from the median is listed
 
 
@@ -751,9 +777,33 @@ def verdicts(q, ref=None):
         100,
         "%",
     )
-    limit("below 0.1%")
-    add("One galaxy twice on an image, within 0.5″", "twice", LIMITS["twice"], 100, "%")
+    limit(f"below {100 * LIMITS['empty share']:g}%")
+    add(
+        "Search cells lost: empty cells beyond the empty squares of a moved grid",
+        "search cells lost",
+        LIMITS["search cells lost"],
+        100,
+        "%",
+        errors=3,
+    )
+    limit(f"below {100 * LIMITS['search cells lost']:g}% or three errors")
+    add(
+        f"One galaxy twice on an image, within {TWICE:g}″",
+        "twice",
+        LIMITS["twice"],
+        100,
+        "%",
+    )
     limit(f"below {100 * LIMITS['twice']:.3g}%")
+    add(
+        f"Rows within {BORDER:g}″ of a search cell's border, over their share of the sky, minus 1",
+        "at the borders of search cells",
+        LIMITS["at the borders of search cells"],
+        100,
+        "%",
+        errors=3,
+    )
+    limit(f"within {100 * LIMITS['at the borders of search cells']:g}% or three errors")
     add(
         "One galaxy in two tiles after the overlap cut",
         "twice between tiles",
@@ -817,9 +867,11 @@ def verdicts(q, ref=None):
     )
     limit("within 3")
     for name in ("seen in r alone", "elongated and away"):
-        v, e = (np.nan_to_num(x) for x in q[f"{name}: adds to g"])  # a bin without rows
-        rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; bins 1 to 4", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f}" for a, b in v.T) + f" (± {1e4 * e[:, 0].max():.2f} for all)",
-                     "all within 3, each bin within 1", bool((np.abs(v) < LIMITS["adds to g"]).all())])  # fmt: skip
+        v, e = (
+            np.nan_to_num(x) for x in q[f"{name}: adds to g"]
+        )  # a slice without rows
+        rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; {', '.join(GROUPS)}", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f}" for a, b in v.T) + f" (± {1e4 * e[:, 0].max():.2f} for all)",
+                     "all within 3, each slice within 1", bool((np.abs(v) < LIMITS["adds to g"]).all())])  # fmt: skip
     if ref:
         far = star_difference(q, ref)
         worst = [
@@ -1054,7 +1106,7 @@ def figure(path, tiles, q, ref, bad):
             [i - 0.42, i + 0.42], -most, most, color="#e6e6e6", lw=0, zorder=0
         )
     a.axhline(0, c=soft, lw=0.8)
-    a.set_xticks(range(5), ["all", *GROUPS[1:]])
+    a.set_xticks(range(5), ["all", *GROUPS])
     a.set(
         title="What rows that may be no galaxies add to the mean shear", ylabel="10⁻⁴"
     )

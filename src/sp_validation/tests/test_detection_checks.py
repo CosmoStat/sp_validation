@@ -4,12 +4,13 @@ import h5py
 import healsparse as hsp
 import numpy as np
 import numpy.testing as npt
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import yaml
-from astropy.table import Table
 
 from sp_validation import detection_checks as checks
-from sp_validation import response, seen_only_in_r
+from sp_validation import response
 
 A, B = "254.289", "255.289"  # neighbors along RA
 TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
@@ -56,7 +57,7 @@ def write_tile(path, tile, p, psf, g, drop=()):
             f"NGMIX_FLAGS_{s}": zero.astype(int), f"NGMIX_SNR_{s}": 20 * one, f"NGMIX_T_{s}": one,
             f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": seen[:, 0], f"NGMIX_G2_{s}": seen[:, 1],
             f"NGMIX_G1_PSF_ORIG_{s}": psf[:, 0], f"NGMIX_G2_PSF_ORIG_{s}": psf[:, 1],
-            f"NGMIX_T_PSF_ORIG_{s}": one,
+            f"NGMIX_T_PSF_ORIG_{s}": one, f"NGMIX_FLUX_{s}": 1000 * one,
         }  # fmt: skip
     cat["NGMIX_DETECTED_1P"] = np.where(np.isin(np.arange(n), drop), 0, 1)
     with h5py.File(path, "w") as f:
@@ -64,17 +65,11 @@ def write_tile(path, tile, p, psf, g, drop=()):
             f[k] = v
 
 
-def write_release(path, ra, dec, only_r):
-    t = Table(dict(ALPHA_J2000=ra, DELTA_J2000=dec, Z_B=np.full(len(ra), 0.6)))
-    for b in ("u", "g", "r", "i", "z", "z2"):
-        t[f"MAG_GAAP_{b}"] = 23.0
-    for b in "gri":
-        t[f"FLUX_GAAP_{b}"] = 10 ** (0.4 * seen_only_in_r.ZEROPOINT[b]) * (
-            np.where(only_r, 0, 1) if b != "r" else 1
-        )
-        t[f"FLUXERR_GAAP_{b}"] = 0.1 * 10 ** (0.4 * seen_only_in_r.ZEROPOINT[b])
-        t[f"FLAG_GAAP_{b}"], t[f"EXTINCTION_{b}"] = 0, 0.0
-    t.write(path, format="fits")
+def write_photometry(path, only_r):
+    one = np.ones(len(only_r))
+    t = {f"FLUX_AP_{b}_NOSHEAR": one if b == "r" else 1.0 - only_r for b in "gri"}
+    t |= {f"FLUXERR_AP_{b}_NOSHEAR": 0.1 * one for b in "gri"}
+    pq.write_table(pa.table(t), path)
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +91,10 @@ def run(tmp_path_factory):
     )
     pa, ga = np.concatenate([p, twins])[in_a], np.concatenate([g, g[:TWINS]])[in_a]
     psf_a = np.concatenate([psf, psf[inner[:TWINS]]])[in_a]
+    only_r = np.zeros(len(p), bool)
+    only_r[inner[-ONLY_R:]] = True
+    twice_r = np.concatenate([only_r, only_r[inner[:TWINS]]])[in_a]
+    write_photometry(d / f"aperture_phot-{A}.parquet", twice_r)
     in_middle = np.flatnonzero((np.abs(pa) < 700).all(1))
     write_tile(d / f"final_cat-{A}.hdf5", A, pa, psf_a, ga, drop=in_middle[:MISSING])
     pb = checks.to_plane(B, ra, dec)
@@ -104,17 +103,16 @@ def run(tmp_path_factory):
     )
     write_tile(d / f"final_cat-{B}.hdf5", B, pb[in_b], psf[in_b], g[in_b] + SHIFT)
 
+    write_photometry(d / f"aperture_phot-{B}.parquet", only_r[in_b])
+
     sky_map = hsp.HealSparseMap.make_empty(32, 32768, bool)
     sky_map.update_values_pos(
         *checks.to_sky(A, np.array([[500.0, 500.0]])), True, lonlat=True
     )
     sky_map.write(str(d / "mask.hsp"))
-    only_r = np.zeros(len(p), bool)
-    only_r[inner[-ONLY_R:]] = True
     extra = np.array(HOLE[:2]) + rng.uniform(-30, 30, (LOST, 2))
     old = np.concatenate([p, extra])
     for t in (A, B):
-        write_release(d / f"release-{t}.fits", ra, dec, only_r)
         r, q = checks.to_sky(A, old)
         np.savez(d / f"old-{t}.npz", ra=r, dec=q, w=np.ones(len(r)))
         r, q = checks.to_sky(A, np.array([[0.0, 0.0], [-1900.0, -300.0]]))
@@ -133,7 +131,7 @@ def run(tmp_path_factory):
     inputs = dict(
         selection=str(d / "selection.yaml"), tiles=str(d / "tiles.txt"),
         masks=dict(MASK_4_Stars=str(d / "mask.hsp")), stars=str(d / "stars-{tile}.npz"),
-        photometry=str(d / "release-{tile}.fits"), previous=str(d / "old-{tile}.npz"),
+        previous=str(d / "old-{tile}.npz"),
     )  # fmt: skip
     checks.reduce_all(d / "out", inputs, [d])
     return d
@@ -146,6 +144,8 @@ def test_measures_what_was_put_in(run):
     n = q["rows"][0]
     npt.assert_allclose(value["twice"], TWINS / n)
     npt.assert_allclose(value["1p over 1m"], -MISSING / n)
+    border, error = q["at the borders of search cells"]
+    assert abs(border) < 4 * max(error, 1 / np.sqrt(n * 0.14))
     assert value["2p over 2m"] == value["twice between tiles"] == 0
     # the hole, and at most the distance to the galaxies around it
     empty = value["empty share"] * value["area"] * 3600
@@ -169,7 +169,7 @@ def test_page_says_what_failed(run):
     checks.write_page(run / "out", run / "first")
     rows = checks.write_page(run / "out", run / "page", run / "first" / "checks.json")
     passed = {r[0]: r[3] for r in rows}
-    assert not passed["One galaxy twice on an image, within 0.5″"]
+    assert not passed["One galaxy twice on an image, within 0.8″"]
     assert passed["One galaxy in two tiles after the overlap cut"]
     assert passed["Galaxies of the earlier catalogue without a row"]
     text = (run / "page" / "checks.md").read_text()
@@ -212,3 +212,15 @@ def test_additive_bias_shows_in_the_counts():
     from_counts, from_shapes = checks.additive(count)
     npt.assert_allclose(from_shapes, [a * 0.25**2 / RESPONSE, 0], atol=5e-4)
     npt.assert_allclose(from_counts, from_shapes, atol=5e-4)
+
+
+def test_a_lost_search_cell_is_counted():
+    rng = np.random.default_rng(11)
+    rows = rng.uniform(-checks.TILE_HALF, checks.TILE_HALF, (60_000, 2))
+    points = checks.grid().reshape(-1, 2)
+    clear = np.ones(len(points), bool)
+    lost = np.abs(rows - checks.CELL * np.array([5, -8])).max(1) < checks.CELL / 2
+    before, _, cells = checks.empty_cells(points, clear, rows)
+    after, moved, _ = checks.empty_cells(points, clear, rows[~lost])
+    assert (before, after) == (0, 1) and moved < 0.4
+    assert cells == 68**2
