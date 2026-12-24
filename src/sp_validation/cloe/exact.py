@@ -27,6 +27,10 @@ import numpy as np
 from scipy.special import loggamma
 
 #: Samples in ln(chi), their spacing, and the zero padding above the top redshift.
+#: Against direct integrals over 4100 deg2 and ell <= 200, these cost the LSx lens bins a
+#: delta chi2 of 2e-5, and Limber for the nonlinear part 8e-4. They don't resolve sharp
+#: edges in redshift: two neighboring top hats 0.025 to 0.1 wide cost 0.1 to 36.
+#: Half the spacing (2048, 0.004, 512) brings that to 0.14 or less.
 N_CHI = 1024
 DLN_CHI = 0.008
 N_PAD = 256
