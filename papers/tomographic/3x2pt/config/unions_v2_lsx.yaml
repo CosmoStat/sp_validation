@@ -137,8 +137,9 @@ models:
   # flat in b1 sigma8 does not (Omega_m -0.4 sigma). At the N-body skies' cosmology the
   # real-space mean of Omega_m is still 0.4 sigma low: quote the best fit beside the mean.
   data: &data
-    # A tenth of the default's bias (0.01 sigma per point), for 2.7 times its time.
-    measurement: {angle_slop: 0.03}
+    # TreeCorr tolerances converged against 0.0025 / 0.01 on UNIONS v2.0.1
+    # (Delta chi2 = 0.030 across 6 shear+GGL pairs; w(theta) exact at bin_slop_w = 0).
+    measurement: {bin_slop: 0.005, angle_slop: 0.01}
     probe: &data_probe
       exact: [GG]
       rsd: true

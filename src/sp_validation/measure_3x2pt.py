@@ -68,9 +68,9 @@ import numpy as np
 #: out of the harmonic shear spectra; 0 keeps them all. ``integral_constraint``
 #: gives w(theta) back what measuring its mean density on the survey takes out.
 MEASUREMENT = dict(
-    bin_slop=0.1,
+    bin_slop=0.005,
     bin_slop_w=0.0,
-    angle_slop=0.1,
+    angle_slop=0.01,
     boost=True,
     subtract_mean_shear=True,
     close_pair_arcsec=5.0,
