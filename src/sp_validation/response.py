@@ -46,10 +46,12 @@ ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
 # Supported calibration response estimators: same-type joint (default) or split total.
 RESPONSE_ESTIMATORS = ("joint", "total")
 # The S/N of the cuts and of the table: the fitted flux over its error, or the
-# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). A catalogue fitted in r and
-# z together is cut on the S/N of its r epochs (NGMIX_SNR_R_<TYPE>), because
-# detection is in r: rows that pass only with z have a shear bias of -0.1.
+# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). In a catalogue fitted in
+# r and z together, the upper cut always reads the S/N of r alone
+# (NGMIX_SNR_R_<TYPE>), and gal_snr_min_band chooses which S/N the lower cut
+# reads: r (default) or both bands (NGMIX_SNR_<TYPE>).
 SNR_COLUMNS = ("FLUX/FLUX_ERR", "NGMIX_SNR")
+SNR_MIN_BANDS = ("r", "both")
 
 
 def _check_estimator(estimator):
@@ -72,10 +74,10 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     ``selection`` is given (boolean mask or integer indices), each raw column
     is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
     ``g2``, the table coordinates ``snr`` (one of :data:`SNR_COLUMNS`) and
-    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N :func:`select` cuts on: that
-    of the r epochs alone when ``snr`` is ``NGMIX_SNR`` and the rows carry
-    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and the measured ellipticity
-    errors ``g1_err``, ``g2_err`` when the rows carry them.
+    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N of the r epochs alone when
+    ``snr`` is ``NGMIX_SNR`` and the rows carry ``NGMIX_SNR_R``, else ``snr``),
+    ``flag``, and the measured ellipticity errors ``g1_err``, ``g2_err`` when
+    the rows carry them.
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
@@ -107,9 +109,11 @@ class Cuts(NamedTuple):
 
     With ``size_corr_ell`` the size cut applies to
     ``size * (1 - |e|^2) / (1 + |e|^2)``; the table coordinate stays ``size``.
-    ``snr`` names the S/N that is cut on (:data:`SNR_COLUMNS`), which is also the
-    table's coordinate; ``NGMIX_SNR`` cuts on the r epochs' own where a second
-    band was fitted (:func:`branch_columns`).
+    ``snr`` names the S/N of the table and cuts (:data:`SNR_COLUMNS`). Where a
+    second band was fitted (``NGMIX_SNR_R_<TYPE>`` is present with
+    ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone and
+    ``snr_min_band`` (:data:`SNR_MIN_BANDS`) chooses whether the lower cut reads
+    ``"r"`` (default) or ``"both"`` bands.
     """
 
     snr_min: float
@@ -118,6 +122,7 @@ class Cuts(NamedTuple):
     size_max: float
     size_corr_ell: bool
     snr: str = SNR_COLUMNS[0]
+    snr_min_band: str = SNR_MIN_BANDS[0]
 
     @classmethod
     def from_config(cls, metacal):
@@ -125,6 +130,11 @@ class Cuts(NamedTuple):
         snr = metacal.get("gal_snr", SNR_COLUMNS[0])
         if snr not in SNR_COLUMNS:
             raise ValueError(f"gal_snr must be one of {SNR_COLUMNS}, got {snr!r}")
+        snr_min_band = metacal.get("gal_snr_min_band", SNR_MIN_BANDS[0])
+        if snr_min_band not in SNR_MIN_BANDS:
+            raise ValueError(
+                f"gal_snr_min_band must be one of {SNR_MIN_BANDS}, got {snr_min_band!r}"
+            )
         return cls(
             metacal["gal_snr_min"],
             metacal["gal_snr_max"],
@@ -132,27 +142,33 @@ class Cuts(NamedTuple):
             metacal["gal_rel_size_max"],
             metacal["gal_size_corr_ell"],
             snr,
+            snr_min_band,
         )
 
 
 def select(columns, cuts):
     """Boolean selection of :func:`branch_columns` under ``cuts``.
 
-    A selected row also has finite table coordinates.
+    A selected row also has finite table coordinates. With ``NGMIX_SNR`` on a
+    joint r+z fit, ``snr_max`` always applies to the r epochs (``snr_cut``),
+    while ``snr_min`` applies to ``snr_cut`` when ``cuts.snr_min_band == "r"``
+    and to the joint ``snr`` when ``cuts.snr_min_band == "both"``.
     """
     size = columns["size"]
     if cuts.size_corr_ell:
         e2 = columns["g1"] ** 2 + columns["g2"] ** 2
         size = size * (1 - e2) / (1 + e2)
-    snr = columns["snr_cut"]
+    snr_hi = columns["snr_cut"]
+    snr_lo = columns["snr"] if cuts.snr_min_band == "both" else snr_hi
     with np.errstate(invalid="ignore"):
         return (
             (columns["flag"] == 0)
-            & (snr > cuts.snr_min)
-            & (snr < cuts.snr_max)
+            & (snr_lo > cuts.snr_min)
+            & (snr_hi < cuts.snr_max)
             & (size > cuts.size_min)
             & (size < cuts.size_max)
             & np.isfinite(columns["snr"])
+            & np.isfinite(snr_hi)
             & np.isfinite(columns["size"])
         )
 

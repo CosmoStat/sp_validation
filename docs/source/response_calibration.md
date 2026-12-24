@@ -33,9 +33,11 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 - `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
 
 On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
-In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands.
-`gal_snr: NGMIX_SNR` then cuts on the S/N of r alone, `NGMIX_SNR_R_<TYPE>`, and weights on that of both, so one configuration and one weight table serve catalogues with and without z.
-Galaxies are detected in r, and those that pass the cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
+In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands, while `NGMIX_SNR_R_<TYPE>` holds the r epochs alone.
+The upper cut (`gal_snr_max`) always reads r alone, so adding z does not push bright galaxies over the upper limit, and the weights always read both bands.
+`gal_snr_min_band` chooses which S/N the lower cut (`gal_snr_min`) reads: `r` (the default, `NGMIX_SNR_R_<TYPE>`) or `both` (`NGMIX_SNR_<TYPE>`).
+Where `NGMIX_SNR_R_<TYPE>` is absent (an r-only catalogue), both settings read `NGMIX_SNR_<TYPE>`, so one configuration and one weight table serve catalogues with and without z.
+Galaxies are detected in r, and those that pass the lower cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
 Cut on r, z moves m by −0.0034 ± 0.0024.
 
 A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
@@ -165,6 +167,7 @@ A table independent of the catalogue (the data's table, applied to simulations) 
 metacal:
   weight_scheme: des        # or iv, score; required
   gal_snr: FLUX/FLUX_ERR    # S/N of the cuts and table; or NGMIX_SNR
+  gal_snr_min_band: r       # lower S/N cut on joint r+z fits: r (default) or both; upper cut always reads r
   des_num_bins: 20
   des_min_count: 3
   sigma_eps_prior: 0.34     # IV weights
