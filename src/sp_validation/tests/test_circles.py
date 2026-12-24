@@ -1,0 +1,98 @@
+"""Sky circle lists: which positions fall inside listed bright-star or cluster masks."""
+
+import numpy as np
+import numpy.testing as npt
+import pandas as pd
+import pytest
+
+from sp_validation import circles, masks
+from sp_validation.sample import pipeline
+
+pytestmark = pytest.mark.fast
+
+LIST = (
+    "ra,dec,radius_arcmin,reason,name\n"
+    "193.508178,55.959785,7.50,bright_star,77Eps UMa\n"
+    "359.980000,45.000000,3.00,bright_star,ra_wrap_test\n"
+)
+
+
+def write_list(tmp_path):
+    path = tmp_path / "circles.csv"
+    path.write_text("# Circles for a test\n" + LIST)
+    return path
+
+
+def test_inside_handles_radius_and_ra_zero_wrap(tmp_path):
+    sky = circles.read(write_list(tmp_path))
+    # 0: at Alioth; 1: 6' north of Alioth (inside 7.5'); 2: 9' north (outside);
+    # 3: across RA=0 from (359.98, 45.0) at sep ~1.27' (inside 3'); 4: far away.
+    ra = [193.508178, 193.508178, 193.508178, 0.010000, 120.0]
+    dec = [55.959785, 56.059785, 56.109785, 45.000000, 45.0]
+    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 0, 1, 0])
+    npt.assert_array_equal(circles.inside([], [], sky), [])
+
+
+def test_a_mask_config_cuts_on_a_circle_list(tmp_path):
+    config = {
+        "circles": {"MASK_BRIGHT_STARS": str(write_list(tmp_path))},
+        "dat": [
+            {
+                "col_name": "MASK_BRIGHT_STARS",
+                "label": "bright stars",
+                "kind": "equal",
+                "value": False,
+            }
+        ],
+    }
+    galaxies = pd.DataFrame(
+        {
+            "RA": [193.508178, 193.508178, 0.01, 120.0],
+            "Dec": [55.959785, 56.109785, 45.0, 45.0],
+        }
+    )
+    npt.assert_array_equal(
+        masks.catalogue_selection(config, galaxies), [0, 1, 0, 1]
+    )
+
+    # An existing column wins over the circle list, matching MapColumns and CCDColumns.
+    flagged = pd.DataFrame(
+        {"RA": [120.0, 120.0], "Dec": [45.0, 45.0], "MASK_BRIGHT_STARS": [False, True]}
+    )
+    npt.assert_array_equal(masks.catalogue_selection(config, flagged), [1, 0])
+
+    stripped = masks.without_cut(config, "MASK_BRIGHT_STARS")
+    assert stripped["dat"] == []
+    assert stripped["circles"] == {}
+
+
+def test_source_columns_skips_circle_list_columns():
+    import yaml
+
+    sel = yaml.safe_load(
+        (circles.ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
+    )
+    cols = pipeline.source_columns(sel, ["NGMIX_SLOT", "RA", "DEC"])
+    assert "MASK_BRIGHT_STARS" not in cols
+    assert "RA" in cols and "DEC" in cols
+
+
+def test_the_dr6_bright_star_list_is_valid_and_covers_alioth_and_ngc2419():
+    table = pd.read_csv(circles.ROOT / circles.BRIGHT_STARS_DR6, comment="#")
+    sky = circles.read(circles.BRIGHT_STARS_DR6)
+    assert len(sky) == len(table) > 1000
+    assert (table["radius_arcmin"] >= 1.5).all() and (table["radius_arcmin"] <= 7.5).all()
+    assert table["reason"].notna().all()
+    # Alioth (tile 216.292), HIP62641 (tile 306.255), and NGC 2419 outer halo at 3.5'
+    ra = [193.508178, 192.544127, 114.535417, 114.535417]
+    dec = [55.959785, 37.517063, 38.881944 + 3.5 / 60.0, 38.881944 + 5.0 / 60.0]
+    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0])
+
+
+def test_detection_checks_masked_respects_circle_lists(tmp_path):
+    from sp_validation import detection_checks as dc
+
+    path = str(write_list(tmp_path))
+    ra = np.array([193.508178, 120.0])
+    dec = np.array([55.959785, 45.0])
+    npt.assert_array_equal(dc.masked({}, ra, dec, {"MASK_BRIGHT_STARS": path}), [1, 0])
