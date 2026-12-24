@@ -80,7 +80,6 @@ NOT_COLUMNS = {
     "DELTA_J2000",
     "EXTINCTION_{}",
     "FLAG_GAAP_{}",
-    "MAG_GAAP_{}",
     "MATCH_SEP_ARCSEC",
     "N_0",
     "N_1",
@@ -95,6 +94,7 @@ NOT_COLUMNS = {
     # photometry in each band, ShapePipe's own and PhotoPipe's (seen_only_in_r.py)
     "EXTINCTION_{}",
     "FLAG_GAAP_{}",
+    "FLUX_SW_{}",
     "OK_{}",
     # DESI LSS catalogue columns (nz.clustering reads the tracer catalogues)
     "WEIGHT",
