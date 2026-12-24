@@ -1,0 +1,170 @@
+"""Tests for sp_validation.full_area_3x2pt."""
+
+import json
+import numpy as np
+import pytest
+
+from sp_validation import full_area_3x2pt as fa
+
+
+def _make_fake_tile(path, rng, n=400, ra0=200.0, dec0=50.0, r_true=(0.8, 1.0)):
+    """Create a synthetic rows.py tile .npz with known linear response in 2 seeing steps."""
+    ra = ra0 + rng.uniform(-0.2, 0.2, n)
+    dec = dec0 + rng.uniform(-0.2, 0.2, n)
+    # Half sharp (FWHM=0.60 -> T_PSF = (0.60/2)^2 / ln(2)), half blurry (FWHM=0.90)
+    fwhm = np.where(np.arange(n) < n // 2, 0.60, 0.90)
+    t_psf = (fwhm / 2.0) ** 2 / np.log(2.0)
+    r_gal = np.where(np.arange(n) < n // 2, r_true[0], r_true[1])
+
+    sel = np.ones((5, n), dtype=bool)
+    w = np.full((5, n), 2.0, dtype=np.float32)
+    e1_0 = rng.normal(0.0, 0.2, n)
+    e2_0 = rng.normal(0.0, 0.2, n)
+    h = 0.01
+    e1 = np.array([e1_0, e1_0 + r_gal * h, e1_0 - r_gal * h, e1_0, e1_0], dtype=np.float32)
+    e2 = np.array([e2_0, e2_0, e2_0, e2_0 + r_gal * h, e2_0 - r_gal * h], dtype=np.float32)
+    zb = np.linspace(0.15, 1.15, n)
+    seen = np.ones(n, dtype=bool)
+    np.savez(
+        path,
+        sel=sel,
+        w=w,
+        e1=e1,
+        e2=e2,
+        ra=ra,
+        dec=dec,
+        ngmix_t_psf_orig_noshear=t_psf,
+        zb=zb,
+        seen=seen,
+    )
+
+
+def test_build_sources_seeing_calibration_and_duplicates(tmp_path):
+    rng = np.random.default_rng(42)
+    rows_dir = tmp_path / "rows"
+    rows_dir.mkdir()
+    _make_fake_tile(rows_dir / "200.280.npz", rng, n=400, ra0=200.0, dec0=50.0)
+    _make_fake_tile(rows_dir / "201.280.npz", rng, n=400, ra0=201.0, dec0=50.0)
+
+    out_dir = tmp_path / "out"
+    survey_tomo, rec = fa.build_sources(
+        [str(rows_dir)],
+        out_dir,
+        seeing_edges=(0.75,),
+        min_tiles_for_seeing=2,
+        min_step_count=50,
+        workers=1,
+    )
+    assert rec["seeing_applied"] is True
+    assert rec["cross_tile_pairs_lt_0p5arcsec"] == 0
+    r_all = np.array(rec["records"]["all"]["seeing"]["R"])
+    assert np.allclose(r_all[0], np.diag([0.8, 0.8]), atol=1e-3)
+    assert np.allclose(r_all[1], np.diag([1.0, 1.0]), atol=1e-3)
+
+    src = np.load(out_dir / "sources.npz")
+    assert str(src["blind"]) == "unions"
+    assert set(src.files) == {"ra", "dec", "e1", "e2", "w", "bin", "blind"}
+    assert len(src["ra"]) == 800
+    assert survey_tomo["tiles"]["all"] == 2
+    assert json.loads((out_dir / "survey_tomo.json").read_text())["area_deg2"] > 0
+
+
+def test_cross_tile_duplicate_guard_triggers():
+    ra = np.array([10.0, 10.0, 11.0])
+    dec = np.array([20.0, 20.0, 21.0])
+    tid = np.array([0, 1, 1])
+    with pytest.raises(RuntimeError, match="cross-tile duplicates"):
+        fa.check_cross_tile_duplicates(ra, dec, tid, arcsec=0.5, max_fraction=0.01)
+
+
+def test_rotate_shapes_preserves_amplitude():
+    rng = np.random.default_rng(7)
+    e1 = rng.normal(0.0, 0.25, 1000).astype(np.float32)
+    e2 = rng.normal(0.0, 0.25, 1000).astype(np.float32)
+    r1, r2 = fa._rotate_shapes(e1, e2, rng)
+    assert np.allclose(e1**2 + e2**2, r1**2 + r2**2, atol=1e-5)
+    assert abs(np.corrcoef(e1, r1)[0, 1]) < 0.1
+
+
+def _make_fake_fiveband_final_cat(path, rng, *, tile_id, ra0, dec0, has_z, r_true, n=300):
+    """Create a synthetic five-band final_cat HDF5 with per-image photometry."""
+    import h5py
+    from sp_validation import response
+
+    ra = ra0 + rng.uniform(-0.15, 0.15, n)
+    dec = dec0 + rng.uniform(-0.15, 0.15, n)
+    t_psf = np.full(n, (0.70 / 2.0) ** 2 / np.log(2.0), dtype=np.float64)
+    h = 0.01
+    g1_0 = rng.normal(0.0, 0.05, n)
+    g2_0 = rng.normal(0.0, 0.05, n)
+    deltas = {"ns": (0, 0), "p1": (r_true * h, 0), "m1": (-r_true * h, 0), "p2": (0, r_true * h), "m2": (0, -r_true * h)}
+
+    with h5py.File(path, "w") as f:
+        f.create_dataset("RA", data=ra)
+        f.create_dataset("DEC", data=dec)
+        f.create_dataset("XWIN_WORLD", data=ra)
+        f.create_dataset("YWIN_WORLD", data=dec)
+        f.create_dataset("MAG_AUTO", data=np.full(n, 22.0, dtype=np.float32))
+        f.create_dataset("FLAGS", data=np.zeros(n, dtype=np.int16))
+        f.create_dataset("PRIMARY", data=np.ones(n, dtype=bool))
+        for mcol in ("MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"):
+            f.create_dataset(mcol, data=np.zeros(n, dtype=bool))
+        f.create_dataset("N_EPOCH", data=np.full(n, 4, dtype=np.int16))
+        f.create_dataset("NGMIX_N_EPOCH", data=np.full(n, 4, dtype=np.int16))
+        f.create_dataset("TILE_ID", data=np.full(n, float(tile_id), dtype=np.float64))
+        f.create_dataset("NUMBER", data=np.arange(1, n + 1, dtype=np.int32))
+        f.create_dataset("NGMIX_SLOT", data=np.zeros(n, dtype=np.int16))
+        f.create_dataset("NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
+        f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
+        f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
+
+        z_base = np.linspace(0.20, 1.10, n)
+        for br in response.BRANCHES:
+            s = response.SUFFIX[br]
+            d1, d2 = deltas[br]
+            f.create_dataset(f"NGMIX_FLAGS_{s}", data=np.zeros(n, dtype=np.int32))
+            f.create_dataset(f"NGMIX_G1_{s}", data=(g1_0 + d1).astype(np.float32))
+            f.create_dataset(f"NGMIX_G2_{s}", data=(g2_0 + d2).astype(np.float32))
+            f.create_dataset(f"NGMIX_T_{s}", data=np.full(n, 0.30, dtype=np.float32))
+            f.create_dataset(f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32))
+            f.create_dataset(f"NGMIX_SNR_{s}", data=np.full(n, 25.0 if has_z else 20.0, dtype=np.float32))
+            if has_z:
+                f.create_dataset(f"NGMIX_SNR_R_{s}", data=np.full(n, 20.0, dtype=np.float32))
+            f.create_dataset(f"Z_PHOT_{s}", data=z_base.astype(np.float32))
+            for band in ("u", "g", "r", "i", "z", "z2"):
+                f.create_dataset(f"FLUX_AP_{band}_{s}", data=np.full(n, 10.0, dtype=np.float32))
+                f.create_dataset(f"FLUXERR_AP_{band}_{s}", data=np.full(n, 1.0, dtype=np.float32))
+
+
+def test_build_sources_fiveband_separates_rz_and_r_only(tmp_path):
+    rng = np.random.default_rng(123)
+    prod = tmp_path / "prod"
+    prod.mkdir()
+    _make_fake_fiveband_final_cat(
+        prod / "final_cat-200.280.hdf5", rng, tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+    )
+    _make_fake_fiveband_final_cat(
+        prod / "final_cat-201.280.hdf5", rng, tile_id="201.280", ra0=201.0, dec0=50.0, has_z=False, r_true=1.00
+    )
+    tiles_txt = tmp_path / "tiles.txt"
+    tiles_txt.write_text("200.280\n201.280\n")
+
+    out = tmp_path / "out"
+    survey_tomo, rec = fa.build_sources_fiveband(
+        [str(prod)], str(tiles_txt), out, min_tiles_for_seeing=100, workers=1
+    )
+    assert rec["photometry"] == "own_fiveband_per_image"
+    assert survey_tomo["tiles"]["rz"] == 1
+    assert survey_tomo["tiles"]["r_only"] == 1
+    assert set(rec["strata"].keys()) == {"rz", "r_only"}
+    r_rz = np.array(rec["strata"]["rz"]["records"]["all"]["R"])
+    r_ro = np.array(rec["strata"]["r_only"]["records"]["all"]["R"])
+    # Separate strata get distinct response matrices (score weights depend on r+z S/N)
+    assert np.all(np.isfinite(r_rz)) and np.all(np.isfinite(r_ro))
+    assert abs(r_rz[0, 0] - r_ro[0, 0]) > 0.1
+    src = np.load(out / "sources.npz")
+    assert set(survey_tomo["samples"].keys()) == {"bin1", "bin2", "bin3", "bin4"}
+    assert "all" in survey_tomo
+    assert len(src["ra"]) == 600
+    assert str(src["blind"]) == "unions"
+    assert abs(np.average(src["e1"], weights=src["w"])) < 1e-5
