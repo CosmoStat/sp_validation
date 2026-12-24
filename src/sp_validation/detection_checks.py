@@ -888,7 +888,7 @@ def verdicts(q, ref=None):
         v, e = (
             np.nan_to_num(x) for x in q[f"{name}: adds to g"]
         )  # a slice without rows
-        rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; {', '.join(GROUPS)}", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f}" for a, b in v.T) + f" (± {1e4 * e[:, 0].max():.2f} for all)",
+        rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; {', '.join(GROUPS)}", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f} ± {1e4 * max(x):.2f}" for (a, b), x in zip(v.T, e.T)),
                      "all within 3, each slice within 1", bool((np.abs(v) < LIMITS["adds to g"]).all())])  # fmt: skip
     if ref:
         far = star_difference(q, ref)
