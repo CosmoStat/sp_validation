@@ -42,7 +42,8 @@ lists the tests) gives every realisation a p-value per test: its rank among draw
 measured by the same code. Mocks rank among themselves; data name a mock run as
 `nulls.reference`. Nothing is compared with zero, because masks alone put power in
 BB. Stars, survey-property maps and a table of source properties, named under
-`nulls`, add the tests that need them. The statistics leave the measurement
+`nulls`, add the tests that need them. Halves of the sources in signal to noise or
+magnitude are measured and not ranked: no matching gives them one signal. The statistics leave the measurement
 unblinded, since they hold no signal; the shear ratios are taken before the
 blind, which would move them.
 
