@@ -296,6 +296,21 @@ def test_white_spectra_leave_the_likelihood_blind_to_constants():
     assert shift @ shear.icov @ shift < 1e-6 * (shift @ shear.icov_raw @ shift)
 
 
+def test_w_constant_leaves_the_likelihood_blind_to_a_constant_per_lens_bin():
+    """In the clustering of each lens bin alone: lensing keeps its constant."""
+    auto = [p for p in PAIRS if p[0] == p[1] and p[0][0] == "G"]
+    lensing = [p for p in PAIRS if p[0][0] != p[1][0]]
+    ops = np.eye(301)[10:300:30]
+    blocks = [Block("gammat", lensing, ops), Block("w", auto, ops)]
+    vector = DataVector(blocks, NZ, w_constant=True)
+    assert vector.white_templates.shape == (len(vector.labels), len(auto))
+    rows = np.array([key for key, _ in vector.labels])
+    for key in set(rows):
+        shift = (rows == key).astype(float)
+        want = 0 if key.startswith("w:") else shift @ vector.icov_raw @ shift
+        npt.assert_allclose(shift @ vector.icov @ shift, want, atol=1e-8)
+
+
 def test_labels_name_the_band_whatever_a_cut_drops():
     from sp_validation import sacc_io
 
