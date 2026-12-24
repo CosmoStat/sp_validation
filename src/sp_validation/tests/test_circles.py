@@ -77,16 +77,24 @@ def test_source_columns_skips_circle_list_columns():
     assert "RA" in cols and "DEC" in cols
 
 
-def test_the_dr6_bright_star_list_is_valid_and_covers_alioth_and_ngc2419():
+def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_and_draco():
     table = pd.read_csv(circles.ROOT / circles.BRIGHT_STARS_DR6, comment="#")
     sky = circles.read(circles.BRIGHT_STARS_DR6)
     assert len(sky) == len(table) > 1000
-    assert (table["radius_arcmin"] >= 1.5).all() and (table["radius_arcmin"] <= 7.5).all()
+    assert (table["radius_arcmin"] >= 1.5).all() and (table["radius_arcmin"] <= 15).all()
     assert table["reason"].notna().all()
     # Alioth (tile 216.292), HIP62641 (tile 306.255), and NGC 2419 outer halo at 3.5'
-    ra = [193.508178, 192.544127, 114.535417, 114.535417]
-    dec = [55.959785, 37.517063, 38.881944 + 3.5 / 60.0, 38.881944 + 5.0 / 60.0]
-    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0])
+    # and 5.0', Draco at 11' and 13'
+    ra = [193.508178, 192.544127, 114.535417, 114.535417, 260.0522, 260.0522]
+    dec = [
+        55.959785,
+        37.517063,
+        38.881944 + 3.5 / 60.0,
+        38.881944 + 5.0 / 60.0,
+        57.9153 + 11 / 60.0,
+        57.9153 + 13 / 60.0,
+    ]
+    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0])
 
 
 def test_detection_checks_masked_respects_circle_lists(tmp_path):

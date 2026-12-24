@@ -190,7 +190,7 @@ baryon_priors:
 # galaxy autos only, and the lens-source pairs with the lens in front of the source.
 lens_cuts: &lens
   lens_ell_min: 20
-  lens_k_max: {GG: 0.2, GL: 0.15}
+  lens_k_max: {GG: 0.30, GL: 0.25}
   lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
                       [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
 cuts:

@@ -795,7 +795,6 @@ rule x3_catalogue_nulls:
         stars=lambda w: x3_nulls(w.run).get("stars") or [],
         maps=lambda w: list(x3_nulls(w.run).get("maps", {}).values()),
         properties=lambda w: x3_nulls(w.run).get("properties") or [],
-        randoms=x3_file("randoms"),
     output:
         X3_SKY + "/catalogue/nulls.npz",
     threads: 48
@@ -817,7 +816,7 @@ rule x3_catalogue_nulls:
         "python -m sp_validation.null_tests_3x2pt catalogue {input.survey} {params.model}"
         " --sources {input.sources} --lenses {input.lenses}"
         " --lens-mask {input.lens_mask} {params.stars} --maps {params.maps}"
-        " {params.properties} --randoms {input.randoms}"
+        " {params.properties}"
         " --blind {params.blind} --threads {threads} --out {output}"
 
 

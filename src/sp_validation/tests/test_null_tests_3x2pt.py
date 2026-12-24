@@ -112,42 +112,122 @@ def test_planted_systematics_show_in_their_own_test(tmp_path):
     assert not np.allclose(again["shear_x_psf"], out["shear_x_psf"])
 
 
+SMALL = dict(annuli=((25, 50), (50, 90)), nside=512)
+
+
+def _patch(width):
+    """The lens mask of a square of sky, ``width`` degrees wide."""
+    import healpy as hp
+
+    ra, dec = hp.pix2ang(512, np.arange(hp.nside2npix(512)), lonlat=True)
+    return ((abs(ra - 180) < width / 2) & (abs(dec) < width / 2)).astype(float)
+
+
+def test_a_split_is_what_treecorr_measures():
+    """Lenses that follow a lensing mass, two source bins, and an upper half with its
+    shear doubled: the lower half less the upper is minus the signal, in every
+    pair, sign and annulus, as TreeCorr has it."""
+    hp = pytest.importorskip("healpy")
+    treecorr = pytest.importorskip("treecorr")
+    rng, n = np.random.default_rng(3), 1_000_000
+    np.random.seed(3)
+    ell = np.arange(1200)
+    mass = hp.synalm(1e-6 * (ell > 20) * np.exp(-((ell / 120.0) ** 2)))
+    delta = hp.alm2map(mass, 512)
+    q, u = hp.alm2map_spin([mass, 0 * mass], 512, 2, 1199)
+
+    def at(n, width):
+        ra, dec = 180 + width * (rng.random(n) - 0.5), width * (rng.random(n) - 0.5)
+        return ra, dec, hp.ang2pix(512, ra, dec, lonlat=True)
+
+    ra, dec, pix = at(300_000, 20)
+    kept = rng.random(len(ra)) < (1 + 5 * delta[pix]).clip(0) / 5
+    lenses = dict(ra=ra[kept], dec=dec[kept], w=np.ones(kept.sum()))
+    lenses["bin"] = np.zeros(kept.sum(), np.int8)
+    ra, dec, pix = at(n, 24)
+    prop, bins = rng.random(n), rng.integers(0, 2, n).astype(np.int8)
+    e1, e2 = -q[pix], u[pix]
+    double = np.where(
+        nt.sides(prop, bins, nt.medians(prop, np.ones(n), bins)) == 1, 2, 1
+    )
+    sources = dict(ra=ra, dec=dec, bin=bins, w=np.ones(n), e1=e1, e2=e2, blind="none")
+
+    class Two:
+        n_lens, n_source = 1, 2
+
+        def __getitem__(self, _):
+            return {}
+
+    table = dict(size=prop, cell=np.zeros(n, int), size_calibration=double)
+    out = nt.split_tests(Two(), sources, lenses, _patch(20), table, **SMALL)
+    assert out["split_by_size_lensing"].shape == (2, 2)
+    assert out["split_by_size_shear"].shape == (8, 2)
+
+    unit = dict(ra_units="deg", dec_units="deg")
+    src = [
+        treecorr.Catalog(ra=ra[k], dec=dec[k], g1=e1[k], g2=e2[k], **unit)
+        for k in (bins == 0, bins == 1)
+    ]
+    lens = treecorr.Catalog(ra=lenses["ra"], dec=lenses["dec"], **unit)
+    ra, dec, _ = at(300_000, 20)
+    rand = treecorr.Catalog(ra=ra, dec=dec, **unit)
+    for a, (lo, hi) in enumerate(SMALL["annuli"]):
+        kw = dict(min_sep=lo, max_sep=hi, nbins=1, sep_units="arcmin", bin_slop=0.02)
+        for b in range(2):
+            ng, rg = (treecorr.NGCorrelation(**kw) for _ in range(2))
+            ng.process(lens, src[b])
+            rg.process(rand, src[b])
+            boost = ng.weight / lens.sumw / (rg.weight / rand.sumw)
+            lensing = (boost * ng.xi - rg.xi)[0]
+            np.testing.assert_allclose(
+                -out["split_by_size_lensing"][b, a], lensing, rtol=0.08
+            )
+            for c in range(2):
+                gg = treecorr.GGCorrelation(**kw)
+                gg.process(src[b], src[c])
+                plus, minus = -out["split_by_size_shear"][4 * b + 2 * c :, a][:2]
+                np.testing.assert_allclose(plus, gg.xip[0], rtol=0.05)
+                np.testing.assert_allclose(minus, gg.xim[0], atol=0.05 * gg.xip[0])
+
+
+def _wave(rng, n):
+    """Positions in a patch 6 degrees wide, a wave on the sky, and lenses among them."""
+    ra, dec = 177 + 6 * rng.random(n), 6 * rng.random(n) - 3
+    lenses = dict(ra=ra[:2000], dec=dec[:2000], w=np.ones(2000))
+    lenses["bin"] = np.zeros(2000, np.int8)
+    return ra, dec, np.array([np.cos(ra * 2), np.sin(ra * 2)]), lenses
+
+
 def test_halves_matched_in_color_see_the_same_signal(tmp_path):
     """Two color cells at two redshifts, so two shears, and a property that
     prefers one of them: the halves differ until they are matched, and a shear
     bias of one half survives the matching."""
-    pytest.importorskip("treecorr")
     rng = np.random.default_rng(6)
     n = 200_000
-    ra, dec = 180 + 6 * rng.random(n), 6 * rng.random(n)
+    ra, dec, wave, lenses = _wave(rng, n)
     cell = rng.integers(0, 2, n)
     prop = rng.random(n) + 0.5 * cell
-    g = (0.01 + 0.02 * cell) * np.array([np.cos(ra * 4), np.sin(ra * 4)])
-    lenses = dict(ra=ra[:2000], dec=dec[:2000], w=np.ones(2000))
-    lenses["bin"] = np.zeros(2000, np.int8)
-    randoms = dict(ra=180 + 6 * rng.random(9000), dec=6 * rng.random(9000))
-    survey = _survey(tmp_path)
+    g = (0.01 + 0.02 * cell) * wave
+    survey, mask = _survey(tmp_path), _patch(6)
 
-    def split(cells, bias=0.0):
+    def split(cells, bias=0.0, blind="none"):
         high = 1 + bias * (prop > np.median(prop))
         sources = dict(ra=ra, dec=dec, e1=g[0] * high, e2=g[1] * high, w=np.ones(n))
-        sources |= dict(bin=np.zeros(n, np.int8), blind="none")
+        sources |= dict(bin=np.zeros(n, np.int8), blind=blind)
         table = dict(size=prop, **cells)
-        out = nt.split_tests(survey, sources, lenses, randoms, None, table, 4)
-        assert out["split_by_size_lensing"].shape == (1, 4)
+        out = nt.split_tests(survey, sources, lenses, mask, table, blind, **SMALL)
         return out["split_by_size_shear"][0, 0]
 
     with pytest.raises(ValueError, match="color cells"):
         split({})
     with pytest.raises(ValueError, match="size_calibration"):
-        named = dict(bin=np.zeros(n, np.int8), blind="A", w=np.ones(n))
-        nt.split_tests(
-            survey, named, lenses, randoms, None, dict(size=prop, cell=cell), 4, "A"
-        )
+        split(dict(cell=cell), blind="A")
     alone, matched = split(dict(cell=0 * cell)), split(dict(cell=cell))
-    assert abs(alone) > 1e-4 and abs(matched) < 0.05 * abs(alone)
-    signal = 0.02**2  # both halves hold the two cells equally
-    np.testing.assert_allclose(split(dict(cell=cell), 0.1) , -0.21 * signal, rtol=0.1)
+    assert alone < 0 and abs(matched) < 0.05 * abs(alone)
+    # alone, the halves' mean shears are 0.015 and 0.025; matched, 0.020 and, biased, 0.022
+    np.testing.assert_allclose(
+        split(dict(cell=cell), 0.1) / alone, 0.2 * 1.05, rtol=0.1
+    )
 
 
 def _metacal(rng, g=(0.0, 0.0), n=400_000):
@@ -176,37 +256,42 @@ def test_calibrated_halves_return_the_shear(name):
         rows = _metacal(np.random.default_rng(7), (sign * g, 0))
         kept = rows["w"][0] > 0
         column = (rows[name][0] if name == "snr" else rows[name])[kept]
-        sources = {k: rows[k][kept] for k in ("bin", "cell")} | dict(w=rows["w"][0][kept])
+        sources = {k: rows[k][kept] for k in ("bin", "cell")} | dict(
+            w=rows["w"][0][kept]
+        )
         half, factor = nt.halves(column, sources["w"], sources["bin"], sources["cell"])
         weight = sources["w"] * factor
         shape = rows["g1"][0][kept]
-        seen.append([np.average(shape[half == s], weights=weight[half == s]) for s in (0, 1)])
+        seen.append(
+            [np.average(shape[half == s], weights=weight[half == s]) for s in (0, 1)]
+        )
         sums = nt.halves_response(rows, rows[name], sources, column)
         response.append(nt.mean_response(sums)[:, 0])
     shear = np.subtract(*seen) / 2 / np.mean(response, 0)
     np.testing.assert_allclose(shear, g, rtol=0.01)
-    selection = np.mean(response, 0) - np.sum(sums["rg"][:, 0, :1] / sums["weight"][:, 0, :1], 1)
+    selection = np.mean(response, 0) - np.sum(
+        sums["rg"][:, 0, :1] / sums["weight"][:, 0, :1], 1
+    )
     if name == "snr":  # without the selection part the halves would miss
         assert np.abs(selection).max() > 0.02
 
 
 def test_the_calibration_of_a_half_leaves_a_mocks_shear_alone(tmp_path):
-    pytest.importorskip("treecorr")
     rng = np.random.default_rng(8)
     n = 50_000
-    ra, dec, prop = 180 + 6 * rng.random(n), 6 * rng.random(n), rng.random(n)
-    g = np.float64(0.02) * np.array([np.cos(ra * 4), np.sin(ra * 4)])
-    lenses = dict(ra=ra[:2000], dec=dec[:2000], w=np.ones(2000), bin=np.zeros(2000, np.int8))
-    randoms = dict(ra=180 + 6 * rng.random(9000), dec=6 * rng.random(9000))
+    ra, dec, wave, lenses = _wave(rng, n)
+    prop, g = rng.random(n), 0.02 * wave
     scale = np.where(prop > np.median(prop), 1.2, 0.9)
 
     def split(e, **true):
         sources = dict(ra=ra, dec=dec, e1=e[0], e2=e[1], w=np.ones(n), **true)
         sources |= dict(bin=np.zeros(n, np.int8), blind="none")
         table = dict(size=prop, size_calibration=scale, cell=np.zeros(n, int))
-        out = nt.split_tests(_survey(tmp_path), sources, lenses, randoms, None, table, 4)
+        out = nt.split_tests(
+            _survey(tmp_path), sources, lenses, _patch(6), table, **SMALL
+        )
         return out["split_by_size_shear"][0, 0]
 
     data, mock = split(g / scale), split(g, g1=g[0], g2=g[1])
-    assert abs(data) < 0.05 * 0.02**2 and abs(mock) < 0.05 * 0.02**2
-    assert abs(split(g)) > 0.4 * 0.02**2
+    wrong = split(g)
+    assert wrong < 0 and abs(data) < 0.1 * abs(wrong) and abs(mock) < 0.1 * abs(wrong)

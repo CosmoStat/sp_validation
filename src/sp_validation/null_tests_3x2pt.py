@@ -2,7 +2,7 @@
 
     python -m sp_validation.null_tests_3x2pt catalogue RECIPE --sources S --lenses L \\
         --lens-mask M [--stars STARS] [--maps NAME=MAP ...] \\
-        [--properties P --randoms R] [--blind B] --out nulls.npz
+        [--properties P] [--blind B] --out nulls.npz
     python -m sp_validation.null_tests_3x2pt jackknife RECIPE --sources S --lenses L \\
         --lens-mask M --randoms R [--patches 100] [--blind B] --out jackknife.npz
     python -m sp_validation.null_tests_3x2pt score --skies DIR ... \\
@@ -30,8 +30,9 @@ The tests, by where they are measured:
   by a survey property; and with a star catalogue (:func:`star_tests`) the shear
   around stars, the shears correlated with the PSF and with the star-minus-PSF
   residual, and both of those around lenses; and with a table of the sources'
-  properties (:func:`split_tests`) the shear correlations and the lensing of the
-  half with the lower value less those of the other.
+  properties (:func:`split_tests`) the lensing and the shear correlations of the
+  half with the lower value less those of the other. Splits by signal to noise,
+  magnitude and size are measured but not ranked (:data:`DIAGNOSTICS`).
 
 What is saved holds no amplitude of the signal, so it can be read while the
 vector is blinded.
@@ -66,10 +67,18 @@ from sp_validation import blinding
 from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 
-#: Read beside the null tests, but not expected to vanish.
-DIAGNOSTICS = ("boost",)
+#: Tests whose names start so are read beside the null tests, but not expected to
+#: vanish. In a color cell the brighter half shows more lensing: a galaxy stretched
+#: along its own axis by the shear loses light from the aperture its tile magnitudes
+#: come from, slides to a fainter cell and is bright there, while the halves' response
+#: keeps every galaxy in its cell. Coarser groups leave the brighter half at lower
+#: redshift. Halves in size differ by intrinsic alignment, which small galaxies of one
+#: color show more of than large ones, and the mocks give all alike.
+DIAGNOSTICS = ("boost", "split_by_snr_", "split_by_r_mag_", "split_by_size_ratio_")
 #: Fewest reference skies a p-value is quoted from.
 MIN_SKIES = 10
+#: Annuli (arcmin) in which the halves of a split are compared.
+SPLIT_ANNULI = ((8, 20), (20, 50), (50, 120))
 
 
 # ---- tests on the catalogues ------------------------------------------------- #
@@ -250,7 +259,9 @@ def halves_response(rows, prop, sources, column, step=0.01, labels=None):
     pairs = ((1, 2), (3, 4))
     for b in range(5):
         use = np.flatnonzero(rows["w"][b] > 0)
-        half = sides((prop[b] if prop.ndim == 2 else prop)[use], rows["bin"][use], edges)
+        half = sides(
+            (prop[b] if prop.ndim == 2 else prop)[use], rows["bin"][use], edges
+        )
         weight = rows["w"][b][use] * _apply(table, half, group[use])
         known = half >= 0
         use, weight = use[known], weight[known]
@@ -280,46 +291,122 @@ def mean_response(sums, keep=slice(None)):
     return rg / weight[:, :1] + selection
 
 
+def _annulus(order, lo, hi, lmax):
+    """The multipoles of the mean over an annulus from ``lo`` to ``hi`` arcmin of a
+    field turned by ``order`` angles, blurred by 3 / ``lmax`` to end at ``lmax``."""
+    from scipy.special import jv
+
+    theta = np.radians(np.linspace(lo, hi, 1000) / 60)
+    ell = np.arange(lmax + 1) + 0.5
+    mean = np.array([np.trapezoid(theta * jv(order, x * theta), theta) for x in ell])
+    return mean / np.trapezoid(theta, theta) * np.exp(-((3 * ell / lmax) ** 2) / 2)
+
+
+def _shear_maps(pix, n_pix, label, n, w, e1, e2):
+    """(n, 3, n_pix): of the galaxies of each ``label``, the HEALPix shear Q and U
+    less their means, times the weight, and the weight, summed in pixels."""
+    at = label * n_pix + pix
+    out = np.empty((n, 3, n_pix))
+    for k, x in enumerate((*m3.healpix_shear(e1, e2), 1.0)):
+        out[:, k] = np.bincount(at, w * x, minlength=n * n_pix).reshape(n, n_pix)
+    weight = out[:, 2]
+    mean = out[:, :2].sum(2) / np.maximum(weight.sum(1), np.finfo(float).tiny)[:, None]
+    out[:, :2] -= mean[..., None] * weight[:, None]
+    return out
+
+
 def split_tests(
-    survey,
-    sources,
-    lenses,
-    randoms,
-    lens_mask,
-    properties,
-    num_threads=None,
-    blind="none",
-):
-    """{test: (n_row, n_theta)}: for each column of ``properties``, the
-    difference between its :func:`halves` of ``xi_+`` and ``xi_-`` of each source
-    bin and of ``gamma_t`` of every lens-source pair, from sources declared to ``blind``.
+    survey, sources, lenses, lens_mask, properties, blind="none", annuli=SPLIT_ANNULI, nside=2048
+):  # fmt: skip
+    """{test: (n_row, n_annulus)}: for each column of ``properties``, the lower less
+    the upper of its :func:`halves` in every source bin, of their tangential shear
+    around the lenses of each bin (``lensing``, a row per lens bin and source bin)
+    and of their ``xi_+`` and ``xi_-`` with all the galaxies of each source bin
+    (``shear``, a row per source bin, other bin and sign), from sources declared to
+    ``blind``.
+
+    Each is the sum over a half's galaxies of their shapes times a pattern on the
+    sky: the lenses' density contrast, or the other bin's shear, averaged over an
+    annulus around the galaxy. The patterns do not depend on the split, so a split
+    costs one sum over pixels.
+
     Only differences leave, and between halves matched in redshift, which hold no
     signal: without the column ``cell`` they are refused, and so is a blinded
     catalogue's property without ``<name>_calibration``, the shear factors of its
     halves."""
+    import healpy as hp
+
     m3.expect_blind(sources, blind)
     if "cell" not in properties:
         raise ValueError("source splits need `cell`, the sources' color cells")
-    chosen = {
-        "shear": [
-            r + k
-            for r, (_, stat, a, b) in enumerate(survey.real_blocks)
-            if stat == "xip" and a == b
-            for k in (0, 1)
-        ],
-        "lensing": [r for r, b in enumerate(survey.real_blocks) if b[1] == "gammat"],
-    }
-    rand_cat, rr = m3.prepare_real_randoms(
-        survey, randoms, lens_mask=lens_mask, num_threads=num_threads, count=False
-    )
-    w = np.asarray(sources["w"], float)
-    out = {}
-    for name, prop in properties.items():
-        if name == "cell" or name.endswith("_calibration"):
-            continue
+    names = [n for n in properties if n != "cell" and not n.endswith("_calibration")]
+    for name in names:
         if blind != "none" and f"{name}_calibration" not in properties:
             raise ValueError(f"a blinded split by {name} needs {name}_calibration")
-        half, factor = halves(prop, w, sources["bin"], properties["cell"])
+
+    lmax, n_all = int(2.44 * nside), hp.nside2npix(nside)
+    turned = {k: [_annulus(k, *a, lmax) for a in annuli] for k in (0, 2, 4)}
+    pix = hp.ang2pix(nside, sources["ra"], sources["dec"], lonlat=True)
+    seen = np.zeros(n_all, bool)
+    seen[pix] = True
+    covered = np.flatnonzero(seen)
+    n_pix = len(covered)
+    pix = (np.cumsum(seen) - 1)[pix]
+    w, bins = np.asarray(sources["w"], float), np.asarray(sources["bin"], np.int64)
+
+    def whole(x):
+        out = np.zeros(n_all)
+        out[covered] = x
+        return out
+
+    def pattern(e, b):
+        """The (Q, U) of the harmonic coefficients ``e``, ``b`` in the covered pixels."""
+        return np.concatenate(
+            [x[covered] for x in hp.alm2map_spin([e, b], nside, 2, lmax)]
+        )
+
+    def pairs(x, weight):
+        """Per annulus, the weight of the galaxies over that of their pairs with ``x``."""
+        alm = hp.map2alm(x, lmax, iter=0)
+        near = [
+            hp.alm2map(hp.almxfl(alm, k), nside, lmax=lmax)[covered] for k in turned[0]
+        ]
+        return [weight.sum() / (weight @ n) for n in near]
+
+    # (n_lens, n_annulus, 2 n_pix) and (n_source, 2 signs, n_annulus, 2 n_pix)
+    around, along = [], []
+    full = _shear_maps(
+        pix, n_pix, bins, survey.n_source, w, sources["e1"], sources["e2"]
+    )
+    mask = hp.ud_grade(np.maximum(lens_mask, 0), nside)
+    norm = pairs(mask, full[:, 2].sum(0))
+    for i in range(survey.n_lens):
+        ra, dec, weight = m3.lens_bin(survey, lenses, i, lens_mask)
+        n = np.bincount(hp.ang2pix(nside, ra, dec, lonlat=True), weight, n_all)
+        contrast = hp.map2alm(n * mask.sum() / n.sum() - mask, lmax, iter=0)
+        around.append(
+            [
+                x * pattern(hp.almxfl(contrast, k), 0 * contrast)
+                for x, k in zip(norm, turned[2], strict=True)
+            ]
+        )
+    for q, u, weight in full:
+        e, b = hp.map2alm_spin([whole(q), whole(u)], 2, lmax)
+        n = pairs(whole(weight), weight)
+        along.append(
+            [
+                [
+                    x * pattern(hp.almxfl(e, k), turn * hp.almxfl(b, k))
+                    for x, k in zip(n, turned[order], strict=True)
+                ]
+                for order, turn in ((0, 1), (4, -1))
+            ]
+        )
+    around, along = np.array(around, np.float32), np.array(along, np.float32)
+
+    out = {}
+    for name in names:
+        half, factor = halves(properties[name], w, bins, properties["cell"])
         scale = properties.get(f"{name}_calibration", np.ones(len(w)))
         # a mock's shear is added to shapes that respond to it with 1: the factor
         # belongs to their noise alone
@@ -327,30 +414,17 @@ def split_tests(
             scale * (sources[f"e{i}"] - g) + g
             for i, g in ((i, sources.get(f"g{i}", 0.0)) for i in (1, 2))
         ]
-        measured = []
-        for s in (0, 1):
-            rows = (half == s) & (factor > 0)
-            side = {k: sources[k][rows] for k in ("ra", "dec", "bin")}
-            side.update(
-                w=(w * factor)[rows],
-                e1=e[0][rows],
-                e2=e[1][rows],
-                blind="none",  # only the difference of the halves is returned
-            )
-            measured.append(
-                m3.measure_real(
-                    survey,
-                    side,
-                    lenses,
-                    lens_mask=lens_mask,
-                    rand_cat=rand_cat,
-                    rr_cache=rr,
-                    blocks=sum(chosen.values(), []),
-                    num_threads=num_threads,
-                )["values"]
-            )
-        for kind, rows in chosen.items():
-            out[f"split_by_{name}_{kind}"] = (measured[0] - measured[1])[rows]
+        rows = (half >= 0) & (factor > 0)
+        shear = _shear_maps(
+            pix[rows], n_pix, 2 * bins[rows] + half[rows], 2 * survey.n_source,
+            (w * factor)[rows], *(x[rows] for x in e),
+        )  # fmt: skip
+        mean = shear[:, :2].reshape(len(shear), -1) / shear[:, 2].sum(1, keepdims=True)
+        less = (mean[::2] - mean[1::2]).astype(np.float32)
+        lensing = np.einsum("bp,iap->iba", less, around)
+        cosmic = np.einsum("bp,jsap->bjsa", less, along)
+        out[f"split_by_{name}_lensing"] = lensing.reshape(-1, len(annuli))
+        out[f"split_by_{name}_shear"] = cosmic.reshape(-1, len(annuli))
     return out
 
 
@@ -362,7 +436,6 @@ def catalogue(
     stars=None,
     maps=None,
     properties=None,
-    randoms=None,
     num_threads=None,
     blind="none",
 ):
@@ -372,18 +445,7 @@ def catalogue(
     m3.expect_blind(sources, blind)
     out = {}
     if properties:
-        out.update(
-            split_tests(
-                survey,
-                sources,
-                lenses,
-                randoms,
-                lens_mask,
-                properties,
-                num_threads,
-                blind,
-            )
-        )
+        out.update(split_tests(survey, sources, lenses, lens_mask, properties, blind))
     for name, prop in (maps or {}).items():
         out[f"density_against_{name}"] = density_against_map(
             survey, lenses, lens_mask, prop
@@ -484,7 +546,7 @@ def read(skies):
     for sky in map(Path, skies):
         for f in sorted(sky.glob("*/nulls.npz")):
             for name, x in m3.load(f).items():
-                into = rest if name in DIAGNOSTICS else tests
+                into = rest if name.startswith(DIAGNOSTICS) else tests
                 into.setdefault(f"{f.parent.name}/{name}", []).append(x)
     return tuple(
         {k: np.array(v) for k, v in d.items() if len(v) == len(skies)}
@@ -574,7 +636,6 @@ def main(argv=None):
             m3.load(a.stars) if a.stars else None,
             {k: hp.read_map(v, dtype=np.float64) for k, v in maps.items()},
             m3.load(a.properties) if a.properties else None,
-            m3.load(a.randoms) if a.randoms else None,
             a.threads,
             blind,
         )

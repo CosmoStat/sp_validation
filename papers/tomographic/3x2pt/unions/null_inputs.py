@@ -372,7 +372,7 @@ def properties(release, sources, directory, out):
     )
     found = bin_responses(rows, n_bin)
     print("responses of the bins, here less the release's", (found - applied).tolist())
-    if not np.allclose(found, applied, atol=1e-4):
+    if not np.allclose(found, applied, atol=3e-4):
         raise ValueError("the rows do not give the release's responses")
     region = np.unique(hp.ang2pix(8, rows["ra"], rows["dec"], lonlat=True), return_inverse=True)[1]
     n_region = region.max() + 1

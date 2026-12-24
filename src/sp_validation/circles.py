@@ -3,7 +3,8 @@
 A circle list is a CSV with columns ``ra``, ``dec`` (ICRS degrees) and
 ``radius_arcmin``, and any others that say why each row is there;
 ``config/calibration/bright_stars_dr6.csv`` lists bright stars left out of DR6
-``MASK_4_Stars`` and the unmasked outer halo of NGC 2419.
+``MASK_4_Stars``, the unmasked outer halo of NGC 2419 and nearby galaxies left
+out of ``MASK_8_Manual``.
 
 A mask config names a list under ``circles`` to cut on it
 (:class:`sp_validation.masks.CircleColumns`).
