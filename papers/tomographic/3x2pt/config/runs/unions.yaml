@@ -32,4 +32,7 @@ threextwopt:
         real: {space: real, cut: first}
         shear: {space: real, cut: first, families: LL}
       chain: {n_eff: 10000, n_live: 4000}
-      nulls: {reference: narcissus}
+      nulls:
+        reference: narcissus
+        # columns that split the sources: size, flux, position on the detector, PSF
+        properties: ${unions_products}/3x2pt-catalogues/v2.0.1-lsx-v0.92/properties.npz
