@@ -211,7 +211,7 @@ def test_recipe_priors_and_models(monkeypatch):
     if not path.exists():
         pytest.skip("the papers directory is not installed")
     recipe = yaml.safe_load(path.read_text())
-    for name in ("data", "data_one_loop"):
+    for name in ("data", "data_one_loop", "data_alignment_per_bin"):
         probe = recipe["models"][name]["probe"]
         probe["nz_modes"] = path.parent / probe["nz_modes"]
     mock = Survey(recipe)
@@ -231,6 +231,11 @@ def test_recipe_priors_and_models(monkeypatch):
     assert loop["probe"]["nonlinear_bias"] and "nonlinear_bias" not in data["probe"]
     for key in ("sources", "lenses", "covariance", "measurement", "real_cuts"):
         assert loop[key] == data[key]
+    # An alignment amplitude per source bin takes the place of the shared one.
+    aligned = mock.model("data_alignment_per_bin").priors
+    assert set(data.priors) - set(aligned) == {"A_IA", "eta_IA"}
+    assert set(aligned) - set(data.priors) == {f"A_IA_{i}" for i in range(4)}
+    assert aligned["A_IA_3"] == {"dist": "norm", "loc": 0.01, "scale": 0.5}
     # The redshift modes move every bin's n(z), so no bin is shifted as well.
     assert not [n for n in data.priors if n.startswith(("delta_z", "stretch"))]
     # The shear-bias prior follows the release, and the input with it.

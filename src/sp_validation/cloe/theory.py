@@ -254,6 +254,15 @@ def halo_b2(b1):
     return 0.412 - 2.143 * b1 + 0.929 * b1**2 + 0.008 * b1**3
 
 
+class AlignedShear(ShearTracer):
+    """cloelib's shear tracer with an alignment amplitude per source bin."""
+
+    amplitude = 1.0
+
+    def get_window_IA(self, z):
+        return super().get_window_IA(z) * jnp.reshape(self.amplitude, (-1, 1))
+
+
 class CloeTheory:
     """Pure-JAX forward model from parameter values to ``C_ell``, bandpowers, and
     derived parameters for one :class:`~.data.DataVector`.
@@ -267,7 +276,8 @@ class CloeTheory:
 
     Multiplicative shear bias scales shear spectra by ``(1 + m_i)(1 + m_j)`` and
     galaxy-galaxy lensing by ``(1 + m_i)``. ``m_<i>`` sets one source bin and
-    ``m`` is shared by every bin without its own.
+    ``m`` is shared by every bin without its own. The alignment amplitude works the
+    same way, ``A_IA_<i>`` in place of ``A_IA``; its power of redshift is shared.
     """
 
     def __init__(
@@ -419,7 +429,7 @@ class CloeTheory:
             allowed |= {"A_IA", "eta_IA", "m"}
             if data_vector.ia_model == "TATT":
                 allowed |= {"A2_IA", "eta2_IA", "b_TA"}
-            allowed |= {f"m_{i}" for i in data_vector.wl_bins}
+            allowed |= {f"{p}_{i}" for p in ("m", "A_IA") for i in data_vector.wl_bins}
         if data_vector.nbody_power:
             allowed.add("nbody_spread")
         if data_vector.nz_modes is not None:
@@ -467,7 +477,7 @@ class CloeTheory:
                 }
             )
         she = {
-            "AIA": get_param("A_IA", 0.0),
+            "AIA": 1.0,  # each bin's own multiplies the window
             "CIA": self.c1_rho_crit,
             "EtaIA": get_param("eta_IA", 0.0),
             "z0IA": self.ia_z_pivot,
@@ -495,9 +505,10 @@ class CloeTheory:
                     )
                 tracers["M"] = PositionsTracer(pert, galaxies, z, "per_bin", mag)
         if self._l_idx:
-            tracers["L"] = ShearTracer(
+            tracers["L"] = AlignedShear(
                 pert, nz[jnp.asarray(self._l_idx)], z, she, ia_model="NLA"
             )
+            tracers["L"].amplitude = self._alignment(get_param)
 
         ells = jnp.asarray(self.ells)
         tensors = {}
@@ -549,6 +560,12 @@ class CloeTheory:
                     get_param, pert, nz, tracers, ells, p_lin_z0
                 )
         return cls
+
+    def _alignment(self, get_param):
+        """The alignment amplitude of each source bin: ``A_IA_<i>``, or ``A_IA``."""
+        shared = get_param("A_IA", 0.0)
+        names = (self.tracers[j][1:] for j in self._l_idx)
+        return jnp.stack([jnp.asarray(get_param(f"A_IA_{i}", shared)) for i in names])
 
     def _exact_delta(self, get_param, pert, nz, tracers):
         """Exact minus Limber projection of the linear spectrum, per slot, on the
@@ -816,14 +833,14 @@ class CloeTheory:
         d4 = d_z**4
 
         omega_m0 = bg.Omega_m0
-        a1 = get_param("A_IA", 0.0)
+        a1 = self._alignment(get_param)
         eta1 = get_param("eta_IA", 0.0)
         a2 = get_param("A2_IA", 0.0)
         eta2 = get_param("eta2_IA", 0.0)
         b_ta = get_param("b_TA", 0.0)
         z_fac = (1.0 + z) / (1.0 + self.ia_z_pivot)
 
-        c1 = -a1 * self.c1_rho_crit * omega_m0 * (z_fac**eta1) / d_z
+        c1 = -1.0 * self.c1_rho_crit * omega_m0 * (z_fac**eta1) / d_z
         c1d = b_ta * c1
         c2 = 5.0 * a2 * self.c1_rho_crit * omega_m0 * (z_fac**eta2) / (d_z**2)
 
@@ -841,13 +858,13 @@ class CloeTheory:
         t_0e2 = _interp_k(ker["A_0_E2"] + ker["B_0_E2"])
         t_d0ee2 = _interp_k(ker["D_0E_E2"])
 
-        dp_di = (c1d * d4)[None, :] * t_00e + (c2 * d4)[None, :] * t_0e2
+        # Powers of the bins' amplitudes: a term with c1 or c1d takes a source bin's
+        # ``a1``, one without (the tidal torque's) takes none.
+        dp_di = ((c2 * d4)[None, :] * t_0e2, (c1d * d4)[None, :] * t_00e)
         dp_ii = (
-            (2.0 * c1 * c1d * d4)[None, :] * t_00e
-            + (c1d**2 * d4)[None, :] * t_0e0e
-            + (c2**2 * d4)[None, :] * t_e2e2
-            + (2.0 * c1 * c2 * d4)[None, :] * t_0e2
-            + (2.0 * c1d * c2 * d4)[None, :] * t_d0ee2
+            (c2**2 * d4)[None, :] * t_e2e2,
+            (c1 * c2 * d4)[None, :] * t_0e2 + (c1d * c2 * d4)[None, :] * t_d0ee2,
+            (2.0 * c1 * c1d * d4)[None, :] * t_00e + (c1d**2 * d4)[None, :] * t_0e0e,
         )
 
         names = self.tracers
@@ -865,8 +882,17 @@ class CloeTheory:
         )
 
         w_ia_m = w_ia * measure[None, :]
-        dcl_gi = jnp.einsum("iz,jz,lz->lij", w_lens, w_ia_m, dp_di)
-        dcl_ii = jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, dp_ii)
+
+        def with_shapes(window, power):
+            """``window`` with the shapes of the source bins."""
+            c = [jnp.einsum("iz,jz,lz->lij", window, w_ia_m, p) for p in power]
+            return c[0] + a1 * c[1]
+
+        def between_shapes(power):
+            c = [jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, p) for p in power]
+            return c[0] + (a1[:, None] + a1) * c[1] + a1[:, None] * a1 * c[2]
+
+        dcl_gi, dcl_ii = with_shapes(w_lens, dp_di), between_shapes(dp_ii)
         dcl_ll = (dcl_gi + jnp.swapaxes(dcl_gi, 1, 2) + dcl_ii) * (spin2**2)[
             :, None, None
         ]
@@ -877,14 +903,11 @@ class CloeTheory:
             t_b2b2 = _interp_k(ker["A_B2_B2"])
             t_d0bb2 = _interp_k(ker["D_0B_B2"])
             dp_ii_bb = (
-                (c1d**2 * d4)[None, :] * t_0b0b
-                + (c2**2 * d4)[None, :] * t_b2b2
-                + (2.0 * c1d * c2 * d4)[None, :] * t_d0bb2
+                (c2**2 * d4)[None, :] * t_b2b2,
+                (c1d * c2 * d4)[None, :] * t_d0bb2,
+                (c1d**2 * d4)[None, :] * t_0b0b,
             )
-            dcl_ll_bb = (
-                jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, dp_ii_bb)
-                * (spin2**2)[:, None, None]
-            )
+            dcl_ll_bb = between_shapes(dp_ii_bb) * (spin2**2)[:, None, None]
 
         dcl_gl = None
         if self._g_idx:
@@ -892,15 +915,12 @@ class CloeTheory:
                 [get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx]
             )
             w_g = nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :] * b1[:, None]
-            dcl_gl = (
-                jnp.einsum("iz,jz,lz->lij", w_g, w_ia_m, dp_di) * spin2[:, None, None]
-            )
+            dcl_gl = with_shapes(w_g, dp_di) * spin2[:, None, None]
             if self.include_mag_bias:
                 kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
                 w_mag = tracers["M"].get_window_magnification(z)
-                dcl_gl = dcl_gl + (
-                    jnp.einsum("iz,jz,lz->lij", w_mag, w_ia_m, dp_di)
-                    * (spin2 * kappa)[:, None, None]
+                dcl_gl = (
+                    dcl_gl + with_shapes(w_mag, dp_di) * (spin2 * kappa)[:, None, None]
                 )
 
         extra = []
@@ -974,7 +994,7 @@ def _is_conditional_parameter(name: str) -> bool:
         return True
     return bool(
         re.fullmatch(
-            r"(bias|d?b2|bs2|b3nl|bk2|mag_slope|m|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
+            r"(bias|d?b2|bs2|b3nl|bk2|mag_slope|m|A_IA|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
             name,
         )
     )

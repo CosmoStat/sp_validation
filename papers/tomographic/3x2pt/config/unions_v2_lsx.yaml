@@ -157,7 +157,7 @@ models:
       # in the table the skies are drawn from.
       nz: ../inputs/nz_v2.0.1_elais_n1/nz_lenses.txt
     priors: &data_priors
-      cosmology:
+      cosmology: &data_cosmology
         # Wide enough for every point the blind can hide: with the box above, a hidden S8
         # of +0.075 and Omega_m of -0.1 lies outside it and the fit misses S8 by 0.08.
         logA: {dist: flat, min: 1.61, max: 5.0}
@@ -167,6 +167,19 @@ models:
         nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
       lenses: &data_lens_priors
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
+  # `data` with an alignment amplitude in each source bin, about the value its mix of
+  # galaxies should have: red spheroids +4, dusty red discs 0, blue discs +0.6 below
+  # 4.6 kpc and -0.9 above, with the shares measured in UNIONS (pando
+  # unions/3x2pt/pah-ia-purification-for-3x2pt). If galaxies align like that, `data`,
+  # whose one amplitude cannot fall from 0.7 to 0 between the second and fourth bins,
+  # reads S8 half an error high; this reads it 0.15 high with the same error.
+  data_alignment_per_bin:
+    <<: *data
+    priors:
+      <<: *data_priors
+      cosmology: {<<: *data_cosmology, A_IA: null, eta_IA: null}
+      sources:
+        A_IA_{i}: {dist: norm, loc: [0.69, 0.73, 0.29, 0.01], scale: 0.5}
   # For comparison: `data` with one-loop bias, b2 near where galaxies lie. With b2 free,
   # b1 priors flat in b1 sigma8 pull S8 less (-0.3 against -0.55 sigma).
   data_one_loop:

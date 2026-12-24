@@ -30,7 +30,8 @@ priors included.
 
 ``--model data`` is the recipe's model for the real sky (``Survey.model("data")``:
 redshift-space distortions, TATT alignments, linear bias with its small-scale
-constants marginalised), ``data_one_loop`` the same with one-loop bias, and ``mocks``
+constants marginalised), ``data_one_loop`` the same with one-loop bias,
+``data_alignment_per_bin`` with an alignment amplitude per source bin, and ``mocks``
 the recipe's model for the mocks.
 """
 
@@ -942,7 +943,9 @@ def main():
     p.add_argument("--blind", default="none", help="read: the blind of the SACC")
     p.add_argument("--space", choices=tuple(STATISTIC), required=True)
     p.add_argument(
-        "--model", choices=("data", "data_one_loop", "mocks"), default="data"
+        "--model",
+        choices=("data", "data_one_loop", "data_alignment_per_bin", "mocks"),
+        default="data",
     )
     p.add_argument("--xi-lmax", type=int, help="default: the recipe's for mocks")
     p.add_argument("--baryon-prior", default="uninformative")

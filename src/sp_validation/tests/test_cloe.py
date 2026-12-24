@@ -1715,6 +1715,37 @@ def test_real_space_3x2pt_sacc_cuts_and_covariance(tmp_path):
     assert sv.probe(magnification=False)["magnification"] is False
 
 
+def test_alignment_amplitude_per_source_bin():
+    """``A_IA_<i>`` sets one source bin: pairs of that bin alone follow the shared
+    amplitude of the same value, and pairs of two bins are linear in each one's."""
+    pytest.importorskip("cloelib")
+    z = np.arange(0.005, 2.2, 0.01)
+    nz = {
+        "G0": (z, np.exp(-0.5 * ((z - 0.45) / 0.05) ** 2)),
+        "L0": (z, np.exp(-0.5 * ((z - 0.55) / 0.12) ** 2)),
+        "L1": (z, np.exp(-0.5 * ((z - 0.80) / 0.15) ** 2)),
+    }
+    pairs = [("G0", "L0"), ("G0", "L1"), ("L0", "L0"), ("L0", "L1"), ("L1", "L1")]
+    base = dict(logA=3.044, omch2=0.12057, ombh2=0.022, h=0.67, n_s=0.96, m_nu=0.06)
+    base |= dict(HMCode_logT_AGN=7.7, bias_0=1.35, mag_slope_0=0.8, eta_IA=-1.2)
+    base |= dict(A2_IA=-1.2, eta2_IA=1.3, b_TA=1.1, m_0=0.02, m_1=-0.03)
+
+    def cl(**amplitudes):
+        out, _ = cloe.predict_cl(
+            base | amplitudes, pairs, nz, 800, ia_model="TATT", magnification=True
+        )
+        return out[:, 20:]
+
+    split = cl(A_IA=5.0, A_IA_0=0.8, A_IA_1=-0.6)
+    near, far = cl(A_IA=0.8), cl(A_IA=-0.6)
+    npt.assert_allclose(split[[0, 2]], near[[0, 2]], rtol=1e-10)
+    npt.assert_allclose(split[[1, 4]], far[[1, 4]], rtol=1e-10)
+    npt.assert_allclose(cl(A_IA=-0.6, A_IA_0=0.8), split, rtol=1e-10)
+    none, half = cl(A_IA_0=0.0, A_IA_1=-0.6), cl(A_IA_0=0.4, A_IA_1=-0.6)
+    npt.assert_allclose((none + split)[3] / 2, half[3], rtol=1e-10)
+    assert np.max(np.abs(split[3] / none[3] - 1)) > 1e-3
+
+
 def test_nlbias_and_tatt_pure_jax(tmp_path):
     """Pure-JAX 1-loop NL bias and TATT IA: NLA limit, cloelib TATT parity, and jax.grad."""
     jax = pytest.importorskip("jax")
