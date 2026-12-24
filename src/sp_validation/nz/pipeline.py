@@ -9,7 +9,8 @@ themselves, and writes:
 - ``nz_tomo.txt``: z and one density per bin, integrating to the bin's share of
   the retained shear weight (cosmo_val's ``shear.redshift_path``);
 - ``nz_nontomo.txt``: their sum, the n(z) of every ``TOM_BIN_ID > 0`` row;
-- ``tom_bin.parquet``: ``OBJECT_ID``, ``TOM_BIN_ID`` and ``ZBAND``, row-aligned
+- ``tom_bin.parquet``: ``OBJECT_ID`` (and ``NGMIX_SLOT`` where the catalogue was
+  detected on each metacal image), ``TOM_BIN_ID`` and ``ZBAND``, row-aligned
   with the catalogue;
 - ``realisations.npz``: draws of every bin at once (:mod:`.ensemble`), from
   ``ensemble_inputs.npz`` (per-group source tables, their response to
@@ -38,7 +39,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .. import bundle, fetch
-from ..assembly.object_id import OBJECT_ID
+from ..assembly.object_id import OBJECT_ID, SLOT
 from ..data_roots import load_yaml
 from ..io import read_catalogue
 from . import calibration as nz
@@ -89,11 +90,13 @@ def run(recipe, output=None, *, workers=1, sources=None, collection=None):
     return summary
 
 
-def write_bins(path, object_id, tom, channel):
-    """Write ``tom_bin.parquet``: each source's ID, bin and z channel."""
-    ids = pa.array(object_id, mask=object_id < 0)
+def write_bins(path, src, tom, channel):
+    """Write ``tom_bin.parquet``: the ID of each of the sources ``src``, its slot
+    where they have one, bin and z channel."""
+    ids = pa.array(src["object_id"], mask=src["object_id"] < 0)
+    slot = {SLOT: src[SLOT] for _ in {SLOT} & set(src)}
     pq.write_table(
-        pa.table({OBJECT_ID: ids, "TOM_BIN_ID": tom, "ZBAND": channel}), path
+        pa.table({OBJECT_ID: ids, **slot, "TOM_BIN_ID": tom, "ZBAND": channel}), path
     )
 
 
@@ -121,7 +124,7 @@ def photoz_bins(config, src, output):
     gold = np.ones((len(edges) - 1, 1), bool)
     prelim, cell, channel = nz.source_groups(mag, photoz, weight, model, offset=offset)
     tom = nz.tom_bin_ids(prelim, cell, gold)
-    write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
+    write_bins(output / "tom_bin.parquet", src, tom, channel)
     np.savez(output / "som_model.npz", **model)
     np.savez(output / "calibration_arrays.npz", gold=gold, edges=edges)
     names = ("ra", "dec", "weight", "photoz", "mag", "mag_err", "object_id")
@@ -219,7 +222,7 @@ def calibrate(config, cal, src, output, alternative=None, *, workers=1):
     nz.write_nz(output / "nz_tomo.txt", grid, est["bin_hists"], fractions)
     mixture = (np.asarray(fractions) / np.sum(fractions)) @ est["bin_hists"]
     nz.write_nz(output / "nz_nontomo.txt", grid, mixture[None], [1.0])
-    write_bins(output / "tom_bin.parquet", src["object_id"], tom, channel)
+    write_bins(output / "tom_bin.parquet", src, tom, channel)
     np.savez(output / "som_model.npz", **model)
     eligible = cell >= 0
     n_cells = len(model["code"])

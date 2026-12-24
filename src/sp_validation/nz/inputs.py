@@ -17,8 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from ..assembly.object_id import OBJECT_ID, object_ids
+from ..assembly.object_id import OBJECT_ID, SLOT, object_ids, row_ids
 from ..io import Catalogue, weight_column
+from ..response import SUFFIX
 from . import calibration as nz
 
 BANDS = ("u", "g", "r", "i", "z", "z2")
@@ -29,6 +30,14 @@ MAGS = [f"MAG_GAAP_{band}" for band in BANDS]
 FLUXES = [f"FLUX_SW_{band}" for band in BANDS]
 USABLE = [f"OK_{band}" for band in BANDS]
 FLUX_ERRORS = [f"FLUXERR_SW_{band}" for band in BANDS]
+#: Each galaxy's own photometry on each metacal image, where ShapePipe measured
+#: it (its module ``aperture_photometry``): the same fluxes, NaN without data, and
+#: the redshift fitted to them.
+OF_IMAGE = [
+    "Z_PHOT_{0}",
+    *(f"FLUX_AP_{band}_{{0}}" for band in BANDS),
+    *(f"FLUXERR_AP_{band}_{{0}}" for band in BANDS),
+]
 #: Flux over error from which a band other than u counts as detected.
 MIN_SNR = 1
 MICROJANSKY = 23.9
@@ -36,52 +45,67 @@ MICROJANSKY = 23.9
 NO_ID, UNMATCHED = -2, -1
 
 
-def photometry_columns(available):
+def of_each_image(available):
+    """Whether a catalogue with the columns ``available`` holds the photometry of
+    each metacal image."""
+    return OF_IMAGE[0].format(SUFFIX["ns"]) in available
+
+
+def photometry_columns(available, branch="ns"):
     """Return the columns :func:`row_photometry` reads from a catalogue whose
-    columns are ``available``: PhotoPipe's where it has them, else ShapePipe's
-    own."""
+    columns are ``available``: that of the metacal image ``branch`` where each
+    image has its own, else PhotoPipe's where it has them, else ShapePipe's of the
+    tile."""
+    if of_each_image(available):
+        return [name.format(SUFFIX[branch]) for name in OF_IMAGE]
     if MAGS[0] in available:
         return ["Z_B", *MAGS]
     return ["Z_PHOT", *FLUXES, *FLUX_ERRORS, *USABLE]
 
 
-def row_photometry(data):
+def row_photometry(data, branch="ns"):
     """Return the ugriz and z2 magnitudes and the photometric redshift of the
-    rows of ``data``, a structured array or a dict of columns.
+    rows of ``data``, a structured array or a dict of columns, on the metacal
+    image ``branch``. Only :func:`of_each_image` differs between images.
 
     Magnitudes are PhotoPipe's GAaP ones as delivered, or AB magnitudes of
     ShapePipe's fluxes (:func:`_detected_fluxes`), NaN in an undetected band.
 
     @sc [decision:redshifts.source_photometry_join]
     """
-    names = photometry_columns(data.dtype.names if hasattr(data, "dtype") else data)
+    available = data.dtype.names if hasattr(data, "dtype") else data
+    names = photometry_columns(available, branch)
     photoz = np.array(data[names[0]], dtype=np.float64)
     if names[0] == "Z_B":
         return np.column_stack([data[m] for m in MAGS]).astype(np.float32), photoz
-    flux, _ = _detected_fluxes(data)
+    flux, _ = _detected_fluxes(data, names)
     return (MICROJANSKY - 2.5 * np.log10(flux)).astype(np.float32), photoz
 
 
-def _detected_fluxes(data):
-    """Return ShapePipe's fluxes and errors, NaN where a band is undetected.
+def _detected_fluxes(data, names):
+    """Return ShapePipe's fluxes and errors, NaN where a band is undetected, from
+    the columns ``names`` (:func:`photometry_columns`).
 
     A band is detected with data and a flux of at least its error. Asteroids,
     bright in r and elsewhere absent, fail this in g, i or z, which keeps them
     out of the bins. u needs only data: a flux below its error is raised to it,
     an upper limit that gives a map of colors a finite magnitude.
     """
-    flux = np.column_stack([data[f] for f in FLUXES]).astype(np.float64)
-    error = np.column_stack([data[e] for e in FLUX_ERRORS]).astype(np.float64)
+    _, *names = names
+    flux = np.column_stack([data[f] for f in names[:6]]).astype(np.float64)
+    error = np.column_stack([data[e] for e in names[6:12]]).astype(np.float64)
     flux[:, 0] = np.maximum(flux[:, 0], MIN_SNR * error[:, 0])
-    seen = np.column_stack([data[ok] for ok in USABLE]).astype(bool)
-    seen &= (error > 0) & (flux >= MIN_SNR * error)
+    seen = (error > 0) & (flux >= MIN_SNR * error)
+    for band, usable in enumerate(names[12:]):
+        seen[:, band] &= np.asarray(data[usable], dtype=bool)
     return np.where(seen, flux, np.nan), np.where(seen, error, np.nan)
 
 
 def magnitude_errors(data):
     """Return the errors of the magnitudes of ShapePipe's fluxes that
     :func:`row_photometry` gives, NaN where it gives none."""
-    flux, error = _detected_fluxes(data)
+    names = photometry_columns(data.dtype.names if hasattr(data, "dtype") else data)
+    flux, error = _detected_fluxes(data, names)
     return (2.5 / np.log(10) * error / flux).astype(np.float32)
 
 
@@ -155,10 +179,10 @@ def sources(catalogue, photometry, workers=1, errors=False):
     the photometry lacks, both with NaN photometry. ``errors`` adds
     ``mag_err``, the magnitudes' errors, for ShapePipe's own photometry.
 
-    @sc [decision:redshifts.source_photometry_join] photometry-is-the-tile-objects
-    Photometry belongs to the tile's object. Rows sharing an ``OBJECT_ID``, the
-    galaxies found on the metacal images of one object, repeat it in both
-    catalogues and all take the object's.
+    @sc [decision:redshifts.source_photometry_join] photometry-is-the-rows
+    A row takes the photometry of the same row of the shape catalogue
+    (:func:`.assembly.object_id.row_ids`). Where that is the tile object's, the
+    galaxies found on the metacal images of one object all repeat it.
 
     @sc [label:convention] sources-row-aligned
     Every returned array is in the catalogue's row order, rows without
@@ -167,20 +191,22 @@ def sources(catalogue, photometry, workers=1, errors=False):
     """
     weight = weight_column(catalogue)
     with Catalogue(catalogue) as shear:
+        slot = {SLOT} & set(shear.whole.dtype.names)
         own = {OBJECT_ID} & set(shear.whole.dtype.names)
-        shear = shear.read(["TILE_ID", "NUMBER", weight, *own])
+        shear = shear.read(["TILE_ID", "NUMBER", weight, *own, *slot])
     ids = np.asarray(object_ids(shear).fill_null(-1))
-    objects, row = np.unique(ids, return_inverse=True)
-    n = len(objects)
+    keys, row = np.unique(row_ids(ids, shear), return_inverse=True)
+    n = len(keys)
     mag = np.full((n, len(BANDS)), np.nan, np.float32)
     photoz = np.full(n, np.nan)
     mag_err = np.full_like(mag, np.nan) if errors else None
-    status = np.where(objects < 0, NO_ID, UNMATCHED).astype(np.int8)
+    status = np.where(keys < 0, NO_ID, UNMATCHED).astype(np.int8)
 
     def match(view):
         part = view.read(columns)
-        at = np.minimum(np.searchsorted(objects, part[OBJECT_ID]), n - 1)
-        found = (objects[at] == part[OBJECT_ID]) & (part[OBJECT_ID] >= 0)
+        theirs = row_ids(part[OBJECT_ID], part)
+        at = np.minimum(np.searchsorted(keys, theirs), n - 1)
+        found = (keys[at] == theirs) & (theirs >= 0)
         part = {name: values[found] for name, values in part.items()}
         if errors:
             mag_err[at[found]] = magnitude_errors(part)
@@ -188,7 +214,7 @@ def sources(catalogue, photometry, workers=1, errors=False):
 
     with Catalogue(photometry) as collection, ThreadPoolExecutor(workers) as pool:
         available = collection.whole.dtype.names
-        columns = [OBJECT_ID, *photometry_columns(available)]
+        columns = [OBJECT_ID, *slot, *photometry_columns(available)]
         columns += {"PHOTOPIPE_STATUS"} & set(available)
         for at, state, (magnitudes, redshifts) in pool.map(
             match, collection.chunks.values()
@@ -200,6 +226,7 @@ def sources(catalogue, photometry, workers=1, errors=False):
         mag=mag[row],
         photoz=photoz[row],
         status=status[row],
+        **{SLOT: shear[SLOT] for _ in slot},
         **(dict(mag_err=mag_err[row]) if errors else {}),
     )
 

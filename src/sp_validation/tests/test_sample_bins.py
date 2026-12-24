@@ -15,6 +15,7 @@ from dataclasses import replace
 import lsdb
 import numpy as np
 import numpy.testing as npt
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -23,7 +24,7 @@ from numpy.lib.recfunctions import append_fields
 from test_sample import SELECTION, TILES, build, shapes
 
 from sp_validation import io, masks, response
-from sp_validation.assembly.object_id import OBJECT_ID, object_id
+from sp_validation.assembly.object_id import OBJECT_ID, SLOT, object_id, row_ids
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
 from sp_validation.mocks.threextwopt import source_galaxies
 from sp_validation.nz import calibration as nz
@@ -482,18 +483,45 @@ def per_image_shapes(rng):
     for name in data.dtype.names:
         if not name.startswith("NGMIX_"):
             data[name][second] = data[name][first]
+    slot = pd.Series(np.zeros(n)).groupby(data[OBJECT_ID]).cumcount()
+    data = append_fields(data, SLOT, slot.to_numpy(np.int16), usemask=False)
     for branch in response.BRANCHES:
         flags = data[f"NGMIX_FLAGS_{response.SUFFIX[branch]}"]
         flags[rng.uniform(size=n) < 0.05] = 1
     return data
 
 
+def with_photometry_of_each_image(data, rng):
+    """``data`` with every row's own photometry on each metacal image: that of
+    its object with noise of its own in the fluxes and the redshift."""
+    columns = {}
+    for suffix in response.SUFFIX.values():
+        noise = rng.normal(1, 0.1, (len(inputs.BANDS), len(data)))
+        for band, factor in zip(inputs.BANDS, noise):
+            flux = np.where(data[f"OK_{band}"], data[f"FLUX_SW_{band}"], np.nan)
+            columns[f"FLUX_AP_{band}_{suffix}"] = flux * factor
+            columns[f"FLUXERR_AP_{band}_{suffix}"] = data[f"FLUXERR_SW_{band}"]
+        columns[f"Z_PHOT_{suffix}"] = data["Z_PHOT"] + rng.normal(0, 0.05, len(data))
+    return append_fields(data, [*columns], [*columns.values()], usemask=False)
+
+
 @pytest.fixture(scope="module")
 def per_image(tmp_path_factory):
     """A per-image catalogue through the sample, bins in photometric redshift
     without calibrators, and the bins' responses."""
-    root = tmp_path_factory.mktemp("per_image")
     data = per_image_shapes(np.random.default_rng(11))
+    return binned_per_image(tmp_path_factory.mktemp("per_image"), data)
+
+
+@pytest.fixture(scope="module")
+def each_image(tmp_path_factory):
+    """The same with photometry of each metacal image."""
+    rng = np.random.default_rng(11)
+    data = with_photometry_of_each_image(per_image_shapes(rng), rng)
+    return binned_per_image(tmp_path_factory.mktemp("each_image"), data)
+
+
+def binned_per_image(root, data):
     built = build(root, data, PER_IMAGE)
     recipe = root / "nz.yaml"
     config = {k: NZ_CONFIG[k] for k in ("name", "limitation", "z2_offset", "bins")}
@@ -547,6 +575,48 @@ def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
         expected = response.estimate(sums, table)
         npt.assert_allclose(record["R"], expected["joint"], rtol=1e-10)
         assert record["branch_counts"] == expected["counts"]
+
+
+def test_a_branchs_galaxies_are_in_the_bin_of_their_own_photometry(each_image):
+    data, target = each_image["data"], each_image["out"] / "catalogs/calibrated"
+    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    keep = pipeline.preselect(data, selection, TILES)[1][-1]
+    table = response.read_table(target)
+    weighting = response.Weighting.from_config(selection["metacal"])
+    edges = np.array(each_image["summary"]["edges"])
+    tom, means = {}, {}
+    for branch, suffix in response.SUFFIX.items():
+        z = data[f"Z_PHOT_{suffix}"]
+        mag, _ = inputs.row_photometry(data, branch)
+        complete = nz.detected(nz.z_magnitudes(mag, OFFSET)[0]).all(1)
+        tom[branch] = np.where(complete, np.searchsorted(edges, z, side="right"), 0)
+        tom[branch][tom[branch] == len(edges)] = 0
+        columns = weighting.branch(data, branch)
+        rows = keep & response.select(columns, weighting.cuts)
+        w = table.evaluate(columns["snr"], columns["size"])
+        for b in range(1, 5):
+            own = rows & (tom[branch] == b)
+            means[branch, b] = [
+                np.average(columns[g][own], weights=w[own]) for g in ("g1", "g2")
+            ]
+    assert (tom["ns"] != tom["p1"]).mean() > 0.05
+    names = [*data.dtype.names, "Z_B", *inputs.MAGS]  # with PhotoPipe's beside it
+    assert inputs.photometry_columns(names, "p1")[0] == "Z_PHOT_1P"
+    for b in range(1, 5):
+        R = np.column_stack(
+            [
+                np.subtract(means[p, b], means[m, b]) / (2 * weighting.step)
+                for p, m in response.PAIRS
+            ]
+        )
+        npt.assert_allclose(each_image["entry"]["records"][str(b)]["R"], R, rtol=1e-9)
+
+    # The catalogue holds each galaxy's bin on the unsheared image.
+    cat = catalogue(each_image["out"])
+    expected = dict(zip(row_ids(data[OBJECT_ID], data).tolist(), tom["ns"].tolist()))
+    ids = row_ids(cat[OBJECT_ID], cat)
+    assert len(np.unique(ids)) == len(ids) > len(np.unique(cat[OBJECT_ID]))
+    npt.assert_array_equal(cat["TOM_BIN_ID"], [expected[i] for i in ids.tolist()])
 
 
 def test_the_source_table_holds_every_row_for_an_nz_calibration(per_image):

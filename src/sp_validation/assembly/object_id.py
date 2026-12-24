@@ -27,7 +27,9 @@ from sp_validation.hats import dask_client, write_hats
 
 NAME = "shapes"
 OBJECT_ID = "OBJECT_ID"
+SLOT = "NGMIX_SLOT"
 NUMBER_LIMIT = 10**6
+SLOT_STEP = 10**13  # above every OBJECT_ID
 
 
 def object_id(tile_id, number):
@@ -53,6 +55,16 @@ def object_ids(data):
         return object_id(data["TILE_ID"], data["NUMBER"])
     missing = np.asarray(data["NUMBER"]) < 0
     return pa.array(np.where(missing, 0, data[OBJECT_ID]).astype("i8"), mask=missing)
+
+
+def row_ids(ids, data):
+    """Return ``ids``, the ``OBJECT_ID`` of the rows of ``data`` (-1 for none),
+    made unique for a catalogue detected on each metacal image: the rows of one
+    object differ in ``NGMIX_SLOT``. Without that column an ID is a row's own."""
+    ids = np.asarray(ids)
+    if SLOT not in (data.dtype.names if hasattr(data, "dtype") else data):
+        return ids
+    return np.where(ids < 0, -1, ids + SLOT_STEP * np.asarray(data[SLOT], "i8"))
 
 
 def _add_object_id(frame):

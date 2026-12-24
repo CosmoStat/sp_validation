@@ -86,11 +86,12 @@ Four things follow.
 - The DES table trains on the no-shear rows measured on all five images. It only sets weights, which every branch evaluates at its own S/N and size, so this costs no bias.
 
 The detection part of the response is `R_joint` minus the `R_joint` of the same images with the tile's detection.
-The rows' photometry, photometric redshift and mask columns are the tile row's, the same on every branch.
+The rows' mask columns are the tile row's, the same on every branch, and so are photometry and photometric redshift unless the catalogue holds those of each image (below).
 A row is one (`TILE_UNIQUE_ID`, `NGMIX_SLOT`); `TILE_UNIQUE_ID` and `OBJECT_ID` alone repeat, for about 0.5% of the galaxies `config/calibration/mask_per_image_detection.yaml` selects on 50 real tiles.
-A join of photometry or redshifts on `OBJECT_ID` therefore gives one source row to several galaxies, and galaxies of one object share its tomographic bin (`sp_validation.nz.inputs.sources`).
+Rows are therefore matched on both (`sp_validation.assembly.object_id.row_ids`).
 
-A bin's response so leaves out galaxies that would cross the bin's edges if their photometry were measured on each metacal image.
+**Bins.** Where ShapePipe measured every galaxy's photometry on each metacal image (`FLUX_AP_<band>_<TYPE>`, `Z_PHOT_<TYPE>`), each branch's rows are binned on that image's own (`sp_validation.sample.bins`), so a bin's response counts the galaxies that shear carries across its edges.
+With the tile's photometry a galaxy has one bin on all branches, galaxies of one object share it, and the response leaves the crossings out.
 
 `python -m sp_validation.detection_checks` checks such a catalogue tile by tile before it is used: holes, galaxies found twice, unequal numbers of rows on the five images, pairs that follow the PSF, rows that may be no galaxies.
 On 220 simulated tiles, with these cuts and shape weights and against bins made again from photometry of each image, bins in photometric redshift move m by +0.000, +0.001, −0.002 and −0.002 (± 0.001) from the lowest of four bins to the highest.
