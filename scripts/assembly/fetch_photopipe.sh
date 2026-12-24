@@ -11,11 +11,12 @@
 #   CANFAR_USER=<canfar user> scripts/assembly/fetch_photopipe.sh DATA
 #
 # CANFAR_USER's arc home holds the extract; STAGES picks a subset of stages,
+# COLUMNS a subset of PhotoPipe's columns (default: all of them, 265 GB),
 # COMPILATION the compilation's date. Needs a CADC proxy at ~/.ssl/cadcproxy.pem.
 set -euo pipefail
 
 DATA=${1:?usage: fetch_photopipe.sh DATA}
-STREAMS=${STREAMS:-8}
+STREAMS=${STREAMS:-32}
 STAGES=${STAGES:-extract stage specz}
 COMPILATION=${COMPILATION:-20261019}
 DR6=projects/unions/catalogues/unions/GAaP_photometry/UNIONS_DR6
@@ -26,7 +27,7 @@ export CERT=$HOME/.ssl/cadcproxy.pem
 
 has_stage() { [[ " $STAGES " == *" $1 "* ]]; }
 
-curl_api() { curl -sS --retry 5 --retry-all-errors -m 120 --cert "$CERT" "$@"; }
+curl_api() { curl -sS --retry 5 --retry-connrefused -m 120 --cert "$CERT" "$@"; }
 
 # Copy the arc file $1 (a path under arc/files) here, under its own name.
 get() {
@@ -48,7 +49,7 @@ if has_stage extract; then
     session=$(curl_api -X POST "$API/skaha/v1/session" \
         -d name=photopipe-extract -d image=images.canfar.net/skaha/astroflow:latest \
         -d cores=16 -d ram=64 -d kind=headless --data-urlencode cmd=python \
-        --data-urlencode "args=/arc/$ARC/extract_photopipe.py /arc/$ARC/extract --workers 16")
+        --data-urlencode "args=/arc/$ARC/extract_photopipe.py /arc/$ARC/extract --workers 16${COLUMNS:+ --columns $COLUMNS}")
     echo "CANFAR session $session"
     while :; do
         state=$(curl_api "$API/skaha/v1/session/$session" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')

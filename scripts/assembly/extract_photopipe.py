@@ -1,15 +1,17 @@
 #!/usr/bin/env python
-"""Extract every PhotoPipe column from the DR6 tile tree, next to the data (PhotoPipe join, step 1).
+"""Extract PhotoPipe's columns from the DR6 tile tree, next to the data (PhotoPipe join, step 1).
 
 Runs in a CANFAR headless session with /arc mounted. Writes one Parquet shard
 per RA prefix (``ra=314.parquet``, one row group per tile) and a JSON manifest
 beside it naming every file read, with its size, mtime and read time. A shard
-whose sources are unchanged is skipped, so rerunning picks up only new vintages.
+whose sources and columns are unchanged is skipped, so rerunning picks up only
+new vintages.
 
 Everything comes from ``_ugriz_photoz_ext.cat`` (dereddened GAaP magnitudes);
 ``MASK`` comes from ``_ugriz_photoz_finalmask.cat`` where that file exists and
-is null otherwise. These are PhotoPipe's runs on Stephen Gwyn's DR6 detections,
-so ``SeqNr`` is his ``NUMBER``, the ID the shape catalogue carries. The
+is null otherwise. ``--columns`` keeps only the named columns of the first file,
+without ``MASK``. These are PhotoPipe's runs on Stephen Gwyn's DR6 detections, so
+``SeqNr`` is his ``NUMBER``, the ID the shape catalogue carries. The
 ``_SP_ugriz`` files are a separate run on other detections, with their own
 numbering.
 """
@@ -40,12 +42,12 @@ def stat(path):
     return dict(name=path.name, size=info.st_size, mtime=info.st_mtime)
 
 
-def sources(root, tile):
+def sources(root, tile, columns):
     directory = root / f"UNIONS.{tile}"
-    return dict(
-        ext=stat(directory / f"UNIONS.{tile}{EXT}"),
-        finalmask=stat(directory / f"UNIONS.{tile}{FINALMASK}"),
-    )
+    files = dict(ext=stat(directory / f"UNIONS.{tile}{EXT}"))
+    if columns is None:
+        files["finalmask"] = stat(directory / f"UNIONS.{tile}{FINALMASK}")
+    return files
 
 
 def arrow(array):
@@ -54,10 +56,12 @@ def arrow(array):
     return pa.array(array.astype(array.dtype.newbyteorder("=")))
 
 
-def read_tile(root, tile):
+def read_tile(root, tile, columns):
     directory = root / f"UNIONS.{tile}"
-    data = fitsio.read(directory / f"UNIONS.{tile}{EXT}", ext=1)
+    data = fitsio.read(directory / f"UNIONS.{tile}{EXT}", ext=1, columns=columns)
     arrays = {name: arrow(data[name]) for name in data.dtype.names}
+    if columns is not None:
+        return pa.table(arrays)
     path = directory / f"UNIONS.{tile}{FINALMASK}"
     if path.exists():
         masked = fitsio.read(path, ext=1, columns=["SeqNr", "MASK"])
@@ -69,14 +73,17 @@ def read_tile(root, tile):
     return pa.table(arrays)
 
 
-def extract_shard(root, output, prefix, tiles):
+def extract_shard(root, output, prefix, tiles, columns):
     shard = output / f"ra={prefix}.parquet"
     manifest_path = output / f"ra={prefix}.json"
-    current = {tile: sources(root, tile) for tile in tiles}
+    current = {tile: sources(root, tile, columns) for tile in tiles}
     if manifest_path.exists() and shard.exists():
-        previous = json.loads(manifest_path.read_text())["tiles"]
+        manifest = json.loads(manifest_path.read_text())
+        previous = manifest["tiles"]
         unreadable = any(r["status"] == "unreadable" for r in previous.values())
-        if not unreadable and {t: previous[t]["sources"] for t in previous} == current:
+        same_columns = manifest.get("columns") == columns
+        same_sources = {t: previous[t]["sources"] for t in previous} == current
+        if same_columns and same_sources and not unreadable:
             return prefix, "unchanged"
     records = {}
     writer = None
@@ -91,7 +98,7 @@ def extract_shard(root, output, prefix, tiles):
             record["status"] = "missing"
             continue
         try:
-            table = read_tile(root, tile)
+            table = read_tile(root, tile, columns)
         except (OSError, ValueError) as error:
             record.update(status="unreadable", error=repr(error))
             continue
@@ -108,7 +115,9 @@ def extract_shard(root, output, prefix, tiles):
     if writer is not None:
         writer.close()
         temporary.replace(shard)
-    manifest_path.write_text(json.dumps(dict(prefix=prefix, tiles=records)))
+    manifest_path.write_text(
+        json.dumps(dict(prefix=prefix, columns=columns, tiles=records))
+    )
     return prefix, "extracted"
 
 
@@ -117,6 +126,9 @@ def main():
     parser.add_argument("output")
     parser.add_argument("--root", default=ROOT)
     parser.add_argument("--workers", type=int, default=16)
+    parser.add_argument(
+        "--columns", nargs="+", help="columns to keep, without MASK (default: all)"
+    )
     args = parser.parse_args()
     root, output = Path(args.root), Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
@@ -128,7 +140,7 @@ def main():
     print(f"{sum(map(len, shards.values()))} tiles in {len(shards)} shards", flush=True)
     with ProcessPoolExecutor(args.workers) as pool:
         futures = [
-            pool.submit(extract_shard, root, output, prefix, tiles)
+            pool.submit(extract_shard, root, output, prefix, tiles, args.columns)
             for prefix, tiles in shards.items()
         ]
         for done, future in enumerate(as_completed(futures), 1):
