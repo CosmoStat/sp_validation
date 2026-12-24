@@ -155,6 +155,8 @@ models:
       # N sum w^2 / (sum w)^2 of LSx v0.92's weights times the region weights
       lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023]
     real_cuts: {first: {lens_r_min: {GG: 12.0}}}
+    # Fixed b_TA = 1.0 for the baseline model; `data_free_bta` and
+    # `data_alignment_per_bin_free_bta` below free b_TA flat in [-2, 2].
     fixed: {b_TA: 1.0}
     # The quadratic bias of the galaxies above that of halos: they fill halos of many
     # masses, and the relation curves upward (+0.36 to +0.75 for the occupations tried).
@@ -187,14 +189,30 @@ models:
   # whose one amplitude cannot fall from 0.7 to 0 between the second and fourth bins,
   # reads S8 half an error high and this reads it right, with the same error. If all bins
   # align alike, this reads it 0.2 to 0.55 of an error low.
-  data_alignment_per_bin:
+  data_alignment_per_bin: &data_alignment_per_bin
     <<: *data
-    input: {<<: *data_input, A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
-    priors:
+    input: &data_alignment_per_bin_input {<<: *data_input, A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
+    priors: &data_alignment_per_bin_priors
       <<: *data_priors
-      cosmology: {<<: *data_cosmology, A_IA: null, eta_IA: null}
+      cosmology: &data_alignment_per_bin_cosmology {<<: *data_cosmology, A_IA: null, eta_IA: null}
       sources:
         A_IA_{i}: {dist: norm, loc: [0.69, 0.73, 0.29, 0.01], scale: 0.5}
+  # Free TATT density weighting b_TA flat in [-2, 2]: removes the 0.4-1.7 sigma S8
+  # bias from fixing b_TA = 1 or 0 under negative Stage-III / LSx b_TA, passes
+  # two-population A_{1 delta} non-cancellation (|Delta S8| <= 0.14 sigma,
+  # chi2 <= 0.10), and preserves sigma(S8).
+  data_free_bta:
+    <<: *data
+    input: {<<: *data_input, b_TA: 0.0}
+    priors:
+      <<: *data_priors
+      cosmology: {<<: *data_cosmology, b_TA: {dist: flat, min: -2.0, max: 2.0}}
+  data_alignment_per_bin_free_bta:
+    <<: *data_alignment_per_bin
+    input: {<<: *data_alignment_per_bin_input, b_TA: 0.0}
+    priors:
+      <<: *data_alignment_per_bin_priors
+      cosmology: {<<: *data_alignment_per_bin_cosmology, b_TA: {dist: flat, min: -2.0, max: 2.0}}
   # For comparison: `data` with one-loop bias, b2 near where galaxies lie. With b2 free,
   # b1 priors flat in b1 sigma8 pull S8 less (-0.3 against -0.55 sigma).
   data_one_loop:
@@ -212,6 +230,12 @@ models:
 baryon_priors:
   uninformative: {dist: flat, min: 7.3, max: 8.5}
   lsx_ggl_ksz_tsz: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
+
+# Selectable TATT density-weighting (b_TA) prior presets.
+b_ta_priors:
+  fixed_1: 1.0
+  fixed_0: 0.0
+  free: {dist: flat, min: -2.0, max: 2.0}
 
 # @sc [decision:scale_cut]
 # Scale cuts (sp_validation.cloe.cut). Lenses: 20 < ell < k_max h chi(<z>),

@@ -436,3 +436,55 @@ def test_cli_smoke(mini_env):
     shift = json.loads(out_shift.read_text())
     assert shift["delta_derived"]["S8"] < 0.0
     assert shift["assessment"]["regime"] == "valid"
+
+
+def test_sc01_bispectrum_and_cgm_dust_perturbations(mini_env):
+    from .perturbations import (
+        _bispectrum_integral_z,
+        _camb_survey_context,
+        cgm_dust_delta_cl,
+        pei92_smc,
+        source_mag_bispectrum_delta_cl,
+    )
+
+    assert pei92_smc(0.55) == pytest.approx(1.0, rel=1e-12)
+    assert pei92_smc(0.375) > pei92_smc(0.55) > pei92_smc(0.89)
+
+    sv = mini_env["survey"]
+    lmax = 600
+    ctx = _camb_survey_context(sv, z_max=1.8, n_z=20)
+    ell_nodes = np.unique(np.round(np.geomspace(10, lmax, 10)).astype(int))
+    b_int = _bispectrum_integral_z(ctx, ell_nodes, n_l1=12, n_phi=10)
+
+    res = source_mag_bispectrum_delta_cl(
+        sv,
+        lmax,
+        {"rs": [1.0, 1.0], "2rs": [2.0, 2.0]},
+        include_comag=True,
+        _ctx=ctx,
+        _b_int=b_int,
+        _ell_nodes=ell_nodes,
+    )
+    assert res["rs"].shape == (len(sv.pairs), lmax + 1)
+    np.testing.assert_allclose(res["2rs"], 2.0 * res["rs"], rtol=1e-12)
+    # Reduced shear (q = 1) adds positive power to LL autos at high ell
+    ll_idx = sv.pairs.index(("l1", "l1"))
+    assert res["rs"][ll_idx, 500] > 0.0
+
+    dust1 = cgm_dust_delta_cl(
+        sv, lmax, amp_scale=1.0, _ctx=ctx, _b_int=b_int, _ell_nodes=ell_nodes
+    )
+    dust05 = cgm_dust_delta_cl(
+        sv, lmax, amp_scale=0.5, _ctx=ctx, _b_int=b_int, _ell_nodes=ell_nodes
+    )
+    assert set(dust1) == {
+        "dust_lens_2pt",
+        "dust_src_3pt_gl",
+        "dust_src_3pt_ll",
+        "dust_total",
+    }
+    np.testing.assert_allclose(
+        dust05["dust_src_3pt_ll"], 0.5 * dust1["dust_src_3pt_ll"], rtol=1e-12
+    )
+    # Source dust attenuates/reddens background shear -> negative shift in LL
+    assert dust1["dust_src_3pt_ll"][ll_idx, 500] < 0.0
