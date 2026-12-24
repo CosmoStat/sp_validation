@@ -613,10 +613,12 @@ decisions:
     rationale: >-
       Shear is cut in ℓ where baryonic feedback and the Limber and flat-sky
       steps of the theory are trusted. Lens spectra keep 20 < ℓ < k_max χ(z̄)
-      with k_max = 0.2 h/Mpc for clustering and 0.15 h/Mpc for
-      galaxy-galaxy lensing (linear bias), galaxy autos only, and the
-      lens-source pairs with the lens in front. The options differ in the
-      shear range.
+      with k_max = 0.30 h/Mpc for clustering and 0.25 h/Mpc for
+      galaxy-galaxy lensing, galaxy autos only, and the lens-source pairs with
+      the lens in front. There linear bias with a free constant per spectrum
+      keeps S8 and Ωm within 0.3σ of their values at 0.2 and 0.15 h/Mpc on
+      N-body skies, for three ways of placing satellites. The options differ
+      in the shear range.
     options:
       first:
         label: Shear 300 < ℓ < 1600
