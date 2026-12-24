@@ -517,8 +517,9 @@ class Survey:
 
     @property
     def shear_bias(self):
-        """Mean, scale and common correlation of the source bins' multiplicative
-        bias, ``sources.shear_bias``, or None."""
+        """Mean and either a ``covariance`` matrix or ``scale`` and common
+        ``correlation`` of the source bins' multiplicative bias,
+        ``sources.shear_bias``, or None."""
         return self["sources"].get("shear_bias")
 
     @property
@@ -636,9 +637,9 @@ class Survey:
         """The jointly Gaussian priors, as :class:`~.priors.GaussianTransform`: the
         prior that comes with the n(z) modes of ``probe.nz_modes``, that of
         :attr:`shear_bias`, and the entries of ``priors.correlated``, each with
-        ``parameters``, ``mean``, ``scale`` and a common ``correlation``. The modes'
-        prior holds the shear biases correlated with them, so it replaces the other
-        priors of those parameters."""
+        ``parameters``, ``mean``, and either ``covariance`` or ``scale`` and a
+        common ``correlation``. The modes' prior holds the shear biases correlated
+        with them, so it replaces the other priors of those parameters."""
         modes = self._nz_modes[1]
         return self._stated_correlated + ([] if modes is None else [modes])
 
@@ -658,9 +659,12 @@ class Survey:
                 for name in entry["parameters"]
                 for i in (range(self.n_source) if "{i}" in name else (0,))
             ]
-            scale = np.broadcast_to(np.asarray(entry["scale"], float), len(names))
-            rho = float(entry["correlation"])
-            cov = np.outer(scale, scale) * (rho + (1 - rho) * np.eye(len(names)))
+            if "covariance" in entry:
+                cov = np.asarray(entry["covariance"], float)
+            else:
+                scale = np.broadcast_to(np.asarray(entry["scale"], float), len(names))
+                rho = float(entry["correlation"])
+                cov = np.outer(scale, scale) * (rho + (1 - rho) * np.eye(len(names)))
             mean = np.broadcast_to(np.asarray(entry["mean"], float), len(names))
             keep = [i for i, name in enumerate(names) if name not in held]
             if keep:

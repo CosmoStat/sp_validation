@@ -257,6 +257,12 @@ def test_recipe_priors_and_models(monkeypatch):
     assert "m_0" not in data.priors and "db2_0" not in mock.priors
     m = mock.correlated[0]
     npt.assert_allclose(m.cov, 0.008**2 * (0.7 + 0.3 * np.eye(4)))
+    m_data = data.correlated[0]
+    npt.assert_allclose(m_data.cov, data.shear_bias["covariance"])
+    npt.assert_allclose(m_data.cov, m_data.cov.T)
+    npt.assert_allclose(
+        data.probe()["correlated_priors"][0]["cov"], data.shear_bias["covariance"]
+    )
     pairs = [("G0", "G0"), ("G0", "L0"), ("L0", "L0")]
     _, allowed = cloe.CloeTheory.parameter_spec(
         DataVector(
