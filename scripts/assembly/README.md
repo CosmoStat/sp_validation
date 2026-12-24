@@ -22,7 +22,19 @@ python scripts/assembly/build_collection.py config/assembly/v2.yaml --workers 60
 `fetch_photopipe.sh` needs a CADC proxy at `~/.ssl/cadcproxy.pem`; its
 extract runs `extract_photopipe.py` in a CANFAR headless session beside the
 tile tree, about 100 minutes from cold, and skips tiles whose files are
-unchanged. `build_collection.py` takes about ten minutes at 60 workers and
+unchanged. For a smaller extract, name the columns. This one serves ShapePipe's
+PSF color term (`bpz_dir`): ten minutes on CANFAR, 37 GB.
+
+```bash
+COLUMNS="SeqNr ALPHA_J2000 DELTA_J2000 Z_B T_B NBPZ_FILT MAG_GAAP_u MAG_GAAP_g MAG_GAAP_r MAG_GAAP_i MAG_GAAP_z MAG_GAAP_z2 EXTINCTION" \
+    STAGES="extract stage" CANFAR_USER=<canfar user> scripts/assembly/fetch_photopipe.sh DIR
+```
+
+PhotoPipe's magnitudes are corrected for Galactic dust; the light as it arrives is
+`MAG_GAAP_x + R_x * EXTINCTION`, with R = 4.239, 3.303, 2.285, 1.698 and 1.263 in
+u, g, r, i and z.
+
+`build_collection.py` takes about ten minutes at 60 workers and
 300 GiB; the same build is the Snakemake rule `collection`
 (`snakemake --profile workflow/profiles/default -s workflow/assemble/Snakefile -j 60`).
 It keeps each part already on disk (`shapes/`, `photopipe/`, `specz/`) and
