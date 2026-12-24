@@ -172,7 +172,8 @@ models:
   # 4.6 kpc and -0.9 above, with the shares measured in UNIONS (pando
   # unions/3x2pt/pah-ia-purification-for-3x2pt). If galaxies align like that, `data`,
   # whose one amplitude cannot fall from 0.7 to 0 between the second and fourth bins,
-  # reads S8 half an error high; this reads it 0.15 high with the same error.
+  # reads S8 half an error high and this reads it right, with the same error. If all bins
+  # align alike, this reads it 0.2 to 0.55 of an error low.
   data_alignment_per_bin:
     <<: *data
     priors:
