@@ -238,9 +238,12 @@ def region_densities(survey, ra, dec, w, lens_mask):
     inside = np.flatnonzero(lens_mask > 0)
     parent = hp.nest2ring(k, hp.ring2nest(nside, inside) // (nside // k) ** 2)
     n = int(regions.max()) + 1
-    area = np.bincount(regions[parent], lens_mask[inside], minlength=n)
+    parent_reg = regions[parent]
+    ok_p = parent_reg >= 0
+    area = np.bincount(parent_reg[ok_p], lens_mask[inside][ok_p], minlength=n)
     gal = regions[hp.ang2pix(k, ra, dec, lonlat=True)]
-    sw = np.bincount(gal, w, minlength=n)
+    ok_g = gal >= 0
+    sw = np.bincount(gal[ok_g], w[ok_g], minlength=n)
     return gal, (sw / area) / (sw.sum() / area.sum())
 
 
@@ -371,11 +374,12 @@ def close_pairs(survey, sources):
     }
 
 
-def bands(survey, nmt_fields, norm, close):
+def bands(survey, nmt_fields, norm, close=None):
     """(n_pair, n_band) coupled bandpowers of the fields, less the noise bias and
     the power ``close`` of close pairs (:func:`close_pairs`)."""
     import pymaster as nmt
 
+    close = close or {}
     B = survey.binning
     out = []
     for (a, b), n in zip(survey.pairs, norm):
@@ -385,7 +389,7 @@ def bands(survey, nmt_fields, norm, close):
     return np.array(out)
 
 
-def nulls_harmonic(survey, nmt_fields, norm, leak, close):
+def nulls_harmonic(survey, nmt_fields, norm, leak, close=None):
     """The spectra in which lensing has no signal: ``BB`` and ``EB`` of every
     source pair (with ``BE`` where the bins differ) and ``gB``, lens density
     with source B modes. Each is (n_row, n_band), coupled and normalised as
@@ -395,6 +399,7 @@ def nulls_harmonic(survey, nmt_fields, norm, leak, close):
     (:func:`close_pairs`) is taken out of EE and BB."""
     import pymaster as nmt
 
+    close = close or {}
     B, out = survey.binning, {}
     for (a, b), n, r in zip(survey.pairs, norm, leak):
         if b[0] != "l":
@@ -667,7 +672,7 @@ def measure_real(
     patches = None
     if jackknife:
         one = sources if len(sources["ra"]) else lenses
-        thin = np.linspace(0, len(one["ra"]) - 1, 200_000, dtype=int)
+        thin = np.linspace(0, len(one["ra"]) - 1, min(len(one["ra"]), 200_000), dtype=int)
         patches = _positions(
             one["ra"][thin], one["dec"][thin], npatch=int(jackknife),
             rng=np.random.default_rng(0),

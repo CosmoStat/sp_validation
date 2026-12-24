@@ -75,6 +75,9 @@ from sp_validation.cloe.survey import Survey
 #: redshift. Halves in size differ by intrinsic alignment, which small galaxies of one
 #: color show more of than large ones, and the mocks give all alike.
 DIAGNOSTICS = ("boost", "split_by_snr_", "split_by_r_mag_", "split_by_size_ratio_")
+#: Source splits withheld while blinded because they lack a full cell-fading
+#: calibration and would otherwise retain ~10% of the unblinded lensing signal.
+UNBLINDED_SPLITS = ("snr", "r_mag")
 #: Fewest reference skies a p-value is quoted from.
 MIN_SKIES = 10
 #: Annuli (arcmin) in which the halves of a split are compared.
@@ -339,7 +342,13 @@ def split_tests(
     m3.expect_blind(sources, blind)
     if "cell" not in properties:
         raise ValueError("source splits need `cell`, the sources' color cells")
-    names = [n for n in properties if n != "cell" and not n.endswith("_calibration")]
+    names = [
+        n
+        for n in properties
+        if n != "cell"
+        and not n.endswith("_calibration")
+        and not (blind != "none" and n in UNBLINDED_SPLITS)
+    ]
     for name in names:
         if blind != "none" and f"{name}_calibration" not in properties:
             raise ValueError(f"a blinded split by {name} needs {name}_calibration")
@@ -365,44 +374,41 @@ def split_tests(
             [x[covered] for x in hp.alm2map_spin([e, b], nside, 2, lmax)]
         )
 
-    def pairs(x, weight):
-        """Per annulus, the weight of the galaxies over that of their pairs with ``x``."""
+    def near_maps(x):
+        """(n_annulus, n_pix): the annulus-convolved weight map ``x`` on covered pixels."""
         alm = hp.map2alm(x, lmax, iter=0)
-        near = [
-            hp.alm2map(hp.almxfl(alm, k), nside, lmax=lmax)[covered] for k in turned[0]
-        ]
-        return [weight.sum() / (weight @ n) for n in near]
+        return np.array(
+            [hp.alm2map(hp.almxfl(alm, k), nside, lmax=lmax)[covered] for k in turned[0]]
+        )
 
     # (n_lens, n_annulus, 2 n_pix) and (n_source, 2 signs, n_annulus, 2 n_pix)
-    around, along = [], []
+    around, along, src_near = [], [], []
     full = _shear_maps(
         pix, n_pix, bins, survey.n_source, w, sources["e1"], sources["e2"]
     )
     mask = hp.ud_grade(np.maximum(lens_mask, 0), nside)
-    norm = pairs(mask, full[:, 2].sum(0))
+    mask_near = near_maps(mask)
     for i in range(survey.n_lens):
         ra, dec, weight = m3.lens_bin(survey, lenses, i, lens_mask)
         n = np.bincount(hp.ang2pix(nside, ra, dec, lonlat=True), weight, n_all)
         contrast = hp.map2alm(n * mask.sum() / n.sum() - mask, lmax, iter=0)
         around.append(
-            [
-                x * pattern(hp.almxfl(contrast, k), 0 * contrast)
-                for x, k in zip(norm, turned[2], strict=True)
-            ]
+            [pattern(hp.almxfl(contrast, k), 0 * contrast) for k in turned[2]]
         )
     for q, u, weight in full:
         e, b = hp.map2alm_spin([whole(q), whole(u)], 2, lmax)
-        n = pairs(whole(weight), weight)
+        src_near.append(near_maps(whole(weight)))
         along.append(
             [
                 [
-                    x * pattern(hp.almxfl(e, k), turn * hp.almxfl(b, k))
-                    for x, k in zip(n, turned[order], strict=True)
+                    pattern(hp.almxfl(e, k), turn * hp.almxfl(b, k))
+                    for k in turned[order]
                 ]
                 for order, turn in ((0, 1), (4, -1))
             ]
         )
     around, along = np.array(around, np.float32), np.array(along, np.float32)
+    src_near = np.array(src_near)
 
     out = {}
     for name in names:
@@ -419,10 +425,16 @@ def split_tests(
             pix[rows], n_pix, 2 * bins[rows] + half[rows], 2 * survey.n_source,
             (w * factor)[rows], *(x[rows] for x in e),
         )  # fmt: skip
-        mean = shear[:, :2].reshape(len(shear), -1) / shear[:, 2].sum(1, keepdims=True)
-        less = (mean[::2] - mean[1::2]).astype(np.float32)
-        lensing = np.einsum("bp,iap->iba", less, around)
-        cosmic = np.einsum("bp,jsap->bjsa", less, along)
+        # normalize each half by its own annulus pair weight, not its 1-point weight,
+        # so spatially varying splits (depth, epochs, PSF) do not leak signal
+        qu = shear[:, :2].reshape(len(shear), -1).astype(np.float32)
+        hw = shear[:, 2]
+        lens_pair = np.einsum("hp,ap->ha", hw, mask_near)
+        lensing_h = np.einsum("hp,iap->iha", qu, around) / lens_pair[None, :, :]
+        lensing = lensing_h[:, ::2] - lensing_h[:, 1::2]
+        src_pair = np.einsum("hp,jap->hja", hw, src_near)
+        cosmic_h = np.einsum("hp,jsap->hjsa", qu, along) / src_pair[:, :, None, :]
+        cosmic = cosmic_h[::2] - cosmic_h[1::2]
         out[f"split_by_{name}_lensing"] = lensing.reshape(-1, len(annuli))
         out[f"split_by_{name}_shear"] = cosmic.reshape(-1, len(annuli))
     return out
@@ -484,8 +496,11 @@ def shear_ratios(s, rows):
             theta, var = (
                 np.array([s.data[k].tags[t] for k in r]) for t in ("theta", "var_noise")
             )
-            weight = 1 / (theta**2 * var)
-            amplitude.append(np.sum(weight * theta * s.mean[r]) / weight.sum())
+            ok = var > 0
+            weight = 1 / (theta[ok] ** 2 * var[ok])
+            amplitude.append(
+                np.sum(weight * theta[ok] * s.mean[r][ok]) / weight.sum()
+            )
         out += [[x / amplitude[-1]] for x in amplitude[:-1]]
     return np.array(out)
 

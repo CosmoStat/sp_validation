@@ -295,3 +295,93 @@ def test_the_calibration_of_a_half_leaves_a_mocks_shear_alone(tmp_path):
     data, mock = split(g / scale), split(g, g1=g[0], g2=g[1])
     wrong = split(g)
     assert wrong < 0 and abs(data) < 0.1 * abs(wrong) and abs(mock) < 0.1 * abs(wrong)
+
+
+def test_spatial_split_uses_per_half_pair_weights_and_withholds_uncalibrated_brightness(
+    tmp_path,
+):
+    """A spatially varying property (like depth) over a source footprint wider than the
+    lens mask has different pair weights in its two halves: per-half normalization keeps
+    both lensing and shear splits near zero instead of leaking the signal, and
+    uncalibrated brightness splits (snr, r_mag) are omitted when blinded."""
+    hp = pytest.importorskip("healpy")
+    rng, n = np.random.default_rng(11), 600_000
+    np.random.seed(11)
+    ell = np.arange(1200)
+    mass = hp.synalm(1e-6 * (ell > 20) * np.exp(-((ell / 120.0) ** 2)))
+    delta = hp.alm2map(mass, 512)
+    q, u = hp.alm2map_spin([mass, 0 * mass], 512, 2, 1199)
+
+    def at(m, width, ra0=180.0):
+        ra = ra0 + width * (rng.random(m) - 0.5)
+        dec = width * (rng.random(m) - 0.5)
+        return ra, dec, hp.ang2pix(512, ra, dec, lonlat=True)
+
+    # Offset 14-deg lens mask inside a 24-deg source patch, plus strong depth gradient
+    ra_l, dec_l, pix_l = at(200_000, 14, ra0=177.0)
+    kept = rng.random(len(ra_l)) < (1 + 5 * delta[pix_l]).clip(0) / 5
+    lenses = dict(ra=ra_l[kept], dec=dec_l[kept], w=np.ones(kept.sum()))
+    lenses["bin"] = np.zeros(kept.sum(), np.int8)
+    ra_m, dec_m = hp.pix2ang(512, np.arange(hp.nside2npix(512)), lonlat=True)
+    lens_mask = ((abs(ra_m - 177.0) < 7.0) & (abs(dec_m) < 7.0)).astype(float)
+
+    # Higher source density in the west (where depth is deeper) so pair weights differ strongly
+    ra_s, dec_s, pix_s = at(n, 24, ra0=180.0)
+    keep_s = rng.random(n) < (0.3 + 0.7 * (192.0 - ra_s) / 24.0)
+    ra_s, dec_s, pix_s = ra_s[keep_s], dec_s[keep_s], pix_s[keep_s]
+    ns = len(ra_s)
+    depth = 0.5 * (192.0 - ra_s) / 24.0 + 0.5 * rng.random(ns)
+    e1, e2 = -q[pix_s], u[pix_s]
+    sources = dict(
+        ra=ra_s, dec=dec_s, bin=np.zeros(ns, np.int8), w=np.ones(ns),
+        e1=e1, e2=e2, blind="none",
+    )  # fmt: skip
+    double = np.where(depth > np.median(depth), 2.0, 1.0)
+    survey = _survey(tmp_path)
+    base = nt.split_tests(
+        survey, sources, lenses, lens_mask,
+        dict(depth=depth, cell=np.zeros(ns, int), depth_calibration=double),
+        **SMALL,
+    )
+    clean = nt.split_tests(
+        survey, sources, lenses, lens_mask,
+        dict(depth=depth, cell=np.zeros(ns, int)),
+        **SMALL,
+    )
+    # Without any bias between halves, lensing stays << signal
+    # (1-point normalization leaked ~30% of the lensing signal on this offset mask)
+    assert np.max(np.abs(clean["split_by_depth_lensing"])) < 0.08 * np.max(
+        np.abs(base["split_by_depth_lensing"])
+    )
+    # On a zero-mean, constant-amplitude shear wave with a 3x west-to-east source density
+    # gradient, per-half pair-weight normalization cancels xi_+ (1-point normalization leaks ~25%)
+    const_src = dict(
+        sources, e1=0.02 * np.cos(2 * ra_s), e2=0.02 * np.sin(2 * ra_s)
+    )
+    base_s = nt.split_tests(
+        survey, const_src, lenses, lens_mask,
+        dict(depth=depth, cell=np.zeros(ns, int), depth_calibration=double),
+        **SMALL,
+    )
+    clean_s = nt.split_tests(
+        survey, const_src, lenses, lens_mask,
+        dict(depth=depth, cell=np.zeros(ns, int)),
+        **SMALL,
+    )
+    assert np.max(np.abs(clean_s["split_by_depth_shear"][0])) < 0.02 * np.max(
+        np.abs(base_s["split_by_depth_shear"][0])
+    )
+    # When blinded, uncalibrated snr and r_mag splits are omitted
+    blinded = dict(sources, blind="unions")
+    table = dict(
+        depth=depth,
+        depth_calibration=np.ones(ns),
+        snr=depth,
+        snr_calibration=np.ones(ns),
+        r_mag=depth,
+        r_mag_calibration=np.ones(ns),
+        cell=np.zeros(ns, int),
+    )
+    out_b = nt.split_tests(survey, blinded, lenses, lens_mask, table, blind="unions", **SMALL)
+    assert "split_by_depth_lensing" in out_b
+    assert not any(k.startswith(("split_by_snr_", "split_by_r_mag_")) for k in out_b)
