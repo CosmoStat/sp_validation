@@ -6,7 +6,9 @@ on stacked tiles. :func:`build` cross-matches each star row once to the shapes
 (or comprehensive) HATS catalogue within ``radius_arcsec`` (default 0.5″) and
 writes:
 
-- ``<output>/catalogs/stars/``: every star row with its matched ``OBJECT_ID``
+- ``<output>/catalogs/stars/``: every star held out of the PSF fit as a test
+  (``GAIA_BINARY`` 0, where ShapePipe marks the binaries and the stars that are
+  not certainly single), with its matched ``OBJECT_ID``
   (nullable int64, null where no DR6 object lies within ``radius_arcsec``), so
   PhotoPipe colours join on ``OBJECT_ID`` exactly as for galaxies;
 - ``<output>/catalogs/psf/``: the unique matched DR6 objects passing the PSF
@@ -87,6 +89,8 @@ def _open_stars(path, order):
 def _select_star_columns(frame, keep_columns, keys=None):
     out = frame[keep_columns].copy()
     out[OBJECT_ID] = out[OBJECT_ID].astype(pd.ArrowDtype(pa.int64()))
+    if "GAIA_BINARY" in out:
+        out = out[out["GAIA_BINARY"] == 0]
     if keys is not None:
         out = out[~ccds.on_list(out, keys)]
     return out
