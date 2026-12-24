@@ -158,7 +158,7 @@ models:
     fixed: {b_TA: 1.0}
     # The quadratic bias of the galaxies above that of halos: they fill halos of many
     # masses, and the relation curves upward (+0.36 to +0.75 for the occupations tried).
-    input: {db2_0: 0.45, db2_1: 0.45, db2_2: 0.45, db2_3: 0.45, db2_4: 0.45}
+    input: &data_input {db2_0: 0.45, db2_1: 0.45, db2_2: 0.45, db2_3: 0.45, db2_4: 0.45}
     sources: {release: v2.0.1}
     lenses:
       # The amplitude of w(theta) with the n(z) below: `lenses.bias` over the root of
@@ -189,6 +189,7 @@ models:
   # align alike, this reads it 0.2 to 0.55 of an error low.
   data_alignment_per_bin:
     <<: *data
+    input: {<<: *data_input, A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
     priors:
       <<: *data_priors
       cosmology: {<<: *data_cosmology, A_IA: null, eta_IA: null}
