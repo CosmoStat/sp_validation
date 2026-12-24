@@ -24,7 +24,9 @@ weight on each image, the color cell and the properties.
 
 ``properties`` has a column per property and ``cell``; ``<property>_calibration``,
 the bin's response (which the sources' shears carry) over that of the galaxy's half,
-matched in color cell (:func:`sp_validation.null_tests_3x2pt.halves_response`). The
+matched in color cell (:func:`sp_validation.null_tests_3x2pt.halves_response`), times
+what fading adds to it (``inputs/fading.json``: a galaxy pointing along the shear loses
+aperture flux and slides to a fainter cell, which the metacal images don't show). The
 report beside it (``.json``) holds, per split and bin:
 
 - the response of each half, and its jackknife error;
@@ -51,6 +53,7 @@ SELECTION = ROOT / "config/calibration/mask_v2.0.yaml"
 SHARP = 0.55  # arcsec, the median PSF FWHM of an exposure's stars
 SIZE_RESIDUAL = 0.3
 ZERO_POINT = 30.0  # of the ngmix fluxes
+FADING = ROOT / "papers/tomographic/3x2pt/inputs/fading.json"
 
 
 def fwhm(T):
@@ -408,6 +411,7 @@ def properties(release, sources, directory, out):
 
     table = dict(cell=sample["cell"].astype(np.int32))
     report = {}
+    fading = json.loads(FADING.read_text())
     for name in PROPERTIES:
         column = of(rows, name, index).astype(np.float32)
         half, factor = nt.halves(column, sample["w"].astype(float), sample["bin"], sample["cell"])
@@ -428,6 +432,7 @@ def properties(release, sources, directory, out):
             labels = np.arange(b * n_region, min((b + 1) * n_region, sums["weight"].shape[1]))
             labels = labels[sums["weight"][:, labels].sum((0, 2)) > 0]
             R = nt.mean_response(sums, labels)
+            missed = 1 + np.array(fading[name][b] if name in fading else [0.0, 0.0])
             drawn = np.array(
                 [nt.mean_response(sums, np.delete(labels, k)).mean(1) for k in range(len(labels))]
             )
@@ -435,7 +440,7 @@ def properties(release, sources, directory, out):
             error = np.sqrt((len(drawn) - 1) * drawn.var(0))
             here = sample["bin"] == b
             for s in (0, 1):
-                calibration[here & (half == s)] = applied[b].mean() / R[s].mean()
+                calibration[here & (half == s)] = applied[b].mean() / (R[s].mean() * missed[s])
             sel = R - (sums["rg"][:, labels].sum(1) / sums["weight"][:, labels, 0].sum(1)[:, None])
 
             # cells' responses, from the groups of colors
@@ -476,7 +481,7 @@ def properties(release, sources, directory, out):
                     log_ratio=float(np.log(R[1].mean() / R[0].mean())),
                     log_ratio_error=float(error[2]),
                     component_split=(R[:, 0] - R[:, 1]).tolist(),
-                    calibration=(applied[b].mean() / R.mean(1)).tolist(),
+                    calibration=(applied[b].mean() / (R.mean(1) * missed)).tolist(),
                     spectra=len(k), dz_spec=dz, dz_spec_error=dz_error,
                     dz_photo=float(means[1] - means[0]),
                     dz_response=dz_response,
