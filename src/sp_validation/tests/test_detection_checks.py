@@ -101,6 +101,8 @@ def run(tmp_path_factory):
     in_b = (np.abs(pb).max(1) < checks.TILE_HALF - 2) & (
         rng.uniform(size=len(pb)) < 0.9
     )
+    # B loses half the galaxies at the borders of its search cells
+    in_b &= ~checks.near_border(pb) | (rng.uniform(size=len(pb)) < 0.5)
     write_tile(d / f"final_cat-{B}.hdf5", B, pb[in_b], psf[in_b], g[in_b] + SHIFT)
 
     write_photometry(d / f"aperture_phot-{B}.parquet", only_r[in_b])
@@ -144,8 +146,9 @@ def test_measures_what_was_put_in(run):
     n = q["rows"][0]
     npt.assert_allclose(value["twice"], TWINS / n)
     npt.assert_allclose(value["1p over 1m"], -MISSING / n)
-    border, error = q["at the borders of search cells"]
-    assert abs(border) < 4 * max(error, 1 / np.sqrt(n * 0.14))
+    # Of A's rows B has 45% at its borders and 90% elsewhere, 84% in all; A has
+    # all of B's: (0.45 + 0.84) / (0.90 + 0.84)
+    npt.assert_allclose(value["found at the borders of search cells"], -0.26, atol=0.1)
     assert value["2p over 2m"] == value["twice between tiles"] == 0
     # the hole, and at most the distance to the galaxies around it
     empty = value["empty share"] * value["area"] * 3600
@@ -160,8 +163,8 @@ def test_measures_what_was_put_in(run):
     npt.assert_allclose(c, [-MISSING / n * G2 / (0.02 * RESPONSE**2), 0], rtol=0.05)
     slope, error = (x[1] for x in q["pair angle, PSF"])
     assert abs(slope - LEAK) < 3 * error and error < 0.15
-    # A finds all that B has; B misses a tenth of A's
-    npt.assert_allclose(value["found by both tiles"], 0.95, atol=0.02)
+    # the borders are 14% of the sky
+    npt.assert_allclose(value["found by both tiles"], 0.91, atol=0.02)
     npt.assert_allclose(value["shape difference between tiles"], -SHIFT, rtol=1e-3)
 
 

@@ -536,14 +536,15 @@ def ratio(a, b):
 def overlaps(tiles, load):
     """Per tile, over the tiles it overlaps: rows compared, those the other
     tile also has, rows of the sample in both (each pair of tiles once), the
-    sum of their shape differences, and galaxies that both tiles' samples keep.
+    sum of their shape differences, galaxies that both tiles' samples keep, and
+    the first two again for rows near a border of the other tile's cells.
 
     ``load`` returns the ``strip_*`` arrays of a tile.
     """
     at = hpgeom.angle_to_vector(*np.transpose([center(t) for t in tiles]))
     near = cKDTree(at).query_ball_point(at, np.radians(0.75))
     strips = [load(t) for t in tiles]
-    out = np.zeros((len(tiles), 6))
+    out = np.zeros((len(tiles), 8))
     inside = TILE_HALF - EDGE
     for a, tile in enumerate(tiles):
         s = strips[a]
@@ -553,13 +554,16 @@ def overlaps(tiles, load):
             t = strips[b]
             if b == a or not len(p) or not len(t["strip_at"]):
                 continue
-            both = base & (np.abs(to_plane(tiles[b], *s["strip_at"].T)).max(1) < inside)
+            there = to_plane(tiles[b], *s["strip_at"].T)
+            both = base & (np.abs(there).max(1) < inside)
             r, j = cKDTree(to_plane(tile, *t["strip_at"].T)).query(
                 p, distance_upper_bound=SAME
             )
             hit = np.isfinite(r)
             use = both & s["strip_use"] & (s["strip_snr"] > OVERLAP_SNR)
             out[a, :2] += use.sum(), (use & hit).sum()
+            use &= near_border(there)
+            out[a, 6:] += use.sum(), (use & hit).sum()
             if a < b:
                 i = np.flatnonzero(both & hit & s["strip_sel"])
                 i = i[t["strip_sel"][j[i]]]
@@ -649,8 +653,13 @@ def measure(out):
         lambda a, b: ratio(a.sum(), b.sum()), d["twice"], n
     )
     share = 1 - (1 - 2 * BORDER / CELL) ** 2  # of the sky, near a border
-    q["at the borders of search cells"] = jackknife(
+    q["rows at the borders of search cells"] = jackknife(
         lambda a, b: ratio(a.sum(), b.sum() * share) - 1, d["border"], n
+    )
+    # the same sky lies elsewhere on the other tile's cells, so its own
+    # fluctuations drop out
+    q["found at the borders of search cells"] = jackknife(
+        lambda a: ratio(ratio(a[7], a[6]), ratio(a[1] - a[7], a[0] - a[6])) - 1, over
     )
     q["twice between tiles"] = jackknife(lambda a, b: ratio(a[5], b[0]), over, n)
     q["sheared over unsheared"] = jackknife(lambda a: a[1:].mean() / a[0] - 1, n)
@@ -725,7 +734,7 @@ LIMITS = {
     "search cells lost": 1e-4,
     "hole": 1.0,  # arcmin², each larger one is listed
     "twice": 1e-4,
-    "at the borders of search cells": 5e-3,
+    "found at the borders of search cells": 5e-3,
     "twice between tiles": 1e-5,
     "sheared over unsheared": 5e-4,
     "plus over minus": 5e-5,
@@ -795,15 +804,23 @@ def verdicts(q, ref=None):
         "%",
     )
     limit(f"below {100 * LIMITS['twice']:.3g}%")
+    near = f"within {BORDER:g}″ of a search cell's border"
     add(
-        f"Rows within {BORDER:g}″ of a search cell's border, over their share of the sky, minus 1",
-        "at the borders of search cells",
-        LIMITS["at the borders of search cells"],
+        f"Rows of one tile that the overlapping tile finds {near}, over elsewhere, minus 1",
+        "found at the borders of search cells",
+        LIMITS["found at the borders of search cells"],
         100,
         "%",
-        errors=3,
     )
-    limit(f"within {100 * LIMITS['at the borders of search cells']:g}% or three errors")
+    limit(f"within {100 * LIMITS['found at the borders of search cells']:g}%")
+    add(
+        f"Rows {near}, over their share of the sky, minus 1",
+        "rows at the borders of search cells",
+        None,
+        100,
+        "%",
+    )
+    limit("for comparison")
     add(
         "One galaxy in two tiles after the overlap cut",
         "twice between tiles",
