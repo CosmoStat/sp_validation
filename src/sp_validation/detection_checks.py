@@ -891,6 +891,7 @@ def figure(path, tiles, q, ref, bad):
     ramp = ("#84b9f3", "#338ced", "#1b64be", "#0e3d7e")
     plt.rcParams.update(
         {
+            "text.usetex": False,  # the labels hold characters LaTeX lacks
             "font.size": 8,
             "axes.edgecolor": soft,
             "axes.labelcolor": ink,
