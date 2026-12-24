@@ -68,11 +68,12 @@ from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 
 #: Tests whose names start so are read beside the null tests, but not expected to
-#: vanish. No matching makes one signal of halves in signal to noise or magnitude:
-#: the color cells hold the noisy r magnitude, so weighting halves to them sorts
-#: galaxies by noise their shapes share, and coarser groups leave the brighter half
-#: at lower redshift. Halves in size differ by intrinsic alignment, which small
-#: galaxies of one color show more of than large ones, and the mocks give all alike.
+#: vanish. In a color cell the brighter half shows more lensing: a galaxy stretched
+#: along its own axis by the shear loses light from the aperture its tile magnitudes
+#: come from, slides to a fainter cell and is bright there, while the halves' response
+#: keeps every galaxy in its cell. Coarser groups leave the brighter half at lower
+#: redshift. Halves in size differ by intrinsic alignment, which small galaxies of one
+#: color show more of than large ones, and the mocks give all alike.
 DIAGNOSTICS = ("boost", "split_by_snr_", "split_by_r_mag_", "split_by_size_ratio_")
 #: Fewest reference skies a p-value is quoted from.
 MIN_SKIES = 10
