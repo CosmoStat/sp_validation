@@ -37,7 +37,7 @@ dependencies = [
     # the operator on top of aguinot/cosmo-numba main (not published on PyPI):
     # main's numpy-2 FFT fix via rocket-fft, and its numba/numpy/rocket-fft
     # requirements, which reach the resolver.
-    "cosmo-numba @ git+https://github.com/cailmdaley/cosmo-numba.git@a64cb2ed13e595a16ad056a128ef24594b811504",
+    "cosmo-numba @ git+https://github.com/cailmdaley/cosmo-numba.git@9779251cb6359c1b6e37dd5108a4b1b8669a6723",
     "emcee",
     # numba is the load-bearing pin of this whole environment: its numpy ceiling
     # (numba 0.66 -> numpy<2.5) is what keeps the resolver from drifting numpy

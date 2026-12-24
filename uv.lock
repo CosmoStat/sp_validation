@@ -761,8 +761,8 @@ wheels = [
 
 [[package]]
 name = "cosmo-numba"
-version = "0.1.dev108+ga64cb2ed1"
-source = { git = "https://github.com/cailmdaley/cosmo-numba.git?rev=a64cb2ed13e595a16ad056a128ef24594b811504#a64cb2ed13e595a16ad056a128ef24594b811504" }
+version = "0.1.dev110+g9779251cb"
+source = { git = "https://github.com/cailmdaley/cosmo-numba.git?rev=9779251cb6359c1b6e37dd5108a4b1b8669a6723#9779251cb6359c1b6e37dd5108a4b1b8669a6723" }
 dependencies = [
     { name = "mpmath" },
     { name = "numba" },
@@ -4883,7 +4883,7 @@ requires-dist = [
     { name = "cloelib", extras = ["cosmopower-jax"], marker = "extra == 'cloe'", git = "https://github.com/cailmdaley/cloelib?rev=8e18608b5913576c82d9ff514a79e35bbd8e41b9" },
     { name = "cloerun", marker = "extra == 'cloe'", git = "https://github.com/cailmdaley/cloerun?rev=726d9e2c2678c1f3716cbc45639cb8ad7e4f2526" },
     { name = "colorama" },
-    { name = "cosmo-numba", git = "https://github.com/cailmdaley/cosmo-numba.git?rev=a64cb2ed13e595a16ad056a128ef24594b811504" },
+    { name = "cosmo-numba", git = "https://github.com/cailmdaley/cosmo-numba.git?rev=9779251cb6359c1b6e37dd5108a4b1b8669a6723" },
     { name = "cosmopower-jax", marker = "extra == 'cloe'", specifier = "==0.5.8" },
     { name = "cosmosis", marker = "extra == 'workflow'", specifier = ">=3.25" },
     { name = "cs-util", git = "https://github.com/CosmoStat/cs_util.git?rev=develop" },
