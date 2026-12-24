@@ -722,7 +722,7 @@ def w_constants(vector: DataVector) -> np.ndarray:
     density fluctuations larger than the survey's angles add, from imaging trends the
     galaxy weights left in to the mean density being measured on the survey itself."""
     keys = [key for key, _ in vector.labels]
-    own = [f"w:G{i}xG{i}" for i in vector.gc_bins]
+    own = [f"{sacc_io.W_THETA}:G{i}xG{i}" for i in vector.gc_bins]
     return np.array([[float(k == key) for key in own if key in keys] for k in keys])
 
 
