@@ -704,3 +704,33 @@ def test_tatt_decoupled_density_alignment_matches_bta_and_noncancels():
     v_zero = np.asarray(dec_like.model(jnp.array([0.0, 0.0])))
     v_noncancel = np.asarray(dec_like.model(jnp.array([0.0, 0.40])))
     assert np.max(np.abs(v_noncancel - v_zero)) > 1e-12
+
+
+def test_importing_cosmology_alone_pins_emulator_networks(tmp_path):
+    """Importing ``sp_validation.cloe.cosmology`` without ``cloe.theory`` must
+    already pin ``cloelib``'s emulator fetches to SHA256-checked downloads."""
+    import subprocess
+    import sys
+
+    script = """
+import sys
+from pathlib import Path
+import cloelib.cosmology.cosmopower_jax_cosmology as cp
+import sp_validation.cloe.cosmology  # noqa: F401
+from sp_validation.cloe import networks
+
+assert "sp_validation.cloe.theory" not in sys.modules
+assert getattr(cp.emulator_data, "pinned", False) is True
+
+bad_dir = Path(sys.argv[1])
+name = "lcdm-1mass-s8-fs8.npz"
+(bad_dir / name).write_bytes(b"tampered")
+networks.directory = lambda _name: bad_dir
+try:
+    cp.emulator_data(name)
+except RuntimeError as exc:
+    assert "pinned sha256" in str(exc)
+else:
+    raise AssertionError("unverified emulator file was accepted")
+"""
+    subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True)

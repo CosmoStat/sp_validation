@@ -54,32 +54,11 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import sacc_io
+from .. import recipe_3x2pt, sacc_io
 from ..data_roots import load_yaml, localise
 
 ARCMIN2_PER_SR = (180 * 60 / np.pi) ** 2
 SR_TO_DEG2 = (180 / np.pi) ** 2
-
-
-def _merge(base, extra):
-    """``base`` with ``extra`` merged into it key by key, except that a prior (a mapping
-    with ``dist``) replaces the one it overrides whole, and an empty value (null)
-    removes the key."""
-    for k, v in extra.items():
-        if v is None:
-            del base[k]
-        elif isinstance(v, dict) and isinstance(base.get(k), dict) and "dist" not in v:
-            _merge(base[k], v)
-        else:
-            base[k] = v
-    return base
-
-
-def _variation(models, name):
-    """The block ``name`` of a recipe's ``models``, over the one it ``extends`` if any."""
-    block = copy.deepcopy(models[name])
-    parent = block.pop("extends", None)
-    return _merge(_variation(models, parent), block) if parent else block
 
 
 @dataclass
@@ -94,28 +73,19 @@ class Survey:
         relative path to the n(z) of the lenses or of a release, or to ``nz_modes``,
         starts at the recipe's directory. A
         recipe with ``base``, another recipe beside it, holds only what differs."""
-        recipe = load_yaml(path)
-        if "base" in recipe:
-            base = load_yaml(Path(path).parent / recipe.pop("base"))
-            recipe = _merge(base, recipe)
-        recipe["sources"].update({k: v for k, v in sources.items() if v})
-        recipe = localise(recipe)
-        variations = (recipe, *recipe.get("models", {}).values())
-        for block, key in (
-            *((v.get("lenses", {}), "nz") for v in variations),
-            *((r, "nz") for r in recipe.get("releases", {}).values()),
-            *((v.get("probe", {}), "nz_modes") for v in variations),
-        ):
-            if key in block:
-                block[key] = str((Path(path).parent / block[key]).resolve())
-        survey = cls(recipe)
-        return survey.model(model) if model else survey
+        recipe = recipe_3x2pt.load_recipe(
+            path,
+            model,
+            sources=sources,
+            load_yaml=load_yaml,
+            localise=localise,
+        )
+        return cls(recipe)
 
     def __getitem__(self, key):
-        value = self.recipe[key]
-        if key == "sources" and "release" in value:
-            return {**self.recipe["releases"][value["release"]], **value}
-        return value
+        if key == "sources":
+            return recipe_3x2pt.resolve_sources(self.recipe)
+        return self.recipe[key]
 
     # ---- tracers ---------------------------------------------------------- #
     @property
@@ -628,17 +598,8 @@ class Survey:
 
     def model(self, name):
         """This survey with the recipe's block ``models.<name>`` merged over it
-        (:func:`_merge`)."""
-        recipe = copy.deepcopy(self.recipe)
-        block = _variation(recipe.pop("models"), name)
-        unknown = sorted(
-            set(block) - set(recipe) - {"fixed", "input", "covariance", "measurement"}
-        )
-        if unknown:
-            raise ValueError(
-                f"models.{name} overrides nothing the recipe has: {unknown}"
-            )
-        return Survey(_merge(recipe, block))
+        (:func:`sp_validation.recipe_3x2pt.merge_recipe`)."""
+        return Survey(recipe_3x2pt.apply_model(self.recipe, name))
 
     @cached_property
     def correlated(self):

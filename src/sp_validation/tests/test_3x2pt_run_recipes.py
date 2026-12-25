@@ -132,3 +132,37 @@ def test_the_full_area_is_fitted_with_the_model_for_the_real_sky(model, load):
     for path in ("survey", "footprint"):
         recipe = yaml.safe_load((REPO / run["survey"]).read_text())
         assert recipe["releases"][release][path].startswith("${unions_products}/")
+
+
+@pytest.mark.parametrize("name", sorted(path.stem for path in RUNS.glob("*.yaml")))
+def test_recipe_3x2pt_matches_survey_load_for_every_run(name, monkeypatch):
+    """Host DAG planning (``recipe_3x2pt``) and container ``Survey.load`` resolve
+    identical n(z), mode, correction, and clustering-weight dependencies."""
+    from sp_validation import recipe_3x2pt
+
+    nowhere = dict(declared=set(), resolved={})
+    monkeypatch.setattr(data_roots, "roots", lambda _: nowhere)
+    monkeypatch.setattr("sp_validation.cloe.survey.localise", lambda r: r)
+
+    for run in _runs(name).values():
+        path = REPO / run["survey"]
+        models = {run.get("model")} | {
+            c.get("model", run.get("model")) for c in run["chains"].values()
+        }
+        for model in models:
+            loaded = recipe_3x2pt.load_recipe(
+                path, model, load_yaml=data_roots.load_yaml
+            )
+            survey = Survey.load(path, model)
+            assert loaded == survey.recipe
+            assert recipe_3x2pt.resolve_sources(loaded) == survey["sources"]
+            expected_nz = [
+                p
+                for p in (survey["lenses"].get("nz"), survey["sources"].get("nz"))
+                if p
+            ]
+            assert recipe_3x2pt.nz_tables(loaded) == expected_nz
+            expected_modes = (
+                [survey["probe"]["nz_modes"]] if survey["probe"].get("nz_modes") else []
+            )
+            assert recipe_3x2pt.nz_mode_tables(loaded) == expected_modes

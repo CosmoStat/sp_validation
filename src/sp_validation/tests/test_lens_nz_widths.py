@@ -72,3 +72,69 @@ def test_each_lens_width_is_free_and_sets_the_clustering(monkeypatch):
         wider = np.linalg.norm(direction)
         assert wider > 0.003
         npt.assert_allclose(direction @ amplitudes[:, i] / wider, -wider, rtol=0.15)
+
+
+def test_shifting_a_narrow_lens_nz_preserves_its_width():
+    """Shifting a lens bin by half a grid step (0.005 on a 0.01 grid) preserves
+    its normalized clustering width int n(z)^2 dz / (int n(z) dz)^2 on the
+    Limber grid to <0.1% (linear interpolation widened LSx bins by 1.0-1.6%),
+    hits the requested mean to <1e-12, and differentiates smoothly."""
+    import jax.numpy as jnp
+
+    from sp_validation.cloe.systematics import NzShiftModel
+
+    table = np.loadtxt(PAPER / "inputs/nz_v2.0.1_elais_n1/nz_lenses.txt")
+    z_n = table[:, 0]
+    z_limber = np.arange(0.002, 4.0, 0.002)
+    nz_dict = {f"G{i}": (z_n, table[:, i + 1]) for i in range(table.shape[1] - 1)}
+    names = list(nz_dict)
+    model = NzShiftModel(names, nz_dict, z_limber)
+
+    def eval_shifted(dz):
+        def gp(name, default):
+            return dz if name.startswith("delta_z_") else jnp.asarray(default, float)
+
+        return model.evaluate(gp)
+
+    base, res0 = eval_shifted(jnp.asarray(0.0))
+    shifted, res1 = eval_shifted(jnp.asarray(0.005))
+    assert float(res0) < 1e-12 and float(res1) < 1e-12
+
+    base_np = np.asarray(base)
+    shifted_np = np.asarray(shifted)
+    base_np = base_np / np.trapezoid(base_np, z_limber, axis=1)[:, None]
+    shifted_np = shifted_np / np.trapezoid(shifted_np, z_limber, axis=1)[:, None]
+    w0 = np.trapezoid(base_np**2, z_limber, axis=1)
+    w1 = np.trapezoid(shifted_np**2, z_limber, axis=1)
+    rel_width_err = np.abs(w1 / w0 - 1.0)
+    assert np.max(rel_width_err) < 1e-3, (
+        f"n(z) widened on half-step shift: {rel_width_err}"
+    )
+
+    # Verify realized mean and analytic gradient on the n(z) grid.
+    model_grid = NzShiftModel(names, nz_dict, z_n)
+
+    def eval_grid(dz):
+        def gp(name, default):
+            return dz if name.startswith("delta_z_") else jnp.asarray(default, float)
+
+        return model_grid.evaluate(gp)
+
+    g0, _ = eval_grid(jnp.asarray(0.0))
+    g1, _ = eval_grid(jnp.asarray(0.005))
+    w_s = model_grid._simpson_n
+    m0 = (np.asarray(g0) @ (w_s * z_n)) / (np.asarray(g0) @ w_s)
+    m1 = (np.asarray(g1) @ (w_s * z_n)) / (np.asarray(g1) @ w_s)
+    npt.assert_allclose(m1 - m0, 0.005, atol=1e-10)
+
+    def mean_bin0(d):
+        arr, _ = eval_grid(d)
+        return jnp.dot(arr[0], w_s * z_n) / jnp.dot(arr[0], w_s)
+
+    grad_ad = float(jax.grad(mean_bin0)(jnp.asarray(0.005)))
+    eps = 1e-6
+    grad_fd = (float(mean_bin0(0.005 + eps)) - float(mean_bin0(0.005 - eps))) / (
+        2 * eps
+    )
+    npt.assert_allclose(grad_ad, 1.0, atol=1e-6)
+    npt.assert_allclose(grad_ad, grad_fd, rtol=1e-4)

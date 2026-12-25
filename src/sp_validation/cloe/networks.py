@@ -5,7 +5,7 @@ is missing, downloads it from the emulator repository's ``main``, which has move
 the sigma8 network there no longer matches the bytes the CLOE chains were run and
 validated with. :func:`fetch` puts the pinned bytes in :func:`directory`, from the
 repository commits of :data:`PINS`, and refuses any file whose sha256 differs;
-:func:`use_pinned`, which :mod:`.theory` calls on import, makes cloelib read those
+:func:`use_pinned`, which :mod:`.cosmology` and :mod:`.theory` call on import, makes cloelib read those
 files from there, so a read-only cloelib (an lc environment) works too.
 The container build fetches them once into cloelib's own directory::
 

@@ -27,6 +27,11 @@ import numpy as np
 from cloelib.cosmology import cosmopower_jax_cosmology as cp
 from cloelib.cosmology import cosmopower_jax_traced as traced
 
+from . import networks
+
+# cloelib reads the pinned emulator networks (networks.py), wherever it is installed.
+networks.use_pinned()
+
 #: Dark-energy model -> cloelib's emulator family.
 FAMILIES = {
     "lcdm": cp.CosmoPowerJAXLCDMPerturbations,

@@ -134,57 +134,47 @@ def x3_blind(w):
 
 
 def x3_recipe(w):
-    """``first(block, key)``: what the run's recipe says, in the variation of the step
-    (:func:`x3_model_name`); and the recipe's directory, where its paths start."""
-    path, model = Path(x3_run(w)["survey"]), x3_model_name(w)
-    recipes = [common._data_roots.load_yaml(path)]
-    if "base" in recipes[0]:
-        recipes.append(common._data_roots.load_yaml(path.parent / recipes[0]["base"]))
-    layers = []
-    while model:
-        named = [r.get("models", {}).get(model, {}) for r in recipes]
-        layers += named
-        model = next((x["extends"] for x in named if "extends" in x), None)
-    layers += recipes
-
-    def first(block, key):
-        return next((x[block][key] for x in layers if key in x.get(block, {})), None)
-
-    return first, path.parent
+    """The run's resolved recipe dict in the variation of the step
+    (:func:`x3_model_name`), via :mod:`sp_validation.recipe_3x2pt` — the exact
+    same resolution :meth:`sp_validation.cloe.survey.Survey.load` runs."""
+    return common._recipe_3x2pt.load_recipe(
+        x3_run(w)["survey"],
+        x3_model_name(w),
+        load_yaml=common._data_roots.load_yaml,
+    )
 
 
-def x3_tables(folder, tables):
-    """The files among ``tables``, for a rule's input: an edited one remakes what was
-    made with it. One on VOSpace is fetched later."""
-    files = [common._plain(folder / t) for t in tables if t]
-    return [str(f) for f in files if f.is_file()]
+def x3_tables(tables):
+    """The local files among ``tables``, for a rule's input: an edited one remakes
+    what was made with it. One on VOSpace or an unresolved root is fetched later."""
+    out = []
+    for t in tables:
+        if not t or str(t).startswith(("vos:", "${")):
+            continue
+        f = common._plain(t)
+        if f.is_file():
+            out.append(str(f))
+    return out
 
 
 def x3_nz(w):
     """The n(z) tables of the run's recipe; without one the lenses' is a formula."""
-    first, folder = x3_recipe(w)
-    sources = first("sources", "nz")
-    sources = sources or first("releases", first("sources", "release"))["nz"]
-    return x3_tables(folder, [first("lenses", "nz"), sources])
+    return x3_tables(common._recipe_3x2pt.nz_tables(x3_recipe(w)))
 
 
 def x3_nz_modes(w):
     """The modes of the n(z) that a chain samples. They are no input of the measurement."""
-    first, folder = x3_recipe(w)
-    return x3_tables(folder, [first("probe", "nz_modes")])
+    return x3_tables(common._recipe_3x2pt.nz_mode_tables(x3_recipe(w)))
 
 
 def x3_corrections(w):
     """The tables that the estimator adds to the clustering."""
-    first, folder = x3_recipe(w)
-    names = dict(real="w_correction", harmonic="cl_correction")
-    return x3_tables(folder, [first("lenses", names[w.space])])
+    return x3_tables(common._recipe_3x2pt.correction_tables(x3_recipe(w), w.space))
 
 
 def x3_clustering_weights(w):
     """The change of the clustering between two weightings, a term of the covariance."""
-    first, folder = x3_recipe(w)
-    return x3_tables(folder, [first("covariance", "weights")])
+    return x3_tables(common._recipe_3x2pt.clustering_weight_tables(x3_recipe(w)))
 
 
 def x3_blind_name(run):

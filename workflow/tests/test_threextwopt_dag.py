@@ -345,3 +345,76 @@ def test_the_unions_run_is_ranked_among_skies_with_its_tests(toy, tmp_path):
     commands = [x for x in result.stdout.splitlines() if ".measure_3x2pt " in x]
     assert len(commands) == 6 and all("--model data" in x for x in commands)
     assert sum("--model data_skies" in x for x in commands) == 4
+
+
+def test_recipe_dependencies_follow_base_extends_releases_and_null(toy, tmp_path):
+    """Host Snakemake (``x3_nz``, ``x3_nz_modes``) resolves ``base`` inheritance,
+    ``models``/``extends`` overrides, ``releases``, and ``null`` removals via the
+    shared ``recipe_3x2pt`` module, matching ``Survey.load``."""
+    sub = tmp_path / "base_dir"
+    sub.mkdir()
+    for path in (
+        sub / "lens_base.txt",
+        sub / "src_base.txt",
+        tmp_path / "src_child.txt",
+        tmp_path / "modes.npz",
+    ):
+        path.touch()
+    (sub / "base.yaml").write_text(
+        yaml.safe_dump(
+            dict(
+                lenses=dict(nz="lens_base.txt"),
+                sources=dict(release="r0"),
+                releases=dict(r0=dict(nz="src_base.txt")),
+                probe=dict(nz_modes="../modes.npz"),
+                models=dict(m0=dict(sources=dict(release="r0"))),
+            )
+        )
+    )
+    child = tmp_path / "child.yaml"
+    child.write_text(
+        yaml.safe_dump(
+            dict(
+                base="base_dir/base.yaml",
+                releases=dict(r1=dict(nz="src_child.txt")),
+                models=dict(
+                    m1=dict(
+                        extends="m0",
+                        sources=dict(release="r1"),
+                        lenses=dict(nz=None),
+                    )
+                ),
+            )
+        )
+    )
+    files = _files(tmp_path)
+    config = tmp_path / "run.yaml"
+    block = dict(
+        output_dir=str(tmp_path / "out"),
+        runs=dict(
+            toy=dict(
+                survey=str(child),
+                model="m1",
+                blind="none",
+                catalogues=dict(files=files),
+                chains=dict(real=dict(space="real")),
+            )
+        ),
+    )
+    config.write_text(yaml.safe_dump(dict(threextwopt=block)))
+    result = toy.snakemake(
+        "-n",
+        "-s",
+        str(toy.root / "workflow/threextwopt/Snakefile"),
+        "threextwopt",
+        "--configfile",
+        str(config),
+    )
+    assert result.returncode == 0, result.stdout
+    jobs = parse_jobs(result.stdout)
+    (measure,) = (j for j in jobs if j.rule == "x3_measure")
+    (chain,) = (j for j in jobs if j.rule == "x3_chain")
+    assert str(tmp_path / "src_child.txt") in measure.input
+    assert str(sub / "lens_base.txt") not in measure.input
+    assert str(tmp_path / "modes.npz") in chain.input
+    assert str(tmp_path / "modes.npz") not in measure.input

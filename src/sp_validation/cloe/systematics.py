@@ -422,16 +422,26 @@ def _akima_slopes(x, y):
     )
 
 
-def _uniform_interp(x, xp, fp):
-    """Linear interpolation on a uniform grid ``xp`` (zero outside)."""
+def _uniform_akima(x, xp, fp, slopes=None):
+    """Akima cubic interpolation on a uniform grid ``xp`` (zero outside)."""
     import jax.numpy as jnp
 
-    step = (xp[-1] - xp[0]) / (len(xp) - 1)
-    i = jnp.clip(jnp.floor((x - xp[0]) / step).astype(int) + 1, 1, len(xp) - 1)
     xp = jnp.asarray(xp)
-    lo, hi = xp[i - 1], xp[i]
-    f = fp[i - 1] + ((x - lo) / (hi - lo)) * (fp[i] - fp[i - 1])
-    return jnp.where((x < xp[0]) | (x > xp[-1]), 0.0, f)
+    if slopes is None:
+        slopes = _akima_slopes(xp, fp)
+    h = (xp[-1] - xp[0]) / (len(xp) - 1)
+    i = jnp.clip(jnp.floor((x - xp[0]) / h).astype(int), 0, len(xp) - 2)
+    s = x - xp[i]
+    f0, f1 = fp[i], fp[i + 1]
+    m = (f1 - f0) / h
+    t0, t1 = slopes[i], slopes[i + 1]
+    val = (
+        f0
+        + t0 * s
+        + (3.0 * m - 2.0 * t0 - t1) / h * s**2
+        + (t0 + t1 - 2.0 * m) / h**2 * s**3
+    )
+    return jnp.where((x < xp[0]) | (x > xp[-1]), 0.0, val)
 
 
 @dataclass
@@ -552,14 +562,13 @@ class NzShiftModel:
         self.newton_steps = int(newton_steps)
         self.shift_bracket = shift_bracket
 
-    def _shifted_copy(self, nz, mean, shift, stretch):
+    def _shifted_copy(self, source, slopes, mean, shift, stretch):
         import jax.numpy as jnp
 
         z = self.z_n
         stretch = jnp.where(stretch > 0, stretch, 1.0)
         sample = mean + (z - mean - shift) / stretch
-        source = jnp.concatenate([jnp.zeros(1), nz, jnp.zeros(1)])
-        copy = _uniform_interp(sample, self._source_z, source) / stretch
+        copy = _uniform_akima(sample, self._source_z, source, slopes) / stretch
         norm = jnp.dot(copy, self._simpson_n)
         copy = copy / jnp.where(norm > 0, norm, 1.0)
         return copy, jnp.dot(copy, self._simpson_n * z), norm
@@ -602,9 +611,11 @@ class NzShiftModel:
             if self.shift_bracket is None
             else float(self.shift_bracket)
         )
+        source = jnp.concatenate([jnp.zeros(1), nz, jnp.zeros(1)])
+        slopes = _akima_slopes(self._source_z, source)
 
         def excess(d, dz_val, st_val):
-            _, realized, norm = self._shifted_copy(nz, mean, d, st_val)
+            _, realized, norm = self._shifted_copy(source, slopes, mean, d, st_val)
             return jnp.where(norm > 0, realized - (mean + dz_val), jnp.sign(d))
 
         fixed = jax.lax.stop_gradient((delta_z, stretch))
@@ -616,7 +627,7 @@ class NzShiftModel:
         )
         newton = -r / jax.lax.stop_gradient(jnp.where(slope > 0, slope, 1.0))
         d = d + (newton - jax.lax.stop_gradient(newton))
-        copy, realized, norm = self._shifted_copy(nz, mean, d, stretch)
+        copy, realized, norm = self._shifted_copy(source, slopes, mean, d, stretch)
         residual = jnp.abs(realized - (mean + delta_z))
         return copy, jnp.where((norm > 0) & (stretch > 0), residual, jnp.inf)
 
@@ -625,12 +636,10 @@ class NzShiftModel:
         import jax
         import jax.numpy as jnp
 
-        delta = jnp.stack(
-            [get_param(f"delta_z_{t[0]}_{t[1:]}", 0.0) for t in self.nz_names]
-        )
-        stretch = jnp.stack(
-            [get_param(f"stretch_{t[0]}_{t[1:]}", 1.0) for t in self.nz_names]
-        )
+        delta_vals = [get_param(f"delta_z_{t[0]}_{t[1:]}", 0.0) for t in self.nz_names]
+        stretch_vals = [
+            get_param(f"stretch_{t[0]}_{t[1:]}", 1.0) for t in self.nz_names
+        ]
         nz, mean = jnp.asarray(self.nz), jnp.asarray(self.nz_mean)
         physical = True
         if self.modes is not None and self.modes.names:
@@ -639,7 +648,22 @@ class NzShiftModel:
             physical = negative < self.NEGATIVE_LIMIT * (nz @ self._simpson_n)
             nz = nz / (nz @ self._simpson_n)[:, None]
             mean = nz @ (self._simpson_n * self.z_n)
-        nz, residual = jax.vmap(self.shift_one)(nz, mean, delta, stretch)
+        traced_shift = any(
+            isinstance(v, jax.core.Tracer) for v in (*delta_vals, *stretch_vals)
+        )
+        identity_shift = (
+            not traced_shift
+            and all(float(v) == 0.0 for v in delta_vals)
+            and all(float(v) == 1.0 for v in stretch_vals)
+        )
+        if identity_shift:
+            norm = nz @ self._simpson_n
+            nz = nz / jnp.where(norm > 0, norm, 1.0)[:, None]
+            residual = jnp.where(norm > 0, 0.0, jnp.inf)
+        else:
+            delta = jnp.stack(delta_vals)
+            stretch = jnp.stack(stretch_vals)
+            nz, residual = jax.vmap(self.shift_one)(nz, mean, delta, stretch)
         x = self.z_n
         slopes = _akima_slopes(x, nz)
         i, s = self._regrid_i, self._regrid_s
