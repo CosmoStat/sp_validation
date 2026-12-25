@@ -733,6 +733,7 @@ def test_combined_sacc_fiducial_overrides_and_diagnostics():
     like_xc.base_data = like_xc.base_data + shift_b
     like_xc.sr_obs = like_xc.sr_obs + shift_s
     like_xc._jit_chi2 = jax.jit(like_xc._chi2_with_status)
+    like_xc._jit_loglike = jax.jit(like_xc._loglike_with_box)
     assert float(like_xc.chi2(t_fid)) < 1e-10
 
     # enforce_box rejection and finite zero gradient outside CosmoPower box

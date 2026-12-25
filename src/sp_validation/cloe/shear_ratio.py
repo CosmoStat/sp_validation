@@ -978,6 +978,7 @@ class ShearRatioLikelihood:
             **theory_kw,
         )
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+        self._jit_loglike = jax.jit(self._loglike_with_box)
 
     @property
     def labels(self) -> list[str]:
@@ -1044,7 +1045,7 @@ class ShearRatioLikelihood:
         return _eval(theta)
 
     def loglike(self, theta):
-        return self._loglike_with_box(theta)[0]
+        return self._jit_loglike(jnp.asarray(theta, dtype=float))[0]
 
     def derived(self, theta):
         get_param = self.space.getter(theta)
@@ -1058,6 +1059,7 @@ class ShearRatioLikelihood:
         """Set :attr:`data` to the model ratios at ``theta`` (noiseless check)."""
         self.data = np.asarray(jax.jit(self.model)(jnp.asarray(theta, float)))
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+        self._jit_loglike = jax.jit(self._loglike_with_box)
         return self.data
 
     @staticmethod
@@ -1269,6 +1271,7 @@ class JointLikelihood:
             self.joint_icov = 0.5 * (ic_joint + ic_joint.T)
 
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+        self._jit_loglike = jax.jit(self._loglike_with_box)
 
     @property
     def labels(self) -> list:
@@ -1358,33 +1361,35 @@ class JointLikelihood:
         return self.sigma8_power * jnp.log(self.derived(theta)[0])
 
     def _loglike_with_box(self, theta):
-        def _chi2_only(t):
+        def _ll_raw(t):
             chi2, valid, in_box = self._chi2_with_status(t)
-            return chi2, (valid, in_box)
+            ll = -0.5 * chi2
+            if self.sigma8_power:
+                sig8 = self.derived(t)[0]
+                valid = valid & jnp.isfinite(sig8) & (sig8 > 0.0)
+                ll = ll + self.sigma8_power * jnp.log(jnp.where(valid, sig8, 1.0))
+            return ll, (valid, in_box)
 
         @jax.custom_vjp
         def _eval(t):
-            chi2, (valid, in_box) = _chi2_only(t)
-            return jnp.where(valid, -0.5 * chi2, -1e300), in_box
+            ll, (valid, in_box) = _ll_raw(t)
+            return jnp.where(valid, ll, -1e300), in_box
 
         def _fwd(t):
-            chi2, vjp_fn, (valid, in_box) = jax.vjp(_chi2_only, t, has_aux=True)
-            return (jnp.where(valid, -0.5 * chi2, -1e300), in_box), (valid, vjp_fn)
+            ll, vjp_fn, (valid, in_box) = jax.vjp(_ll_raw, t, has_aux=True)
+            return (jnp.where(valid, ll, -1e300), in_box), (valid, vjp_fn)
 
         def _bwd(res, g):
             valid, vjp_fn = res
             g_ll, _ = g
-            (g_t,) = vjp_fn(-0.5 * jnp.where(valid, g_ll, 0.0))
+            (g_t,) = vjp_fn(jnp.where(valid, g_ll, 0.0))
             return (jnp.where(valid, g_t, 0.0),)
 
         _eval.defvjp(_fwd, _bwd)
-        value, in_box = _eval(theta)
-        if self.sigma8_power:
-            value = jnp.where(value > -1e299, value + self.log_volume(theta), value)
-        return value, in_box
+        return _eval(theta)
 
     def loglike(self, theta):
-        return self._loglike_with_box(theta)[0]
+        return self._jit_loglike(jnp.asarray(theta, dtype=float))[0]
 
     def derived(self, theta):
         get_param = self.space.getter(theta)
@@ -1401,6 +1406,7 @@ class JointLikelihood:
         self.base_data = np.asarray(vec_b, dtype=float)
         self.sr_obs = np.asarray(ratios, dtype=float)
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+        self._jit_loglike = jax.jit(self._loglike_with_box)
         return self.base_data, self.sr_obs
 
     @staticmethod
