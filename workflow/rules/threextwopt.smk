@@ -141,6 +141,7 @@ def x3_recipe(w):
         x3_run(w)["survey"],
         x3_model_name(w),
         load_yaml=common._data_roots.load_yaml,
+        strict_model=False,
     )
 
 

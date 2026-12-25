@@ -90,6 +90,7 @@ def load_recipe(
     sources: dict | None = None,
     load_yaml: Callable[[Path], dict],
     localise: Callable[[dict], dict] | None = None,
+    strict_model: bool = True,
 ) -> dict:
     """Load and merge a 3x2pt recipe YAML, its ``base`` chain, and optional
     ``model`` variation.
@@ -116,7 +117,9 @@ def load_recipe(
             recipe.setdefault("sources", {}).update(overrides)
     if localise is not None:
         recipe = localise(recipe)
-    return apply_model(recipe, model) if model else recipe
+    if model and (strict_model or model in recipe.get("models", {})):
+        return apply_model(recipe, model)
+    return recipe
 
 
 def resolve_sources(recipe: dict) -> dict:
