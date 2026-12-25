@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -256,10 +257,13 @@ def build_model(
             kw["enforce_box"] = probe["enforce_box"]
         if "scaled_bias" in probe:
             kw["scaled_bias"] = probe["scaled_bias"]
+        raw_sr = probe["shear_ratio"]
+        same_sacc = not (isinstance(raw_sr, Mapping) and raw_sr.get("sacc"))
+        if same_sacc:
+            kw["base_sacc_rows"] = _map_dv_rows_to_sacc(s, kept, vector)
         if include_cross_cov:
             kw["include_cross_cov"] = True
             kw["base_sacc"] = s
-            kw["base_sacc_rows"] = _map_dv_rows_to_sacc(s, kept, vector)
             kw["point_mass_sigma"] = probe.get("point_mass_sigma")
         return JointLikelihood(
             vector,

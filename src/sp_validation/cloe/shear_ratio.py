@@ -31,6 +31,7 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
+from scipy.linalg import cho_factor, cho_solve
 
 from .. import sacc_io
 from .cosmology import Basis
@@ -286,7 +287,7 @@ def build_shear_ratio_data(
     mc_seed: int = 0,
     modeling_cov: np.ndarray | None = None,
     boost_frac_err: float = 0.0,
-    boost_values: Mapping[tuple[int, int], np.ndarray] | np.ndarray | None = None,
+    boost_values: Mapping[tuple[int, int] | str, np.ndarray] | None = None,
     grid: str | None = "reporting",
     xi_operator: str = "angular",
     xi_lmax: int = operators.DEFAULT_REALSPACE_LMAX,
@@ -449,7 +450,10 @@ def build_shear_ratio_data(
         feedback=feedback,
     )
     fid_theory = CloeTheory(
-        sr_vector, basis=Basis(), m_nu=fid_params.get("m_nu"), correction_reference=ref
+        sr_vector,
+        basis=Basis.from_names(fid_params),
+        m_nu=fid_params.get("m_nu"),
+        correction_reference=ref,
     )
     gt_fid = np.asarray(
         fid_theory.predict_vector(
@@ -466,9 +470,9 @@ def build_shear_ratio_data(
             # Propagate boost_frac_err * (B - 1) fractional error per (lens, src, theta)
             sigma_b = np.zeros(len(gt_fid), dtype=float)
             for pos, gi, lj, _ in sr_vector.gammat_meta:
-                if isinstance(boost_values, Mapping) and (gi, lj) in boost_values:
-                    b_arr = np.asarray(boost_values[(gi, lj)], float)
-                    # Interpolate or take matching angle
+                b_raw = boost_values.get((gi, lj), boost_values.get(f"{gi}-{lj}"))
+                if b_raw is not None:
+                    b_arr = np.asarray(b_raw, float)
                     dp = s_sr.data[int(sr_vector.rows[pos])]
                     th_val = float(dp.tags.get("theta_nom", dp.tags["theta"]))
                     if b_arr.ndim == 2 and b_arr.shape[0] == 2:
@@ -846,6 +850,16 @@ class JointLikelihood:
         self.sr_icov = np.asarray(sr_data.icov, dtype=float)
         self.joint_icov: np.ndarray | None = None
 
+        if base_sacc_rows is not None:
+            overlap = set(np.asarray(base_sacc_rows, dtype=int).tolist()) & set(
+                sr_data.sacc_rows.tolist()
+            )
+            if overlap:
+                raise ValueError(
+                    f"shear-ratio gamma_t points overlap with base 2pt data vector "
+                    f"({len(overlap)} shared SACC rows); tighten r_max below lens_r_min['GL']"
+                )
+
         if self.include_cross_cov:
             if base_sacc is None or base_sacc_rows is None:
                 raise ValueError(
@@ -860,7 +874,21 @@ class JointLikelihood:
             c_rr = np.asarray(sr_data.cov, dtype=float)
             c_joint = np.block([[c_mm, c_mr], [c_mr.T, c_rr]])
             c_joint = 0.5 * (c_joint + c_joint.T)
-            ic_joint = np.linalg.inv(c_joint)
+            # Correlation-scaled Cholesky inversion avoids ill-conditioning across
+            # xi (~1e-12 variance) and shear ratios (~1e-3 variance).
+            diag_j = np.diag(c_joint)
+            if not np.all(diag_j > 0.0):
+                raise ValueError("joint 2pt+SR covariance diagonal must be strictly positive")
+            scale_j = np.sqrt(diag_j)
+            corr_j = c_joint / np.outer(scale_j, scale_j)
+            try:
+                fac_j = cho_factor(corr_j)
+            except np.linalg.LinAlgError as exc:
+                raise ValueError(
+                    "joint 2pt+SR covariance is not symmetric positive definite"
+                ) from exc
+            ic_joint = cho_solve(fac_j, np.eye(len(diag_j))) / np.outer(scale_j, scale_j)
+            ic_joint = 0.5 * (ic_joint + ic_joint.T)
             # Apply base_vector's point-mass / constant-offset marginalization consistently
             if base_vector.point_mass_templates is not None:
                 u_pm = np.vstack(

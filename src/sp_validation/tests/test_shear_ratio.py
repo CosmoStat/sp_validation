@@ -475,6 +475,47 @@ def test_joint_likelihood_shared_pert_and_cross_cov():
     assert float(like_xcov.chi2(theta_truth)) < 1e-10
     assert abs(float(like_xcov.loglike(theta)) - ll_j) > 1e-4
 
+    # S8-basis fiducial dict produces identical fiducial ratios as logA-basis dict
+    s8_val = float(like_base.derived(theta_truth)[1])
+    fid_s8 = {k: v for k, v in FIDUCIAL.items() if k != "logA"}
+    fid_s8["S8"] = s8_val
+    sr_from_s8 = sr.build_shear_ratio_data(
+        s,
+        reference=REF,
+        fiducial=fid_s8,
+        r_min=2.0,
+        r_max=6.0,
+        xi_operator="points",
+        xi_lmax=6000,
+        ia_model="TATT",
+        magnification=True,
+        cov_method="analytic",
+    )
+    npt.assert_allclose(sr_from_s8.fiducial_ratios, sr_data.fiducial_ratios, rtol=1e-5)
+
+    # Overlapping gamma_t scales between base 2pt vector and shear ratios are rejected
+    sr_overlap = sr.build_shear_ratio_data(
+        s,
+        reference=REF,
+        fiducial=FIDUCIAL,
+        r_min=2.0,
+        r_max=15.0,
+        xi_operator="points",
+        xi_lmax=6000,
+        ia_model="TATT",
+        magnification=True,
+        cov_method="analytic",
+    )
+    with pytest.raises(ValueError, match="overlap"):
+        sr.JointLikelihood(
+            base_vec,
+            sr_overlap,
+            sampled,
+            fixed=fixed,
+            correction_reference=REF,
+            base_sacc_rows=rows_main,
+        )
+
 
 def test_probe_integration_shear_plus_sr_and_standalone(tmp_path):
     """probe.build_model / build_likelihood work for shear+SR, harmonic+SR, and standalone SR."""
