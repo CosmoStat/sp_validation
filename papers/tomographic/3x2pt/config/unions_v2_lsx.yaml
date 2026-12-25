@@ -185,6 +185,12 @@ models:
         nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
       lenses: &data_lens_priors
         mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779], scale: 0.2}
+  # The skies that rank the null tests of the data: TreeCorr's tolerances of the earlier
+  # hundreds of skies, minutes a sky in place of 5.7 hours on 48 cores. On UNIONS they move
+  # no point by more than 0.36 of its error.
+  data_skies:
+    extends: data
+    measurement: {bin_slop: 0.1, angle_slop: 0.03}
   # `data` with an alignment amplitude in each source bin, about the value its mix of
   # galaxies should have: red spheroids +4, dusty red discs 0, blue discs +0.6 below
   # 4.6 kpc and -0.9 above, with the shares measured in UNIONS (pando

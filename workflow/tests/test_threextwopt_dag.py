@@ -344,3 +344,4 @@ def test_the_unions_run_is_ranked_among_skies_with_its_tests(toy, tmp_path):
         assert str(catalogues / "sources.npz") in job.input
     commands = [x for x in result.stdout.splitlines() if ".measure_3x2pt " in x]
     assert len(commands) == 6 and all("--model data" in x for x in commands)
+    assert sum("--model data_skies" in x for x in commands) == 4
