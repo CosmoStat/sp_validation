@@ -206,18 +206,29 @@ def measure(pixel):
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     by_seeing = None
     if _state["seeing_edges"] is not None:
-        t_eff = (
-            response.effective_psf_area(data)
-            if _state["ratio_edges"] is not None
-            else None
+        def _step_for(branch):
+            t_eff = (
+                response.effective_psf_area(data, branch=branch)
+                if _state["ratio_edges"] is not None
+                else None
+            )
+            hz = (
+                response.has_hsc_z(data, branch=branch)
+                if (_state["ratio_edges"] is not None and _state["split_z"])
+                else None
+            )
+            return response.seeing_step(
+                data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], hz
+            )
+
+        names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
+        has_branch_hz = _state["ratio_edges"] is not None and any(
+            f"NGMIX_HSC_Z_{response.SUFFIX[b]}" in names for b in response.BRANCHES[1:]
         )
-        hz = (
-            np.asarray(data[HSC_Z], dtype=bool)
-            if (_state["ratio_edges"] is not None and _state["split_z"])
-            else None
-        )
-        step = response.seeing_step(
-            data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], hz
+        step = (
+            np.array([_step_for(b) for b in response.BRANCHES])
+            if has_branch_hz
+            else _step_for("ns")
         )
         by_seeing = weighting.accumulate(
             data, preselection=keep, groups=step * width + tom
@@ -260,15 +271,26 @@ def seeing_responses(
     ns_counts = counts[0]
     min_count = 0.002 * float(ns_counts.sum())
     n_s = len(edges) + 1
-    n_r = (len(ratio_edges) + 1) * (2 if split_z else 1)
+    n_q = len(ratio_edges) + 1
+    n_r = n_q * (2 if split_z else 1)
+    kind_fb = {}
+    if split_z:
+        for ki in (0, 1):
+            klo, khi = ki * n_q * n_s, (ki + 1) * n_q * n_s
+            kind_ok = (
+                counts[:, klo:khi].sum(axis=-1).all()
+                and float(ns_counts[klo:khi].sum()) >= min_count
+            )
+            kind_fb[ki] = (valid_response(slice(klo, khi)) if kind_ok else None) or mean
     R = []
     for r_idx in range(n_r):
         lo, hi = r_idx * n_s, (r_idx + 1) * n_s
+        base_fb = kind_fb[r_idx // n_q] if split_z else mean
         stratum_ok = (
             counts[:, lo:hi].sum(axis=-1).all()
             and float(ns_counts[lo:hi].sum()) >= min_count
         )
-        fallback = (valid_response(slice(lo, hi)) if stratum_ok else None) or mean
+        fallback = (valid_response(slice(lo, hi)) if stratum_ok else None) or base_fb
         for s in range(lo, hi):
             cell = (
                 valid_response([s])

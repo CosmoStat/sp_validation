@@ -366,7 +366,13 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
                     response.accumulate(data, cuts, table[:2], preselection=stratum_rows), table
                 )["R"]
                 if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
-                    fb = entry["records"]["2"]["R"]
+                    klo = (s // 4) * 4
+                    kind_rows = keep & (tom == 2) & (step >= klo) & (step < klo + 4)
+                    fb = response.estimate(
+                        response.accumulate(data, cuts, table[:2], preselection=kind_rows), table
+                    )["R"]
+                    if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
+                        fb = entry["records"]["2"]["R"]
                 npt.assert_allclose(R, fb, rtol=1e-10)
     assert direct >= 6
 
@@ -796,3 +802,43 @@ def test_sources_weigh_by_the_response_of_their_color_cell(per_image):
         R = response.estimate(rows, weights)["R"]
         npt.assert_allclose(table["response"][of_sources == k], np.trace(R) / 2)
     assert np.ptp(table["response"]) > 0
+
+
+def test_per_branch_hsc_z_keeps_sheared_only_rows_in_with_z_stratum():
+    """Sheared-only detections on with-z tiles have NGMIX_HSC_Z_NOSHEAR=False
+    and NGMIX_HSC_Z_{1P,1M,2P,2M}=True; reading HSC_Z per branch keeps their
+    selection response in the with-z stratum instead of leaking it to r-alone."""
+    n = 10
+    data = {
+        "NGMIX_T_PSF_ORIG_NOSHEAR": np.full(n, 0.18),
+        "NGMIX_T_PSF_ORIG_Z": np.full(n, 0.10),
+        "NGMIX_HSC_Z_NOSHEAR": np.array([False] * 5 + [True] * 5),
+        "NGMIX_HSC_Z_1P": np.array([False] * 3 + [True] * 7),
+        "NGMIX_HSC_Z_1M": np.array([False] * 3 + [True] * 7),
+        "NGMIX_HSC_Z_2P": np.array([False] * 3 + [True] * 7),
+        "NGMIX_HSC_Z_2M": np.array([False] * 3 + [True] * 7),
+    }
+    # Rows 3 and 4 are sheared-only with-z detections (False on ns, True on 1p..2m).
+    t_eff_ns = response.effective_psf_area(data, branch="ns")
+    t_eff_1p = response.effective_psf_area(data, branch="p1")
+    # On ns, rows 3..4 get t_r (0.18); on 1p they get the z-weighted geometric mean (< 0.18).
+    npt.assert_allclose(t_eff_ns[3:5], 0.18)
+    assert np.all(t_eff_1p[3:5] < 0.16)
+    st_ns = response.seeing_step(
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.70], t_eff_ns, [0.90], response.has_hsc_z(data, "ns")
+    )
+    st_1p = response.seeing_step(
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.70], t_eff_1p, [0.90], response.has_hsc_z(data, "p1")
+    )
+    # 2 seeing x 2 ratio = 4 steps per z-kind: r-alone in [0..3], with-z in [4..7].
+    assert np.all(st_ns[3:5] < 4)
+    assert np.all(st_1p[3:5] >= 4)
+    # source_columns loads all 5 NGMIX_HSC_Z_* columns for metacal, and only NOSHEAR when metacal_only_noshear=True.
+    sel_cfg = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    avail = list(data.keys()) + ["TILE_ID", "NUMBER", "N_EPOCH", "RA", "Dec", "MAG_AUTO"]
+    cols_all = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=False))
+    cols_ns = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=True))
+    for br in response.BRANCHES:
+        assert f"NGMIX_HSC_Z_{response.SUFFIX[br]}" in cols_all
+    assert "NGMIX_HSC_Z_NOSHEAR" in cols_ns
+    assert "NGMIX_HSC_Z_1P" not in cols_ns

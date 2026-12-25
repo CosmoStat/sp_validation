@@ -942,15 +942,35 @@ def epoch_psf_columns(available):
     return tuple(sorted(cols, key=lambda name: int(name[10:])))
 
 
-def effective_psf_area(data, z_weight=Z_PSF_WEIGHT):
+def has_hsc_z(data, branch="ns"):
+    """Boolean per-galaxy HSC z flag on metacal branch ``branch``, or ``None``.
+
+    Reads ``NGMIX_HSC_Z_<SUFFIX>`` for ``branch`` when present, falling back to
+    ``NGMIX_HSC_Z_NOSHEAR`` or ``HSC_Z``. Per-branch reading keeps sheared-only
+    detections in the with-z stratum rather than leaking their selection
+    response into the r-alone stratum.
+    """
+    names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
+    col = f"NGMIX_HSC_Z_{SUFFIX[branch]}"
+    if col in names:
+        return np.asarray(data[col], dtype=bool)
+    if "NGMIX_HSC_Z_NOSHEAR" in names:
+        return np.asarray(data["NGMIX_HSC_Z_NOSHEAR"], dtype=bool)
+    if "HSC_Z" in names:
+        return np.asarray(data["HSC_Z"], dtype=bool)
+    return None
+
+
+def effective_psf_area(data, z_weight=Z_PSF_WEIGHT, branch="ns"):
     """Pure-PSF effective area ``T_PSF_EFF`` (2 sigma^2, arcsec^2) per galaxy.
 
     Combines the harmonic mean of valid per-exposure r-band PSF areas
     (``HSM_T_PSF_*``, falling back to ``T_PSF`` when absent) with Subaru z PSF
     area (``NGMIX_T_PSF_ORIG_Z`` / ``T_PSF_Z``, masked where
-    ``NGMIX_HSC_Z_NOSHEAR`` / ``HSC_Z`` is false) via
-    ``T_r_harm**(1 - z_weight) * T_z**z_weight``. Depends only on PSF sizes, so
-    splitting on ``T_PSF_EFF / T_PSF`` introduces no shear-selection bias.
+    :func:`has_hsc_z` for ``branch`` is false) via
+    ``T_r_harm**(1 - z_weight) * T_z**z_weight``. Depends only on PSF sizes and
+    branch-symmetric coverage flags, so splitting on ``T_PSF_EFF / T_PSF``
+    introduces no shear-selection bias.
     """
     names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
     t_r_col = "NGMIX_T_PSF_ORIG_NOSHEAR" if "NGMIX_T_PSF_ORIG_NOSHEAR" in names else "T_PSF"
@@ -975,16 +995,12 @@ def effective_psf_area(data, z_weight=Z_PSF_WEIGHT):
     if tz_col is None:
         return t_harm
     t_z = np.asarray(data[tz_col], dtype=float)
-    hz_col = (
-        "NGMIX_HSC_Z_NOSHEAR"
-        if "NGMIX_HSC_Z_NOSHEAR" in names
-        else ("HSC_Z" if "HSC_Z" in names else None)
-    )
     has_z = (
         np.isfinite(t_z) & (t_z > 0.0) & (t_z < 2.0) & np.isfinite(t_harm) & (t_harm > 0.0)
     )
-    if hz_col is not None:
-        has_z &= np.asarray(data[hz_col], dtype=bool)
+    hz = has_hsc_z(data, branch=branch)
+    if hz is not None:
+        has_z &= hz
     t_eff = t_harm.copy()
     if np.any(has_z):
         t_eff[has_z] = np.exp(

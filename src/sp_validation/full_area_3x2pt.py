@@ -541,14 +541,7 @@ def _accumulate_one_fiveband_tile(args):
     branches = [wt.branch(data, br, selection=pick) for br in response.BRANCHES]
     sel = np.array([response.select(b, wt.cuts) for b in branches], dtype=bool)
     t_psf = np.asarray(derived["T_PSF"][pick], dtype=np.float64)
-    t_eff = (
-        np.asarray(derived["T_PSF_EFF"][pick], dtype=np.float64)
-        if ("T_PSF_EFF" in derived and psf_ratio_edges)
-        else None
-    )
-    step = response.seeing_step(
-        t_psf, seeing_edges, t_eff, psf_ratio_edges if t_eff is not None else None
-    )
+    use_eff = "T_PSF_EFF" in derived and psf_ratio_edges
 
     sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
     swe1 = np.zeros_like(sw)
@@ -559,7 +552,14 @@ def _accumulate_one_fiveband_tile(args):
     e1_ns = None
     e2_ns = None
     w_ns = None
+    step_ns = None
     for br_idx, br in enumerate(response.BRANCHES):
+        t_eff_br = (
+            response.effective_psf_area(data_pick, branch=br) if use_eff else None
+        )
+        step_br = response.seeing_step(
+            t_psf, seeing_edges, t_eff_br, psf_ratio_edges if use_eff else None
+        )
         b_data = branches[br_idx]
         s_br = sel[br_idx]
         w_br = np.where(s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0).astype(
@@ -570,11 +570,11 @@ def _accumulate_one_fiveband_tile(args):
         we1_br = w_br * e1_br
         we2_br = w_br * e2_br
 
-        sw[n_bins, :, br_idx] = np.bincount(step, weights=w_br, minlength=n_steps)
-        swe1[n_bins, :, br_idx] = np.bincount(step, weights=we1_br, minlength=n_steps)
-        swe2[n_bins, :, br_idx] = np.bincount(step, weights=we2_br, minlength=n_steps)
+        sw[n_bins, :, br_idx] = np.bincount(step_br, weights=w_br, minlength=n_steps)
+        swe1[n_bins, :, br_idx] = np.bincount(step_br, weights=we1_br, minlength=n_steps)
+        swe2[n_bins, :, br_idx] = np.bincount(step_br, weights=we2_br, minlength=n_steps)
         cnt[n_bins, :, br_idx] = np.bincount(
-            step, weights=s_br.astype(np.int64), minlength=n_steps
+            step_br, weights=s_br.astype(np.int64), minlength=n_steps
         )
 
         # Per-image five-band bin assignment on THIS metacal branch
@@ -582,7 +582,7 @@ def _accumulate_one_fiveband_tile(args):
         for b in range(n_bins):
             m = (bins_br == b) & s_br
             if np.any(m):
-                st = step[m]
+                st = step_br[m]
                 sw[b, :, br_idx] = np.bincount(st, weights=w_br[m], minlength=n_steps)
                 swe1[b, :, br_idx] = np.bincount(st, weights=we1_br[m], minlength=n_steps)
                 swe2[b, :, br_idx] = np.bincount(st, weights=we2_br[m], minlength=n_steps)
@@ -593,6 +593,7 @@ def _accumulate_one_fiveband_tile(args):
             e1_ns = e1_br
             e2_ns = e2_br
             w_ns = w_br
+            step_ns = step_br
 
     ns = sel[0]
     ns_out = dict(
@@ -602,7 +603,7 @@ def _accumulate_one_fiveband_tile(args):
         e2=e2_ns[ns].astype(np.float32),
         w=w_ns[ns].astype(np.float32),
         bin=bins_ns[ns],
-        step=step[ns].astype(np.int8),
+        step=step_ns[ns].astype(np.int8),
         tile_idx=np.full(int(ns.sum()), tile_idx, dtype=np.int32),
         stratum=stratum,
         has_binned=bool(np.any(bins_ns[ns] >= 0)),

@@ -162,7 +162,11 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
     names += response.epoch_psf_columns(available)
-    names += {OBJECT_ID, SLOT, "NGMIX_T_PSF_ORIG_Z", "NGMIX_HSC_Z_NOSHEAR"} & set(available)
+    hsc_z_cols = {
+        f"NGMIX_HSC_Z_{response.SUFFIX[b]}"
+        for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
+    }
+    names += ({OBJECT_ID, SLOT, "NGMIX_T_PSF_ORIG_Z"} | hsc_z_cols) & set(available)
     snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
     if snr == ("SNR",) and "NGMIX_SNR_R_NOSHEAR" in available:
         snr += ("SNR_R",)
