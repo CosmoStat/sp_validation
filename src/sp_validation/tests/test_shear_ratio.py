@@ -478,10 +478,10 @@ def test_joint_likelihood_shared_pert_and_cross_cov():
             }
         )
     )
-    # Independent JointLikelihood equals sum of base + SR to machine precision
+    # Independent JointLikelihood equals sum of base + SR (to float32 emulator precision)
     ll_j = float(like_joint.loglike(theta))
-    ll_sum = float(like_base.loglike(theta)) + float(like_sr.loglike(theta))
-    npt.assert_allclose(ll_j, ll_sum, rtol=1e-12, atol=1e-12)
+    ll_sum = float(jax.jit(like_base.loglike)(theta)) + float(like_sr.loglike(theta))
+    npt.assert_allclose(ll_j, ll_sum, rtol=1e-6, atol=1e-6)
 
     # Disabling shared pert gives identical output
     like_joint._share_pert = False
