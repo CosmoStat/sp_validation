@@ -62,12 +62,28 @@ import multiprocessing
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
+
+if multiprocessing.current_process()._identity:
+    # Cap BLAS/OpenMP pools before numpy loads libopenblas inside a pool worker.
+    for _var in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "PJRT_NPROC",
+    ):
+        os.environ.setdefault(_var, "1")
 
 import numpy as np
 
 from .. import sacc_io
 from .priors import GaussianTransform
 from .systematics import NzModes
+
+if TYPE_CHECKING:
+    from .data import DataVector
+    from .likelihood import Likelihood
 
 multiprocessing.set_start_method("spawn", force=True)
 
@@ -297,11 +313,7 @@ def build_model(
         return JointLikelihood(
             vector,
             sr_data,
-            [
-                n
-                for n in sampled
-                if n not in dropped_latents and reads_any(vectors, n)
-            ],
+            [n for n in sampled if n not in dropped_latents and reads_any(vectors, n)],
             fixed={
                 n: v
                 for n, v in fixed.items()
