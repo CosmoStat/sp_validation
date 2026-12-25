@@ -242,20 +242,40 @@ def seeing_responses(
             replace(sums, arrays=arrays), table, estimator=estimator
         )["R"].tolist()
 
-    reached = sums.arrays["count"].sum(axis=-1).all(axis=0)
+    def valid_response(steps):
+        try:
+            r_mat = np.asarray(measured(steps), dtype=float)
+        except (ValueError, ZeroDivisionError):
+            return None
+        if not np.all(np.isfinite(r_mat)) or np.trace(r_mat) <= 0.2:
+            return None
+        return r_mat.tolist()
+
+    counts = sums.arrays["count"].sum(axis=-1)
+    reached = counts.all(axis=0)
     mean = measured(slice(None))
     if ratio_edges is None:
         R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
         return dict(edges=list(edges), R=R)
+    ns_counts = counts[0]
+    min_count = 0.002 * float(ns_counts.sum())
     n_s = len(edges) + 1
     n_r = (len(ratio_edges) + 1) * (2 if split_z else 1)
     R = []
     for r_idx in range(n_r):
         lo, hi = r_idx * n_s, (r_idx + 1) * n_s
-        stratum_ok = sums.arrays["count"][..., lo:hi, :].sum(axis=(-2, -1)).all()
-        fallback = measured(slice(lo, hi)) if stratum_ok else mean
+        stratum_ok = (
+            counts[:, lo:hi].sum(axis=-1).all()
+            and float(ns_counts[lo:hi].sum()) >= min_count
+        )
+        fallback = (valid_response(slice(lo, hi)) if stratum_ok else None) or mean
         for s in range(lo, hi):
-            R.append(measured([s]) if reached[s] else fallback)
+            cell = (
+                valid_response([s])
+                if (reached[s] and float(ns_counts[s]) >= min_count)
+                else None
+            )
+            R.append(cell if cell is not None else fallback)
     out = dict(edges=list(edges), ratio_edges=list(ratio_edges), R=R)
     if split_z:
         out["split_z"] = True

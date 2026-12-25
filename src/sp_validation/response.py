@@ -980,7 +980,9 @@ def effective_psf_area(data, z_weight=Z_PSF_WEIGHT):
         if "NGMIX_HSC_Z_NOSHEAR" in names
         else ("HSC_Z" if "HSC_Z" in names else None)
     )
-    has_z = np.isfinite(t_z) & (t_z > 0.0) & np.isfinite(t_harm) & (t_harm > 0.0)
+    has_z = (
+        np.isfinite(t_z) & (t_z > 0.0) & (t_z < 2.0) & np.isfinite(t_harm) & (t_harm > 0.0)
+    )
     if hz_col is not None:
         has_z &= np.asarray(data[hz_col], dtype=bool)
     t_eff = t_harm.copy()
