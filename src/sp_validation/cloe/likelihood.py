@@ -283,6 +283,8 @@ class Likelihood:
 
     @staticmethod
     def _batched(single, chunk: int | None):
+        if chunk == 1:
+            return jax.jit(lambda thetas: jax.lax.map(single, thetas))
         vectorized = jax.vmap(single)
         if chunk is None:
             return jax.jit(vectorized)

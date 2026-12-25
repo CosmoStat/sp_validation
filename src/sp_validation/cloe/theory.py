@@ -30,6 +30,7 @@ from .cosmology import (
     Background,
     Basis,
     Perturbations,
+    _limber_z_spline,
     _sigma8_today,
     log_a_from_s8,
     nu_density_today,
@@ -524,6 +525,360 @@ class CloeTheory:
             limber_precision=self.limber_precision,
         )
 
+    _project_chunk_z = 64
+
+    def _limber_tatt_chunked(
+        self,
+        get_param,
+        pert,
+        nz,
+        h_z,
+        chi,
+        measure,
+        d_z,
+        b1,
+        a1,
+        m_arr,
+        w_g,
+        w_m,
+        w_l_lens,
+        w_l,
+        spin2,
+        kappa,
+        spec,
+    ):
+        """L2-cache-resident z-chunked Limber (+ TATT) projection over ``self.z``.
+
+        Processes ``self._project_chunk_z`` redshifts per ``lax.scan`` step so the
+        Hermite z-spline slice ``(B, N_K)``, Lagrange-4 k-interpolation, and TATT
+        kernel slices stay inside L2 cache with zero ``(n_ell, n_z)`` transposes.
+        """
+        z = self.z
+        n_z = len(z)
+        n_ell = len(self.ells)
+        block_z = self._project_chunk_z
+        n_chunks = (n_z + block_z - 1) // block_z
+        pad = n_chunks * block_z - n_z
+        c_0 = SPEED_OF_LIGHT / 1000.0
+
+        d_mat, idx_z, h00, h01, h10_dz, h11_dz = spec
+        lnk_u = np.log(pert.k)
+        lnk0, lnk1 = float(lnk_u[0]), float(lnk_u[-1])
+        n_k = len(lnk_u)
+        dlnk = (lnk1 - lnk0) / (n_k - 1)
+        ln_ell_half = jnp.asarray(np.log(np.asarray(self.ells, float) + 0.5))
+
+        idx_z_c = jnp.asarray(
+            np.pad(idx_z, (0, pad), mode="edge").reshape(n_chunks, block_z)
+        )
+        h00_c = jnp.asarray(np.pad(h00, (0, pad)).reshape(n_chunks, block_z))
+        h01_c = jnp.asarray(np.pad(h01, (0, pad)).reshape(n_chunks, block_z))
+        h10_c = jnp.asarray(np.pad(h10_dz, (0, pad)).reshape(n_chunks, block_z))
+        h11_c = jnp.asarray(np.pad(h11_dz, (0, pad)).reshape(n_chunks, block_z))
+        d_mat_j = jnp.asarray(d_mat, dtype=h_z.dtype)
+
+        def _chunk2d(arr):
+            if pad:
+                arr = jnp.pad(arr, ((0, 0), (0, pad)))
+            return arr.reshape(arr.shape[0], n_chunks, block_z).transpose(1, 0, 2)
+
+        gg_pos, gg_i, gg_j = self._u_by_family["GG"]
+        gl_pos, gl_i, gl_j = self._u_by_family["GL"]
+        ll_pos, ll_i, ll_j = self._u_by_family["LL"]
+        n_gg, n_gl, n_ll = len(gg_pos), len(gl_pos), len(ll_pos)
+
+        mm_parts, mm_slices = [], []
+        cursor = 0
+        if n_ll:
+            mm_parts.append(w_l[ll_i] * w_l[ll_j])
+            mm_slices.append(("LL", cursor, cursor + n_ll))
+            cursor += n_ll
+        if self.include_mag_bias and n_gl:
+            mm_parts.append(w_m[gl_i] * w_l[gl_j])
+            mm_slices.append(("ML", cursor, cursor + n_gl))
+            cursor += n_gl
+        if self.include_mag_bias and n_gg:
+            mm_parts.append(w_m[gg_i] * w_m[gg_j])
+            mm_slices.append(("MM", cursor, cursor + n_gg))
+            cursor += n_gg
+        w_mm = (
+            jnp.concatenate(mm_parts, axis=0) * measure[None, :]
+            if mm_parts
+            else jnp.zeros((0, n_z), dtype=h_z.dtype)
+        )
+
+        cr_parts, cr_slices = [], []
+        cursor = 0
+        if n_gl:
+            cr_parts.append(w_g[gl_i] * w_l[gl_j])
+            cr_slices.append(("GL", cursor, cursor + n_gl))
+            cursor += n_gl
+        if self.include_mag_bias and n_gg:
+            cr_parts.append(w_m[gg_i] * w_g[gg_j] + w_g[gg_i] * w_m[gg_j])
+            cr_slices.append(("GM", cursor, cursor + n_gg))
+            cursor += n_gg
+        w_cr = (
+            jnp.concatenate(cr_parts, axis=0) * measure[None, :]
+            if cr_parts
+            else jnp.zeros((0, n_z), dtype=h_z.dtype)
+        )
+        w_cb = (
+            (w_g[gg_i] * w_g[gg_j]) * measure[None, :]
+            if n_gg
+            else jnp.zeros((0, n_z), dtype=h_z.dtype)
+        )
+
+        cold_needed = bool(self.cold and self._g_idx and (n_gg or len(cr_parts)))
+        lnp_m = pert.lnp
+        yp_m = d_mat_j @ lnp_m
+        lnp_cb = pert._cold_lnp() if cold_needed else None
+        yp_cb = (d_mat_j @ lnp_cb) if cold_needed else None
+
+        use_tatt = self._tatt_engine is not None
+        has_bb = bool(use_tatt and self._has_bb_slots and n_ll)
+        k0_slices, k3_slices = [], []
+        if use_tatt:
+            p_lin_z0 = pert.linear_today(self.k_pt)
+            ker = self._tatt_engine.kernels(p_lin_z0)
+            k_00e = ker["A_0_0E"] + ker["C_0_0E"]
+            k_0e0e = ker["A_0E_0E"]
+            k_e2e2 = ker["A_E2_E2"]
+            k_0e2 = ker["A_0_E2"] + ker["B_0_E2"]
+            k_d0ee2 = ker["D_0E_E2"]
+            if has_bb:
+                k_0b0b, k_b2b2, k_d0bb2 = ker["A_0B_0B"], ker["A_B2_B2"], ker["D_0B_B2"]
+
+            d4 = d_z**4
+            omega_m0 = pert.background.Omega_m0
+            a1d = self._density_alignment(get_param, a1)
+            eta1 = get_param("eta_IA", 0.0)
+            a2 = get_param("A2_IA", 0.0)
+            eta2 = get_param("eta2_IA", 0.0)
+            z_fac = (1.0 + z) / (1.0 + self.ia_z_pivot)
+            c1 = -1.0 * self.c1_rho_crit * omega_m0 * (z_fac**eta1) / d_z
+            c2 = 5.0 * a2 * self.c1_rho_crit * omega_m0 * (z_fac**eta2) / (d_z**2)
+            one_plus_m = (1.0 + m_arr)[:, None]
+            w_ia = nz[jnp.asarray(self._l_idx)] * (h_z / c_0)[None, :] * one_plus_m
+            w_lens_m = w_l_lens * one_plus_m
+            w_ia_m = w_ia * measure[None, :]
+            c1_d4, c2_d4 = c1 * d4, c2 * d4
+            c1c1_d4, c1c2_d4, c2c2_d4 = (c1**2) * d4, (c1 * c2) * d4, (c2**2) * d4
+
+            k0_parts, k3_parts = [], []
+            if n_ll:
+                w_gi_ij = w_lens_m[ll_i] * w_ia_m[ll_j]
+                w_gi_ji = w_lens_m[ll_j] * w_ia_m[ll_i]
+                w_ii = w_ia[ll_i] * w_ia_m[ll_j]
+                a1_i, a1_j = a1[ll_i, None], a1[ll_j, None]
+                a1d_i, a1d_j = a1d[ll_i, None], a1d[ll_j, None]
+                k0_parts.append(
+                    (a1d_j * w_gi_ij + a1d_i * w_gi_ji) * c1_d4[None, :]
+                    + (a1_i * a1d_j + a1d_i * a1_j) * w_ii * c1c1_d4[None, :]
+                )
+                k0_slices.append(("LL", 0, n_ll))
+                k3_parts.append(
+                    (w_gi_ij + w_gi_ji) * c2_d4[None, :]
+                    + (a1_i + a1_j) * w_ii * c1c2_d4[None, :]
+                )
+                k3_slices.append(("LL", 0, n_ll))
+                w_k1 = (a1d_i * a1d_j) * w_ii * c1c1_d4[None, :]
+                w_k2 = w_ii * c2c2_d4[None, :]
+                w_k4 = (a1d_i + a1d_j) * w_ii * c1c2_d4[None, :]
+            else:
+                w_k1 = w_k2 = w_k4 = jnp.zeros((0, n_z), dtype=h_z.dtype)
+
+            if n_gl and self._g_idx:
+                w_g_raw = (
+                    nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :] * b1[:, None]
+                )
+                w_gl_pair = w_g_raw[gl_i] * w_ia_m[gl_j]
+                a1d_gl = a1d[gl_j, None]
+                s0 = sum(p.shape[0] for p in k0_parts)
+                k0_parts.append(a1d_gl * w_gl_pair * c1_d4[None, :])
+                k0_slices.append(("GL", s0, s0 + n_gl))
+                s3 = sum(p.shape[0] for p in k3_parts)
+                k3_parts.append(w_gl_pair * c2_d4[None, :])
+                k3_slices.append(("GL", s3, s3 + n_gl))
+                if self.include_mag_bias:
+                    w_ml_pair = w_m[gl_i] * w_ia_m[gl_j]
+                    s0 = sum(p.shape[0] for p in k0_parts)
+                    k0_parts.append(a1d_gl * w_ml_pair * c1_d4[None, :])
+                    k0_slices.append(("ML", s0, s0 + n_gl))
+                    s3 = sum(p.shape[0] for p in k3_parts)
+                    k3_parts.append(w_ml_pair * c2_d4[None, :])
+                    k3_slices.append(("ML", s3, s3 + n_gl))
+
+            w_k0 = (
+                jnp.concatenate(k0_parts, axis=0)
+                if k0_parts
+                else jnp.zeros((0, n_z), dtype=h_z.dtype)
+            )
+            w_k3 = (
+                jnp.concatenate(k3_parts, axis=0)
+                if k3_parts
+                else jnp.zeros((0, n_z), dtype=h_z.dtype)
+            )
+            pt0, pt1 = float(self._lnk_pt[0]), float(self._lnk_pt[-1])
+            n_pt = len(self._lnk_pt)
+            dpt = (pt1 - pt0) / (n_pt - 1)
+        else:
+            w_k0 = w_k3 = w_k1 = w_k2 = w_k4 = jnp.zeros((0, n_z), dtype=h_z.dtype)
+
+        ln_chi = jnp.log(chi)
+        ln_chi_c = (jnp.pad(ln_chi, (0, pad)) if pad else ln_chi).reshape(
+            n_chunks, block_z
+        )
+        scan_in = (
+            ln_chi_c,
+            idx_z_c,
+            h00_c,
+            h01_c,
+            h10_c,
+            h11_c,
+            _chunk2d(w_mm),
+            _chunk2d(w_cb),
+            _chunk2d(w_cr),
+            _chunk2d(w_k0),
+            _chunk2d(w_k3),
+            _chunk2d(w_k1),
+            _chunk2d(w_k2),
+            _chunk2d(w_k4),
+        )
+        init = (
+            jnp.zeros((w_mm.shape[0], n_ell), dtype=h_z.dtype),
+            jnp.zeros((w_cb.shape[0], n_ell), dtype=h_z.dtype),
+            jnp.zeros((w_cr.shape[0], n_ell), dtype=h_z.dtype),
+            jnp.zeros((w_k0.shape[0], n_ell), dtype=h_z.dtype),
+            jnp.zeros((w_k3.shape[0], n_ell), dtype=h_z.dtype),
+            jnp.zeros((n_ll if use_tatt else 0, n_ell), dtype=h_z.dtype),
+            jnp.zeros((n_ll if has_bb else 0, n_ell), dtype=h_z.dtype),
+        )
+
+        def _body(acc, xs):
+            a_mm, a_cb, a_cr, a_k0, a_k3, a_ll_e, a_ll_b = acc
+            (
+                ln_chi_b,
+                iz,
+                c00,
+                c01,
+                c10,
+                c11,
+                wmm_b,
+                wcb_b,
+                wcr_b,
+                wk0_b,
+                wk3_b,
+                wk1_b,
+                wk2_b,
+                wk4_b,
+            ) = xs
+            lnk = ln_ell_half[None, :] - ln_chi_b[:, None]
+            x = (jnp.clip(lnk, lnk0, lnk1) - lnk0) / dlnk
+            ik = jnp.clip(jnp.floor(x).astype(jnp.int32), 1, n_k - 3)
+            t = x - ik
+            hi_s = jnp.maximum(lnk - lnk1, 0.0) / dlnk
+            lo_s = jnp.minimum(lnk - lnk0, 0.0) / dlnk
+            tm1, tm2, tp1 = t - 1.0, t - 2.0, t + 1.0
+            wm1 = -t * tm1 * tm2 / 6.0
+            w0 = tp1 * tm1 * tm2 / 2.0
+            w1 = -tp1 * t * tm2 / 2.0
+            w2 = tp1 * t * tm1 / 6.0
+
+            def _interp_p(lnp, yp):
+                tz = (
+                    c00[:, None] * lnp[iz]
+                    + c01[:, None] * lnp[iz + 1]
+                    + c10[:, None] * yp[iz]
+                    + c11[:, None] * yp[iz + 1]
+                )
+                v = (
+                    wm1 * jnp.take_along_axis(tz, ik - 1, axis=-1)
+                    + w0 * jnp.take_along_axis(tz, ik, axis=-1)
+                    + w1 * jnp.take_along_axis(tz, ik + 1, axis=-1)
+                    + w2 * jnp.take_along_axis(tz, ik + 2, axis=-1)
+                )
+                return jnp.exp(
+                    v
+                    + (tz[:, -1] - tz[:, -2])[:, None] * hi_s
+                    + (tz[:, 1] - tz[:, 0])[:, None] * lo_s
+                )
+
+            pmm = _interp_p(lnp_m, yp_m)
+            if mm_parts:
+                a_mm = a_mm + wmm_b @ pmm
+            if cold_needed:
+                pcb = _interp_p(lnp_cb, yp_cb)
+                pcr = jnp.sqrt(pmm * pcb)
+            else:
+                pcb = pcr = pmm
+            if n_gg:
+                a_cb = a_cb + wcb_b @ pcb
+            if cr_parts:
+                a_cr = a_cr + wcr_b @ pcr
+
+            if use_tatt:
+                xp = (lnk - pt0) / dpt
+                inside = (lnk >= pt0) & (lnk <= pt1)
+                ip = jnp.clip(jnp.floor(xp).astype(jnp.int32), 0, n_pt - 2)
+                fp = jnp.clip(xp - ip, 0.0, 1.0)
+
+                def _itatt(arr):
+                    return jnp.where(
+                        inside, arr[ip] + fp * (arr[ip + 1] - arr[ip]), 0.0
+                    )
+
+                if k0_slices:
+                    a_k0 = a_k0 + wk0_b @ _itatt(k_00e)
+                    a_k3 = a_k3 + wk3_b @ _itatt(k_0e2)
+                if n_ll:
+                    a_ll_e = (
+                        a_ll_e
+                        + wk1_b @ _itatt(k_0e0e)
+                        + wk2_b @ _itatt(k_e2e2)
+                        + wk4_b @ _itatt(k_d0ee2)
+                    )
+                if has_bb:
+                    a_ll_b = (
+                        a_ll_b
+                        + wk2_b @ _itatt(k_b2b2)
+                        + wk4_b @ _itatt(k_d0bb2)
+                        + wk1_b @ _itatt(k_0b0b)
+                    )
+            return (a_mm, a_cb, a_cr, a_k0, a_k3, a_ll_e, a_ll_b), None
+
+        (a_mm, a_cb, a_cr, a_k0, a_k3, a_ll_e, a_ll_b), _ = jax.lax.scan(
+            _body, init, scan_in
+        )
+
+        u_cls = jnp.zeros((len(self._unique_slots), n_ell), dtype=h_z.dtype)
+        for tag, s0, s1 in mm_slices:
+            if tag == "LL":
+                u_cls = u_cls.at[ll_pos].add(a_mm[s0:s1] * (spin2**2)[None, :])
+            elif tag == "ML":
+                u_cls = u_cls.at[gl_pos].add(a_mm[s0:s1] * (spin2 * kappa)[None, :])
+            else:
+                u_cls = u_cls.at[gg_pos].add(a_mm[s0:s1] * (kappa**2)[None, :])
+        for tag, s0, s1 in cr_slices:
+            if tag == "GL":
+                u_cls = u_cls.at[gl_pos].add(a_cr[s0:s1] * spin2[None, :])
+            else:
+                u_cls = u_cls.at[gg_pos].add(a_cr[s0:s1] * kappa[None, :])
+        if n_gg:
+            u_cls = u_cls.at[gg_pos].add(a_cb)
+        if use_tatt:
+            if n_ll:
+                u_cls = u_cls.at[ll_pos].add(a_ll_e * (spin2**2)[None, :])
+            for (tag, s0, s1), (_, t0, t1) in zip(k0_slices, k3_slices):
+                val = a_k0[s0:s1] + a_k3[t0:t1]
+                if tag == "LL":
+                    u_cls = u_cls.at[ll_pos].add(val * (spin2**2)[None, :])
+                elif tag == "GL":
+                    u_cls = u_cls.at[gl_pos].add(val * spin2[None, :])
+                else:
+                    u_cls = u_cls.at[gl_pos].add(val * (spin2 * kappa)[None, :])
+        tatt_bb_ll = (a_ll_b * (spin2**2)[None, :]) if has_bb else None
+        return u_cls, tatt_bb_ll
+
     def _project(self, get_param, pert, nz):
         z = self.z
         dz = float(z[1] - z[0])
@@ -535,8 +890,6 @@ class CloeTheory:
         chi = bg.comoving_distance(z)
         weights = jnp.asarray(self._simpson_z, dtype=float)
         measure = (c_0 * dz) * weights / (h_z * chi**2)
-        k_lz = (ells[:, None] + 0.5) / chi[None, :]
-        lnk_lz = jnp.log(k_lz)
         spin2 = (
             jnp.sqrt(jnp.clip((ells + 2.0) * (ells + 1.0) * ells * (ells - 1.0), 0.0))
             / (ells + 0.5) ** 2
@@ -593,6 +946,52 @@ class CloeTheory:
             w_l_ia = (a1[:, None] * nz_l) * ia_fac[None, :]
             w_l = (1.0 + m_arr)[:, None] * (w_l_lens + w_l_ia)
 
+        spec = (
+            _limber_z_spline(pert.z.tobytes(), np.asarray(z, float).tobytes())
+            if (
+                isinstance(pert, Perturbations)
+                and self.limber_precision != "mixed"
+                and not self.include_nl_bias
+            )
+            else None
+        )
+        if spec is not None:
+            u_cls, tatt_bb_ll = self._limber_tatt_chunked(
+                get_param,
+                pert,
+                nz,
+                h_z,
+                chi,
+                measure,
+                d_z,
+                b1,
+                a1,
+                m_arr,
+                w_g,
+                w_m,
+                w_l_lens,
+                w_l,
+                spin2,
+                kappa,
+                spec,
+            )
+            if self.exact:
+                u_cls = u_cls + self._exact_delta(
+                    pert, nz, h_z, chi, weights, b1, w_m, w_l, d_z
+                )
+            cls = u_cls[self._slot_to_unique]
+            if tatt_bb_ll is not None:
+                cls = cls + (
+                    jnp.asarray(self._slot_bb_sign_arr)[:, None]
+                    * tatt_bb_ll[self._slot_bb_idx]
+                )
+            return cls
+
+        k_lz = (ells[:, None] + 0.5) / chi[None, :]
+        lnk_lz = (
+            jnp.asarray(np.log(np.asarray(self.ells, float) + 0.5))[:, None]
+            - jnp.log(chi)[None, :]
+        )
         p_mm, p_cross, p_cb = pert.limber_power_spectra(
             k_lz, z, lnk_lz=lnk_lz, cold=bool(self.cold and self._g_idx)
         )
