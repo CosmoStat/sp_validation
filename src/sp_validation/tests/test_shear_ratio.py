@@ -650,6 +650,10 @@ def test_combined_sacc_fiducial_overrides_and_diagnostics():
     s = _synthetic_real_sacc(rel_sigma=0.02, corr_strength=0.25)
     # Add harmonic cl and COSEBIs points to verify combined-SACC compatibility
     s_comb = s.copy()
+    n_old = s.covariance.dense.shape[0]
+    cov_big = np.eye(n_old + 2) * 1e-18
+    cov_big[:n_old, :n_old] = s.covariance.dense
+    s_comb.covariance = None
     s_comb.add_data_point(
         sacc_io.CL_EE, ("source_0", "source_0"), 1e-9, ell=100.0, grid="reporting"
     )
@@ -662,10 +666,7 @@ def test_combined_sacc_fiducial_overrides_and_diagnostics():
         theta_max=160.0,
         grid="reporting",
     )
-    n_old = s.covariance.dense.shape[0]
-    cov_big = np.eye(n_old + 2) * 1e-18
-    cov_big[:n_old, :n_old] = s.covariance.dense
-    s_comb.add_covariance(cov_big, overwrite=True)
+    s_comb.add_covariance(cov_big)
 
     # A_s_1e9 and partial omch2 override without HMCode_logT_AGN in reference
     sr_a = sr.build_shear_ratio_data(
