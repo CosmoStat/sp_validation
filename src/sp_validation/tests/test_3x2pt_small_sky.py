@@ -71,6 +71,8 @@ def _recipe(tmp):
         bands=dict(ell_min=10, ell_max=150, n=5),
         theta=dict(min_arcmin=80.0, max_arcmin=500.0, nbins=5),
         z_grid=[0.005, 1.995, 0.01],
+        # looser pair counts than a survey's, for speed
+        measurement=dict(bin_slop=0.1, angle_slop=0.03),
         sources=dict(
             nz=str(tmp / "nz_source.txt"),
             survey=str(tmp / "survey.json"),
