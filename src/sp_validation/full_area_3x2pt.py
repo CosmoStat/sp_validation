@@ -1444,9 +1444,6 @@ def tile_chip_means(
                     t_psf = np.asarray(r["ngmix_t_psf_orig_noshear"][ns], dtype=np.float64)
                     ra = np.asarray(r["ra"][ns], dtype=np.float64)
                     dec = np.asarray(r["dec"][ns], dtype=np.float64)
-                st = response.seeing_step(t_psf, seeing_edges)
-                g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
-                e1, e2 = g[0], g[1]
                 with h5py.File(fc, "r") as f:
                     f_key = f["NUMBER"][()].astype(np.int64) * 10000 + f["NGMIX_SLOT"][()].astype(np.int64)
                     r_key = number * 10000 + slot
@@ -1455,7 +1452,27 @@ def tile_chip_means(
                     pos = order[idx_s]
                     ok = f_key[pos] == r_key
                     pos = pos[ok]
-                    w, e1, e2, ra, dec = w[ok], e1[ok], e2[ok], ra[ok], dec[ok]
+                    w, e1_raw, e2_raw, t_psf, ra, dec = (
+                        w[ok], e1_raw[ok], e2_raw[ok], t_psf[ok], ra[ok], dec[ok]
+                    )
+                    t_eff = None
+                    if ratio_edges:
+                        avail_f = set(f.keys())
+                        psf_cols = list(response.epoch_psf_columns(avail_f)) + [
+                            c
+                            for c in ("NGMIX_T_PSF_ORIG_Z", "NGMIX_HSC_Z_NOSHEAR")
+                            if c in avail_f
+                        ]
+                        if psf_cols:
+                            psf_data = {"T_PSF": t_psf}
+                            for c in psf_cols:
+                                psf_data[c] = f[c][()][pos]
+                            t_eff = response.effective_psf_area(psf_data)
+                    st = response.seeing_step(
+                        t_psf, seeing_edges, t_eff, ratio_edges if t_eff is not None else None
+                    )
+                    g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
+                    e1, e2 = g[0], g[1]
                     xt = f["XWIN_IMAGE"][()][pos]
                     yt = f["YWIN_IMAGE"][()][pos]
                     ccds = np.stack([f[f"CCD_{k}"][()][pos] for k in range(1, 13)], axis=1)

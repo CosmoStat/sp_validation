@@ -350,11 +350,25 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     assert len(entry["records"]["1"]["seeing"]["R"]) == 8
     assert entry["records"]["1"]["seeing"]["ratio_edges"] == ratio_edges
     assert entry["records"]["1"]["seeing"]["split_z"] is True
+    direct = 0
     for s, R in enumerate(entry["records"]["2"]["seeing"]["R"]):
         rows = keep & (tom == 2) & (step == s)
         if np.any(rows):
             sums = response.accumulate(data, cuts, table[:2], preselection=rows)
-            npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+            est = response.estimate(sums, table)["R"]
+            if np.all(np.isfinite(est)) and np.trace(est) > 0.2:
+                npt.assert_allclose(R, est, rtol=1e-10)
+                direct += 1
+            else:
+                lo = (s // 2) * 2
+                stratum_rows = keep & (tom == 2) & ((step == lo) | (step == lo + 1))
+                fb = response.estimate(
+                    response.accumulate(data, cuts, table[:2], preselection=stratum_rows), table
+                )["R"]
+                if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
+                    fb = entry["records"]["2"]["R"]
+                npt.assert_allclose(R, fb, rtol=1e-10)
+    assert direct >= 6
 
     # Downstream 3x2pt source loader picks up T_PSF_EFF and HSC_Z and matches sample_response.
     rows = cat["TOM_BIN_ID"] == 2
@@ -367,6 +381,32 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     own = sources["bin"] == 1
     ours, theirs = np.argsort(cat["RA"][rows]), np.argsort(sources["ra"][own])
     npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
+
+
+def test_sparse_2d_seeing_cell_falls_back_to_ratio_stratum(release):
+    """A 2D seeing step holding < 0.2% of a bin's galaxies takes its ratio stratum's R."""
+    data = release["data"]
+    n = len(data)
+    cuts = response.Cuts.from_config(SELECTION["metacal"])
+    table = response.read_table(release["root"] / "release/catalogs/calibrated")
+    # 2 seeing steps x 2 ratio strata = 4 groups; make group 1 sparse (1 row -> <0.2%)
+    groups = np.zeros(n, dtype=int)
+    groups[n // 2 :] = 2  # ratio stratum 1, seeing step 0
+    groups[1:5] = 1       # ratio stratum 0, seeing step 1 (tiny)
+    groups[n // 2 : n // 2 + n // 4] = 3  # ratio stratum 1, seeing step 1
+    sums = response.accumulate(data, cuts, table[:2], groups=groups)
+    full = response.Sums.gather([sums], np.arange(4))
+    res = bins.seeing_responses(full, table, [0.72], "joint", ratio_edges=[0.90])
+    # Group 1 (<0.2%) falls back to stratum 0 mean (groups 0..2), not its noisy 4-row estimate
+    stratum0 = response.Sums(
+        {k: v[..., 0:2, :] for k, v in full.arrays.items()},
+        full.edges,
+        None,
+        full.step,
+        full.sigma_e,
+    )
+    expected_fb = response.estimate(stratum0, table, estimator="joint")["R"]
+    npt.assert_allclose(res["R"][1], expected_fb, rtol=1e-10)
 
 
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
