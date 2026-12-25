@@ -144,9 +144,11 @@ NOT_COLUMNS = {
     "XI_MINUS",
     "XI_PLUS",
     # in-memory tables sp_validation builds itself
+    "HSC_Z",
     "SIZE_RATIO",
     "SNR",
     "T_PSF",
+    "T_PSF_EFF",
     # the scorecard's patch galaxy table (galaxies.parquet)
     "HAS_PHOTOMETRY",
     "OBJECT_ID",
