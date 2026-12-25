@@ -43,14 +43,14 @@ def _contour_2d(ax, x, y, w, color, label, ls="-", lw=2.0, fill_alpha=0.14):
     """Draw 68% and 95% weighted KDE/histogram contours."""
     from scipy.ndimage import gaussian_filter
 
-    qx = np.quantile(x, [0.002, 0.998])
-    qy = np.quantile(y, [0.002, 0.998])
-    pad_x = 0.08 * (qx[1] - qx[0])
-    pad_y = 0.08 * (qy[1] - qy[0])
-    H, xe, ye = np.histogram2d(
-        x, y, bins=48, range=[[qx[0] - pad_x, qx[1] + pad_x], [qy[0] - pad_y, qy[1] + pad_y]], weights=w
-    )
-    H = gaussian_filter(H.T, sigma=1.4)
+    w = w / np.sum(w)
+    mx, my = float(w @ x), float(w @ y)
+    sx = float(np.sqrt(max(float(w @ (x - mx) ** 2), 1e-12)))
+    sy = float(np.sqrt(max(float(w @ (y - my) ** 2), 1e-12)))
+    rx = [mx - 3.8 * sx, mx + 3.8 * sx]
+    ry = [my - 3.8 * sy, my + 3.8 * sy]
+    H, xe, ye = np.histogram2d(x, y, bins=52, range=[rx, ry], weights=w)
+    H = gaussian_filter(H.T, sigma=1.35)
     flat = np.sort(H.ravel())[::-1]
     cdf = np.cumsum(flat) / np.sum(flat)
     lvl68 = flat[np.searchsorted(cdf, 0.6827)]
@@ -59,7 +59,7 @@ def _contour_2d(ax, x, y, w, color, label, ls="-", lw=2.0, fill_alpha=0.14):
     yc = 0.5 * (ye[:-1] + ye[1:])
     if fill_alpha > 0:
         ax.contourf(xc, yc, H, levels=[lvl68, H.max() * 1.01], colors=[color], alpha=fill_alpha)
-    ax.contour(xc, yc, H, levels=[lvl95, lvl68], colors=[color], linestyles=[":", ls], linewidths=[lw * 0.8, lw])
+    ax.contour(xc, yc, H, levels=[lvl95, lvl68], colors=[color], linestyles=[":", ls], linewidths=[lw * 0.85, lw])
     ax.plot([], [], color=color, ls=ls, lw=lw, label=label)
 
 
@@ -125,18 +125,22 @@ def plot_des_y6_validation(out_dir: Path):
         fmt="*", color="black", ms=9, capsize=3, zorder=10, label="DES Y6 pub. 3x2pt (lin)",
     )
 
+    axes[1].set_xlim(0.21, 0.43)
+    axes[1].set_ylim(0.725, 0.855)
     axes[1].set_xlabel(r"$\Omega_m$")
     axes[1].set_ylabel(r"$S_8$")
     axes[1].set_title(r"DES Y6 $(S_8, \Omega_m)$: 68% / 95% contours")
-    axes[1].legend(frameon=False, loc="best", fontsize=8.0)
+    axes[1].legend(frameon=True, framealpha=0.88, edgecolor="none", loc="upper right", fontsize=8.0)
 
+    axes[2].set_xlim(-0.65, 1.35)
+    axes[2].set_ylim(-2.1, 2.0)
     axes[2].set_xlabel(r"$A_1$ (NLA/TATT)")
     axes[2].set_ylabel(r"$A_2$ (TATT tidal torque)")
     axes[2].set_title(r"DES Y6 IA $(A_1, A_2)$ breaking degeneracy")
-    axes[2].legend(frameon=False, loc="best", fontsize=8.0)
+    axes[2].legend(frameon=True, framealpha=0.88, edgecolor="none", loc="upper right", fontsize=8.0)
 
     fig.tight_layout()
-    fig.savefig(out_dir / "des_y6_sr_validation.png", dpi=180, bbox_inches="tight")
+    fig.savefig(out_dir / "des_y6_sr_validation.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -157,10 +161,10 @@ def plot_unions_blinded_nuisance(out_dir: Path):
     ax.errorbar(bins - 0.24, prior_mu, yerr=prior_sd, fmt="s", color="0.6", capsize=3, label="Pop.-mix prior (±0.5)")
 
     series = [
-        ("real_pb_freebta", "Real 3x2pt", "#e76f51", -0.10),
-        ("real_pb_freebta_sr_geom", "Real + 4 geom. SR", "#f4a261", +0.04),
-        ("real_pb_freebta_sr", "Real + 15 SR", "#1b4965", +0.18),
-        ("harm_pb_freebta_sr", "Harm. + 15 SR", "#2a9d8f", +0.32),
+        ("real_pb_freebta", "Real 3x2pt", "#e76f51", -0.11),
+        ("real_pb_freebta_sr_geom", "Real + 4 geom. SR", "#f4a261", +0.02),
+        ("real_pb_freebta_sr_xcov", "Real + 15 SR (xcov)", "#1b4965", +0.15),
+        ("harm_pb_freebta_sr", "Harm. + 15 SR", "#2a9d8f", +0.28),
     ]
     for key, lbl, col, dx in series:
         if key not in summ["chains"]:
@@ -208,6 +212,8 @@ def plot_unions_blinded_nuisance(out_dir: Path):
 
     # Panel C: Standardized residual pulls on the 15 blinded UNIONS ratios at baseline 3x2pt MAP
     # colored by geometric (non-overlapping) vs overlapping IA-sensitive ratios.
+    from matplotlib.patches import Patch
+
     ax = axes[2]
     gof_key = "real_pb_freebta" if "real_pb_freebta" in summ["sr_gof"] else next(iter(summ["sr_gof"]))
     gof = summ["sr_gof"][gof_key]
@@ -217,8 +223,6 @@ def plot_unions_blinded_nuisance(out_dir: Path):
     xp = np.arange(len(pulls))
     cols_bar = ["#2a9d8f" if lbl in geom_set else "#c1121f" for lbl in r_labels]
     ax.bar(xp, pulls, color=cols_bar, alpha=0.88, width=0.68)
-    ax.bar([], [], color="#2a9d8f", label="Geometric (4 ratios)")
-    ax.bar([], [], color="#c1121f", label="Overlapping (11 ratios)")
     ax.axhline(0.0, color="black", lw=0.8)
     ax.axhspan(-2, 2, color="0.88", alpha=0.35, zorder=0)
     ax.set_xticks(xp)
@@ -230,10 +234,20 @@ def plot_unions_blinded_nuisance(out_dir: Path):
         f"(geom $\\chi^2$={sp['subset_a']['chi2']:.1f}/4, p={sp['subset_a']['pte']:.2f}; "
         f"ovlp={sp['subset_b']['chi2']:.1f}/11)"
     )
-    ax.legend(frameon=False, fontsize=7.8, loc="upper left")
+    ax.legend(
+        handles=[
+            Patch(facecolor="#2a9d8f", label="Geometric (4 ratios)"),
+            Patch(facecolor="#c1121f", label="Overlapping (11 ratios)"),
+        ],
+        frameon=True,
+        framealpha=0.88,
+        edgecolor="none",
+        fontsize=8.0,
+        loc="upper left",
+    )
 
     fig.tight_layout()
-    fig.savefig(out_dir / "unions_blinded_sr_nuisance.png", dpi=180, bbox_inches="tight")
+    fig.savefig(out_dir / "unions_blinded_sr_nuisance.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -285,10 +299,11 @@ def plot_v2_vs_fiveband_gains(out_dir: Path):
         ax.plot(rmins, vals, f"{mk}-", color=col, lw=2.0, ms=6.5, label=lbl)
     ax.axhline(0.30, color="black", ls="--", lw=1.1, label=r"$0.3\sigma$ threshold")
     ax.set_xticks(rmins)
+    ax.set_ylim(0.0, 0.37)
     ax.set_xlabel(r"SR lower cut $R_{\min}$ [$h^{-1}$ Mpc]")
     ax.set_ylabel(r"$|\Delta S_8| / \sigma(S_8)$ (3x2pt + SR MAP)")
     ax.set_title("Small-scale modeling bias vs $R_{\\min}$")
-    ax.legend(frameon=False, fontsize=8.0, loc="upper right")
+    ax.legend(frameon=True, framealpha=0.88, edgecolor="none", fontsize=8.0, loc="upper right")
 
     # Panel C: Throwaway blind leakage check (popmix_bta0 vs uniform_a083_bta1)
     ax = axes[2]
@@ -311,7 +326,7 @@ def plot_v2_vs_fiveband_gains(out_dir: Path):
     ax.legend(frameon=False, fontsize=8.0, loc="upper left")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "unions_sr_forecast_and_sys.png", dpi=180, bbox_inches="tight")
+    fig.savefig(out_dir / "unions_sr_forecast_and_sys.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -538,14 +553,17 @@ def plot_radial_la_vs_nla(out_dir: Path):
         ax.errorbar(r_mpc, ro, yerr=sg, fmt="o", color="#1b4965", ms=4.8, capsize=2.5, label="Data")
         ax.set_xscale("log")
         ax.set_xlim(1.8, 38.0)
+        ax.set_xticks([2, 4, 6, 10, 20, 35])
+        ax.set_xticklabels(["2", "4", "6", "10", "20", "35"])
+        ax.xaxis.set_minor_formatter(plt.NullFormatter())
         ax.set_xlabel(r"Projected scale $R_p$ [$h^{-1}$ Mpc]")
         if idx == 0:
             ax.set_ylabel(r"Shear ratio $R(R_p) = \gamma_t^{\rm num}/\gamma_t^{S_3}$")
         ax.set_title(title)
-        ax.legend(frameon=False, fontsize=7.6, loc="lower left")
+        ax.legend(frameon=True, framealpha=0.88, edgecolor="none", fontsize=7.6, loc="lower left")
 
     fig.tight_layout()
-    fig.savefig(out_dir / "radial_la_vs_nla_diagnosis.png", dpi=180, bbox_inches="tight")
+    fig.savefig(out_dir / "radial_la_vs_nla_diagnosis.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
