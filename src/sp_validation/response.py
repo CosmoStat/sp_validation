@@ -46,10 +46,12 @@ ESTIMATES = ("shear", "selection", "total", "joint", "c_e", "c_g")
 # Supported calibration response estimators: same-type joint (default) or split total.
 RESPONSE_ESTIMATORS = ("joint", "total")
 # The S/N of the cuts and of the table: the fitted flux over its error, or the
-# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). A catalogue fitted in r and
-# z together is cut on the S/N of its r epochs (NGMIX_SNR_R_<TYPE>), because
-# detection is in r: rows that pass only with z have a shear bias of -0.1.
+# fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). In a catalogue fitted in
+# r and z together, the upper cut always reads the S/N of r alone
+# (NGMIX_SNR_R_<TYPE>), and gal_snr_min_band chooses which S/N the lower cut
+# reads: r (default) or both bands (NGMIX_SNR_<TYPE>).
 SNR_COLUMNS = ("FLUX/FLUX_ERR", "NGMIX_SNR")
+SNR_MIN_BANDS = ("r", "both")
 
 
 def _check_estimator(estimator):
@@ -72,10 +74,10 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     ``selection`` is given (boolean mask or integer indices), each raw column
     is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
     ``g2``, the table coordinates ``snr`` (one of :data:`SNR_COLUMNS`) and
-    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N :func:`select` cuts on: that
-    of the r epochs alone when ``snr`` is ``NGMIX_SNR`` and the rows carry
-    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and the measured ellipticity
-    errors ``g1_err``, ``g2_err`` when the rows carry them.
+    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N of the r epochs alone when
+    ``snr`` is ``NGMIX_SNR`` and the rows carry ``NGMIX_SNR_R``, else ``snr``),
+    ``flag``, and the measured ellipticity errors ``g1_err``, ``g2_err`` when
+    the rows carry them.
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
@@ -107,9 +109,11 @@ class Cuts(NamedTuple):
 
     With ``size_corr_ell`` the size cut applies to
     ``size * (1 - |e|^2) / (1 + |e|^2)``; the table coordinate stays ``size``.
-    ``snr`` names the S/N that is cut on (:data:`SNR_COLUMNS`), which is also the
-    table's coordinate; ``NGMIX_SNR`` cuts on the r epochs' own where a second
-    band was fitted (:func:`branch_columns`).
+    ``snr`` names the S/N of the table and cuts (:data:`SNR_COLUMNS`). Where a
+    second band was fitted (``NGMIX_SNR_R_<TYPE>`` is present with
+    ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone and
+    ``snr_min_band`` (:data:`SNR_MIN_BANDS`) chooses whether the lower cut reads
+    ``"r"`` (default) or ``"both"`` bands.
     """
 
     snr_min: float
@@ -118,6 +122,7 @@ class Cuts(NamedTuple):
     size_max: float
     size_corr_ell: bool
     snr: str = SNR_COLUMNS[0]
+    snr_min_band: str = SNR_MIN_BANDS[0]
 
     @classmethod
     def from_config(cls, metacal):
@@ -125,6 +130,11 @@ class Cuts(NamedTuple):
         snr = metacal.get("gal_snr", SNR_COLUMNS[0])
         if snr not in SNR_COLUMNS:
             raise ValueError(f"gal_snr must be one of {SNR_COLUMNS}, got {snr!r}")
+        snr_min_band = metacal.get("gal_snr_min_band", SNR_MIN_BANDS[0])
+        if snr_min_band not in SNR_MIN_BANDS:
+            raise ValueError(
+                f"gal_snr_min_band must be one of {SNR_MIN_BANDS}, got {snr_min_band!r}"
+            )
         return cls(
             metacal["gal_snr_min"],
             metacal["gal_snr_max"],
@@ -132,27 +142,33 @@ class Cuts(NamedTuple):
             metacal["gal_rel_size_max"],
             metacal["gal_size_corr_ell"],
             snr,
+            snr_min_band,
         )
 
 
 def select(columns, cuts):
     """Boolean selection of :func:`branch_columns` under ``cuts``.
 
-    A selected row also has finite table coordinates.
+    A selected row also has finite table coordinates. With ``NGMIX_SNR`` on a
+    joint r+z fit, ``snr_max`` always applies to the r epochs (``snr_cut``),
+    while ``snr_min`` applies to ``snr_cut`` when ``cuts.snr_min_band == "r"``
+    and to the joint ``snr`` when ``cuts.snr_min_band == "both"``.
     """
     size = columns["size"]
     if cuts.size_corr_ell:
         e2 = columns["g1"] ** 2 + columns["g2"] ** 2
         size = size * (1 - e2) / (1 + e2)
-    snr = columns["snr_cut"]
+    snr_hi = columns["snr_cut"]
+    snr_lo = columns["snr"] if cuts.snr_min_band == "both" else snr_hi
     with np.errstate(invalid="ignore"):
         return (
             (columns["flag"] == 0)
-            & (snr > cuts.snr_min)
-            & (snr < cuts.snr_max)
+            & (snr_lo > cuts.snr_min)
+            & (snr_hi < cuts.snr_max)
             & (size > cuts.size_min)
             & (size < cuts.size_max)
             & np.isfinite(columns["snr"])
+            & np.isfinite(snr_hi)
             & np.isfinite(columns["size"])
         )
 
@@ -913,29 +929,111 @@ def calibrate(g, result, additive=True):
     return np.linalg.solve(result["R"], g)
 
 
-def seeing_step(t_psf, edges):
-    """Step of seeing, 0 to ``len(edges)``, of galaxies with PSF area ``t_psf``.
+Z_PSF_WEIGHT = 0.35
+
+
+def epoch_psf_columns(available):
+    """Sorted per-exposure r-band PSF area columns ``HSM_T_PSF_<k>`` in ``available``."""
+    cols = [
+        name
+        for name in available
+        if name.startswith("HSM_T_PSF_") and name[10:].isdigit()
+    ]
+    return tuple(sorted(cols, key=lambda name: int(name[10:])))
+
+
+def effective_psf_area(data, z_weight=Z_PSF_WEIGHT):
+    """Pure-PSF effective area ``T_PSF_EFF`` (2 sigma^2, arcsec^2) per galaxy.
+
+    Combines the harmonic mean of valid per-exposure r-band PSF areas
+    (``HSM_T_PSF_*``, falling back to ``T_PSF`` when absent) with Subaru z PSF
+    area (``NGMIX_T_PSF_ORIG_Z`` / ``T_PSF_Z``, masked where
+    ``NGMIX_HSC_Z_NOSHEAR`` / ``HSC_Z`` is false) via
+    ``T_r_harm**(1 - z_weight) * T_z**z_weight``. Depends only on PSF sizes, so
+    splitting on ``T_PSF_EFF / T_PSF`` introduces no shear-selection bias.
+    """
+    names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
+    t_r_col = "NGMIX_T_PSF_ORIG_NOSHEAR" if "NGMIX_T_PSF_ORIG_NOSHEAR" in names else "T_PSF"
+    t_r = np.asarray(data[t_r_col], dtype=float)
+    ep_cols = epoch_psf_columns(names)
+    if ep_cols:
+        inv_sum = np.zeros_like(t_r, dtype=float)
+        cnt = np.zeros_like(t_r, dtype=int)
+        for col in ep_cols:
+            t_ep = np.asarray(data[col], dtype=float)
+            valid = np.isfinite(t_ep) & (t_ep > 0.01) & (t_ep < 2.0)
+            inv_sum += np.where(valid, 1.0 / np.where(valid, t_ep, 1.0), 0.0)
+            cnt += valid
+        t_harm = np.where(cnt > 0, cnt / np.where(cnt > 0, inv_sum, 1.0), t_r)
+    else:
+        t_harm = t_r.copy()
+    tz_col = (
+        "NGMIX_T_PSF_ORIG_Z"
+        if "NGMIX_T_PSF_ORIG_Z" in names
+        else ("T_PSF_Z" if "T_PSF_Z" in names else None)
+    )
+    if tz_col is None:
+        return t_harm
+    t_z = np.asarray(data[tz_col], dtype=float)
+    hz_col = (
+        "NGMIX_HSC_Z_NOSHEAR"
+        if "NGMIX_HSC_Z_NOSHEAR" in names
+        else ("HSC_Z" if "HSC_Z" in names else None)
+    )
+    has_z = np.isfinite(t_z) & (t_z > 0.0) & np.isfinite(t_harm) & (t_harm > 0.0)
+    if hz_col is not None:
+        has_z &= np.asarray(data[hz_col], dtype=bool)
+    t_eff = t_harm.copy()
+    if np.any(has_z):
+        t_eff[has_z] = np.exp(
+            (1.0 - z_weight) * np.log(t_harm[has_z]) + z_weight * np.log(t_z[has_z])
+        )
+    return t_eff
+
+
+def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, has_z=None):
+    """Step of seeing (and ``T_PSF_EFF / T_PSF`` when ``ratio_edges`` is given).
 
     ``t_psf`` is ``NGMIX_T_PSF_ORIG_NOSHEAR`` (2 sigma^2, arcsec^2) and ``edges``
-    are values of the seeing, the FWHM of a Gaussian of that area, in arcsec.
+    are values of the r-band seeing, the FWHM of a Gaussian of that area, in
+    arcsec. Without ``ratio_edges``, returns steps ``0 .. len(edges)``. With
+    ``ratio_edges`` and ``t_psf_eff``, each galaxy is also binned by
+    ``t_psf_eff / t_psf`` into ``n_q = len(ratio_edges) + 1`` strata, returning
+    ``q * n_s + s`` (or ``(z * n_q + q) * n_s + s`` when ``has_z`` splits
+    r-alone and r+z galaxies into separate strata).
     """
-    fwhm = 2.0 * np.sqrt(np.log(2.0) * np.asarray(t_psf, dtype=float))
-    return np.digitize(fwhm, edges)
+    t_r = np.asarray(t_psf, dtype=float)
+    fwhm = 2.0 * np.sqrt(np.log(2.0) * np.maximum(t_r, 0.0))
+    step = np.digitize(fwhm, edges)
+    if ratio_edges is None or t_psf_eff is None:
+        return step
+    n_s = len(edges) + 1
+    n_q = len(ratio_edges) + 1
+    t_eff = np.asarray(t_psf_eff, dtype=float)
+    valid = np.isfinite(t_eff) & (t_eff > 0.0) & np.isfinite(t_r) & (t_r > 0.0)
+    ratio = np.divide(t_eff, t_r, out=np.ones_like(t_r, dtype=float), where=valid)
+    stratum = np.digitize(ratio, ratio_edges)
+    if has_z is not None:
+        stratum = np.asarray(has_z, dtype=bool).astype(int) * n_q + stratum
+    return stratum * n_s + step
 
 
-def sample_response(record, column=None, value=None, t_psf=None):
+def sample_response(
+    record, column=None, value=None, t_psf=None, t_psf_eff=None, has_z=None
+):
     """Return the 2 × 2 response matrix of a sample from a calibration record.
 
     Without ``column``, returns the whole sample's ``R``; with ``column`` and
     ``value`` (e.g. ``"TOM_BIN_ID"``, ``1``), returns that bin's ``R`` from
     ``record["bins"]``, failing if the record holds none. Where the bin's record
     holds responses in steps of seeing (``seeing``), ``t_psf``, the PSF area of
-    each of its n galaxies, is needed and each galaxy gets its step's response,
-    (n, 2, 2).
+    each of its n galaxies, is needed (plus ``t_psf_eff`` when ``ratio_edges``
+    is recorded, and ``has_z`` when ``split_z`` is set) and each galaxy gets its
+    step's response, (n, 2, 2).
 
     A two-point function weights each galaxy by its neighbours' weights, which
-    follow the seeing as the response does. Calibrated in steps of seeing, a bin's
-    pairs respond like its mean
+    follow the seeing and effective PSF ratio as the response does. Calibrated
+    in those steps, a bin's pairs respond like its mean
     (``docs/source/response_calibration.md``).
     """
     if column is None:
@@ -956,7 +1054,28 @@ def sample_response(record, column=None, value=None, t_psf=None):
             "each galaxy's PSF area (the catalogue's T_PSF) as t_psf."
         )
     seeing = found["seeing"]
-    return np.array(seeing["R"])[seeing_step(t_psf, seeing["edges"])]
+    ratio_edges = seeing.get("ratio_edges")
+    split_z = bool(seeing.get("split_z", False))
+    if ratio_edges is not None and t_psf_eff is None:
+        raise ValueError(
+            f"The sample {column} == {value} is calibrated in steps of seeing and "
+            "T_PSF_EFF / T_PSF: give each galaxy's effective PSF area "
+            "(the catalogue's T_PSF_EFF) as t_psf_eff."
+        )
+    if split_z and has_z is None:
+        raise ValueError(
+            f"The sample {column} == {value} splits r-alone and r+z calibration "
+            "strata: give each galaxy's z-fit flag (the catalogue's HSC_Z) as has_z."
+        )
+    return np.array(seeing["R"])[
+        seeing_step(
+            t_psf,
+            seeing["edges"],
+            t_psf_eff,
+            ratio_edges,
+            has_z if split_z else None,
+        )
+    ]
 
 
 def recalibrate(e, response, applied=None):

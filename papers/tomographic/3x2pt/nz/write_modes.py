@@ -8,7 +8,8 @@ covariance, whose scale cut says which n(z) variations matter, and REALISATIONS 
 bins get the extra freedom that simulated skies call for (:mod:`nz.lens_error`, unless
 ``--no-lens-error``). The sources get
 room for their bias to leave its power law (:mod:`nz.source_bias`), are conditioned on the
-redshifts of our sources in other fields (:mod:`nz.other_fields`), and get the high-redshift tail that
+redshifts of our sources in other fields (:mod:`nz.other_fields`; ``--other-fields``
+takes other files than those of ``fields/``), and get the high-redshift tail that
 the calibrating spectra miss (:mod:`nz.tail`), unless ``--no-other-fields``,
 ``--no-bias-bend`` or ``--no-high-z-tail``. OUT receives:
 
@@ -29,7 +30,7 @@ from sp_validation.cloe.survey import Survey
 
 from .lens_error import widen_lenses
 from .modes import compress, nz_fisher, save_modes
-from .other_fields import with_other_fields
+from .other_fields import FIELD_FILES, with_other_fields
 from .source_bias import bend_source_bias
 from .tail import with_high_z_tail
 
@@ -42,7 +43,7 @@ def main(
     cut="first",
     n_modes=None,
     lens_error=True,
-    other_fields=True,
+    other_fields=FIELD_FILES,
     bias_bend=True,
     high_z_tail=True,
 ):
@@ -59,7 +60,7 @@ def main(
     if bias_bend:
         source = bend_source_bias(z, source)
     if other_fields:
-        source = with_other_fields(z, source)
+        source = with_other_fields(z, source, other_fields)
     if high_z_tail:
         source = with_high_z_tail(z, source)
     draws = np.concatenate([lens, source], axis=1)
@@ -100,7 +101,11 @@ if __name__ == "__main__":
     p.add_argument("--cut", default="first")
     p.add_argument("--n-modes", type=int)
     p.add_argument("--no-lens-error", dest="lens_error", action="store_false")
-    p.add_argument("--no-other-fields", dest="other_fields", action="store_false")
+    fields = p.add_mutually_exclusive_group()
+    fields.add_argument("--other-fields", nargs="+", default=FIELD_FILES)
+    fields.add_argument(
+        "--no-other-fields", dest="other_fields", action="store_const", const=()
+    )
     p.add_argument("--no-bias-bend", dest="bias_bend", action="store_false")
     p.add_argument("--no-high-z-tail", dest="high_z_tail", action="store_false")
     main(**vars(p.parse_args()))

@@ -200,9 +200,13 @@ metacal:
   weight_table: config/calibration/score_weights_per_image_detection.fits
   response_estimator: joint
 
-  # Each redshift bin's response is measured in steps of seeing (FWHM, arcsec)
-  # between these edges, and calibrates the galaxies of its step. The response
-  # rises with the seeing while the density falls, so a bin's mean response would
-  # bias its two-point functions by an m of -1 to -3e-3
+  # Each redshift bin's response is measured in steps of r-band seeing (FWHM,
+  # arcsec) between seeing_edges and effective PSF area ratio T_PSF_EFF / T_PSF
+  # between psf_ratio_edges, where T_PSF_EFF combines the harmonic mean of
+  # per-exposure r PSF areas with Subaru z PSF area when fitted in r+z
+  # (and r-alone vs r+z galaxies occupy separate strata on mixed footprints).
+  # Response follows both r seeing and T_PSF_EFF / T_PSF with opposite signs,
+  # so a 1D calibration leaves residual two-point bias
   # (docs/source/response_calibration.md).
-  seeing_edges: [0.64, 0.68, 0.71, 0.74, 0.77, 0.80, 0.84]
+  seeing_edges: [0.65, 0.69, 0.73, 0.77, 0.82]
+  psf_ratio_edges: [0.82, 0.91, 0.97]

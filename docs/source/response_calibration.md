@@ -33,9 +33,11 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 - `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
 
 On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
-In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands.
-`gal_snr: NGMIX_SNR` then cuts on the S/N of r alone, `NGMIX_SNR_R_<TYPE>`, and weights on that of both, so one configuration and one weight table serve catalogues with and without z.
-Galaxies are detected in r, and those that pass the cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
+In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands, while `NGMIX_SNR_R_<TYPE>` holds the r epochs alone.
+The upper cut (`gal_snr_max`) always reads r alone, so adding z does not push bright galaxies over the upper limit, and the weights always read both bands.
+`gal_snr_min_band` chooses which S/N the lower cut (`gal_snr_min`) reads: `r` (the default, `NGMIX_SNR_R_<TYPE>`) or `both` (`NGMIX_SNR_<TYPE>`).
+Where `NGMIX_SNR_R_<TYPE>` is absent (an r-only catalogue), both settings read `NGMIX_SNR_<TYPE>`, so one configuration and one weight table serve catalogues with and without z.
+Galaxies are detected in r, and those that pass the lower cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
 Cut on r, z moves m by −0.0034 ± 0.0024.
 
 A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
@@ -165,6 +167,7 @@ A table independent of the catalogue (the data's table, applied to simulations) 
 metacal:
   weight_scheme: des        # or iv, score; required
   gal_snr: FLUX/FLUX_ERR    # S/N of the cuts and table; or NGMIX_SNR
+  gal_snr_min_band: r       # lower S/N cut on joint r+z fits: r (default) or both; upper cut always reads r
   des_num_bins: 20
   des_min_count: 3
   sigma_eps_prior: 0.34     # IV weights
@@ -295,10 +298,11 @@ Where W and R vary together over more than θ this differs from R_a R_b, by the 
 Both follow the seeing: with the cuts and weights of `mask_per_image_detection.yaml`, blurred sky holds fewer selected galaxies and a higher mean response, +0.2 to +0.4 per arcsec of FWHM on 180 real tiles.
 Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of about −1 to −3 × 10⁻³, most at small separations and in the second bin; the size depends on how the response goes on above 0.8 arcsec, which few of the tiles reach.
 
-`metacal: seeing_edges` lists edges in seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`).
-`sp_validation.sample.bins` then also measures each bin's response in each step and writes `seeing: {edges, R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response, given the catalogue's `T_PSF`.
-Within a step R still varies; the eight steps of `mask_per_image_detection.yaml` leave less than 0.2 × 10⁻³.
-A step's response has the noise of its own galaxies, so the edges suit catalogues of 100 tiles or more.
+`metacal: seeing_edges` lists edges in r-band seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`), and `metacal: psf_ratio_edges` lists edges in the pure-PSF effective ratio `T_PSF_EFF / T_PSF` ({func}`~sp_validation.response.effective_psf_area`).
+`T_PSF_EFF` is the harmonic mean of per-exposure r PSF areas (`HSM_T_PSF_*`) on r-alone galaxies and `T_r_harm**0.65 * T_z**0.35` where Subaru z is fitted (`NGMIX_HSC_Z_NOSHEAR = 1`); on mixed footprints r-alone and r+z galaxies occupy separate strata (`split_z: true`).
+Because `T_PSF` and `T_PSF_EFF / T_PSF` shift the mean response with opposite signs (faint-galaxy selection vs effective resolution), binning in both leaves less two-point bias than 1D `T_eff` or r-band seeing alone on both r-only and five-band footprints.
+`sp_validation.sample.bins` measures each bin's response in each step and writes `seeing: {edges, [ratio_edges, split_z,] R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response given the catalogue's `T_PSF` (plus `T_PSF_EFF` and `HSC_Z` when recorded).
+An unreached step falls back to its PSF-ratio stratum mean across r-band seeing steps (or the bin mean), and the edges suit catalogues of 100 tiles or more.
 
 Other causes stay: at equal seeing, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
 With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles from all causes, measured from W and R alone.

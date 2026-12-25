@@ -68,6 +68,8 @@ from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
 T_PSF = "NGMIX_T_PSF_ORIG_NOSHEAR"
+T_PSF_Z = "NGMIX_T_PSF_ORIG_Z"
+HSC_Z = "NGMIX_HSC_Z_NOSHEAR"
 NZ = dict(
     bins="nz/tom_bin.parquet",
     model="provenance/nz_som_model.npz",
@@ -171,6 +173,12 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
             }
         ),
         seeing_edges=selection["metacal"].get("seeing_edges"),
+        ratio_edges=(
+            selection["metacal"].get("psf_ratio_edges")
+            if pipeline.has_effective_psf(available)
+            else None
+        ),
+        split_z=(T_PSF_Z in available and HSC_Z in available),
     )
 
 
@@ -198,7 +206,19 @@ def measure(pixel):
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     by_seeing = None
     if _state["seeing_edges"] is not None:
-        step = response.seeing_step(data[T_PSF], _state["seeing_edges"])
+        t_eff = (
+            response.effective_psf_area(data)
+            if _state["ratio_edges"] is not None
+            else None
+        )
+        hz = (
+            np.asarray(data[HSC_Z], dtype=bool)
+            if (_state["ratio_edges"] is not None and _state["split_z"])
+            else None
+        )
+        step = response.seeing_step(
+            data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], hz
+        )
         by_seeing = weighting.accumulate(
             data, preselection=keep, groups=step * width + tom
         )
@@ -207,10 +227,14 @@ def measure(pixel):
     return sums, by_color, by_seeing, ids[selected], tom[0, selected]
 
 
-def seeing_responses(sums, table, edges, estimator):
-    """One bin's response in each step of seeing between ``edges``, from its
-    ``sums`` grouped by step: ``{edges, R}``, for a response record. A step that
-    the survey's sky does not reach takes the bin's mean response."""
+def seeing_responses(
+    sums, table, edges, estimator, *, ratio_edges=None, split_z=False
+):
+    """One bin's response in each step of seeing (and ``T_PSF_EFF / T_PSF``
+    when ``ratio_edges`` is given), from its ``sums`` grouped by step:
+    ``{edges, [ratio_edges, split_z,] R}``, for a response record. An unreached
+    step takes its PSF-ratio stratum mean across seeing steps when populated,
+    otherwise the bin's mean response."""
 
     def measured(steps):
         arrays = {k: v[..., steps, :] for k, v in sums.arrays.items()}
@@ -220,8 +244,22 @@ def seeing_responses(sums, table, edges, estimator):
 
     reached = sums.arrays["count"].sum(axis=-1).all(axis=0)
     mean = measured(slice(None))
-    R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
-    return dict(edges=list(edges), R=R)
+    if ratio_edges is None:
+        R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
+        return dict(edges=list(edges), R=R)
+    n_s = len(edges) + 1
+    n_r = (len(ratio_edges) + 1) * (2 if split_z else 1)
+    R = []
+    for r_idx in range(n_r):
+        lo, hi = r_idx * n_s, (r_idx + 1) * n_s
+        stratum_ok = sums.arrays["count"][..., lo:hi, :].sum(axis=(-2, -1)).all()
+        fallback = measured(slice(lo, hi)) if stratum_ok else mean
+        for s in range(lo, hi):
+            R.append(measured([s]) if reached[s] else fallback)
+    out = dict(edges=list(edges), ratio_edges=list(ratio_edges), R=R)
+    if split_z:
+        out["split_z"] = True
+    return out
 
 
 def weight_sources(path, sums, table, colors, offset, estimator):
@@ -444,6 +482,9 @@ def run(recipe, output=None, *, workers=1, inputs=None):
 
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
+        avail = catalogue.whole.dtype.names
+        has_eff = pipeline.has_effective_psf(avail)
+        split_z = T_PSF_Z in avail and HSC_Z in avail
     ids, bins, by_color, by_seeing = [], [], [], []
     start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
@@ -480,11 +521,25 @@ def run(recipe, output=None, *, workers=1, inputs=None):
             covariance,
         )
     edges = selection["metacal"].get("seeing_edges")
+    ratio_edges = selection["metacal"].get("psf_ratio_edges") if has_eff else None
     if edges is not None:
-        groups = np.arange((len(edges) + 1) * width)
+        n_strata = (
+            (len(ratio_edges) + 1) * (2 if split_z else 1)
+            if ratio_edges is not None
+            else 1
+        )
+        n_steps = (len(edges) + 1) * n_strata
+        groups = np.arange(n_steps * width)
         steps = split(response.Sums.gather(by_seeing, groups), width)
         for b, rec in records.items():
-            rec["seeing"] = seeing_responses(steps[int(b)], table, edges, estimator)
+            rec["seeing"] = seeing_responses(
+                steps[int(b)],
+                table,
+                edges,
+                estimator,
+                ratio_edges=ratio_edges,
+                split_z=split_z,
+            )
     entry = dict(column=COLUMN, records=records)
     attach_bins(release, workers, record=record | dict(bins=entry))
     return entry

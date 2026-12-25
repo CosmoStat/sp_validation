@@ -1013,3 +1013,76 @@ def test_across_response_leaves_the_simulations_shear_out_of_m():
     for key in ("m1", "m2"):
         assert along[key] > 0.03
         assert abs(across[key]) < 0.1 * along[key]
+
+
+def test_gal_snr_min_band_splits_lower_and_upper_snr_cuts():
+    """On a joint r+z fit, ``gal_snr_min_band`` selects the lower cut's S/N
+    (``"r"`` by default, or ``"both"``), while the upper cut always reads r."""
+    # Five galaxies on every branch:
+    # 0: faint in both (r=5, rz=6)          -> dropped by both
+    # 1: faint in r, passes joint (r=5, 9)  -> dropped by r, kept by both
+    # 2: normal (r=20, rz=28)               -> kept by both
+    # 3: bright in joint only (r=420, 620)  -> kept by both (upper cut reads r)
+    # 4: bright in r too (r=520, rz=720)    -> dropped by both
+    snr_r = np.array([5.0, 5.0, 20.0, 420.0, 520.0])
+    snr_rz = np.array([6.0, 9.0, 28.0, 620.0, 720.0])
+    n = len(snr_r)
+    e = np.array([[0.1, -0.2, 0.05, 0.15, -0.1], [-0.05, 0.1, -0.15, 0.05, 0.2]])
+    g = {b: e + 0.8 * np.array(SHIFT[b])[:, None] for b in BRANCHES}
+    extra = {}
+    for b in BRANCHES:
+        s = SUFFIX[b]
+        extra[f"NGMIX_SNR_{s}"] = snr_rz
+        extra[f"NGMIX_SNR_R_{s}"] = snr_r
+    rows = rows_from(
+        g,
+        {b: snr_rz for b in BRANCHES},
+        {b: np.ones(n) for b in BRANCHES},
+        extra=extra,
+    )
+
+    base = dict(
+        weight_scheme="des",
+        gal_snr="NGMIX_SNR",
+        gal_snr_min=7.0,
+        gal_snr_max=500.0,
+        gal_rel_size_min=0.2,
+        gal_rel_size_max=9.0,
+        gal_size_corr_ell=False,
+        des_num_bins=4,
+        des_min_count=1,
+    )
+    cuts_default = Cuts.from_config(base)
+    cuts_r = Cuts.from_config({**base, "gal_snr_min_band": "r"})
+    cuts_both = Cuts.from_config({**base, "gal_snr_min_band": "both"})
+    assert cuts_default == cuts_r and cuts_default.snr_min_band == "r"
+    assert cuts_both.snr_min_band == "both"
+
+    cols = response.branch_columns(rows, "ns", snr=cuts_default.snr)
+    sel_default = response.select(cols, cuts_default)
+    sel_r = response.select(cols, cuts_r)
+    sel_both = response.select(cols, cuts_both)
+    np.testing.assert_array_equal(sel_default, [False, False, True, True, False])
+    np.testing.assert_array_equal(sel_r, sel_default)
+    np.testing.assert_array_equal(sel_both, [False, True, True, True, False])
+
+    # Default and explicit "r" calibrate identically to the last digit; "both"
+    # keeps galaxy 1 (faint in r, passes joint) and galaxy 3 (r < 500, joint > 500).
+    cal_default = response.calibrate_catalogue(rows, base)
+    cal_r = response.calibrate_catalogue(rows, {**base, "gal_snr_min_band": "r"})
+    cal_both = response.calibrate_catalogue(rows, {**base, "gal_snr_min_band": "both"})
+    np.testing.assert_array_equal(cal_default["index"], cal_r["index"])
+    np.testing.assert_array_equal(cal_default["result"]["R"], cal_r["result"]["R"])
+    np.testing.assert_array_equal(cal_default["e"], cal_r["e"])
+    np.testing.assert_array_equal(cal_both["index"], [1, 2, 3])
+    assert np.all(np.isfinite(cal_both["w"]) & (cal_both["w"] > 0))
+
+    # Without NGMIX_SNR_R (r-only catalogue), both settings select identically.
+    r_only = {k: v for k, v in rows.items() if not k.startswith("NGMIX_SNR_R_")}
+    cols_ro = response.branch_columns(r_only, "ns", snr=cuts_both.snr)
+    np.testing.assert_array_equal(
+        response.select(cols_ro, cuts_both), response.select(cols_ro, cuts_r)
+    )
+
+    with pytest.raises(ValueError, match="gal_snr_min_band"):
+        Cuts.from_config({**base, "gal_snr_min_band": "z"})

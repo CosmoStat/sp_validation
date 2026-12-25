@@ -397,7 +397,8 @@ def build_new(
 
 def new_stars(runs, tkeys):
     """PSF stars of the run's exposures from ``full_starcat`` files, each
-    exposure once, kept where they fall in the patch's tiles."""
+    exposure once, kept where they fall in the patch's tiles, without those that
+    ShapePipe marks as binaries or not certainly single (``GAIA_BINARY`` > 0)."""
     seen, parts = set(), []
     for run in runs:
         for p in sorted(glob.glob(f"{run}/**/full_starcat*.hdf5", recursive=True)):
@@ -409,6 +410,8 @@ def new_stars(runs, tkeys):
                         continue
                     seen.add(int(ek))
                     d = ds[:]
+                    if "GAIA_BINARY" in d.dtype.names:
+                        d = d[d["GAIA_BINARY"] == 0]
                     cols = {
                         c: d[c]
                         for c in STAR_COLUMNS

@@ -148,7 +148,9 @@ the list the calibrated sample's `MASK_PSF_CCD` cut reads): their star rows are
 left out of `catalogs/stars/`, and an object with a used epoch on one is left
 out of `catalogs/psf/`, as a galaxy is left out of the calibrated sample.
 
-- `catalogs/stars/`: all star columns plus `EXPOSURE` and `OBJECT_ID` (nullable
+- `catalogs/stars/`: the stars held out of the PSF fit as a test (`GAIA_BINARY` 0,
+  where the catalogue has that column: 1 is a binary, 2 a star not certainly
+  single), with all star columns plus `EXPOSURE` and `OBJECT_ID` (nullable
   int64, null where no DR6 object lies within 0.5″). Because the shapes
   catalogue carries no margin cache, cross-matching stays within each order-5
   HEALPix pixel (~46 of 11.2M detections across the full sky sit within 0.5″ of

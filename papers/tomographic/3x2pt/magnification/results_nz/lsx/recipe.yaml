@@ -42,7 +42,7 @@ lenses:
   - 0.8046186792802958
   dndz_z0: 0.165
   sigma_z: 0.012
-  nz: /scratch/cmurray/unions_3x2pt/magnification/forecast_nz/lsx_lens_nz.txt
+  nz: ../lsx_lens_nz.txt
 cosmology:
   logA: 3.044
   omch2: 0.12057

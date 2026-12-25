@@ -1,10 +1,13 @@
-"""River 4 pure-JAX 3x2pt theory & analytic covariance engine (Gaussian + SSC + cNG).
+"""Archived River 4 exploratory 3x2pt theory & analytic covariance engine.
 
-Built on River 2's pure-JAX 1-loop EFTofLSS module (`narcissus-river2/src/narcissus/eft.py`)
-and `narcissus.theory`, with exact Bessel transforms from C_ell to real-space
-(xi_+, xi_-, gamma_t, w(theta)), HMCode2020-calibrated baryon feedback (log10 T_AGN),
-NLA + TATT intrinsic alignments, magnification, multiplicative bias m_i, redshift shifts
-Delta z, and PSF / additive-E systematic templates.
+.. warning::
+   Superseded by :mod:`sp_validation.cloe.theory` and
+   :mod:`sp_validation.cloe.covariance`, which implement exact FAST-PT TATT,
+   exact non-Limber + RSD projections, and validated analytic covariances.
+   The inline TATT terms in :meth:`ThreeByTwoEngine.compute_cls` are a toy
+   approximation (a flat ``(1 + 0.25 * b_TA)`` multiplier on NLA and an
+   ``f_IA_tatt**2 * P_loop`` term added to the matter power spectrum used by
+   cosmic shear) and must not be used for cosmological inference.
 """
 
 from __future__ import annotations
@@ -12,8 +15,16 @@ from __future__ import annotations
 import json
 import math
 import sys
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
+
+warnings.warn(
+    "papers/tomographic/3x2pt/blinded_validation/theory_3x2pt.py uses a toy TATT "
+    "approximation and is superseded by sp_validation.cloe.theory.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 import jax
 import jax.numpy as jnp
@@ -408,7 +419,8 @@ class ThreeByTwoEngine:
             / jnp.maximum(D_z, 1e-4)
             * ((1.0 + z) / (1.0 + z0_ia)) ** eta_IA
         )
-        # TATT tidal-torquing effective contribution (adds scale-dependent 1-loop term at high k)
+        # Toy TATT approximation (unphysical: flat b_TA factor; superseded by
+        # sp_validation.cloe.theory's FAST-PT TATT implementation).
         f_IA_tatt = 5.0 * A2_TATT * C1_rho_crit * omega_m / jnp.maximum(D_z**2, 1e-4)
         W_IA = nz_s_g * dz_dchi[:, None] * (f_IA[:, None] * (1.0 + 0.25 * b_TA))
 
@@ -450,7 +462,8 @@ class ThreeByTwoEngine:
 
         P_nl_zl = jnp.exp(interp_pk(pk_nl_mpc))  # (Nz, Nell)
         P_loop_zl = jnp.exp(interp_pk(jnp.maximum(pk_loop_base, 1e-30)))  # (Nz, Nell)
-        # TATT extra small-scale power term
+        # Toy TATT extra power term (unphysical: adds A2_TATT^2 to matter power
+        # seen by lensing; superseded by sp_validation.cloe.theory).
         P_tatt_zl = P_nl_zl + (f_IA_tatt[:, None] ** 2) * P_loop_zl * 0.15
 
         # Limber integration weights: dchi / chi^2 = (dz / dz_dchi) / chi^2

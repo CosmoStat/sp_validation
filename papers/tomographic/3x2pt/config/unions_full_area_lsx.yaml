@@ -1,0 +1,48 @@
+# Five-band per-image-detection shape catalogue x LSx v0.92 lenses, 3x2pt recipe.
+# Extends unions_v2_lsx.yaml with releases for the 50-tile code rehearsal, the
+# 1,000-tile first milestone, and the full 18,894-tile five-band catalogue.
+#
+# Per unions/project-management/decisions/no-other-unions-catalogues (24 Dec 2026):
+# no external UNIONS catalogues (PhotoPipe) enter the shape catalogue or the 3x2pt
+# bins; bins come from our own five-band per-image photometry and live only here.
+# Shear bias prior: 0 +- 8e-3 (corr 0.7) from edge per-image detection; own-photometry
+# per-image bins add 0 +- 5e-3 in bin 4 (unions/detection/bins-free-of-r-noise).
+# n(z): placeholder from v2.0.1 ELAIS-N1 for code/rehearsal runs (no cosmology read);
+# replaced by redshift-distributions calibrated on the new five-band cuts/weights
+# once ELAIS-N1's 33 tiles run in five bands.
+
+base: unions_v2_lsx.yaml
+
+releases:
+  fiveband_50t:
+    nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
+    survey: /n23data1/cdaley/3x2pt/full-area/fiveband_50t/survey_tomo.json
+    footprint: /n23data1/cdaley/3x2pt/full-area/fiveband_50t/footprint-tomo-nside4096-ring.fits
+    shear_bias:
+      mean: 0.0
+      scale: 0.008
+      correlation: 0.7
+  fiveband_1000t:
+    nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
+    survey: /n23data1/cdaley/3x2pt/full-area/fiveband_1000t/survey_tomo.json
+    footprint: /n23data1/cdaley/3x2pt/full-area/fiveband_1000t/footprint-tomo-nside4096-ring.fits
+    shear_bias:
+      mean: 0.0
+      scale: 0.008
+      correlation: 0.7
+  full_area:
+    nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
+    survey: /n23data1/cdaley/3x2pt/full-area/full/survey_tomo.json
+    footprint: /n23data1/cdaley/3x2pt/full-area/full/footprint-tomo-nside4096-ring.fits
+    shear_bias:
+      mean: 0.0
+      scale: 0.008
+      correlation: 0.7
+
+models:
+  rehearsal_50t:
+    sources: {release: fiveband_50t}
+  rehearsal_1000t:
+    sources: {release: fiveband_1000t}
+  full_area_data:
+    sources: {release: full_area}

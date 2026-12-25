@@ -28,8 +28,9 @@ from pathlib import Path
 
 import numpy as np
 
-RECIPE = "/scratch/cmurray/unions_3x2pt/magnification/forecast_nz/lsx/recipe.yaml"
-SLOPES = "/scratch/cmurray/unions_3x2pt/magnification/lsx_bin_slopes.json"
+_MAGNIFICATION = Path(__file__).resolve().parent.parent / "magnification"
+RECIPE = str(_MAGNIFICATION / "results_nz" / "lsx" / "recipe.yaml")
+SLOPES = str(_MAGNIFICATION / "lsx_bin_slopes.json")
 ARCMIN2_PER_SR = (180 * 60 / np.pi) ** 2
 CONFIGS = ["cail5", "bins5", "shells10", "shells20", "shells40", "split20x3"]
 COSMO = ["logA", "omch2", "ombh2", "h", "n_s", "HMCode_logT_AGN"]

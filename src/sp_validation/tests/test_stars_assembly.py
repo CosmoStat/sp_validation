@@ -207,3 +207,24 @@ def test_build_leaves_out_stars_and_psf_objects_on_listed_ccds(tmp_path):
     psf_ids = sorted(io.read_catalogue(tmp_path / "release/catalogs/psf")[OBJECT_ID])
     expected = shape_df[OBJECT_ID].to_numpy()[[*range(22, 30), 35, 36, 37]]
     npt.assert_array_equal(psf_ids, sorted(expected))
+
+
+def test_build_keeps_only_certain_single_stars(tmp_path):
+    """Binaries (1) and stars not certainly single (2) stay out of the release."""
+    star_h5, shapes_dir, snap, _, _ = _make_inputs(tmp_path)
+    with h5py.File(star_h5, "r+") as handle:
+        group = handle["exposures"]
+        for name in list(group):
+            rows = group[name][:]
+            marked = np.zeros(len(rows), rows.dtype.descr + [("GAIA_BINARY", "i2")])
+            for column in rows.dtype.names:
+                marked[column] = rows[column]
+            marked["GAIA_BINARY"][:5] = [1, 1, 2, 2, 2]
+            del group[name]
+            group.create_dataset(name, data=marked)
+
+    summary = stars_mod.build(star_h5, shapes_dir, tmp_path / "out", snapshot=snap)
+
+    assert summary["n_stars"] == 73 - 2 * 5
+    stars = lsdb.open_catalog(tmp_path / "out/catalogs/stars", columns="all").compute()
+    assert set(stars["GAIA_BINARY"].tolist()) == {0}

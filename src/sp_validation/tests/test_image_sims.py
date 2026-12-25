@@ -360,6 +360,7 @@ def test_im_sim_mask_matches_data_cuts(name):
     assert sim_cfg["dat"] == expected_dat
 
     data_cfg["metacal"].pop("seeing_edges", None)
+    data_cfg["metacal"].pop("psf_ratio_edges", None)
     assert sim_cfg["metacal"] == data_cfg["metacal"]
 
 
