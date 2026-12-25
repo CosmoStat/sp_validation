@@ -49,6 +49,7 @@ def _unions_sr_cfg(
     sacc_override: str | None = None,
     r_min: float = 2.0,
     r_max: float = 6.0,
+    ratios: list[list[int]] | None = None,
     include_cross_cov: bool = False,
     standalone: bool = False,
 ) -> dict:
@@ -67,6 +68,8 @@ def _unions_sr_cfg(
         "include_cross_cov": bool(include_cross_cov),
         "standalone": bool(standalone),
     }
+    if ratios is not None:
+        cfg["ratios"] = [list(r) for r in ratios]
     if sacc_override is not None:
         cfg["sacc"] = str(sacc_override)
     return cfg
@@ -133,6 +136,17 @@ def define_runs(cores: int, n_live: int, n_eff: int) -> dict[str, dict]:
             with_sr=True,
             r_min=2.0,
             include_cross_cov=True,
+            cores=cores,
+            n_live=n_live,
+            n_eff=n_eff,
+        ),
+        "real_pb_freebta_sr_geom": dict(
+            model="data_alignment_per_bin_free_bta",
+            space="real",
+            families=["GG", "GL", "LL"],
+            with_sr=True,
+            r_min=2.0,
+            ratios=[[0, 1, 3], [0, 2, 3], [1, 2, 3], [2, 2, 3]],
             cores=cores,
             n_live=n_live,
             n_eff=n_eff,
@@ -320,6 +334,7 @@ def main():
                 sv,
                 sacc_override=str(UNIONS_REAL_SACC) if sp["space"] == "harmonic" else None,
                 r_min=sp.get("r_min", 2.0),
+                ratios=sp.get("ratios"),
                 include_cross_cov=sp.get("include_cross_cov", False),
                 standalone=sp.get("standalone", False),
             )
@@ -368,7 +383,7 @@ def main():
                 out_summary["chains"][name] = summarize_chain(
                     p, nz_modes_path=nz_modes_path, expect_blind="unions"
                 )
-                if sp["with_sr"]:
+                if sp["with_sr"] or name in ("real_pb_freebta", "harm_pb_freebta", "real_uni_freebta"):
                     out_summary["sr_gof"][name] = evaluate_sr_gof_at_chain_map(
                         p,
                         sp["model"],
@@ -379,6 +394,7 @@ def main():
             ("shear_pb_freebta", "shear_pb_freebta_sr"),
             ("real_pb_freebta", "real_pb_freebta_sr"),
             ("real_pb_freebta", "real_pb_freebta_sr_xcov"),
+            ("real_pb_freebta", "real_pb_freebta_sr_geom"),
             ("real_uni_freebta", "real_uni_freebta_sr"),
             ("harm_pb_freebta", "harm_pb_freebta_sr"),
         ]:
