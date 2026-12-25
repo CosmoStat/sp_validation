@@ -658,7 +658,7 @@ def test_combined_sacc_fiducial_overrides_and_diagnostics():
         sacc_io.CL_EE, ("source_0", "source_0"), 1e-9, ell=100.0, grid="reporting"
     )
     s_comb.add_data_point(
-        sacc_io.COSEBIS_E,
+        sacc_io.COSEBI_EE,
         ("source_0", "source_0"),
         1e-10,
         n=1,
