@@ -206,25 +206,31 @@ def plot_unions_blinded_nuisance(out_dir: Path):
     ax.set_title(r"Blinded UNIONS v2.0.1: free $b_{\rm TA}$")
     ax.legend(frameon=False, fontsize=8.0, loc="lower right")
 
-    # Panel C: Standardized residual pulls on the 15 blinded UNIONS ratios at joint MAP
+    # Panel C: Standardized residual pulls on the 15 blinded UNIONS ratios at baseline 3x2pt MAP
+    # colored by geometric (non-overlapping) vs overlapping IA-sensitive ratios.
     ax = axes[2]
-    gof_key = "real_pb_freebta_sr" if "real_pb_freebta_sr" in summ["sr_gof"] else next(iter(summ["sr_gof"]))
+    gof_key = "real_pb_freebta" if "real_pb_freebta" in summ["sr_gof"] else next(iter(summ["sr_gof"]))
     gof = summ["sr_gof"][gof_key]
     pulls = np.array(gof["pulls_sigma"])
     r_labels = gof["labels"]
+    geom_set = {"L0:S1/S3", "L0:S2/S3", "L1:S2/S3", "L2:S2/S3"}
     xp = np.arange(len(pulls))
-    cols_bar = ["#d62828" if abs(v) > 2.0 else "#1b4965" for v in pulls]
-    ax.bar(xp, pulls, color=cols_bar, alpha=0.85, width=0.68)
+    cols_bar = ["#2a9d8f" if lbl in geom_set else "#c1121f" for lbl in r_labels]
+    ax.bar(xp, pulls, color=cols_bar, alpha=0.88, width=0.68)
+    ax.bar([], [], color="#2a9d8f", label="Geometric (4 ratios)")
+    ax.bar([], [], color="#c1121f", label="Overlapping (11 ratios)")
     ax.axhline(0.0, color="black", lw=0.8)
-    ax.axhspan(-1, 1, color="0.85", alpha=0.35, zorder=0)
-    ax.axhspan(-2, 2, color="0.92", alpha=0.25, zorder=0)
+    ax.axhspan(-2, 2, color="0.88", alpha=0.35, zorder=0)
     ax.set_xticks(xp)
-    ax.set_xticklabels([lbl.replace(":", "\n") for lbl in r_labels], fontsize=6.8, rotation=0)
-    ax.set_ylabel(r"$(R_{\rm obs} - R_{\rm MAP}) / \sigma_R$")
+    ax.set_xticklabels([lbl.replace(":", "\n") for lbl in r_labels], fontsize=6.6, rotation=0)
+    ax.set_ylabel(r"$(R_{\rm obs} - R_{\rm 3\times 2pt\,MAP}) / \sigma_R$")
+    sp = gof["split_consistency"]
     ax.set_title(
-        f"Blinded UNIONS SR pulls\n"
-        f"($\\chi^2$/dof = {gof['chi2_sr_at_map']:.1f}/{gof['n_ratios']}, PTE = {gof['pte']:.2f})"
+        f"Blinded SR pulls at 3x2pt MAP\n"
+        f"(geom $\\chi^2$={sp['subset_a']['chi2']:.1f}/4, p={sp['subset_a']['pte']:.2f}; "
+        f"ovlp={sp['subset_b']['chi2']:.1f}/11)"
     )
+    ax.legend(frameon=False, fontsize=7.8, loc="upper left")
 
     fig.tight_layout()
     fig.savefig(out_dir / "unions_blinded_sr_nuisance.png", dpi=180, bbox_inches="tight")
