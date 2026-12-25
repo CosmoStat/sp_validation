@@ -284,7 +284,9 @@ def test_bmode_template_and_projection():
         _selection=np.arange(12),
     )
     like = SimpleNamespace(theory=theory)
-    contams = bmode_contaminations(like, ("bmode_E", "bmode_E_h1", "bmode_EB", "bmode_B"))
+    contams = bmode_contaminations(
+        like, ("bmode_E", "bmode_E_h1", "bmode_EB", "bmode_B")
+    )
     t079 = bmode_template(ells, 0.79)
     t116 = bmode_template(ells, 1.16)
     # GG and GL are always zero
@@ -302,3 +304,248 @@ def test_bmode_template_and_projection():
     npt.assert_allclose(bmode_data_vector(like, ee=0.0, bb=0.0), 0.0)
     with pytest.raises(ValueError):
         bmode_contaminations(like, ("unknown_bmode",))
+
+
+def test_multipole_and_per_bin_scale_cuts():
+    from sp_validation.scale_cuts import (
+        angular_cuts,
+        chain_shifts,
+        multipole_cuts,
+        per_bin_lens_cuts,
+        per_bin_shear_cuts,
+    )
+
+    # Harmonic multipole cuts: drops high-ell points until Delta chi^2 < limit
+    ells = np.array([100.0, 200.0, 500.0, 1000.0, 100.0, 200.0, 500.0, 1000.0])
+    groups = ["0-0"] * 4 + ["1-1"] * 4
+    extra = np.array([0.05, 0.1, 1.5, 4.0, 0.02, 0.05, 0.1, 2.0])
+    cuts = multipole_cuts(extra, np.eye(8), groups, ells, limit=0.5)
+    assert cuts == {"0-0": 200.0, "1-1": 500.0}
+    cuts_mid = multipole_cuts(extra, np.eye(8), groups, ells, limit=0.5, midpoint=True)
+    assert cuts_mid == {"0-0": 350.0, "1-1": 750.0}
+
+    # Multi-contaminant stack takes the worst case per group
+    extra2 = np.array([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 2.0, 3.0])
+    cuts_env = multipole_cuts(np.vstack([extra, extra2]), np.eye(8), groups, ells, 0.5)
+    assert cuts_env == {"0-0": 200.0, "1-1": 200.0}
+
+    # Marginalized templates project out pure template contamination
+    theta = np.array([2.0, 4.0, 8.0, 16.0, 2.0, 4.0, 8.0, 16.0])
+    pm_template = np.zeros((8, 1))
+    pm_template[:, 0] = 1.0 / theta**2
+    pure_pm = 500.0 * pm_template[:, 0]
+    lens_grp = np.zeros(8, dtype=int)
+    assert angular_cuts(pure_pm, np.eye(8), lens_grp, theta, 0.5)[0] == np.inf
+    assert (
+        angular_cuts(pure_pm, np.eye(8), lens_grp, theta, 0.5, templates=pm_template)[0]
+        == 2.0
+    )
+
+    # per_bin_shear_cuts formats ready-to-use cloe.cut dicts
+    harm_cut = per_bin_shear_cuts(
+        extra, np.eye(8), groups, ells, 1.0, space="harmonic", lo=20.0, hi=2000.0
+    )
+    assert harm_cut["shear"] == {"0-0": [20.0, 350.0], "1-1": [20.0, 750.0]}
+
+    real_groups = [("xi_plus", "0-0")] * 4 + [("xi_minus", "0-0")] * 4
+    real_th = np.array([2.0, 4.0, 8.0, 16.0, 2.0, 4.0, 8.0, 16.0])
+    real_ex = np.array([3.0, 1.0, 0.1, 0.05, 5.0, 3.0, 1.0, 0.1])
+    real_cut = per_bin_shear_cuts(
+        real_ex, np.eye(8), real_groups, real_th, 1.0, space="real", lo=2.0, hi=250.0
+    )
+    npt.assert_allclose(
+        real_cut["xi_plus"]["0-0"], [round(np.sqrt(4.0 * 8.0), 3), 250.0]
+    )
+    npt.assert_allclose(
+        real_cut["xi_minus"]["0-0"], [round(np.sqrt(8.0 * 16.0), 3), 250.0]
+    )
+
+    # per_bin_lens_cuts converts to physical R_min / k_max per lens bin
+    lens_harm = per_bin_lens_cuts(
+        extra,
+        np.eye(8),
+        [0, 0, 0, 0, 1, 1, 1, 1],
+        ells,
+        1.0,
+        chi_h={0: 1000.0, 1: 2000.0},
+        space="harmonic",
+    )
+    npt.assert_allclose(lens_harm["physical"], [0.35, 0.375])
+    npt.assert_allclose(lens_harm["angular"], [350.0, 750.0])
+
+    # chain_shifts computes exact 1D/2D shifts and projection offset
+    rng = np.random.default_rng(12)
+    z0 = rng.multivariate_normal([0.30, 0.80], np.diag([0.02**2, 0.01**2]), 50000)
+    z1 = z0 + np.array([0.006, -0.004])  # +0.3 sigma Om, -0.4 sigma S8
+    cs = chain_shifts(
+        {"Omega_m": z0[:, 0], "S8": z0[:, 1]},
+        {"Omega_m": z1[:, 0], "S8": z1[:, 1]},
+        truth={"Omega_m": 0.30, "S8": 0.80},
+    )
+    npt.assert_allclose(cs["marginal"]["Omega_m"], 0.3, atol=0.02)
+    npt.assert_allclose(cs["marginal"]["S8"], -0.4, atol=0.02)
+    npt.assert_allclose(cs["marginal"]["2d"], contour_sigma(0.5), atol=0.02)
+
+
+def test_per_lens_bin_select_rows_in_cloe_data(monkeypatch):
+    from sp_validation import cloe
+    from sp_validation.cloe.data import camb_background
+    from sp_validation.cloe.operators import ARCMIN
+    from sp_validation.cloe.survey import Survey
+
+    z = np.arange(0.005, 2.0, 0.01)
+    nz = {
+        "g0": np.exp(-(((z - 0.2) / 0.04) ** 2)),
+        "g1": np.exp(-(((z - 0.5) / 0.05) ** 2)),
+        "l0": np.exp(-(((z - 1.0) / 0.2) ** 2)),
+    }
+    monkeypatch.setattr(Survey, "nz", nz)
+    monkeypatch.setattr(Survey, "n_source", 1)
+    cosmology = dict(logA=3.044, omch2=0.12, ombh2=0.022, h=0.67, n_s=0.96, m_nu=0.06)
+    survey = Survey(
+        dict(
+            z_grid=[0.005, 1.995, 0.01],
+            lmax=1000,
+            bands=dict(ell_min=20, ell_max=1000, n=10),
+            theta=dict(min_arcmin=4.0, max_arcmin=200.0, nbins=8),
+            lenses=dict(bias=[1.2, 1.5]),
+            cosmology=cosmology,
+        )
+    )
+    ref = survey.reference
+    bg = camb_background(ref)
+    chi = [float(bg.comoving_distance(z0)) for z0 in (0.2, 0.5)]
+
+    # Real space: per-lens-bin R_min list
+    rows_r = np.arange(len(survey.real_blocks) * 8, dtype=float).reshape(-1, 8)
+    s_real = survey.sacc_real(rows_r)
+    r_cut = cloe.cut(
+        s_real,
+        statistic="xi",
+        families=("GG", "GL"),
+        lens_autos_only=True,
+        lens_source_pairs=[[0, 0], [1, 0]],
+        lens_r_min={"GG": [12.0, 6.0], "GL": {0: 8.0, 1: 4.0}},
+        reference=ref,
+    )
+    for pt in r_cut.data:
+        li = int(next(t for t in pt.tracers if t.startswith("lens_")).split("_")[1])
+        r_min = (
+            (12.0 if li == 0 else 6.0)
+            if pt.data_type.endswith("_xi")
+            else (8.0 if li == 0 else 4.0)
+        )
+        assert pt.tags["theta"] >= (r_min / ref["h"]) / chi[li] / ARCMIN
+    # Check bin 1 keeps strictly smaller physical scales than a uniform 12 Mpc/h cut
+    r_uniform = cloe.cut(
+        s_real,
+        statistic="xi",
+        families=("GG", "GL"),
+        lens_autos_only=True,
+        lens_source_pairs=[[0, 0], [1, 0]],
+        lens_r_min={"GG": 12.0, "GL": 8.0},
+        reference=ref,
+    )
+    assert len(r_cut.data) > len(r_uniform.data)
+
+    # Harmonic space: per-lens-bin k_max list & dict
+    zeros = np.zeros((len(survey.pairs), len(survey.binning)))
+    windows = np.broadcast_to(survey.binning, (len(zeros), *survey.binning.shape))
+    s_cl = survey.sacc(zeros, windows)
+    h_cut = cloe.cut(
+        s_cl,
+        statistic="cl",
+        families=("GG", "GL"),
+        lens_ell_min=20,
+        lens_k_max={"GG": [0.15, 0.35], "GL": {"0-0": 0.12, "1-0": 0.30}},
+        lens_source_pairs=[[0, 0], [1, 0]],
+        reference=ref,
+    )
+    h_uniform = cloe.cut(
+        s_cl,
+        statistic="cl",
+        families=("GG", "GL"),
+        lens_ell_min=20,
+        lens_k_max={"GG": 0.15, "GL": 0.12},
+        lens_source_pairs=[[0, 0], [1, 0]],
+        reference=ref,
+    )
+    assert len(h_cut.data) > len(h_uniform.data)
+    for pt in h_cut.data:
+        li = int(next(t for t in pt.tracers if t.startswith("lens_")).split("_")[1])
+        is_gg = pt.data_type == "galaxy_density_cl"
+        kmax = (0.15 if li == 0 else 0.35) if is_gg else (0.12 if li == 0 else 0.30)
+        assert 20.0 < pt.tags["ell"] < kmax * ref["h"] * chi[li]
+
+
+def test_unions_recipe_per_bin_presets_and_flamingo_table(monkeypatch):
+    """Verify the 14-model baryon response table and all named per-bin scale-cut
+    presets in unions_v2_lsx.yaml and unions_full_area_lsx.yaml."""
+    from pathlib import Path
+
+    import sp_validation
+    from sp_validation.cloe.survey import Survey
+
+    monkeypatch.setattr("sp_validation.cloe.survey.localise", lambda p: p)
+    root = Path(sp_validation.__file__).parents[2]
+    cfg_dir = root / "papers/tomographic/3x2pt/config"
+    resp_path = root / "papers/tomographic/3x2pt/scale_cuts/flamingo_response.npz"
+    if not cfg_dir.is_dir() or not resp_path.is_file():
+        pytest.skip("papers/tomographic/3x2pt directory is not installed")
+
+    resp = np.load(resp_path)
+    names = set(map(str, resp["model_names"]))
+    expected_models = {
+        "fiducial",
+        "strong",
+        "weak",
+        "flamingo_fgas_m4sigma",
+        "flamingo_jet",
+        "flamingo_jet_fgas_m4sigma",
+        "flamingo_mstar_m1sigma",
+        "owls_agn",
+        "bahamas_7p8",
+        "bahamas_8p0",
+        "cowls_agn_8p5",
+        "schneider26_ksz",
+        "schneider26_xray",
+        "schneider26_const_bfc",
+    }
+    assert expected_models <= names
+    for m in expected_models:
+        arr = resp[m]
+        assert arr.shape == (len(resp["z"]), len(resp["k"]))
+        assert np.all(np.isfinite(arr)) and np.all(arr > 0)
+
+    v2 = Survey.load(cfg_dir / "unions_v2_lsx.yaml")
+    fa = Survey.load(cfg_dir / "unions_full_area_lsx.yaml")
+    pairs = {f"{i}-{j}" for i in range(4) for j in range(i, 4)}
+    for sv, h_names, r_names in (
+        (
+            v2,
+            ("per_bin", "per_bin_marginal", "per_bin_lsx", "per_bin_dmo"),
+            ("per_bin", "per_bin_lsx", "per_bin_dmo"),
+        ),
+        (
+            fa,
+            ("per_bin", "per_bin_marginal", "per_bin_lsx", "per_bin_dmo"),
+            ("per_bin", "per_bin_marginal", "per_bin_lsx", "per_bin_dmo"),
+        ),
+    ):
+        for name in h_names:
+            c = sv["cuts"][name]
+            assert set(c["shear"]) == pairs
+            assert "lens_source_pairs" in c and "lens_k_max" in c
+        for name in r_names:
+            c = sv["real_cuts"][name]
+            assert set(c["xi_plus"]) == pairs and set(c["xi_minus"]) == pairs
+            assert "lens_source_pairs" in c and "lens_r_min" in c
+    # Full-area cuts tighten relative to v2.0.1 on the highest-SNR pair 3-3.
+    assert (
+        fa["cuts"]["per_bin"]["shear"]["3-3"][1]
+        < v2["cuts"]["per_bin"]["shear"]["3-3"][1]
+    )
+    assert (
+        fa["real_cuts"]["per_bin"]["xi_minus"]["3-3"][0]
+        > v2["real_cuts"]["per_bin"]["xi_minus"]["3-3"][0]
+    )

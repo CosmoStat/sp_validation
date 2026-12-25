@@ -128,6 +128,12 @@ def test_the_full_area_is_fitted_with_the_model_for_the_real_sky(model, load):
     assert release in ours.recipe["releases"]
     del theirs.recipe["sources"]["release"], ours.recipe["releases"]
     del theirs.recipe["releases"]
+    # Full-area five-band per-bin scale cuts tighten relative to v2.0.1; all other
+    # cuts (first, conservative, aggressive) and model settings stay identical.
+    for cut_group in ("cuts", "real_cuts"):
+        for r in (ours.recipe, theirs.recipe):
+            for key in [k for k in r.get(cut_group, {}) if k.startswith("per_bin")]:
+                del r[cut_group][key]
     assert ours.recipe == theirs.recipe
     for path in ("survey", "footprint"):
         recipe = yaml.safe_load((REPO / run["survey"]).read_text())

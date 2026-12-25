@@ -70,17 +70,38 @@ LIMITS = {
     "fiducial baryons": 0.3,
     "strong baryons": 0.5,
     "weak baryons": 0.5,
+    "flamingo_fgas_m4sigma": 0.3,
+    "flamingo_jet": 0.5,
+    "flamingo_jet_fgas_m4sigma": 0.5,
+    "flamingo_mstar_m1sigma": 0.3,
+    "owls_agn": 0.5,
+    "bahamas_7p8": 0.3,
+    "bahamas_8p0": 0.5,
+    "schneider26_ksz": 0.5,
+    "schneider26_xray": 0.5,
+    "schneider26_const_bfc": 0.5,
     "nonlinear bias": 0.5,
     "nonlinear bias, b2 0.5 higher": 0.5,
     "nonlinear bias, b2 0.5 lower": 0.5,
     "nonlinear bias off coevolution": 0.3,
     "galaxies in halos": 0.5,
     "galaxies in halos, more satellites": 0.5,
+    "joint fiducial": 0.3,
+    "joint strong baryons + nlbias": 0.5,
+    "joint strong baryons + halos": 0.5,
+    "joint schneider26 + halos": 0.5,
+    "joint jet + halos": 0.5,
     "alignment without density weighting": 0.3,
     "measured magnification": 0.3,
     "source n(z) shape": 0.3,
     "bmode_E": 0.3,
     "bmode_E_h1": 0.3,
+}
+#: Display names for the three default FLAMINGO keys in ``flamingo_response.npz``.
+_BARYON_DISPLAY_NAMES = {
+    "fiducial": "fiducial baryons",
+    "strong": "strong baryons",
+    "weak": "weak baryons",
 }
 #: Largest chi^2 an effect may leave after the refit: a fifth of the scatter of the
 #: chi^2 of 300 points.
@@ -177,10 +198,15 @@ def matter_power(model, like):
     return power.with_nbody_power(0.0) if like.vector.nbody_power else power
 
 
-def hydro_lnp(model, response):
+def hydro_lnp(model, response, models=None):
     """ln P(z, k) of the model's gravity-only power at the input point times the
-    suppression of each FLAMINGO model in ``response``, held at its last value
-    beyond the table."""
+    suppression of each hydro/baryonification model in ``response``, held at its
+    last value beyond the table.
+
+    Passing any returned ``lnp`` to ``model.predict(lnp=...)`` applies the
+    baryonic suppression consistently across total matter (``LL``) and cold
+    matter + baryons (``GL``, ``GG``) via ``CloeTheory.spectra``.
+    """
     from scipy.interpolate import RegularGridInterpolator
 
     gravity = matter_power(
@@ -192,8 +218,13 @@ def hydro_lnp(model, response):
         np.clip(k, response["k"][0], response["k"][-1]),
         indexing="ij",
     )
+    if models is None:
+        if "model_names" in response:
+            models = [str(n) for n in response["model_names"]]
+        else:
+            models = ("fiducial", "strong", "weak")
     out = {}
-    for name in ("fiducial", "strong", "weak"):
+    for name in models:
         table = RegularGridInterpolator(
             (response["z"], np.log(response["k"])), np.log(response[name])
         )
@@ -202,29 +233,26 @@ def hydro_lnp(model, response):
     return out
 
 
-def contaminations(model, realisations=None):
+def contaminations(model, realisations=None, *, baryon_models=None):
     """What each effect outside the model adds to the noiseless vector.
 
-    - ``strong``/``weak baryons``: FLAMINGO with cluster gas fractions 8 sigma below
-      and 2 sigma above the observed (the model has HMCode's one-parameter feedback);
-    - ``nonlinear bias``, for linear bias: the one-loop terms of galaxies at the
-      input's b2 (the halos' b2(b1) plus the recipe's ``db2``) and coevolution, and
-      with b2 0.5 to either side; ``off coevolution`` halves the tidal bias and drops
-      the third-order one;
-    - ``galaxies in halos``, for linear bias: the one-loop terms and the pairs inside
-      one halo (:func:`halo_vector`), for few and for more satellites;
-    - ``alignment without density weighting``: b_TA = 0 where the model has 1;
-    - ``measured magnification``: the slopes measured on LSx;
-    - ``source n(z) shape``: the realisation of the source n(z) whose shape, at
-      fixed means, changes the vector's chi^2 most.
+    Includes the full multi-simulation baryonic suite in ``flamingo_response.npz``
+    (FLAMINGO thermal/jet/stellar variants, OWLS-AGN, BAHAMAS 7.8/8.0, cosmo-OWLS
+    8.5, and Schneider et al. 2026 redshift-growing feedback) applied across all
+    three probes (``LL``, ``GL``, ``GG``), one-loop nonlinear galaxy bias, halo
+    1-halo galaxy pairs, joint baryons + nonlinear-bias/halo combinations,
+    intrinsic-alignment density weighting, magnification slopes, source n(z)
+    shape, and B-mode E counterparts.
     """
     truth, lenses = model.truth, range(model.survey.n_lens)
     like = model.likelihood()
     base = model.predict()
     out = {}
     response = np.load(HERE / "flamingo_response.npz")
-    for name, lnp in hydro_lnp(model, response).items():
-        out[f"{name} baryons"] = model.predict(lnp=lnp) - base
+    lnps = hydro_lnp(model, response, models=baryon_models)
+    for name, lnp in lnps.items():
+        label = _BARYON_DISPLAY_NAMES.get(name, name)
+        out[label] = model.predict(lnp=lnp) - base
     b2 = {f"b2_{i}": truth[f"b2_{i}"] for i in lenses}
     loop = dict(nonlinear_bias=True, nlbias_coevolution=True)
     if not model.probe().get("nonlinear_bias"):
@@ -234,10 +262,33 @@ def contaminations(model, realisations=None):
             out[f"nonlinear bias, b2 0.5 {name}"] = model.predict(moved, **loop) - base
         for name, satellites in (("", 1.3), (", more satellites", 1.0)):
             out[f"galaxies in halos{name}"] = halo_vector(model, satellites)[0] - base
+        # Joint realistic contaminants: baryons + nonlinear galaxy bias / halos
+        # simultaneously across all three probes.
+        if "fiducial" in lnps:
+            out["joint fiducial"] = (
+                model.predict(b2, lnp=lnps["fiducial"], **loop) - base
+            )
+        if "strong" in lnps:
+            lower = {n: v - 0.5 for n, v in b2.items()}
+            out["joint strong baryons + nlbias"] = (
+                model.predict(lower, lnp=lnps["strong"], **loop) - base
+            )
+            out["joint strong baryons + halos"] = (
+                out["strong baryons"] + out["galaxies in halos, more satellites"]
+            )
+        if "schneider26_ksz" in lnps:
+            out["joint schneider26 + halos"] = (
+                out["schneider26_ksz"] + out["galaxies in halos, more satellites"]
+            )
+        if "flamingo_jet_fgas_m4sigma" in lnps:
+            out["joint jet + halos"] = (
+                out["flamingo_jet_fgas_m4sigma"]
+                + out["galaxies in halos, more satellites"]
+            )
     off = {f"bs2_{i}": -2.0 / 7.0 * (truth[f"bias_{i}"] - 1) for i in lenses}
     off |= {f"b3nl_{i}": 0.0 for i in lenses}
     out["nonlinear bias off coevolution"] = model.predict(b2 | off, **loop) - base
-    if model.kind != "mocks":
+    if model.kind != "mocks" and "b_TA" not in model.priors:
         out["alignment without density weighting"] = (
             model.predict(dict(b_TA=0.0)) - base
         )
@@ -395,10 +446,17 @@ def cuts(model, path, samples, near=None):
         )
     for scale in (1.0, 0.6):  # the limits, and 0.3 sigma for the major effects too
         limits = {n: v if v == 0.3 else scale * v for n, v in LIMITS.items()}
-        best = choose(out, limits, metrics=("marginal",), chi2=CHI2_LEFT)
+        gated = {
+            n: {
+                "baseline": r["baseline"],
+                "shifts": {k: v for k, v in r["shifts"].items() if k in limits},
+            }
+            for n, r in out.items()
+        }
+        best = choose(gated, limits, metrics=("marginal",), chi2=CHI2_LEFT)
         ok = [
             n
-            for n, r in out.items()
+            for n, r in gated.items()
             if n.startswith("recipe")
             and passes(r, limits, metrics=("marginal",), chi2=CHI2_LEFT)
         ]

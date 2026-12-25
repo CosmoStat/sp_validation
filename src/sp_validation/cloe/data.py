@@ -147,6 +147,28 @@ def _bounds(limits, a, b):
     return limits
 
 
+def _lens_limit(spec, a: str, b: str, tracer: str) -> float | None:
+    """Per-bin lens scale limit for ``tracer`` in pair ``(a, b)``.
+
+    ``spec`` may be a scalar applied to every lens bin, a 1-D sequence indexed by
+    lens bin number, or a mapping keyed by pair ``"i-j"``, tracer label ``"G<i>"``,
+    integer bin index, or string bin index. Returns ``None`` if absent.
+    """
+    if isinstance(spec, dict):
+        idx = int(tracer[1:])
+        for key in (f"{a[1:]}-{b[1:]}", tracer, idx, str(idx)):
+            if key in spec:
+                val = spec[key]
+                return None if val is None else float(val)
+        return None
+    if isinstance(spec, (list, tuple)) or (
+        isinstance(spec, np.ndarray) and spec.ndim > 0
+    ):
+        val = spec[int(tracer[1:])]
+        return None if val is None else float(val)
+    return None if spec is None else float(spec)
+
+
 def _select_cl(
     s,
     *,
@@ -191,9 +213,18 @@ def _select_cl(
         elif family == "GL" and (int(a[1:]), int(b[1:])) not in pairs:
             continue
         else:
-            lo = lens_ell_min
             legs = [t for t in (a, b) if t[0] == "G"]
-            hi = min(lens_k_max[family] * reference["h"] * chi[t] for t in legs)
+            k_vals = [_lens_limit(lens_k_max[family], a, b, t) for t in legs]
+            if any(v is None for v in k_vals):
+                continue
+            if lens_ell_min is None:
+                lo = 0.0
+            else:
+                lo_vals = [_lens_limit(lens_ell_min, a, b, t) for t in legs]
+                if any(v is None for v in lo_vals):
+                    continue
+                lo = max(lo_vals)
+            hi = min(kv * reference["h"] * chi[t] for kv, t in zip(k_vals, legs))
         if lo < ell < hi:
             keep.append(i)
     return keep
@@ -307,8 +338,13 @@ def _select_xi(
                 continue
             if lens_r_min and family in lens_r_min:
                 legs = [t for t in (a, b) if t[0] == "G"]
-                r_min_mpc = float(lens_r_min[family]) / float(reference["h"])
-                th_min = max(r_min_mpc / chi[t] / operators.ARCMIN for t in legs)
+                r_vals = [_lens_limit(lens_r_min[family], a, b, t) for t in legs]
+                if any(v is None for v in r_vals):
+                    continue
+                th_min = max(
+                    (rv / float(reference["h"])) / chi[t] / operators.ARCMIN
+                    for rv, t in zip(r_vals, legs)
+                )
                 if th < th_min:
                     continue
             keep.append(i)
