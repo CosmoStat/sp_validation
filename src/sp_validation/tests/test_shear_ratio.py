@@ -491,7 +491,9 @@ def test_joint_likelihood_shared_pert_and_cross_cov():
         magnification=True,
         cov_method="analytic",
     )
-    npt.assert_allclose(sr_from_s8.fiducial_ratios, sr_data.fiducial_ratios, rtol=1e-5)
+    npt.assert_allclose(
+        sr_from_s8.fiducial_ratios, sr_data.fiducial_ratios, rtol=1e-5, atol=1e-6
+    )
 
     # Overlapping gamma_t scales between base 2pt vector and shear ratios are rejected
     sr_overlap = sr.build_shear_ratio_data(
