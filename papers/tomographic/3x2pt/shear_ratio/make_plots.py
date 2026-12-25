@@ -95,9 +95,12 @@ def plot_des_y6_validation(out_dir: Path):
     ax.legend(frameon=False, loc="upper right")
 
     # Panel B & C: Contours (S8 vs Omega_m) and (A1 vs A2)
+    summ = json.loads((DES_OUT / "des_y6_all_summary.json").read_text())
+    sh_pct = summ.get("comparisons", {}).get("shear_tatt_sr9_vs_shear_tatt", {}).get("cosmo_relative", {}).get("S8", {}).get("pct_change")
+    sh_sr_lbl = f"DES Y6 shear + SR9 ({sh_pct:+.1f}% σ(S8))" if sh_pct is not None else "DES Y6 shear + SR9"
     chains_to_plot = [
         ("shear_tatt", "DES Y6 shear (TATT)", "#6c757d", "--", 0.08),
-        ("shear_tatt_sr9", "DES Y6 shear + SR9 (−16.7% σ(S8))", "#0077b6", "-", 0.14),
+        ("shear_tatt_sr9", sh_sr_lbl, "#0077b6", "-", 0.14),
         ("3x2pt_lin", "DES Y6 3x2pt (lin)", "#e76f51", "--", 0.08),
         ("3x2pt_lin_sr9", "DES Y6 3x2pt + SR9", "#2a9d8f", "-", 0.16),
     ]
@@ -110,7 +113,6 @@ def plot_des_y6_validation(out_dir: Path):
         _contour_2d(axes[2], vals["A_IA"], vals["A2_IA"], w, col, lbl, ls=ls, fill_alpha=fa)
 
     # Mark DES Y6 released 3x2pt mean
-    summ = json.loads((DES_OUT / "des_y6_all_summary.json").read_text())
     pub = summ["released"]["des_pub_3x2pt_lin"]
     axes[1].errorbar(
         pub["Omega_m"]["mean"], pub["S8"]["mean"],

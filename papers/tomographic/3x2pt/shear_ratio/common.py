@@ -11,11 +11,25 @@ import numpy as np
 import yaml
 
 from sp_validation import blinding
+from sp_validation.cloe.cosmology import Basis
 from sp_validation.cloe.survey import Survey
 from sp_validation.cloe.systematics import NzModes
 
 COSMO_BLINDED_KEYS = frozenset(
-    {"S8", "Omega_m", "sigma8", "logA", "omch2", "A_s_1e9", "ombh2", "h", "n_s", "m_nu"}
+    Basis.all_names()
+    | {
+        "S8",
+        "Omega_m",
+        "sigma8",
+        "sigma_8",
+        "Omega_c",
+        "Omega_b",
+        "A_s",
+        "A_s_1e9",
+        "w0",
+        "wa",
+        "m_nu",
+    }
 )
 
 

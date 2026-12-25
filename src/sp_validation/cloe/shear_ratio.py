@@ -24,6 +24,7 @@ point-mass marginalization applied consistently.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -31,16 +32,19 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
+from cloelib.cosmology.cosmopower_jax_traced import MEAD2020_LOG_T_AGN
 from scipy.linalg import cho_factor, cho_solve
+from scipy.stats import chi2 as chi2_dist
 
 from .. import sacc_io
-from .cosmology import Basis
+from .cosmology import Basis, nu_density_today
 from .data import (
     DataVector,
     _lens_chi_bar,
     cut,
     operators,
     point_mass_icov,
+    point_mass_templates,
 )
 from .likelihood import Likelihood, ParameterSpace, reads
 from .priors import GaussianTransform
@@ -55,7 +59,7 @@ SHEAR_RATIO_KEYS = frozenset(
     """sacc r_min r_max theta_min theta_max theta_min_geom geometric_pairs
     theta_bounds lens_bins source_bins ref_source_bin ratios min_ref_snr
     method cov_method n_mc mc_seed modeling_cov boost_frac_err boost_values
-    fiducial include_cross_cov standalone grid""".split()
+    fiducial include_cross_cov point_mass_sr standalone grid""".split()
 )
 
 #: Cosmology keys handled by :func:`~.theory.normalize_cosmology`.
@@ -130,9 +134,35 @@ def validate_non_redundant(ratios: Sequence[tuple[int, int, int]]) -> list[tuple
     return cleaned
 
 
-def _sacc_point_key(dp) -> tuple[str, tuple[str, ...], float, Any]:
-    th = float(dp.tags.get("theta_nom", dp.tags["theta"]))
-    return (dp.data_type, tuple(dp.tracers), round(th, 8), dp.tags.get("grid"))
+def _sacc_point_key(dp) -> tuple:
+    """Unique hashable key for any SACC data point (xi, cl, cosebis, or aux)."""
+    tags = dp.tags
+    if "theta_nom" in tags or "theta" in tags:
+        th = float(tags.get("theta_nom", tags["theta"]))
+        return (dp.data_type, tuple(dp.tracers), "theta", round(th, 8), tags.get("grid"))
+    if "ell" in tags:
+        return (
+            dp.data_type,
+            tuple(dp.tracers),
+            "ell",
+            round(float(tags["ell"]), 8),
+            tags.get("grid"),
+        )
+    if "n" in tags:
+        return (
+            dp.data_type,
+            tuple(dp.tracers),
+            "cosebis",
+            int(tags["n"]),
+            round(float(tags.get("theta_min", 0.0)), 8),
+            round(float(tags.get("theta_max", 0.0)), 8),
+            tags.get("grid"),
+        )
+    return (
+        dp.data_type,
+        tuple(dp.tracers),
+        tuple(sorted((k, str(v)) for k, v in tags.items())),
+    )
 
 
 def _map_dv_rows_to_sacc(s_full, s_sub, dv: DataVector) -> np.ndarray:
@@ -141,6 +171,64 @@ def _map_dv_rows_to_sacc(s_full, s_sub, dv: DataVector) -> np.ndarray:
     return np.array(
         [lookup[_sacc_point_key(s_sub.data[int(r)])] for r in dv.rows], dtype=int
     )
+
+
+def _apply_cosmo_override(
+    native: dict[str, float],
+    src: Mapping[str, float],
+    *,
+    n_massive_nu: int,
+    feedback: bool,
+) -> None:
+    """Merge partial or full cosmology overrides cleanly into native CLOE keys."""
+    if "h" in src:
+        native["h"] = float(src["h"])
+    if "n_s" in src:
+        native["n_s"] = float(src["n_s"])
+    if "m_nu" in src:
+        native["m_nu"] = float(src["m_nu"])
+    if "w0" in src:
+        native["w0"] = float(src["w0"])
+    if "wa" in src:
+        native["wa"] = float(src["wa"])
+    if feedback:
+        if "HMCode_logT_AGN" in src:
+            native["HMCode_logT_AGN"] = float(src["HMCode_logT_AGN"])
+        elif "logT_AGN" in src:
+            native["HMCode_logT_AGN"] = float(src["logT_AGN"])
+
+    h = float(native["h"])
+    m_nu = float(native.get("m_nu", 0.06))
+    nu_today = float(nu_density_today(m_nu, n_massive_nu if m_nu > 0 else 0))
+
+    if "ombh2" in src:
+        native["ombh2"] = float(src["ombh2"])
+    elif "Omega_b" in src:
+        native["ombh2"] = float(src["Omega_b"]) * h**2
+
+    if "omch2" in src:
+        native["omch2"] = float(src["omch2"])
+    elif "Omega_c" in src:
+        native["omch2"] = float(src["Omega_c"]) * h**2
+    elif "Omega_m" in src:
+        native["omch2"] = float(src["Omega_m"]) * h**2 - float(native["ombh2"]) - nu_today
+
+    amp_keys = ("logA", "A_s", "A_s_1e9", "S8", "sigma8", "sigma_8")
+    if any(k in src for k in amp_keys):
+        native.pop("logA", None)
+        native.pop("S8", None)
+        if "logA" in src:
+            native["logA"] = float(src["logA"])
+        elif "A_s" in src:
+            native["logA"] = float(np.log(1e10 * float(src["A_s"])))
+        elif "A_s_1e9" in src:
+            native["logA"] = float(np.log(10.0 * float(src["A_s_1e9"])))
+        elif "S8" in src:
+            native["S8"] = float(src["S8"])
+        else:
+            s8_sig = float(src.get("sigma_8", src["sigma8"]))
+            om = (float(native["omch2"]) + float(native["ombh2"]) + nu_today) / h**2
+            native["S8"] = float(s8_sig * np.sqrt(om / 0.3))
 
 
 def _normalize_fiducial_params(
@@ -156,47 +244,23 @@ def _normalize_fiducial_params(
 ) -> dict[str, float]:
     """Assemble a complete CLOE-native parameter dict for fiducial ``gamma_t`` evaluation."""
     ref = dict(default_correction_reference() if reference is None else reference)
-    merged: dict[str, float] = {}
-    if fixed:
-        merged.update({k: float(v) for k, v in fixed.items()})
-    if fiducial:
-        merged.update({k: float(v) for k, v in fiducial.items()})
+    if feedback and "HMCode_logT_AGN" not in ref and "logT_AGN" not in ref:
+        ref["HMCode_logT_AGN"] = float(MEAD2020_LOG_T_AGN)
+    if "A_s_1e9" in ref and "logA" not in ref and "A_s" not in ref:
+        ref["logA"] = float(np.log(10.0 * float(ref.pop("A_s_1e9"))))
 
-    # Build cosmology in CLOE native basis without alias collisions:
-    # if fiducial/fixed provides cosmology keys, override reference cleanly.
-    cosmo_src = dict(ref)
-    if fixed:
-        f_cosmo = {k: float(v) for k, v in fixed.items() if k in _COSMO_KEYS}
-        if f_cosmo:
-            # Drop conflicting aliases when overriding amplitude/density basis
-            if any(k in f_cosmo for k in ("Omega_m", "Omega_c", "omch2")):
-                for alias in ("Omega_m", "Omega_c", "omch2"):
-                    cosmo_src.pop(alias, None)
-            if any(k in f_cosmo for k in ("Omega_b", "ombh2")):
-                for alias in ("Omega_b", "ombh2"):
-                    cosmo_src.pop(alias, None)
-            if any(k in f_cosmo for k in ("logA", "A_s", "A_s_1e9", "S8", "sigma8", "sigma_8")):
-                for alias in ("logA", "A_s", "A_s_1e9", "S8", "sigma8", "sigma_8"):
-                    cosmo_src.pop(alias, None)
-            cosmo_src.update(f_cosmo)
-    if fiducial:
-        u_cosmo = {k: float(v) for k, v in fiducial.items() if k in _COSMO_KEYS}
-        if u_cosmo:
-            if any(k in u_cosmo for k in ("Omega_m", "Omega_c", "omch2")):
-                for alias in ("Omega_m", "Omega_c", "omch2"):
-                    cosmo_src.pop(alias, None)
-            if any(k in u_cosmo for k in ("Omega_b", "ombh2")):
-                for alias in ("Omega_b", "ombh2"):
-                    cosmo_src.pop(alias, None)
-            if any(k in u_cosmo for k in ("logA", "A_s", "A_s_1e9", "S8", "sigma8", "sigma_8")):
-                for alias in ("logA", "A_s", "A_s_1e9", "S8", "sigma8", "sigma_8"):
-                    cosmo_src.pop(alias, None)
-            cosmo_src.update(u_cosmo)
-
-    out = normalize_cosmology(cosmo_src, feedback=feedback, n_massive_nu=n_massive_nu)
-    for k, v in merged.items():
-        if k not in _COSMO_KEYS:
-            out[k] = float(v)
+    out = normalize_cosmology(ref, feedback=feedback, n_massive_nu=n_massive_nu)
+    for layer in (fixed, fiducial):
+        if not layer:
+            continue
+        cosmo_part = {k: float(v) for k, v in layer.items() if k in _COSMO_KEYS}
+        if cosmo_part:
+            _apply_cosmo_override(
+                out, cosmo_part, n_massive_nu=n_massive_nu, feedback=feedback
+            )
+        for k, v in layer.items():
+            if k not in _COSMO_KEYS:
+                out[k] = float(v)
 
     for g in gc_bins:
         out.setdefault(f"bias_{g}", 1.5)
@@ -467,39 +531,110 @@ def build_shear_ratio_data(
     gt_obs = np.asarray(sr_vector.data, dtype=float)
     cov_gt = np.asarray(sr_vector.cov, dtype=float)
 
-    # Optional fractional boost uncertainty added in quadrature to gamma_t covariance
+    # Optional fractional boost uncertainty coherent across angles per (lens, source) pair
+    # (Sánchez et al. 2022 Sec. 3.3).
     if boost_frac_err > 0.0:
-        if boost_values is not None:
-            # Propagate boost_frac_err * (B - 1) fractional error per (lens, src, theta)
-            sigma_b = np.zeros(len(gt_fid), dtype=float)
-            for pos, gi, lj, _ in sr_vector.gammat_meta:
+        pair_sigma: dict[tuple[int, int], np.ndarray] = {}
+        for pos, gi, lj, _ in sr_vector.gammat_meta:
+            if boost_values is not None:
                 b_raw = boost_values.get((gi, lj), boost_values.get(f"{gi}-{lj}"))
-                if b_raw is not None:
-                    b_arr = np.asarray(b_raw, float)
+                if b_raw is None:
+                    continue
+                b_arr = np.asarray(b_raw, float)
+                if b_arr.ndim == 0:
+                    b_val = float(b_arr)
+                elif b_arr.ndim == 2 and b_arr.shape[0] == 2:
                     dp = s_sr.data[int(sr_vector.rows[pos])]
                     th_val = float(dp.tags.get("theta_nom", dp.tags["theta"]))
-                    if b_arr.ndim == 2 and b_arr.shape[0] == 2:
-                        b_val = float(np.interp(th_val, b_arr[0], b_arr[1]))
-                    else:
-                        b_val = float(np.mean(b_arr))
-                    sigma_b[pos] = abs(float(boost_frac_err) * (b_val - 1.0) * gt_fid[pos])
-        else:
-            sigma_b = np.abs(float(boost_frac_err) * gt_fid)
-        cov_gt = cov_gt + np.diag(sigma_b**2)
+                    b_val = float(np.interp(th_val, b_arr[0], b_arr[1]))
+                else:
+                    raise ValueError(
+                        f"boost_values[({gi}, {lj})] must be a scalar or shape (2, n_theta) "
+                        f"[theta, B] array; got shape {b_arr.shape}"
+                    )
+                sig_p = abs(float(boost_frac_err) * (b_val - 1.0) * gt_fid[pos])
+            else:
+                sig_p = abs(float(boost_frac_err) * gt_fid[pos])
+            vec = pair_sigma.setdefault((gi, lj), np.zeros(len(gt_fid), dtype=float))
+            vec[pos] = sig_p
+        for vec in pair_sigma.values():
+            cov_gt = cov_gt + np.outer(vec, vec)
+        cov_gt = 0.5 * (cov_gt + cov_gt.T)
 
-    # Filter ratios by denominator SNR and build fixed weights + analytic Jacobian
+    # Filter candidate ratios by denominator SNR first, then prune unused gamma_t rows
+    # so dropped lens/source bins do not leak dead parameters or SACC rows.
+    kept_selections = []
+    for sel in raw_selections:
+        _, _, _, idx_n_gt, idx_d_gt, _ = sel
+        den_pos_raw = np.array([gt_idx_to_pos[i] for i in idx_d_gt], dtype=int)
+        gd_raw = gt_fid[den_pos_raw]
+        c_den_raw = cov_gt[np.ix_(den_pos_raw, den_pos_raw)]
+        snr_den = float(np.sqrt(max(float(gd_raw @ np.linalg.solve(c_den_raw, gd_raw)), 0.0)))
+        if snr_den >= float(min_ref_snr):
+            kept_selections.append(sel)
+
+    if not kept_selections:
+        raise ValueError(
+            f"all candidate ratios had denominator SNR < min_ref_snr={min_ref_snr}"
+        )
+
+    if len(kept_selections) < len(raw_selections):
+        kept_gt_rows = sorted(
+            {i for _, _, _, in_g, id_g, _ in kept_selections for i in (*in_g, *id_g)}
+        )
+        old_pos_keep = np.array([gt_idx_to_pos[i] for i in kept_gt_rows], dtype=int)
+        # Map each kept s_gt_all row's key to its old position before rebuilding sr_vector
+        old_pos_by_key = {
+            _sacc_point_key(s_gt_all.data[idx]): int(pos)
+            for idx, pos in zip(kept_gt_rows, old_pos_keep)
+        }
+        s_sr = s_gt_all.copy()
+        s_sr.keep_indices(kept_gt_rows)
+        sr_vector = DataVector.from_sacc(
+            s_sr,
+            engine=engine,
+            ia_model=ia_model,
+            ia_z_pivot=ia_z_pivot,
+            magnification=magnification,
+            nonlinear_bias=nonlinear_bias,
+            nlbias_coevolution=nlbias_coevolution,
+            statistic="xi",
+            grid=grid,
+            xi_operator=xi_operator,
+            xi_lmax=xi_lmax,
+            point_mass=False,
+            n_massive_nu=n_massive_nu,
+            nz_modes=nz_modes,
+            galaxies_trace=galaxies_trace,
+            nbody_power=nbody_power,
+        )
+        sr_key_to_pos = {
+            _sacc_point_key(s_sr.data[int(r)]): pos for pos, r in enumerate(sr_vector.rows)
+        }
+        gt_idx_to_pos = {
+            idx: sr_key_to_pos[_sacc_point_key(s_gt_all.data[idx])] for idx in kept_gt_rows
+        }
+        perm = np.array(
+            [old_pos_by_key[_sacc_point_key(s_sr.data[int(r)])] for r in sr_vector.rows],
+            dtype=int,
+        )
+        gt_fid = gt_fid[perm]
+        gt_obs = np.asarray(sr_vector.data, dtype=float)
+        cov_gt = cov_gt[np.ix_(perm, perm)]
+
+    # Build fixed angular weights and analytic Jacobian on the pruned sr_vector
     specs: list[RatioSpec] = []
     jacobian_rows: list[np.ndarray] = []
     n_gt = len(gt_fid)
+    min_per_bin_den_snr = float("inf")
 
-    for lb, sn, sd, idx_n_gt, idx_d_gt, th_arr in raw_selections:
+    for lb, sn, sd, idx_n_gt, idx_d_gt, th_arr in kept_selections:
         num_pos = np.array([gt_idx_to_pos[i] for i in idx_n_gt], dtype=int)
         den_pos = np.array([gt_idx_to_pos[i] for i in idx_d_gt], dtype=int)
         gn, gd = gt_fid[num_pos], gt_fid[den_pos]
         c_den = cov_gt[np.ix_(den_pos, den_pos)]
-        snr_den = float(np.sqrt(max(float(gd @ np.linalg.solve(c_den, gd)), 0.0)))
-        if snr_den < float(min_ref_snr):
-            continue
+        per_bin_snr = float(np.min(np.abs(gd) / np.sqrt(np.diag(c_den))))
+        min_per_bin_den_snr = min(min_per_bin_den_snr, per_bin_snr)
 
         m = len(num_pos)
         if method == "gls":
@@ -517,7 +652,7 @@ def build_shear_ratio_data(
             j_row[den_pos] = -w_ang * rn / gd
         else:
             u = np.linalg.solve(c_den, gd)
-            w_ang = u / float(np.sum(u))
+            w_ang = u / float(gd @ u)
             a_num = float(w_ang @ gn)
             a_den = float(w_ang @ gd)
             r_amp = a_num / a_den
@@ -538,18 +673,13 @@ def build_shear_ratio_data(
         )
         jacobian_rows.append(j_row)
 
-    if not specs:
-        raise ValueError(
-            f"all candidate ratios had denominator SNR < min_ref_snr={min_ref_snr}"
-        )
-
     jacobian = np.asarray(jacobian_rows, dtype=float)
     r_data = _eval_ratios_numpy(gt_obs, specs, method)
     r_fid = _eval_ratios_numpy(gt_fid, specs, method)
     cov_analytic = jacobian @ cov_gt @ jacobian.T
     cov_analytic = 0.5 * (cov_analytic + cov_analytic.T)
 
-    mc_diag: dict[str, Any] = {}
+    mc_diag: dict[str, Any] = {"min_per_bin_den_snr": min_per_bin_den_snr}
     if cov_method == "mc":
         rng = np.random.default_rng(int(mc_seed))
         draws = rng.multivariate_normal(gt_fid, cov_gt, size=int(n_mc))
@@ -558,19 +688,31 @@ def build_shear_ratio_data(
         cov_r = 0.5 * (cov_r + cov_r.T)
         sig_mc = np.sqrt(np.diag(cov_r))
         sig_lin = np.sqrt(np.diag(cov_analytic))
+        ratio_mc_lin = sig_mc / sig_lin
+        if float(np.max(ratio_mc_lin)) > 1.5:
+            warnings.warn(
+                f"MC shear-ratio std exceeds analytic Jacobian by "
+                f"{float(np.max(ratio_mc_lin)):.2f}x (min per-bin den SNR="
+                f"{min_per_bin_den_snr:.2f}); denominator zero-crossings may inflate "
+                f"GLS covariance — consider method='amplitude' or higher min_ref_snr",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         bias_sigma = (r_mc.mean(axis=0) - r_fid) / sig_mc
         chi2_mc = np.einsum(
             "ni,ij,nj->n", r_mc - r_fid, np.linalg.inv(cov_r), r_mc - r_fid
         )
-        mc_diag = {
-            "n_mc": int(n_mc),
-            "max_abs_bias_sigma": float(np.max(np.abs(bias_sigma))),
-            "bias_sigma": bias_sigma.tolist(),
-            "sig_mc_over_lin": (sig_mc / sig_lin).tolist(),
-            "mean_chi2": float(np.mean(chi2_mc)),
-            "p95_chi2": float(np.percentile(chi2_mc, 95)),
-            "cond": float(np.linalg.cond(cov_r)),
-        }
+        mc_diag.update(
+            {
+                "n_mc": int(n_mc),
+                "max_abs_bias_sigma": float(np.max(np.abs(bias_sigma))),
+                "bias_sigma": bias_sigma.tolist(),
+                "sig_mc_over_lin": ratio_mc_lin.tolist(),
+                "mean_chi2": float(np.mean(chi2_mc)),
+                "p95_chi2": float(np.percentile(chi2_mc, 95)),
+                "cond": float(np.linalg.cond(cov_r)),
+            }
+        )
     else:
         cov_r = cov_analytic.copy()
 
@@ -622,6 +764,163 @@ def _ratios_from_gammat_jax(
     return jnp.stack(vals)
 
 
+def _sr_point_mass_templates(
+    sr_data: ShearRatioData, reference: dict[str, float] | None
+) -> tuple[list[int], np.ndarray]:
+    """Linearized point-mass response ``J @ U_pm(gamma_t^{sr})`` per lens bin."""
+    sr_lenses = sorted({gi for _, gi, _, _ in sr_data.vector.gammat_meta})
+    if not sr_lenses:
+        return [], np.zeros((sr_data.n_ratios, 0), dtype=float)
+    u_gt = point_mass_templates(
+        len(sr_data.fiducial_gammat),
+        sr_data.vector.gammat_meta,
+        mode="geometric",
+        nz=sr_data.vector.nz,
+        reference=reference,
+    )
+    return sr_lenses, sr_data.jacobian @ u_gt
+
+
+def _check_gammat_overlap(base_vector: DataVector, sr_data: ShearRatioData) -> None:
+    """Reject any shared real-space ``gamma_t`` point between base 2pt and SR."""
+    if not base_vector.gammat_meta:
+        return
+    base_pts = {
+        (int(gi), int(lj), round(float(th), 6))
+        for _, gi, lj, th in base_vector.gammat_meta
+    }
+    sr_pts = {
+        (int(gi), int(lj), round(float(th), 6))
+        for _, gi, lj, th in sr_data.vector.gammat_meta
+    }
+    overlap = base_pts & sr_pts
+    if overlap:
+        raise ValueError(
+            f"shear-ratio gamma_t points overlap with base 2pt data vector "
+            f"({len(overlap)} shared (lens, source, theta) points); "
+            f"tighten r_max below lens_r_min['GL']"
+        )
+
+
+def estimate_modeling_cov(
+    sr_data: ShearRatioData,
+    variant_ratios: Mapping[str, np.ndarray] | Sequence[np.ndarray],
+    *,
+    reference_ratios: np.ndarray | None = None,
+) -> np.ndarray:
+    """Estimate small-scale modeling systematic covariance (Sánchez et al. 2022 Sec. 4).
+
+    Forms ``C_mod = sum_k dR_k dR_k^T`` where ``dR_k = R_{variant, k} - R_ref``
+    across independent small-scale systematic variants (e.g. 1-loop nonlinear bias,
+    baryonic feedback, enclosed point mass, boost calibration).
+    """
+    ref = (
+        np.asarray(sr_data.fiducial_ratios, dtype=float)
+        if reference_ratios is None
+        else np.asarray(reference_ratios, dtype=float)
+    )
+    items = (
+        list(variant_ratios.values())
+        if isinstance(variant_ratios, Mapping)
+        else list(variant_ratios)
+    )
+    c_mod = np.zeros((sr_data.n_ratios, sr_data.n_ratios), dtype=float)
+    for arr in items:
+        dr = np.asarray(arr, dtype=float) - ref
+        if dr.shape != (sr_data.n_ratios,):
+            raise ValueError(
+                f"variant ratio vector shape {dr.shape} does not match ({sr_data.n_ratios},)"
+            )
+        c_mod = c_mod + np.outer(dr, dr)
+    return 0.5 * (c_mod + c_mod.T)
+
+
+def split_consistency(
+    sr_data: ShearRatioData,
+    model_ratios: np.ndarray,
+    subset_a: Sequence[int],
+    subset_b: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Blind-safe internal consistency test between two ratio subsets (e.g. geometric
+    vs overlapping pairs) and leave-one-lens-out residual pulls.
+
+    Computes ``chi2_A``, ``chi2_B``, and the Schur-complement conditional tension
+    ``chi2_{B|A}`` of subset B given subset A under the joint SR covariance.
+    """
+    r_mod = np.asarray(model_ratios, dtype=float)
+    res = np.asarray(sr_data.data, dtype=float) - r_mod
+    cov = np.asarray(sr_data.cov, dtype=float)
+    n = sr_data.n_ratios
+    idx_a = sorted({int(i) for i in subset_a})
+    idx_b = (
+        sorted(set(range(n)) - set(idx_a))
+        if subset_b is None
+        else sorted({int(i) for i in subset_b})
+    )
+    if not idx_a or not idx_b:
+        raise ValueError("subset_a and subset_b must both be non-empty")
+
+    c_aa = cov[np.ix_(idx_a, idx_a)]
+    c_bb = cov[np.ix_(idx_b, idx_b)]
+    c_ba = cov[np.ix_(idx_b, idx_a)]
+    ra, rb = res[idx_a], res[idx_b]
+    chi2_a = float(ra @ np.linalg.solve(c_aa, ra))
+    chi2_b = float(rb @ np.linalg.solve(c_bb, rb))
+
+    # Conditional residual r_{B|A} = r_B - C_BA C_AA^{-1} r_A, cov C_{B|A} = C_BB - C_BA C_AA^{-1} C_AB
+    gain = c_ba @ np.linalg.inv(c_aa)
+    r_cond = rb - gain @ ra
+    c_cond = 0.5 * ((c_bb - gain @ c_ba.T) + (c_bb - gain @ c_ba.T).T)
+    chi2_cond = float(r_cond @ np.linalg.solve(c_cond, r_cond))
+
+    # Leave-one-lens-out conditional chi^2 (blind-safe diagnostic per lens bin)
+    by_lens: dict[int, list[int]] = {}
+    for i, sp in enumerate(sr_data.specs):
+        by_lens.setdefault(sp.lens, []).append(i)
+    lolo: dict[str, dict[str, float]] = {}
+    for lb, l_idx in sorted(by_lens.items()):
+        rest = sorted(set(range(n)) - set(l_idx))
+        c_ll = cov[np.ix_(l_idx, l_idx)]
+        rl = res[l_idx]
+        c2_l = float(rl @ np.linalg.solve(c_ll, rl))
+        entry = {
+            "dof": len(l_idx),
+            "chi2": c2_l,
+            "pte": float(chi2_dist.sf(c2_l, df=len(l_idx))),
+        }
+        if rest:
+            c_rr = cov[np.ix_(rest, rest)]
+            c_lr = cov[np.ix_(l_idx, rest)]
+            g_lr = c_lr @ np.linalg.inv(c_rr)
+            rc = rl - g_lr @ res[rest]
+            cc = 0.5 * ((c_ll - g_lr @ c_lr.T) + (c_ll - g_lr @ c_lr.T).T)
+            c2_c = float(rc @ np.linalg.solve(cc, rc))
+            entry["chi2_cond"] = c2_c
+            entry["pte_cond"] = float(chi2_dist.sf(c2_c, df=len(l_idx)))
+        lolo[f"L{lb}"] = entry
+
+    return {
+        "subset_a": {
+            "labels": [sr_data.specs[i].label for i in idx_a],
+            "dof": len(idx_a),
+            "chi2": chi2_a,
+            "pte": float(chi2_dist.sf(chi2_a, df=len(idx_a))),
+        },
+        "subset_b": {
+            "labels": [sr_data.specs[i].label for i in idx_b],
+            "dof": len(idx_b),
+            "chi2": chi2_b,
+            "pte": float(chi2_dist.sf(chi2_b, df=len(idx_b))),
+        },
+        "conditional_b_given_a": {
+            "dof": len(idx_b),
+            "chi2": chi2_cond,
+            "pte": float(chi2_dist.sf(chi2_cond, df=len(idx_b))),
+        },
+        "by_lens": lolo,
+    }
+
+
 class ShearRatioLikelihood:
     """Standalone pure-JAX Gaussian likelihood on small-scale shear ratios."""
 
@@ -636,6 +935,8 @@ class ShearRatioLikelihood:
         transforms: tuple[GaussianTransform, ...] = (),
         correction_reference: dict[str, float] | None = None,
         enforce_box: bool | None = None,
+        point_mass_sr: bool = False,
+        point_mass_sigma: float | np.ndarray | None = None,
         **theory_kw,
     ):
         self.sr_data = sr_data
@@ -643,6 +944,12 @@ class ShearRatioLikelihood:
         self.data = np.asarray(sr_data.data, dtype=float)
         self.cov = np.asarray(sr_data.cov, dtype=float)
         self.icov = np.asarray(sr_data.icov, dtype=float)
+        if point_mass_sr:
+            _, u_pm_sr = _sr_point_mass_templates(sr_data, correction_reference)
+            if u_pm_sr.shape[1] > 0:
+                self.icov = point_mass_icov(
+                    self.icov, u_pm_sr, prior_sigma=point_mass_sigma
+                )
         self.enforce_box = True if enforce_box is None else bool(enforce_box)
 
         fixed = dict(fixed or {})
@@ -671,6 +978,10 @@ class ShearRatioLikelihood:
             **theory_kw,
         )
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+
+    @property
+    def labels(self) -> list[str]:
+        return list(self.sr_data.labels)
 
     def params(self, values: dict[str, float]) -> np.ndarray:
         return self.space.array(values)
@@ -784,6 +1095,7 @@ class JointLikelihood:
         enforce_box: bool | None = None,
         scaled_bias: bool = False,
         include_cross_cov: bool = False,
+        point_mass_sr: bool = False,
         base_sacc=None,
         base_sacc_rows: np.ndarray | None = None,
         point_mass_sigma: float | np.ndarray | None = None,
@@ -794,6 +1106,9 @@ class JointLikelihood:
         self.vector = base_vector
         self.enforce_box = True if enforce_box is None else bool(enforce_box)
         self.include_cross_cov = bool(include_cross_cov)
+        self.point_mass_sr = bool(point_mass_sr)
+
+        _check_gammat_overlap(base_vector, sr_data)
 
         fixed = dict(fixed or {})
         transforms = tuple(transforms)
@@ -851,6 +1166,12 @@ class JointLikelihood:
         self.sr_obs = np.asarray(sr_data.data, dtype=float)
         self.base_icov = np.asarray(base_vector.icov, dtype=float)
         self.sr_icov = np.asarray(sr_data.icov, dtype=float)
+        if self.point_mass_sr and not self.include_cross_cov:
+            _, u_pm_sr = _sr_point_mass_templates(sr_data, correction_reference)
+            if u_pm_sr.shape[1] > 0:
+                self.sr_icov = point_mass_icov(
+                    self.sr_icov, u_pm_sr, prior_sigma=point_mass_sigma
+                )
         self.joint_icov: np.ndarray | None = None
 
         if base_sacc_rows is not None:
@@ -894,17 +1215,47 @@ class JointLikelihood:
             ic_joint = 0.5 * (ic_joint + ic_joint.T)
             # Apply base_vector's point-mass / constant-offset marginalization consistently
             if base_vector.point_mass_templates is not None:
-                u_pm = np.vstack(
-                    [
-                        base_vector.point_mass_templates,
-                        np.zeros(
-                            (sr_data.n_ratios, base_vector.point_mass_templates.shape[1])
-                        ),
-                    ]
-                )
+                u_base_pm = np.asarray(base_vector.point_mass_templates, dtype=float)
+                if self.point_mass_sr and base_vector.point_mass_mode == "geometric":
+                    base_lenses = sorted(
+                        {int(gi) for _, gi, _, _ in base_vector.gammat_meta}
+                    )
+                    sr_lenses, u_sr_pm = _sr_point_mass_templates(
+                        sr_data, correction_reference
+                    )
+                    all_lenses = sorted(set(base_lenses) | set(sr_lenses))
+                    u_pm = np.zeros(
+                        (len(self.base_data) + sr_data.n_ratios, len(all_lenses)),
+                        dtype=float,
+                    )
+                    for k, lb in enumerate(all_lenses):
+                        if lb in base_lenses:
+                            u_pm[: len(self.base_data), k] = u_base_pm[
+                                :, base_lenses.index(lb)
+                            ]
+                        if lb in sr_lenses:
+                            u_pm[len(self.base_data) :, k] = u_sr_pm[
+                                :, sr_lenses.index(lb)
+                            ]
+                else:
+                    u_pm = np.vstack(
+                        [
+                            u_base_pm,
+                            np.zeros((sr_data.n_ratios, u_base_pm.shape[1])),
+                        ]
+                    )
                 ic_joint = point_mass_icov(
                     ic_joint, u_pm, prior_sigma=point_mass_sigma
                 )
+            elif self.point_mass_sr:
+                _, u_sr_pm = _sr_point_mass_templates(sr_data, correction_reference)
+                if u_sr_pm.shape[1] > 0:
+                    u_pm = np.vstack(
+                        [np.zeros((len(self.base_data), u_sr_pm.shape[1])), u_sr_pm]
+                    )
+                    ic_joint = point_mass_icov(
+                        ic_joint, u_pm, prior_sigma=point_mass_sigma
+                    )
             if base_vector.white_templates is not None:
                 u_w = np.vstack(
                     [
@@ -918,6 +1269,13 @@ class JointLikelihood:
             self.joint_icov = 0.5 * (ic_joint + ic_joint.T)
 
         self._jit_chi2 = jax.jit(self._chi2_with_status)
+
+    @property
+    def labels(self) -> list:
+        return list(self.base_vector.labels) + list(self.sr_data.labels)
+
+    def params(self, values: dict[str, float]) -> np.ndarray:
+        return self.space.array(values)
 
     def array(self, values: dict[str, float]) -> np.ndarray:
         return self.space.array(values)
@@ -1069,10 +1427,11 @@ def build_probe_shear_ratio(
     nz_modes=None,
     config_dir: str | None = None,
     expect_blind: str = "none",
-) -> tuple[ShearRatioData, bool, bool]:
+    default_grid: str | None = "reporting",
+) -> tuple[ShearRatioData, bool, bool, bool]:
     """Build :class:`ShearRatioData` from a ``probe.shear_ratio`` config section.
 
-    Returns ``(sr_data, include_cross_cov, standalone)``.
+    Returns ``(sr_data, include_cross_cov, standalone, point_mass_sr)``.
     """
     raw = probe["shear_ratio"]
     if raw is True:
@@ -1088,14 +1447,18 @@ def build_probe_shear_ratio(
 
     sr_sacc = s
     same_sacc = True
-    if sr_cfg.get("sacc"):
+    if sr_cfg.get("sacc") is not None:
         from pathlib import Path
 
-        p = Path(sr_cfg["sacc"])
-        if not p.is_absolute() and config_dir is not None:
-            p = Path(config_dir) / p
-        sr_sacc = sacc_io.load(str(p), blind=expect_blind)
-        same_sacc = False
+        ext = sr_cfg["sacc"]
+        if isinstance(ext, (str, Path)):
+            p = Path(ext)
+            if not p.is_absolute() and config_dir is not None:
+                p = Path(config_dir) / p
+            sr_sacc = sacc_io.load(str(p), blind=expect_blind)
+        else:
+            sr_sacc = ext
+        same_sacc = sr_sacc is s
 
     include_cross_cov = bool(sr_cfg.get("include_cross_cov", False))
     if include_cross_cov and not same_sacc:
@@ -1103,6 +1466,7 @@ def build_probe_shear_ratio(
             "include_cross_cov=True requires shear ratios to come from the same SACC"
         )
     standalone = bool(sr_cfg.get("standalone", False))
+    point_mass_sr = bool(sr_cfg.get("point_mass_sr", False))
 
     pass_keys = (
         "r_min",
@@ -1128,6 +1492,8 @@ def build_probe_shear_ratio(
         "grid",
     )
     sr_kw = {k: sr_cfg[k] for k in pass_keys if k in sr_cfg}
+    if "grid" not in sr_kw:
+        sr_kw["grid"] = default_grid
 
     sr_data = build_shear_ratio_data(
         sr_sacc,
@@ -1147,4 +1513,4 @@ def build_probe_shear_ratio(
         nbody_power=probe.get("nbody_power", False),
         **sr_kw,
     )
-    return sr_data, include_cross_cov, standalone
+    return sr_data, include_cross_cov, standalone, point_mass_sr

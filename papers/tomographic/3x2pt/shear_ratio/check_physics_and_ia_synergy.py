@@ -18,6 +18,7 @@ from test_unions_mocks_and_blinding import (
     fisher_summary,
 )
 
+from sp_validation import sacc_io
 from sp_validation.cloe import data as cloe_data
 from sp_validation.cloe import shear_ratio as sr
 from sp_validation.cloe import theory as cloe_theory
@@ -137,16 +138,26 @@ def analyze_ratio_physics(s_real: sacc.Sacc) -> dict:
 def _configure_m26_a2zero(sv: Survey) -> Survey:
     """Apply intrinsic-alignment-review's Murray+26 recommendation:
     A2_IA = 0, eta2_IA = 0, per-bin A_IA ~ N([0.80, 0.45, 0.00, -0.35], 0.75), free b_TA in [-2, 2].
+
+    Mutates ``sv.recipe`` in place because ``sv.priors`` and ``sv.fixed`` are
+    properties that rebuild a fresh dict on each access.
     """
-    sv.priors.pop("A2_IA", None)
-    sv.priors.pop("eta2_IA", None)
-    sv.fixed["A2_IA"] = 0.0
-    sv.fixed["eta2_IA"] = 0.0
-    locs = [0.80, 0.45, 0.00, -0.35]
-    for i, mu in enumerate(locs):
-        sv.priors[f"A_IA_{i}"] = {"dist": "norm", "loc": mu, "scale": 0.75}
-    sv.priors["b_TA"] = {"dist": "flat", "min": -2.0, "max": 2.0}
-    sv.fixed.pop("b_TA", None)
+    cosmo_p = sv.recipe["priors"]["cosmology"]
+    cosmo_p["A2_IA"] = None
+    cosmo_p["eta2_IA"] = None
+    cosmo_p["b_TA"] = {"dist": "flat", "min": -2.0, "max": 2.0}
+    sv.recipe["priors"]["sources"]["A_IA_{i}"] = {
+        "dist": "norm",
+        "loc": [0.80, 0.45, 0.00, -0.35],
+        "scale": 0.75,
+    }
+    fixed_r = sv.recipe.setdefault("fixed", {})
+    fixed_r.pop("b_TA", None)
+    fixed_r["A2_IA"] = 0.0
+    fixed_r["eta2_IA"] = 0.0
+    # Verify property reflects mutations
+    assert "A2_IA" not in sv.priors and "eta2_IA" not in sv.priors
+    assert sv.fixed["A2_IA"] == 0.0 and sv.priors["A_IA_0"]["scale"] == 0.75
     return sv
 
 
@@ -278,8 +289,8 @@ def check_xcov_conditioning(s_real: sacc.Sacc) -> dict:
 
 
 def main():
-    s_real = sacc.Sacc.load_fits(str(UNIONS_REAL_SACC))
-    s_harm = sacc.Sacc.load_fits(str(UNIONS_HARM_SACC))
+    s_real = sacc_io.load(str(UNIONS_REAL_SACC), blind="unions")
+    s_harm = sacc_io.load(str(UNIONS_HARM_SACC), blind="unions")
     res = {
         "ratio_physics": analyze_ratio_physics(s_real),
         "ia_review_synergy": analyze_ia_review_synergy(s_real, s_harm),

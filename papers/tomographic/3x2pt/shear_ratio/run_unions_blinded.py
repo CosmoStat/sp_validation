@@ -180,16 +180,21 @@ def define_runs(cores: int, n_live: int, n_eff: int) -> dict[str, dict]:
     }
 
 
-def evaluate_sr_gof_at_chain_map(chain_npz: Path, model_name: str, r_min: float = 2.0) -> dict:
-    """Compute exact SR chi^2 / dof and PTE at the blinded chain's MAP point (blind-safe)."""
+def evaluate_sr_gof_at_chain_map(
+    chain_npz: Path, model_name: str, r_min: float = 2.0, *, standalone: bool = False
+) -> dict:
+    """Compute exact SR chi^2 / dof, PTE, and geometric-vs-overlapping split consistency
+    at the blinded chain's MAP point (strictly blind-safe)."""
     sv = Survey.load(str(UNIONS_RECIPE), model_name)
     s_real = sacc_io.load(str(UNIONS_REAL_SACC), blind="unions")
     nz_modes, prior_nz = NzModes.load(sv["probe"]["nz_modes"])
+    fid = dict(sv.truth)
+    fid.setdefault("b_TA", 1.0)
     sr_data = sr.build_shear_ratio_data(
         s_real,
         engine=sv["probe"]["engine"],
         reference=sv.reference,
-        fiducial={**sv.truth, "b_TA": 1.0},
+        fiducial=fid,
         fixed=sv.fixed,
         r_min=r_min,
         r_max=6.0,
@@ -212,12 +217,21 @@ def evaluate_sr_gof_at_chain_map(chain_npz: Path, model_name: str, r_min: float 
     cols = [str(c) for c in d["columns"]]
     samples = np.asarray(d["samples"], float)
     like_col = next(c for c in cols if c.startswith("loglike"))
-    best_row = samples[np.argmax(samples[:, cols.index(like_col)])]
-    best_map = {c: float(best_row[i]) for i, c in enumerate(cols)}
+    loglike_arr = samples[:, cols.index(like_col)]
+    logpost_arr = (
+        loglike_arr + samples[:, cols.index("logprior")]
+        if "logprior" in cols
+        else loglike_arr
+    )
+    map_row = samples[np.argmax(logpost_arr)]
+    ml_row = samples[np.argmax(loglike_arr)]
+    map_dict = {c: float(map_row[i]) for i, c in enumerate(cols)}
+    ml_dict = {c: float(ml_row[i]) for i, c in enumerate(cols)}
 
-    # Evaluate SR chi^2 at MAP using SR likelihood
+    # Evaluate SR chi^2 at MAP using exact SR likelihood
     raw_tr = sv.probe().get("correlated_priors", ())
     from sp_validation.cloe.priors import GaussianTransform
+
     transforms = tuple(
         t if isinstance(t, GaussianTransform) else GaussianTransform.from_dict(t)
         for t in raw_tr
@@ -238,18 +252,46 @@ def evaluate_sr_gof_at_chain_map(chain_npz: Path, model_name: str, r_min: float 
     like_sr = sr.ShearRatioLikelihood(
         sr_data, sampled, fixed=fixed, transforms=tuple(kept_tr), correction_reference=sv.reference
     )
-    theta_best = jnp.asarray([best_map.get(n, 0.0) for n in like_sr.names], float)
-    chi2_sr = float(like_sr.chi2(theta_best))
-    r_pred = np.asarray(like_sr.model(theta_best), float)
+    missing = [n for n in like_sr.names if n not in map_dict]
+    if missing:
+        raise KeyError(f"chain {chain_npz} is missing SR parameters {missing}")
+    theta_map = jnp.asarray([map_dict[n] for n in like_sr.names], float)
+    theta_ml = jnp.asarray([ml_dict[n] for n in like_sr.names], float)
+    chi2_sr_map = float(like_sr.chi2(theta_map))
+    chi2_sr_ml = float(like_sr.chi2(theta_ml))
+    r_pred = np.asarray(like_sr.model(theta_map), float)
     pulls = (sr_data.data - r_pred) / np.sqrt(np.diag(sr_data.cov))
     ndof = sr_data.n_ratios
+
+    # Effective constrained parameters (Raveri-Hu / Spiegelhalter p_D = 2 Var(logL))
+    # for standalone SR; for joint chains, SR adds n_ratios points with ~1-2 extra constrained modes
+    from common import chain_weights
+
+    w = chain_weights(cols, samples)
+    ll_mean = float(w @ loglike_arr)
+    p_d = float(2.0 * (w @ (loglike_arr - ll_mean) ** 2))
+    dof_eff = max(1.0, ndof - p_d) if standalone else float(ndof)
+
+    # Split consistency: geometric (non-overlapping L0:S1/S3, L0:S2/S3, L1:S2/S3, L2:S2/S3)
+    # vs overlapping IA-sensitive ratios
+    geom_labels = {"L0:S1/S3", "L0:S2/S3", "L1:S2/S3", "L2:S2/S3"}
+    geom_idx = [i for i, sp in enumerate(sr_data.specs) if sp.label in geom_labels]
+    split = (
+        sr.split_consistency(sr_data, r_pred, geom_idx)
+        if geom_idx and len(geom_idx) < ndof
+        else {}
+    )
     return {
         "n_ratios": ndof,
+        "dof_eff": dof_eff,
+        "p_D": p_d,
         "labels": list(sr_data.labels),
-        "chi2_sr_at_map": chi2_sr,
-        "chi2_per_dof": chi2_sr / ndof,
-        "pte": float(chi2_dist.sf(chi2_sr, df=ndof)),
+        "chi2_sr_at_map": chi2_sr_map,
+        "chi2_sr_at_ml": chi2_sr_ml,
+        "chi2_per_dof": chi2_sr_map / dof_eff,
+        "pte": float(chi2_dist.sf(chi2_sr_map, df=dof_eff)),
         "pulls_sigma": np.round(pulls, 3).tolist(),
+        "split_consistency": split,
         "mc_diagnostics": sr_data.mc_diagnostics,
     }
 
@@ -328,7 +370,10 @@ def main():
                 )
                 if sp["with_sr"]:
                     out_summary["sr_gof"][name] = evaluate_sr_gof_at_chain_map(
-                        p, sp["model"], r_min=sp.get("r_min", 2.0)
+                        p,
+                        sp["model"],
+                        r_min=sp.get("r_min", 2.0),
+                        standalone=sp.get("standalone", False),
                     )
         for base, alt in [
             ("shear_pb_freebta", "shear_pb_freebta_sr"),

@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import multiprocessing
 import os
-from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -160,13 +159,14 @@ def build_model(
             reads_any,
         )
 
-        sr_data, include_cross_cov, standalone = build_probe_shear_ratio(
+        sr_data, include_cross_cov, standalone, point_mass_sr = build_probe_shear_ratio(
             probe,
             s,
             fixed,
             nz_modes=nz_modes,
             config_dir=config_dir,
             expect_blind=expect_blind,
+            default_grid=scale_cuts.get("grid", "reporting"),
         )
         if standalone:
             transforms, dropped_latents = _select_transforms(
@@ -177,6 +177,9 @@ def build_model(
                 kw["correction_reference"] = reference
             if "enforce_box" in probe:
                 kw["enforce_box"] = probe["enforce_box"]
+            if point_mass_sr:
+                kw["point_mass_sr"] = True
+                kw["point_mass_sigma"] = probe.get("point_mass_sigma")
             return ShearRatioLikelihood(
                 sr_data,
                 [
@@ -257,13 +260,13 @@ def build_model(
             kw["enforce_box"] = probe["enforce_box"]
         if "scaled_bias" in probe:
             kw["scaled_bias"] = probe["scaled_bias"]
-        raw_sr = probe["shear_ratio"]
-        same_sacc = not (isinstance(raw_sr, Mapping) and raw_sr.get("sacc"))
-        if same_sacc:
-            kw["base_sacc_rows"] = _map_dv_rows_to_sacc(s, kept, vector)
+        if point_mass_sr:
+            kw["point_mass_sr"] = True
+            kw["point_mass_sigma"] = probe.get("point_mass_sigma")
         if include_cross_cov:
             kw["include_cross_cov"] = True
             kw["base_sacc"] = s
+            kw["base_sacc_rows"] = _map_dv_rows_to_sacc(s, kept, vector)
             kw["point_mass_sigma"] = probe.get("point_mass_sigma")
         return JointLikelihood(
             vector,

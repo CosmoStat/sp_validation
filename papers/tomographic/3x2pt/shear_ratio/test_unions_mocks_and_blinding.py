@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import numpy as np
 import sacc
 
+from sp_validation import sacc_io
 from sp_validation.cloe import data as cloe_data
 from sp_validation.cloe import probe as cloe_probe
 from sp_validation.cloe import shear_ratio as sr
@@ -691,35 +692,28 @@ def run_small_scale_systematics_audit(s_real_template: sacc.Sacc) -> dict:
     # At R=2 Mpc/h (~3 Mpc), Delta Sigma = M / (pi R^2) ~ 3e12 / (28 Mpc^2) ~ 1e11 Msun/Mpc^2
     # Typical Sigma_crit ~ 4e15 Msun/Mpc^2 -> delta_gamma_t ~ 2.5e-5 at R=2 Mpc/h (~2-3% of gamma_t!)
     s_pm = s_clean.copy()
-    bg = cloe_data.camb_background(sv_lin.reference)
-    z_g = sv_lin.z
-    chi_z = np.asarray(bg.comoving_distance(z_g), float)
-    nz_all = sv_lin.nz
-    # Precompute < (chi_s - chi_l) / (chi_s * chi_l) * (1 + z_l) > for each (l, s)
-    # Note angular diameter distance D_A = chi / (1+z), so D_ls / (D_l D_s) = (1+z_l) * (chi_s - chi_l) / (chi_l chi_s)
-    four_gm_c2 = 4.0 * 4.7854e-20 * 3e12  # Mpc (for M = 3e12 Msun)
-    geom_fac = {}
-    for gi in range(5):
-        nl = nz_all[f"g{gi}"]
-        nl = nl / np.trapezoid(nl, z_g)
-        for lj in range(4):
-            ns = nz_all[f"l{lj}"]
-            ns = ns / np.trapezoid(ns, z_g)
-            # integral over z_l < z_s
-            inv_chi_s = np.where(chi_z > 0, 1.0 / np.maximum(chi_z, 1e-6), 0.0)
-            # int_{z_l}^inf ns(z_s) (1 - chi_l / chi_s) dz_s
-            dz = np.gradient(z_g)
-            cum_ns = np.cumsum((ns * dz)[::-1])[::-1]
-            cum_ns_over_chi = np.cumsum((ns * inv_chi_s * dz)[::-1])[::-1]
-            eff = np.where(chi_z > 0, (1.0 + z_g) * (cum_ns - chi_z * cum_ns_over_chi) / np.maximum(chi_z, 1e-6), 0.0)
-            geom_fac[(gi, lj)] = float(np.trapezoid(nl * eff, z_g))
+    nz_dict = {sv_lin.label(k): (sv_lin.z, v) for k, v in sv_lin.nz.items()}
+    pairs_all = [(gi, lj) for gi in range(5) for lj in range(4)]
+    geom_fac = cloe_data.point_mass_geometric_weights(
+        nz_dict, pairs_all, reference=sv_lin.reference
+    )
+    pm_amp = 3.0 * cloe_data._FOUR_G_1E12MSUN_OVER_C2_MPC
     for dp in s_pm.data:
         if dp.data_type == "galaxy_shearDensity_xi_t":
             a, b = dp.tracers
             g_n, l_n = (a, b) if a.startswith("lens_") else (b, a)
             gi, lj = int(g_n.rsplit("_", 1)[1]), int(l_n.rsplit("_", 1)[1])
             th_rad = float(dp.tags["theta"]) * cloe_data.operators.ARCMIN
-            dp.value = float(dp.value + four_gm_c2 * geom_fac[(gi, lj)] / (th_rad**2))
+            dp.value = float(dp.value + pm_amp * geom_fac[(gi, lj)] / (th_rad**2))
+
+    # Baseline 3x2pt without SR (evaluated once, normalized by no-SR sigma(S8))
+    m_no_sr_clean = _build_unions_model(sv_lin, s_clean, space="real", with_sr=False)
+    t0_no = _theta_for_truth(sv_lin, m_no_sr_clean, ia_ov)
+    f_no_sr = fisher_summary(m_no_sr_clean, sv_lin.priors, t0_no, nz_modes)
+    _, der_no_clean, _, _ = solve_map(m_no_sr_clean, sv_lin.priors, t0_no)
+    m_no_sr_nl = _build_unions_model(sv_lin, s_nl, space="real", with_sr=False)
+    _, der_no_nl, _, _ = solve_map(m_no_sr_nl, sv_lin.priors, t0_no)
+    no_sr_nlbias_ds8_sig = float((der_no_nl[1] - der_no_clean[1]) / f_no_sr["S8"])
 
     # Evaluate MAP shift (dS8/sig, dOm/sig, dA_IA_i, db_TA, dchi2_SR) at r_min = 2.0, 3.0, 4.0 Mpc/h
     out = {}
@@ -729,11 +723,6 @@ def run_small_scale_systematics_audit(s_real_template: sacc.Sacc) -> dict:
         t0 = _theta_for_truth(sv_lin, m_clean, ia_ov)
         f_ref = fisher_summary(m_clean, sv_lin.priors, t0, nz_modes)
         tb_c, der_c, _, _ = solve_map(m_clean, sv_lin.priors, t0)
-
-        # Baseline 3x2pt without SR (only once, at r_min=2)
-        m_no_sr_nl = _build_unions_model(sv_lin, s_nl, space="real", with_sr=False)
-        t0_no = _theta_for_truth(sv_lin, m_no_sr_nl, ia_ov)
-        _, der_no_nl, _, _ = solve_map(m_no_sr_nl, sv_lin.priors, t0_no)
 
         r_res = {
             "n_ratios": m_clean.sr_data.n_ratios,
@@ -763,7 +752,7 @@ def run_small_scale_systematics_audit(s_real_template: sacc.Sacc) -> dict:
                 "chi2_sr_at_truth": c2_sr_truth,
                 "chi2_sr_at_map": c2_s,
                 "chi2_total_at_map": c2,
-                "no_sr_nlbias_dS8_sigma": float((der_no_nl[1] - der_c[1]) / f_ref["S8"]) if cname == "nlbias_db2_045" else None,
+                "no_sr_nlbias_dS8_sigma": no_sr_nlbias_ds8_sig if cname == "nlbias_db2_045" else None,
             }
             print(
                 f"  [r_min={r_min:.0f} | {cname:16s}] dS8={r_res['contaminants'][cname]['dS8_sigma']:+.3f}σ, "
@@ -783,8 +772,8 @@ def main():
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    s_real = sacc.Sacc.load_fits(str(UNIONS_REAL_SACC))
-    s_harm = sacc.Sacc.load_fits(str(UNIONS_HARM_SACC))
+    s_real = sacc_io.load(str(UNIONS_REAL_SACC), blind="unions")
+    s_harm = sacc_io.load(str(UNIONS_HARM_SACC), blind="unions")
 
     res = {
         "blinding_invariance": run_blinding_invariance_test(s_real, args.out),

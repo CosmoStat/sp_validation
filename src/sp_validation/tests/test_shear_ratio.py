@@ -287,6 +287,42 @@ def test_min_ref_snr_and_modeling_cov_and_boost_err():
     )
     assert np.all(np.diag(with_boost.cov) > np.diag(base.cov))
 
+    # Ambiguous 1D boost_values raises ValueError rather than silently averaging
+    with pytest.raises(ValueError, match="boost_values"):
+        sr.build_shear_ratio_data(
+            s,
+            reference=REF,
+            fiducial=FIDUCIAL,
+            xi_operator="points",
+            xi_lmax=6000,
+            cov_method="analytic",
+            boost_frac_err=0.05,
+            boost_values={(0, 0): np.array([1.1, 1.2])},
+        )
+
+    # Selective min_ref_snr drops a low-SNR lens bin and prunes sr_vector.gc_bins cleanly
+    s_noisy = s.copy()
+    cov_n = s_noisy.covariance.dense.copy()
+    l1_rows = [
+        i
+        for i, dp in enumerate(s_noisy.data)
+        if dp.data_type == sacc_io.GAMMA_T and "lens_1" in dp.tracers
+    ]
+    for r in l1_rows:
+        cov_n[r, r] *= 1e6
+    s_noisy.add_covariance(cov_n, overwrite=True)
+    pruned = sr.build_shear_ratio_data(
+        s_noisy,
+        reference=REF,
+        fiducial=FIDUCIAL,
+        xi_operator="points",
+        xi_lmax=6000,
+        min_ref_snr=5.0,
+        cov_method="analytic",
+    )
+    assert pruned.vector.gc_bins == [0]
+    assert pruned.n_ratios == 2
+
 
 def test_linear_bias_cancels_and_m_scales_exactly():
     """Without magnification or IA, galaxy bias cancels identically and m scales (1+m_j)/(1+m_k)."""
@@ -594,3 +630,122 @@ def test_probe_integration_shear_plus_sr_and_standalone(tmp_path):
     npt.assert_allclose(
         float(model_ext.loglike(model_ext.array(params))), ll, atol=1e-6
     )
+
+    # 4. In-memory companion SACC object and `probe.shear_ratio: true` shorthand
+    probe_mem = {**probe_cfg, "shear_ratio": {**probe_cfg["shear_ratio"], "sacc": s}}
+    model_mem = cloe_probe.build_model(probe_mem, sc_ll, s, sampled, fixed)
+    assert isinstance(model_mem, sr.JointLikelihood)
+    assert len(model_mem.labels) == len(model_mem.base_vector.labels) + model_mem.sr_data.n_ratios
+    npt.assert_allclose(model_mem.params(params), model_mem.array(params))
+
+    probe_bool = {**probe_cfg, "shear_ratio": True}
+    model_bool = cloe_probe.build_model(probe_bool, sc_ll, s, sampled, fixed)
+    assert isinstance(model_bool, sr.JointLikelihood)
+    assert model_bool.sr_data.n_ratios == 4
+
+
+def test_combined_sacc_fiducial_overrides_and_diagnostics():
+    """Verify combined cl+xi+cosebis SACC, A_s_1e9/partial overrides, scaled_bias,
+    w_constant, point_mass null space, enforce_box VJP, modeling_cov, and split_consistency."""
+    s = _synthetic_real_sacc(rel_sigma=0.02, corr_strength=0.25)
+    # Add harmonic cl and COSEBIs points to verify combined-SACC compatibility
+    s_comb = s.copy()
+    s_comb.add_data_point(
+        sacc_io.CL_EE, ("source_0", "source_0"), 1e-9, ell=100.0, grid="reporting"
+    )
+    s_comb.add_data_point(
+        sacc_io.COSEBIS_E,
+        ("source_0", "source_0"),
+        1e-10,
+        n=1,
+        theta_min=2.5,
+        theta_max=160.0,
+        grid="reporting",
+    )
+    n_old = s.covariance.dense.shape[0]
+    cov_big = np.eye(n_old + 2) * 1e-18
+    cov_big[:n_old, :n_old] = s.covariance.dense
+    s_comb.add_covariance(cov_big, overwrite=True)
+
+    # A_s_1e9 and partial omch2 override without HMCode_logT_AGN in reference
+    sr_a = sr.build_shear_ratio_data(
+        s_comb,
+        reference=REF,
+        fiducial={"A_s_1e9": 2.1, "omch2": 0.26 * 0.67**2, "A_IA": 0.5},
+        r_min=2.0,
+        r_max=6.0,
+        xi_operator="points",
+        xi_lmax=6000,
+        ia_model="TATT",
+        magnification=True,
+        cov_method="analytic",
+    )
+    assert sr_a.n_ratios == 4
+
+    # Real-space 3x2pt with w_constant, scaled_bias, point_mass + include_cross_cov
+    sc = dict(
+        statistic="xi",
+        families=("GG", "GL", "LL"),
+        theta=[2.5, 160.0],
+        lens_r_min={"GG": 8.0, "GL": 6.0},
+        lens_autos_only=True,
+        reference=REF,
+    )
+    kept = cloe_data.cut(s_comb, **sc)
+    base_vec = cloe_data.DataVector.from_sacc(
+        kept,
+        engine="cosmopower_mead2020_feedback",
+        ia_model="TATT",
+        ia_z_pivot=0.62,
+        magnification=True,
+        statistic="xi",
+        xi_operator="points",
+        xi_lmax=6000,
+        point_mass="geometric",
+        point_mass_reference=REF,
+        w_constant=True,
+    )
+    rows_main = sr._map_dv_rows_to_sacc(s_comb, kept, base_vec)
+    sampled = ["omch2", "logA", "A_IA", "bias_0", "bias_1"]
+    fixed = {k: v for k, v in FIDUCIAL.items() if k not in sampled}
+    like_xc = sr.JointLikelihood(
+        base_vec,
+        sr_a,
+        sampled,
+        fixed=fixed,
+        correction_reference=REF,
+        scaled_bias=True,
+        include_cross_cov=True,
+        point_mass_sr=True,
+        base_sacc=s_comb,
+        base_sacc_rows=rows_main,
+    )
+    assert like_xc.sigma8_power == 2
+
+    # Point-mass null-space invariance (joint large-scale + small-scale SR template)
+    t_fid = jnp.asarray(like_xc.params({k: FIDUCIAL[k] for k in sampled}))
+    like_xc.fill(t_fid)
+    u_base = base_vec.point_mass_templates
+    _, u_sr = sr._sr_point_mass_templates(sr_a, REF)
+    shift_b = u_base @ np.array([2.5, -1.5])
+    shift_s = u_sr @ np.array([2.5, -1.5])
+    like_xc.base_data = like_xc.base_data + shift_b
+    like_xc.sr_obs = like_xc.sr_obs + shift_s
+    like_xc._jit_chi2 = jax.jit(like_xc._chi2_with_status)
+    assert float(like_xc.chi2(t_fid)) < 1e-10
+
+    # enforce_box rejection and finite zero gradient outside CosmoPower box
+    t_oob = jnp.asarray(like_xc.params({**{k: FIDUCIAL[k] for k in sampled}, "logA": 9.0}))
+    assert float(like_xc.loglike(t_oob)) < -1e299
+    g_oob = np.asarray(jax.grad(like_xc.loglike)(t_oob))
+    assert np.all(np.isfinite(g_oob)) and np.allclose(g_oob, 0.0)
+
+    # estimate_modeling_cov and split_consistency
+    c_mod = sr.estimate_modeling_cov(
+        sr_a, {"var1": sr_a.fiducial_ratios + 0.01, "var2": sr_a.fiducial_ratios - 0.005}
+    )
+    assert c_mod.shape == (4, 4)
+    npt.assert_allclose(np.diag(c_mod), 0.01**2 + 0.005**2, rtol=1e-12)
+    sc_diag = sr.split_consistency(sr_a, sr_a.fiducial_ratios, [0, 1], [2, 3])
+    assert sc_diag["subset_a"]["dof"] == 2 and sc_diag["conditional_b_given_a"]["dof"] == 2
+    assert set(sc_diag["by_lens"]) == {"L0", "L1"}

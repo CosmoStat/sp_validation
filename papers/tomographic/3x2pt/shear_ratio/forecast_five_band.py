@@ -76,8 +76,8 @@ def build_fiveband_survey_and_saccs(
         sige_5b = np.array([float(b["sigma_e_per_component"]) for b in bins_5b])
         neff_5b = neff_50t * (target_neff / neff_50t.sum())
     else:
-        neff_v2 = np.array([x["n_eff"] for x in src_v2.values()])
-        sige_5b = np.array([x["sigma_e_per_component"] for x in src_v2.values()])
+        neff_v2 = np.array([b["n_eff"] for b in src_v2], float)
+        sige_5b = np.array([b["sigma_e_per_component"] for b in src_v2], float)
         neff_5b = neff_v2 * (target_neff / neff_v2.sum())
 
     # Write 5-band survey JSON (with 5-band per-image shear bias prior 0 +/- 8e-3, corr 0.7)
@@ -110,8 +110,8 @@ def build_fiveband_survey_and_saccs(
     # Exact covariance construction for 5,700 deg^2, n_eff = 13.3:
     # Compute full analytic Gaussian (full-sky f_sky = area / 41252.96) + SSC covariance
     # directly via sp_validation.cloe.covariance!
-    s_real_v2 = sacc.Sacc.load_fits(str(UNIONS_REAL_SACC))
-    s_harm_v2 = sacc.Sacc.load_fits(str(UNIONS_HARM_SACC))
+    s_real_v2 = sacc_io.load(str(UNIONS_REAL_SACC), blind="unions")
+    s_harm_v2 = sacc_io.load(str(UNIONS_HARM_SACC), blind="unions")
 
     # Compute spectra at popmix_bta0 truth (or sv.truth)
     ia_ov = IA_TRUTHS["popmix_bta0"] if "alignment_per_bin" in model_name else {}
@@ -497,33 +497,48 @@ def main():
                 flush=True,
             )
 
-    # Also test per-bin vs uniform IA discrimination on 5-band full-area!
+    # Also test per-bin vs uniform IA discrimination on 5-band full-area
+    # with the exact same 5-band zero-mean shear-bias prior used for fiveband_real.sacc!
     disc = {}
     sv_uni = Survey.load(
         str(UNIONS_RECIPE), "data_free_bta", survey=str(args.out / "survey_fiveband_5700.json")
     )
     sv_uni.recipe["lenses"]["area_deg2"] = 5700.0
+    cov_m_5b = np.full((4, 4), 0.7 * 0.008**2)
+    np.fill_diagonal(cov_m_5b, 0.008**2)
+    cov_m_5b[3, 3] += 0.005**2
+    rel_u = sv_uni.recipe["sources"]["release"]
+    sv_uni.recipe["releases"][rel_u]["shear_bias"] = {
+        "mean": [0.0, 0.0, 0.0, 0.0],
+        "covariance": cov_m_5b.tolist(),
+    }
+    m_pb_base = _build_unions_model(sv_pb, s_real, space="real", with_sr=False)
+    m_pb_sr = _build_unions_model(sv_pb, s_real, space="real", with_sr=True)
     m_uni_base = _build_unions_model(sv_uni, s_real, space="real", with_sr=False)
     m_uni_sr = _build_unions_model(sv_uni, s_real, space="real", with_sr=True)
-    m_pb_sr = _build_unions_model(sv_pb, s_real, space="real", with_sr=True)
     t_pb0 = _theta_for_truth(sv_pb, m_pb_sr, IA_TRUTHS["popmix_bta0"])
     s8_true = float(m_pb_sr.derived(jnp.asarray(t_pb0))[1])
     sig_s8 = fisher_res["data_alignment_per_bin_free_bta"]["real_3x2pt_sr"]["S8"]
+    _, _, c2_pb_base, _ = solve_map(
+        m_pb_base, sv_pb.priors, _theta_for_truth(sv_pb, m_pb_base, IA_TRUTHS["popmix_bta0"])
+    )
+    _, der_ps, c2_ps, _ = solve_map(m_pb_sr, sv_pb.priors, t_pb0)
     _, der_ub, c2_ub, _ = solve_map(
         m_uni_base, sv_uni.priors, _theta_for_truth(sv_uni, m_uni_base, {"A_IA": 0.4, "eta_IA": 0.0, "b_TA": 0.0})
     )
     _, der_us, c2_us, _ = solve_map(
         m_uni_sr, sv_uni.priors, _theta_for_truth(sv_uni, m_uni_sr, {"A_IA": 0.4, "eta_IA": 0.0, "b_TA": 0.0})
     )
-    _, der_ps, c2_ps, _ = solve_map(m_pb_sr, sv_pb.priors, t_pb0)
     disc["popmix_bta0"] = {
-        "dchi2_uni_vs_pb_3x2_only": float(c2_ub),
+        "dchi2_uni_vs_pb_3x2_only": float(c2_ub - c2_pb_base),
         "dchi2_uni_vs_pb_3x2_plus_sr": float(c2_us - c2_ps),
         "dS8_uni_base_sigma": float((der_ub[1] - s8_true) / sig_s8),
         "dS8_uni_sr_sigma": float((der_us[1] - s8_true) / sig_s8),
     }
     print(
-        f"[5-band popmix_bta0] dchi2(uni vs pb): 3x2={c2_ub:.2f} -> 3x2+SR={c2_us-c2_ps:.2f}",
+        f"[5-band popmix_bta0] dchi2(uni vs pb): 3x2={c2_ub - c2_pb_base:.2f} -> "
+        f"3x2+SR={c2_us - c2_ps:.2f}, dS8(uni): {disc['popmix_bta0']['dS8_uni_base_sigma']:+.2f}s -> "
+        f"{disc['popmix_bta0']['dS8_uni_sr_sigma']:+.2f}s",
         flush=True,
     )
 
