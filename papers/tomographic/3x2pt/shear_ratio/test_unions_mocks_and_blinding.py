@@ -16,13 +16,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import sacc
-from scipy.optimize import minimize
 
 from sp_validation.cloe import data as cloe_data
 from sp_validation.cloe import probe as cloe_probe
 from sp_validation.cloe import shear_ratio as sr
 from sp_validation.cloe import theory as cloe_theory
-from sp_validation.cloe.priors import prior_box, prior_gaussian, prior_moments
+from sp_validation.cloe.priors import prior_moments
 from sp_validation.cloe.survey import Survey
 from sp_validation.cloe.systematics import NzModes
 
@@ -636,7 +635,6 @@ def run_small_scale_systematics_audit(s_real_template: sacc.Sacc) -> dict:
     """Quantify 1-loop NL bias, baryons, point mass, and boost errors on [2,6], [3,6], [4,6] Mpc/h."""
     print("\n=== TEST 3: SMALL-SCALE MODELING SYSTEMATICS AUDIT (r_min = 2, 3, 4 Mpc/h) ===", flush=True)
     sv_lin = Survey.load(str(UNIONS_RECIPE), "data_alignment_per_bin_free_bta")
-    sv_nl = Survey.load(str(UNIONS_RECIPE), "data_one_loop")
     nz_modes, _ = NzModes.load(sv_lin["probe"]["nz_modes"])
 
     ia_ov = IA_TRUTHS["popmix_bta0"]
@@ -693,20 +691,6 @@ def run_small_scale_systematics_audit(s_real_template: sacc.Sacc) -> dict:
     # At R=2 Mpc/h (~3 Mpc), Delta Sigma = M / (pi R^2) ~ 3e12 / (28 Mpc^2) ~ 1e11 Msun/Mpc^2
     # Typical Sigma_crit ~ 4e15 Msun/Mpc^2 -> delta_gamma_t ~ 2.5e-5 at R=2 Mpc/h (~2-3% of gamma_t!)
     s_pm = s_clean.copy()
-    chi_l = cloe_data._lens_chi_bar(s_clean, sv_lin.reference)
-    # Add M_pm = 3e12 Msun geometric point mass to gammat!
-    s_gt = cloe_data.cut(s_clean, statistic="xi", families=("GL",))
-    dv_gt = cloe_data.DataVector.from_sacc(s_gt, statistic="xi", xi_lmax=25000)
-    u_pm = cloe_data.point_mass_templates(
-        len(dv_gt.data), dv_gt.gammat_meta, mode="geometric", nz=dv_gt.nz, reference=sv_lin.reference
-    )
-    # Match physical 3e12 Msun: at theta -> R = chi * theta, delta_gamma = (4 G M / c^2) * (D_ls / (D_l D_s)) / theta^2
-    # Note u_pm columns are normalized; calibrate exact physical delta_gamma_t at 6 Mpc/h (~ 0.015 * gt)
-    # Actually compute exact 4 G M / c^2 for M = 3e12 Msun in Mpc:
-    # G M_sun / c^2 = 4.785e-20 Mpc -> 4 G (3e12 Msun) / c^2 = 5.74e-7 Mpc
-    # Wait: Delta_Sigma = M / (pi (D_l theta)^2) => gamma_t = Delta_Sigma * Sigma_crit^-1 = (4 G M / c^2) * (D_ls / (D_l D_s)) / theta^2
-    # Wait: Sigma_crit^-1 = (4 pi G / c^2) D_l D_ls / D_s -> M/(pi D_l^2 theta^2) * Sigma_crit^-1 = (4 G M / c^2) * (D_ls / (D_l D_s)) / theta^2!
-    # Check point_mass_geometric_weights in cloe/data.py: B_ij = <Sigma_crit^-1> * (c^2 / (4 pi G))? Let's use exact formula directly!
     bg = cloe_data.camb_background(sv_lin.reference)
     z_g = sv_lin.z
     chi_z = np.asarray(bg.comoving_distance(z_g), float)

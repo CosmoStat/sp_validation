@@ -12,18 +12,17 @@ from pathlib import Path
 import jax.numpy as jnp
 import numpy as np
 import sacc
-
-from sp_validation.cloe import data as cloe_data
-from sp_validation.cloe import probe as cloe_probe
-from sp_validation.cloe import shear_ratio as sr
-from sp_validation.cloe import theory as cloe_theory
-from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.systematics import NzModes
 from test_unions_mocks_and_blinding import (
     _build_unions_model,
     _theta_for_truth,
     fisher_summary,
 )
+
+from sp_validation.cloe import data as cloe_data
+from sp_validation.cloe import shear_ratio as sr
+from sp_validation.cloe import theory as cloe_theory
+from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.systematics import NzModes
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 UNIONS_RECIPE = REPO_ROOT / "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
@@ -161,8 +160,6 @@ def analyze_ia_review_synergy(s_real_v2: sacc.Sacc, s_harm_v2: sacc.Sacc) -> dic
                 [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
     # Add the 4 overlapping pairs (L1xS0, L2xS1, L3xS1, L4xS2) flagged by intrinsic-alignment-review
     pairs_16 = sorted(pairs_12 + [[1, 0], [2, 1], [3, 1], [4, 2]])
-    # Also all 20 pairs
-    pairs_20 = [[l, s] for l in range(5) for s in range(4)]
 
     s_real_5b = sacc.Sacc.load_fits(str(FIVEBAND_DIR / "fiveband_real.sacc"))
     s_harm_5b = sacc.Sacc.load_fits(str(FIVEBAND_DIR / "fiveband_harm.sacc"))

@@ -14,24 +14,13 @@ import argparse
 import json
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import sacc
-
-from sp_validation import blinding, sacc_io
-from sp_validation.cloe import covariance as cloe_cov
-from sp_validation.cloe import data as cloe_data
-from sp_validation.cloe import probe as cloe_probe
-from sp_validation.cloe import shear_ratio as sr
-from sp_validation.cloe import theory as cloe_theory
-from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.systematics import NzModes
 from common import (
     build_cloerun_config,
     compare_chains_relative,
     run_chain_if_needed,
-    summarize_chain,
 )
 from test_unions_mocks_and_blinding import (
     IA_TRUTHS,
@@ -40,6 +29,12 @@ from test_unions_mocks_and_blinding import (
     fisher_summary,
     solve_map,
 )
+
+from sp_validation import blinding, sacc_io
+from sp_validation.cloe import data as cloe_data
+from sp_validation.cloe import theory as cloe_theory
+from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.systematics import NzModes
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 UNIONS_RECIPE = REPO_ROOT / "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"

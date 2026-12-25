@@ -202,9 +202,9 @@ def _normalize_fiducial_params(
         out.setdefault(f"bias_{g}", 1.5)
         out.setdefault(f"mag_slope_{g}", 0.4)
         out.setdefault(f"delta_z_G_{g}", 0.0)
-    for l in wl_bins:
-        out.setdefault(f"m_{l}", 0.0)
-        out.setdefault(f"delta_z_L_{l}", 0.0)
+    for sb in wl_bins:
+        out.setdefault(f"m_{sb}", 0.0)
+        out.setdefault(f"delta_z_L_{sb}", 0.0)
     out.setdefault("A_IA", 0.0)
     out.setdefault("eta_IA", 0.0)
     out.setdefault("A2_IA", 0.0)
@@ -334,14 +334,17 @@ def build_shear_ratio_data(
         pair_rows[k].sort(key=lambda x: x[1])
 
     avail_lenses = sorted({g for g, _ in pair_rows})
-    avail_sources = sorted({l for _, l in pair_rows})
+    avail_sources = sorted({sb for _, sb in pair_rows})
     use_lenses = avail_lenses if lens_bins is None else [int(i) for i in lens_bins]
     use_sources = avail_sources if source_bins is None else [int(i) for i in source_bins]
     ref_src = max(use_sources) if ref_source_bin is None else int(ref_source_bin)
 
     if ratios is None:
         candidate_ratios = [
-            (l, src, ref_src) for l in use_lenses for src in use_sources if src != ref_src
+            (lb, src, ref_src)
+            for lb in use_lenses
+            for src in use_sources
+            if src != ref_src
         ]
     else:
         candidate_ratios = [tuple(int(x) for x in r) for r in ratios]
@@ -352,13 +355,13 @@ def build_shear_ratio_data(
     h_ref = float(ref["h"])
     geom_set = {tuple(int(x) for x in p) for p in geometric_pairs}
 
-    def _ratio_bounds(l: int, sn: int, sd: int) -> tuple[float, float]:
+    def _ratio_bounds(lb: int, sn: int, sd: int) -> tuple[float, float]:
         if theta_bounds is not None:
-            for key in ((l, sn, sd), f"{l}-{sn}-{sd}", l, str(l)):
+            for key in ((lb, sn, sd), f"{lb}-{sn}-{sd}", lb, str(lb)):
                 if key in theta_bounds:
                     lo, hi = theta_bounds[key]
                     return float(lo), float(hi)
-        chi_l = chi_bar[f"G{l}"]
+        chi_l = chi_bar[f"G{lb}"]
         lo = (
             float(theta_min)
             if theta_min is not None
@@ -369,20 +372,20 @@ def build_shear_ratio_data(
             if theta_max is not None
             else (float(r_max) / h_ref) / chi_l / operators.ARCMIN
         )
-        if theta_min_geom is not None and (l, sn, sd) in geom_set:
+        if theta_min_geom is not None and (lb, sn, sd) in geom_set:
             lo = float(theta_min_geom)
         return lo, hi
 
     # Select exact angular bins in s_gt_all for every candidate ratio
     raw_selections: list[tuple[int, int, int, list[int], list[int], np.ndarray]] = []
     used_gt_rows: set[int] = set()
-    for l, sn, sd in candidate_ratios:
-        if (l, sn) not in pair_rows or (l, sd) not in pair_rows:
+    for lb, sn, sd in candidate_ratios:
+        if (lb, sn) not in pair_rows or (lb, sd) not in pair_rows:
             continue
-        lo, hi = _ratio_bounds(l, sn, sd)
+        lo, hi = _ratio_bounds(lb, sn, sd)
         # Strict upper inequality (< hi) guarantees disjointness from 3x2pt (>= r_max)
-        num_pts = [(idx, th) for idx, th in pair_rows[(l, sn)] if lo <= th < hi]
-        den_pts = [(idx, th) for idx, th in pair_rows[(l, sd)] if lo <= th < hi]
+        num_pts = [(idx, th) for idx, th in pair_rows[(lb, sn)] if lo <= th < hi]
+        den_pts = [(idx, th) for idx, th in pair_rows[(lb, sd)] if lo <= th < hi]
         if not num_pts or not den_pts:
             continue
         # Match on common nominal angles
@@ -397,7 +400,7 @@ def build_shear_ratio_data(
         if not matched_n:
             continue
         raw_selections.append(
-            (l, sn, sd, matched_n, matched_d, np.asarray(matched_th, float))
+            (lb, sn, sd, matched_n, matched_d, np.asarray(matched_th, float))
         )
         used_gt_rows.update(matched_n)
         used_gt_rows.update(matched_d)
@@ -489,7 +492,7 @@ def build_shear_ratio_data(
     jacobian_rows: list[np.ndarray] = []
     n_gt = len(gt_fid)
 
-    for l, sn, sd, idx_n_gt, idx_d_gt, th_arr in raw_selections:
+    for lb, sn, sd, idx_n_gt, idx_d_gt, th_arr in raw_selections:
         num_pos = np.array([gt_idx_to_pos[i] for i in idx_n_gt], dtype=int)
         den_pos = np.array([gt_idx_to_pos[i] for i in idx_d_gt], dtype=int)
         gn, gd = gt_fid[num_pos], gt_fid[den_pos]
@@ -524,7 +527,7 @@ def build_shear_ratio_data(
 
         specs.append(
             RatioSpec(
-                lens=l,
+                lens=lb,
                 num=sn,
                 den=sd,
                 num_pos=num_pos,

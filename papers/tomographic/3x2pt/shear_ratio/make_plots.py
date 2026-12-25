@@ -11,8 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-
-from common import chain_weights, derived_source_dz
+from common import chain_weights
 
 DES_OUT = Path("/n23data1/cdaley/3x2pt/shear-ratio/out/des_y6")
 UNIONS_MOCKS = Path("/n23data1/cdaley/3x2pt/shear-ratio/out/unions_mocks/unions_mocks_blinding_sys.json")
@@ -90,7 +89,7 @@ def plot_des_y6_validation(out_dir: Path):
     ax.plot(x, fid, "s--", color="#d95f02", ms=5, lw=1.3, label="CLOE TATT (3x2pt fid.)")
     ax.axhline(0.0, color="0.5", lw=0.8)
     ax.set_xticks(x)
-    ax.set_xticklabels([l.replace(":", "\n") for l in labels], fontsize=7.8)
+    ax.set_xticklabels([lbl.replace(":", "\n") for lbl in labels], fontsize=7.8)
     ax.set_ylabel(r"Shear ratio $R^{(l_i, s_j, s_4)}$")
     ax.set_title("DES Y6 small-scale SR (2–6 Mpc/h)")
     ax.legend(frameon=False, loc="upper right")
@@ -218,7 +217,7 @@ def plot_unions_blinded_nuisance(out_dir: Path):
     ax.axhspan(-1, 1, color="0.85", alpha=0.35, zorder=0)
     ax.axhspan(-2, 2, color="0.92", alpha=0.25, zorder=0)
     ax.set_xticks(xp)
-    ax.set_xticklabels([l.replace(":", "\n") for l in r_labels], fontsize=6.8, rotation=0)
+    ax.set_xticklabels([lbl.replace(":", "\n") for lbl in r_labels], fontsize=6.8, rotation=0)
     ax.set_ylabel(r"$(R_{\rm obs} - R_{\rm MAP}) / \sigma_R$")
     ax.set_title(
         f"Blinded UNIONS SR pulls\n"

@@ -18,10 +18,6 @@ from pathlib import Path
 import jax.numpy as jnp
 import numpy as np
 import sacc
-
-from sp_validation.cloe import shear_ratio as sr
-from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.systematics import NzModes
 from common import (
     build_cloerun_config,
     compare_chains_relative,
@@ -30,6 +26,10 @@ from common import (
     summarize_chain,
     weighted_stats,
 )
+
+from sp_validation.cloe import shear_ratio as sr
+from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.systematics import NzModes
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DES_RECIPE = REPO_ROOT / "papers/tomographic/3x2pt/config/des_y6.yaml"
@@ -121,7 +121,12 @@ def run_geometric_validation(survey: Survey, out_dir: Path) -> dict:
     kept_tr, _ = cloe_probe._select_transforms((prior_tr,), sr_geom.vector)
     produced = {p for t in kept_tr for p in t.parameters}
     latents = [lat for t in kept_tr for lat in t.latent]
-    lens_u = [f"u_{l}_{k}" for l in (0, 1) for k in range(3) if f"u_{l}_{k}" not in produced]
+    lens_u = [
+        f"u_{lb}_{k}"
+        for lb in (0, 1)
+        for k in range(3)
+        if f"u_{lb}_{k}" not in produced
+    ]
     sampled = latents + lens_u
     fid_fixed = {
         k: v
@@ -146,7 +151,8 @@ def run_geometric_validation(survey: Survey, out_dir: Path) -> dict:
     cov_tot = sr_geom.cov + cov_prior
     diff = sr_geom.data - mu_prior
     chi2_tot = float(diff @ np.linalg.solve(cov_tot, diff))
-    from scipy.stats import chi2 as chi2_dist, norm
+    from scipy.stats import chi2 as chi2_dist
+    from scipy.stats import norm
 
     pte = float(chi2_dist.sf(chi2_tot, df=2))
     tension_sigma = float(norm.isf(pte / 2.0))

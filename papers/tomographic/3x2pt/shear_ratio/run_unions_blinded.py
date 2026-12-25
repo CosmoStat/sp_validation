@@ -19,18 +19,18 @@ from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
-from scipy.stats import chi2 as chi2_dist
-
-from sp_validation import sacc_io
-from sp_validation.cloe import shear_ratio as sr
-from sp_validation.cloe.survey import Survey
-from sp_validation.cloe.systematics import NzModes
 from common import (
     build_cloerun_config,
     compare_chains_relative,
     run_chain_if_needed,
     summarize_chain,
 )
+from scipy.stats import chi2 as chi2_dist
+
+from sp_validation import sacc_io
+from sp_validation.cloe import shear_ratio as sr
+from sp_validation.cloe.survey import Survey
+from sp_validation.cloe.systematics import NzModes
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 UNIONS_RECIPE = REPO_ROOT / "papers/tomographic/3x2pt/config/unions_v2_lsx.yaml"
