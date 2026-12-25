@@ -140,6 +140,8 @@ models:
     # TreeCorr tolerances converged against 0.0025 / 0.01 on UNIONS v2.0.1
     # (Delta chi2 = 0.030 across 6 shear+GGL pairs; w(theta) exact at bin_slop_w = 0).
     measurement: {bin_slop: 0.005, angle_slop: 0.01}
+    # skies drawn with this model need matter as far as v2.0.1's sources reach
+    mock: {z_max: 4.0}
     probe: &data_probe
       exact: [GG]
       rsd: true

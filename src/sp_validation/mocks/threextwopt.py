@@ -61,13 +61,20 @@ from .lightcone import (
 
 #: Triangular-window nodes of the shells: 0.01 wide to z = 0.75, 0.05 to 2.1.
 ZNODES = np.r_[np.arange(0.0, 0.75, 0.01), np.arange(0.75, 2.10001, 0.05)]
-#: Redshifts on which n(z) are regridded (Akima) and partitioned into shells.
-Z_FINE = np.linspace(0.002, 2.1, 2500)
 
 
 def shell_nodes(survey):
-    """The shells' redshift nodes: the recipe's ``mock.znodes``, or :data:`ZNODES`."""
-    return np.asarray(survey.recipe.get("mock", {}).get("znodes", ZNODES), float)
+    """The shells' redshift nodes: the recipe's ``mock.znodes``, or :data:`ZNODES`,
+    continued in steps of 0.1 to ``mock.z_max`` where the recipe gives it."""
+    mock = survey.recipe.get("mock", {})
+    more = np.arange(ZNODES[-1] + 0.1, mock.get("z_max", 0) + 0.01, 0.1)
+    return np.asarray(mock.get("znodes", np.r_[ZNODES, more]), float)
+
+
+def fine_redshifts(top):
+    """The redshifts up to ``top`` on which n(z) are regridded (Akima) and partitioned
+    into shells, about 8e-4 apart."""
+    return np.linspace(0.002, top, max(2500, round(2500 * top / ZNODES[-1])))
 
 
 def config(survey, seed=0, nside=None, *, device="auto"):
@@ -121,8 +128,14 @@ def mixing(survey, params, windows, *, quadrature: bool = True):
     from scipy.interpolate import Akima1DInterpolator
 
     zeff = np.array([float(w.zeff) for w in windows], dtype=np.float64)
+    top = shell_nodes(survey)[-1]
     lin = camb.get_matter_power_interpolator(
-        params, nonlinear=False, hubble_units=False, k_hunit=False, zmax=3, kmax=10
+        params,
+        nonlinear=False,
+        hubble_units=False,
+        k_hunit=False,
+        zmax=max(3, top),
+        kmax=10,
     )
 
     def growth(z):
@@ -148,15 +161,15 @@ def mixing(survey, params, windows, *, quadrature: bool = True):
     nla = -c["A_IA"] * C1_RHO_CRIT * float(params.omegam) / growth(zeff)
     nla = nla * ((1 + zeff) / (1 + pivot)) ** c["eta_IA"]
     lensing = born_matrix(params, windows, quadrature=quadrature)
-    top = shell_nodes(survey)[-1]
+    z_fine = fine_redshifts(top)
     out = np.zeros((len(survey.fields), len(windows)), dtype=np.float64)
     for a, f in enumerate(survey.fields):
         nz = shifted(f)
         if np.any(nz[survey.z > top] > 0):
             raise ValueError(f"n(z) of {f} reaches above the top shell, z = {top}")
-        n = np.nan_to_num(Akima1DInterpolator(survey.z, nz)(Z_FINE))
-        n[(Z_FINE < survey.z[0]) | (Z_FINE > survey.z[-1])] = 0
-        x = shell_weights(Z_FINE, n / np.trapezoid(n, Z_FINE), windows)
+        n = np.nan_to_num(Akima1DInterpolator(survey.z, nz)(z_fine))
+        n[(z_fine < survey.z[0]) | (z_fine > survey.z[-1])] = 0
+        x = shell_weights(z_fine, n / np.trapezoid(n, z_fine), windows)
         x = x / x.sum()
         if f[0] == "g":
             out[a] = truth[f"bias_{f[1:]}"] * x

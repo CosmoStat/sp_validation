@@ -499,3 +499,20 @@ def test_lens_coverage_ignores_randoms_outside_the_footprint(tmp_path):
     r["region"] = np.append(r["region"], np.zeros(dec.size, np.int64))
     np.savez(tmp_path / "randoms.npz", **r)
     np.testing.assert_array_equal(sv.lens_footprint(), inside)
+
+
+def test_shells_reach_the_redshift_the_recipe_asks_for():
+    from types import SimpleNamespace
+
+    from sp_validation.mocks import threextwopt as x3
+
+    default, far = (
+        x3.shell_nodes(SimpleNamespace(recipe=dict(mock=mock)))
+        for mock in ({}, dict(z_max=4.0))
+    )
+    np.testing.assert_array_equal(default, x3.ZNODES)
+    np.testing.assert_array_equal(far[: len(default)], default)
+    assert far[-1] == pytest.approx(4.0) and np.all(np.diff(far) > 0)
+    for nodes in (default, far):
+        z = x3.fine_redshifts(nodes[-1])
+        assert z[-1] == nodes[-1] and np.diff(z).max() < 1e-3

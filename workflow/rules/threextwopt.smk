@@ -38,10 +38,14 @@
 #             maps: {<property>: <HEALPix map>}
 #             properties: <npz>          # columns to split the sources by
 #             reference: <run>           # the drawn skies that rank this run's; a
-#                                        # run of many skies ranks its own
+#                                        # run of many skies ranks its own. They need the
+#                                        # same `properties`, so they shear the same
+#                                        # galaxies, and no chains: `chains: {}`
 #
 # A chain takes a cut of the recipe, a variation of its `models` if it names one, and
-# the families of spectra (GG clustering, GL lensing, LL shear; all by default).
+# the families of spectra (GG clustering, GL lensing, LL shear; all by default). Its other
+# options are those of `pipeline_3x2pt chain`: xi_lmax, xi_operator, point_mass and
+# baryon_prior, and in the run's `chain` block n_eff and n_live.
 # Where the catalogues come from and the blind are all that tell a mock from
 # data. A run's realisations are its seeds, or `data`, `data-<blind>` for a blinded
 # catalogue; each has
@@ -68,7 +72,27 @@ X3_STEP = "python -m sp_validation.pipeline_3x2pt"
 X3_MOCK = "python -m sp_validation.mocks.threextwopt"
 X3_NBODY = "python -m sp_validation.mocks.nbody"
 
+# what a chain can set, and the option of `pipeline_3x2pt chain` that takes it
+X3_CHAIN_OPTIONS = dict(
+    space="space",
+    cut="cut",
+    families="families",
+    model="model",
+    xi_lmax="lmax",
+    xi_operator="xi-operator",
+    point_mass="point-mass",
+    baryon_prior="baryon-prior",
+    n_eff="n-eff",
+    n_live="n-live",
+)
+
 for _name, _run in X3_RUNS.items():
+    for _chain, _options in {**_run["chains"], "chain": _run.get("chain", {})}.items():
+        if _unknown := sorted(set(_options) - set(X3_CHAIN_OPTIONS)):
+            raise WorkflowError(
+                f"3x2pt run {_name}: {_chain} has unknown options {_unknown}; "
+                f"a chain takes {sorted(X3_CHAIN_OPTIONS)}"
+            )
     if "blind" not in _run:
         raise WorkflowError(
             f"3x2pt run {_name} declares no `blind:`; declare `blind: none` "
@@ -109,26 +133,58 @@ def x3_blind(w):
     return blind
 
 
-def x3_nz(w):
-    """The n(z) tables and modes of the run's recipe in its variation (``Survey.load``
-    reads them): an edited one remakes what was made with it."""
-    path, model = Path(x3_run(w)["survey"]), x3_run(w).get("model")
+def x3_recipe(w):
+    """``first(block, key)``: what the run's recipe says, in the variation of the step
+    (:func:`x3_model_name`); and the recipe's directory, where its paths start."""
+    path, model = Path(x3_run(w)["survey"]), x3_model_name(w)
     recipes = [common._data_roots.load_yaml(path)]
     if "base" in recipes[0]:
         recipes.append(common._data_roots.load_yaml(path.parent / recipes[0]["base"]))
-    layers = [r.get("models", {}).get(model, {}) for r in recipes] + recipes
+    layers = []
+    while model:
+        named = [r.get("models", {}).get(model, {}) for r in recipes]
+        layers += named
+        model = next((x["extends"] for x in named if "extends" in x), None)
+    layers += recipes
 
     def first(block, key):
         return next((x[block][key] for x in layers if key in x.get(block, {})), None)
 
-    tables = [
-        first("lenses", "nz"),
-        first("sources", "nz") or first("releases", first("sources", "release"))["nz"],
-        first("probe", "nz_modes"),
-    ]
-    # without a table the lenses' n(z) is a formula; one on VOSpace is fetched later
-    files = [common._plain(path.parent / t) for t in tables if t]
+    return first, path.parent
+
+
+def x3_tables(folder, tables):
+    """The files among ``tables``, for a rule's input: an edited one remakes what was
+    made with it. One on VOSpace is fetched later."""
+    files = [common._plain(folder / t) for t in tables if t]
     return [str(f) for f in files if f.is_file()]
+
+
+def x3_nz(w):
+    """The n(z) tables of the run's recipe; without one the lenses' is a formula."""
+    first, folder = x3_recipe(w)
+    sources = first("sources", "nz")
+    sources = sources or first("releases", first("sources", "release"))["nz"]
+    return x3_tables(folder, [first("lenses", "nz"), sources])
+
+
+def x3_nz_modes(w):
+    """The modes of the n(z) that a chain samples. They are no input of the measurement."""
+    first, folder = x3_recipe(w)
+    return x3_tables(folder, [first("probe", "nz_modes")])
+
+
+def x3_corrections(w):
+    """The tables that the estimator adds to the clustering."""
+    first, folder = x3_recipe(w)
+    names = dict(real="w_correction", harmonic="cl_correction")
+    return x3_tables(folder, [first("lenses", names[w.space])])
+
+
+def x3_clustering_weights(w):
+    """The change of the clustering between two weightings, a term of the covariance."""
+    first, folder = x3_recipe(w)
+    return x3_tables(folder, [first("covariance", "weights")])
 
 
 def x3_blind_name(run):
@@ -194,9 +250,15 @@ def x3_noise_galaxies(w):
     return given if given.endswith(".npz") else f"{X3_OUT}/{w.run}/galaxies.npz"
 
 
-def x3_model(w):
-    """The option for the recipe's variation that every step of the run uses."""
+def x3_model_name(w):
+    """The recipe's variation: the run's, or in a step about one chain its own."""
     model = x3_run(w).get("model")
+    return x3_chain_config(w).get("model", model) if hasattr(w, "chain") else model
+
+
+def x3_model(w):
+    """The option for the recipe's variation (:func:`x3_model_name`)."""
+    model = x3_model_name(w)
     return f"--model {model}" if model else ""
 
 
@@ -223,40 +285,45 @@ def x3_vector(w):
 
 
 def x3_chain_options(w):
-    c = x3_chain_config(w)
-    options = dict(
-        space=c["space"],
-        cut=c.get("cut", "first"),
-        families=c.get("families"),
-        model=c.get("model", x3_run(w).get("model")),
-        lmax=c.get("xi_lmax"),
-        **x3_run(w).get("chain", {}),
-    )
+    options = dict(cut="first", model=x3_model_name(w), **x3_run(w).get("chain", {}))
+    options.update(x3_chain_config(w))
     return " ".join(
-        f"--{k.replace('_', '-')} {v}" for k, v in options.items() if v is not None
+        f"--{X3_CHAIN_OPTIONS[k]} {v}" for k, v in options.items() if v is not None
     )
+
+
+def x3_bias_lmax(w):
+    """The band limit of the clustering that the lens biases fit: the chains' own."""
+    chains = x3_run(w)["chains"].values()
+    limits = [c.get("xi_lmax") for c in chains if c["space"] == w.space == "real"]
+    limit = next((x for x in limits if x), None)
+    return f"--lmax {limit}" if limit else ""
 
 
 def x3_nulls(run):
     return X3_RUNS[run].get("nulls") or {}
 
 
-def x3_null_files(run):
-    """What the null tests of a run's skies read."""
-    spaces = sorted({c["space"] for c in X3_RUNS[run]["chains"].values()})
+def x3_null_files(run, ranked=None):
+    """What the null tests of a run's skies read, in the spaces of its own chains or of
+    those of the run ``ranked`` among them."""
+    chains = X3_RUNS[ranked or run]["chains"].values()
     given = x3_nulls(run)
-    kinds = [f"{s}/nulls.npz" for s in spaces]
+    kinds = [f"{s}/nulls.npz" for s in sorted({c["space"] for c in chains})]
     if any(given.get(k) for k in ("stars", "maps", "properties")):
         kinds.append("catalogue/nulls.npz")
     return [f"{X3_OUT}/{run}/{sky}/{k}" for sky in x3_skies(run) for k in kinds]
 
 
 def x3_null_cut(run):
-    """The cut whose discarded scales the shear ratios use: the first real chain's."""
-    chains = X3_RUNS[run]["chains"].values()
-    return next(
-        (c.get("cut", "first") for c in chains if c["space"] == "real"), "first"
-    )
+    """The cut whose discarded scales the shear ratios use: that of the first real chain
+    that fits the lensing, of the run or of the one ranked among its skies."""
+    ranked = [r for r in X3_RUNS if x3_nulls(r).get("reference") == run]
+    for r in (run, *ranked):
+        for c in X3_RUNS[r]["chains"].values():
+            if c["space"] == "real" and "GL" in c.get("families", "GG,GL,LL"):
+                return c.get("cut", "first")
+    return "first"
 
 
 def x3_null_skies(run):
@@ -295,8 +362,8 @@ rule threextwopt:
         ],
         [
             f"{X3_OUT}/{run}/nulls.json"
-            for run in X3_RUNS
-            if len(x3_skies(run)) > 1 or x3_nulls(run).get("reference")
+            for run, r in X3_RUNS.items()
+            if r["chains"] and len(x3_skies(run)) > 1 or x3_nulls(run).get("reference")
         ],
 
 
@@ -411,20 +478,23 @@ rule x3_nbody_occupation:
     """The galaxies each halo mass holds, from the halos of all the run's N-body skies."""
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,
     output:
         X3_RUN + "/nbody/occupation.json",
     resources:
         mem_mb=64000,
         runtime=60,
     params:
+        model=x3_model,
         skies=lambda w: x3_drawn(w.run)["skies"],
     shell:
-        X3_NBODY + " hod {input.survey} --real {params.skies} --out {output}"
+        X3_NBODY + " hod {input.survey} {params.model} --real {params.skies} --out {output}"
 
 
 rule x3_nbody_shears:
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,
     output:
         X3_RUN + "/nbody/shears_{real}.npz",
     threads: 32
@@ -432,13 +502,16 @@ rule x3_nbody_shears:
         cpus_per_task=32,
         mem_mb=100000,
         runtime=120,
+    params:
+        model=x3_model,
     shell:
-        X3_NBODY + " sources {input.survey} --real {wildcards.real} --out {output}"
+        X3_NBODY + " sources {input.survey} {params.model} --real {wildcards.real} --out {output}"
 
 
 rule x3_nbody_lenses:
     input:
         survey=lambda w: x3_run(w)["survey"],
+        nz=x3_nz,
         occupation=rules.x3_nbody_occupation.output,
     output:
         X3_RUN + "/nbody/lenses_{real}.npz",
@@ -447,8 +520,10 @@ rule x3_nbody_lenses:
         cpus_per_task=32,
         mem_mb=120000,
         runtime=120,
+    params:
+        model=x3_model,
     shell:
-        X3_NBODY + " lenses {input.survey} --real {wildcards.real}"
+        X3_NBODY + " lenses {input.survey} {params.model} --real {wildcards.real}"
         " --hod {input.occupation} --out {output}"
 
 
@@ -464,9 +539,9 @@ def x3_sky_inputs(w):
 def x3_sky_command(w, input):
     if "nbody" in x3_run(w)["catalogues"]:
         return (
-            f"{X3_NBODY} catalogues {input.survey} --shear {input.shears}"
+            f"{X3_NBODY} catalogues {input.survey} {x3_model(w)} --shear {input.shears}"
             f" --lenses {input.lenses} --galaxies {input.galaxies}"
-            f" --copy {x3_nbody_sky(w)[1]}"
+            f" --copy {x3_nbody_sky(w)[1]} --blind {x3_run(w)['blind']}"
         )
     return (
         f"{X3_MOCK} catalogues {input.survey} {x3_model(w)} --shells {input.shells}"
@@ -592,6 +667,7 @@ rule x3_super_sample:
         survey=lambda w: x3_run(w)["survey"],
         masks=rules.x3_masks.output,
         gaussian=X3_RUN + "/{space}/gaussian.npz",
+        weights=x3_clustering_weights,
     output:
         X3_RUN + "/{space}/super_sample.npz",
     threads: 48
@@ -615,6 +691,7 @@ rule x3_measure:
     input:
         survey=lambda w: x3_run(w)["survey"],
         nz=x3_nz,  # the vector carries it, and the blind's shift is predicted with it
+        corrections=x3_corrections,
         sources=x3_file("sources"),
         lenses=x3_file("lenses"),
         randoms=x3_file("randoms"),
@@ -655,6 +732,7 @@ rule x3_lens_biases:
     params:
         model=x3_model,
         cut=lambda w: x3_run(w)["covariance_biases"],
+        lmax=x3_bias_lmax,
     threads: 16
     resources:
         cpus_per_task=16,
@@ -662,7 +740,7 @@ rule x3_lens_biases:
         runtime=60,
     shell:
         X3_STEP + " lens-biases {input.survey} {params.model} --space {wildcards.space}"
-        " --sacc {input.vector} --cut {params.cut} --out {output}"
+        " --sacc {input.vector} --cut {params.cut} {params.lmax} --out {output}"
 
 
 use rule x3_gaussian as x3_gaussian_at_biases with:
@@ -706,6 +784,7 @@ rule x3_chain:
         survey=lambda w: x3_run(w)["survey"],
         vector=x3_vector,
         nz=x3_nz,
+        nz_modes=x3_nz_modes,
     output:
         X3_SKY + "/{chain}/chain.npz",
     threads: 48
@@ -776,11 +855,12 @@ rule x3_vectors:
         model=x3_model,
         space=lambda w: x3_chain_config(w)["space"],
         cut=lambda w: x3_chain_config(w).get("cut", "first"),
+        families=lambda w: x3_chain_config(w).get("families", "GG,GL,LL"),
     shell:
         "python -m sp_validation.recovery_3x2pt vectors {input.survey} {params.model}"
         " --spectra {input.spectra} --gls {input.gls} --clip {input.clip}"
         " --space {params.space}"
-        " --cut {params.cut} --out {output} {input.vectors}"
+        " --cut {params.cut} --families {params.families} --out {output} {input.vectors}"
 
 
 # ---- null tests -------------------------------------------------------------- #
@@ -824,7 +904,11 @@ rule x3_null_tests:
     """Every null test's p-value: its rank among drawn skies."""
     input:
         lambda w: x3_null_files(w.run),
-        lambda w: x3_null_files(r) if (r := x3_nulls(w.run).get("reference")) else [],
+        lambda w: (
+            x3_null_files(r, w.run)
+            if (r := x3_nulls(w.run).get("reference"))
+            else []
+        ),
     output:
         X3_RUN + "/nulls.json",
     resources:

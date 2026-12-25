@@ -106,6 +106,7 @@ def spectra(survey, *, lmax=None):
         labels,
         nz,
         max(survey["lmax"], survey.real_lmax) if lmax is None else int(lmax),
+        correction_reference=survey.reference,
         **model_options(survey),
     )
 
@@ -296,7 +297,7 @@ def chain(
                 n_live=n_live,
                 n_batch=1000,
                 vectorized=True,
-                pool=[cores, 32],
+                pool=[cores, min(cores, 32)],
                 seed=seed,
                 filepath=str(tmp / "nautilus.hdf5"),
                 resume=False,
@@ -530,6 +531,7 @@ def main(argv=None):
                 survey.truth,
                 tmpl,
                 **model_options(survey),
+                correction_reference=survey.reference,
                 xi_operator="angular",
                 xi_lmax=a.lmax or lmax_cov,
             ).reshape(n_blk, n_th)

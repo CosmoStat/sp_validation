@@ -26,7 +26,8 @@ weight on each image, the color cell and the properties.
 the bin's response (which the sources' shears carry) over that of the galaxy's half,
 matched in color cell (:func:`sp_validation.null_tests_3x2pt.halves_response`), times
 what fading adds to it (``inputs/fading.json``: a galaxy pointing along the shear loses
-aperture flux and slides to a fainter cell, which the metacal images don't show). The
+aperture flux and slides to a fainter cell, which the metacal images don't show). ``r_depth``
+is a map, the median limiting magnitude of the galaxies around (:func:`sky_depth`). The
 report beside it (``.json``) holds, per split and bin:
 
 - the response of each half, and its jackknife error;
@@ -308,6 +309,21 @@ def read_rows(directory):
     return out
 
 
+def sky_depth(rows):
+    """The median ``r_depth`` of the galaxies in each pixel of 7 arcmin, NaN where fewer
+    than 20 have one. PhotoPipe's limiting magnitude is that of the galaxy's own aperture:
+    of two neighbors on the same exposures the fainter and smaller has the deeper one
+    (rank correlation 0.87 with its r magnitude), so that by itself it splits galaxies by
+    brightness."""
+    known = np.isfinite(rows["r_depth"])
+    pix = hp.ang2pix(512, rows["ra"][known], rows["dec"][known], lonlat=True)
+    groups = pd.Series(rows["r_depth"][known]).groupby(pix)
+    median = groups.median()[groups.size() >= 20]
+    out = np.full(hp.nside2npix(512), np.nan, np.float32)
+    out[median.index] = median
+    return out
+
+
 def spectra_split(half, z, color, weight, patch, rng, neighbours=100, draws=500):
     """``(shift, error)``: how much higher the redshifts ``z`` of the upper half's
     spectra are than the lower's at the same ``color``, and its error from drawing
@@ -365,6 +381,8 @@ def properties(release, sources, directory, out):
     if not np.array_equal(rows["w"][0][index], sources["w"]):
         raise ValueError("the rows' weights are not the sources'")
     print(f"{len(index)} sources among {len(rows['bin'])} galaxies", flush=True)
+    depth = sky_depth(rows)
+    rows["r_depth"] = depth[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
     record = json.loads((release / "catalogs/response.json").read_text())
     n_bin = int(sources["bin"].max()) + 1
     applied = np.array(
@@ -388,6 +406,7 @@ def properties(release, sources, directory, out):
     calibrators = np.load(release / "provenance/nz_calibrators.npz")
     parts = [np.load(f) for f in sorted(directory.glob("spectra-*.npz"))]
     spectra = {k: np.concatenate([p[k] for p in parts], axis=-1) for k in parts[0].files}
+    spectra["r_depth"] = depth[hp.ang2pix(512, spectra["ra"], spectra["dec"], lonlat=True)]
     order = np.argsort(calibrators["object_id"])
     at = order[np.searchsorted(calibrators["object_id"], spectra["object_id"], sorter=order)]
     z = calibrators["z"][at]

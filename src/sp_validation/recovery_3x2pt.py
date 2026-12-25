@@ -86,7 +86,7 @@ def real_blocks_of(survey, cl):
     ``cl``, in :attr:`Survey.real_blocks` order."""
     from sp_validation.cloe.covariance import real_space_operators
 
-    ops = real_space_operators(survey)
+    ops = real_space_operators(survey, lmax=cl.shape[1] - 1)
     row = {pair: k for k, pair in enumerate(survey.pairs)}
     return np.array([ops[st] @ cl[row[a, b]] for _, st, a, b in survey.real_blocks])
 
@@ -273,16 +273,16 @@ def joint(s, bands):
     return out
 
 
-def rows_kept(survey, s, cut, space):
-    """The rows of SACC ``s`` that the recipe's cut ``cut`` keeps."""
+def rows_kept(survey, s, cut, space, families=FAMILIES):
+    """The rows of SACC ``s`` that the recipe's cut ``cut`` keeps of ``families``."""
     from sp_validation.cloe.probe import build_model
 
     model = build_model(
         _probe_config(survey, space),
-        _cut_config(survey, cut, FAMILIES, space),
+        _cut_config(survey, cut, families, space),
         numbered(s),
         list(survey.priors),
-        dict(m_nu=survey["cosmology"]["m_nu"]),
+        survey.fixed,
     )
     return np.sort(np.rint(model.data).astype(int))
 
@@ -312,7 +312,7 @@ def ensemble(x, theory, mock, cov):
     )
 
 
-def vectors(survey, saccs, cl, held, space, cut):
+def vectors(survey, saccs, cl, held, space, cut, families=FAMILIES):
     """See the module docstring; ``cl`` the input spectra and ``held`` those the
     mocks' fields hold (:func:`held_spectra`)."""
     s = saccs[0]
@@ -333,7 +333,7 @@ def vectors(survey, saccs, cl, held, space, cut):
     return dict(
         n_sky=len(saccs),
         all=over(np.arange(len(s.mean))),
-        cut=over(rows_kept(survey, s, cut, space)),
+        cut=over(rows_kept(survey, s, cut, space, families)),
         blocks={
             name: over(np.arange(k * size, (k + 1) * size))
             for k, name in enumerate(names)
@@ -424,7 +424,8 @@ def main(argv=None):
         clip = dict(np.load(a.clip)) if a.clip else None
         cl = np.load(a.spectra)["cl"]
         held = held_spectra(survey, np.load(a.gls)["field_cl"], clip)
-        result = vectors(survey, saccs, cl, held, a.space, a.cut)
+        families = a.families.split(",")
+        result = vectors(survey, saccs, cl, held, a.space, a.cut, families)
         a.out.write_text(json.dumps(result, indent=1))
     elif a.step == "draw":
         import yaml

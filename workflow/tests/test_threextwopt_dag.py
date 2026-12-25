@@ -1,7 +1,7 @@
 """A 3x2pt run is one chain of steps, whatever its catalogues are."""
 
 import yaml
-from conftest import parse_jobs
+from conftest import REPO, parse_jobs
 
 STEPS = {
     "x3_spectra",
@@ -87,6 +87,62 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     (harmonic,) = (x for x in data.stdout.splitlines() if " covariance --band" in x)
     assert f"--randoms {files['randoms']} --lens-mask {files['lens_mask']}" in real
     assert "--randoms" not in harmonic
+
+
+def test_drawn_skies_are_scored_against_what_their_fields_hold(toy, tmp_path):
+    mocks = dict(narcissus=dict(seeds="1:2"))
+    plan = _dry_run(toy, tmp_path, blind="none", catalogues=mocks)
+    assert plan.returncode == 0, plan.stdout
+    (scored,) = (
+        x
+        for x in plan.stdout.splitlines()
+        if "recovery_3x2pt vectors" in x and "--space real" in x
+    )
+    assert "--clip " in scored
+
+
+def test_a_blinded_rehearsal_on_several_skies_is_planned_without_scores(toy, tmp_path):
+    record = tmp_path / "toy.blind.json"
+    run = dict(blind=str(record), catalogues=dict(narcissus=dict(seeds="1:2")))
+    plan = _dry_run(toy, tmp_path, **run)
+    assert plan.returncode != 0
+    assert "no record of the blind" in plan.stdout + (plan.stderr or "")
+    record.touch()
+    plan = _dry_run(toy, tmp_path, **run)
+    assert plan.returncode == 0, plan.stdout
+    rules = {j.rule for j in parse_jobs(plan.stdout)}
+    assert "x3_chain" in rules and not rules & {"x3_vectors", "x3_recovery"}
+
+
+def test_each_chain_is_scored_in_its_own_model(toy, tmp_path):
+    """The parameters and the points of a chain are those of its model and families."""
+    chains = dict(
+        own=dict(space="real", model="data", cut="wide", families="GG,GL"),
+        plain=dict(space="real"),
+    )
+    mocks = dict(narcissus=dict(seeds="1:2"))
+    plan = _dry_run(toy, tmp_path, blind="none", catalogues=mocks, chains=chains)
+    assert plan.returncode == 0, plan.stdout
+    lines = plan.stdout.splitlines()
+    for step in ("collect", "score", "vectors"):
+        found = [x for x in lines if f"recovery_3x2pt {step} " in x]
+        assert len(found) == 2
+        # the shell line of collect holds the score step too
+        assert sum("--model data" in x for x in found) == 1
+    (own,) = (x for x in lines if "recovery_3x2pt vectors" in x and "--model" in x)
+    assert "--cut wide --families GG,GL" in own
+
+
+def test_an_unknown_chain_option_stops_the_launch(toy, tmp_path):
+    chains = dict(real=dict(space="real", xi_lmx=2600))
+    files = dict(files=_files(tmp_path))
+    plan = _dry_run(toy, tmp_path, blind="none", catalogues=files, chains=chains)
+    assert plan.returncode != 0
+    assert "unknown options ['xi_lmx']" in plan.stdout + (plan.stderr or "")
+    chains = dict(real=dict(space="real", xi_lmax=2600, point_mass="geometric"))
+    plan = _dry_run(toy, tmp_path, blind="none", catalogues=files, chains=chains)
+    (chain,) = (x for x in plan.stdout.splitlines() if "pipeline_3x2pt chain" in x)
+    assert "--lmax 2600" in chain and "--point-mass geometric" in chain
 
 
 def test_nbody_skies_are_drawn_once_and_cut_into_footprints(toy, tmp_path):
@@ -238,3 +294,53 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     assert "x3_chain" not in rules
     (test,) = (j for j in jobs if j.rule == "x3_null_tests")
     assert str(out / "mocks/3/real/nulls.npz") in test.input
+
+
+def test_the_unions_run_is_ranked_among_skies_with_its_tests(toy, tmp_path):
+    """The run file as it is, on empty stand-ins of the products: the skies that rank the
+    data are measured in the spaces of its chains, on its galaxies, and split by its
+    properties, which go row by row with them."""
+    run = yaml.safe_load(
+        (REPO / "papers/tomographic/3x2pt/config/runs/unions.yaml").read_text()
+    )
+    products = tmp_path / "products"
+    catalogues = products / "3x2pt-catalogues/v2.0.1-lsx-v0.92"
+    catalogues.mkdir(parents=True)
+    for name in ("sources", "lenses", "properties"):
+        (catalogues / f"{name}.npz").touch()
+    record = tmp_path / "unions.blind.json"
+    record.touch()
+    block = run["threextwopt"]
+    block["output_dir"] = str(tmp_path / "out")
+    block["runs"]["unions"]["blind"] = str(record)
+    for r in block["runs"].values():
+        r["survey"] = str(REPO / r["survey"])
+    block["runs"]["unions_skies"]["catalogues"]["narcissus"]["seeds"] = "1:2"
+    config = tmp_path / "unions.yaml"
+    config.write_text(yaml.safe_dump(run))
+    env = dict(toy.env, SPV_ROOT_UNIONS_PRODUCTS=str(products))
+    result = toy.snakemake(
+        "-n",
+        "-p",
+        "-s",
+        str(toy.root / "workflow/threextwopt/Snakefile"),
+        "threextwopt",
+        "--configfile",
+        str(config),
+        env=env,
+    )
+    assert result.returncode == 0, result.stdout
+    jobs = parse_jobs(result.stdout)
+    of = lambda rule: [j for j in jobs if j.rule == rule]  # noqa: E731
+    skies = {j.wildcards["run"] for j in of("x3_chain")}
+    assert skies == {"unions"}  # the skies only rank
+    (test,) = of("x3_null_tests")
+    for space in ("harmonic", "real", "catalogue"):
+        for sky in ("unions_skies/2", "unions/data-unions"):
+            assert f"{tmp_path}/out/{sky}/{space}/nulls.npz" in test.input
+    for job in of("x3_catalogue_nulls"):
+        assert str(catalogues / "properties.npz") in job.input
+    for job in of("x3_sky"):
+        assert str(catalogues / "sources.npz") in job.input
+    commands = [x for x in result.stdout.splitlines() if ".measure_3x2pt " in x]
+    assert len(commands) == 6 and all("--model data" in x for x in commands)

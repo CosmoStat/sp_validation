@@ -1,8 +1,7 @@
-"""The 3x2pt run files and the workflow's plan for them, without running a step."""
+"""The 3x2pt run files and the inputs they name, without running a step."""
 
+import hashlib
 import itertools
-import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,12 +12,10 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 PAPER = REPO / "papers/tomographic/3x2pt"
-SNAKEMAKE = os.environ.get("SPV_TEST_SNAKEMAKE") or shutil.which("snakemake")
 
 pytestmark = pytest.mark.skipif(
     not PAPER.is_dir(), reason="the papers directory is not installed"
 )
-planned = pytest.mark.skipif(not SNAKEMAKE, reason="needs snakemake")
 
 
 def _unions():
@@ -82,6 +79,16 @@ def test_unions_source_nz_holds_the_calibrated_tail():
         assert 0.015 < tail < 0.04
 
 
+def test_the_draw_of_the_blind_in_use_is_as_it_was():
+    """The blind `unions` reads this file for the biases, slopes and settings of its
+    shift, so an edit changes what a blinded vector hides. Another release's blind takes
+    another file, and this digest changes only when that blind is retired."""
+    from sp_validation import blinding
+
+    digest = hashlib.sha256(blinding.DRAW.read_bytes()).hexdigest()
+    assert digest == "45d58c0c147cfaee8c198c472d50310cb3ffa38ef6e9ba7691530fa9f98c5025"
+
+
 def test_every_recorded_chain_declares_its_blind():
     outputs = yaml.safe_load((PAPER / "astra.yaml").read_text())["outputs"]
     chains = [
@@ -110,56 +117,20 @@ def test_release_and_lsx_files_become_the_pipelines_catalogues(tmp_path):
     assert refused.returncode != 0
 
 
-def _plan(tmp, runs):
-    """Snakemake's dry run of ``runs``: (exit code, what it printed)."""
-    (tmp / "lens.txt").write_text("0 1\n1 1\n")
-    (tmp / "source.txt").write_text("0 1\n1 1\n")
-    recipe = dict(
-        lenses=dict(nz="lens.txt"),
-        sources=dict(release="r"),
-        releases=dict(r=dict(nz="source.txt")),
-    )
-    (tmp / "recipe.yaml").write_text(yaml.safe_dump(recipe))
-    for run in runs.values():
-        run.update(
-            survey=str(tmp / "recipe.yaml"), chains=dict(real=dict(space="real"))
-        )
-    config = tmp / "config.yaml"
-    block = dict(output_dir=str(tmp / "out"), runs=runs)
-    config.write_text(yaml.safe_dump(dict(threextwopt=block)))
-    done = subprocess.run(
-        [SNAKEMAKE, "--dry-run", "--printshellcmds", "--cores", "1"]
-        + ["--workflow-profile", "none", "--configfile", str(config)]
-        + ["-s", str(REPO / "workflow/threextwopt/Snakefile"), "threextwopt"],
-        cwd=tmp,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    return done.returncode, done.stdout
+def test_the_depth_split_sorts_the_sky_and_not_the_galaxies(monkeypatch):
+    """A limiting magnitude in each galaxy's aperture follows its brightness; the halves
+    of the split are regions, whatever the galaxies in them."""
+    monkeypatch.syspath_prepend(str(PAPER / "unions"))
+    import healpy as hp
+    from null_inputs import sky_depth
 
-
-@planned
-def test_drawn_skies_are_scored_against_what_their_fields_hold(tmp_path):
-    seeds = dict(narcissus=dict(seeds="1:2"))
-    code, plan = _plan(tmp_path, dict(sky=dict(blind="none", catalogues=seeds)))
-    assert code == 0, plan
-    assert "rule x3_vectors" in plan and "--clip " in plan
-    (measure, *_) = [p for p in plan.split("rule ") if p.startswith("x3_measure")]
-    assert "source.txt" in measure and "lens.txt" in measure
-    # the finite randoms add noise to the real-space estimator alone
-    (gaussian,) = [p for p in plan.splitlines() if "covariance-real" in p]
-    assert "--randoms" in gaussian
-
-
-@planned
-def test_a_blinded_rehearsal_on_several_skies_is_planned_without_scores(tmp_path):
-    record = tmp_path / "toy.blind.json"
-    run = dict(blind=str(record), catalogues=dict(narcissus=dict(seeds="1:2")))
-    code, plan = _plan(tmp_path, dict(sky=run))
-    assert code != 0 and "no record of the blind" in plan
-    record.touch()
-    code, plan = _plan(tmp_path, dict(sky=run))
-    assert code == 0, plan
-    assert "rule x3_chain" in plan
-    assert "rule x3_vectors" not in plan and "rule x3_recovery" not in plan
+    rng = np.random.default_rng(1)
+    n = 40_000
+    ra, dec = rng.uniform(10, 12, n), rng.uniform(30, 32, n)
+    mag, sky = rng.uniform(20, 25, n), np.where(ra > 11, 26.7, 26.4)
+    rows = dict(ra=ra, dec=dec, r_depth=(sky + 0.1 * (mag - 22.5)).astype(np.float32))
+    depth = sky_depth(rows)[hp.ang2pix(512, ra, dec, lonlat=True)]
+    known = np.isfinite(depth) & (abs(ra - 11) > 0.2)
+    assert known.mean() > 0.6
+    np.testing.assert_allclose(depth[known], sky[known], atol=0.1)
+    assert abs(np.corrcoef(depth[known], mag[known])[0, 1]) < 0.03

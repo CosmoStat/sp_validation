@@ -27,7 +27,8 @@ the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
 each lens bin's N sum w^2 / (sum w)^2 (1 by default).
 
 ``models`` holds named variations of the recipe (:meth:`Survey.model`): the ``probe``
-options, ``priors`` and ``fixed`` of another way to fit the same vector.
+options, ``priors`` and ``fixed`` of another way to fit the same vector. One that
+``extends`` another holds only what differs from it.
 
 ``lmax`` is the band limit of the harmonic bandpowers and, unless ``theta.lmax``
 gives it another, of the real-space covariance. ``lenses.w_correction`` and
@@ -72,6 +73,13 @@ def _merge(base, extra):
         else:
             base[k] = v
     return base
+
+
+def _variation(models, name):
+    """The block ``name`` of a recipe's ``models``, over the one it ``extends`` if any."""
+    block = copy.deepcopy(models[name])
+    parent = block.pop("extends", None)
+    return _merge(_variation(models, parent), block) if parent else block
 
 
 @dataclass
@@ -622,7 +630,7 @@ class Survey:
         """This survey with the recipe's block ``models.<name>`` merged over it
         (:func:`_merge`)."""
         recipe = copy.deepcopy(self.recipe)
-        block = recipe.pop("models")[name]
+        block = _variation(recipe.pop("models"), name)
         unknown = sorted(
             set(block) - set(recipe) - {"fixed", "input", "covariance", "measurement"}
         )

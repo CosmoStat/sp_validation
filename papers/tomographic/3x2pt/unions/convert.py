@@ -14,6 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
+from sp_validation import blinding
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -22,11 +24,11 @@ def main():
     ap.add_argument("--blind", required=True)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
-    if a.blind == "none":
+    if blinding.name_of(a.blind) == "none":
         raise SystemExit("UNIONS shears are measured under a blind: name it")
     a.out.mkdir(parents=True, exist_ok=True)
     with np.load(a.galaxies) as d:
-        np.savez(a.out / "sources.npz", **dict(d, blind=a.blind))
+        np.savez(a.out / "sources.npz", **dict(d, blind=blinding.name_of(a.blind)))
     with np.load(a.lsx) as d:
         lenses = {k: d[k] for k in ("ra", "dec", "w")}
         lenses["bin"] = d["shell"] // 2

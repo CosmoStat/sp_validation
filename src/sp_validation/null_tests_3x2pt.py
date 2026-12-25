@@ -501,7 +501,8 @@ def shear_ratios(s, rows):
             amplitude.append(
                 np.sum(weight * theta[ok] * s.mean[r][ok]) / weight.sum()
             )
-        out += [[x / amplitude[-1]] for x in amplitude[:-1]]
+        last = amplitude[-1] or np.nan  # no ratio to a source bin without lensing
+        out += [[x / last] for x in amplitude[:-1]]
     return np.array(out)
 
 
@@ -518,6 +519,8 @@ def statistics(x):
     live = np.isfinite(var).all(0) & (var > 0).all(0)
     z = np.where(live, (x - mean) / np.sqrt(np.where(live, var, 1)), 0)
     z = [*np.moveaxis(z, 1, 0), z.reshape(m, -1)]
+    if not live.any():
+        raise ValueError("no point scatters among the skies, so none can be ranked")
     return (
         np.stack([(r**2).sum(1) for r in z], 1),
         np.stack([np.abs(r.sum(1)) for r in z], 1),

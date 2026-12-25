@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from sp_validation import data_roots, measure_3x2pt, pipeline_3x2pt
+from sp_validation import data_roots, measure_3x2pt, null_tests_3x2pt, pipeline_3x2pt
 from sp_validation.cloe.probe import build_model
 from sp_validation.cloe.survey import Survey
 
@@ -50,16 +50,20 @@ def load(tmp_path, monkeypatch):
     return load
 
 
-def _likelihood(survey, chain, xi_lmax):
-    """What the step ``chain`` samples, for an empty vector of the survey's layout."""
-    space, families = chain["space"], chain.get("families", "GG,GL,LL").split(",")
+def _vector(survey, space):
+    """An empty vector of the survey's layout."""
     if space == "real":
         shape = len(survey.real_blocks), len(survey.theta_nom)
-        s = survey.sacc_real(np.zeros(shape), cov=np.eye(np.prod(shape)))
-    else:
-        shape = len(survey.pairs), len(survey.binning)
-        windows = np.broadcast_to(survey.binning, (shape[0], *survey.binning.shape))
-        s = survey.sacc(np.zeros(shape), windows, np.eye(np.prod(shape)))
+        return survey.sacc_real(np.zeros(shape), cov=np.eye(np.prod(shape)))
+    shape = len(survey.pairs), len(survey.binning)
+    windows = np.broadcast_to(survey.binning, (shape[0], *survey.binning.shape))
+    return survey.sacc(np.zeros(shape), windows, np.eye(np.prod(shape)))
+
+
+def _likelihood(survey, chain, xi_lmax):
+    """What the step ``chain`` samples, for an empty vector."""
+    space, families = chain["space"], chain.get("families", "GG,GL,LL").split(",")
+    s = _vector(survey, space)
     like = build_model(
         pipeline_3x2pt._probe_config(survey, space, xi_lmax=xi_lmax),
         pipeline_3x2pt._cut_config(survey, chain.get("cut", "first"), families, space),
@@ -95,3 +99,36 @@ def test_the_unions_chains_predict_xi_to_multipole_25000(load):
         clustering = dict(chain, families="GG")  # one family shows the limit of all
         like = _likelihood(survey, clustering, chain.get("xi_lmax"))
         assert like.vector.ells[-1] >= 25000
+
+
+@pytest.mark.parametrize("name", sorted(path.stem for path in RUNS.glob("*.yaml")))
+def test_the_scales_a_run_cuts_give_its_shear_ratios(name, load):
+    """The measurement takes them before it saves its vector, hours in, at the cut of
+    the first real chain that fits the lensing."""
+    for run in _runs(name).values():
+        cuts = [
+            c.get("cut", "first")
+            for c in run["chains"].values()
+            if c["space"] == "real" and "GL" in c.get("families", "GG,GL,LL")
+        ]
+        if cuts:
+            survey = load(run, run.get("model"))
+            rows = null_tests_3x2pt.ratio_rows(survey, _vector(survey, "real"), cuts[0])
+            assert rows
+
+
+@pytest.mark.parametrize(
+    "model", ["rehearsal_50t", "rehearsal_1000t", "full_area_data"]
+)
+def test_the_full_area_is_fitted_with_the_model_for_the_real_sky(model, load):
+    run = dict(survey="papers/tomographic/3x2pt/config/unions_full_area_lsx.yaml")
+    unions = _runs("unions")["unions"]
+    ours, theirs = load(run, model), load(unions, unions["model"])
+    release = ours.recipe["sources"].pop("release")
+    assert release in ours.recipe["releases"]
+    del theirs.recipe["sources"]["release"], ours.recipe["releases"]
+    del theirs.recipe["releases"]
+    assert ours.recipe == theirs.recipe
+    for path in ("survey", "footprint"):
+        recipe = yaml.safe_load((REPO / run["survey"]).read_text())
+        assert recipe["releases"][release][path].startswith("${unions_products}/")

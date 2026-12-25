@@ -75,3 +75,30 @@ def test_halos_are_spread_in_their_pixels():
     np.testing.assert_array_equal(hp.ang2pix(16, theta, phi), pixel)
     quarter = hp.ang2pix(32, theta, phi, nest=True) % 4
     assert np.bincount(quarter).min() > 2800
+
+
+def test_sources_carry_the_shear_they_were_given():
+    """The null tests calibrate only a mock's shape noise, so they need its shear apart.
+    Round galaxies are sheared into it."""
+    from types import SimpleNamespace
+
+    from sp_validation.mocks import nbody
+
+    rng = np.random.default_rng(2)
+    lmax, n = 32, 500
+    e = 1e-3 * (rng.standard_normal(561) + 1j * rng.standard_normal(561))
+    e[: lmax + 1] = e[: lmax + 1].real
+    e[[0, 1, lmax + 1]] = 0  # no spin-2 modes below multipole 2
+    galaxies = dict(
+        ra=rng.uniform(0, 360, n),
+        dec=rng.uniform(-60, 60, n),
+        w=np.ones(n),
+        bin=np.zeros(n, int),
+        e1=np.zeros(n),
+        e2=np.zeros(n),
+    )
+    alm = np.array([[e, 0 * e]])
+    out = nbody.sources(SimpleNamespace(n_source=1), alm, galaxies, np.eye(3), 1, 1)
+    assert np.std(out["g1"]) > 1e-4
+    np.testing.assert_allclose(out["e1"], out["g1"], atol=1e-7)
+    np.testing.assert_allclose(out["e2"], out["g2"], atol=1e-7)

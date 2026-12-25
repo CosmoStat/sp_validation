@@ -16,33 +16,37 @@ base: unions_v2_lsx.yaml
 releases:
   fiveband_50t:
     nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
-    survey: /n23data1/cdaley/3x2pt/full-area/fiveband_50t/survey_tomo.json
-    footprint: /n23data1/cdaley/3x2pt/full-area/fiveband_50t/footprint-tomo-nside4096-ring.fits
+    survey: ${unions_products}/3x2pt-full-area/fiveband_50t/survey_tomo.json
+    footprint: ${unions_products}/3x2pt-full-area/fiveband_50t/footprint-tomo-nside4096-ring.fits
     shear_bias:
       mean: 0.0
       scale: 0.008
       correlation: 0.7
   fiveband_1000t:
     nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
-    survey: /n23data1/cdaley/3x2pt/full-area/fiveband_1000t/survey_tomo.json
-    footprint: /n23data1/cdaley/3x2pt/full-area/fiveband_1000t/footprint-tomo-nside4096-ring.fits
+    survey: ${unions_products}/3x2pt-full-area/fiveband_1000t/survey_tomo.json
+    footprint: ${unions_products}/3x2pt-full-area/fiveband_1000t/footprint-tomo-nside4096-ring.fits
     shear_bias:
       mean: 0.0
       scale: 0.008
       correlation: 0.7
   full_area:
     nz: ../inputs/nz_v2.0.1_elais_n1/nz_sources.txt
-    survey: /n23data1/cdaley/3x2pt/full-area/full/survey_tomo.json
-    footprint: /n23data1/cdaley/3x2pt/full-area/full/footprint-tomo-nside4096-ring.fits
+    survey: ${unions_products}/3x2pt-full-area/full/survey_tomo.json
+    footprint: ${unions_products}/3x2pt-full-area/full/footprint-tomo-nside4096-ring.fits
     shear_bias:
       mean: 0.0
       scale: 0.008
       correlation: 0.7
 
+# The model for the real sky, `data` of unions_v2_lsx.yaml, on each release's sources.
 models:
   rehearsal_50t:
+    extends: data
     sources: {release: fiveband_50t}
   rehearsal_1000t:
+    extends: data
     sources: {release: fiveband_1000t}
   full_area_data:
+    extends: data
     sources: {release: full_area}

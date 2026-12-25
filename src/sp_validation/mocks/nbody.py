@@ -509,12 +509,13 @@ def lenses(survey, sky, footprint, rotation, seed):
 
 def sources(survey, alm, galaxies, rotation, seed, nthreads):
     """The survey's galaxies with their shapes turned at random and sheared by the
-    rotated sky (E and B), declared ``blind: none``."""
+    rotated sky (E and B), declared ``blind: none``. ``g1, g2`` are the shear each was
+    given."""
     from .painted import evaluate_rotated, paint_shear
 
     rng = np.random.default_rng([seed, 3])
     out = {k: galaxies[k] for k in ("ra", "dec", "w", "bin")}
-    e1, e2 = (np.empty(len(out["ra"]), np.float32) for _ in range(2))
+    e1, e2, true1, true2 = (np.empty(len(out["ra"]), np.float32) for _ in range(4))
     for i in range(survey.n_source):
         r = np.flatnonzero(galaxies["bin"] == i)
         g1, g2 = evaluate_rotated(
@@ -529,7 +530,8 @@ def sources(survey, alm, galaxies, rotation, seed, nthreads):
             galaxies["e1"][r], galaxies["e2"][r], (np.zeros(len(r)), g1, g2), rng
         )
         e1[r], e2[r] = p["e1"], p["e2"]
-    return dict(out, e1=e1, e2=e2, blind="none")
+        true1[r], true2[r] = p["g1_true"], p["g2_true"]
+    return dict(out, e1=e1, e2=e2, g1=true1, g2=true2, blind="none")
 
 
 def main(argv=None):
@@ -537,6 +539,7 @@ def main(argv=None):
     from sp_validation.cloe.survey import Survey
 
     from .lightcone import default_threads
+    from .threextwopt import declare
 
     ap = argparse.ArgumentParser(prog="python -m sp_validation.mocks.nbody")
     ap.add_argument("step", choices=("hod", "sources", "lenses", "catalogues"))
@@ -547,8 +550,12 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     for name in ("hod", "shear", "lenses", "galaxies", "lenses-out"):
         ap.add_argument(f"--{name}")
+    ap.add_argument("--model", help="a variation in the recipe's `models`")
+    ap.add_argument(
+        "--blind", default="none", help="catalogues: the throwaway blind they declare"
+    )
     a = ap.parse_args(argv)
-    survey = Survey.load(a.recipe)
+    survey = Survey.load(a.recipe, a.model)
     if a.step == "hod":
         a.out.write_text(json.dumps(fit_occupations(survey, a.real), indent=1))
     elif a.step == "sources":
@@ -570,7 +577,7 @@ def main(argv=None):
             a.seed,
             default_threads(),
         )
-        np.savez(a.out, **src)
+        np.savez(a.out, **declare(src, a.blind))
 
 
 if __name__ == "__main__":
