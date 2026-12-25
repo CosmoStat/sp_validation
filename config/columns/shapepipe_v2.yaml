@@ -27,6 +27,8 @@ galaxy:
     DEC: Declination [deg], likewise.
     XWIN_WORLD: SExtractor windowed right ascension [deg] of the tile object; tile-overlap cut of a catalogue without RA, DEC.
     YWIN_WORLD: SExtractor windowed declination [deg] of the tile object, likewise.
+    XWIN_IMAGE: SExtractor windowed x position on the tile [pixel, 1-indexed].
+    YWIN_IMAGE: SExtractor windowed y position on the tile [pixel, 1-indexed].
     TILE_ID: Tile the object was detected on.
     NUMBER: Object number within its tile.
     FLAGS: SExtractor extraction flags.
@@ -91,6 +93,7 @@ galaxy:
     NGMIX_FLUX_ERR_NOSHEAR: Error on the flux, unsheared image.
     NGMIX_SNR_NOSHEAR: Matched-filter S/N of the fit, unsheared image.
     NGMIX_SNR_R_NOSHEAR: Matched-filter S/N of the r epochs alone, unsheared image. Only in a joint fit with HSC z.
+    NGMIX_HSC_Z_NOSHEAR: 1 where the ngmix fit is joint on r and HSC z, 0 where on r alone, unsheared image. Only in a joint fit with HSC z.
     NGMIX_FLAGS_NOSHEAR: Fit flags, unsheared image.
     NGMIX_DETECTED_NOSHEAR: 1 where this image has a detection in the row, unsheared image. Only with detection on each metacal image.
     NGMIX_RA_NOSHEAR: Right ascension [deg] of the detection, unsheared image, likewise.
@@ -194,6 +197,7 @@ star:
     ACCEPTED: Whether PSFEx kept the star in the PSF model fit.
     EXPOSURE: Exposure ID of the single-exposure star detection.
     CCD_NB: MegaCam CCD number of the single-exposure star detection.
+    GAIA_BINARY: Gaia binary flag (0 = single star, 1 = binary, 2 = not certainly single).
 
 shear:
   about: >-
