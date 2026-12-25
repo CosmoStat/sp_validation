@@ -63,17 +63,38 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
-import jax
-import jax.numpy as jnp
 import numpy as np
 
 from .. import sacc_io
-from .data import DataVector, cut
-from .likelihood import Likelihood, reads
 from .priors import GaussianTransform
 from .systematics import NzModes
 
 multiprocessing.set_start_method("spawn", force=True)
+
+
+def _configure_worker_threads(threads: int) -> None:
+    """Set single-worker thread caps and pin a pool worker to its own core(s)
+    before importing JAX/XLA so XLA/LLVM and OpenBLAS do not spawn per-node
+    thread pools inside every worker."""
+    os.environ["XLA_FLAGS"] = (
+        f"--xla_cpu_multi_thread_eigen={str(threads > 1).lower()} "
+        f"intra_op_parallelism_threads={threads}"
+    )
+    for var in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "PJRT_NPROC",
+    ):
+        os.environ[var] = str(threads)
+    worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
+    if worker and hasattr(os, "sched_setaffinity"):
+        cores = sorted(os.sched_getaffinity(0))
+        if len(cores) > threads:
+            first = ((worker[-1] - 1) * threads) % len(cores)
+            chosen = [cores[(first + j) % len(cores)] for j in range(threads)]
+            os.sched_setaffinity(0, chosen)
 
 
 def parse_data(data, config_dir):
@@ -102,6 +123,8 @@ def _select_transforms(
     raw_transforms: tuple[GaussianTransform, ...],
     vector: DataVector | tuple[DataVector, ...],
 ) -> tuple[tuple[GaussianTransform, ...], set[str]]:
+    from .likelihood import reads
+
     vectors = vector if isinstance(vector, tuple) else (vector,)
     kept, dropped_latents = [], set()
     for t in raw_transforms:
@@ -141,6 +164,9 @@ def build_model(
     expect_blind: str = "none",
 ) -> Likelihood:
     """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
+    from .data import DataVector, cut
+    from .likelihood import Likelihood, reads
+
     unknown = sorted(set(probe) - PROBE_KEYS)
     if unknown:
         raise ValueError(f"unknown keys of the probe section: {unknown}")
@@ -307,15 +333,10 @@ def build_model(
 
 
 def build_likelihood(cfg):
-    threads = cfg.probe["threads"]
-    os.environ["XLA_FLAGS"] = (
-        f"--xla_cpu_multi_thread_eigen={str(threads > 1).lower()} "
-        f"intra_op_parallelism_threads={threads}"
-    )
-    os.environ["OMP_NUM_THREADS"] = str(threads)
-    # XLA sizes its thread pools by the node's cores; the workers, which inherit this,
-    # would hold tens of threads each and exhaust the user's limit on a node.
-    os.environ["PJRT_NPROC"] = str(threads)
+    threads = int(cfg.probe["threads"])
+    _configure_worker_threads(threads)
+    import jax
+
     worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
     s = sacc_io.load(cfg.data.sacc, blind=cfg.data.expect_blind)
     model = build_model(
@@ -355,6 +376,8 @@ def parameter_names(likelihood):
 
 
 def _theta(likelihood, parameters):
+    import jax.numpy as jnp
+
     return jnp.stack(
         [jnp.asarray(parameters[n], float) for n in likelihood.names], axis=-1
     )

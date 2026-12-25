@@ -83,27 +83,49 @@ class ExactProjection:
             (self.ells + 2.0) * (self.ells + 1.0) * self.ells * (self.ells - 1.0)
         )
 
-    def _coefficients(self, windows, chi):
-        """FFT of the biased ``chi W`` of ``windows`` (n, n_z), on the log grid."""
+    def prepare_chi(self, chi):
+        """Precompute the four-point ``z(chi)`` stencil and tilt weights on the log grid,
+        shared across all windows and terms of one cosmology."""
         import jax.numpy as jnp
 
         x = chi[self.i_top] * jnp.exp(self.offset)
-        # z(chi) is smooth: linear interpolation of the inverse, then a four-point
-        # stencil for the windows on their uniform redshift grid.
         step = self.z[1] - self.z[0]
         u = (jnp.interp(x, chi, self.z) - self.z[0]) / step
         i = jnp.clip(jnp.floor(u).astype(int), 1, len(self.z) - 3)
         t = u - i
-        w = (
-            -t * (t - 1) * (t - 2) / 6 * windows[:, i - 1]
-            + (t + 1) * (t - 1) * (t - 2) / 2 * windows[:, i]
-            - (t + 1) * t * (t - 2) / 2 * windows[:, i + 1]
-            + (t + 1) * t * (t - 1) / 6 * windows[:, i + 2]
-        )
-        w = jnp.where((x >= chi[0]) & (x <= chi[self.i_top]), w, 0.0)
-        return jnp.fft.rfft(x * w * self.tilt, axis=-1)
+        inside = (x >= chi[0]) & (x <= chi[self.i_top])
+        scale = jnp.where(inside, x * self.tilt, 0.0)
+        w_m1 = (-t * (t - 1) * (t - 2) / 6) * scale
+        w_0 = ((t + 1) * (t - 1) * (t - 2) / 2) * scale
+        w_1 = (-(t + 1) * t * (t - 2) / 2) * scale
+        w_2 = ((t + 1) * t * (t - 1) / 6) * scale
+        return i, w_m1, w_0, w_1, w_2
 
-    def transfer(self, chi, density=None, rsd=None, potential=None, spin2=False):
+    def _coefficients(self, windows, chi, *, chi_weights=None):
+        """FFT of the biased ``chi W`` of ``windows`` (..., n_z), on the log grid."""
+        import jax.numpy as jnp
+
+        i, w_m1, w_0, w_1, w_2 = (
+            self.prepare_chi(chi) if chi_weights is None else chi_weights
+        )
+        weighted = (
+            w_m1 * windows[..., i - 1]
+            + w_0 * windows[..., i]
+            + w_1 * windows[..., i + 1]
+            + w_2 * windows[..., i + 2]
+        )
+        return jnp.fft.rfft(weighted, axis=-1)
+
+    def transfer(
+        self,
+        chi,
+        density=None,
+        rsd=None,
+        potential=None,
+        spin2=False,
+        *,
+        chi_weights=None,
+    ):
         """``Delta_ell(k)``, shape ``(n_ell, n, N_CHI)``, at ``k = wavenumbers(chi)``.
 
         Each window is ``(n, n_z)`` with the growth factor included; ``rsd`` is the
@@ -112,7 +134,9 @@ class ExactProjection:
         """
         import jax.numpy as jnp
 
-        out = 0.0
+        if chi_weights is None:
+            chi_weights = self.prepare_chi(chi)
+        win_list, ker_list = [], []
         for windows, kernel, scale in (
             (density, self.w_density, None),
             (rsd, self.w_rsd, None),
@@ -120,8 +144,15 @@ class ExactProjection:
         ):
             if windows is None:
                 continue
-            k = kernel if scale is None else kernel * scale[:, None]
-            out = out + jnp.conj(self._coefficients(windows, chi))[None] * k[:, None]
+            win_list.append(windows)
+            ker_list.append(kernel if scale is None else kernel * scale[:, None])
+        coeffs = jnp.conj(
+            self._coefficients(
+                jnp.stack(win_list, axis=0), chi, chi_weights=chi_weights
+            )
+        )
+        kernels = jnp.asarray(np.stack(ker_list, axis=0))
+        out = jnp.einsum("tnk,tlk->lnk", coeffs, kernels)
         delta = jnp.fft.irfft(out, n=N_CHI, axis=-1)
         # (k chi_top)^-BIAS, with k chi_top = (ell + 1) chi_top / chi.
         lead = (self.ells[:, None] + 1.0) * np.exp(self.offset_k)[None, :]

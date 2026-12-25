@@ -11,19 +11,17 @@ Importing this module enables JAX's 64-bit mode (``jax_enable_x64``) process-wid
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import math
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-from cloelib.auxiliary.math_utils import simpsons_weights_avg
+from cloelib.auxiliary.math_utils import lensing_efficiency, simpsons_weights_avg
 from cloelib.auxiliary.units import SPEED_OF_LIGHT
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 from cloelib.cosmology.cosmopower_jax_traced import MEAD2020_LOG_T_AGN
-from cloelib.observables.photo import PositionsTracer, ShearTracer
-from cloelib.summary_statistics.angular_two_point import AngularTwoPoint
+from cloelib.observables.photo import ShearTracer
 
 from .. import sacc_io
 from .. import theory as fiducial_theory
@@ -32,6 +30,7 @@ from .cosmology import (
     Background,
     Basis,
     Perturbations,
+    _sigma8_today,
     log_a_from_s8,
     nu_density_today,
 )
@@ -263,6 +262,33 @@ class AlignedShear(ShearTracer):
         return super().get_window_IA(z) * jnp.reshape(self.amplitude, (-1, 1))
 
 
+def _uniform_grid_params(grid: np.ndarray) -> tuple[float, float, float, int]:
+    g0 = float(grid[0])
+    g1 = float(grid[-1])
+    n = len(grid)
+    return g0, g1, (n - 1) / (g1 - g0), n
+
+
+def _uniform_interp_setup(x, grid: np.ndarray):
+    """O(1) linear-interpolation indices, fractions, and in-bounds mask on uniform ``grid``."""
+    g0, g1, inv_d, n = _uniform_grid_params(grid)
+    u = (x - g0) * inv_d
+    idx = jnp.clip(jnp.floor(u).astype(jnp.int32), 0, n - 2)
+    frac = u - idx
+    inside = (x >= g0) & (x <= g1)
+    return idx, frac, inside
+
+
+def _uniform_interp_clamped(x, grid: np.ndarray, fp):
+    """O(1) linear interpolation on uniform ``grid``, clamped at ends (matches ``jnp.interp``)."""
+    g0, g1, inv_d, n = _uniform_grid_params(grid)
+    xc = jnp.clip(x, g0, g1)
+    u = (xc - g0) * inv_d
+    idx = jnp.clip(jnp.floor(u).astype(jnp.int32), 0, n - 2)
+    frac = u - idx
+    return fp[idx] + frac * (fp[idx + 1] - fp[idx])
+
+
 class CloeTheory:
     """Pure-JAX forward model from parameter values to ``C_ell``, bandpowers, and
     derived parameters for one :class:`~.data.DataVector`.
@@ -323,6 +349,25 @@ class CloeTheory:
             if a[0] + b[0] == "LG":
                 a, b = b, a
             self._slots.append((a[0] + b[0], column[a], column[b]))
+        # Deduplicate (family, i, j) pairs across slots (e.g., real-space xi_+ and xi_-
+        # share identical E-mode C_ell) so Limber, exact, and TATT evaluate each pair once.
+        uniq_map: dict[tuple[str, int, int], int] = {}
+        self._unique_slots: list[tuple[str, int, int]] = []
+        slot_to_unique = []
+        for slot in self._slots:
+            if slot not in uniq_map:
+                uniq_map[slot] = len(self._unique_slots)
+                self._unique_slots.append(slot)
+            slot_to_unique.append(uniq_map[slot])
+        self._slot_to_unique = np.asarray(slot_to_unique, dtype=np.int32)
+        self._u_by_family: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        for fam in ("GG", "GL", "LL"):
+            pos = [k for k, (f, _, _) in enumerate(self._unique_slots) if f == fam]
+            self._u_by_family[fam] = (
+                np.asarray(pos, dtype=np.int32),
+                np.asarray([self._unique_slots[k][1] for k in pos], dtype=np.int32),
+                np.asarray([self._unique_slots[k][2] for k in pos], dtype=np.int32),
+            )
         # Sign with which shear B-modes (e.g. TATT II-BB) enter each slot:
         # +1 for xi_+, -1 for xi_-, 0 for harmonic EE / GL / GG / gammat / w.
         self._bb_sign = [
@@ -332,13 +377,29 @@ class CloeTheory:
             for k in data_vector.keys
         ]
         self._has_bb_slots = any(s != 0.0 for s in self._bb_sign)
+        ll_pos = self._u_by_family["LL"][0]
+        u_to_ll = {int(u): k for k, u in enumerate(ll_pos)}
+        self._slot_bb_idx = np.asarray(
+            [
+                u_to_ll.get(int(self._slot_to_unique[k]), 0)
+                for k in range(len(self._slots))
+            ],
+            dtype=np.int32,
+        )
+        self._slot_bb_sign_arr = np.asarray(self._bb_sign, dtype=float)
 
         self._operators = np.asarray(data_vector.operators, float)
         if self._operators.shape[2] != len(self.ells):
             raise ValueError("operators do not act on the multipole nodes")
         self._selection = np.asarray(data_vector.indices)
+        n_bands = self._operators.shape[1]
+        self._kept_slot = np.asarray(self._selection // n_bands, dtype=np.int32)
+        self._kept_op = np.asarray(
+            self._operators.reshape(-1, len(self.ells))[self._selection], dtype=float
+        )
 
         self.z = np.asarray(self.grid.z, float)
+        self._simpson_z = np.asarray(simpsons_weights_avg(len(self.z)), dtype=float)
         self.z_tab = np.asarray(self.grid.z_pk, float)
         self.nz_model = NzShiftModel(
             self.tracers,
@@ -349,6 +410,7 @@ class CloeTheory:
             modes=data_vector.nz_modes,
         )
         self.k_pt = k_pt = np.geomspace(*K_RANGE, 600)
+        self._lnk_pt = np.log(k_pt)
         self.exact = data_vector.exact
         self.rsd = data_vector.rsd
         self.cold = data_vector.galaxies_trace == "cb"
@@ -464,102 +526,195 @@ class CloeTheory:
 
     def _project(self, get_param, pert, nz):
         z = self.z
-        names = self.tracers
-        pos = {
-            f"b1_photo_bin{i}": get_param(f"bias_{names[j][1:]}", np.nan)
-            for i, j in enumerate(self._g_idx)
-        }
-        for i in range(len(self._g_idx)):
-            pos.update(
-                {
-                    f"dz_pos_{i + 1}": 0.0,
-                    f"width_pos_{i + 1}": 1.0,
-                    f"magnification_bias_{i + 1}": 0.0,
-                }
-            )
-        she = {
-            "AIA": 1.0,  # each bin's own multiplies the window
-            "CIA": self.c1_rho_crit,
-            "EtaIA": get_param("eta_IA", 0.0),
-            "z0IA": self.ia_z_pivot,
-        }
-        shared_m = get_param("m", 0.0)
-        for i, j in enumerate(self._l_idx):
-            m = get_param(f"m_{names[j][1:]}", shared_m)
-            she.update(
-                {
-                    f"multiplicative_bias_{i + 1}": m,
-                    f"dz_shear_{i + 1}": 0.0,
-                    f"width_shear_{i + 1}": 1.0,
-                }
-            )
-        tracers = {}
-        if self._g_idx:
-            galaxies = nz[jnp.asarray(self._g_idx)]
-            tracers["G"] = PositionsTracer(pert, galaxies, z, "per_bin", pos)
-            if self.include_mag_bias:
-                mag = dict(pos)
-                for i, j in enumerate(self._g_idx):
-                    mag[f"b1_photo_bin{i}"] = 0.0
-                    mag[f"magnification_bias_{i + 1}"] = (
-                        5.0 * get_param(f"mag_slope_{names[j][1:]}", np.nan) - 2.0
-                    )
-                tracers["M"] = PositionsTracer(pert, galaxies, z, "per_bin", mag)
-        if self._l_idx:
-            tracers["L"] = AlignedShear(
-                pert, nz[jnp.asarray(self._l_idx)], z, she, ia_model="NLA"
-            )
-            tracers["L"].amplitude = self._alignment(get_param)
-
+        dz = float(z[1] - z[0])
+        c_0 = SPEED_OF_LIGHT / 1000.0
         ells = jnp.asarray(self.ells)
-        tensors = {}
+        names = self.tracers
+        bg = pert.background
+        h_z = bg.hubble_parameter(z, units="km/s/Mpc")
+        chi = bg.comoving_distance(z)
+        weights = jnp.asarray(self._simpson_z, dtype=float)
+        measure = (c_0 * dz) * weights / (h_z * chi**2)
+        k_lz = (ells[:, None] + 0.5) / chi[None, :]
+        lnk_lz = jnp.log(k_lz)
+        spin2 = (
+            jnp.sqrt(jnp.clip((ells + 2.0) * (ells + 1.0) * ells * (ells - 1.0), 0.0))
+            / (ells + 0.5) ** 2
+        )
+        kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
 
-        sectors = [pert, pert, pert]
-        if self.cold and self._g_idx:
-            sectors = [pert, *(pert.traced_by_galaxies(n) for n in (1, 2))]
+        # Match cloelib PositionsTracer / ShearTracer trapezoidal normalization on self.z.
+        norm_trap = (-0.5 * (nz[:, 0] + nz[:, -1]) + jnp.sum(nz, axis=1)) * dz
+        nz_norm = nz / norm_trap[:, None]
 
-        def tensor(family):
-            if family not in tensors:
-                # cloelib projects the P(k) of the first tracer's perturbations.
-                first = copy.copy(tracers[family[0]])
-                first.perturbations = sectors[family.count("G")]
-                tensors[family] = AngularTwoPoint(
-                    first, tracers[family[1]]
-                ).get_Cl_tensor(ells, 0, pert.k)
-            return tensors[family]
+        lens_pref = 1.5 * (bg.H0 / c_0) ** 2 * bg.Omega_m0 * (1.0 + z) * chi
+        sigma_fn = getattr(pert, "Sigma", None)
+        if sigma_fn is not None:
+            lens_pref = lens_pref * sigma_fn(z)
 
-        cls = jnp.stack([tensor(f)[:, i, j] for f, i, j in self._slots])
+        b1 = w_g = w_m = None
+        if self._g_idx:
+            g_idx = jnp.asarray(self._g_idx)
+            b1 = jnp.stack(
+                [get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx]
+            )
+            nz_g = nz_norm[g_idx]
+            w_g = b1[:, None] * nz_g * (h_z / c_0)[None, :]
+            if self.include_mag_bias:
+                mag_coeff = jnp.stack(
+                    [
+                        5.0 * get_param(f"mag_slope_{names[j][1:]}", np.nan) - 2.0
+                        for j in self._g_idx
+                    ]
+                )
+                w_m = (lensing_efficiency(nz_g, chi, dz) * lens_pref[None, :]) * (
+                    mag_coeff[:, None]
+                )
+
+        a1 = m_arr = w_l_lens = w_l = d_z = None
+        if self._l_idx:
+            l_idx = jnp.asarray(self._l_idx)
+            nz_l = nz_norm[l_idx]
+            shared_m = get_param("m", 0.0)
+            m_arr = jnp.stack(
+                [get_param(f"m_{names[j][1:]}", shared_m) for j in self._l_idx]
+            )
+            a1 = self._alignment(get_param)
+            eta_ia = get_param("eta_IA", 0.0)
+            d_z = pert.growth_factor(z)
+            w_l_lens = lensing_efficiency(nz_l, chi, dz) * lens_pref[None, :]
+            ia_fac = (
+                (-h_z / c_0)
+                * self.c1_rho_crit
+                * bg.Omega_m0
+                * (((1.0 + z) / (1.0 + self.ia_z_pivot)) ** eta_ia)
+                / d_z
+            )
+            w_l_ia = (a1[:, None] * nz_l) * ia_fac[None, :]
+            w_l = (1.0 + m_arr)[:, None] * (w_l_lens + w_l_ia)
+
+        p_mm, p_cross, p_cb = pert.limber_power_spectra(
+            k_lz, z, lnk_lz=lnk_lz, cold=bool(self.cold and self._g_idx)
+        )
+
+        mixed = self.limber_precision == "mixed"
+        measure_m = measure.astype(jnp.float32) if mixed else measure
+
+        def _limber_dot(pairs, pk):
+            if mixed:
+                return jnp.matmul(
+                    pairs.astype(jnp.float32) * measure_m[None, :],
+                    pk.astype(jnp.float32).T,
+                    preferred_element_type=jnp.float32,
+                ).astype(h_z.dtype)
+            return (pairs * measure_m[None, :]) @ pk.T
+
+        gg_pos, gg_i, gg_j = self._u_by_family["GG"]
+        gl_pos, gl_i, gl_j = self._u_by_family["GL"]
+        ll_pos, ll_i, ll_j = self._u_by_family["LL"]
+
+        u_cls = jnp.zeros((len(self._unique_slots), len(self.ells)), dtype=h_z.dtype)
+
+        # Group active unique pairs by base power spectrum (at most 3 BLAS GEMMs).
+        mm_parts, mm_slices = [], []
+        cursor = 0
+        if len(ll_pos):
+            mm_parts.append(w_l[ll_i] * w_l[ll_j])
+            mm_slices.append(("LL", cursor, cursor + len(ll_pos)))
+            cursor += len(ll_pos)
+        if self.include_mag_bias and len(gl_pos):
+            mm_parts.append(w_m[gl_i] * w_l[gl_j])
+            mm_slices.append(("ML", cursor, cursor + len(gl_pos)))
+            cursor += len(gl_pos)
+        if self.include_mag_bias and len(gg_pos):
+            mm_parts.append(w_m[gg_i] * w_m[gg_j])
+            mm_slices.append(("MM", cursor, cursor + len(gg_pos)))
+            cursor += len(gg_pos)
+        if mm_parts:
+            res_mm = _limber_dot(jnp.concatenate(mm_parts, axis=0), p_mm)
+            for tag, s0, s1 in mm_slices:
+                if tag == "LL":
+                    u_cls = u_cls.at[ll_pos].add(res_mm[s0:s1] * (spin2**2)[None, :])
+                elif tag == "ML":
+                    u_cls = u_cls.at[gl_pos].add(
+                        res_mm[s0:s1] * (spin2 * kappa)[None, :]
+                    )
+                else:
+                    u_cls = u_cls.at[gg_pos].add(res_mm[s0:s1] * (kappa**2)[None, :])
+
+        cr_parts, cr_slices = [], []
+        cursor = 0
+        if len(gl_pos):
+            cr_parts.append(w_g[gl_i] * w_l[gl_j])
+            cr_slices.append(("GL", cursor, cursor + len(gl_pos)))
+            cursor += len(gl_pos)
+        if self.include_mag_bias and len(gg_pos):
+            cr_parts.append(w_m[gg_i] * w_g[gg_j] + w_g[gg_i] * w_m[gg_j])
+            cr_slices.append(("GM", cursor, cursor + len(gg_pos)))
+            cursor += len(gg_pos)
+        if cr_parts:
+            res_cr = _limber_dot(jnp.concatenate(cr_parts, axis=0), p_cross)
+            for tag, s0, s1 in cr_slices:
+                if tag == "GL":
+                    u_cls = u_cls.at[gl_pos].add(res_cr[s0:s1] * spin2[None, :])
+                else:
+                    u_cls = u_cls.at[gg_pos].add(res_cr[s0:s1] * kappa[None, :])
+
+        if len(gg_pos):
+            res_cb = _limber_dot(w_g[gg_i] * w_g[gg_j], p_cb)
+            u_cls = u_cls.at[gg_pos].add(res_cb)
+
         if self.exact:
-            cls = cls + self._exact_delta(get_param, pert, nz, tracers)
-        if self.include_mag_bias:
-            kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
-            extra = []
-            for family, i, j in self._slots:
-                a, b = family
-                val = jnp.zeros_like(ells)
-                if a == "G":
-                    val = val + tensor("M" + b)[:, i, j] * kappa
-                if b == "G":
-                    val = val + tensor(a + "M")[:, i, j] * kappa
-                if a == "G" and b == "G":
-                    val = val + tensor("MM")[:, i, j] * kappa**2
-                extra.append(val)
-            cls = cls + jnp.stack(extra)
-        if self.include_nl_bias or self._tatt_engine is not None:
+            u_cls = u_cls + self._exact_delta(
+                pert, nz, h_z, chi, weights, b1, w_m, w_l, d_z
+            )
+
+        tatt_bb_ll = None
+        if self._tatt_engine is not None:
             p_lin_z0 = pert.linear_today(self.k_pt)
-            if self.include_nl_bias:
-                cls = cls + self._nlbias_delta(
-                    get_param,
-                    pert,
-                    nz,
-                    tracers,
-                    ells,
-                    pert.linear_today(self.k_pt, cold=self.cold),
-                )
-            if self._tatt_engine is not None:
-                cls = cls + self._tatt_delta(
-                    get_param, pert, nz, tracers, ells, p_lin_z0
-                )
+            u_tatt_ee, tatt_bb_ll = self._tatt_delta(
+                get_param,
+                pert,
+                nz,
+                h_z,
+                measure,
+                lnk_lz,
+                d_z,
+                b1,
+                a1,
+                m_arr,
+                w_l_lens,
+                w_m,
+                spin2,
+                kappa,
+                p_lin_z0,
+            )
+            u_cls = u_cls + u_tatt_ee
+
+        cls = u_cls[self._slot_to_unique]
+        if tatt_bb_ll is not None:
+            cls = cls + (
+                jnp.asarray(self._slot_bb_sign_arr)[:, None]
+                * tatt_bb_ll[self._slot_bb_idx]
+            )
+        if self.include_nl_bias:
+            cls = cls + self._nlbias_delta(
+                get_param,
+                pert,
+                nz,
+                h_z,
+                measure,
+                k_lz,
+                lnk_lz,
+                b1,
+                m_arr,
+                w_l_lens,
+                w_m,
+                p_mm,
+                spin2,
+                kappa,
+                pert.linear_today(self.k_pt, cold=self.cold),
+            )
         return cls
 
     def _alignment(self, get_param):
@@ -589,46 +744,49 @@ class CloeTheory:
             )
         return jnp.stack(vals)
 
-    def _exact_delta(self, get_param, pert, nz, tracers):
-        """Exact minus Limber projection of the linear spectrum, per slot, on the
+    def _exact_delta(self, pert, nz, h_z, chi, weights, b1, w_m, w_l, d_z):
+        """Exact minus Limber projection of the linear spectrum, per unique slot, on the
         multipoles up to the exact limit (zero above)."""
-        z, bg, proj = self.z, pert.background, self._projection
-        chi = bg.comoving_distance(z)
-        h_c = bg.hubble_parameter(z, units="1/Mpc")
-        growth = pert.growth_factor(z)
-        ells = jnp.asarray(self.ells[self._exact_mask])
+        from .exact import DLN_CHI
+
+        z, proj = self.z, self._projection
+        c_0 = SPEED_OF_LIGHT / 1000.0
+        h_c = h_z / c_0
+        growth = pert.growth_factor(z) if d_z is None else d_z
+        n_exact = int(np.sum(self._exact_mask))
         nodes = proj.ells
         k_lz = (nodes[:, None] + 0.5) / chi[None, :]
+        lnk_lz = jnp.log(k_lz)
         lnp = jnp.log(pert.linear_today(self.k_pt))
-        lnk = np.log(self.k_pt)
+        lnk = self._lnk_pt
         slope_lo = (lnp[1] - lnp[0]) / (lnk[1] - lnk[0])
         k = proj.wavenumbers(chi)
+        lnk_k = jnp.log(k)
 
-        def p_lin(k):
-            x = jnp.log(k)
+        def p_lin_from_lnk(x, k_val):
             low = slope_lo * jnp.minimum(x - lnk[0], 0.0)
-            return jnp.exp(jnp.interp(x, lnk, lnp) + low) * (k < self.k_pt[-1])
-
-        def cold_amplitude(k):
-            """sqrt(P_cb / P_m) today: what a galaxy density adds to the shared P_m."""
-            if not self.cold:
-                return jnp.ones_like(k)
-            half = 0.5 * (jnp.log(pert.linear_today(self.k_pt, cold=True)) - lnp)
-            return jnp.exp(jnp.interp(jnp.log(k), lnk, half))
-
-        # Windows W(z) with growth, and their Limber factors at the exact nodes.
-        delta, limber = {}, {}
-        if self._g_idx and set(self.exact) & {"GG", "GL"}:
-            names = [self.tracers[j][1:] for j in self._g_idx]
-            unit = nz[jnp.asarray(self._g_idx)] * h_c
-            bias = jnp.stack([get_param(f"bias_{n}", np.nan) for n in names])
-            growth_g = pert.growth_factor(z, cold=self.cold)
-            density = bias[:, None] * unit * growth_g
-            mag = (
-                tracers["M"].get_window_magnification(z) * growth
-                if self.include_mag_bias
-                else None
+            return jnp.exp(_uniform_interp_clamped(x, lnk, lnp) + low) * (
+                k_val < self.k_pt[-1]
             )
+
+        if self.cold:
+            half_cb = 0.5 * (jnp.log(pert.linear_today(self.k_pt, cold=True)) - lnp)
+
+            def cold_amp(x):
+                return jnp.exp(_uniform_interp_clamped(x, lnk, half_cb))
+        else:
+
+            def cold_amp(x):
+                return jnp.ones_like(x)
+
+        chi_weights = proj.prepare_chi(chi)
+        delta = {}
+        density = mag = shear = None
+        if self._g_idx and set(self.exact) & {"GG", "GL"}:
+            unit = nz[jnp.asarray(self._g_idx)] * h_c
+            growth_g = pert.growth_factor(z, cold=self.cold)
+            density = b1[:, None] * unit * growth_g
+            mag = w_m * growth if self.include_mag_bias else None
             rsd = (
                 unit * growth_g * pert.growth_rate(z, cold=self.cold)
                 if self.rsd
@@ -636,80 +794,120 @@ class CloeTheory:
             )
             if self.cold:
                 delta["G"] = (
-                    proj.transfer(chi, density, rsd) * cold_amplitude(k)[:, None]
+                    proj.transfer(chi, density, rsd, chi_weights=chi_weights)
+                    * cold_amp(lnk_k)[:, None]
                 )
                 if mag is not None:
-                    delta["G"] = delta["G"] + proj.transfer(chi, potential=mag)
+                    delta["G"] = delta["G"] + proj.transfer(
+                        chi, potential=mag, chi_weights=chi_weights
+                    )
             else:
-                delta["G"] = proj.transfer(chi, density, rsd, mag)
-            limber["G"] = density * cold_amplitude(k_lz)[:, None]
-            if mag is not None:
-                kappa = nodes * (nodes + 1.0) / (nodes + 0.5) ** 2
-                limber["G"] = limber["G"] + kappa[:, None, None] * mag
+                delta["G"] = proj.transfer(
+                    chi, density, rsd, mag, chi_weights=chi_weights
+                )
         if self._l_idx and set(self.exact) & {"GL", "LL"}:
-            shear = tracers["L"].get_window(z) * growth
-            delta["L"] = proj.transfer(chi, potential=shear, spin2=True)
-            limber["L"] = (proj.s_shear / (nodes + 0.5) ** 2)[:, None, None] * shear
-
-        p_k, p_lz = p_lin(k), p_lin(k_lz)
-        weights = jnp.asarray(simpsons_weights_avg(len(z)), float)
-        measure = weights * (z[1] - z[0]) / (h_c * chi**2)
-        extra = {}
-        for a, b in self.exact:
-            flat = jnp.einsum(
-                "lz,laz,lbz->lab",
-                p_lz * measure,
-                *(
-                    jnp.broadcast_to(limber[t], (len(nodes), *limber[t].shape[1:]))
-                    for t in (a, b)
-                ),
+            shear = w_l * growth
+            delta["L"] = proj.transfer(
+                chi, potential=shear, spin2=True, chi_weights=chi_weights
             )
-            extra[a + b] = proj.spectra(delta[a], delta[b], k, p_k) - flat
-        zero = jnp.zeros(len(self.ells))
-        out = []
-        for family, i, j in self._slots:
-            if family not in extra:
-                out.append(zero)
-                continue
-            values = jnp.asarray(self._exact_interp) @ extra[family][:, i, j]
-            out.append(zero.at[: len(ells)].set(values))
-        return jnp.stack(out)
 
-    def _nlbias_delta(self, get_param, pert, nz, tracers, ells, p_lin_z0):
+        p_k = p_lin_from_lnk(lnk_k, k)
+        p_lz = p_lin_from_lnk(lnk_lz, k_lz)
+        c_lz = cold_amp(lnk_lz)
+        measure_e = weights * float(z[1] - z[0]) / (h_c * chi**2)
+        kappa_n = nodes * (nodes + 1.0) / (nodes + 0.5) ** 2
+        s_shear_n = proj.s_shear / (nodes + 0.5) ** 2
+        spec_w = (2.0 / np.pi * DLN_CHI) * (k**3 * p_k)
+        interp_t = jnp.asarray(self._exact_interp).T
+
+        u_out = jnp.zeros((len(self._unique_slots), len(self.ells)), dtype=h_z.dtype)
+        for family in self.exact:
+            pos, idx_a, idx_b = self._u_by_family[family]
+            if not len(pos):
+                continue
+            a, b = family
+            exact_pair = jnp.einsum(
+                "lpk,lk->pl",
+                delta[a][:, idx_a, :] * delta[b][:, idx_b, :],
+                spec_w,
+            )
+            if family == "GG":
+                p_dd = (p_lz * (c_lz**2)).T
+                flat_pair = ((density[idx_a] * density[idx_b]) * measure_e) @ p_dd
+                if mag is not None:
+                    p_dm = (p_lz * c_lz * kappa_n[:, None]).T
+                    p_mm_e = (p_lz * (kappa_n**2)[:, None]).T
+                    flat_pair = (
+                        flat_pair
+                        + (
+                            (density[idx_a] * mag[idx_b] + mag[idx_a] * density[idx_b])
+                            * measure_e
+                        )
+                        @ p_dm
+                        + ((mag[idx_a] * mag[idx_b]) * measure_e) @ p_mm_e
+                    )
+            elif family == "GL":
+                p_ds = (p_lz * c_lz * s_shear_n[:, None]).T
+                flat_pair = ((density[idx_a] * shear[idx_b]) * measure_e) @ p_ds
+                if mag is not None:
+                    p_ms = (p_lz * (kappa_n * s_shear_n)[:, None]).T
+                    flat_pair = (
+                        flat_pair + ((mag[idx_a] * shear[idx_b]) * measure_e) @ p_ms
+                    )
+            else:
+                p_ss = (p_lz * (s_shear_n**2)[:, None]).T
+                flat_pair = ((shear[idx_a] * shear[idx_b]) * measure_e) @ p_ss
+            u_out = u_out.at[pos, :n_exact].set((exact_pair - flat_pair) @ interp_t)
+        return u_out
+
+    def _nlbias_delta(
+        self,
+        get_param,
+        pert,
+        nz,
+        h_z,
+        measure,
+        k_lz,
+        lnk_lz,
+        b1,
+        m_arr,
+        w_l_lens,
+        w_m,
+        p_mm,
+        spin2,
+        kappa,
+        p_lin_z0,
+    ):
         """Pure-JAX one-loop McDonald & Roy (2009) nonlinear galaxy-bias delta-C_ell."""
         z = self.z
-        bg = pert.background
         c_0 = SPEED_OF_LIGHT / 1000.0
-        dz = float(z[1] - z[0])
-        h_z = bg.hubble_parameter(z, units="km/s/Mpc")
-        chi = bg.comoving_distance(z)
-        weights = jnp.asarray(simpsons_weights_avg(len(z)), dtype=float)
-        measure = c_0 * dz * weights / (h_z * chi**2)
-
-        k_nl = self._nlbias_engine.k_in
         ker = self._nlbias_engine.kernels(p_lin_z0)
 
         d_z = pert.growth_factor(z, cold=self.cold)
         d4 = d_z**4
 
-        k_lz = (ells[:, None] + 0.5) / chi[None, :]
-        lnk_grid = jnp.asarray(np.log(k_nl), dtype=float)
-        lnk_lz = jnp.log(k_lz)
-
-        def _interp_k(arr):
-            flat = jnp.interp(lnk_lz.ravel(), lnk_grid, arr, left=0.0, right=0.0)
-            return flat.reshape(k_lz.shape)
-
-        p_d1d2 = _interp_k(ker["Pd1d2"])
-        p_d2d2_raw = _interp_k(ker["Pd2d2"])
-        p_d1s2 = _interp_k(ker["Pd1s2"])
-        p_d2s2_raw = _interp_k(ker["Pd2s2"])
-        p_s2s2_raw = _interp_k(ker["Ps2s2"])
-        p_s3nl = _interp_k(ker["sig3nl"])
-        k2_pnl = (k_lz**2) * pert.limber_matter_power_spectrum(k_lz, z)
+        idx, frac, inside = _uniform_interp_setup(lnk_lz, self._lnk_pt)
+        ker_stack = jnp.stack(
+            [
+                ker["Pd1d2"],
+                ker["Pd2d2"],
+                ker["Pd1s2"],
+                ker["Pd2s2"],
+                ker["Ps2s2"],
+                ker["sig3nl"],
+            ],
+            axis=0,
+        )
+        interp_all = jnp.where(
+            inside[None],
+            ker_stack[:, idx]
+            + frac[None] * (ker_stack[:, idx + 1] - ker_stack[:, idx]),
+            0.0,
+        )
+        p_d1d2, p_d2d2_raw, p_d1s2, p_d2s2_raw, p_s2s2_raw, p_s3nl = interp_all
+        k2_pnl = (k_lz**2) * p_mm
 
         names = self.tracers
-        b1 = jnp.stack([get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx])
         above_halos = jnp.stack(
             [get_param(f"db2_{names[j][1:]}", np.nan) for j in self._g_idx]
         )
@@ -769,17 +967,19 @@ class CloeTheory:
             if fam == "GG"
         )
         sig4 = ker["sig4"]
-        dcl_gg_sub = (
-            dcl_gg_common
-            + c_d2d2[None, :, :]
-            * _gg_int(_interp_k(ker["Pd2d2"] - 2.0 * sig4), w_g_d4, w_g)
-            + c_d2s2[None, :, :]
-            * _gg_int(_interp_k(ker["Pd2s2"] - (4.0 / 3.0) * sig4), w_g_d4, w_g)
-            + c_s2s2[None, :, :]
-            * _gg_int(_interp_k(ker["Ps2s2"] - (8.0 / 9.0) * sig4), w_g_d4, w_g)
-            if need_sub
-            else None
-        )
+        if need_sub:
+            in_mask = inside.astype(h_z.dtype)
+            dcl_gg_sub = (
+                dcl_gg_common
+                + c_d2d2[None, :, :]
+                * _gg_int(p_d2d2_raw - 2.0 * sig4 * in_mask, w_g_d4, w_g)
+                + c_d2s2[None, :, :]
+                * _gg_int(p_d2s2_raw - (4.0 / 3.0) * sig4 * in_mask, w_g_d4, w_g)
+                + c_s2s2[None, :, :]
+                * _gg_int(p_s2s2_raw - (8.0 / 9.0) * sig4 * in_mask, w_g_d4, w_g)
+            )
+        else:
+            dcl_gg_sub = None
         dcl_gg_raw = (
             dcl_gg_common
             + c_d2d2[None, :, :] * _gg_int(p_d2d2_raw, w_g_d4, w_g)
@@ -805,24 +1005,12 @@ class CloeTheory:
 
         dcl_gl = None
         if self._l_idx:
-            shared_m = get_param("m", 0.0)
-            m_arr = jnp.stack(
-                [get_param(f"m_{names[j][1:]}", shared_m) for j in self._l_idx]
-            )
-            w_lens = tracers["L"].get_window_lensing(z) * (1.0 + m_arr)[:, None]
-            spin2 = (
-                jnp.sqrt(
-                    jnp.clip((ells + 2.0) * (ells + 1.0) * ells * (ells - 1.0), 0.0)
-                )
-                / (ells + 0.5) ** 2
-            )
+            w_lens = w_l_lens * (1.0 + m_arr)[:, None]
             dcl_gl = _cross_delta(w_lens) * spin2[:, None, None]
 
         dcl_gm = None
         if self.include_mag_bias:
-            kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
-            w_mag = tracers["M"].get_window_magnification(z)
-            dcl_gm = _cross_delta(w_mag) * kappa[:, None, None]
+            dcl_gm = _cross_delta(w_m) * kappa[:, None, None]
 
         extra = []
         for (family, i, j), sub in zip(self._slots, self._slot_subtract_sig4):
@@ -833,29 +1021,39 @@ class CloeTheory:
             elif family == "GL":
                 val = dcl_gl[:, i, j]
             else:
-                val = jnp.zeros_like(ells)
+                val = jnp.zeros(len(self.ells), dtype=h_z.dtype)
             extra.append(val)
         return jnp.stack(extra)
 
-    def _tatt_delta(self, get_param, pert, nz, tracers, ells, p_lin_z0):
-        """Pure-JAX one-loop TATT delta-C_ell beyond tree-level NLA (Blazek+19 / Navarro-Girones+26)."""
+    def _tatt_delta(
+        self,
+        get_param,
+        pert,
+        nz,
+        h_z,
+        measure,
+        lnk_lz,
+        d_z,
+        b1,
+        a1,
+        m_arr,
+        w_l_lens,
+        w_m,
+        spin2,
+        kappa,
+        p_lin_z0,
+    ):
+        """Pure-JAX one-loop TATT delta-C_ell beyond tree-level NLA (Blazek+19 / Navarro-Girones+26).
+
+        Returns ``(u_tatt_ee, dcl_ll_bb)`` on the deduplicated unique slots and unique LL pairs.
+        """
         z = self.z
         bg = pert.background
         c_0 = SPEED_OF_LIGHT / 1000.0
-        dz = float(z[1] - z[0])
-        h_z = bg.hubble_parameter(z, units="km/s/Mpc")
-        chi = bg.comoving_distance(z)
-        weights = jnp.asarray(simpsons_weights_avg(len(z)), dtype=float)
-        measure = c_0 * dz * weights / (h_z * chi**2)
-
-        k_pt = self._tatt_engine.k_in
         ker = self._tatt_engine.kernels(p_lin_z0)
 
-        d_z = pert.growth_factor(z)
         d4 = d_z**4
-
         omega_m0 = bg.Omega_m0
-        a1 = self._alignment(get_param)
         a1d = self._density_alignment(get_param, a1)
         eta1 = get_param("eta_IA", 0.0)
         a2 = get_param("A2_IA", 0.0)
@@ -865,110 +1063,110 @@ class CloeTheory:
         c1 = -1.0 * self.c1_rho_crit * omega_m0 * (z_fac**eta1) / d_z
         c2 = 5.0 * a2 * self.c1_rho_crit * omega_m0 * (z_fac**eta2) / (d_z**2)
 
-        k_lz = (ells[:, None] + 0.5) / chi[None, :]
-        lnk_grid = jnp.asarray(np.log(k_pt), dtype=float)
-        lnk_lz = jnp.log(k_lz)
-
-        def _interp_k(arr):
-            flat = jnp.interp(lnk_lz.ravel(), lnk_grid, arr, left=0.0, right=0.0)
-            return flat.reshape(k_lz.shape)
-
-        t_00e = _interp_k(ker["A_0_0E"] + ker["C_0_0E"])
-        t_0e0e = _interp_k(ker["A_0E_0E"])
-        t_e2e2 = _interp_k(ker["A_E2_E2"])
-        t_0e2 = _interp_k(ker["A_0_E2"] + ker["B_0_E2"])
-        t_d0ee2 = _interp_k(ker["D_0E_E2"])
-
-        # Each power-spectrum piece carries its own source-bin amplitude factor:
-        # c2 terms take 1, c1 terms take a1, and density-weighted c1d terms take a1d.
-        dp_di = ((c2 * d4)[None, :] * t_0e2, (c1 * d4)[None, :] * t_00e)
-        dp_ii = (
-            (c2**2 * d4)[None, :] * t_e2e2,
-            (c1 * c2 * d4)[None, :] * t_0e2,
-            (c1 * c2 * d4)[None, :] * t_d0ee2,
-            (c1**2 * d4)[None, :] * t_00e,
-            (c1**2 * d4)[None, :] * t_0e0e,
+        idx, frac, inside = _uniform_interp_setup(lnk_lz, self._lnk_pt)
+        ker_e_list = [
+            ker["A_0_0E"] + ker["C_0_0E"],
+            ker["A_0E_0E"],
+            ker["A_E2_E2"],
+            ker["A_0_E2"] + ker["B_0_E2"],
+            ker["D_0E_E2"],
+        ]
+        if self._has_bb_slots:
+            ker_e_list.extend([ker["A_0B_0B"], ker["A_B2_B2"], ker["D_0B_B2"]])
+        ker_stack = jnp.stack(ker_e_list, axis=0)
+        t_all = jnp.where(
+            inside[None],
+            ker_stack[:, idx]
+            + frac[None] * (ker_stack[:, idx + 1] - ker_stack[:, idx]),
+            0.0,
         )
+        t_00e, t_0e0e, t_e2e2, t_0e2, t_d0ee2 = t_all[:5]
 
-        names = self.tracers
-        shared_m = get_param("m", 0.0)
-        m_arr = jnp.stack(
-            [get_param(f"m_{names[j][1:]}", shared_m) for j in self._l_idx]
-        )
-        w_ia = (
-            nz[jnp.asarray(self._l_idx)] * (h_z / c_0)[None, :] * (1.0 + m_arr)[:, None]
-        )
-        w_lens = tracers["L"].get_window_lensing(z) * (1.0 + m_arr)[:, None]
-        spin2 = (
-            jnp.sqrt(jnp.clip((ells + 2.0) * (ells + 1.0) * ells * (ells - 1.0), 0.0))
-            / (ells + 0.5) ** 2
-        )
-
+        one_plus_m = (1.0 + m_arr)[:, None]
+        w_ia = nz[jnp.asarray(self._l_idx)] * (h_z / c_0)[None, :] * one_plus_m
+        w_lens = w_l_lens * one_plus_m
         w_ia_m = w_ia * measure[None, :]
 
-        def with_shapes(window, power):
-            """``window`` with the shapes of the source bins."""
-            c = [jnp.einsum("iz,jz,lz->lij", window, w_ia_m, p) for p in power]
-            return c[0] + a1d * c[1]
+        c1_d4 = c1 * d4
+        c2_d4 = c2 * d4
+        c1c1_d4 = (c1**2) * d4
+        c1c2_d4 = (c1 * c2) * d4
+        c2c2_d4 = (c2**2) * d4
 
-        def between_shapes(power):
-            c = [jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, p) for p in power]
-            return (
-                c[0]
-                + (a1[:, None] + a1) * c[1]
-                + (a1d[:, None] + a1d) * c[2]
-                + (a1[:, None] * a1d + a1d[:, None] * a1) * c[3]
-                + (a1d[:, None] * a1d) * c[4]
+        ll_pos, ll_i, ll_j = self._u_by_family["LL"]
+        gl_pos, gl_i, gl_j = self._u_by_family["GL"]
+        u_ee = jnp.zeros((len(self._unique_slots), len(self.ells)), dtype=h_z.dtype)
+
+        # Accumulate active LL and GL terms per TATT kernel (5 tiny BLAS GEMMs total).
+        k0_parts, k3_parts = [], []
+        k0_slices, k3_slices = [], []
+        n_ll = len(ll_pos)
+        n_gl = len(gl_pos)
+        w_ii = None
+        if n_ll:
+            w_gi_ij = w_lens[ll_i] * w_ia_m[ll_j]
+            w_gi_ji = w_lens[ll_j] * w_ia_m[ll_i]
+            w_ii = w_ia[ll_i] * w_ia_m[ll_j]
+            a1_i, a1_j = a1[ll_i, None], a1[ll_j, None]
+            a1d_i, a1d_j = a1d[ll_i, None], a1d[ll_j, None]
+            k0_ll = (a1d_j * w_gi_ij + a1d_i * w_gi_ji) * c1_d4[None, :] + (
+                a1_i * a1d_j + a1d_i * a1_j
+            ) * w_ii * c1c1_d4[None, :]
+            k3_ll = (w_gi_ij + w_gi_ji) * c2_d4[None, :] + (
+                a1_i + a1_j
+            ) * w_ii * c1c2_d4[None, :]
+            k0_parts.append(k0_ll)
+            k0_slices.append(("LL", 0, n_ll))
+            k3_parts.append(k3_ll)
+            k3_slices.append(("LL", 0, n_ll))
+            ll_other = (
+                ((a1d_i * a1d_j) * w_ii * c1c1_d4[None, :]) @ t_0e0e.T
+                + (w_ii * c2c2_d4[None, :]) @ t_e2e2.T
+                + ((a1d_i + a1d_j) * w_ii * c1c2_d4[None, :]) @ t_d0ee2.T
             )
+            u_ee = u_ee.at[ll_pos].add(ll_other * (spin2**2)[None, :])
 
-        dcl_gi, dcl_ii = with_shapes(w_lens, dp_di), between_shapes(dp_ii)
-        dcl_ll = (dcl_gi + jnp.swapaxes(dcl_gi, 1, 2) + dcl_ii) * (spin2**2)[
-            :, None, None
-        ]
+        if n_gl and self._g_idx:
+            w_g_raw = nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :] * b1[:, None]
+            w_gl_pair = w_g_raw[gl_i] * w_ia_m[gl_j]
+            a1d_gl = a1d[gl_j, None]
+            s0 = sum(p.shape[0] for p in k0_parts)
+            k0_parts.append(a1d_gl * w_gl_pair * c1_d4[None, :])
+            k0_slices.append(("GL", s0, s0 + n_gl))
+            s3 = sum(p.shape[0] for p in k3_parts)
+            k3_parts.append(w_gl_pair * c2_d4[None, :])
+            k3_slices.append(("GL", s3, s3 + n_gl))
+            if self.include_mag_bias:
+                w_ml_pair = w_m[gl_i] * w_ia_m[gl_j]
+                s0 = sum(p.shape[0] for p in k0_parts)
+                k0_parts.append(a1d_gl * w_ml_pair * c1_d4[None, :])
+                k0_slices.append(("ML", s0, s0 + n_gl))
+                s3 = sum(p.shape[0] for p in k3_parts)
+                k3_parts.append(w_ml_pair * c2_d4[None, :])
+                k3_slices.append(("ML", s3, s3 + n_gl))
+
+        if k0_parts:
+            res_k0 = jnp.concatenate(k0_parts, axis=0) @ t_00e.T
+            res_k3 = jnp.concatenate(k3_parts, axis=0) @ t_0e2.T
+            for (tag, a0, a1_), (_, b0, b1_) in zip(k0_slices, k3_slices):
+                val = res_k0[a0:a1_] + res_k3[b0:b1_]
+                if tag == "LL":
+                    u_ee = u_ee.at[ll_pos].add(val * (spin2**2)[None, :])
+                elif tag == "GL":
+                    u_ee = u_ee.at[gl_pos].add(val * spin2[None, :])
+                else:
+                    u_ee = u_ee.at[gl_pos].add(val * (spin2 * kappa)[None, :])
 
         dcl_ll_bb = None
-        if self._has_bb_slots:
-            t_0b0b = _interp_k(ker["A_0B_0B"])
-            t_b2b2 = _interp_k(ker["A_B2_B2"])
-            t_d0bb2 = _interp_k(ker["D_0B_B2"])
-            dp_ii_bb = (
-                (c2**2 * d4)[None, :] * t_b2b2,
-                (c1 * c2 * d4)[None, :] * t_d0bb2,
-                (c1**2 * d4)[None, :] * t_0b0b,
-            )
-            c_bb = [jnp.einsum("iz,jz,lz->lij", w_ia, w_ia_m, p) for p in dp_ii_bb]
+        if self._has_bb_slots and n_ll:
+            t_0b0b, t_b2b2, t_d0bb2 = t_all[5:8]
+            a1d_i, a1d_j = a1d[ll_i, None], a1d[ll_j, None]
             dcl_ll_bb = (
-                c_bb[0]
-                + (a1d[:, None] + a1d) * c_bb[1]
-                + (a1d[:, None] * a1d) * c_bb[2]
-            ) * (spin2**2)[:, None, None]
-
-        dcl_gl = None
-        if self._g_idx:
-            b1 = jnp.stack(
-                [get_param(f"bias_{names[j][1:]}", np.nan) for j in self._g_idx]
-            )
-            w_g = nz[jnp.asarray(self._g_idx)] * (h_z / c_0)[None, :] * b1[:, None]
-            dcl_gl = with_shapes(w_g, dp_di) * spin2[:, None, None]
-            if self.include_mag_bias:
-                kappa = ells * (ells + 1.0) / (ells + 0.5) ** 2
-                w_mag = tracers["M"].get_window_magnification(z)
-                dcl_gl = (
-                    dcl_gl + with_shapes(w_mag, dp_di) * (spin2 * kappa)[:, None, None]
-                )
-
-        extra = []
-        for (family, i, j), bb_sign in zip(self._slots, self._bb_sign):
-            if family == "LL":
-                val = dcl_ll[:, i, j]
-                if dcl_ll_bb is not None and bb_sign != 0.0:
-                    val = val + bb_sign * dcl_ll_bb[:, i, j]
-            elif family == "GL":
-                val = dcl_gl[:, i, j]
-            else:
-                val = jnp.zeros_like(ells)
-            extra.append(val)
-        return jnp.stack(extra)
+                (w_ii * c2c2_d4[None, :]) @ t_b2b2.T
+                + ((a1d_i + a1d_j) * w_ii * c1c2_d4[None, :]) @ t_d0bb2.T
+                + ((a1d_i * a1d_j) * w_ii * c1c1_d4[None, :]) @ t_0b0b.T
+            ) * (spin2**2)[None, :]
+        return u_ee, dcl_ll_bb
 
     def spectra(self, get_param, *, lnp=None):
         """``(C_ell_nodes, status)`` where ``status`` holds ``residual`` and ``in_box``.
@@ -981,6 +1179,7 @@ class CloeTheory:
             # As a factor, so that cold matter's P(k) takes it too.
             pert.ln_ratio = pert.ln_ratio + lnp - pert.lnp
             pert.lnp = lnp
+            pert._lnp_cb = None
         nz, residual = self.nz_model.evaluate(get_param)
         cls = self._project(get_param, pert, nz)
         return cls, dict(residual=residual, in_box=pert.in_box())
@@ -988,17 +1187,19 @@ class CloeTheory:
     def predict_vector(self, get_param):
         """Predicted kept data vector (with attached systematics) and status dict."""
         cls, status = self.spectra(get_param)
-        bands = jnp.einsum("pbl,pl->pb", self._operators, cls).reshape(-1)
-        vec = bands[self._selection]
+        vec = jnp.einsum("dl,dl->d", jnp.asarray(self._kept_op), cls[self._kept_slot])
         for sys in self.vector.systematics:
             vec = sys.apply(vec, get_param, self.wl_bins)
         return vec, status
 
     def derived(self, get_param):
         """``(sigma8, S8, Omega_m)`` at the cosmology of ``get_param``."""
-        pert = self._make_perturbations(self.cosmology(get_param))
-        sigma8 = pert.sigma8_0()
-        omega_m = pert.background.Omega_m0
+        cosmo = self.cosmology(get_param)
+        bg = Background.from_cosmo(cosmo)
+        sigma8 = _sigma8_today(
+            bg, cosmo["dark_energy"], cosmo["logT"], self.nonlinear_model
+        )
+        omega_m = bg.Omega_m0
         return jnp.stack([sigma8, sigma8 * jnp.sqrt(omega_m / 0.3), omega_m])
 
 

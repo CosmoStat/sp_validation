@@ -293,6 +293,7 @@ def chain(
         derived_outputs=list(DERIVED),
         sampler=dict(
             kind="nautilus",
+            threads=1,
             settings=dict(
                 n_live=n_live,
                 n_batch=1000,
@@ -306,6 +307,14 @@ def chain(
         ),
         output=dict(directory=str(tmp), name="chain"),
     )
+    for var in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "PJRT_NPROC",
+    ):
+        os.environ[var] = "1"
     path = tmp / "run.yaml"
     path.write_text(yaml.safe_dump(json.loads(json.dumps(cfg, default=float))))
     start = time.time()

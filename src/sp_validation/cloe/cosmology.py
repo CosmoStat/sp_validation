@@ -286,6 +286,35 @@ def _sigma8_today(background, dark_energy, log_t, nonlinear_model):
     return _nonlinear(background, dark_energy, [0.0, 1.0], log_t).sigma8_0()
 
 
+@functools.lru_cache(maxsize=None)
+def _limber_z_spline(z_table_bytes: bytes, z_limber_bytes: bytes):
+    """Factored SciPy not-a-knot cubic spline from ``z_table`` onto ``z_limber``.
+
+    Returns ``None`` when the grids coincide, else ``(D, idx, h00, h01, h10_dz, h11_dz)``
+    where ``yp = D @ y`` gives the knot derivatives and the four Hermite weights
+    reconstruct ``CubicSpline(z_table, y)(z_limber)`` to machine precision with >10x
+    fewer FLOPs than a dense ``(len(z_limber), len(z_table))`` matrix product.
+    """
+    from scipy.interpolate import CubicSpline
+
+    zt = np.frombuffer(z_table_bytes, dtype=float)
+    zl = np.frombuffer(z_limber_bytes, dtype=float)
+    if zt.shape == zl.shape and np.array_equal(zt, zl):
+        return None
+    cs = CubicSpline(zt, np.eye(len(zt)), axis=0)
+    d_mat = np.asarray(cs(zt, 1), dtype=float)
+    idx = np.clip(np.searchsorted(zt, zl, side="right") - 1, 0, len(zt) - 2)
+    dz = zt[idx + 1] - zt[idx]
+    u = (zl - zt[idx]) / dz
+    u2 = u * u
+    u3 = u2 * u
+    h00 = 2.0 * u3 - 3.0 * u2 + 1.0
+    h10_dz = (u3 - 2.0 * u2 + u) * dz
+    h01 = -2.0 * u3 + 3.0 * u2
+    h11_dz = (u3 - u2) * dz
+    return d_mat, idx, h00, h01, h10_dz, h11_dz
+
+
 def log_a_from_s8(cosmo: dict, s8, nonlinear_model: str):
     """ln 10^10 A_s giving ``s8`` at ``cosmo``, from the sigma8 network."""
     bg = Background.from_cosmo({**cosmo, "logA": jnp.asarray(REFERENCE_LOGA)})
@@ -334,6 +363,9 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             self.lnp = table.lnp_table(background, self._emulator)
             self._table = table
         self._linear_emulator = _linear(background, dark_energy, self.z)
+        self._lnp_cb = None
+        self._memo_growth = {}
+        self._memo_linear_today = {}
 
     def with_nbody_power(self, spread):
         """These perturbations with the dark matter power of N-body simulations in
@@ -353,23 +385,98 @@ class Perturbations(traced.TracedNonLinearPerturbations):
         out = copy.copy(self)
         out.ln_ratio = ratio[0] + spread * ratio[1]
         out.lnp = self.lnp + out.ln_ratio
+        out._lnp_cb = None
         return out
 
     #: ln of the factor applied to the emulated P(k).
     ln_ratio = 0.0
 
+    def _cold_lnp(self):
+        if self.nonlinear_model == "mead2020":
+            raise ValueError("the dark-matter-only engine has no cold-matter table")
+        if self._lnp_cb is None:
+            cold = copy.copy(self._emulator)
+            cold.Pk = self._emulator.Pk_cb
+            self._lnp_cb = self._table.lnp_table(self.background, cold) + self.ln_ratio
+        return self._lnp_cb
+
     def traced_by_galaxies(self, n_galaxy: int):
         """These perturbations with the P(k) of ``n_galaxy`` (0, 1 or 2) factors of
         the cold matter and baryons that galaxies trace, the others total matter:
         P_m, sqrt(P_cb P_m) or P_cb."""
-        if self.nonlinear_model == "mead2020":
-            raise ValueError("the dark-matter-only engine has no cold-matter table")
-        cold = copy.copy(self._emulator)
-        cold.Pk = self._emulator.Pk_cb
-        lnp_cb = self._table.lnp_table(self.background, cold) + self.ln_ratio
+        lnp_cb = self._cold_lnp()
         out = copy.copy(self)
         out.lnp = self.lnp + 0.5 * n_galaxy * (lnp_cb - self.lnp)
         return out
+
+    def _eval_z_spline(self, lnp, z_l):
+        spec = _limber_z_spline(self.z.tobytes(), np.asarray(z_l, float).tobytes())
+        if spec is None:
+            return lnp
+        d_mat, idx, h00, h01, h10_dz, h11_dz = spec
+        dt = lnp.dtype
+        yp = jnp.asarray(d_mat, dtype=dt) @ lnp
+        return (
+            jnp.asarray(h00, dtype=dt)[:, None] * lnp[idx]
+            + jnp.asarray(h01, dtype=dt)[:, None] * lnp[idx + 1]
+            + jnp.asarray(h10_dz, dtype=dt)[:, None] * yp[idx]
+            + jnp.asarray(h11_dz, dtype=dt)[:, None] * yp[idx + 1]
+        )
+
+    def limber_power_spectra(self, k_lz, z_l, *, lnk_lz=None, cold: bool = False):
+        """``(P_mm, P_cross, P_cb)`` on ``(k_lz, z_l)``, each shape ``(n_ell, len(z_l))``.
+
+        Shares the factored z-spline and k-interpolation indices across total and
+        cold-matter tables, and computes ``P_cross = sqrt(P_mm * P_cb)`` directly
+        (exact because the z-spline and k-Lagrange interpolation are linear in ln P).
+        """
+        lnp_m = (
+            self.lnp
+            if self.limber_dtype is None
+            else self.lnp.astype(self.limber_dtype)
+        )
+        dt = lnp_m.dtype
+        lnk_u = np.log(self.k)
+        dlnk = float((lnk_u[-1] - lnk_u[0]) / (len(lnk_u) - 1))
+        lnk = (jnp.log(k_lz) if lnk_lz is None else lnk_lz).T
+        x = (jnp.clip(lnk, lnk_u[0], lnk_u[-1]) - lnk_u[0]) / dlnk
+        i = jnp.clip(jnp.floor(x).astype(jnp.int32), 1, len(lnk_u) - 3)
+        t = (x - i).astype(dt)
+        lnk_d = lnk.astype(dt)
+        hi_scale = jnp.maximum(lnk_d - float(lnk_u[-1]), 0.0) / dlnk
+        lo_scale = jnp.minimum(lnk_d - float(lnk_u[0]), 0.0) / dlnk
+        tm1 = t - 1.0
+        tm2 = t - 2.0
+        tp1 = t + 1.0
+        w_m1 = -t * tm1 * tm2 / 6.0
+        w_0 = tp1 * tm1 * tm2 / 2.0
+        w_1 = -tp1 * t * tm2 / 2.0
+        w_2 = tp1 * t * tm1 / 6.0
+
+        def _interp(table_zk):
+            tz = self._eval_z_spline(table_zk, z_l)
+            val = (
+                w_m1 * jnp.take_along_axis(tz, i - 1, axis=-1)
+                + w_0 * jnp.take_along_axis(tz, i, axis=-1)
+                + w_1 * jnp.take_along_axis(tz, i + 1, axis=-1)
+                + w_2 * jnp.take_along_axis(tz, i + 2, axis=-1)
+            )
+            hi = (tz[:, -1] - tz[:, -2])[:, None] * hi_scale
+            lo = (tz[:, 1] - tz[:, 0])[:, None] * lo_scale
+            return jnp.exp(val + hi + lo).T
+
+        p_mm = _interp(lnp_m)
+        if not cold:
+            return p_mm, p_mm, p_mm
+        lnp_cb = self._cold_lnp()
+        if self.limber_dtype is not None:
+            lnp_cb = lnp_cb.astype(self.limber_dtype)
+        p_cb = _interp(lnp_cb)
+        return p_mm, jnp.sqrt(p_mm * p_cb), p_cb
+
+    def limber_matter_power_spectrum(self, k_lz, z_l):
+        """P(k_lz, z_l), shape ``(n_ell, len(z_l))``, via the factored z-spline."""
+        return self.limber_power_spectra(k_lz, z_l, cold=False)[0]
 
     def _linear_spectrum(self, z, k, cold: bool):
         emu = self._linear_emulator
@@ -380,19 +487,26 @@ class Perturbations(traced.TracedNonLinearPerturbations):
         """Linear P(k) [Mpc^3] at z = 0 on ``k`` [1/Mpc] of total matter, or of
         ``cold`` matter and baryons: log-log cubic between the network's modes, power
         laws beyond them."""
+        k_arr = np.asarray(k, float)
+        key = (bool(cold), k_arr.shape, k_arr.tobytes())
+        cached = self._memo_linear_today.get(key)
+        if cached is not None:
+            return cached
         emu = self._linear_emulator
         nodes = np.log(np.asarray(emu.k_emu))
         lnp = jnp.log(self._linear_spectrum(0.0, emu.k_emu, cold)[0])
-        lnk = np.log(np.asarray(k, float))
+        lnk = np.log(k_arr)
         inside = np.clip(lnk, nodes[0], nodes[-1])
         out = jnp.asarray(traced.spline_matrix(nodes, inside)) @ lnp
         lo = (lnp[1] - lnp[0]) / (nodes[1] - nodes[0])
         hi = (lnp[-1] - lnp[-2]) / (nodes[-1] - nodes[-2])
-        return jnp.exp(
+        res = jnp.exp(
             out
             + lo * np.minimum(lnk - nodes[0], 0.0)
             + hi * np.maximum(lnk - nodes[-1], 0.0)
         )
+        self._memo_linear_today[key] = res
+        return res
 
     def _growth_nodes(self, cold: bool):
         p = self._linear_spectrum(self.z, np.array([K_GROWTH]), cold)[:, 0]
@@ -401,8 +515,14 @@ class Perturbations(traced.TracedNonLinearPerturbations):
     def growth_factor(self, zs, ks=None, *, cold: bool = False):
         """Linear D(z), one at z = 0, read at :data:`K_GROWTH`."""
         z = np.asarray(zs, float)
+        key = (bool(cold), z.shape, z.tobytes())
+        cached = self._memo_growth.get(key)
+        if cached is not None:
+            return cached
         spline = jnp.asarray(traced.spline_matrix(self.z, z.ravel()))
-        return (spline @ self._growth_nodes(cold)).reshape(z.shape)
+        res = (spline @ self._growth_nodes(cold)).reshape(z.shape)
+        self._memo_growth[key] = res
+        return res
 
     def growth_rate(self, zs, *, cold: bool = False):
         """The growth rate on ``zs`` that multiplies matter's (or ``cold`` matter's)
