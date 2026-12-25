@@ -277,6 +277,98 @@ def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
     npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
 
 
+def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
+    rng = np.random.default_rng(19)
+    data = shapes()
+    n = len(data)
+    t_r = data["NGMIX_T_PSF_ORIG_NOSHEAR"]
+    # Half sharp-epoch / sharp-z (ratio < 0.90), half broad (ratio >= 0.90), half with HSC z
+    sharp = rng.uniform(size=n) < 0.5
+    hsc_z = rng.uniform(size=n) < 0.5
+    hsm1 = np.where(sharp, 0.65 * t_r, 0.96 * t_r)
+    hsm2 = np.where(sharp, 1.35 * t_r, 1.04 * t_r)
+    t_z = np.where(sharp, 0.60 * t_r, 1.25 * t_r)
+    mag, _, photoz = photometry(n, rng)
+    ids = np.asarray(object_id(data["TILE_ID"], data["NUMBER"]).fill_null(-1))
+    data = append_fields(
+        data,
+        [
+            *inputs.MAGS,
+            "Z_B",
+            "PHOTOPIPE_STATUS",
+            OBJECT_ID,
+            "HSM_T_PSF_1",
+            "HSM_T_PSF_2",
+            "NGMIX_T_PSF_ORIG_Z",
+            "NGMIX_HSC_Z_NOSHEAR",
+        ],
+        [
+            *mag.T.astype(np.float32),
+            photoz,
+            np.zeros(n, np.int16),
+            ids,
+            hsm1,
+            hsm2,
+            t_z,
+            hsc_z,
+        ],
+        usemask=False,
+    )
+    built = build(tmp_path, data)
+    cal_mag, cal_z, cal_photoz = photometry(800, rng)
+    cal_mag = nz.z_magnitudes(cal_mag, OFFSET)[0]
+    complete = nz.detected(cal_mag).all(1)
+    cal = dict(mag=cal_mag[complete], z=cal_z[complete], photoz=cal_photoz[complete])
+    src = inputs.sources(tmp_path / "release/catalogs/calibrated", tmp_path / "shapes")
+    nz_pipeline.calibrate(NZ_CONFIG, cal, src, tmp_path / "nz_run")
+    out = tmp_path / "release"
+    (out / "nz").mkdir()
+    (out / "provenance").mkdir()
+    shutil.copyfile(tmp_path / "nz_run/tom_bin.parquet", out / bins.NZ["bins"])
+    shutil.copyfile(tmp_path / "nz_run/som_model.npz", out / bins.NZ["model"])
+    shutil.copyfile(tmp_path / "nz_run/calibration_arrays.npz", out / bins.NZ["arrays"])
+    (out / bins.NZ["recipe"]).write_text(yaml.safe_dump(NZ_CONFIG))
+
+    edges, ratio_edges = [0.72], [0.90]
+    selection = SELECTION | dict(
+        metacal=SELECTION["metacal"]
+        | dict(seeing_edges=edges, psf_ratio_edges=ratio_edges)
+    )
+    (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
+    entry = bins.run(
+        built["recipe"], out, workers=2, inputs=dict(selection=str(tmp_path / "selection.yaml"))
+    )
+
+    target = out / "catalogs/calibrated"
+    cat, written = catalogue(out), io.read_record(target)
+    assert "T_PSF_EFF" in cat and "HSC_Z" in cat
+    tom, keep = in_memory_bins(data, out)[0], preselected(data)
+    table = response.read_table(target)
+    cuts = response.Cuts.from_config(SELECTION["metacal"])
+    t_eff = response.effective_psf_area(data)
+    step = response.seeing_step(data[bins.T_PSF], edges, t_eff, ratio_edges, hsc_z)
+    assert len(entry["records"]["1"]["seeing"]["R"]) == 8
+    assert entry["records"]["1"]["seeing"]["ratio_edges"] == ratio_edges
+    assert entry["records"]["1"]["seeing"]["split_z"] is True
+    for s, R in enumerate(entry["records"]["2"]["seeing"]["R"]):
+        rows = keep & (tom == 2) & (step == s)
+        if np.any(rows):
+            sums = response.accumulate(data, cuts, table[:2], preselection=rows)
+            npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+
+    # Downstream 3x2pt source loader picks up T_PSF_EFF and HSC_Z and matches sample_response.
+    rows = cat["TOM_BIN_ID"] == 2
+    R = response.sample_response(
+        written, "TOM_BIN_ID", 2, cat["T_PSF"][rows], cat["T_PSF_EFF"][rows], cat["HSC_Z"][rows]
+    )
+    e = np.array([cat["e1"][rows], cat["e2"][rows]])
+    g = response.calibrated_shear(e, cat["w_des"][rows], R, written["R"])
+    sources = source_galaxies(target, 4)
+    own = sources["bin"] == 1
+    ours, theirs = np.argsort(cat["RA"][rows]), np.argsort(sources["ra"][own])
+    npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
+
+
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
     out = tmp_path / "release"
     shutil.copytree(release["root"] / "release", out)

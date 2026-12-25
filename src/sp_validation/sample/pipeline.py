@@ -49,9 +49,19 @@ from ..hats import ROOT, code_commit, dask_client, write_hats
 from . import snapshot
 
 
+def has_effective_psf(available):
+    """Whether ``available`` holds per-exposure r or Subaru z PSF areas."""
+    return bool(response.epoch_psf_columns(available)) or bool(
+        {"NGMIX_T_PSF_ORIG_Z", "T_PSF_EFF"} & set(available)
+    )
+
+
 def columns(scheme, available=()):
     """The calibrated catalogue's columns; its weights are ``w_<scheme>``.
-    ``NGMIX_SLOT`` is among them when it is among ``available``."""
+    ``NGMIX_SLOT``, ``T_PSF_EFF``, and ``HSC_Z`` are among them when their
+    source columns are among ``available``."""
+    has_eff = has_effective_psf(available)
+    has_hz = "NGMIX_HSC_Z_NOSHEAR" in available or "HSC_Z" in available
     return (
         "RA",
         "Dec",
@@ -61,6 +71,8 @@ def columns(scheme, available=()):
         "e1_PSF",
         "e2_PSF",
         "T_PSF",
+        *(("T_PSF_EFF",) if has_eff else ()),
+        *(("HSC_Z",) if has_hz else ()),
         "SIZE_RATIO",
         "SNR",
         "N_EPOCH",
@@ -91,6 +103,7 @@ _INT_DTYPES = {
     "NUMBER": "int32",
     OBJECT_ID: "int64",
     SLOT: "int16",
+    "HSC_Z": "bool",
 }
 
 
@@ -148,7 +161,8 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
-    names += {OBJECT_ID, SLOT} & set(available)
+    names += response.epoch_psf_columns(available)
+    names += {OBJECT_ID, SLOT, "NGMIX_T_PSF_ORIG_Z", "NGMIX_HSC_Z_NOSHEAR"} & set(available)
     snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
     if snr == ("SNR",) and "NGMIX_SNR_R_NOSHEAR" in available:
         snr += ("SNR_R",)
@@ -172,6 +186,10 @@ def with_derived(data, tiles):
     columns = {name: data[name] for name in names}
     source = _sources(names)
     columns.update({name: data[column] for name, column in source.items()})
+    if has_effective_psf(names):
+        columns["T_PSF_EFF"] = response.effective_psf_area(data)
+    if "NGMIX_HSC_Z_NOSHEAR" in names:
+        columns["HSC_Z"] = np.asarray(data["NGMIX_HSC_Z_NOSHEAR"], dtype=bool)
     if PRIMARY in names:
         # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
@@ -194,7 +212,7 @@ def preselect(data, selection, tiles):
 
 def _selected_rows(columns, ns, keep, *, ns_keep=None):
     names = ["RA", "Dec", "e1_PSF", "e2_PSF", "T_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
-    names += {OBJECT_ID, SLOT} & set(columns)
+    names += [c for c in ("T_PSF_EFF", "HSC_Z", OBJECT_ID, SLOT) if c in columns]
     rows = {name: columns[name][keep] for name in names}
     nk = keep if ns_keep is None else ns_keep
     rows.update(
@@ -326,6 +344,8 @@ def calibrate(rows, table, estimate):
     order = np.argsort(healpix, kind="stable")
     if SLOT in rows:
         out[SLOT] = np.asarray(rows[SLOT], dtype=np.int16)
+    if "HSC_Z" in rows:
+        out["HSC_Z"] = np.asarray(rows["HSC_Z"], dtype=bool)
     names = columns(table.scheme, rows)
     return pa.table({name: out[name] for name in names}).take(order)
 

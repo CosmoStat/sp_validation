@@ -149,6 +149,36 @@ def test_steps_of_seeing_give_every_pair_the_same_response():
     stepped = response.sample_response(rec, "TOM_BIN_ID", 1, t_psf)
     np.testing.assert_allclose(pair_response(stepped), 1, rtol=1e-12)
 
+    # Same check at fixed r seeing when response varies with T_PSF_EFF / T_PSF,
+    # both for an r-alone catalogue (split_z=False) and a mixed r / r+z one.
+    t_r = np.full(sum(n), (0.70 / 2.0) ** 2 / np.log(2.0))
+    t_eff = np.repeat([0.75 * t_r[0], 0.98 * t_r[0]], n)
+    ratio_edges = [0.88]
+    # 2 seeing steps ([0.75]) x 2 ratio strata = 4 cells
+    R_grid = [np.eye(2).tolist()] * 4
+    R_grid[0] = R[0].tolist()  # ratio stratum 0, seeing step 0
+    R_grid[2] = R[1].tolist()  # ratio stratum 1, seeing step 0
+    rec["bins"]["records"]["1"]["seeing"] = dict(
+        edges=[0.75], ratio_edges=ratio_edges, R=R_grid
+    )
+    with pytest.raises(ValueError, match="T_PSF_EFF"):
+        response.sample_response(rec, "TOM_BIN_ID", 1, t_r)
+    stepped_eff = response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff)
+    np.testing.assert_allclose(pair_response(stepped_eff), 1, rtol=1e-12)
+
+    # Mixed r / r+z footprint (split_z=True): 2 seeing x 2 ratio x 2 kind = 8 cells
+    has_z = np.repeat([False, True], n)
+    R_mixed = [np.eye(2).tolist()] * 8
+    R_mixed[0] = R[0].tolist()  # r-alone, ratio stratum 0, seeing step 0
+    R_mixed[6] = R[1].tolist()  # r+z, ratio stratum 1, seeing step 0
+    rec["bins"]["records"]["1"]["seeing"] = dict(
+        edges=[0.75], ratio_edges=ratio_edges, split_z=True, R=R_mixed
+    )
+    with pytest.raises(ValueError, match="HSC_Z"):
+        response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff)
+    stepped_mix = response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff, has_z)
+    np.testing.assert_allclose(pair_response(stepped_mix), 1, rtol=1e-12)
+
 
 def test_whole_sample_is_the_released_shear_centred(release):
     cv, catalogue, _, _ = release

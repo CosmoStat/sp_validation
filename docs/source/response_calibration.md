@@ -298,10 +298,11 @@ Where W and R vary together over more than θ this differs from R_a R_b, by the 
 Both follow the seeing: with the cuts and weights of `mask_per_image_detection.yaml`, blurred sky holds fewer selected galaxies and a higher mean response, +0.2 to +0.4 per arcsec of FWHM on 180 real tiles.
 Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of about −1 to −3 × 10⁻³, most at small separations and in the second bin; the size depends on how the response goes on above 0.8 arcsec, which few of the tiles reach.
 
-`metacal: seeing_edges` lists edges in seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`).
-`sp_validation.sample.bins` then also measures each bin's response in each step and writes `seeing: {edges, R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response, given the catalogue's `T_PSF`.
-Within a step R still varies; the eight steps of `mask_per_image_detection.yaml` leave less than 0.2 × 10⁻³.
-A step's response has the noise of its own galaxies, so the edges suit catalogues of 100 tiles or more.
+`metacal: seeing_edges` lists edges in r-band seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`), and `metacal: psf_ratio_edges` lists edges in the pure-PSF effective ratio `T_PSF_EFF / T_PSF` ({func}`~sp_validation.response.effective_psf_area`).
+`T_PSF_EFF` is the harmonic mean of per-exposure r PSF areas (`HSM_T_PSF_*`) on r-alone galaxies and `T_r_harm**0.65 * T_z**0.35` where Subaru z is fitted (`NGMIX_HSC_Z_NOSHEAR = 1`); on mixed footprints r-alone and r+z galaxies occupy separate strata (`split_z: true`).
+Because `T_PSF` and `T_PSF_EFF / T_PSF` shift the mean response with opposite signs (faint-galaxy selection vs effective resolution), binning in both leaves less two-point bias than 1D `T_eff` or r-band seeing alone on both r-only and five-band footprints.
+`sp_validation.sample.bins` measures each bin's response in each step and writes `seeing: {edges, [ratio_edges, split_z,] R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response given the catalogue's `T_PSF` (plus `T_PSF_EFF` and `HSC_Z` when recorded).
+An unreached step falls back to its PSF-ratio stratum mean across r-band seeing steps (or the bin mean), and the edges suit catalogues of 100 tiles or more.
 
 Other causes stay: at equal seeing, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
 With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles from all causes, measured from W and R alone.

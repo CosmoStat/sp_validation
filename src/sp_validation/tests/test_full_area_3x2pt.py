@@ -117,6 +117,12 @@ def _make_fake_fiveband_final_cat(path, rng, *, tile_id, ra0, dec0, has_z, r_tru
         f.create_dataset("NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
         f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
         f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
+        f.create_dataset("HSM_T_PSF_1", data=np.where(np.arange(n) < n // 2, 0.70 * t_psf, 0.96 * t_psf))
+        f.create_dataset("HSM_T_PSF_2", data=np.where(np.arange(n) < n // 2, 1.30 * t_psf, 1.04 * t_psf))
+        if has_z:
+            tz = np.where(np.arange(n) < n // 2, 0.55 * t_psf, 1.25 * t_psf)
+            f.create_dataset("NGMIX_T_PSF_ORIG_Z", data=tz)
+            f.create_dataset("NGMIX_HSC_Z_NOSHEAR", data=np.ones(n, dtype=bool))
 
         z_base = np.linspace(0.20, 1.10, n)
         for br in response.BRANCHES:
@@ -168,3 +174,38 @@ def test_build_sources_fiveband_separates_rz_and_r_only(tmp_path):
     assert len(src["ra"]) == 600
     assert str(src["blind"]) == "unions"
     assert abs(np.average(src["e1"], weights=src["w"])) < 1e-5
+    assert "ratio_edges" in rec["strata"]["rz"]["records"]["all"]["seeing"]
+    assert "ratio_edges" in rec["strata"]["r_only"]["records"]["all"]["seeing"]
+
+
+def test_effective_psf_area_and_seeing_step():
+    from sp_validation import response
+
+    data = {
+        "NGMIX_T_PSF_ORIG_NOSHEAR": np.array([0.20, 0.20, 0.25, 0.25]),
+        "HSM_T_PSF_1": np.array([0.12, 0.20, 0.20, 0.25]),
+        "HSM_T_PSF_2": np.array([0.28, 0.20, 0.30, 0.25]),
+        "NGMIX_T_PSF_ORIG_Z": np.array([0.10, 0.10, 0.12, 0.35]),
+        "NGMIX_HSC_Z_NOSHEAR": np.array([False, False, True, True]),
+    }
+    t_eff = response.effective_psf_area(data)
+    # Row 0: r-alone harmonic mean of (0.12, 0.28) = 2/(1/0.12+1/0.28) = 0.168 (ratio 0.84)
+    # Row 1: r-alone equal epochs -> 0.20 (ratio 1.00)
+    # Row 2: r+z harm(0.20, 0.30)=0.24, 0.24^0.65 * 0.12^0.35 = 0.1882 (ratio 0.753)
+    # Row 3: r+z harm=0.25, 0.25^0.65 * 0.35^0.35 = 0.2812 (ratio 1.125)
+    np.testing.assert_allclose(t_eff[0], 2.0 / (1.0 / 0.12 + 1.0 / 0.28), rtol=1e-12)
+    np.testing.assert_allclose(t_eff[1], 0.20, rtol=1e-12)
+    np.testing.assert_allclose(t_eff[2], (0.24 ** 0.65) * (0.12 ** 0.35), rtol=1e-12)
+    np.testing.assert_allclose(t_eff[3], (0.25 ** 0.65) * (0.35 ** 0.35), rtol=1e-12)
+    st_r = response.seeing_step(
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90]
+    )
+    # fwhm = [0.744, 0.744, 0.832, 0.832] -> s = [0, 0, 1, 1]
+    # ratios = [0.84, 1.00, 0.753, 1.125] -> q = [0, 1, 0, 1]
+    np.testing.assert_array_equal(st_r, [0 * 2 + 0, 1 * 2 + 0, 0 * 2 + 1, 1 * 2 + 1])
+    st_mix = response.seeing_step(
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90], data["NGMIX_HSC_Z_NOSHEAR"]
+    )
+    np.testing.assert_array_equal(
+        st_mix, [0 * 2 + 0, 1 * 2 + 0, 2 * 2 + 1, 3 * 2 + 1]
+    )
