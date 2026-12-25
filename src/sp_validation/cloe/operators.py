@@ -83,23 +83,48 @@ def wigner_d(lmax: int, m: int, n: int, theta: np.ndarray) -> np.ndarray:
     return out
 
 
+def _annulus_nodes(lmax: int, dtheta: float) -> int:
+    """Gauss-Legendre node count resolving ``d^l_{m n}`` across width ``dtheta`` [rad]."""
+    return max(48, int(np.ceil(0.6 * lmax * dtheta)) + 16)
+
+
 def _angular_annuli(
-    stat: str, lo: np.ndarray, hi: np.ndarray, lmax: int, nodes: int = 48
+    stat: str, lo: np.ndarray, hi: np.ndarray, lmax: int, nodes: int | None = None
 ) -> np.ndarray:
     """Full-sky area-averaged operator over annuli ``[lo[b], hi[b]]`` (radians)."""
     m, n = WIGNER[stat]
-    x, w = np.polynomial.legendre.leggauss(nodes)
-    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
-    t = 0.5 * (hi - lo)[:, None] * x + 0.5 * (hi + lo)[:, None]
-    wt = w * np.sin(t)
-    wt = wt / wt.sum(1, keepdims=True)
-    d = wigner_d(lmax, m, n, t.ravel()).reshape(lmax + 1, *t.shape)
+    lo = np.atleast_1d(np.asarray(lo, float))
+    hi = np.atleast_1d(np.asarray(hi, float))
     ell = np.arange(lmax + 1)
-    return ((2 * ell + 1) / (4 * np.pi))[None, :] * np.einsum("bq,lbq->bl", wt, d)
+    scale = (2 * ell + 1) / (4 * np.pi)
+    if nodes is not None:
+        x, w = np.polynomial.legendre.leggauss(int(nodes))
+        t = 0.5 * (hi - lo)[:, None] * x + 0.5 * (hi + lo)[:, None]
+        wt = w * np.sin(t)
+        wt = wt / wt.sum(1, keepdims=True)
+        d = wigner_d(lmax, m, n, t.ravel()).reshape(lmax + 1, *t.shape)
+        return scale[None, :] * np.einsum("bq,lbq->bl", wt, d)
+    counts = [_annulus_nodes(lmax, float(b - a)) for a, b in zip(lo, hi)]
+    if len(set(counts)) == 1:
+        return _angular_annuli(stat, lo, hi, lmax, nodes=counts[0])
+    ts, wts = [], []
+    for a, b, n_q in zip(lo, hi, counts):
+        x, w = np.polynomial.legendre.leggauss(n_q)
+        t = 0.5 * (b - a) * x + 0.5 * (b + a)
+        wt = w * np.sin(t)
+        ts.append(t)
+        wts.append(wt / wt.sum())
+    d = wigner_d(lmax, m, n, np.concatenate(ts))
+    out = np.empty((len(lo), lmax + 1))
+    pos = 0
+    for i, wt in enumerate(wts):
+        out[i] = d[:, pos : pos + len(wt)] @ wt
+        pos += len(wt)
+    return scale[None, :] * out
 
 
 def angular(
-    stat: str, theta_edges: np.ndarray, lmax: int, nodes: int = 48
+    stat: str, theta_edges: np.ndarray, lmax: int, nodes: int | None = None
 ) -> np.ndarray:
     """Full-sky area-weighted averages of ``sum_l (2l+1)/(4pi) d^l C_l`` over annuli."""
     return _angular_annuli(stat, theta_edges[:-1], theta_edges[1:], lmax, nodes=nodes)

@@ -58,6 +58,16 @@ def test_angular_is_the_area_average_of_points():
     npt.assert_allclose(ops.angular("xip", edges, lmax)[0], direct, atol=1e-6)
 
 
+@pytest.mark.parametrize("stat", ["w", "gammat", "xip", "xim"])
+def test_angular_resolves_wide_annuli_at_high_lmax(stat):
+    """Adaptive quadrature resolves rapid Wigner-d oscillations across wide bins."""
+    edges = np.array([190.0, 250.0]) * ops.ARCMIN
+    lmax = 12000
+    got = ops.angular(stat, edges, lmax)[0]
+    ref = ops.angular(stat, edges, lmax, nodes=1024)[0]
+    npt.assert_allclose(got, ref, atol=1e-8, rtol=1e-10)
+
+
 # --------------------------------------------------------------------------- #
 # the SACC data vector and its cuts
 # --------------------------------------------------------------------------- #
