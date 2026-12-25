@@ -38,6 +38,8 @@ over :class:`~.likelihood.Likelihood`::
       nbody_power: true         # dark matter power of N-body emulators, their
                                 # difference the parameter nbody_spread ~ N(0, 1)
       galaxies_trace: cb        # cold matter and baryons; matter (default) is total
+      shear_ratio: true         # optional small-scale gamma_t shear-ratio likelihood
+                                # (bool or dict; see sp_validation.cloe.shear_ratio)
       reference: {Omega_c: ..., Omega_b: ..., h: ..., n_s: ..., A_s: ..., m_nu: ...}
       threads: 1
       chunk: 1
@@ -79,6 +81,7 @@ def parse_data(data, config_dir):
     return SimpleNamespace(
         sacc=str(Path(config_dir, data["sacc"])),
         expect_blind=data["expect_blind"],
+        config_dir=str(config_dir),
     )
 
 
@@ -96,11 +99,15 @@ def _has_psf_prior(raw_transforms: tuple[GaussianTransform, ...]) -> bool:
 
 
 def _select_transforms(
-    raw_transforms: tuple[GaussianTransform, ...], vector: DataVector
+    raw_transforms: tuple[GaussianTransform, ...],
+    vector: DataVector | tuple[DataVector, ...],
 ) -> tuple[tuple[GaussianTransform, ...], set[str]]:
+    vectors = vector if isinstance(vector, tuple) else (vector,)
     kept, dropped_latents = [], set()
     for t in raw_transforms:
-        keep_idx = [i for i, p in enumerate(t.parameters) if reads(vector, p)]
+        keep_idx = [
+            i for i, p in enumerate(t.parameters) if any(reads(v, p) for v in vectors)
+        ]
         drop_idx = [i for i in range(len(t.parameters)) if i not in keep_idx]
         dropped_latents.update(t.latent[i] for i in drop_idx)
         if not keep_idx:
@@ -118,11 +125,21 @@ PROBE_KEYS = frozenset(
     xi_operator xi_lmax cosebis_n_fine cosebis_lmax
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
     exact exact_ell_max rsd n_massive_nu galaxies_trace nbody_power
-    point_mass point_mass_sigma white_spectra w_constant scaled_bias""".split()
+    point_mass point_mass_sigma white_spectra w_constant scaled_bias
+    shear_ratio""".split()
 )
 
 
-def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
+def build_model(
+    probe,
+    scale_cuts,
+    s,
+    sampled,
+    fixed,
+    *,
+    config_dir: str | None = None,
+    expect_blind: str = "none",
+) -> Likelihood:
     """Build a :class:`~.likelihood.Likelihood` for SACC ``s`` under ``scale_cuts``."""
     unknown = sorted(set(probe) - PROBE_KEYS)
     if unknown:
@@ -133,6 +150,48 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
     if probe.get("nz_modes"):
         nz_modes, prior = NzModes.load(probe["nz_modes"])
         raw_transforms += () if prior is None else (prior,)
+    if probe.get("shear_ratio"):
+        from .shear_ratio import (
+            JointLikelihood,
+            ShearRatioLikelihood,
+            _map_dv_rows_to_sacc,
+            build_probe_shear_ratio,
+            reads_any,
+        )
+
+        sr_data, include_cross_cov, standalone = build_probe_shear_ratio(
+            probe,
+            s,
+            fixed,
+            nz_modes=nz_modes,
+            config_dir=config_dir,
+            expect_blind=expect_blind,
+        )
+        if standalone:
+            transforms, dropped_latents = _select_transforms(
+                raw_transforms, sr_data.vector
+            )
+            kw = {}
+            if reference is not None:
+                kw["correction_reference"] = reference
+            if "enforce_box" in probe:
+                kw["enforce_box"] = probe["enforce_box"]
+            return ShearRatioLikelihood(
+                sr_data,
+                [
+                    n
+                    for n in sampled
+                    if n not in dropped_latents and reads(sr_data.vector, n)
+                ],
+                fixed={
+                    n: v
+                    for n, v in fixed.items()
+                    if n not in dropped_latents and reads(sr_data.vector, n)
+                },
+                transforms=transforms,
+                **kw,
+            )
+
     sc = dict(scale_cuts)
     if "statistic" in probe and "statistic" not in sc:
         sc["statistic"] = probe["statistic"]
@@ -187,6 +246,38 @@ def build_model(probe, scale_cuts, s, sampled, fixed) -> Likelihood:
         galaxies_trace=probe.get("galaxies_trace", "matter"),
         nbody_power=probe.get("nbody_power", False),
     )
+    if probe.get("shear_ratio"):
+        vectors = (vector, sr_data.vector)
+        transforms, dropped_latents = _select_transforms(raw_transforms, vectors)
+        kw = {}
+        if reference is not None:
+            kw["correction_reference"] = reference
+        if "enforce_box" in probe:
+            kw["enforce_box"] = probe["enforce_box"]
+        if "scaled_bias" in probe:
+            kw["scaled_bias"] = probe["scaled_bias"]
+        if include_cross_cov:
+            kw["include_cross_cov"] = True
+            kw["base_sacc"] = s
+            kw["base_sacc_rows"] = _map_dv_rows_to_sacc(s, kept, vector)
+            kw["point_mass_sigma"] = probe.get("point_mass_sigma")
+        return JointLikelihood(
+            vector,
+            sr_data,
+            [
+                n
+                for n in sampled
+                if n not in dropped_latents and reads_any(vectors, n)
+            ],
+            fixed={
+                n: v
+                for n, v in fixed.items()
+                if n not in dropped_latents and reads_any(vectors, n)
+            },
+            transforms=transforms,
+            **kw,
+        )
+
     transforms, dropped_latents = _select_transforms(raw_transforms, vector)
     kw = {}
     if reference is not None:
@@ -226,6 +317,8 @@ def build_likelihood(cfg):
         s,
         list(cfg.sampled_parameters),
         cfg.fixed_parameters,
+        config_dir=getattr(cfg.data, "config_dir", None),
+        expect_blind=cfg.data.expect_blind,
     )
     unread = sorted(set(cfg.sampled_parameters) - set(model.names))
     if unread and not cfg.prune_parameters:
