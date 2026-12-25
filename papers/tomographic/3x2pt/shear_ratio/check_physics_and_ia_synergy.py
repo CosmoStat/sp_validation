@@ -135,29 +135,36 @@ def analyze_ratio_physics(s_real: sacc.Sacc) -> dict:
     }
 
 
-def _configure_m26_a2zero(sv: Survey) -> Survey:
+def _configure_m26(sv: Survey, *, fix_a2: bool = True, flat_prior: bool = False) -> Survey:
     """Apply intrinsic-alignment-review's Murray+26 recommendation:
-    A2_IA = 0, eta2_IA = 0, per-bin A_IA ~ N([0.80, 0.45, 0.00, -0.35], 0.75), free b_TA in [-2, 2].
-
-    Mutates ``sv.recipe`` in place because ``sv.priors`` and ``sv.fixed`` are
-    properties that rebuild a fresh dict on each access.
+    per-bin A_IA ~ N([0.80, 0.45, 0.00, -0.35], 0.75) (or flat [-3, 3]), free b_TA in [-2, 2],
+    with either A2_IA = eta2_IA = 0 (fix_a2=True) or free (A2_IA, eta2_IA).
     """
     cosmo_p = sv.recipe["priors"]["cosmology"]
-    cosmo_p["A2_IA"] = None
-    cosmo_p["eta2_IA"] = None
     cosmo_p["b_TA"] = {"dist": "flat", "min": -2.0, "max": 2.0}
-    sv.recipe["priors"]["sources"]["A_IA_{i}"] = {
-        "dist": "norm",
-        "loc": [0.80, 0.45, 0.00, -0.35],
-        "scale": 0.75,
-    }
+    if flat_prior:
+        sv.recipe["priors"]["sources"]["A_IA_{i}"] = {
+            "dist": "flat",
+            "min": -3.0,
+            "max": 3.0,
+        }
+    else:
+        sv.recipe["priors"]["sources"]["A_IA_{i}"] = {
+            "dist": "norm",
+            "loc": [0.80, 0.45, 0.00, -0.35],
+            "scale": 0.75,
+        }
     fixed_r = sv.recipe.setdefault("fixed", {})
     fixed_r.pop("b_TA", None)
-    fixed_r["A2_IA"] = 0.0
-    fixed_r["eta2_IA"] = 0.0
-    # Verify property reflects mutations
-    assert "A2_IA" not in sv.priors and "eta2_IA" not in sv.priors
-    assert sv.fixed["A2_IA"] == 0.0 and sv.priors["A_IA_0"]["scale"] == 0.75
+    if fix_a2:
+        cosmo_p.pop("A2_IA", None)
+        cosmo_p.pop("eta2_IA", None)
+        fixed_r["A2_IA"] = 0.0
+        fixed_r["eta2_IA"] = 0.0
+        assert "A2_IA" not in sv.priors and "eta2_IA" not in sv.priors
+        assert sv.fixed["A2_IA"] == 0.0
+    else:
+        assert "A2_IA" in sv.priors and "eta2_IA" in sv.priors
     return sv
 
 
@@ -182,15 +189,25 @@ def analyze_ia_review_synergy(s_real_v2: sacc.Sacc, s_harm_v2: sacc.Sacc) -> dic
         ("fiveband_5700", s_real_5b, s_harm_5b, {"survey": fb_survey}),
     ]:
         out[survey_tag] = {}
-        for ia_tag, use_m26, ia_truth in [
+        for ia_tag, m26_kw, ia_truth in [
             (
                 "current_tatt_pm05",
-                False,
+                None,
                 {"A_IA_0": 0.69, "A_IA_1": 0.73, "A_IA_2": 0.29, "A_IA_3": 0.01, "b_TA": 0.0},
             ),
             (
+                "m26_freeA2_pm075",
+                dict(fix_a2=False, flat_prior=False),
+                {"A_IA_0": 0.80, "A_IA_1": 0.45, "A_IA_2": 0.00, "A_IA_3": -0.35, "b_TA": -0.30},
+            ),
+            (
+                "m26_freeA2_flat3",
+                dict(fix_a2=False, flat_prior=True),
+                {"A_IA_0": 0.80, "A_IA_1": 0.45, "A_IA_2": 0.00, "A_IA_3": -0.35, "b_TA": -0.30},
+            ),
+            (
                 "m26_a2zero_pm075",
-                True,
+                dict(fix_a2=True, flat_prior=False),
                 {"A_IA_0": 0.80, "A_IA_1": 0.45, "A_IA_2": 0.00, "A_IA_3": -0.35, "b_TA": -0.30},
             ),
         ]:
@@ -205,8 +222,8 @@ def analyze_ia_review_synergy(s_real_v2: sacc.Sacc, s_harm_v2: sacc.Sacc) -> dic
                     "mean": [0.0, 0.0, 0.0, 0.0],
                     "covariance": cov_m.tolist(),
                 }
-            if use_m26:
-                _configure_m26_a2zero(sv)
+            if m26_kw is not None:
+                _configure_m26(sv, **m26_kw)
             nz_modes, _ = NzModes.load(sv["probe"]["nz_modes"])
 
             res = {}
