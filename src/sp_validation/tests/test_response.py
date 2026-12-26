@@ -1015,6 +1015,30 @@ def test_across_response_leaves_the_simulations_shear_out_of_m():
         assert abs(across[key]) < 0.1 * along[key]
 
 
+def test_large_objects_have_their_own_lower_snr_cut():
+    """Above ``gal_rel_size_large`` the lower S/N cut is ``gal_snr_min_large``,
+    on each image's own size and S/N."""
+    size = {b: np.array([2.0, 9.0, 9.1, 9.1, 26.0]) for b in BRANCHES}
+    snr = {b: np.array([20.0, 20.0, 20.0, 60.0, 60.0]) for b in BRANCHES}
+    size["p1"] = np.array([2.0, 9.1, 9.0, 9.1, 24.0])
+    rows = rows_from({b: np.zeros((2, 5)) for b in BRANCHES}, snr, size)
+    metacal = dict(
+        gal_snr_min=7,
+        gal_snr_max=500,
+        gal_rel_size_min=0.2,
+        gal_rel_size_max=25,
+        gal_size_corr_ell=False,
+    )
+    cuts = Cuts.from_config(
+        {**metacal, "gal_rel_size_large": 9, "gal_snr_min_large": 50}
+    )
+    ns, p1 = (response.branch_columns(rows, b) for b in ("ns", "p1"))
+    assert response.select(ns, cuts).tolist() == [True, True, False, True, False]
+    assert response.select(p1, cuts).tolist() == [True, False, True, True, True]
+    plain = Cuts.from_config(metacal)
+    assert response.select(ns, plain).tolist() == [True, True, True, True, False]
+
+
 def test_gal_snr_min_band_splits_lower_and_upper_snr_cuts():
     """On a joint r+z fit, ``gal_snr_min_band`` selects the lower cut's S/N
     (``"r"`` by default, or ``"both"``), while the upper cut always reads r."""

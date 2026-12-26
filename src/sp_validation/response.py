@@ -113,7 +113,8 @@ class Cuts(NamedTuple):
     second band was fitted (``NGMIX_SNR_R_<TYPE>`` is present with
     ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone and
     ``snr_min_band`` (:data:`SNR_MIN_BANDS`) chooses whether the lower cut reads
-    ``"r"`` (default) or ``"both"`` bands.
+    ``"r"`` (default) or ``"both"`` bands. A row whose size exceeds ``large_size``
+    passes the lower S/N cut only above ``large_snr_min``.
     """
 
     snr_min: float
@@ -123,6 +124,8 @@ class Cuts(NamedTuple):
     size_corr_ell: bool
     snr: str = SNR_COLUMNS[0]
     snr_min_band: str = SNR_MIN_BANDS[0]
+    large_size: float = np.inf
+    large_snr_min: float = 0.0
 
     @classmethod
     def from_config(cls, metacal):
@@ -143,6 +146,8 @@ class Cuts(NamedTuple):
             metacal["gal_size_corr_ell"],
             snr,
             snr_min_band,
+            metacal.get("gal_rel_size_large", np.inf),
+            metacal.get("gal_snr_min_large", 0.0),
         )
 
 
@@ -164,6 +169,7 @@ def select(columns, cuts):
         return (
             (columns["flag"] == 0)
             & (snr_lo > cuts.snr_min)
+            & ((size <= cuts.large_size) | (snr_lo > cuts.large_snr_min))
             & (snr_hi < cuts.snr_max)
             & (size > cuts.size_min)
             & (size < cuts.size_max)

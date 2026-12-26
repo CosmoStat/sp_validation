@@ -72,8 +72,14 @@ metacal:
 
   # Moment ratio T_gal / T_PSF. Between 0.1 and 0.2, 4 to 13% of simulated
   # detections lie on a star or on no galaxy; just above 0.2, 2 to 3%.
+  # Above 9, where S/N < 50 many detections on real images are light left beside
+  # bright stars or empty sky, with a mean raw g1 of -0.0054 +- 0.0009 on 995 tiles.
+  # Those with S/N > 50 add 1.6% shear information and move m by
+  # (0.0 +- 0.5)e-3 with HSC z and (0.9 +- 0.5)e-3 in r alone (20 simulated tiles).
   gal_rel_size_min: 0.2
-  gal_rel_size_max: 9
+  gal_rel_size_max: 25
+  gal_rel_size_large: 9
+  gal_snr_min_large: 50
 
   # Correct relative size for ellipticity?
   gal_size_corr_ell: False

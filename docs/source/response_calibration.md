@@ -12,7 +12,7 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 | Quantity | Definition |
 | --- | --- |
-| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
+| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; above `gal_rel_size_large`, if given, S/N > `gal_snr_min_large` as well; with `gal_size_corr_ell` the size cuts use size·(1−\|e\|²)/(1+\|e\|²) |
 | Per-object R_g | (e_i^{j+} − e_i^{j−})/(2h), all four elements, on S_ns |
 | DES table W | (Σ r)² / (n Σ \|e\|²/2) per (S/N, size) cell, unweighted, with r = (R_g,11 + R_g,22)/2, trained on S_ns |
 | DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_RECONV |
