@@ -34,12 +34,13 @@ NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
-    "PJRT_NPROC",
     "XLA_FLAGS",
-    # cloe tracer families (galaxy, lensing, magnification)
+    # cloe tracer and probe-pair families (galaxy, lensing; GG, GL, LL)
     "G",
+    "GG",
+    "GL",
     "L",
-    "M",
+    "LL",
     "L{}",
     # B-mode spectra kept as nulls (measure_3x2pt.py)
     "EB",
