@@ -107,15 +107,10 @@ if __name__ == "__main__":
     clean_env = {
         k: v
         for k, v in os.environ.items()
-        if k
-        not in (
-            "OMP_NUM_THREADS",
-            "OPENBLAS_NUM_THREADS",
-            "MKL_NUM_THREADS",
-            "PJRT_NPROC",
-            "XLA_FLAGS",
-        )
+        if k not in ("MKL_NUM_THREADS", "PJRT_NPROC", "XLA_FLAGS")
     }
+    clean_env["OMP_NUM_THREADS"] = "64"
+    clean_env["OPENBLAS_NUM_THREADS"] = "64"
     driver_path = tmp_path / "spawn_driver.py"
     driver_path.write_text(driver)
     printed = subprocess.run(

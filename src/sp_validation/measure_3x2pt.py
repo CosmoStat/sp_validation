@@ -638,7 +638,10 @@ def _real_slops(survey, *, bin_slop_gg=None, bin_slop_ng=None, bin_slop_nn=None,
     )
     slop_rg = (
         float(cfg["bin_slop_rg"])
-        if (bin_slop_rg is not None or "bin_slop_rg" in recipe_m)
+        if (
+            bin_slop_rg is not None
+            or ("bin_slop_rg" in recipe_m and bin_slop_gg is None and bin_slop_ng is None)
+        )
         else max(slop_ng, float(cfg["bin_slop_rg"]))
     )
     angle_rg = (
@@ -977,6 +980,7 @@ def main(argv=None):
             randoms=load(a.randoms),
             bin_slop_gg=a.bin_slop,
             bin_slop_ng=a.bin_slop,
+            bin_slop_rg=a.bin_slop,
             bin_slop_nn=a.bin_slop_nn,
             num_threads=a.threads,
             max_randoms=a.max_randoms,

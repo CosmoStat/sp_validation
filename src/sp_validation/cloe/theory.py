@@ -1,10 +1,9 @@
 """Pure-JAX CLOE forward model: cosmology, P(k), Limber projection, and SACC prediction.
 
-Delegates cosmology background, CosmoPower-JAX HMcode-2020 + feedback P(k),
-lensing efficiency, and Limber projection to ``cloelib``'s traced classes
-(:mod:`cloelib.cosmology.cosmopower_jax_traced`, :mod:`cloelib.observables.photo`,
-:class:`~cloelib.summary_statistics.angular_two_point.AngularTwoPoint`), and
-redshift shifts / additive systematics to :mod:`.systematics`.
+Computes cosmology background and CosmoPower-JAX HMcode-2020 + feedback P(k)
+via :mod:`.cosmology`, lensing efficiencies and Simpson quadrature weights via
+:mod:`cloelib.auxiliary.math_utils`, direct JAX Limber/TATT/exact/nonlinear-bias
+projections, and redshift shifts / additive systematics via :mod:`.systematics`.
 
 Importing this module enables JAX's 64-bit mode (``jax_enable_x64``) process-wide.
 """
@@ -21,7 +20,6 @@ from cloelib.auxiliary.math_utils import lensing_efficiency, simpsons_weights_av
 from cloelib.auxiliary.units import SPEED_OF_LIGHT
 from cloelib.cosmology.cosmopower_jax_cosmology import CP_EMULATOR_BOUNDS
 from cloelib.cosmology.cosmopower_jax_traced import MEAD2020_LOG_T_AGN
-from cloelib.observables.photo import ShearTracer
 
 from .. import sacc_io
 from .. import theory as fiducial_theory
@@ -252,15 +250,6 @@ def halo_b2(b1):
     """The quadratic bias of halos of linear bias ``b1`` (Lazeyras et al. 2016,
     arXiv:1511.01096). Galaxies fill halos of many masses, and lie above it."""
     return 0.412 - 2.143 * b1 + 0.929 * b1**2 + 0.008 * b1**3
-
-
-class AlignedShear(ShearTracer):
-    """cloelib's shear tracer with an alignment amplitude per source bin."""
-
-    amplitude = 1.0
-
-    def get_window_IA(self, z):
-        return super().get_window_IA(z) * jnp.reshape(self.amplitude, (-1, 1))
 
 
 def _uniform_grid_params(grid: np.ndarray) -> tuple[float, float, float, int]:

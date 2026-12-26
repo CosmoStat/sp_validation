@@ -453,7 +453,7 @@ class Perturbations(traced.TracedNonLinearPerturbations):
         w_1 = -tp1 * t * tm2 / 2.0
         w_2 = tp1 * t * tm1 / 6.0
 
-        def _interp(table_zk):
+        def _interp_lnp(table_zk):
             tz = self._eval_z_spline(table_zk, z_l)
             val = (
                 w_m1 * jnp.take_along_axis(tz, i - 1, axis=-1)
@@ -463,16 +463,17 @@ class Perturbations(traced.TracedNonLinearPerturbations):
             )
             hi = (tz[:, -1] - tz[:, -2])[:, None] * hi_scale
             lo = (tz[:, 1] - tz[:, 0])[:, None] * lo_scale
-            return jnp.exp(val + hi + lo).T
+            return (val + hi + lo).T
 
-        p_mm = _interp(lnp_m)
+        ln_mm = _interp_lnp(lnp_m)
+        p_mm = jnp.exp(ln_mm)
         if not cold:
             return p_mm, p_mm, p_mm
         lnp_cb = self._cold_lnp()
         if self.limber_dtype is not None:
             lnp_cb = lnp_cb.astype(self.limber_dtype)
-        p_cb = _interp(lnp_cb)
-        return p_mm, jnp.sqrt(p_mm * p_cb), p_cb
+        ln_cb = _interp_lnp(lnp_cb)
+        return p_mm, jnp.exp(0.5 * (ln_mm + ln_cb)), jnp.exp(ln_cb)
 
     def limber_matter_power_spectrum(self, k_lz, z_l):
         """P(k_lz, z_l), shape ``(n_ell, len(z_l))``, via the factored z-spline."""

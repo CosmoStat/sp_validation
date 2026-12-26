@@ -59,9 +59,11 @@ def _resolve_relative_path(folder: Path, value):
 
 def _resolve_recipe_paths(recipe: dict, folder: Path) -> None:
     """Resolve relative table paths declared in ``recipe`` against ``folder``."""
+    models = recipe.get("models") or {}
+    releases = recipe.get("releases") or {}
     variations = (
         recipe,
-        *(v for v in recipe.get("models", {}).values() if isinstance(v, dict)),
+        *(v for v in models.values() if isinstance(v, dict)),
     )
     blocks_and_keys = [
         *(
@@ -70,11 +72,7 @@ def _resolve_recipe_paths(recipe: dict, folder: Path) -> None:
             for k in ("nz", "w_correction", "cl_correction")
         ),
         *((v.get("sources"), "nz") for v in variations),
-        *(
-            (r, "nz")
-            for r in recipe.get("releases", {}).values()
-            if isinstance(r, dict)
-        ),
+        *((r, "nz") for r in releases.values() if isinstance(r, dict)),
         *((v.get("probe"), "nz_modes") for v in variations),
         *((v.get("covariance"), "weights") for v in variations),
     ]
@@ -117,40 +115,41 @@ def load_recipe(
             recipe.setdefault("sources", {}).update(overrides)
     if localise is not None:
         recipe = localise(recipe)
-    if model and (strict_model or model in recipe.get("models", {})):
+    models = recipe.get("models") or {}
+    if model and (strict_model or models):
         return apply_model(recipe, model)
     return recipe
 
 
 def resolve_sources(recipe: dict) -> dict:
     """The ``sources`` block with its ``releases[release]`` entry underneath."""
-    value = recipe.get("sources", {})
+    value = recipe.get("sources") or {}
     if "release" in value:
-        return {**recipe["releases"][value["release"]], **value}
+        return {**(recipe.get("releases") or {})[value["release"]], **value}
     return value
 
 
 def nz_tables(recipe: dict) -> list[str]:
     """Resolved n(z) table paths referenced by ``recipe`` (lenses and sources)."""
-    lenses_nz = recipe.get("lenses", {}).get("nz")
+    lenses_nz = (recipe.get("lenses") or {}).get("nz")
     sources_nz = resolve_sources(recipe).get("nz")
     return [p for p in (lenses_nz, sources_nz) if p]
 
 
 def nz_mode_tables(recipe: dict) -> list[str]:
     """Resolved ``probe.nz_modes`` path if declared."""
-    path = recipe.get("probe", {}).get("nz_modes")
+    path = (recipe.get("probe") or {}).get("nz_modes")
     return [path] if path else []
 
 
 def correction_tables(recipe: dict, space: str) -> list[str]:
     """Resolved clustering correction table for ``space`` (``real`` or ``harmonic``)."""
     key = {"real": "w_correction", "harmonic": "cl_correction"}[space]
-    path = recipe.get("lenses", {}).get(key)
+    path = (recipe.get("lenses") or {}).get(key)
     return [path] if path else []
 
 
 def clustering_weight_tables(recipe: dict) -> list[str]:
     """Resolved ``covariance.weights`` table if declared."""
-    path = recipe.get("covariance", {}).get("weights")
+    path = (recipe.get("covariance") or {}).get("weights")
     return [path] if path else []

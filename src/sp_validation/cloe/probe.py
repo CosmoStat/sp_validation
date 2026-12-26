@@ -65,7 +65,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 if multiprocessing.current_process()._identity:
-    # Cap BLAS/OpenMP pools before numpy loads libopenblas inside a pool worker.
+    # Cap BLAS/OpenMP pools before numpy loads libopenblas inside a pool worker,
+    # overriding any parent-exported thread count (e.g. OMP_NUM_THREADS=64).
     for _var in (
         "OMP_NUM_THREADS",
         "OPENBLAS_NUM_THREADS",
@@ -73,7 +74,7 @@ if multiprocessing.current_process()._identity:
         "NUMEXPR_NUM_THREADS",
         "PJRT_NPROC",
     ):
-        os.environ.setdefault(_var, "1")
+        os.environ[_var] = "1"
 
 import numpy as np
 
@@ -107,7 +108,7 @@ def _configure_worker_threads(threads: int) -> None:
     worker = multiprocessing.current_process()._identity  # (k,) in the k-th worker
     if worker and hasattr(os, "sched_setaffinity"):
         cores = sorted(os.sched_getaffinity(0))
-        if len(cores) > threads:
+        if threads >= 1 and len(cores) > threads:
             first = ((worker[-1] - 1) * threads) % len(cores)
             chosen = [cores[(first + j) % len(cores)] for j in range(threads)]
             os.sched_setaffinity(0, chosen)

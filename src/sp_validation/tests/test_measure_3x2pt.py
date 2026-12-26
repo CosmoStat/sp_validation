@@ -398,10 +398,16 @@ def test_real_slop_resolution_and_monotone_floor(tmp_path):
     )
     _, gg, ng, rg, _ = m3._real_slops(sv_explicit)
     assert gg == ng == rg == dict(bin_slop=0.005, angle_slop=0.01)
+    # Coarser caller override relaxes RG too rather than leaving it pinned tighter than NG.
+    _, _, ng_ov, rg_ov, _ = m3._real_slops(
+        sv_explicit, bin_slop_gg=0.1, bin_slop_ng=0.1
+    )
+    assert ng_ov["bin_slop"] == 0.1
+    assert rg_ov["bin_slop"] == 0.1
 
 
 def test_cached_fields_and_corr_only_match_uncached_reference(tmp_path):
-    """Stage-scoped field caching and corr_only on RR/DR/RG match an uncached
+    """Stage-scoped field caching and corr_only on RG match an uncached
     corr_only=False TreeCorr pass to machine precision across all 3x2pt blocks,
     and caller-provided rand_cat/rr_cache stay reusable across repeated skies."""
     import treecorr

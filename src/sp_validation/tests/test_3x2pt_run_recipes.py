@@ -172,3 +172,27 @@ def test_recipe_3x2pt_matches_survey_load_for_every_run(name, monkeypatch):
                 [survey["probe"]["nz_modes"]] if survey["probe"].get("nz_modes") else []
             )
             assert recipe_3x2pt.nz_mode_tables(loaded) == expected_modes
+
+
+def test_recipe_3x2pt_checks_misspelled_models_and_null_blocks(tmp_path):
+    """Non-strict loading ignores a model name only on recipes without a
+    ``models:`` block, still raising on misspelled models in real recipes, and
+    tolerates explicit ``null`` blocks."""
+    from sp_validation import recipe_3x2pt
+
+    minimal = tmp_path / "minimal.yaml"
+    minimal.write_text("lenses: null\nsources: null\nmodels: null\n")
+    loaded = recipe_3x2pt.load_recipe(
+        minimal, "data", load_yaml=data_roots.load_yaml, strict_model=False
+    )
+    assert recipe_3x2pt.nz_tables(loaded) == []
+    assert recipe_3x2pt.nz_mode_tables(loaded) == []
+    assert recipe_3x2pt.correction_tables(loaded, "real") == []
+    assert recipe_3x2pt.clustering_weight_tables(loaded) == []
+
+    real = tmp_path / "real.yaml"
+    real.write_text("models:\n  data: {}\n")
+    with pytest.raises(KeyError):
+        recipe_3x2pt.load_recipe(
+            real, "typo", load_yaml=data_roots.load_yaml, strict_model=False
+        )

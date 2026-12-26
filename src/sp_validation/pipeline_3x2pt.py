@@ -307,18 +307,27 @@ def chain(
         ),
         output=dict(directory=str(tmp), name="chain"),
     )
-    for var in (
+    thread_vars = (
         "OMP_NUM_THREADS",
         "OPENBLAS_NUM_THREADS",
         "MKL_NUM_THREADS",
         "NUMEXPR_NUM_THREADS",
         "PJRT_NPROC",
-    ):
+    )
+    saved_env = {var: os.environ.get(var) for var in thread_vars}
+    for var in thread_vars:
         os.environ[var] = "1"
     path = tmp / "run.yaml"
     path.write_text(yaml.safe_dump(json.loads(json.dumps(cfg, default=float))))
     start = time.time()
-    result = run_chain(RunConfig.from_yaml(str(path)))
+    try:
+        result = run_chain(RunConfig.from_yaml(str(path)))
+    finally:
+        for var, old in saved_env.items():
+            if old is None:
+                os.environ.pop(var, None)
+            else:
+                os.environ[var] = old
     wall = time.time() - start
     columns = list(result.columns)
     blind = blinding.name_of(blind)

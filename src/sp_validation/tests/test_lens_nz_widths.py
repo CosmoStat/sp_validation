@@ -77,8 +77,8 @@ def test_each_lens_width_is_free_and_sets_the_clustering(monkeypatch):
 def test_shifting_a_narrow_lens_nz_preserves_its_width():
     """Shifting a lens bin by half a grid step (0.005 on a 0.01 grid) preserves
     its normalized clustering width int n(z)^2 dz / (int n(z) dz)^2 on the
-    Limber grid to <0.1% (linear interpolation widened LSx bins by 1.0-1.6%),
-    hits the requested mean to <1e-12, and differentiates smoothly."""
+    Limber grid to <0.1%, hits the requested mean to <1e-12, and differentiates
+    smoothly."""
     import jax.numpy as jnp
 
     from sp_validation.cloe.systematics import NzShiftModel
