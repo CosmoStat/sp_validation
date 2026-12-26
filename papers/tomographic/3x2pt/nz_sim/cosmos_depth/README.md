@@ -7,6 +7,7 @@ clustering-redshift fit would report. The last two differ, because the fit sees 
 
 - `template_photoz.py`: the photo-z.
 - `depth_mock.py`: the scenarios. About 5 minutes on two cores for three noise draws.
+- `z_filter_mock.py`: the same with Pan-STARRS z in place of HSC z.
 - `window_shift.py`: the clustering-style fit. Tested in `src/sp_validation/tests/test_window_shift.py`.
 
 Run from `papers/tomographic/3x2pt/`:
