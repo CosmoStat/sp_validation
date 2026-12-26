@@ -435,3 +435,56 @@ def test_apply_star_mask_and_accumulate_veto(tmp_path):
     assert int(g_masked.total().arrays["count"][0].sum()) == 2
     assert int(g_unmasked.total().arrays["count"][0].sum()) == 3
 
+
+def test_score_snr_cut_weightings_and_average_m_cuts():
+    from sp_validation.image_sims import score as sim_score
+
+    assert len(sim_score.SNR_CUT_FACTORS) == 13
+    assert sim_score.SNR_CUT_FACTORS[0] == 0.94
+    assert 1.0 in sim_score.SNR_CUT_FACTORS
+    assert sim_score.SNR_CUT_FACTORS[-1] == 1.06
+
+    sel = sim_score.load_selection()
+    wts = sim_score.snr_cut_weightings(sel, with_z=True)
+    assert len(wts) == 24
+    assert (sim_score.SURVEY_LABEL, 1.0) not in wts
+    base_min = sel["metacal"]["gal_snr_min"]
+    assert np.isclose(wts[(sim_score.SURVEY_LABEL, 0.94)][0].cuts.snr_min, base_min * 0.94)
+    assert np.isclose(wts[(sim_score.BOTH_LABEL, 1.06)][0].cuts.snr_min, base_min * 1.06)
+
+    n_pairs, n_cells = 5, 10
+    rng = np.random.default_rng(7)
+    base_dp = rng.normal(0.0, 2e-3, n_pairs)
+    base_dc = rng.normal(0.0, 3e-3, n_cells)
+    cut_offsets_a = np.linspace(-3e-3, +3e-3, 13)
+    cut_offsets_b = -cut_offsets_a
+    by_run = [{}, {}]
+    for idx, f in enumerate(sim_score.SNR_CUT_FACTORS):
+        ma = 1e-3 + cut_offsets_a[idx]
+        mb = -1e-3 + cut_offsets_b[idx]
+        dp_a = np.column_stack([base_dp + ma, np.zeros(n_pairs)])
+        dc_a = np.column_stack([base_dc + ma, np.zeros(n_cells)])
+        dp_b = np.column_stack([base_dp + mb, np.zeros(n_pairs)])
+        dc_b = np.column_stack([base_dc + mb, np.zeros(n_cells)])
+        by_run[0][f] = (
+            ({"m": ma, "c1": 0.0}, dc_a, np.ones(n_cells, bool)),
+            ({"m": ma, "c1": 0.0}, dp_a, np.ones(n_pairs, bool)),
+        )
+        by_run[1][f] = (
+            ({"m": mb, "c1": 0.0}, dc_b, np.ones(n_cells, bool)),
+            ({"m": mb, "c1": 0.0}, dp_b, np.ones(n_pairs, bool)),
+        )
+
+    cols = sim_score.average_m_cuts(by_run)
+    assert len(cols) == 3
+    (va, epa, eca), (vb, epb, ecb), (vd, epd, ecd) = cols
+    assert np.isclose(va, +1e-3, atol=1e-12)
+    assert np.isclose(vb, -1e-3, atol=1e-12)
+    assert np.isclose(vd, +2e-3, atol=1e-12)
+    assert np.isclose(epd, 0.0, atol=1e-12)
+    assert np.isclose(ecd, 0.0, atol=1e-12)
+    assert np.isclose(epa, sim_score._jackknife_error_1d(base_dp, np.ones(n_pairs, bool)), rtol=1e-12)
+    assert np.isclose(eca, sim_score._jackknife_error_1d(base_dc, np.ones(n_cells, bool)), rtol=1e-12)
+    assert np.isclose(epb, epa, rtol=1e-12)
+    assert np.isclose(ecb, eca, rtol=1e-12)
+

@@ -67,6 +67,8 @@ PLAIN_METACAL = dict(
 SURVEY_LABEL = "survey cuts and weights"
 PLAIN_LABEL = "S/N > 10, equal weights"
 BOTH_LABEL = "survey cuts and weights, lower S/N cut on r and z together"
+SNR_CUT_FACTORS = tuple(float(f) for f in np.round(np.arange(0.94, 1.061, 0.01), 3))
+SNR_CUT_KEY = "m (13 S/N cuts)"
 
 FORMAT = {
     "response, across": (1, "", 4),
@@ -184,6 +186,35 @@ def weightings(
         )
         out[BOTH_LABEL] = (both, both_table)
     return out
+
+
+def snr_cut_weightings(
+    selection: dict[str, Any],
+    *,
+    with_z: bool = False,
+) -> dict[tuple[str, float], tuple[response.Weighting, response.Table]]:
+    """Off-center (f != 1.0) survey weightings scaling ``gal_snr_min`` by ``SNR_CUT_FACTORS``."""
+    base = selection["metacal"]
+    cfgs: list[tuple[str, dict[str, Any]]] = [(SURVEY_LABEL, base)]
+    if with_z:
+        cfgs.append((BOTH_LABEL, base | dict(gal_snr_min_band="both")))
+    out: dict[tuple[str, float], tuple[response.Weighting, response.Table]] = {}
+    for name, cfg in cfgs:
+        for f in SNR_CUT_FACTORS:
+            if f == 1.0:
+                continue
+            w = response.Weighting.from_config(cfg | {"gal_snr_min": cfg["gal_snr_min"] * f})
+            t = (
+                w.fixed
+                if w.fixed is not None
+                else response.unit_table(w.edges)._replace(snr=w.cuts.snr)
+            )
+            out[(name, f)] = (w, t)
+    return out
+
+
+def _sample_uses_snr_scan(conds: Sequence[tuple[str, float, float]]) -> bool:
+    return not any(q == "snr" for q, _, _ in conds)
 
 
 def tangent_plane(ra: float, dec: float) -> WCS:
@@ -305,6 +336,7 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
         z_match,
         include_plain,
         star_mask,
+        scan_cuts,
     ) = job
     rows = read_tile_catalogue(cat_path)
     truth = np.load(set_dir / f"truth/{block}.npz")
@@ -370,19 +402,23 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
             else:
                 v[b] = v["ns"]
 
-    out: dict[tuple[str, str], Any] = {}
+    sample_cuts: dict[str, dict[str, np.ndarray]] = {}
+    for sample, conds in wanted:
+        cut = dict(rows)
+        for b, s in response.SUFFIX.items():
+            inside = np.ones(len(keep), bool)
+            for q, lo, hi in conds:
+                inside &= (value[q][b] >= lo) & (value[q][b] < hi)
+            cut[f"NGMIX_FLAGS_{s}"] = np.where(inside, rows[f"NGMIX_FLAGS_{s}"], 1)
+        sample_cuts[sample] = cut
+
+    out: dict[tuple[Any, str], Any] = {}
     n_cells_total = len(tiles) * CELLS**2
     for name, (weighting, table) in weightings(
         selection, with_z=with_z, include_plain=include_plain
     ).items():
-        for sample, conds in wanted:
-            cut = dict(rows)
-            for b, s in response.SUFFIX.items():
-                inside = np.ones(len(keep), bool)
-                for q, lo, hi in conds:
-                    inside &= (value[q][b] >= lo) & (value[q][b] < hi)
-                cut[f"NGMIX_FLAGS_{s}"] = np.where(inside, rows[f"NGMIX_FLAGS_{s}"], 1)
-            out[name, sample] = weighting.accumulate(cut, preselection=keep, groups=cell)
+        for sample, _ in wanted:
+            out[name, sample] = weighting.accumulate(sample_cuts[sample], preselection=keep, groups=cell)
         c = weighting.branch(rows, "ns")
         on = keep & response.select(c, weighting.cuts)
         w = table.evaluate(c["snr"][on], c["size"][on])
@@ -399,6 +435,13 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
             ],
             1,
         )
+    if scan_cuts:
+        for (name, f), (weighting, _) in snr_cut_weightings(selection, with_z=with_z).items():
+            for sample, conds in wanted:
+                if _sample_uses_snr_scan(conds):
+                    out[(name, f), sample] = weighting.accumulate(
+                        sample_cuts[sample], preselection=keep, groups=cell
+                    )
     return tile, shear, out
 
 
@@ -487,6 +530,46 @@ def jackknife_error(deleted: np.ndarray, used: np.ndarray) -> np.ndarray:
     if n < 2:
         return np.full(deleted.shape[1], np.nan)
     return np.sqrt((n - 1) / n * ((d - d.mean(0)) ** 2).sum(0))
+
+
+def _jackknife_error_1d(deleted: np.ndarray, used: np.ndarray) -> float:
+    d, n = deleted[used], int(used.sum())
+    if n < 2:
+        return float("nan")
+    return float(np.sqrt((n - 1) / n * ((d - d.mean()) ** 2).sum()))
+
+
+def average_m_cuts(
+    cut_results: Sequence[dict[float, tuple[tuple[dict[str, float], np.ndarray, np.ndarray], tuple[dict[str, float], np.ndarray, np.ndarray]]]],
+) -> list[tuple[float, float, float]]:
+    """Average ``m`` and its cell/pair jackknife replicates across ``SNR_CUT_FACTORS`` per run (plus paired difference)."""
+    runs_avg = []
+    for by_f in cut_results:
+        ms, dcs, dps = [], [], []
+        for f in SNR_CUT_FACTORS:
+            (full, dc, _), (_, dp, _) = by_f[f]
+            im = list(full).index("m")
+            ms.append(full["m"])
+            dcs.append(dc[:, im])
+            dps.append(dp[:, im])
+        (_, _, uc_ref), (_, _, up_ref) = by_f[1.0]
+        runs_avg.append(
+            (float(np.mean(ms)), np.mean(dps, axis=0), up_ref, np.mean(dcs, axis=0), uc_ref)
+        )
+    cols = [
+        (m, _jackknife_error_1d(dp, up), _jackknife_error_1d(dc, uc))
+        for m, dp, up, dc, uc in runs_avg
+    ]
+    if len(runs_avg) > 1:
+        (ma, dap, uap, dac, uac), (mb, dbp, ubp, dbc, ubc) = runs_avg[:2]
+        cols.append(
+            (
+                ma - mb,
+                _jackknife_error_1d(dap - dbp, uap | ubp),
+                _jackknife_error_1d(dac - dbc, uac | ubc),
+            )
+        )
+    return cols
 
 
 def tile_pairs(
@@ -611,6 +694,7 @@ def _load_run(
     star_mask: str,
     pairs: Sequence[str] | None,
     shears: Sequence[str],
+    scan_cuts: bool = False,
 ):
     jobs = []
     for task in discover_tasks(set_dir, run_dir, pairs=pairs, shears=shears):
@@ -634,16 +718,17 @@ def _load_run(
                         z_match,
                         include_plain,
                         star_mask,
+                        scan_cuts,
                     )
                 )
     done = list(pool.map(_accumulate_one, jobs)) if pool is not None else [_accumulate_one(j) for j in jobs]
     labels = np.arange(len(tiles) * CELLS**2)
-    sums: dict[tuple[str, str], dict[str, response.Sums]] = {}
+    sums: dict[tuple[Any, str], dict[str, response.Sums]] = {}
     extra: dict[str, list[np.ndarray]] = {}
     wt_names = list(weightings(selection, with_z=with_z, include_plain=include_plain))
-    sample_names = [s for s, _ in samples_for(by, split, z_bin_edges=z_bin_edges)]
+    wanted = samples_for(by, split, z_bin_edges=z_bin_edges)
     for name in wt_names:
-        for sample in sample_names:
+        for sample, _ in wanted:
             sums[name, sample] = {
                 s: response.Sums.gather(
                     [o[name, sample] for _, shear, o in done if shear == s], labels
@@ -654,6 +739,16 @@ def _load_run(
             np.stack([sum(o[name, k] for _, shear, o in done if shear == s) for s in shears])
             for k in ("psf", "snr")
         ]
+    if scan_cuts:
+        for key in snr_cut_weightings(selection, with_z=with_z):
+            for sample, conds in wanted:
+                if _sample_uses_snr_scan(conds):
+                    sums[key, sample] = {
+                        s: response.Sums.gather(
+                            [o[key, sample] for _, shear, o in done if shear == s], labels
+                        )
+                        for s in shears
+                    }
     return sums, extra
 
 
@@ -721,7 +816,7 @@ def _build_yaml_summary(
                 "run": run_names[1],
                 "difference": {
                     key: _entry(all_sec[key], 2)
-                    for key in ("m", "m1", "c1", "m2", "c2", "response, across", "galaxies")
+                    for key in ("m", SNR_CUT_KEY, "m1", "c1", "m2", "c2", "response, across", "galaxies")
                     if key in all_sec
                 },
             }
@@ -737,7 +832,7 @@ def _build_yaml_summary(
         if len(run_names) > 1:
             row["difference"] = {
                 key: _entry(metrics[key], 2)
-                for key in ("m", "m1", "c1", "m2", "c2")
+                for key in ("m", SNR_CUT_KEY, "m1", "c1", "m2", "c2")
                 if key in metrics
             }
         splits[sample] = row
@@ -855,6 +950,8 @@ def score_runs(
     col_w = 31 if show_pair else 24
     headers = [r.name for r in run_dirs] + (["difference"] if len(run_dirs) > 1 else [])
     wt_map = weightings(selection, with_z=with_z, include_plain=include_plain)
+    scan_cuts = len(run_dirs) > 1
+    scan_wts = snr_cut_weightings(selection, with_z=with_z) if scan_cuts else {}
     sample_list = samples_for(by, split, z_bin_edges=z_bin_edges)
 
     pool_ctx = ProcessPoolExecutor(workers) if workers > 1 else None
@@ -875,10 +972,12 @@ def score_runs(
                 star_mask=star_mask,
                 pairs=pairs,
                 shears=shears,
+                scan_cuts=scan_cuts,
             )
             for r in run_dirs
         ]
         for name, (_, table) in wt_map.items():
+            has_scan = scan_cuts and any(k[0] == name for k in scan_wts)
             if pool_ctx is not None:
                 scored = {
                     sample: [
@@ -896,7 +995,28 @@ def score_runs(
                     ]
                     for sample, _ in sample_list
                 }
-            for sample, _ in sample_list:
+                scan_scored = {
+                    sample: {
+                        f: [
+                            pool_ctx.submit(
+                                score_with_pairs,
+                                sums[(name, f), sample],
+                                None,
+                                scan_wts[(name, f)][1],
+                                pair_cells,
+                                shears=shears,
+                                g_in=g_in,
+                                across=True,
+                            )
+                            for sums, _ in loaded
+                        ]
+                        for f in SNR_CUT_FACTORS
+                        if f != 1.0
+                    }
+                    for sample, conds in sample_list
+                    if has_scan and _sample_uses_snr_scan(conds)
+                }
+            for sample, conds in sample_list:
                 results = []
                 err_exc = None
                 if pool_ctx is not None:
@@ -927,6 +1047,35 @@ def score_runs(
                 if err_exc is not None:
                     emit(f"\n{name}, {sample}: no galaxies in some run ({err_exc})")
                     continue
+                scan_cols = None
+                if has_scan and _sample_uses_snr_scan(conds):
+                    if pool_ctx is not None:
+                        futs_by_f = scan_scored[sample]
+                        if not any(fut.exception() for futs in futs_by_f.values() for fut in futs):
+                            by_run = [
+                                {1.0: results[r], **{f: futs_by_f[f][r].result() for f in futs_by_f}}
+                                for r in range(len(run_dirs))
+                            ]
+                            scan_cols = average_m_cuts(by_run)
+                    else:
+                        try:
+                            by_run = [{1.0: results[r]} for r in range(len(run_dirs))]
+                            for f in SNR_CUT_FACTORS:
+                                if f == 1.0:
+                                    continue
+                                for r, (sums, _) in enumerate(loaded):
+                                    by_run[r][f] = score_with_pairs(
+                                        sums[(name, f), sample],
+                                        None,
+                                        scan_wts[(name, f)][1],
+                                        pair_cells,
+                                        shears=shears,
+                                        g_in=g_in,
+                                        across=True,
+                                    )
+                            scan_cols = average_m_cuts(by_run)
+                        except Exception:  # noqa: BLE001
+                            scan_cols = None
                 emit(f"\n{name}, {sample}\n  {'':22s}" + "".join(f"{h:>{col_w}s}" for h in headers))
                 if show_pair:
                     emit(f"  {'':22s}" + "".join(f"{'val +- pair (cell)':>{col_w}s}" for _ in headers))
@@ -954,6 +1103,14 @@ def score_runs(
                     record.setdefault(name, {}).setdefault(sample, {})[key] = [
                         [_json_num(v), _json_num(ep), _json_num(ec)] for v, ep, ec in cols
                     ]
+                    if key == "m" and scan_cols is not None:
+                        emit(
+                            f"  {SNR_CUT_KEY:22s}"
+                            + "".join(_fmt_col(v, ep, ec, 1e3, 2, show_pair) for v, ep, ec in scan_cols)
+                        )
+                        record.setdefault(name, {}).setdefault(sample, {})[SNR_CUT_KEY] = [
+                            [_json_num(v), _json_num(ep), _json_num(ec)] for v, ep, ec in scan_cols
+                        ]
     finally:
         if pool_ctx is not None:
             pool_ctx.shutdown()
