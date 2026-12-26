@@ -88,6 +88,7 @@ outputs:
         --directory ../../../../.. --cores 48 im_mbias
         --config
         set_dir="$run/set" output_dir="$run/output" generate=true measure=true
+        response_estimator={decisions.catalogue.response_estimator}
         && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 

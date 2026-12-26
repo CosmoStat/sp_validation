@@ -102,27 +102,10 @@ NOT_COLUMNS = {
     "Z",
     # FITS header keywords
     "EXTNAME",
-    "HISTORY",
-    "NAXIS1",
-    "NAXIS2",
-    # Image-simulation truth, SKiLLS, and PSF-dict keys (outside the ShapePipe schema)
-    "BA",
+    # Image-simulation truth and SKiLLS keys (outside the ShapePipe schema)
     "CCD",
     "EXPOSURE",
-    "G1_INT",
-    "G2_INT",
-    "HEADER",
-    "HLR_ARCSEC",
-    "MAG_R",
-    "N_GAL",
-    "N_STAR",
-    "RMS",
-    "SERSIC_N",
-    "SHAPES",
-    "SDSS_{}",
     "SKILLS_INDEX",
-    "VIGNET",
-    "Z_TRUE",
     # Gaia magnitude-bin keys of the position-shear product
     "G{}",
     # pseudo-Cl, COSEBIs and SACC products

@@ -76,6 +76,7 @@ galaxy:
     MASK_8_Manual: Mask bit 8 (manual mask); True = masked.
     MASK_64_r: Mask bit 64 (no r-band coverage); True = masked.
     MASK_1024_Maximask: Mask bit 1024 (MaxiMask artefact); True = masked.
+    MASK_NATIVE: Bitmask of native ShapePipe tile/star-body masks (bit 2 = bright-star body).
     NGMIX_N_EPOCH: Number of epochs ngmix fit; 0 = never fit.
     NGMIX_SLOT: Row of the tile object, counted from 0, where each metacal image has its own detections and an object can have several.
     NGMIX_MCAL_FLAGS: ngmix metacal fit flags.
