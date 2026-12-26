@@ -370,3 +370,109 @@ def test_region_weights_handles_unassigned_and_missing_regions():
     assert np.all(np.isfinite(rw_s))
     np.testing.assert_allclose(rw_s[gal_s == -1], 1.0)
     np.testing.assert_allclose(rw_s[gal_s >= 0], 1.0 / density_s[gal_s[gal_s >= 0]])
+
+
+def test_real_slop_resolution_and_monotone_floor(tmp_path):
+    """NG and RG use their relaxed defaults unless set explicitly, and never run
+    tighter than bin_slop / angle_slop on coarse mock recipes."""
+    sv_tight = _survey(tmp_path, bin_slop=0.005, angle_slop=0.01)
+    _, gg, ng, rg, nn = m3._real_slops(sv_tight)
+    assert gg == dict(bin_slop=0.005, angle_slop=0.01)
+    assert ng == dict(bin_slop=0.005, angle_slop=0.02)
+    assert rg == dict(bin_slop=0.01, angle_slop=0.03)
+    assert nn == dict(bin_slop=0.0)
+
+    sv_coarse = _survey(tmp_path, bin_slop=0.1, angle_slop=0.03)
+    _, gg, ng, rg, _ = m3._real_slops(sv_coarse)
+    assert gg == dict(bin_slop=0.1, angle_slop=0.03)
+    assert ng == dict(bin_slop=0.1, angle_slop=0.03)
+    assert rg == dict(bin_slop=0.1, angle_slop=0.03)
+
+    sv_explicit = _survey(
+        tmp_path,
+        bin_slop=0.005,
+        angle_slop=0.01,
+        bin_slop_rg=0.005,
+        angle_slop_ng=0.01,
+        angle_slop_rg=0.01,
+    )
+    _, gg, ng, rg, _ = m3._real_slops(sv_explicit)
+    assert gg == ng == rg == dict(bin_slop=0.005, angle_slop=0.01)
+
+
+def test_cached_fields_and_corr_only_match_uncached_reference(tmp_path):
+    """Stage-scoped field caching and corr_only on RR/DR/RG match an uncached
+    corr_only=False TreeCorr pass to machine precision across all 3x2pt blocks,
+    and caller-provided rand_cat/rr_cache stay reusable across repeated skies."""
+    import treecorr
+
+    rng = np.random.default_rng(11)
+    sv = _survey(
+        tmp_path,
+        n_lens=2,
+        n_source=2,
+        bin_slop=0.005,
+        angle_slop=0.01,
+        bin_slop_rg=0.005,
+        angle_slop_ng=0.01,
+        angle_slop_rg=0.01,
+    )
+
+    def catalogue(n, bins, **extra):
+        ra, dec = _uniform(n, 3.0, rng)
+        return dict(ra=ra, dec=dec, bin=rng.integers(0, bins, n), **extra)
+
+    n = 6_000
+    sources = catalogue(
+        n,
+        2,
+        e1=0.2 * rng.standard_normal(n),
+        e2=0.2 * rng.standard_normal(n),
+        w=rng.uniform(0.5, 1.5, n),
+        blind="none",
+    )
+    lenses = catalogue(800, 2, w=rng.uniform(0.5, 1.5, 800))
+    r_ra, r_dec = _uniform(5_000, 3.0, rng)
+    randoms = dict(ra=r_ra, dec=r_dec, w=rng.uniform(0.5, 1.5, 5_000))
+
+    got = m3.measure_real(sv, sources, lenses, randoms, num_threads=2)
+
+    # Caller-provided rand_cat/rr_cache reused across two consecutive skies
+    rand_cat, rr_cache = m3.prepare_real_randoms(sv, randoms, num_threads=2)
+    r1 = m3.measure_real(
+        sv, sources, lenses, rand_cat=rand_cat, rr_cache=rr_cache, num_threads=2
+    )
+    r2 = m3.measure_real(
+        sv, sources, lenses, rand_cat=rand_cat, rr_cache=rr_cache, num_threads=2
+    )
+    for k in ("values", "theta", "npairs", "weight", "var_noise", "boost", "gammat_random"):
+        np.testing.assert_allclose(r1[k], got[k], rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(r2[k], got[k], rtol=1e-12, atol=1e-12)
+
+    # Explicit uncached corr_only=False reference for w(theta) and gamma_t(g0, l0)
+    kw_nn = m3._binning(sv, 2, bin_slop=0.0)
+    kw_ng = m3._binning(sv, 2, bin_slop=0.005, angle_slop=0.01)
+    rcat = m3._positions(randoms["ra"], randoms["dec"], randoms["w"])
+    l0 = m3._positions(*m3.lens_bin(sv, lenses, 0, None))
+    ra, dec, w, g1, g2 = m3.source_bin(sv, sources, 0)
+    s0 = treecorr.Catalog(ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg")
+    rr = treecorr.NNCorrelation(**kw_nn); rr.process(rcat, low_mem=True, corr_only=False)
+    dd = treecorr.NNCorrelation(**kw_nn); dd.process(l0, low_mem=True, corr_only=False)
+    dr = treecorr.NNCorrelation(**kw_nn); dr.process(l0, rcat, low_mem=True, corr_only=False)
+    w_ref, var_w_ref = dd.calculateXi(rr=rr, dr=dr)
+    w_row = next(k for k, b in enumerate(sv.real_blocks) if b[1:] == ("w", "g0", "g0"))
+    np.testing.assert_allclose(got["values"][w_row], w_ref, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(got["var_noise"][w_row], var_w_ref, rtol=1e-12, atol=1e-12)
+
+    ng = treecorr.NGCorrelation(**kw_ng); ng.process(l0, s0, low_mem=True, corr_only=False)
+    rg = treecorr.NGCorrelation(**kw_ng); rg.process(rcat, s0, low_mem=True, corr_only=False)
+    boost_ref = (ng.weight * (rcat.sumw / l0.sumw)) / rg.weight
+    gt_ref = boost_ref * ng.xi - rg.xi
+    lens_n = np.sum(l0.w**2) / l0.sumw
+    rand_n = np.sum(rcat.w**2) / rcat.sumw
+    var_gt_ref = boost_ref**2 * lens_n * ng.varxi + rand_n * rg.varxi
+    gt_row = next(k for k, b in enumerate(sv.real_blocks) if b[1:] == ("gammat", "g0", "l0"))
+    np.testing.assert_allclose(got["values"][gt_row], gt_ref, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(got["var_noise"][gt_row], var_gt_ref, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(got["gammat_random"][0], rg.xi, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(got["boost"][0], boost_ref, rtol=1e-12, atol=1e-12)

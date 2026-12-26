@@ -63,14 +63,19 @@ import numpy as np
 
 #: The estimator's choices; a recipe's ``measurement`` block overrides them.
 #: ``bin_slop`` is TreeCorr's tolerance for shear and lensing, ``bin_slop_w``
-#: for pair counts and ``angle_slop`` for the direction shears are projected on.
-#: ``close_pair_arcsec`` is the separation under which pairs of sources are left
-#: out of the harmonic shear spectra; 0 keeps them all. ``integral_constraint``
-#: gives w(theta) back what measuring its mean density on the survey takes out.
+#: for pair counts, ``bin_slop_rg`` for shear around randoms, and ``angle_slop``,
+#: ``angle_slop_ng`` and ``angle_slop_rg`` for the shear projection direction in
+#: shear-shear, lens-shear and random-shear pairs. ``close_pair_arcsec`` is the
+#: separation under which pairs of sources are left out of the harmonic shear
+#: spectra; 0 keeps them all. ``integral_constraint`` gives w(theta) back what
+#: measuring its mean density on the survey takes out.
 MEASUREMENT = dict(
     bin_slop=0.005,
     bin_slop_w=0.0,
+    bin_slop_rg=0.01,
     angle_slop=0.01,
+    angle_slop_ng=0.02,
+    angle_slop_rg=0.03,
     boost=True,
     subtract_mean_shear=True,
     close_pair_arcsec=5.0,
@@ -612,6 +617,44 @@ def prepare_real_randoms(
     return {i: c for i, (c, _) in made.items()}, {i: r for i, (_, r) in made.items()}
 
 
+def _real_slops(survey, *, bin_slop_gg=None, bin_slop_ng=None, bin_slop_nn=None, bin_slop_rg=None):
+    """Resolved TreeCorr tolerances ``(cfg, gg, ng, rg, nn)`` for :func:`measure_real`.
+
+    ``NG`` and ``RG`` use their relaxed defaults unless the recipe or caller
+    sets them explicitly, and never run tighter than ``bin_slop`` / ``angle_slop``
+    when a recipe asks for a coarser tolerance (e.g. null-test skies).
+    """
+    cfg = settings(
+        survey, bin_slop=bin_slop_gg, bin_slop_w=bin_slop_nn, bin_slop_rg=bin_slop_rg
+    )
+    recipe_m = survey.recipe.get("measurement", {})
+    slop_gg = float(cfg["bin_slop"])
+    angle_gg = float(cfg["angle_slop"])
+    slop_ng = slop_gg if bin_slop_ng is None else float(bin_slop_ng)
+    angle_ng = (
+        float(cfg["angle_slop_ng"])
+        if "angle_slop_ng" in recipe_m
+        else max(angle_gg, float(cfg["angle_slop_ng"]))
+    )
+    slop_rg = (
+        float(cfg["bin_slop_rg"])
+        if (bin_slop_rg is not None or "bin_slop_rg" in recipe_m)
+        else max(slop_ng, float(cfg["bin_slop_rg"]))
+    )
+    angle_rg = (
+        float(cfg["angle_slop_rg"])
+        if "angle_slop_rg" in recipe_m
+        else max(angle_ng, float(cfg["angle_slop_rg"]))
+    )
+    return (
+        cfg,
+        dict(bin_slop=slop_gg, angle_slop=angle_gg),
+        dict(bin_slop=slop_ng, angle_slop=angle_ng),
+        dict(bin_slop=slop_rg, angle_slop=angle_rg),
+        dict(bin_slop=float(cfg["bin_slop_w"])),
+    )
+
+
 def measure_real(
     survey,
     sources,
@@ -622,6 +665,7 @@ def measure_real(
     bin_slop_gg=None,
     bin_slop_ng=None,
     bin_slop_nn=None,
+    bin_slop_rg=None,
     num_threads=None,
     rand_cat=None,
     rr_cache=None,
@@ -668,12 +712,17 @@ def measure_real(
     import treecorr
 
     expect_blind(sources, "none")
-    cfg = settings(survey, bin_slop=bin_slop_gg, bin_slop_w=bin_slop_nn)
-    angle = float(cfg["angle_slop"])
-    slop_ng = cfg["bin_slop"] if bin_slop_ng is None else bin_slop_ng
-    kw_gg = _binning(survey, num_threads, bin_slop=cfg["bin_slop"], angle_slop=angle)
-    kw_ng = _binning(survey, num_threads, bin_slop=slop_ng, angle_slop=angle)
-    kw_nn = _binning(survey, num_threads, bin_slop=cfg["bin_slop_w"])
+    cfg, gg_slop, ng_slop, rg_slop, nn_slop = _real_slops(
+        survey,
+        bin_slop_gg=bin_slop_gg,
+        bin_slop_ng=bin_slop_ng,
+        bin_slop_nn=bin_slop_nn,
+        bin_slop_rg=bin_slop_rg,
+    )
+    kw_gg = _binning(survey, num_threads, **gg_slop)
+    kw_ng = _binning(survey, num_threads, **ng_slop)
+    kw_rg = _binning(survey, num_threads, **rg_slop)
+    kw_nn = _binning(survey, num_threads, **nn_slop)
 
     todo = list(survey.real_blocks)
     chosen = range(len(todo)) if blocks is None else sorted(blocks)
@@ -695,9 +744,11 @@ def measure_real(
         rand_cat = rr_cache = None
 
     used_lenses = sorted({index[r][0] for r in stat["gammat"] + stat["w"]})
+    own_rand = False
     if used_lenses and (rand_cat is None or rr_cache is None):
         if randoms is None:
             raise ValueError("measure_real requires randoms or (rand_cat, rr_cache)")
+        own_rand = True
         rand_cat, rr_cache = prepare_real_randoms(
             survey,
             randoms,
@@ -742,9 +793,11 @@ def measure_real(
     out["xi_im"] = np.full((n_shear, len(rnom)), np.nan)
     out["theta_nom"] = rnom
 
-    # low_mem drops the pairs of patches that a jackknife resums
-    low = dict(low_mem=not jackknife)
-    held = []  # (correlations, their estimator) of each measured row
+    # Stage-scoped tree caching: keep TreeCorr Fields hot within each probe stage
+    # instead of rebuilding on every pair, then clear caches between stages to bound RAM.
+    if used_lenses and not own_rand and not jackknife and stat["w"] and stat["gammat"]:
+        for c in {id(c): c for c in rand_cat.values()}.values():
+            c.resize_cache(2)
 
     def put(r, corr, value, variance):
         out["values"][r] = value
@@ -753,25 +806,77 @@ def measure_real(
         out["weight"][r] = corr.weight
         out["var_noise"][r] = variance
 
+    # 1. w(theta) first while rand_cat's kw_nn NField from RR is already hot.
+    w_held = []
+    for r in stat["w"]:
+        i = index[r][0]
+        dd, dr = (treecorr.NNCorrelation(**kw_nn) for _ in range(2))
+        dd.process(lens[i], low_mem=False)
+        dr.process(lens[i], rand_cat[i], low_mem=False)
+        put(r, dd, *dd.calculateXi(rr=rr_cache[i], dr=dr))
+        if jackknife:
+            w_held.append(([dd], lambda dd: dd.xi))
+        else:
+            lens[i].clear_cache()
+    if own_rand and not jackknife and stat["w"] and stat["gammat"]:
+        for c in {id(c): c for c in rand_cat.values()}.values():
+            c.clear_cache()
+
+    # 2. Shear-shear: each source GField is built once and stays hot for NG.
+    gg_held = []
     for r in stat["xip"]:
         i, j = index[r]
         gg = treecorr.GGCorrelation(**kw_gg)
-        gg.process(src[i], None if i == j else src[j], **low)
+        gg.process(src[i], None if i == j else src[j], low_mem=False)
         put(r, gg, gg.xip, gg.varxip)
         put(r + 1, gg, gg.xim, gg.varxim)
         out["xi_im"][r], out["xi_im"][r + 1] = gg.xip_im, gg.xim_im
-        held.append(([gg], lambda gg: np.r_[gg.xip, gg.xim]))
+        if jackknife:
+            gg_held.append(([gg], lambda gg: np.r_[gg.xip, gg.xim]))
 
-    around = {}  # shear around each random catalogue, shared by lens bins that share it
+    # 3. Lens-source NG (reusing source GFields from GG when tolerances share b1),
+    # then random-source RG grouped by random catalogue so its NField is built once.
+    ng_map = {}
     for r in stat["gammat"]:
         i, j = index[r]
         ng = treecorr.NGCorrelation(**kw_ng)
-        ng.process(lens[i], src[j], **low)
+        ng.process(lens[i], src[j], low_mem=False)
+        ng_map[r] = ng
+    if not jackknife:
+        for c in lens.values():
+            c.clear_cache()
+        if stat["gammat"] and rg_slop != ng_slop:
+            for c in src.values():
+                c.clear_cache()
+
+    around = {}  # shear around each random catalogue, shared by lens bins that share it
+    rg_order = []
+    for r in stat["gammat"]:
+        i, j = index[r]
         key = id(rand_cat[i]), j
         if key not in around:
-            around[key] = treecorr.NGCorrelation(**kw_ng)
-            around[key].process(rand_cat[i], src[j], **low)
-        rg = around[key]
+            around[key] = None
+            rg_order.append((id(rand_cat[i]), rand_cat[i], j))
+    unique_rands = list(dict.fromkeys(k for k, _, _ in rg_order))
+    for rcid in unique_rands:
+        rcat_cur = None
+        for k, rcat, j in rg_order:
+            if k != rcid:
+                continue
+            rcat_cur = rcat
+            rg = treecorr.NGCorrelation(**kw_rg)
+            rg.process(rcat, src[j], low_mem=False, corr_only=not jackknife)
+            around[(k, j)] = rg
+            if not jackknife and len(unique_rands) == 1:
+                src[j].clear_cache()
+        if own_rand and not jackknife and rcat_cur is not None:
+            rcat_cur.clear_cache()
+
+    gt_held = []
+    for r in stat["gammat"]:
+        i, j = index[r]
+        ng = ng_map[r]
+        rg = around[id(rand_cat[i]), j]
 
         def boosted(ng, rg, per_lens=rand_cat[i].sumw / lens[i].sumw):
             return np.divide(
@@ -786,7 +891,8 @@ def measure_real(
 
         boost = boosted(ng, rg)
         b = boost if cfg["boost"] else 1.0
-        held.append(([ng, rg], lensing))
+        if jackknife:
+            gt_held.append(([ng, rg], lensing))
         # TreeCorr's varxi knows the sources' weights but takes each lens for one
         lens_noise, random_noise = (
             np.sum(c.w**2) / c.sumw for c in (lens[i], rand_cat[i])
@@ -798,14 +904,17 @@ def measure_real(
         out["boost"][p] = boost
         out["gammat_random"][p], out["gammax_random"][p] = rg.xi, rg.xi_im
 
-    for r in stat["w"]:
-        i = index[r][0]
-        dd, dr = (treecorr.NNCorrelation(**kw_nn) for _ in range(2))
-        dd.process(lens[i], **low)
-        dr.process(lens[i], rand_cat[i], **low)
-        put(r, dd, *dd.calculateXi(rr=rr_cache[i], dr=dr))
-        held.append(([dd], lambda dd: dd.xi))
+    if not jackknife:
+        for c in src.values():
+            c.clear_cache()
+        for c in lens.values():
+            c.clear_cache()
+        if own_rand and used_lenses:
+            for c in {id(c): c for c in rand_cat.values()}.values():
+                c.clear_cache()
+
     if jackknife:
+        held = gg_held + gt_held + w_held
 
         def vector(corrs):
             corrs = iter(corrs)
