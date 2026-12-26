@@ -192,22 +192,25 @@ def snr_cut_weightings(
     selection: dict[str, Any],
     *,
     with_z: bool = False,
+    include_plain: bool = True,
 ) -> dict[tuple[str, float], tuple[response.Weighting, response.Table]]:
-    """Off-center (f != 1.0) survey weightings scaling ``gal_snr_min`` by ``SNR_CUT_FACTORS``."""
+    """Off-center (f != 1.0) weightings scaling ``gal_snr_min`` by ``SNR_CUT_FACTORS``."""
     base = selection["metacal"]
-    cfgs: list[tuple[str, dict[str, Any]]] = [(SURVEY_LABEL, base)]
+    cfgs: list[tuple[str, dict[str, Any], bool]] = [(SURVEY_LABEL, base, False)]
+    if include_plain:
+        cfgs.append((PLAIN_LABEL, PLAIN_METACAL, True))
     if with_z:
-        cfgs.append((BOTH_LABEL, base | dict(gal_snr_min_band="both")))
+        cfgs.append((BOTH_LABEL, base | dict(gal_snr_min_band="both"), False))
     out: dict[tuple[str, float], tuple[response.Weighting, response.Table]] = {}
-    for name, cfg in cfgs:
+    for name, cfg, unit in cfgs:
         for f in SNR_CUT_FACTORS:
             if f == 1.0:
                 continue
             w = response.Weighting.from_config(cfg | {"gal_snr_min": cfg["gal_snr_min"] * f})
             t = (
-                w.fixed
-                if w.fixed is not None
-                else response.unit_table(w.edges)._replace(snr=w.cuts.snr)
+                response.unit_table(w.edges)._replace(snr=w.cuts.snr)
+                if unit or w.fixed is None
+                else w.fixed
             )
             out[(name, f)] = (w, t)
     return out
@@ -436,7 +439,9 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
             1,
         )
     if scan_cuts:
-        for (name, f), (weighting, _) in snr_cut_weightings(selection, with_z=with_z).items():
+        for (name, f), (weighting, _) in snr_cut_weightings(
+            selection, with_z=with_z, include_plain=include_plain
+        ).items():
             for sample, conds in wanted:
                 if _sample_uses_snr_scan(conds):
                     out[(name, f), sample] = weighting.accumulate(
@@ -740,7 +745,7 @@ def _load_run(
             for k in ("psf", "snr")
         ]
     if scan_cuts:
-        for key in snr_cut_weightings(selection, with_z=with_z):
+        for key in snr_cut_weightings(selection, with_z=with_z, include_plain=include_plain):
             for sample, conds in wanted:
                 if _sample_uses_snr_scan(conds):
                     sums[key, sample] = {
@@ -951,7 +956,11 @@ def score_runs(
     headers = [r.name for r in run_dirs] + (["difference"] if len(run_dirs) > 1 else [])
     wt_map = weightings(selection, with_z=with_z, include_plain=include_plain)
     scan_cuts = len(run_dirs) > 1
-    scan_wts = snr_cut_weightings(selection, with_z=with_z) if scan_cuts else {}
+    scan_wts = (
+        snr_cut_weightings(selection, with_z=with_z, include_plain=include_plain)
+        if scan_cuts
+        else {}
+    )
     sample_list = samples_for(by, split, z_bin_edges=z_bin_edges)
 
     pool_ctx = ProcessPoolExecutor(workers) if workers > 1 else None

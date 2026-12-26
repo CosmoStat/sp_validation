@@ -446,11 +446,17 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
 
     sel = sim_score.load_selection()
     wts = sim_score.snr_cut_weightings(sel, with_z=True)
-    assert len(wts) == 24
+    assert len(wts) == 36
     assert (sim_score.SURVEY_LABEL, 1.0) not in wts
+    assert (sim_score.PLAIN_LABEL, 1.0) not in wts
     base_min = sel["metacal"]["gal_snr_min"]
     assert np.isclose(wts[(sim_score.SURVEY_LABEL, 0.94)][0].cuts.snr_min, base_min * 0.94)
     assert np.isclose(wts[(sim_score.BOTH_LABEL, 1.06)][0].cuts.snr_min, base_min * 1.06)
+    plain_w, plain_t = wts[(sim_score.PLAIN_LABEL, 0.94)]
+    assert np.isclose(plain_w.cuts.snr_min, 9.4)
+    assert np.all(plain_t.w == 1.0)
+    assert plain_t.snr == plain_w.cuts.snr
+    assert len(sim_score.snr_cut_weightings(sel, with_z=True, include_plain=False)) == 24
 
     n_pairs, n_cells = 5, 10
     rng = np.random.default_rng(7)
