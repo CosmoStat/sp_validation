@@ -63,6 +63,7 @@ PLAIN_METACAL = dict(
     gal_rel_size_max=9,
     gal_size_corr_ell=False,
     weight_scheme="des",
+    des_num_bins=1,
 )
 SURVEY_LABEL = "survey cuts and weights"
 PLAIN_LABEL = "S/N > 10, equal weights"
