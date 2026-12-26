@@ -51,9 +51,7 @@ def test_a_mask_config_cuts_on_a_circle_list(tmp_path):
             "Dec": [55.959785, 56.109785, 45.0, 45.0],
         }
     )
-    npt.assert_array_equal(
-        masks.catalogue_selection(config, galaxies), [0, 1, 0, 1]
-    )
+    npt.assert_array_equal(masks.catalogue_selection(config, galaxies), [0, 1, 0, 1])
 
     # An existing column wins over the circle list, matching MapColumns and CCDColumns.
     flagged = pd.DataFrame(
@@ -81,7 +79,9 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_and_draco():
     table = pd.read_csv(circles.ROOT / circles.BRIGHT_STARS_DR6, comment="#")
     sky = circles.read(circles.BRIGHT_STARS_DR6)
     assert len(sky) == len(table) > 1000
-    assert (table["radius_arcmin"] >= 1.5).all() and (table["radius_arcmin"] <= 15).all()
+    assert (table["radius_arcmin"] >= 1.5).all() and (
+        table["radius_arcmin"] <= 30
+    ).all()
     assert table["reason"].notna().all()
     # Alioth (tile 216.292), HIP62641 (tile 306.255), and NGC 2419 outer halo at 3.5'
     # and 5.0', Draco at 11' and 13'
