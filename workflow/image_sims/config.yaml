@@ -1,10 +1,13 @@
-# Image-simulation m-bias workflow operational defaults.
+# Five-band image-simulation workflow operational defaults.
 #
-# Science defaults (`layout`, `psf_model`, `weight_table`, and `generate:`
-# inputs/PSF/magnitude range) resolve from `astra.yaml` (`universe:`) through
-# `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`,
-# optionally overridden via `decisions:` or explicit keys in a run config.
-# Named roots (`${unions_imsim}`, `${unions_v2}`, `${unions_data}`, ...) expand
+# One route for UNIONS image simulations:
+#   Narcissus (`narcissus.images.five_band` via `sp_validation.image_sims.generate`)
+#   -> ShapePipe `edge` (`sp run` with `photometry:`, `psf_model: fitted`, `hsc_z_dir`)
+#   -> `sp_validation.image_sims.score` (`im_mbias`: 0.5° x 0.5° clip, R_across / (1 + g^2),
+#      star-body cut, NGMIX_SNR_R where z is fitted, pair and 5'-cell jackknife errors,
+#      global + per-bin splits + paired `--against` differences).
+#
+# Named roots (`${unions_imsim}`, `${unions_v2}`, `${candide_n17}`, ...) expand
 # from `config/data_roots.yaml` (override with `SPV_ROOT_<NAME>`).
 # Unknown keys under `image_sims:` fail at DAG parse.
 #
@@ -12,80 +15,58 @@
 
 image_sims:
 
-  # --- ASTRA universe & decision overrides ------------------------------
-  # Selected options resolve through
-  # `papers/tomographic/catalog/analyses/shear_calibration/options.yaml`.
-  universe: v2_0_0
-  decisions: {}
-
   # --- container --------------------------------------------------------
-  # One CI-built image runs image generation (`narcissus` + `swarp`),
-  # ShapePipe, calibration, and m-bias. `null` resolves via spv-container
-  # (sandbox -> ~/.cache/sp_validation/sp_validation.sif -> GHCR tag).
+  # Container for `im_mbias` (and `im_generate` unless `generate_sif` is set).
+  # `null` resolves via spv-container (sandbox -> ~/.cache/sp_validation/sp_validation.sif -> GHCR).
   sif: null
+  generate_sif: null                   # optional container override for `im_generate` (e.g. shapepipe.sif)
 
   # --- run identity & directories (REQUIRED in the run config) ----------
-  # output_dir: /path/to/run/output        # manifest, ShapePipe runs, Sums, results/
-  # sims_dir: /path/to/sims                # holds {branch}_{layout}_{num}/ dirs
-  # num: 1                                 # run tag (int or str, e.g. 2-blended)
+  # set_dir: /path/to/sim/set          # blocks/, donors.csv, truth/, bright_stars/, dust/, gaia/, images/
+  # output_dir: /path/to/run/output    # out/{pair}_{tile}_{shear}/, results/m_bias_results.yaml
 
-  # --- simulation layout & branches -------------------------------------
-  layout: null          # null -> from ASTRA (`skills` or `grid`); or override explicitly ('none' for bare _{num})
-  branches: ["1z2z", "1p2z", "1m2z", "1z2p", "1z2m"]
-  tile_ids: null        # optional subset of tiles (used by generate & sp run)
+  # --- pairs & shears ---------------------------------------------------
+  pairs: null                          # list of pair IDs (e.g. ["00"]) or null -> all blocks/*.json in set_dir
+  shears: ["1p2z", "1m2z", "1z2p", "1z2m"]
+  shear_amplitude: 0.025
 
-  # --- optional end-to-end generation (`narcissus`) ---------------------
-  # Set `generate: true` to enable `sp_validation.image_sims.generate` (backed
-  # by `narcissus`) using the resolved ASTRA options (or pass a mapping to
-  # override individual keys: campaign_dir, skills, mag_column, mag_range,
-  # shear, seed, psf, star_population, bg, physics, stage, swarp, chromatic).
-  # `chromatic: {enabled: true, n_render: 5}` draws every object through a PSF
-  # that depends on its own spectrum (MegaCam optics and refraction); leave it
-  # out for the colour-blind simulation. Leave `generate` null/false to start
-  # from pre-built images under `sims_dir`.
+  # --- optional five-band forward modeling (`narcissus.images.five_band`) -
+  # Set `generate:` to a mapping (kit_dir, residual_prior, delivered, gaia_cat,
+  # real_dir, bands, bulge_disk, ...) to draw pairs into `set_dir` via
+  # `sp_validation.image_sims.generate`. Leave null/false to use an already-drawn
+  # `set_dir`.
   generate: null
   generate_threads: 16
 
-  # --- ShapePipe (`sp run`) or pre-merged catalogues --------------------
-  # By default the workflow drives ShapePipe via `sp run`. Set `shapepipe_repo`
-  # here, export `SHAPEPIPE_REPO`, or put `shapepipe/workflow/bin` on PATH.
-  # To skip ShapePipe and calibrate pre-merged catalogues directly, set
-  # `catalogues` with a `{sim}` placeholder (HDF5 `final_cat_{sim}.hdf5` or a
-  # HATS catalogue directory).
-  catalogues: null
-  shapepipe_repo: null
-  sp_profile: nibi      # ShapePipe SP_PROFILE ('nibi' or 'candide' on develop;
-                        # 'fir' requires ShapePipe feat/fir-image-sims)
+  # --- ShapePipe `edge` measurement (`sp run`) --------------------------
+  # Set `measure: true` (default) to run ShapePipe `edge` on every (pair, shear).
+  # Set `measure: false` (with `run_dir:` pointing at an existing run directory)
+  # to score already-measured catalogues directly.
+  measure: true
+  run_dir: null                        # defaults to output_dir when measure: true
+  against_run_dir: null                # optional second run directory on the same set_dir for paired differences
+  shapepipe_repo: null                 # path to ShapePipe edge checkout (or SHAPEPIPE_REPO / `sp` on PATH)
+  sp_profile: candide                  # ShapePipe `machine:` profile ('candide', 'trillium', 'fir', 'nibi')
   sp_args: ""
-  psf_model: null       # null -> from ASTRA (`psfex` or `fake`); or override explicitly
-  psf_dict: null        # auto-derived when `generate:` is set; required for
-                        # pre-built sims when `psf_model: fake`
+  sp_threads: 4                        # cores per ShapePipe (pair, shear) job
+  sp_container: null                   # optional override for ShapePipe's `container:` key (null -> ShapePipe default)
+  psf_model: fitted                    # ShapePipe `edge` PSF model ('fitted' or 'fake')
+  exposure_masking: weightmask         # 'weightmask' (uses <shear>-rays) or 'survey' (uses <shear>)
+  bands: "u,g,r,i,z"                   # photometry bands passed to ShapePipe `photometry.bands`
+  photoz_weights: null                 # frostz weights bundle for `photometry.photoz_weights` ("" disables photo-z)
+  fit_z: true                          # pass `hsc_z_dir` for joint r+z shape fits
+  fit_g: false                         # pass `hsc_g_dir` for joint r+g(+z) shape fits
+  gaia_star_cat: null                  # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_stars.npz
+  gaia_colour_cat: null                # path (supports {pair}); null -> gaia_star_cat
+  gaia_binary_cat: null                # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_binaries.npz
+  dust_map: null                       # path (supports {pair}); null -> {set_dir}/dust/{pair}.fits
+  sp_extra: {}                         # extra ShapePipe edge run.yaml keys (e.g. apptainer_args, shards)
 
-  # --- calibration & optional per-true-z-bin m(z) -----------------------
-  shape: ngmix
-  mask_config: config/calibration/mask_v2.0_im_sim.yaml
-  # Used instead when the catalogue was detected on each metacal image (it has
-  # the column NGMIX_SLOT). Its weights come with their own table.
-  mask_config_per_image: config/calibration/mask_per_image_detection_im_sim.yaml
-  # The catalogue's response_estimator option (separate_normalisation or
-  # joint); null -> the universe's, through the catalogue analysis' options.yaml.
-  response_estimator: null
-  weight_table: null    # null -> from ASTRA (`des_weights.fits`); or path, 'self', 'unit'
-  des_min_count: 3      # minimum galaxies per DES weight cell when refitting ('self')
-
-  # True-redshift bin edges (e.g. [0.10, 0.38, 0.55, 0.75, 1.20]). Leave null
-  # for global m only. When set, matches detections to truth.fits within
-  # `z_match_radius_arcsec` and measures constant-shear m_i per true-z bin.
-  z_bin_edges: null
-  z_match: brightest    # 'brightest', 'nearest', or 'flux_weighted'
-  z_match_radius_arcsec: 1.0
-  truth_catalogue: null # optional path (with `{sim}`); defaults to
-                        # {sims_dir}/{sim}/catalogues/input/truth.fits
-  stars_catalogue: null # optional stars.fits path (with `{sim}`); defaults to
-                        # {sims_dir}/{sim}/catalogues/input/stars.fits when
-                        # `generate:` includes `star_population`
-  star_mask: mask4      # bright-star mask preset ('mask4' matches UNIONS v2.0.0
-                        # MASK_4_Stars, 'mask124' adds star halos, 'none' disables)
-  skills_catalogue: null # optional glob to skills_v07Ds_input_part*.feather
-                         # when an existing truth.fits has SKILLS_INDEX instead
-                         # of Z_TRUE (defaults to generate.skills if set)
+  # --- scoring (`sp_validation.image_sims.score` / `im_mbias`) ----------
+  mask_config: config/calibration/mask_per_image_detection_im_sim.yaml
+  score_by: magnitude                  # 'magnitude', 'redshift', 'snr', or 'depth'
+  score_threads: 8
+  tiles: null                          # optional subset of tile IDs to score
+  z_bin_edges: null                    # optional custom true-redshift bin edges (for score_by: redshift)
+  z_match: brightest                   # 'brightest', 'nearest', or 'flux_weighted'
+  star_mask: mask4                     # bright-star mask preset ('mask4', 'mask124', or 'none')

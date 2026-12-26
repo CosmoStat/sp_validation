@@ -146,9 +146,9 @@ RUN git clone --filter=blob:none "$ONECOV_REPO" "$ONECOV_DIR" && \
 # Installed with --no-deps into /app/.venv because galsim and shapepipe come from
 # the base image and the remaining Python deps live in uv.lock above.
 ARG NARCISSUS_REPO=https://github.com/cailmdaley/narcissus.git
-ARG NARCISSUS_REF=dc4b37a5a2a44b82276e075554771d373d62eeb7
+ARG NARCISSUS_REF=241f89e3c1d460efc0cf1139fbc057de43b1f0e3
 RUN uv pip install --no-deps "git+${NARCISSUS_REPO}@${NARCISSUS_REF}" && \
-    /app/.venv/bin/python -c "import narcissus.images.injection, narcissus.survey.surveys.unions_conditions"
+    /app/.venv/bin/python -c "import narcissus.images.five_band.pipeline, narcissus.images.injection, narcissus.survey.surveys.unions_conditions"
 
 # Install sp_validation itself (editable) into the same venv; deps are already
 # satisfied by the sync above.

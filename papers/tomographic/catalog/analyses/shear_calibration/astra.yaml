@@ -5,8 +5,8 @@
 # The single-source-of-truth workflow is `workflow/image_sims/Snakefile`
 # (starter configs in `workflow/image_sims/examples/`, operational defaults in
 # `workflow/image_sims/config.yaml`), running `sp_validation.image_sims.generate`
-# (backed by `cailmdaley/narcissus`) + `swarp` + ShapePipe `sp run` +
-# `sp_validation.response` inside the `sp_validation` container.
+# (backed by `cailmdaley/narcissus` `narcissus.images.five_band`) ->
+# ShapePipe `sp run` -> `sp_validation.image_sims.score` (`im_mbias`).
 
 spec_version: "0.1.0"
 label: Multiplicative shear bias from image simulations
@@ -35,11 +35,10 @@ outputs:
     type: data
     format: json
     description: >-
-      The real campaign the simulation twins, staged from CADC by
-      sp_validation.image_sims.stage: tiles/CFIS.XXX.YYY.r.fits (WCS, size,
-      and HISTORY cards naming each tile's exposures) and
-      exposures/NNNNNNNp{,.weight,.flag}.fits.fz (CCD headers, weights,
-      flags, and the pixels the noise level is measured on).
+      The real campaign the simulation twins: tiles/CFIS.XXX.YYY.r.fits (WCS,
+      size, and HISTORY cards naming each tile's exposures) and
+      exposures/NNNNNNNp{,.weight,.flag}.fits.fz (CCD headers, weights, flags,
+      and the pixels the noise level is measured on).
     decisions: [field]
     recipe:
       command: >-
@@ -66,14 +65,15 @@ outputs:
     type: data
     format: yaml
     description: >-
-      m₁, c₁, m₂, c₂ with their delete-one-tile jackknife covariance (and
-      optional per-true-redshift-bin mᵢ, cᵢ), built end-to-end by
-      workflow/image_sims/Snakefile (narcissus + baked-in SWarp -> ShapePipe
-      sp run -> im_calibrate -> im_mbias): each branch selected with
-      config/calibration/mask_v2.0_im_sim.yaml, weighted with the data's table
-      and calibrated with its own response, giving m = (ĝ⁺ − ĝ⁻)/(2 g_in) − 1
-      per component. Supports synthetic SKiLLS skies (bg: synthetic) and
-      real-sky Balrog injections onto actual UNIONS exposures (bg: real).
+      m₁, c₁, m₂, c₂ with delete-one-pair and delete-one-5'-cell jackknife
+      uncertainties (globally and split by magnitude, redshift, S/N, or depth),
+      built end-to-end by workflow/image_sims/Snakefile
+      (narcissus.images.five_band -> ShapePipe edge sp run -> im_mbias /
+      sp_validation.image_sims.score): each shear branch is clipped to its
+      0.5° x 0.5° tile cell, masked around simulated stars and bright-star
+      bodies (MASK_NATIVE & 2 == 0), selected and weighted with
+      config/calibration/mask_per_image_detection_im_sim.yaml, and calibrated
+      with R_across / (1 + g²).
     inputs: [options, twin_field, catalogue.star_catalogue, skills, catalogue.weight_table]
     decisions:
       [field, galaxy_layout, background, magnitude_range, psf_model,
@@ -87,9 +87,7 @@ outputs:
         -s ../../../../../workflow/image_sims/Snakefile
         --directory ../../../../.. --cores 48 im_mbias
         --config
-        output_dir="$run/output" sims_dir="$run/sims" num=1 generate=true
-        decisions=field={decisions.field},galaxy_layout={decisions.galaxy_layout},background={decisions.background},magnitude_range={decisions.magnitude_range},psf_model={decisions.psf_model},simulation_weight_table={decisions.simulation_weight_table}
-        response_estimator={decisions.catalogue.response_estimator}
+        set_dir="$run/set" output_dir="$run/output" generate=true measure=true
         && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -170,12 +168,12 @@ decisions:
         label: Realistic SKiLLS positions (blended)
         description: >-
           Every SKiLLS galaxy in magnitude_range at its own relative position
-          and orientation (workflow/image_sims/examples/blended_psfex.yaml).
+          and orientation.
       lattice_10arcsec:
         label: Square lattice, 10″ (isolated)
         description: >-
           Isolated galaxies on a 10″ tangent-plane lattice over the tiles'
-          footprint (workflow/image_sims/examples/grid_psfex.yaml).
+          footprint.
 
   magnitude_range:
     label: Input galaxy magnitudes

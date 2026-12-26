@@ -26,7 +26,7 @@ latency-wait: 60
 # candide's disks; the same list as ``spv-container exec``'s default.
 apptainer-args: >-
   --cleanenv
-  --bind /home,/scratch,/automnt,/n17data,/n23data1,/n09data
+  --bind /home,/scratch,/automnt,/n08data,/n17data,/n23data1,/n09data,/softs
 
 #   * ``runtime`` MUST carry a unit (``60m``, ``6h``, ``2d``): Snakemake reads a
 #     bare number here as SECONDS. (In a rule's own ``resources:`` a bare

@@ -72,7 +72,7 @@ jobs:
       - name: Import smoke test
         run: >-
           docker run --rm ${{ steps.meta.outputs.tags }} bash -c
-          'swarp --version && python -m sp_validation.image_sims.generate --help >/dev/null && python -c "import sp_validation, narcissus.images.injection, sp_validation.image_sims.generate"'
+          'swarp --version && python -m sp_validation.image_sims.generate --help >/dev/null && python -c "import sp_validation, narcissus.images.five_band.pipeline, narcissus.images.injection, sp_validation.image_sims.generate, sp_validation.image_sims.score"'
 
       # Run the fast test suite against the freshly-built image *before*
       # pushing, so a failing suite blocks publication. The image carries the

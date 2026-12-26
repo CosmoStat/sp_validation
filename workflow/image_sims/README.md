@@ -1,72 +1,49 @@
-# Image-Simulation Workflow
+# Five-Band Image-Simulation Workflow
 
-One CI-built container (`ghcr.io/cosmostat/sp_validation`) and one Snakemake
-workflow (`workflow/image_sims/Snakefile`) run the full chain from a staged
-CFIS field through simulated exposures and SWarp coadds (`narcissus` via
-`sp_validation.image_sims.generate`), ShapePipe (`sp run`), metacalibration
-(`sp_validation.response`), and global + per-true-redshift-bin `m(z)`.
+One Snakemake workflow (`workflow/image_sims/Snakefile`) orchestrates UNIONS
+image simulations from forward modeling through measurement to shear bias:
 
-> **Using Claude Code?** `.claude/skills/image-sims/SKILL.md` helps Claude map
-> plain-English science requests directly to config edits and dry-runs.
+1. **Forward modeling (`im_generate`, optional):** `sp_validation.image_sims.generate`
+   is a thin bridge calling `narcissus.images.five_band.draw_five_band_block`
+   (deep COSMOS2020+CANDELS counts and five-band colors, Milky Way dust,
+   bulge+disk band-dependent morphology, chromatic MegaCam `r` PSF with `g_psf`
+   dilution, smooth PSF wings, delivered CFIS `r` exposures with cosmic rays
+   and `1/rms²` weights, offline bright stars, `u, g, i, z` donor coadds with
+   `lanczos=False` and `HscCoaddPsf.entry_weight`, rotated HSC `g`+`z` PSF
+   archives, and simulated Gaia files).
+2. **Measurement (`im_shapepipe`, optional):** invokes ShapePipe `edge`
+   (`sp run`) per `(pair, shear)` with current keys (`psf_model: fitted`,
+   `exposure_masking: weightmask`, `photometry: {bands, band_dirs, dust_map, photoz_weights}`,
+   `hsc_z_dir`, and optional `hsc_g_dir`).
+3. **Scoring (`im_mbias`):** invokes `sp_validation.image_sims.score` on the
+   finished catalogues with `0.5° × 0.5°` tile clipping, `R_across / (1 + g²)`,
+   star masking and bright-star body cut (`MASK_NATIVE & 2 == 0`),
+   `NGMIX_SNR_R` cuts where `z` is fitted, delete-one-pair and
+   delete-one-5'-cell jackknife errors, global + split (`magnitude`,
+   `redshift`, `snr`, `depth`) tables, and optional paired `--against`
+   differences.
 
 ## Quick start
 
-1. **Load Apptainer and pull the container once** (from a compute node on
-   Alliance clusters like Fir/Nibi):
-   `module load apptainer && spv-container pull` (on a feature branch before
-   merge, pass `--tag docker://ghcr.io/cosmostat/sp_validation:<branch-tag>`).
-2. **Copy a starter config from `workflow/image_sims/examples/`** and set
-   `output_dir`, `sims_dir`, and `num` (plus `shapepipe_repo` or export
-   `SHAPEPIPE_REPO` / put `sp` on `PATH` for ShapePipe runs):
-   - `blended_psfex.yaml` — realistic clustered/blended SKiLLS galaxy positions
-     + UNIONS-footprint TRILEGAL stars + spatially varying PSFEx fitted by
-     ShapePipe + `MASK_4_Stars` veto → `m(z)`.
-   - `grid_psfex.yaml` — isolated 10″ lattice with the exact same stars,
-     spatially varying fitted PSFEx, and `MASK_4_Stars` veto (differs from
-     `blended_psfex.yaml` only in `galaxy_layout`).
-   - `existing_blended_zbins.yaml` — Fir-only ~1 min run calibrating existing
-     blended catalogues on disk (no generation or ShapePipe compute).
-3. **Dry-run, then run** (put target `im_mbias` *before* `--configfile`; use
-   `workflow/profiles/{fir,nibi,candide,default}`; run `module load apptainer`
-   first on Fir/Nibi):
+Copy a starter config from `workflow/image_sims/examples/`:
+- `five_band_candide.yaml` — end-to-end draw → ShapePipe `edge` → `m` on Candide.
+- `score_existing_runs.yaml` — score already-measured runs (with optional paired
+  `against_run_dir`) without redrawing or re-running ShapePipe.
 
-   ```bash
-   module load apptainer   # Alliance clusters (Fir, Nibi)
-   snakemake --profile workflow/profiles/nibi -s workflow/image_sims/Snakefile \
-       im_mbias -j 8 -n --configfile my_run.yaml
-   snakemake --profile workflow/profiles/nibi -s workflow/image_sims/Snakefile \
-       im_mbias -j 8 --configfile my_run.yaml
-   ```
+Dry-run first, then run from the repository root:
 
-Science defaults (`layout`, `psf_model`, `weight_table`, and `generate:`
-inputs/PSF/magnitude range) resolve from `astra.yaml` (`universe:`) through
-`papers/tomographic/catalog/analyses/shear_calibration/options.yaml` (override
-via `decisions:` or explicit keys). Operational defaults (`mask_config`,
-`des_min_count`, `sp_profile`) live in `workflow/image_sims/config.yaml`.
+```bash
+snakemake --profile workflow/profiles/candide -s workflow/image_sims/Snakefile \
+    im_mbias -n --configfile my_run.yaml
+snakemake --profile workflow/profiles/candide -s workflow/image_sims/Snakefile \
+    im_mbias --configfile my_run.yaml
+```
 
-## Entry points & outputs
+## Outputs
 
-- **End-to-end (`generate:` set):** `narcissus` (`sp_validation.image_sims.generate`) → `sp run` → `im_calibrate` → `im_mbias`.
-- **Pre-built tiles (`sims_dir:` only):** skips image generation (set `psf_dict:` if `psf_model: fake`).
-- **Pre-merged catalogues (`catalogues:` set):** skips ShapePipe and reads HDF5
-  (`final_cat_{sim}.hdf5`) or HATS directories directly.
-
-`im_mbias` prints a summary table and writes `{output_dir}/results/m_bias_results.yaml`
-(global `m1, m2, c1, c2`, tile-jackknife covariance, provenance, and `z_bins:`
-when `z_bin_edges` is set). Constant-shear `m_i` in true-`z` bins is a
-true-redshift diagnostic only — it omits photo-`z` scatter and blending
-`n_γ(z)` coupling and should not be quoted as photo-`z` tomographic `m`.
-
-## Shared roots & automatic CADC self-staging
-
-On Fir and Nibi, `${unions_imsim}` and `${unions_v2}` in `config/data_roots.yaml`
-resolve directly to shared read-only storage (zero copy, zero staging rules).
-On machines without a local root (Candide, laptops, fresh clusters), they fall
-back to CADC VOSpace (`vos:cfis/weak_lensing/ShapePipe/...`) and Snakemake
-stages missing inputs once into `~/.cache/sp_validation/vos/` on the login node
-via `localrule`s (needs `~/.ssl/cadcproxy.pem`). Override any root with
-`SPV_ROOT_<NAME>`.
-
-To twin a new CFIS field automatically inside the workflow, add a `stage:` block
-under `generate:` (`{tiles: [...]}` or `{seed: "253.246", n: 25, manifest: "..."}`),
-or run `python -m sp_validation.image_sims.stage` manually on a login node.
+`im_mbias` writes three files under `{output_dir}/results/`:
+- `m_bias_results.yaml` — structured summary (`m`, `m1`, `m2`, `c1`, `c2`,
+  `pair_jk`, `cell_jk`, `response_across`, `galaxies`, splits, and `against`
+  differences when paired).
+- `score.json` — full machine-readable record across weightings and splits.
+- `score.txt` — formatted summary table.

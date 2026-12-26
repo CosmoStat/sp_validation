@@ -1,0 +1,35 @@
+# End-to-end five-band UNIONS image simulation on Candide:
+# Narcissus (`narcissus.images.five_band`) -> ShapePipe `edge` -> `im_mbias`.
+
+image_sims:
+  set_dir: /scratch/myuser/imsim/set
+  output_dir: /scratch/myuser/imsim/run-edge-r-and-z
+  pairs: ["00"]
+  generate:
+    kit_dir: /n17data/cdaley/scratch/psf-leakage-sims
+    residual_prior: /n17data/cdaley/scratch/psf-leakage-sims/results/residual_prior.npz
+    delivered: /n17data/cdaley/scratch/sim-masking/rays/library/cosmic_rays.npz
+    gaia_cat: /n23data1/cdaley/unions-pipeline/aux/gaia_dr3_colours_unions.h5
+    real_dir: /n08data/cdaley/unions-compressed
+    bands: ["u", "g", "i", "z"]
+    bulge_disk: true
+    smooth_wings: true
+    bright_stars: true
+  generate_threads: 16
+
+  measure: true
+  sp_profile: candide
+  sp_threads: 4
+  psf_model: fitted
+  exposure_masking: weightmask
+  bands: "u,g,r,i,z"
+  photoz_weights: /n23data1/cdaley/unions-pipeline/aux/frostz_bundle-v2-own.npz
+  fit_z: true
+  fit_g: false
+  sp_extra:
+    apptainer_args: "--bind /n08data,/n17data,/n23data1 --env JAX_PLATFORMS=cpu --env XLA_FLAGS=--xla_cpu_multi_thread_eigen=false --env OPENBLAS_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMBA_NUM_THREADS=1"
+    shards:
+      publish_exp: true
+
+  score_by: magnitude
+  score_threads: 8

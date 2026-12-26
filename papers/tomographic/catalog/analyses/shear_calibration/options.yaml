@@ -1,5 +1,5 @@
-# Single source of truth mapping ASTRA shear_calibration decisions to concrete
-# workflow/image_sims/ settings (read directly by workflow/rules/image_sims.smk).
+# Mapping from ASTRA shear_calibration decisions to simulation parameters
+# for the catalogue paper's universes.
 
 field:
   fir_b0269:
@@ -70,4 +70,4 @@ simulation_weight_table:
 generator:
   narcissus:
     generator_repository: https://github.com/cailmdaley/narcissus.git
-    generator_commit: dc4b37a5a2a44b82276e075554771d373d62eeb7
+    generator_commit: 241f89e3c1d460efc0cf1139fbc057de43b1f0e3
