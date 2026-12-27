@@ -13,6 +13,8 @@ clustering-redshift fit would report. The last two differ, because the fit sees 
 - `gold_cut_tail.py`: calibration error of each bin when the spectra stop at z = 1.4, after the gold cut. About 2 minutes.
 - `correct_colors.py`: removes the drift of COSMOS2020 colors with brightness from `truth.parquet`. The calibration errors
   here move by 0.005 or less with it.
+- `photometry_ladder.py`: why the share beyond z = 1.5 differs between COSMOS2020 and CLAUDS photometry, one input swapped
+  at a time. Reads the prepared catalogs in `SCOUT_DIR`. About 40 s per draw, 5 GB.
 - `window_shift.py`: the clustering-style fit. Tested in `src/sp_validation/tests/test_window_shift.py`.
 
 Run from `papers/tomographic/3x2pt/`:
