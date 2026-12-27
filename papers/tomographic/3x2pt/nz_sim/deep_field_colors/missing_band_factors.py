@@ -34,7 +34,9 @@ N_FIELDS = 4
 
 
 def features(mag, bands):
-    colors = [mag[:, a] - mag[:, b] for i, a in enumerate(bands) for b in bands[i + 1 :]]
+    colors = [
+        mag[:, a] - mag[:, b] for i, a in enumerate(bands) for b in bands[i + 1 :]
+    ]
     return np.column_stack([mag[:, 2]] + colors)
 
 
@@ -101,9 +103,7 @@ def run(galaxies, weight_hist, sed_dir, filter_files, seeds, flux_offset=0.0):
         rng = np.random.default_rng(seed)
         flux = flux0 * 10 ** (-0.4 * flux_offset) + sigma * rng.normal(size=flux0.shape)
         found = {
-            name: classify(
-                flux, weight0, z_spec, z_ref, r, bands, grid, types, zp, rng
-            )
+            name: classify(flux, weight0, z_spec, z_ref, r, bands, grid, types, zp, rng)
             for name, bands in CLASSES.items()
         }
         # The survey's histogram is of gold sources, so rescale until the mock's gold sources match it.
