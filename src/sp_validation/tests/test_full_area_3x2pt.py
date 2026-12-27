@@ -86,7 +86,9 @@ def test_rotate_shapes_preserves_amplitude():
     assert abs(np.corrcoef(e1, r1)[0, 1]) < 0.1
 
 
-def _make_fake_fiveband_final_cat(path, rng, *, tile_id, ra0, dec0, has_z, r_true, n=300):
+def _make_fake_fiveband_final_cat(
+    path, rng, *, tile_id, ra0, dec0, has_z, r_true, has_g=False, n=300
+):
     """Create a synthetic five-band final_cat HDF5 with per-image photometry."""
     import h5py
     from sp_validation import response
@@ -123,6 +125,8 @@ def _make_fake_fiveband_final_cat(path, rng, *, tile_id, ra0, dec0, has_z, r_tru
             tz = np.where(np.arange(n) < n // 2, 0.55 * t_psf, 1.25 * t_psf)
             f.create_dataset("NGMIX_T_PSF_ORIG_Z", data=tz)
             f.create_dataset("NGMIX_HSC_Z_NOSHEAR", data=np.ones(n, dtype=bool))
+        if has_g:
+            f.create_dataset("NGMIX_HSC_G_NOSHEAR", data=np.ones(n, dtype=bool))
 
         z_base = np.linspace(0.20, 1.10, n)
         for br in response.BRANCHES:
@@ -142,7 +146,7 @@ def _make_fake_fiveband_final_cat(path, rng, *, tile_id, ra0, dec0, has_z, r_tru
                 f.create_dataset(f"FLUXERR_AP_{band}_{s}", data=np.full(n, 1.0, dtype=np.float32))
 
 
-def test_build_sources_fiveband_separates_rz_and_r_only(tmp_path):
+def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
     rng = np.random.default_rng(123)
     prod = tmp_path / "prod"
     prod.mkdir()
@@ -152,30 +156,31 @@ def test_build_sources_fiveband_separates_rz_and_r_only(tmp_path):
     _make_fake_fiveband_final_cat(
         prod / "final_cat-201.280.hdf5", rng, tile_id="201.280", ra0=201.0, dec0=50.0, has_z=False, r_true=1.00
     )
+    _make_fake_fiveband_final_cat(
+        prod / "final_cat-202.280.hdf5", rng, tile_id="202.280", ra0=202.0, dec0=50.0, has_z=True, has_g=True, r_true=0.90
+    )
     tiles_txt = tmp_path / "tiles.txt"
-    tiles_txt.write_text("200.280\n201.280\n")
+    tiles_txt.write_text("200.280\n201.280\n202.280\n")
 
     out = tmp_path / "out"
     survey_tomo, rec = fa.build_sources_fiveband(
         [str(prod)], str(tiles_txt), out, min_tiles_for_seeing=100, workers=1
     )
     assert rec["photometry"] == "own_fiveband_per_image"
-    assert survey_tomo["tiles"]["rz"] == 1
-    assert survey_tomo["tiles"]["r_only"] == 1
-    assert set(rec["strata"].keys()) == {"rz", "r_only"}
+    assert survey_tomo["tiles"]["strata"] == {"r": 1, "rgz": 1, "rz": 1}
     r_rz = np.array(rec["strata"]["rz"]["records"]["all"]["R"])
-    r_ro = np.array(rec["strata"]["r_only"]["records"]["all"]["R"])
+    r_ro = np.array(rec["strata"]["r"]["records"]["all"]["R"])
     # Separate strata get distinct response matrices (score weights depend on r+z S/N)
     assert np.all(np.isfinite(r_rz)) and np.all(np.isfinite(r_ro))
     assert abs(r_rz[0, 0] - r_ro[0, 0]) > 0.1
     src = np.load(out / "sources.npz")
     assert set(survey_tomo["samples"].keys()) == {"bin1", "bin2", "bin3", "bin4"}
     assert "all" in survey_tomo
-    assert len(src["ra"]) == 600
+    assert len(src["ra"]) == 900
     assert str(src["blind"]) == "unions"
     assert abs(np.average(src["e1"], weights=src["w"])) < 1e-5
     assert "ratio_edges" in rec["strata"]["rz"]["records"]["all"]["seeing"]
-    assert "ratio_edges" in rec["strata"]["r_only"]["records"]["all"]["seeing"]
+    assert "ratio_edges" in rec["strata"]["r"]["records"]["all"]["seeing"]
 
 
 def test_effective_psf_area_and_seeing_step():

@@ -464,7 +464,8 @@ def _find_fiveband_final_cats(roots, tile_list=None):
 
 def _accumulate_one_fiveband_tile(args):
     """Read one five-band ``final_cat-<tile>.hdf5`` directly with ``sp_validation``
-    cuts, score weights, per-image five-band bins, and r+z vs r-only stratum."""
+    cuts, score weights, per-image five-band bins, and its stratum: the bands
+    its shapes are fitted in."""
     tile_idx, tile, path, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges = args
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
@@ -490,6 +491,7 @@ def _accumulate_one_fiveband_tile(args):
                 want.extend(nz_inputs.photometry_columns(avail, branch=br))
         else:
             want.extend(["OBJECT_ID", "NGMIX_SLOT"])
+        want.extend(["NGMIX_HSC_G_NOSHEAR", "NGMIX_HSC_Z_NOSHEAR"])
         want = [c for c in dict.fromkeys(want) if c in avail]
         data = {c: f[c][()] for c in want}
 
@@ -517,19 +519,10 @@ def _accumulate_one_fiveband_tile(args):
             arr[matched] = vals[pos[matched]]
             data[col] = arr
 
-    # Distinguish tiles fitted with Subaru z + r from r-only tiles
-    has_z = False
-    if "NGMIX_SNR_R_NOSHEAR" in data:
-        snr_r = np.asarray(data["NGMIX_SNR_R_NOSHEAR"], dtype=np.float64)
-        snr_tot = np.asarray(data["NGMIX_SNR_NOSHEAR"], dtype=np.float64)
-        has_z = bool(
-            np.any(
-                np.isfinite(snr_r)
-                & (snr_r > 0)
-                & (np.abs(snr_tot - snr_r) > 1e-4)
-            )
-        )
-    stratum = "rz" if has_z else "r_only"
+    # The bands of the tile's shapes: r, and Subaru g and z where any row has them
+    stratum = "r" + "".join(
+        b.lower() for b in "GZ" if np.any(data.get(f"NGMIX_HSC_{b}_NOSHEAR", False))
+    )
 
     derived, kept = sample_pipeline.preselect(data, sel_cfg, survey_tiles)
     pick = np.flatnonzero(kept[-1])
@@ -627,7 +620,7 @@ def build_sources_fiveband(
 ):
     """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
-    for tiles fitted with Subaru z (``rz``) vs without (``r_only``), each in
+    for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
     steps of r-band seeing and ``T_PSF_EFF / T_PSF``."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -650,7 +643,7 @@ def build_sources_fiveband(
     else:
         results = [_accumulate_one_fiveband_tile(j) for j in jobs]
 
-    strata_names = ("rz", "r_only")
+    strata_names = sorted({res[1] for res in results})
     sw = {s: np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64) for s in strata_names}
     swe1 = {s: np.zeros_like(sw[s]) for s in strata_names}
     swe2 = {s: np.zeros_like(sw[s]) for s in strata_names}
@@ -681,12 +674,15 @@ def build_sources_fiveband(
     step = np.concatenate([c["step"] for c in chunks])
     tile_idx = np.concatenate([c["tile_idx"] for c in chunks])
     stratum_arr = np.concatenate(
-        [np.full(len(c["ra"]), 1 if c["stratum"] == "rz" else 0, dtype=np.int8) for c in chunks]
+        [
+            np.full(len(c["ra"]), strata_names.index(c["stratum"]), dtype=np.int8)
+            for c in chunks
+        ]
     )
 
     cross_dup, same_dup = check_cross_tile_duplicates(ra, dec, tile_idx)
 
-    # Compute response records separately for rz and r_only strata
+    # Compute response records separately for each set of fitted bands
     labels = [f"bin{b + 1}" for b in range(n_bins)] + ["all"]
     strata_records = {}
     for s_name in strata_names:
@@ -755,14 +751,12 @@ def build_sources_fiveband(
             tiles=tiles_by_stratum[s_name],
         )
 
-    # Calibrate each galaxy using its own stratum (rz vs r_only) and seeing step,
+    # Calibrate each galaxy using its own stratum and seeing step,
     # subtracting additive bias c per stratum so no step appears at the HSC boundary.
     def _calibrate_stratum_sample(mask, label):
         idx = np.flatnonzero(mask)
         g = np.empty((2, len(idx)), dtype=np.float64)
-        for s_code, s_name in ((0, "r_only"), (1, "rz")):
-            if s_name not in strata_records:
-                continue
+        for s_code, s_name in enumerate(strata_names):
             sm = stratum_arr[idx] == s_code
             if not np.any(sm):
                 continue
@@ -853,8 +847,7 @@ def build_sources_fiveband(
         tiles=dict(
             all=len(tiles_used),
             tomographic=tomo_tiles,
-            rz=len(tiles_by_stratum["rz"]),
-            r_only=len(tiles_by_stratum["r_only"]),
+            strata={s: len(t) for s, t in tiles_by_stratum.items()},
         ),
         binned_weight_in_footprint=1.0,
         samples=samples,
@@ -863,7 +856,7 @@ def build_sources_fiveband(
     (out / "survey_tomo.json").write_text(json.dumps(survey_tomo, indent=1) + "\n")
 
     # Provide top-level `records` from the dominant stratum for tile_chip_means compatibility
-    dom = "rz" if "rz" in strata_records else "r_only"
+    dom = max(strata_names, key=lambda s: len(tiles_by_stratum[s]))
     resp_record = dict(
         blind=blind,
         photometry="own_fiveband_per_image",
@@ -879,7 +872,7 @@ def build_sources_fiveband(
     (out / "response.json").write_text(json.dumps(resp_record, indent=1) + "\n")
     print(
         f"Built five-band sources in {out}: {len(tiles_used)} tiles "
-        f"(rz={len(tiles_by_stratum['rz'])}, r_only={len(tiles_by_stratum['r_only'])}), "
+        f"({', '.join(f'{s}={len(t)}' for s, t in tiles_by_stratum.items())}), "
         f"{len(ra):,} all / {len(ra_t):,} binned galaxies, "
         f"area={tomo_area_deg2:.1f} deg2, cross_dup={cross_dup}"
     )
