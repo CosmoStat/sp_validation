@@ -65,11 +65,15 @@ def write_tile(path, tile, p, psf, g, drop=()):
             f[k] = v
 
 
-def write_photometry(path, only_r):
+def photometry(only_r):
     one = np.ones(len(only_r))
     t = {f"FLUX_AP_{b}_NOSHEAR": one if b == "r" else 1.0 - only_r for b in "gri"}
     t |= {f"FLUXERR_AP_{b}_NOSHEAR": 0.1 * one for b in "gri"}
-    pq.write_table(pa.table(t), path)
+    return t
+
+
+def write_parquet(path, columns):
+    pq.write_table(pa.table(columns), path)
 
 
 @pytest.fixture(scope="module")
@@ -94,7 +98,8 @@ def run(tmp_path_factory):
     only_r = np.zeros(len(p), bool)
     only_r[inner[-ONLY_R:]] = True
     twice_r = np.concatenate([only_r, only_r[inner[:TWINS]]])[in_a]
-    write_photometry(d / f"aperture_phot-{A}.parquet", twice_r)
+    # A has its photometry beside the catalogue, B in it
+    write_parquet(d / f"aperture_phot-{A}.parquet", photometry(twice_r))
     in_middle = np.flatnonzero((np.abs(pa) < 700).all(1))
     write_tile(d / f"final_cat-{A}.hdf5", A, pa, psf_a, ga, drop=in_middle[:MISSING])
     pb = checks.to_plane(B, ra, dec)
@@ -105,7 +110,9 @@ def run(tmp_path_factory):
     in_b &= ~checks.near_border(pb) | (rng.uniform(size=len(pb)) < 0.5)
     write_tile(d / f"final_cat-{B}.hdf5", B, pb[in_b], psf[in_b], g[in_b] + SHIFT)
 
-    write_photometry(d / f"aperture_phot-{B}.parquet", only_r[in_b])
+    with h5py.File(d / f"final_cat-{B}.hdf5", "a") as f:
+        for name, values in photometry(only_r[in_b]).items():
+            f[name] = values
 
     sky_map = hsp.HealSparseMap.make_empty(32, 32768, bool)
     sky_map.update_values_pos(

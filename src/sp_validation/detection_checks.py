@@ -11,9 +11,10 @@ correlation, so they need no blinding.
     python -m sp_validation.detection_checks tiles OUT INPUTS.yaml ROOT [ROOT ...]
     python -m sp_validation.detection_checks page OUT PAGE [--reference PAGE/checks.json]
 
-``tiles`` reduces every ``final_cat-<tile>.hdf5`` below the ROOTs, with the
-photometry of its rows in ``aperture_phot-<tile>.parquet`` beside it, to
+``tiles`` reduces every ``final_cat-<tile>.hdf5`` below the ROOTs to
 ``OUT/<tile>.npz``, skipping those done, and can run while tiles still arrive.
+The photometry of its rows is in the catalogue, or, in runs of ShapePipe's tag
+``survey-1``, in ``aperture_phot-<tile>.parquet`` beside it.
 ``page`` adds the tiles up and writes ``checks.md``, ``checks.json``,
 ``checks.png`` and ``odd.csv`` (positions of what to look at) into PAGE.
 Checks against another run read that run's ``checks.json``.
@@ -201,12 +202,20 @@ def passes(data, selection, tiles, maps):
 
 
 def only_in_r(path):
-    """Whether each row, by its own photometry on the unsheared image, is seen in
-    r alone (:mod:`sp_validation.seen_only_in_r`)."""
+    """Whether each row of the catalogue `path`, by its own photometry on the
+    unsheared image, is seen in r alone (:mod:`sp_validation.seen_only_in_r`)."""
     names = [
         f"FLUX{x}_AP_{b}_NOSHEAR" for b in seen_only_in_r.BANDS for x in ("", "ERR")
     ]
-    d = {n: c.to_numpy() for n, c in zip(names, pq.read_table(path, columns=names))}
+    with h5py.File(path) as f:
+        if names[0] in f:
+            d = {n: f[n][()] for n in names}
+        else:
+            beside = path.name.replace("final_cat", "aperture_phot")
+            table = pq.read_table(
+                path.with_name(beside).with_suffix(".parquet"), columns=names
+            )
+            d = {n: c.to_numpy() for n, c in zip(names, table)}
     own = {n.replace("_AP_", "_SW_").removesuffix("_NOSHEAR"): v for n, v in d.items()}
     own |= {f"OK_{b}": np.isfinite(own[f"FLUX_SW_{b}"]) for b in seen_only_in_r.BANDS}
     return seen_only_in_r.flag(own)
@@ -331,7 +340,7 @@ def reduce_tile(path, tile, inputs, tiles):
             odd.append((what, *q, " ".join(f"{a:.3g}" for a in x)))
 
     # The sample on each image
-    only_r = only_in_r(path.with_name(f"aperture_phot-{tile}.parquet"))
+    only_r = only_in_r(path)
     count, twice, border = np.zeros((len(GROUPS), 5, 5)), np.zeros(5), np.zeros(5)
     pairs = np.zeros((5, len(PAIR_EDGES) - 1, 8))
     for b, branch in enumerate(response.BRANCHES):
