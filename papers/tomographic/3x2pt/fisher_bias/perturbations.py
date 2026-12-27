@@ -454,8 +454,7 @@ def source_mag_bispectrum_delta_cl(
             for j in range(i, sv.n_source):
                 p = pair_idx[(f"l{i}", f"l{j}")]
                 w_ijk = (
-                    qs[i] * w_l[i] * w_l[i] * w_l[j]
-                    + qs[j] * w_l[j] * w_l[j] * w_l[i]
+                    qs[i] * w_l[i] * w_l[i] * w_l[j] + qs[j] * w_l[j] * w_l[j] * w_l[i]
                 )
                 dcl_nodes[tag][p] = b_int @ (measure_z * w_ijk)
         for i in range(sv.n_lens):
@@ -504,7 +503,10 @@ def _photoz_reddening_dz_per_tau_v(
     z_lens: float = 0.35,
 ) -> float:
     """Linearized photo-z reddening slope ``dz_phot / dtau_V_rest`` (Calum Murray,
-    ``calumhrmurray/pando-theory:chromatic_dust.py``)."""
+    ``calumhrmurray/pando-theory:chromatic_dust.py``).
+
+    The galaxy spectrum is a toy, two blackbodies and a smooth break, so the slope is an
+    order of magnitude. Don't quote parameter shifts that depend on it."""
     lam = np.asarray(band_wavelengths_um, dtype=float)
 
     def _sed_mag(zv: float) -> np.ndarray:
@@ -562,7 +564,7 @@ def cgm_dust_delta_cl(
     # Ménard+2010 Eq. (30) & (35): tau_V_rest / Sigma_mass [pc^2 / (h Msun)]
     k_v_cal = float(pei92_smc(0.55 / (1.0 + 0.36)))
     av_rest_100kpc = amp_scale * 4.14e-3 / k_v_cal
-    tau_v_per_sigma = _LN10_OVER_2P5 * (av_rest_100kpc * (10.0 ** -0.84)) / 8.1
+    tau_v_per_sigma = _LN10_OVER_2P5 * (av_rest_100kpc * (10.0**-0.84)) / 8.1
     rho_m0_hmsun_pc2_per_mpc = ctx["om0"] * 0.277536627 * ctx["h"]
 
     def _dust_rest_kernel(nz_f: np.ndarray) -> np.ndarray:
@@ -606,7 +608,9 @@ def cgm_dust_delta_cl(
         dln_wk_dz = np.clip(dln_wk_dz, 0.0, 10.0)
         dz_per_tau = _photoz_reddening_dz_per_tau_v(band_wavelengths_um, mean_z)
         w_rest = _dust_rest_kernel(nz_f)
-        alpha_s = float(alpha_source[j]) if j < len(alpha_source) else float(alpha_source[-1])
+        alpha_s = (
+            float(alpha_source[j]) if j < len(alpha_source) else float(alpha_source[-1])
+        )
         w_dust_src.append((alpha_s * k_src_z + dz_per_tau * dln_wk_dz) * w_rest)
 
     # 2-pt Limber power spectrum on ell_nodes
