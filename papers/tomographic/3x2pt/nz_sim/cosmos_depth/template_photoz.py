@@ -94,10 +94,10 @@ def prior(mag, types):
 
 
 def photoz(flux, err, mag_r, grid, types, zero_points, floor=0.05, chunk=1500):
-    """Redshift at the peak of the posterior, for N x 5 fluxes and errors."""
+    """Redshift at the peak of the posterior. The last axis of all inputs is the band; pass fewer bands to drop some."""
     flux = (flux * zero_points).astype("f8")
     err = np.hypot(err * zero_points, floor * np.abs(flux))
-    g = grid.reshape(-1, len(BANDS)).astype("f4")
+    g = grid.reshape(-1, grid.shape[-1]).astype("f4")
     mag_bin = np.clip(np.round((mag_r - 18) / 0.1).astype(int), 0, 80)
     log_prior = {
         k: np.log(prior(18 + 0.1 * k, types) + 1e-300).ravel().astype("f4")
