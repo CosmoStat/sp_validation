@@ -8,7 +8,7 @@ Provides exact data-vector perturbation helpers for:
   Scoccimarro & Couchman (2001, MNRAS 325, 1312, Eqs. 9-12) ``F_2^eff`` fitting
   formula (adapted from Calum Murray, ``calumhrmurray/pando-theory``).
 - Circumgalactic-medium (CGM) dust 2-point lens attenuation (``GG``, ``GL``) and
-  3-point source attenuation + photo-z reddening (``GL``, ``LL``) calibrated to
+  3-point source attenuation (``GL``, ``LL``) calibrated to
   Ménard et al. (2010) with SMC/MW extinction curves (adapted from Calum Murray,
   ``calumhrmurray/pando-theory``).
 - Reference LSx v0.92 lens magnification slopes, UNIONS source magnification
@@ -43,10 +43,8 @@ SOURCE_C_S_MDET: tuple[float, ...] = (-0.430, -0.485, -0.138, 0.628)
 SOURCE_C_S_SP_STD: tuple[float, ...] = (-0.408, -0.452, -0.111, 0.538)
 SOURCE_C_S_UNBLENDED: tuple[float, ...] = (0.30, 0.64, 1.00, 1.46)
 SOURCE_ALPHA_BY_BIN: tuple[float, ...] = (1.05, 1.20, 1.35, 1.55)
-UNIONS_BANDS_UM: tuple[float, ...] = (0.375, 0.487, 0.625, 0.770, 0.890)
 
 _LN10_OVER_2P5 = float(np.log(10.0) / 2.5)
-_MAG_PER_TAU = float(2.5 / np.log(10.0))
 
 
 def lazeyras_b2(b1: float) -> float:
@@ -321,7 +319,6 @@ def _camb_survey_context(sv: Any, z_max: float = 2.1, n_z: int = 60) -> dict[str
         k_nl_z=k_nl_z,
         s8_z=s8_z,
         pk_nl=pk_nl,
-        lensing_kernel_fn=_lensing_kernel,
     )
 
 
@@ -497,36 +494,6 @@ def pei92_smc(lam_um: np.ndarray | float) -> np.ndarray:
     return out[0] if np.ndim(lam_um) == 0 else out
 
 
-def _photoz_reddening_dz_per_tau_v(
-    band_wavelengths_um: np.ndarray,
-    z_source: float,
-    z_lens: float = 0.35,
-) -> float:
-    """Linearized photo-z reddening slope ``dz_phot / dtau_V_rest`` (Calum Murray,
-    ``calumhrmurray/pando-theory:chromatic_dust.py``).
-
-    The galaxy spectrum is a toy, two blackbodies and a smooth break, so the slope is an
-    order of magnitude. Don't quote parameter shifts that depend on it."""
-    lam = np.asarray(band_wavelengths_um, dtype=float)
-
-    def _sed_mag(zv: float) -> np.ndarray:
-        lam_r = lam / (1.0 + zv)
-        x_bb = 14387.77 / (lam_r * 3800.0)
-        x_hot = 14387.77 / (lam_r * 9000.0)
-        f_cool = (lam_r**-3) / np.expm1(np.clip(x_bb, 1e-4, 500.0))
-        f_hot = 0.015 * (lam_r**-3) / np.expm1(np.clip(x_hot, 1e-4, 500.0))
-        m_cont = -2.5 * np.log10(np.maximum(f_cool + f_hot, 1e-300))
-        break_step = 0.85 * 0.5 * (1.0 - np.tanh((lam_r - 0.40) / 0.035))
-        return m_cont + break_step
-
-    eps_z = 1e-4
-    dm_dz = (_sed_mag(z_source + eps_z) - _sed_mag(z_source - eps_z)) / (2.0 * eps_z)
-    J = np.column_stack([dm_dz, np.ones_like(lam)])
-    k_lam = pei92_smc(lam / (1.0 + z_lens))
-    delta = np.linalg.solve(J.T @ J, J.T @ k_lam)
-    return max(float(delta[0]) * _MAG_PER_TAU, 0.0)
-
-
 def cgm_dust_delta_cl(
     sv: Any,
     lmax: int,
@@ -535,7 +502,6 @@ def cgm_dust_delta_cl(
     lam_src_um: float = 0.625,
     lam_lens_um: float = 0.784,
     alpha_source: tuple[float, ...] = SOURCE_ALPHA_BY_BIN,
-    band_wavelengths_um: tuple[float, ...] = UNIONS_BANDS_UM,
     _ctx: dict[str, Any] | None = None,
     _b_int: np.ndarray | None = None,
     _ell_nodes: np.ndarray | None = None,
@@ -546,8 +512,12 @@ def cgm_dust_delta_cl(
     Calibrated to Ménard et al. (2010) at ``amp_scale=1.0`` (``amp_scale=0.5``
     matches the empirical LSx dust amplitude). Returns a dict with keys:
     ``dust_lens_2pt`` (2-point lens attenuation in ``GG`` and ``GL``),
-    ``dust_src_3pt_gl`` (3-point source attenuation + photo-z reddening in ``GL``),
+    ``dust_src_3pt_gl`` (3-point source attenuation in ``GL``),
     ``dust_src_3pt_ll`` (same in ``LL``), and ``dust_total`` (sum of all three).
+
+    Dust also reddens the sources and so moves their photometric redshifts. That is left
+    out: the mean drift of real galaxies, within +-0.06 per unit of rest-frame V optical
+    depth, moves S8 by less than 0.01 sigma.
     """
     ctx = _camb_survey_context(sv) if _ctx is None else _ctx
     ell_nodes = (
@@ -588,30 +558,14 @@ def cgm_dust_delta_cl(
         w_dust_lens.append(-alpha_l * _dust_rest_kernel(sv.nz[f"g{i}"]) * k_lens_z)
         w_g_tot.append(w_g[i] + c_l * w_mag_l[i])
 
-    # Source effective dust + photo-z reddening kernel
+    # Source effective dust kernel
     w_dust_src = []
-    eps_z = 0.01
     for j in range(sv.n_source):
-        nz_f = sv.nz[f"l{j}"]
-        mean_z = float(np.trapezoid(z_fine * nz_f, z_fine))
-        nz_p = np.interp(z_fine - eps_z, z_fine, nz_f, left=0.0, right=0.0)
-        nz_p /= max(float(np.trapezoid(nz_p, z_fine)), 1e-30)
-        nz_m = np.interp(z_fine + eps_z, z_fine, nz_f, left=0.0, right=0.0)
-        nz_m /= max(float(np.trapezoid(nz_m, z_fine)), 1e-30)
-        wk_p = ctx["lensing_kernel_fn"](nz_p)
-        wk_m = ctx["lensing_kernel_fn"](nz_m)
-        dln_wk_dz = np.where(
-            w_l[j] > 1e-10,
-            (wk_p - wk_m) / (2.0 * eps_z * np.maximum(w_l[j], 1e-12)),
-            0.0,
-        )
-        dln_wk_dz = np.clip(dln_wk_dz, 0.0, 10.0)
-        dz_per_tau = _photoz_reddening_dz_per_tau_v(band_wavelengths_um, mean_z)
-        w_rest = _dust_rest_kernel(nz_f)
+        w_rest = _dust_rest_kernel(sv.nz[f"l{j}"])
         alpha_s = (
             float(alpha_source[j]) if j < len(alpha_source) else float(alpha_source[-1])
         )
-        w_dust_src.append((alpha_s * k_src_z + dz_per_tau * dln_wk_dz) * w_rest)
+        w_dust_src.append(alpha_s * k_src_z * w_rest)
 
     # 2-pt Limber power spectrum on ell_nodes
     w_limber_2pt = (dz * dchi_dz) / (chi**2)

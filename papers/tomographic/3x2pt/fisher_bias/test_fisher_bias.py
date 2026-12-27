@@ -486,5 +486,5 @@ def test_sc01_bispectrum_and_cgm_dust_perturbations(mini_env):
     np.testing.assert_allclose(
         dust05["dust_src_3pt_ll"], 0.5 * dust1["dust_src_3pt_ll"], rtol=1e-12
     )
-    # Source dust attenuates/reddens background shear -> negative shift in LL
+    # Source dust attenuates background shear -> negative shift in LL
     assert dust1["dust_src_3pt_ll"][ll_idx, 500] < 0.0
