@@ -9,17 +9,17 @@
 
 ## ASTRA and Lightcone
 
-Four ASTRA 0.1 specs describe the work across two repositories:
+Lightcone (`lc`) makes every result of the two tomographic papers; `docs/source/lightcone.md` says how to run it. Snakemake runs ShapePipe, the image simulations and the sets of mocks. Three ASTRA 0.1 specs describe the papers:
 
-- `astra.yaml` (root): pinned ShapePipe analysis, shared library decisions (fiducial cosmology, blinding), and universes (no direct outputs).
+- `astra.yaml` (root): shared library decisions (fiducial cosmology, blinding), and universes (no direct outputs).
 - `papers/tomographic/catalog/astra.yaml`: the catalogue paper's analysis, from ShapePipe's run to the release and cosmic-shear data vectors/plots.
 - `papers/tomographic/3x2pt/astra.yaml`: the 3×2pt paper's analysis.
-- ShapePipe's `astra.yaml` (`CosmoStat/shapepipe`), pinned by commit in the root spec.
+
+ShapePipe's own `astra.yaml` (`CosmoStat/shapepipe`) records the decisions of shape measurement; a run is read from disk, and `papers/tomographic/catalog/options.yaml` names the ShapePipe commit that made it.
 
 Rules:
 - Whatever turns into a product, plot, or number belongs to a paper's analysis directory; shared library/config decisions belong in the root `astra.yaml`.
 - Build analysis stages (including `n(z)` generation) as outputs with `lc` recipes calling package entry points (`python -m sp_validation.<module>`) shared with the Snakemake rules. Large delivered products record a manifest (`sp_validation.fetch` / `fetch.product`); directory products use `format: tar` (`sp_validation.bundle`). Option settings live in sibling `options.yaml` files (`sp_validation.astra_options` and `workflow/common.py` `apply_astra`).
-- For running `lc` on Fir (Slurm + `git annex` image reuse), see `docs/source/fir-lc-workflow.md`.
 
 ## Blinded catalogues
 
