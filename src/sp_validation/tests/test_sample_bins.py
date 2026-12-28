@@ -12,8 +12,8 @@ import json
 import shutil
 from dataclasses import replace
 
-import lsdb
 import healsparse as hsp
+import lsdb
 import numpy as np
 import numpy.testing as npt
 import pandas as pd

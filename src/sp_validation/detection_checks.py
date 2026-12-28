@@ -51,6 +51,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import h5py
+import hpgeom
 import numpy as np
 import pyarrow.parquet as pq
 import yaml
