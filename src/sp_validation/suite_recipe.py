@@ -127,7 +127,11 @@ def catalogue_entry(args, stars=None, masks=None, footprint=None):
     config[name] = entry
     with (
         bundle.reading(args.catalogue) as catalogue,
-        tempfile.TemporaryDirectory(prefix="cosmo-val-") as tmp,
+        # CosmologyValidation holds its leakage log open; on NFS a deleted open file
+        # leaves a placeholder that keeps the directory from being removed.
+        tempfile.TemporaryDirectory(
+            prefix="cosmo-val-", ignore_cleanup_errors=True
+        ) as tmp,
     ):
         tmp = Path(tmp)
         entry["subdir"] = str(Path(catalogue) / "catalogs")
