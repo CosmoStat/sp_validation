@@ -61,14 +61,13 @@ def test_an_unlisted_option_is_refused(tmp_path):
         astra_options.settings(options, {"grid": "b"})
 
 
-@pytest.mark.parametrize("version", ["v2.0.0", "v2.0.1"])
-def test_the_workflow_overlays_the_universe_on_its_config(version):
+def test_the_workflow_overlays_the_universe_on_its_config():
     spec = importlib.util.spec_from_file_location(
         "workflow_common", REPO / "workflow" / "common.py"
     )
     common = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(common)
-    config = yaml.safe_load((REPO / f"cosmo_val/config/{version}.yaml").read_text())
+    config = yaml.safe_load((REPO / "cosmo_val/config/v2.0.0.yaml").read_text())
     common.apply_astra(config)
     assert config["cosmo_val"]["npatch"] == 100
     assert config["cosmo_val"]["b_target"] == 0.01

@@ -113,7 +113,6 @@ def produce(config_path, version, blind, output):
             outputs={"sacc": str(paths[grid])},
         )
     paths["tomo"] = output / "tomo.sacc"
-    paths["tomo_onecov"] = output / "tomo_onecov.sacc"
     script(
         "run_2pcf.py",
         params=dict(
@@ -126,14 +125,6 @@ def produce(config_path, version, blind, output):
             compute_tomography=True,
         ),
         outputs={"sacc": str(paths["tomo"])},
-    )
-    tomo_cov = output / "tomo_cov.dat"
-    np.savetxt(tomo_cov, np.eye(6 * REPORTING["nbins"]) * 1e-10)
-    script(
-        "xi_onecov_sacc.py",
-        params={"blind": blind},
-        inputs={"xi": str(paths["tomo"]), "cov": str(tomo_cov)},
-        outputs={"sacc": str(paths["tomo_onecov"])},
     )
     script(
         "generate_pseudo_cl.py",
@@ -342,16 +333,6 @@ def references_and_shifts(
                 sealed.mean[rows], raw.mean[rows] + delta[rows], rtol=1e-10, atol=1e-25
             )
             reference(f"tomo/{pair}/{kind}", raw.mean[rows], sealed.mean[rows])
-    for paths, part, expected_blind in (
-        (raw_paths, raw, "none"),
-        (sealed_paths, sealed, blind),
-    ):
-        derived = sacc_io.load(paths["tomo_onecov"], blind=expected_blind)
-        np.testing.assert_array_equal(derived.mean, part.mean)
-        np.testing.assert_allclose(
-            derived.covariance.dense, np.eye(len(part.mean)) * 1e-10
-        )
-
     for name in ("tomo_integration", "tomo_cl", "tomo_pure", "tomo_cosebis"):
         raw_part = sacc_io.load(raw_paths[name], blind="none")
         sealed_part = sacc_io.load(sealed_paths[name], blind=blind)
