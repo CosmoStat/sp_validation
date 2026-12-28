@@ -45,3 +45,11 @@ lc compute down node
 - `lc materialize --check <targets>` lists what would be made and why; `lc status` gives the state of every result.
 - A recipe that fails doesn't stop the ones that don't depend on it. Fix the code, commit, and run again: what was made is kept.
 - Leave the clone alone while a job runs. `lc` commits the results when the run ends.
+- A job cancelled while `lc` commits leaves `.git/index.lock` and the empty folder `.git/lc-collecting`, and the next run stops at once. Remove both when no other run is at work in the clone.
+
+## What makes a result stale
+
+`lc` records every module of the repository that a recipe's command imports, directly or through another module, and any edit to one of them, a comment included, makes the result stale.
+A result that is made again and comes out identical stops there: what depends on it is kept.
+So a command that computes for long should import little.
+`sp_validation.suite_recipe` holds the settings the recipes share and imports nothing of the validation suite: the covariance of ξ± on the integration grid takes an hour and 160 GB, and depends on 14 modules.
