@@ -279,4 +279,5 @@ apt-install = [
     "pkg-config",
     "texlive-fonts-recommended",
     "texlive-latex-extra",
+    "wget",
 ]
