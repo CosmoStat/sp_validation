@@ -1431,7 +1431,7 @@ SP_v2.0.1:
 # `python -m sp_validation.full_area_3x2pt build-sources-fiveband`, whose output is
 # ${unions_products}/own-tiles/<run>. The shapes are calibrated and the file holds the
 # galaxies in a bin. The n(z) stands in: v2.0.1's from ELAIS-N1.
-SP_edge_995: &own_tiles
+SP_edge_995:
   blind: ${unions_blinds}/unions.blind.json
   subdir: ${unions_products}/own-tiles/edge_995/catalogs
   pipeline: SP
@@ -1453,12 +1453,26 @@ SP_edge_995: &own_tiles
     redshift_path: ../papers/tomographic/3x2pt/inputs/nz_v2.0.1_elais_n1/nz_sources.txt
     tomo_bin_col: TOM_BIN_ID
 SP_candidate_995:
-  <<: *own_tiles
+  blind: ${unions_blinds}/unions.blind.json
   subdir: ${unions_products}/own-tiles/candidate_995/catalogs
+  pipeline: SP
+  colour: teal
+  getdist_colour: 0.0, 0.5, 0.5
+  ls: solid
+  marker: o
+  patch_number: 100
   cov_th:
     tomo:
       mask: ${unions_products}/own-tiles/candidate_995/footprint-tomo-nside4096-ring.fits
   mask: ${unions_products}/own-tiles/candidate_995/footprint-tomo-nside4096-ring.fits
+  shear:
+    path: calibrated
+    ra_col: RA
+    dec_col: Dec
+    e1_col: e1
+    e2_col: e2
+    redshift_path: ../papers/tomographic/3x2pt/inputs/nz_v2.0.1_elais_n1/nz_sources.txt
+    tomo_bin_col: TOM_BIN_ID
 
 # A GLASS sky painted on SP_v2.0.0's calibrated sample (sp_validation.mocks.painted),
 # one per seed: ask for SP_v2.0.0_glass_painted_seed<N>. The workflow's
