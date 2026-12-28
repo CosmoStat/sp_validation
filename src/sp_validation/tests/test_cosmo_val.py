@@ -437,18 +437,24 @@ class TestCosmologyValidation:
         }
         return params, version
 
-    def test_calculate_2pcf_runs_on_synthetic_catalog(self, tmp_path):
+    @pytest.mark.parametrize("stars", [True, False])
+    def test_calculate_2pcf_runs_on_synthetic_catalog(self, tmp_path, stars):
         """calculate_2pcf_version wires catalog+config into a ξ± part.
 
         Smoke-integration: the part's ξ± has the configured number of angular
         bins and is finite, and the part reads back with the binning's edges,
         by which scale cuts select bins. Numerical values are deliberately not
-        asserted.
+        asserted. A sample needs no star catalogue for its ξ±.
         """
         from sp_validation.b_modes import log_bin_edges
 
         pytest.importorskip("treecorr")
         params, version = self._write_synthetic_catalogs(tmp_path)
+        if not stars:
+            path = Path(params["catalog_config"])
+            config = yaml.safe_load(path.read_text())
+            del config[version]["star"]
+            path.write_text(yaml.safe_dump(config, sort_keys=False))
 
         nbins = 8
         cv = CosmologyValidation(

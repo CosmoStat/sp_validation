@@ -21,7 +21,7 @@ class _Result:
         self.dat_shear = {"RA": ra, "Dec": dec}
 
     @contextlib.contextmanager
-    def temporarily_read_data(self):
+    def temporarily_read_data(self, **_):
         yield
 
 

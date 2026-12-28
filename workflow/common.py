@@ -110,7 +110,7 @@ CAT_CONFIG = str(REPO_ROOT / "cosmo_val" / "cat_config.yaml")
 # Patterns must match all expected values; overly restrictive patterns cause
 # silent failures. Apply with: wildcard_constraints: **WILDCARD_CONSTRAINTS
 WILDCARD_CONSTRAINTS = {
-    "version": r"SP_v[\d.]+(_[ABC])?(_w_iv)?(_ecut\d+)?(_glass_[a-z]+)?(_seed\d+)?"
+    "version": r"SP_(v[\d.]+|[a-z]+_995)(_[ABC])?(_w_iv)?(_ecut\d+)?(_glass_[a-z]+)?(_seed\d+)?"
     r"(_leak_corr)?",
     "nbins": r"\d+",
     # Without this, npatch greedily swallows a trailing {tomo_suffix}.

@@ -175,7 +175,7 @@ class CatalogCharacterizationMixin:
 
     def _get_binned_catalog_mask(self, ver):
         """Boolean HEALPix map (RING, ``nside_mask``) of pixels holding a galaxy."""
-        with self.results[ver].temporarily_read_data():
+        with self.results[ver].temporarily_read_data(psf=False):
             ra = self.results[ver].dat_shear["RA"]
             dec = self.results[ver].dat_shear["Dec"]
             mask = np.zeros(hp.nside2npix(self.nside_mask), dtype=bool)
@@ -203,7 +203,7 @@ class CatalogCharacterizationMixin:
     def calculate_area_from_binned_catalog(self, ver):
         """Occupied-pixel area of ``ver``'s catalogue at ``nside_mask``."""
         print(f"nside_mask = {self.nside_mask}")
-        with self.results[ver].temporarily_read_data():
+        with self.results[ver].temporarily_read_data(psf=False):
             ra = self.results[ver].dat_shear["RA"]
             dec = self.results[ver].dat_shear["Dec"]
             return occupied_area_deg2(ra, dec, nside=self.nside_mask)
@@ -230,7 +230,7 @@ class CatalogCharacterizationMixin:
 
             # Each density is per unit area of the footprint its sample covers.
             area = self.tomographic_area(ver) if tomography else self.area[ver]
-            with self.results[ver].temporarily_read_data():
+            with self.results[ver].temporarily_read_data(psf=False):
                 w = self._read_shear_cols(ver, "w_col")
                 for tomo_bin_id in tomo_bin_ids:
                     if tomo_bin_id == "all":
@@ -269,7 +269,7 @@ class CatalogCharacterizationMixin:
             else:
                 tomo_bin_ids, tomo_bin_pairs = ["all"], [("all", "all")]
 
-            with self.results[ver].temporarily_read_data():
+            with self.results[ver].temporarily_read_data(psf=False):
                 e1, e2 = self._calibrated_g(
                     ver, self.results[ver].dat_shear, tomography=tomography
                 )
@@ -294,7 +294,7 @@ class CatalogCharacterizationMixin:
         from .diagnostic_products import footprint_counts
 
         for ver in self.versions:
-            with self.results[ver].temporarily_read_data():
+            with self.results[ver].temporarily_read_data(psf=False):
                 yield (
                     ver,
                     footprint_counts(
@@ -327,7 +327,7 @@ class CatalogCharacterizationMixin:
             bins = np.linspace(-1.1, 1.1, nbins + 1)
             for ver in self.versions:
                 self.print_magenta(ver)
-                with self.results[ver].temporarily_read_data():
+                with self.results[ver].temporarily_read_data(psf=False):
                     e1, e2 = self._calibrated_g(ver, self.results[ver].dat_shear)
                     w = self._read_shear_cols(ver, "w_col")
 
@@ -363,7 +363,7 @@ class CatalogCharacterizationMixin:
         """Return weight-weighted counts and edges, with independent bins per version."""
         histograms = {}
         for ver in self.versions:
-            with self.results[ver].temporarily_read_data():
+            with self.results[ver].temporarily_read_data(psf=False):
                 w = self._read_shear_cols(ver, "w_col")
                 histograms[ver] = np.histogram(w, bins=nbins, weights=w)
         return histograms
@@ -380,7 +380,7 @@ class CatalogCharacterizationMixin:
         self.print_start("Separation histograms")
         if "SP_matched_MP_v1.0" in self.versions:
             _fig, axs = plt.subplots(1, 1, figsize=(10, 7))
-            with self.results["SP_matched_MP_v1.0"].temporarily_read_data():
+            with self.results["SP_matched_MP_v1.0"].temporarily_read_data(psf=False):
                 sep = self.results["SP_matched_MP_v1.0"].dat_shear["Separation"]
             axs.hist(
                 sep,
@@ -428,7 +428,7 @@ class CatalogCharacterizationMixin:
         self._additive_bias = {}
         for ver in self.versions:
             self.print_magenta(ver)
-            with self.results[ver].temporarily_read_data():
+            with self.results[ver].temporarily_read_data(psf=False):
                 dat = self.results[ver].dat_shear
                 e1, e2, w = self._read_shear_cols(ver, "e1_col", "e2_col", "w_col")
                 rec = getattr(dat, "record", None)

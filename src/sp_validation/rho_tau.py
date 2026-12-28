@@ -209,16 +209,16 @@ def get_params_rho_tau(cat, calibrated=False):
     calibrated, so no per-object response is applied to it.
     """
     params = {"patch_number": cat["patch_number"]}
-    params["ra_PSF_col"] = cat["psf"]["ra_col"]
-    params["dec_PSF_col"] = cat["psf"]["dec_col"]
-    params["e1_PSF_col"] = cat["psf"]["e1_PSF_col"]
-    params["e2_PSF_col"] = cat["psf"]["e2_PSF_col"]
-    params["e1_star_col"] = cat["psf"]["e1_star_col"]
-    params["e2_star_col"] = cat["psf"]["e2_star_col"]
-    params["PSF_size"] = cat["psf"]["PSF_size"]
-    params["star_size"] = cat["psf"]["star_size"]
-    params["PSF_flag"] = cat["psf"].get("PSF_flag")
-    params["star_flag"] = cat["psf"].get("star_flag")
+    # A sample without a star catalogue has shear statistics only.
+    if psf := cat.get("psf"):
+        params["ra_PSF_col"] = psf["ra_col"]
+        params["dec_PSF_col"] = psf["dec_col"]
+        for column in ("e1_PSF_col", "e2_PSF_col", "e1_star_col", "e2_star_col"):
+            params[column] = psf[column]
+        params["PSF_size"] = psf["PSF_size"]
+        params["star_size"] = psf["star_size"]
+        params["PSF_flag"] = psf.get("PSF_flag")
+        params["star_flag"] = psf.get("star_flag")
     params["ra_units"] = "deg"
     params["dec_units"] = "deg"
 

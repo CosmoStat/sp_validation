@@ -616,7 +616,8 @@ class CosmologyValidation(
             obj = results[ver] = make_leakage()
             obj.entries = self.cc[ver]
             obj._params.update(set_params(ver))
-            obj.check_params()
+            if objectwise or "star" in self.cc[ver]:
+                obj.check_params()
             obj.prepare_output()
 
         return results

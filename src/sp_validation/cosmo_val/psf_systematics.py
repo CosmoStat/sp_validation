@@ -728,7 +728,6 @@ class PSFSystematicsMixin:
 
         # Set parameters
         params_in["input_path_shear"] = self.cc[ver]["shear"]["path"]
-        params_in["input_path_PSF"] = self.cc[ver]["star"]["path"]
         shear_cfg = self.cc[ver]["shear"]
         output_dir = f"{self.cc['paths']['output']}/leakage_{ver}"
         if "dndz_path" in shear_cfg:
@@ -755,10 +754,13 @@ class PSFSystematicsMixin:
         params_in["R11"] = None if ver != "DES" else self.cc[ver]["shear"]["R11"]
         params_in["R22"] = None if ver != "DES" else self.cc[ver]["shear"]["R22"]
 
-        params_in["ra_star_col"] = self.cc[ver]["star"]["ra_col"]
-        params_in["dec_star_col"] = self.cc[ver]["star"]["dec_col"]
-        params_in["e1_PSF_star_col"] = self.cc[ver]["star"]["e1_col"]
-        params_in["e2_PSF_star_col"] = self.cc[ver]["star"]["e2_col"]
+        # A sample without a star catalogue has its shear read, not its leakage.
+        if star := self.cc[ver].get("star"):
+            params_in["input_path_PSF"] = star["path"]
+            params_in["ra_star_col"] = star["ra_col"]
+            params_in["dec_star_col"] = star["dec_col"]
+            params_in["e1_PSF_star_col"] = star["e1_col"]
+            params_in["e2_PSF_star_col"] = star["e2_col"]
 
         params_in["theta_min_amin"] = self.theta_min
         params_in["theta_max_amin"] = self.theta_max

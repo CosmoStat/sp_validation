@@ -734,3 +734,23 @@ else:
     raise AssertionError("unverified emulator file was accepted")
 """
     subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True)
+
+
+def test_networks_are_read_from_the_named_product(tmp_path, monkeypatch):
+    """A machine that holds the product reads a network cloelib lacks from there."""
+    from sp_validation import data_roots
+    from sp_validation.cloe import networks
+
+    name = "lcdm-1mass-s8-fs8.npz"
+    product = tmp_path / networks.PRODUCT.split("}/")[1]
+    product.mkdir(parents=True)
+    (product / name).write_bytes(b"")
+    monkeypatch.setenv("SPV_ROOT_UNIONS_PRODUCTS", str(tmp_path))
+    data_roots.roots.cache_clear()
+    monkeypatch.setattr(
+        "cloelib.cosmology.cosmopower_jax_cosmology.__file__", str(tmp_path / "x.py")
+    )
+    try:
+        assert networks.directory(name) == product
+    finally:
+        data_roots.roots.cache_clear()

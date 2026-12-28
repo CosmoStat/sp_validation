@@ -6,7 +6,8 @@ the sigma8 network there no longer matches the bytes the CLOE chains were run an
 validated with. :func:`fetch` puts the pinned bytes in :func:`directory`, from the
 repository commits of :data:`PINS`, and refuses any file whose sha256 differs;
 :func:`use_pinned`, which :mod:`.cosmology` and :mod:`.theory` call on import, makes cloelib read those
-files from there, so a read-only cloelib (an lc environment) works too.
+files from there, so a read-only cloelib (an lc environment) works too. Compute nodes
+without internet read the copy among the named products, :data:`PRODUCT`.
 The container build fetches them once into cloelib's own directory::
 
     python -m sp_validation.cloe.networks
@@ -17,6 +18,8 @@ import hashlib
 import os
 import urllib.request
 from pathlib import Path
+
+from .. import data_roots
 
 URL = (
     "https://raw.githubusercontent.com/cosmopower-organization/"
@@ -67,18 +70,26 @@ PINS = {
         "wcdm-3mass-s8-fs8.npz": "89a0bb0d6781f3036d44a9cbf868f1e734df86dc5ff7e8d734165804701d0954",
     },
 }
+#: The networks as a named product (config/data_roots.yaml), where the machine has it.
+PRODUCT = "${unions_products}/cloe-networks/2026-11-25"
 SHA256 = {name: digest for pins in PINS.values() for name, digest in pins.items()}
 
 
 def directory(name):
-    """Where network ``name`` lives: cloelib's own directory when it holds it or can
-    be written, else ``sp_validation-cloe-networks`` in the temporary directory."""
+    """Where network ``name`` lives: cloelib's own directory when it holds it, else
+    :data:`PRODUCT` when this machine has it, else cloelib's own when it can be
+    written, else ``sp_validation-cloe-networks`` in the temporary directory."""
     import tempfile
 
     import cloelib.cosmology.cosmopower_jax_cosmology as cp
 
     own = Path(cp.__file__).parent / "emulator-data-jax"
-    if (own / name).exists() or os.access(own.parent, os.W_OK):
+    if (own / name).exists():
+        return own
+    product = Path(data_roots.expand(PRODUCT))
+    if (product / name).exists():
+        return product
+    if os.access(own.parent, os.W_OK):
         return own
     return Path(tempfile.gettempdir()) / "sp_validation-cloe-networks"
 
