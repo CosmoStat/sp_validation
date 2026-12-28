@@ -1,11 +1,13 @@
-"""Fixtures shared across test modules."""
+"""Fixtures shared across test modules.
+
+Scientific dependencies are imported inside their fixtures so lightweight
+workflow-DAG test environments can collect ``test_plot_workflow.py`` without
+installing the full package.
+"""
 
 from pathlib import Path
 
-import healsparse as hsp
-import numpy as np
 import pytest
-import yaml
 
 PURE_EB_XI = Path(__file__).parent / "data" / "pure_eb_xi_fixture.npz"
 
@@ -18,6 +20,8 @@ def pure_eb_xi():
     and edges, and the requested edges of a [15, 70]′ reporting grid in 6 bins,
     keyed by ``b_modes.calculate_pure_eb_correlation``'s parameters.
     """
+    import numpy as np
+
     with np.load(PURE_EB_XI) as npz:
         return {k: (v.item() if v.ndim == 0 else v) for k, v in npz.items()}
 
@@ -27,6 +31,8 @@ def star_light(tmp_path_factory):
     """The mask that no catalogue carries as a column: a small map, in the place
     where the selection's own would be fetched to, on 50 galaxies of
     ``test_sample.shapes``."""
+    import healsparse as hsp
+    import yaml
     from test_sample import shapes
 
     from sp_validation.sample import pipeline
