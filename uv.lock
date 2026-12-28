@@ -5221,7 +5221,7 @@ wheels = [
 
 [[package]]
 name = "tables"
-version = "3.11.1"
+version = "3.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "blosc2" },
@@ -5230,12 +5230,12 @@ dependencies = [
     { name = "packaging" },
     { name = "py-cpuinfo" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/a3/d213ebe7376d48055bd55a29cd9f99061afa0dcece608f94a5025d797b0a/tables-3.11.1.tar.gz", hash = "sha256:78abcf413091bc7c1e4e8c10fbbb438d1ac0b5a87436c5b972c3e8253871b6fb", size = 4790533, upload-time = "2026-03-01T11:43:36.036Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/eb/c8/cc5e5d7758368367ca4cb289677becec57df72c76d8ec2cf77600e2aef6b/tables-3.12.0.tar.gz", hash = "sha256:68bbb72963564b4caf4716e97fac7c809430a6a2b0928a3667eb8e97140f19fa", size = 6266164, upload-time = "2026-12-28T10:08:02.256Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/a3/ec228901fca4c996306b17f5c60a4105144df0bbd07b3a4a816f91f37b4a/tables-3.11.1-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:56bf6fb9132ead989b7e76695d7613d6d08f071a8019038d6565ba90c66b9f3e", size = 6903733, upload-time = "2026-03-01T11:42:58.349Z" },
-    { url = "https://files.pythonhosted.org/packages/99/29/c2dc674ea70fa9a4819417289a9c0d3e4780835beeed573eb66964cfb763/tables-3.11.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1e78fe190fdeb4afe430b79651bae2a4f341904eb85aa8dbafe5f1caee1c7f67", size = 7241357, upload-time = "2026-03-01T11:43:03.938Z" },
-    { url = "https://files.pythonhosted.org/packages/59/3c/f4a694aa744d2b14d536e172c28dd70c84445f4787083a82d6d44a39e39f/tables-3.11.1-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3a9c35f87fcb6a48c79fbc4e3ab15ca8f6053c4ce13063d6ca2ec36cbb58f40f", size = 7014135, upload-time = "2026-03-01T11:43:22.359Z" },
-    { url = "https://files.pythonhosted.org/packages/45/82/94d4320d6c0fe5bd55230eec90cd142d58cda37b7cce00a318ac2a6abd93/tables-3.11.1-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4cf3218b76ba78d156d6ee75c19fb757d50682f6c7b4905370441afbfc9d77f3", size = 7349293, upload-time = "2026-03-01T11:43:27.569Z" },
+    { url = "https://files.pythonhosted.org/packages/18/49/e4b806e31130b2163de4325b65077c1a132281d42d910ee27aa0aa7dc676/tables-3.12.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:8b5dd994285ed1a94fd3a5ed92d006c17eb446ca22320d1326bbb4ea452d372d", size = 7360637, upload-time = "2026-12-28T10:07:36.033Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/60/7f2ff40c64700ac2450fd9f301ec246144f91686c51a9db65420d2473e45/tables-3.12.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:d9fd58dcb0690b1abd674a40f890ef0a70fa1a9bfa8f549d92cc23a520d79f15", size = 7903490, upload-time = "2026-12-28T10:07:38.792Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/55/5768475ef70b24ca41a364db5d0818e5eb636dbb6406d83ce2cbb29cb9a3/tables-3.12.0-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:d36953f1703312d1d2e00242bc297bcffa2346031b30f1ede36ce7f87245c840", size = 7477824, upload-time = "2026-12-28T10:07:52.436Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/77/e66b4f02a2936a7c6e6027eed875d0b339dc6c89f397ef5529293adfd58c/tables-3.12.0-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:17be2c084481c5b7f211944acc367dd3f9f756b161b86d67f82fefc8249e2030", size = 8027542, upload-time = "2026-12-28T10:07:55.509Z" },
 ]
 
 [[package]]
