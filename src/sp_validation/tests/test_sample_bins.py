@@ -12,7 +12,6 @@ import json
 import shutil
 from dataclasses import replace
 
-import healsparse as hsp
 import lsdb
 import numpy as np
 import numpy.testing as npt
@@ -579,25 +578,8 @@ def test_legacy_record_without_response_estimator_uses_split_total(release, tmp_
         )
 
 
+pytestmark = pytest.mark.usefixtures("star_light")
 PER_IMAGE = dict(selection="config/calibration/mask_per_image_detection.yaml")
-
-
-@pytest.fixture(scope="module", autouse=True)
-def star_light(tmp_path_factory):
-    """The mask that no catalogue carries as a column: a small map, in the place
-    where the selection's own would be fetched to, on 50 of the galaxies."""
-    source = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
-    path = source["maps"]["MASK_STAR_LIGHT"].split(":", 1)[1]
-    cache = tmp_path_factory.mktemp("masks")
-    (cache / path).parent.mkdir(parents=True)
-    data = shapes()[:50]
-    sky_map = hsp.HealSparseMap.make_empty(128, 131072, bool, bit_packed=True)
-    at = data["XWIN_WORLD"], data["YWIN_WORLD"]
-    sky_map.update_values_pos(*at, True, lonlat=True)
-    sky_map.write(str(cache / path))
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("SP_VALIDATION_MASK_CACHE", str(cache))
-        yield
 
 
 def per_image_shapes(rng):

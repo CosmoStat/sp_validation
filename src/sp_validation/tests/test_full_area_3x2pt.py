@@ -146,6 +146,7 @@ def _make_fake_fiveband_final_cat(
                 f.create_dataset(f"FLUXERR_AP_{band}_{s}", data=np.full(n, 1.0, dtype=np.float32))
 
 
+@pytest.mark.usefixtures("star_light")
 def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
     rng = np.random.default_rng(123)
     prod = tmp_path / "prod"
