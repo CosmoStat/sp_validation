@@ -466,7 +466,7 @@ def _accumulate_one_fiveband_tile(args):
     """Read one five-band ``final_cat-<tile>.hdf5`` directly with ``sp_validation``
     cuts, score weights, per-image five-band bins, and its stratum: the bands
     its shapes are fitted in."""
-    tile_idx, tile, path, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges = args
+    tile_idx, tile, path, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit = args
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
     )
@@ -497,6 +497,8 @@ def _accumulate_one_fiveband_tile(args):
 
     if not in_hdf5:
         nz_inputs.add_photometry_beside(data, ap_path)
+    if r_limit is not None:
+        nz_inputs.cut_on_r(data, r_limit)
 
     # The bands of the tile's shapes: r, and Subaru g and z where any row has them
     stratum = "r" + "".join(
@@ -595,12 +597,14 @@ def build_sources_fiveband(
     blind="unions",
     min_tiles_for_seeing=100,
     min_step_count=1000,
+    r_limit=None,
     workers=8,
 ):
     """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
     for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
-    steps of r-band seeing and ``T_PSF_EFF / T_PSF``."""
+    steps of r-band seeing and ``T_PSF_EFF / T_PSF``. ``r_limit`` keeps the galaxies
+    brighter than that r magnitude, measured on each metacal image."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     items = _find_fiveband_final_cats(products_roots, tile_list=tile_list)
@@ -612,7 +616,7 @@ def build_sources_fiveband(
     n_r_steps = len(seeing_edges) + 1
     n_steps = n_r_steps * (len(psf_ratio_edges) + 1) if psf_ratio_edges else n_r_steps
     jobs = [
-        (i, t, p, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges)
+        (i, t, p, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit)
         for i, (t, p) in enumerate(items)
     ]
 
@@ -839,6 +843,7 @@ def build_sources_fiveband(
     resp_record = dict(
         blind=blind,
         photometry="own_fiveband_per_image",
+        r_limit=r_limit,
         n_tiles=len(tiles_used),
         bin_edges=list(bin_edges),
         seeing_edges=list(seeing_edges),
@@ -1352,6 +1357,7 @@ def tile_chip_means(
     """
     rec = json.loads(Path(response_json).read_text())
     seeing_edges = rec["seeing_edges"]
+    r_limit = rec.get("r_limit")
     allowed_tiles = set(rec.get("tiles", [])) or None
     tile_to_r_steps = {}
     tile_to_ratio_edges = {}
@@ -1457,8 +1463,22 @@ def tile_chip_means(
                     avail = set(f.keys())
                     want = list(sample_pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=True))
                     want += ["XWIN_IMAGE", "YWIN_IMAGE"] + [f"CCD_{k}" for k in range(1, 13)] + [f"EXP_ID_{k}" for k in range(1, 13)]
+                    in_hdf5 = nz_inputs.of_each_image(avail)
+                    if r_limit is not None:
+                        want += (
+                            nz_inputs.photometry_columns(avail)
+                            if in_hdf5
+                            else ["OBJECT_ID", "NGMIX_SLOT"]
+                        )
                     want = [c for c in dict.fromkeys(want) if c in avail]
                     data = {c: f[c][()] for c in want}
+                if r_limit is not None:
+                    if not in_hdf5:
+                        beside = Path(fc).name.replace("final_cat", "aperture_phot")
+                        nz_inputs.add_photometry_beside(
+                            data, Path(fc).with_name(beside).with_suffix(".parquet")
+                        )
+                    nz_inputs.cut_on_r(data, r_limit, branches=("ns",))
                 derived, kept = sample_pipeline.preselect(data, sel_cfg, survey_tiles)
                 pick = np.flatnonzero(kept[-1])
                 if len(pick) == 0:
@@ -1635,6 +1655,7 @@ def main(argv=None):
     p_fb.add_argument("--bin-edges", default="0.10,0.460,0.590,0.834,1.20")
     p_fb.add_argument("--blind", default="unions")
     p_fb.add_argument("--min-tiles-for-seeing", type=int, default=100)
+    p_fb.add_argument("--r-limit", type=float, default=None, help="Keep galaxies brighter than this r magnitude")
     p_fb.add_argument("--workers", type=int, default=8)
 
     p_lens = sub.add_parser("cut-lenses", help="Cut LSx lenses and randoms to source footprint")
@@ -1691,6 +1712,7 @@ def main(argv=None):
             bin_edges=edges,
             blind=args.blind,
             min_tiles_for_seeing=args.min_tiles_for_seeing,
+            r_limit=args.r_limit,
             workers=args.workers,
         )
     elif args.cmd == "cut-lenses":

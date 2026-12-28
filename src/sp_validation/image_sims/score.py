@@ -271,9 +271,7 @@ def cut_on_r(rows: dict[str, np.ndarray], path: str | Path, limit: float) -> Non
     if not nz_inputs.of_each_image(rows):
         beside = Path(path).name.replace("final_cat", "aperture_phot")
         nz_inputs.add_photometry_beside(rows, Path(path).with_name(beside).with_suffix(".parquet"))
-    for b, s in response.SUFFIX.items():
-        mag = nz_inputs.row_photometry(rows, branch=b)[0][:, nz_inputs.BANDS.index("r")]
-        rows[f"NGMIX_FLAGS_{s}"] = np.where(mag < limit, rows[f"NGMIX_FLAGS_{s}"], 1)
+    nz_inputs.cut_on_r(rows, limit)
 
 
 def discover_tasks(

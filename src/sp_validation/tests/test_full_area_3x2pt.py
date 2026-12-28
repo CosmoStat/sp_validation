@@ -186,6 +186,41 @@ def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
     assert "ratio_edges" in rec["strata"]["r"]["records"]["all"]["seeing"]
 
 
+@pytest.mark.usefixtures("star_light")
+def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
+    """A galaxy that shear carries across the limit counts in the response of the
+    images where it is brighter, and only the unsheared image decides who is a source."""
+    import h5py
+
+    path = tmp_path / "prod" / "final_cat-200.280.hdf5"
+    path.parent.mkdir()
+    _make_fake_fiveband_final_cat(
+        path, np.random.default_rng(5), tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+    )
+    n_faint = dict(NOSHEAR=100, **{"1P": 90, "1M": 110, "2P": 100, "2M": 100})
+    with h5py.File(path, "a") as f:
+        for s, k in n_faint.items():
+            f[f"FLUX_AP_r_{s}"][:k] = 10 ** (0.4 * (23.9 - 24.6))
+            f[f"FLUXERR_AP_r_{s}"][:k] = 0.01
+    tiles = tmp_path / "tiles.txt"
+    tiles.write_text("200.280\n")
+    counts = {}
+    for limit in (None, 24.5):
+        out = tmp_path / str(limit)
+        _, rec = fa.build_sources_fiveband(
+            [str(path.parent)], str(tiles), out, r_limit=limit, workers=1
+        )
+        assert rec["r_limit"] == limit
+        counts[limit] = len(np.load(out / "sources_all.npz")["ra"])
+        res = fa._accumulate_one_fiveband_tile(
+            (0, "200.280", str(path), ["200.280"], fa.DEFAULT_FIVEBAND_BIN_EDGES,
+             fa.DEFAULT_SEEING_EDGES, fa.DEFAULT_PSF_RATIO_EDGES, limit)
+        )
+        per_image = res[-1][-1].sum(0).tolist()
+        assert per_image == ([300] * 5 if limit is None else [200, 210, 190, 200, 200])
+    assert counts == {None: 300, 24.5: 200}
+
+
 def test_effective_psf_area_and_seeing_step():
     from sp_validation import response
 

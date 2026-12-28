@@ -105,6 +105,15 @@ def row_photometry(data, branch="ns"):
     return (MICROJANSKY - 2.5 * np.log10(flux)).astype(np.float32), photoz
 
 
+def cut_on_r(data, limit, branches=tuple(SUFFIX)):
+    """Flag in ``data``, a dict of columns, the rows whose r magnitude is not below
+    ``limit``, on each metacal image by the magnitude measured there."""
+    for branch in branches:
+        mag = row_photometry(data, branch)[0][:, BANDS.index("r")]
+        flags = f"NGMIX_FLAGS_{SUFFIX[branch]}"
+        data[flags] = np.where(mag < limit, data[flags], 1)
+
+
 def _detected_fluxes(data, names):
     """Return ShapePipe's fluxes and errors, NaN where a band is undetected, from
     the columns ``names`` (:func:`photometry_columns`).
