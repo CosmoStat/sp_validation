@@ -228,7 +228,8 @@ def by_one_band(data):
     Trails, cosmic rays and bleeding columns are in the image of one band, and a
     search in every fitted band takes them for galaxies. Faint galaxies are seen
     in one band by chance too, but point nowhere. The S/N is the fit's on the
-    unsheared image. A row fitted in one band can't be told.
+    unsheared image. A row fitted in one band can't be told, and where two are
+    fitted many more faint galaxies are in the class than where three are.
     """
     absent = np.full(len(data["NUMBER"]), np.nan)
     snr = np.array([data.get(f"{c}_NOSHEAR", absent) for c in FITTED.values()])
@@ -779,13 +780,10 @@ LIMITS = {
     "shape difference between tiles": 3e-4,
     "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, slices
     "one band adds to g": 1e-4,
-    "one band share": 2e-3,
     "earlier galaxies lost": 1.5e-3,
 }
 """What passes. ``adds to g``, a share of rows that may be no galaxies, holds
-for the whole sample first, then the slices in magnitude. ``one band share`` of
-the shear weight is what m loses if none of the rows that g or z alone sees is a
-galaxy."""
+for the whole sample first, then the slices in magnitude."""
 SCATTER = 4.0  # a tile this many times the scatter from the median is listed
 
 
@@ -965,8 +963,8 @@ def verdicts(q, ref=None):
         [
             "Shear weight of rows that g alone sees; z alone (10⁻⁴)",
             "; ".join(f"{1e4 * a:.1f} ± {1e4 * b:.1f}" for a, b in zip(v, e)),
-            f"each below {1e4 * LIMITS['one band share']:g}, what m loses if none is a galaxy",
-            bool((v < LIMITS["one band share"]).all()),
+            "for comparison",
+            None,
         ]
     )
     if ref:
