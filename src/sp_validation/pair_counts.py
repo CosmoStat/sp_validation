@@ -120,8 +120,7 @@ def measure(
 
 def main(argv=None):
     from . import bundle
-    from .cosmo_val import recipe
-    from .cosmo_val.xi import grid_settings
+    from . import suite_recipe as recipe
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--catalogue", required=True, help="release directory or .tar")
@@ -130,7 +129,7 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="the pair counts to write")
     args = parser.parse_args(argv)
 
-    grid = grid_settings(recipe.suite(args), args.grid)
+    grid = recipe.grid_settings(recipe.suite(args), args.grid)
     with bundle.reading(args.catalogue) as catalogue:
         measure(
             Path(catalogue) / "catalogs" / "calibrated",

@@ -7,6 +7,10 @@ entry with its paths replaced by the recipe's products, so both runners call
 the same function. :func:`suite` gives the settings the same way: the workflow
 config's ``cosmo_val`` block with the selected ASTRA options laid over it; the
 options' ``catalogue`` settings are laid over the entry.
+
+It is no part of :mod:`sp_validation.cosmo_val`: Lightcone makes a result again
+when a module its command imports changes, and the pair counts and covariances
+that take their settings from here use nothing of the suite's.
 """
 
 import copy
@@ -16,7 +20,8 @@ from pathlib import Path
 
 import yaml
 
-from .. import astra_options, blinding, bundle, fetch
+from . import astra_options, bundle, fetch
+from .data_roots import REPO_CAT_CONFIG
 
 
 def add_catalogue_arguments(parser):
@@ -32,7 +37,7 @@ def add_catalogue_arguments(parser):
     parser.add_argument("--blind", required=True, help="fetch manifest or path")
     parser.add_argument("--tomo", action="store_true", help="every tomographic bin")
     parser.add_argument(
-        "--cat-config", default=str(blinding.REPO_CAT_CONFIG), help="catalogue config"
+        "--cat-config", default=str(REPO_CAT_CONFIG), help="catalogue config"
     )
 
 
@@ -58,7 +63,9 @@ def selected(args):
 
 def version(args):
     """The catalogue-config entry: the one named, or the selected options' own."""
-    return args.version or astra_options.settings(args.options, selected(args))["version"]
+    return (
+        args.version or astra_options.settings(args.options, selected(args))["version"]
+    )
 
 
 def suite(args):
@@ -82,6 +89,26 @@ def suite_settings(config_path, options_path, selected):
     config = yaml.safe_load(Path(config_path).read_text()) if config_path else {}
     overlay = astra_options.settings(options_path, selected)
     return astra_options.deep_merge(config, overlay)["cosmo_val"]
+
+
+def grid_settings(cosmo_val, grid):
+    """``min_sep``, ``max_sep``, ``nbins``, ``npatch`` of a named grid from a
+    workflow config's ``cosmo_val`` block."""
+    if grid == "integration":
+        given = {"npatch": 1, **cosmo_val["integration"]}
+    else:
+        given = {
+            "min_sep": cosmo_val["theta_min"],
+            "max_sep": cosmo_val["theta_max"],
+            "nbins": cosmo_val["nbins"],
+            "npatch": cosmo_val["npatch"],
+        }
+    return dict(
+        min_sep=float(given["min_sep"]),
+        max_sep=float(given["max_sep"]),
+        nbins=int(given["nbins"]),
+        npatch=int(given["npatch"]),
+    )
 
 
 @contextmanager

@@ -25,7 +25,7 @@ is the repository's. The grid is the ``cosmo_val`` block the options give:
 import argparse
 from pathlib import Path
 
-from . import recipe
+from .. import suite_recipe as recipe
 from .core import CosmologyValidation
 
 
@@ -76,26 +76,6 @@ def measure(
     return parts[ver, grid]
 
 
-def grid_settings(cosmo_val, grid):
-    """``min_sep``, ``max_sep``, ``nbins``, ``npatch`` of a named grid from a
-    workflow config's ``cosmo_val`` block."""
-    if grid == "integration":
-        given = {"npatch": 1, **cosmo_val["integration"]}
-    else:
-        given = {
-            "min_sep": cosmo_val["theta_min"],
-            "max_sep": cosmo_val["theta_max"],
-            "nbins": cosmo_val["nbins"],
-            "npatch": cosmo_val["npatch"],
-        }
-    return dict(
-        min_sep=float(given["min_sep"]),
-        max_sep=float(given["max_sep"]),
-        nbins=int(given["nbins"]),
-        npatch=int(given["npatch"]),
-    )
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     recipe.add_catalogue_arguments(parser)
@@ -109,7 +89,7 @@ def main(argv=None):
     with recipe.catalogue_entry(args) as (config_path, tmp):
         measure(
             recipe.version(args),
-            **grid_settings(suite, args.grid),
+            **recipe.grid_settings(suite, args.grid),
             cat_config=config_path,
             out=args.out,
             grid=args.grid,

@@ -28,8 +28,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import suite_recipe as recipe
 from ..leakage_fit import pack_sample_inputs
-from . import recipe
 from .core import CosmologyValidation
 
 

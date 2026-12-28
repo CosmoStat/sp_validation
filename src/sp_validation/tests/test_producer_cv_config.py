@@ -184,7 +184,7 @@ def test_v2_pseudo_cl_settings_come_from_the_universe():
     """Universe v2_0_0's harmonic options give v2.0.0's pseudo-Cl settings,
     which the workflow config no longer carries itself."""
     from sp_validation import astra_options
-    from sp_validation.cosmo_val.recipe import suite_settings
+    from sp_validation.suite_recipe import suite_settings
 
     config = REPO_ROOT / "cosmo_val" / "config" / "v2.0.0.yaml"
     options = (

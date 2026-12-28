@@ -167,8 +167,8 @@ def test_a_universes_star_cuts_reach_the_catalogue_entry(universe, entry, tmp_pa
     catalogue-config entry."""
     from argparse import Namespace
 
-    from sp_validation import blinding
-    from sp_validation.cosmo_val import recipe
+    from sp_validation import data_roots
+    from sp_validation import suite_recipe as recipe
 
     psf = REPO / "papers/tomographic/catalog/analyses/psf_systematics"
     spec = yaml.safe_load((REPO / "astra.yaml").read_text())
@@ -184,12 +184,12 @@ def test_a_universes_star_cuts_reach_the_catalogue_entry(universe, entry, tmp_pa
         catalogue=str(tmp_path),
         nz=str(blind),
         blind=str(blind),
-        cat_config=str(blinding.REPO_CAT_CONFIG),
+        cat_config=str(data_roots.REPO_CAT_CONFIG),
         options=[str(psf / "options.yaml")],
         select=select,
     )
     with recipe.catalogue_entry(args) as (path, _):
         got = yaml.safe_load(path.read_text())["SP_v2.0.0"]["psf"]
-    want = yaml.safe_load(blinding.REPO_CAT_CONFIG.read_text())[entry]["psf"]
+    want = yaml.safe_load(data_roots.REPO_CAT_CONFIG.read_text())[entry]["psf"]
     assert got.get("max_size_residual") == want.get("max_size_residual")
     assert got["match_rho_sky"] == want.get("match_rho_sky", False)

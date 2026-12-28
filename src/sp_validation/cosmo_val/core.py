@@ -10,7 +10,7 @@ import numpy as np
 import yaml
 from shear_psf_leakage import leakage, run_object, run_scale
 
-from sp_validation.data_roots import load_yaml, localise
+from sp_validation.data_roots import REPO_CAT_CONFIG, load_yaml, localise
 
 from .. import blinding, io, survey_record, theory
 from ..b_modes import (
@@ -291,7 +291,7 @@ class CosmologyValidation(
     def __init__(
         self,
         versions,
-        catalog_config=blinding.REPO_CAT_CONFIG,
+        catalog_config=REPO_CAT_CONFIG,
         output_dir=None,
         rho_tau_method="lsq",
         cov_estimate_method="th",

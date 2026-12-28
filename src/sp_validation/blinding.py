@@ -61,7 +61,6 @@ import re
 import secrets
 from pathlib import Path
 
-REPO_CAT_CONFIG = Path(__file__).parents[2] / "cosmo_val" / "cat_config.yaml"
 #: The draw :func:`init` writes into a new record: the reference point, the
 #: drawn parameters, their conditional covariance, the radius and the bounds,
 #: and the settings of the CLOE theory that evaluates the shift.
@@ -139,10 +138,10 @@ def entry_blind(catalogues, entry):
 
 def named(blind):
     """The :class:`Blind` a declaration names by itself: ``none``, a record's path
-    (``vos:`` is fetched), or a name in the registry of :data:`REPO_CAT_CONFIG`. Its
+    (``vos:`` is fetched), or a name in the registry of :data:`.data_roots.REPO_CAT_CONFIG`. Its
     record must be readable."""
     if not blind.endswith(".blind.json"):
-        from .data_roots import load_yaml
+        from .data_roots import REPO_CAT_CONFIG, load_yaml
 
         return open_blind(blind, load_yaml(REPO_CAT_CONFIG))
     from .data_roots import local
@@ -428,7 +427,7 @@ def cosmology(params):
 
 
 def main(argv=None):
-    from sp_validation.data_roots import load_yaml
+    from sp_validation.data_roots import REPO_CAT_CONFIG, load_yaml
 
     parser = argparse.ArgumentParser(prog="python -m sp_validation.blinding")
     parser.add_argument("command", choices=("init",))

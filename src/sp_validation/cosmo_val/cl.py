@@ -28,7 +28,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import recipe
+from .. import suite_recipe as recipe
 from .core import CosmologyValidation
 
 

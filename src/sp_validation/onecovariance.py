@@ -409,9 +409,7 @@ def prepare(
         else ""
     )
     list_style = (
-        "list_style_spatial_first = True\n"
-        if "list" in str(style).lower()
-        else ""
+        "list_style_spatial_first = True\n" if "list" in str(style).lower() else ""
     )
 
     Path(ini).write_text(
@@ -484,9 +482,7 @@ def read_list_covariance(list_path, row_map, *, n_rows=None, probe_map=None):
         6: ("cov", "gsva", "gmix", "gsn", "covng", "covssc"),
     }.get(n_val)
     if cols is None:
-        raise ValueError(
-            f"unexpected number of value columns ({n_val}) in {list_path}"
-        )
+        raise ValueError(f"unexpected number of value columns ({n_val}) in {list_path}")
 
     th1, th2 = num[:, 0], num[:, 1]
     bins = np.rint(num[:, 4:8]).astype(int)
@@ -504,8 +500,12 @@ def read_list_covariance(list_path, row_map, *, n_rows=None, probe_map=None):
             raise ValueError(f"cannot parse probe pair from observable label {o!r}")
         pa, pb = pmap[found[0]], pmap[found[1]]
         for k in np.flatnonzero(obs == o):
-            row_i[k] = row_map.get((pa, int(bins[k, 0]), int(bins[k, 1]), int(a1[k])), -1)
-            row_j[k] = row_map.get((pb, int(bins[k, 2]), int(bins[k, 3]), int(a2[k])), -1)
+            row_i[k] = row_map.get(
+                (pa, int(bins[k, 0]), int(bins[k, 1]), int(a1[k])), -1
+            )
+            row_j[k] = row_map.get(
+                (pb, int(bins[k, 2]), int(bins[k, 3]), int(a2[k])), -1
+            )
 
     ok = (row_i >= 0) & (row_j >= 0)
     out = {}
@@ -534,8 +534,7 @@ def run(code, ini):
 
 def main(argv=None):
     from . import fetch, survey_record, theory
-    from .cosmo_val import recipe
-    from .cosmo_val.xi import grid_settings
+    from . import suite_recipe as recipe
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -552,7 +551,7 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="the matrix to write")
     args = parser.parse_args(argv)
 
-    grid = grid_settings(recipe.suite(args), args.grid)
+    grid = recipe.grid_settings(recipe.suite(args), args.grid)
     survey = survey_record.read_survey(
         {"cov_th": {"tomo": {"survey": args.survey, "mask": args.footprint}}},
         tomo=True,

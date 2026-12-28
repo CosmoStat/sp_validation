@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 ROOTS_FILE = Path(__file__).parents[2] / "config" / "data_roots.yaml"
+REPO_CAT_CONFIG = Path(__file__).parents[2] / "cosmo_val" / "cat_config.yaml"
 _TOKEN = re.compile(r"\$\{(\w+)\}")
 VOS = "vos:"
 CACHE = Path.home() / ".cache" / "sp_validation" / "vos"

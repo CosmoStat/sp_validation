@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import sacc_io
+from .. import suite_recipe as recipe
 from ..b_modes import (
     calculate_eb_statistics,
     calculate_pure_eb_correlation,
@@ -32,7 +33,6 @@ from ..b_modes import (
     save_cosebis_results,
     save_pure_eb_results,
 )
-from . import recipe
 from .derived_covariance import propagate, xi_covariance, xi_pairs
 from .sacc_writers import cosebis_to_sacc, pure_eb_to_sacc
 

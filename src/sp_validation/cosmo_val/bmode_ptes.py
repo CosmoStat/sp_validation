@@ -23,9 +23,9 @@ import numpy as np
 from scipy import stats
 
 from .. import sacc_io
+from .. import suite_recipe as recipe
 from ..b_modes import bins_from_scale_cut, log_bin_edges
 from ..statistics import chi2_and_pte
-from . import recipe
 
 # Test name -> the data types it takes, and whether the scale cut applies.
 TESTS = {
