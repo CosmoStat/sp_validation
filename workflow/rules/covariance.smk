@@ -304,11 +304,6 @@ rule covariance_unmasked:
         fiducial_covariance_outputs(mask_suffix="")
 
 
-rule covariance_tomo:
-    input:
-        fiducial_covariance_outputs(mask_suffix=DEFAULT_MASK_SUFFIX, tomo_suffix="_tomo")
-
-
 ruleorder: covariance_ini > covariance_run > covariance
 
 localrules:

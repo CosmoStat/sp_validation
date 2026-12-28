@@ -77,7 +77,7 @@ def cv_pure_eb_figures(version):
     }
 
 
-def _grid_cov(version, grid, gaussian, tomo_suffix=""):
+def _grid_cov(version, grid, gaussian):
     """OneCovariance ξ± covariance on a named grid's own binning."""
     binning = XI_GRIDS[grid]
     return covariance_path(
@@ -87,17 +87,16 @@ def _grid_cov(version, grid, gaussian, tomo_suffix=""):
         max_sep=binning["max_sep"],
         nbins=binning["nbins"],
         mask_suffix=DEFAULT_MASK_SUFFIX,
-        tomo_suffix=tomo_suffix,
     )
 
 
-def cv_xi_cov_integration(version, tomo_suffix=""):
+def cv_xi_cov_integration(version):
     """OneCovariance Gaussian ξ± covariance on the integration grid.
 
     Both B-mode statistics propagate this Gaussian covariance through their
     linear operators.
     """
-    return _grid_cov(version, "integration", "g", tomo_suffix)
+    return _grid_cov(version, "integration", "g")
 
 
 def _cosebis_stub(version):
@@ -137,46 +136,46 @@ def cv_cosebis_figures(version):
 _PSEUDO_CL_TAG = pseudo_cl_tag(config)
 
 
-def cv_pseudo_cl_analysis_sacc(version, tomo_suffix=""):
+def cv_pseudo_cl_analysis_sacc(version):
     """Tagged pseudo-Cl SACC part: the harmonic block of the analysis file."""
-    return str(COSMO_VAL / f"pseudo_cl_{version}_{_PSEUDO_CL_TAG}{tomo_suffix}.sacc")
+    return str(COSMO_VAL / f"pseudo_cl_{version}_{_PSEUDO_CL_TAG}.sacc")
 
 
-def cv_pseudo_cl_cov(version, tomo_suffix=""):
+def cv_pseudo_cl_cov(version):
     """NaMaster pseudo-Cl covariance FITS (COVAR_EE_EE/BB_BB/EB_EB extensions)."""
-    return str(COSMO_VAL / f"pseudo_cl_cov_{version}_{_PSEUDO_CL_TAG}{tomo_suffix}.fits")
+    return str(COSMO_VAL / f"pseudo_cl_cov_{version}_{_PSEUDO_CL_TAG}.fits")
 
 
-def cv_xi_cov(version, tomo_suffix=""):
+def cv_xi_cov(version):
     """OneCovariance ξ± covariance on the reporting grid, the terminal file's."""
-    return _grid_cov(version, "reporting", "ng", tomo_suffix)
+    return _grid_cov(version, "reporting", "ng")
 
 
-def cv_cosebis_sacc(version, tomo_suffix=""):
+def cv_cosebis_sacc(version):
     """COSEBIs SACC part, at the fiducial scale cut."""
-    return str(COSMO_VAL / f"{version}_cosebis{tomo_suffix}.sacc")
+    return str(COSMO_VAL / f"{version}_cosebis.sacc")
 
 
-def cv_pure_eb_sacc(version, tomo_suffix=""):
+def cv_pure_eb_sacc(version):
     """Pure-E/B SACC part."""
-    return str(COSMO_VAL / f"{version}_pure_eb{tomo_suffix}.sacc")
+    return str(COSMO_VAL / f"{version}_pure_eb.sacc")
 
 
-def cv_rho_tau_sacc(version, tomo_suffix=""):
+def cv_rho_tau_sacc(version):
     """ρ/τ SACC part."""
     return str(
-        COSMO_VAL / "rho_tau_stats" / f"rho_tau_{cv_basename(version, CV_FIDUCIAL)}{tomo_suffix}.sacc"
+        COSMO_VAL / "rho_tau_stats" / f"rho_tau_{cv_basename(version, CV_FIDUCIAL)}.sacc"
     )
 
 
-def cv_xi_sacc(version, grid, tomo_suffix=""):
+def cv_xi_sacc(version, grid):
     """ξ± SACC part for a version on a named grid, named by that grid's binning."""
-    return str(COSMO_VAL / f"{version}_xi_{xi_binning(grid)}{tomo_suffix}.sacc")
+    return str(COSMO_VAL / f"{version}_xi_{xi_binning(grid)}.sacc")
 
 
-def cv_analysis_sacc(version, tomo_suffix=""):
+def cv_analysis_sacc(version):
     """Terminal assembled analysis file {version}.sacc."""
-    return str(COSMO_VAL / f"{version}{tomo_suffix}.sacc")
+    return str(COSMO_VAL / f"{version}.sacc")
 
 
 # The CosmologyValidation constructor kwargs every cv_runner rule passes.
@@ -187,7 +186,6 @@ CV_STYLES = {
     for v in CV_VERSIONS
 }
 CV_PLOT_CODE = str(REPO_ROOT / "src/sp_validation/cosmo_val/diagnostic_plots.py")
-CV_TOMO_FIGURES = ("xi", "cl_ee", "cl_b", "xi_b", "cosebis_b", "ptes", "tau", "rho")
 CV_REGIONS = ("NGC", "SGC", "fullsky")
 CV_PSF_PRODUCTS = [str(COSMO_VAL / f"psf_fit_{v}_{CV_BINNING}.npz") for v in CV_VERSIONS]
 CV_FOOTPRINT_MAPS = [str(COSMO_VAL / f"footprint_{v}.npz") for v in CV_VERSIONS]
@@ -502,11 +500,11 @@ rule cv_pure_eb:
     the integration-grid ξ± covariance pushed exactly through it.
     """
     input:
-        xi_integration=lambda w: cv_xi_sacc(w.version, "integration", w.tomo_suffix),
-        cov_integration=lambda w: cv_xi_cov_integration(w.version, w.tomo_suffix),
+        xi_integration=lambda w: cv_xi_sacc(w.version, "integration"),
+        cov_integration=lambda w: cv_xi_cov_integration(w.version),
     output:
-        npz=cv_pure_eb_npz("{version}").replace("_data.npz", "{tomo_suffix}_data.npz"),
-        sacc=cv_pure_eb_sacc("{version}", "{tomo_suffix}"),
+        npz=cv_pure_eb_npz("{version}"),
+        sacc=cv_pure_eb_sacc("{version}"),
     params:
         version="{version}",
         blind=lambda w: blind_of(w.version),
@@ -529,11 +527,11 @@ rule cv_cosebis:
     on the same grid through the same kernel as the modes.
     """
     input:
-        xi=lambda w: cv_xi_sacc(w.version, "integration", w.tomo_suffix),
-        cov=lambda w: cv_xi_cov_integration(w.version, w.tomo_suffix),
+        xi=lambda w: cv_xi_sacc(w.version, "integration"),
+        cov=lambda w: cv_xi_cov_integration(w.version),
     output:
-        npz=cv_cosebis_npz("{version}").replace("_data.npz", "{tomo_suffix}_data.npz"),
-        sacc=cv_cosebis_sacc("{version}", "{tomo_suffix}"),
+        npz=cv_cosebis_npz("{version}"),
+        sacc=cv_cosebis_sacc("{version}"),
     params:
         version="{version}",
         blind=lambda w: blind_of(w.version),
@@ -617,30 +615,30 @@ rule cv_summarize_bmodes:
 # the covariance inputs below.
 
 
-def cv_assemble_inputs(version, tomo_suffix=""):
+def cv_assemble_inputs(version):
     """The per-statistic SACC parts + covariance inputs assemble_sacc consumes.
 
     Each part's filename carries enough to bind its producing rule's wildcards.
     """
     parts = dict(
-        xi_reporting=cv_xi_sacc(version, "reporting", tomo_suffix),
-        xi_cov=cv_xi_cov(version, tomo_suffix),
-        cosebis=cv_cosebis_sacc(version, tomo_suffix),
-        pure_eb=cv_pure_eb_sacc(version, tomo_suffix),
-        rho_tau=cv_rho_tau_sacc(version, tomo_suffix),
+        xi_reporting=cv_xi_sacc(version, "reporting"),
+        xi_cov=cv_xi_cov(version),
+        cosebis=cv_cosebis_sacc(version),
+        pure_eb=cv_pure_eb_sacc(version),
+        rho_tau=cv_rho_tau_sacc(version),
     )
     if CV.get("include_pseudo_cl", False):
-        parts["pseudo_cl"] = cv_pseudo_cl_analysis_sacc(version, tomo_suffix)
-        parts["pseudo_cl_cov"] = cv_pseudo_cl_cov(version, tomo_suffix)
+        parts["pseudo_cl"] = cv_pseudo_cl_analysis_sacc(version)
+        parts["pseudo_cl_cov"] = cv_pseudo_cl_cov(version)
     return parts
 
 
 rule assemble_sacc:
     """Assemble the terminal {version}.sacc from the per-statistic SACC parts."""
     input:
-        unpack(lambda w: cv_assemble_inputs(w.version, w.tomo_suffix)),
+        unpack(lambda w: cv_assemble_inputs(w.version)),
     output:
-        sacc=cv_analysis_sacc("{version}", "{tomo_suffix}"),
+        sacc=cv_analysis_sacc("{version}"),
     params:
         version="{version}",
         blind=lambda w: blind_of(w.version),
@@ -648,7 +646,7 @@ rule assemble_sacc:
         # silently drop one.
         expected=lambda w: [
             k
-            for k in cv_assemble_inputs(w.version, w.tomo_suffix)
+            for k in cv_assemble_inputs(w.version)
             if k not in ("xi_cov", "pseudo_cl_cov")
         ],
     resources:
@@ -658,58 +656,10 @@ rule assemble_sacc:
         "../scripts/assemble_sacc.py"
 
 
-rule cv_bmode_ptes_tomo:
-    """χ² and PTE of every B-mode null test, per bin pair and jointly, and the
-    mean Cℓ^BB and Cℓ^EB of each group of pairs."""
-    input:
-        sacc=cv_analysis_sacc("{version}", "_tomo"),
-    output:
-        ptes=str(COSMO_VAL / "{version}_tomo_bmode_ptes.json"),
-    params:
-        reporting=(CV["theta_min"], CV["theta_max"], CV["nbins"]),
-        scale_cut=CV["fiducial_scale_cut"],
-        ell_range=(config["cl"]["fiducial_ell_min"], config["cl"]["fiducial_ell_max"]),
-    resources:
-        mem_mb=8000,
-        runtime=10,
-    script:
-        "../scripts/cv_bmode_ptes_tomo.py"
-
-
-rule cv_plot_tomo:
-    """One figure of the tomographic data vector (sp_validation.dashboard.tomography)."""
-    input:
-        sacc=cv_analysis_sacc("{version}", "_tomo"),
-        ptes=rules.cv_bmode_ptes_tomo.output.ptes,
-        plot_code=str(REPO_ROOT / "src/sp_validation/dashboard/tomography.py"),
-    output:
-        figure=str(COSMO_VAL / "{version}_tomo_figure_{figure}.png"),
-    wildcard_constraints:
-        figure="|".join(CV_TOMO_FIGURES),
-    resources:
-        mem_mb=8000,
-        runtime=10,
-    shell:
-        "python -m sp_validation.dashboard.tomography {wildcards.figure} "
-        "{input.sacc:q} --ptes {input.ptes:q} --out {output.figure:q}"
-
-
-rule cosmo_val_tomo_plots:
-    """Every tomographic figure, for every version."""
-    input:
-        [str(COSMO_VAL / f"{v}_tomo_figure_{f}.png") for v in CV_VERSIONS for f in CV_TOMO_FIGURES],
-
-
 rule assemble_sacc_all:
     """Assemble the analysis SACC file for every version."""
     input:
         [cv_analysis_sacc(v) for v in CV_VERSIONS],
-
-
-rule assemble_sacc_tomo:
-    """Assemble the tomographic analysis SACC file for every version."""
-    input:
-        [cv_analysis_sacc(v, "_tomo") for v in CV_VERSIONS],
 
 
 # ---------------------------------------------------------------------------

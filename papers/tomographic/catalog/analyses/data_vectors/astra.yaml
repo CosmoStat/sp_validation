@@ -1,12 +1,12 @@
 # Data vectors: the cosmic-shear two-point statistics of the release, their
 # covariances and B-mode null tests, and the validation figures drawn from
-# them. This is the cosmology-validation suite (workflow/rules/cosmo_val.smk,
-# sp_validation.cosmo_val) run on v2.0.0 with cosmo_val/config/v2.0.0.yaml.
+# them. This is the cosmology-validation suite (sp_validation.cosmo_val) with the
+# settings of cosmo_val/config/v2.0.0.yaml.
 #
-# Each is measured, assembled and drawn by a package entry point that Snakemake's
-# rules call too (python -m sp_validation...), from the products declared as
-# inputs, with the settings options.yaml (and the paper's ../../options.yaml)
-# give the selected decisions.
+# Each is measured, assembled and drawn by a package entry point
+# (python -m sp_validation...), from the products declared as inputs, with the
+# settings options.yaml (and the paper's ../../options.yaml) give the selected
+# decisions.
 
 spec_version: "0.1.0"
 label: Data vectors

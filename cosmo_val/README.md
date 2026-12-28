@@ -27,26 +27,9 @@ the full validation suite. Run it from this directory:
 snakemake cosmo_val_all
 ```
 
-`config/config.yaml` validates the v1.4 catalogues (non-tomographic). The suite
-is not tied to one analysis: point it at another catalogue, such as the
-tomographic one, with its own config, `snakemake --configfile <config>`.
+`config/config.yaml` validates the v1.4 catalogues, without tomography.
 
-### UNIONS v2.0.0 (release tree to blinded tomographic SACC)
-
-`config/v2.0.0.yaml` drives `workflow/Snakefile` from the v2.0.0 release tree
-(resolved through the `unions_v2` data root in `config/data_roots.yaml`) to the
-blinded tomographic SACC `SP_v2.0.0_tomo.sacc`. Area, $n_{\mathrm{eff}}$,
-$\sigma_e$, response and weight column are read from the tree
-(`catalogs/calibrated` header or sibling `survey*.json` and `response.json`).
-
-```bash
-PYTHONUNBUFFERED=1 COSMO_VAL=$RUN/cosmo_val COSMO_INFERENCE=$RUN/cosmo_inference \
-  snakemake --profile workflow/profiles/default -s workflow/Snakefile \
-  assemble_sacc_tomo --configfile cosmo_val/config/v2.0.0.yaml \
-  --apptainer-args "--cleanenv --bind /home,/project,/scratch" \
-  --cores <N>
-```
-
-On a full-area run, pass `--set-resources` (or run inside a 700 GiB allocation
-with `--resources mem_mb=700000`) to match the full-survey memory footprint
-noted in the repository `AGENTS.md`.
+The tomographic catalogues are validated by Lightcone, from their sources to the
+assembled `data_vector_tomo.sacc`, its B-mode tests and figures
+(`papers/tomographic/catalog/analyses/data_vectors/`, `docs/source/lightcone.md`).
+`config/v2.0.0.yaml` holds the settings its recipes read.

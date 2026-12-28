@@ -1,13 +1,9 @@
-# UNIONS v2.0.0 tomographic cosmology-validation run configuration.
+# The settings of the tomographic cosmology-validation suite.
 #
-# Drives workflow/Snakefile from the v2.0.0 release tree (resolved through the
-# `unions_v2` data root in config/data_roots.yaml) to the blinded tomographic
-# SACC `SP_v2.0.0_tomo.sacc`:
-#
-#     PYTHONUNBUFFERED=1 COSMO_VAL=$RUN/cosmo_val COSMO_INFERENCE=$RUN/cosmo_inference \
-#       snakemake --profile workflow/profiles/default -s workflow/Snakefile \
-#       assemble_sacc_tomo --configfile cosmo_val/config/v2.0.0.yaml \
-#       --cores <N>
+# The `cosmo_val` block is what the Lightcone recipes of the tomographic papers
+# read (--config, with the options.yaml of the selected decisions laid over it).
+# The rest lets workflow/Snakefile measure one part of a catalogue, a ξ±, a
+# pseudo-Cℓ or a covariance, with the same settings.
 #
 # Survey area, n_eff, sigma_e, response and weight column are read from the
 # release tree rather than copied here.

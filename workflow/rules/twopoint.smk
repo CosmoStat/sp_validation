@@ -48,38 +48,6 @@ rule xi:
         "../scripts/run_2pcf.py"
 
 
-def xi_onecov_covariance(w):
-    """The OneCovariance matrix on a ξ± request's binning and tomography:
-    Gaussian on the integration grid, non-Gaussian otherwise, as cosmo_val's
-    covariance inputs are."""
-    gaussian = "g" if grid_of(XI_GRIDS, w) == "integration" else "ng"
-    return covariance_path(
-        w.version, gaussian, w.min_sep, w.max_sep, w.nbins,
-        DEFAULT_MASK_SUFFIX, w.tomo_suffix,
-    )
-
-
-rule xi_onecov:
-    """A ξ± part with the OneCovariance matrix of its binning as its covariance.
-
-    The matrix replaces the estimate the part was born with (jackknife or shot
-    noise), reordered to the part's points; the result is a derivation of the
-    part, so it keeps the part's blind.
-    """
-    input:
-        xi=str(COSMO_VAL / "{version}_xi_minsep={min_sep}_maxsep={max_sep}_nbins={nbins}_npatch={npatch}{tomo_suffix}.sacc"),
-        cov=xi_onecov_covariance,
-    output:
-        sacc=str(COSMO_VAL / "{version}_xi_minsep={min_sep}_maxsep={max_sep}_nbins={nbins}_npatch={npatch}{tomo_suffix}_onecov.sacc"),
-    params:
-        blind=lambda w: blind_of(w.version),
-    resources:
-        mem_mb=4000,
-        runtime=10,
-    script:
-        "../scripts/xi_onecov_sacc.py"
-
-
 def _producer_cv_params():
     """Return cv_init_params(config) when the config carries a cosmo_val block.
 
@@ -121,28 +89,6 @@ rule rho_tau_stats:
         mem_mb=64000,
         disk_mb=20000,
         runtime=360,
-    script:
-        "../scripts/run_rho_tau.py"
-
-
-rule rho_tau_stats_tomo:
-    """Measure τ per source bin, reusing the PSF-only ρ measurement."""
-    input:
-        rho=str(COSMO_VAL / "rho_tau_stats/rho_stats_{version}_tomo_bin_all_minsep={min_sep}_maxsep={max_sep}_nbins={nbins}_npatch={npatch}.fits"),
-    output:
-        rho_tau=str(COSMO_VAL / "rho_tau_stats/rho_tau_{version}_tomo_bin_all_minsep={min_sep}_maxsep={max_sep}_nbins={nbins}_npatch={npatch}_tomo.sacc"),
-    threads: 48
-    params:
-        ver="{version}",
-        cov_estimate_method=config.get("cosmo_val", {}).get("cov_estimate_method", "th"),
-        min_sep="{min_sep}", max_sep="{max_sep}", nbins="{nbins}", npatch="{npatch}",
-        cat_config=CAT_CONFIG, output_dir=str(COSMO_VAL),
-        b_target=config.get("cosmo_val", {}).get("b_target", 0.01),
-        cv_params=_producer_cv_params(),
-        blind=lambda w: blind_of(w.version),
-        compute_tomography=True,
-    resources:
-        mem_mb=64000, disk_mb=20000, runtime=360,
     script:
         "../scripts/run_rho_tau.py"
 
