@@ -1,8 +1,9 @@
-"""star_light_map.py GAIA.h5 OUT.hsp: the sky within 4.5 arcsec of Gaia's stars of 17.5 < G < 19.5, a boolean healsparse map (nside 131072, True = masked).
+"""star_light_map.py GAIA.h5 OUT.hsp: the sky within 4.5 arcsec of Gaia's stars of 14 < G < 19.5, a boolean healsparse map (nside 131072, True = masked).
 
 Subaru g and z stars shine beyond the PSF of their coadds, and a search in g or z finds the
-rest as galaxies out to 4.5 arcsec. Brighter stars are in DR6's MASK_4_Stars. GAIA.h5 is
-ShapePipe's survey-wide table (gaia_dr4_unions.h5)."""
+rest as galaxies out to 4.5 arcsec. Of the brighter stars DR6's MASK_4_Stars covers 99.7% at
+G = 14 to 15, 98% at 15 to 16 and 85% at 17.25 to 17.5. GAIA.h5 is ShapePipe's survey-wide
+table (gaia_dr4_unions.h5)."""
 
 import sys
 
@@ -11,7 +12,7 @@ import healsparse as hsp
 import hpgeom
 import numpy as np
 
-NSIDE, RADIUS, G_MIN, G_MAX = 131072, 4.5, 17.5, 19.5
+NSIDE, RADIUS, G_MIN, G_MAX = 131072, 4.5, 14, 19.5
 STEP = 0.4  # arcsec between the points that fill a circle; a map pixel is 1.6 wide
 
 if __name__ == "__main__":

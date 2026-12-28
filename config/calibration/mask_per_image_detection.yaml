@@ -49,9 +49,9 @@ params:
 # fetched once into ~/.cache/sp_validation/masks (sp_validation.masks.map_path).
 maps:
   MASK_8_Manual: arc:home/mhudson/masks/mask_ugriz_nside131072_n8.hsp
-  # 4.5" around Gaia's stars of 17.5 < G < 19.5 (workflow/scripts/star_light_map.py).
+  # 4.5" around Gaia's stars of 14 < G < 19.5 (workflow/scripts/star_light_map.py).
   # It covers the PSF stars themselves, so a star sample must not be cut on it.
-  MASK_STAR_LIGHT: vos:cfis/weak_lensing/ShapePipe/masks/star_light_g17.5-19.5_nside131072.hsp
+  MASK_STAR_LIGHT: vos:cfis/weak_lensing/ShapePipe/masks/star_light_g14-19.5_nside131072.hsp
 
 # Sky circles whose interior is masked (sp_validation.circles): bright stars
 # left out of DR6 MASK_4_Stars, the unmasked outer halo of NGC 2419 and nearby
@@ -93,7 +93,7 @@ dat:
   # for galaxies: 2 to 3 of 1000 of the shear weight in r + g + z before this cut,
   # 0.3 to 0.7 after it, for 0.5 to 0.8% of the weight.
   - col_name: MASK_STAR_LIGHT
-    label: "light of stars, 17.5 < G < 19.5"
+    label: "light of stars, 14 < G < 19.5"
     kind: equal
     value: False
   - col_name: MASK_8_Manual

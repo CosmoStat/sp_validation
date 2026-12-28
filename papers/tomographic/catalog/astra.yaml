@@ -114,12 +114,12 @@ outputs:
     format: json
     description: >-
       The boolean healsparse map, nside 131072, of the pixels within 4.5" of
-      Gaia's stars of 17.5 < G < 19.5 (workflow/scripts/star_light_map.py),
+      Gaia's stars of 14 < G < 19.5 (workflow/scripts/star_light_map.py),
       where the sources are cut. The result is its manifest.
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_products}}/masks/star-light-g17.5-19.5'
-        --version 2026-12-28 --md5sums '${{unions_products}}/masks/star-light-g17.5-19.5/MD5SUMS'
+        python -m sp_validation.fetch '${{unions_products}}/masks/star-light-g14-19.5'
+        --version 2026-12-28 --md5sums '${{unions_products}}/masks/star-light-g14-19.5/MD5SUMS'
         --out {output}
       resources: { cpus: 1, memory: 2GB }
 
