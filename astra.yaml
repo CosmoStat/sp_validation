@@ -48,6 +48,11 @@ analyses:
   cosmology_3x2pt:
     path: papers/tomographic/3x2pt
 
+inputs:
+  # The 22,901 tiles of DR6; a galaxy belongs to the tile whose center is nearest.
+  survey_tiles:
+    path: config/calibration/survey_tiles.txt
+
 decisions:
   fiducial_cosmology:
     label: Fiducial cosmology
@@ -163,6 +168,8 @@ universes:
       fiducial_cosmology: planck18_mixed_feedback
       blinding: theory_shift
       blind_draw: envelope
+      catalog.source_sample: release
+      catalog.faint_limit: no_limit
       catalog.reporting_grid: log_20_bins_1_250
       catalog.catalogue.snapshot_record: recorded_and_checked
       catalog.catalogue.overlap_cut: snapshot_tiles
@@ -254,3 +261,22 @@ universes:
       catalog.psf_systematics.psf_fit_noise_handling: analytic_template
       catalog.data_vectors.bmode_null_statistic: chi2_and_grouped_amplitude
       cosmology_3x2pt.nz_calibration_method: joint_som_desi_clustering_z
+  edge_995:
+    label: 995 tiles of ShapePipe's edge
+    derived_from: v2_0_1
+    description: >-
+      The data vectors of both papers and one 3x2pt chain from the 995 test
+      tiles that ShapePipe's edge measured (f7ded5d20), sources to r = 24.5.
+      Its n(z) is a stand-in, so it tests the analysis and no cosmology is read
+      from it. The decisions about the release's own sample have no part in it.
+    decisions:
+      catalog.source_sample: edge_995
+      catalog.faint_limit: r_24p5
+  candidate_995:
+    label: The same tiles, from the candidate for the v2.1.0 tag
+    derived_from: edge_995
+    description: >-
+      The same again from the ShapePipe commit that detects in every fitted
+      band (9e0cae238).
+    decisions:
+      catalog.source_sample: candidate_995

@@ -935,7 +935,7 @@ def measure_real(
 def main(argv=None):
     import healpy as hp
 
-    from sp_validation import blinding
+    from sp_validation import blinding, fetch
     from sp_validation.cloe.survey import Survey
 
     ap = argparse.ArgumentParser(prog="python -m sp_validation.measure_3x2pt")
@@ -962,7 +962,8 @@ def main(argv=None):
     ap.add_argument(
         "--blind",
         required=True,
-        help="none, a blind's name in the registry, or a record's path",
+        help="none, a blind's name in the registry, a record's path or its fetch "
+        "manifest",
     )
     ap.add_argument(
         "--unblind",
@@ -991,7 +992,7 @@ def main(argv=None):
         load(a.lenses),
         lens_mask,
         a.out,
-        blind=blinding.named(a.blind),
+        blind=blinding.named(fetch.product(a.blind)),
         space=a.space,
         covariance=a.covariance,
         ssc=a.ssc,

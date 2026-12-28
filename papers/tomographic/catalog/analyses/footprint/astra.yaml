@@ -148,7 +148,7 @@ outputs:
       - catalogue.star_catalogue
       - footprint
       - footprint_tomo
-      - paper.shapepipe_run1
+      - paper.release_snapshot
     recipe:
       command: >-
         python -m sp_validation.dashboard.catalogue_diagnostics sky-maps
@@ -156,7 +156,7 @@ outputs:
         --tomographic-sample {inputs.redshifts.tomographic_sample}
         --stars {inputs.catalogue.star_catalogue}
         --footprint {inputs.footprint} --footprint-tomo {inputs.footprint_tomo}
-        --snapshot {inputs.paper.shapepipe_run1}
+        --snapshot {inputs.paper.release_snapshot}
         --workers 48 --out {output}
       resources: { cpus: 48, memory: 128GB }
 

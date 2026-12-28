@@ -133,7 +133,7 @@ outputs:
       nz/tom_bin.parquet and the SOM provenance), packed as one uncompressed
       tar.
     inputs:
-      [catalogue.calibrated_catalogue, nz_calibration, paper.shapepipe_run1,
+      [catalogue.calibrated_catalogue, nz_calibration, paper.release_snapshot,
        catalogue.collection]
     decisions: [sample_calibration]
     recipe:
@@ -141,7 +141,7 @@ outputs:
         python -m sp_validation.sample.bins
         ../../../../../config/calibration/sample/v2.yaml
         --sample {inputs.catalogue.calibrated_catalogue} --nz {inputs.nz_calibration}
-        --snapshot {inputs.paper.shapepipe_run1}
+        --snapshot {inputs.paper.release_snapshot}
         --catalogue {inputs.catalogue.collection}
         --output {output} --workers 64
       resources: { cpus: 64, memory: 256GB }

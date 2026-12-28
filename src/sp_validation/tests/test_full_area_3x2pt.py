@@ -187,6 +187,52 @@ def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
 
 
 @pytest.mark.usefixtures("star_light")
+def test_a_packed_build_measures_as_its_sources(tmp_path):
+    """The command line builds the same sample from a run's folder and from the fetch
+    manifest of its tiles, and the cosmic-shear suite, which reads the release layout,
+    gets the shear that the 3x2pt estimators read in ``sources.npz``."""
+    from sp_validation import bundle, fetch, response
+    from sp_validation.io import Catalogue
+
+    run = tmp_path / "run"
+    run.mkdir()
+    _make_fake_fiveband_final_cat(
+        run / "final_cat-200.280.hdf5", np.random.default_rng(7), tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+    )
+    (run / "notes.log").write_text("not a tile")
+    tiles = tmp_path / "tiles.txt"
+    tiles.write_text("200.280\n")
+    manifest = tmp_path / "tiles.json"
+    fetch.main(
+        [str(run), "--version", "x", "--files", "**/final_cat-*.hdf5", "--out", str(manifest)]
+    )
+    assert [p.name for p in fetch.files(manifest)] == ["final_cat-200.280.hdf5"]
+
+    build = ["build-sources-fiveband", "--survey-tiles", str(tiles), "--workers", "1"]
+    fa.main([*build, "--products-root", str(run), "--out-dir", str(tmp_path / "dir")])
+    packed = tmp_path / "sources.tar"
+    fa.main([*build, "--products-root", str(manifest), "--out-dir", str(packed)])
+    with bundle.reading(packed) as out:
+        src = dict(np.load(out / "sources.npz"))
+        folder = np.load(tmp_path / "dir" / "sources.npz")
+        assert all(np.array_equal(src[k], folder[k]) for k in src)
+        with Catalogue(out / "catalogs" / "calibrated") as cat:
+            assert cat.record["weights"] == "des"
+            data = cat.read(["e1", "e2", "w_des", "TOM_BIN_ID"])
+            for b in np.unique(data["TOM_BIN_ID"]):
+                m = data["TOM_BIN_ID"] == b
+                g = response.calibrated_shear(
+                    np.array([data["e1"][m], data["e2"][m]]),
+                    data["w_des"][m],
+                    response.sample_response(cat.record, "TOM_BIN_ID", b),
+                    cat.record["R"],
+                )
+                same = src["bin"] == b - 1
+                np.testing.assert_allclose(g[0], src["e1"][same], atol=1e-7)
+                np.testing.assert_allclose(g[1], src["e2"][same], atol=1e-7)
+
+
+@pytest.mark.usefixtures("star_light")
 def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
     """A galaxy that shear carries across the limit counts in the response of the
     images where it is brighter, and only the unsheared image decides who is a source."""

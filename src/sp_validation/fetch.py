@@ -24,6 +24,13 @@ inside the release; the options a recipe selects (``--options``,
 
     python -m sp_validation.fetch catalogs/stars --options options.yaml \
         --select psf_ccd_cut=any_used_epoch --out stars.json
+
+Without a path the options name the ``product`` itself (``source`` and
+``version``), such as the ShapePipe run a universe starts from. ``--files``
+keeps to the files of a run that the analysis reads:
+
+    python -m sp_validation.fetch --files '**/final_cat-*.hdf5' \
+        --options options.yaml --select source_sample=edge_995 --out tiles.json
 """
 
 import argparse
@@ -58,12 +65,17 @@ def read_md5sums(path):
     return table
 
 
-def manifest(source, version, md5sums=None):
-    """The manifest of ``source``: its source, version, and every file's size and hash."""
+def manifest(source, version, md5sums=None, pattern="**/*"):
+    """The manifest of ``source``: its source, version, and the size and hash of
+    every file, or of those under it that match ``pattern``."""
     root = Path(data_roots.local(data_roots.expand(source)))
     files = (
-        sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else [root]
+        sorted(p for p in root.glob(pattern) if p.is_file())
+        if root.is_dir()
+        else [root]
     )
+    if not files:
+        raise SystemExit(f"{source} holds no file that matches {pattern}")
     entries, md5_of = {}, {}
     # One file per thread (hashlib releases the GIL), as many as the recipe's CPUs.
     with ThreadPoolExecutor(int(os.environ.get("OMP_NUM_THREADS", 1))) as pool:
@@ -102,6 +114,13 @@ def located(manifest_path):
     return data_roots.local(data_roots.expand(source))
 
 
+def files(manifest_path):
+    """The local paths of the files a manifest records, in its order."""
+    names = json.loads(Path(manifest_path).read_text())["files"]
+    root = Path(located(manifest_path))
+    return [root / name for name in names] if root.is_dir() else [root]
+
+
 def product(path):
     """The local path of a product named on a command line: the product a
     manifest records (a ``.json`` file), or a data-root path. A blind record
@@ -115,11 +134,19 @@ def product(path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
-        "source", help="data-root path of the product, or its path in the release"
+        "source",
+        nargs="?",
+        help="data-root path of the product, or its path in the release; "
+        "without it the options give the `product`",
     )
     parser.add_argument("--version", help="the product's version")
     parser.add_argument("--md5sums", help="data-root path of an md5sum list to check")
-    parser.add_argument("--options", help="an options.yaml giving the release")
+    parser.add_argument(
+        "--files", default="**/*", metavar="GLOB", help="only the files that match"
+    )
+    parser.add_argument(
+        "--options", help="an options.yaml giving the release or the product"
+    )
     parser.add_argument(
         "--select",
         action="append",
@@ -132,10 +159,16 @@ def main(argv=None):
     source, version, md5sums = args.source, args.version, args.md5sums
     if args.options:
         selected = dict(item.split("=", 1) for item in args.select)
-        release = astra_options.settings(args.options, selected)["release"]
-        source = f"{release['root']}/{args.source}"
-        version, md5sums = release["version"], f"{release['root']}/MD5SUMS"
-    record = manifest(source, version, md5sums)
+        settings = astra_options.settings(args.options, selected)
+        if source is None:
+            source, version = (settings["product"][k] for k in ("source", "version"))
+        else:
+            release = settings["release"]
+            source = f"{release['root']}/{args.source}"
+            version, md5sums = release["version"], f"{release['root']}/MD5SUMS"
+    elif source is None:
+        parser.error("name the product, or give --options that do")
+    record = manifest(source, version, md5sums, args.files)
     Path(args.out).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
 
 

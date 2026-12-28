@@ -4,12 +4,13 @@ The measurement both runners call. Snakemake's ``xi`` rule calls
 :func:`measure` (workflow/scripts/run_2pcf.py) with the catalogue config's
 entry as it stands; a Lightcone recipe calls the command line, which takes the
 catalogue, its n(z) and its blind as products and the grid as the decision
-options a universe selects:
+options a universe selects, ``source_sample`` naming the entry:
 
-    python -m sp_validation.cosmo_val.xi SP_v2.0.0 \\
+    python -m sp_validation.cosmo_val.xi \\
         --catalogue <tomographic sample: release directory or .tar> \\
         --nz <nz_tomo.txt> --blind <blind: fetch manifest or path> \\
-        --options options.yaml --select reporting_grid=log_20_bins_1_250 \\
+        --options options.yaml --select source_sample=release \\
+        --select reporting_grid=log_20_bins_1_250 \\
         --grid reporting --tomo --out xi.sacc
 
 The products replace what the catalogue config's entry reads (its shear
@@ -107,7 +108,7 @@ def main(argv=None):
     suite = recipe.suite(args)
     with recipe.catalogue_entry(args) as (config_path, tmp):
         measure(
-            args.version,
+            recipe.version(args),
             **grid_settings(suite, args.grid),
             cat_config=config_path,
             out=args.out,

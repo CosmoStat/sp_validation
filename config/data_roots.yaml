@@ -34,8 +34,18 @@ desi_dr1:
 unions_products:
   - /project/rrg-kyi/cdaley/unions/data/products                            # fir
   - /project/6001537/cdaley/unions/data/products                            # nibi
-  - /n17data/cdaley/unions/data/products                                    # candide
+  - /n23data1/cdaley/3x2pt/products                                         # candide
   - vos:cfis/cosmostat/sp-transfer/products                                  # anywhere else
+
+# ShapePipe's runs of our own tiles, one folder per run (edge_995/, candidate_995/).
+unions_runs:
+  - /n23data1/cdaley/unions-pipeline/runs                                   # candide
+
+# The records of the blinds, `<name>.blind.json`. Nobody opens one: the package
+# reads it as it conceals a statistic.
+unions_blinds:
+  - /home/cdaley/.sp_validation/blinds                                      # candide, fir, nibi
+  - vos:cfis/weak_lensing/ShapePipe/v2.x/v2.0.0/blind                       # anywhere else
 
 # DES Year 6 as inputs of the 3x2pt pipeline: catalogues, tables and public vector,
 # written by papers/tomographic/3x2pt/des_y6/convert.py from DES's public files.

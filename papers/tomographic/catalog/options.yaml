@@ -2,6 +2,22 @@
 # astra.yaml, which several sections read; analyses/<section>/options.yaml
 # holds each section's own, in the same form.
 
+# source_sample: the catalogue-config entry (cosmo_val/cat_config.yaml) the suite
+# measures the sample as, and the ShapePipe run it is built from.
+source_sample:
+  release:
+    version: SP_v2.0.0
+  edge_995:
+    version: SP_edge_995
+    product: {source: "${unions_runs}/edge_995", version: f7ded5d20}
+  candidate_995:
+    version: SP_candidate_995
+    product: {source: "${unions_runs}/candidate_995", version: 9e0cae238}
+
+faint_limit:
+  no_limit: {r_limit: null}
+  r_24p5: {r_limit: 24.5}
+
 reporting_grid:
   log_20_bins_1_250:
     cosmo_val: {theta_min: 1.0, theta_max: 250.0, nbins: 20, npatch: 100}

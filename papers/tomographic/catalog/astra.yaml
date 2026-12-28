@@ -41,6 +41,8 @@ tags: [unions, weak-lensing, shear-catalogue, sp_validation]
 analyses:
   sp:
     path: ../../..
+  cosmology_3x2pt:
+    path: ../3x2pt
   catalogue:
     path: analyses/catalogue
   shear_calibration:
@@ -56,7 +58,108 @@ analyses:
   explainers:
     path: explainers
 
+# The sample a universe measures, whichever way it was made: the data vectors of
+# this paper and of the 3x2pt read it here. An output that reads the release's
+# snapshot has no result where source_sample is a run of our own tiles.
+switches:
+  release_snapshot:
+    decision: source_sample
+    cases: { release: shapepipe_run1 }
+  sample:
+    decision: source_sample
+    cases:
+      release: redshifts.tomographic_sample
+      edge_995: tile_sources
+      candidate_995: tile_sources
+  sample_nz:
+    decision: source_sample
+    cases:
+      release: redshifts.nz_tomo
+      edge_995: cosmology_3x2pt.nz_sources
+      candidate_995: cosmology_3x2pt.nz_sources
+  sample_footprint:
+    decision: source_sample
+    cases:
+      release: footprint.footprint_tomo
+      edge_995: tile_footprint
+      candidate_995: tile_footprint
+  sample_survey:
+    decision: source_sample
+    cases:
+      release: footprint.survey_tomo
+      edge_995: tile_survey
+      candidate_995: tile_survey
+
 outputs:
+  tiles:
+    label: A ShapePipe run's tiles
+    type: data
+    format: json
+    description: >-
+      The tile catalogues (final_cat) of the ShapePipe run that source_sample
+      names, measured in several bands with our own photometry on each
+      metacalibrated image. The result is the manifest of what was read: where
+      it is, and every file's size and SHA-256.
+    decisions: [source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.fetch --files '**/final_cat-*.hdf5'
+        --options options.yaml --select source_sample={decisions.source_sample}
+        --out {output}
+      resources: { cpus: 8, memory: 8GB }
+
+  tile_sources:
+    label: Calibrated sources of a ShapePipe run's tiles
+    type: data
+    format: tar
+    description: >-
+      The galaxies of the tiles that pass the cuts, in four bins of our own
+      photo-z taken on each metacalibrated image, calibrated in steps of seeing
+      and PSF size separately for each set of fitted bands
+      (sp_validation.full_area_3x2pt). One uncompressed tar: sources.npz (the
+      binned galaxies) and sources_all.npz, the footprints, survey_tomo.json,
+      response.json, and catalogs/, the binned galaxies in a release's layout.
+    inputs: [tiles, sp.survey_tiles]
+    decisions: [faint_limit]
+    recipe:
+      command: >-
+        python -m sp_validation.full_area_3x2pt build-sources-fiveband
+        --products-root {inputs.tiles} --survey-tiles {inputs.sp.survey_tiles}
+        --options options.yaml --select faint_limit={decisions.faint_limit}
+        --blind unions --workers 16 --out-dir {output}
+      resources: { cpus: 16, memory: 64GB }
+
+  tile_galaxies:
+    label: Binned sources, position, shear, weight and bin
+    type: data
+    format: npz
+    description: >-
+      sources.npz of tile_sources, the table the 3x2pt estimators read.
+    inputs: [tile_sources]
+    recipe:
+      command: python -m sp_validation.bundle {inputs.tile_sources} sources.npz {output}
+
+  tile_footprint:
+    label: Footprint of the binned sources
+    type: data
+    format: fits
+    description: The occupied nside-4096 pixels of the tiles that hold a binned galaxy.
+    inputs: [tile_sources]
+    recipe:
+      command: >-
+        python -m sp_validation.bundle {inputs.tile_sources}
+        footprint-tomo-nside4096-ring.fits {output}
+
+  tile_survey:
+    label: Survey statistics of the binned sources
+    type: data
+    format: json
+    description: Area, and each bin's n_eff, σ_e, Σw and Σw² over it.
+    inputs: [tile_sources]
+    recipe:
+      command: >-
+        python -m sp_validation.bundle {inputs.tile_sources} survey_tomo.json {output}
+
   shapepipe_run1:
     label: ShapePipe run 1, snapshot 3
     type: data
@@ -122,8 +225,8 @@ outputs:
     decisions: [sp.blinding]
     recipe:
       command: >-
-        python -m sp_validation.fetch '${{unions_v2}}/v2.0.0/blind/unions.blind.json'
-        --version v2.0.0 --md5sums '${{unions_v2}}/v2.0.0/MD5SUMS' --out {output}
+        python -m sp_validation.fetch '${{unions_blinds}}/unions.blind.json'
+        --version v2.0.0 --out {output}
 
 findings:
   # Claims about the v2.0.0 catalogue release, pinned to universe v2_0_0.
@@ -164,6 +267,41 @@ findings:
         quote: { exact: "\"pte\": 0.021297311557925382" }
 
 decisions:
+  source_sample:
+    label: Where the source sample comes from
+    rationale: >-
+      The v2.0 releases calibrate ShapePipe's run 1, detected and fitted in r,
+      and take their bins from PhotoPipe's photometry. The runs of our own
+      tiles are detected and fitted in several bands and carry photometry
+      measured on each metacalibrated image, from which their bins come.
+      options.yaml says where each run is and which ShapePipe commit made it.
+    options:
+      release:
+        label: A v2.0 release, from ShapePipe's run 1
+      edge_995:
+        label: The 995 test tiles of ShapePipe's edge, detected in r
+        description: >-
+          ShapePipe f7ded5d20 on 995 tiles, 244 deg². Its n(z) is a stand-in,
+          v2.0.1's from ELAIS-N1, so no cosmology is read from it.
+      candidate_995:
+        label: The same tiles, detected in every fitted band
+        description: >-
+          ShapePipe 9e0cae238, the candidate for the v2.1.0 tag, with the same
+          stand-in for the n(z).
+
+  faint_limit:
+    label: Faintest r magnitude of the sources
+    rationale: >-
+      Stopping the 3x2pt sources at r = 24.5 widens the forecast S8 error of
+      the full survey by 2%, and the galaxies beyond it are those whose
+      redshifts are hardest to calibrate. The limit is taken on each
+      metacalibrated image, so the response includes it.
+    options:
+      no_limit:
+        label: Every galaxy that passes the cuts
+      r_24p5:
+        label: r < 24.5
+
   reporting_grid:
     label: Reporting grid of ξ±
     rationale: >-

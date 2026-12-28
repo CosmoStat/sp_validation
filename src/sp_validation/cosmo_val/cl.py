@@ -7,11 +7,12 @@ command line, which takes the catalogue, its n(z) and its blind as products,
 the estimator and binning as the decision options a universe selects, and the
 rest of the suite's settings from the workflow config:
 
-    python -m sp_validation.cosmo_val.cl SP_v2.0.0 \\
+    python -m sp_validation.cosmo_val.cl \\
         --catalogue <tomographic sample: release directory or .tar> \\
         --nz <nz_tomo.txt> --blind <blind: fetch manifest or path> \\
         --config cosmo_val/config/v2.0.0.yaml \\
-        --options options.yaml --select harmonic_estimator=catalogue \\
+        --options options.yaml --select source_sample=release \\
+        --select harmonic_estimator=catalogue \\
         --select harmonic_binning=powspace_32 --tomo [--covariance] --out cl.sacc
 
 Cℓ_EE is concealed as it is saved; Cℓ_BB and Cℓ_EB take no shift. With
@@ -133,7 +134,7 @@ def main(argv=None):
         work = tmp / "out" / f"pseudo_cl{Path(args.out).suffix}"
         work.parent.mkdir()
         (measure_covariance if args.covariance else measure)(
-            args.version,
+            recipe.version(args),
             str(work),
             str(config_path),
             compute_tomography=args.tomo,

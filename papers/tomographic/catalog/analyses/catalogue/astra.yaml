@@ -40,7 +40,7 @@ outputs:
       repository, and its BUILD.json names the snapshot manifest's SHA-256
       it was made from, so it is fetched: the result is the manifest of what
       arrived.
-    inputs: [paper.shapepipe_run1]
+    inputs: [paper.release_snapshot]
     recipe:
       command: >-
         python -m sp_validation.fetch '${{unions_data}}/v2.x/run1-snap3-hats'
@@ -110,7 +110,7 @@ outputs:
       holds the selection config and the footprint resolution, options.yaml
       what the universe's psf_ccd_cut changes in it; the snapshot and the
       collection are the inputs.
-    inputs: [paper.shapepipe_run1, collection]
+    inputs: [paper.release_snapshot, collection]
     decisions:
       [snapshot_record, overlap_cut, selection_cuts, psf_ccd_cut,
        catalogue_match_tile_selection, sample_wide_calibration,
@@ -120,7 +120,7 @@ outputs:
       command: >-
         python -m sp_validation.sample.pipeline
         ../../../../../config/calibration/sample/v2.yaml
-        --snapshot {inputs.paper.shapepipe_run1} --catalogue {inputs.collection}
+        --snapshot {inputs.paper.release_snapshot} --catalogue {inputs.collection}
         --options options.yaml --select psf_ccd_cut={decisions.psf_ccd_cut}
         --select response_estimator={decisions.response_estimator}
         --output {output} --workers 60
@@ -174,7 +174,7 @@ outputs:
       overlapping batches deduplicated). It is extracted from the shape
       catalogue and converted to HATS outside this repository, so it is
       fetched and checked against that release's MD5SUMS.
-    inputs: [paper.shapepipe_run1]
+    inputs: [paper.release_snapshot]
     decisions: [psf_ccd_cut]
     recipe:
       command: >-
@@ -194,7 +194,7 @@ outputs:
       without the stars on the listed CCDs). Converted outside this
       repository, so it is fetched and checked against that release's
       MD5SUMS.
-    inputs: [paper.shapepipe_run1]
+    inputs: [paper.release_snapshot]
     decisions: [psf_ccd_cut]
     recipe:
       command: >-
@@ -235,13 +235,13 @@ outputs:
       (MAG_AUTO) magnitude histograms across the sample selection cuts applied
       to the comprehensive catalogue, verified against the calibrated sample's
       selected row count.
-    inputs: [comprehensive_catalogue, paper.shapepipe_run1, response]
+    inputs: [comprehensive_catalogue, paper.release_snapshot, response]
     decisions: [selection_cuts, overlap_cut]
     recipe:
       command: >-
         python -m sp_validation.dashboard.catalogue_diagnostics selection
         --comprehensive {inputs.comprehensive_catalogue}
-        --snapshot {inputs.paper.shapepipe_run1}
+        --snapshot {inputs.paper.release_snapshot}
         --config ../../../../../config/calibration/mask_v2.0.yaml
         --response {inputs.response} --workers 48 --out {output}
       resources: { cpus: 48, memory: 128GB }
@@ -268,13 +268,13 @@ outputs:
       Per-cell galaxy counts, mean Metacalibration shear response <R>,
       uncalibrated single-component shape noise sigma_e, and DES shear weights
       on the 20 × 20 (T/T_PSF, SNR) weight grid.
-    inputs: [comprehensive_catalogue, paper.shapepipe_run1, weight_table]
+    inputs: [comprehensive_catalogue, paper.release_snapshot, weight_table]
     decisions: [selection_cuts, overlap_cut, weight_table]
     recipe:
       command: >-
         python -m sp_validation.dashboard.catalogue_diagnostics weight-grid
         --comprehensive {inputs.comprehensive_catalogue}
-        --snapshot {inputs.paper.shapepipe_run1}
+        --snapshot {inputs.paper.release_snapshot}
         --weight-table {inputs.weight_table}
         --config ../../../../../config/calibration/mask_v2.0.yaml
         --workers 48 --out {output}

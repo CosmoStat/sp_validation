@@ -35,7 +35,210 @@ analyses:
   catalog:
     path: ../catalog
 
+inputs:
+  recipe_base:
+    path: config/unions_v2_lsx.yaml
+  # v2.0.1's source n(z) from ELAIS-N1, which stands in for a sample whose own is
+  # not calibrated yet (catalog.sample_nz).
+  nz_sources:
+    path: inputs/nz_v2.0.1_elais_n1/nz_sources.txt
+  nz_lenses:
+    path: inputs/nz_v2.0.1_elais_n1/nz_lenses.txt
+  nz_modes:
+    path: inputs/nz_v2.0.1_elais_n1/nz_modes.npz
+
 outputs:
+  # ---- the data: sources of a ShapePipe run's tiles x LSx lenses, blinded.
+  # Each command is the one workflow/rules/threextwopt.smk runs for the same step.
+  lsx:
+    label: LSx v0.92 lenses
+    type: data
+    format: json
+    description: >-
+      The lens sample as delivered: catalogue, randoms and mask. The result
+      is the manifest of its files.
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_products}}/lsx/v0.92'
+        --version v0.92 --out {output}
+      resources: { cpus: 8, memory: 8GB }
+
+  data_lens_sample:
+    label: Lenses on the source footprint
+    type: data
+    format: tar
+    description: >-
+      The LSx lenses and randoms where the sources are, and the lens
+      coverage there at nside 1024. One tar of lenses.npz, randoms.npz,
+      lens_mask.fits and lenses_summary.json.
+    inputs:
+      [lsx, catalog.sample_footprint]
+    decisions: [lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.full_area_3x2pt cut-lenses --lsx-dir {inputs.lsx}
+        --source-footprint {inputs.catalog.sample_footprint} --out-dir {output}
+      resources: { cpus: 1, memory: 32GB }
+
+  data_lenses:
+    label: Lens galaxies on the source footprint
+    type: data
+    format: npz
+    description: >-
+      lenses.npz of data_lens_sample.
+    inputs:
+      [data_lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.bundle {inputs.data_lens_sample} lenses.npz {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  data_lens_mask:
+    label: Lens coverage on the source footprint
+    type: data
+    format: fits
+    description: >-
+      lens_mask.fits of data_lens_sample.
+    inputs:
+      [data_lens_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.bundle {inputs.data_lens_sample} lens_mask.fits {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  data_masks:
+    label: Masks, noise and normalization of the estimator on the data
+    type: data
+    format: npz
+    description: >-
+      Each source bin's weighted density and noise-variance map, the lens
+      coverage, and the noise bias and mask normalization of every spectrum.
+    inputs:
+      [catalog.tile_galaxies, data_lens_mask, catalog.sample_nz, catalog.sample_survey, catalog.sample_footprint,
+       recipe_base, nz_lenses]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt masks config/unions_full_area_lsx.yaml --model full_area_data
+        --sources {inputs.catalog.tile_galaxies} --lens-mask {inputs.data_lens_mask}
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --footprint {inputs.catalog.sample_footprint} --out {output}
+      resources: { cpus: 24, memory: 100GB }
+
+  data_spectra:
+    label: Theory spectra at the input cosmology, for the data
+    type: data
+    format: npz
+    description: >-
+      C_ell of the 45 pairs at the recipe's input cosmology, which the
+      covariance is evaluated at.
+    inputs:
+      [catalog.sample_nz, catalog.sample_survey, catalog.sample_footprint,
+       recipe_base, nz_lenses]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt spectra config/unions_full_area_lsx.yaml --model full_area_data
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --footprint {inputs.catalog.sample_footprint} --out {output}
+      resources: { cpus: 16, memory: 32GB }
+
+  data_covariance:
+    label: Gaussian covariance of the data's bandpowers
+    type: data
+    format: npz
+    description: >-
+      The windows of the bandpowers and their Gaussian covariance on the
+      data's own masks and noise.
+    inputs:
+      [data_masks, data_spectra, catalog.sample_nz, catalog.sample_survey, catalog.sample_footprint,
+       recipe_base, nz_lenses]
+    decisions: [bandpower_form]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt covariance config/unions_full_area_lsx.yaml --model full_area_data
+        --masks {inputs.data_masks} --spectra {inputs.data_spectra}
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --footprint {inputs.catalog.sample_footprint}
+        --bandpowers {decisions.bandpower_form} --out {output}
+      resources: { cpus: 24, memory: 160GB }
+
+  data_super_sample_covariance:
+    label: Super-sample and connected covariance of the data's bandpowers
+    type: data
+    format: npz
+    description: >-
+      The non-Gaussian terms over the data's own windows.
+    inputs:
+      [data_masks, data_covariance, catalog.sample_nz, catalog.sample_survey, catalog.sample_footprint,
+       recipe_base, nz_lenses]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt ssc config/unions_full_area_lsx.yaml --model full_area_data
+        --masks {inputs.data_masks} --covariance {inputs.data_covariance}
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --footprint {inputs.catalog.sample_footprint} --out {output}
+      resources: { cpus: 24, memory: 100GB }
+
+  data_vector:
+    label: Blinded 3x2pt data vector
+    type: data
+    format: sacc
+    description: >-
+      The bandpowers of clustering, galaxy-galaxy lensing and shear measured
+      on the catalogues (sp_validation.measure_3x2pt), concealed under the
+      blind before they are written, with their windows, n(z) and
+      covariance.
+    inputs:
+      [catalog.tile_galaxies, data_lenses, data_lens_mask, data_covariance,
+       data_super_sample_covariance, data_spectra, catalog.blind, catalog.sample_nz, catalog.sample_survey,
+       recipe_base, nz_lenses]
+    decisions: [sp.blinding, lens_region_weights]
+    recipe:
+      command: >-
+        python -m sp_validation.measure_3x2pt config/unions_full_area_lsx.yaml --model full_area_data --space harmonic
+        --sources {inputs.catalog.tile_galaxies} --lenses {inputs.data_lenses}
+        --lens-mask {inputs.data_lens_mask} --covariance {inputs.data_covariance}
+        --ssc {inputs.data_super_sample_covariance} --spectra {inputs.data_spectra}
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --blind {inputs.catalog.blind} --origin 'the data' --out {output}
+      resources: { cpus: 24, memory: 120GB }
+
+  data_chain:
+    label: Chain on the blinded 3x2pt data vector
+    type: data
+    format: npz
+    description: >-
+      Nested sampling of the blinded vector under the scale cut, with the
+      model of the real sky (`data` in the recipe).
+    inputs:
+      [data_vector, nz_modes, catalog.sample_nz, catalog.sample_survey, catalog.sample_footprint,
+       recipe_base, nz_lenses]
+    decisions: [scale_cut]
+    recipe:
+      command: >-
+        OMP_NUM_THREADS=1 python -m sp_validation.pipeline_3x2pt chain config/unions_full_area_lsx.yaml --model full_area_data
+        --sacc {inputs.data_vector} --blind unions --space harmonic
+        --nz {inputs.catalog.sample_nz} --survey {inputs.catalog.sample_survey}
+        --footprint {inputs.catalog.sample_footprint}
+        --cut {decisions.scale_cut} --n-eff 10000 --n-live 4000 --cores 24 --out {output}
+      resources: { cpus: 24, memory: 100GB }
+
+  data_constraints:
+    label: Blinded constraints from the data
+    type: table
+    format: json
+    description: >-
+      Posterior means and widths of sigma8, S8 and Omega_m, shifted by the
+      blind.
+    inputs:
+      [data_chain]
+    recipe:
+      command: >-
+        python -m sp_validation.pipeline_3x2pt constraints chain={inputs.data_chain}
+        --out {output}
+      resources: { cpus: 1, memory: 8GB }
+
+  # ---- the forecast and its mocks
   masks:
     label: Source and lens coverage maps
     type: data

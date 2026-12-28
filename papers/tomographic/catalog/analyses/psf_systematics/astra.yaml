@@ -273,7 +273,7 @@ outputs:
       regression slopes and significances.
     inputs:
       - catalogue.comprehensive_catalogue
-      - paper.shapepipe_run1
+      - paper.release_snapshot
       - catalogue.weight_table
       - footprint.footprint
     decisions: [catalogue.selection_cuts, catalogue.overlap_cut, catalogue.weight_table]
@@ -281,7 +281,7 @@ outputs:
       command: >-
         python -m sp_validation.dashboard.catalogue_diagnostics shear-vs-mcal
         --comprehensive {inputs.catalogue.comprehensive_catalogue}
-        --snapshot {inputs.paper.shapepipe_run1}
+        --snapshot {inputs.paper.release_snapshot}
         --weight-table {inputs.catalogue.weight_table}
         --config ../../../../../config/calibration/mask_v2.0.yaml
         --footprint {inputs.footprint.footprint} --workers 48 --out {output}

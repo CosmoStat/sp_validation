@@ -25,7 +25,8 @@ import yaml
 from scipy import stats
 from scipy.spatial import cKDTree
 
-from sp_validation import b_modes, measure_3x2pt as m3, response
+from sp_validation import astra_options, b_modes, bundle, fetch, response
+from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 from sp_validation.hats import ROOT
 from sp_validation.nz import inputs as nz_inputs
@@ -439,26 +440,33 @@ def _assign_bins_fiveband_branch(data, branch, bin_edges):
 
 
 def _find_fiveband_final_cats(roots, tile_list=None):
-    """Locate ``final_cat-<tile>.hdf5`` under completed shards (``COMPLETE.json``)
-    or directly under ``roots`` when no shard markers exist."""
+    """Locate ``final_cat-<tile>.hdf5``: the files a fetch manifest (``.json``) among
+    ``roots`` records, or those under a root's completed shards (``COMPLETE.json``),
+    or directly under a root without shard markers."""
     wanted = set(tile_list) if tile_list is not None else None
     found = {}
     for root in roots:
-        shards = sorted(
-            str(Path(p).parent)
-            for p in glob.glob(f"{root}/**/COMPLETE.json", recursive=True)
-        )
-        search_dirs = shards if shards else [str(root)]
-        for sdir in search_dirs:
-            for p in sorted(glob.glob(f"{sdir}/**/final_cat-*.hdf5", recursive=True)):
-                tile = Path(p).stem.replace("final_cat-", "")
-                if wanted is not None and tile not in wanted:
-                    continue
-                if tile in found:
-                    raise ValueError(
-                        f"duplicate tile {tile} across five-band roots: {found[tile]} and {p}"
-                    )
-                found[tile] = p
+        if str(root).endswith(".json"):
+            paths = [str(p) for p in fetch.files(root)]
+        else:
+            shards = sorted(
+                str(Path(p).parent)
+                for p in glob.glob(f"{root}/**/COMPLETE.json", recursive=True)
+            )
+            paths = [
+                p
+                for sdir in shards or [str(root)]
+                for p in sorted(glob.glob(f"{sdir}/**/final_cat-*.hdf5", recursive=True))
+            ]
+        for p in paths:
+            tile = Path(p).stem.replace("final_cat-", "")
+            if wanted is not None and tile not in wanted:
+                continue
+            if tile in found:
+                raise ValueError(
+                    f"duplicate tile {tile} across five-band roots: {found[tile]} and {p}"
+                )
+            found[tile] = p
     return sorted(found.items())
 
 
@@ -583,6 +591,29 @@ def _accumulate_one_fiveband_tile(args):
         has_binned=bool(np.any(bins_ns[ns] >= 0)),
     )
     return tile, stratum, ns_out, sw, swe1, swe2, cnt
+
+
+def write_release(out, sources, survey_tomo):
+    """The binned ``sources`` as ``out/catalogs/`` in a release's layout, which the
+    cosmic-shear suite (:mod:`sp_validation.cosmo_val`) reads: the galaxies in a bin
+    (``calibrated``, HDF5), their survey record, and a calibration record whose
+    responses are the identity, because the shapes are calibrated already."""
+    catalogs = Path(out) / "catalogs"
+    catalogs.mkdir(exist_ok=True)
+    columns = dict(RA="ra", Dec="dec", e1="e1", e2="e2", w_des="w")
+    with h5py.File(catalogs / "calibrated", "w") as f:
+        for name, key in columns.items():
+            f.create_dataset(name, data=sources[key])
+        f.create_dataset("TOM_BIN_ID", data=sources["bin"] + np.int8(1))
+    one = dict(R=np.eye(2).tolist())
+    labels = [str(b + 1) for b in np.unique(sources["bin"])]
+    record = dict(
+        one,
+        weights="des",
+        bins=dict(column="TOM_BIN_ID", records={b: one for b in labels}),
+    )
+    (catalogs / "response.json").write_text(json.dumps(record, indent=1) + "\n")
+    (catalogs / "survey_tomo.json").write_text(json.dumps(survey_tomo, indent=1) + "\n")
 
 
 def build_sources_fiveband(
@@ -779,16 +810,15 @@ def build_sources_fiveband(
         m_t = bin_t == b
         e1_t[m_t], e2_t[m_t] = g_b[0], g_b[1]
 
-    np.savez(
-        out / "sources.npz",
+    sources = dict(
         ra=ra_t,
         dec=dec_t,
         e1=e1_t.astype(np.float32),
         e2=e2_t.astype(np.float32),
         w=w_t.astype(np.float32),
         bin=bin_t.astype(np.int8),
-        blind=np.array(blind),
     )
+    np.savez(out / "sources.npz", **sources, blind=np.array(blind))
 
     # Footprints at nside=4096
     pix_all = hp.ang2pix(NSIDE_FOOTPRINT, ra, dec, lonlat=True)
@@ -837,6 +867,7 @@ def build_sources_fiveband(
         all=all_stats,
     )
     (out / "survey_tomo.json").write_text(json.dumps(survey_tomo, indent=1) + "\n")
+    write_release(out, sources, survey_tomo)
 
     # Provide top-level `records` from the dominant stratum for tile_chip_means compatibility
     dom = max(strata_names, key=lambda s: len(tiles_by_stratum[s]))
@@ -1648,20 +1679,29 @@ def main(argv=None):
         "build-sources-fiveband",
         help="Build calibrated source tables from five-band final_cat HDF5s (own per-image bins, r+z separate)",
     )
-    p_fb.add_argument("--products-root", action="append", required=True)
+    p_fb.add_argument(
+        "--products-root",
+        action="append",
+        required=True,
+        help="a ShapePipe run's folder, or the fetch manifest of its tiles",
+    )
     p_fb.add_argument("--survey-tiles", required=True)
-    p_fb.add_argument("--out-dir", required=True)
+    p_fb.add_argument("--out-dir", required=True, help="a folder, or a .tar of one")
     p_fb.add_argument("--tile-list", default=None)
     p_fb.add_argument("--bin-edges", default="0.10,0.460,0.590,0.834,1.20")
     p_fb.add_argument("--blind", default="unions")
     p_fb.add_argument("--min-tiles-for-seeing", type=int, default=100)
     p_fb.add_argument("--r-limit", type=float, default=None, help="Keep galaxies brighter than this r magnitude")
+    p_fb.add_argument("--options", help="an options.yaml that gives `r_limit`")
+    p_fb.add_argument(
+        "--select", action="append", default=[], metavar="DECISION=OPTION"
+    )
     p_fb.add_argument("--workers", type=int, default=8)
 
     p_lens = sub.add_parser("cut-lenses", help="Cut LSx lenses and randoms to source footprint")
-    p_lens.add_argument("--lsx-dir", required=True)
+    p_lens.add_argument("--lsx-dir", required=True, help="a folder or fetch manifest")
     p_lens.add_argument("--source-footprint", required=True)
-    p_lens.add_argument("--out-dir", required=True)
+    p_lens.add_argument("--out-dir", required=True, help="a folder, or a .tar of one")
 
     p_v2 = sub.add_parser("cut-v201", help="Cut v2.0.1 sources.npz to tile list")
     p_v2.add_argument("--v201-sources", required=True)
@@ -1704,19 +1744,24 @@ def main(argv=None):
     elif args.cmd == "build-sources-fiveband":
         tlist = Path(args.tile_list).read_text().split() if args.tile_list else None
         edges = tuple(float(x) for x in args.bin_edges.split(","))
-        build_sources_fiveband(
-            args.products_root,
-            args.survey_tiles,
-            args.out_dir,
-            tile_list=tlist,
-            bin_edges=edges,
-            blind=args.blind,
-            min_tiles_for_seeing=args.min_tiles_for_seeing,
-            r_limit=args.r_limit,
-            workers=args.workers,
-        )
+        if args.options:
+            selected = dict(item.split("=", 1) for item in args.select)
+            args.r_limit = astra_options.settings(args.options, selected)["r_limit"]
+        with bundle.writing(args.out_dir) as out:
+            build_sources_fiveband(
+                args.products_root,
+                args.survey_tiles,
+                out,
+                tile_list=tlist,
+                bin_edges=edges,
+                blind=args.blind,
+                min_tiles_for_seeing=args.min_tiles_for_seeing,
+                r_limit=args.r_limit,
+                workers=args.workers,
+            )
     elif args.cmd == "cut-lenses":
-        cut_lenses(args.lsx_dir, args.source_footprint, args.out_dir)
+        with bundle.writing(args.out_dir) as out:
+            cut_lenses(fetch.product(args.lsx_dir), args.source_footprint, out)
     elif args.cmd == "cut-v201":
         tlist = Path(args.tile_list).read_text().split()
         cut_v201_to_tiles(args.v201_sources, tlist, args.survey_tiles, args.out_dir)
