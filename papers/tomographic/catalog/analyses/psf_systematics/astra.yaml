@@ -1,10 +1,5 @@
 # PSF systematics: the ρ/τ statistics of the survey and the PSF-leakage fit
-# they feed, the object-wise leakage regression, and the four diagnostics
-# that judge ShapePipe's decisions on a 27-tile patch of DR6.
-#
-# The patch diagnostics are made today by the ShapePipe patch testbed's
-# compare/compare.py (analyses/shapepipe-patch-testbed on Fir), across
-# ShapePipe's universes. Their recipes below name the module they belong in.
+# they feed, and the object-wise leakage regression.
 
 spec_version: "0.1.0"
 label: PSF systematics
@@ -13,10 +8,7 @@ description: >-
   star positions; τ statistics correlate each bin's galaxy shapes with them.
   Fitting τ with ρ templates gives the leakage α (shear ∝ PSF ellipticity),
   β and η of each bin, from which the additive ξ_sys follows. The object-wise
-  regression measures α against S/N and size. On a 27-tile patch, four
-  diagnostics compare ShapePipe's universes: PSF residuals on reserve stars,
-  ρ/τ, the selected galaxies and object-matched shape shifts against the
-  baseline. ρ and τ carry no cosmological signal and are not blinded.
+  regression measures α against S/N and size. ρ and τ carry no cosmological signal and are not blinded.
 tags: [psf, systematics, rho-tau, leakage]
 
 analyses:
@@ -425,79 +417,6 @@ outputs:
         python -m sp_validation.dashboard.catalogue_figures shear-vs-sys
         {inputs.shear_vs_sys_data} --out {output}
       resources: { cpus: 1, memory: 4GB }
-
-  # ShapePipe's diagnostics, on the 27 south-cap tiles of the ShapePipe patch
-  # testbed (chosen to span sharp and typical seeing). Each reads ShapePipe's
-  # outputs by pin to its baseline_run1 universe (declared at the top of the repository as shapepipe).
-  psf_residuals:
-    label: PSF model residuals on reserve stars
-    type: figure
-    format: png
-    description: >-
-      Star-minus-model size and ellipticity on the 20 % reserve stars held
-      out of the PSFEx fit, against flux, seeing, g−i colour and position on
-      the CCD. Judges star selection, PSF sampling, chromaticity and model
-      complexity. Reads sp.shapepipe.star_catalogue#baseline_run1 by pin.
-    inputs: [sp.shapepipe.star_catalogue#baseline_run1]
-    recipe:
-      command: >-
-        python -m sp_validation.patch stars
-        --stars {inputs.sp.shapepipe.star_catalogue#baseline_run1}
-        --out {output}
-
-  rho_tau_statistics:
-    label: ρ and τ statistics on the patch
-    type: figure
-    format: png
-    description: >-
-      ρ statistics of the reserve stars' PSF-model residuals and τ
-      correlations of the patch's galaxy shapes with them, the additive PSF
-      systematics the shear inherits from a ShapePipe choice. Reads
-      sp.shapepipe.final_cat#baseline_run1 and
-      sp.shapepipe.star_catalogue#baseline_run1 by pin.
-    inputs:
-      - sp.shapepipe.final_cat#baseline_run1
-      - sp.shapepipe.star_catalogue#baseline_run1
-    recipe:
-      command: >-
-        python -m sp_validation.patch rho_tau
-        --cat {inputs.sp.shapepipe.final_cat#baseline_run1}
-        --stars {inputs.sp.shapepipe.star_catalogue#baseline_run1}
-        --out {output}
-
-  galaxy_sample:
-    label: Selected galaxies on the patch
-    type: table
-    format: csv
-    description: >-
-      The number, size and S/N distribution of galaxies with a shape
-      measurement, per tile: what a change to detection, masking or shape
-      measurement does to the sample. Reads
-      sp.shapepipe.final_cat#baseline_run1 by pin.
-    inputs: [sp.shapepipe.final_cat#baseline_run1]
-    recipe:
-      command: >-
-        python -m sp_validation.patch galaxies
-        --cat {inputs.sp.shapepipe.final_cat#baseline_run1}
-        --out {output}
-
-  shape_shifts:
-    label: Shape shifts against the baseline
-    type: figure
-    format: png
-    description: >-
-      Object-matched differences in calibrated shape and PSF quantities
-      between a ShapePipe universe and baseline_run1, with the metacal
-      response, against S/N and size. Against baseline_run1 itself it is the
-      reproduction check of the patch. Reads
-      sp.shapepipe.final_cat#baseline_run1 by pin.
-    inputs: [sp.shapepipe.final_cat#baseline_run1]
-    recipe:
-      command: >-
-        python -m sp_validation.patch shapes
-        --run {inputs.sp.shapepipe.final_cat#baseline_run1}
-        --baseline {inputs.sp.shapepipe.final_cat#baseline_run1}
-        --out {output}
 
 decisions:
   star_size_residual_cut:

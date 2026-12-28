@@ -216,3 +216,11 @@ docs/source/catalogue_columns.md
 
 # Blind records hold a secret seed and never enter git.
 *.blind.json
+
+# lightcone-cli
+.ipynb_checkpoints/
+.DS_Store
+.venv/
+.lightcone/
+_build/
+chats/

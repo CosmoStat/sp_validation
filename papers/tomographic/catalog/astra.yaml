@@ -5,7 +5,7 @@
 # cosmic-shear data vectors.
 #
 # It is declared by the repository's top-level astra.yaml as `catalog`, which
-# also holds the ShapePipe pin, the decisions shared code implements (fiducial
+# also holds the decisions shared code implements (fiducial
 # cosmology, blinding) and the universes. Other papers read this analysis's
 # products by address (catalog.redshifts.nz_tomo).
 #
@@ -185,8 +185,7 @@ outputs:
       969 campaigns: the shear catalogue final_cat_latest.hdf5 (772,677,301
       objects), the star catalogue full_starcat_latest.hdf5, the coverage
       maps (nexp, nflagged, npoint, ntaken) and MANIFEST.json. It is
-      ShapePipe's universe baseline_run1 as it ran (declared above as
-      shapepipe, imported into universes as baseline_run1), made by Snakemake
+      ShapePipe's universe baseline_run1 as it ran, made by Snakemake
       on Nibi and Fir in October 2026, so the release data are fetched rather
       than read through an lc record. The result is the manifest of what
       arrived: where it is, and every file's size and SHA-256.

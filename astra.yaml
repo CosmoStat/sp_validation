@@ -1,9 +1,8 @@
 # sp_validation as an ASTRA 0.1 analysis: the top of the repository.
 #
-# This file holds what belongs to the library and to every paper: the pinned
-# ShapePipe analysis the catalogues come from, the decisions implemented in
-# shared code and config that no single paper owns (fiducial cosmology,
-# blinding), and the universes. It makes no results of its own. Everything
+# This file holds what belongs to the library and to every paper: the decisions
+# implemented in shared code and config that no single paper owns (fiducial
+# cosmology, blinding), and the universes. It makes no results of its own. Everything
 # that turns into a product, a plot or a number is an output of a paper's
 # analysis:
 #
@@ -14,9 +13,10 @@
 #                                           data vectors
 #   papers/tomographic/3x2pt/astra.yaml     the 3x2pt analysis
 #
-# ShapePipe's own astra.yaml (CosmoStat/shapepipe) records the decisions of
-# shape measurement; it is declared here at a commit and read by address
-# (shapepipe.final_cat#baseline_run1).
+# ShapePipe's own astra.yaml (CosmoStat/shapepipe) records the decisions of shape
+# measurement. ShapePipe runs under Snakemake, so its products are read from disk:
+# papers/tomographic/catalog/options.yaml names each run and the ShapePipe commit
+# that made it, and the manifest of what was read is a result here.
 #
 # Universes live here because ASTRA keeps them at the top of a repository: a
 # universe selects one option for every decision of this file and of the
@@ -40,9 +40,6 @@ description: >-
 tags: [unions, weak-lensing, sp_validation]
 
 analyses:
-  shapepipe:
-    url: https://github.com/CosmoStat/shapepipe.git
-    commit: 1ef78ed5696cacf3a27a63e9e9eded72025a494c
   catalog:
     path: papers/tomographic/catalog
   cosmology_3x2pt:
