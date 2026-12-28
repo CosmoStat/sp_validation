@@ -33,8 +33,6 @@ def select_full_sample(entry, option):
     tomographic covariance): the galaxies the bins' summed n(z) describes. The
     choice is kept as ``shear.full_sample``, which :func:`measures_union` reads.
     An entry without tomographic bins has one sample and is returned as it is.
-
-    @sc [decision:data_vectors.full_sample] full-sample-of-an-entry
     """
     if option not in FULL_SAMPLES:
         raise ValueError(f"full_sample is one of {FULL_SAMPLES}, not {option!r}")
