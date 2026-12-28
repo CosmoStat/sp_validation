@@ -18,8 +18,7 @@ catalogue, ``redshift_path`` and ``blind``); everything else about the entry
 is the repository's. The grid is the ``cosmo_val`` block the options give:
 ``theta_min``, ``theta_max``, ``nbins``, ``npatch`` for the reporting grid,
 ``integration`` for the integration grid (one patch unless it says). Without
-``--tomo`` the measurement is of the full sample, which
-``--select full_sample=...`` chooses (``full_sample`` in that block).
+``--tomo`` the measurement is of every calibrated galaxy as one sample.
 """
 
 import argparse
@@ -41,7 +40,6 @@ def measure(
     b_target=0.01,
     compute_tomography=False,
     output_dir=None,
-    full_sample="every_calibrated_galaxy",
 ):
     """Measure ξ±(θ) of catalogue-config entry ``ver`` and write its SACC part
     to ``out``, concealed under the entry's blind.
@@ -49,8 +47,7 @@ def measure(
     ``min_sep``/``max_sep`` in arcmin, ``nbins`` logarithmic bins, ``npatch``
     jackknife patches (1: the shot-noise diagonal). ``compute_tomography``
     measures every tomographic bin pair instead of ``("all", "all")``, the
-    pair of the full sample ``full_sample`` names
-    (:func:`sp_validation.survey_record.select_full_sample`).
+    pair of every calibrated galaxy.
     Returns the part as written.
     """
     cv = CosmologyValidation(
@@ -59,7 +56,6 @@ def measure(
         output_dir=output_dir or str(Path(out).parent),
         npatch=npatch,
         b_target=b_target,
-        full_sample=full_sample,
     )
     cv.calculate_2pcf_version(
         ver,
@@ -96,7 +92,6 @@ def main(argv=None):
             b_target=args.b_target,
             compute_tomography=args.tomo,
             output_dir=str(tmp),
-            full_sample=suite.get("full_sample", "every_calibrated_galaxy"),
         )
 
 

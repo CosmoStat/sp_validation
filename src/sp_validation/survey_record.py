@@ -6,49 +6,15 @@ catalogue entry omits them, the numbers are read from the calibrated HATS
 catalogue's ``calibration`` property in ``hats.properties`` or, failing that,
 from a sibling ``survey.json`` / ``survey_tomo.json`` (or an explicit
 ``cov_th.survey`` / ``cov_th.tomo.survey`` path).
-
-:func:`select_full_sample` makes an entry describe the full sample a run
-measures: every calibrated galaxy, or the union of the tomographic bins.
 """
 
-import copy
 import json
-import math
 import os
 import re
 from pathlib import Path
 
 CALIBRATION_PROPERTY = "calibration"
 _BIN_KEY = re.compile(r"^bin(\d+)$")
-FULL_SAMPLES = ("every_calibrated_galaxy", "union_of_bins")
-
-
-def select_full_sample(entry, option):
-    """``entry`` with ``option`` as its non-tomographic sample.
-
-    ``every_calibrated_galaxy`` is the whole catalogue on the entry's ``mask``,
-    with the whole sample's response. ``union_of_bins`` is the galaxies in a
-    tomographic bin, each bin with its own response, on the bins' footprint
-    ``cov_th.tomo.mask`` (the entry's ``mask`` when it names none, as for a
-    tomographic covariance): the galaxies the bins' summed n(z) describes. The
-    choice is kept as ``shear.full_sample``, which :func:`measures_union` reads.
-    An entry without tomographic bins has one sample and is returned as it is.
-    """
-    if option not in FULL_SAMPLES:
-        raise ValueError(f"full_sample is one of {FULL_SAMPLES}, not {option!r}")
-    if "tomo_bin_col" not in (entry.get("shear") or {}):
-        return entry
-    entry = copy.deepcopy(entry)
-    entry["shear"]["full_sample"] = option
-    tomo = (entry.get("cov_th") or {}).get("tomo") or {}
-    if option == "union_of_bins" and "mask" in tomo:
-        entry["mask"] = tomo["mask"]
-    return entry
-
-
-def measures_union(shear):
-    """Whether a ``shear`` block's full sample is the union of its bins."""
-    return shear.get("full_sample") == "union_of_bins"
 
 
 def _properties(path):
@@ -87,10 +53,10 @@ def _sibling(path, filename):
     return str(Path(path).parent / filename)
 
 
-def _extract_survey(data, tomo, union):
+def _extract_survey(data, tomo):
     samples = data["samples"]
     area = float(data["area_deg2"])
-    if not tomo and not union:
+    if not tomo:
         sample = samples["all"]
         return {
             "A": area,
@@ -104,16 +70,6 @@ def _extract_survey(data, tomo, union):
     )
     if not bins:
         raise ValueError("tomographic survey record has no 'bin<k>' entries")
-    if union:
-        parts = [samples[key] for _, key in bins]
-        sum_w = sum(part["sum_w"] for part in parts)
-        sum_w2 = sum(part["sum_w2"] for part in parts)
-        variance = sum(part["sum_w2"] * part["sigma_e"] ** 2 for part in parts)
-        return {
-            "A": area,
-            "n_e": sum_w**2 / sum_w2 / (area * 3600),
-            "sigma_e": math.sqrt(variance / sum_w2),
-        }
     result = {
         "A": area,
         "n_e": [float(samples[key]["n_eff"]) for _, key in bins],
@@ -125,22 +81,21 @@ def _extract_survey(data, tomo, union):
 
 
 def _from_file(entry, tomo, *, local=None):
-    union = not tomo and measures_union(entry.get("shear") or {})
     cov_th = entry.get("cov_th") or {}
-    section = (cov_th.get("tomo") or {}) if tomo or union else cov_th
+    section = (cov_th.get("tomo") or {}) if tomo else cov_th
     explicit = section.get("survey")
     if explicit:
         path = local(explicit) if local else str(explicit)
         if not os.path.isfile(path):
             raise FileNotFoundError(f"survey record not found: {path}")
         with open(path) as handle:
-            return _extract_survey(json.load(handle), tomo, union), path
+            return _extract_survey(json.load(handle), tomo), path
 
     shear_path = _shear_path(entry)
     if not shear_path:
         return None, None
 
-    key = "survey_tomo" if tomo or union else "survey"
+    key = "survey_tomo" if tomo else "survey"
     if not shear_path.startswith("vos:"):
         directory = _hats_dir(shear_path)
         if directory is not None:
@@ -149,7 +104,7 @@ def _from_file(entry, tomo, *, local=None):
             if CALIBRATION_PROPERTY in props:
                 record = json.loads(props[CALIBRATION_PROPERTY])
                 if key in record:
-                    return _extract_survey(record[key], tomo, union), props_path
+                    return _extract_survey(record[key], tomo), props_path
 
     sibling = _sibling(shear_path, f"{key}.json")
     if sibling.startswith("vos:"):
@@ -158,7 +113,7 @@ def _from_file(entry, tomo, *, local=None):
         sibling = local(sibling)
     if os.path.isfile(sibling):
         with open(sibling) as handle:
-            return _extract_survey(json.load(handle), tomo, union), sibling
+            return _extract_survey(json.load(handle), tomo), sibling
     return None, None
 
 
@@ -168,7 +123,6 @@ def survey_source(entry, tomo=False):
     Returns ``None`` when the entry carries inline ``sigma_e`` and ``n_e``, or
     when no local file exists yet (e.g. a remote ``vos:`` tree before fetch).
     """
-    tomo = tomo or measures_union(entry.get("shear") or {})
     cov_th = entry.get("cov_th") or {}
     section = (cov_th.get("tomo") or {}) if tomo else cov_th
     if "sigma_e" in section and "n_e" in section:
@@ -198,17 +152,14 @@ def read_survey(entry, tomo=False, *, version="", local=None):
 
     Inline ``cov_th`` (or ``cov_th.tomo`` when ``tomo`` is true) wins when
     present. Otherwise the values are read from the catalogue's HATS
-    ``calibration`` header property or sibling ``survey*.json``. A full sample
-    that is the union of the bins has its values combined from the tomographic
-    record: Σw and Σw² add, and sigma_e² is the bins' Σw²-weighted mean.
+    ``calibration`` header property or sibling ``survey*.json``.
     """
     prefix = f"{version}: " if version else ""
     cov_th = entry.get("cov_th") or {}
     tomo_cfg = cov_th.get("tomo") or {}
     section = tomo_cfg if tomo else cov_th
-    union = not tomo and measures_union(entry.get("shear") or {})
 
-    if "sigma_e" in section and "n_e" in section and not union:
+    if "sigma_e" in section and "n_e" in section:
         if tomo and ("A" in tomo_cfg) != ("mask" in tomo_cfg):
             raise ValueError(
                 f"{prefix}cov_th.tomo sets A and mask together: the binned "

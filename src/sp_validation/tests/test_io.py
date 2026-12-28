@@ -244,23 +244,16 @@ def test_chunked_catalogue_applies_column_map_once(tmp_path):
     )
 
 
-def test_union_of_bins_reads_the_rows_in_a_bin(tmp_path):
-    """A shear block measuring the union of its bins has their rows, in
-    catalogue order, for the rho/tau readers too."""
+def test_rho_tau_loader_keeps_the_masked_rows(tmp_path):
+    """The rho/tau readers get the galaxies a mask keeps, in catalogue order."""
     rng = np.random.default_rng(4)
-    table = np.empty(N, dtype=[("RA", "f8"), ("Dec", "f8"), ("TOM_BIN_ID", "i2")])
+    table = np.empty(N, dtype=[("RA", "f8"), ("Dec", "f8")])
     table["RA"], table["Dec"] = rng.uniform(0, 1, (2, N))
-    table["TOM_BIN_ID"] = rng.integers(0, 4, N)
     path = tmp_path / "shear.fits"
     fits.BinTableHDU(table).writeto(path)
-    entry = {"path": str(path), "tomo_bin_col": "TOM_BIN_ID"}
-    npt.assert_array_equal(io.open_entry(entry)["RA"], table["RA"])
-
-    entry["full_sample"] = "union_of_bins"
-    binned = table["RA"][table["TOM_BIN_ID"] > 0]
-    npt.assert_array_equal(io.open_entry(entry)["RA"], binned)
+    keep = rng.random(N) < 0.5
     params = {"ra_col": "RA", "dec_col": "Dec"}
-    keep = np.arange(len(binned)) % 2 == 0
-    for mask, rows in ((None, binned), (keep, binned[keep])):
-        with _CatalogueLoader({"shear": entry}, params, mask_gal=mask) as loader:
-            npt.assert_array_equal(fits.getdata(loader("shear"))["RA"], rows)
+    with _CatalogueLoader(
+        {"shear": {"path": str(path)}}, params, mask_gal=keep
+    ) as load:
+        npt.assert_array_equal(fits.getdata(load("shear"))["RA"], table["RA"][keep])
