@@ -76,37 +76,51 @@ outputs:
     type: data
     format: npz
     description: >-
-      For each tomographic bin and the full sample, what the leakage fit
-      needs, in sp_validation.leakage_fit's layout: the τ data vector (ξ+ of
-      τ_0, τ_2, τ_5 against raw star fields p, δe and q; calibrated galaxies
-      centred on their weighted mean), the star-only design (α, β and η
-      templates from star-star ρ with the weighting of rho_sky_weighting, plus
-      two constant columns c1, c2 for the mean galaxy shear), the centred
-      3×3 star-star matrix M_cen for cosmic-shear ξ_sys+, and the terms V0
-      and W of the residual covariance from shear_psf_leakage's
-      CovTauTh.residual_cov_terms, using the blind-safe fiducial ξ±. Built by
-      sp_validation.leakage_fit.measure_sample_inputs.
+      For each tomographic bin, what the leakage fit needs, in
+      sp_validation.leakage_fit's layout: the τ data vector (ξ+ of τ_0, τ_2,
+      τ_5 against raw star fields p, δe and q; calibrated galaxies centred on
+      their weighted mean), the star-only design (α, β and η templates from
+      star-star ρ with the weighting of rho_sky_weighting, plus two constant
+      columns c1, c2 for the mean galaxy shear), the centred 3×3 star-star
+      matrix M_cen for cosmic-shear ξ_sys+, and the terms V0 and W of the
+      residual covariance from shear_psf_leakage's
+      CovTauTh.residual_cov_terms, using the blind-safe fiducial ξ±. The
+      galaxies and stars are those of rho_tau_part.
     inputs:
-      - catalogue.calibrated_catalogue
-      - redshifts.bin_responses
+      - redshifts.tomographic_sample
+      - redshifts.nz_tomo
+      - footprint.footprint_tomo
+      - footprint.structural_masks
       - catalogue.star_catalogue
-      - catalogue.psf_catalogue
+      - paper.blind
     decisions:
+      - paper.reporting_grid
       - star_size_residual_cut
       - rho_sky_weighting
-      - tau_covariance
       - catalogue.leakage_correction
+      - sp.fiducial_cosmology
     recipe:
       command: >-
-        bash ../../cosmo_val.sh 'cosmo_val/leakage_fit_inputs.npz' {output}
-      resources: { cpus: 16, memory: 64GB }
+        python -m sp_validation.cosmo_val.rho_tau SP_v2.0.0
+        --catalogue {inputs.redshifts.tomographic_sample}
+        --nz {inputs.redshifts.nz_tomo}
+        --footprint {inputs.footprint.footprint_tomo}
+        --stars {inputs.catalogue.star_catalogue}
+        --masks {inputs.footprint.structural_masks} --blind {inputs.paper.blind}
+        --config ../../../../../cosmo_val/config/v2.0.0.yaml
+        --options ../../options.yaml --options options.yaml
+        --select reporting_grid={decisions.paper.reporting_grid}
+        --select star_size_residual_cut={decisions.star_size_residual_cut}
+        --select rho_sky_weighting={decisions.rho_sky_weighting}
+        --leakage-fit-inputs --out {output}
+      resources: { cpus: 96, memory: 400GB }
 
   leakage_fit:
     label: PSF-leakage α, β, η per bin
     type: metric
     format: json
     description: >-
-      Per tomographic bin and for the full sample, the fit of τ = α ρ_p +
+      Per tomographic bin, the fit of τ = α ρ_p +
       β ρ_δe + η ρ_q + c of leakage_fit_inputs (55 degrees of freedom): the
       parameters and their errors, their covariance, the χ² at the minimum,
       its PTE, and the propagated ξ_sys+(θ). Written by
@@ -119,22 +133,6 @@ outputs:
         python -m sp_validation.leakage_fit {inputs.leakage_fit_inputs}
         --method {decisions.leakage_fit_method} --out {output}
       resources: { cpus: 1, memory: 4GB }
-
-  objectwise_leakage:
-    label: Object-wise leakage regression
-    type: data
-    format: json
-    description: >-
-      Weighted regression of each galaxy's shear on its PSF ellipticity in
-      bins of S/N and size ratio, and the scale-dependent α(θ) from ρ/τ:
-      where in the sample the leakage sits.
-    inputs:
-      - catalogue.calibrated_catalogue
-      - rho_tau_part
-    recipe:
-      command: >-
-        bash ../../cosmo_val.sh 'cosmo_val/leakage_coefficients.json' {output}
-      resources: { cpus: 12, memory: 30GB }
 
   psf_fit_noise_template:
     label: Analytic PSF-fit-noise shear-power template per tomographic bin pair

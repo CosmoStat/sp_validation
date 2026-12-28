@@ -4,8 +4,10 @@ import json
 
 import healpy as hp
 import numpy as np
+from astropy.table import Table
 
 from sp_validation import leakage_fit
+from sp_validation.cosmo_val import psf_systematics
 
 THETA = np.array([0.04, 1.4, -0.8, 2e-3, -1e-3])  # alpha, beta, eta, c1, c2
 NAMES = ["alpha", "beta", "eta", "c1", "c2"]
@@ -210,3 +212,87 @@ def test_measure_sample_inputs_sky_matched_removes_star_density_bias():
     assert abs(fit_match["alpha"] - alpha_true) < 0.02
     assert len(fit_match["xi_sys_plus"]) == 6
     assert np.all(np.isfinite(fit_match["xi_sys_plus"]))
+
+
+def test_each_bin_is_fitted_on_its_own_calibrated_galaxies(monkeypatch):
+    """Two bins whose shear leaks a smooth PSF ellipticity by different α: the
+    inputs :meth:`leakage_fit_inputs` measures give each bin its own α back,
+    and the flagged stars, which carry nonsense, stay out."""
+    rng = np.random.default_rng(5)
+    n, side = 6000, 6.0
+    ra, dec = rng.uniform(0, side, (2, 2 * n))
+    p = 0.03 * np.array([np.sin(3 * ra + dec), np.cos(2 * dec - ra)])
+    gal, star = slice(0, n), slice(n, None)
+    bins = 1 + np.arange(n) % 2
+    alpha = {1: 0.1, 2: -0.05}
+    shear = np.where(bins == 1, alpha[1], alpha[2]) * p[:, gal]
+    good = rng.uniform(size=n) < 0.9
+    model = np.where(good, p[:, star], 0.5)
+    residual = 1e-3 * rng.normal(size=(2, n))
+    size = 0.4 * (1 + 0.01 * rng.normal(size=n))
+    tables = {
+        "shear": Table(
+            {"RA": ra[gal], "Dec": dec[gal], "w": np.ones(n), "bin": bins}
+            | {"e1": np.zeros(n), "e2": np.zeros(n)}
+        ),
+        "psf": Table(
+            {"RA": ra[star], "DEC": dec[star], "p1": model[0], "p2": model[1]}
+            | {"s1": model[0] + residual[0], "s2": model[1] + residual[1]}
+            | {"Tp": np.full(n, 0.4), "Ts": size, "flag": (~good).astype(int)}
+        ),
+    }
+    monkeypatch.setattr(psf_systematics, "open_entry", lambda e: tables[e["path"]])
+    z = np.linspace(0.05, 2, 30)
+
+    class CV(psf_systematics.PSFSystematicsMixin):
+        cc = {
+            "v": {
+                "patch_number": 1,
+                "shear": dict(
+                    path="shear",
+                    w_col="w",
+                    e1_col="e1",
+                    e2_col="e2",
+                    tomo_bin_col="bin",
+                ),
+                "psf": dict(
+                    path="psf",
+                    ra_col="RA",
+                    dec_col="DEC",
+                    e1_PSF_col="p1",
+                    e2_PSF_col="p2",
+                    e1_star_col="s1",
+                    e2_star_col="s2",
+                    PSF_size="Tp",
+                    star_size="Ts",
+                    PSF_flag="flag",
+                ),
+            }
+        }
+        treecorr_config = dict(
+            ra_units="deg",
+            dec_units="deg",
+            min_sep=5.0,
+            max_sep=100.0,
+            sep_units="arcmin",
+            nbins=5,
+            var_method="jackknife",
+            cross_patch_weight="match",
+        )
+
+        def _calibrated_g(self, ver, catalog, tomography):
+            return shear
+
+        def _get_tomo_bins(self, ver):
+            return [2, 1], None
+
+        def sacc_nz(self, ver, tomography):
+            return {i: (z, np.exp(-((z - 0.6) ** 2) / 0.1)) for i in range(2)}
+
+        def print_cyan(self, *args):
+            pass
+
+    inputs = leakage_fit.pack_sample_inputs(CV().leakage_fit_inputs("v"))
+    fits = leakage_fit.fit_inputs(inputs, "gls")
+    for k, value in alpha.items():
+        assert abs(fits[f"bin{k}"]["alpha"] - value) < 0.01

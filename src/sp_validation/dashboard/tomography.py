@@ -33,7 +33,7 @@ from matplotlib.lines import Line2D
 
 from sp_validation import sacc_io
 
-from . import psf
+from . import covariance, psf, scale_cuts
 from . import style as S
 
 XI_SCALE = 1e-4
@@ -595,6 +595,26 @@ def _ptes(s, table, out):
     )
 
 
+def _covariance(s, table, out):
+    rows = [
+        s.indices(dtype, pair)
+        for dtype in (sacc_io.XI_PLUS, sacc_io.XI_MINUS)
+        for pair in s.get_tracer_combinations(dtype)
+    ]
+    half = sum(map(len, rows)) // 2
+    rows = np.concatenate(rows)
+    return covariance.correlation(
+        s.covariance.dense[np.ix_(rows, rows)],
+        covariance.xi_blocks(half),
+        out,
+        r"$\xi_\pm$, every bin pair",
+    )
+
+
+def _scale_cuts(s, table, out):
+    return scale_cuts.joint(s, out, table["scale_cut"], table["ell_range"])
+
+
 def _tau(s, table, out):
     err = sigma(s)
     tau = []
@@ -624,6 +644,8 @@ FIGURES = {
     "xi_b": _xi_b,
     "cosebis_b": _cosebis_b,
     "ptes": _ptes,
+    "scale_cuts": _scale_cuts,
+    "covariance": _covariance,
     "tau": _tau,
     "rho": _rho,
 }

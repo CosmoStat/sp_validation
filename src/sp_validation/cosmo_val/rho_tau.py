@@ -13,6 +13,10 @@ the τ covariance reads (the n(z) and the footprint) as products:
         --select reporting_grid=log_20_bins_1_250 --tau-covariance th --tomo \\
         --out rho_tau.sacc
 
+With ``--leakage-fit-inputs`` it writes instead what the PSF-leakage fit reads
+(:mod:`sp_validation.leakage_fit`), measured in each bin on the same galaxies
+and stars.
+
 ρ and τ carry no cosmological signal, so the blind shifts nothing; the part is
 stamped with it like every other part of the data vector.
 """
@@ -22,6 +26,9 @@ import inspect
 import shutil
 from pathlib import Path
 
+import numpy as np
+
+from ..leakage_fit import pack_sample_inputs
 from . import recipe
 from .core import CosmologyValidation
 
@@ -78,7 +85,12 @@ def main(argv=None):
     parser.add_argument("--masks", required=True, help="the structural masks")
     parser.add_argument("--footprint", required=True, help="the sample's footprint")
     parser.add_argument("--tau-covariance", choices=("th", "jk", "sim"), default="th")
-    parser.add_argument("--out", required=True, help="the SACC part to write")
+    parser.add_argument(
+        "--leakage-fit-inputs",
+        action="store_true",
+        help="write the inputs of each bin's leakage fit (.npz) instead",
+    )
+    parser.add_argument("--out", required=True, help="the file to write")
     args = parser.parse_args(argv)
 
     suite = recipe.suite(args)
@@ -86,8 +98,23 @@ def main(argv=None):
     with recipe.catalogue_entry(
         args, stars=args.stars, masks=args.masks, footprint=args.footprint
     ) as (config_path, tmp):
+        settings = {k: v for k, v in suite.items() if k in accepted}
+        if args.leakage_fit_inputs:
+            name = recipe.version(args)
+            cv = CosmologyValidation(
+                **{
+                    **settings,
+                    "versions": [name],
+                    "catalog_config": str(config_path),
+                    "output_dir": str(tmp),
+                }
+            )
+            inputs = pack_sample_inputs(cv.leakage_fit_inputs(name))
+            with open(args.out, "wb") as stream:
+                np.savez(stream, **inputs)
+            return
         part = measure(
-            args.version,
+            recipe.version(args),
             suite["theta_min"],
             suite["theta_max"],
             suite["nbins"],
@@ -97,7 +124,7 @@ def main(argv=None):
             cov_estimate_method=args.tau_covariance,
             b_target=suite["b_target"],
             compute_tomography=args.tomo,
-            cv_params={k: v for k, v in suite.items() if k in accepted},
+            cv_params=settings,
         )
         shutil.move(part, args.out)
 

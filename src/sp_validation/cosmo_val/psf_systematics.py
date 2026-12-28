@@ -19,10 +19,15 @@ from shear_psf_leakage import plots as psfleak_plots
 from shear_psf_leakage.rho_tau_stat import PSFErrorFit
 from uncertainties import ufloat
 
-from .. import blinding, sacc_io
+from .. import blinding, leakage_fit, sacc_io
 from ..io import open_entry
 from ..masks import catalogue_selection
-from ..rho_tau import get_rho_tau_w_cov, get_samples
+from ..rho_tau import (
+    fiducial_xi_pm,
+    get_params_rho_tau,
+    get_rho_tau_w_cov,
+    get_samples,
+)
 from .sacc_writers import rho_tau_to_sacc
 
 
@@ -356,6 +361,46 @@ class PSFSystematicsMixin:
 
         self._rho_stat_handler = rho_stat_handler
         self._tau_stat_handler = tau_stat_handler
+
+    def leakage_fit_inputs(self, ver):
+        """``{"bin<k>": record}``: what :mod:`sp_validation.leakage_fit` fits in
+        each tomographic bin of ``ver``, measured by its
+        ``measure_sample_inputs`` on the galaxies and stars ρ and τ are
+        measured on."""
+        info = self.cc[ver]
+        params = get_params_rho_tau(info, calibrated=True)
+        galaxies = open_entry(info["shear"])
+        stars = open_entry(info["psf"])[self._get_star_mask(ver)]
+        shear = self._calibrated_g(ver, galaxies, tomography=True)
+        columns = {
+            params[key]: np.asarray(galaxies[params[key]])
+            for key in ("ra_col", "dec_col", "w_col")
+        }
+        columns |= {params["e1_col"]: shear[0], params["e2_col"]: shear[1]}
+        # The fit's covariance is analytic: no variance is estimated from patches.
+        binning = {
+            key: value
+            for key, value in self.treecorr_config.items()
+            if key not in ("var_method", "cross_patch_weight")
+        }
+        nz = self.sacc_nz(ver, tomography=True)
+        samples = {}
+        for index, tomo_bin_id in enumerate(sorted(self._get_tomo_bins(ver)[0])):
+            self.print_cyan(f"Leakage fit inputs of bin {tomo_bin_id}")
+            keep = self._get_galaxy_mask(ver, tomo_bin_id)
+            xi_plus, xi_minus = fiducial_xi_pm(
+                *nz[index], cosmo=getattr(self, "cosmo_params", None)
+            )
+            samples[f"bin{int(tomo_bin_id)}"] = leakage_fit.measure_sample_inputs(
+                {name: column[keep] for name, column in columns.items()},
+                stars,
+                binning,
+                params,
+                xi_plus=xi_plus,
+                xi_minus=xi_minus,
+                match_rho_sky=bool(info["psf"].get("match_rho_sky", False)),
+            )
+        return samples
 
     def rho_tau_to_sacc_part(
         self,

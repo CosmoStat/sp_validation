@@ -16,8 +16,8 @@
 # the section that reads them.
 #
 # Recipes run in their own analysis's folder and call the package
-# (python -m sp_validation...), the repository's scripts, or the Snakemake
-# workflow through cosmo_val.sh.
+# (python -m sp_validation...) or the repository's scripts. The shear bias from
+# image simulations is one recipe that runs a whole Snakemake workflow.
 #
 # Validate from the repository root (see the top-level astra.yaml).
 

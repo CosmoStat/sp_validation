@@ -11,7 +11,9 @@ import numpy as np
 from matplotlib.patches import Rectangle
 from scipy import stats
 
+from sp_validation import sacc_io
 from sp_validation.b_modes import bins_from_scale_cut
+from sp_validation.statistics import chi2_and_pte
 
 from . import style as S
 
@@ -134,3 +136,47 @@ def harmonic(cl, out, ell_cut):
         ax.set_ylabel(r"$\ell_{\max}$")
         S.pte_colorbar(fig, mesh, [ax], aspect=25, pad=0.02, shrink=0.9)
         return S.save(fig, out, "half")
+
+
+def joint_pte_matrix(s, dtype):
+    """``(PTE matrix, x)`` of one B-mode data type of the SACC ``s``: element
+    ``[i, j]`` tests points ``i`` to ``j`` of every bin pair against zero
+    together, with their covariance across pairs. ``x`` is their ``theta`` or
+    ``ell``."""
+    pairs = s.get_tracer_combinations(dtype)
+    rows = np.array([s.indices(dtype, pair) for pair in pairs])
+    tags = [s.data[k].tags for k in rows[0]]
+    x = np.array([t["theta"] if "theta" in t else t["ell"] for t in tags], float)
+    cov = s.covariance.dense
+    n = len(x)
+    pte = np.full((n, n), np.nan)
+    for i in range(n):
+        for j in range(i, n):
+            r = rows[:, i : j + 1].ravel()
+            pte[i, j] = chi2_and_pte(s.mean[r], cov[np.ix_(r, r)])[2]
+    return pte, x
+
+
+def joint(s, out, scale_cut, ell_range):
+    """PTEs of the pure-mode ξ+^B and ξ−^B and of C_ℓ^BB over every range of
+    bins, all bin pairs tested together. The outlined range holds the bins
+    centred inside ``scale_cut`` (arcmin) or ``ell_range``."""
+    panels = (
+        (sacc_io.PURE_TYPES["xip_B"], r"$\xi_+^B$", scale_cut, r"\theta", " [arcmin]"),
+        (sacc_io.PURE_TYPES["xim_B"], r"$\xi_-^B$", scale_cut, r"\theta", " [arcmin]"),
+        (sacc_io.CL_BB, r"$C_\ell^{BB}$", ell_range, r"\ell", ""),
+    )
+    with S.figure_style():
+        fig, axes = plt.subplots(1, len(panels), figsize=(7.4, 2.9))
+        for ax, (dtype, label, cut, symbol, unit) in zip(axes, panels):
+            pte, x = joint_pte_matrix(s, dtype)
+            inside = np.flatnonzero((x > cut[0]) & (x < cut[1]))
+            names = [_fmt_angle(v) for v in x]
+            fid = (inside[0], inside[-1])
+            mesh = _heatmap(
+                ax, pte, names, names, fid, label, S.pte_cmap(), S.pte_norm()
+            )
+            ax.set_xlabel(rf"first bin, ${symbol}${unit}")
+            ax.set_ylabel(rf"last bin, ${symbol}${unit}")
+        S.pte_colorbar(fig, mesh, axes, aspect=25, pad=0.02, shrink=0.9)
+        return S.save(fig, out, "full")

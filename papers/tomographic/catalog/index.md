@@ -22,7 +22,7 @@ astra_universe: universes.v2_0_0
 :::{astra} catalog.catalogue.findings.sample_response
 :::
 
-:::{astra} catalog.data_vectors.outputs.weights_figure
+:::{astra} catalog.catalogue.outputs.weight_grid_figure
 :label: fig-weights
 :::
 
@@ -53,7 +53,7 @@ astra_universe: universes.v2_0_0
 :::{astra} catalog.findings.survey_area
 :::
 
-:::{astra} catalog.data_vectors.outputs.footprint_figure
+:::{astra} catalog.footprint.outputs.footprint_density_figure
 :label: fig-footprint
 :::
 
@@ -66,23 +66,15 @@ astra_universe: universes.v2_0_0
 :label: fig-rho
 :::
 
-:::{astra} catalog.data_vectors.outputs.tau_figure
+:::{astra} catalog.data_vectors.outputs.tau_fit_tomo_figure
 :label: fig-tau
 :::
 
 :::{astra} catalog.findings.leakage_alpha
 :::
 
-:::{astra} catalog.data_vectors.outputs.leakage_contours
-:label: fig-leakage
-:::
-
-:::{astra} catalog.data_vectors.outputs.xi_sys_ratio_figure
+:::{astra} catalog.data_vectors.outputs.xi_sys_tomo_figure
 :label: fig-xi-sys
-:::
-
-:::{astra} catalog.data_vectors.outputs.objectwise_leakage_figure
-:label: fig-objectwise-leakage
 :::
 
 :::{astra} catalog.psf_systematics.decisions
@@ -90,38 +82,38 @@ astra_universe: universes.v2_0_0
 
 # Cosmic-shear data vectors
 
-:::{astra} catalog.data_vectors.outputs.xi_figure
+:::{astra} catalog.data_vectors.outputs.xi_tomo_figure
 :label: fig-xi
 :::
 
-:::{astra} catalog.data_vectors.outputs.xi_covariance_figure
+:::{astra} catalog.data_vectors.outputs.xi_covariance_tomo_figure
 :label: fig-xi-covariance
 :::
 
-:::{astra} catalog.data_vectors.outputs.cl_ee_figure
+:::{astra} catalog.data_vectors.outputs.cl_ee_tomo_figure
 :label: fig-cl-ee
 :::
 
 # B-mode null tests
 
-:::{astra} catalog.data_vectors.outputs.cosebis_figure
+:::{astra} catalog.data_vectors.outputs.cosebis_b_tomo_figure
 :label: fig-cosebis
 :::
 
-:::{astra} catalog.data_vectors.outputs.cosebis_scale_cut_ptes
-:label: fig-cosebis-ptes
+:::{astra} catalog.data_vectors.outputs.bmode_pte_figure
+:label: fig-bmode-ptes
 :::
 
-:::{astra} catalog.data_vectors.outputs.pure_eb_figure
+:::{astra} catalog.data_vectors.outputs.xi_b_tomo_figure
 :label: fig-pure-eb
 :::
 
-:::{astra} catalog.data_vectors.outputs.pure_eb_ptes
-:label: fig-pure-eb-ptes
+:::{astra} catalog.data_vectors.outputs.bmode_scale_cuts_figure
+:label: fig-bmode-scale-cuts
 :::
 
-:::{astra} catalog.data_vectors.outputs.cl_bb_figure
-:label: fig-cl-bb
+:::{astra} catalog.data_vectors.outputs.cl_b_tomo_figure
+:label: fig-cl-b
 :::
 
 :::{astra} catalog.data_vectors.decisions

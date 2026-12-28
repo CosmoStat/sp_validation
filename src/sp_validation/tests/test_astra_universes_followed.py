@@ -10,7 +10,6 @@ calibrated sample while ``catalogue.psf_ccd_cut`` was read by nothing).
 
 from pathlib import Path
 
-import pytest
 import yaml
 
 from sp_validation import astra_options
@@ -25,11 +24,6 @@ RECORDED_ONLY = {
     "when present in the snapshot; v2.0.0/v2.0.1 fall back to snapshot_tiles",
     "selection_cuts": "v2.1.0-rc.2's 0.4 < T/T_PSF < 9 selection lands via the "
     "v2.1.0 mask config overlay; v2.0.x recipes pin mask_v2.0.yaml",
-}
-#: Outputs whose recipe cannot follow its universe yet, and why.
-NOT_YET = {
-    "catalog.psf_systematics.leakage_fit_inputs": "its recipe asks the workflow "
-    "for cosmo_val/leakage_fit_inputs.npz, which no rule makes yet",
 }
 
 
@@ -87,12 +81,6 @@ def test_every_recipe_follows_the_decisions_its_universes_set_differently():
     left = [
         (output, decision, options)
         for output, decision, options in unfollowed()
-        if decision.rpartition(".")[2] not in RECORDED_ONLY and output not in NOT_YET
+        if decision.rpartition(".")[2] not in RECORDED_ONLY
     ]
     assert not left, "\n".join(f"{o}: {d} {opts}" for o, d, opts in left)
-
-
-@pytest.mark.parametrize("output", NOT_YET)
-def test_a_waiting_output_still_waits(output):
-    """An entry of ``NOT_YET`` goes once its recipe follows the universe."""
-    assert output in {o for o, _, _ in unfollowed()}
