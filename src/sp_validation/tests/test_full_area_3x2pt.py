@@ -1,6 +1,7 @@
 """Tests for sp_validation.full_area_3x2pt."""
 
 import json
+
 import numpy as np
 import pytest
 
@@ -91,6 +92,7 @@ def _make_fake_fiveband_final_cat(
 ):
     """Create a synthetic five-band final_cat HDF5 with per-image photometry."""
     import h5py
+
     from sp_validation import response
 
     ra = ra0 + rng.uniform(-0.15, 0.15, n)
