@@ -717,8 +717,9 @@ def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
     data, target = per_image["data"], per_image["out"] / "catalogs/calibrated"
     selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
     keep = pipeline.preselect(data, selection, TILES)[1][-1]
-    beside_a_star = np.isin(data["XWIN_WORLD"], data["XWIN_WORLD"][:50])
-    assert not keep[beside_a_star].any() and keep.any()
+    beside_a_star = np.isin(data["XWIN_WORLD"], shapes()["XWIN_WORLD"][:50])
+    assert beside_a_star.sum() > 30 and keep.any()
+    assert not keep[beside_a_star].any()
     model = dict(np.load(per_image["nz"] / "som_model.npz"))
     gold = np.load(per_image["nz"] / "calibration_arrays.npz")["gold"]
     tom = bins.tomographic_bins(data, model, gold, OFFSET)
