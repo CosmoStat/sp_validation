@@ -474,10 +474,10 @@ def _accumulate_one_fiveband_tile(args):
     """Read one five-band ``final_cat-<tile>.hdf5`` directly with ``sp_validation``
     cuts, score weights, per-image five-band bins, and its stratum: the bands
     its shapes are fitted in."""
-    tile_idx, tile, path, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit = args
-    sel_cfg = yaml.safe_load(
-        (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
-    )
+    (
+        tile_idx, tile, path, sel_cfg, survey_tiles,
+        bin_edges, seeing_edges, psf_ratio_edges, r_limit,
+    ) = args
     wt = response.Weighting.from_config(sel_cfg["metacal"])
     table = wt.fixed
     n_bins = len(bin_edges) - 1
@@ -629,25 +629,32 @@ def build_sources_fiveband(
     min_tiles_for_seeing=100,
     min_step_count=1000,
     r_limit=None,
+    star_light=None,
     workers=8,
 ):
     """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
     for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
     steps of r-band seeing and ``T_PSF_EFF / T_PSF``. ``r_limit`` keeps the galaxies
-    brighter than that r magnitude, measured on each metacal image."""
+    brighter than that r magnitude, measured on each metacal image. ``star_light`` is
+    the map of the light of faint stars, instead of the selection config's own copy."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     items = _find_fiveband_final_cats(products_roots, tile_list=tile_list)
     if not items:
         raise FileNotFoundError(f"no final_cat-*.hdf5 files found under {products_roots}")
 
+    sel_cfg = yaml.safe_load(
+        (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
+    )
+    if star_light:
+        sel_cfg["maps"]["MASK_STAR_LIGHT"] = str(star_light)
     survey_tiles = Path(survey_tiles_path).read_text().split()
     n_bins = len(bin_edges) - 1
     n_r_steps = len(seeing_edges) + 1
     n_steps = n_r_steps * (len(psf_ratio_edges) + 1) if psf_ratio_edges else n_r_steps
     jobs = [
-        (i, t, p, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit)
+        (i, t, p, sel_cfg, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit)
         for i, (t, p) in enumerate(items)
     ]
 
@@ -1694,6 +1701,10 @@ def main(argv=None):
     p_fb.add_argument("--r-limit", type=float, default=None, help="Keep galaxies brighter than this r magnitude")
     p_fb.add_argument("--options", help="an options.yaml that gives `r_limit`")
     p_fb.add_argument(
+        "--star-light",
+        help="the map MASK_STAR_LIGHT is read from, or the fetch manifest of its folder",
+    )
+    p_fb.add_argument(
         "--select", action="append", default=[], metavar="DECISION=OPTION"
     )
     p_fb.add_argument("--workers", type=int, default=8)
@@ -1747,6 +1758,9 @@ def main(argv=None):
         if args.options:
             selected = dict(item.split("=", 1) for item in args.select)
             args.r_limit = astra_options.settings(args.options, selected)["r_limit"]
+        star_light = args.star_light and fetch.product(args.star_light)
+        if star_light and Path(star_light).is_dir():
+            (star_light,) = Path(star_light).glob("*.hsp")
         with bundle.writing(args.out_dir) as out:
             build_sources_fiveband(
                 args.products_root,
@@ -1757,6 +1771,7 @@ def main(argv=None):
                 blind=args.blind,
                 min_tiles_for_seeing=args.min_tiles_for_seeing,
                 r_limit=args.r_limit,
+                star_light=star_light,
                 workers=args.workers,
             )
     elif args.cmd == "cut-lenses":

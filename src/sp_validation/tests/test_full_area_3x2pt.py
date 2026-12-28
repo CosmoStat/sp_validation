@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 import pytest
+import yaml
 
 from sp_validation import full_area_3x2pt as fa
 
@@ -250,6 +251,9 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
             f[f"FLUXERR_AP_r_{s}"][:k] = 0.01
     tiles = tmp_path / "tiles.txt"
     tiles.write_text("200.280\n")
+    selection = yaml.safe_load(
+        (fa.ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
+    )
     counts = {}
     for limit in (None, 24.5):
         out = tmp_path / str(limit)
@@ -259,7 +263,7 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
         assert rec["r_limit"] == limit
         counts[limit] = len(np.load(out / "sources_all.npz")["ra"])
         res = fa._accumulate_one_fiveband_tile(
-            (0, "200.280", str(path), ["200.280"], fa.DEFAULT_FIVEBAND_BIN_EDGES,
+            (0, "200.280", str(path), selection, ["200.280"], fa.DEFAULT_FIVEBAND_BIN_EDGES,
              fa.DEFAULT_SEEING_EDGES, fa.DEFAULT_PSF_RATIO_EDGES, limit)
         )
         per_image = res[-1][-1].sum(0).tolist()

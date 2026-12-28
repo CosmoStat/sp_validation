@@ -108,6 +108,21 @@ outputs:
         --out {output}
       resources: { cpus: 8, memory: 8GB }
 
+  star_light:
+    label: Light of faint stars
+    type: data
+    format: json
+    description: >-
+      The boolean healsparse map, nside 131072, of the pixels within 4.5" of
+      Gaia's stars of 17.5 < G < 19.5 (workflow/scripts/star_light_map.py),
+      where the sources are cut. The result is its manifest.
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_products}}/masks/star-light-g17.5-19.5'
+        --version 2026-12-28 --md5sums '${{unions_products}}/masks/star-light-g17.5-19.5/MD5SUMS'
+        --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
   tile_sources:
     label: Calibrated sources of a ShapePipe run's tiles
     type: data
@@ -119,12 +134,13 @@ outputs:
       (sp_validation.full_area_3x2pt). One uncompressed tar: sources.npz (the
       binned galaxies) and sources_all.npz, the footprints, survey_tomo.json,
       response.json, and catalogs/, the binned galaxies in a release's layout.
-    inputs: [tiles, sp.survey_tiles]
+    inputs: [tiles, star_light, sp.survey_tiles]
     decisions: [faint_limit]
     recipe:
       command: >-
         python -m sp_validation.full_area_3x2pt build-sources-fiveband
         --products-root {inputs.tiles} --survey-tiles {inputs.sp.survey_tiles}
+        --star-light {inputs.star_light}
         --options options.yaml --select faint_limit={decisions.faint_limit}
         --blind unions --workers 16 --out-dir {output}
       resources: { cpus: 16, memory: 64GB }
