@@ -496,28 +496,7 @@ def _accumulate_one_fiveband_tile(args):
         data = {c: f[c][()] for c in want}
 
     if not in_hdf5:
-        import pyarrow.parquet as pq
-
-        ap = pq.read_table(ap_path)
-        ap_oid = ap["OBJECT_ID"].to_numpy().astype(np.int64)
-        ap_slot = ap["NGMIX_SLOT"].to_numpy().astype(np.int64)
-        ap_key = ap_oid * 10000 + ap_slot
-        order = np.argsort(ap_key)
-        f_key = (
-            np.asarray(data["OBJECT_ID"], dtype=np.int64) * 10000
-            + np.asarray(data["NGMIX_SLOT"], dtype=np.int64)
-        )
-        idx_s = np.clip(np.searchsorted(ap_key[order], f_key), 0, len(order) - 1)
-        pos = order[idx_s]
-        matched = ap_key[pos] == f_key
-        n_rows = len(f_key)
-        for col in ap.schema.names:
-            if col in ("OBJECT_ID", "NGMIX_SLOT"):
-                continue
-            vals = ap[col].to_numpy().astype(np.float32)
-            arr = np.full(n_rows, np.nan, dtype=np.float32)
-            arr[matched] = vals[pos[matched]]
-            data[col] = arr
+        nz_inputs.add_photometry_beside(data, ap_path)
 
     # The bands of the tile's shapes: r, and Subaru g and z where any row has them
     stratum = "r" + "".join(

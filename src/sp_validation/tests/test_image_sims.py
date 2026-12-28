@@ -9,6 +9,7 @@ import lsdb
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 import yaml
 from astropy.io import fits
@@ -25,6 +26,8 @@ from sp_validation.image_sims import (
     load_truth,
     match_truth,
 )
+from sp_validation.image_sims import score
+from sp_validation.nz import inputs as nz_inputs
 from sp_validation.sample import pipeline
 
 REPO = Path(__file__).resolve().parents[3]
@@ -495,3 +498,21 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
     assert np.isclose(epb, epa, rtol=1e-12)
     assert np.isclose(ecb, eca, rtol=1e-12)
 
+
+
+def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
+    """The magnitudes come from the table beside the catalogue, whatever its row order."""
+    ids, slots = np.array([7, 7, 9]), np.array([0, 1, 0])
+    faint = {"NOSHEAR": [24.0, 24.6, 24.0], "1P": [24.6, 24.0, 24.0]}
+    table = {"OBJECT_ID": ids[::-1], "NGMIX_SLOT": slots[::-1]}
+    rows = {"OBJECT_ID": ids, "NGMIX_SLOT": slots}
+    for s in response.SUFFIX.values():
+        rows[f"NGMIX_FLAGS_{s}"] = np.array([0, 0, 4])
+        flux = 10 ** (0.4 * (23.9 - np.array(faint.get(s, [24.0] * 3))))
+        for name in nz_inputs.OF_IMAGE:
+            table[name.format(s)] = flux[::-1] if "FLUX_AP" in name else flux[::-1] / 50
+    pq.write_table(pa.table(table), tmp_path / "aperture_phot-200.250.parquet")
+    score.cut_on_r(rows, tmp_path / "final_cat-200.250.hdf5", 24.5)
+    assert rows["NGMIX_FLAGS_NOSHEAR"].tolist() == [0, 1, 4]
+    assert rows["NGMIX_FLAGS_1P"].tolist() == [1, 0, 4]
+    assert rows["NGMIX_FLAGS_2M"].tolist() == [0, 0, 4]

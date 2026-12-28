@@ -13,7 +13,9 @@ masked around simulated stars (:func:`apply_star_mask`) and bright-star bodies
 delete-one-pair and delete-one-5'-cell jackknife errors are computed from one
 accumulation pass. Supports global scoring, splits by true magnitude, true
 redshift, measured r-band S/N (``NGMIX_SNR_R`` where z was fitted), and r-band
-depth, as well as paired ``--against`` run differences.
+depth, as well as paired ``--against`` run differences. ``--r-limit`` scores the
+galaxies brighter than a measured r magnitude, taken on each metacal image as the
+3x2pt takes it for its sources.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ import yaml
 from astropy.wcs import WCS
 
 from .. import response
+from ..nz import inputs as nz_inputs
 from ..sample import pipeline
 from .truth import apply_star_mask, match_truth
 
@@ -263,6 +266,16 @@ def read_tile_catalogue(path: str | Path) -> dict[str, np.ndarray]:
     return rows
 
 
+def cut_on_r(rows: dict[str, np.ndarray], path: str | Path, limit: float) -> None:
+    """Flag, on each metacal image, the rows whose r magnitude there is not below ``limit``."""
+    if not nz_inputs.of_each_image(rows):
+        beside = Path(path).name.replace("final_cat", "aperture_phot")
+        nz_inputs.add_photometry_beside(rows, Path(path).with_name(beside).with_suffix(".parquet"))
+    for b, s in response.SUFFIX.items():
+        mag = nz_inputs.row_photometry(rows, branch=b)[0][:, nz_inputs.BANDS.index("r")]
+        rows[f"NGMIX_FLAGS_{s}"] = np.where(mag < limit, rows[f"NGMIX_FLAGS_{s}"], 1)
+
+
 def discover_tasks(
     set_dir: Path,
     run_dir: Path,
@@ -349,11 +362,14 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
         include_plain,
         star_mask,
         scan_cuts,
+        r_limit,
     ) = job
     rows = read_tile_catalogue(cat_path)
     truth = np.load(set_dir / f"truth/{block}.npz")
     cfg = json.loads((set_dir / f"blocks/{block}.json").read_text())
     derived, kept = pipeline.preselect(rows, selection, tiles)
+    if r_limit is not None:
+        cut_on_r(rows, cat_path, r_limit)
     sky = tangent_plane(*truth["centre"])
 
     def radec(x, y):
@@ -709,6 +725,7 @@ def _load_run(
     pairs: Sequence[str] | None,
     shears: Sequence[str],
     scan_cuts: bool = False,
+    r_limit: float | None = None,
 ):
     jobs = []
     for task in discover_tasks(set_dir, run_dir, pairs=pairs, shears=shears):
@@ -733,6 +750,7 @@ def _load_run(
                         include_plain,
                         star_mask,
                         scan_cuts,
+                        r_limit,
                     )
                 )
     done = list(pool.map(_accumulate_one, jobs)) if pool is not None else [_accumulate_one(j) for j in jobs]
@@ -869,6 +887,7 @@ def score_runs(
     z_match: str = "brightest",
     include_plain: bool = True,
     star_mask: str = "mask4",
+    r_limit: float | None = None,
     workers: int = 1,
     json_out: str | Path | None = None,
     yaml_out: str | Path | None = None,
@@ -933,8 +952,11 @@ def score_runs(
         pair_error_rel_unc=_json_num(rel_unc),
         error_columns=["value", "pair_jk", "cell_jk"],
         n_variants=n_variants,
+        r_limit=r_limit,
         runs={},
     )
+    if r_limit is not None:
+        emit(f"Only galaxies with r < {r_limit:g} on each metacal image.")
     with_z = any(
         run_fits_z(set_root, r, scored_tiles, pairs=pairs, shears=shears) for r in run_dirs
     )
@@ -991,6 +1013,7 @@ def score_runs(
                 pairs=pairs,
                 shears=shears,
                 scan_cuts=scan_cuts,
+                r_limit=r_limit,
             )
             for r in run_dirs
         ]
@@ -1163,6 +1186,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--z-match", default="brightest")
     p.add_argument("--shear-amplitude", type=float, default=G_DEFAULT)
     p.add_argument("--star-mask", default="mask4")
+    p.add_argument("--r-limit", type=float, default=None, help="Score galaxies brighter than this r magnitude")
     p.add_argument("-j", "--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 1)))
     p.add_argument("--json", type=Path, default=None, help="Output score.json path")
     p.add_argument("--yaml", "-o", type=Path, default=None, help="Output m_bias_results.yaml path")
@@ -1184,6 +1208,7 @@ def main(argv: list[str] | None = None) -> int:
         z_bin_edges=args.z_bin_edges,
         z_match=args.z_match,
         star_mask=args.star_mask,
+        r_limit=args.r_limit,
         workers=args.workers,
         json_out=args.json,
         yaml_out=args.yaml,

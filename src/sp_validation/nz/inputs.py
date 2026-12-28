@@ -63,6 +63,29 @@ def photometry_columns(available, branch="ns"):
     return ["Z_PHOT", *FLUXES, *FLUX_ERRORS, *USABLE]
 
 
+def add_photometry_beside(data, path):
+    """Add to ``data``, the columns of a tile's ``final_cat``, the photometry of
+    ShapePipe's ``aperture_phot`` table ``path``, joined on ``OBJECT_ID`` and
+    ``NGMIX_SLOT``; NaN in rows the table lacks."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+
+    def key(rows):
+        return np.asarray(rows[OBJECT_ID], np.int64) * 10000 + np.asarray(
+            rows[SLOT], np.int64
+        )
+
+    there, wanted = key(table), key(data)
+    order = np.argsort(there)
+    at = order[np.clip(np.searchsorted(there[order], wanted), 0, len(order) - 1)]
+    matched = there[at] == wanted
+    for column in table.column_names:
+        if column not in (OBJECT_ID, SLOT):
+            values = table[column].to_numpy().astype(np.float32)
+            data[column] = np.where(matched, values[at], np.float32(np.nan))
+
+
 def row_photometry(data, branch="ns"):
     """Return the ugriz and z2 magnitudes and the photometric redshift of the
     rows of ``data``, a structured array or a dict of columns, on the metacal
