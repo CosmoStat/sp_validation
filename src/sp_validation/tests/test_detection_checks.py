@@ -14,6 +14,7 @@ from sp_validation import response
 
 A, B = "254.289", "255.289"  # neighbors along RA
 TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
+IN_G = 11  # of the trail's rows, those that only g sees
 SHEARS = 0.01 * np.array([(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
 G2 = 0.04  # variance of one shape component
 HOLE = (-300.0, 200.0, 60.0)  # center and radius, arcsec, in tile A
@@ -40,8 +41,9 @@ def sky(rng):
     return np.concatenate([p[far], mate[far]]), np.concatenate([e[far], e[far]])
 
 
-def write_tile(path, tile, p, psf, g, drop=()):
-    """One ``final_cat``; ``drop`` lists rows without a detection on 1P."""
+def write_tile(path, tile, p, psf, g, drop=(), in_g=()):
+    """One ``final_cat``; ``drop`` lists rows without a detection on 1P, ``in_g``
+    those without light in r."""
     n = len(p)
     ra, dec = checks.to_sky(tile, p)
     one, zero = np.ones(n), np.zeros(n)
@@ -58,6 +60,7 @@ def write_tile(path, tile, p, psf, g, drop=()):
             f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": seen[:, 0], f"NGMIX_G2_{s}": seen[:, 1],
             f"NGMIX_G1_PSF_ORIG_{s}": psf[:, 0], f"NGMIX_G2_PSF_ORIG_{s}": psf[:, 1],
             f"NGMIX_T_PSF_ORIG_{s}": one, f"NGMIX_FLUX_{s}": 1000 * one,
+            f"NGMIX_SNR_R_{s}": np.where(np.isin(np.arange(n), in_g), 1, 16), f"NGMIX_SNR_G_{s}": 12 * one,
         }  # fmt: skip
     cat["NGMIX_DETECTED_1P"] = np.where(np.isin(np.arange(n), drop), 0, 1)
     with h5py.File(path, "w") as f:
@@ -86,6 +89,7 @@ def run(tmp_path_factory):
     trail = np.column_stack([np.full(TRAIL, 1.0), np.linspace(-150, 150, TRAIL)])
     p, psf = np.concatenate([trail, p]), np.concatenate([np.zeros((TRAIL, 2)), psf])
     g = rng.normal(0, G2**0.5, p.shape).clip(-0.55, 0.55)
+    g[:IN_G] = -0.8, 0
     inner = np.flatnonzero((np.abs(p) < 700).all(1))
     twins = p[inner[:TWINS]] + 0.2
     ra, dec = checks.to_sky(A, p)
@@ -101,7 +105,15 @@ def run(tmp_path_factory):
     # A has its photometry beside the catalogue, B in it
     write_parquet(d / f"aperture_phot-{A}.parquet", photometry(twice_r))
     in_middle = np.flatnonzero((np.abs(pa) < 700).all(1))
-    write_tile(d / f"final_cat-{A}.hdf5", A, pa, psf_a, ga, drop=in_middle[:MISSING])
+    write_tile(
+        d / f"final_cat-{A}.hdf5",
+        A,
+        pa,
+        psf_a,
+        ga,
+        drop=in_middle[-MISSING:],
+        in_g=range(IN_G),
+    )
     pb = checks.to_plane(B, ra, dec)
     in_b = (np.abs(pb).max(1) < checks.TILE_HALF - 2) & (
         rng.uniform(size=len(pb)) < 0.9
@@ -128,7 +140,7 @@ def run(tmp_path_factory):
         np.savez(d / f"stars-{t}.npz", ra=r, dec=q, mag=np.array([13.0, 13.0]))
     (d / "tiles.txt").write_text(f"{A}\n{B}\n")
     metacal = dict(
-        gal_snr="NGMIX_SNR", gal_snr_min=7, gal_snr_max=500, gal_rel_size_min=0.2,
+        gal_snr="NGMIX_SNR", gal_snr_min_band="both", gal_snr_min=7, gal_snr_max=500, gal_rel_size_min=0.2,
         gal_rel_size_max=9, gal_size_corr_ell=False, weight_scheme="iv", sigma_eps_prior=0.3,
     )  # fmt: skip
     cut = [
@@ -176,7 +188,17 @@ def test_measures_what_was_put_in(run):
     slope, error = (x[1] for x in q["pair angle, PSF"])
     assert abs(slope - LEAK) < 3 * error and error < 0.15
     # the borders are 14% of the sky
-    npt.assert_allclose(value["found by both tiles"], 0.91, atol=0.02)
+    npt.assert_allclose(value["found by both tiles, close pairs"], 0.91, atol=0.02)
+    npt.assert_allclose(value["one band alone: rows"], [0, IN_G, 0])
+    npt.assert_allclose(
+        value["one band alone: elongated, along u, along v"][1], [IN_G, 0, IN_G]
+    )
+    npt.assert_allclose(
+        value["one band alone: adds to g"][1],
+        [-0.8 * IN_G / n, 0],
+        rtol=0.02,
+        atol=1e-9,
+    )
     npt.assert_allclose(value["shape difference between tiles"], -SHIFT, rtol=1e-3)
 
 
@@ -190,6 +212,28 @@ def test_page_says_what_failed(run):
     text = (run / "page" / "checks.md").read_text()
     assert text.count("arcmin²\n") == 2  # the heading and the one hole
     assert (run / "page" / "checks.png").exists()
+
+
+def test_close_pairs_are_apart_from_rows_that_stand_alone():
+    """Tile B sees each pair as one row and lacks three of the single galaxies."""
+    singles = np.column_stack([np.full(100, -905.0), np.linspace(-500, 500, 100)])
+    pairs = np.column_stack([np.full(20, -890.0), np.linspace(-500, 500, 20)])
+    rows = {
+        A: np.concatenate([singles, pairs - [0, 0.75], pairs + [0, 0.75]]),
+        B: np.concatenate([singles[3:], pairs]),
+    }
+
+    def load(tile):
+        n = len(rows[tile])
+        one = np.ones(n, bool)
+        return dict(
+            strip_at=np.column_stack(checks.to_sky(A, rows[tile])), strip_g=np.zeros((n, 2)),
+            strip_snr=20.0 * one, strip_use=one, strip_sel=one, strip_own=~one,
+        )  # fmt: skip
+
+    compared, found, *_, alone, alone_found = checks.overlaps([A, B], load).sum(0)
+    assert (compared, found) == (140 + 117, 97 + 97)
+    assert (alone, alone_found) == (100 + 97, 97 + 97)
 
 
 def test_pairs_told_apart_on_the_sheared_image():

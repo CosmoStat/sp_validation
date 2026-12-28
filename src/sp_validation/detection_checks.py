@@ -77,13 +77,17 @@ LOST = 1.0  # an earlier galaxy without a row this close is lost
 STRIP = 45.0  # rows this near the border of the owned sky are kept for the overlaps
 EDGE = 10.0  # rows this near a tile's edge are not compared
 OVERLAP_SNR = 10.0
+NEIGHBOR = 2.0  # two tiles may divide a closer pair differently, because each has
+# its own coadds
 PAIR_EDGES = np.array([1.0, 1.5, 2.0, 3.0])
 MAG_EDGES = (22.0, 23.0, 24.0)
 GROUPS = ("r < 22", "22 to 23", "23 to 24", "r > 24")
 CELL = 26.928  # side of the cells ShapePipe searches one by one, one of them
 # centered on the tile
 BORDER = 1.0  # rows this near a cell's border are compared with the others
-ELONGATED, AWAY = 0.6, 1.0  # |g| and distance (arcsec) to the tile object
+FITTED = dict(r="NGMIX_SNR_R", g="NGMIX_SNR_G", z="NGMIX_SNR_Z")  # S/N by band
+UNSEEN = 2.0  # a band whose S/N is below this doesn't see a row
+ELONGATED = 0.6  # |g| of a trail, a bleeding column or a cosmic ray
 STAR_MAG = np.array([0.0, 11.0, 14.0, 16.0, 18.0])
 STAR_RADII = np.array([2.0, 4.0, 7.0, 12.0, 20.0, 40.0, 80.0, 160.0])
 BESIDE = 6.0  # half width (arcsec) of the strips along the chip columns and rows
@@ -169,7 +173,8 @@ def read_rows(path, selection):
         names |= {
             f"NGMIX_{c}_{i}" for c in ("RA", "DEC", "DETECTED", "FLUX") for i in images
         }
-        names |= {"NGMIX_SLOT", "NGMIX_T_PSF_ORIG_NOSHEAR", "XWIN_WORLD", "YWIN_WORLD"}
+        names |= {"NGMIX_SLOT", "NGMIX_T_PSF_ORIG_NOSHEAR"}
+        names |= {f"{c}_NOSHEAR" for c in FITTED.values()} & set(f)
         return {name: f[name][()] for name in names}
 
 
@@ -214,6 +219,21 @@ def only_in_r(path):
     own = {n.replace("_AP_", "_SW_").removesuffix("_NOSHEAR"): v for n, v in d.items()}
     own |= {f"OK_{b}": np.isfinite(own[f"FLUX_SW_{b}"]) for b in seen_only_in_r.BANDS}
     return seen_only_in_r.flag(own)
+
+
+def by_one_band(data):
+    """``(band, row)``: whether each band of :data:`FITTED` is the only one that
+    sees a row.
+
+    Trails, cosmic rays and bleeding columns are in the image of one band, and a
+    search in every fitted band takes them for galaxies. Faint galaxies are seen
+    in one band by chance too, but point nowhere. The S/N is the fit's on the
+    unsheared image. A row fitted in one band can't be told.
+    """
+    absent = np.full(len(data["NUMBER"]), np.nan)
+    snr = np.array([data.get(f"{c}_NOSHEAR", absent) for c in FITTED.values()])
+    seen = snr >= UNSEEN
+    return seen & (seen.sum(0) == 1) & (np.isfinite(snr).sum(0) > 1)
 
 
 def slices(flux):
@@ -375,14 +395,10 @@ def reduce_tile(path, tile, inputs, tiles):
 
     # Rows that may be no galaxies: what they add to the mean shape
     g = np.array([data[f"NGMIX_G{i}_NOSHEAR"][k] for i in (1, 2)])
-    offset = np.hypot(
-        *(p - to_plane(tile, data["XWIN_WORLD"][k], data["YWIN_WORLD"][k])).T
-    )
-    kinds = {
-        "seen in r alone": only_r[k],
-        "elongated, away from the tile object": (np.hypot(*g) > ELONGATED)
-        & (offset > AWAY),
-    }
+    elongated = np.hypot(*g) > ELONGATED
+    kinds = {"seen in r alone": only_r[k]}
+    for band, alone in zip(FITTED, by_one_band(data)):
+        kinds[f"elongated, fitted light in {band} alone"] = alone[k]
     out["strange"] = np.array(
         [
             [
@@ -392,15 +408,15 @@ def reduce_tile(path, tile, inputs, tiles):
             for q in kinds.values()
         ]
     )
-    out["g1_sign"] = np.array(
+    out["elongated"] = np.array(
         [
-            (g[0][kinds["elongated, away from the tile object"]] * s > ELONGATED).sum()
-            for s in (1, -1)
+            [(q & x).sum() for x in (elongated, g[0] > ELONGATED, g[0] < -ELONGATED)]
+            for q in kinds.values()
         ]
     )
     snr = data["NGMIX_SNR_NOSHEAR"][k]
-    for name in list(kinds)[:2]:
-        q = kinds[name]
+    for name, q in kinds.items():
+        q = q & elongated if name.startswith("elongated") else q
         note(name, p[q], g[0][q], g[1][q], snr[q])
 
     # The clear sky the tile owns, and holes in it
@@ -547,33 +563,35 @@ def overlaps(tiles, load):
     """Per tile, over the tiles it overlaps: rows compared, those the other
     tile also has, rows of the sample in both (each pair of tiles once), the
     sum of their shape differences, galaxies that both tiles' samples keep, and
-    the first two again for rows near a border of the other tile's cells.
+    the first two again for rows near a border of the other tile's cells, and for
+    rows that neither tile has a second row beside, within :data:`NEIGHBOR`.
 
     ``load`` returns the ``strip_*`` arrays of a tile.
     """
     at = hpgeom.angle_to_vector(*np.transpose([center(t) for t in tiles]))
     near = cKDTree(at).query_ball_point(at, np.radians(0.75))
     strips = [load(t) for t in tiles]
-    out = np.zeros((len(tiles), 8))
+    out = np.zeros((len(tiles), 10))
     inside = TILE_HALF - EDGE
     for a, tile in enumerate(tiles):
         s = strips[a]
         p = to_plane(tile, *s["strip_at"].T)
         base = np.abs(p).max(1) < inside
+        beside = dict(k=2, distance_upper_bound=NEIGHBOR)
+        single = np.isinf(cKDTree(p).query(p, **beside)[0][:, 1]) if len(p) else base
         for b in near[a]:
             t = strips[b]
             if b == a or not len(p) or not len(t["strip_at"]):
                 continue
             there = to_plane(tiles[b], *s["strip_at"].T)
             both = base & (np.abs(there).max(1) < inside)
-            r, j = cKDTree(to_plane(tile, *t["strip_at"].T)).query(
-                p, distance_upper_bound=SAME
-            )
-            hit = np.isfinite(r)
+            r, j = cKDTree(to_plane(tile, *t["strip_at"].T)).query(p, **beside)
+            hit, j, alone = r[:, 0] < SAME, j[:, 0], single & np.isinf(r[:, 1])
             use = both & s["strip_use"] & (s["strip_snr"] > OVERLAP_SNR)
             out[a, :2] += use.sum(), (use & hit).sum()
+            out[a, 8:] += (use & alone).sum(), (use & alone & hit).sum()
             use &= near_border(there)
-            out[a, 6:] += use.sum(), (use & hit).sum()
+            out[a, 6:8] += use.sum(), (use & hit).sum()
             if a < b:
                 i = np.flatnonzero(both & hit & s["strip_sel"])
                 i = i[t["strip_sel"][j[i]]]
@@ -627,7 +645,7 @@ def measure(out):
         "cells",
         "pairs",
         "strange",
-        "g1_sign",
+        "elongated",
         "area",
         "density",
         "objects",
@@ -687,22 +705,27 @@ def measure(out):
         q["pair angle, PSF turned, 1 to 3"],
         q["pair angle, shear, 1 to 3"],
     ) = zip(v, e)
-    q["found by both tiles"] = jackknife(lambda a: ratio(a[1], a[0]), over)
+    q["found by both tiles"] = jackknife(lambda a: ratio(a[9], a[8]), over)
+    q["found by both tiles, close pairs"] = jackknife(
+        lambda a: ratio(a[1] - a[9], a[0] - a[8]), over
+    )
     q["shape difference between tiles"] = jackknife(lambda a: ratio(a[3:5], a[2]), over)
     q["rows compared between tiles"] = over[:, 0].sum(), 0
 
     # tile, kind, quantity, group -> kind, group with the whole sample first
     add = lambda x: np.concatenate([x.sum(-1, keepdims=True), x], -1)  # noqa: E731
     w = add(d["count"][:, :, 0, 1])
-    for i, name in enumerate(("seen in r alone", "elongated and away")):
-        s = add(d["strange"][:, i])
-        q[f"{name}: share"] = jackknife(lambda a, b: ratio(a[1], b), s, w)
-        q[f"{name}: adds to g"] = jackknife(lambda a, b: ratio(a[2:4], b), s, w)
-        q[f"{name}: rows"] = s[:, 0].sum(0), np.sqrt(s[:, 0].sum(0))
-    q["elongated and away: g1 above and below 0"] = (
-        d["g1_sign"].sum(0),
-        np.sqrt(d["g1_sign"].sum(0)),
-    )
+    s, name = add(d["strange"][:, 0]), "seen in r alone"
+    q[f"{name}: share"] = jackknife(lambda a, b: ratio(a[1], b), s, w)
+    q[f"{name}: adds to g"] = jackknife(lambda a, b: ratio(a[2:4], b), s, w)
+    q[f"{name}: rows"] = s[:, 0].sum(0), np.sqrt(s[:, 0].sum(0))
+    # tile, band, quantity
+    s, w, name = d["strange"][:, 1:].sum(-1), w[:, 0], "one band alone"
+    q[f"{name}: share"] = jackknife(lambda a, b: a[:, 1] / b, s, w)
+    q[f"{name}: adds to g"] = jackknife(lambda a, b: a[:, 2:4] / b, s, w)
+    q[f"{name}: rows"] = s[:, :, 0].sum(0), np.sqrt(s[:, :, 0].sum(0))
+    long = d["elongated"][:, 1:].sum(0)
+    q[f"{name}: elongated, along u, along v"] = long, np.sqrt(long)
 
     clear = d["area"][:, 0] * 3600 / GRID**2
     expected = d["star_area"][:, 0] * ratio(n[:, 0], clear)[:, None, None]
@@ -726,10 +749,13 @@ def measure(out):
         "rows per arcmin2": (n[:, 0], d["area"][:, 0]),
         "found twice": (d["twice"].sum(1), n.sum(1)),
         "objects without a fit": d["objects"].T[::-1],
-        "missing from the other tile": (over[:, 0] - over[:, 1], over[:, 0]),
+        "missing from the other tile": (over[:, 8] - over[:, 9], over[:, 8]),
         "earlier galaxies lost": (d["previous"][:, 1], d["previous"][:, 0]),
         "seen in r alone": (d["strange"][:, 0, 0].sum(1), n[:, 0]),
-        "elongated and away": (d["strange"][:, 1, 0].sum(1), n[:, 0]),
+        **{
+            f"seen by the fit in {b} alone": (d["strange"][:, i, 0].sum(1), n[:, 0])
+            for i, b in enumerate(FITTED, 1)
+        },
         "sheared over unsheared": (n[:, 1:].mean(1), n[:, 0]),
         "1p over 1m": (n[:, 1], n[:, 2]),
         "2p over 2m": (n[:, 3], n[:, 4]),
@@ -752,10 +778,14 @@ LIMITS = {
     "found by both tiles": 3e-3,
     "shape difference between tiles": 3e-4,
     "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, slices
+    "one band adds to g": 1e-4,
+    "one band share": 2e-3,
     "earlier galaxies lost": 1.5e-3,
 }
 """What passes. ``adds to g``, a share of rows that may be no galaxies, holds
-for the whole sample first, then the slices in magnitude."""
+for the whole sample first, then the slices in magnitude. ``one band share`` of
+the shear weight is what m loses if none of the rows that g or z alone sees is a
+galaxy."""
 SCATTER = 4.0  # a tile this many times the scatter from the median is listed
 
 
@@ -774,10 +804,14 @@ def verdicts(q, ref=None):
     where it needs a reference and there is none."""
     rows = []
 
-    def add(check, name, limit, scale=1, unit="", errors=0, base=0.0, below=False):
+    def add(
+        check, name, limit, scale=1, unit="", errors=0, base=0.0, below=False, digits=3
+    ):
         v, e = (np.atleast_1d(np.asarray(x, float)) for x in q[name])
         e = np.broadcast_to(e, v.shape)
-        text = ", ".join(f"{a * scale:.3g} ± {b * scale:.2g}" for a, b in zip(v, e))
+        text = ", ".join(
+            f"{a * scale:.{digits}g} ± {b * scale:.2g}" for a, b in zip(v, e)
+        )
         far = v - base if below else np.abs(v - base)
         ok = (
             bool(np.all(far < (np.maximum(limit, errors * e) if errors else limit)))
@@ -878,14 +912,24 @@ def verdicts(q, ref=None):
         )
     base = ref["found by both tiles"][0] if ref else 0.0
     add(
-        "Rows with S/N > 10 that the overlapping tile also has",
+        "Rows with S/N > 10 that the overlapping tile also has, for rows that stand alone in both",
         "found by both tiles",
         LIMITS["found by both tiles"] if ref else None,
         100,
         "%",
         base=base,
+        digits=4,
     )
     limit(f"within 0.3% of {100 * base:.2f}%" if ref else "needs a reference")
+    add(
+        f"The same for rows with a neighbor within {NEIGHBOR:g}″ in either",
+        "found by both tiles, close pairs",
+        None,
+        100,
+        "%",
+        digits=4,
+    )
+    limit("for comparison")
     add(
         "Shape of the same galaxy in two tiles, difference (10⁻⁴)",
         "shape difference between tiles",
@@ -894,12 +938,37 @@ def verdicts(q, ref=None):
         errors=3,
     )
     limit("within 3 or three errors")
-    for name in ("seen in r alone", "elongated and away"):
-        v, e = (
-            np.nan_to_num(x) for x in q[f"{name}: adds to g"]
-        )  # a slice without rows
-        rows.append([f"What rows {name} add to g1, g2 (10⁻⁴): all; {', '.join(GROUPS)}", "; ".join(f"{1e4 * a:.2f}, {1e4 * b:.2f} ± {1e4 * max(x):.2f}" for (a, b), x in zip(v.T, e.T)),
-                     "all within 3, each slice within 1", bool((np.abs(v) < LIMITS["adds to g"]).all())])  # fmt: skip
+    adds = lambda v, e: "; ".join(  # noqa: E731
+        f"{1e4 * a:.2f}, {1e4 * b:.2f} ± {1e4 * max(x):.2f}" for (a, b), x in zip(v, e)
+    )
+    # 0 for a slice without rows
+    v, e = (np.nan_to_num(x) for x in q["seen in r alone: adds to g"])
+    rows.append(
+        [
+            f"What rows seen in r alone add to g1, g2 (10⁻⁴): all; {', '.join(GROUPS)}",
+            adds(v.T, e.T),
+            "all within 3, each slice within 1",
+            bool((np.abs(v) < LIMITS["adds to g"]).all()),
+        ]
+    )
+    v, e = q["one band alone: adds to g"]
+    rows.append(
+        [
+            f"What rows that one fitted band alone sees add to g1, g2 (10⁻⁴): {'; '.join(FITTED)}",
+            adds(v, e),
+            "each within 1 or three errors",
+            bool((np.abs(v) < np.maximum(LIMITS["one band adds to g"], 3 * e)).all()),
+        ]
+    )
+    v, e = (x[1:] for x in q["one band alone: share"])
+    rows.append(
+        [
+            "Shear weight of rows that g alone sees; z alone (10⁻⁴)",
+            "; ".join(f"{1e4 * a:.1f} ± {1e4 * b:.1f}" for a, b in zip(v, e)),
+            f"each below {1e4 * LIMITS['one band share']:g}, what m loses if none is a galaxy",
+            bool((v < LIMITS["one band share"]).all()),
+        ]
+    )
     if ref:
         far = star_difference(q, ref)
         worst = [
@@ -1114,13 +1183,15 @@ def figure(path, tiles, q, ref, bad):
     ax[1, 0].legend(frameon=False)
 
     a = ax[1, 2]
-    for i, (name, color) in enumerate(
-        (("seen in r alone", blue), ("elongated and away", orange))
+    v, e = q["seen in r alone: adds to g"]
+    fit_v, fit_e = q["one band alone: adds to g"]
+    for name, color, x, v, e in (
+        ("seen in r alone", blue, np.arange(5), v, e),
+        ("one fitted band alone", orange, np.arange(5, 8), fit_v.T, fit_e.T),
     ):
-        v, e = q[f"{name}: adds to g"]
         for c, marker in ((0, "o"), (1, "s")):
             a.errorbar(
-                np.arange(5) + 0.15 * (2 * i + c - 1.5),
+                x + 0.2 * (c - 0.5),
                 1e4 * v[c],
                 1e4 * e[c],
                 fmt=marker,
@@ -1129,12 +1200,14 @@ def figure(path, tiles, q, ref, bad):
                 lw=1.5,
                 label=f"{name}, g{c + 1}",
             )
-    for i, most in enumerate(1e4 * LIMITS["adds to g"]):
+    most_each = [*LIMITS["adds to g"], *[LIMITS["one band adds to g"]] * len(FITTED)]
+    for i, most in enumerate(1e4 * np.array(most_each)):
         a.fill_between(
             [i - 0.42, i + 0.42], -most, most, color="#e6e6e6", lw=0, zorder=0
         )
     a.axhline(0, c=soft, lw=0.8)
-    a.set_xticks(range(5), ["all", *GROUPS])
+    a.set_xticks(range(8), ["all", *GROUPS, *FITTED])
+    a.tick_params(axis="x", labelsize=6.5)
     a.set(
         title="What rows that may be no galaxies add to the mean shear", ylabel="10⁻⁴"
     )
@@ -1184,7 +1257,11 @@ def write_page(out, page, reference=None):
         "", "| what | measured | passes if | passes |", "|---|---|---|---|",
         *(f"| {a} | {b} | {c} | {word[d]} |" for a, b, c, d in checks),
         "", f"Rows whose mask columns differ from the maps: {100 * q['mask columns differ from the maps'][0]:.3g}%.",
-        f"Seen in r alone: {q['seen in r alone: rows'][0][0]:.0f} rows. |g| > {ELONGATED} and over {AWAY:g}″ from the tile object: {q['elongated and away: rows'][0][0]:.0f}, of which g1 > {ELONGATED} for {q['elongated and away: g1 above and below 0'][0][0]:.0f} and g1 < −{ELONGATED} for {q['elongated and away: g1 above and below 0'][0][1]:.0f}.",
+        f"Seen in r alone, not in g or i: {q['seen in r alone: rows'][0][0]:.0f} rows. Seen by the fit in one band alone, with S/N below {UNSEEN:g} in the others:",
+        "; ".join(
+            f"{b} {n:.0f}, of which |g| > {ELONGATED} for {m:.0f}, g1 > {ELONGATED} for {x:.0f} and g1 < −{ELONGATED} for {y:.0f}"
+            for b, n, (m, x, y) in zip(FITTED, q["one band alone: rows"][0], q["one band alone: elongated, along u, along v"][0])
+        ) + ".",
         "", "![checks](checks.png)", "", f"## Holes above {LIMITS['hole']:g} arcmin²", "",
         f"A hole is a circle without a row where {EXPECTED:g} are expected: {q['radius of a hole'][0]:.0f}″ in radius on the median tile, with a scatter of {q['radius of a hole'][1]:.0f}″ between tiles.", "",
         *([f"- {o[0]} at {float(o[2]):.5f}, {float(o[3]):.5f}: {o[4]} arcmin²" for o in big] or ["None."]),
