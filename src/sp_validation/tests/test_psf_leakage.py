@@ -372,7 +372,7 @@ def test_calculate_scale_dependent_leakage_materializes_tomo_nontomo_nz(tmp_path
         def __init__(self):
             self._params = {"dndz_path": str(expected_path)}
 
-        def temporarily_read_data(self):
+        def temporarily_read_data(self, **_):
             return nullcontext()
 
         def compute_corr_gp_pp_alpha(self, output_base_path):
@@ -479,7 +479,7 @@ def test_calculate_scale_dependent_leakage_xi_theo_reuses_dndz_choice(
             self._params = params
             self.r_corr_gp = SimpleNamespace(meanr=theta)
 
-        def temporarily_read_data(self):
+        def temporarily_read_data(self, **_):
             return nullcontext()
 
         def compute_corr_gp_pp_alpha(self, output_base_path):
