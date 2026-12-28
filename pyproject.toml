@@ -246,6 +246,11 @@ ignore = [
 "cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)
 
 
+[tool.lightcone]
+# Where Lightcone looks for the code a recipe runs (python -m sp_validation...),
+# so that an edit there marks the results made with it stale.
+python-path = ["src"]
+
 [tool.lightcone.image]
 # The system layer Lightcone runs every recipe in (Python packages come from
 # uv.lock): this repository's CI image, develop at fefaf005 (#341; OS
