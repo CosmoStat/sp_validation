@@ -252,13 +252,31 @@ ignore = [
 python-path = ["src"]
 
 [tool.lightcone.image]
-# The system layer Lightcone runs every recipe in (Python packages come from
-# uv.lock): this repository's CI image, develop at fefaf005 (#341; OS
-# libraries, TinyTeX, the CosmoSIS standard library), plus
-# CosmoCov. Its archive is committed under .datalad/environments/; Fir has
-# no builder, so changing this table needs `lc build` on a machine with
-# podman or docker.
-base = "ghcr.io/cosmostat/sp_validation@sha256:d136a922242ab48bd15a1cf281058852cfb96288adfd4253f471831c006a4ff0"
-run-commands = [
-    "git clone -q https://github.com/CosmoLike/CosmoCov.git /opt/CosmoCov && git -C /opt/CosmoCov checkout -q a341942edec0dbe2a4f4a1ea54c81a2a1c888b93 && make -C /opt/CosmoCov/covs cov_curved",
+# The system layer Lightcone runs every recipe in; Python and its packages come
+# from .python-version and uv.lock. Lightcone's own Debian base, with what the
+# packages without wheels compile against (NaMaster, OneCovariance's levin, fitsio)
+# and the LaTeX that matplotlib's usetex figures call. The archive is committed under
+# .datalad/environments/. Clusters can run it and not build it, so changing this
+# table needs `lc build` on a machine with podman or docker.
+apt-install = [
+    "autoconf",
+    "automake",
+    "ca-certificates",
+    "cm-super-minimal",
+    "curl",
+    "dvipng",
+    "g++",
+    "gcc",
+    "gfortran",
+    "git",
+    "libcfitsio-dev",
+    "libfftw3-dev",
+    "libgsl-dev",
+    "liblapack-dev",
+    "libtool",
+    "make",
+    "cmake",
+    "pkg-config",
+    "texlive-fonts-recommended",
+    "texlive-latex-extra",
 ]
