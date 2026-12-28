@@ -214,6 +214,17 @@ def test_page_says_what_failed(run):
     assert (run / "page" / "checks.png").exists()
 
 
+def test_excess_around_stars_is_over_the_reference_and_over_chance():
+    names = ("star excess", "star shape along", "star columns over rows")
+    # below chance in both runs, above both, above chance but as the reference
+    q = {k: (np.array([[-0.1, 0.5, 0.5]]), np.full((1, 3), 0.05)) for k in names}
+    ref = {k: ([[-0.6, -0.1, 0.5]], [[0.05, 0.05, 0.05]]) for k in names}
+    far = checks.star_difference(q, ref)
+    for name in names[::2]:
+        npt.assert_allclose(far[name], [[-2, 6 * 2**0.5, 0]])
+    npt.assert_allclose(far["star shape along"], [[5 * 2**0.5, 6 * 2**0.5, 0]])
+
+
 def test_close_pairs_are_apart_from_rows_that_stand_alone():
     """Tile B sees each pair as one row and lacks three of the single galaxies."""
     singles = np.column_stack([np.full(100, -905.0), np.linspace(-500, 500, 100)])

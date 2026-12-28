@@ -789,11 +789,15 @@ SCATTER = 4.0  # a tile this many times the scatter from the median is listed
 
 def star_difference(q, ref):
     """How far rows around stars differ from the reference run's, in errors:
-    ``(name, magnitude, distance)`` arrays of excess and shape."""
+    ``(name, magnitude, distance)`` arrays of excess and shape. An excess is
+    one over chance too: the smaller of the two distances counts, so a run that
+    only misses fewer rows near stars than the reference has none."""
     out = {}
     for name in ("star excess", "star shape along", "star columns over rows"):
         (v, e), (rv, re) = q[name], ref[name]
         out[name] = ratio(v - np.array(rv, float), np.hypot(e, np.array(re, float)))
+        if name != "star shape along":
+            out[name] = np.minimum(out[name], ratio(v, e))
     return out
 
 
@@ -977,7 +981,7 @@ def verdicts(q, ref=None):
         cells = far["star excess"].size
         rows.append(
             [
-                f"Rows around stars against the reference: largest of {cells} excesses, shapes, and excesses along the chip columns (errors)",
+                f"Rows around stars: largest of {cells} excesses over both the reference and chance, shapes against the reference, and excesses along the chip columns (errors)",
                 ", ".join(f"{x:.1f}" for x in worst),
                 "below 4",
                 bool(max(worst) < 4),
