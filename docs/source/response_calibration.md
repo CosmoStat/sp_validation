@@ -37,8 +37,9 @@ In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both ba
 The upper cut (`gal_snr_max`) always reads r alone, so adding z does not push bright galaxies over the upper limit, and the weights always read both bands.
 `gal_snr_min_band` chooses which S/N the lower cut (`gal_snr_min`) reads: `r` (the default, `NGMIX_SNR_R_<TYPE>`) or `both` (`NGMIX_SNR_<TYPE>`).
 Where `NGMIX_SNR_R_<TYPE>` is absent (an r-only catalogue), both settings read `NGMIX_SNR_<TYPE>`, so one configuration and one weight table serve catalogues with and without z.
-Galaxies are detected in r, and those that pass the lower cut only with the help of z sit at the detection limit: on 20 simulated tiles their m is −0.085 ± 0.024, and including them moves m of the catalogue by −0.0091 ± 0.0026.
-Cut on r, z moves m by −0.0034 ± 0.0024.
+The lower cut has to read the bands in which the catalogue was searched.
+ShapePipe searches every band it fits, and `mask_per_image_detection.yaml` sets `both`: on 20 simulated tiles m of r + z minus m of r alone is then +0.0044 ± 0.0034.
+A catalogue searched in r alone needs `r`: galaxies that pass the cut only with the help of z or g sit at the detection limit in r.
 
 A cut or a table written for one must not be used with the other; a table records its own, and `Weighting` refuses a mismatch.
 

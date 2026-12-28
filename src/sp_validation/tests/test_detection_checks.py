@@ -134,9 +134,14 @@ def run(tmp_path_factory):
     cut = [
         dict(col_name="overlap", label="", kind="equal", value=True),
         dict(col_name="MASK_4_Stars", label="", kind="equal", value=False),
+        dict(col_name="MASK_STAR_LIGHT", label="", kind="equal", value=False),
         dict(col_name="NGMIX_N_EPOCH", label="", kind="greater_equal", value=1),
     ]
-    (d / "selection.yaml").write_text(yaml.safe_dump(dict(dat=cut, metacal=metacal)))
+    # a mask that the catalogue has no column for
+    maps = dict(MASK_STAR_LIGHT=str(d / "mask.hsp"))
+    (d / "selection.yaml").write_text(
+        yaml.safe_dump(dict(dat=cut, metacal=metacal, maps=maps))
+    )
     inputs = dict(
         selection=str(d / "selection.yaml"), tiles=str(d / "tiles.txt"),
         masks=dict(MASK_4_Stars=str(d / "mask.hsp")), stars=str(d / "stars-{tile}.npz"),

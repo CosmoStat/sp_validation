@@ -7,12 +7,12 @@ correlation/confusion matrices) used when building catalogues.
 :Author: Martin Kilbinger
 """
 
-import functools
 import os
 import subprocess
 from pathlib import Path
 
 import healsparse as hsp
+import hpgeom
 import numpy as np
 from astropy.io import fits
 from scipy import stats
@@ -98,10 +98,17 @@ def map_path(source):
     return str(local)
 
 
-@functools.lru_cache(maxsize=4)
-def read_map(source):
-    """Return the healsparse map ``source`` names (see :func:`map_path`)."""
-    return hsp.HealSparseMap.read(map_path(source))
+def on_map(source, ra, dec):
+    """Whether the boolean sky map ``source`` names (see :func:`map_path`) masks
+    each position. Only the parts of the map that hold them are read."""
+    path = map_path(source)
+    cover = hsp.HealSparseCoverage.read(path)
+    pixels = np.unique(hpgeom.angle_to_pixel(cover.nside_coverage, ra, dec))
+    pixels = pixels[cover.coverage_mask[pixels]]
+    if not len(pixels):
+        return np.zeros(len(ra), bool)
+    sky = hsp.HealSparseMap.read(path, pixels=pixels)
+    return sky.get_values_pos(ra, dec, lonlat=True).astype(bool)
 
 
 class MapColumns:
@@ -130,8 +137,7 @@ class MapColumns:
             return self._cat[col]
         except (KeyError, ValueError):
             ra, dec = (np.asarray(self._cat[c]) for c in (self._ra_col, self._dec_col))
-            values = read_map(self._maps[col]).get_values_pos(ra, dec, lonlat=True)
-            return np.asarray(values, dtype=bool)
+            return on_map(self._maps[col], ra, dec)
 
 
 class CCDColumns:

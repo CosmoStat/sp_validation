@@ -13,6 +13,7 @@ import shutil
 from dataclasses import replace
 
 import lsdb
+import healsparse as hsp
 import numpy as np
 import numpy.testing as npt
 import pandas as pd
@@ -581,6 +582,24 @@ def test_legacy_record_without_response_estimator_uses_split_total(release, tmp_
 PER_IMAGE = dict(selection="config/calibration/mask_per_image_detection.yaml")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def star_light(tmp_path_factory):
+    """The mask that no catalogue carries as a column: a small map, in the place
+    where the selection's own would be fetched to, on 50 of the galaxies."""
+    source = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    path = source["maps"]["MASK_STAR_LIGHT"].split(":", 1)[1]
+    cache = tmp_path_factory.mktemp("masks")
+    (cache / path).parent.mkdir(parents=True)
+    data = shapes()[:50]
+    sky_map = hsp.HealSparseMap.make_empty(128, 131072, bool, bit_packed=True)
+    at = data["XWIN_WORLD"], data["YWIN_WORLD"]
+    sky_map.update_values_pos(*at, True, lonlat=True)
+    sky_map.write(str(cache / path))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("SP_VALIDATION_MASK_CACHE", str(cache))
+        yield
+
+
 def per_image_shapes(rng):
     """``test_sample.shapes`` as a catalogue detected on each metacal image, with
     ShapePipe's own IDs and photometry: one row in ten is a second galaxy of
@@ -698,6 +717,8 @@ def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
     data, target = per_image["data"], per_image["out"] / "catalogs/calibrated"
     selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
     keep = pipeline.preselect(data, selection, TILES)[1][-1]
+    beside_a_star = np.isin(data["XWIN_WORLD"], data["XWIN_WORLD"][:50])
+    assert not keep[beside_a_star].any() and keep.any()
     model = dict(np.load(per_image["nz"] / "som_model.npz"))
     gold = np.load(per_image["nz"] / "calibration_arrays.npz")["gold"]
     tom = bins.tomographic_bins(data, model, gold, OFFSET)

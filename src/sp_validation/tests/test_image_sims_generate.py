@@ -247,7 +247,7 @@ def test_score_runs_recovers_m_cuts_and_paired_diff(tmp_path):
     )
     assert len(record["tiles"]) == 4
     assert record["n_pairs"] == 2
-    assert im_score.BOTH_LABEL in record  # auto-detected NGMIX_SNR_R / hsc_z_dir
+    assert im_score.R_LABEL in record  # auto-detected NGMIX_SNR_R / hsc_z_dir
 
     # Plain unweighted weighting recovers exact injected m (score_weights bends slightly with |e|)
     plain_all = record[im_score.PLAIN_LABEL]["all"]

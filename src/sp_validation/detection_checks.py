@@ -26,8 +26,9 @@ INPUTS.yaml names, with ``{tile}`` standing for a tile's ID:
 ``tiles``
     a list of every tile of the survey, which decides the sky a tile owns;
 ``masks``
-    the sky map (True = masked) of each ``MASK_`` column the selection cuts
-    on. Rows and sky are masked from the same maps;
+    the sky map (True = masked) of each ``MASK_`` column of the catalogue that
+    the selection cuts on. A cut on a mask that the catalogue lacks reads the
+    selection's own map. Rows and sky are masked from the same maps;
 ``stars``
     per tile, an ``.npz`` with ``ra``, ``dec``, ``mag`` of the stars in and
     around it;
@@ -50,8 +51,6 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import h5py
-import healsparse as hsp
-import hpgeom
 import numpy as np
 import pyarrow.parquet as pq
 import yaml
@@ -151,13 +150,8 @@ def owned(tile, ra, dec, tiles):
 def masked(maps, ra, dec, circle_lists=None):
     """Whether any of the maps or circle lists masks each position."""
     out = np.zeros(len(ra), bool)
-    for path in maps.values():
-        cover = hsp.HealSparseCoverage.read(path)
-        pixels = np.unique(hpgeom.angle_to_pixel(cover.nside_coverage, ra, dec))
-        pixels = pixels[cover.coverage_mask[pixels]]
-        if len(pixels):
-            sky = hsp.HealSparseMap.read(path, pixels=pixels)
-            out |= sky.get_values_pos(ra, dec, lonlat=True).astype(bool)
+    for source in maps.values():
+        out |= masks.on_map(source, ra, dec)
     for path in (circle_lists or {}).values():
         out |= circles.inside(ra, dec, circles.read(path))
     return out
@@ -326,7 +320,10 @@ def reduce_tile(path, tile, inputs, tiles):
     selection = load_yaml(ROOT / inputs["selection"])
     weighting = response.Weighting.from_config(selection["metacal"])
     data = read_rows(path, selection)
-    own, pre, fit, clear_row = passes(data, selection, tiles, inputs["masks"])
+    cuts = {c["col_name"] for c in masks.catalogue_cuts(selection)}
+    extra = {k: v for k, v in (selection.get("maps") or {}).items() if k in cuts}
+    maps = extra | inputs["masks"]
+    own, pre, fit, clear_row = passes(data, selection, tiles, maps)
     named = lambda key: inputs[key].format(tile=tile)  # noqa: E731
     position = [pipeline.with_derived(data, tiles)[c] for c in ("RA", "Dec")]
     ra, dec = data["NGMIX_RA_NOSHEAR"], data["NGMIX_DEC_NOSHEAR"]
@@ -411,7 +408,7 @@ def reduce_tile(path, tile, inputs, tiles):
     flat = points.reshape(-1, 2)
     pra, pdec = to_sky(tile, flat)
     clear = owned(tile, pra, pdec, tiles)
-    clear[clear] = ~masked(inputs["masks"], pra[clear], pdec[clear], circle_lists)
+    clear[clear] = ~masked(maps, pra[clear], pdec[clear], circle_lists)
     everything = to_plane(tile, ra[found], dec[found])
     clear_sky_row = (
         clear_row & ~masked({}, *position, circle_lists) if circle_lists else clear_row
@@ -434,7 +431,10 @@ def reduce_tile(path, tile, inputs, tiles):
 
     # Tile objects without a fit
     first = own & fit & (data["NGMIX_SLOT"] == 0)
-    columns = [data[m].astype(bool) for m in inputs["masks"]]
+    columns = [
+        data[m].astype(bool) if m in data else masks.on_map(maps[m], *position)
+        for m in maps
+    ]
     out["mask_differs"] = np.array([np.mean(np.any(columns, 0) == clear_row)])
     out["objects"] = np.array(
         [first.sum(), (first & (data["NGMIX_N_EPOCH"] == 0)).sum()]
@@ -452,7 +452,7 @@ def reduce_tile(path, tile, inputs, tiles):
     use = owned(tile, old["ra"], old["dec"], tiles) & (
         np.abs(q).max(1) < TILE_HALF - EDGE
     )
-    use[use] = ~masked(inputs["masks"], old["ra"][use], old["dec"][use], circle_lists)
+    use[use] = ~masked(maps, old["ra"][use], old["dec"][use], circle_lists)
     q = q[use]
     gone = (
         np.isinf(cKDTree(everything).query(q, distance_upper_bound=LOST)[0])

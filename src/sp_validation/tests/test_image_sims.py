@@ -339,6 +339,7 @@ def test_im_sim_mask_matches_data_cuts(name):
     data_only_cols = {
         "MASK_4_Stars",
         "MASK_BRIGHT_STARS",
+        "MASK_STAR_LIGHT",
         "MASK_8_Manual",
         "MASK_1024_Maximask",
         "MASK_64_r",
@@ -451,7 +452,7 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
     assert (sim_score.PLAIN_LABEL, 1.0) not in wts
     base_min = sel["metacal"]["gal_snr_min"]
     assert np.isclose(wts[(sim_score.SURVEY_LABEL, 0.94)][0].cuts.snr_min, base_min * 0.94)
-    assert np.isclose(wts[(sim_score.BOTH_LABEL, 1.06)][0].cuts.snr_min, base_min * 1.06)
+    assert np.isclose(wts[(sim_score.R_LABEL, 1.06)][0].cuts.snr_min, base_min * 1.06)
     plain_w, plain_t = wts[(sim_score.PLAIN_LABEL, 0.94)]
     assert np.isclose(plain_w.cuts.snr_min, 9.4)
     assert np.all(plain_t.w == 1.0)

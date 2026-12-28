@@ -134,7 +134,8 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     ``available`` names the catalogue's columns; ``PRIMARY`` and ``OBJECT_ID``
     are read when they are among them. A cut on a CCD list
     (``selection["ccds"]``) reads each object's epochs, and a cut on
-    ``SEEN_ONLY_IN_R`` its photometry.
+    ``SEEN_ONLY_IN_R`` its photometry. A cut on a mask that ``available`` lacks and
+    ``selection["maps"]`` holds reads the sky map.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
     matched = {"NGMIX_MCAL_TYPES_FAIL", "NGMIX_MCAL_FLAGS"} & set(cuts)
@@ -147,6 +148,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         )
     lists = selection.get("ccds") or {}
     circle_lists = selection.get("circles") or {}
+    sky_maps = selection.get("maps") or {}
     names = [
         name
         for name in cuts
@@ -154,6 +156,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         and name not in _SOURCE
         and name not in lists
         and name not in circle_lists
+        and not (available and name not in available and name in sky_maps)
     ]
     if seen_only_in_r.COLUMN in cuts:
         names += seen_only_in_r.columns(available)

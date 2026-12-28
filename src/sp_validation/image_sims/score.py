@@ -4,8 +4,8 @@ Computes ``m`` and ``c`` via :func:`sp_validation.response.shear_bias` with
 ``across=True`` (``R_across / (1 + g^2)``) and the 4-simulation mean response
 variant, under both the survey's own mask/weight config
 (``config/calibration/mask_per_image_detection_im_sim.yaml``) and an unweighted
-``S/N > 10`` control (plus a third joint ``r+z`` lower S/N cut weighting when
-``z`` was fitted).
+``S/N > 10`` control (plus, when ``z`` was fitted, the survey's weights with
+the lower S/N cut on the other choice of bands).
 
 Every tile is clipped to its own ``0.5 deg x 0.5 deg`` cell in RA and Dec,
 masked around simulated stars (:func:`apply_star_mask`) and bright-star bodies
@@ -68,6 +68,7 @@ PLAIN_METACAL = dict(
 SURVEY_LABEL = "survey cuts and weights"
 PLAIN_LABEL = "S/N > 10, equal weights"
 BOTH_LABEL = "survey cuts and weights, lower S/N cut on r and z together"
+R_LABEL = "survey cuts and weights, lower S/N cut on r alone"
 SNR_CUT_FACTORS = tuple(float(f) for f in np.round(np.arange(0.94, 1.061, 0.01), 3))
 SNR_CUT_KEY = "m (13 S/N cuts)"
 
@@ -154,13 +155,21 @@ def median_depth(set_dir: Path, tiles: set[str]) -> float:
     return float(np.median(d[np.isfinite(d)]))
 
 
+def other_bands(metacal: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The label and config of ``metacal`` with its lower S/N cut on the other bands."""
+    both = metacal.get("gal_snr_min_band", "r") == "both"
+    return (R_LABEL if both else BOTH_LABEL), metacal | dict(
+        gal_snr_min_band="r" if both else "both"
+    )
+
+
 def weightings(
     selection: dict[str, Any],
     *,
     with_z: bool = False,
     include_plain: bool = True,
 ) -> dict[str, tuple[response.Weighting, response.Table]]:
-    """Build ``{name: (Weighting, Table)}`` for the survey config, optional plain control, and joint r+z lower cut."""
+    """Build ``{name: (Weighting, Table)}`` for the survey config, optional plain control, and, with z, the lower S/N cut on the bands the config does not use."""
     survey = response.Weighting.from_config(selection["metacal"])
     survey_table = (
         survey.fixed
@@ -177,15 +186,14 @@ def weightings(
             response.unit_table(plain.edges)._replace(snr=plain.cuts.snr),
         )
     if with_z:
-        both = response.Weighting.from_config(
-            selection["metacal"] | dict(gal_snr_min_band="both")
+        label, metacal = other_bands(selection["metacal"])
+        other = response.Weighting.from_config(metacal)
+        other_table = (
+            other.fixed
+            if other.fixed is not None
+            else response.unit_table(other.edges)._replace(snr=other.cuts.snr)
         )
-        both_table = (
-            both.fixed
-            if both.fixed is not None
-            else response.unit_table(both.edges)._replace(snr=both.cuts.snr)
-        )
-        out[BOTH_LABEL] = (both, both_table)
+        out[label] = (other, other_table)
     return out
 
 
@@ -201,7 +209,7 @@ def snr_cut_weightings(
     if include_plain:
         cfgs.append((PLAIN_LABEL, PLAIN_METACAL, True))
     if with_z:
-        cfgs.append((BOTH_LABEL, base | dict(gal_snr_min_band="both"), False))
+        cfgs.append((*other_bands(base), False))
     out: dict[tuple[str, float], tuple[response.Weighting, response.Table]] = {}
     for name, cfg, unit in cfgs:
         for f in SNR_CUT_FACTORS:
