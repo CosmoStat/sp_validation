@@ -49,6 +49,8 @@ params:
 # fetched once into ~/.cache/sp_validation/masks (sp_validation.masks.map_path).
 maps:
   MASK_8_Manual: arc:home/mhudson/masks/mask_ugriz_nside131072_n8.hsp
+  # 4.5" around Gaia's stars of 17.5 < G < 19.5 (workflow/scripts/star_light_map.py)
+  MASK_STAR_LIGHT: vos:cfis/cosmostat/catalogues/masks/star_light_g17.5-19.5_nside131072.hsp
 
 # Sky circles whose interior is masked (sp_validation.circles): bright stars
 # left out of DR6 MASK_4_Stars, the unmasked outer halo of NGC 2419 and nearby
@@ -84,6 +86,13 @@ dat:
     value: False
   - col_name: MASK_BRIGHT_STARS
     label: "bright stars and nearby galaxies (DR6 gaps)"
+    kind: equal
+    value: False
+  # A search in Subaru g or z takes the light of these stars beyond the coadd's PSF
+  # for galaxies: 2 to 3 of 1000 of the shear weight in r + g + z before this cut,
+  # 0.5 +- 0.2 after it, for 0.6% of the weight.
+  - col_name: MASK_STAR_LIGHT
+    label: "light of stars, 17.5 < G < 19.5"
     kind: equal
     value: False
   - col_name: MASK_8_Manual
@@ -176,9 +185,11 @@ dat:
 metacal:
   # The S/N of the cuts and of the weights: the fit's matched-filter S/N,
   # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is about 1.45 times it on these images.
-  # Where HSC z was fitted too, the weights use the S/N of both bands and the
-  # cuts that of r alone, NGMIX_SNR_R_<TYPE>.
+  # Where Subaru z or g was fitted too, the weights and the lower cut use the S/N
+  # of all fitted bands, because ShapePipe searches the bands it fits. A catalogue
+  # searched in r alone needs gal_snr_min_band: r. The upper cut reads r.
   gal_snr: NGMIX_SNR
+  gal_snr_min_band: both
   gal_snr_min: 7
   gal_snr_max: 500
 
