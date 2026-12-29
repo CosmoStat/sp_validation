@@ -247,6 +247,26 @@ def test_close_pairs_are_apart_from_rows_that_stand_alone():
     assert (alone, alone_found) == (100 + 97, 97 + 97)
 
 
+def test_tiles_that_share_more_than_their_strips():
+    """Across right ascension 0 rows in a tile's middle lie in the other tile too,
+    whose table keeps only its strips: they aren't compared."""
+    tiles = "000.248", "596.248"
+    grid = np.arange(-900.0, 901, 20)
+    sky = checks.to_sky(tiles[0], np.stack(np.meshgrid(grid, grid), -1).reshape(-1, 2))
+
+    def load(tile):
+        kept = np.abs(checks.to_plane(tile, *sky)).max(1)
+        kept = (kept > checks.strip_edge(tile)) & (kept < checks.TILE_HALF)
+        one = np.ones(kept.sum(), bool)
+        return dict(
+            strip_at=np.column_stack(sky)[kept], strip_g=np.zeros((kept.sum(), 2)),
+            strip_snr=20.0 * one, strip_use=one, strip_sel=one, strip_own=~one,
+        )  # fmt: skip
+
+    compared, found = checks.overlaps(tiles, load).sum(0)[:2]
+    assert compared == found > 50
+
+
 def test_pairs_told_apart_on_the_sheared_image():
     """Pairs seen as two beyond 1.7 arcsec on the image follow the shear."""
     rng = np.random.default_rng(5)

@@ -483,12 +483,10 @@ def reduce_tile(path, tile, inputs, tiles):
 
     # Rows of the strips shared with other tiles
     full = to_plane(tile, ra, dec)
-    # tiles of one row come closer toward the pole
-    narrowing = 10 * np.tan(np.radians(center(tile)[1]))
     strip = (
         found
         & (data["NGMIX_FLAGS_NOSHEAR"] == 0)
-        & (np.abs(full).max(1) > CELL_HALF - STRIP - narrowing)
+        & (np.abs(full).max(1) > strip_edge(tile))
     )
     i = np.flatnonzero(strip)
     out.update(
@@ -560,6 +558,12 @@ def ratio(a, b):
     return np.divide(a, b, out=np.full(a.shape, np.nan), where=b != 0)
 
 
+def strip_edge(tile):
+    """How far from a tile's middle the strips begin whose rows are kept for
+    :func:`overlaps`, in arcsec. Tiles of one row come closer toward the pole."""
+    return CELL_HALF - STRIP - 10 * np.tan(np.radians(center(tile)[1]))
+
+
 def overlaps(tiles, load):
     """Per tile, over the tiles it overlaps: rows compared, those the other
     tile also has, rows of the sample in both (each pair of tiles once), the
@@ -585,7 +589,10 @@ def overlaps(tiles, load):
             if b == a or not len(p) or not len(t["strip_at"]):
                 continue
             there = to_plane(tiles[b], *s["strip_at"].T)
-            both = base & (np.abs(there).max(1) < inside)
+            # Only the other tile's strips are kept. Across right ascension 0 two
+            # tiles share more sky than that.
+            depth = np.abs(there).max(1)
+            both = base & (depth < inside) & (depth > strip_edge(tiles[b]) + SAME)
             r, j = cKDTree(to_plane(tile, *t["strip_at"].T)).query(p, **beside)
             hit, j, alone = r[:, 0] < SAME, j[:, 0], single & np.isinf(r[:, 1])
             use = both & s["strip_use"] & (s["strip_snr"] > OVERLAP_SNR)
