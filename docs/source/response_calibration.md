@@ -29,10 +29,12 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 `gal_snr` in the `metacal` block names the S/N of the cuts and of the weight table:
 
-- `FLUX/FLUX_ERR` (the default): the fitted flux over its error. ShapePipe scales the error by the residuals of the fit.
+- `FLUX/FLUX_ERR` (the default): the fitted r flux over its error, which includes what the fit leaves open about the galaxy's size.
 - `NGMIX_SNR`: the matched-filter S/N of the fit, column `NGMIX_SNR_<TYPE>`.
 
-On images filtered by ShapePipe's per-image metacalibration the first is 1.45 times the second (median; 1.1 to 1.8 for nine galaxies in ten), on simulated and real tiles alike, so `FLUX/FLUX_ERR > 10` keeps about as many galaxies as `NGMIX_SNR > 7`.
+In a fit of r alone the first is 0.71 times the second (median; 0.60 to 0.74 for nine galaxies in ten), as expected for a Gaussian of free size, so `FLUX/FLUX_ERR > 5` keeps about as many galaxies as `NGMIX_SNR > 7`.
+A fit with g or z knows the size better: the first is then 0.76 to 0.83 times the S/N in r, `NGMIX_SNR_R_<TYPE>`.
+Catalogues of ShapePipe up to its tag `survey-2` quote errors 2.1 times too small. In them the ratio is 1.45 in r alone, and `FLUX/FLUX_ERR > 10` is the cut that matches `NGMIX_SNR > 7`.
 In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands, while `NGMIX_SNR_R_<TYPE>` holds the r epochs alone.
 The upper cut (`gal_snr_max`) always reads r alone, so adding z does not push bright galaxies over the upper limit, and the weights always read both bands.
 `gal_snr_min_band` chooses which S/N the lower cut (`gal_snr_min`) reads: `r` (the default, `NGMIX_SNR_R_<TYPE>`) or `both` (`NGMIX_SNR_<TYPE>`).
