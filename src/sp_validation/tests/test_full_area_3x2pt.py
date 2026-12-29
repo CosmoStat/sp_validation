@@ -23,8 +23,12 @@ def _make_fake_tile(path, rng, n=400, ra0=200.0, dec0=50.0, r_true=(0.8, 1.0)):
     e1_0 = rng.normal(0.0, 0.2, n)
     e2_0 = rng.normal(0.0, 0.2, n)
     h = 0.01
-    e1 = np.array([e1_0, e1_0 + r_gal * h, e1_0 - r_gal * h, e1_0, e1_0], dtype=np.float32)
-    e2 = np.array([e2_0, e2_0, e2_0, e2_0 + r_gal * h, e2_0 - r_gal * h], dtype=np.float32)
+    e1 = np.array(
+        [e1_0, e1_0 + r_gal * h, e1_0 - r_gal * h, e1_0, e1_0], dtype=np.float32
+    )
+    e2 = np.array(
+        [e2_0, e2_0, e2_0, e2_0 + r_gal * h, e2_0 - r_gal * h], dtype=np.float32
+    )
     zb = np.linspace(0.15, 1.15, n)
     seen = np.ones(n, dtype=bool)
     np.savez(
@@ -102,7 +106,13 @@ def _make_fake_fiveband_final_cat(
     h = 0.01
     g1_0 = rng.normal(0.0, 0.05, n)
     g2_0 = rng.normal(0.0, 0.05, n)
-    deltas = {"ns": (0, 0), "p1": (r_true * h, 0), "m1": (-r_true * h, 0), "p2": (0, r_true * h), "m2": (0, -r_true * h)}
+    deltas = {
+        "ns": (0, 0),
+        "p1": (r_true * h, 0),
+        "m1": (-r_true * h, 0),
+        "p2": (0, r_true * h),
+        "m2": (0, -r_true * h),
+    }
 
     with h5py.File(path, "w") as f:
         f.create_dataset("RA", data=ra)
@@ -112,18 +122,33 @@ def _make_fake_fiveband_final_cat(
         f.create_dataset("MAG_AUTO", data=np.full(n, 22.0, dtype=np.float32))
         f.create_dataset("FLAGS", data=np.zeros(n, dtype=np.int16))
         f.create_dataset("PRIMARY", data=np.ones(n, dtype=bool))
-        for mcol in ("MASK_4_Stars", "MASK_8_Manual", "MASK_1024_Maximask", "MASK_64_r"):
+        for mcol in (
+            "MASK_4_Stars",
+            "MASK_8_Manual",
+            "MASK_1024_Maximask",
+            "MASK_64_r",
+        ):
             f.create_dataset(mcol, data=np.zeros(n, dtype=bool))
         f.create_dataset("N_EPOCH", data=np.full(n, 4, dtype=np.int16))
         f.create_dataset("NGMIX_N_EPOCH", data=np.full(n, 4, dtype=np.int16))
         f.create_dataset("TILE_ID", data=np.full(n, float(tile_id), dtype=np.float64))
         f.create_dataset("NUMBER", data=np.arange(1, n + 1, dtype=np.int32))
         f.create_dataset("NGMIX_SLOT", data=np.zeros(n, dtype=np.int16))
-        f.create_dataset("NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
-        f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64))
+        f.create_dataset(
+            "NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64)
+        )
+        f.create_dataset(
+            "NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64)
+        )
         f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
-        f.create_dataset("HSM_T_PSF_1", data=np.where(np.arange(n) < n // 2, 0.70 * t_psf, 0.96 * t_psf))
-        f.create_dataset("HSM_T_PSF_2", data=np.where(np.arange(n) < n // 2, 1.30 * t_psf, 1.04 * t_psf))
+        f.create_dataset(
+            "HSM_T_PSF_1",
+            data=np.where(np.arange(n) < n // 2, 0.70 * t_psf, 0.96 * t_psf),
+        )
+        f.create_dataset(
+            "HSM_T_PSF_2",
+            data=np.where(np.arange(n) < n // 2, 1.30 * t_psf, 1.04 * t_psf),
+        )
         if has_z:
             tz = np.where(np.arange(n) < n // 2, 0.55 * t_psf, 1.25 * t_psf)
             f.create_dataset("NGMIX_T_PSF_ORIG_Z", data=tz)
@@ -139,14 +164,25 @@ def _make_fake_fiveband_final_cat(
             f.create_dataset(f"NGMIX_G1_{s}", data=(g1_0 + d1).astype(np.float32))
             f.create_dataset(f"NGMIX_G2_{s}", data=(g2_0 + d2).astype(np.float32))
             f.create_dataset(f"NGMIX_T_{s}", data=np.full(n, 0.30, dtype=np.float32))
-            f.create_dataset(f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32))
-            f.create_dataset(f"NGMIX_SNR_{s}", data=np.full(n, 25.0 if has_z else 20.0, dtype=np.float32))
+            f.create_dataset(
+                f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32)
+            )
+            f.create_dataset(
+                f"NGMIX_SNR_{s}",
+                data=np.full(n, 25.0 if has_z else 20.0, dtype=np.float32),
+            )
             if has_z:
-                f.create_dataset(f"NGMIX_SNR_R_{s}", data=np.full(n, 20.0, dtype=np.float32))
+                f.create_dataset(
+                    f"NGMIX_SNR_R_{s}", data=np.full(n, 20.0, dtype=np.float32)
+                )
             f.create_dataset(f"Z_PHOT_{s}", data=z_base.astype(np.float32))
             for band in ("u", "g", "r", "i", "z", "z2"):
-                f.create_dataset(f"FLUX_AP_{band}_{s}", data=np.full(n, 10.0, dtype=np.float32))
-                f.create_dataset(f"FLUXERR_AP_{band}_{s}", data=np.full(n, 1.0, dtype=np.float32))
+                f.create_dataset(
+                    f"FLUX_AP_{band}_{s}", data=np.full(n, 10.0, dtype=np.float32)
+                )
+                f.create_dataset(
+                    f"FLUXERR_AP_{band}_{s}", data=np.full(n, 1.0, dtype=np.float32)
+                )
 
 
 @pytest.mark.usefixtures("star_light")
@@ -155,13 +191,32 @@ def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
     prod = tmp_path / "prod"
     prod.mkdir()
     _make_fake_fiveband_final_cat(
-        prod / "final_cat-200.280.hdf5", rng, tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+        prod / "final_cat-200.280.hdf5",
+        rng,
+        tile_id="200.280",
+        ra0=200.0,
+        dec0=50.0,
+        has_z=True,
+        r_true=0.80,
     )
     _make_fake_fiveband_final_cat(
-        prod / "final_cat-201.280.hdf5", rng, tile_id="201.280", ra0=201.0, dec0=50.0, has_z=False, r_true=1.00
+        prod / "final_cat-201.280.hdf5",
+        rng,
+        tile_id="201.280",
+        ra0=201.0,
+        dec0=50.0,
+        has_z=False,
+        r_true=1.00,
     )
     _make_fake_fiveband_final_cat(
-        prod / "final_cat-202.280.hdf5", rng, tile_id="202.280", ra0=202.0, dec0=50.0, has_z=True, has_g=True, r_true=0.90
+        prod / "final_cat-202.280.hdf5",
+        rng,
+        tile_id="202.280",
+        ra0=202.0,
+        dec0=50.0,
+        has_z=True,
+        has_g=True,
+        r_true=0.90,
     )
     tiles_txt = tmp_path / "tiles.txt"
     tiles_txt.write_text("200.280\n201.280\n202.280\n")
@@ -198,14 +253,28 @@ def test_a_packed_build_measures_as_its_sources(tmp_path):
     run = tmp_path / "run"
     run.mkdir()
     _make_fake_fiveband_final_cat(
-        run / "final_cat-200.280.hdf5", np.random.default_rng(7), tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+        run / "final_cat-200.280.hdf5",
+        np.random.default_rng(7),
+        tile_id="200.280",
+        ra0=200.0,
+        dec0=50.0,
+        has_z=True,
+        r_true=0.80,
     )
     (run / "notes.log").write_text("not a tile")
     tiles = tmp_path / "tiles.txt"
     tiles.write_text("200.280\n")
     manifest = tmp_path / "tiles.json"
     fetch.main(
-        [str(run), "--version", "x", "--files", "**/final_cat-*.hdf5", "--out", str(manifest)]
+        [
+            str(run),
+            "--version",
+            "x",
+            "--files",
+            "**/final_cat-*.hdf5",
+            "--out",
+            str(manifest),
+        ]
     )
     assert [p.name for p in fetch.files(manifest)] == ["final_cat-200.280.hdf5"]
 
@@ -242,7 +311,13 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
     path = tmp_path / "prod" / "final_cat-200.280.hdf5"
     path.parent.mkdir()
     _make_fake_fiveband_final_cat(
-        path, np.random.default_rng(5), tile_id="200.280", ra0=200.0, dec0=50.0, has_z=True, r_true=0.80
+        path,
+        np.random.default_rng(5),
+        tile_id="200.280",
+        ra0=200.0,
+        dec0=50.0,
+        has_z=True,
+        r_true=0.80,
     )
     n_faint = dict(NOSHEAR=100, **{"1P": 90, "1M": 110, "2P": 100, "2M": 100})
     with h5py.File(path, "a") as f:
@@ -263,8 +338,17 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
         assert rec["r_limit"] == limit
         counts[limit] = len(np.load(out / "sources_all.npz")["ra"])
         res = fa._accumulate_one_fiveband_tile(
-            (0, "200.280", str(path), selection, ["200.280"], fa.DEFAULT_FIVEBAND_BIN_EDGES,
-             fa.DEFAULT_SEEING_EDGES, fa.DEFAULT_PSF_RATIO_EDGES, limit)
+            (
+                0,
+                "200.280",
+                str(path),
+                selection,
+                ["200.280"],
+                fa.DEFAULT_FIVEBAND_BIN_EDGES,
+                fa.DEFAULT_SEEING_EDGES,
+                fa.DEFAULT_PSF_RATIO_EDGES,
+                limit,
+            )
         )
         per_image = res[-1][-1].sum(0).tolist()
         assert per_image == ([300] * 5 if limit is None else [200, 210, 190, 200, 200])
@@ -288,17 +372,17 @@ def test_effective_psf_area_and_seeing_step():
     # Row 3: r+z harm=0.25, 0.25^0.65 * 0.35^0.35 = 0.2812 (ratio 1.125)
     np.testing.assert_allclose(t_eff[0], 2.0 / (1.0 / 0.12 + 1.0 / 0.28), rtol=1e-12)
     np.testing.assert_allclose(t_eff[1], 0.20, rtol=1e-12)
-    np.testing.assert_allclose(t_eff[2], (0.24 ** 0.65) * (0.12 ** 0.35), rtol=1e-12)
-    np.testing.assert_allclose(t_eff[3], (0.25 ** 0.65) * (0.35 ** 0.35), rtol=1e-12)
-    st_r = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90]
-    )
+    np.testing.assert_allclose(t_eff[2], (0.24**0.65) * (0.12**0.35), rtol=1e-12)
+    np.testing.assert_allclose(t_eff[3], (0.25**0.65) * (0.35**0.35), rtol=1e-12)
+    st_r = response.seeing_step(data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90])
     # fwhm = [0.744, 0.744, 0.832, 0.832] -> s = [0, 0, 1, 1]
     # ratios = [0.84, 1.00, 0.753, 1.125] -> q = [0, 1, 0, 1]
     np.testing.assert_array_equal(st_r, [0 * 2 + 0, 1 * 2 + 0, 0 * 2 + 1, 1 * 2 + 1])
     st_mix = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90], data["NGMIX_HSC_Z_NOSHEAR"]
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"],
+        [0.80],
+        t_eff,
+        [0.90],
+        data["NGMIX_HSC_Z_NOSHEAR"],
     )
-    np.testing.assert_array_equal(
-        st_mix, [0 * 2 + 0, 1 * 2 + 0, 2 * 2 + 1, 3 * 2 + 1]
-    )
+    np.testing.assert_array_equal(st_mix, [0 * 2 + 0, 1 * 2 + 0, 2 * 2 + 1, 3 * 2 + 1])

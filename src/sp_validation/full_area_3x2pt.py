@@ -274,9 +274,9 @@ def build_sources(
         r_bin = _r_joint_from_sums(
             sw[idx_b].sum(0), swe1[idx_b].sum(0), swe2[idx_b].sum(0)
         )
-        c_e = np.array(
-            [swe1[idx_b, :, 0].sum(), swe2[idx_b, :, 0].sum()]
-        ) / max(sw[idx_b, :, 0].sum(), 1e-30)
+        c_e = np.array([swe1[idx_b, :, 0].sum(), swe2[idx_b, :, 0].sum()]) / max(
+            sw[idx_b, :, 0].sum(), 1e-30
+        )
         r_steps = np.empty((n_steps, 2, 2), dtype=np.float64)
         fallback_steps = []
         for s in range(n_steps):
@@ -305,9 +305,7 @@ def build_sources(
 
     # Calibrate all galaxies together
     r_all_steps = np.array(records["all"]["seeing"]["R"], dtype=np.float64)
-    g_all = response.calibrated_shear(
-        np.array([e1_raw, e2_raw]), w, r_all_steps[step]
-    )
+    g_all = response.calibrated_shear(np.array([e1_raw, e2_raw]), w, r_all_steps[step])
     np.savez(
         out / "sources_all.npz",
         ra=ra,
@@ -456,7 +454,9 @@ def _find_fiveband_final_cats(roots, tile_list=None):
             paths = [
                 p
                 for sdir in shards or [str(root)]
-                for p in sorted(glob.glob(f"{sdir}/**/final_cat-*.hdf5", recursive=True))
+                for p in sorted(
+                    glob.glob(f"{sdir}/**/final_cat-*.hdf5", recursive=True)
+                )
             ]
         for p in paths:
             tile = Path(p).stem.replace("final_cat-", "")
@@ -475,8 +475,15 @@ def _accumulate_one_fiveband_tile(args):
     cuts, score weights, per-image five-band bins, and its stratum: the bands
     its shapes are fitted in."""
     (
-        tile_idx, tile, path, sel_cfg, survey_tiles,
-        bin_edges, seeing_edges, psf_ratio_edges, r_limit,
+        tile_idx,
+        tile,
+        path,
+        sel_cfg,
+        survey_tiles,
+        bin_edges,
+        seeing_edges,
+        psf_ratio_edges,
+        r_limit,
     ) = args
     wt = response.Weighting.from_config(sel_cfg["metacal"])
     table = wt.fixed
@@ -517,7 +524,15 @@ def _accumulate_one_fiveband_tile(args):
     pick = np.flatnonzero(kept[-1])
     if len(pick) == 0:
         empty = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
-        return tile, stratum, None, empty, empty, empty, np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64)
+        return (
+            tile,
+            stratum,
+            None,
+            empty,
+            empty,
+            empty,
+            np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64),
+        )
 
     data_pick = {k: v[pick] for k, v in data.items()}
     branches = [wt.branch(data, br, selection=pick) for br in response.BRANCHES]
@@ -544,17 +559,21 @@ def _accumulate_one_fiveband_tile(args):
         )
         b_data = branches[br_idx]
         s_br = sel[br_idx]
-        w_br = np.where(s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0).astype(
-            np.float64
-        )
+        w_br = np.where(
+            s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0
+        ).astype(np.float64)
         e1_br = np.nan_to_num(np.asarray(b_data["g1"], dtype=np.float64))
         e2_br = np.nan_to_num(np.asarray(b_data["g2"], dtype=np.float64))
         we1_br = w_br * e1_br
         we2_br = w_br * e2_br
 
         sw[n_bins, :, br_idx] = np.bincount(step_br, weights=w_br, minlength=n_steps)
-        swe1[n_bins, :, br_idx] = np.bincount(step_br, weights=we1_br, minlength=n_steps)
-        swe2[n_bins, :, br_idx] = np.bincount(step_br, weights=we2_br, minlength=n_steps)
+        swe1[n_bins, :, br_idx] = np.bincount(
+            step_br, weights=we1_br, minlength=n_steps
+        )
+        swe2[n_bins, :, br_idx] = np.bincount(
+            step_br, weights=we2_br, minlength=n_steps
+        )
         cnt[n_bins, :, br_idx] = np.bincount(
             step_br, weights=s_br.astype(np.int64), minlength=n_steps
         )
@@ -566,8 +585,12 @@ def _accumulate_one_fiveband_tile(args):
             if np.any(m):
                 st = step_br[m]
                 sw[b, :, br_idx] = np.bincount(st, weights=w_br[m], minlength=n_steps)
-                swe1[b, :, br_idx] = np.bincount(st, weights=we1_br[m], minlength=n_steps)
-                swe2[b, :, br_idx] = np.bincount(st, weights=we2_br[m], minlength=n_steps)
+                swe1[b, :, br_idx] = np.bincount(
+                    st, weights=we1_br[m], minlength=n_steps
+                )
+                swe2[b, :, br_idx] = np.bincount(
+                    st, weights=we2_br[m], minlength=n_steps
+                )
                 cnt[b, :, br_idx] = np.bincount(st, minlength=n_steps)
 
         if br_idx == 0:
@@ -642,7 +665,9 @@ def build_sources_fiveband(
     out.mkdir(parents=True, exist_ok=True)
     items = _find_fiveband_final_cats(products_roots, tile_list=tile_list)
     if not items:
-        raise FileNotFoundError(f"no final_cat-*.hdf5 files found under {products_roots}")
+        raise FileNotFoundError(
+            f"no final_cat-*.hdf5 files found under {products_roots}"
+        )
 
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
@@ -654,7 +679,17 @@ def build_sources_fiveband(
     n_r_steps = len(seeing_edges) + 1
     n_steps = n_r_steps * (len(psf_ratio_edges) + 1) if psf_ratio_edges else n_r_steps
     jobs = [
-        (i, t, p, sel_cfg, survey_tiles, bin_edges, seeing_edges, psf_ratio_edges, r_limit)
+        (
+            i,
+            t,
+            p,
+            sel_cfg,
+            survey_tiles,
+            bin_edges,
+            seeing_edges,
+            psf_ratio_edges,
+            r_limit,
+        )
         for i, (t, p) in enumerate(items)
     ]
 
@@ -760,7 +795,9 @@ def build_sources_fiveband(
             rec_s[label] = dict(
                 R=r_bin.tolist(),
                 c_e=c_e.tolist(),
-                c_g=np.linalg.solve(r_bin, c_e).tolist() if np.all(np.isfinite(r_bin)) else [np.nan, np.nan],
+                c_g=np.linalg.solve(r_bin, c_e).tolist()
+                if np.all(np.isfinite(r_bin))
+                else [np.nan, np.nan],
                 seeing=seeing_entry,
                 count=int(cnt[s_name][idx_b, :, 0].sum()),
                 weight=float(sw[s_name][idx_b, :, 0].sum()),
@@ -917,9 +954,14 @@ def cut_lenses(lsx_dir, source_footprint, out_dir, recipe_path=None, nside_out=1
     lens_at_out = hp.ud_grade(lens_mask, nside_l)
     src_at_l = hp.ud_grade(src_fp, nside_l)
     # Intersect occupied source pixels with lens coverage fraction
-    overlap_mask = np.where(src_at_l > 0, lens_at_out * np.clip(src_at_l, 0.0, 1.0), 0.0)
+    overlap_mask = np.where(
+        src_at_l > 0, lens_at_out * np.clip(src_at_l, 0.0, 1.0), 0.0
+    )
     hp.write_map(
-        out / "lens_mask.fits", overlap_mask.astype(np.float32), overwrite=True, nest=False
+        out / "lens_mask.fits",
+        overlap_mask.astype(np.float32),
+        overwrite=True,
+        nest=False,
     )
     area_deg2 = float(overlap_mask.sum() * hp.nside2pixarea(nside_l, degrees=True))
 
@@ -938,7 +980,11 @@ def cut_lenses(lsx_dir, source_footprint, out_dir, recipe_path=None, nside_out=1
 
     with np.load(lsx / "randoms.npz") as d:
         r_ra, r_dec = d["ra"], d["dec"]
-        r_w = d["w"].astype(np.float32) if "w" in d.files else np.ones(len(r_ra), np.float32)
+        r_w = (
+            d["w"].astype(np.float32)
+            if "w" in d.files
+            else np.ones(len(r_ra), np.float32)
+        )
     r_in = overlap_mask[hp.ang2pix(nside_l, r_ra, r_dec, lonlat=True)] > 0
     np.savez(
         out / "randoms.npz",
@@ -1284,7 +1330,9 @@ def run_bmodes(
             for k, v in d.items():
                 results[prefix + k] = v
 
-    n_cos_rot = rotate_seeds if cosebis_rotate_seeds is None else int(cosebis_rotate_seeds)
+    n_cos_rot = (
+        rotate_seeds if cosebis_rotate_seeds is None else int(cosebis_rotate_seeds)
+    )
     if rotate_seeds > 0:
         rot_h_tomo_bb, rot_h_tomo_eb = [], []
         rot_h_all_bb, rot_h_all_eb = [], []
@@ -1320,7 +1368,11 @@ def run_bmodes(
                     survey, s_rot, nmodes=nmodes, num_threads=threads, ops_b_cache=ops_b
                 )
                 ca = measure_cosebis_bmodes(
-                    survey, sa_rot, nmodes=nmodes, num_threads=threads, ops_b_cache=ops_b
+                    survey,
+                    sa_rot,
+                    nmodes=nmodes,
+                    num_threads=threads,
+                    ops_b_cache=ops_b,
                 )
                 for k in rot_c_tomo:
                     rot_c_tomo[k].append(ct[k])
@@ -1347,7 +1399,9 @@ def run_bmodes(
 
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     np.savez(out_path, **results)
-    print(f"Wrote B-modes to {out_path} (rotate_seeds={rotate_seeds}, rotate_only={rotate_only})")
+    print(
+        f"Wrote B-modes to {out_path} (rotate_seeds={rotate_seeds}, rotate_only={rotate_only})"
+    )
     return results
 
 
@@ -1368,7 +1422,13 @@ def _fit_chip_wcs(starcat_path):
             x = np.asarray(ds["X"], dtype=np.float64)
             y = np.asarray(ds["Y"], dtype=np.float64)
             for ccd in np.unique(ccds):
-                m = (ccds == ccd) & np.isfinite(ra) & np.isfinite(dec) & np.isfinite(x) & np.isfinite(y)
+                m = (
+                    (ccds == ccd)
+                    & np.isfinite(ra)
+                    & np.isfinite(dec)
+                    & np.isfinite(x)
+                    & np.isfinite(y)
+                )
                 if m.sum() < 6:
                     continue
                 ra0, dec0 = np.median(ra[m]), np.median(dec[m])
@@ -1418,7 +1478,9 @@ def tile_chip_means(
     default_r_steps = np.array(default_see["R"], dtype=np.float64)
     default_ratio_edges = default_see.get("ratio_edges")
     row_files = dict(_read_row_files(rows_dirs)) if rows_dirs else None
-    survey_tiles = Path(survey_tiles_path).read_text().split() if survey_tiles_path else None
+    survey_tiles = (
+        Path(survey_tiles_path).read_text().split() if survey_tiles_path else None
+    )
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
     )
@@ -1447,7 +1509,9 @@ def tile_chip_means(
         for sc in starcats:
             wcs.update(_fit_chip_wcs(sc))
 
-        for fc in sorted(glob.glob(f"{shard}/products/tiles/**/final_cat-*.hdf5", recursive=True)):
+        for fc in sorted(
+            glob.glob(f"{shard}/products/tiles/**/final_cat-*.hdf5", recursive=True)
+        ):
             tile = Path(fc).stem.replace("final_cat-", "")
             if allowed_tiles is not None and tile not in allowed_tiles:
                 continue
@@ -1465,19 +1529,30 @@ def tile_chip_means(
                     w = np.asarray(r["w"][0, ns], dtype=np.float64)
                     e1_raw = np.nan_to_num(np.asarray(r["e1"][0, ns], dtype=np.float64))
                     e2_raw = np.nan_to_num(np.asarray(r["e2"][0, ns], dtype=np.float64))
-                    t_psf = np.asarray(r["ngmix_t_psf_orig_noshear"][ns], dtype=np.float64)
+                    t_psf = np.asarray(
+                        r["ngmix_t_psf_orig_noshear"][ns], dtype=np.float64
+                    )
                     ra = np.asarray(r["ra"][ns], dtype=np.float64)
                     dec = np.asarray(r["dec"][ns], dtype=np.float64)
                 with h5py.File(fc, "r") as f:
-                    f_key = f["NUMBER"][()].astype(np.int64) * 10000 + f["NGMIX_SLOT"][()].astype(np.int64)
+                    f_key = f["NUMBER"][()].astype(np.int64) * 10000 + f["NGMIX_SLOT"][
+                        ()
+                    ].astype(np.int64)
                     r_key = number * 10000 + slot
                     order = np.argsort(f_key)
-                    idx_s = np.clip(np.searchsorted(f_key[order], r_key), 0, len(order) - 1)
+                    idx_s = np.clip(
+                        np.searchsorted(f_key[order], r_key), 0, len(order) - 1
+                    )
                     pos = order[idx_s]
                     ok = f_key[pos] == r_key
                     pos = pos[ok]
                     w, e1_raw, e2_raw, t_psf, ra, dec = (
-                        w[ok], e1_raw[ok], e2_raw[ok], t_psf[ok], ra[ok], dec[ok]
+                        w[ok],
+                        e1_raw[ok],
+                        e2_raw[ok],
+                        t_psf[ok],
+                        ra[ok],
+                        dec[ok],
                     )
                     t_eff = None
                     if ratio_edges:
@@ -1493,21 +1568,38 @@ def tile_chip_means(
                                 psf_data[c] = f[c][()][pos]
                             t_eff = response.effective_psf_area(psf_data)
                     st = response.seeing_step(
-                        t_psf, seeing_edges, t_eff, ratio_edges if t_eff is not None else None
+                        t_psf,
+                        seeing_edges,
+                        t_eff,
+                        ratio_edges if t_eff is not None else None,
                     )
-                    g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
+                    g = response.recalibrate(
+                        np.array([e1_raw, e2_raw]), r_all_steps[st]
+                    )
                     e1, e2 = g[0], g[1]
                     xt = f["XWIN_IMAGE"][()][pos]
                     yt = f["YWIN_IMAGE"][()][pos]
-                    ccds = np.stack([f[f"CCD_{k}"][()][pos] for k in range(1, 13)], axis=1)
-                    exps = np.stack([f[f"EXP_ID_{k}"][()][pos] for k in range(1, 13)], axis=1)
+                    ccds = np.stack(
+                        [f[f"CCD_{k}"][()][pos] for k in range(1, 13)], axis=1
+                    )
+                    exps = np.stack(
+                        [f[f"EXP_ID_{k}"][()][pos] for k in range(1, 13)], axis=1
+                    )
             else:
                 if survey_tiles is None:
                     raise ValueError("give either --rows-dir or --survey-tiles")
                 with h5py.File(fc, "r") as f:
                     avail = set(f.keys())
-                    want = list(sample_pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=True))
-                    want += ["XWIN_IMAGE", "YWIN_IMAGE"] + [f"CCD_{k}" for k in range(1, 13)] + [f"EXP_ID_{k}" for k in range(1, 13)]
+                    want = list(
+                        sample_pipeline.source_columns(
+                            sel_cfg, avail, metacal_only_noshear=True
+                        )
+                    )
+                    want += (
+                        ["XWIN_IMAGE", "YWIN_IMAGE"]
+                        + [f"CCD_{k}" for k in range(1, 13)]
+                        + [f"EXP_ID_{k}" for k in range(1, 13)]
+                    )
                     in_hdf5 = nz_inputs.of_each_image(avail)
                     if r_limit is not None:
                         want += (
@@ -1545,27 +1637,36 @@ def tile_chip_means(
                 ra = np.asarray(derived["RA"][pos], dtype=np.float64)
                 dec = np.asarray(derived["Dec"][pos], dtype=np.float64)
                 st = response.seeing_step(
-                    t_psf, seeing_edges, t_eff, ratio_edges if t_eff is not None else None
+                    t_psf,
+                    seeing_edges,
+                    t_eff,
+                    ratio_edges if t_eff is not None else None,
                 )
                 g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
                 e1, e2 = g[0], g[1]
                 xt = data["XWIN_IMAGE"][pos]
                 yt = data["YWIN_IMAGE"][pos]
                 ccds = np.stack([data[f"CCD_{k}"][pos] for k in range(1, 13)], axis=1)
-                exps = np.stack([data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1)
+                exps = np.stack(
+                    [data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1
+                )
 
             n_tiles_done += 1
             n_gals += len(w)
 
             # 1. Tile 24x24 grid
-            ix = np.clip((xt / tile_size * tile_grid).astype(np.int64), 0, tile_grid - 1)
-            iy = np.clip((yt / tile_size * tile_grid).astype(np.int64), 0, tile_grid - 1)
+            ix = np.clip(
+                (xt / tile_size * tile_grid).astype(np.int64), 0, tile_grid - 1
+            )
+            iy = np.clip(
+                (yt / tile_size * tile_grid).astype(np.int64), 0, tile_grid - 1
+            )
             cell = ix * tile_grid + iy
             n_cell = tile_grid * tile_grid
             for k, val in enumerate([w, w * e1, w * e2, (w * e1) ** 2, (w * e2) ** 2]):
-                tile_acc[:, :, k] += np.bincount(cell, weights=val, minlength=n_cell).reshape(
-                    tile_grid, tile_grid
-                )
+                tile_acc[:, :, k] += np.bincount(
+                    cell, weights=val, minlength=n_cell
+                ).reshape(tile_grid, tile_grid)
 
             # 2. Per-CCD (each galaxy counted once per unique CCD so variance is exact)
             #    and chip (x_ccd, y_ccd) across exposures
@@ -1591,7 +1692,9 @@ def tile_chip_means(
                     idx_v = np.flatnonzero(valid)
 
                     # Group by (exp_id, ccd) for affine WCS
-                    pairs_ec = e_ep[idx_v].astype(np.int64) * 64 + c_ep[idx_v].astype(np.int64)
+                    pairs_ec = e_ep[idx_v].astype(np.int64) * 64 + c_ep[idx_v].astype(
+                        np.int64
+                    )
                     uniq = np.unique(pairs_ec)
                     for code in uniq:
                         eid, cid = int(code // 64), int(code % 64)
@@ -1607,15 +1710,31 @@ def tile_chip_means(
                         if not np.any(in_chip):
                             continue
                         m = m[in_chip]
-                        ixc = np.clip((xc[in_chip] / chip_w * chip_nx).astype(np.int64), 0, chip_nx - 1)
-                        iyc = np.clip((yc[in_chip] / chip_h * chip_ny).astype(np.int64), 0, chip_ny - 1)
+                        ixc = np.clip(
+                            (xc[in_chip] / chip_w * chip_nx).astype(np.int64),
+                            0,
+                            chip_nx - 1,
+                        )
+                        iyc = np.clip(
+                            (yc[in_chip] / chip_h * chip_ny).astype(np.int64),
+                            0,
+                            chip_ny - 1,
+                        )
                         ccell = ixc * chip_ny + iyc
                         n_cc = chip_nx * chip_ny
                         n_epochs_mapped += len(m)
-                        for k, val in enumerate([w[m], w[m] * e1[m], w[m] * e2[m], (w[m] * e1[m]) ** 2, (w[m] * e2[m]) ** 2]):
-                            chip_acc[:, :, k] += np.bincount(ccell, weights=val, minlength=n_cc).reshape(
-                                chip_nx, chip_ny
-                            )
+                        for k, val in enumerate(
+                            [
+                                w[m],
+                                w[m] * e1[m],
+                                w[m] * e2[m],
+                                (w[m] * e1[m]) ** 2,
+                                (w[m] * e2[m]) ** 2,
+                            ]
+                        ):
+                            chip_acc[:, :, k] += np.bincount(
+                                ccell, weights=val, minlength=n_cc
+                            ).reshape(chip_nx, chip_ny)
 
     def _summarize(acc):
         sw = acc[..., 0]
@@ -1680,7 +1799,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_src = sub.add_parser("build-sources", help="Build calibrated source tables from rows.py")
+    p_src = sub.add_parser(
+        "build-sources", help="Build calibrated source tables from rows.py"
+    )
     p_src.add_argument("--rows-dir", action="append", required=True)
     p_src.add_argument("--out-dir", required=True)
     p_src.add_argument("--tile-list", default=None)
@@ -1705,7 +1826,12 @@ def main(argv=None):
     p_fb.add_argument("--bin-edges", default="0.10,0.460,0.590,0.834,1.20")
     p_fb.add_argument("--blind", default="unions")
     p_fb.add_argument("--min-tiles-for-seeing", type=int, default=100)
-    p_fb.add_argument("--r-limit", type=float, default=None, help="Keep galaxies brighter than this r magnitude")
+    p_fb.add_argument(
+        "--r-limit",
+        type=float,
+        default=None,
+        help="Keep galaxies brighter than this r magnitude",
+    )
     p_fb.add_argument("--options", help="an options.yaml that gives `r_limit`")
     p_fb.add_argument(
         "--star-light",
@@ -1716,7 +1842,9 @@ def main(argv=None):
     )
     p_fb.add_argument("--workers", type=int, default=8)
 
-    p_lens = sub.add_parser("cut-lenses", help="Cut LSx lenses and randoms to source footprint")
+    p_lens = sub.add_parser(
+        "cut-lenses", help="Cut LSx lenses and randoms to source footprint"
+    )
     p_lens.add_argument("--lsx-dir", required=True, help="a folder or fetch manifest")
     p_lens.add_argument("--source-footprint", required=True)
     p_lens.add_argument("--out-dir", required=True, help="a folder, or a .tar of one")
@@ -1739,7 +1867,9 @@ def main(argv=None):
     p_bm.add_argument("--threads", type=int, default=8)
     p_bm.add_argument("--nmodes", type=int, default=10)
 
-    p_tc = sub.add_parser("tile-chip-means", help="Mean shear vs tile and chip position")
+    p_tc = sub.add_parser(
+        "tile-chip-means", help="Mean shear vs tile and chip position"
+    )
     p_tc.add_argument("--products-root", required=True)
     p_tc.add_argument("--rows-dir", action="append", default=None)
     p_tc.add_argument("--survey-tiles", default=None)

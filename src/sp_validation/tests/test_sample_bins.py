@@ -336,7 +336,10 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     )
     (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
     entry = bins.run(
-        built["recipe"], out, workers=2, inputs=dict(selection=str(tmp_path / "selection.yaml"))
+        built["recipe"],
+        out,
+        workers=2,
+        inputs=dict(selection=str(tmp_path / "selection.yaml")),
     )
 
     target = out / "catalogs/calibrated"
@@ -363,13 +366,19 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
                 lo = (s // 2) * 2
                 stratum_rows = keep & (tom == 2) & ((step == lo) | (step == lo + 1))
                 fb = response.estimate(
-                    response.accumulate(data, cuts, table[:2], preselection=stratum_rows), table
+                    response.accumulate(
+                        data, cuts, table[:2], preselection=stratum_rows
+                    ),
+                    table,
                 )["R"]
                 if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
                     klo = (s // 4) * 4
                     kind_rows = keep & (tom == 2) & (step >= klo) & (step < klo + 4)
                     fb = response.estimate(
-                        response.accumulate(data, cuts, table[:2], preselection=kind_rows), table
+                        response.accumulate(
+                            data, cuts, table[:2], preselection=kind_rows
+                        ),
+                        table,
                     )["R"]
                     if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
                         fb = entry["records"]["2"]["R"]
@@ -379,7 +388,12 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     # Downstream 3x2pt source loader picks up T_PSF_EFF and HSC_Z and matches sample_response.
     rows = cat["TOM_BIN_ID"] == 2
     R = response.sample_response(
-        written, "TOM_BIN_ID", 2, cat["T_PSF"][rows], cat["T_PSF_EFF"][rows], cat["HSC_Z"][rows]
+        written,
+        "TOM_BIN_ID",
+        2,
+        cat["T_PSF"][rows],
+        cat["T_PSF_EFF"][rows],
+        cat["HSC_Z"][rows],
     )
     e = np.array([cat["e1"][rows], cat["e2"][rows]])
     g = response.calibrated_shear(e, cat["w_des"][rows], R, written["R"])
@@ -398,7 +412,7 @@ def test_sparse_2d_seeing_cell_falls_back_to_ratio_stratum(release):
     # 2 seeing steps x 2 ratio strata = 4 groups; make group 1 sparse (1 row -> <0.2%)
     groups = np.zeros(n, dtype=int)
     groups[n // 2 :] = 2  # ratio stratum 1, seeing step 0
-    groups[1:5] = 1       # ratio stratum 0, seeing step 1 (tiny)
+    groups[1:5] = 1  # ratio stratum 0, seeing step 1 (tiny)
     groups[n // 2 : n // 2 + n // 4] = 3  # ratio stratum 1, seeing step 1
     sums = response.accumulate(data, cuts, table[:2], groups=groups)
     full = response.Sums.gather([sums], np.arange(4))
@@ -829,17 +843,32 @@ def test_per_branch_hsc_z_keeps_sheared_only_rows_in_with_z_stratum():
     npt.assert_allclose(t_eff_ns[3:5], 0.18)
     assert np.all(t_eff_1p[3:5] < 0.16)
     st_ns = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.70], t_eff_ns, [0.90], response.has_hsc_z(data, "ns")
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"],
+        [0.70],
+        t_eff_ns,
+        [0.90],
+        response.has_hsc_z(data, "ns"),
     )
     st_1p = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.70], t_eff_1p, [0.90], response.has_hsc_z(data, "p1")
+        data["NGMIX_T_PSF_ORIG_NOSHEAR"],
+        [0.70],
+        t_eff_1p,
+        [0.90],
+        response.has_hsc_z(data, "p1"),
     )
     # 2 seeing x 2 ratio = 4 steps per z-kind: r-alone in [0..3], with-z in [4..7].
     assert np.all(st_ns[3:5] < 4)
     assert np.all(st_1p[3:5] >= 4)
     # source_columns loads all 5 NGMIX_HSC_Z_* columns for metacal, and only NOSHEAR when metacal_only_noshear=True.
     sel_cfg = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
-    avail = list(data.keys()) + ["TILE_ID", "NUMBER", "N_EPOCH", "RA", "Dec", "MAG_AUTO"]
+    avail = list(data.keys()) + [
+        "TILE_ID",
+        "NUMBER",
+        "N_EPOCH",
+        "RA",
+        "Dec",
+        "MAG_AUTO",
+    ]
     cols_all = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=False))
     cols_ns = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=True))
     for br in response.BRANCHES:
