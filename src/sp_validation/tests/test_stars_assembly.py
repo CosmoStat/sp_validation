@@ -228,3 +228,42 @@ def test_build_keeps_only_certain_single_stars(tmp_path):
     assert summary["n_stars"] == 73 - 2 * 5
     stars = lsdb.open_catalog(tmp_path / "out/catalogs/stars", columns="all").compute()
     assert set(stars["GAIA_BINARY"].tolist()) == {0}
+
+
+def test_a_star_with_neighbours_gives_the_psf_catalogue_its_own_row(tmp_path):
+    """Detected on each metacal image, a star's neighbours carry its OBJECT_ID, and
+    can come first among its rows; the next tile holds it under another OBJECT_ID."""
+    star_h5, _, snap, _, shapes = _make_inputs(tmp_path)
+    cos = np.cos(np.radians(shapes["YWIN_WORLD"]))
+    own = shapes.assign(
+        RA=shapes["XWIN_WORLD"],
+        DEC=shapes["YWIN_WORLD"],
+        NGMIX_SLOT=1,
+        TILE_OBJECT_DIST=0.03,
+        PRIMARY=True,
+    )
+    neighbour = own.assign(
+        RA=own["RA"] + 2 / 3600 / cos,
+        NGMIX_SLOT=0,
+        TILE_OBJECT_DIST=2.0,
+        NGMIX_G1_PSF_ORIG_NOSHEAR=0.5,
+    )
+    # Of star 49 only the neighbour is measured.
+    lone = own[OBJECT_ID] == own[OBJECT_ID][49]
+    other_tile = own.assign(PRIMARY=False, NGMIX_G1_PSF_ORIG_NOSHEAR=0.7)
+    other_tile[OBJECT_ID] += 10**6
+    rows = pd.concat([neighbour, own[~lone], other_tile], ignore_index=True)
+    write_hats(
+        lsdb.from_dataframe(
+            rows, ra_column="RA", dec_column="DEC", lowest_order=5, highest_order=5
+        ),
+        tmp_path / "per_image",
+        name="per_image",
+    )
+
+    stars_mod.build(star_h5, tmp_path / "per_image", tmp_path / "out", snapshot=snap)
+
+    psf = np.sort(io.read_catalogue(tmp_path / "out/catalogs/psf"), order=OBJECT_ID)
+    expected = shapes.iloc[22:49]
+    npt.assert_array_equal(psf[OBJECT_ID], expected[OBJECT_ID])
+    npt.assert_allclose(psf["e1"], expected["NGMIX_G1_PSF_ORIG_NOSHEAR"])

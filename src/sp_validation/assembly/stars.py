@@ -14,6 +14,12 @@ writes:
 - ``<output>/catalogs/psf/``: the unique matched DR6 objects passing the PSF
   star quality and mask cuts (``RA``, ``Dec``, ``e1``, ``e2``, ``OBJECT_ID``).
 
+In shapes detected on each metacal image, a tile object has a row for every
+detection nearest to it (``NGMIX_SLOT``, in no order of distance): the star's
+own row is the nearest, the others are its neighbours. Where shapes carry
+``PRIMARY``, only the rows of the tile that owns their position are read, so a
+star where tiles overlap is one object.
+
 Given a CCD list (:mod:`sp_validation.ccds`), both leave out what lies on a
 listed CCD: a star row on one, and a PSF-catalogue object with a used epoch on
 one.
@@ -36,6 +42,7 @@ from sp_validation import ccds, io
 from sp_validation.assembly.object_id import OBJECT_ID
 from sp_validation.hats import code_commit, dask_client, write_hats
 from sp_validation.sample import snapshot as snapshot_mod
+from sp_validation.sample.pipeline import PRIMARY
 
 #: Default cross-match radius (arcsec) linking single-exposure stars to DR6 objects.
 MATCH_RADIUS_ARCSEC = 0.5
@@ -60,6 +67,9 @@ PSF_SOURCE_COLUMNS = (
     "NGMIX_G2_PSF_ORIG_NOSHEAR",
     *PSF_MASK_COLUMNS,
 )
+#: Distance (arcsec) of a row from the tile object whose ``OBJECT_ID`` it carries,
+#: and the distance from which it is another object's.
+DISTANCE, OWN_ARCSEC = "TILE_OBJECT_DIST", 1.0
 
 
 def _open_stars(path, order):
@@ -109,6 +119,15 @@ def _empty_psf_frame(index_name="_healpix_29"):
     return df
 
 
+def _own_rows(ids, distance):
+    """Whether each row is the one nearest to the tile object ``ids`` names, and
+    within :data:`OWN_ARCSEC` of it."""
+    order = np.lexsort((distance, ids))
+    nearest = np.zeros(len(ids), dtype=bool)
+    nearest[order[np.unique(ids[order], return_index=True)[1]]] = True
+    return nearest & (distance < OWN_ARCSEC)
+
+
 def _extract_psf_partition(frame, matched_ids, keys=None):
     if not len(frame) or not len(matched_ids):
         return _empty_psf_frame(frame.index.name)
@@ -124,6 +143,8 @@ def _extract_psf_partition(frame, matched_ids, keys=None):
         & (frame["NGMIX_MCAL_FLAGS"].to_numpy() == 0)
         & (frame["NGMIX_G1_PSF_ORIG_NOSHEAR"].to_numpy() != -10)
     )
+    if DISTANCE in frame:
+        keep &= _own_rows(ids, frame[DISTANCE].to_numpy())
     for col in PSF_MASK_COLUMNS:
         keep &= ~frame[col].to_numpy(dtype=bool, na_value=False)
     if keys is not None:
@@ -208,6 +229,8 @@ def build(
     source_shapes = io.hats_catalogue_dir(shapes)
     if source_shapes is None:
         raise ValueError(f"{shapes} is not a HATS catalogue or collection")
+    available = set(lsdb.open_catalog(source_shapes).all_columns)
+    owned = [(PRIMARY, "==", True)] if PRIMARY in available else None
 
     with tempfile.TemporaryDirectory(dir=output) as tmpdir:
         if io.is_hats(stars):
@@ -219,8 +242,9 @@ def build(
 
         orig_cols = [c for c in star_cat.all_columns if c != OBJECT_ID]
         keep_cols = [*orig_cols, OBJECT_ID]
+        positions = {"XWIN_WORLD", "YWIN_WORLD", "RA", "DEC"} & available
         shape_match = lsdb.open_catalog(
-            source_shapes, columns=["XWIN_WORLD", "YWIN_WORLD", OBJECT_ID]
+            source_shapes, columns=[*sorted(positions), OBJECT_ID], filters=owned
         )
 
         with dask_client(workers) as client:
@@ -256,7 +280,9 @@ def build(
 
             epochs = ccds.EPOCH_COLUMNS if keys is not None else ()
             shape_psf = lsdb.open_catalog(
-                source_shapes, columns=[*PSF_SOURCE_COLUMNS, *epochs]
+                source_shapes,
+                columns=[*PSF_SOURCE_COLUMNS, *epochs, *({DISTANCE} & available)],
+                filters=owned,
             )
             ids_ref = (
                 client.scatter(matched_ids, broadcast=True)
