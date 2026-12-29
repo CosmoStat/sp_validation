@@ -32,10 +32,9 @@ description: >-
   image simulations, bins the sample in redshift and calibrates the
   tomographic n(z), builds the footprints and survey statistics, measures
   PSF systematics, PSF-fit-noise templates, DECADE-style catalogue diagnostics
-  and patch diagnostics, measures the cosmic-shear data vectors with their
-  covariances and grouped B-mode null tests, and publishes interactive visual
-  science explainers. Other tomographic papers read the release products from
-  here.
+  and patch diagnostics, and measures the cosmic-shear data vectors with their
+  covariances and grouped B-mode null tests. Other tomographic papers read the
+  release products from here.
 tags: [unions, weak-lensing, shear-catalogue, sp_validation]
 
 analyses:
@@ -55,8 +54,6 @@ analyses:
     path: analyses/psf_systematics
   data_vectors:
     path: analyses/data_vectors
-  explainers:
-    path: explainers
 
 # The sample a universe measures, whichever way it was made: the data vectors of
 # this paper and of the 3x2pt read it here. An output that reads the release's
