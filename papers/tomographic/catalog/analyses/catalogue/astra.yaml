@@ -715,6 +715,39 @@ decisions:
           0.4-1.2% (blended), no added PSF leakage, and bin 1-2 B-modes
           falling from 3.4/4.2 to 0.8/1.2.
 
+  recalibration_columns:
+    label: Five-branch metacalibration columns stay in the comprehensive catalogue
+    rationale: >-
+      Adding the 35 five-branch metacalibration columns (FLAGS, G1, G2, T,
+      T_PSF_RECONV and S/N on NOSHEAR, 1P, 1M, 2P, 2M) to the NOSHEAR-selected
+      rows of catalogs/calibrated/ does not reproduce the pipeline response:
+      dropping the rows that pass a sheared branch while failing NOSHEAR (+2.68%
+      of rows on 10 pixels of v2.0.0; +2.90% on 25 tiles of candidate_995)
+      halves R_selection on v2.0.0 (0.026/0.031 vs 0.056/0.059) and shifts
+      R_joint by -3.9% on v2.0.0 and +3.3%/+2.9% on candidate_995. Keeping the
+      five-branch union of rows with those 35 columns reproduces exact response
+      for stricter subsamples, but grows the zstd-3 Parquet catalogue 4.29x on
+      v2.0.0 (16.0 GB -> 68.6 GB in float64; 88.5 -> 379.3 B/row; 46.7 GB or
+      2.92x in float32/int16) and 3.93x on candidate_995 (87.3 -> 342.7 B/row;
+      2.28x in float32/int16), mixes ~3% non-NOSHEAR rows into the ready-to-use
+      catalogue, and still cannot recalibrate looser cuts. Because the parent
+      comprehensive HATS catalogue is columnar Parquet, LSDB reads only the
+      needed metacalibration columns for custom recalibrations.
+      Values: none.
+    options:
+      comprehensive_only:
+        label: Base calibrated columns in catalogs/calibrated/; recalibrate from comprehensive
+        description: >-
+          Keeps catalogs/calibrated/ lean (16.0 GB on v2.0.0) with every row a
+          valid NOSHEAR galaxy; custom selections read only the needed columns
+          from the columnar comprehensive HATS catalogue.
+      bundled_union:
+        label: Store 35 five-branch columns and union rows in catalogs/calibrated/
+        excluded: >-
+          Quadruples the calibrated catalogue size (16.0 -> 68.6 GB on v2.0.0,
+          3.93x on candidate_995), forces every consumer to filter out ~3%
+          non-NOSHEAR rows, and still cannot recalibrate looser cuts.
+
 prior_insights:
   metacal_response:
     claim: >-

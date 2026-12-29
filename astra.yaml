@@ -183,6 +183,7 @@ universes:
       catalog.catalogue.leakage_correction: uncorrected
       catalog.catalogue.orchestrator: snakemake_rule
       catalog.catalogue.shear_estimator: standard_metacal
+      catalog.catalogue.recalibration_columns: comprehensive_only
       # No image-simulation m entered v2.0.0. The simulation decisions select
       # the twin simulation as the shear_calibration section describes it and
       # the bias estimator sp_validation.response implements.
