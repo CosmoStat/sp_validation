@@ -1,0 +1,39 @@
+# DRAFT, not adopted: the one 3x2pt recipe proposed to Cail Daley and Calum Murray for
+# signature before unblinding. It holds only what differs from unions_v2_lsx.yaml, so this
+# file is the list of proposed changes. Every line, who decides it and what it costs:
+# pando ocarina/coordinator-lensing/unions-3x2pt-one-recipe-to-sign.
+base: unions_v2_lsx.yaml
+
+models:
+  # `data` with one alignment amplitude per source bin (Cail, 25 Dec 2026), and:
+  headline:
+    extends: data_alignment_per_bin_free_bta     # b_TA flat in [-2, 2]
+    fixed: null                                  # nothing held but the neutrino mass
+    priors:
+      sources:
+        # Centered on Murray et al. (2026, arXiv:2611.26593) and wider than the +-0.5 of
+        # `data_alignment_per_bin`, whose fourth bin is too tight.
+        A_IA_{i}: {dist: norm, loc: [0.80, 0.45, 0.00, -0.35], scale: 0.75}
+  # Declared beside it: no measured amplitude used, at a wider S8 error.
+  headline_flat_alignment:
+    extends: headline
+    priors:
+      sources:
+        A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
+
+# @sc [decision:scale_cut]
+cuts:
+  # The feedback limits of `per_bin` at small scales with the B-mode and PSF limit of
+  # v2.0.1 (300 < ell < 1600) at large ones. A catalogue whose B-modes pass from ell = 20
+  # takes its own `per_bin` in its place.
+  headline:
+    shear:
+      {"0-0": [300.0, 1600.0], "0-1": [300.0, 1600.0], "0-2": [300.0, 1600.0], "0-3": [300.0, 1040.4],
+       "1-1": [300.0, 1108.6], "1-2": [300.0, 525.1], "1-3": [300.0, 434.1],
+       "2-2": [300.0, 573.6], "2-3": [300.0, 351.6], "3-3": [300.0, 351.6]}
+    lens_ell_min: 20
+    lens_k_max:
+      GG: [0.45, 0.2291, 0.2216, 0.1998, 0.2425]
+      GL: [0.40, 0.40, 0.40, 0.40, 0.40]
+    lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
+                        [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
