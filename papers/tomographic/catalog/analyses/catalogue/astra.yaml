@@ -748,6 +748,44 @@ decisions:
           3.93x on candidate_995), forces every consumer to filter out ~3%
           non-NOSHEAR rows, and still cannot recalibrate looser cuts.
 
+  tile_mask_fraction_cut:
+    label: No whole-tile cut on masked fraction
+    rationale: >-
+      Tested on all 995 tiles of candidate_995 (27.18M NOSHEAR-selected
+      galaxies) against pre-registered limits comparing heavily masked tiles
+      (f_mask >= 0.50 and >= 0.35, where f_mask is the fraction of tile-interior
+      unique objects flagged by MASK_4_Stars | MASK_8_Manual |
+      MASK_1024_Maximask | MASK_64_r) with clean tiles (f_mask < 0.25): (1)
+      unmasked density shift > 15% and > 3 sigma; (2) R_joint shift > 0.03 and
+      > 3 sigma; (3) mean calibrated shear > 5e-4 and > 3 sigma (or global
+      shift > 1e-4); (4) PSF star residuals |de| > 5e-4 (> 3 sigma), |dT/T| >
+      3e-3 (> 3 sigma), or rho1(0) > 2x clean. Across the 995 tiles, median
+      f_mask is 11.9% (95th pct 20.6%, 99th pct 26.5%), with 12 tiles in
+      [0.25, 0.35), 3 tiles >= 0.35 (0.14% of galaxies), and 2 tiles >= 0.50
+      (0.05%). All four limits pass: unmasked density is 34.65 +/- 0.24
+      gal/arcmin^2 (clean) vs 37.47 +/- 3.67 ([0.25, 0.35)), 34.79 +/- 15.98
+      (>= 0.35), and 22.27 +/- 23.31 (>= 0.50); R_joint is 0.5591 +/- 0.0010
+      vs 0.5826 +/- 0.0105, 0.5532 +/- 0.0446, and 0.5025 +/- 0.0252 (all <=
+      2.2 sigma); every tile with f_mask >= 0.35 lies within 1.3 sigma of zero
+      shape noise and cutting f_mask >= 0.35 (>= 0.50) shifts global <gamma> by
+      (-0.022, -0.025)e-4 ((+0.014, -0.008)e-4); PSF residuals stay within
+      limits (clean rho1(0) = 1.13e-4, dT/T = +0.84e-3 vs 1.19e-4 / +0.85e-3
+      at >= 0.35 and 1.57e-4 / +1.58e-3 at >= 0.50). Per-object sky masks and
+      N_EPOCH >= 2 already remove masked areas cleanly without dropping tiles.
+      Values: none.
+    options:
+      no_cut:
+        label: Keep all tiles; rely on per-object sky masks and N_EPOCH >= 2
+        description: >-
+          No whole-tile mask-fraction cut; all four pre-registered diagnostics
+          pass on the 995 candidate_995 tiles.
+      cut_heavily_masked:
+        label: Exclude tiles above a masked-fraction threshold
+        excluded: >-
+          No systematic bias seen above pre-registered limits on the 995 tiles;
+          tiles with f_mask >= 0.35 carry 0.14% of galaxies and shift global
+          mean shear by < 3e-6.
+
 prior_insights:
   metacal_response:
     claim: >-
