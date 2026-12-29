@@ -96,6 +96,26 @@ astra_universe: universes.v2_0_0
 
 # B-mode null tests
 
+:::{astra} catalog.data_vectors.outputs.cosebis_version_comparison_figure
+:label: fig-cosebis-versions
+:::
+
+:::{astra} catalog.data_vectors.outputs.pure_eb_plus_version_comparison_figure
+:label: fig-pure-eb-plus-versions
+:::
+
+:::{astra} catalog.data_vectors.outputs.pure_eb_minus_version_comparison_figure
+:label: fig-pure-eb-minus-versions
+:::
+
+:::{astra} catalog.data_vectors.outputs.cl_bb_version_comparison_figure
+:label: fig-cl-bb-versions
+:::
+
+:::{astra} catalog.data_vectors.outputs.cl_eb_version_comparison_figure
+:label: fig-cl-eb-versions
+:::
+
 :::{astra} catalog.data_vectors.outputs.cosebis_b_tomo_figure
 :label: fig-cosebis
 :::

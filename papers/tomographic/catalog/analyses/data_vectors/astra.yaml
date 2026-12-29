@@ -395,6 +395,130 @@ outputs:
         {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
+  cosebis_version_comparison_figure:
+    label: COSEBIs B_n across versions
+    type: figure
+    format: png
+    description: >-
+      Paper II version-comparison plot of COSEBIs B_n/σ_n across catalogue
+      versions (v2.0.0 reference bar, boxes spanning all versions, jittered
+      markers with ±1σ error bars) for all ten tomographic bin pairs.
+    inputs:
+      - data_vector_tomo#v2_0_0
+      - data_vector_tomo#v2_0_1
+      - data_vector_tomo#v2_1_0_rc2
+      - data_vector_tomo
+    decisions: [paper.source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.versions cosebis
+        --version v2.0.0={inputs.data_vector_tomo#v2_0_0}
+        --version v2.0.1={inputs.data_vector_tomo#v2_0_1}
+        --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
+        --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  pure_eb_plus_version_comparison_figure:
+    label: Pure-mode ξ+^B across versions
+    type: figure
+    format: png
+    description: >-
+      Paper II version-comparison plot of pure-mode ξ+^B/σ across catalogue
+      versions (v2.0.0 reference bar, boxes spanning all versions, jittered
+      markers with ±1σ error bars, scales outside 12–83 arcmin shaded) for all
+      ten tomographic bin pairs.
+    inputs:
+      - data_vector_tomo#v2_0_0
+      - data_vector_tomo#v2_0_1
+      - data_vector_tomo#v2_1_0_rc2
+      - data_vector_tomo
+    decisions: [paper.source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.versions pure_eb --component xip_B
+        --version v2.0.0={inputs.data_vector_tomo#v2_0_0}
+        --version v2.0.1={inputs.data_vector_tomo#v2_0_1}
+        --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
+        --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  pure_eb_minus_version_comparison_figure:
+    label: Pure-mode ξ−^B across versions
+    type: figure
+    format: png
+    description: >-
+      Paper II version-comparison plot of pure-mode ξ−^B/σ across catalogue
+      versions (v2.0.0 reference bar, boxes spanning all versions, jittered
+      markers with ±1σ error bars, scales outside 12–83 arcmin shaded) for all
+      ten tomographic bin pairs.
+    inputs:
+      - data_vector_tomo#v2_0_0
+      - data_vector_tomo#v2_0_1
+      - data_vector_tomo#v2_1_0_rc2
+      - data_vector_tomo
+    decisions: [paper.source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.versions pure_eb --component xim_B
+        --version v2.0.0={inputs.data_vector_tomo#v2_0_0}
+        --version v2.0.1={inputs.data_vector_tomo#v2_0_1}
+        --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
+        --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  cl_bb_version_comparison_figure:
+    label: Cℓ_BB across versions
+    type: figure
+    format: png
+    description: >-
+      Paper II version-comparison plot of Cℓ_BB/σ across catalogue versions on
+      the √ℓ axis (v2.0.0 reference bar, boxes spanning all versions, jittered
+      markers with ±1σ error bars, bands outside 300–1600 shaded) for all ten
+      tomographic bin pairs.
+    inputs:
+      - data_vector_tomo#v2_0_0
+      - data_vector_tomo#v2_0_1
+      - data_vector_tomo#v2_1_0_rc2
+      - data_vector_tomo
+    decisions: [paper.source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.versions cl --component BB
+        --version v2.0.0={inputs.data_vector_tomo#v2_0_0}
+        --version v2.0.1={inputs.data_vector_tomo#v2_0_1}
+        --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
+        --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  cl_eb_version_comparison_figure:
+    label: Cℓ_EB across versions
+    type: figure
+    format: png
+    description: >-
+      Paper II version-comparison plot of Cℓ_EB/σ across catalogue versions on
+      the √ℓ axis (v2.0.0 reference bar, boxes spanning all versions, jittered
+      markers with ±1σ error bars, bands outside 300–1600 shaded) for all ten
+      tomographic bin pairs.
+    inputs:
+      - data_vector_tomo#v2_0_0
+      - data_vector_tomo#v2_0_1
+      - data_vector_tomo#v2_1_0_rc2
+      - data_vector_tomo
+    decisions: [paper.source_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.versions cl --component EB
+        --version v2.0.0={inputs.data_vector_tomo#v2_0_0}
+        --version v2.0.1={inputs.data_vector_tomo#v2_0_1}
+        --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
+        --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
+        --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
   xi_covariance_tomo_figure:
     label: ξ± correlation matrix
     type: figure
