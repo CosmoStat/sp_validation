@@ -655,7 +655,7 @@ def build_sources_fiveband(
     psf_ratio_edges=DEFAULT_PSF_RATIO_EDGES,
     blind="unions",
     min_tiles_for_seeing=100,
-    min_step_count=1000,
+    min_step_share=0.002,
     r_limit=None,
     star_light=None,
     workers=8,
@@ -664,7 +664,8 @@ def build_sources_fiveband(
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
     for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
     steps of r-band seeing and ``T_PSF_EFF / T_PSF``, apart for the galaxies that miss
-    some of the tile's bands. ``r_limit`` keeps the galaxies
+    some of the tile's bands. A step with less than ``min_step_share`` of a bin's galaxies
+    takes the mean over seeing, then over its set of bands, then the bin's. ``r_limit`` keeps the galaxies
     brighter than that r magnitude, measured on each metacal image. ``star_light`` is
     the map of the light of faint stars, instead of the selection config's own copy."""
     out = Path(out_dir)
@@ -766,30 +767,25 @@ def build_sources_fiveband(
             ) / max(sw[s_name][idx_b, :, 0].sum(), 1e-30)
             r_steps = np.empty((n_steps, 2, 2), dtype=np.float64)
             fallback_steps = []
+            # A step's own galaxies, then those of its PSF ratio, then of its bands.
+            widths = [1]
+            if psf_ratio_edges:
+                widths += [n_r_steps, n_r_steps * (len(psf_ratio_edges) + 1)]
+            counts = cnt[s_name][idx_b, :, 0]
             for st in range(n_steps):
-                if use_seeing and cnt[s_name][idx_b, st, 0] >= min_step_count:
-                    r_st = _r_joint_from_sums(
-                        sw[s_name][idx_b, st],
-                        swe1[s_name][idx_b, st],
-                        swe2[s_name][idx_b, st],
-                    )
-                    if np.all(np.isfinite(r_st)):
-                        r_steps[st] = r_st
+                r_steps[st], own = r_bin, False
+                for width in widths if use_seeing else []:
+                    group = slice(st // width * width, (st // width + 1) * width)
+                    if counts[group].sum() < max(min_step_share * counts.sum(), 1):
                         continue
-                r_fb = r_bin
-                if use_seeing and psf_ratio_edges:
-                    r_idx = st // n_r_steps
-                    lo, hi = r_idx * n_r_steps, (r_idx + 1) * n_r_steps
-                    if cnt[s_name][idx_b, lo:hi, 0].sum() >= min_step_count:
-                        r_str = _r_joint_from_sums(
-                            sw[s_name][idx_b, lo:hi].sum(0),
-                            swe1[s_name][idx_b, lo:hi].sum(0),
-                            swe2[s_name][idx_b, lo:hi].sum(0),
-                        )
-                        if np.all(np.isfinite(r_str)):
-                            r_fb = r_str
-                r_steps[st] = r_fb
-                fallback_steps.append(st)
+                    r_group = _r_joint_from_sums(
+                        *(a[s_name][idx_b, group].sum(0) for a in (sw, swe1, swe2))
+                    )
+                    if np.all(np.isfinite(r_group)):
+                        r_steps[st], own = r_group, width == 1
+                        break
+                if not own:
+                    fallback_steps.append(st)
             seeing_entry = dict(
                 applied=bool(use_seeing),
                 edges=list(seeing_edges),

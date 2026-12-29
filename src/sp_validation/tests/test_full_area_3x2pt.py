@@ -274,7 +274,6 @@ def test_galaxies_that_miss_a_band_of_their_tile_have_their_own_response(tmp_pat
         str(tiles),
         tmp_path / "out",
         min_tiles_for_seeing=1,
-        min_step_count=50,
         workers=1,
     )
     seeing = rec["strata"]["rgz"]["records"]["all"]["seeing"]
@@ -282,6 +281,50 @@ def test_galaxies_that_miss_a_band_of_their_tile_have_their_own_response(tmp_pat
     assert np.array(seeing["counts"])[used].tolist() == [75] * 4
     R = np.array(seeing["R"])[used].trace(axis1=1, axis2=2) / 2
     np.testing.assert_allclose(R[:2] / R[2:], 1.5, atol=0.1)
+
+
+@pytest.mark.usefixtures("star_light")
+def test_a_step_with_few_galaxies_takes_the_mean_of_its_bands(tmp_path):
+    """Half of the galaxies lack g and respond more; a step is asked for more galaxies
+    than any holds, so each takes the response of the galaxies fitted in its bands."""
+    import h5py
+
+    path = tmp_path / "prod" / "final_cat-200.280.hdf5"
+    path.parent.mkdir()
+    _make_fake_fiveband_final_cat(
+        path,
+        np.random.default_rng(3),
+        tile_id="200.280",
+        ra0=200.0,
+        dec0=50.0,
+        has_z=True,
+        has_g=True,
+        r_true=0.80,
+    )
+    with h5py.File(path, "a") as f:
+        lacks = np.arange(300) % 2 == 0
+        f["NGMIX_HSC_G_NOSHEAR"][:] = ~lacks
+        for g in ("G1", "G2"):
+            own = f[f"NGMIX_{g}_NOSHEAR"][:]
+            for s in ("1P", "1M", "2P", "2M"):
+                e = f[f"NGMIX_{g}_{s}"][:]
+                f[f"NGMIX_{g}_{s}"][:] = np.where(lacks, own + 1.5 * (e - own), e)
+    tiles = tmp_path / "tiles.txt"
+    tiles.write_text("200.280\n")
+    _, rec = fa.build_sources_fiveband(
+        [str(path.parent)],
+        str(tiles),
+        tmp_path / "out",
+        min_tiles_for_seeing=1,
+        min_step_share=0.3,
+        workers=1,
+    )
+    seeing = rec["strata"]["rgz"]["records"]["all"]["seeing"]
+    used = np.flatnonzero(seeing["counts"])
+    assert max(seeing["counts"]) == 75 and set(used) <= set(seeing["fallback_steps"])
+    R = np.array(seeing["R"])[used].trace(axis1=1, axis2=2) / 2
+    assert len(np.unique(R[:2])) == len(np.unique(R[2:])) == 1
+    np.testing.assert_allclose(R[0] / R[2], 1.5, atol=0.1)
 
 
 @pytest.mark.usefixtures("star_light")
