@@ -103,12 +103,13 @@ grazes the photometry footprint cannot jackknife its bins."""
 
 def tile_key(ra, dec):
     """The integer key (194248 for tile 194.248) of the tile whose unique area
-    holds each position: the release's overlap cut."""
+    holds each position: the release's overlap cut. A row counts its tiles from
+    0 h, and its last tile borders the first halfway between their centres."""
     y = np.rint((np.asarray(dec) + 90) * 2).astype(np.int64)
-    x = (
-        np.rint(np.asarray(ra) * np.cos(np.radians(y / 2 - 90)) * 2).astype(np.int64)
-        % 720
-    )
+    row = 720 * np.cos(np.radians(y / 2 - 90))
+    x = np.asarray(ra) * row / 360
+    last = np.ceil(row) - 1
+    x = np.where(x > (last + row) / 2, 0, np.rint(x)).astype(np.int64)
     return x * 1000 + y
 
 

@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
 from sp_validation.scorecard import catalogues, hscz, measure
 
 
@@ -85,7 +86,9 @@ def test_raw_shear_undoes_additive_correction():
     c = np.array([0.002, -0.001])
     e = np.linalg.solve(R, raw - c[:, None])
     gal = pd.DataFrame(dict(e1=e[0], e2=e[1]))
-    rec = dict(R=R.tolist(), c_e=c.tolist(), bins=dict(records={"2": dict(R=Rb.tolist())}))
+    rec = dict(
+        R=R.tolist(), c_e=c.tolist(), bins=dict(records={"2": dict(R=Rb.tolist())})
+    )
     assert score.raw_shear(gal, rec, "all") == pytest.approx(np.linalg.solve(R, raw))
     assert score.raw_shear(gal, rec, "bin2") == pytest.approx(np.linalg.solve(Rb, raw))
 
@@ -96,7 +99,9 @@ def test_cl_bands_flat_spectrum():
     lo = np.array(measure.CL_EDGES[:-1], float)
     out = measure.bands(lo, np.full(len(lo), 2e-11), np.full(len(lo), 1e-11))
     assert out["1000_2048"]["value"] == pytest.approx(2e-11)
-    assert out["1000_2048"]["sigma"] == pytest.approx(1e-11 / 2)  # 1000, 1250, 1500, 1750
+    assert out["1000_2048"]["sigma"] == pytest.approx(
+        1e-11 / 2
+    )  # 1000, 1250, 1500, 1750
     assert out["2700_4096"]["sigma"] == pytest.approx(1e-11 / np.sqrt(3))
 
 
@@ -116,7 +121,9 @@ def test_intra_ccd_paired_difference():
     amp = rng.normal(0, 0.02, (2, 400))[:, exp * 10 + ccd]
     xs = (x - 1024) / 590
     field = noise + amp * (xs**2 - 1)
-    a = single_epoch.amplitude(exp, ccd, x, y, w, *field, "poly", [2, 3, 4], nrot=5, ref=tuple(noise))
+    a = single_epoch.amplitude(
+        exp, ccd, x, y, w, *field, "poly", [2, 3, 4], nrot=5, ref=tuple(noise)
+    )
     b = single_epoch.amplitude(exp, ccd, x, y, w, *noise, "poly", [2, 3, 4], nrot=5)
     assert a["delta_A"] == pytest.approx(a["A"] - b["A"])
     assert a["delta_A"] > 5 * a["se_delta"]
@@ -139,7 +146,11 @@ def test_paired_removal_error_includes_overlap_with_shape_noise():
     runs = []
     for _ in range(40):
         noise = rng.normal(0, 0.2, (2, n))
-        runs.append(measure.paired_pseudo_cl(ra, dec, w, noise + f, noise, lmax, 2 if runs else 40))
+        runs.append(
+            measure.paired_pseudo_cl(
+                ra, dec, w, noise + f, noise, lmax, 2 if runs else 40
+            )
+        )
     d = runs[0]["delta"]
     scatter = np.std([r["delta"]["cl"] for r in runs], axis=0, ddof=1)
     assert 0.8 < np.mean(d["sigma"] / scatter) < 1.25
@@ -154,7 +165,12 @@ def test_single_exposure_weights_ignore_a_fits_own_variance():
     rng = np.random.default_rng(3)
     n, nexp = 20_000, 3
     gal = pd.DataFrame(
-        dict(OBJECT_ID=np.arange(n), SNR=rng.uniform(10, 50, n), SIZE_RATIO=rng.uniform(0.5, 2, n), w=1.0)
+        dict(
+            OBJECT_ID=np.arange(n),
+            SNR=rng.uniform(10, 50, n),
+            SIZE_RATIO=rng.uniform(0.5, 2, n),
+            w=1.0,
+        )
     )
     g1 = rng.normal(0, 0.3, (n, nexp))
     depth = np.array([2.0, 1.0, 1.0])
@@ -196,7 +212,9 @@ def test_bin_pair_bb_finds_a_b_mode_in_the_pairs_that_carry_it():
     r = measure.bin_pair_bb(ra, dec, np.ones(n), tom, {"x": g}, nrot=8)["x"]
     bb, sigma = np.array(r["bb"]["value"]), np.array(r["bb"]["sigma"])
     low = np.array([p[1] <= 2 for p in measure.BIN_PAIRS])
-    assert np.all(np.abs(bb[low] / power - 0.85) < 0.2)  # nside 1024 pixels smooth the field
+    assert np.all(
+        np.abs(bb[low] / power - 0.85) < 0.2
+    )  # nside 1024 pixels smooth the field
     assert np.all(np.abs(bb[~low]) < 5 * sigma[~low] + 0.05 * power)
     assert np.all(np.abs(r["eb"]["value"]) < 0.1 * power)
 
@@ -208,3 +226,19 @@ def test_bins_on_a_few_tiles_are_not_measured():
     out = catalogues.measurable_bins(tom, tiles)
     assert set(out) == {0, 1}
     np.testing.assert_array_equal(out == 1, tom == 1)
+
+
+@pytest.mark.parametrize("y", [227, 228, 248, 255, 337])
+def test_a_tile_at_right_ascension_0_owns_both_sides_of_it(y):
+    """tile_key gives each position the tile whose overlap cut keeps it."""
+    row = 720 * np.cos(np.radians(y / 2 - 90))
+    last = int(np.ceil(row)) - 1
+    tiles = [f"{x:03d}.{y:03d}" for x in (last - 1, last, 0, 1)]
+    ra = np.linspace(-0.95, 0.45, 57) * 360 / row % 360
+    dec = np.full(len(ra), y / 2 - 90)
+    key = catalogues.tile_key(ra, dec)
+    for tile in tiles[1:3]:
+        rows = dict(TILE_ID=np.full(len(ra), float(tile)), RA=ra, DEC=dec)
+        owned = classification_galaxy_overlap_ra_dec(rows, "RA", "DEC", tiles=tiles)
+        assert owned.any()
+        np.testing.assert_array_equal(key == round(float(tile) * 1000), owned)
