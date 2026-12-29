@@ -40,6 +40,12 @@ def test_a_star_is_on_its_ccd_or_its_whole_exposure(tmp_path):
     npt.assert_array_equal(ccds.on_list(stars, keys), [1, 0, 1, 0, 0])
 
 
+def test_a_star_of_shapepipes_hats_catalogue_names_its_exposure_by_exp_id(tmp_path):
+    keys = ccds.read(write_list(tmp_path))
+    stars = pd.DataFrame({"EXP_ID": ["100", "100", "200"], "CCD_NB": [3, 4, 17]})
+    npt.assert_array_equal(ccds.on_list(stars, keys), [1, 0, 1])
+
+
 def test_an_object_is_on_the_list_through_an_epoch_its_shape_used(tmp_path):
     keys = ccds.read(write_list(tmp_path))
     # 0: first epoch on (100, 3); 1: second epoch on it; 2: CCD 4 of 100 is not

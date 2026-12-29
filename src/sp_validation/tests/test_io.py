@@ -257,3 +257,16 @@ def test_rho_tau_loader_keeps_the_masked_rows(tmp_path):
         {"shear": {"path": str(path)}}, params, mask_gal=keep
     ) as load:
         npt.assert_array_equal(fits.getdata(load("shear"))["RA"], table["RA"][keep])
+
+
+def test_a_star_catalogue_reads_as_its_validation_stars(tmp_path):
+    """ShapePipe writes the stars its PSF models were fitted on beside them."""
+    path = tmp_path / "full_starcat.hdf5"
+    stars = np.array([(1.0, b"2074309")], dtype=[("RA", "f8"), ("EXP_ID", "S64")])
+    with h5py.File(path, "w") as handle:
+        handle.create_dataset("exposures/2074309", data=stars)
+        handle.create_dataset("psfex_stars/2074309", data=np.zeros(3, [("RA", "f8")]))
+        handle.attrs.update(n_exposures=1, n_psfex_exposures=1)
+    data = io.read_catalogue(path, key_column="EXPOSURE")
+    npt.assert_array_equal(data["RA"], [1.0])
+    npt.assert_array_equal(data["EXPOSURE"], [2074309])

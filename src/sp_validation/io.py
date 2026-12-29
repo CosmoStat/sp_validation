@@ -309,7 +309,8 @@ class Catalogue:
         add_key = key_column is not None and self.chunked
         if add_key:
             key_values = _chunk_numbers(self.chunks, key_column, dtype_out, self.path)
-            dtype_out = np.dtype(dtype_out.descr + [(key_column, "i8")])
+            fields = [(name, dtype_out[name]) for name in names]
+            dtype_out = np.dtype([*fields, (key_column, "i8")])
 
         n_rows = len(self)
         if verbose:
@@ -703,7 +704,9 @@ def find_dataset_group(hdf5_file):
     sub-group, and stops as soon as the members are datasets. It therefore
     reads both the nested ``patches/<campaign>/<tile-ID>`` layout (the
     "patches" key is a ShapePipe-side compatibility shim, not a concept) and
-    a flat ``tiles/<tile-ID>`` or ``exposures/<exp>`` layout.
+    a flat ``tiles/<tile-ID>`` or ``exposures/<exp>`` layout. A star catalogue
+    with the stars its PSF models were fitted on (``psfex_stars``) beside its
+    validation stars (``exposures``) reads as the validation stars.
 
     Parameters
     ----------
@@ -730,6 +733,8 @@ def find_dataset_group(hdf5_file):
             )
         if all(isinstance(node[key], h5py.Dataset) for key in keys):
             return node
+        if set(keys) == {"exposures", "psfex_stars"}:
+            keys = ["exposures"]
         if len(keys) != 1:
             raise ValueError(
                 f"Expected a single container group under {node.name!r} in"

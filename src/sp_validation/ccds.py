@@ -5,8 +5,8 @@ whole exposure) and any others that say why each row is there;
 ``config/calibration/psf_ccds_run1.csv`` lists the CCDs of ShapePipe run 1
 whose PSF model is not used. A row lies on a listed CCD when it is
 
-- a single-exposure detection (the star catalogue: ``EXPOSURE``, ``CCD_NB``)
-  on that CCD, or
+- a single-exposure detection (the star catalogue: ``EXPOSURE``, or ``EXP_ID``
+  in ShapePipe's HATS star catalogue, and ``CCD_NB``) on that CCD, or
 - a multi-epoch object (the shape catalogue: ``EXP_ID_k``, ``CCD_k`` and
   ``HSM_FLAG_PSF_k`` for k = 1..12) with an epoch its shape used,
   ``HSM_FLAG_PSF_k == 0``, on that CCD. ngmix fits the used epochs of an
@@ -60,9 +60,11 @@ def _has(data, name):
 
 def on_list(data, keys):
     """True for each row of ``data`` that lies on a CCD of ``keys``: a star by
-    its ``EXPOSURE`` and ``CCD_NB``, otherwise an object by its used epochs."""
-    if _has(data, "EXPOSURE"):
-        return listed(keys, data["EXPOSURE"], data["CCD_NB"])
+    its ``EXPOSURE`` or ``EXP_ID`` and its ``CCD_NB``, otherwise an object by
+    its used epochs."""
+    for name in ("EXPOSURE", "EXP_ID"):
+        if _has(data, name):
+            return listed(keys, data[name], data["CCD_NB"])
     hit = np.zeros(len(data["EXP_ID_1"]), dtype=bool)
     for k in EPOCHS:
         used = np.asarray(data[f"HSM_FLAG_PSF_{k}"]) == 0
