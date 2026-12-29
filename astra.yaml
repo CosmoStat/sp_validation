@@ -46,7 +46,8 @@ analyses:
     path: papers/tomographic/3x2pt
 
 inputs:
-  # The 22,901 tiles of DR6; a galaxy belongs to the tile whose center is nearest.
+  # The 22,302 tiles that the survey runs: every tile r covers to more than a fifth,
+  # below declination 82.5. A galaxy belongs to the one whose center is nearest.
   survey_tiles:
     path: config/calibration/survey_tiles.txt
 

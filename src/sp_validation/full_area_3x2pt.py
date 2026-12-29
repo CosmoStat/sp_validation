@@ -972,14 +972,17 @@ def cut_lenses(lsx_dir, source_footprint, out_dir, recipe_path=None, nside_out=1
 
 
 def cut_v201_to_tiles(v201_sources, tile_list, survey_tiles_path, out_dir):
-    """Cut v2.0.1 ``sources.npz`` to the Voronoi cells of ``tile_list``."""
+    """Cut v2.0.1 ``sources.npz`` to the sky that the tiles of ``tile_list`` own among
+    those of ``survey_tiles_path``: nearest center, and no farther than a tile's corner."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     all_tiles = Path(survey_tiles_path).read_text().split()
     wanted = set(tile_list)
     ra_t, dec_t = _tile_centers(all_tiles)
     tree = cKDTree(_xyz(ra_t, dec_t))
-    keep_idx = np.array([t in wanted for t in all_tiles], dtype=bool)
+    # The last entry stands for no center within reach
+    keep_idx = np.array([t in wanted for t in all_tiles] + [False])
+    corner = 2 * np.sin(np.radians(0.5 / np.sqrt(2)) / 2)
 
     with np.load(v201_sources) as d:
         ra, dec = d["ra"], d["dec"]
@@ -992,7 +995,11 @@ def cut_v201_to_tiles(v201_sources, tile_list, survey_tiles_path, out_dir):
     chunk = 2_000_000
     for start in range(0, n, chunk):
         stop = min(start + chunk, n)
-        _, nearest = tree.query(_xyz(ra[start:stop], dec[start:stop]), workers=4)
+        _, nearest = tree.query(
+            _xyz(ra[start:stop], dec[start:stop]),
+            distance_upper_bound=corner,
+            workers=4,
+        )
         keep[start:stop] = keep_idx[nearest]
 
     np.savez(
