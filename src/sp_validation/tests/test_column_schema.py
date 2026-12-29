@@ -197,9 +197,11 @@ def _scan():
                 strings.add(text)
             if isinstance(node, ast.Subscript):
                 candidates = [node.slice]
-            elif isinstance(node, ast.Call) and getattr(
-                node.func, "attr", getattr(node.func, "id", None)
-            ) in ("get_col", "get_maked_col"):
+            elif (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "attr", getattr(node.func, "id", None))
+                == "get_maked_col"
+            ):
                 candidates = node.args[1:2]
             else:
                 continue

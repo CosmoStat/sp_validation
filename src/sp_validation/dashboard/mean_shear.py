@@ -38,6 +38,7 @@ import pyarrow.parquet as pq
 from scipy.sparse import csr_matrix
 from scipy.stats import chi2 as chi2_dist
 
+from ..io import weight_column
 from . import catalogue_diagnostics as diag
 
 NSIDE = 1024  # the mock skies
@@ -57,12 +58,12 @@ SAMPLES = ("full", "full_bin4_tail", "bin1", "bin2", "bin3", "bin4")
 def _weights_worker(args):
     """One partition's weight per (sample, property bin, sky pixel), its weight
     per (sample, sky pixel) and the shape-noise sums of its property bins."""
-    cal_path, comp_path, edges = args
-    key = ["TILE_ID", "NUMBER"]
+    cal_path, comp_path, edges, weight = args
+    key = diag.row_key(cal_path)
     cal = pq.read_table(
         cal_path,
         columns=key
-        + ["RA", "Dec", "e1", "e2", "w_des", "TOM_BIN_ID"]
+        + ["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
         + ["e1_PSF", "e2_PSF", "SNR", "SIZE_RATIO"],
     ).to_pandas()
     comp = pq.read_table(
@@ -74,7 +75,7 @@ def _weights_worker(args):
     lost = (d["_merge"] == "left_only") & (d["NUMBER"] >= 0)
     if lost.any():
         raise ValueError(f"{lost.sum()} galaxies of {cal_path} have no match")
-    w = d["w_des"].to_numpy(float)
+    w = d[weight].to_numpy(float)
     w2e2 = w**2 * (d["e1"].to_numpy(float) ** 2 + d["e2"].to_numpy(float) ** 2)
     sample = d["TOM_BIN_ID"].to_numpy(int)
     partition = int(Path(cal_path).stem.split("=")[1])
@@ -214,7 +215,8 @@ def run_mocks(
         per_pixel = np.empty((n, len(cal) * BLOCK), dtype=np.float32)
         pixels = np.empty(len(cal) * BLOCK, dtype=np.int64)
         noise = np.zeros((nq, NBIN))
-        tasks = [(cal[name], comp[name], edges) for name in cal]
+        weight = weight_column(cal_dir)
+        tasks = [(cal[name], comp[name], edges, weight) for name in cal]
         with ProcessPoolExecutor(cpus, mp_context=mp.get_context("spawn")) as pool:
             for i, (partition, pp, bb, nn) in enumerate(
                 pool.map(_weights_worker, tasks)

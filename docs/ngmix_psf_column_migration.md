@@ -207,7 +207,6 @@ On the consumer side sp_validation reads no galsim columns: the metacal response
 
 - a galsim reader or galsim ellipticity-sign convention in the response;
 - `galaxy.classification_galaxy_galsim`;
-- the `sh == "galsim"` branch in `catalog.get_snr` (now `else: raise`);
 - the `galsim` mentions in `params.py` / `extract_info.py`.
 
 ngmix is the sole estimator sp_validation supports.

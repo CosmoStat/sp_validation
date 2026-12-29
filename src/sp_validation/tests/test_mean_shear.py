@@ -61,11 +61,13 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
         "size_ratio": rng.uniform(1, 4, n),
     }
     e = rng.normal(scale=0.3, size=(2, n))
-    key = {"TILE_ID": np.full(n, 200.25), "NUMBER": np.arange(n)}
-    lost = {"TILE_ID": key["TILE_ID"].copy(), "NUMBER": key["NUMBER"].copy()}
+    # Two galaxies share each tile object, as in a catalogue detected per image.
+    number, slot = np.divmod(np.arange(n), 2)
+    key = {"TILE_ID": np.full(n, 200.25), "NUMBER": number, "NGMIX_SLOT": slot}
+    lost = {name: column.copy() for name, column in key.items()}
     lost["TILE_ID"][-2:], lost["NUMBER"][-2:] = np.nan, -1  # no tile identity
     x["r_minus_i"][-2:] = x["T_psf"][-2:] = np.nan
-    cal = {"RA": ra, "Dec": dec, "e1": e[0], "e2": e[1], "w_des": w}
+    cal = {"RA": ra, "Dec": dec, "e1": e[0], "e2": e[1], "w_score": w}
     cal |= {"TOM_BIN_ID": tom, "SNR": x["snr"], "SIZE_RATIO": x["size_ratio"]}
     cal |= {"e1_PSF": x["e1_psf"], "e2_PSF": x["e2_psf"]}
     comp = {"NGMIX_T_PSF_ORIG_NOSHEAR": t_psf, "MAG_GAAP_i": mag_i}
@@ -81,7 +83,7 @@ def test_sky_worker_averages_the_shear_over_the_galaxies(
         pq.write_table(pa.table({k: v[order] for k, v in columns.items()}), paths[-1])
     edges = [np.nanquantile(x[q], np.linspace(0, 1, 21)[1:-1]) for q in ms.QUANTITIES]
 
-    part, per_pixel, binned, noise = ms._weights_worker((*paths, edges))
+    part, per_pixel, binned, noise = ms._weights_worker((*paths, edges, "w_score"))
     assert part == partition
     np.save(tmp_path / "binned.npy", binned.reshape(5, -1, ms.BLOCK))
     response = rng.uniform(0.7, 0.9, (5, 2))

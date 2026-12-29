@@ -61,7 +61,8 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 from scipy.stats import chi2 as chi2_dist
 
-from sp_validation import bundle, fetch, masks, response
+from sp_validation import bundle, fetch, io, masks, response
+from sp_validation.assembly.object_id import SLOT
 from sp_validation.dashboard import position_shear
 from sp_validation.sample import pipeline, snapshot
 
@@ -134,6 +135,13 @@ def _parquet_files(hats_root):
 def _partition_map(hats_root):
     """Map ``(Norder=..., Npix=...parquet)`` pair to full path."""
     return {(p.parent.parent.name, p.name): p for p in _parquet_files(hats_root)}
+
+
+def row_key(path):
+    """The columns that name a row of the partition at ``path``: with
+    ``NGMIX_SLOT`` where each metacal image has its own detections, of which
+    several can carry one ``NUMBER``."""
+    return ["TILE_ID", "NUMBER", *({SLOT} & set(pq.read_schema(path).names))]
 
 
 def _read_struct(path, columns):
@@ -295,7 +303,7 @@ def _selection_worker(args):
         indiv[cfg_entry["col_name"]] = np.asarray(cut_obj._mask, dtype=bool)
 
     mc_cuts = response.Cuts.from_config(selection["metacal"])
-    ns = response.branch_columns(data, "ns")
+    ns = response.branch_columns(data, "ns", snr=mc_cuts.snr)
     mcal_mask = response.select(ns, mc_cuts)
 
     # Individual & cumulative counts over all dat cuts + metacal
@@ -436,7 +444,7 @@ def _weight_grid_worker(args):
     data = _read_struct(path, cols)
     _, kept = pipeline.preselect(data, selection, tiles)
     mc_cuts = response.Cuts.from_config(selection["metacal"])
-    ns = response.branch_columns(data, "ns")
+    ns = response.branch_columns(data, "ns", snr=mc_cuts.snr)
     keep = kept[-1] & response.select(ns, mc_cuts)
 
     n_snr = len(snr_edges) - 1
@@ -448,14 +456,16 @@ def _weight_grid_worker(args):
         return count, sum_r, sum_ee
 
     sub = data[keep]
-    ns_k = response.branch_columns(sub, "ns")
+    ns_k = response.branch_columns(sub, "ns", snr=mc_cuts.snr)
     i_snr = response.cell_index(ns_k["snr"], snr_edges)
     i_size = response.cell_index(ns_k["size"], size_edges)
     flat = i_snr * n_size + i_size
     ncell = n_snr * n_size
 
     step = selection["metacal"].get("step", 0.01)
-    branch_map = {b: response.branch_columns(sub, b) for b in response.BRANCHES}
+    branch_map = {
+        b: response.branch_columns(sub, b, snr=mc_cuts.snr) for b in response.BRANCHES
+    }
     r_mat = response.shear_response(branch_map, step)
     r_gal = 0.5 * (r_mat[0, 0] + r_mat[1, 1])
     ee = 0.5 * (ns_k["g1"] ** 2 + ns_k["g2"] ** 2)
@@ -512,22 +522,20 @@ def run_weight_grid(
 # 3. Per-bin & full-sample summary table with H12 and C13 (DECADE Table 2)
 # --------------------------------------------------------------------------- #
 def _c13_worker(args):
-    cal_path, comp_path, r_by_bin = args
-    cal = pq.read_table(
-        cal_path, columns=["TILE_ID", "NUMBER", "w_des", "TOM_BIN_ID"]
-    ).to_pandas()
+    cal_path, comp_path, r_by_bin, weight = args
+    key = row_key(cal_path)
+    cal = pq.read_table(cal_path, columns=[*key, weight, "TOM_BIN_ID"]).to_pandas()
     comp = pq.read_table(
         comp_path,
         columns=[
-            "TILE_ID",
-            "NUMBER",
+            *key,
             "NGMIX_G1_NOSHEAR",
             "NGMIX_G2_NOSHEAR",
             "NGMIX_G1_ERR_NOSHEAR",
             "NGMIX_G2_ERR_NOSHEAR",
         ],
     ).to_pandas()
-    merged = cal.merge(comp, on=["TILE_ID", "NUMBER"], how="inner")
+    merged = cal.merge(comp, on=key, how="inner")
     # 6 groups: bins 1..4, tomo union (1..4), full sample (0..4)
     out = {}
     for key, mask in (
@@ -542,7 +550,7 @@ def _c13_worker(args):
         if len(sub) == 0:
             out[key] = np.zeros(5, dtype=np.float64)
             continue
-        w = sub["w_des"].to_numpy(dtype=np.float64)
+        w = sub[weight].to_numpy(dtype=np.float64)
         g1 = sub["NGMIX_G1_NOSHEAR"].to_numpy(dtype=np.float64)
         g2 = sub["NGMIX_G2_NOSHEAR"].to_numpy(dtype=np.float64)
         s1 = sub["NGMIX_G1_ERR_NOSHEAR"].to_numpy(dtype=np.float64)
@@ -575,15 +583,14 @@ def _c13_worker(args):
 
 
 def _c13_neff_worker(args):
-    cal_path, comp_path, r_by_bin, sigma_c13_by_bin = args
-    cal = pq.read_table(
-        cal_path, columns=["TILE_ID", "NUMBER", "w_des", "TOM_BIN_ID"]
-    ).to_pandas()
+    cal_path, comp_path, r_by_bin, weight, sigma_c13_by_bin = args
+    key = row_key(cal_path)
+    cal = pq.read_table(cal_path, columns=[*key, weight, "TOM_BIN_ID"]).to_pandas()
     comp = pq.read_table(
         comp_path,
-        columns=["TILE_ID", "NUMBER", "NGMIX_G1_ERR_NOSHEAR", "NGMIX_G2_ERR_NOSHEAR"],
+        columns=[*key, "NGMIX_G1_ERR_NOSHEAR", "NGMIX_G2_ERR_NOSHEAR"],
     ).to_pandas()
-    merged = cal.merge(comp, on=["TILE_ID", "NUMBER"], how="inner")
+    merged = cal.merge(comp, on=key, how="inner")
     out = {}
     for key, mask in (
         ("bin1", merged["TOM_BIN_ID"] == 1),
@@ -597,7 +604,7 @@ def _c13_neff_worker(args):
         if len(sub) == 0:
             out[key] = 0.0
             continue
-        w = sub["w_des"].to_numpy(dtype=np.float64)
+        w = sub[weight].to_numpy(dtype=np.float64)
         s1 = sub["NGMIX_G1_ERR_NOSHEAR"].to_numpy(dtype=np.float64)
         s2 = sub["NGMIX_G2_ERR_NOSHEAR"].to_numpy(dtype=np.float64)
         good = np.isfinite(w) & np.isfinite(s1) & np.isfinite(s2)
@@ -644,7 +651,8 @@ def run_sample_summary(
         comp_map = _partition_map(comp_dir)
         cal_map = _partition_map(cal_dir)
         common = sorted(set(comp_map) & set(cal_map))
-        tasks1 = [(cal_map[k], comp_map[k], r_by_bin) for k in common]
+        weight = io.weight_column(cal_dir)
+        tasks1 = [(cal_map[k], comp_map[k], r_by_bin, weight) for k in common]
         res1 = _pmap(_c13_worker, tasks1, workers)
 
         sums = {
@@ -657,7 +665,9 @@ def run_sample_summary(
             sig2 = max(arr[3] / (arr[2] * R * R), 0.0) if arr[2] > 0 else np.nan
             sigma_c13[k] = float(np.sqrt(sig2))
 
-        tasks2 = [(cal_map[k], comp_map[k], r_by_bin, sigma_c13) for k in common]
+        tasks2 = [
+            (cal_map[k], comp_map[k], r_by_bin, weight, sigma_c13) for k in common
+        ]
         res2 = _pmap(_c13_neff_worker, tasks2, workers)
         denoms = {
             k: sum(r[k] for r in res2)
@@ -779,8 +789,8 @@ MAGLIM_1SIGMA_TO_10SIGMA = (
 
 def _skymap_cal_worker(args):
     """Per-pixel sums of one partition, split by ``TOM_BIN_ID`` (0: no bin)."""
-    path, nside = args
-    names = ["RA", "Dec", "e1", "e2", "w_des", "e1_PSF", "e2_PSF", "N_EPOCH"]
+    path, nside, weight = args
+    names = ["RA", "Dec", "e1", "e2", weight, "e1_PSF", "e2_PSF", "N_EPOCH"]
     tbl = pq.read_table(path, columns=[*names, "TOM_BIN_ID"])
     ra, dec, e1, e2, w, p1, p2, ne = (
         tbl.column(name).to_numpy(zero_copy_only=False).astype(np.float64)
@@ -908,7 +918,8 @@ def run_sky_maps(
 
     sums = np.zeros((9, N_SAMPLES, npix))
     with _hats_dir(tomographic_sample) as cal_dir:
-        tasks = [(f, nside) for f in _parquet_files(cal_dir)]
+        weight = io.weight_column(cal_dir)
+        tasks = [(f, nside, weight) for f in _parquet_files(cal_dir)]
         for upix, part in _ipmap(_skymap_cal_worker, tasks, workers):
             sums[..., upix] += part
     n_gal_k, sample_w, sample_w2, we1, we2, sample_w2e2, wp1, wp2, ne = sums
@@ -1266,11 +1277,11 @@ def _psf_color_worker(args):
     )
     st = st.loc[ok]
 
+    key = row_key(comp_path)
     ct = pq.read_table(
         comp_path,
         columns=[
-            "TILE_ID",
-            "NUMBER",
+            *key,
             "XWIN_WORLD",
             "YWIN_WORLD",
             "MAG_GAAP_r",
@@ -1352,10 +1363,10 @@ def _psf_color_worker(args):
     # Calibrated galaxy (r - i) distribution
     gal_hist = np.zeros(len(gal_edges) - 1, dtype=np.int64)
     if cal_path is not None:
-        cal = pq.read_table(cal_path, columns=["TILE_ID", "NUMBER"]).to_pandas()
+        cal = pq.read_table(cal_path, columns=key).to_pandas()
         gm = cal.merge(
-            ct[["TILE_ID", "NUMBER", "MAG_GAAP_r", "MAG_GAAP_i"]],
-            on=["TILE_ID", "NUMBER"],
+            ct[[*key, "MAG_GAAP_r", "MAG_GAAP_i"]],
+            on=key,
             how="inner",
         )
         rm = gm["MAG_GAAP_r"].to_numpy(dtype=np.float64)
@@ -1498,10 +1509,10 @@ def _mcal_quantile_worker(args):
     data = _read_struct(path, cols)
     _, kept = pipeline.preselect(data, selection, tiles)
     mc_cuts = response.Cuts.from_config(selection["metacal"])
-    ns = response.branch_columns(data, "ns")
+    ns = response.branch_columns(data, "ns", snr=mc_cuts.snr)
     keep = kept[-1] & response.select(ns, mc_cuts)
     sub = data[keep]
-    ns_k = response.branch_columns(sub, "ns")
+    ns_k = response.branch_columns(sub, "ns", snr=mc_cuts.snr)
     out = {}
     for qname, _, _ in MCAL_QUANTITIES:
         v = _extract_mcal_x(sub, ns_k, qname)
@@ -1538,7 +1549,7 @@ def _mcal_accum_worker(args):
     step = selection["metacal"].get("step", 0.01)
     pid_all = _assign_patches(data["XWIN_WORLD"], data["YWIN_WORLD"], centers)
 
-    ns = response.branch_columns(data, "ns")
+    ns = response.branch_columns(data, "ns", snr=mc_cuts.snr)
     sel_ns = response.select(ns, mc_cuts)
     w_ns = np.zeros(len(data), dtype=np.float64)
     if np.any(sel_ns):
@@ -1548,7 +1559,7 @@ def _mcal_accum_worker(args):
     branches = {}
     branch_map = {"ns": ns}
     for b in ("p1", "m1", "p2", "m2"):
-        bc = response.branch_columns(data, b)
+        bc = response.branch_columns(data, b, snr=mc_cuts.snr)
         branch_map[b] = bc
         bsel = response.select(bc, mc_cuts)
         bw = np.zeros(len(data), dtype=np.float64)
@@ -1911,13 +1922,14 @@ def run_tangential_shear(
     # 1. Load calibrated sources
     ra_s, dec_s, e1_s, e2_s, w_s = [], [], [], [], []
     with _hats_dir(calibrated_path) as cal_dir:
+        weight = io.weight_column(cal_dir)
         for f in _parquet_files(cal_dir):
-            t = pq.read_table(f, columns=["RA", "Dec", "e1", "e2", "w_des"])
+            t = pq.read_table(f, columns=["RA", "Dec", "e1", "e2", weight])
             ra_s.append(t.column("RA").to_numpy(zero_copy_only=False))
             dec_s.append(t.column("Dec").to_numpy(zero_copy_only=False))
             e1_s.append(t.column("e1").to_numpy(zero_copy_only=False))
             e2_s.append(t.column("e2").to_numpy(zero_copy_only=False))
-            w_s.append(t.column("w_des").to_numpy(zero_copy_only=False))
+            w_s.append(t.column(weight).to_numpy(zero_copy_only=False))
     ra_g = np.concatenate(ra_s)
     dec_g = np.concatenate(dec_s)
     e1_g = np.concatenate(e1_s)

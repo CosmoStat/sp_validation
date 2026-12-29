@@ -5,9 +5,12 @@ from pathlib import Path
 
 import healpy as hp
 import numpy as np
+import numpy.testing as npt
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 import sacc
+import yaml
 
 from sp_validation import response, sacc_io
 from sp_validation.dashboard import catalogue_diagnostics as diag
@@ -22,8 +25,12 @@ def _write_hats(root: Path, table: pa.Table, order: int = 5, pix: int = 100):
     return root
 
 
-def _make_synthetic_dataset(tmp_path: Path):
-    """Create tiny synthetic HATS catalogues, footprint, snapshot, and weight table."""
+def _make_synthetic_dataset(tmp_path: Path, per_image=False):
+    """Create tiny synthetic HATS catalogues, footprint, snapshot, and weight table.
+
+    With ``per_image`` as from detection on each metacal image: every ``NUMBER`` has
+    a second row, which no cut keeps, ``NGMIX_SNR`` is the S/N, and the weight is
+    ``w_score``."""
     rng = np.random.default_rng(7)
     n = 600
     ra = rng.uniform(160.0, 200.0, n)
@@ -92,6 +99,13 @@ def _make_synthetic_dataset(tmp_path: Path):
         cols[f"NGMIX_T_{sfx}"] = t_ns
         cols[f"NGMIX_T_PSF_RECONV_{sfx}"] = t_psf
 
+    if per_image:
+        for sfx in response.SUFFIX.values():
+            del cols[f"NGMIX_FLUX_{sfx}"], cols[f"NGMIX_FLUX_ERR_{sfx}"]
+            cols[f"NGMIX_SNR_{sfx}"] = snr_ns
+        cols["NGMIX_SLOT"] = np.zeros(n, dtype=np.int16)
+        second = cols | dict(NGMIX_SLOT=cols["NGMIX_SLOT"] + 1, FLAGS=flags * 0 + 4)
+        cols = {k: np.concatenate([v, second[k]]) for k, v in cols.items()}
     comp_dir = _write_hats(tmp_path / "comp", pa.table(cols))
 
     # Calibrated / tomographic subset (rows 90..n pass all cuts)
@@ -109,6 +123,9 @@ def _make_synthetic_dataset(tmp_path: Path):
         "TILE_ID": tile_id[keep],
         "NUMBER": number[keep],
     }
+    if per_image:
+        cal_cols["w_score"] = cal_cols.pop("w_des")
+        cal_cols["NGMIX_SLOT"] = np.zeros(len(keep), dtype=np.int16)
     cal_dir = _write_hats(tmp_path / "cal", pa.table(cal_cols))
 
     # Stars (match some positions of comp + cover multiple CCDs & exposures)
@@ -170,6 +187,17 @@ def _make_synthetic_dataset(tmp_path: Path):
         / "calibration"
         / "mask_v2.0.yaml"
     )
+    if per_image:
+        selection = yaml.safe_load(cfg_path.read_text())
+        selection["metacal"]["gal_snr"] = "NGMIX_SNR"
+        selection["dat"] = [
+            cut
+            for cut in selection["dat"]
+            if cut["col_name"] != "NGMIX_MCAL_TYPES_FAIL"
+        ]
+        cfg_path = tmp_path / "selection.yaml"
+        cfg_path.write_text(yaml.safe_dump(selection))
+        (cal_dir / "hats.properties").write_text('calibration={"weights":"score"}\n')
     return {
         "comp": comp_dir,
         "cal": cal_dir,
@@ -258,8 +286,9 @@ def test_megacam_layout_covers_all_40_ccds():
     assert diag.megacam_ccd_rc(39) == (2, 10)
 
 
-def test_end_to_end_diagnostics_and_figures(tmp_path):
-    ds = _make_synthetic_dataset(tmp_path)
+@pytest.mark.parametrize("per_image", [False, True])
+def test_end_to_end_diagnostics_and_figures(tmp_path, per_image):
+    ds = _make_synthetic_dataset(tmp_path, per_image)
 
     # 1. Selection & Fig 1
     sel_json = tmp_path / "selection.json"
@@ -328,12 +357,21 @@ def test_end_to_end_diagnostics_and_figures(tmp_path):
         ds["stars"], ds["comp"], ds["cal"], ds["fp"], pc_json, npatch=10, workers=1
     )
     pc_data = json.loads(pc_json.read_text())
+    assert pc_data["galaxy_ri_count"] <= ds["n_selected"]
     assert pc_data["match_fraction"] > 0.9
     pc_data["counts"] = [1000 if c > 0 else 0 for c in pc_data["counts"]]
     pc_json.write_text(json.dumps(pc_data))
     fig7 = tmp_path / "fig7.png"
     figs.plot_psf_color(pc_json, fig7)
     assert fig7.stat().st_size > 1000
+
+    weight = "w_score" if per_image else "w_des"
+    parts = [diag._parquet_files(ds[name])[0] for name in ("cal", "comp")]
+    r_by_bin = dict.fromkeys(("bin1", "bin2", "bin3", "bin4", "tomo", "all"), 0.8)
+    sums = diag._c13_worker((*parts, r_by_bin, weight))["all"]
+    assert sums[0] == ds["n_selected"]
+    neff = diag._c13_neff_worker((*parts, r_by_bin, weight, dict.fromkeys(r_by_bin, 0)))
+    npt.assert_allclose(neff["all"], sums[4])
 
     # 7. Shear vs mcal & Fig 8
     mcal_json = tmp_path / "mcal.json"
