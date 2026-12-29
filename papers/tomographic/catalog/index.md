@@ -108,6 +108,10 @@ astra_universe: universes.v2_0_0
 :label: fig-pure-eb-minus-versions
 :::
 
+:::{astra} catalog.data_vectors.outputs.config_space_pte_matrices_figure
+:label: fig-config-space-pte-matrices
+:::
+
 :::{astra} catalog.data_vectors.outputs.cl_bb_version_comparison_figure
 :label: fig-cl-bb-versions
 :::
@@ -116,24 +120,8 @@ astra_universe: universes.v2_0_0
 :label: fig-cl-eb-versions
 :::
 
-:::{astra} catalog.data_vectors.outputs.cosebis_b_tomo_figure
-:label: fig-cosebis
-:::
-
-:::{astra} catalog.data_vectors.outputs.bmode_pte_figure
-:label: fig-bmode-ptes
-:::
-
-:::{astra} catalog.data_vectors.outputs.xi_b_tomo_figure
-:label: fig-pure-eb
-:::
-
-:::{astra} catalog.data_vectors.outputs.bmode_scale_cuts_figure
-:label: fig-bmode-scale-cuts
-:::
-
-:::{astra} catalog.data_vectors.outputs.cl_b_tomo_figure
-:label: fig-cl-b
+:::{astra} catalog.data_vectors.outputs.harmonic_space_pte_matrices_figure
+:label: fig-harmonic-space-pte-matrices
 :::
 
 :::{astra} catalog.data_vectors.decisions

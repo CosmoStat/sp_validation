@@ -329,72 +329,6 @@ outputs:
         {inputs.data_vector_tomo} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
-  cl_b_tomo_figure:
-    label: Cℓ_BB and Cℓ_EB per bin pair
-    type: figure
-    format: png
-    description: >-
-      Cℓ_BB and Cℓ_EB of the ten bin pairs in units of their errors, with the PTE of each.
-    inputs: [data_vector_tomo, bmode_ptes_tomo]
-    recipe:
-      command: >-
-        python -m sp_validation.dashboard.tomography cl_b
-        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
-      resources: { cpus: 1, memory: 16GB }
-
-  xi_b_tomo_figure:
-    label: Pure-mode ξ±^B per bin pair
-    type: figure
-    format: png
-    description: >-
-      θξ+^B and θξ−^B of the ten bin pairs, with the PTE of each inside the scale cut; scales outside it are shaded.
-    inputs: [data_vector_tomo, bmode_ptes_tomo]
-    recipe:
-      command: >-
-        python -m sp_validation.dashboard.tomography xi_b
-        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
-      resources: { cpus: 1, memory: 16GB }
-
-  cosebis_b_tomo_figure:
-    label: COSEBIs B_n per bin pair
-    type: figure
-    format: png
-    description: >-
-      The 20 B modes of the ten bin pairs in units of their errors, with the PTE of each pair.
-    inputs: [data_vector_tomo, bmode_ptes_tomo]
-    recipe:
-      command: >-
-        python -m sp_validation.dashboard.tomography cosebis_b
-        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
-      resources: { cpus: 1, memory: 16GB }
-
-  bmode_pte_figure:
-    label: B-mode PTEs, every test and bin pair
-    type: figure
-    format: png
-    description: >-
-      One triangle of PTEs per null test, with the joint PTE of the ten pairs above it.
-    inputs: [data_vector_tomo, bmode_ptes_tomo]
-    recipe:
-      command: >-
-        python -m sp_validation.dashboard.tomography ptes
-        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
-      resources: { cpus: 1, memory: 16GB }
-
-  bmode_scale_cuts_figure:
-    label: B-mode PTEs against the scale cut
-    type: figure
-    format: png
-    description: >-
-      PTE of ξ+^B, ξ−^B and Cℓ_BB over every range of angular bins or band
-      powers, the ten bin pairs tested together; the fiducial range is outlined.
-    inputs: [data_vector_tomo, bmode_ptes_tomo]
-    recipe:
-      command: >-
-        python -m sp_validation.dashboard.tomography scale_cuts
-        {inputs.data_vector_tomo} --ptes {inputs.bmode_ptes_tomo} --out {output}
-      resources: { cpus: 1, memory: 16GB }
-
   cosebis_version_comparison_figure:
     label: COSEBIs B_n across versions
     type: figure
@@ -424,10 +358,10 @@ outputs:
     type: figure
     format: png
     description: >-
-      Paper II version-comparison plot of pure-mode ξ+^B/σ across catalogue
-      versions (v2.0.0 reference bar, boxes spanning all versions, jittered
-      markers with ±1σ error bars, scales outside 12–83 arcmin shaded) for all
-      ten tomographic bin pairs.
+      Paper II version-comparison plot of pure-mode ξ+^B/σ from 1 to 250 arcmin
+      across catalogue versions (v2.0.0 reference bar, boxes spanning all
+      versions, jittered markers with ±1σ error bars) for all ten tomographic
+      bin pairs.
     inputs:
       - data_vector_tomo#v2_0_0
       - data_vector_tomo#v2_0_1
@@ -449,10 +383,10 @@ outputs:
     type: figure
     format: png
     description: >-
-      Paper II version-comparison plot of pure-mode ξ−^B/σ across catalogue
-      versions (v2.0.0 reference bar, boxes spanning all versions, jittered
-      markers with ±1σ error bars, scales outside 12–83 arcmin shaded) for all
-      ten tomographic bin pairs.
+      Paper II version-comparison plot of pure-mode ξ−^B/σ from 1 to 250 arcmin
+      across catalogue versions (v2.0.0 reference bar, boxes spanning all
+      versions, jittered markers with ±1σ error bars) for all ten tomographic
+      bin pairs.
     inputs:
       - data_vector_tomo#v2_0_0
       - data_vector_tomo#v2_0_1
@@ -517,6 +451,36 @@ outputs:
         --version v2.1.0-rc.2={inputs.data_vector_tomo#v2_1_0_rc2}
         --version {decisions.paper.source_sample}={inputs.data_vector_tomo}
         --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  config_space_pte_matrices_figure:
+    label: Configuration-space B-mode PTE matrices
+    type: figure
+    format: png
+    description: >-
+      Paper II configuration-space PTE matrices of pure-mode ξ+^B and ξ−^B over
+      every (θ_min, θ_max) range from 1 to 250 arcmin, testing all ten
+      tomographic bin pairs jointly with their cross-pair covariance.
+    inputs: [data_vector_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.scale_cuts config_space
+        {inputs.data_vector_tomo} --out {output}
+      resources: { cpus: 1, memory: 16GB }
+
+  harmonic_space_pte_matrices_figure:
+    label: Harmonic-space B-mode PTE matrix
+    type: figure
+    format: png
+    description: >-
+      Paper II harmonic-space PTE matrix of Cℓ_BB over every (ℓ_min, ℓ_max)
+      band range, testing all ten tomographic bin pairs jointly with their
+      cross-pair covariance.
+    inputs: [data_vector_tomo]
+    recipe:
+      command: >-
+        python -m sp_validation.dashboard.scale_cuts harmonic
+        {inputs.data_vector_tomo} --out {output}
       resources: { cpus: 1, memory: 16GB }
 
   xi_covariance_tomo_figure:
@@ -626,14 +590,17 @@ decisions:
           covariance.
 
   cosebis_modes:
-    label: COSEBIs modes and fiducial scale cut
+    label: COSEBIs modes and angular range
     rationale: >-
-      The number of COSEBIs modes and the angular range of the fiducial
-      B-mode test; the other ranges of cosmo_val.cosebis.scale_cuts are
-      scanned for the PTE figure.
+      The number of COSEBIs modes and the angular range of the B-mode null
+      test. New runs default to the full 1–250 arcmin reporting range;
+      12–83 arcmin is retained only for the historical v2.0.0 and v2.0.1
+      releases.
     options:
+      modes_20_cut_1_250:
+        label: 20 modes, 1–250 arcmin
       modes_20_cut_12_83:
-        label: 20 modes, 12–83 arcmin
+        label: 20 modes, 12–83 arcmin (v2.0 release cut)
 
   harmonic_estimator:
     label: Pseudo-Cℓ estimator

@@ -256,6 +256,7 @@ universes:
       catalog.catalogue.response_estimator: joint
       catalog.shear_calibration.field: dark_400_rc2
       catalog.psf_systematics.psf_fit_noise_handling: analytic_template
+      catalog.data_vectors.cosebis_modes: modes_20_cut_1_250
       catalog.data_vectors.bmode_null_statistic: chi2_and_grouped_amplitude
       cosmology_3x2pt.nz_calibration_method: joint_som_desi_clustering_z
   edge_995:
@@ -269,6 +270,7 @@ universes:
     decisions:
       catalog.source_sample: edge_995
       catalog.faint_limit: r_24p5
+      catalog.data_vectors.cosebis_modes: modes_20_cut_1_250
   candidate_995:
     label: The same tiles, from the candidate for the v2.1.0 tag
     derived_from: edge_995

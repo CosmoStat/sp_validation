@@ -364,7 +364,7 @@ def cosebis_tomo(datasets, out):
 
 
 def pure_eb_tomo(
-    datasets, out, scale_cut=(12.0, 83.0), *, component="xip_B", theta_range=(0.9, 280)
+    datasets, out, scale_cut=(1.0, 250.0), *, component="xip_B", theta_range=(0.9, 280)
 ):
     """Tomographic pure-mode ξ+^B/σ or ξ−^B/σ version comparison."""
     dtype = sacc_io.PURE_TYPES[component]
@@ -480,7 +480,7 @@ def _sacc_cosebis_1bin(s):
     modes, bn, sb = T.series(s, sacc_io.COSEBI_BB, p, "n", err)
     idx = s.indices(sacc_io.COSEBI_BB, (sacc_io.source_name(0), sacc_io.source_name(0)))
     tags = s.data[idx[0]].tags
-    cut = (float(tags.get("theta_min", 12.0)), float(tags.get("theta_max", 83.0)))
+    cut = (float(tags.get("theta_min", 1.0)), float(tags.get("theta_max", 250.0)))
     return {
         "cuts": {cut: {"Bn": bn, "sigma_B": sb}},
         "fiducial": cut,
@@ -572,7 +572,7 @@ def main(argv=None):
         "--scale-cut",
         type=float,
         nargs=2,
-        default=(12.0, 83.0),
+        default=(1.0, 250.0),
         metavar=("THETA_MIN", "THETA_MAX"),
     )
     parser.add_argument(

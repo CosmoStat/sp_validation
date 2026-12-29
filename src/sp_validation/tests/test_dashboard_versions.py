@@ -164,3 +164,14 @@ def test_versions_cli_tomographic_and_dedup(tmp_path):
             ]
         )
         assert out.exists()
+
+
+def test_scale_cuts_cli_pte_matrices(tmp_path):
+    from sp_validation.dashboard import scale_cuts
+
+    p0 = tmp_path / "v0.sacc"
+    _toy_bmode_sacc(2, seed=5).save_fits(str(p0), overwrite=True)
+    for fig_name in ("config_space", "harmonic"):
+        out = tmp_path / f"{fig_name}_pte.png"
+        scale_cuts.main([fig_name, str(p0), "--out", str(out)])
+        assert out.exists()

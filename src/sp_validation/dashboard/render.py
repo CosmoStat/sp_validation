@@ -62,7 +62,7 @@ def coefficient_draw_caption(samples):
 def run_config(run_dir):
     """Scale cuts from the run's recorded configuration, when present."""
     prov = Path(run_dir) / "provenance.json"
-    cuts = {"theta": (12.0, 83.0), "ell": (300, 1600), "theta_full": (1.0, 250.0)}
+    cuts = {"theta": (1.0, 250.0), "ell": (300, 1600), "theta_full": (1.0, 250.0)}
     if prov.exists():
         cfg = yaml.safe_load(json.loads(prov.read_text())["config"])
         cuts["theta"] = tuple(map(float, cfg["cosmo_val"]["fiducial_scale_cut"]))

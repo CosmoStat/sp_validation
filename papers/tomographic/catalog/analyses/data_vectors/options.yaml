@@ -11,6 +11,10 @@ integration_grid:
       integration: {min_sep: 0.08, max_sep: 300.0, nbins: 1000}
 
 cosebis_modes:
+  modes_20_cut_1_250:
+    cosmo_val:
+      fiducial_scale_cut: [1, 250]
+      cosebis: {nmodes: 20}
   modes_20_cut_12_83:
     cosmo_val:
       fiducial_scale_cut: [12, 83]
