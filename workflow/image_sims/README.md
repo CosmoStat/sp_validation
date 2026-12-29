@@ -3,7 +3,13 @@
 One Snakemake workflow (`workflow/image_sims/Snakefile`) orchestrates UNIONS
 image simulations from forward modeling through measurement to shear bias:
 
-1. **Forward modeling (`im_generate`, optional):** `sp_validation.image_sims.generate`
+1. **Self-staging (`im_stage`, optional):** `sp_validation.image_sims.stage`
+   fetches or builds every input from public releases and the CADC vault into
+   `set_dir` (SKiLLS feathers, five-band kit priors, GitHub-release photo-z
+   weights, real CFIS tile headers, exposure headers/flags/RMS and PSFEx
+   models into `kit/exp/<exp>.npz` and `blocks/<pair>.json`), so the workflow
+   runs from an empty directory on a cluster with none of our files.
+2. **Forward modeling (`im_generate`, optional):** `sp_validation.image_sims.generate`
    is a thin bridge calling `narcissus.images.five_band.draw_five_band_block`
    (deep COSMOS2020+CANDELS counts and five-band colors, Milky Way dust,
    bulge+disk band-dependent morphology, chromatic MegaCam `r` PSF with `g_psf`
@@ -26,6 +32,7 @@ image simulations from forward modeling through measurement to shear bias:
 ## Quick start
 
 Copy a starter config from `workflow/image_sims/examples/`:
+- `self_staging.yaml` — zero cluster-specific paths; stages every input from CADC/public sources into an empty directory.
 - `five_band_candide.yaml` — end-to-end draw → ShapePipe `edge` → `m` on Candide.
 - `score_existing_runs.yaml` — score already-measured runs (with optional paired
   `against_run_dir`) without redrawing or re-running ShapePipe.

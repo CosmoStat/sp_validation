@@ -30,6 +30,13 @@ image_sims:
   shears: ["1p2z", "1m2z", "1z2p", "1z2m"]
   shear_amplitude: 0.025
 
+  # --- self-staging from public & CADC archive sources (`im_stage`) -----
+  # Set `stage:` to a mapping (`tiles:` or `pairs:`, optional `remote_only`,
+  # `skills_parts`, `keep_real_exposures`, `bright_stars`, `cert`, `workers`)
+  # to fetch and build all inputs into `set_dir` on a cluster with none of our
+  # files. Leave null when `set_dir` is already staged.
+  stage: null
+
   # --- optional five-band forward modeling (`narcissus.images.five_band`) -
   # Set `generate:` to a mapping (kit_dir, residual_prior, delivered, gaia_cat,
   # real_dir, bands, bulge_disk, ...) to draw pairs into `set_dir` via

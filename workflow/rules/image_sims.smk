@@ -30,6 +30,7 @@ for _cli_key in (
     "run_dir",
     "against_run_dir",
     "pairs",
+    "stage",
     "generate",
     "measure",
     "score_by",
@@ -41,6 +42,10 @@ for _cli_key in (
         _RAW_IMSIM[_cli_key] = config[_cli_key]
 if isinstance(_RAW_IMSIM.get("pairs"), str):
     _RAW_IMSIM["pairs"] = [p.strip() for p in _RAW_IMSIM["pairs"].split(",") if p.strip()]
+if _RAW_IMSIM.get("stage") in (True, "true", "True"):
+    _RAW_IMSIM["stage"] = {}
+elif _RAW_IMSIM.get("stage") in (False, "false", "False"):
+    _RAW_IMSIM["stage"] = None
 if _RAW_IMSIM.get("generate") in (True, "true", "True"):
     _RAW_IMSIM["generate"] = {}
 elif _RAW_IMSIM.get("generate") in (False, "false", "False"):
@@ -93,6 +98,7 @@ RUN_DIR = str(IMSIM["run_dir"]).rstrip("/") if IMSIM["run_dir"] else OUTPUT_DIR
 AGAINST_RUN_DIR = (
     str(IMSIM["against_run_dir"]).rstrip("/") if IMSIM["against_run_dir"] else None
 )
+STAGE = IMSIM["stage"]
 GENERATE = IMSIM["generate"]
 GENERATE_THREADS = int(IMSIM["generate_threads"])
 SHEARS = list(IMSIM["shears"])
@@ -105,6 +111,8 @@ PSF_MODEL = IMSIM["psf_model"]
 EXPOSURE_MASKING = IMSIM["exposure_masking"]
 BANDS = IMSIM["bands"]
 PHOTOZ_WEIGHTS = IMSIM["photoz_weights"]
+if PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("fetch_photoz", True):
+    PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
 MASK_CONFIG = IMSIM["mask_config"]
@@ -161,9 +169,25 @@ if MEASURE and not SHAPEPIPE_REPO:
     )
 
 
+def _stage_pairs_map():
+    if STAGE is None:
+        return None
+    if pairs := STAGE.get("pairs"):
+        return {str(k): [str(t) for t in v] for k, v in pairs.items()}
+    tiles = [str(t) for t in (STAGE.get("tiles") or ())]
+    if not tiles:
+        raise ValueError("image_sims.stage must specify 'tiles' or 'pairs'")
+    return {f"{i // 2:02d}": tiles[i : i + 2] for i in range(0, len(tiles), 2)}
+
+
+_STAGED_PAIRS = _stage_pairs_map()
+
+
 def _discover_pairs(set_dir, configured):
     if configured is not None:
         return [str(p) for p in configured]
+    if _STAGED_PAIRS is not None:
+        return sorted(_STAGED_PAIRS)
     blocks_dir = os.path.join(set_dir, "blocks")
     if os.path.isdir(blocks_dir):
         found = sorted(
@@ -174,7 +198,7 @@ def _discover_pairs(set_dir, configured):
         if found:
             return found
     raise ValueError(
-        f"image_sims: set 'pairs' explicitly or place block JSONs under {blocks_dir}"
+        f"image_sims: set 'pairs' explicitly, configure 'stage:', or place block JSONs under {blocks_dir}"
     )
 
 
@@ -184,8 +208,13 @@ PAIRS = _discover_pairs(SET_DIR, IMSIM["pairs"])
 def _pair_tile_chunks(pair):
     """Split a block's tiles into 2-tile chunks, matching ``sp_validation.image_sims.score``."""
     block_path = os.path.join(SET_DIR, "blocks", f"{pair}.json")
-    with open(block_path) as fh:
-        tiles = list(json.load(fh)["tiles"])
+    if os.path.isfile(block_path):
+        with open(block_path) as fh:
+            tiles = list(json.load(fh)["tiles"])
+    elif _STAGED_PAIRS is not None and pair in _STAGED_PAIRS:
+        tiles = list(_STAGED_PAIRS[pair])
+    else:
+        raise FileNotFoundError(f"Block {block_path} not found and not listed in image_sims.stage")
     if not tiles:
         raise ValueError(f"Block {block_path} lists no tiles")
     return [tiles[i : i + 2] for i in range(0, len(tiles), 2)]
@@ -325,16 +354,56 @@ if MEASURE:
             f"{RUN_DIR}/config.yaml",
 
 
+# --- self-staging from public & CADC archive sources ----------------------
+_STAGE_CFG = dict(STAGE or {}, set_dir=SET_DIR)
+_STAGE_YAML = yaml.safe_dump(_STAGE_CFG, sort_keys=True)
+
+
+rule im_stage_config:
+    """Materialise ``stage_config.yaml`` (tracked in ``params:`` so edits retrigger)."""
+    localrule: True
+    output:
+        cfg=f"{OUTPUT_DIR}/stage_config.yaml",
+    params:
+        content=lambda wc: _STAGE_YAML,
+    run:
+        os.makedirs(os.path.dirname(output.cfg), exist_ok=True)
+        with open(output.cfg, "w") as fh:
+            fh.write(params.content)
+
+
+rule im_stage:
+    """Fetch and build all image-simulation inputs from public and CADC archive sources."""
+    localrule: True
+    input:
+        cfg=f"{OUTPUT_DIR}/stage_config.yaml",
+    output:
+        manifest=f"{SET_DIR}/staged.json",
+        blocks=expand(f"{SET_DIR}/blocks/{{pair}}.json", pair=PAIRS),
+    container:
+        SIF
+    shell:
+        "python -m sp_validation.image_sims.stage {input.cfg}"
+
+
 # --- five-band forward modeling (`narcissus.images.five_band`) ------------
 if GENERATE is not None:
     _gen_cfg = dict(GENERATE, set_dir=SET_DIR)
     _gen_cfg.setdefault("arms", SHEARS)
+    if STAGE is not None:
+        _gen_cfg.setdefault("kit_dir", f"{SET_DIR}/kit")
+        _gen_cfg.setdefault("residual_prior", f"{SET_DIR}/kit/residual_prior.npz")
+        _gen_cfg.setdefault("delivered", f"{SET_DIR}/kit/cosmic_rays.npz")
+        _gen_cfg.setdefault("val_stars_path", f"{SET_DIR}/kit/trial/val.npz")
+        if bool(_gen_cfg.get("bright_stars", False)):
+            _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
     _GEN_YAML = yaml.safe_dump(_gen_cfg, sort_keys=True)
     _BRIGHT_STARS_OUT = (
         [f"{SET_DIR}/bright_stars/{{pair}}.npz"]
         if bool(_gen_cfg.get("bright_stars", True))
         else []
     )
+    _STAGE_DEP = [f"{SET_DIR}/staged.json"] if STAGE is not None else []
 
     rule im_generate_config:
         """Materialise ``generate_config.yaml`` (tracked in ``params:`` so edits retrigger)."""
@@ -353,6 +422,7 @@ if GENERATE is not None:
         input:
             cfg=f"{OUTPUT_DIR}/generate_config.yaml",
             block=f"{SET_DIR}/blocks/{{pair}}.json",
+            staged=_STAGE_DEP,
         output:
             arms=f"{SET_DIR}/images/{{pair}}/arms.txt",
             truth=f"{SET_DIR}/truth/{{pair}}.npz",
