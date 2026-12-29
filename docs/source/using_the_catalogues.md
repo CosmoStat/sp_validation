@@ -327,3 +327,32 @@ For bulk column reads into NumPy inside validation pipelines, use
 {func}`sp_validation.io.read_catalogue` (pyarrow); use `lsdb` for spatial
 queries, cross-matches, remote VOSpace reads, and writing derived HATS
 catalogues.
+
+### Exporting HATS catalogues to FITS
+
+`hats-to-fits` (`python -m sp_validation.hats`, also available as
+`scripts/hats_to_fits.py`) writes a whole HATS catalogue, a sky region, or a
+subset of columns as FITS, reading pixel by pixel from a local directory or
+straight from VOSpace (with a CADC proxy certificate from `cadc-get-cert`).
+
+```bash
+# List every column in a released catalogue
+hats-to-fits calibrated --list-columns
+
+# Export one sky box and a chosen set of columns to a single FITS file
+hats-to-fits calibrated cutout.fits \
+    --columns RA,Dec,e1,e2,w_des,SNR,SIZE_RATIO \
+    --box 195 200 35 40
+
+# Export a cone around a position, or filter rows with a pandas query
+hats-to-fits /path/to/catalogs/calibrated cluster.fits \
+    --cone 195.3 36.5 0.5 --where "SNR > 15"
+
+# Export the full catalogue (all columns) in 5M-row FITS chunks
+hats-to-fits /path/to/catalogs/calibrated fits_out/ --rows-per-file 5000000
+```
+
+Pass `--root` to point bare names (`calibrated`, `comprehensive`, `psf`,
+`stars`) at a different release URL, or pass a `vos:` URI or HTTPS URL
+directly. Missing values are written as `NaN` in float columns and FITS nulls
+in integer or boolean columns.
