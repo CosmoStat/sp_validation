@@ -95,7 +95,8 @@ galaxy:
     NGMIX_FLUX_ERR_NOSHEAR: Error on the flux, unsheared image.
     NGMIX_SNR_NOSHEAR: Matched-filter S/N of the fit, unsheared image.
     NGMIX_SNR_R_NOSHEAR: Matched-filter S/N of the r epochs alone, unsheared image. Only in a joint fit with HSC z.
-    NGMIX_HSC_Z_NOSHEAR: 1 where the ngmix fit is joint on r and HSC z, 0 where on r alone, unsheared image. Only in a joint fit with HSC z.
+    NGMIX_HSC_G_NOSHEAR: 1 where the ngmix fit includes HSC g beside r, unsheared image. Only in a joint fit with HSC g.
+    NGMIX_HSC_Z_NOSHEAR: 1 where the ngmix fit includes HSC z beside r, unsheared image. Only in a joint fit with HSC z.
     NGMIX_FLAGS_NOSHEAR: Fit flags, unsheared image.
     NGMIX_DETECTED_NOSHEAR: 1 where this image has a detection in the row, unsheared image. Only with detection on each metacal image.
     NGMIX_RA_NOSHEAR: Right ascension [deg] of the detection, unsheared image, likewise.

@@ -489,7 +489,9 @@ def _accumulate_one_fiveband_tile(args):
     table = wt.fixed
     n_bins = len(bin_edges) - 1
     n_r_steps = len(seeing_edges) + 1
-    n_steps = n_r_steps * (len(psf_ratio_edges) + 1) if psf_ratio_edges else n_r_steps
+    n_steps = n_r_steps
+    if psf_ratio_edges:
+        n_steps *= (len(psf_ratio_edges) + 1) * response.N_BAND_SETS
 
     with h5py.File(path, "r") as f:
         avail = set(f.keys())
@@ -506,7 +508,6 @@ def _accumulate_one_fiveband_tile(args):
                 want.extend(nz_inputs.photometry_columns(avail, branch=br))
         else:
             want.extend(["OBJECT_ID", "NGMIX_SLOT"])
-        want.extend(["NGMIX_HSC_G_NOSHEAR", "NGMIX_HSC_Z_NOSHEAR"])
         want = [c for c in dict.fromkeys(want) if c in avail]
         data = {c: f[c][()] for c in want}
 
@@ -555,7 +556,11 @@ def _accumulate_one_fiveband_tile(args):
             response.effective_psf_area(data_pick, branch=br) if use_eff else None
         )
         step_br = response.seeing_step(
-            t_psf, seeing_edges, t_eff_br, psf_ratio_edges if use_eff else None
+            t_psf,
+            seeing_edges,
+            t_eff_br,
+            psf_ratio_edges if use_eff else None,
+            response.hsc_bands(data_pick, branch=br),
         )
         b_data = branches[br_idx]
         s_br = sel[br_idx]
@@ -658,7 +663,8 @@ def build_sources_fiveband(
     """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
     for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
-    steps of r-band seeing and ``T_PSF_EFF / T_PSF``. ``r_limit`` keeps the galaxies
+    steps of r-band seeing and ``T_PSF_EFF / T_PSF``, apart for the galaxies that miss
+    some of the tile's bands. ``r_limit`` keeps the galaxies
     brighter than that r magnitude, measured on each metacal image. ``star_light`` is
     the map of the light of faint stars, instead of the selection config's own copy."""
     out = Path(out_dir)
@@ -677,7 +683,9 @@ def build_sources_fiveband(
     survey_tiles = Path(survey_tiles_path).read_text().split()
     n_bins = len(bin_edges) - 1
     n_r_steps = len(seeing_edges) + 1
-    n_steps = n_r_steps * (len(psf_ratio_edges) + 1) if psf_ratio_edges else n_r_steps
+    n_steps = n_r_steps
+    if psf_ratio_edges:
+        n_steps *= (len(psf_ratio_edges) + 1) * response.N_BAND_SETS
     jobs = [
         (
             i,
@@ -1554,12 +1562,15 @@ def tile_chip_means(
                         ra[ok],
                         dec[ok],
                     )
-                    t_eff = None
+                    t_eff = bands = None
                     if ratio_edges:
                         avail_f = set(f.keys())
                         psf_cols = list(response.epoch_psf_columns(avail_f)) + [
                             c
-                            for c in ("NGMIX_T_PSF_ORIG_Z", "NGMIX_HSC_Z_NOSHEAR")
+                            for c in (
+                                *sample_pipeline.SUBARU_PSF,
+                                *sample_pipeline.SUBARU_FITTED,
+                            )
                             if c in avail_f
                         ]
                         if psf_cols:
@@ -1567,11 +1578,13 @@ def tile_chip_means(
                             for c in psf_cols:
                                 psf_data[c] = f[c][()][pos]
                             t_eff = response.effective_psf_area(psf_data)
+                            bands = response.hsc_bands(psf_data)
                     st = response.seeing_step(
                         t_psf,
                         seeing_edges,
                         t_eff,
                         ratio_edges if t_eff is not None else None,
+                        bands,
                     )
                     g = response.recalibrate(
                         np.array([e1_raw, e2_raw]), r_all_steps[st]
@@ -1636,11 +1649,13 @@ def tile_chip_means(
                 )
                 ra = np.asarray(derived["RA"][pos], dtype=np.float64)
                 dec = np.asarray(derived["Dec"][pos], dtype=np.float64)
+                bands = derived.get("HSC_BANDS")
                 st = response.seeing_step(
                     t_psf,
                     seeing_edges,
                     t_eff,
                     ratio_edges if t_eff is not None else None,
+                    None if bands is None else bands[pos],
                 )
                 g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
                 e1, e2 = g[0], g[1]

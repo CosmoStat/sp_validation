@@ -128,7 +128,7 @@ NOT_COLUMNS = {
     "XI_MINUS",
     "XI_PLUS",
     # in-memory tables sp_validation builds itself
-    "HSC_Z",
+    "HSC_BANDS",
     "SIZE_RATIO",
     "SNR",
     "T_PSF",

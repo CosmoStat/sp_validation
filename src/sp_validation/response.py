@@ -929,9 +929,6 @@ def calibrate(g, result, additive=True):
     return np.linalg.solve(result["R"], g)
 
 
-Z_PSF_WEIGHT = 0.35
-
-
 def epoch_psf_columns(available):
     """Sorted per-exposure r-band PSF area columns ``HSM_T_PSF_<k>`` in ``available``."""
     cols = [
@@ -942,38 +939,50 @@ def epoch_psf_columns(available):
     return tuple(sorted(cols, key=lambda name: int(name[10:])))
 
 
-def has_hsc_z(data, branch="ns"):
-    """Boolean per-galaxy HSC z flag on metacal branch ``branch``, or ``None``.
+#: The Subaru bands a shape can be fitted in beside r, in the order of their bits
+#: in :func:`hsc_bands`.
+SUBARU = ("G", "Z")
+N_BAND_SETS = 2 ** len(SUBARU)
 
-    Reads ``NGMIX_HSC_Z_<SUFFIX>`` for ``branch`` when present, falling back to
-    ``NGMIX_HSC_Z_NOSHEAR`` or ``HSC_Z``. Per-branch reading keeps sheared-only
-    detections in the with-z stratum rather than leaking their selection
-    response into the r-alone stratum.
+
+def hsc_bands(data, branch="ns"):
+    """The Subaru bands each galaxy's shape is fitted in on metacal branch
+    ``branch``, beside r: 0 none, 1 g, 2 z, 3 both; ``None`` where ``data`` does
+    not say.
+
+    Reads ``NGMIX_HSC_G_<SUFFIX>`` and ``NGMIX_HSC_Z_<SUFFIX>`` for ``branch``
+    when present, falling back to those of ``NOSHEAR`` or the calibrated
+    catalogue's ``HSC_BANDS``. Per-branch reading keeps sheared-only detections
+    with the galaxies of their own bands, whose selection response they carry.
     """
     names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-    col = f"NGMIX_HSC_Z_{SUFFIX[branch]}"
-    if col in names:
-        return np.asarray(data[col], dtype=bool)
-    if "NGMIX_HSC_Z_NOSHEAR" in names:
-        return np.asarray(data["NGMIX_HSC_Z_NOSHEAR"], dtype=bool)
-    if "HSC_Z" in names:
-        return np.asarray(data["HSC_Z"], dtype=bool)
-    return None
+    for suffix in (SUFFIX[branch], "NOSHEAR"):
+        flags = {k: f"NGMIX_HSC_{band}_{suffix}" for k, band in enumerate(SUBARU)}
+        found = [
+            np.asarray(data[name], dtype=bool).astype(np.int8) << k
+            for k, name in flags.items()
+            if name in names
+        ]
+        if found:
+            return sum(found)
+    return np.asarray(data["HSC_BANDS"]) if "HSC_BANDS" in names else None
 
 
-def effective_psf_area(data, z_weight=Z_PSF_WEIGHT, branch="ns"):
+def effective_psf_area(data, branch="ns"):
     """Pure-PSF effective area ``T_PSF_EFF`` (2 sigma^2, arcsec^2) per galaxy.
 
-    Combines the harmonic mean of valid per-exposure r-band PSF areas
-    (``HSM_T_PSF_*``, falling back to ``T_PSF`` when absent) with Subaru z PSF
-    area (``NGMIX_T_PSF_ORIG_Z`` / ``T_PSF_Z``, masked where
-    :func:`has_hsc_z` for ``branch`` is false) via
-    ``T_r_harm**(1 - z_weight) * T_z**z_weight``. Depends only on PSF sizes and
-    branch-symmetric coverage flags, so splitting on ``T_PSF_EFF / T_PSF``
-    introduces no shear-selection bias.
+    The harmonic mean of the PSF areas of the bands the shape is fitted in on
+    ``branch`` (:func:`hsc_bands`), each counting once, as each brings a like
+    share of the fit's squared S/N: r, itself the harmonic mean of valid
+    per-exposure areas (``HSM_T_PSF_*``, falling back to ``T_PSF`` when absent),
+    and Subaru g and z (``NGMIX_T_PSF_ORIG_G``, ``_Z``). Depends only on PSF
+    sizes and branch-symmetric coverage flags, so splitting on
+    ``T_PSF_EFF / T_PSF`` introduces no shear-selection bias.
     """
     names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-    t_r_col = "NGMIX_T_PSF_ORIG_NOSHEAR" if "NGMIX_T_PSF_ORIG_NOSHEAR" in names else "T_PSF"
+    t_r_col = (
+        "NGMIX_T_PSF_ORIG_NOSHEAR" if "NGMIX_T_PSF_ORIG_NOSHEAR" in names else "T_PSF"
+    )
     t_r = np.asarray(data[t_r_col], dtype=float)
     ep_cols = epoch_psf_columns(names)
     if ep_cols:
@@ -987,29 +996,21 @@ def effective_psf_area(data, z_weight=Z_PSF_WEIGHT, branch="ns"):
         t_harm = np.where(cnt > 0, cnt / np.where(cnt > 0, inv_sum, 1.0), t_r)
     else:
         t_harm = t_r.copy()
-    tz_col = (
-        "NGMIX_T_PSF_ORIG_Z"
-        if "NGMIX_T_PSF_ORIG_Z" in names
-        else ("T_PSF_Z" if "T_PSF_Z" in names else None)
-    )
-    if tz_col is None:
+    bands = hsc_bands(data, branch)
+    if bands is None:
         return t_harm
-    t_z = np.asarray(data[tz_col], dtype=float)
-    has_z = (
-        np.isfinite(t_z) & (t_z > 0.0) & (t_z < 2.0) & np.isfinite(t_harm) & (t_harm > 0.0)
-    )
-    hz = has_hsc_z(data, branch=branch)
-    if hz is not None:
-        has_z &= hz
-    t_eff = t_harm.copy()
-    if np.any(has_z):
-        t_eff[has_z] = np.exp(
-            (1.0 - z_weight) * np.log(t_harm[has_z]) + z_weight * np.log(t_z[has_z])
-        )
-    return t_eff
+    with np.errstate(divide="ignore"):
+        inverse, n_bands = 1.0 / t_harm, np.ones(len(t_r))
+        for k, band in enumerate(SUBARU):
+            if f"NGMIX_T_PSF_ORIG_{band}" in names:
+                t_hsc = np.asarray(data[f"NGMIX_T_PSF_ORIG_{band}"], dtype=float)
+                fitted = (bands >> k & 1 == 1) & (t_hsc > 0.0) & (t_hsc < 2.0)
+                inverse += np.where(fitted, 1.0 / t_hsc, 0.0)
+                n_bands += fitted
+        return n_bands / inverse
 
 
-def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, has_z=None):
+def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, bands=None):
     """Step of seeing (and ``T_PSF_EFF / T_PSF`` when ``ratio_edges`` is given).
 
     ``t_psf`` is ``NGMIX_T_PSF_ORIG_NOSHEAR`` (2 sigma^2, arcsec^2) and ``edges``
@@ -1017,8 +1018,8 @@ def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, has_z=None):
     arcsec. Without ``ratio_edges``, returns steps ``0 .. len(edges)``. With
     ``ratio_edges`` and ``t_psf_eff``, each galaxy is also binned by
     ``t_psf_eff / t_psf`` into ``n_q = len(ratio_edges) + 1`` strata, returning
-    ``q * n_s + s`` (or ``(z * n_q + q) * n_s + s`` when ``has_z`` splits
-    r-alone and r+z galaxies into separate strata).
+    ``q * n_s + s`` (or ``(b * n_q + q) * n_s + s`` when ``bands``, the
+    :func:`hsc_bands` ``b``, splits galaxies by the bands of their fit).
     """
     t_r = np.asarray(t_psf, dtype=float)
     fwhm = 2.0 * np.sqrt(np.log(2.0) * np.maximum(t_r, 0.0))
@@ -1031,13 +1032,13 @@ def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, has_z=None):
     valid = np.isfinite(t_eff) & (t_eff > 0.0) & np.isfinite(t_r) & (t_r > 0.0)
     ratio = np.divide(t_eff, t_r, out=np.ones_like(t_r, dtype=float), where=valid)
     stratum = np.digitize(ratio, ratio_edges)
-    if has_z is not None:
-        stratum = np.asarray(has_z, dtype=bool).astype(int) * n_q + stratum
+    if bands is not None:
+        stratum = np.asarray(bands, dtype=int) * n_q + stratum
     return stratum * n_s + step
 
 
 def sample_response(
-    record, column=None, value=None, t_psf=None, t_psf_eff=None, has_z=None
+    record, column=None, value=None, t_psf=None, t_psf_eff=None, bands=None
 ):
     """Return the 2 × 2 response matrix of a sample from a calibration record.
 
@@ -1046,8 +1047,8 @@ def sample_response(
     ``record["bins"]``, failing if the record holds none. Where the bin's record
     holds responses in steps of seeing (``seeing``), ``t_psf``, the PSF area of
     each of its n galaxies, is needed (plus ``t_psf_eff`` when ``ratio_edges``
-    is recorded, and ``has_z`` when ``split_z`` is set) and each galaxy gets its
-    step's response, (n, 2, 2).
+    is recorded, and ``bands`` when ``split_bands`` is set) and each galaxy gets
+    its step's response, (n, 2, 2).
 
     A two-point function weights each galaxy by its neighbours' weights, which
     follow the seeing and effective PSF ratio as the response does. Calibrated
@@ -1073,17 +1074,17 @@ def sample_response(
         )
     seeing = found["seeing"]
     ratio_edges = seeing.get("ratio_edges")
-    split_z = bool(seeing.get("split_z", False))
+    split_bands = ratio_edges is not None and seeing["split_bands"]
     if ratio_edges is not None and t_psf_eff is None:
         raise ValueError(
             f"The sample {column} == {value} is calibrated in steps of seeing and "
             "T_PSF_EFF / T_PSF: give each galaxy's effective PSF area "
             "(the catalogue's T_PSF_EFF) as t_psf_eff."
         )
-    if split_z and has_z is None:
+    if split_bands and bands is None:
         raise ValueError(
-            f"The sample {column} == {value} splits r-alone and r+z calibration "
-            "strata: give each galaxy's z-fit flag (the catalogue's HSC_Z) as has_z."
+            f"The sample {column} == {value} is calibrated apart for each set of "
+            "fitted bands: give each galaxy's (the catalogue's HSC_BANDS) as bands."
         )
     return np.array(seeing["R"])[
         seeing_step(
@@ -1091,7 +1092,7 @@ def sample_response(
             seeing["edges"],
             t_psf_eff,
             ratio_edges,
-            has_z if split_z else None,
+            bands if split_bands else None,
         )
     ]
 

@@ -214,9 +214,9 @@ metacal:
 
   # Each redshift bin's response is measured in steps of r-band seeing (FWHM,
   # arcsec) between seeing_edges and effective PSF area ratio T_PSF_EFF / T_PSF
-  # between psf_ratio_edges, where T_PSF_EFF combines the harmonic mean of
-  # per-exposure r PSF areas with Subaru z PSF area when fitted in r+z
-  # (and r-alone vs r+z galaxies occupy separate strata on mixed footprints).
+  # between psf_ratio_edges, where T_PSF_EFF is the harmonic mean of the PSF areas
+  # of the bands the shape is fitted in (r, itself that of its exposures, and
+  # Subaru g and z), apart for each of the four sets of bands.
   # Response follows both r seeing and T_PSF_EFF / T_PSF with opposite signs,
   # so a 1D calibration leaves residual two-point bias
   # (docs/source/response_calibration.md).

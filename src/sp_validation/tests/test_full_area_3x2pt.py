@@ -243,6 +243,48 @@ def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
 
 
 @pytest.mark.usefixtures("star_light")
+def test_galaxies_that_miss_a_band_of_their_tile_have_their_own_response(tmp_path):
+    import h5py
+
+    path = tmp_path / "prod" / "final_cat-200.280.hdf5"
+    path.parent.mkdir()
+    _make_fake_fiveband_final_cat(
+        path,
+        np.random.default_rng(3),
+        tile_id="200.280",
+        ra0=200.0,
+        dec0=50.0,
+        has_z=True,
+        has_g=True,
+        r_true=0.80,
+    )
+    # Every second galaxy lacks g and responds 1.5 times as much, at equal PSF sizes.
+    with h5py.File(path, "a") as f:
+        lacks = np.arange(300) % 2 == 0
+        f["NGMIX_HSC_G_NOSHEAR"][:] = ~lacks
+        for g in ("G1", "G2"):
+            own = f[f"NGMIX_{g}_NOSHEAR"][:]
+            for s in ("1P", "1M", "2P", "2M"):
+                e = f[f"NGMIX_{g}_{s}"][:]
+                f[f"NGMIX_{g}_{s}"][:] = np.where(lacks, own + 1.5 * (e - own), e)
+    tiles = tmp_path / "tiles.txt"
+    tiles.write_text("200.280\n")
+    _, rec = fa.build_sources_fiveband(
+        [str(path.parent)],
+        str(tiles),
+        tmp_path / "out",
+        min_tiles_for_seeing=1,
+        min_step_count=50,
+        workers=1,
+    )
+    seeing = rec["strata"]["rgz"]["records"]["all"]["seeing"]
+    used = np.flatnonzero(seeing["counts"])
+    assert np.array(seeing["counts"])[used].tolist() == [75] * 4
+    R = np.array(seeing["R"])[used].trace(axis1=1, axis2=2) / 2
+    np.testing.assert_allclose(R[:2] / R[2:], 1.5, atol=0.1)
+
+
+@pytest.mark.usefixtures("star_light")
 def test_a_packed_build_measures_as_its_sources(tmp_path):
     """The command line builds the same sample from a run's folder and from the fetch
     manifest of its tiles, and the cosmic-shear suite, which reads the release layout,
@@ -364,25 +406,29 @@ def test_effective_psf_area_and_seeing_step():
         "HSM_T_PSF_2": np.array([0.28, 0.20, 0.30, 0.25]),
         "NGMIX_T_PSF_ORIG_Z": np.array([0.10, 0.10, 0.12, 0.35]),
         "NGMIX_HSC_Z_NOSHEAR": np.array([False, False, True, True]),
+        "NGMIX_T_PSF_ORIG_G": np.array([0.10, 0.10, 0.10, 0.50]),
+        "NGMIX_HSC_G_NOSHEAR": np.array([False, False, False, True]),
     }
     t_eff = response.effective_psf_area(data)
     # Row 0: r-alone harmonic mean of (0.12, 0.28) = 2/(1/0.12+1/0.28) = 0.168 (ratio 0.84)
     # Row 1: r-alone equal epochs -> 0.20 (ratio 1.00)
-    # Row 2: r+z harm(0.20, 0.30)=0.24, 0.24^0.65 * 0.12^0.35 = 0.1882 (ratio 0.753)
-    # Row 3: r+z harm=0.25, 0.25^0.65 * 0.35^0.35 = 0.2812 (ratio 1.125)
+    # Row 2: r+z harm(0.20, 0.30)=0.24, harm(0.24, 0.12) = 0.16 (ratio 0.64)
+    # Row 3: r+g+z harm(0.25, 0.50, 0.35) = 3/(1/0.25+1/0.50+1/0.35) = 0.3387 (ratio 1.35)
     np.testing.assert_allclose(t_eff[0], 2.0 / (1.0 / 0.12 + 1.0 / 0.28), rtol=1e-12)
     np.testing.assert_allclose(t_eff[1], 0.20, rtol=1e-12)
-    np.testing.assert_allclose(t_eff[2], (0.24**0.65) * (0.12**0.35), rtol=1e-12)
-    np.testing.assert_allclose(t_eff[3], (0.25**0.65) * (0.35**0.35), rtol=1e-12)
+    np.testing.assert_allclose(t_eff[2], 0.16, rtol=1e-12)
+    np.testing.assert_allclose(
+        t_eff[3], 3 / (1 / 0.25 + 1 / 0.5 + 1 / 0.35), rtol=1e-12
+    )
     st_r = response.seeing_step(data["NGMIX_T_PSF_ORIG_NOSHEAR"], [0.80], t_eff, [0.90])
     # fwhm = [0.744, 0.744, 0.832, 0.832] -> s = [0, 0, 1, 1]
-    # ratios = [0.84, 1.00, 0.753, 1.125] -> q = [0, 1, 0, 1]
+    # ratios = [0.84, 1.00, 0.64, 1.35] -> q = [0, 1, 0, 1]
     np.testing.assert_array_equal(st_r, [0 * 2 + 0, 1 * 2 + 0, 0 * 2 + 1, 1 * 2 + 1])
     st_mix = response.seeing_step(
         data["NGMIX_T_PSF_ORIG_NOSHEAR"],
         [0.80],
         t_eff,
         [0.90],
-        data["NGMIX_HSC_Z_NOSHEAR"],
+        response.hsc_bands(data),
     )
-    np.testing.assert_array_equal(st_mix, [0 * 2 + 0, 1 * 2 + 0, 2 * 2 + 1, 3 * 2 + 1])
+    np.testing.assert_array_equal(st_mix, [0 * 2 + 0, 1 * 2 + 0, 4 * 2 + 1, 7 * 2 + 1])

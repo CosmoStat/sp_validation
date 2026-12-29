@@ -68,8 +68,6 @@ from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
 T_PSF = "NGMIX_T_PSF_ORIG_NOSHEAR"
-T_PSF_Z = "NGMIX_T_PSF_ORIG_Z"
-HSC_Z = "NGMIX_HSC_Z_NOSHEAR"
 NZ = dict(
     bins="nz/tom_bin.parquet",
     model="provenance/nz_som_model.npz",
@@ -178,7 +176,7 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
             if pipeline.has_effective_psf(available)
             else None
         ),
-        split_z=(T_PSF_Z in available and HSC_Z in available),
+        split_bands=pipeline.has_bands(available),
     )
 
 
@@ -206,28 +204,31 @@ def measure(pixel):
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
     by_seeing = None
     if _state["seeing_edges"] is not None:
+
         def _step_for(branch):
             t_eff = (
                 response.effective_psf_area(data, branch=branch)
                 if _state["ratio_edges"] is not None
                 else None
             )
-            hz = (
-                response.has_hsc_z(data, branch=branch)
-                if (_state["ratio_edges"] is not None and _state["split_z"])
+            bands = (
+                response.hsc_bands(data, branch=branch)
+                if (_state["ratio_edges"] is not None and _state["split_bands"])
                 else None
             )
             return response.seeing_step(
-                data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], hz
+                data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], bands
             )
 
         names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-        has_branch_hz = _state["ratio_edges"] is not None and any(
-            f"NGMIX_HSC_Z_{response.SUFFIX[b]}" in names for b in response.BRANCHES[1:]
+        on_branches = _state["ratio_edges"] is not None and any(
+            f"NGMIX_HSC_{band}_{response.SUFFIX[b]}" in names
+            for band in response.SUBARU
+            for b in response.BRANCHES[1:]
         )
         step = (
             np.array([_step_for(b) for b in response.BRANCHES])
-            if has_branch_hz
+            if on_branches
             else _step_for("ns")
         )
         by_seeing = weighting.accumulate(
@@ -239,13 +240,14 @@ def measure(pixel):
 
 
 def seeing_responses(
-    sums, table, edges, estimator, *, ratio_edges=None, split_z=False
+    sums, table, edges, estimator, *, ratio_edges=None, split_bands=False
 ):
     """One bin's response in each step of seeing (and ``T_PSF_EFF / T_PSF``
     when ``ratio_edges`` is given), from its ``sums`` grouped by step:
-    ``{edges, [ratio_edges, split_z,] R}``, for a response record. An unreached
+    ``{edges, [ratio_edges, split_bands,] R}``, for a response record. An unreached
     step takes its PSF-ratio stratum mean across seeing steps when populated,
-    otherwise the bin's mean response."""
+    then the mean of the galaxies fitted in its bands (``split_bands``), then the
+    bin's mean response."""
 
     def measured(steps):
         arrays = {k: v[..., steps, :] for k, v in sums.arrays.items()}
@@ -272,10 +274,11 @@ def seeing_responses(
     min_count = 0.002 * float(ns_counts.sum())
     n_s = len(edges) + 1
     n_q = len(ratio_edges) + 1
-    n_r = n_q * (2 if split_z else 1)
+    n_sets = response.N_BAND_SETS if split_bands else 1
+    n_r = n_q * n_sets
     kind_fb = {}
-    if split_z:
-        for ki in (0, 1):
+    if split_bands:
+        for ki in range(n_sets):
             klo, khi = ki * n_q * n_s, (ki + 1) * n_q * n_s
             kind_ok = (
                 counts[:, klo:khi].sum(axis=-1).all()
@@ -285,7 +288,7 @@ def seeing_responses(
     R = []
     for r_idx in range(n_r):
         lo, hi = r_idx * n_s, (r_idx + 1) * n_s
-        base_fb = kind_fb[r_idx // n_q] if split_z else mean
+        base_fb = kind_fb[r_idx // n_q] if split_bands else mean
         stratum_ok = (
             counts[:, lo:hi].sum(axis=-1).all()
             and float(ns_counts[lo:hi].sum()) >= min_count
@@ -298,10 +301,9 @@ def seeing_responses(
                 else None
             )
             R.append(cell if cell is not None else fallback)
-    out = dict(edges=list(edges), ratio_edges=list(ratio_edges), R=R)
-    if split_z:
-        out["split_z"] = True
-    return out
+    return dict(
+        edges=list(edges), ratio_edges=list(ratio_edges), split_bands=split_bands, R=R
+    )
 
 
 def weight_sources(path, sums, table, colors, offset, estimator):
@@ -526,7 +528,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         pixels = list(catalogue.chunks)
         avail = catalogue.whole.dtype.names
         has_eff = pipeline.has_effective_psf(avail)
-        split_z = T_PSF_Z in avail and HSC_Z in avail
+        split_bands = pipeline.has_bands(avail)
     ids, bins, by_color, by_seeing = [], [], [], []
     start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
@@ -566,7 +568,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
     ratio_edges = selection["metacal"].get("psf_ratio_edges") if has_eff else None
     if edges is not None:
         n_strata = (
-            (len(ratio_edges) + 1) * (2 if split_z else 1)
+            (len(ratio_edges) + 1) * (response.N_BAND_SETS if split_bands else 1)
             if ratio_edges is not None
             else 1
         )
@@ -580,7 +582,7 @@ def run(recipe, output=None, *, workers=1, inputs=None):
                 edges,
                 estimator,
                 ratio_edges=ratio_edges,
-                split_z=split_z,
+                split_bands=split_bands,
             )
     entry = dict(column=COLUMN, records=records)
     attach_bins(release, workers, record=record | dict(bins=entry))

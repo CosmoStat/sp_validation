@@ -427,14 +427,14 @@ def source_galaxies(path, n_source):
     seeing_rec = record["bins"]["records"]["1"].get("seeing")
     by_seeing = seeing_rec is not None
     by_ratio = by_seeing and "ratio_edges" in seeing_rec
-    split_z = by_ratio and bool(seeing_rec.get("split_z"))
+    split_bands = by_ratio and seeing_rec["split_bands"]
     columns = ["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
     rows = io.read_catalogue(
         path,
         columns=columns
         + ["T_PSF"] * by_seeing
         + ["T_PSF_EFF"] * by_ratio
-        + ["HSC_Z"] * split_z,
+        + ["HSC_BANDS"] * split_bands,
     )
     tom = np.asarray(rows["TOM_BIN_ID"])
     keep = (tom >= 1) & (tom <= n_source)
@@ -445,8 +445,8 @@ def source_galaxies(path, n_source):
         m = tom == b
         t_psf = np.asarray(rows["T_PSF"])[m] if by_seeing else None
         t_psf_eff = np.asarray(rows["T_PSF_EFF"])[m] if by_ratio else None
-        hz = np.asarray(rows["HSC_Z"])[m] if split_z else None
-        rb = response.sample_response(record, "TOM_BIN_ID", b, t_psf, t_psf_eff, hz)
+        bands = np.asarray(rows["HSC_BANDS"])[m] if split_bands else None
+        rb = response.sample_response(record, "TOM_BIN_ID", b, t_psf, t_psf_eff, bands)
         e[:, m] = response.calibrated_shear(e[:, m], w[m], rb, np.array(record["R"]))
     return dict(
         ra=np.asarray(rows["RA"], float),
