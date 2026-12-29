@@ -1,7 +1,7 @@
 # Sky circles masked by sp_validation.circles (MASK_BRIGHT_STARS) to cover bright
 # stars left out of DR6 MASK_4_Stars (mask_ugriz_nside131072_n4.hsp), the
-# unmasked outer halo of the globular cluster NGC 2419, and eleven nearby galaxies
-# left out of DR6 MASK_8_Manual.
+# unmasked outer halo of the globular cluster NGC 2419, and nearby galaxies that DR6
+# MASK_8_Manual leaves out in whole or in part.
 #
 # The list covers the 22,302 tiles that the survey runs (declination -7 to 82.5 deg);
 # workflow/scripts/bright_star_circles.py adds what it lacks.
@@ -31,6 +31,12 @@
 # Draco and Ursa Minor, whose stars enter the shear sample: 12' and 15', where the
 # density of selected objects is back within 10% of the field's (tiles 276.296,
 # 178.314).
+# Four galaxies within 4 Mpc whose stars the images resolve and take for galaxies, by the
+# same limit. M33 reaches past MASK_8_Manual: at the edge of that mask the shear sample
+# holds 120 objects per square arcminute, all stars, and only at 1.33 times the
+# 25th-magnitude ellipse, 47' by 28', do its density and its response equal the field's;
+# three circles along the major axis cover it. Holmberg I, DDO 78 and NGC 3741 are the
+# others found on the 1,186 tiles measured by December 2026.
 #
 # Columns:
 #   ra, dec         ICRS degrees (epoch 2020.0 for stars)
@@ -1479,3 +1485,9 @@ ra,dec,radius_arcmin,g_mag,reason,name
 208.688700,53.904800,2.15,,nearby_galaxy,Holmberg IV
 227.200500,67.183400,15.00,,nearby_galaxy,Ursa Minor
 260.052200,57.915300,12.00,,nearby_galaxy,Draco
+23.462100,30.659900,28.50,,nearby_galaxy,M33
+23.606376,30.951393,28.00,,nearby_galaxy,M33 north
+23.318692,30.368407,28.00,,nearby_galaxy,M33 south
+145.134600,71.182500,3.00,,nearby_galaxy,Holmberg I
+156.614200,67.657800,2.00,,nearby_galaxy,DDO 78
+174.025800,45.285000,2.00,,nearby_galaxy,NGC 3741
