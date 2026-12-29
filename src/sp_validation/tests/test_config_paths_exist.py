@@ -102,6 +102,8 @@ def _walk_yaml(
             local_base = Path(subdir).expanduser()
         for key, child in value.items():
             child_base = base_dir if key == "subdir" else local_base
+            if key == "redshift_path":
+                child_base = None  # opened from the run directory, cosmo_val/
             yield from _walk_yaml(child, trail + (str(key),), child_base)
     elif isinstance(value, list):
         for index, child in enumerate(value):
