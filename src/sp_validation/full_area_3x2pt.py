@@ -1,6 +1,6 @@
 """Prepare the full-area per-image-detection shape catalogue for the 3x2pt pipeline.
 
-Builds the calibrated source table (with response in steps of seeing), footprint,
+Builds the calibrated source table (with response in joint-PSF cells), footprint,
 survey statistics, matched LSx lens catalogues, side-by-side v2.0.1 tile subset,
 B-mode null tests (harmonic BB/EB and COSEBIs Bn for all galaxies and every pair
 of source bins), and tile/chip mean-shape diagnostics.
@@ -222,7 +222,8 @@ def build_sources(
     min_step_count=1000,
     workers=8,
 ):
-    """Build calibrated ``sources.npz``, ``sources_all.npz``, footprints, and JSON records."""
+    """Build calibrated ``sources.npz``, ``sources_all.npz``, footprints, and JSON records
+    from legacy ``rows.py`` tile files in 1D PSF-size cells."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     items = _read_row_files(rows_dirs, tile_list=tile_list)

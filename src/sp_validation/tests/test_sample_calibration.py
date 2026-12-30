@@ -168,6 +168,17 @@ def test_response_cells_give_every_pair_the_same_response():
     stepped_3d = response.sample_response(rec, "TOM_BIN_ID", 1, t_fit, g_share, z_fitted)
     np.testing.assert_allclose(pair_response(stepped_3d), 1, rtol=1e-12)
 
+    # A superseded seeing-cell record raises instead of silently returning scalar R.
+    old_rec = dict(
+        R=mean.tolist(),
+        bins=dict(
+            column="TOM_BIN_ID",
+            records={"1": dict(R=mean.tolist(), seeing=dict(edges=[0.74], R=R.tolist()))},
+        ),
+    )
+    with pytest.raises(ValueError, match="superseded 'seeing'"):
+        response.sample_response(old_rec, "TOM_BIN_ID", 1)
+
 
 def test_whole_sample_is_the_released_shear_centred(release):
     cv, catalogue, _, _ = release

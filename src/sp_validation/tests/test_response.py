@@ -1160,3 +1160,13 @@ def test_joint_psf_and_response_cell():
     np.testing.assert_array_equal(
         response.response_cell(area, psf_edges), expected_fwhm
     )
+
+    # Zero z S/N gets zero weight in the area and z_fitted=False.
+    zero_z = dict(rows, NGMIX_SNR_Z_NOSHEAR=np.zeros(6))
+    a_zz, _, z_zz = response.joint_psf(zero_z, "ns")
+    assert not z_zz[2] and a_zz[2] == t_r[2]
+
+    # NGMIX_HSC_Z set without its PSF/SNR columns raises instead of silently falling back to r.
+    missing_z = {**r_only, "NGMIX_HSC_Z_NOSHEAR": np.array([False, True, False, False, False, False])}
+    with pytest.raises(ValueError, match="NGMIX_HSC_Z_NOSHEAR"):
+        response.joint_psf(missing_z, "ns")

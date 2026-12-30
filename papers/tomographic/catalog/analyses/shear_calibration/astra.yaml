@@ -75,7 +75,7 @@ outputs:
       metacal image, masked around bright and faint simulated stars (mask4 +
       4.5" MASK_STAR_LIGHT for 14 < G < 19.5 + MASK_NATIVE & 2 == 0), selected
       and weighted with config/calibration/mask_per_image_detection_im_sim.yaml,
-      and calibrated in the survey's seeing x PSF-ratio x band-set response
+      and calibrated in the survey's 32 joint-PSF, g-share and z-fitted response
       cells with R_across / (1 + g²).
     inputs: [options, twin_field, catalogue.star_catalogue, skills, catalogue.weight_table]
     decisions:
@@ -249,7 +249,7 @@ decisions:
       with Martin Kilbinger on 26 October 2026) using the mean response of the
       orthogonal-shear simulations divided by (1 + g_in²) (``across=True`` in
       ``sp_validation.response.shear_bias`` and ``image_sims.score``), in the
-      survey's seeing x PSF-ratio x band-set response cells. At |g_in| = 0.025
+      survey's 32 joint-PSF, g-share and z-fitted response cells. At |g_in| = 0.025
       with ellipticity-dependent score weights, the mean shape bends with
       |g|², so each simulation's own along-shear response reads m too high by
       ~5.3 × 10⁻³; orthogonal-shear calibration removes this O(g_in²) artifact

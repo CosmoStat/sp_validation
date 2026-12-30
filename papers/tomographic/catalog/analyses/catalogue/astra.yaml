@@ -98,8 +98,8 @@ outputs:
       The calibrated sample in the release layout. catalogs/calibrated/ is a
       self-contained HATS catalogue (order 5) of every selected galaxy: RA,
       Dec, whole-sample calibrated e1, e2 = R⁻¹(g − c_e), weight w_des,
-      e1_PSF, e2_PSF, SIZE_RATIO, SNR, N_EPOCH, TILE_KEY, TILE_ID, NUMBER and
-      OBJECT_ID, recording both its snapshot (snapshot_name, snapshot_tiles,
+      e1_PSF, e2_PSF, T_PSF, T_PSF_FIT, G_SHARE, Z_FITTED, SIZE_RATIO, SNR,
+      N_EPOCH, TILE_KEY, TILE_ID, NUMBER and OBJECT_ID, recording both its snapshot (snapshot_name, snapshot_tiles,
       snapshot_manifest_sha256) and its single calibration header record
       (weight scheme, whole-sample R, R_shear, R_selection, R_joint, c_e,
       c_g, branch populations, delete-one-tile jackknife covariance, 20 × 20

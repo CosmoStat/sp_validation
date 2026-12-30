@@ -126,9 +126,10 @@ outputs:
     format: tar
     description: >-
       The galaxies of the tiles that pass the cuts, in four bins of our own
-      photo-z taken on each metacalibrated image, calibrated in steps of seeing
-      and PSF size separately for each set of fitted bands
-      (sp_validation.full_area_3x2pt). One uncompressed tar: sources.npz (the
+      photo-z taken on each metacalibrated image, calibrated in 32 cells of
+      joint-fit PSF size, g-band S/N share and whether z is fitted, separately
+      for each set of fitted bands (sp_validation.full_area_3x2pt). One
+      uncompressed tar: sources.npz (the
       binned galaxies) and sources_all.npz, the footprints, survey_tomo.json,
       response.json, and catalogs/, the binned galaxies in a release's layout.
     inputs: [tiles, star_light, sp.survey_tiles]

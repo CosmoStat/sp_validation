@@ -90,6 +90,15 @@ def joint_psf(rows, branch="ns", *, selection=None):
     t_r = np.asarray(get(f"NGMIX_T_PSF_RECONV_{suffix}"), dtype=float)
     has_g = "NGMIX_T_PSF_RECONV_G" in names and f"NGMIX_SNR_G_{suffix}" in names
     has_z = "NGMIX_T_PSF_RECONV_Z" in names and f"NGMIX_SNR_Z_{suffix}" in names
+    for band, present in (("G", has_g), ("Z", has_z)):
+        if present:
+            continue
+        for flag_col in (f"NGMIX_HSC_{band}_{suffix}", f"NGMIX_HSC_{band}_NOSHEAR"):
+            if flag_col in names and np.any(get(flag_col)):
+                raise ValueError(
+                    f"Rows have {flag_col} set, but lack NGMIX_T_PSF_RECONV_{band} "
+                    f"or NGMIX_SNR_{band}_{suffix} needed for the joint-fit PSF area."
+                )
     if not has_g and not has_z:
         return (
             t_r,
@@ -125,7 +134,6 @@ def joint_psf(rows, branch="ns", *, selection=None):
         s2_z = np.where(ok_z, s_z, 0.0) ** 2
     else:
         t_z = np.ones_like(t_r)
-        ok_z = np.zeros(len(t_r), dtype=bool)
         s2_z = np.zeros(len(t_r), dtype=float)
 
     s2_tot = s2_r + s2_g + s2_z
@@ -138,7 +146,7 @@ def joint_psf(rows, branch="ns", *, selection=None):
         )
         area = np.where(only_r, t_r, s2_tot / np.where(only_r, 1.0, inv_sum))
         g_share = np.divide(s2_g, s2_tot, out=np.zeros_like(t_r), where=s2_g > 0)
-    return area, g_share, ok_z
+    return area, g_share, s2_z > 0
 
 
 def psf_area(rows, branch="ns", *, selection=None):
@@ -1086,6 +1094,11 @@ def sample_response(
         )
     found = bins["records"][str(value)]
     if "cells" not in found:
+        if "seeing" in found:
+            raise ValueError(
+                f"The sample {column} == {value} carries a superseded 'seeing' "
+                "response record; rebuild it with the joint-PSF response cells."
+            )
         return np.array(found["R"])
     if psf_area is None:
         raise ValueError(

@@ -1017,7 +1017,7 @@ def _cell_jackknife_pairs(
     min_step_share: float = MIN_STEP_SHARE,
     min_cell_count: int = MIN_CELL_COUNT,
 ) -> tuple[dict[str, float], np.ndarray]:
-    """Full stratified 96-cell shear bias and delete-one-pair jackknife (re-evaluating fallback)."""
+    """Full stratified 32-cell shear bias and delete-one-pair jackknife (re-evaluating fallback)."""
     n_pairs, n_steps = len(pair_cells), cell_sw.shape[2]
     pair_sw = np.zeros((4, n_pairs, n_strata, n_steps, 5), dtype=np.float64)
     pair_swe1 = np.zeros_like(pair_sw)
@@ -1255,7 +1255,7 @@ def _merge_cell_metrics(
     cell_full: dict[str, float],
     cell_del: np.ndarray,
 ) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
-    """Overlay stratified 96-cell ``(m, m1, c1, m2, c2)`` onto a ``score_sums`` result,
+    """Overlay stratified 32-cell ``(m, m1, c1, m2, c2)`` onto a ``score_sums`` result,
     preserving the unstratified global ``across`` value as ``"m, global response"``."""
     base_full, base_del, occ = base_res
     base_keys = list(base_full)
@@ -1973,7 +1973,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="response_cells",
         action="store_false",
         default=True,
-        help="Use one global response instead of the survey seeing/PSF-ratio/band cells",
+        help="Use one global response instead of the 32 joint-PSF/g-share/z-fitted response cells",
     )
     p.add_argument(
         "--matched-only",

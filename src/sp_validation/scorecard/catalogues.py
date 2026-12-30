@@ -281,15 +281,17 @@ def build_new(
     phot = hats_rows(photometry, ra0, dec0, ["OBJECT_ID", "Z_B", *MAGS])
     phot = phot.to_pandas().drop_duplicates("OBJECT_ID").set_index("OBJECT_ID")
 
-    want = list(
-        dict.fromkeys(
-            pipeline.source_columns(selection, ())
-            + ["MAG_AUTO", "XWIN_WORLD", "YWIN_WORLD", *ccds.EPOCH_COLUMNS]
-        )
-    )
     listed = ccds.read(ccds.RUN1)
     sums_all, sums_bin, rows, flows = [], [], [], []
     for t in sorted(paths):
+        with h5py.File(paths[t], "r") as f:
+            avail = tuple(f.keys())
+        want = list(
+            dict.fromkeys(
+                pipeline.source_columns(selection, avail)
+                + ["MAG_AUTO", "XWIN_WORLD", "YWIN_WORLD", *ccds.EPOCH_COLUMNS]
+            )
+        )
         data = read_final(paths[t], want)
         data, ids = with_photometry(data, phot)
         columns, kept = pipeline.preselect(data, selection, all_tiles)
