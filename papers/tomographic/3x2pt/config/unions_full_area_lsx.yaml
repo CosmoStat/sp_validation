@@ -51,8 +51,11 @@ models:
     extends: data
     sources: {release: full_area}
 
-# DES-style per-bin scale cuts for the full-area five-band survey (5,720 deg2,
-# n_eff ~ 13.3), verified with full fast-CLOE nautilus chains.
+# DES-style per-bin scale cuts for the 18,894-tile five-band survey (~4,650 deg2
+# occupied, 4,151 deg2 clear; ~3,122 deg2 Subaru z and ~1,496 deg2 Pan-STARRS z;
+# LSx v0.92 overlap 4,050 deg2 occupied / 3,662 deg2 clear; sources cut at r < 24.5).
+# Verified with fast-CLOE nautilus chains at tighter covariance (5,720 deg2,
+# n_eff ~ 13.3), so these cuts remain conservative on the actual five-band sky.
 cuts:
   per_bin:
     shear:
