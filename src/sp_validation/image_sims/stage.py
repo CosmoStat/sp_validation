@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import os
+import pwd
 import re
 import ssl
 import sys
@@ -51,7 +52,23 @@ from .. import data_roots
 VAULT = "https://ws-cadc.canfar.net/vault/files/cfis"
 IMSIM_VAULT = f"{VAULT}/weak_lensing/ShapePipe/image-sims"
 AUX_VAULT = f"{VAULT}/weak_lensing/ShapePipe/aux"
-DEFAULT_CERT = Path.home() / ".ssl" / "cadcproxy.pem"
+def _default_cert() -> Path:
+    """Locate the CADC client certificate even when apptainer overrides ``$HOME``."""
+    if env := os.environ.get("CADC_CERT"):
+        return Path(env).expanduser()
+    home_cert = Path.home() / ".ssl" / "cadcproxy.pem"
+    if home_cert.is_file():
+        return home_cert
+    try:
+        pw_cert = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".ssl" / "cadcproxy.pem"
+        if pw_cert.is_file():
+            return pw_cert
+    except KeyError:
+        pass
+    return home_cert
+
+
+DEFAULT_CERT = _default_cert()
 
 # Shared public / archive files (same sources as ShapePipe's stage_cadc.py).
 PUBLIC_AUX: dict[str, tuple[str, str | None]] = {
@@ -631,7 +648,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     fetch_stars = bool(cfg.get("fetch_stars", True))
     skills_parts = int(cfg.get("skills_parts", len(SKILLS_PARTS)))
     workers = max(1, int(cfg.get("workers", 4)))
-    cert = Path(cfg.get("cert") or DEFAULT_CERT).expanduser()
+    cert = Path(cfg["cert"]).expanduser() if cfg.get("cert") else _default_cert()
     pairs_map = normalize_pairs(cfg)
     local_root = _local_imsim_root(remote_only)
 
