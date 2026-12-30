@@ -8,7 +8,9 @@ sp=$1 out=$2
 shift 2
 ulimit -Su hard
 unset PYTHONPATH APPTAINERENV_PYTHONPATH
-SLURM_TMPDIR=$(mktemp -d "${SLURM_TMPDIR:-/scratch/$USER}/uninjected-XXXXXX")
+scratch=${SLURM_TMPDIR:-/scratch/$USER/${SLURM_JOB_ID:-}}
+mkdir -p "$scratch"
+SLURM_TMPDIR=$(mktemp -d "$scratch/uninjected-XXXXXX")
 export SLURM_TMPDIR
 trap 'rm -rf "$SLURM_TMPDIR"' EXIT
 "$sp" run -c "$out/run.yaml" "$@"
