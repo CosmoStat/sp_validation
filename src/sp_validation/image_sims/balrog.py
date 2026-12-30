@@ -1422,9 +1422,21 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
             tmp_i = dst.with_suffix(".tmp")
             fits.PrimaryHDU(out_i, header=img_hdr).writeto(tmp_i, overwrite=True)
             os.replace(tmp_i, dst)
-            w_dst = dst.with_name(dst.stem + ".weight.fits")
+            is_fz = (
+                base_wgt_p.name.endswith(".fz") if base_wgt_p is not None else band == "u"
+            )
+            w_dst = dst.with_name(dst.stem + (".weight.fits.fz" if is_fz else ".weight.fits"))
             tmp_w = w_dst.with_suffix(".tmp")
-            fits.PrimaryHDU(out_w, header=img_hdr).writeto(tmp_w, overwrite=True)
+            if is_fz:
+                h_w = img_hdr.copy()
+                for k in _COMPRESSION_KEYS:
+                    h_w.remove(k, ignore_missing=True, remove_all=True)
+                fits.HDUList([
+                    fits.PrimaryHDU(),
+                    fits.CompImageHDU(np.asarray(out_w, dtype=np.float32), header=h_w, compression_type="GZIP_1"),
+                ]).writeto(tmp_w, overwrite=True)
+            else:
+                fits.PrimaryHDU(out_w, header=img_hdr).writeto(tmp_w, overwrite=True)
             os.replace(tmp_w, w_dst)
 
     return tile, band, n_active
