@@ -35,6 +35,7 @@ import ssl
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -86,6 +87,14 @@ KIT_FILES: dict[str, tuple[str, str]] = {
 }
 
 SKILLS_PARTS = [f"skills_v07Ds_input_part{i}.feather" for i in range(6)]
+TRILEGAL_STARS = [
+    "trilegal_9band_-25.0_-31.0_10deg2_default.feather",
+    "trilegal_9band_10.0_-31.0_10deg2_default.feather",
+    "trilegal_9band_45.0_-31.0_10deg2_default.feather",
+    "trilegal_9band_135.0_0.0_10deg2_default.feather",
+    "trilegal_9band_180.0_0.0_10deg2_default.feather",
+    "trilegal_9band_230.0_0.0_10deg2_default.feather",
+]
 
 _PANSTARRS = "panstarrs/DR4gold/resamp/PSS.DR4gold.{x:03d}.{y:03d}"
 BAND_FILES = {
@@ -370,8 +379,11 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     real_dir = Path(cfg.get("real_dir") or (set_dir / "real")).resolve()
     remote_only = bool(cfg.get("remote_only", False))
     keep_real = bool(cfg.get("keep_real_exposures", False))
+    keep_real_coadds = bool(cfg.get("keep_real_coadds", False))
+    stage_bands = [str(b).strip() for b in (cfg.get("bands") or ()) if str(b).strip()]
     bright_stars = bool(cfg.get("bright_stars", False))
     fetch_photoz = bool(cfg.get("fetch_photoz", True))
+    fetch_stars = bool(cfg.get("fetch_stars", False))
     skills_parts = int(cfg.get("skills_parts", len(SKILLS_PARTS)))
     workers = max(1, int(cfg.get("workers", 4)))
     cert = Path(cfg.get("cert") or DEFAULT_CERT).expanduser()
@@ -413,6 +425,20 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     with ThreadPoolExecutor(workers) as pool:
         for key, src in pool.map(_stage_skills, SKILLS_PARTS[:skills_parts]):
             sources[key] = src
+
+    if fetch_stars:
+        def _stage_trilegal(fname: str) -> tuple[str, str]:
+            dest = kit_dir / "skills" / "stars" / fname
+            url = f"{IMSIM_VAULT}/skills/stars/{fname}"
+            local_src = (local_root / "skills" / "stars" / fname) if local_root else None
+            _, src = _symlink_or_download(
+                local_src, url, dest, remote_only=remote_only, cert=cert
+            )
+            return f"skills/stars/{fname}", src
+
+        with ThreadPoolExecutor(workers) as pool:
+            for key, src in pool.map(_stage_trilegal, TRILEGAL_STARS):
+                sources[key] = src
 
     # 3. Public / vault auxiliary files.
     aux_wanted: list[str] = []
@@ -537,6 +563,58 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     exp_meta_cache.parent.mkdir(parents=True, exist_ok=True)
     exp_meta_cache.write_text(json.dumps(cached_meta, indent=2, sort_keys=True) + "\n")
 
+    # 5b. Real multi-band coadds (g, z, u, i, and optionally r) into real/tiles/.
+    coadd_bands_wanted = list(dict.fromkeys(
+        b for b in ((*stage_bands, *(["r"] if keep_real_coadds else []))) if b in BAND_FILES
+    ))
+    tile_bands: dict[str, list[str]] = {t: ["r"] for t in all_tiles}
+    if coadd_bands_wanted:
+        real_tiles_dir = real_dir / "tiles"
+        real_tiles_dir.mkdir(parents=True, exist_ok=True)
+        local_tiles_search = [
+            p for p in (
+                (Path(cfg["local_tiles_dir"]) if cfg.get("local_tiles_dir") else None),
+                (local_root / "tiles" if local_root else None),
+            )
+            if p is not None and p.is_dir()
+        ]
+
+        def _stage_tile_band(task: tuple[str, str]) -> tuple[str, str, list[tuple[str, str]] | None]:
+            tile, band = task
+            x, y = (int(v) for v in tile.split("."))
+            fetched: list[tuple[str, str]] = []
+            for template in BAND_FILES[band]:
+                rel_url = template.format(x=x, y=y)
+                fname = Path(rel_url).name
+                dest = real_tiles_dir / fname
+                local_cand = None
+                if not remote_only:
+                    for base in local_tiles_search:
+                        cand = base / fname
+                        if cand.is_file():
+                            local_cand = cand
+                            break
+                url = f"{VAULT}/{rel_url}"
+                try:
+                    _, src = _symlink_or_download(
+                        local_cand, url, dest, remote_only=remote_only, cert=cert
+                    )
+                except urllib.error.HTTPError as err:
+                    if err.code == 404:
+                        return tile, band, None
+                    raise
+                fetched.append((f"real_coadd/{tile}/{band}/{fname}", src))
+            return tile, band, fetched
+
+        band_tasks = [(t, b) for t in all_tiles for b in coadd_bands_wanted]
+        with ThreadPoolExecutor(min(workers, max(1, len(band_tasks)))) as pool:
+            for tile, band, fetched in pool.map(_stage_tile_band, band_tasks):
+                if fetched is not None:
+                    for key, src in fetched:
+                        sources[key] = src
+                    if band not in tile_bands[tile]:
+                        tile_bands[tile].append(band)
+
     # 6. Write blocks/<pair>.json for every pair.
     blocks_dir = set_dir / "blocks"
     blocks_dir.mkdir(parents=True, exist_ok=True)
@@ -552,6 +630,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             "tiles": tiles,
             "tile_centres": [tile_centres_map[t] for t in tiles],
             "tile_exposures": {t: tile_exps[t] for t in tiles},
+            "tile_bands": {t: tile_bands[t] for t in tiles},
             "exposure_corners": {e: exp_corners[e] for e in p_exps},
             "rms": {e: exp_rms[e] for e in p_exps},
             "star_density": star_density,
@@ -569,9 +648,10 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         "set_dir": str(set_dir),
         "kit_dir": str(kit_dir),
         "aux_dir": str(aux_dir),
-        "real_dir": str(real_dir) if keep_real else None,
+        "real_dir": str(real_dir) if (keep_real or coadd_bands_wanted) else None,
         "remote_only": remote_only,
         "pairs": pairs_map,
+        "tile_bands": tile_bands,
         "blocks": written_blocks,
         "exposures": all_exps,
         "sources": sources,

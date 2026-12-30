@@ -73,8 +73,8 @@ def run_pair(
 ) -> dict[str, Any]:
     """Draw one image-simulation pair (synthetic sky or real-sky Balrog ``bg='real'``)."""
     mode_bg = str(bg if bg is not None else cfg.get("bg", "synthetic"))
-    if mode_bg not in ("synthetic", "real"):
-        raise ValueError(f"bg must be 'synthetic' or 'real', got {mode_bg!r}")
+    if mode_bg not in ("synthetic", "real", "twin"):
+        raise ValueError(f"bg must be 'synthetic', 'real', or 'twin', got {mode_bg!r}")
 
     set_dir = Path(cfg["set_dir"]).resolve()
     block_path = set_dir / "blocks" / f"{pair}.json"
@@ -100,10 +100,45 @@ def run_pair(
                 real_dir=cfg["real_dir"],
                 kit_dir=cfg.get("kit_dir"),
                 arms=cfg.get("arms"),
+                bands=list(cfg.get("bands", ("g", "z"))),
+                psf_dir=cfg.get("psf_dir"),
                 shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
                 spacing_arcsec=float(cfg.get("balrog_spacing_arcsec", 18.0)),
                 jitter_arcsec=float(cfg.get("balrog_jitter_arcsec", 4.0)),
                 mag_range=tuple(cfg.get("balrog_mag_range", (19.0, 25.0))),
+                bulge_disk=bool(cfg.get("bulge_disk", True)),
+                achromatic=bool(cfg.get("achromatic", False)),
+                align_hsc_to_gaia=bool(cfg.get("align_hsc_to_gaia", False)),
+                gaia_cat=cfg.get("gaia_cat"),
+                swarp=str(cfg.get("swarp", "")),
+                workers=workers,
+                work_dir=work_dir,
+                overwrite=not bool(cfg.get("reuse_truth", False)),
+            )
+        elif mode_bg == "twin":
+            from .balrog import draw_twin_sky_block
+
+            if not cfg.get("real_dir"):
+                raise ValueError("bg='twin' requires real_dir pointing at real tile coadds")
+            result = draw_twin_sky_block(
+                block_path,
+                set_dir,
+                pair,
+                real_dir=cfg["real_dir"],
+                donor_catalogue=cfg.get("donor_catalogue"),
+                truth_source=cfg.get("truth_source"),
+                kit_dir=cfg.get("kit_dir"),
+                delivered=cfg.get("delivered", ""),
+                arms=cfg.get("arms"),
+                bands=list(cfg.get("bands", ("g", "z"))),
+                psf_dir=cfg.get("psf_dir"),
+                shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
+                spacing_arcsec=float(cfg.get("balrog_spacing_arcsec", 18.0)),
+                jitter_arcsec=float(cfg.get("balrog_jitter_arcsec", 4.0)),
+                mag_range=tuple(cfg.get("balrog_mag_range", (19.0, 25.0))),
+                bulge_disk=bool(cfg.get("bulge_disk", True)),
+                bright_stars=bool(cfg.get("bright_stars", True)),
+                achromatic=bool(cfg.get("achromatic", False)),
                 gaia_cat=cfg.get("gaia_cat"),
                 swarp=str(cfg.get("swarp", "")),
                 workers=workers,

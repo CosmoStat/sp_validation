@@ -23,7 +23,7 @@ image_sims:
   sp_threads: 4
   psf_model: fitted
   exposure_masking: weightmask
-  bands: "r"
+  bands: ""
   fit_z: false
   fit_g: false
 

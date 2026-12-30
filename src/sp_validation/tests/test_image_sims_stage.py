@@ -120,6 +120,8 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
         vault / "pitcairn",
         vault / "flags",
         vault / "weights",
+        vault / "whigs" / "stack_images_CFIS_scheme",
+        vault / "wishes_1" / "coadd_gold",
         imsim / "exp_psf",
     ):
         d.mkdir(parents=True, exist_ok=True)
@@ -136,6 +138,8 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     (aux_remote / "frostz_bundle-v3-own.npz").write_bytes(frostz_bytes)
 
     _make_tile_fits(vault / "tiles_DR6" / "CFIS.204.240.r.fits", ["2332724"])
+    (vault / "whigs" / "stack_images_CFIS_scheme" / "calexp-CFIS_204_240.fits").write_bytes(b"HSC_G")
+    (vault / "wishes_1" / "coadd_gold" / "WISHES.204.240.z.fits").write_bytes(b"HSC_Z")
     _make_exposure_fits(
         vault / "pitcairn" / "2332724p.fits.fz",
         vault / "flags" / "2332724p.flag.fits.fz",
@@ -174,6 +178,7 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
                 "remote_only": True,
                 "skills_parts": 1,
                 "keep_real_exposures": True,
+                "bands": ["g", "z", "u"],  # u is absent -> skipped gracefully
                 "workers": 2,
                 "cert": str(tmp_path / "no-cert.pem"),
             }
@@ -184,9 +189,11 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
 
     assert (set_dir / "staged.json").is_file()
     assert manifest["exposures"] == ["2332724"]
+    assert manifest["tile_bands"] == {"204.240": ["r", "g", "z"]}
     block = json.loads((set_dir / "blocks" / "00.json").read_text())
     assert block["tiles"] == ["204.240"]
     assert block["tile_exposures"] == {"204.240": ["2332724"]}
+    assert block["tile_bands"] == {"204.240": ["r", "g", "z"]}
     assert len(block["rms"]["2332724"]) == 2
     assert block["rms"]["2332724"][0] == pytest.approx(12.5, abs=2.5)
     assert len(block["exposure_corners"]["2332724"]) == 8
@@ -195,4 +202,6 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     assert set(kit_exp.files) >= {"heads", "flag", "psf0", "psf1"}
     assert (set_dir / "real" / "exposures" / "2332724p.fits.fz").is_file()
     assert (set_dir / "real" / "exposures" / "2332724p.weight.fits.fz").is_file()
+    assert (set_dir / "real" / "tiles" / "calexp-CFIS_204_240.fits").is_file()
+    assert (set_dir / "real" / "tiles" / "WISHES.204.240.z.fits").is_file()
     assert (set_dir / "aux" / "frostz_bundle-v3-own.npz").is_file()
