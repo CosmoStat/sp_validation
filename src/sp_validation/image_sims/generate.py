@@ -205,6 +205,24 @@ def run_pair(
                 val_stars_path=cfg.get("val_stars_path"),
                 overwrite=not bool(cfg.get("reuse_truth", False)),
             )
+            for opt in (
+                "lanczos",
+                "brighter_fatter_slope",
+                "sky_slope",
+                "satellite_trail_rate",
+                "serial_cti",
+                "untrimmed",
+                "gaia_bprp_noise",
+                "position_errors",
+                "color_law_shift",
+                "psf_errors",
+                "zp_scatter",
+                "star_light",
+                "binaries",
+                "match_real_morphology",
+            ):
+                if opt in cfg:
+                    draw_kwargs[opt] = cfg[opt]
             result = draw_five_band_block(
                 block_path,
                 set_dir,
@@ -228,7 +246,7 @@ def run(
     workers: int | None = None,
 ) -> list[dict[str, Any]]:
     """Draw all requested pairs (and optional set-level Gaia files) for ``cfg``."""
-    from narcissus.survey.surveys.stars import write_gaia_from_truth
+    from narcissus.survey.surveys.stars import write_gaia_dr4_from_truth, write_gaia_from_truth
 
     set_dir = Path(cfg["set_dir"]).resolve()
     donors = load_donors(cfg.get("donors_csv") or (set_dir / "donors.csv"))
@@ -238,11 +256,21 @@ def run(
         truth_paths = sorted((set_dir / "truth").glob("*.npz"))
         bright_dir = set_dir / "bright_stars"
         bright_paths = sorted(bright_dir.glob("*.npz")) if bright_dir.is_dir() else []
+        seed = int(cfg.get("gaia_seed", 0))
+        bprp_noise = bool(cfg.get("gaia_bprp_noise", True))
         write_gaia_from_truth(
             truth_paths,
             set_dir,
-            seed=int(cfg.get("gaia_seed", 0)),
+            seed=seed,
             bright_stars_paths=bright_paths or None,
+            bprp_noise=bprp_noise,
+        )
+        write_gaia_dr4_from_truth(
+            truth_paths,
+            set_dir / "gaia_dr4.h5",
+            seed=seed,
+            bright_stars_paths=bright_paths or None,
+            bprp_noise=bprp_noise,
         )
     return results
 

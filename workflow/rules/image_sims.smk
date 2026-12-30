@@ -264,9 +264,16 @@ SP_COMPLETES = [
 
 
 def _default_gaia(kind, pair):
+    # Prefer unified HEALPix Gaia DR4 HDF5 when generated or present (matches real survey gaia_dr4_unions.h5).
+    per_pair_h5 = f"{SET_DIR}/gaia/{pair}/gaia_dr4.h5"
+    set_level_h5 = f"{SET_DIR}/gaia_dr4.h5"
+    if GENERATE is not None or os.path.isfile(per_pair_h5):
+        return per_pair_h5
+    if os.path.isfile(set_level_h5):
+        return set_level_h5
     per_pair = f"{SET_DIR}/gaia/{pair}/{kind}.npz"
     set_level = f"{SET_DIR}/{kind}.npz"
-    if GENERATE is not None or os.path.isfile(per_pair) or not os.path.isfile(set_level):
+    if os.path.isfile(per_pair) or not os.path.isfile(set_level):
         return per_pair
     return set_level
 
@@ -334,6 +341,7 @@ def _build_shapepipe_config(pair, shear, first_tile):
         "inputs": {
             "tiles": f"{img_root}/SP_tiles",
             "exposures": f"{img_root}/SP_exp",
+            **({"flats": REAL_FLATS} if REAL_FLATS else {}),
         },
         "outputs": {
             "products_dir": out_dir,
@@ -511,6 +519,7 @@ if GENERATE is not None:
     _SKY_FILES = [] if BG == "real" else [
         f"{SET_DIR}/gaia/{{pair}}/gaia_stars.npz",
         f"{SET_DIR}/gaia/{{pair}}/gaia_binaries.npz",
+        f"{SET_DIR}/gaia/{{pair}}/gaia_dr4.h5",
         f"{SET_DIR}/dust/{{pair}}.fits",
     ]
     _STAGE_DEP = [f"{SET_DIR}/staged.json"] if STAGE is not None else []
