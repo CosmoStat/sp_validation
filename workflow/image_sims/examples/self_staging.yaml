@@ -1,0 +1,31 @@
+# Self-staging UNIONS image-simulation config: zero cluster-specific paths.
+# Fetches SKiLLS, kit priors, real CFIS tile headers/exposures, PSFEx models,
+# and photo-z weights from CADC VOSpace and public releases into `set_dir`.
+
+image_sims:
+  set_dir: imsim-self-staged/set
+  output_dir: imsim-self-staged/out
+
+  stage:
+    tiles: ["204.240"]
+    bright_stars: false
+    workers: 4
+
+  generate:
+    bands: []                  # r-only (set ["u", "g", "i", "z"] when donor coadds are staged)
+    bulge_disk: true
+    smooth_wings: true
+    bright_stars: false
+  generate_threads: 8
+
+  measure: true
+  sp_profile: nibi
+  sp_threads: 4
+  psf_model: fitted
+  exposure_masking: weightmask
+  bands: "r"
+  fit_z: false
+  fit_g: false
+
+  score_by: magnitude
+  score_threads: 4

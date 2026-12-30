@@ -715,6 +715,83 @@ decisions:
           0.4-1.2% (blended), no added PSF leakage, and bin 1-2 B-modes
           falling from 3.4/4.2 to 0.8/1.2.
 
+  recalibration_columns:
+    label: Five-branch metacalibration columns stay in the comprehensive catalogue
+    rationale: >-
+      Adding the 35 five-branch metacalibration columns (FLAGS, G1, G2, T,
+      T_PSF_RECONV and S/N on NOSHEAR, 1P, 1M, 2P, 2M) to the NOSHEAR-selected
+      rows of catalogs/calibrated/ does not reproduce the pipeline response:
+      dropping the rows that pass a sheared branch while failing NOSHEAR (+2.68%
+      of rows on 10 pixels of v2.0.0; +2.90% on 25 tiles of candidate_995)
+      halves R_selection on v2.0.0 (0.026/0.031 vs 0.056/0.059) and shifts
+      R_joint by -3.9% on v2.0.0 and +3.3%/+2.9% on candidate_995. Keeping the
+      five-branch union of rows with those 35 columns reproduces exact response
+      for stricter subsamples, but grows the zstd-3 Parquet catalogue 4.29x on
+      v2.0.0 (16.0 GB -> 68.6 GB in float64; 88.5 -> 379.3 B/row; 46.7 GB or
+      2.92x in float32/int16) and 3.93x on candidate_995 (87.3 -> 342.7 B/row;
+      2.28x in float32/int16), mixes ~3% non-NOSHEAR rows into the ready-to-use
+      catalogue, and still cannot recalibrate looser cuts. Because the parent
+      comprehensive HATS catalogue is columnar Parquet, LSDB reads only the
+      needed metacalibration columns for custom recalibrations.
+      Values: none.
+    options:
+      comprehensive_only:
+        label: Base calibrated columns in catalogs/calibrated/; recalibrate from comprehensive
+        description: >-
+          Keeps catalogs/calibrated/ lean (16.0 GB on v2.0.0) with every row a
+          valid NOSHEAR galaxy; custom selections read only the needed columns
+          from the columnar comprehensive HATS catalogue.
+      bundled_union:
+        label: Store 35 five-branch columns and union rows in catalogs/calibrated/
+        excluded: >-
+          Quadruples the calibrated catalogue size (16.0 -> 68.6 GB on v2.0.0,
+          3.93x on candidate_995), forces every consumer to filter out ~3%
+          non-NOSHEAR rows, and still cannot recalibrate looser cuts.
+
+  tile_mask_fraction_cut:
+    label: No whole-tile cut on masked fraction
+    rationale: >-
+      Tested on all 995 tiles of candidate_995 (27.18M NOSHEAR-selected
+      galaxies) against pre-registered limits comparing heavily masked tiles
+      (f_mask >= 0.50 and >= 0.35, where f_mask is the fraction of tile-interior
+      unique objects flagged by MASK_4_Stars | MASK_8_Manual |
+      MASK_1024_Maximask | MASK_64_r) with clean tiles (f_mask < 0.25): (1)
+      unmasked density shift > 15% and > 3 sigma; (2) R_joint shift > 0.03 and
+      > 3 sigma; (3) mean calibrated shear > 5e-4 and > 3 sigma (or global
+      shift > 1e-4); (4) PSF star residuals |de| > 5e-4 (> 3 sigma), |dT/T| >
+      3e-3 (> 3 sigma), or rho1(0) > 2x clean. Across the 995 tiles, median
+      f_mask is 11.9% (95th pct 20.6%, 99th pct 26.5%), with 12 tiles in
+      [0.25, 0.35), 3 tiles >= 0.35 (0.14% of galaxies), and 2 tiles >= 0.50
+      (0.05%). All four limits pass: unmasked density is 34.65 +/- 0.24
+      gal/arcmin^2 (clean) vs 37.47 +/- 3.67 ([0.25, 0.35)), 34.79 +/- 15.98
+      (>= 0.35), and 22.27 +/- 23.31 (>= 0.50); R_joint is 0.5591 +/- 0.0010
+      vs 0.5826 +/- 0.0105, 0.5532 +/- 0.0446, and 0.5025 +/- 0.0252 (all <=
+      2.2 sigma); every tile with f_mask >= 0.35 lies within 1.3 sigma of zero
+      shape noise and cutting f_mask >= 0.35 (>= 0.50) shifts global <gamma> by
+      (-0.022, -0.025)e-4 ((+0.014, -0.008)e-4); PSF residuals stay within
+      limits (clean rho1(0) = 1.13e-4, dT/T = +0.84e-3 vs 1.19e-4 / +0.85e-3
+      at >= 0.35 and 1.57e-4 / +1.58e-3 at >= 0.50). The limits test the 992
+      tiles below 0.35: there a straight line in f_mask gives, per 0.1 of
+      masked fraction, density -2.2 +/- 2.1%, response +1.1 +/- 0.5%, mean
+      shear (+2.1 +/- 1.9, +3.5 +/- 1.8)e-4 and dT/T (+0.10 +/- 0.11)e-3.
+      Above 0.35 three tiles are too few to judge: the error of their density
+      is 36 to 46%, against a limit of 15%. They stay because they hold 0.14%
+      of the galaxies and move no mean. The survey's 22,302 tiles hold some 70
+      of them, enough to repeat the measurement.
+      Values: none.
+    options:
+      no_cut:
+        label: Keep all tiles; rely on per-object sky masks and N_EPOCH >= 2
+        description: >-
+          No whole-tile mask-fraction cut; all four pre-registered diagnostics
+          pass on the 995 candidate_995 tiles.
+      cut_heavily_masked:
+        label: Exclude tiles above a masked-fraction threshold
+        excluded: >-
+          No systematic bias seen above pre-registered limits on the 995 tiles;
+          tiles with f_mask >= 0.35 carry 0.14% of galaxies and shift global
+          mean shear by < 3e-6.
+
 prior_insights:
   metacal_response:
     claim: >-

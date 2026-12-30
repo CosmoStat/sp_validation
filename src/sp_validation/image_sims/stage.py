@@ -1,0 +1,607 @@
+"""Self-staging of UNIONS image-simulation inputs from public and CADC archive sources.
+
+Fetches or builds every input that ``workflow/rules/image_sims.smk`` and
+``sp_validation.image_sims.generate`` need on a cluster that has none of our
+files, mirroring how ShapePipe's ``stage_cadc.py`` stages real survey data:
+
+- Shared five-band kit tables (``residual_prior.npz``, ``cosmic_rays.npz``,
+  ``cosmos2020_candels_colors.npz``, ``deep_counts_and_colors.npz``,
+  ``trial/stars_r.npz``, ``trial/val.npz``) from CADC VOSpace
+  (``vos:cfis/weak_lensing/ShapePipe/image-sims/kit/``).
+- SKiLLS galaxy feathers from ``${unions_imsim}/skills`` (CADC VOSpace fallback).
+- Public auxiliary products: photo-z weights from GitHub releases, SFD dust map
+  from Zenodo, and Gaia DR3 colours from CADC VOSpace (when ``bright_stars``).
+- Real CFIS r-band tile headers (HTTP range fetch of FITS header blocks from
+  ``tiles_DR6/``), real exposure headers/flags/RMS (``pitcairn/`` + ``flags/``)
+  and exposure PSFEx models (``exp_psf/<exp>.tar``) assembled into
+  ``kit/exp/<exp>.npz`` and ``blocks/<pair>.json``.
+- Optionally keeps full real exposures (image, weight, flag) under
+  ``real/exposures/`` for real-sky Balrog injection (``bg: real``), and
+  optional donor ``u, g, i, z`` coadds under ``real/``.
+
+Usage::
+
+    python -m sp_validation.image_sims.stage stage_config.yaml
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import ssl
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import yaml
+from astropy.io import fits
+from astropy.wcs import WCS
+
+from .. import data_roots
+
+VAULT = "https://ws-cadc.canfar.net/vault/files/cfis"
+IMSIM_VAULT = f"{VAULT}/weak_lensing/ShapePipe/image-sims"
+AUX_VAULT = f"{VAULT}/weak_lensing/ShapePipe/aux"
+DEFAULT_CERT = Path.home() / ".ssl" / "cadcproxy.pem"
+
+# Shared public / archive files (same sources as ShapePipe's stage_cadc.py).
+PUBLIC_AUX: dict[str, tuple[str, str | None]] = {
+    "frostz_bundle-v3-own.npz": (
+        "https://github.com/CosmoStat/shapepipe/releases/download/"
+        "frostz-weights-v3/frostz_bundle-v3-own.npz",
+        "73ee445ae567f24525f7b299c36962fe",
+    ),
+    "sfd_ebv.fits": (
+        "https://zenodo.org/api/records/8207175/files/sfd_ebv.fits/content",
+        "37b0464c01a692a86f1714564f011432",
+    ),
+    "gaia_dr3_colours_unions.h5": (
+        f"{AUX_VAULT}/gaia_dr3_colours_unions.h5",
+        "282642630bfe4a2dc6984d32fa0c84ec",
+    ),
+}
+
+# Five-band Narcissus kit files on CADC VOSpace: relpath under kit/ -> (vault name, md5).
+KIT_FILES: dict[str, tuple[str, str]] = {
+    "residual_prior.npz": ("residual_prior.npz", "c90cc85038e082506ccfff69d9bee521"),
+    "cosmic_rays.npz": ("cosmic_rays.npz", "3f739f9a34a5713663f36010e2bcb8c8"),
+    "cosmos2020_candels_colors.npz": (
+        "cosmos2020_candels_colors.npz",
+        "e69cbc1cf8062340c28fe5e411e0c400",
+    ),
+    "deep_counts_and_colors.npz": (
+        "deep_counts_and_colors.npz",
+        "6756cf7a8939be9c3fcd15834153007d",
+    ),
+    "trial/stars_r.npz": ("stars_r.npz", "a4e1609239d66ee1eca203c91d895c16"),
+    "trial/val.npz": ("val.npz", "79c4a7c63b1defedb94d5ae1ffa4e97c"),
+}
+
+SKILLS_PARTS = [f"skills_v07Ds_input_part{i}.feather" for i in range(6)]
+
+_PANSTARRS = "panstarrs/DR4gold/resamp/PSS.DR4gold.{x:03d}.{y:03d}"
+BAND_FILES = {
+    "u": (
+        "tiles_DR6/CFIS.{x:03d}.{y:03d}.u.fits",
+        "tiles_DR6/CFIS.{x:03d}.{y:03d}.u.weight.fits.fz",
+    ),
+    "g": ("whigs/stack_images_CFIS_scheme/calexp-CFIS_{x}_{y}.fits",),
+    "r": (
+        "tiles_DR6/CFIS.{x:03d}.{y:03d}.r.fits",
+        "tiles_DR6/CFIS.{x:03d}.{y:03d}.r.weight.fits.fz",
+    ),
+    "i": (_PANSTARRS + ".i.fits", _PANSTARRS + ".i.weight.fits"),
+    "z": ("wishes_1/coadd_gold/WISHES.{x}.{y:03d}.z.fits",),
+}
+
+_HISTORY_EXP_RE = re.compile(r"\b(\d{7})p\.fits\b")
+_PSF_CCD_RE = re.compile(r"-(\d+)\.psf$")
+CCD_NX, CCD_NY, OVERSCAN_X = 2048, 4612, 32
+
+
+def _ssl_context(url: str, cert: Path | None) -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if cert and cert.is_file() and ("canfar.net" in url or "cadc" in url):
+        ctx.load_cert_chain(str(cert))
+    return ctx
+
+
+def _md5_file(path: Path) -> str:
+    h = hashlib.md5()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_file(
+    url: str,
+    dest: Path,
+    *,
+    cert: Path | None = DEFAULT_CERT,
+    expected_md5: str | None = None,
+    timeout: int = 120,
+) -> Path:
+    """Download ``url`` atomically to ``dest``, skipping if already valid."""
+    dest = Path(dest)
+    if dest.is_file() and dest.stat().st_size > 0:
+        if not expected_md5 or _md5_file(dest) == expected_md5:
+            return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "sp_validation-stage/1"})
+    ctx = _ssl_context(url, cert)
+    md5 = hashlib.md5()
+    with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp, part.open("wb") as out:
+        while chunk := resp.read(1 << 20):
+            out.write(chunk)
+            md5.update(chunk)
+    got = md5.hexdigest()
+    if expected_md5 and got != expected_md5:
+        part.unlink(missing_ok=True)
+        raise RuntimeError(f"MD5 mismatch for {url}: got {got}, expected {expected_md5}")
+    os.replace(part, dest)
+    return dest
+
+
+def download_fits_header(
+    url: str,
+    dest: Path,
+    *,
+    cert: Path | None = DEFAULT_CERT,
+    timeout: int = 60,
+) -> Path:
+    """Fetch only the primary FITS header blocks of ``url`` via HTTP Range requests."""
+    dest = Path(dest)
+    if dest.is_file() and dest.stat().st_size >= 2880:
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    ctx = _ssl_context(url, cert)
+    buf = bytearray()
+    step = 2880 * 16  # 46 KiB per range request
+    offset = 0
+    while offset < 2880 * 512:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "sp_validation-stage/1",
+                "Range": f"bytes={offset}-{offset + step - 1}",
+            },
+        )
+        with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
+            chunk = resp.read()
+        if not chunk:
+            break
+        buf.extend(chunk)
+        # Scan 2880-byte FITS blocks for the END card.
+        n_blocks = len(buf) // 2880
+        end_at = None
+        for b in range(offset // 2880, n_blocks):
+            block = bytes(buf[b * 2880 : (b + 1) * 2880])
+            for card_i in range(0, 2880, 80):
+                if block[card_i : card_i + 8] == b"END     ":
+                    end_at = (b + 1) * 2880
+                    break
+            if end_at is not None:
+                break
+        if end_at is not None:
+            part = dest.with_name(dest.name + ".part")
+            part.write_bytes(bytes(buf[:end_at]))
+            os.replace(part, dest)
+            return dest
+        offset += len(chunk)
+    raise RuntimeError(f"Could not locate FITS END card in header of {url}")
+
+
+def parse_history_exposures(header: fits.Header) -> list[str]:
+    """Extract sorted unique 7-digit CFIS exposure IDs from FITS ``HISTORY`` cards."""
+    seen: list[str] = []
+    for line in header.get("HISTORY", []):
+        for match in _HISTORY_EXP_RE.findall(str(line)):
+            if match not in seen:
+                seen.append(match)
+    return seen
+
+
+def tile_centre(tile_id: str) -> list[float]:
+    """Nominal CFIS tile centre ``[ra, dec]`` in degrees from ``XXX.YYY``."""
+    x, y = (int(v) for v in tile_id.split("."))
+    dec = y * 0.5 - 90.0
+    ra = x * 0.5 / float(np.cos(np.radians(dec)))
+    return [round(ra, 8), round(dec, 8)]
+
+
+def _trim_ccd_array(arr: np.ndarray) -> np.ndarray:
+    """Trim MegaCam overscan (`DATASEC=[33:2080, 1:4612]`) to ``(4612, 2048)``."""
+    ny, nx = arr.shape
+    if nx == CCD_NX and ny == CCD_NY:
+        return arr
+    x0 = OVERSCAN_X if nx >= OVERSCAN_X + CCD_NX else max(0, (nx - CCD_NX) // 2)
+    return arr[:CCD_NY, x0 : x0 + CCD_NX]
+
+
+def _trim_ccd_header(header: fits.Header) -> fits.Header:
+    """Adjust ``CRPIX1`` and ``NAXIS1`` for MegaCam overscan trimming."""
+    h = header.copy()
+    if int(h.get("NAXIS1", CCD_NX)) > CCD_NX:
+        h["CRPIX1"] = float(h["CRPIX1"]) - OVERSCAN_X
+        h["NAXIS1"] = CCD_NX
+    if int(h.get("NAXIS2", CCD_NY)) > CCD_NY:
+        h["NAXIS2"] = CCD_NY
+    return h
+
+
+def _ccd_sky_rms(image: np.ndarray, flag: np.ndarray) -> float:
+    """Robust per-CCD sky noise estimate (clipped MAD of unflagged pixels)."""
+    good = (flag == 0) & np.isfinite(image) & (image > 0)
+    vals = image[good]
+    if vals.size < 100:
+        return 15.0
+    # Subsample for speed on 9.4M-pixel chips.
+    sample = vals[:: max(1, vals.size // 50_000)].astype(np.float64)
+    med = float(np.median(sample))
+    mad = float(np.median(np.abs(sample - med)))
+    rms = 1.4826 * mad
+    return round(rms, 4) if np.isfinite(rms) and rms > 0 else 15.0
+
+
+def build_exposure_kit(
+    exp: str,
+    image_path: Path,
+    flag_path: Path,
+    psf_tar_path: Path,
+    out_npz: Path,
+) -> tuple[list[float], list[list[float]]]:
+    """Assemble ``kit/exp/<exp>.npz`` from real CFIS exposure files and PSFEx tar.
+
+    Returns ``(rms_per_ccd, corners_ra_dec)`` for ``blocks/<pair>.json``.
+    """
+    heads: list[str] = []
+    flags = np.zeros((40, CCD_NY, CCD_NX), dtype=np.uint8)
+    rms_list: list[float] = []
+    corners: list[list[float]] = []
+
+    with fits.open(image_path) as img_hdul, fits.open(flag_path) as flg_hdul:
+        heads.append(img_hdul[0].header.tostring(sep="", endcard=True, padding=True))
+        n_ext = min(40, len(img_hdul) - 1, len(flg_hdul) - 1)
+        for ccd in range(n_ext):
+            hdr = img_hdul[ccd + 1].header
+            heads.append(hdr.tostring(sep="", endcard=True, padding=True))
+            img = _trim_ccd_array(np.asarray(img_hdul[ccd + 1].data))
+            flg = _trim_ccd_array(np.asarray(flg_hdul[ccd + 1].data)).astype(np.uint8)
+            flags[ccd, : flg.shape[0], : flg.shape[1]] = flg
+            rms_list.append(_ccd_sky_rms(img, flg))
+            w = WCS(_trim_ccd_header(hdr))
+            pts = w.all_pix2world(
+                [[1, 1], [CCD_NX, 1], [1, CCD_NY], [CCD_NX, CCD_NY]], 1
+            )
+            corners.extend([round(float(r), 6), round(float(d), 6)] for r, d in pts)
+
+    payload: dict[str, Any] = {
+        "heads": np.asarray(heads),
+        "flag": flags,
+    }
+    with tarfile.open(psf_tar_path, "r:*") as tf:
+        for member in tf.getmembers():
+            if not member.isfile():
+                continue
+            m = _PSF_CCD_RE.search(member.name)
+            if not m:
+                continue
+            ccd = int(m.group(1))
+            extracted = tf.extractfile(member)
+            if extracted is not None:
+                payload[f"psf{ccd}"] = np.frombuffer(extracted.read(), dtype=np.uint8)
+
+    out_npz.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        dir=out_npz.parent, suffix=".npz", delete=False
+    ) as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        np.savez(tmp_path, **payload)
+        os.replace(tmp_path, out_npz)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    return rms_list, corners
+
+
+def normalize_pairs(stage_cfg: dict[str, Any]) -> dict[str, list[str]]:
+    """Return ``{pair_id: [tile, ...]}`` from ``stage.pairs`` or ``stage.tiles``."""
+    if pairs := stage_cfg.get("pairs"):
+        if isinstance(pairs, dict):
+            return {str(k): [str(t) for t in v] for k, v in pairs.items()}
+        raise ValueError("stage.pairs must map pair IDs to lists of tile IDs")
+    tiles = [str(t) for t in (stage_cfg.get("tiles") or ())]
+    if not tiles:
+        raise ValueError("stage config must provide 'pairs' or 'tiles'")
+    out: dict[str, list[str]] = {}
+    for i in range(0, len(tiles), 2):
+        out[f"{i // 2:02d}"] = tiles[i : i + 2]
+    return out
+
+
+def _symlink_or_download(
+    local_candidate: Path | None,
+    url: str,
+    dest: Path,
+    *,
+    remote_only: bool,
+    cert: Path | None,
+    expected_md5: str | None = None,
+) -> tuple[Path, str]:
+    """Use ``local_candidate`` via symlink when available and allowed, else download ``url``."""
+    dest = Path(dest)
+    if (
+        not remote_only
+        and local_candidate is not None
+        and local_candidate.is_file()
+    ):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            os.symlink(local_candidate.resolve(), dest)
+        return dest, str(local_candidate.resolve())
+    return download_file(url, dest, cert=cert, expected_md5=expected_md5), url
+
+
+def _local_imsim_root(remote_only: bool) -> Path | None:
+    if remote_only:
+        return None
+    expanded = data_roots.expand("${unions_imsim}")
+    if expanded.startswith(("vos:", "${")):
+        return None
+    p = Path(expanded)
+    return p if p.is_dir() else None
+
+
+def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Fetch or build all inputs required for a self-staging image-simulation run."""
+    set_dir = Path(cfg["set_dir"]).resolve()
+    kit_dir = Path(cfg.get("kit_dir") or (set_dir / "kit")).resolve()
+    aux_dir = Path(cfg.get("aux_dir") or (set_dir / "aux")).resolve()
+    real_dir = Path(cfg.get("real_dir") or (set_dir / "real")).resolve()
+    remote_only = bool(cfg.get("remote_only", False))
+    keep_real = bool(cfg.get("keep_real_exposures", False))
+    bright_stars = bool(cfg.get("bright_stars", False))
+    fetch_photoz = bool(cfg.get("fetch_photoz", True))
+    skills_parts = int(cfg.get("skills_parts", len(SKILLS_PARTS)))
+    workers = max(1, int(cfg.get("workers", 4)))
+    cert = Path(cfg.get("cert") or DEFAULT_CERT).expanduser()
+    pairs_map = normalize_pairs(cfg)
+    local_root = _local_imsim_root(remote_only)
+
+    sources: dict[str, str] = {}
+
+    # 1. Shared five-band kit assets (CADC VOSpace).
+    def _stage_kit_item(item: tuple[str, tuple[str, str]]) -> tuple[str, str]:
+        rel, (remote_name, md5) = item
+        dest = kit_dir / rel
+        url = f"{IMSIM_VAULT}/kit/{remote_name}"
+        local_src = (local_root / "kit" / remote_name) if local_root else None
+        _, src = _symlink_or_download(
+            local_src,
+            url,
+            dest,
+            remote_only=remote_only,
+            cert=cert,
+            expected_md5=md5,
+        )
+        return f"kit/{rel}", src
+
+    with ThreadPoolExecutor(workers) as pool:
+        for key, src in pool.map(_stage_kit_item, KIT_FILES.items()):
+            sources[key] = src
+
+    # 2. SKiLLS galaxy feathers (CADC VOSpace or local unions_imsim).
+    def _stage_skills(part: str) -> tuple[str, str]:
+        dest = kit_dir / "skills" / part
+        url = f"{IMSIM_VAULT}/skills/{part}"
+        local_src = (local_root / "skills" / part) if local_root else None
+        _, src = _symlink_or_download(
+            local_src, url, dest, remote_only=remote_only, cert=cert
+        )
+        return f"skills/{part}", src
+
+    with ThreadPoolExecutor(workers) as pool:
+        for key, src in pool.map(_stage_skills, SKILLS_PARTS[:skills_parts]):
+            sources[key] = src
+
+    # 3. Public / vault auxiliary files.
+    aux_wanted: list[str] = []
+    if fetch_photoz:
+        aux_wanted.append("frostz_bundle-v3-own.npz")
+    if bright_stars:
+        aux_wanted.append("gaia_dr3_colours_unions.h5")
+    for name in aux_wanted:
+        url, md5 = PUBLIC_AUX[name]
+        download_file(url, aux_dir / name, cert=cert, expected_md5=md5)
+        sources[f"aux/{name}"] = url
+
+    # 4. Tile r-band headers -> discover exposures per tile.
+    all_tiles = sorted({t for ts in pairs_map.values() for t in ts})
+    tile_exps: dict[str, list[str]] = {}
+    tile_centres_map: dict[str, list[float]] = {}
+    for tile in all_tiles:
+        x, y = (int(v) for v in tile.split("."))
+        hdr_dest = kit_dir / "dark" / "inputs" / "tiles" / f"CFIS.{tile}.r.fits"
+        url = f"{VAULT}/" + BAND_FILES["r"][0].format(x=x, y=y)
+        local_tile = None
+        if local_root is not None:
+            for cand in local_root.glob(f"fields/*/tiles/CFIS.{tile}.r.fits"):
+                local_tile = cand
+                break
+        if not remote_only and local_tile is not None and not hdr_dest.exists():
+            # Save only the primary header block to match Narcissus's tile_header().
+            with fits.open(local_tile) as hdul:
+                hdr_dest.parent.mkdir(parents=True, exist_ok=True)
+                hdr_dest.write_bytes(
+                    hdul[0].header.tostring(sep="", endcard=True, padding=True).encode("latin1")
+                )
+            sources[f"tile_header/{tile}"] = str(local_tile)
+        else:
+            download_fits_header(url, hdr_dest, cert=cert)
+            sources[f"tile_header/{tile}"] = url
+        hdr = fits.Header.fromstring(hdr_dest.read_bytes().decode("latin1"))
+        exps = parse_history_exposures(hdr)
+        if not exps:
+            raise RuntimeError(f"No exposure IDs found in HISTORY of tile {tile}")
+        tile_exps[tile] = exps
+        tile_centres_map[tile] = tile_centre(tile)
+
+    # 5. Per-exposure kit/exp/<exp>.npz (+ optional real exposures for Balrog).
+    all_exps = sorted({e for exps in tile_exps.values() for e in exps})
+    exp_rms: dict[str, list[float]] = {}
+    exp_corners: dict[str, list[list[float]]] = {}
+    exp_meta_cache = kit_dir / "exp" / "meta.json"
+    cached_meta = (
+        json.loads(exp_meta_cache.read_text()) if exp_meta_cache.is_file() else {}
+    )
+
+    def _stage_one_exp(exp: str) -> tuple[str, list[float], list[list[float]], str]:
+        out_npz = kit_dir / "exp" / f"{exp}.npz"
+        real_exp_dir = real_dir / "exposures"
+        img_target = real_exp_dir / f"{exp}p.fits.fz"
+        wgt_target = real_exp_dir / f"{exp}p.weight.fits.fz"
+        flg_target = real_exp_dir / f"{exp}p.flag.fits.fz"
+        if (
+            out_npz.is_file()
+            and exp in cached_meta
+            and (not keep_real or (img_target.is_file() and wgt_target.is_file() and flg_target.is_file()))
+        ):
+            m = cached_meta[exp]
+            return exp, m["rms"], m["corners"], "cached"
+
+        psf_tar = kit_dir / "exp_psf" / f"{exp}.tar"
+        psf_url = f"{IMSIM_VAULT}/exp_psf/{exp}.tar"
+        local_psf = (local_root / "exp_psf" / f"{exp}.tar") if local_root else None
+        _symlink_or_download(
+            local_psf, psf_url, psf_tar, remote_only=remote_only, cert=cert
+        )
+
+        # Locate local exposure or download from CADC pitcairn/weights/flags.
+        local_img = local_flg = local_wgt = None
+        if local_root is not None and not remote_only:
+            for cand in local_root.glob(f"fields/*/exposures/{exp}p.fits.fz"):
+                local_img = cand
+                local_flg = cand.with_name(f"{exp}p.flag.fits.fz")
+                local_wgt = cand.with_name(f"{exp}p.weight.fits.fz")
+                break
+
+        with tempfile.TemporaryDirectory(prefix=f"stage-{exp}-") as td:
+            work = real_exp_dir if keep_real else Path(td)
+            img_p = work / f"{exp}p.fits.fz"
+            flg_p = work / f"{exp}p.flag.fits.fz"
+            _symlink_or_download(
+                local_img,
+                f"{VAULT}/pitcairn/{exp}p.fits.fz",
+                img_p,
+                remote_only=remote_only,
+                cert=cert,
+            )
+            _symlink_or_download(
+                local_flg,
+                f"{VAULT}/flags/{exp}p.flag.fits.fz",
+                flg_p,
+                remote_only=remote_only,
+                cert=cert,
+            )
+            if keep_real:
+                _symlink_or_download(
+                    local_wgt,
+                    f"{VAULT}/weights/{exp}p.weight.fits.fz",
+                    work / f"{exp}p.weight.fits.fz",
+                    remote_only=remote_only,
+                    cert=cert,
+                )
+            rms, corners = build_exposure_kit(exp, img_p, flg_p, psf_tar, out_npz)
+        return exp, rms, corners, f"{VAULT}/pitcairn/{exp}p.fits.fz"
+
+    if workers > 1 and len(all_exps) > 1:
+        with ThreadPoolExecutor(workers) as pool:
+            staged_exps = list(pool.map(_stage_one_exp, all_exps))
+    else:
+        staged_exps = [_stage_one_exp(exp) for exp in all_exps]
+    for e, rms, corners, src in staged_exps:
+        exp_rms[e] = rms
+        exp_corners[e] = corners
+        cached_meta[e] = {"rms": rms, "corners": corners}
+        sources[f"exp/{e}"] = src
+    exp_meta_cache.parent.mkdir(parents=True, exist_ok=True)
+    exp_meta_cache.write_text(json.dumps(cached_meta, indent=2, sort_keys=True) + "\n")
+
+    # 6. Write blocks/<pair>.json for every pair.
+    blocks_dir = set_dir / "blocks"
+    blocks_dir.mkdir(parents=True, exist_ok=True)
+    skills_glob = str(kit_dir / "skills" / "skills_v07Ds_input_part*.feather")
+    stars_r = str(kit_dir / "trial" / "stars_r.npz")
+    base_seed = int(cfg.get("seed", 2000))
+    star_density = float(cfg.get("star_density", 8000.0))
+    ebv = float(cfg.get("ebv", 0.025))
+    written_blocks: dict[str, str] = {}
+    for p_idx, (pair, tiles) in enumerate(pairs_map.items()):
+        p_exps = sorted({e for t in tiles for e in tile_exps[t]})
+        block = {
+            "tiles": tiles,
+            "tile_centres": [tile_centres_map[t] for t in tiles],
+            "tile_exposures": {t: tile_exps[t] for t in tiles},
+            "exposure_corners": {e: exp_corners[e] for e in p_exps},
+            "rms": {e: exp_rms[e] for e in p_exps},
+            "star_density": star_density,
+            "seed": base_seed + p_idx,
+            "patch_centre": list(cfg.get("patch_centre", [215.3, -2.95])),
+            "skills": skills_glob,
+            "star_magnitudes": stars_r,
+            "ebv": ebv,
+        }
+        bpath = blocks_dir / f"{pair}.json"
+        bpath.write_text(json.dumps(block, indent=2) + "\n")
+        written_blocks[pair] = str(bpath)
+
+    manifest = {
+        "set_dir": str(set_dir),
+        "kit_dir": str(kit_dir),
+        "aux_dir": str(aux_dir),
+        "real_dir": str(real_dir) if keep_real else None,
+        "remote_only": remote_only,
+        "pairs": pairs_map,
+        "blocks": written_blocks,
+        "exposures": all_exps,
+        "sources": sources,
+    }
+    staged_path = set_dir / "staged.json"
+    staged_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return manifest
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("config", type=Path, help="YAML config for self-staging inputs")
+    parser.add_argument(
+        "--remote-only",
+        action="store_true",
+        help="Ignore local cluster roots and fetch every input from CADC/public URLs",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    cfg = yaml.safe_load(args.config.read_text()) or {}
+    if args.remote_only:
+        cfg["remote_only"] = True
+    stage_inputs(cfg)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -147,7 +147,9 @@ _ = plt.ylabel(r"$\xi_\pm(\theta)$")
 
 This catalogue must be **calibrated before use**.
 A cut catalogue holding per-object R_g and one global selection response cannot recalibrate a changed sample or weight scheme: the selection response of the new population needs the five metacal branches.
-Calibrate from the parent five-branch comprehensive catalogue with {func}`sp_validation.response.calibrate_catalogue`, with the cuts of the new sample and `weight_scheme: des` (or `iv`).
+Moreover, appending the 35 five-branch metacalibration columns to the `NOSHEAR`-selected rows of `catalogs/calibrated/` still cannot reproduce the pipeline response: omitting the +2.7% (`v2.0.0`) to +2.9% (`candidate_995`) of rows that pass a sheared branch while failing `NOSHEAR` shifts `R_joint` by −3.9% on `v2.0.0` (halving `R_selection`) and by +3.1% on `candidate_995`.
+Keeping the five-branch union of rows plus those 35 columns grows the zstd-3 Parquet calibrated catalogue 4.29× on `v2.0.0` (16.0 GB → 68.6 GB in native `float64`; 46.7 GB or 2.92× in `float32`/`int16`) and 3.93× on `candidate_995` (2.28× in `float32`/`int16`), mixes ~3% non-`NOSHEAR` rows into the use-as-is catalogue, and still cannot recalibrate looser cuts.
+Calibrate custom selections from the parent five-branch comprehensive HATS catalogue — whose columnar Parquet layout lets LSDB read only the needed columns — with {func}`sp_validation.response.calibrate_catalogue`, with the cuts of the new sample and `weight_scheme: des` (or `iv`).
 See [Response definitions](response_calibration.md).
 The recipe below explains the released columns; its reuse of a global R_s after new cuts is not a valid new calibration.
 
@@ -327,3 +329,33 @@ For bulk column reads into NumPy inside validation pipelines, use
 {func}`sp_validation.io.read_catalogue` (pyarrow); use `lsdb` for spatial
 queries, cross-matches, remote VOSpace reads, and writing derived HATS
 catalogues.
+
+### Exporting HATS catalogues to FITS
+
+`hats-to-fits` writes a whole HATS catalogue, a sky region, or a subset of
+columns as FITS, reading pixel by pixel from a local directory or straight from
+VOSpace (with a CADC proxy certificate from `cadc-get-cert`).
+Without sp_validation, copy the one file `src/sp_validation/hats_to_fits.py` and
+write `uv run hats_to_fits.py` for `hats-to-fits`; uv installs what it needs.
+
+```bash
+# List every column in a released catalogue
+hats-to-fits calibrated --list-columns
+
+# Export one sky box and a chosen set of columns to a single FITS file
+hats-to-fits calibrated cutout.fits \
+    --columns RA,Dec,e1,e2,w_des,SNR,SIZE_RATIO \
+    --box 195 200 35 40
+
+# Export a cone around a position, or filter rows with a pandas query
+hats-to-fits /path/to/catalogs/calibrated cluster.fits \
+    --cone 195.3 36.5 0.5 --where "SNR > 15"
+
+# Export the full catalogue (all columns) in 5M-row FITS chunks
+hats-to-fits /path/to/catalogs/calibrated fits_out/ --rows-per-file 5000000
+```
+
+Pass `--root` to point bare names (`calibrated`, `comprehensive`, `psf`,
+`stars`) at a different release URL, or pass a `vos:` URI or HTTPS URL
+directly. Missing values are written as `NaN` in float columns and FITS nulls
+in integer or boolean columns.

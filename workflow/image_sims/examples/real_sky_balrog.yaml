@@ -1,0 +1,33 @@
+# Real-sky Balrog injection (`bg: real`, ASTRA option `real_sky_balrog`):
+# injects sheared SKiLLS galaxies onto real CFIS single exposures, coadds with
+# SWarp, runs ShapePipe `edge`, and scores `m` of the injected galaxies.
+
+image_sims:
+  set_dir: imsim-balrog/set
+  output_dir: imsim-balrog/out
+  bg: real
+
+  stage:
+    tiles: ["182.277"]
+    keep_real_exposures: true
+    bright_stars: true
+    workers: 4
+
+  generate:
+    balrog_spacing_arcsec: 18.0
+    balrog_jitter_arcsec: 4.0
+    balrog_mag_range: [19.0, 25.0]
+    bands: []
+  generate_threads: 8
+
+  measure: true
+  sp_profile: candide
+  sp_threads: 4
+  psf_model: fitted
+  exposure_masking: weightmask
+  bands: ""
+  fit_z: false
+  fit_g: false
+
+  score_by: magnitude
+  score_threads: 4

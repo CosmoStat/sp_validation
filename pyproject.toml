@@ -112,6 +112,7 @@ Homepage = "https://github.com/CosmoStat/sp_validation"
 # so it also works straight from a checkout with nothing installed:
 # `python3 src/sp_validation/container.py status`.
 spv-container = "sp_validation.container:main"
+hats-to-fits = "sp_validation.hats_to_fits:main"
 
 [tool.uv]
 # The reproducibility target is the Linux container; scope the lock to Linux

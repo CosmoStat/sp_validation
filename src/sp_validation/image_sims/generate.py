@@ -67,24 +67,19 @@ def run_pair(
     cfg: dict[str, Any],
     pair: str,
     *,
+    bg: str | None = None,
     donors: dict[str, dict[str, str]] | None = None,
     workers: int | None = None,
 ) -> dict[str, Any]:
-    """Draw one five-band simulation pair via ``narcissus.images.five_band``."""
-    from narcissus.images.five_band import draw_five_band_block
+    """Draw one image-simulation pair (synthetic sky or real-sky Balrog ``bg='real'``)."""
+    mode_bg = str(bg if bg is not None else cfg.get("bg", "synthetic"))
+    if mode_bg not in ("synthetic", "real"):
+        raise ValueError(f"bg must be 'synthetic' or 'real', got {mode_bg!r}")
 
     set_dir = Path(cfg["set_dir"]).resolve()
     block_path = set_dir / "blocks" / f"{pair}.json"
     if not block_path.is_file():
         raise FileNotFoundError(f"Block config not found: {block_path}")
-
-    donor_map = donors if donors is not None else load_donors(
-        cfg.get("donors_csv") or (set_dir / "donors.csv")
-    )
-    donor_row = donor_map.get(pair, {})
-    bands = list(cfg.get("bands", ("u", "g", "i", "z")))
-    donor = cfg.get("donor") or donor_row.get("donor")
-    donor_cat = cfg.get("donor_catalogue") or donor_row.get("cat_path")
 
     scratch_root = cfg.get("work_dir")
     work_dir: Path | None = None
@@ -93,34 +88,67 @@ def run_pair(
         work_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        result = draw_five_band_block(
-            block_path,
-            set_dir,
-            pair,
-            prior_path=cfg["residual_prior"],
-            kit_dir=cfg.get("kit_dir"),
-            counts=cfg.get("counts"),
-            no_counts=bool(cfg.get("no_counts", False)),
-            colors=cfg.get("colors"),
-            bulge_disk=bool(cfg.get("bulge_disk", True)),
-            mode=str(cfg.get("mode", "shears")),
-            arms=cfg.get("arms"),
-            delivered=cfg.get("delivered", ""),
-            smooth_wings=bool(cfg.get("smooth_wings", True)),
-            gaia_cat=cfg.get("gaia_cat"),
-            bright_stars=bool(cfg.get("bright_stars", True)),
-            achromatic=bool(cfg.get("achromatic", False)),
-            single_component=bool(cfg.get("single_component", False)),
-            bands=bands,
-            donor=donor,
-            real_dir=cfg.get("real_dir"),
-            donor_catalogue=donor_cat,
-            swarp=str(cfg.get("swarp", "")),
-            workers=workers,
-            work_dir=work_dir,
-            val_stars_path=cfg.get("val_stars_path"),
-            overwrite=not bool(cfg.get("reuse_truth", False)),
-        )
+        if mode_bg == "real":
+            from .balrog import draw_real_sky_block
+
+            if not cfg.get("real_dir"):
+                raise ValueError("bg='real' requires real_dir pointing at real CFIS exposures")
+            result = draw_real_sky_block(
+                block_path,
+                set_dir,
+                pair,
+                real_dir=cfg["real_dir"],
+                kit_dir=cfg.get("kit_dir"),
+                arms=cfg.get("arms"),
+                shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
+                spacing_arcsec=float(cfg.get("balrog_spacing_arcsec", 18.0)),
+                jitter_arcsec=float(cfg.get("balrog_jitter_arcsec", 4.0)),
+                mag_range=tuple(cfg.get("balrog_mag_range", (19.0, 25.0))),
+                gaia_cat=cfg.get("gaia_cat"),
+                swarp=str(cfg.get("swarp", "")),
+                workers=workers,
+                work_dir=work_dir,
+                overwrite=not bool(cfg.get("reuse_truth", False)),
+            )
+        else:
+            from narcissus.images.five_band import draw_five_band_block
+
+            donor_map = donors if donors is not None else load_donors(
+                cfg.get("donors_csv") or (set_dir / "donors.csv")
+            )
+            donor_row = donor_map.get(pair, {})
+            bands = list(cfg.get("bands", ("u", "g", "i", "z")))
+            donor = cfg.get("donor") or donor_row.get("donor")
+            donor_cat = cfg.get("donor_catalogue") or donor_row.get("cat_path")
+
+            result = draw_five_band_block(
+                block_path,
+                set_dir,
+                pair,
+                prior_path=cfg["residual_prior"],
+                kit_dir=cfg.get("kit_dir"),
+                counts=cfg.get("counts"),
+                no_counts=bool(cfg.get("no_counts", False)),
+                colors=cfg.get("colors"),
+                bulge_disk=bool(cfg.get("bulge_disk", True)),
+                mode=str(cfg.get("mode", "shears")),
+                arms=cfg.get("arms"),
+                delivered=cfg.get("delivered", ""),
+                smooth_wings=bool(cfg.get("smooth_wings", True)),
+                gaia_cat=cfg.get("gaia_cat"),
+                bright_stars=bool(cfg.get("bright_stars", True)),
+                achromatic=bool(cfg.get("achromatic", False)),
+                single_component=bool(cfg.get("single_component", False)),
+                bands=bands,
+                donor=donor,
+                real_dir=cfg.get("real_dir"),
+                donor_catalogue=donor_cat,
+                swarp=str(cfg.get("swarp", "")),
+                workers=workers,
+                work_dir=work_dir,
+                val_stars_path=cfg.get("val_stars_path"),
+                overwrite=not bool(cfg.get("reuse_truth", False)),
+            )
         if work_dir is not None:
             dest_dir = set_dir / "images" / pair
             _sync_images(work_dir, dest_dir, result["arms"])
