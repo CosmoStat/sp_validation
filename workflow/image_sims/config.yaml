@@ -64,10 +64,9 @@ image_sims:
   photoz_weights: null                 # frostz weights bundle for `photometry.photoz_weights` ("" disables photo-z)
   fit_z: true                          # pass `hsc_z_dir` for joint r+z shape fits
   fit_g: true                          # pass `hsc_g_dir` for joint g+r+z shape fits (matches survey3)
-  real_as_data: true                   # run bg: real through ShapePipe input_type: data (all real-survey steps)
-  real_flats: null                     # CFHT master flats directory for bg: real input_type: data
-  real_masks: null                     # UNIONS HealSparse sky-mask directory for bg: real input_type: data
-  real_aux: null                       # UNIONS aux dir (gaia_dr3/dr4, sfd_ebv, frostz) for bg: real input_type: data
+  real_flats: null                     # CFHT master flats directory for bg: real (null -> ShapePipe's default)
+  real_masks: null                     # UNIONS HealSparse sky-mask directory for bg: real (null -> ShapePipe's default)
+  real_aux: null                       # UNIONS aux dir (gaia_dr3/dr4, sfd_ebv, frostz) for bg: real (null -> ShapePipe's default)
   gaia_star_cat: null                  # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_stars.npz
   gaia_colour_cat: null                # path (supports {pair}); null -> gaia_star_cat
   gaia_binary_cat: null                # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_binaries.npz

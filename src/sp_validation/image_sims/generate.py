@@ -91,28 +91,25 @@ def run_pair(
         if mode_bg == "real":
             from .balrog import draw_real_sky_block
 
-            if not cfg.get("real_dir"):
-                raise ValueError("bg='real' requires real_dir pointing at real CFIS exposures")
+            for key in ("real_dir", "uninjected", "gaia_cat"):
+                if not cfg.get(key):
+                    raise ValueError(f"bg='real' requires {key}")
             result = draw_real_sky_block(
                 block_path,
                 set_dir,
                 pair,
                 real_dir=cfg["real_dir"],
+                uninjected=str(cfg["uninjected"]).replace("{pair}", pair),
                 kit_dir=cfg.get("kit_dir"),
                 arms=cfg.get("arms"),
-                bands=list(cfg.get("bands", ("u", "g", "i", "z"))),
-                psf_dir=cfg.get("psf_dir"),
-                donor_catalogue=cfg.get("donor_catalogue"),
-                gaia_zp_dmag=cfg.get("gaia_zp_dmag"),
+                bands=list(cfg.get("bands", ("u", "g", "i", "z", "z2"))),
                 shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
                 spacing_arcsec=float(cfg.get("balrog_spacing_arcsec", 18.0)),
                 jitter_arcsec=float(cfg.get("balrog_jitter_arcsec", 4.0)),
                 mag_range=tuple(cfg.get("balrog_mag_range", (19.0, 25.0))),
                 bulge_disk=bool(cfg.get("bulge_disk", True)),
                 achromatic=bool(cfg.get("achromatic", False)),
-                align_hsc=bool(cfg.get("align_hsc", True)),
-                as_data=bool(cfg.get("as_data", True)),
-                gaia_cat=cfg.get("gaia_cat"),
+                gaia_cat=cfg["gaia_cat"],
                 swarp=str(cfg.get("swarp", "")),
                 workers=workers,
                 work_dir=work_dir,

@@ -16,6 +16,7 @@ One route under ``config["image_sims"]``:
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -115,14 +116,14 @@ PSF_MODEL = IMSIM["psf_model"]
 EXPOSURE_MASKING = IMSIM["exposure_masking"]
 BANDS = IMSIM["bands"]
 PHOTOZ_WEIGHTS = IMSIM["photoz_weights"]
-if PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("fetch_photoz", True):
+if BG != "real" and PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("fetch_photoz", True):
     PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
-REAL_AS_DATA = bool(IMSIM.get("real_as_data", True)) and BG == "real"
 REAL_FLATS = IMSIM.get("real_flats")
 REAL_MASKS = IMSIM.get("real_masks")
 REAL_AUX = IMSIM.get("real_aux")
+REAL_DIR = str((GENERATE or {}).get("real_dir", f"{SET_DIR}/real"))
 MASK_CONFIG = IMSIM["mask_config"]
 SCORE_BY = IMSIM["score_by"]
 SCORE_THREADS = int(IMSIM["score_threads"])
@@ -255,51 +256,35 @@ def _resolve_pair_path(template, default_path, pair, shear=""):
     return str(template).replace("{pair}", pair).replace("{shear}", shear)
 
 
+def _real_images_config(run, out_dir, images):
+    """ShapePipe's survey configuration (``input_type: data``) for the real images
+    under ``images`` (``tiles/`` and ``exposures/``), with galaxies in them or not."""
+    inputs = {"tiles": f"{images}/tiles", "exposures": f"{images}/exposures"}
+    for name, path in (("flats", REAL_FLATS), ("masks", REAL_MASKS), ("aux", REAL_AUX)):
+        if path:
+            inputs[name] = path
+    sp_cfg = {
+        "run": run,
+        "input_type": "data",
+        "machine": SP_PROFILE,
+        "tile_list": f"{out_dir}/tiles.txt",
+        "inputs": inputs,
+        "outputs": {"products_dir": out_dir},
+        "photometry": {"bands": BANDS},
+        **_SP_EXTRA,
+    }
+    if SP_CONTAINER:
+        sp_cfg["container"] = SP_CONTAINER
+    _validate_shapepipe_keys(sp_cfg, source="image_sims (merged ShapePipe config)")
+    return sp_cfg
+
+
 def _build_shapepipe_config(pair, shear, first_tile):
     out_dir = f"{RUN_DIR}/out/{pair}_{first_tile}_{shear}"
-    if REAL_AS_DATA:
-        arm_root = f"{SET_DIR}/images/{pair}/{shear}"
-        tiles_dir = f"{arm_root}/tiles"
-        exps_dir = f"{arm_root}/exposures"
-        sp_cfg = {
-            "run": f"{pair}_{first_tile}_{shear}",
-            "input_type": "data",
-            "machine": SP_PROFILE,
-            "psf_model": PSF_MODEL,
-            "exposure_masking": EXPOSURE_MASKING,
-            "tile_list": f"{out_dir}/tiles.txt",
-            "inputs": {
-                "tiles": tiles_dir,
-                "exposures": exps_dir,
-                **({"flats": REAL_FLATS} if REAL_FLATS else {}),
-                **({"masks": REAL_MASKS} if REAL_MASKS else {}),
-                **({"aux": REAL_AUX} if REAL_AUX else {}),
-            },
-            "outputs": {
-                "products_dir": out_dir,
-            },
-        }
-        if SP_CONTAINER:
-            sp_cfg["container"] = SP_CONTAINER
-        if BANDS and BANDS.strip() != "r":
-            photometry = {
-                "bands": BANDS,
-                "band_dirs": [tiles_dir],
-            }
-            if PHOTOZ_WEIGHTS is not None:
-                photometry["photoz_weights"] = PHOTOZ_WEIGHTS
-            sp_cfg["photometry"] = photometry
-        sp_cfg["hsc_z_dir"] = tiles_dir if FIT_Z else ""
-        sp_cfg["hsc_g_dir"] = tiles_dir if FIT_G else ""
-        if FIT_G and PHOTOZ_WEIGHTS:
-            sp_cfg["hsc_g_colour"] = True
-        for k, v in _SP_EXTRA.items():
-            if isinstance(v, str):
-                sp_cfg[k] = v.replace("{pair}", pair).replace("{shear}", shear)
-            else:
-                sp_cfg[k] = v
-        _validate_shapepipe_keys(sp_cfg, source="image_sims (merged ShapePipe config)")
-        return sp_cfg
+    if BG == "real":
+        return _real_images_config(
+            f"{pair}_{first_tile}_{shear}", out_dir, f"{SET_DIR}/images/{pair}/{shear}"
+        )
 
     rays = "-rays" if EXPOSURE_MASKING == "weightmask" else ""
     img_root = f"{SET_DIR}/images/{pair}/{shear}{rays}/images"
@@ -474,12 +459,23 @@ if GENERATE is not None:
                 _gen_cfg.setdefault("bands", _EXTRA_STAGE_BANDS)
         elif bool(_gen_cfg.get("bright_stars", False)):
             _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
+    if BG == "real":
+        _gen_cfg.setdefault("uninjected", f"{SET_DIR}/uninjected/{{pair}}")
+        _gen_cfg.setdefault("bands", [b for b in re.split("[,/]", BANDS) if b != "r"])
+        if REAL_AUX:
+            _gen_cfg.setdefault("gaia_cat", f"{REAL_AUX}/gaia_dr3_unions.h5")
     _GEN_YAML = yaml.safe_dump(_gen_cfg, sort_keys=True)
     _BRIGHT_STARS_OUT = (
         [f"{SET_DIR}/bright_stars/{{pair}}.npz"]
         if BG in ("synthetic", "twin") and bool(_gen_cfg.get("bright_stars", True))
         else []
     )
+    # What a simulated sky needs beside its images; a real one has the survey's.
+    _SKY_FILES = [] if BG == "real" else [
+        f"{SET_DIR}/gaia/{{pair}}/gaia_stars.npz",
+        f"{SET_DIR}/gaia/{{pair}}/gaia_binaries.npz",
+        f"{SET_DIR}/dust/{{pair}}.fits",
+    ]
     _STAGE_DEP = [f"{SET_DIR}/staged.json"] if STAGE is not None else []
 
     rule im_generate_config:
@@ -500,13 +496,15 @@ if GENERATE is not None:
             cfg=f"{OUTPUT_DIR}/generate_config.yaml",
             block=f"{SET_DIR}/blocks/{{pair}}.json",
             staged=_STAGE_DEP,
+            uninjected=(
+                [f"{SET_DIR}/uninjected/{{pair}}/COMPLETE.json"]
+                if BG == "real" and MEASURE else []
+            ),
         output:
             arms=f"{SET_DIR}/images/{{pair}}/arms.txt",
             truth=f"{SET_DIR}/truth/{{pair}}.npz",
             bright_stars=_BRIGHT_STARS_OUT,
-            gaia_stars=f"{SET_DIR}/gaia/{{pair}}/gaia_stars.npz",
-            gaia_binaries=f"{SET_DIR}/gaia/{{pair}}/gaia_binaries.npz",
-            dust=f"{SET_DIR}/dust/{{pair}}.fits",
+            simulated_sky=_SKY_FILES,
         threads: GENERATE_THREADS
         resources:
             runtime=180,
@@ -545,9 +543,7 @@ if MEASURE:
             return []
         return [
             f"{SET_DIR}/images/{wc.pair}/arms.txt",
-            f"{SET_DIR}/gaia/{wc.pair}/gaia_stars.npz",
-            f"{SET_DIR}/gaia/{wc.pair}/gaia_binaries.npz",
-            f"{SET_DIR}/dust/{wc.pair}.fits",
+            *(f.format(pair=wc.pair) for f in _SKY_FILES),
         ]
 
     rule im_shapepipe_config:
@@ -596,6 +592,42 @@ if MEASURE:
             "  export SLURM_TMPDIR=\"/scratch/$USER/$SLURM_JOB_ID/sp-{wildcards.pair}-{wildcards.first_tile}-{wildcards.shear}\"; "
             "fi; "
             "{params.sp_bin} run -c {input.sp_config} {params.sp_args}"
+
+    if BG == "real":
+
+        rule im_uninjected:
+            """Run ShapePipe on the real images before anything is injected.
+
+            The injection reads its PSF models and zero points, and from ``kept/`` the
+            exposures' WCS refined on Gaia and the Subaru coadds' offsets, which ShapePipe
+            has only while it runs.
+            """
+            input:
+                block=f"{SET_DIR}/blocks/{{pair}}.json",
+                staged=[f"{SET_DIR}/staged.json"] if STAGE is not None else [],
+            output:
+                complete=f"{SET_DIR}/uninjected/{{pair}}/COMPLETE.json",
+            params:
+                out=f"{SET_DIR}/uninjected/{{pair}}",
+                sp_yaml=lambda wc: yaml.safe_dump(
+                    _real_images_config(
+                        f"uninjected_{wc.pair}", f"{SET_DIR}/uninjected/{wc.pair}", REAL_DIR
+                    ) | {"clean": False, "shards": {"publish_exp": True}},
+                    sort_keys=False,
+                ),
+                sp_bin=f"{SHAPEPIPE_REPO}/workflow/bin/sp",
+                sp_args=SP_ARGS,
+            threads: SP_THREADS
+            resources:
+                runtime=240,
+                mem_mb=lambda wc, threads: max(30000, threads * 7500),
+            run:
+                os.makedirs(params.out, exist_ok=True)
+                with open(input.block) as fh, open(f"{params.out}/tiles.txt", "w") as out:
+                    out.writelines(f"{t}\n" for t in json.load(fh)["tiles"])
+                with open(f"{params.out}/run.yaml", "w") as fh:
+                    fh.write(params.sp_yaml)
+                shell("workflow/scripts/uninjected.sh {params.sp_bin} {params.out} {params.sp_args}")
 
 
 # --- scoring (`sp_validation.image_sims.score`) ---------------------------

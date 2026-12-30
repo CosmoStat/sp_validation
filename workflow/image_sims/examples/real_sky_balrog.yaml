@@ -1,13 +1,14 @@
-# Real-sky Balrog injection (`bg: real`, ASTRA option `real_sky_balrog`):
-# injects sheared five-band SKiLLS+COSMOS2020 galaxies onto real CFIS r
-# exposures (using ShapePipe's fitted `stack5` PSFs when `psf_dir` is set) and
-# real Subaru HSC g + z coadds (preserving each coadd's embedded HscCoaddPsf
-# archive), runs ShapePipe `edge` with GRZ per-image metadetection and joint
-# GRZ shape fits, and scores `m` on truth-matched injected galaxies.
+# Real-sky Balrog injection (`bg: real`, ASTRA option `real_sky_balrog`).
 #
-# For full five-band photometry/photo-z, set `bands: "u,g,r,i,z"` (and
-# `stage.bands: ["u", "g", "i", "z"]`). For the matched simulated twin of the
-# exact same tile and injected galaxies, set `bg: twin` and `donor_catalogue`.
+# 1. ShapePipe runs on the real images in the survey's configuration (`im_uninjected`).
+# 2. Sheared five-band SKiLLS+COSMOS2020 galaxies are added to the exposures and to every
+#    coadd, with the PSF models, refined WCS, Subaru offsets and zero points of that run
+#    (`im_generate`).
+# 3. ShapePipe runs on them in the same configuration, and *m* is scored on the injected
+#    galaxies that it finds.
+#
+# For the matched simulated twin of the same tile and galaxies, set `bg: twin`,
+# `donor_catalogue` (the real tile's final_cat) and `truth_source`.
 
 image_sims:
   set_dir: imsim-balrog/set
@@ -25,9 +26,7 @@ image_sims:
     balrog_spacing_arcsec: 18.0
     balrog_jitter_arcsec: 4.0
     balrog_mag_range: [19.0, 25.0]
-    bands: ["u", "g", "i", "z"]
     bulge_disk: true
-    # psf_dir: /path/to/uninjected_exp_psf_tars  # ShapePipe stack5 PSF tars
   generate_threads: 8
 
   measure: true
@@ -35,7 +34,7 @@ image_sims:
   sp_threads: 4
   psf_model: fitted
   exposure_masking: weightmask
-  bands: "u,g,r,i,z"
+  bands: "u,g,r,i,z/z2"
   fit_z: true
   fit_g: true
 

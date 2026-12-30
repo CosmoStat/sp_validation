@@ -49,11 +49,66 @@ def test_inject_ccd_arrays_strict_noise_ordering():
     assert out_wgt[13, 13] == pytest.approx(expected_w, rel=1e-5)
 
 
+def test_faint_light_survives_the_rounding_to_counts():
+    """Light far below one count per pixel keeps its mean in int16 images."""
+    rng = np.random.default_rng(3)
+    shape = (1000, 1000)
+    real_img = rng.integers(300, 340, size=shape, dtype=np.int16)
+    light = np.full(shape, 0.05, dtype=np.float32)
+    out, _ = balrog.inject_ccd_arrays(
+        real_img, np.ones(shape, np.float32), light,
+        rng.standard_normal(shape, dtype=np.float32), dither=rng.random(shape, dtype=np.float32),
+    )
+    added = out.astype(float) - real_img
+    assert added.mean() == pytest.approx(0.05, abs=4 * added.std() / 1000)
+
+
+def test_injected_light_comes_back_from_the_serial_cti_correction():
+    """ShapePipe's correction of an injected chip gives the corrected chip plus the light."""
+    cti = pytest.importorskip("shapepipe.modules.split_exp_package.serial_cti")
+    rng = np.random.default_rng(5)
+    sky = np.rint(rng.normal(400.0, 16.0, cti.MEGACAM_SHAPE)).astype(np.int16)
+    ccd = 14  # one of the strongest pairs of traps
+    yy, xx = np.mgrid[-10:11, -10:11]
+    star = 2000.0 * np.exp(-(xx**2 + yy**2) / 2 / 2.0**2)
+    light = np.zeros(cti.MEGACAM_SHAPE, dtype=np.float32)
+    # Far from either amplifier, in both halves, on many rows to beat the sky noise down.
+    at = [(y, x) for y in range(60, 4500, 40) for x in (900, 1200)]
+    for y, x in at:
+        light[y - 10 : y + 11, x - 10 : x + 11] += star
+    nothing = np.zeros_like(light)
+
+    def corrected(trap_density):
+        chip, _ = balrog.inject_ccd_arrays(
+            sky, np.ones_like(light), light, nothing, trap_density=trap_density,
+            dither=rng.random(light.shape, dtype=np.float32), datasec=balrog.DEFAULT_DATASEC,
+        )
+        chips = [np.zeros(cti.MEGACAM_SHAPE, np.int16)] * 40
+        chips[ccd] = chip
+        before = [np.zeros(cti.MEGACAM_SHAPE, np.int16)] * 40
+        before[ccd] = sky.copy()
+        cti.correct_serial_cti(chips)
+        cti.correct_serial_cti(before)
+        got = chips[ccd].astype(float) - before[ccd]
+        # Mean stamp, the right half mirrored so that both amplifiers lie to the left.
+        return np.mean(
+            [got[y - 10 : y + 11, x - 10 : x + 11][:, :: 1 if x < 1056 else -1] for y, x in at], axis=0
+        )
+
+    def trail(stamp):
+        """Light right of the centre minus left of it, as a share of the whole."""
+        return (stamp[:, 11:].sum() - stamp[:, :10].sum()) / stamp.sum()
+
+    through = corrected(cti.RHO_BY_AMP[ccd])
+    assert through.sum() == pytest.approx(star.sum(), rel=2e-3)
+    assert abs(trail(through)) < 0.2 * abs(trail(corrected(None)))
+
+
 def test_stable_tile_seed_and_wing_fft_sizing():
     # Deterministic across calls and independent of PYTHONHASHSEED.
-    s1 = balrog._stable_tile_seed("207.257")
-    s2 = balrog._stable_tile_seed("207.257")
-    s3 = balrog._stable_tile_seed("182.277")
+    s1 = balrog._stable_seed("207.257")
+    s2 = balrog._stable_seed("207.257")
+    s3 = balrog._stable_seed("182.277")
     assert s1 == s2 and s1 != s3
     assert 0 <= s1 < 2**31
     # Full 101-px PSF wing forces stamp >= 101 and FFT >= 256 (no wraparound).
@@ -149,7 +204,7 @@ def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
             "kit_dir": "/kit",
             "gaia_cat": "/aux/gaia.h5",
             "bands": ["g", "z"],
-            "psf_dir": "/psfs",
+            "uninjected": "/uninjected",
         },
         "00",
         bg="real",
@@ -159,7 +214,7 @@ def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
     assert captured["pair"] == "00"
     assert captured["kwargs"]["real_dir"] == "/real/exps"
     assert captured["kwargs"]["bands"] == ["g", "z"]
-    assert captured["kwargs"]["psf_dir"] == "/psfs"
+    assert captured["kwargs"]["uninjected"] == "/uninjected"
     assert captured["kwargs"]["workers"] == 4
 
 
@@ -331,7 +386,7 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     tile, band, n_act = balrog._inject_one_coadd_band((
         "182.277", "g", {"seed": 42}, str(truth_path),
         str(g_path), "", str(out_dir), ["1p2z"], str(gaia_p), True, True,
-        None, None, 0.0, False,
+        None, None, 27.0, False,
     ))
     assert (tile, band, n_act) == ("182.277", "g", 1)
     out_g = out_dir / "1p2z" / "bands" / "calexp-CFIS_182_277.fits"
@@ -357,7 +412,7 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     tile_u, band_u, n_act_u = balrog._inject_one_coadd_band((
         "182.277", "u", {"seed": 42}, str(truth_path),
         str(u_path), str(uw_path), str(out_dir), ["1p2z"], str(gaia_p), True, True,
-        None, None, 0.0, True,
+        None, None, 30.0, True,
     ))
     assert (tile_u, band_u, n_act_u) == ("182.277", "u", 1)
     out_u = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.fits"

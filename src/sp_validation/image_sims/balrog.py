@@ -68,19 +68,25 @@ CCD_NX, CCD_NY = 2048, 4612
 OVERSCAN_X = 32
 DEFAULT_DATASEC = (OVERSCAN_X, OVERSCAN_X + CCD_NX, 0, CCD_NY)  # (x0, x1, y0, y1)
 HSC_BANDS = ("g", "z")
-BAND_ZP_FALLBACK = {"u": 30.0, "g": 27.0, "r": 30.0, "i": 30.0, "z": 27.0}
-SATURATION = {"u": 32760.0, "g": 1500.0, "i": 500000.0, "z": 1500.0}
+BAND_ZP_FALLBACK = {"u": 30.0, "g": 27.0, "r": 30.0, "i": 30.0, "z": 27.0, "z2": 30.0}
+SATURATION = {"u": 32760.0, "g": 1500.0, "i": 500000.0, "z": 1500.0, "z2": 500000.0}
+# Pan-STARRS z (z2) is drawn with the magnitudes and bulge fraction of Subaru z.
+TRUTH_BAND = {"z2": "z"}
 COADD_NOISE_COEFF = {
     "z": (-0.0592, 0.0449, -0.0271, 0.0107, -0.0031, 0.0010),
     "g": (-0.0519, 0.0398, -0.0229, 0.0097, -0.0022, 0.0010),
 }
+_COMPRESSION_KEYS = (
+    "ZIMAGE", "ZTENSION", "ZBITPIX", "ZNAXIS", "ZNAXIS1", "ZNAXIS2", "ZTILE1", "ZTILE2",
+    "ZCMPTYPE", "ZNAME1", "ZVAL1", "ZNAME2", "ZVAL2", "PCOUNT", "GCOUNT", "BZERO", "BSCALE",
+)
 _PSF_CCD_RE = re.compile(r"-(\d+)\.psf$")
 _DATASEC_RE = re.compile(r"\[(\d+):(\d+),\s*(\d+):(\d+)\]")
 
 
-def _stable_tile_seed(tile: str) -> int:
-    """Deterministic 31-bit integer seed from ``tile`` (independent of PYTHONHASHSEED)."""
-    return int(hashlib.blake2b(tile.encode("utf-8"), digest_size=4).hexdigest(), 16) & 0x7FFFFFFF
+def _stable_seed(name: str) -> int:
+    """Deterministic 31-bit integer seed from a tile or band name (independent of PYTHONHASHSEED)."""
+    return int(hashlib.blake2b(name.encode("utf-8"), digest_size=4).hexdigest(), 16) & 0x7FFFFFFF
 
 
 def _parse_datasec(header: fits.Header, shape: tuple[int, int]) -> tuple[int, int, int, int]:
@@ -171,8 +177,8 @@ def _coadd_filenames(tile: str, band: str) -> list[str]:
         ]
     if band == "u":
         return [f"CFIS.{x:03d}.{y:03d}.u.fits"]
-    if band == "i":
-        return [f"PSS.DR4gold.{x:03d}.{y:03d}.i.fits"]
+    if band in ("i", "z2"):
+        return [f"PSS.DR4gold.{x:03d}.{y:03d}.{band[0]}.fits"]
     if band == "r":
         return [f"CFIS.{x:03d}.{y:03d}.r.fits"]
     raise ValueError(f"Unsupported coadd band: {band!r}")
@@ -443,6 +449,42 @@ def build_balrog_truth(
     return truth
 
 
+def _through_serial_traps(
+    real_img: np.ndarray, light: np.ndarray, trap_density: tuple[float, float]
+) -> np.ndarray:
+    """What ``light`` adds to an untrimmed MegaCam chip once it is read out.
+
+    ShapePipe undoes serial charge transfer inefficiency on every real exposure.
+    The traps trail an object's charge by an amount that depends on the sky
+    and the objects before it in its row, so the light is added to the chip as
+    ShapePipe corrects it, and both are read out through ShapePipe's own
+    forward transfer: the result is their difference.
+    """
+    from shapepipe.modules.split_exp_package import serial_cti as cti
+
+    out = np.zeros_like(light, dtype=np.float32)
+    x = cti.OVERSCAN_X
+    view = np.s_[: cti.ACTIVE_ROWS, x:-x]
+    chip, new, res = real_img[view], light[view], out[view]
+    middle = chip.shape[1] // 2
+    for half, rho in zip((np.s_[:, :middle], np.s_[:, : middle - 1 : -1]), trap_density):
+        raw, add, delta = chip[half], new[half], res[half]
+        if rho <= 0:
+            delta[:] = add
+            continue
+        sky, rms = cti._sky(raw)
+        slices = cti._slices(float(sky) - 4.0 * float(rms))
+        clean = np.array(raw, dtype=np.int16, order="C")
+        cti._correct_half(clean, rho, 1)
+        before, after = np.empty((2, raw.shape[1]), dtype=np.float32)
+        for y in np.flatnonzero((add != 0).any(axis=1)):
+            row = np.where(raw[y] <= cti.DEAD, sky, np.minimum(clean[y], cti.SATURATED)).astype(np.float32)
+            cti._transfer_row(row, before, sky, np.float32(rho), *slices)
+            cti._transfer_row(row + add[y], after, sky, np.float32(rho), *slices)
+            delta[y] = after - before
+    return out
+
+
 def inject_ccd_arrays(
     real_img: np.ndarray,
     real_wgt: np.ndarray,
@@ -453,6 +495,8 @@ def inject_ccd_arrays(
     ceiling: float = CEILING,
     as_int16: bool = True,
     datasec: tuple[int, int, int, int] | None = None,
+    dither: np.ndarray | None = None,
+    trap_density: tuple[float, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Apply strict Balrog noise ordering on one CCD array.
 
@@ -461,8 +505,14 @@ def inject_ccd_arrays(
     - Only science pixels inside ``datasec`` with ``light > 0``, ``real_img > 0``
       (not dead), and ``real_img < ceiling`` (not already saturated) are modified.
     - Modified pixels receive zero-mean source Poisson noise
-      ``sqrt(light / gain) * unit_noise`` before adding ``real_img``, rounded and
-      clipped to ``[1, int(ceiling)]`` (``32760``) as ``int16``.
+      ``sqrt(light / gain) * unit_noise`` before adding ``real_img``, and are
+      clipped to ``[1, int(ceiling)]`` (``32760``) as ``int16``. They are rounded
+      up or down at random with the fraction as probability (``dither``, uniform
+      in [0, 1)): rounding to the nearest count would drop the light below 0.1
+      ADU per pixel, 2 to 4% of a galaxy of r = 24 to 25.
+    - With ``trap_density`` (one per half chip) the light is read out through the
+      serial register's traps, so that ShapePipe's inverse correction gives back
+      what was drawn.
     - Overscan, uninjected sky, dead (``<= 0``), and saturated (``>= 32760``)
       pixels remain bit-identical to ``real_img``.
     """
@@ -476,14 +526,18 @@ def inject_ccd_arrays(
     if as_int16:
         base_i16 = np.asarray(real_img, dtype=np.int16)
         ceil_i16 = int(round(ceiling))
-        active = pos & (base_i16 > 0) & (base_i16 < ceil_i16)
+        pos_light = np.where(pos, light, np.float32(0.0)).astype(np.float32)
+        added = pos_light + np.sqrt(pos_light / np.float32(gain)) * unit_noise.astype(np.float32)
+        if trap_density is not None and np.any(pos):
+            added = _through_serial_traps(base_i16, added, trap_density)
+        active = (added != 0) & (base_i16 > 0) & (base_i16 < ceil_i16)
         if not np.any(active):
             return base_i16.copy(), np.asarray(real_wgt, dtype=np.float32).copy()
         out_img = base_i16.copy()
-        pos_light = np.maximum(light[active], np.float32(0.0))
-        shot = np.sqrt(pos_light / np.float32(gain)) * unit_noise[active].astype(np.float32)
-        added = base_i16[active].astype(np.float32) + pos_light + shot
-        out_img[active] = np.clip(np.rint(added), 1.0, float(ceil_i16)).astype(np.int16)
+        up = np.float32(0.5) if dither is None else dither[active]
+        out_img[active] = np.clip(
+            np.floor(base_i16[active] + added[active] + up), 1.0, float(ceil_i16)
+        ).astype(np.int16)
     else:
         if not np.any(pos):
             return (
@@ -869,9 +923,7 @@ def _write_mef_compressed_int16(
     hdus: list[Any] = [fits.PrimaryHDU(header=prim_hdr)]
     for data, hdr in zip(planes, heads):
         h = hdr.copy()
-        for k in ("ZIMAGE", "ZTENSION", "ZBITPIX", "ZNAXIS", "ZNAXIS1", "ZNAXIS2",
-                  "ZTILE1", "ZTILE2", "ZCMPTYPE", "ZNAME1", "ZVAL1", "ZNAME2", "ZVAL2",
-                  "PCOUNT", "GCOUNT", "BZERO", "BSCALE"):
+        for k in _COMPRESSION_KEYS:
             h.remove(k, ignore_missing=True, remove_all=True)
         hdus.append(
             fits.CompImageHDU(
@@ -880,6 +932,14 @@ def _write_mef_compressed_int16(
         )
     fits.HDUList(hdus).writeto(tmp, overwrite=True)
     os.replace(tmp, path)
+
+
+def _refined_ccd_headers(path: str | Path) -> list[fits.Header]:
+    """CCD headers with the WCS that ShapePipe refined on Gaia (its ``headers-<exp>.npy``)."""
+    return [
+        fits.Header.fromstring(h.decode("ascii", "ignore") if isinstance(h, bytes) else h)
+        for h in (entry["header"] for entry in np.load(path, allow_pickle=True))
+    ]
 
 
 def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
@@ -905,6 +965,7 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
         achromatic,
         as_data,
         stack5_x_shift,
+        refined_headers,
     ) = task
     from narcissus.images.chip import ChipDrawer, pin_worker, stamp_index
     from narcissus.images.five_band.draw_r import chip_header
@@ -924,6 +985,11 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
     stack5_src = _locate_stack5_psf_source(Path(psf_dir_s), exp) if psf_dir_s else None
     psf_mode = "stack5" if stack5_src is not None else "psfex"
 
+    if as_data:
+        from shapepipe.modules.split_exp_package.serial_cti import (
+            RHO_BY_AMP as trap_density,
+        )
+
     arm_imgs: dict[str, list[np.ndarray]] = {arm: [] for arm in arms}
     arm_wgts: dict[str, list[np.ndarray]] = {arm: [] for arm in arms}
     flag_planes: list[np.ndarray] = []
@@ -942,7 +1008,10 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
         else:
             heads = [chip_header(f_img[c + 1].header.tostring()) for c in range(n_ccds)]
 
-    wcs_list = [WCS(h) for h in heads]
+    # Galaxies go where ShapePipe will look for them: on the WCS that it refines on
+    # Gaia stars. The images keep their delivered headers.
+    sky_heads = _refined_ccd_headers(refined_headers) if refined_headers else heads
+    wcs_list = [WCS(h) for h in sky_heads]
     centres = np.array(
         [
             w.all_pix2world([[float(h.get("NAXIS1", CCD_NX)) / 2, float(h.get("NAXIS2", CCD_NY)) / 2]], 1)[0]
@@ -1008,6 +1077,7 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
                 ny_c, nx_c = real_img.shape
                 rng = np.random.default_rng([int(cfg.get("seed", 2000)), int(exp), ccd, 91])
                 unit = rng.standard_normal(size=real_img.shape, dtype=np.float32)
+                dither = rng.random(size=real_img.shape, dtype=np.float32)
 
                 idx, px, py = _on_chip_bounds(
                     wcs, plane, truth["gal_X0"], truth["gal_Y0"], nx_c, ny_c
@@ -1043,7 +1113,7 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
                             wing_size=WING_SIZE,
                             x_shift=stack5_x_shift,
                         )
-                        jac = _wcs_jacobians(hdr, px, py)
+                        jac = _wcs_jacobians(sky_heads[ccd], px, py)
                     else:
                         m_psf = psfex_models[psfex_source[ccd]]
                         drawer = ChipDrawer(hdr, m_psf.basis.astype(np.float32), m_psf.frame)
@@ -1069,6 +1139,8 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
                         ceiling=CEILING,
                         as_int16=True,
                         datasec=datasec,
+                        dither=dither,
+                        trap_density=trap_density[ccd] if as_data else None,
                     )
                     arm_imgs[arm].append(out_i)
                     if not as_data and (not all_binary_wgt or arm == arms[0]):
@@ -1128,7 +1200,13 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
 
 
 def _coadd_real_arm(task: tuple) -> None:
-    """SWarp-coadd injected exposures for one tile and arm with ``sky='mesh'``."""
+    """Write one tile's ``r`` coadd for one arm.
+
+    On real images (``as_data``) it is the survey's delivered coadd plus what the
+    injected light changes: SWarp of the injected exposures minus SWarp of the
+    real ones, both with SWarp's own sky map. Without injected light it is the
+    delivered coadd. The simulated twin is coadded from its exposures.
+    """
     tile, arm, out_s, kit_root_s, real_dir_s, swarp_bin, threads, link_rays, as_data = task
     from narcissus.images.swarp import run_swarp
 
@@ -1150,47 +1228,36 @@ def _coadd_real_arm(task: tuple) -> None:
     tmp.mkdir(parents=True, exist_ok=True)
 
     if as_data:
-        exp_dir = out / arm / "exposures"
+        # Decompressed copies: SWarp reads uncompressed MEFs.
+        def swarp_of(exposures: Path) -> np.ndarray:
+            imgs, wgts = [], []
+            for e in exps:
+                for kind, paths in (("p", imgs), ("p.weight", wgts)):
+                    paths.append(tmp / f"{e}{kind}.fits")
+                    with fits.open(exposures / f"{e}{kind}.fits.fz") as fi:
+                        fits.HDUList(
+                            [fits.PrimaryHDU(header=fi[0].header)]
+                            + [fits.ImageHDU(h.data, header=h.header) for h in fi[1:]]
+                        ).writeto(paths[-1], overwrite=True)
+            run_swarp(
+                imgs, wgts, tmp / "r.fits", tmp / "r.weight.fits", header, sky="mesh",
+                threads=threads, swarp=swarp_bin, libraries=kit_root / "lib",
+            )
+            return fits.getdata(tmp / "r.fits").astype(np.float32)
+
+        real_exps = _locate_real_exposure(real_dir, exps[0])[0].parent
+        added = swarp_of(out / arm / "exposures") - swarp_of(real_exps)
         tiles_dir = out / arm / "tiles"
         tiles_dir.mkdir(parents=True, exist_ok=True)
-        # Decompress temp copies for SWarp (SWarp reads uncompressed MEF).
-        imgs, wgts = [], []
-        for e in exps:
-            ui = tmp / f"{e}p.fits"
-            uw = tmp / f"{e}p.weight.fits"
-            with fits.open(exp_dir / f"{e}p.fits.fz") as fi:
-                fits.HDUList(
-                    [fits.PrimaryHDU(header=fi[0].header)]
-                    + [fits.ImageHDU(h.data, header=h.header) for h in fi[1:]]
-                ).writeto(ui, overwrite=True)
-            with fits.open(exp_dir / f"{e}p.weight.fits.fz") as fw:
-                fits.HDUList(
-                    [fits.PrimaryHDU(header=fw[0].header)]
-                    + [fits.ImageHDU(h.data, header=h.header) for h in fw[1:]]
-                ).writeto(uw, overwrite=True)
-            imgs.append(ui)
-            wgts.append(uw)
-        x, y = (int(v) for v in tile.split("."))
-        image = tmp / f"CFIS.{x:03d}.{y:03d}.r.fits"
-        weight = tmp / f"CFIS.{x:03d}.{y:03d}.r.weight.fits"
-        run_swarp(
-            imgs, wgts, image, weight, header, sky="mesh", threads=threads,
-            swarp=swarp_bin, libraries=kit_root / "lib",
-        )
-        # Preserve original HISTORY lines ({exp}p.fits) so tile_find_exposures works identically.
-        with fits.open(image, mode="update") as f:
-            h = f[0].header
-            h.remove("HISTORY", ignore_missing=True, remove_all=True)
-            for line in header.get("HISTORY", []):
-                h.add_history(str(line).strip())
-        shutil.move(image, tiles_dir / image.name)
-        # Write weight as .fits.fz with CompImageHDU in HDU 1 (matching config_tile_Uz.ini HDU_DATA=1).
-        with fits.open(weight) as fw:
-            w_out = tiles_dir / f"CFIS.{x:03d}.{y:03d}.r.weight.fits.fz"
-            fits.HDUList([
-                fits.PrimaryHDU(),
-                fits.CompImageHDU(np.asarray(fw[0].data, dtype=np.float32), header=fw[0].header),
-            ]).writeto(w_out, overwrite=True)
+        real_coadd, real_weight = r_loc
+        for k in _COMPRESSION_KEYS:
+            header.remove(k, ignore_missing=True, remove_all=True)
+        fits.PrimaryHDU(
+            fits.getdata(real_coadd, h_idx).astype(np.float32) + added, header=header
+        ).writeto(tiles_dir / real_coadd.name, overwrite=True)
+        link = tiles_dir / real_weight.name
+        link.unlink(missing_ok=True)
+        os.symlink(real_weight.resolve(), link)
         shutil.rmtree(tmp, ignore_errors=True)
         return
 
@@ -1218,6 +1285,46 @@ def _coadd_real_arm(task: tuple) -> None:
             rdst.unlink(missing_ok=True)
             os.link(dst, rdst)
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Uninjected:
+    """What ShapePipe measured on the real images before anything was injected.
+
+    ``root`` holds the products of a ShapePipe run of the block's tiles with
+    ``shards.publish_exp`` (PSF models, photometry), and in ``kept/`` the files
+    that ShapePipe deletes at its end: ``headers-<exp>.npy``, the exposures' WCS
+    refined on Gaia, and ``<tile>/hsc_{g,z}.pkl``, the Subaru coadds with their
+    offset from ``r`` and the light that their PSF misses.
+    """
+
+    def __init__(self, root: str | Path):
+        self.root = Path(root).resolve()
+
+    def headers(self, exp: str) -> Path:
+        return self.root / "kept" / f"headers-{exp}.npy"
+
+    def zero_points(self, tile: str) -> dict[str, float]:
+        """Each band's zero point less its shift on Gaia's stars (``gaia_zp``) [mag]."""
+        import pyarrow.parquet as pq
+
+        path = self.root / "tiles" / tile[:2] / tile / f"tractor_phot-{tile}.parquet"
+        metadata = pq.read_schema(path).metadata
+        shifts = next(
+            found
+            for value in metadata.values()
+            if value.startswith(b"{") and (found := json.loads(value).get("gaia_zp")) is not None
+        )
+        return {b: zp - float(shifts.get(b, {}).get("d_mag", 0.0)) for b, zp in _band_zp().items()}
+
+    def subaru(self, tile: str, band: str) -> tuple[tuple[float, float], np.ndarray]:
+        """The coadd's offset from ``r`` [arcsec] and the light that its PSF misses."""
+        from shapepipe.utilities.hsc import HscCoadd
+
+        coadd = HscCoadd.load_prepared(self.root / "kept" / tile / f"hsc_{band}.pkl")
+        return (
+            (float(coadd.offset.dra_arcsec), float(coadd.offset.ddec_arcsec)),
+            np.asarray(coadd.missing_light, dtype=np.float64),
+        )
 
 
 def _measure_hsc_offset_and_missing_light(
@@ -1297,13 +1404,15 @@ def _evaluate_hsc_coadd_psfs(
     out = np.zeros((n, out_side, out_side), dtype=np.float32)
     for i in np.flatnonzero(valid):
         psf = np.asarray(bundle.psf[i], dtype=np.float64)
+        s = psf.sum()
+        if not (np.isfinite(s) and s > 0):
+            valid[i] = False
+            continue
+        # The coadd's zero point holds for its PSF without the light that it misses.
+        psf = psf / s
         if use_ml:
             psf = with_missing_light(psf, missing_light_curve, out_side)
-        s = psf.sum()
-        if np.isfinite(s) and s > 0:
-            out[i] = (psf / s).astype(np.float32)
-        else:
-            valid[i] = False
+        out[i] = psf.astype(np.float32)
     return out, valid
 
 
@@ -1331,7 +1440,7 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
         achromatic,
         coadd_offset_arcsec,
         missing_light_curve,
-        zp_dmag,
+        zp,
         as_data,
     ) = task
     from narcissus.images.chip import pin_worker, stamp_index
@@ -1344,10 +1453,9 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
     out = Path(out_s)
     truth = dict(np.load(truth_path))
     plane = _tangent_plane(float(truth["centre"][0]), float(truth["centre"][1]))
-    # Account for per-tile gaia_zp offset so calibrated flux recovers true mag.
-    zp = _band_zp()[band] - float(zp_dmag)
 
-    mag_key = f"gal_MAG_{band}"
+    truth_band = TRUTH_BAND.get(band, band)
+    mag_key = f"gal_MAG_{truth_band}"
     if mag_key not in truth:
         raise KeyError(
             f"Balrog truth {truth_path} lacks {mag_key!r}; ensure kit/deep_counts_and_colors.npz is staged."
@@ -1478,7 +1586,7 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
         psf_stamps = np.empty((0, 51, 51), dtype=np.float32)
 
     # Deterministic seed across processes (no randomized Python hash()).
-    rng = np.random.default_rng([int(cfg.get("seed", 2000)), _stable_tile_seed(tile), ord(band), 93])
+    rng = np.random.default_rng([int(cfg.get("seed", 2000)), _stable_seed(tile), _stable_seed(band), 93])
     unit_corr = _correlated_coadd_unit_noise(base_img.shape, band, rng)
 
     out_name = _coadd_filenames(tile, band)[0]
@@ -1494,7 +1602,7 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
             light = np.zeros(base_img.shape, dtype=np.float32)
             if n_active > 0:
                 sersic = _galaxy_sersic_for_arm(
-                    truth, idx, arm, band, single_component=single_component
+                    truth, idx, arm, truth_band, single_component=single_component
                 )
                 _render_stamps_on_canvas(
                     light, qx, qy, flux, s_idx, psf_stamps, jac, sersic,
@@ -1529,7 +1637,7 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
             light = np.zeros(base_img.shape, dtype=np.float32)
             if n_active > 0:
                 sersic = _galaxy_sersic_for_arm(
-                    truth, idx, arm, band, single_component=single_component
+                    truth, idx, arm, truth_band, single_component=single_component
                 )
                 _render_stamps_on_canvas(
                     light, qx, qy, flux, s_idx, psf_stamps, jac, sersic,
@@ -1556,45 +1664,6 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
             os.replace(tmp_w, w_dst)
 
     return tile, band, n_active
-
-
-def _write_real_gaia_slice(
-    cfg: dict[str, Any],
-    gaia_cat: str | Path | None,
-    gaia_dir: Path,
-) -> tuple[Path, Path]:
-    """Slice real Gaia DR3 stars covering the block's exposures into ``gaia/{pair}/``."""
-    gaia_dir.mkdir(parents=True, exist_ok=True)
-    star_out = gaia_dir / "gaia_stars.npz"
-    bin_out = gaia_dir / "gaia_binaries.npz"
-    if not gaia_cat or not Path(gaia_cat).is_file():
-        raise FileNotFoundError(
-            f"Real-sky Balrog needs a real Gaia star catalogue (gaia_cat={gaia_cat!r})."
-        )
-    corners = np.concatenate(
-        [np.asarray(c, dtype=float) for c in cfg["exposure_corners"].values()], axis=0
-    )
-    ra_min, ra_max = float(corners[:, 0].min() - 0.5), float(corners[:, 0].max() + 0.5)
-    dec_min, dec_max = float(corners[:, 1].min() - 0.5), float(corners[:, 1].max() + 0.5)
-
-    with h5py.File(gaia_cat, "r") as f:
-        ra = f["ra"][:]
-        dec = f["dec"][:]
-        m = (ra >= ra_min) & (ra <= ra_max) & (dec >= dec_min) & (dec <= dec_max)
-        s_ra = ra[m].astype(np.float64)
-        s_dec = dec[m].astype(np.float64)
-        s_mag = f["phot_g_mean_mag"][m].astype(np.float64)
-        s_col = f["bp_rp"][m].astype(np.float64)
-
-    np.savez(star_out, ra=s_ra, dec=s_dec, phot_g_mean_mag=s_mag, bp_rp=s_col)
-    np.savez(
-        bin_out,
-        ra=np.array([], dtype=np.float64),
-        dec=np.array([], dtype=np.float64),
-        single_ra=s_ra,
-        single_dec=s_dec,
-    )
-    return star_out, bin_out
 
 
 def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
@@ -1843,17 +1912,16 @@ def _inject_into_base_sky(
     psf_dir: str | Path | None = None,
     gaia_stars_path: Path,
     donor_catalogue: str | Path | None = None,
-    gaia_zp_dmag: dict[str, float] | None = None,
+    uninjected: Uninjected | None = None,
     swarp: str = "",
     workers: int = 1,
     link_rays: bool = True,
     single_component: bool = False,
     achromatic: bool = False,
-    align_hsc: bool = True,
-    as_data: bool = True,
     stack5_x_shift: float = 0.0,
 ) -> dict[str, Any]:
     """Shared injection driver onto either real sky or unsheared simulated twin sky."""
+    as_data = uninjected is not None
     images_out.mkdir(parents=True, exist_ok=True)
     all_exps = sorted({e for exps in cfg["tile_exposures"].values() for e in exps})
     n_workers = max(1, int(workers or 1))
@@ -1874,6 +1942,7 @@ def _inject_into_base_sky(
             achromatic,
             as_data,
             stack5_x_shift,
+            str(uninjected.headers(exp)) if as_data else "",
         )
         for exp in all_exps
     ]
@@ -1910,11 +1979,11 @@ def _inject_into_base_sky(
             _coadd_real_arm(t)
 
     extra_bands = [b for b in bands if b != "r"]
-    zp_map = dict(gaia_zp_dmag or {})
     donor_cat_p = Path(donor_catalogue) if donor_catalogue else None
     band_tasks = []
     injected_bands: dict[str, list[str]] = {t: ["r"] for t in cfg["tiles"]}
     for tile in cfg["tiles"]:
+        zp_map = uninjected.zero_points(tile) if as_data else _band_zp()
         for band in extra_bands:
             located = _locate_coadd_band(base_dir, tile, band)
             if located is None:
@@ -1922,11 +1991,10 @@ def _inject_into_base_sky(
             b_img, b_wgt = located
             offset_as: tuple[float, float] | None = None
             ml_curve: np.ndarray | None = None
-            if band in HSC_BANDS:
-                off_m, ml_m = _measure_hsc_offset_and_missing_light(b_img, donor_cat_p)
-                if align_hsc:
-                    offset_as = off_m
-                ml_curve = ml_m
+            if band in HSC_BANDS and as_data:
+                offset_as, ml_curve = uninjected.subaru(tile, band)
+            elif band in HSC_BANDS:
+                ml_curve = _measure_hsc_offset_and_missing_light(b_img, donor_cat_p)[1]
             band_tasks.append((
                 tile,
                 band,
@@ -1941,7 +2009,7 @@ def _inject_into_base_sky(
                 achromatic,
                 offset_as,
                 ml_curve,
-                float(zp_map.get(band, 0.0)),
+                float(zp_map[band]),
                 as_data,
             ))
             injected_bands[tile].append(band)
@@ -1975,30 +2043,27 @@ def draw_real_sky_block(
     pair: str,
     *,
     real_dir: str | Path,
+    uninjected: str | Path,
     kit_dir: str | Path | None = None,
     arms: Sequence[str] | None = None,
-    bands: Sequence[str] = ("u", "g", "i", "z"),
-    psf_dir: str | Path | None = None,
-    donor_catalogue: str | Path | None = None,
-    gaia_zp_dmag: dict[str, float] | None = None,
+    bands: Sequence[str] = ("u", "g", "i", "z", "z2"),
     shear_amplitude: float = 0.025,
     spacing_arcsec: float = 18.0,
     jitter_arcsec: float = 4.0,
     mag_range: tuple[float, float] = (19.0, 25.0),
     bulge_disk: bool = True,
     achromatic: bool = False,
-    align_hsc: bool = True,
-    as_data: bool = True,
-    gaia_cat: str | Path | None = None,
+    gaia_cat: str | Path,
     swarp: str = "",
     workers: int | None = None,
     work_dir: str | Path | None = None,
-    link_rays: bool = True,
     overwrite: bool = False,
 ) -> dict[str, Any]:
-    """Run multi-band real-sky Balrog injection for one block pair into ``set_dir``."""
-    from narcissus.images.five_band.pipeline import write_constant_dust_map
+    """Run multi-band real-sky Balrog injection for one block pair into ``set_dir``.
 
+    ``uninjected`` is a ShapePipe run of the same tiles without injected galaxies
+    (:class:`Uninjected`), ``gaia_cat`` Gaia's stars (HDF5).
+    """
     set_root = Path(set_dir).resolve()
     cfg = json.loads(Path(block_path).read_text())
     kit_root = _resolve_kit_root(kit_dir, set_root)
@@ -2019,15 +2084,6 @@ def draw_real_sky_block(
             kit_dir=kit_root,
         )
 
-    gaia_cat_p = Path(gaia_cat) if gaia_cat else None
-    if as_data and gaia_cat_p is not None and gaia_cat_p.is_file():
-        # In input_type: data mode, ShapePipe reads Gaia DR3/DR4 HDF5 directly;
-        # u/i StackedPsf also reads gaia_cat HDF5 directly.
-        star_cat = gaia_cat_p
-        bin_cat = gaia_cat_p
-    else:
-        star_cat, bin_cat = _write_real_gaia_slice(cfg, gaia_cat, set_root / "gaia" / pair)
-
     images_out = Path(work_dir) if work_dir is not None else (set_root / "images" / pair)
 
     inj = _inject_into_base_sky(
@@ -2038,37 +2094,24 @@ def draw_real_sky_block(
         images_out,
         arm_list,
         bands=bands,
-        psf_dir=psf_dir,
-        gaia_stars_path=star_cat,
-        donor_catalogue=donor_catalogue,
-        gaia_zp_dmag=gaia_zp_dmag,
+        psf_dir=uninjected,
+        gaia_stars_path=Path(gaia_cat),
+        uninjected=Uninjected(uninjected),
         swarp=swarp,
         workers=workers or 1,
-        link_rays=link_rays,
         single_component=not bulge_disk,
         achromatic=achromatic,
-        align_hsc=align_hsc,
-        as_data=as_data,
-        stack5_x_shift=0.0,
     )
-
-    dust_path = set_root / "dust" / f"{pair}.fits"
-    if overwrite or not dust_path.is_file():
-        write_constant_dust_map(dust_path, float(cfg.get("ebv", 0.0)))
 
     return {
         "pair": pair,
         "tiles": list(cfg["tiles"]),
         "arms": inj["arms"],
         "bg": "real",
-        "as_data": as_data,
         "psf_modes": inj["psf_modes"],
         "injected_bands": inj["injected_bands"],
         "truth": truth_path,
         "images_dir": images_out,
-        "gaia_stars": star_cat,
-        "gaia_binaries": bin_cat,
-        "dust_map": dust_path,
     }
 
 
@@ -2262,14 +2305,11 @@ def draw_twin_sky_block(
         psf_dir=psf_dir,
         gaia_stars_path=star_cat,
         donor_catalogue=donor_catalogue,
-        gaia_zp_dmag=None,
         swarp=swarp,
         workers=n_workers,
         link_rays=link_rays,
         single_component=not bulge_disk,
         achromatic=achromatic,
-        align_hsc=False,
-        as_data=False,
         stack5_x_shift=stack5_x_shift,
     )
 
