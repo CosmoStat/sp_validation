@@ -686,6 +686,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
                 sources[key] = src
 
     # 3. Public / vault auxiliary files.
+    local_aux_dir = Path(cfg["local_aux_dir"]) if cfg.get("local_aux_dir") else None
     aux_wanted: list[str] = []
     if fetch_photoz and "frostz_bundle-v3-own.npz" in PUBLIC_AUX:
         aux_wanted.append("frostz_bundle-v3-own.npz")
@@ -695,28 +696,41 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         aux_wanted.append("gaia_dr3_colours_unions.h5")
     for name in aux_wanted:
         url, md5 = PUBLIC_AUX[name]
-        download_file(url, aux_dir / name, cert=cert, expected_md5=md5)
-        sources[f"aux/{name}"] = url
+        local_aux = (local_aux_dir / name) if (local_aux_dir and not remote_only) else None
+        if local_aux is not None and not local_aux.is_file() and name == "gaia_dr3_colours_unions.h5":
+            alt = local_aux_dir / "gaia_dr3_unions.h5"
+            if alt.is_file():
+                local_aux = alt
+        _, src = _symlink_or_download(
+            local_aux, url, aux_dir / name, remote_only=remote_only, cert=cert, expected_md5=md5
+        )
+        sources[f"aux/{name}"] = src
 
     # 4. Tile r-band headers -> discover exposures per tile.
     all_tiles = sorted({t for ts in pairs_map.values() for t in ts})
     tile_exps: dict[str, list[str]] = {}
     tile_centres_map: dict[str, list[float]] = {}
+    local_tiles_dir = Path(cfg["local_tiles_dir"]) if cfg.get("local_tiles_dir") else None
     for tile in all_tiles:
         x, y = (int(v) for v in tile.split("."))
         hdr_dest = kit_dir / "dark" / "inputs" / "tiles" / f"CFIS.{tile}.r.fits"
         url = f"{VAULT}/" + BAND_FILES["r"][0].format(x=x, y=y)
         local_tile = None
-        if local_root is not None:
+        if not remote_only and local_tiles_dir is not None:
+            cand = local_tiles_dir / f"CFIS.{tile}.r.fits"
+            if cand.is_file():
+                local_tile = cand
+        if local_tile is None and local_root is not None:
             for cand in local_root.glob(f"fields/*/tiles/CFIS.{tile}.r.fits"):
                 local_tile = cand
                 break
         if not remote_only and local_tile is not None and not hdr_dest.exists():
             # Save only the primary header block to match Narcissus's tile_header().
             with fits.open(local_tile) as hdul:
+                h_src = hdul[1].header if (hdul[0].header.get("NAXIS", 0) == 0 and len(hdul) > 1) else hdul[0].header
                 hdr_dest.parent.mkdir(parents=True, exist_ok=True)
                 hdr_dest.write_bytes(
-                    hdul[0].header.tostring(sep="", endcard=True, padding=True).encode("latin1")
+                    h_src.tostring(sep="", endcard=True, padding=True).encode("latin1")
                 )
             sources[f"tile_header/{tile}"] = str(local_tile)
         else:
@@ -782,7 +796,14 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
 
         # Locate local exposure or download from CADC pitcairn/weights/flags.
         local_img = local_flg = local_wgt = None
-        if local_root is not None and not remote_only:
+        if not remote_only and cfg.get("local_exposures_dir"):
+            exp_base = Path(cfg["local_exposures_dir"])
+            cand = exp_base / f"{exp}p.fits.fz"
+            if cand.is_file():
+                local_img = cand
+                local_flg = exp_base / f"{exp}p.flag.fits.fz"
+                local_wgt = exp_base / f"{exp}p.weight.fits.fz"
+        if local_img is None and local_root is not None and not remote_only:
             for cand in local_root.glob(f"fields/*/exposures/{exp}p.fits.fz"):
                 local_img = cand
                 local_flg = cand.with_name(f"{exp}p.flag.fits.fz")
