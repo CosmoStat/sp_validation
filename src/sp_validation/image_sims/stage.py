@@ -109,7 +109,9 @@ BAND_FILES = {
     ),
     "i": (_PANSTARRS + ".i.fits", _PANSTARRS + ".i.weight.fits"),
     "z": ("wishes_1/coadd_gold/WISHES.{x}.{y:03d}.z.fits",),
+    "z2": (_PANSTARRS + ".z.fits", _PANSTARRS + ".z.weight.fits"),
 }
+DEFAULT_STAGE_BANDS = ("u", "g", "i", "z", "z2")
 
 _HISTORY_EXP_RE = re.compile(r"\b(\d{7})p\.fits\b")
 _PSF_CCD_RE = re.compile(r"-(\d+)\.psf$")
@@ -371,6 +373,152 @@ def _local_imsim_root(remote_only: bool) -> Path | None:
     return p if p.is_dir() else None
 
 
+def build_donor_catalogue_from_r_coadd(r_coadd: Path, out_path: Path) -> Path:
+    """Build the minimal 7-column donor HDF5 from a staged archive ``r`` coadd."""
+    import h5py
+    from scipy.ndimage import gaussian_filter, label, maximum_filter, zoom
+
+    with fits.open(r_coadd) as hdul:
+        h_idx = 1 if len(hdul) > 1 and hdul[0].data is None else 0
+        hdr = hdul[h_idx].header.copy()
+        data = np.asarray(hdul[h_idx].data, dtype=np.float32)
+
+    ny, nx = data.shape
+    mask = ~np.isfinite(data) | (data == 0.0)
+    clean = np.where(mask, np.nan, data)
+
+    # Coarse mesh background + clipped MAD sky RMS.
+    cell = min(256, max(16, ny // 4), max(16, nx // 4))
+    cy, cx = max(1, ny // cell), max(1, nx // cell)
+    trimmed = clean[: cy * cell, : cx * cell].reshape(cy, cell, cx, cell)
+    with np.errstate(all="ignore"):
+        med_cells = np.nanmedian(trimmed, axis=(1, 3))
+    global_med = float(np.nanmedian(med_cells)) if np.any(np.isfinite(med_cells)) else 0.0
+    med_cells = np.where(np.isfinite(med_cells), med_cells, global_med).astype(np.float32)
+    if cy > 1 or cx > 1:
+        bkg = zoom(med_cells, (ny / cy, nx / cx), order=1)[:ny, :nx]
+    else:
+        bkg = np.full((ny, nx), global_med, dtype=np.float32)
+    sub = np.where(mask, np.float32(0.0), data - bkg)
+
+    good_vals = sub[~mask]
+    if good_vals.size > 100:
+        sample = good_vals[:: max(1, good_vals.size // 200_000)].astype(np.float64)
+        mad = float(np.median(np.abs(sample - np.median(sample))))
+        err = 1.4826 * mad if mad > 0 else 1.0
+    else:
+        err = 1.0
+
+    # Detect local peaks in PSF-matched smoothed image above 4 sigma.
+    smooth = gaussian_filter(sub, sigma=1.5)
+    above = (~mask) & (smooth > 4.0 * err)
+    labeled, n_comp = label(above)
+    if n_comp > 0:
+        peaks = above & (smooth == maximum_filter(smooth, size=7))
+        py, px = np.nonzero(peaks)
+        # Keep only peaks inside components with >= 4 pixels.
+        comp_id = labeled[py, px]
+        comp_sizes = np.bincount(labeled.ravel())
+        keep = comp_sizes[comp_id] >= 4
+        py, px = py[keep], px[keep]
+    else:
+        py = px = np.array([], dtype=np.intp)
+
+    n_obj = len(px)
+    x_out = np.empty(n_obj, dtype=np.float64)
+    y_out = np.empty(n_obj, dtype=np.float64)
+    flux_ap = np.empty(n_obj, dtype=np.float64)
+    flux_err = np.empty(n_obj, dtype=np.float64)
+    r_half = np.empty(n_obj, dtype=np.float32)
+    flags = np.zeros(n_obj, dtype=np.int32)
+
+    half = 10
+    oy, ox = np.mgrid[-half : half + 1, -half : half + 1].astype(np.float32)
+    r_grid0 = np.hypot(ox, oy)
+    core_sel = r_grid0 <= 4.0
+    ann_sel = (r_grid0 > 8.0) & (r_grid0 <= 10.0)
+    radii = np.linspace(0.5, 9.0, 18, dtype=np.float32)
+    gain = float(hdr.get("GAIN", 1.585) or 1.585)
+
+    # Pad arrays so boundary cutouts are always valid and flagged cleanly.
+    sub_pad = np.pad(sub, half, mode="constant", constant_values=0.0)
+    msk_pad = np.pad(mask, half, mode="constant", constant_values=True)
+
+    chunk = 4096
+    for i0 in range(0, n_obj, chunk):
+        i1 = min(i0 + chunk, n_obj)
+        m = i1 - i0
+        yc = py[i0:i1] + half
+        xc = px[i0:i1] + half
+        yy = yc[:, None, None] + oy.astype(np.intp)[None, :, :]
+        xx = xc[:, None, None] + ox.astype(np.intp)[None, :, :]
+        stamps = sub_pad[yy, xx]
+        smask = msk_pad[yy, xx]
+
+        # Local annulus sky residual + positive-flux centroid inside r <= 4 px.
+        ann_med = np.median(stamps[:, ann_sel], axis=1)
+        stamps = stamps - ann_med[:, None, None]
+        w_core = np.where((~smask) & core_sel[None, :, :], np.maximum(stamps, 0.0), 0.0)
+        w_sum = np.maximum(w_core.sum(axis=(1, 2)), 1e-12)
+        dcx = np.clip((w_core * ox[None, :, :]).sum(axis=(1, 2)) / w_sum, -2.0, 2.0)
+        dcy = np.clip((w_core * oy[None, :, :]).sum(axis=(1, 2)) / w_sum, -2.0, 2.0)
+        x_out[i0:i1] = px[i0:i1] + dcx
+        y_out[i0:i1] = py[i0:i1] + dcy
+
+        rr = np.hypot(ox[None, :, :] - dcx[:, None, None], oy[None, :, :] - dcy[:, None, None])
+        in_ap = (rr <= 5.0) & (~smask)
+        in_tot = (rr <= 9.0) & (~smask)
+        f_ap = np.where(in_ap, stamps, 0.0).sum(axis=(1, 2))
+        f_tot = np.where(in_tot, stamps, 0.0).sum(axis=(1, 2))
+        n_ap = in_ap.sum(axis=(1, 2))
+        flux_ap[i0:i1] = f_tot
+        flux_err[i0:i1] = np.sqrt(np.maximum(n_ap * err * err + np.maximum(f_ap, 0.0) / gain, 1e-12))
+        flags[i0:i1] = np.any((rr <= 5.0) & smask, axis=(1, 2)).astype(np.int32)
+
+        # Cumulative radial flux profile for half-light radius.
+        cum = np.stack(
+            [np.where((rr <= r_val) & (~smask), stamps, 0.0).sum(axis=(1, 2)) for r_val in radii],
+            axis=1,
+        )
+        half_flux = 0.5 * np.maximum(f_tot, 1e-12)
+        rh = np.full(m, float(radii[-1]), dtype=np.float32)
+        for j in range(m):
+            c = cum[j]
+            hit = np.flatnonzero(c >= half_flux[j])
+            if hit.size:
+                k = int(hit[0])
+                if k == 0:
+                    rh[j] = float(radii[0]) * float(half_flux[j] / max(c[0], 1e-12))
+                else:
+                    denom = max(float(c[k] - c[k - 1]), 1e-12)
+                    frac = np.clip((half_flux[j] - c[k - 1]) / denom, 0.0, 1.0)
+                    rh[j] = float(radii[k - 1] + frac * (radii[k] - radii[k - 1]))
+        r_half[i0:i1] = rh
+
+    wcs = WCS(hdr, naxis=2)
+    if n_obj:
+        ra, dec = wcs.all_pix2world(x_out, y_out, 0)
+    else:
+        ra = dec = np.array([], dtype=np.float64)
+    zp = float(hdr.get("PHOTZP", 30.0) or 30.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mag = np.where(flux_ap > 0, zp - 2.5 * np.log10(np.maximum(flux_ap, 1e-30)), 99.0)
+        snr = np.where(flux_err > 0, flux_ap / np.maximum(flux_err, 1e-30), 0.0)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".hdf5.tmp")
+    with h5py.File(tmp, "w") as hf:
+        hf.create_dataset("NUMBER", data=np.arange(1, n_obj + 1, dtype=np.int32))
+        hf.create_dataset("XWIN_WORLD", data=np.asarray(ra, dtype=np.float64))
+        hf.create_dataset("YWIN_WORLD", data=np.asarray(dec, dtype=np.float64))
+        hf.create_dataset("MAG_AUTO", data=np.asarray(mag, dtype=np.float32))
+        hf.create_dataset("FLUX_RADIUS", data=r_half)
+        hf.create_dataset("FLAGS", data=flags)
+        hf.create_dataset("SNR_WIN", data=np.asarray(snr, dtype=np.float32))
+    os.replace(tmp, out_path)
+    return out_path
+
+
 def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     """Fetch or build all inputs required for a self-staging image-simulation run."""
     set_dir = Path(cfg["set_dir"]).resolve()
@@ -379,11 +527,16 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     real_dir = Path(cfg.get("real_dir") or (set_dir / "real")).resolve()
     remote_only = bool(cfg.get("remote_only", False))
     keep_real = bool(cfg.get("keep_real_exposures", False))
-    keep_real_coadds = bool(cfg.get("keep_real_coadds", False))
-    stage_bands = [str(b).strip() for b in (cfg.get("bands") or ()) if str(b).strip()]
-    bright_stars = bool(cfg.get("bright_stars", False))
+    raw_bands = cfg.get("bands")
+    if raw_bands is None:
+        stage_bands = list(DEFAULT_STAGE_BANDS)
+    else:
+        stage_bands = [str(b).strip() for b in raw_bands if str(b).strip()]
+    keep_real_coadds = bool(cfg.get("keep_real_coadds", bool(stage_bands)))
+    bright_stars = bool(cfg.get("bright_stars", True))
     fetch_photoz = bool(cfg.get("fetch_photoz", True))
-    fetch_stars = bool(cfg.get("fetch_stars", False))
+    fetch_dust = bool(cfg.get("fetch_dust", True))
+    fetch_stars = bool(cfg.get("fetch_stars", True))
     skills_parts = int(cfg.get("skills_parts", len(SKILLS_PARTS)))
     workers = max(1, int(cfg.get("workers", 4)))
     cert = Path(cfg.get("cert") or DEFAULT_CERT).expanduser()
@@ -442,9 +595,11 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # 3. Public / vault auxiliary files.
     aux_wanted: list[str] = []
-    if fetch_photoz:
+    if fetch_photoz and "frostz_bundle-v3-own.npz" in PUBLIC_AUX:
         aux_wanted.append("frostz_bundle-v3-own.npz")
-    if bright_stars:
+    if fetch_dust and "sfd_ebv.fits" in PUBLIC_AUX:
+        aux_wanted.append("sfd_ebv.fits")
+    if bright_stars and "gaia_dr3_colours_unions.h5" in PUBLIC_AUX:
         aux_wanted.append("gaia_dr3_colours_unions.h5")
     for name in aux_wanted:
         url, md5 = PUBLIC_AUX[name]
@@ -615,6 +770,61 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
                     if band not in tile_bands[tile]:
                         tile_bands[tile].append(band)
 
+    # 5c. Donor catalogues (from CADC vault or built from the staged r coadd via sep).
+    donor_cats: dict[str, Path] = {}
+    if stage_bands:
+        donors_dir = set_dir / "donors"
+        donors_dir.mkdir(parents=True, exist_ok=True)
+        local_donor_dirs = [
+            p
+            for p in (
+                (Path(cfg["local_donor_dir"]) if cfg.get("local_donor_dir") else None),
+                (local_root / "donors" if local_root else None),
+            )
+            if p is not None and p.is_dir()
+        ]
+        for pair, tiles in pairs_map.items():
+            donor = tiles[0]
+            if donor in donor_cats:
+                continue
+            dest = donors_dir / f"final_cat-{donor}.hdf5"
+            if dest.is_file():
+                donor_cats[donor] = dest
+                sources[f"donor_cat/{donor}"] = str(dest)
+                continue
+            local_cand = None
+            if not remote_only:
+                for base in local_donor_dirs:
+                    cand = base / f"final_cat-{donor}.hdf5"
+                    if cand.is_file():
+                        local_cand = cand
+                        break
+            vault_url = f"{IMSIM_VAULT}/donors/final_cat-{donor}.hdf5"
+            try:
+                _, src = _symlink_or_download(
+                    local_cand, vault_url, dest, remote_only=remote_only, cert=cert
+                )
+                donor_cats[donor] = dest
+                sources[f"donor_cat/{donor}"] = src
+            except urllib.error.HTTPError as err:
+                if err.code != 404:
+                    raise
+                r_coadd = real_dir / "tiles" / f"CFIS.{donor}.r.fits"
+                if not r_coadd.is_file():
+                    raise FileNotFoundError(
+                        f"Donor catalogue {vault_url} returned 404 and staged r coadd {r_coadd} is missing"
+                    ) from err
+                build_donor_catalogue_from_r_coadd(r_coadd, dest)
+                donor_cats[donor] = dest
+                sources[f"donor_cat/{donor}"] = f"coadd:{r_coadd.name}"
+
+        donors_csv = set_dir / "donors.csv"
+        lines = ["pair,donor,cat_path"]
+        for pair, tiles in pairs_map.items():
+            donor = tiles[0]
+            lines.append(f"{pair},{donor},{donor_cats[donor]}")
+        donors_csv.write_text("\n".join(lines) + "\n")
+
     # 6. Write blocks/<pair>.json for every pair.
     blocks_dir = set_dir / "blocks"
     blocks_dir.mkdir(parents=True, exist_ok=True)
@@ -623,11 +833,17 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     base_seed = int(cfg.get("seed", 2000))
     star_density = float(cfg.get("star_density", 8000.0))
     ebv = float(cfg.get("ebv", 0.025))
+    sp_commit = str(cfg.get("shapepipe") or os.environ.get("SHAPEPIPE_COMMIT") or "")
     written_blocks: dict[str, str] = {}
     for p_idx, (pair, tiles) in enumerate(pairs_map.items()):
         p_exps = sorted({e for t in tiles for e in tile_exps[t]})
-        block = {
+        donor = tiles[0]
+        donor_extra = [b for b in tile_bands[donor] if b != "r"]
+        block: dict[str, Any] = {
             "tiles": tiles,
+            "donor": donor,
+            "bands": donor_extra,
+            "shapepipe": sp_commit,
             "tile_centres": [tile_centres_map[t] for t in tiles],
             "tile_exposures": {t: tile_exps[t] for t in tiles},
             "tile_bands": {t: tile_bands[t] for t in tiles},
@@ -649,6 +865,8 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         "kit_dir": str(kit_dir),
         "aux_dir": str(aux_dir),
         "real_dir": str(real_dir) if (keep_real or coadd_bands_wanted) else None,
+        "dust_map": str(aux_dir / "sfd_ebv.fits") if (aux_dir / "sfd_ebv.fits").is_file() else None,
+        "donors_csv": str(set_dir / "donors.csv") if donor_cats else None,
         "remote_only": remote_only,
         "pairs": pairs_map,
         "tile_bands": tile_bands,

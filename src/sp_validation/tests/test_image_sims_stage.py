@@ -116,12 +116,14 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
         kit_remote,
         skills_remote,
         aux_remote,
+        imsim / "donors",
         vault / "tiles_DR6",
         vault / "pitcairn",
         vault / "flags",
         vault / "weights",
         vault / "whigs" / "stack_images_CFIS_scheme",
         vault / "wishes_1" / "coadd_gold",
+        vault / "panstarrs" / "DR4gold" / "resamp",
         imsim / "exp_psf",
     ):
         d.mkdir(parents=True, exist_ok=True)
@@ -136,10 +138,16 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     (skills_remote / "skills_v07Ds_input_part0.feather").write_bytes(b"FEATHER0")
     frostz_bytes = b"FROSTZ"
     (aux_remote / "frostz_bundle-v3-own.npz").write_bytes(frostz_bytes)
+    dust_bytes = b"SFD_EBV"
+    (aux_remote / "sfd_ebv.fits").write_bytes(dust_bytes)
+    (imsim / "donors" / "final_cat-204.240.hdf5").write_bytes(b"DONOR_HDF5")
 
     _make_tile_fits(vault / "tiles_DR6" / "CFIS.204.240.r.fits", ["2332724"])
+    (vault / "tiles_DR6" / "CFIS.204.240.r.weight.fits.fz").write_bytes(b"R_WEIGHT")
     (vault / "whigs" / "stack_images_CFIS_scheme" / "calexp-CFIS_204_240.fits").write_bytes(b"HSC_G")
     (vault / "wishes_1" / "coadd_gold" / "WISHES.204.240.z.fits").write_bytes(b"HSC_Z")
+    (vault / "panstarrs" / "DR4gold" / "resamp" / "PSS.DR4gold.204.240.z.fits").write_bytes(b"PS_Z2")
+    (vault / "panstarrs" / "DR4gold" / "resamp" / "PSS.DR4gold.204.240.z.weight.fits").write_bytes(b"PS_Z2_W")
     _make_exposure_fits(
         vault / "pitcairn" / "2332724p.fits.fz",
         vault / "flags" / "2332724p.flag.fits.fz",
@@ -168,6 +176,10 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
                     f"{base}/public/frostz_bundle-v3-own.npz",
                     hashlib.md5(frostz_bytes).hexdigest(),
                 ),
+                "sfd_ebv.fits": (
+                    f"{base}/public/sfd_ebv.fits",
+                    hashlib.md5(dust_bytes).hexdigest(),
+                ),
             },
         )
         set_dir = tmp_path / "empty_run" / "set"
@@ -178,7 +190,9 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
                 "remote_only": True,
                 "skills_parts": 1,
                 "keep_real_exposures": True,
-                "bands": ["g", "z", "u"],  # u is absent -> skipped gracefully
+                "bright_stars": False,
+                "fetch_stars": False,
+                "bands": ["g", "z", "z2", "u"],  # u is absent -> skipped gracefully
                 "workers": 2,
                 "cert": str(tmp_path / "no-cert.pem"),
             }
@@ -189,11 +203,13 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
 
     assert (set_dir / "staged.json").is_file()
     assert manifest["exposures"] == ["2332724"]
-    assert manifest["tile_bands"] == {"204.240": ["r", "g", "z"]}
+    assert manifest["tile_bands"] == {"204.240": ["r", "g", "z", "z2"]}
     block = json.loads((set_dir / "blocks" / "00.json").read_text())
     assert block["tiles"] == ["204.240"]
+    assert block["donor"] == "204.240"
+    assert block["bands"] == ["g", "z", "z2"]
     assert block["tile_exposures"] == {"204.240": ["2332724"]}
-    assert block["tile_bands"] == {"204.240": ["r", "g", "z"]}
+    assert block["tile_bands"] == {"204.240": ["r", "g", "z", "z2"]}
     assert len(block["rms"]["2332724"]) == 2
     assert block["rms"]["2332724"][0] == pytest.approx(12.5, abs=2.5)
     assert len(block["exposure_corners"]["2332724"]) == 8
@@ -202,6 +218,48 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     assert set(kit_exp.files) >= {"heads", "flag", "psf0", "psf1"}
     assert (set_dir / "real" / "exposures" / "2332724p.fits.fz").is_file()
     assert (set_dir / "real" / "exposures" / "2332724p.weight.fits.fz").is_file()
+    assert (set_dir / "real" / "tiles" / "CFIS.204.240.r.fits").is_file()
     assert (set_dir / "real" / "tiles" / "calexp-CFIS_204_240.fits").is_file()
     assert (set_dir / "real" / "tiles" / "WISHES.204.240.z.fits").is_file()
+    assert (set_dir / "real" / "tiles" / "PSS.DR4gold.204.240.z.fits").is_file()
     assert (set_dir / "aux" / "frostz_bundle-v3-own.npz").is_file()
+    assert (set_dir / "aux" / "sfd_ebv.fits").is_file()
+    assert (set_dir / "donors" / "final_cat-204.240.hdf5").is_file()
+    assert "00,204.240," in (set_dir / "donors.csv").read_text()
+
+
+def test_build_donor_catalogue_from_r_coadd(tmp_path):
+    """Fallback donor catalogue builder extracts sources with all 7 required columns."""
+    import h5py
+
+    rng = np.random.default_rng(7)
+    img = rng.normal(0.0, 1.0, size=(128, 128)).astype(np.float32)
+    yy, xx = np.mgrid[0:128, 0:128]
+    for cx, cy, amp in ((32.0, 32.0, 200.0), (84.0, 90.0, 150.0)):
+        img += amp * np.exp(-0.5 * ((xx - cx) ** 2 + (yy - cy) ** 2) / (2.0**2))
+    hdr = fits.Header()
+    hdr["CTYPE1"] = "RA---TAN"
+    hdr["CTYPE2"] = "DEC--TAN"
+    hdr["CRVAL1"] = 207.25
+    hdr["CRVAL2"] = 38.5
+    hdr["CRPIX1"] = 64.0
+    hdr["CRPIX2"] = 64.0
+    hdr["CD1_1"] = -5.19e-5
+    hdr["CD1_2"] = 0.0
+    hdr["CD2_1"] = 0.0
+    hdr["CD2_2"] = 5.19e-5
+    hdr["PHOTZP"] = 30.0
+    r_path = tmp_path / "CFIS.207.257.r.fits"
+    fits.PrimaryHDU(img, header=hdr).writeto(r_path)
+
+    out_h5 = tmp_path / "final_cat-207.257.hdf5"
+    stage.build_donor_catalogue_from_r_coadd(r_path, out_h5)
+    with h5py.File(out_h5) as hf:
+        expected = {"NUMBER", "XWIN_WORLD", "YWIN_WORLD", "MAG_AUTO", "FLUX_RADIUS", "FLAGS", "SNR_WIN"}
+        assert set(hf.keys()) == expected
+        assert len(hf["NUMBER"]) == 2
+        assert np.all(np.isfinite(hf["XWIN_WORLD"][:]))
+        assert np.all(np.isfinite(hf["YWIN_WORLD"][:]))
+        assert np.all(hf["FLUX_RADIUS"][:] > 1.5) and np.all(hf["FLUX_RADIUS"][:] < 3.5)
+        assert np.all(hf["SNR_WIN"][:] > 50.0)
+        assert np.all(hf["FLAGS"][:] == 0)

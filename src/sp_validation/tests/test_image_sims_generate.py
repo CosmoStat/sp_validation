@@ -54,16 +54,19 @@ def test_generate_run_pair_delegates_to_narcissus(tmp_path, monkeypatch):
         "residual_prior": "/kit/prior.npz",
         "delivered": "/kit/rays.npz",
         "gaia_cat": "/aux/gaia.h5",
+        "dust_map": "/aux/sfd_ebv.fits",
         "real_dir": "/real",
-        "bands": ["u", "g", "i", "z"],
         "bulge_disk": True,
     }
     res = gen.run_pair(cfg, "00", workers=8)
     assert res["pair"] == "00"
     assert captured["pair"] == "00"
     assert captured["block_path"] == set_dir / "blocks" / "00.json"
-    assert captured["kwargs"]["donor"] == "296.287"
+    assert captured["kwargs"]["dust_map"] == "/aux/sfd_ebv.fits"
+    assert captured["kwargs"]["real_dir"] == "/real"
     assert captured["kwargs"]["donor_catalogue"] == "/data/final_cat-296.287.hdf5"
+    assert "bands" not in captured["kwargs"]
+    assert "donor" not in captured["kwargs"]
     assert captured["kwargs"]["workers"] == 8
     assert captured["kwargs"]["bulge_disk"] is True
 

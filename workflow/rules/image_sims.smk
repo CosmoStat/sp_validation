@@ -116,8 +116,11 @@ PSF_MODEL = IMSIM["psf_model"]
 EXPOSURE_MASKING = IMSIM["exposure_masking"]
 BANDS = IMSIM["bands"]
 PHOTOZ_WEIGHTS = IMSIM["photoz_weights"]
-if BG != "real" and PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("fetch_photoz", True):
-    PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
+if PHOTOZ_WEIGHTS is None:
+    if STAGE is not None and STAGE.get("fetch_photoz", True):
+        PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
+    elif BG == "real" and REAL_AUX:
+        PHOTOZ_WEIGHTS = f"{REAL_AUX}/frostz_bundle-v3-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
 HSC_G_COLOUR = bool(IMSIM["hsc_g_colour"])
@@ -420,14 +423,16 @@ if MEASURE:
 
 
 # --- self-staging from public & CADC archive sources ----------------------
+_SP_HEAD = _git_head(SHAPEPIPE_REPO)
 _STAGE_CFG = dict(STAGE or {}, set_dir=SET_DIR)
 _EXTRA_STAGE_BANDS = [b.strip() for b in re.split("[,/]", str(BANDS or "")) if b.strip() and b.strip() != "r"]
-if BG in ("real", "twin"):
-    _STAGE_CFG.setdefault("keep_real_exposures", BG == "real")
-    _STAGE_CFG.setdefault("keep_real_coadds", BG == "twin")
-    _STAGE_CFG.setdefault("bright_stars", True)
-    if _EXTRA_STAGE_BANDS:
-        _STAGE_CFG.setdefault("bands", _EXTRA_STAGE_BANDS)
+_STAGE_CFG.setdefault("keep_real_exposures", BG == "real")
+_STAGE_CFG.setdefault("keep_real_coadds", BG == "twin" or bool(_EXTRA_STAGE_BANDS))
+_STAGE_CFG.setdefault("bright_stars", True)
+if _SP_HEAD != "unknown":
+    _STAGE_CFG.setdefault("shapepipe", _SP_HEAD)
+if _EXTRA_STAGE_BANDS:
+    _STAGE_CFG.setdefault("bands", _EXTRA_STAGE_BANDS)
 if BG in ("synthetic", "twin"):
     _STAGE_CFG.setdefault("fetch_stars", True)
 _STAGE_YAML = yaml.safe_dump(_STAGE_CFG, sort_keys=True)
@@ -470,13 +475,19 @@ if GENERATE is not None:
         _gen_cfg.setdefault("residual_prior", f"{SET_DIR}/kit/residual_prior.npz")
         _gen_cfg.setdefault("delivered", f"{SET_DIR}/kit/cosmic_rays.npz")
         _gen_cfg.setdefault("val_stars_path", f"{SET_DIR}/kit/trial/val.npz")
+        _gen_cfg.setdefault("dust_map", f"{SET_DIR}/aux/sfd_ebv.fits")
         if BG in ("real", "twin"):
             _gen_cfg.setdefault("real_dir", f"{SET_DIR}/real")
             _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
             if _EXTRA_STAGE_BANDS:
                 _gen_cfg.setdefault("bands", _EXTRA_STAGE_BANDS)
-        elif bool(_gen_cfg.get("bright_stars", False)):
-            _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
+        else:
+            if _EXTRA_STAGE_BANDS:
+                _gen_cfg.setdefault("real_dir", f"{SET_DIR}/real/tiles")
+                _gen_cfg.setdefault("donors_csv", f"{SET_DIR}/donors.csv")
+                _gen_cfg.setdefault("bands", _EXTRA_STAGE_BANDS)
+            if bool(_gen_cfg.get("bright_stars", True)):
+                _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
     if BG == "real":
         _gen_cfg.setdefault("uninjected", f"{SET_DIR}/uninjected/{{pair}}")
         _gen_cfg.setdefault("bands", [b for b in re.split("[,/]", BANDS) if b != "r"])
@@ -531,6 +542,8 @@ if GENERATE is not None:
             truth=f"{SET_DIR}/truth/{{pair}}.npz",
             bright_stars=_BRIGHT_STARS_OUT,
             simulated_sky=_SKY_FILES,
+        params:
+            sp_commit="" if _SP_HEAD == "unknown" else _SP_HEAD,
         threads: GENERATE_THREADS
         resources:
             runtime=180,
@@ -540,6 +553,7 @@ if GENERATE is not None:
         shell:
             "OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 "
             "JAX_PLATFORMS=cpu XLA_FLAGS='--xla_cpu_multi_thread_eigen=false' "
+            "SHAPEPIPE_COMMIT={params.sp_commit:q} "
             "python -m sp_validation.image_sims.generate {input.cfg} "
             "--pairs {wildcards.pair} -j {threads}"
 

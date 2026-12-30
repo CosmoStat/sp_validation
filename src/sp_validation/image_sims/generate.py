@@ -48,6 +48,24 @@ def discover_pairs(set_dir: Path, pairs: list[str] | None = None) -> list[str]:
     return found
 
 
+def _resolve_shapepipe_commit() -> str:
+    """Return git HEAD of the loaded ``shapepipe`` checkout, or ``''`` if unavailable."""
+    try:
+        import shapepipe
+
+        pkg = Path(shapepipe.__file__).resolve().parent
+        for root in (pkg.parent, pkg.parent.parent):
+            if (root / ".git").exists():
+                return subprocess.check_output(
+                    ["git", "-C", str(root), "rev-parse", "HEAD"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                ).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def _sync_images(work_dir: Path, dest_dir: Path, drawn_arms: list[str]) -> None:
     """Sync rendered arm directories and metadata from node scratch, preserving hard links."""
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -156,12 +174,18 @@ def run_pair(
                 cfg.get("donors_csv") or (set_dir / "donors.csv")
             )
             donor_row = donor_map.get(pair, {})
-            bands = list(cfg.get("bands", ("u", "g", "i", "z")))
-            donor = cfg.get("donor") or donor_row.get("donor")
             donor_cat = cfg.get("donor_catalogue") or donor_row.get("cat_path")
+            for key in ("dust_map", "real_dir"):
+                if not cfg.get(key):
+                    raise ValueError(f"bg='synthetic' requires {key}")
+            if not os.environ.get("SHAPEPIPE_COMMIT"):
+                os.environ["SHAPEPIPE_COMMIT"] = _resolve_shapepipe_commit()
 
             draw_kwargs: dict[str, Any] = dict(
                 prior_path=cfg["residual_prior"],
+                dust_map=cfg["dust_map"],
+                real_dir=cfg["real_dir"],
+                donor_catalogue=donor_cat,
                 kit_dir=cfg.get("kit_dir"),
                 counts=cfg.get("counts"),
                 no_counts=bool(cfg.get("no_counts", False)),
@@ -175,18 +199,12 @@ def run_pair(
                 bright_stars=bool(cfg.get("bright_stars", True)),
                 achromatic=bool(cfg.get("achromatic", False)),
                 single_component=bool(cfg.get("single_component", False)),
-                bands=bands,
-                donor=donor,
-                real_dir=cfg.get("real_dir"),
-                donor_catalogue=donor_cat,
                 swarp=str(cfg.get("swarp", "")),
                 workers=workers,
                 work_dir=work_dir,
                 val_stars_path=cfg.get("val_stars_path"),
                 overwrite=not bool(cfg.get("reuse_truth", False)),
             )
-            if cfg.get("dust_map"):
-                draw_kwargs["dust_map"] = cfg["dust_map"]
             result = draw_five_band_block(
                 block_path,
                 set_dir,

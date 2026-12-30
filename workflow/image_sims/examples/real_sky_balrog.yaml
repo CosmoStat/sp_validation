@@ -16,9 +16,9 @@ image_sims:
   bg: real
 
   stage:
-    tiles: ["182.277"]
+    tiles: ["207.257"]
     keep_real_exposures: true
-    bands: ["u", "g", "i", "z"]
+    bands: ["u", "g", "i", "z", "z2"]
     bright_stars: true
     workers: 4
 
@@ -37,8 +37,11 @@ image_sims:
   bands: "u,g,r,i,z/z2"
   fit_z: true
   fit_g: true
+  hsc_g_colour: true
 
-  score_by: magnitude
+  score_by: photoz
   score_threads: 4
   mask_config: config/calibration/mask_per_image_detection.yaml
   r_limit: 24.5
+  star_mask: mask4
+  star_light: true

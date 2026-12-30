@@ -92,6 +92,7 @@ def _stable_seed(name: str) -> int:
 def _pin_if_worker() -> None:
     """Pin to one CPU core inside a ProcessPoolExecutor worker (no-op in MainProcess)."""
     from multiprocessing import current_process
+
     from narcissus.images.chip import pin_worker
 
     if current_process()._identity:

@@ -303,7 +303,12 @@ def test_dag_splits_four_tile_block_into_two_tile_chunks(tmp_path):
 
 @pytest.mark.parametrize(
     "example_name",
-    ["five_band_candide.yaml", "score_existing_runs.yaml", "self_staging.yaml"],
+    [
+        "five_band_candide.yaml",
+        "real_sky_balrog.yaml",
+        "score_existing_runs.yaml",
+        "self_staging.yaml",
+    ],
 )
 def test_example_configs_parse_cleanly(tmp_path, example_name):
     """Every committed starter config parses and builds a valid DAG."""

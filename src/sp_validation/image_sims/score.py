@@ -39,6 +39,7 @@ import h5py
 import numpy as np
 import yaml
 from astropy.wcs import WCS
+from scipy.spatial import cKDTree
 
 from .. import response
 from ..full_area_3x2pt import (
@@ -47,8 +48,6 @@ from ..full_area_3x2pt import (
     _assign_bins_fiveband_branch,
 )
 from ..sample import pipeline
-from scipy.spatial import cKDTree
-
 from .truth import apply_star_light_mask, apply_star_mask, match_truth
 
 SHEARS = ("1p2z", "1m2z", "1z2p", "1z2m")
