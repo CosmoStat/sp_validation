@@ -7,8 +7,7 @@
 # 3. ShapePipe runs on them in the same configuration, and *m* is scored on the injected
 #    galaxies that it finds.
 #
-# For the matched simulated twin of the same tile and galaxies, set `bg: twin`,
-# `donor_catalogue` (the real tile's final_cat) and `truth_source`.
+# The simulated twin of the same tile and galaxies: real_sky_balrog_twin.yaml.
 
 image_sims:
   set_dir: imsim-balrog/set
@@ -16,7 +15,7 @@ image_sims:
   bg: real
 
   stage:
-    tiles: ["207.257"]
+    pairs: {"00": ["207.257"]}
     keep_real_exposures: true
     bands: ["u", "g", "i", "z", "z2"]
     bright_stars: true

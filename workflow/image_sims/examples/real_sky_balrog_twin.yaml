@@ -1,0 +1,25 @@
+# The simulated twin of a real-sky injection (`bg: twin`): run real_sky_balrog.yaml first.
+#
+# Narcissus draws the same tile with an unsheared simulated sky and the same injected
+# galaxies, in the survey's five bands, and once without them. ShapePipe measures all five.
+# m of the real tile minus m of the twin is what the simulations lack of the real sky.
+
+image_sims:
+  set_dir: imsim-balrog-twin/set
+  output_dir: imsim-balrog-twin/out
+  bg: twin
+
+  stage:
+    pairs: {"00": ["207.257"]}
+    # The real tile's own PSF models and catalog, from its run without injected galaxies.
+    published_exp_dirs: [imsim-balrog/set/uninjected/00]
+    local_donor_dir: imsim-balrog/set/uninjected/00/products/tiles/20/207.257
+
+  generate:
+    truth_source: imsim-balrog/set/truth/{pair}.npz
+    untrimmed: true
+    serial_cti: true
+  generate_threads: 8
+
+  sp_profile: candide
+  score_by: photoz

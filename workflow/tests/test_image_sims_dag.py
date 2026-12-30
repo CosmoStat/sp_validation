@@ -306,6 +306,7 @@ def test_dag_splits_four_tile_block_into_two_tile_chunks(tmp_path):
     [
         "five_band_candide.yaml",
         "real_sky_balrog.yaml",
+        "real_sky_balrog_twin.yaml",
         "score_existing_runs.yaml",
         "self_staging.yaml",
     ],

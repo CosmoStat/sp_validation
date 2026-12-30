@@ -107,6 +107,8 @@ STAGE = IMSIM["stage"]
 GENERATE = IMSIM["generate"]
 GENERATE_THREADS = int(IMSIM["generate_threads"])
 SHEARS = list(IMSIM["shears"])
+# A twin is also measured without its injected galaxies, as the real tile is.
+ARMS = SHEARS + (["uninjected"] if BG == "twin" else [])
 SHEAR_AMPLITUDE = float(IMSIM["shear_amplitude"])
 SP_PROFILE = IMSIM["sp_profile"]
 SP_ARGS = IMSIM["sp_args"] or ""
@@ -259,7 +261,7 @@ for _pair in PAIRS:
 SP_COMPLETES = [
     f"{RUN_DIR}/out/{pair}_{first_tile}_{shear}/COMPLETE.json"
     for pair, first_tile in TASK_TILES
-    for shear in SHEARS
+    for shear in ARMS
 ]
 
 
@@ -410,7 +412,7 @@ def _run_metadata_payloads():
 wildcard_constraints:
     pair="|".join(PAIRS),
     first_tile="|".join(sorted({ft for _, ft in TASK_TILES})),
-    shear="|".join(SHEARS),
+    shear="|".join(ARMS),
 
 
 # --- convenience targets --------------------------------------------------
@@ -476,7 +478,7 @@ rule im_stage:
 # --- five-band forward modeling (`narcissus.images.five_band`) ------------
 if GENERATE is not None:
     _gen_cfg = dict(GENERATE, set_dir=SET_DIR, bg=BG)
-    _gen_cfg.setdefault("arms", SHEARS)
+    _gen_cfg.setdefault("arms", ARMS)
     _gen_cfg.setdefault("shear_amplitude", SHEAR_AMPLITUDE)
     if STAGE is not None:
         _gen_cfg.setdefault("kit_dir", SET_DIR)
@@ -484,7 +486,7 @@ if GENERATE is not None:
         _gen_cfg.setdefault("delivered", f"{SET_DIR}/kit/cosmic_rays.npz")
         _gen_cfg.setdefault("val_stars_path", f"{SET_DIR}/kit/trial/val.npz")
         _gen_cfg.setdefault("dust_map", f"{SET_DIR}/aux/sfd_ebv.fits")
-        if BG in ("real", "twin"):
+        if BG == "real":
             _gen_cfg.setdefault("real_dir", f"{SET_DIR}/real")
             _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
             if _EXTRA_STAGE_BANDS:
@@ -687,7 +689,7 @@ def _mbias_cli_args():
         f"--by {shlex.quote(SCORE_BY)}",
         f"--shear-amplitude {SHEAR_AMPLITUDE}",
         f"--z-match {shlex.quote(Z_MATCH)}",
-        f"--star-mask {shlex.quote('none' if BG in ('real', 'twin') else STAR_MASK)}",
+        f"--star-mask {shlex.quote('none' if BG == 'real' else STAR_MASK)}",
     ]
     if BG == "real" or not STAR_LIGHT:
         parts.append("--no-star-light")
@@ -701,6 +703,8 @@ def _mbias_cli_args():
         parts.append("--matched-only")
     if BG == "real" and MEASURE:
         parts.append(f"--uninjected-dir {shlex.quote(f'{SET_DIR}/uninjected')}")
+    elif BG == "twin":
+        parts.append(f"--uninjected-dir {shlex.quote(f'{RUN_DIR}/out')}")
     if AGAINST_RUN_DIR:
         parts.append(f"--against {shlex.quote(AGAINST_RUN_DIR)}")
     if IMSIM["pairs"] is not None:

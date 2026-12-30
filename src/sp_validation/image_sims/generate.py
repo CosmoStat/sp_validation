@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import yaml
 
 
@@ -81,6 +83,28 @@ def _sync_images(work_dir: Path, dest_dir: Path, drawn_arms: list[str]) -> None:
         subprocess.run(["rsync", "-a", *extras, f"{dest_dir}/"], check=True)
 
 
+def _twin_truth(cfg: dict[str, Any], block_path: Path, set_dir: Path, pair: str) -> dict[str, Any]:
+    """Write the twin's truth and dust, and return the options with which Narcissus draws them."""
+    from narcissus.images.five_band.pipeline import dust_of_donor
+
+    from .balrog import build_twin_truth
+
+    block = json.loads(Path(block_path).read_text())
+    dust = dust_of_donor(
+        cfg["dust_map"], block["donor"], np.mean(block["tile_centres"], 0), set_dir / "dust" / f"{pair}.fits"
+    )
+    build_twin_truth(
+        block,
+        str(cfg["truth_source"]).replace("{pair}", pair),
+        set_dir / "truth" / f"{pair}.npz",
+        dust_map=dust,
+        kit_dir=cfg.get("kit_dir"),
+        counts=cfg.get("counts"),
+        bulge_disk=bool(cfg.get("bulge_disk", True)),
+    )
+    return {"overwrite": False}
+
+
 def run_pair(
     cfg: dict[str, Any],
     pair: str,
@@ -129,40 +153,6 @@ def run_pair(
                 bulge_disk=bool(cfg.get("bulge_disk", True)),
                 achromatic=bool(cfg.get("achromatic", False)),
                 gaia_cat=cfg["gaia_cat"],
-                swarp=str(cfg.get("swarp", "")),
-                workers=workers,
-                work_dir=work_dir,
-                overwrite=not bool(cfg.get("reuse_truth", False)),
-            )
-        elif mode_bg == "twin":
-            from .balrog import draw_twin_sky_block
-
-            for key in ("real_dir", "dust_map"):
-                if not cfg.get(key):
-                    raise ValueError(f"bg='twin' requires {key}")
-            result = draw_twin_sky_block(
-                block_path,
-                set_dir,
-                pair,
-                real_dir=cfg["real_dir"],
-                dust_map=cfg["dust_map"],
-                donor_catalogue=cfg.get("donor_catalogue"),
-                truth_source=cfg.get("truth_source"),
-                kit_dir=cfg.get("kit_dir"),
-                delivered=cfg.get("delivered", ""),
-                arms=cfg.get("arms"),
-                bands=list(cfg.get("bands", ("u", "g", "i", "z", "z2"))),
-                psf_dir=cfg.get("psf_dir"),
-                stack5_from_data=bool(cfg.get("stack5_from_data", True)),
-                shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
-                spacing_arcsec=float(cfg.get("balrog_spacing_arcsec", 18.0)),
-                jitter_arcsec=float(cfg.get("balrog_jitter_arcsec", 4.0)),
-                mag_range=tuple(cfg.get("balrog_mag_range", (19.0, 25.0))),
-                bulge_disk=bool(cfg.get("bulge_disk", True)),
-                bright_stars=bool(cfg.get("bright_stars", True)),
-                achromatic=bool(cfg.get("achromatic", False)),
-                gaia_cat=cfg.get("gaia_cat"),
-                swarp=str(cfg.get("swarp", "")),
                 workers=workers,
                 work_dir=work_dir,
                 overwrite=not bool(cfg.get("reuse_truth", False)),
@@ -177,7 +167,7 @@ def run_pair(
             donor_cat = cfg.get("donor_catalogue") or donor_row.get("cat_path")
             for key in ("dust_map", "real_dir"):
                 if not cfg.get(key):
-                    raise ValueError(f"bg='synthetic' requires {key}")
+                    raise ValueError(f"bg={mode_bg!r} requires {key}")
             if not os.environ.get("SHAPEPIPE_COMMIT"):
                 os.environ["SHAPEPIPE_COMMIT"] = _resolve_shapepipe_commit()
 
@@ -223,6 +213,8 @@ def run_pair(
             ):
                 if opt in cfg:
                     draw_kwargs[opt] = cfg[opt]
+            if mode_bg == "twin":
+                draw_kwargs |= _twin_truth(cfg, block_path, set_dir, pair)
             result = draw_five_band_block(
                 block_path,
                 set_dir,
@@ -246,7 +238,10 @@ def run(
     workers: int | None = None,
 ) -> list[dict[str, Any]]:
     """Draw all requested pairs (and optional set-level Gaia files) for ``cfg``."""
-    from narcissus.survey.surveys.stars import write_gaia_dr4_from_truth, write_gaia_from_truth
+    from narcissus.survey.surveys.stars import (
+        write_gaia_dr4_from_truth,
+        write_gaia_from_truth,
+    )
 
     set_dir = Path(cfg["set_dir"]).resolve()
     donors = load_donors(cfg.get("donors_csv") or (set_dir / "donors.csv"))

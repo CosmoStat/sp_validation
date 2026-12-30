@@ -459,6 +459,7 @@ def _locate_uninjected_catalogue(uninjected_dir: Path, block: str, tile: str) ->
     candidates = [
         uninjected_dir / block / "products" / rel,
         uninjected_dir / block / rel,
+        uninjected_dir / f"{block}_{tile}_uninjected" / "products" / rel,
         uninjected_dir / "products" / rel,
         uninjected_dir / rel,
     ]
@@ -569,6 +570,8 @@ def _accumulate_one(job: tuple) -> tuple[str, str, str, dict[tuple[str, str], An
                 10.0 ** (-0.4 * (truth["gal_MAG"] - 30.0)),
             ]
         )
+        if matched_only and "gal_SLICE" in truth:
+            g = g[:, truth["gal_SLICE"] == 1]  # a twin's truth holds its sky too
         g = g[:, (np.abs(tile_plane.all_world2pix(g[:2].T, 0)) < 0.3).all(1)]
         if uninjected_tree is not None and g.shape[1] > 0:
             g_xy = tile_plane.all_world2pix(g[:2].T, 0) * 3600.0

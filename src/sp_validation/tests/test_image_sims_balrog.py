@@ -247,42 +247,6 @@ def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
     assert captured["kwargs"]["workers"] == 4
 
 
-def test_generate_run_pair_dispatches_bg_twin(tmp_path, monkeypatch):
-    set_dir = tmp_path / "set"
-    (set_dir / "blocks").mkdir(parents=True)
-    (set_dir / "blocks" / "00.json").write_text(json.dumps({"tiles": ["182.277"]}))
-
-    captured = {}
-
-    def fake_twin(block_path, s_dir, pair, **kwargs):
-        captured["pair"] = pair
-        captured["kwargs"] = kwargs
-        return {"pair": pair, "bg": "twin", "arms": ["1p2z", "1m2z", "1z2p", "1z2m"]}
-
-    monkeypatch.setattr(balrog, "draw_twin_sky_block", fake_twin)
-    res = gen.run_pair(
-        {
-            "set_dir": str(set_dir),
-            "real_dir": "/real",
-            "dust_map": "/aux/sfd_ebv.fits",
-            "donor_catalogue": "/real/cat.fits",
-            "truth_source": "/real/truth/00.npz",
-            "psf_dir": "/psfs",
-            "bands": ["g", "z"],
-        },
-        "00",
-        bg="twin",
-        workers=4,
-    )
-    assert res["bg"] == "twin"
-    assert captured["pair"] == "00"
-    assert captured["kwargs"]["dust_map"] == "/aux/sfd_ebv.fits"
-    assert captured["kwargs"]["donor_catalogue"] == "/real/cat.fits"
-    assert captured["kwargs"]["truth_source"] == "/real/truth/00.npz"
-    assert captured["kwargs"]["psf_dir"] == "/psfs"
-    assert captured["kwargs"]["bands"] == ["g", "z"]
-
-
 def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_path, monkeypatch):
     """Verify _inject_one_coadd_band keeps HSC HDUs 4+ verbatim, updates IMAGE/MASK/VARIANCE
     only on injected pixels, and writes both image and weight FITS for u/i coadds."""
@@ -436,10 +400,10 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     tile, band, n_act = balrog._inject_one_coadd_band((
         "182.277", "g", {"seed": 42}, str(truth_path),
         str(g_path), "", str(out_dir), ["1p2z"], str(gaia_p), True, True,
-        None, None, 27.0, False,
+        None, None, 27.0,
     ))
     assert (tile, band, n_act) == ("182.277", "g", 1)
-    out_g = out_dir / "1p2z" / "bands" / "calexp-CFIS_182_277.fits"
+    out_g = out_dir / "1p2z" / "tiles" / "calexp-CFIS_182_277.fits"
     assert out_g.is_file()
     with fits.open(out_g) as h:
         assert len(h) == 6
@@ -600,119 +564,42 @@ def test_score_matched_only_rejects_unsheared_real_sky_galaxies(tmp_path):
     assert clean_plain["galaxies"][0][0] == pytest.approx(540.0)
 
 
-def test_draw_twin_unsheared_r_exposure_unmocked(tmp_path):
-    """End-to-end unmocked test of ``_draw_twin_unsheared_r_exposure`` with real Narcissus."""
-    pytest.importorskip("narcissus.images.bright_stars")
-    pytest.importorskip("narcissus.images.chip")
-    from narcissus.images.delivered import CEILING as DELIV_CEIL
-    from narcissus.images.delivered import sky_level
-    from narcissus.images.five_band.draw_r import DEAD_PIXEL, FAINT_LIGHT
+def test_twin_truth_shears_the_injected_galaxies_alone(tmp_path):
+    """Sky in every arm, injected galaxies sheared in four and absent from the fifth, as Narcissus reads it."""
+    pytest.importorskip("narcissus.images.five_band.truth")
+    from unittest import mock
 
-    exp = "9999999"
-    ra0, dec0 = 207.257, 50.0
-    kit_dir = tmp_path / "kit_root"
-    (kit_dir / "kit" / "exp").mkdir(parents=True)
+    from narcissus.images.five_band.draw_r import arms_of
 
-    # Minimal 1-chip MegaCam header + PSFEx FITS model (single Gaussian basis).
-    prim_hdr = fits.Header([("SIMPLE", True), ("BITPIX", 16), ("NAXIS", 0)])
-    chip_hdr = fits.Header()
-    chip_hdr["NAXIS"] = 2
-    chip_hdr["NAXIS1"] = balrog.CCD_NX + 2 * balrog.OVERSCAN_X
-    chip_hdr["NAXIS2"] = balrog.CCD_NY + 32
-    chip_hdr["CTYPE1"] = "RA---TAN"
-    chip_hdr["CTYPE2"] = "DEC--TAN"
-    chip_hdr["CRVAL1"] = ra0
-    chip_hdr["CRVAL2"] = dec0
-    chip_hdr["CRPIX1"] = balrog.CCD_NX / 2.0 + balrog.OVERSCAN_X
-    chip_hdr["CRPIX2"] = balrog.CCD_NY / 2.0
-    chip_hdr["CD1_1"] = -0.187 / 3600.0
-    chip_hdr["CD1_2"] = 0.0
-    chip_hdr["CD2_1"] = 0.0
-    chip_hdr["CD2_2"] = 0.187 / 3600.0
-    chip_hdr["PHOTZP"] = 30.0
-    chip_hdr["GAIN"] = 1.585
+    arms = {a: ([f"{k}_{a}" for k in ("X", "Y", "G1", "G2")], None) for a in balrog.DEFAULT_SHEARS}
+    new = {"gal_X0": [5.0], "gal_Y0": [6.0], "gal_G1": [0.1], "gal_G2": [0.0], "gal_MAG": [23.0], "gal_B_LN": [0.02]}
+    for a in arms:
+        new |= {f"gal_X_{a}": [5.0], f"gal_Y_{a}": [6.0], f"gal_G1_{a}": [0.12], f"gal_G2_{a}": [0.0]}
+    injected = tmp_path / "injected.npz"
+    np.savez(injected, arms=json.dumps({"layers": arms, "arms": {a: ([a], 1) for a in arms}}),
+             **{k: np.array(v, "f4") for k, v in new.items()})
 
-    yy, xx = np.mgrid[-25:26, -25:26]
-    psf = np.exp(-(xx**2 + yy**2) / (2.0 * 2.0**2)).astype(np.float32)
-    psf /= psf.sum()
-    psf_hdr = fits.Header([
-        ("POLDEG1", 0), ("POLZERO1", 1056.5), ("POLSCAL1", 1024.0),
-        ("POLZERO2", 2306.5), ("POLSCAL2", 2306.0), ("PSF_SAMP", 1.0),
-    ])
-    psf_col = fits.Column(
-        name="PSF_MASK", format=f"{psf.size}E", dim="(51,51,1)", array=psf.reshape(1, 1, 51, 51)
-    )
-    psf_hdul = fits.HDUList([
-        fits.PrimaryHDU(),
-        fits.BinTableHDU.from_columns([psf_col], header=psf_hdr),
-    ])
-    import io
-    buf = io.BytesIO()
-    psf_hdul.writeto(buf)
-    psf_bytes = np.frombuffer(buf.getvalue(), dtype=np.uint8)
+    def sky(cfg, out, *, make_arms, **_):
+        x = np.zeros(3)
+        group, columns, layers, spec = make_arms(x, x, x, x, x, x, x)
+        cols = {k: np.zeros(3, "f4") for k in ("X0", "Y0", "G1", "G2", "MAG", "B_LN", "B_LN_BULGE", "B_LN_DISK")}
+        np.savez(out, arms=json.dumps({"layers": layers, "arms": spec}), star_X=x,
+                 **{f"gal_{k}": v for k, v in (cols | columns).items()})
 
-    flag = np.zeros((1, balrog.CCD_NY, balrog.CCD_NX), dtype=np.int16)
-    flag[0, 100, 100] = DEAD_PIXEL
-    np.savez(
-        kit_dir / "kit" / "exp" / f"{exp}.npz",
-        heads=np.array([prim_hdr.tostring(), chip_hdr.tostring()]),
-        flag=flag,
-        psf0=psf_bytes,
-    )
+    out = tmp_path / "twin.npz"
+    with mock.patch("narcissus.images.five_band.truth.build_truth", sky), \
+         mock.patch("narcissus.images.five_band.truth.resolve_counts_path", lambda *a, **k: None):
+        balrog.build_twin_truth({}, injected, out, dust_map="")
+    truth = np.load(out)
+    layers, spec = arms_of(truth)
+    assert set(spec) == {*balrog.DEFAULT_SHEARS, balrog.UNINJECTED}
 
-    bg_truth_path = tmp_path / "bg_truth.npz"
-    np.savez(
-        bg_truth_path,
-        centre=np.array([ra0, dec0], dtype=np.float64),
-        star_X=np.array([0.0], dtype=np.float32),
-        star_Y=np.array([0.0], dtype=np.float32),
-        star_MAG=np.array([19.5], dtype=np.float32),
-        gal_X0=np.array([20.0], dtype=np.float32),
-        gal_Y0=np.array([20.0], dtype=np.float32),
-        gal_MAG=np.array([20.0], dtype=np.float32),
-        gal_HLR=np.array([0.4], dtype=np.float32),
-        gal_N=np.array([1.0], dtype=np.float32),
-        gal_G1=np.array([0.1], dtype=np.float32),
-        gal_G2=np.array([-0.05], dtype=np.float32),
-    )
+    def drawn(arm):
+        return sorted(
+            float(g) for part in spec[arm][0]
+            for g in truth[f"gal_{layers[part][0][2]}"][truth["gal_SLICE"] == layers[part][1]]
+        )
 
-    bright_path = tmp_path / "bright.npz"
-    np.savez(
-        bright_path,
-        ra=np.array([ra0 + 0.01]),
-        dec=np.array([dec0 + 0.01]),
-        star_r=np.array([13.0]),
-        exposure=np.array([exp]),
-        light=np.array([[20.0, 15.0]]),
-    )
-
-    rms_raw = 16.0
-    cfg = {"seed": 2000, "rms": {exp: [rms_raw]}}
-    bg_out = tmp_path / "bg_out"
-
-    got = balrog._draw_twin_unsheared_r_exposure((
-        exp, cfg, str(bg_truth_path), str(bright_path), str(kit_dir),
-        str(bg_out), "", "", True, True, 0.0,
-    ))
-    assert got == exp
-
-    img_p = bg_out / "exposures" / f"simu_image-{exp}.fits"
-    wgt_p = bg_out / "exposures" / f"simu_weight-{exp}.fits"
-    flg_p = bg_out / "exposures" / f"simu_flag-{exp}.fits"
-    assert img_p.is_file() and wgt_p.is_file() and flg_p.is_file()
-    with fits.open(img_p) as fi, fits.open(wgt_p) as fw:
-        data = fi[1].data
-        wgt = fw[1].data
-        assert fi[1].header["BITPIX"] == 16
-        assert data.dtype.kind == "i" and data.dtype.itemsize == 2
-        assert data.shape == (balrog.CCD_NY, balrog.CCD_NX)
-        # Dead pixel is zeroed in both image and weight.
-        assert data[100, 100] == 0
-        assert wgt[100, 100] == 0.0
-        # Physical sky pedestal is present even without cosmic rays (no zero-clipping).
-        expected_sky = sky_level(rms_raw / FAINT_LIGHT)
-        assert float(np.median(data)) == pytest.approx(expected_sky, abs=3.0)
-        # Bright star (r=13) saturates at CEILING; background star/galaxy rise above sky.
-        assert int(data.max()) == int(DELIV_CEIL)
-        assert float(data[balrog.CCD_NY // 2 - 5 : balrog.CCD_NY // 2 + 6, balrog.CCD_NX // 2 - 5 : balrog.CCD_NX // 2 + 6].max()) > expected_sky + 500.0
-
+    assert drawn("1p2z") == pytest.approx([0, 0, 0, 0.12])
+    assert drawn(balrog.UNINJECTED) == pytest.approx([0, 0, 0])
+    assert truth["gal_B_LN_BULGE"][-1] == pytest.approx(0.02)
