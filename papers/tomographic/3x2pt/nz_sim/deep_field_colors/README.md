@@ -36,3 +36,10 @@ calibrated with spectra, and each corrected by nearby spectra. Pass one as the c
 compare the factors.
 
     python -m nz_sim.deep_field_colors.reference_redshifts reference.parquet neighbors.npy p_beyond.parquet
+
+### Where are the distant galaxies?
+
+`distant_redshifts.py` gives the redshift distribution beyond z = 1.5 of each source bin, for two photo-z codes, raw and
+corrected by nearby spectra. Its table has one row per deep-field galaxy: `field`, `weight` and `bin` (0 if none).
+
+    python -m nz_sim.deep_field_colors.distant_redshifts bins.parquet reference.parquet neighbors.npy out.csv
