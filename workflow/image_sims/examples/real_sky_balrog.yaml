@@ -17,7 +17,7 @@ image_sims:
   stage:
     tiles: ["182.277"]
     keep_real_exposures: true
-    bands: ["g", "z"]
+    bands: ["u", "g", "i", "z"]
     bright_stars: true
     workers: 4
 
@@ -25,7 +25,7 @@ image_sims:
     balrog_spacing_arcsec: 18.0
     balrog_jitter_arcsec: 4.0
     balrog_mag_range: [19.0, 25.0]
-    bands: ["g", "z"]
+    bands: ["u", "g", "i", "z"]
     bulge_disk: true
     # psf_dir: /path/to/uninjected_exp_psf_tars  # ShapePipe stack5 PSF tars
   generate_threads: 8
@@ -35,7 +35,7 @@ image_sims:
   sp_threads: 4
   psf_model: fitted
   exposure_masking: weightmask
-  bands: "g,r,z"
+  bands: "u,g,r,i,z"
   fit_z: true
   fit_g: true
 
