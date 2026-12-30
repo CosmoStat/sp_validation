@@ -74,7 +74,6 @@ COSEBIS_CUTS = (
     (1.0, 250.0),
     (1.0, 12.0),
     (1.0, 20.0),
-    (12.0, 83.0),
     (83.0, 250.0),
 )
 # Pseudo-Cℓ bandpower edges: square-root-like spacing whose unions are the
@@ -605,7 +604,7 @@ def leakage(s, st, xi_pm, threads, keep_inputs=False, sample_name=None):
     jac = 2.0 * np.einsum("ijb,j->bi", inp["m_cen"], f["theta"][:3])
     c3 = f["cov"][:3, :3]
     bands = {}
-    for lo, hi in ((12.0, 83.0), (1.0, 250.0)):
+    for lo, hi in ((1.0, 250.0), (1.0, 12.0), (83.0, 250.0)):
         band = (theta >= lo) & (theta <= hi)
         grad = np.mean(jac[band] / xip_th[band, None], axis=0)
         bands[f"{lo:g}_{hi:g}"] = dict(

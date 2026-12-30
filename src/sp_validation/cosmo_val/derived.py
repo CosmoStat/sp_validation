@@ -10,7 +10,7 @@ the ξ± covariance through the same operator, across every bin pair. Snakemake'
         --xi <integration part> --covariance <OneCovariance matrix> \\
         --config cosmo_val/config/v2.0.0.yaml --options options.yaml \\
         --select integration_grid=log_1000_bins_0p08_300 \\
-        --select cosebis_modes=modes_20_cut_12_83 --out cosebis.sacc
+        --select cosebis_modes=modes_20_cut_1_250 --out cosebis.sacc
 
 Every pair uses the same scale cut or reporting bins.
 """

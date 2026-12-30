@@ -52,8 +52,8 @@ ALPHA = 0.03
 B_SCALE = 0.3
 VARIANTS = {"clean": {}, "alpha": {"alpha": ALPHA}, "bmode": {"b_scale": B_SCALE}}
 STATS = {
-    "cosebis_12_83": lambda b: b["cosebis"]["12_83"],
     "cosebis_1_250": lambda b: b["cosebis"]["1_250"],
+    "cosebis_1_12": lambda b: b["cosebis"]["1_12"],
     "pure_eb": lambda b: b["pure_eb"],
 }
 
@@ -197,7 +197,9 @@ def summarise(runs, data=None):
                 pte_median=float(np.median(pte)), chi2_mean=float(chi2.mean()), chi2_p95=float(np.percentile(chi2, 95)),
                 pte_hist=np.histogram(pte, bins=10, range=(0, 1))[0].tolist(),
             )
-        for cut in ("12_83", "1_250"):
+        for cut in ("1_250", "1_12"):
+            if cut not in clean[0]["bmodes"][s]["cosebis"]:
+                continue
             bn = np.array([r["bmodes"][s]["cosebis"][cut]["Bn"] for r in clean])
             sig = np.array([r["bmodes"][s]["cosebis"][cut]["sigma_Bn"] for r in clean])
             block[f"cosebis_{cut}"]["twin_std_over_quoted_sigma"] = (bn.std(0, ddof=1) / sig.mean(0)).tolist()
@@ -214,7 +216,7 @@ def summarise(runs, data=None):
                     recovered_over_injected=((got.mean(0) - cl.mean(0)) / injected).tolist(),
                     error_of_ratio=(got.std(0, ddof=1) / np.sqrt(len(got)) / injected).tolist(),
                     pseudo_cl_pte_median=float(np.median([chi2_of(r["bmodes"][s]["pseudo_cl"])[1] for r in runs["bmode"]])),
-                    cosebis_12_83_pte_median=float(np.median([r["bmodes"][s]["cosebis"]["12_83"]["pte_B"] for r in runs["bmode"]])),
+                    cosebis_1_250_pte_median=float(np.median([r["bmodes"][s]["cosebis"]["1_250"]["pte_B"] for r in runs["bmode"]])),
                 )
         chi2 = np.array([r["leakage"][s].get("chi2", np.nan) for r in clean], float)
         block["tau_fit_chi2"] = dict(

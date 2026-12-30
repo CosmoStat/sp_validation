@@ -3,7 +3,7 @@
     python -m sp_validation.cosmo_val.bmode_ptes <data vector .sacc> \\
         --config cosmo_val/config/v2.0.0.yaml --options options.yaml \\
         --select reporting_grid=log_20_bins_1_250 \\
-        --select cosebis_modes=modes_20_cut_12_83 --out ptes.json
+        --select cosebis_modes=modes_20_cut_1_250 --out ptes.json
 
 Both the data and the covariance are the file's. Each test is made per bin
 pair and over all pairs jointly with their cross-covariance: Cℓ^BB, Cℓ^EB, the
