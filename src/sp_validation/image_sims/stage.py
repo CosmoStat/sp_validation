@@ -60,9 +60,11 @@ def _default_cert() -> Path:
     if home_cert.is_file():
         return home_cert
     try:
-        pw_cert = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".ssl" / "cadcproxy.pem"
-        if pw_cert.is_file():
-            return pw_cert
+        pw = pwd.getpwuid(os.getuid())
+        for base in (Path(pw.pw_dir), Path("/home") / pw.pw_name):
+            cand = base / ".ssl" / "cadcproxy.pem"
+            if cand.is_file():
+                return cand
     except KeyError:
         pass
     return home_cert

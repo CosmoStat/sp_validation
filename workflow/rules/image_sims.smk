@@ -439,6 +439,9 @@ _EXTRA_STAGE_BANDS = [b.strip() for b in re.split("[,/]", str(BANDS or "")) if b
 _STAGE_CFG.setdefault("keep_real_exposures", BG == "real")
 _STAGE_CFG.setdefault("keep_real_coadds", BG == "twin" or bool(_EXTRA_STAGE_BANDS))
 _STAGE_CFG.setdefault("bright_stars", True)
+_HOST_CERT = os.path.expanduser("~/.ssl/cadcproxy.pem")
+if os.path.isfile(_HOST_CERT):
+    _STAGE_CFG.setdefault("cert", _HOST_CERT)
 if _SP_HEAD != "unknown":
     _STAGE_CFG.setdefault("shapepipe", _SP_HEAD)
 if _EXTRA_STAGE_BANDS:
