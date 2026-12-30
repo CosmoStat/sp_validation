@@ -94,8 +94,7 @@ metacal:
   weight_table: config/calibration/score_weights_per_image_detection.fits
   response_estimator: joint
 
-  # Identical to mask_per_image_detection.yaml: response cells in r-band seeing
-  # (FWHM, arcsec) and effective PSF area ratio T_PSF_EFF / T_PSF, apart for
-  # each of the four sets of fitted bands.
-  seeing_edges: [0.65, 0.69, 0.73, 0.77, 0.82]
-  psf_ratio_edges: [0.82, 0.91, 0.97]
+  # Identical to mask_per_image_detection.yaml: 32 response cells in joint-fit
+  # PSF FWHM (arcsec), g-band share of squared S/N, and whether z is fitted.
+  psf_size_edges: [0.65, 0.72, 0.80]
+  g_share_edges: [0.25, 0.45]

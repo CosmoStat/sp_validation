@@ -372,17 +372,16 @@ def _simulated_star_keep(
 def _response_cell_spec(
     selection: dict[str, Any], response_cells: bool
 ) -> tuple[tuple[float, ...], tuple[float, ...], int, tuple[int, ...]]:
-    """Return ``(seeing_edges, psf_ratio_edges, n_steps, fallback_widths)``."""
+    """Return ``(psf_size_edges, g_share_edges, n_steps, fallback_widths)``."""
     metacal = selection.get("metacal", {})
-    if not response_cells or not metacal.get("seeing_edges"):
+    if not response_cells or not metacal.get("psf_size_edges"):
         return (), (), 0, ()
-    seeing_edges = tuple(float(x) for x in metacal["seeing_edges"])
-    psf_ratio_edges = tuple(float(x) for x in metacal.get("psf_ratio_edges", ()))
-    n_r = len(seeing_edges) + 1
-    if psf_ratio_edges:
-        n_q = len(psf_ratio_edges) + 1
-        return seeing_edges, psf_ratio_edges, n_r * n_q * response.N_BAND_SETS, (1, n_r, n_r * n_q)
-    return seeing_edges, (), n_r, (1,)
+    psf_size_edges = tuple(float(x) for x in metacal["psf_size_edges"])
+    g_share_edges = tuple(float(x) for x in metacal.get("g_share_edges", ()))
+    n_s = len(psf_size_edges) + 1
+    n_steps = response.n_response_cells(psf_size_edges, g_share_edges or None)
+    widths = (1, n_s) if g_share_edges else (1,)
+    return psf_size_edges, g_share_edges, n_steps, widths
 
 
 def discover_tasks(
@@ -624,21 +623,19 @@ def _accumulate_one(job: tuple) -> tuple[str, str, str, dict[tuple[str, str], An
             cut[f"NGMIX_FLAGS_{s}"] = np.where(inside, rows[f"NGMIX_FLAGS_{s}"], 1)
         sample_cuts[sample] = cut
 
-    seeing_edges, psf_ratio_edges, n_steps, _ = _response_cell_spec(selection, response_cells)
+    psf_size_edges, g_share_edges, n_steps, _ = _response_cell_spec(
+        selection, response_cells
+    )
     step_by_br: list[np.ndarray] | None = None
     if n_steps > 0:
-        t_psf = np.asarray(derived["T_PSF"], dtype=np.float64)
-        tile_use_eff = bool(psf_ratio_edges) and pipeline.has_effective_psf(rows)
-        step_by_br = [
-            response.seeing_step(
-                t_psf,
-                seeing_edges,
-                response.effective_psf_area(rows, branch=br) if tile_use_eff else None,
-                psf_ratio_edges if tile_use_eff else None,
-                response.hsc_bands(rows, branch=br) if tile_use_eff else None,
-            ).astype(np.int16)
-            for br in response.BRANCHES
-        ]
+        step_by_br = []
+        for br in response.BRANCHES:
+            area, g_share, z_fit = response.joint_psf(rows, br)
+            step_by_br.append(
+                response.response_cell(
+                    area, psf_size_edges, g_share, g_share_edges or None, z_fit
+                ).astype(np.int16)
+            )
 
     out: dict[tuple[Any, str], Any] = {}
     n_cells_total = len(tiles) * CELLS**2
@@ -782,7 +779,7 @@ def cell_shear_bias(
     min_cell_count: int = MIN_CELL_COUNT,
     group_maps: Sequence[Sequence[slice]] | None = None,
 ) -> tuple[dict[str, float], list[list[slice]]]:
-    """Stratified 96-cell shear bias matching ``full_area_3x2pt.py``, with ``across=True``.
+    """Stratified 32-cell shear bias matching ``full_area_3x2pt.py``, with ``across=True``.
 
     Inputs have shape ``(4, n_strata, n_steps, 5)`` (``tot_cnt`` has ``(4, n_strata, n_steps)``).
     Returns ``({"m", "m1", "c1", "m2", "c2"}, group_maps)``.
@@ -871,7 +868,7 @@ def _cell_jackknife_5arcmin(
     min_step_share: float = MIN_STEP_SHARE,
     min_cell_count: int = MIN_CELL_COUNT,
 ) -> tuple[dict[str, float], np.ndarray]:
-    """Full stratified 96-cell shear bias and vectorized delete-one-5'-cell jackknife."""
+    """Full stratified 32-cell shear bias and vectorized delete-one-5'-cell jackknife."""
     n_cells, n_steps = cell_sw.shape[1], cell_sw.shape[2]
     tot_sw = np.zeros((4, n_strata, n_steps, 5), dtype=np.float64)
     tot_swe1 = np.zeros_like(tot_sw)

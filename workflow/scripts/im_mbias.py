@@ -65,7 +65,7 @@ def parse_args(argv=None):
         dest="response_cells",
         action="store_false",
         default=True,
-        help="Use one global response instead of the survey seeing/PSF-ratio/band cells",
+        help="Use one global response instead of the 32 joint-PSF/g-share/z-fitted response cells",
     )
     parser.add_argument(
         "--matched-only",

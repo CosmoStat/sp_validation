@@ -221,7 +221,7 @@ def _write_synthetic_set_and_run(
                     f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.full(n_row, -0.01))
                     f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=np.full(n_row, 0.18))
                     if with_z:
-                        f.create_dataset("NGMIX_T_PSF_ORIG_Z", data=np.full(n_row, 0.16))
+                        f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=np.full(n_row, 0.35))
                     shifts = {
                         "ns": (0.0, 0.0),
                         "p1": (+step, 0.0),
@@ -245,6 +245,7 @@ def _write_synthetic_set_and_run(
                         f.create_dataset(f"NGMIX_SNR_{s}", data=np.full(n_row, 25.0))
                         if with_z:
                             f.create_dataset(f"NGMIX_SNR_R_{s}", data=np.full(n_row, 20.0))
+                            f.create_dataset(f"NGMIX_SNR_Z_{s}", data=np.full(n_row, 15.0))
                             f.create_dataset(f"NGMIX_HSC_Z_{s}", data=np.ones(n_row, dtype=bool))
                         f.create_dataset(f"NGMIX_T_{s}", data=np.full(n_row, 0.8))
                         f.create_dataset(f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n_row, 0.5))

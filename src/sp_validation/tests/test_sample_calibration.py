@@ -123,15 +123,15 @@ def test_each_bin_recovers_its_input_shear(release):
         assert np.all(np.abs(off) > 0.05), off
 
 
-def test_steps_of_seeing_give_every_pair_the_same_response():
-    """A bin whose response rises with the seeing while its density falls: with
-    its mean response a pair weights the shear wrongly, with each step's it
+def test_response_cells_give_every_pair_the_same_response():
+    """A bin whose response rises with PSF size while its density falls: with
+    its mean response a pair weights the shear wrongly, with each cell's it
     does not."""
     R = np.array([RESPONSES[2], RESPONSES[1]])  # sharp, blurred
     n = np.array([3000, 1000])  # galaxies of each, on two equal areas
     mean = np.tensordot(n, R, 1) / n.sum()
-    t_psf = np.repeat([0.16, 0.24], n)
-    seeing = dict(edges=[0.74], R=R.tolist())
+    psf_area = np.repeat([0.16, 0.24], n)
+    cells_1d = dict(psf_size_edges=[0.74], R=R.tolist())
     rec = dict(
         R=mean.tolist(),
         bins=dict(column="TOM_BIN_ID", records={"1": dict(R=mean.tolist())}),
@@ -144,39 +144,29 @@ def test_steps_of_seeing_give_every_pair_the_same_response():
         return (n**2 @ np.square(means).sum(1)) / (n**2).sum() / np.sum(G_IN**2)
 
     assert pair_response(response.sample_response(rec, "TOM_BIN_ID", 1)) < 0.9
-    rec["bins"]["records"]["1"]["seeing"] = seeing
-    stepped = response.sample_response(rec, "TOM_BIN_ID", 1, t_psf)
+    rec["bins"]["records"]["1"]["cells"] = cells_1d
+    stepped = response.sample_response(rec, "TOM_BIN_ID", 1, psf_area)
     np.testing.assert_allclose(pair_response(stepped), 1, rtol=1e-12)
 
-    # Same check at fixed r seeing when response varies with T_PSF_EFF / T_PSF,
-    # both for an r-alone catalogue and a mixed r / r+g one.
-    t_r = np.full(sum(n), (0.70 / 2.0) ** 2 / np.log(2.0))
-    t_eff = np.repeat([0.75 * t_r[0], 0.98 * t_r[0]], n)
-    ratio_edges = [0.88]
-    # 2 seeing steps ([0.75]) x 2 ratio strata = 4 cells
-    R_grid = [np.eye(2).tolist()] * 4
-    R_grid[0] = R[0].tolist()  # ratio stratum 0, seeing step 0
-    R_grid[2] = R[1].tolist()  # ratio stratum 1, seeing step 0
-    rec["bins"]["records"]["1"]["seeing"] = dict(
-        edges=[0.75], ratio_edges=ratio_edges, split_bands=False, R=R_grid
+    # Same check at fixed PSF size when response varies with g-band share and z-fitted.
+    t_fit = np.full(sum(n), (0.70 / 2.0) ** 2 / np.log(2.0))
+    g_share = np.repeat([0.0, 0.40], n)
+    z_fitted = np.repeat([False, True], n)
+    g_edges = [0.25, 0.45]
+    # 2 PSF steps ([0.75]) x 4 g-share bins x 2 z? = 16 cells
+    # (g=0, z=0, s=0) -> cell 0; (g=2 [0.25..0.45], z=1, s=0) -> (2*2+1)*2+0 = 10
+    R_grid = [np.eye(2).tolist()] * 16
+    R_grid[0] = R[0].tolist()
+    R_grid[10] = R[1].tolist()
+    rec["bins"]["records"]["1"]["cells"] = dict(
+        psf_size_edges=[0.75], g_share_edges=g_edges, R=R_grid
     )
-    with pytest.raises(ValueError, match="T_PSF_EFF"):
-        response.sample_response(rec, "TOM_BIN_ID", 1, t_r)
-    stepped_eff = response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff)
-    np.testing.assert_allclose(pair_response(stepped_eff), 1, rtol=1e-12)
-
-    # Mixed r / r+g footprint: 2 seeing x 2 ratio x 4 sets of bands = 16 cells
-    bands = np.repeat([0, 1], n)
-    R_mixed = [np.eye(2).tolist()] * 16
-    R_mixed[0] = R[0].tolist()  # r-alone, ratio stratum 0, seeing step 0
-    R_mixed[6] = R[1].tolist()  # r+g, ratio stratum 1, seeing step 0
-    rec["bins"]["records"]["1"]["seeing"] = dict(
-        edges=[0.75], ratio_edges=ratio_edges, split_bands=True, R=R_mixed
-    )
-    with pytest.raises(ValueError, match="HSC_BANDS"):
-        response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff)
-    stepped_mix = response.sample_response(rec, "TOM_BIN_ID", 1, t_r, t_eff, bands)
-    np.testing.assert_allclose(pair_response(stepped_mix), 1, rtol=1e-12)
+    with pytest.raises(ValueError, match="G_SHARE"):
+        response.sample_response(rec, "TOM_BIN_ID", 1, t_fit)
+    with pytest.raises(ValueError, match="Z_FITTED"):
+        response.sample_response(rec, "TOM_BIN_ID", 1, t_fit, g_share)
+    stepped_3d = response.sample_response(rec, "TOM_BIN_ID", 1, t_fit, g_share, z_fitted)
+    np.testing.assert_allclose(pair_response(stepped_3d), 1, rtol=1e-12)
 
 
 def test_whole_sample_is_the_released_shear_centred(release):

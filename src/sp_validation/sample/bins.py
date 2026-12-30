@@ -34,9 +34,10 @@ through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
 ``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
 ``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
 
-Where the selection's ``metacal`` block names ``seeing_edges``, each bin's record
-also holds the bin's response in each step of seeing, ``seeing: {edges, R}``,
-which then calibrates the bin's galaxies (:func:`sp_validation.response.sample_response`).
+Where the selection's ``metacal`` block names ``psf_size_edges`` (and optionally
+``g_share_edges``), each bin's record also holds the bin's response in each
+response cell, ``cells: {psf_size_edges, [g_share_edges,] R}``, which then
+calibrates the bin's galaxies (:func:`sp_validation.response.sample_response`).
 
 Where the n(z) stage left a table of sources for a later n(z) calibration
 (``nz/sources.npz``), the same pass measures the response of groups of alike
@@ -67,7 +68,6 @@ from ..nz.inputs import of_each_image, photometry_columns, row_photometry
 from . import pipeline, snapshot
 
 COLUMN = "TOM_BIN_ID"
-T_PSF = "NGMIX_T_PSF_ORIG_NOSHEAR"
 NZ = dict(
     bins="nz/tom_bin.parquet",
     model="provenance/nz_som_model.npz",
@@ -170,20 +170,16 @@ def _start(catalogue, selection, tiles, table, model, gold, offset, colors):
                 ),
             }
         ),
-        seeing_edges=selection["metacal"].get("seeing_edges"),
-        ratio_edges=(
-            selection["metacal"].get("psf_ratio_edges")
-            if pipeline.has_effective_psf(available)
-            else None
-        ),
-        split_bands=pipeline.has_bands(available),
+        psf_size_edges=selection["metacal"].get("psf_size_edges"),
+        g_share_edges=selection["metacal"].get("g_share_edges"),
     )
 
 
 def measure(pixel):
     """One pixel: its sums per (tile, bin), per color cell (``None`` without a
-    map of colors) and per (step of seeing, bin) (``None`` without steps), and the
-    IDs (:func:`.row_ids`, -1 for none) and bins of the galaxies the sample selects."""
+    map of colors) and per (response cell, bin) (``None`` without response cells),
+    and the IDs (:func:`.row_ids`, -1 for none) and bins of the galaxies the sample
+    selects."""
     data = _state["catalogue"].chunks[pixel].to_structured(_state["columns"])
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     weighting = _state["weighting"]
@@ -202,52 +198,35 @@ def measure(pixel):
             lambda b: color_cells(row_photometry(data, b)[0], *colors), data
         )
         by_color = weighting.accumulate(data, preselection=keep, groups=cell)
-    by_seeing = None
-    if _state["seeing_edges"] is not None:
+    by_cell = None
+    if _state["psf_size_edges"] is not None:
 
-        def _step_for(branch):
-            t_eff = (
-                response.effective_psf_area(data, branch=branch)
-                if _state["ratio_edges"] is not None
-                else None
-            )
-            bands = (
-                response.hsc_bands(data, branch=branch)
-                if (_state["ratio_edges"] is not None and _state["split_bands"])
-                else None
-            )
-            return response.seeing_step(
-                data[T_PSF], _state["seeing_edges"], t_eff, _state["ratio_edges"], bands
+        def _cell_for(branch):
+            area, g_share, z_fit = response.joint_psf(data, branch)
+            return response.response_cell(
+                area,
+                _state["psf_size_edges"],
+                g_share,
+                _state["g_share_edges"],
+                z_fit,
             )
 
-        names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-        on_branches = _state["ratio_edges"] is not None and any(
-            f"NGMIX_HSC_{band}_{response.SUFFIX[b]}" in names
-            for band in response.SUBARU
-            for b in response.BRANCHES[1:]
-        )
-        step = (
-            np.array([_step_for(b) for b in response.BRANCHES])
-            if on_branches
-            else _step_for("ns")
-        )
-        by_seeing = weighting.accumulate(
-            data, preselection=keep, groups=step * width + tom
+        cell_idx = np.array([_cell_for(b) for b in response.BRANCHES])
+        by_cell = weighting.accumulate(
+            data, preselection=keep, groups=cell_idx * width + tom
         )
     selected = keep & response.select(weighting.branch(data, "ns"), weighting.cuts)
     ids = row_ids(object_ids(data).fill_null(-1), data)
-    return sums, by_color, by_seeing, ids[selected], tom[0, selected]
+    return sums, by_color, by_cell, ids[selected], tom[0, selected]
 
 
-def seeing_responses(
-    sums, table, edges, estimator, *, ratio_edges=None, split_bands=False
+def cell_responses(
+    sums, table, psf_size_edges, estimator, *, g_share_edges=None
 ):
-    """One bin's response in each step of seeing (and ``T_PSF_EFF / T_PSF``
-    when ``ratio_edges`` is given), from its ``sums`` grouped by step:
-    ``{edges, [ratio_edges, split_bands,] R}``, for a response record. An unreached
-    step takes its PSF-ratio stratum mean across seeing steps when populated,
-    then the mean of the galaxies fitted in its bands (``split_bands``), then the
-    bin's mean response."""
+    """One bin's response in each response cell, from its ``sums`` grouped by
+    cell: ``{psf_size_edges, [g_share_edges,] R}``, for a response record. A
+    cell under 0.2% of the bin's galaxies takes its row over PSF size when
+    populated, then the bin's mean response."""
 
     def measured(steps):
         arrays = {k: v[..., steps, :] for k, v in sums.arrays.items()}
@@ -267,33 +246,21 @@ def seeing_responses(
     counts = sums.arrays["count"].sum(axis=-1)
     reached = counts.all(axis=0)
     mean = measured(slice(None))
-    if ratio_edges is None:
+    if not g_share_edges:
         R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
-        return dict(edges=list(edges), R=R)
+        return dict(psf_size_edges=list(psf_size_edges), R=R)
     ns_counts = counts[0]
     min_count = 0.002 * float(ns_counts.sum())
-    n_s = len(edges) + 1
-    n_q = len(ratio_edges) + 1
-    n_sets = response.N_BAND_SETS if split_bands else 1
-    n_r = n_q * n_sets
-    kind_fb = {}
-    if split_bands:
-        for ki in range(n_sets):
-            klo, khi = ki * n_q * n_s, (ki + 1) * n_q * n_s
-            kind_ok = (
-                counts[:, klo:khi].sum(axis=-1).all()
-                and float(ns_counts[klo:khi].sum()) >= min_count
-            )
-            kind_fb[ki] = (valid_response(slice(klo, khi)) if kind_ok else None) or mean
+    n_s = len(psf_size_edges) + 1
+    n_rows = (len(g_share_edges) + 2) * 2
     R = []
-    for r_idx in range(n_r):
+    for r_idx in range(n_rows):
         lo, hi = r_idx * n_s, (r_idx + 1) * n_s
-        base_fb = kind_fb[r_idx // n_q] if split_bands else mean
-        stratum_ok = (
+        row_ok = (
             counts[:, lo:hi].sum(axis=-1).all()
             and float(ns_counts[lo:hi].sum()) >= min_count
         )
-        fallback = (valid_response(slice(lo, hi)) if stratum_ok else None) or base_fb
+        fallback = (valid_response(slice(lo, hi)) if row_ok else None) or mean
         for s in range(lo, hi):
             cell = (
                 valid_response([s])
@@ -302,7 +269,9 @@ def seeing_responses(
             )
             R.append(cell if cell is not None else fallback)
     return dict(
-        edges=list(edges), ratio_edges=list(ratio_edges), split_bands=split_bands, R=R
+        psf_size_edges=list(psf_size_edges),
+        g_share_edges=list(g_share_edges),
+        R=R,
     )
 
 
@@ -526,19 +495,16 @@ def run(recipe, output=None, *, workers=1, inputs=None):
 
     with io.Catalogue(source) as catalogue:
         pixels = list(catalogue.chunks)
-        avail = catalogue.whole.dtype.names
-        has_eff = pipeline.has_effective_psf(avail)
-        split_bands = pipeline.has_bands(avail)
-    ids, bins, by_color, by_seeing = [], [], [], []
+    ids, bins, by_color, by_cell = [], [], [], []
     start = (source, selection, tiles, table, model, gold, offset, colors)
     with ProcessPoolExecutor(workers, initializer=_start, initargs=start) as pool:
 
         def parts():
-            for done, (sums, color, seeing, i, b) in enumerate(
+            for done, (sums, color, cell, i, b) in enumerate(
                 pool.map(measure, pixels), 1
             ):
                 by_color.append(color)
-                by_seeing.append(seeing)
+                by_cell.append(cell)
                 ids.append(i)
                 bins.append(b)
                 if done % 100 == 0:
@@ -564,25 +530,19 @@ def run(recipe, output=None, *, workers=1, inputs=None):
             scheme,
             covariance,
         )
-    edges = selection["metacal"].get("seeing_edges")
-    ratio_edges = selection["metacal"].get("psf_ratio_edges") if has_eff else None
-    if edges is not None:
-        n_strata = (
-            (len(ratio_edges) + 1) * (response.N_BAND_SETS if split_bands else 1)
-            if ratio_edges is not None
-            else 1
-        )
-        n_steps = (len(edges) + 1) * n_strata
-        groups = np.arange(n_steps * width)
-        steps = split(response.Sums.gather(by_seeing, groups), width)
+    psf_size_edges = selection["metacal"].get("psf_size_edges")
+    g_share_edges = selection["metacal"].get("g_share_edges")
+    if psf_size_edges is not None:
+        n_cells = response.n_response_cells(psf_size_edges, g_share_edges)
+        groups = np.arange(n_cells * width)
+        steps = split(response.Sums.gather(by_cell, groups), width)
         for b, rec in records.items():
-            rec["seeing"] = seeing_responses(
+            rec["cells"] = cell_responses(
                 steps[int(b)],
                 table,
-                edges,
+                psf_size_edges,
                 estimator,
-                ratio_edges=ratio_edges,
-                split_bands=split_bands,
+                g_share_edges=g_share_edges,
             )
     entry = dict(column=COLUMN, records=records)
     attach_bins(release, workers, record=record | dict(bins=entry))

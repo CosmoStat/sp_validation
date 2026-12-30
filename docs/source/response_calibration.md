@@ -15,7 +15,7 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 | Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
 | Per-object R_g | (e_i^{j+} − e_i^{j−})/(2h), all four elements, on S_ns |
 | DES table W | (Σ r)² / (n Σ \|e\|²/2) per (S/N, size) cell, unweighted, with r = (R_g,11 + R_g,22)/2, trained on S_ns |
-| DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_RECONV |
+| DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_FIT |
 | Score weights | e replaced by e_score, weighted by w_score, at each branch's own S/N, size and \|e\| ([below](#weights-that-depend-on-each-galaxys-shape)) |
 | IV weights | 1/(2σ_ε² + G1_ERR² + G2_ERR²), with each branch's own measured errors |
 | R_shear | A_ns(R_g) |
@@ -120,7 +120,7 @@ Sums of disjoint rows add (`+`), so a catalogue read in chunks reduces to the sa
 ## The table
 
 Cells are logarithmic between the S/N and size cuts, `des_num_bins` a side (`table_edges`), and right-closed; finite values outside the range fall in the nearest edge cell.
-The table coordinate is always the uncorrected T/T_PSF_RECONV, also when the size cut is ellipticity-corrected.
+The table coordinate is always the uncorrected size = T/T_PSF_FIT (where T_PSF_FIT is the PSF area of the joint fit on that branch, {func}`~sp_validation.response.joint_psf`, equal to T_PSF_RECONV where only r is fitted), also when the size cut is ellipticity-corrected.
 A cell with fewer than `des_min_count` training objects takes the moments of the smallest square of cells centred on it, clipped at the table edges, that holds `des_min_count`, or of the whole table (`pool`); window moments are summed directly, never differenced from cumulative sums.
 Training counts stay unpooled, and a cell whose pooled n Σ|e|² is zero gets zero weight.
 
@@ -288,7 +288,7 @@ At measurement, `cosmo_val` reads `cat.record` directly from the catalogue and r
 with `c_k` the weighted mean of `R_k⁻¹ R_all e` over the bin.
 Non-tomographic statistics use the whole-sample shear directly (with its weighted mean subtracted).
 
-### In steps of seeing
+### In response cells
 
 A mean shear responds with the mean response of its galaxies. A two-point function does not: it counts pairs, so a galaxy weighs by its neighbours' weights as well as its own, and a pair of bins a, b at separation θ responds as
 
@@ -298,16 +298,19 @@ A mean shear responds with the mean response of its galaxies. A two-point functi
 
 with W(x) the density of weight on the sky and R(x) the response there.
 Where W and R vary together over more than θ this differs from R_a R_b, by the same fraction for ξ₊ and ξ₋.
-Both follow the seeing: with the cuts and weights of `mask_per_image_detection.yaml`, blurred sky holds fewer selected galaxies and a higher mean response, +0.2 to +0.4 per arcsec of FWHM on 180 real tiles.
-Over the seeing of the survey, the bins' mean responses would bias ξ± by an m of about −1 to −3 × 10⁻³, most at small separations and in the second bin; the size depends on how the response goes on above 0.8 arcsec, which few of the tiles reach.
+Both follow the joint fit's PSF size and band composition: blurred sky holds fewer selected galaxies with a higher mean response, while deep Subaru g adds faint galaxies that respond less.
 
-`metacal: seeing_edges` lists edges in r-band seeing (FWHM in arcsec, from `NGMIX_T_PSF_ORIG_NOSHEAR`; {func}`~sp_validation.response.seeing_step`), and `metacal: psf_ratio_edges` lists edges in the pure-PSF effective ratio `T_PSF_EFF / T_PSF` ({func}`~sp_validation.response.effective_psf_area`).
-`T_PSF_EFF` is the harmonic mean of the PSF areas of the bands a shape is fitted in, each counting once: r, itself the harmonic mean of its exposures (`HSM_T_PSF_*`), and Subaru g and z where `NGMIX_HSC_G_NOSHEAR` and `NGMIX_HSC_Z_NOSHEAR` are 1. The bands bring like shares of the fit's squared S/N (g 0.5 to 0.6 in r+g, z 0.4 in r+z, g and z 0.3 each in r+g+z), and a sharp band brings most of the response.
-Each set of bands (r, r+g, r+z, r+g+z: `HSC_BANDS` 0 to 3) has steps of its own (`split_bands: true`): at equal seeing and PSF ratio the sets' responses differ by up to 5%.
-Because `T_PSF` and `T_PSF_EFF / T_PSF` shift the mean response with opposite signs (faint-galaxy selection vs effective resolution), binning in both leaves less two-point bias than 1D `T_eff` or r-band seeing alone on both r-only and five-band footprints.
-`sp_validation.sample.bins` measures each bin's response in each step and writes `seeing: {edges, [ratio_edges, split_bands,] R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its step's response given the catalogue's `T_PSF` (plus `T_PSF_EFF` and `HSC_BANDS` when recorded).
-An unreached step falls back to its PSF-ratio stratum mean across r-band seeing steps (then to the mean of its set of bands, then of the bin), and the edges suit catalogues of 100 tiles or more.
+A galaxy's size ratio is `T / T_PSF_FIT`, where the joint fit's PSF area on each metacal image is the inverse-area mean over the fitted bands (`r`, `g`, `z`) weighted by their squared matched-filter S/N ({func}`~sp_validation.response.joint_psf`):
 
-Other causes stay: at equal seeing, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
-With steps of seeing, m of all pairs of bins at 15 arcmin is +0.5 ± 0.7 × 10⁻³ on the 180 tiles from all causes, measured from W and R alone.
+```math
+\frac{1}{T_{\rm PSF,fit}} = \frac{\sum_b s_b^2 / T_{{\rm PSF,reconv}, b}}{\sum_b s_b^2},
+```
+
+with `s_b = NGMIX_SNR_{R,G,Z}_<TYPE>` (non-finite S/N or non-positive PSF area counts as not fitted). Where only `r` is fitted or multi-band columns are absent, `T_PSF_FIT` equals `NGMIX_T_PSF_RECONV_<TYPE>` identically.
+
+`metacal: psf_size_edges` lists edges in the Gaussian FWHM (arcsec) of `T_PSF_FIT` (`[0.65, 0.72, 0.80]`), and `metacal: g_share_edges` lists edges in `g`'s share of the fit's squared S/N (`[0.25, 0.45]`, after a first bin for galaxies without `g`), crossed with whether `z` is fitted ({func}`~sp_validation.response.response_cell`), giving 32 cells on each metacal image.
+`sp_validation.sample.bins` measures each bin's response in each cell and writes `cells: {psf_size_edges, [g_share_edges,] R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its cell's response given the catalogue's `T_PSF_FIT` (plus `G_SHARE` and `Z_FITTED` when `g_share_edges` is recorded).
+A cell holding fewer than 0.2% of its sample's galaxies falls back to its row over PSF size, then to the whole sample; the edges suit catalogues of 100 tiles or more.
+
+Other causes stay: at equal PSF size and band shares, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
 An entry without a calibration record is calibrated as one sample when it is read: `(e − c)/R` with its scalar `shear.R` (or DES's mean `R11`, `R22`) and its weighted mean shape `c`.

@@ -12,6 +12,8 @@
 import numpy as np
 import pandas as pd
 
+from . import response
+
 
 def leakage_trend_basis(snr, size_ratio):
     """Basis of the leakage trend: 1, SNR⁻², SNR⁻³, R and R SNR⁻² as columns."""
@@ -98,7 +100,7 @@ def get_alpha_leakage_per_object(cat_gal, num_bins, weight_type="des"):
         Per-object PSF leakage coefficient for the second ellipticity component.
     """
     assert weight_type in ["des", "iv"], "weight_type must be either 'des' or 'iv'"
-    t_psf = np.asarray(cat_gal["NGMIX_T_PSF_RECONV_NOSHEAR"])
+    t_psf = response.psf_area(cat_gal, "ns")
     t_gal = np.asarray(cat_gal["NGMIX_T_NOSHEAR"])
     size_ratio = np.asarray(t_psf / (t_gal + t_psf), dtype=np.float64)
     snr = np.asarray(cat_gal["snr"], dtype=np.float64)

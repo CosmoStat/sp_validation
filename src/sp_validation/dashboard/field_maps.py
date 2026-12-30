@@ -39,7 +39,7 @@ import healpy as hp
 import numpy as np
 
 from sp_validation.io import read_catalogue
-from sp_validation.response import cell_index
+from sp_validation.response import cell_index, psf_area
 
 GALAXY_COLUMNS = [
     "RA",
@@ -171,10 +171,24 @@ def galaxy_products(path, nside, n_bins, snr_range, size_ratio_range, chunk):
 
     with fitsio.FITS(path) as fits:
         table = fits[1]
+        avail = set(table.get_colnames())
+        extra_psf = [
+            c
+            for c in (
+                "NGMIX_T_PSF_RECONV_G",
+                "NGMIX_T_PSF_RECONV_Z",
+                "NGMIX_SNR_NOSHEAR",
+                "NGMIX_SNR_R_NOSHEAR",
+                "NGMIX_SNR_G_NOSHEAR",
+                "NGMIX_SNR_Z_NOSHEAR",
+            )
+            if c in avail
+        ]
+        cols = GALAXY_COLUMNS + extra_psf
         n_rows = table.get_nrows()
         leakage_data = np.empty((n_rows, 7), dtype=np.float32)
         for start in range(0, n_rows, chunk):
-            rows = table[GALAXY_COLUMNS][start : start + chunk]
+            rows = table[cols][start : start + chunk]
             pix = hp.ang2pix(nside, rows["RA"], rows["Dec"], lonlat=True, nest=True)
             w = rows["w_des"].astype(np.float64)
             e1, e2 = rows["e1"], rows["e2"]
@@ -193,7 +207,7 @@ def galaxy_products(path, nside, n_bins, snr_range, size_ratio_range, chunk):
                 _accumulate(sums[key], pix, value, npix)
 
             snr = rows["snr"]
-            size_ratio = rows["NGMIX_T_NOSHEAR"] / rows["NGMIX_T_PSF_RECONV_NOSHEAR"]
+            size_ratio = rows["NGMIX_T_NOSHEAR"] / psf_area(rows, "ns")
             out_of_range["snr_low"] += int(np.sum(snr <= snr_range[0]))
             out_of_range["snr_high"] += int(np.sum(snr > snr_range[1]))
             out_of_range["size_low"] += int(np.sum(size_ratio <= size_ratio_range[0]))

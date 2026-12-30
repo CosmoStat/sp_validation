@@ -84,4 +84,4 @@ image_sims:
   star_mask: mask4                     # bright+faint star-body mask preset ('mask4', 'mask124', or 'none')
   star_light: true                     # 4.5" mask around simulated 14 < G < 19.5 Gaia stars (matches MASK_STAR_LIGHT)
   r_limit: 24.5                        # per-branch r-band magnitude limit matching 3x2pt sources (null -> all magnitudes)
-  response_cells: true                 # calibrate in survey seeing x PSF-ratio x band-set cells (false -> one global R)
+  response_cells: true                 # calibrate in 32 joint-PSF x g-share x z-fitted cells (false -> one global R)

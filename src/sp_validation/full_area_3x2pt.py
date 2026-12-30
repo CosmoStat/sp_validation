@@ -38,8 +38,8 @@ DEFAULT_R_LIMIT = 24.5
 _DEFAULT_METACAL = yaml.safe_load(
     (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
 )["metacal"]
-DEFAULT_SEEING_EDGES = tuple(_DEFAULT_METACAL["seeing_edges"])
-DEFAULT_PSF_RATIO_EDGES = tuple(_DEFAULT_METACAL.get("psf_ratio_edges", ()))
+DEFAULT_PSF_SIZE_EDGES = tuple(_DEFAULT_METACAL["psf_size_edges"])
+DEFAULT_G_SHARE_EDGES = tuple(_DEFAULT_METACAL.get("g_share_edges", ()))
 NSIDE_FOOTPRINT = 4096
 METACAL_STEP = 0.01
 COSEBIS_SCALE_CUTS = ((1.0, 250.0), (1.0, 12.0), (2.0, 250.0), (83.0, 250.0), (12.0, 83.0))
@@ -111,9 +111,9 @@ def _read_row_files(rows_dirs, tile_list=None):
 
 def _accumulate_one_tile(args):
     """Read one rows.py .npz file and return noshear arrays + branch sums."""
-    tile_idx, tile, path, bin_edges, seeing_edges = args
+    tile_idx, tile, path, bin_edges, psf_size_edges = args
     n_bins = len(bin_edges) - 1
-    n_steps = len(seeing_edges) + 1
+    n_steps = len(psf_size_edges) + 1
     with np.load(path) as d:
         sel = np.asarray(d["sel"], dtype=bool)
         w = np.asarray(d["w"], dtype=np.float64)
@@ -124,7 +124,7 @@ def _accumulate_one_tile(args):
         dec = np.asarray(d["dec"], dtype=np.float64)
         bins = _assign_bins_release(d, bin_edges)
 
-    step = response.seeing_step(t_psf, seeing_edges)
+    step = response.response_cell(t_psf, psf_size_edges)
 
     # Branch sums: shape (n_bins + 1, n_steps, 5) where last bin index is "all"
     sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
@@ -216,7 +216,7 @@ def build_sources(
     *,
     tile_list=None,
     bin_edges=DEFAULT_BIN_EDGES,
-    seeing_edges=DEFAULT_SEEING_EDGES,
+    psf_size_edges=DEFAULT_PSF_SIZE_EDGES,
     blind="unions",
     min_tiles_for_seeing=100,
     min_step_count=1000,
@@ -230,8 +230,8 @@ def build_sources(
         raise FileNotFoundError(f"no tile .npz files found in {rows_dirs}")
 
     n_bins = len(bin_edges) - 1
-    n_steps = len(seeing_edges) + 1
-    jobs = [(i, t, p, bin_edges, seeing_edges) for i, (t, p) in enumerate(items)]
+    n_steps = len(psf_size_edges) + 1
+    jobs = [(i, t, p, bin_edges, psf_size_edges) for i, (t, p) in enumerate(items)]
 
     sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
     swe1 = np.zeros_like(sw)
@@ -292,9 +292,9 @@ def build_sources(
             R=r_bin.tolist(),
             c_e=c_e.tolist(),
             c_g=np.linalg.solve(r_bin, c_e).tolist(),
-            seeing=dict(
+            cells=dict(
                 applied=bool(use_seeing),
-                edges=list(seeing_edges),
+                psf_size_edges=list(psf_size_edges),
                 R=r_steps.tolist(),
                 fallback_steps=fallback_steps,
                 counts=cnt[idx_b, :, 0].tolist(),
@@ -305,7 +305,7 @@ def build_sources(
         )
 
     # Calibrate all galaxies together
-    r_all_steps = np.array(records["all"]["seeing"]["R"], dtype=np.float64)
+    r_all_steps = np.array(records["all"]["cells"]["R"], dtype=np.float64)
     g_all = response.calibrated_shear(np.array([e1_raw, e2_raw]), w, r_all_steps[step])
     np.savez(
         out / "sources_all.npz",
@@ -332,7 +332,7 @@ def build_sources(
 
     for b in range(n_bins):
         m = bin_t == b
-        r_steps = np.array(records[f"bin{b + 1}"]["seeing"]["R"], dtype=np.float64)
+        r_steps = np.array(records[f"bin{b + 1}"]["cells"]["R"], dtype=np.float64)
         g_b = response.calibrated_shear(
             np.array([e1_raw_t[m], e2_raw_t[m]]), w_t[m], r_steps[step_t[m]]
         )
@@ -397,8 +397,8 @@ def build_sources(
         blind=blind,
         n_tiles=len(tiles_used),
         bin_edges=list(bin_edges),
-        seeing_edges=list(seeing_edges),
-        seeing_applied=bool(use_seeing),
+        psf_size_edges=list(psf_size_edges),
+        cells_applied=bool(use_seeing),
         cross_tile_pairs_lt_0p5arcsec=cross_dup,
         same_tile_pairs_lt_0p5arcsec=same_dup,
         records=records,
@@ -482,17 +482,14 @@ def _accumulate_one_fiveband_tile(args):
         sel_cfg,
         survey_tiles,
         bin_edges,
-        seeing_edges,
-        psf_ratio_edges,
+        psf_size_edges,
+        g_share_edges,
         r_limit,
     ) = args
     wt = response.Weighting.from_config(sel_cfg["metacal"])
     table = wt.fixed
     n_bins = len(bin_edges) - 1
-    n_r_steps = len(seeing_edges) + 1
-    n_steps = n_r_steps
-    if psf_ratio_edges:
-        n_steps *= (len(psf_ratio_edges) + 1) * response.N_BAND_SETS
+    n_steps = response.n_response_cells(psf_size_edges, g_share_edges)
 
     with h5py.File(path, "r") as f:
         avail = set(f.keys())
@@ -539,8 +536,6 @@ def _accumulate_one_fiveband_tile(args):
     data_pick = {k: v[pick] for k, v in data.items()}
     branches = [wt.branch(data, br, selection=pick) for br in response.BRANCHES]
     sel = np.array([response.select(b, wt.cuts) for b in branches], dtype=bool)
-    t_psf = np.asarray(derived["T_PSF"][pick], dtype=np.float64)
-    use_eff = "T_PSF_EFF" in derived and psf_ratio_edges
 
     sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
     swe1 = np.zeros_like(sw)
@@ -553,17 +548,14 @@ def _accumulate_one_fiveband_tile(args):
     w_ns = None
     step_ns = None
     for br_idx, br in enumerate(response.BRANCHES):
-        t_eff_br = (
-            response.effective_psf_area(data_pick, branch=br) if use_eff else None
-        )
-        step_br = response.seeing_step(
-            t_psf,
-            seeing_edges,
-            t_eff_br,
-            psf_ratio_edges if use_eff else None,
-            response.hsc_bands(data_pick, branch=br),
-        )
         b_data = branches[br_idx]
+        step_br = response.response_cell(
+            b_data["psf_area"],
+            psf_size_edges,
+            b_data["g_share"],
+            g_share_edges or None,
+            b_data["z_fitted"],
+        )
         s_br = sel[br_idx]
         w_br = np.where(
             s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0
@@ -652,8 +644,8 @@ def build_sources_fiveband(
     *,
     tile_list=None,
     bin_edges=DEFAULT_FIVEBAND_BIN_EDGES,
-    seeing_edges=DEFAULT_SEEING_EDGES,
-    psf_ratio_edges=DEFAULT_PSF_RATIO_EDGES,
+    psf_size_edges=DEFAULT_PSF_SIZE_EDGES,
+    g_share_edges=DEFAULT_G_SHARE_EDGES,
     blind="unions",
     min_tiles_for_seeing=100,
     min_step_share=0.002,
@@ -663,10 +655,10 @@ def build_sources_fiveband(
 ):
     """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
     with per-image five-band redshift bins (no PhotoPipe) and separate calibration
-    for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``), each in
-    steps of r-band seeing and ``T_PSF_EFF / T_PSF``, apart for the galaxies that miss
-    some of the tile's bands. A step with less than ``min_step_share`` of a bin's galaxies
-    takes the mean over seeing, then over its set of bands, then the bin's. ``r_limit`` keeps the galaxies
+    for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``),
+    each in 32 cells of joint-fit PSF FWHM, g-band S/N^2 share, and whether z is
+    fitted. A cell with less than ``min_step_share`` of a bin's galaxies takes its
+    row over PSF size, then the bin's mean. ``r_limit`` keeps the galaxies
     brighter than that r magnitude, measured on each metacal image. ``star_light`` is
     the map of the light of faint stars, instead of the selection config's own copy."""
     out = Path(out_dir)
@@ -684,10 +676,8 @@ def build_sources_fiveband(
         sel_cfg["maps"]["MASK_STAR_LIGHT"] = str(star_light)
     survey_tiles = Path(survey_tiles_path).read_text().split()
     n_bins = len(bin_edges) - 1
-    n_r_steps = len(seeing_edges) + 1
-    n_steps = n_r_steps
-    if psf_ratio_edges:
-        n_steps *= (len(psf_ratio_edges) + 1) * response.N_BAND_SETS
+    n_s = len(psf_size_edges) + 1
+    n_steps = response.n_response_cells(psf_size_edges, g_share_edges)
     jobs = [
         (
             i,
@@ -696,8 +686,8 @@ def build_sources_fiveband(
             sel_cfg,
             survey_tiles,
             bin_edges,
-            seeing_edges,
-            psf_ratio_edges,
+            psf_size_edges,
+            g_share_edges,
             r_limit,
         )
         for i, (t, p) in enumerate(items)
@@ -768,10 +758,8 @@ def build_sources_fiveband(
             ) / max(sw[s_name][idx_b, :, 0].sum(), 1e-30)
             r_steps = np.empty((n_steps, 2, 2), dtype=np.float64)
             fallback_steps = []
-            # A step's own galaxies, then those of its PSF ratio, then of its bands.
-            widths = [1]
-            if psf_ratio_edges:
-                widths += [n_r_steps, n_r_steps * (len(psf_ratio_edges) + 1)]
+            # A cell's own galaxies, then its row over PSF size, then the sample mean.
+            widths = [1, n_s] if g_share_edges else [1]
             counts = cnt[s_name][idx_b, :, 0]
             for st in range(n_steps):
                 r_steps[st], own = r_bin, False
@@ -787,34 +775,34 @@ def build_sources_fiveband(
                         break
                 if not own:
                     fallback_steps.append(st)
-            seeing_entry = dict(
+            cells_entry = dict(
                 applied=bool(use_seeing),
-                edges=list(seeing_edges),
+                psf_size_edges=list(psf_size_edges),
                 R=r_steps.tolist(),
                 fallback_steps=fallback_steps,
                 counts=cnt[s_name][idx_b, :, 0].tolist(),
                 weight=sw[s_name][idx_b, :, 0].tolist(),
             )
-            if psf_ratio_edges:
-                seeing_entry["ratio_edges"] = list(psf_ratio_edges)
+            if g_share_edges:
+                cells_entry["g_share_edges"] = list(g_share_edges)
             rec_s[label] = dict(
                 R=r_bin.tolist(),
                 c_e=c_e.tolist(),
                 c_g=np.linalg.solve(r_bin, c_e).tolist()
                 if np.all(np.isfinite(r_bin))
                 else [np.nan, np.nan],
-                seeing=seeing_entry,
+                cells=cells_entry,
                 count=int(cnt[s_name][idx_b, :, 0].sum()),
                 weight=float(sw[s_name][idx_b, :, 0].sum()),
             )
         strata_records[s_name] = dict(
             n_tiles=n_t,
-            seeing_applied=bool(use_seeing),
+            cells_applied=bool(use_seeing),
             records=rec_s,
             tiles=tiles_by_stratum[s_name],
         )
 
-    # Calibrate each galaxy using its own stratum and seeing step,
+    # Calibrate each galaxy using its own stratum and response cell,
     # subtracting additive bias c per stratum so no step appears at the HSC boundary.
     def _calibrate_stratum_sample(mask, label):
         idx = np.flatnonzero(mask)
@@ -824,7 +812,7 @@ def build_sources_fiveband(
             if not np.any(sm):
                 continue
             r_steps = np.array(
-                strata_records[s_name]["records"][label]["seeing"]["R"],
+                strata_records[s_name]["records"][label]["cells"]["R"],
                 dtype=np.float64,
             )
             sub = idx[sm]
@@ -926,7 +914,8 @@ def build_sources_fiveband(
         r_limit=r_limit,
         n_tiles=len(tiles_used),
         bin_edges=list(bin_edges),
-        seeing_edges=list(seeing_edges),
+        psf_size_edges=list(psf_size_edges),
+        g_share_edges=list(g_share_edges),
         cross_tile_pairs_lt_0p5arcsec=cross_dup,
         same_tile_pairs_lt_0p5arcsec=same_dup,
         strata=strata_records,
@@ -1466,22 +1455,22 @@ def tile_chip_means(
     ``final_cat-*.hdf5`` using ``mask_per_image_detection.yaml`` and ``survey_tiles_path``.
     """
     rec = json.loads(Path(response_json).read_text())
-    seeing_edges = rec["seeing_edges"]
+    psf_size_edges = rec["psf_size_edges"]
     r_limit = rec.get("r_limit")
     allowed_tiles = set(rec.get("tiles", [])) or None
     tile_to_r_steps = {}
-    tile_to_ratio_edges = {}
+    tile_to_g_edges = {}
     if "strata" in rec:
         for s_info in rec["strata"].values():
-            s_see = s_info["records"]["all"]["seeing"]
-            r_s = np.array(s_see["R"], dtype=np.float64)
-            re_s = s_see.get("ratio_edges")
+            s_cells = s_info["records"]["all"]["cells"]
+            r_s = np.array(s_cells["R"], dtype=np.float64)
+            ge_s = s_cells.get("g_share_edges")
             for t_id in s_info.get("tiles", []):
                 tile_to_r_steps[t_id] = r_s
-                tile_to_ratio_edges[t_id] = re_s
-    default_see = rec["records"]["all"]["seeing"]
-    default_r_steps = np.array(default_see["R"], dtype=np.float64)
-    default_ratio_edges = default_see.get("ratio_edges")
+                tile_to_g_edges[t_id] = ge_s
+    default_cells = rec["records"]["all"]["cells"]
+    default_r_steps = np.array(default_cells["R"], dtype=np.float64)
+    default_g_edges = default_cells.get("g_share_edges")
     row_files = dict(_read_row_files(rows_dirs)) if rows_dirs else None
     survey_tiles = (
         Path(survey_tiles_path).read_text().split() if survey_tiles_path else None
@@ -1521,7 +1510,7 @@ def tile_chip_means(
             if allowed_tiles is not None and tile not in allowed_tiles:
                 continue
             r_all_steps = tile_to_r_steps.get(tile, default_r_steps)
-            ratio_edges = tile_to_ratio_edges.get(tile, default_ratio_edges)
+            g_share_edges = tile_to_g_edges.get(tile, default_g_edges)
             if row_files is not None:
                 if tile not in row_files:
                     continue
@@ -1559,30 +1548,28 @@ def tile_chip_means(
                         ra[ok],
                         dec[ok],
                     )
-                    t_eff = bands = None
-                    if ratio_edges:
+                    if g_share_edges:
                         avail_f = set(f.keys())
-                        psf_cols = list(response.epoch_psf_columns(avail_f)) + [
+                        psf_cols = [
                             c
                             for c in (
-                                *sample_pipeline.SUBARU_PSF,
-                                *sample_pipeline.SUBARU_FITTED,
+                                "NGMIX_T_PSF_RECONV_NOSHEAR",
+                                "NGMIX_T_PSF_RECONV_G",
+                                "NGMIX_T_PSF_RECONV_Z",
+                                "NGMIX_SNR_NOSHEAR",
+                                "NGMIX_SNR_R_NOSHEAR",
+                                "NGMIX_SNR_G_NOSHEAR",
+                                "NGMIX_SNR_Z_NOSHEAR",
                             )
                             if c in avail_f
                         ]
-                        if psf_cols:
-                            psf_data = {"T_PSF": t_psf}
-                            for c in psf_cols:
-                                psf_data[c] = f[c][()][pos]
-                            t_eff = response.effective_psf_area(psf_data)
-                            bands = response.hsc_bands(psf_data)
-                    st = response.seeing_step(
-                        t_psf,
-                        seeing_edges,
-                        t_eff,
-                        ratio_edges if t_eff is not None else None,
-                        bands,
-                    )
+                        psf_data = {c: f[c][()][pos] for c in psf_cols}
+                        area, g_share, z_fit = response.joint_psf(psf_data)
+                        st = response.response_cell(
+                            area, psf_size_edges, g_share, g_share_edges, z_fit
+                        )
+                    else:
+                        st = response.response_cell(t_psf, psf_size_edges)
                     g = response.recalibrate(
                         np.array([e1_raw, e2_raw]), r_all_steps[st]
                     )
@@ -1638,21 +1625,14 @@ def tile_chip_means(
                 w = table.evaluate(b_ns["snr"][ns], b_ns["size"][ns]).astype(np.float64)
                 e1_raw = np.nan_to_num(np.asarray(b_ns["g1"][ns], dtype=np.float64))
                 e2_raw = np.nan_to_num(np.asarray(b_ns["g2"][ns], dtype=np.float64))
-                t_psf = np.asarray(derived["T_PSF"][pos], dtype=np.float64)
-                t_eff = (
-                    np.asarray(derived["T_PSF_EFF"][pos], dtype=np.float64)
-                    if ("T_PSF_EFF" in derived and ratio_edges)
-                    else None
-                )
                 ra = np.asarray(derived["RA"][pos], dtype=np.float64)
                 dec = np.asarray(derived["Dec"][pos], dtype=np.float64)
-                bands = derived.get("HSC_BANDS")
-                st = response.seeing_step(
-                    t_psf,
-                    seeing_edges,
-                    t_eff,
-                    ratio_edges if t_eff is not None else None,
-                    None if bands is None else bands[pos],
+                st = response.response_cell(
+                    b_ns["psf_area"][ns],
+                    psf_size_edges,
+                    b_ns["g_share"][ns],
+                    g_share_edges,
+                    b_ns["z_fitted"][ns],
                 )
                 g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
                 e1, e2 = g[0], g[1]

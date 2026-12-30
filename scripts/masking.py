@@ -6,6 +6,7 @@ import healpy as hp
 import numpy as np
 import yaml
 
+from sp_validation import response
 from sp_validation.io import Catalogue
 from sp_validation.masks import catalogue_cuts, catalogue_selection
 
@@ -82,11 +83,12 @@ def apply_masks(data, mask_config, footprint_only=False):
 
     # --- metacal relative size (skip for footprint-only) ---
     if not footprint_only:
+        psf_area = response.psf_area(data, "ns")
         rel_size = np.divide(
             data["NGMIX_T_NOSHEAR"],
-            data["NGMIX_T_PSF_RECONV_NOSHEAR"],
-            out=np.zeros_like(data["NGMIX_T_NOSHEAR"]),
-            where=(data["NGMIX_T_PSF_RECONV_NOSHEAR"] > 0),
+            psf_area,
+            out=np.zeros_like(data["NGMIX_T_NOSHEAR"], dtype=float),
+            where=(psf_area > 0),
         )
 
         rel_min = mask_config["metacal"]["gal_rel_size_min"]

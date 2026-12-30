@@ -7,6 +7,7 @@ import h5py
 import numpy as np
 import yaml
 
+from sp_validation import response
 from sp_validation.masks import apply_condition
 
 
@@ -32,8 +33,21 @@ def build(path, config, expected, chunk=500_000):
     counts = np.zeros(len(cuts) + 2, dtype=np.int64)
     with h5py.File(path) as f:
         data = f["data"]
+        avail = set(data.dtype.names or ())
+        read_cols = cols + [
+            c
+            for c in (
+                "NGMIX_T_PSF_RECONV_G",
+                "NGMIX_T_PSF_RECONV_Z",
+                "NGMIX_SNR_NOSHEAR",
+                "NGMIX_SNR_R_NOSHEAR",
+                "NGMIX_SNR_G_NOSHEAR",
+                "NGMIX_SNR_Z_NOSHEAR",
+            )
+            if c in avail and c not in cols
+        ]
         for start in range(0, len(data), chunk):
-            rows = data.fields(cols)[start : start + chunk]
+            rows = data.fields(read_cols)[start : start + chunk]
             mask = np.ones(len(rows), dtype=bool)
             stages = [mask.copy()]
             for cut in cuts:
@@ -47,7 +61,7 @@ def build(path, config, expected, chunk=500_000):
             mc = cfg["metacal"]
             with np.errstate(divide="ignore", invalid="ignore"):
                 snr = rows["NGMIX_FLUX_NOSHEAR"] / rows["NGMIX_FLUX_ERR_NOSHEAR"]
-                size = rows["NGMIX_T_NOSHEAR"] / rows["NGMIX_T_PSF_RECONV_NOSHEAR"]
+                size = rows["NGMIX_T_NOSHEAR"] / response.psf_area(rows, "ns")
             mask &= (
                 (rows["NGMIX_FLAGS_NOSHEAR"] == 0)
                 & (snr > mc["gal_snr_min"])

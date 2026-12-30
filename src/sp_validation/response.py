@@ -67,6 +67,85 @@ def _check_estimator(estimator):
 # Columns and selection
 
 
+def joint_psf(rows, branch="ns", *, selection=None):
+    """Joint-fit PSF area (2 sigma^2, arcsec^2), g-band S/N^2 share, and z-fit flag.
+
+    Computes the inverse-area mean ``1/A = sum(s_b^2 / T_PSF_RECONV_b) / sum(s_b^2)``
+    over the fitted bands among r, g and z on ``branch``, with
+    ``s_b = NGMIX_SNR_{R,G,Z}_<TYPE>`` (non-finite S/N or non-positive/non-finite
+    PSF area counts as not fitted). Equals ``NGMIX_T_PSF_RECONV_<TYPE>`` exactly
+    where only r is fitted or the multi-band columns are absent.
+
+    Returns ``(area, g_share, z_fitted)``: float64 joint PSF area, float64 share
+    of g in ``sum(s_b^2)`` (0 where g is not fitted), and bool flag for whether z
+    is fitted on ``branch``.
+    """
+    suffix = SUFFIX[branch]
+    names = rows.dtype.names if hasattr(rows, "dtype") else rows
+
+    def get(col):
+        arr = rows[col]
+        return arr if selection is None else arr[selection]
+
+    t_r = np.asarray(get(f"NGMIX_T_PSF_RECONV_{suffix}"), dtype=float)
+    has_g = "NGMIX_T_PSF_RECONV_G" in names and f"NGMIX_SNR_G_{suffix}" in names
+    has_z = "NGMIX_T_PSF_RECONV_Z" in names and f"NGMIX_SNR_Z_{suffix}" in names
+    if not has_g and not has_z:
+        return (
+            t_r,
+            np.zeros(len(t_r), dtype=float),
+            np.zeros(len(t_r), dtype=bool),
+        )
+
+    snr_r_col = (
+        f"NGMIX_SNR_R_{suffix}"
+        if f"NGMIX_SNR_R_{suffix}" in names
+        else (f"NGMIX_SNR_{suffix}" if f"NGMIX_SNR_{suffix}" in names else None)
+    )
+    if snr_r_col is not None:
+        s_r = np.asarray(get(snr_r_col), dtype=float)
+        ok_r = np.isfinite(s_r) & np.isfinite(t_r) & (t_r > 0)
+        s2_r = np.where(ok_r, s_r, 0.0) ** 2
+    else:
+        s2_r = np.zeros(len(t_r), dtype=float)
+
+    if has_g:
+        t_g = np.asarray(get("NGMIX_T_PSF_RECONV_G"), dtype=float)
+        s_g = np.asarray(get(f"NGMIX_SNR_G_{suffix}"), dtype=float)
+        ok_g = np.isfinite(s_g) & np.isfinite(t_g) & (t_g > 0)
+        s2_g = np.where(ok_g, s_g, 0.0) ** 2
+    else:
+        t_g = np.ones_like(t_r)
+        s2_g = np.zeros(len(t_r), dtype=float)
+
+    if has_z:
+        t_z = np.asarray(get("NGMIX_T_PSF_RECONV_Z"), dtype=float)
+        s_z = np.asarray(get(f"NGMIX_SNR_Z_{suffix}"), dtype=float)
+        ok_z = np.isfinite(s_z) & np.isfinite(t_z) & (t_z > 0)
+        s2_z = np.where(ok_z, s_z, 0.0) ** 2
+    else:
+        t_z = np.ones_like(t_r)
+        ok_z = np.zeros(len(t_r), dtype=bool)
+        s2_z = np.zeros(len(t_r), dtype=float)
+
+    s2_tot = s2_r + s2_g + s2_z
+    only_r = (s2_g == 0) & (s2_z == 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        inv_sum = (
+            np.where(s2_r > 0, s2_r / np.where(s2_r > 0, t_r, 1.0), 0.0)
+            + np.where(s2_g > 0, s2_g / np.where(s2_g > 0, t_g, 1.0), 0.0)
+            + np.where(s2_z > 0, s2_z / np.where(s2_z > 0, t_z, 1.0), 0.0)
+        )
+        area = np.where(only_r, t_r, s2_tot / np.where(only_r, 1.0, inv_sum))
+        g_share = np.divide(s2_g, s2_tot, out=np.zeros_like(t_r), where=s2_g > 0)
+    return area, g_share, ok_z
+
+
+def psf_area(rows, branch="ns", *, selection=None):
+    """Joint-fit PSF area on ``branch`` (:func:`joint_psf`)."""
+    return joint_psf(rows, branch, selection=selection)[0]
+
+
 def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     """Columns of one metacal ``branch`` (``ns``, ``p1``, ``m1``, ``p2``, ``m2``).
 
@@ -74,10 +153,11 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     ``selection`` is given (boolean mask or integer indices), each raw column
     is sliced before deriving ``snr`` and ``size``. Returns the shapes ``g1``,
     ``g2``, the table coordinates ``snr`` (one of :data:`SNR_COLUMNS`) and
-    ``size = T/T_PSF_RECONV``, ``snr_cut`` (the S/N of the r epochs alone when
-    ``snr`` is ``NGMIX_SNR`` and the rows carry ``NGMIX_SNR_R``, else ``snr``),
-    ``flag``, and the measured ellipticity errors ``g1_err``, ``g2_err`` when
-    the rows carry them.
+    ``size = T / psf_area`` (with ``psf_area`` from :func:`joint_psf`),
+    ``psf_area``, ``g_share``, ``z_fitted``, ``snr_cut`` (the S/N of the r
+    epochs alone when ``snr`` is ``NGMIX_SNR`` and the rows carry
+    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and the measured ellipticity
+    errors ``g1_err``, ``g2_err`` when the rows carry them.
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
@@ -86,6 +166,7 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
         col = rows[f"NGMIX_{name}_{suffix}"]
         return col if selection is None else col[selection]
 
+    t_psf, g_share, z_fitted = joint_psf(rows, branch, selection=selection)
     with np.errstate(divide="ignore", invalid="ignore"):
         columns = dict(
             g1=column("G1"),
@@ -93,7 +174,10 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
             snr=column("SNR")
             if snr == "NGMIX_SNR"
             else column("FLUX") / column("FLUX_ERR"),
-            size=column("T") / column("T_PSF_RECONV"),
+            size=column("T") / t_psf,
+            psf_area=t_psf,
+            g_share=g_share,
+            z_fitted=z_fitted,
             flag=column("FLAGS"),
         )
     in_r = snr == "NGMIX_SNR" and f"NGMIX_SNR_R_{suffix}" in names
@@ -929,130 +1013,66 @@ def calibrate(g, result, additive=True):
     return np.linalg.solve(result["R"], g)
 
 
-def epoch_psf_columns(available):
-    """Sorted per-exposure r-band PSF area columns ``HSM_T_PSF_<k>`` in ``available``."""
-    cols = [
-        name
-        for name in available
-        if name.startswith("HSM_T_PSF_") and name[10:].isdigit()
-    ]
-    return tuple(sorted(cols, key=lambda name: int(name[10:])))
-
-
-#: The Subaru bands a shape can be fitted in beside r, in the order of their bits
-#: in :func:`hsc_bands`.
+#: The Subaru bands a shape can be fitted in beside r.
 SUBARU = ("G", "Z")
-N_BAND_SETS = 2 ** len(SUBARU)
+_FWHM_SCALE = 2.0 * np.sqrt(np.log(2.0))
 
 
-def hsc_bands(data, branch="ns"):
-    """The Subaru bands each galaxy's shape is fitted in on metacal branch
-    ``branch``, beside r: 0 none, 1 g, 2 z, 3 both; ``None`` where ``data`` does
-    not say.
+def n_response_cells(psf_size_edges, g_share_edges=None):
+    """Number of response cells for ``psf_size_edges`` and optional ``g_share_edges``."""
+    n_s = len(psf_size_edges) + 1
+    if not g_share_edges:
+        return n_s
+    return (len(g_share_edges) + 2) * 2 * n_s
 
-    Reads ``NGMIX_HSC_G_<SUFFIX>`` and ``NGMIX_HSC_Z_<SUFFIX>`` for ``branch``
-    when present, falling back to those of ``NOSHEAR`` or the calibrated
-    catalogue's ``HSC_BANDS``. Per-branch reading keeps sheared-only detections
-    with the galaxies of their own bands, whose selection response they carry.
+
+def response_cell(
+    psf_area, psf_size_edges, g_share=None, g_share_edges=None, z_fitted=None
+):
+    """Index of each galaxy's response cell on one metacal image.
+
+    ``psf_area`` is the joint fit's PSF area (2 sigma^2, arcsec^2;
+    :func:`joint_psf`), binned by its Gaussian FWHM (arcsec) at
+    ``psf_size_edges``. Without ``g_share_edges``, returns steps
+    ``0 .. len(psf_size_edges)``. With ``g_share_edges``, crosses those
+    ``n_s = len(psf_size_edges) + 1`` PSF-size steps with g's share of the
+    fit's squared S/N (``0`` when absent, then ``g_share_edges``) and whether
+    z is fitted (``0`` or ``1``):
+    ``(g_bin * 2 + z_bin) * n_s + psf_bin``.
     """
-    names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-    for suffix in (SUFFIX[branch], "NOSHEAR"):
-        flags = {k: f"NGMIX_HSC_{band}_{suffix}" for k, band in enumerate(SUBARU)}
-        found = [
-            np.asarray(data[name], dtype=bool).astype(np.int8) << k
-            for k, name in flags.items()
-            if name in names
-        ]
-        if found:
-            return sum(found)
-    return np.asarray(data["HSC_BANDS"]) if "HSC_BANDS" in names else None
-
-
-def effective_psf_area(data, branch="ns"):
-    """Pure-PSF effective area ``T_PSF_EFF`` (2 sigma^2, arcsec^2) per galaxy.
-
-    The harmonic mean of the PSF areas of the bands the shape is fitted in on
-    ``branch`` (:func:`hsc_bands`), each counting once, as each brings a like
-    share of the fit's squared S/N: r, itself the harmonic mean of valid
-    per-exposure areas (``HSM_T_PSF_*``, falling back to ``T_PSF`` when absent),
-    and Subaru g and z (``NGMIX_T_PSF_ORIG_G``, ``_Z``). Depends only on PSF
-    sizes and branch-symmetric coverage flags, so splitting on
-    ``T_PSF_EFF / T_PSF`` introduces no shear-selection bias.
-    """
-    names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-    t_r_col = (
-        "NGMIX_T_PSF_ORIG_NOSHEAR" if "NGMIX_T_PSF_ORIG_NOSHEAR" in names else "T_PSF"
-    )
-    t_r = np.asarray(data[t_r_col], dtype=float)
-    ep_cols = epoch_psf_columns(names)
-    if ep_cols:
-        inv_sum = np.zeros_like(t_r, dtype=float)
-        cnt = np.zeros_like(t_r, dtype=int)
-        for col in ep_cols:
-            t_ep = np.asarray(data[col], dtype=float)
-            valid = np.isfinite(t_ep) & (t_ep > 0.01) & (t_ep < 2.0)
-            inv_sum += np.where(valid, 1.0 / np.where(valid, t_ep, 1.0), 0.0)
-            cnt += valid
-        t_harm = np.where(cnt > 0, cnt / np.where(cnt > 0, inv_sum, 1.0), t_r)
-    else:
-        t_harm = t_r.copy()
-    bands = hsc_bands(data, branch)
-    if bands is None:
-        return t_harm
-    with np.errstate(divide="ignore"):
-        inverse, n_bands = 1.0 / t_harm, np.ones(len(t_r))
-        for k, band in enumerate(SUBARU):
-            if f"NGMIX_T_PSF_ORIG_{band}" in names:
-                t_hsc = np.asarray(data[f"NGMIX_T_PSF_ORIG_{band}"], dtype=float)
-                fitted = (bands >> k & 1 == 1) & (t_hsc > 0.0) & (t_hsc < 2.0)
-                inverse += np.where(fitted, 1.0 / t_hsc, 0.0)
-                n_bands += fitted
-        return n_bands / inverse
-
-
-def seeing_step(t_psf, edges, t_psf_eff=None, ratio_edges=None, bands=None):
-    """Step of seeing (and ``T_PSF_EFF / T_PSF`` when ``ratio_edges`` is given).
-
-    ``t_psf`` is ``NGMIX_T_PSF_ORIG_NOSHEAR`` (2 sigma^2, arcsec^2) and ``edges``
-    are values of the r-band seeing, the FWHM of a Gaussian of that area, in
-    arcsec. Without ``ratio_edges``, returns steps ``0 .. len(edges)``. With
-    ``ratio_edges`` and ``t_psf_eff``, each galaxy is also binned by
-    ``t_psf_eff / t_psf`` into ``n_q = len(ratio_edges) + 1`` strata, returning
-    ``q * n_s + s`` (or ``(b * n_q + q) * n_s + s`` when ``bands``, the
-    :func:`hsc_bands` ``b``, splits galaxies by the bands of their fit).
-    """
-    t_r = np.asarray(t_psf, dtype=float)
-    fwhm = 2.0 * np.sqrt(np.log(2.0) * np.maximum(t_r, 0.0))
-    step = np.digitize(fwhm, edges)
-    if ratio_edges is None or t_psf_eff is None:
+    a = np.asarray(psf_area, dtype=float)
+    fwhm = _FWHM_SCALE * np.sqrt(np.maximum(a, 0.0))
+    step = np.digitize(fwhm, psf_size_edges)
+    if not g_share_edges:
         return step
-    n_s = len(edges) + 1
-    n_q = len(ratio_edges) + 1
-    t_eff = np.asarray(t_psf_eff, dtype=float)
-    valid = np.isfinite(t_eff) & (t_eff > 0.0) & np.isfinite(t_r) & (t_r > 0.0)
-    ratio = np.divide(t_eff, t_r, out=np.ones_like(t_r, dtype=float), where=valid)
-    stratum = np.digitize(ratio, ratio_edges)
-    if bands is not None:
-        stratum = np.asarray(bands, dtype=int) * n_q + stratum
-    return stratum * n_s + step
+    if g_share is None or z_fitted is None:
+        raise ValueError(
+            "Response cells with g_share_edges require g_share and z_fitted."
+        )
+    n_s = len(psf_size_edges) + 1
+    g = np.asarray(g_share, dtype=float)
+    g = np.where(np.isfinite(g), g, 0.0)
+    g_bin = np.digitize(g, [1e-6, *g_share_edges])
+    z_bin = np.asarray(z_fitted, dtype=bool).astype(int)
+    return (g_bin * 2 + z_bin) * n_s + step
 
 
 def sample_response(
-    record, column=None, value=None, t_psf=None, t_psf_eff=None, bands=None
+    record, column=None, value=None, psf_area=None, g_share=None, z_fitted=None
 ):
     """Return the 2 × 2 response matrix of a sample from a calibration record.
 
     Without ``column``, returns the whole sample's ``R``; with ``column`` and
     ``value`` (e.g. ``"TOM_BIN_ID"``, ``1``), returns that bin's ``R`` from
     ``record["bins"]``, failing if the record holds none. Where the bin's record
-    holds responses in steps of seeing (``seeing``), ``t_psf``, the PSF area of
-    each of its n galaxies, is needed (plus ``t_psf_eff`` when ``ratio_edges``
-    is recorded, and ``bands`` when ``split_bands`` is set) and each galaxy gets
-    its step's response, (n, 2, 2).
+    holds responses in response cells (``cells``), ``psf_area``, the joint PSF
+    area of each of its n galaxies (``T_PSF_FIT``), is needed (plus ``g_share``
+    and ``z_fitted`` when ``g_share_edges`` is recorded) and each galaxy gets
+    its cell's response, (n, 2, 2).
 
     A two-point function weights each galaxy by its neighbours' weights, which
-    follow the seeing and effective PSF ratio as the response does. Calibrated
-    in those steps, a bin's pairs respond like its mean
+    follow the PSF size and band composition as the response does. Calibrated in
+    those cells, a bin's pairs respond like its mean
     (``docs/source/response_calibration.md``).
     """
     if column is None:
@@ -1065,34 +1085,28 @@ def sample_response(
             "release build writes under the record's 'bins'."
         )
     found = bins["records"][str(value)]
-    if "seeing" not in found:
+    if "cells" not in found:
         return np.array(found["R"])
-    if t_psf is None:
+    if psf_area is None:
         raise ValueError(
-            f"The sample {column} == {value} is calibrated in steps of seeing: give "
-            "each galaxy's PSF area (the catalogue's T_PSF) as t_psf."
+            f"The sample {column} == {value} is calibrated in response cells: give "
+            "each galaxy's joint PSF area (the catalogue's T_PSF_FIT) as psf_area."
         )
-    seeing = found["seeing"]
-    ratio_edges = seeing.get("ratio_edges")
-    split_bands = ratio_edges is not None and seeing["split_bands"]
-    if ratio_edges is not None and t_psf_eff is None:
+    cells = found["cells"]
+    g_share_edges = cells.get("g_share_edges")
+    if g_share_edges is not None and (g_share is None or z_fitted is None):
         raise ValueError(
-            f"The sample {column} == {value} is calibrated in steps of seeing and "
-            "T_PSF_EFF / T_PSF: give each galaxy's effective PSF area "
-            "(the catalogue's T_PSF_EFF) as t_psf_eff."
+            f"The sample {column} == {value} is calibrated in joint-PSF, g-share "
+            "and z-band cells: give each galaxy's G_SHARE and Z_FITTED as "
+            "g_share and z_fitted."
         )
-    if split_bands and bands is None:
-        raise ValueError(
-            f"The sample {column} == {value} is calibrated apart for each set of "
-            "fitted bands: give each galaxy's (the catalogue's HSC_BANDS) as bands."
-        )
-    return np.array(seeing["R"])[
-        seeing_step(
-            t_psf,
-            seeing["edges"],
-            t_psf_eff,
-            ratio_edges,
-            bands if split_bands else None,
+    return np.array(cells["R"])[
+        response_cell(
+            psf_area,
+            cells["psf_size_edges"],
+            g_share,
+            g_share_edges,
+            z_fitted,
         )
     ]
 

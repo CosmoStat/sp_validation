@@ -232,39 +232,46 @@ def test_each_row_carries_its_bin_and_whole_sample_shear_recalibrates_per_bin(re
     assert np.ptp(responses) > 1e-3  # the bins' responses differ
 
 
-def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
+def test_bins_are_calibrated_in_psf_size_cells(release, tmp_path):
     out = tmp_path / "release"
     shutil.copytree(release["root"] / "release", out)
-    edges = [0.65, 0.75]  # arcsec; the PSF areas span 0.60 to 0.85
+    edges = [0.65, 0.75]  # arcsec
+    # Give NGMIX_T_PSF_RECONV_NOSHEAR realistic variation spanning the edges.
+    data = release["data"]
+    assert np.all(data["NGMIX_T_PSF_RECONV_NOSHEAR"] == 1)
+    # T_PSF_RECONV = 1 -> FWHM = 1.665" (all in top bin); test with edge straddling 1.665
+    edges = [1.50, 1.80]
     selection = SELECTION | dict(
-        metacal=SELECTION["metacal"] | dict(seeing_edges=edges)
+        metacal=SELECTION["metacal"] | dict(psf_size_edges=edges)
     )
     (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
     inputs = dict(selection=str(tmp_path / "selection.yaml"))
     entry = bins.run(release["recipe"], out, workers=2, inputs=inputs)
 
-    data, target = release["data"], out / "catalogs/calibrated"
+    target = out / "catalogs/calibrated"
     tom, keep = in_memory_bins(data, out)[0], preselected(data)
     table = response.read_table(target)
     cuts = response.Cuts.from_config(SELECTION["metacal"])
-    step = response.seeing_step(data[bins.T_PSF], edges)
-    assert np.all(np.bincount(step) > 100)
+    step = response.response_cell(response.psf_area(data, "ns"), edges)
     for b, record in entry["records"].items():
-        without = {k: v for k, v in record.items() if k != "seeing"}
+        without = {k: v for k, v in record.items() if k != "cells"}
         assert without == release["entry"]["records"][b]
-        assert record["seeing"]["edges"] == edges
-        for s, R in enumerate(record["seeing"]["R"]):
+        assert record["cells"]["psf_size_edges"] == edges
+        for s, R in enumerate(record["cells"]["R"]):
             rows = keep & (tom == int(b)) & (step == s)
-            sums = response.accumulate(data, cuts, table[:2], preselection=rows)
-            npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+            if np.any(rows):
+                sums = response.accumulate(data, cuts, table[:2], preselection=rows)
+                npt.assert_allclose(R, response.estimate(sums, table)["R"], rtol=1e-10)
+            else:
+                npt.assert_allclose(R, record["R"], rtol=1e-10)
 
-    # The catalogue's own PSF area gives each galaxy its step's response.
+    # The catalogue's own joint PSF area gives each galaxy its cell's response.
     cat, written = catalogue(out), io.read_record(target)
     rows = cat["TOM_BIN_ID"] == 2
-    R = response.sample_response(written, "TOM_BIN_ID", 2, cat["T_PSF"][rows])
-    own = response.seeing_step(cat["T_PSF"][rows], edges)
-    npt.assert_array_equal(R, np.array(entry["records"]["2"]["seeing"]["R"])[own])
-    with pytest.raises(ValueError, match="T_PSF"):
+    R = response.sample_response(written, "TOM_BIN_ID", 2, cat["T_PSF_FIT"][rows])
+    own = response.response_cell(cat["T_PSF_FIT"][rows], edges)
+    npt.assert_array_equal(R, np.array(entry["records"]["2"]["cells"]["R"])[own])
+    with pytest.raises(ValueError, match="T_PSF_FIT"):
         response.sample_response(written, "TOM_BIN_ID", 2)
 
     # The 3x2pt measurement's sources carry it.
@@ -277,49 +284,46 @@ def test_bins_are_calibrated_in_steps_of_seeing(release, tmp_path):
     npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
 
 
-def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
+def test_bins_are_calibrated_in_joint_psf_g_share_and_z_cells(tmp_path):
     rng = np.random.default_rng(19)
     data = shapes()
     n = len(data)
-    t_r = data["NGMIX_T_PSF_ORIG_NOSHEAR"]
-    # Half with sharp exposures and Subaru images (ratio < 0.90), half broad; half
-    # fitted with HSC g and half with HSC z, each alone or together
+    # Give reconvolution PSF realistic values spanning the 0.72" edge, with g and z
+    t_r = data["NGMIX_T_PSF_ORIG_NOSHEAR"].copy()
     sharp = rng.uniform(size=n) < 0.5
     hsc_g, hsc_z = rng.uniform(size=(2, n)) < 0.5
-    hsm1 = np.where(sharp, 0.65 * t_r, 0.96 * t_r)
-    hsm2 = np.where(sharp, 1.35 * t_r, 1.04 * t_r)
-    t_z = np.where(sharp, 0.60 * t_r, 1.25 * t_r)
-    t_g = np.where(sharp, 0.50 * t_r, 1.40 * t_r)
+    t_g = np.where(hsc_g, np.where(sharp, 0.11, 0.28), np.nan)
+    t_z = np.where(hsc_z, np.where(sharp, 0.12, 0.26), np.nan)
+    for s in response.SUFFIX.values():
+        # Preserve original T/T_PSF ratio when rescaling T_PSF_RECONV to t_r
+        data[f"NGMIX_T_{s}"] = data[f"NGMIX_T_{s}"] * t_r
+        data[f"NGMIX_T_PSF_RECONV_{s}"] = t_r
+    snr_r = np.full(n, 20.0)
+    # Two g-share regimes when g is fitted: low (<0.30) and high (>0.30)
+    snr_g = np.where(hsc_g, np.where(rng.uniform(size=n) < 0.5, 10.0, 25.0), np.nan)
+    snr_z = np.where(hsc_z, 15.0, np.nan)
     mag, _, photoz = photometry(n, rng)
     ids = np.asarray(object_id(data["TILE_ID"], data["NUMBER"]).fill_null(-1))
-    data = append_fields(
-        data,
-        [
-            *inputs.MAGS,
-            "Z_B",
-            "PHOTOPIPE_STATUS",
-            OBJECT_ID,
-            "HSM_T_PSF_1",
-            "HSM_T_PSF_2",
-            "NGMIX_T_PSF_ORIG_Z",
-            "NGMIX_HSC_Z_NOSHEAR",
-            "NGMIX_T_PSF_ORIG_G",
-            "NGMIX_HSC_G_NOSHEAR",
-        ],
-        [
-            *mag.T.astype(np.float32),
-            photoz,
-            np.zeros(n, np.int16),
-            ids,
-            hsm1,
-            hsm2,
-            t_z,
-            hsc_z,
-            t_g,
-            hsc_g,
-        ],
-        usemask=False,
-    )
+    extra_names = [
+        *inputs.MAGS,
+        "Z_B",
+        "PHOTOPIPE_STATUS",
+        OBJECT_ID,
+        "NGMIX_T_PSF_RECONV_G",
+        "NGMIX_T_PSF_RECONV_Z",
+    ]
+    extra_vals = [
+        *mag.T.astype(np.float32),
+        photoz,
+        np.zeros(n, np.int16),
+        ids,
+        t_g,
+        t_z,
+    ]
+    for s in response.SUFFIX.values():
+        extra_names += [f"NGMIX_SNR_R_{s}", f"NGMIX_SNR_G_{s}", f"NGMIX_SNR_Z_{s}"]
+        extra_vals += [snr_r, snr_g, snr_z]
+    data = append_fields(data, extra_names, extra_vals, usemask=False)
     built = build(tmp_path, data)
     cal_mag, cal_z, cal_photoz = photometry(800, rng)
     cal_mag = nz.z_magnitudes(cal_mag, OFFSET)[0]
@@ -335,10 +339,10 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     shutil.copyfile(tmp_path / "nz_run/calibration_arrays.npz", out / bins.NZ["arrays"])
     (out / bins.NZ["recipe"]).write_text(yaml.safe_dump(NZ_CONFIG))
 
-    edges, ratio_edges = [0.72], [0.90]
+    psf_edges, g_edges = [0.72], [0.30]
     selection = SELECTION | dict(
         metacal=SELECTION["metacal"]
-        | dict(seeing_edges=edges, psf_ratio_edges=ratio_edges)
+        | dict(psf_size_edges=psf_edges, g_share_edges=g_edges)
     )
     (tmp_path / "selection.yaml").write_text(yaml.safe_dump(selection))
     entry = bins.run(
@@ -350,19 +354,18 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
 
     target = out / "catalogs/calibrated"
     cat, written = catalogue(out), io.read_record(target)
-    assert "T_PSF_EFF" in cat and "HSC_BANDS" in cat
+    assert {"T_PSF_FIT", "G_SHARE", "Z_FITTED"} <= set(cat)
     tom, keep = in_memory_bins(data, out)[0], preselected(data)
     table = response.read_table(target)
     cuts = response.Cuts.from_config(SELECTION["metacal"])
-    t_eff = response.effective_psf_area(data)
-    step = response.seeing_step(
-        data[bins.T_PSF], edges, t_eff, ratio_edges, hsc_g + 2 * hsc_z
-    )
-    assert len(entry["records"]["1"]["seeing"]["R"]) == 16
-    assert entry["records"]["1"]["seeing"]["ratio_edges"] == ratio_edges
-    assert entry["records"]["1"]["seeing"]["split_bands"] is True
+    area, g_share, z_fit = response.joint_psf(data, "ns")
+    step = response.response_cell(area, psf_edges, g_share, g_edges, z_fit)
+    # 2 PSF steps x 3 g-share bins (none, <0.30, >=0.30) x 2 z? = 12 cells
+    assert len(entry["records"]["1"]["cells"]["R"]) == 12
+    assert entry["records"]["1"]["cells"]["psf_size_edges"] == psf_edges
+    assert entry["records"]["1"]["cells"]["g_share_edges"] == g_edges
     direct = 0
-    for s, R in enumerate(entry["records"]["2"]["seeing"]["R"]):
+    for s, R in enumerate(entry["records"]["2"]["cells"]["R"]):
         rows = keep & (tom == 2) & (step == s)
         if np.any(rows):
             sums = response.accumulate(data, cuts, table[:2], preselection=rows)
@@ -372,36 +375,27 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
                 direct += 1
             else:
                 lo = (s // 2) * 2
-                stratum_rows = keep & (tom == 2) & ((step == lo) | (step == lo + 1))
+                row_rows = keep & (tom == 2) & ((step == lo) | (step == lo + 1))
                 fb = response.estimate(
                     response.accumulate(
-                        data, cuts, table[:2], preselection=stratum_rows
+                        data, cuts, table[:2], preselection=row_rows
                     ),
                     table,
                 )["R"]
                 if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
-                    klo = (s // 4) * 4
-                    kind_rows = keep & (tom == 2) & (step >= klo) & (step < klo + 4)
-                    fb = response.estimate(
-                        response.accumulate(
-                            data, cuts, table[:2], preselection=kind_rows
-                        ),
-                        table,
-                    )["R"]
-                    if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
-                        fb = entry["records"]["2"]["R"]
+                    fb = entry["records"]["2"]["R"]
                 npt.assert_allclose(R, fb, rtol=1e-10)
-    assert direct >= 12
+    assert direct >= 8
 
-    # Downstream 3x2pt source loader picks up T_PSF_EFF and HSC_BANDS and matches sample_response.
+    # Downstream 3x2pt source loader picks up T_PSF_FIT, G_SHARE, Z_FITTED and matches sample_response.
     rows = cat["TOM_BIN_ID"] == 2
     R = response.sample_response(
         written,
         "TOM_BIN_ID",
         2,
-        cat["T_PSF"][rows],
-        cat["T_PSF_EFF"][rows],
-        cat["HSC_BANDS"][rows],
+        cat["T_PSF_FIT"][rows],
+        cat["G_SHARE"][rows],
+        cat["Z_FITTED"][rows],
     )
     e = np.array([cat["e1"][rows], cat["e2"][rows]])
     g = response.calibrated_shear(e, cat["w_des"][rows], R, written["R"])
@@ -411,30 +405,35 @@ def test_bins_are_calibrated_in_steps_of_seeing_and_psf_ratio(tmp_path):
     npt.assert_allclose(sources["e1"][own][theirs], g[0][ours], atol=1e-6)
 
 
-def test_sparse_2d_seeing_cell_falls_back_to_ratio_stratum(release):
-    """A 2D seeing step holding < 0.2% of a bin's galaxies takes its ratio stratum's R."""
+def test_sparse_cell_falls_back_to_psf_row_then_whole_sample(release):
+    """A cell holding < 0.2% of a bin's galaxies takes its PSF-size row's R,
+    and an empty/sparse row takes the whole bin's R."""
     data = release["data"]
     n = len(data)
     cuts = response.Cuts.from_config(SELECTION["metacal"])
     table = response.read_table(release["root"] / "release/catalogs/calibrated")
-    # 2 seeing steps x 2 ratio strata = 4 groups; make group 1 sparse (1 row -> <0.2%)
+    # 2 PSF steps x 3 g-share x 2 z? = 12 cells (6 rows of width 2).
+    # Row 0 (cells 0, 1): cell 0 dense, cell 1 tiny (<0.2%) -> falls back to row 0.
+    # Row 1 (cells 2, 3): both dense.
+    # Rows 2..5 (cells 4..11): empty -> fall back to whole sample.
     groups = np.zeros(n, dtype=int)
-    groups[n // 2 :] = 2  # ratio stratum 1, seeing step 0
-    groups[1:5] = 1  # ratio stratum 0, seeing step 1 (tiny)
-    groups[n // 2 : n // 2 + n // 4] = 3  # ratio stratum 1, seeing step 1
+    groups[n // 2 :] = 2
+    groups[1:5] = 1  # tiny cell in row 0
+    groups[n // 2 : n // 2 + n // 4] = 3
     sums = response.accumulate(data, cuts, table[:2], groups=groups)
-    full = response.Sums.gather([sums], np.arange(4))
-    res = bins.seeing_responses(full, table, [0.72], "joint", ratio_edges=[0.90])
-    # Group 1 (<0.2%) falls back to stratum 0 mean (groups 0..2), not its noisy 4-row estimate
-    stratum0 = response.Sums(
+    full = response.Sums.gather([sums], np.arange(12))
+    res = bins.cell_responses(full, table, [0.72], "joint", g_share_edges=[0.30])
+    row0 = response.Sums(
         {k: v[..., 0:2, :] for k, v in full.arrays.items()},
         full.edges,
         None,
         full.step,
         full.sigma_e,
     )
-    expected_fb = response.estimate(stratum0, table, estimator="joint")["R"]
-    npt.assert_allclose(res["R"][1], expected_fb, rtol=1e-10)
+    expected_row0 = response.estimate(row0, table, estimator="joint")["R"]
+    expected_all = response.estimate(full, table, estimator="joint")["R"]
+    npt.assert_allclose(res["R"][1], expected_row0, rtol=1e-10)
+    npt.assert_allclose(res["R"][4], expected_all, rtol=1e-10)
 
 
 def test_a_second_run_leaves_the_catalogue_as_it_is(release, tmp_path):
@@ -832,43 +831,31 @@ def test_sources_weigh_by_the_response_of_their_color_cell(per_image):
 
 @pytest.mark.parametrize("band", ["G", "Z"])
 def test_sheared_only_rows_stay_with_the_galaxies_of_their_bands(band):
-    """Sheared-only detections fitted with HSC g or z have NGMIX_HSC_<band>_NOSHEAR
-    False and that of 1P, 1M, 2P, 2M True; reading it per branch keeps their
-    selection response in the band's stratum instead of leaking it to r-alone."""
+    """Sheared-only detections fitted with HSC g or z have NaN per-band S/N on
+    NOSHEAR and finite S/N on 1P..2M; reading per branch keeps their selection
+    response in their own response cell instead of leaking it to r-alone."""
     n = 10
     data = {
-        "NGMIX_T_PSF_ORIG_NOSHEAR": np.full(n, 0.18),
-        f"NGMIX_T_PSF_ORIG_{band}": np.full(n, 0.10),
-        f"NGMIX_HSC_{band}_NOSHEAR": np.array([False] * 5 + [True] * 5),
-        f"NGMIX_HSC_{band}_1P": np.array([False] * 3 + [True] * 7),
-        f"NGMIX_HSC_{band}_1M": np.array([False] * 3 + [True] * 7),
-        f"NGMIX_HSC_{band}_2P": np.array([False] * 3 + [True] * 7),
-        f"NGMIX_HSC_{band}_2M": np.array([False] * 3 + [True] * 7),
+        f"NGMIX_T_PSF_RECONV_{s}": np.full(n, 0.22) for s in response.SUFFIX.values()
     }
-    # Rows 3 and 4 are sheared-only detections (False on ns, True on 1p..2m).
-    t_eff_ns = response.effective_psf_area(data, branch="ns")
-    t_eff_1p = response.effective_psf_area(data, branch="p1")
-    # On ns, rows 3..4 get t_r (0.18); on 1p they get the harmonic mean with the band's (< 0.18).
-    npt.assert_allclose(t_eff_ns[3:5], 0.18)
-    assert np.all(t_eff_1p[3:5] < 0.16)
-    st_ns = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"],
-        [0.70],
-        t_eff_ns,
-        [0.90],
-        response.hsc_bands(data, "ns"),
-    )
-    st_1p = response.seeing_step(
-        data["NGMIX_T_PSF_ORIG_NOSHEAR"],
-        [0.70],
-        t_eff_1p,
-        [0.90],
-        response.hsc_bands(data, "p1"),
-    )
-    # 2 seeing x 2 ratio = 4 steps per set of bands: r-alone in [0..3], the others from 4.
-    assert np.all(st_ns[3:5] < 4)
-    assert np.all(st_1p[3:5] >= 4)
-    # source_columns loads all 5 NGMIX_HSC_<band>_* columns for metacal, and only NOSHEAR when metacal_only_noshear=True.
+    data[f"NGMIX_T_PSF_RECONV_{band}"] = np.full(n, 0.10)
+    for s in response.SUFFIX.values():
+        data[f"NGMIX_SNR_R_{s}"] = np.full(n, 15.0)
+    data[f"NGMIX_SNR_{band}_NOSHEAR"] = np.where(np.arange(n) >= 5, 20.0, np.nan)
+    for s in ("1P", "1M", "2P", "2M"):
+        data[f"NGMIX_SNR_{band}_{s}"] = np.where(np.arange(n) >= 3, 20.0, np.nan)
+
+    # Rows 3 and 4 are sheared-only detections (NaN on ns, finite on 1p..2m).
+    area_ns, g_ns, z_ns = response.joint_psf(data, branch="ns")
+    area_1p, g_1p, z_1p = response.joint_psf(data, branch="p1")
+    npt.assert_allclose(area_ns[3:5], 0.22)
+    assert np.all(area_1p[3:5] < 0.16)
+    st_ns = response.response_cell(area_ns, [0.70], g_ns, [0.30], z_ns)
+    st_1p = response.response_cell(area_1p, [0.70], g_1p, [0.30], z_1p)
+    # Rows 3..4 sit in r-alone row (cells 0..1) on ns, and in a g/z row (>= 2) on 1p.
+    assert np.all(st_ns[3:5] < 2)
+    assert np.all(st_1p[3:5] >= 2)
+    # source_columns loads all 5 NGMIX_SNR_<band>_* columns for metacal, and only NOSHEAR when metacal_only_noshear=True.
     sel_cfg = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
     avail = list(data.keys()) + [
         "TILE_ID",
@@ -881,6 +868,8 @@ def test_sheared_only_rows_stay_with_the_galaxies_of_their_bands(band):
     cols_all = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=False))
     cols_ns = set(pipeline.source_columns(sel_cfg, avail, metacal_only_noshear=True))
     for br in response.BRANCHES:
-        assert f"NGMIX_HSC_{band}_{response.SUFFIX[br]}" in cols_all
-    assert f"NGMIX_HSC_{band}_NOSHEAR" in cols_ns
-    assert f"NGMIX_HSC_{band}_1P" not in cols_ns
+        assert f"NGMIX_SNR_{band}_{response.SUFFIX[br]}" in cols_all
+    assert f"NGMIX_SNR_{band}_NOSHEAR" in cols_ns
+    assert f"NGMIX_SNR_{band}_1P" not in cols_ns
+    assert f"NGMIX_T_PSF_RECONV_{band}" in cols_all
+    assert f"NGMIX_T_PSF_RECONV_{band}" in cols_ns

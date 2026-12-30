@@ -48,27 +48,13 @@ from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
 from . import snapshot
 
-SUBARU_PSF = [f"NGMIX_T_PSF_ORIG_{band}" for band in response.SUBARU]
-SUBARU_FITTED = [f"NGMIX_HSC_{band}_NOSHEAR" for band in response.SUBARU]
-
-
-def has_effective_psf(available):
-    """Whether ``available`` holds per-exposure r or Subaru PSF areas."""
-    return bool(response.epoch_psf_columns(available)) or bool(
-        {"T_PSF_EFF", *SUBARU_PSF} & set(available)
-    )
-
-
-def has_bands(available):
-    """Whether ``available`` says which Subaru bands each shape is fitted in."""
-    return bool({"HSC_BANDS", *SUBARU_FITTED} & set(available))
+SUBARU_PSF_RECONV = tuple(f"NGMIX_T_PSF_RECONV_{band}" for band in response.SUBARU)
+SUBARU_FITTED = tuple(f"NGMIX_HSC_{band}_NOSHEAR" for band in response.SUBARU)
 
 
 def columns(scheme, available=()):
     """The calibrated catalogue's columns; its weights are ``w_<scheme>``.
-    ``NGMIX_SLOT``, ``T_PSF_EFF``, and ``HSC_BANDS`` are among them when their
-    source columns are among ``available``."""
-    has_eff = has_effective_psf(available)
+    ``NGMIX_SLOT`` is included when the catalogue was detected per metacal image."""
     return (
         "RA",
         "Dec",
@@ -78,8 +64,9 @@ def columns(scheme, available=()):
         "e1_PSF",
         "e2_PSF",
         "T_PSF",
-        *(("T_PSF_EFF",) if has_eff else ()),
-        *(("HSC_BANDS",) if has_bands(available) else ()),
+        "T_PSF_FIT",
+        "G_SHARE",
+        "Z_FITTED",
         "SIZE_RATIO",
         "SNR",
         "N_EPOCH",
@@ -104,13 +91,13 @@ _SOURCE = {
 }
 PRIMARY = "PRIMARY"
 _METACAL_STAGE = "metacal (S/N, size, flags)"
-_INT_DTYPES = {
+_COL_DTYPES = {
     "N_EPOCH": "int16",
     "TILE_KEY": "int32",
     "NUMBER": "int32",
     OBJECT_ID: "int64",
     SLOT: "int16",
-    "HSC_BANDS": "int8",
+    "Z_FITTED": "bool",
 }
 
 
@@ -171,19 +158,23 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
-    names += response.epoch_psf_columns(available)
-    fitted = {
-        f"NGMIX_HSC_{band}_{response.SUFFIX[b]}"
-        for band in response.SUBARU
-        for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
+    branches = ("ns",) if metacal_only_noshear else response.BRANCHES
+    band_snr = {
+        f"NGMIX_SNR_{band}_{response.SUFFIX[b]}"
+        for band in ("R", *response.SUBARU)
+        for b in branches
     }
-    names += {OBJECT_ID, SLOT, *SUBARU_PSF, *fitted} & set(available)
+    names += {
+        OBJECT_ID,
+        SLOT,
+        *SUBARU_PSF_RECONV,
+        *SUBARU_FITTED,
+        *band_snr,
+    } & set(available)
     snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
-    if snr == ("SNR",) and "NGMIX_SNR_R_NOSHEAR" in available:
-        snr += ("SNR_R",)
     metacal = [
         f"NGMIX_{q}_{response.SUFFIX[b]}"
-        for b in (("ns",) if metacal_only_noshear else response.BRANCHES)
+        for b in branches
         for q in _METACAL_QUANTITIES + snr
     ]
     names += ["TILE_ID", "NUMBER", "N_EPOCH", *_sources(available).values(), *metacal]
@@ -201,10 +192,6 @@ def with_derived(data, tiles):
     columns = {name: data[name] for name in names}
     source = _sources(names)
     columns.update({name: data[column] for name, column in source.items()})
-    if has_effective_psf(names):
-        columns["T_PSF_EFF"] = response.effective_psf_area(data)
-    if has_bands(names):
-        columns["HSC_BANDS"] = response.hsc_bands(data)
     if PRIMARY in names:
         # Use ShapePipe's rule-fixed per-tile sky-cell flag directly when present.
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
@@ -227,10 +214,13 @@ def preselect(data, selection, tiles):
 
 def _selected_rows(columns, ns, keep, *, ns_keep=None):
     names = ["RA", "Dec", "e1_PSF", "e2_PSF", "T_PSF", "N_EPOCH", "TILE_ID", "NUMBER"]
-    names += [c for c in ("T_PSF_EFF", "HSC_BANDS", OBJECT_ID, SLOT) if c in columns]
+    names += [c for c in (OBJECT_ID, SLOT) if c in columns]
     rows = {name: columns[name][keep] for name in names}
     nk = keep if ns_keep is None else ns_keep
     rows.update(
+        T_PSF_FIT=ns["psf_area"][nk],
+        G_SHARE=ns["g_share"][nk],
+        Z_FITTED=ns["z_fitted"][nk],
         g1=ns["g1"][nk],
         g2=ns["g2"][nk],
         SNR=ns["snr"][nk],
@@ -381,7 +371,7 @@ def _frame_to_columns(frame):
 
 def _empty_frame(scheme, available):
     cols = {
-        c: pd.Series([], dtype=f"{_INT_DTYPES.get(c, 'double')}[pyarrow]")
+        c: pd.Series([], dtype=f"{_COL_DTYPES.get(c, 'double')}[pyarrow]")
         for c in columns(scheme, available)[:-1]
     }
     return pd.DataFrame(

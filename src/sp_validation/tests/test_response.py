@@ -1086,3 +1086,77 @@ def test_gal_snr_min_band_splits_lower_and_upper_snr_cuts():
 
     with pytest.raises(ValueError, match="gal_snr_min_band"):
         Cuts.from_config({**base, "gal_snr_min_band": "z"})
+
+
+def test_joint_psf_and_response_cell():
+    """Joint-fit PSF area is the S/N^2-weighted inverse-area mean over fitted bands,
+    equals NGMIX_T_PSF_RECONV exactly when r-only, and feeds branch_columns and 32 cells."""
+    t_r = np.array([0.20, 0.20, 0.25, 0.25, 0.18, 0.0])
+    # Rows: 0=r-only (g/z NaN), 1=r+g, 2=r+z, 3=r+g+z, 4=r+g with negative g S/N, 5=r-only t_r=0
+    rows = {
+        "NGMIX_T_NOSHEAR": np.full(6, 0.30),
+        "NGMIX_G1_NOSHEAR": np.zeros(6),
+        "NGMIX_G2_NOSHEAR": np.zeros(6),
+        "NGMIX_FLAGS_NOSHEAR": np.zeros(6),
+        "NGMIX_SNR_NOSHEAR": np.array([15.0, 25.0, 25.0, 30.0, 15.0, 10.0]),
+        "NGMIX_SNR_R_NOSHEAR": np.array([15.0, 15.0, 15.0, 15.0, 15.0, 10.0]),
+        "NGMIX_SNR_G_NOSHEAR": np.array([np.nan, 20.0, np.nan, 20.0, -3.0, np.nan]),
+        "NGMIX_SNR_Z_NOSHEAR": np.array([np.nan, np.nan, 20.0, 15.0, np.nan, np.nan]),
+        "NGMIX_T_PSF_RECONV_NOSHEAR": t_r,
+        "NGMIX_T_PSF_RECONV_G": np.array([np.nan, 0.10, np.nan, 0.50, 0.10, np.nan]),
+        "NGMIX_T_PSF_RECONV_Z": np.array([np.nan, np.nan, 0.10, 0.25, np.nan, np.nan]),
+    }
+    area, g_share, z_fit = response.joint_psf(rows, "ns")
+    # Rows 0 and 5 (r-only) match NGMIX_T_PSF_RECONV_NOSHEAR identically.
+    assert area[0] == t_r[0] and area[5] == t_r[5]
+    # Row 1: r(15, 0.20) + g(20, 0.10) -> (225+400)/(225/0.20 + 400/0.10) = 625 / 5125
+    np.testing.assert_allclose(area[1], 625.0 / (225.0 / 0.20 + 400.0 / 0.10))
+    # Row 2: r(15, 0.25) + z(20, 0.10)
+    np.testing.assert_allclose(area[2], 625.0 / (225.0 / 0.25 + 400.0 / 0.10))
+    # Row 3: r(15, 0.25) + g(20, 0.50) + z(15, 0.25)
+    np.testing.assert_allclose(
+        area[3],
+        (225.0 + 400.0 + 225.0) / (225.0 / 0.25 + 400.0 / 0.50 + 225.0 / 0.25),
+    )
+    # Row 4: negative finite g S/N squares to +9
+    np.testing.assert_allclose(area[4], 234.0 / (225.0 / 0.18 + 9.0 / 0.10))
+    np.testing.assert_allclose(
+        g_share,
+        [0.0, 400.0 / 625.0, 0.0, 400.0 / 850.0, 9.0 / 234.0, 0.0],
+    )
+    np.testing.assert_array_equal(z_fit, [False, False, True, True, False, False])
+
+    # branch_columns divides T by joint PSF area
+    cols = response.branch_columns(rows, "ns", snr="NGMIX_SNR")
+    np.testing.assert_allclose(cols["size"][:5], 0.30 / area[:5])
+
+    # Missing multi-band columns -> exact r PSF area, zero g_share, False z_fitted
+    r_only = {
+        k: v
+        for k, v in rows.items()
+        if not k.endswith(("_G", "_Z"))
+        and "_G_" not in k
+        and "_Z_" not in k
+        and "_R_" not in k
+    }
+    a_ro, gs_ro, z_ro = response.joint_psf(r_only, "ns")
+    np.testing.assert_array_equal(a_ro, t_r)
+    np.testing.assert_array_equal(gs_ro, 0.0)
+    np.testing.assert_array_equal(z_ro, False)
+
+    # 32 response cells: (g_bin * 2 + z_bin) * 4 + fwhm_bin
+    psf_edges = [0.65, 0.72, 0.80]
+    g_edges = [0.25, 0.45]
+    assert response.n_response_cells(psf_edges, g_edges) == 32
+    assert response.n_response_cells(psf_edges) == 4
+    fwhm = 2.0 * np.sqrt(np.log(2.0)) * np.sqrt(np.maximum(area, 0.0))
+    expected_fwhm = np.digitize(fwhm, psf_edges)
+    expected_g = np.digitize(g_share, [1e-6, *g_edges])
+    expected_cell = (expected_g * 2 + z_fit.astype(int)) * 4 + expected_fwhm
+    np.testing.assert_array_equal(
+        response.response_cell(area, psf_edges, g_share, g_edges, z_fit),
+        expected_cell,
+    )
+    np.testing.assert_array_equal(
+        response.response_cell(area, psf_edges), expected_fwhm
+    )

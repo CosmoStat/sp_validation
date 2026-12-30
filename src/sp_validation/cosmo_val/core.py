@@ -752,17 +752,15 @@ class CosmologyValidation(
         record = getattr(catalog, "record", None)
         if record is not None:
             column = None if tomo_bin == "all" else shear["tomo_bin_col"]
-            t_psf = t_psf_eff = bands = None
+            psf_area = g_share = z_fitted = None
             bin_rec = record["bins"]["records"].get(str(tomo_bin), {}) if column else {}
-            if "seeing" in bin_rec:
-                t_psf = np.asarray(catalog["T_PSF"])[rows]
-                seeing_rec = bin_rec["seeing"]
-                if "ratio_edges" in seeing_rec:
-                    t_psf_eff = np.asarray(catalog["T_PSF_EFF"])[rows]
-                    if seeing_rec["split_bands"]:
-                        bands = np.asarray(catalog["HSC_BANDS"])[rows]
+            if "cells" in bin_rec:
+                psf_area = np.asarray(catalog["T_PSF_FIT"])[rows]
+                if "g_share_edges" in bin_rec["cells"]:
+                    g_share = np.asarray(catalog["G_SHARE"])[rows]
+                    z_fitted = np.asarray(catalog["Z_FITTED"])[rows]
             return (
-                sample_response(record, column, tomo_bin, t_psf, t_psf_eff, bands),
+                sample_response(record, column, tomo_bin, psf_area, g_share, z_fitted),
                 record["R"],
             )
         if "R11" in shear:

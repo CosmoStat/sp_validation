@@ -352,8 +352,8 @@ def test_im_sim_mask_matches_data_cuts(name):
     assert sim_cfg["dat"] == expected_dat
 
     if name == "mask_v2.0":
-        data_cfg["metacal"].pop("seeing_edges", None)
-        data_cfg["metacal"].pop("psf_ratio_edges", None)
+        data_cfg["metacal"].pop("psf_size_edges", None)
+        data_cfg["metacal"].pop("g_share_edges", None)
     assert sim_cfg["metacal"] == data_cfg["metacal"]
 
 

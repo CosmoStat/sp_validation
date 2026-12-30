@@ -24,7 +24,7 @@ def _make_hats(tmp_path):
             ),
             "e2": rng.normal(0, 0.2, n).astype(np.float64),
             "N_EPOCH": np.arange(n, dtype=np.int16),
-            "HSC_BANDS": pd.array(
+            "SIGNED_BYTE": pd.array(
                 [i % 4 if i != 5 else pd.NA for i in range(n)], dtype="Int8"
             ),
             "TILE_ID": [f"{100 + i}.200" if i != 7 else None for i in range(n)],
@@ -58,12 +58,12 @@ def test_export_all_columns_matches_hats(tmp_path):
     )
     np.testing.assert_array_equal(got["N_EPOCH"], expected["N_EPOCH"].to_numpy())
     # Signed int8 widened to int16 (big-endian in FITS) with null preserved as masked value.
-    assert got["HSC_BANDS"].dtype.kind == "i" and got["HSC_BANDS"].dtype.itemsize == 2
-    exp_mask = expected["HSC_BANDS"].isna().to_numpy()
-    np.testing.assert_array_equal(np.ma.getmaskarray(got["HSC_BANDS"]), exp_mask)
+    assert got["SIGNED_BYTE"].dtype.kind == "i" and got["SIGNED_BYTE"].dtype.itemsize == 2
+    exp_mask = expected["SIGNED_BYTE"].isna().to_numpy()
+    np.testing.assert_array_equal(np.ma.getmaskarray(got["SIGNED_BYTE"]), exp_mask)
     np.testing.assert_array_equal(
-        np.asarray(got["HSC_BANDS"])[~exp_mask],
-        expected["HSC_BANDS"].dropna().to_numpy(dtype=np.int16),
+        np.asarray(got["SIGNED_BYTE"])[~exp_mask],
+        expected["SIGNED_BYTE"].dropna().to_numpy(dtype=np.int16),
     )
     exp_str = expected["TILE_ID"].fillna("").to_numpy(dtype=str)
     np.testing.assert_array_equal(np.asarray(got["TILE_ID"], dtype=str), exp_str)
