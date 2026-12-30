@@ -27,6 +27,7 @@ import common
 configfile: os.path.join(str(workflow.basedir), "config.yaml")
 
 common.inject_checkout_pythonpath(config)
+common.forward_root_overrides()
 
 
 include: "../rules/image_sims.smk"
