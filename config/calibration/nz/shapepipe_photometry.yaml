@@ -8,6 +8,8 @@ inputs: {sources: {}}
 # @sc [decision:redshifts.tomographic_bins]
 bins: {count: 4, range: [0.10, 1.20]}
 # @sc [decision:redshifts.z2_offset]
-# HSC z takes precedence over Pan-STARRS z2. The offset is the one measured on
-# PhotoPipe's magnitudes.
-z2_offset: -0.1104888916015625
+# HSC z takes precedence over Pan-STARRS z2. Measured on ShapePipe's own
+# aperture photometry across 111 overlap tiles of last_995 (ap_shear_r245_sn10
+# wmedian = -0.0847 mag, tile-level ap_all_sn10 mean = -0.0853 +- 0.0015 mag),
+# replacing PhotoPipe's -0.1105 mag.
+z2_offset: -0.085

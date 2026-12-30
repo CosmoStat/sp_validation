@@ -34,6 +34,7 @@ from sp_validation.sample import pipeline as sample_pipeline
 
 DEFAULT_BIN_EDGES = (0.10, 0.38, 0.55, 0.75, 1.20)
 DEFAULT_FIVEBAND_BIN_EDGES = (0.10, 0.460, 0.590, 0.834, 1.20)
+DEFAULT_R_LIMIT = 24.5
 _DEFAULT_METACAL = yaml.safe_load(
     (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
 )["metacal"]
@@ -656,7 +657,7 @@ def build_sources_fiveband(
     blind="unions",
     min_tiles_for_seeing=100,
     min_step_share=0.002,
-    r_limit=None,
+    r_limit=DEFAULT_R_LIMIT,
     star_light=None,
     workers=8,
 ):
@@ -1806,6 +1807,12 @@ def tile_chip_means(
     return summary
 
 
+def _parse_r_limit(val):
+    if str(val).strip().lower() in ("none", "null", "off"):
+        return None
+    return float(val)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -1839,9 +1846,16 @@ def main(argv=None):
     p_fb.add_argument("--min-tiles-for-seeing", type=int, default=100)
     p_fb.add_argument(
         "--r-limit",
-        type=float,
-        default=None,
-        help="Keep galaxies brighter than this r magnitude",
+        type=_parse_r_limit,
+        default=DEFAULT_R_LIMIT,
+        help=f"Keep galaxies brighter than this r magnitude (default: {DEFAULT_R_LIMIT}; 'none' for all)",
+    )
+    p_fb.add_argument(
+        "--no-r-limit",
+        dest="r_limit",
+        action="store_const",
+        const=None,
+        help="Keep all magnitudes without the default r < 24.5 cut",
     )
     p_fb.add_argument("--options", help="an options.yaml that gives `r_limit`")
     p_fb.add_argument(
