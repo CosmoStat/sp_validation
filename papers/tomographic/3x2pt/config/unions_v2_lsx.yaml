@@ -248,12 +248,13 @@ b_ta_priors:
 
 # @sc [decision:scale_cut]
 # Scale cuts (sp_validation.cloe.cut). Lenses: 20 < ell < k_max h chi(<z>),
-# galaxy autos only, and the lens-source pairs with the lens in front of the source.
+# galaxy autos and neighboring cross-bin pairs, and the lens-source pairs with the lens in front of the source.
 lens_cuts: &lens
   lens_ell_min: 20
   lens_k_max: {GG: 0.30, GL: 0.25}
   lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
                       [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+  lens_crosses: [[0, 1], [1, 2], [2, 3], [3, 4]]
 cuts:
   first: {shear: [300, 1600], <<: *lens}   # the first-release shear cut
   mid: {shear: [100, 1600], <<: *lens}
@@ -270,6 +271,7 @@ cuts:
     lens_k_max: {GG: 0.30, GL: 0.25}
     lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
                         [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+    lens_crosses: [[0, 1], [1, 2], [2, 3], [3, 4]]
   # DES-style per-bin scale cuts verified with full fast-CLOE nautilus chains on
   # 14 hydro/baryonification models, one-loop bias, halo pairs, and N-body HOD skies.
   per_bin:
@@ -283,6 +285,7 @@ cuts:
       GL: [0.40, 0.40, 0.40, 0.40, 0.40]
     lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
                         [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+    lens_crosses: [[0, 1], [1, 2], [2, 3], [3, 4]]
   per_bin_marginal:
     shear:
       {"0-0": [20.0, 1954.9], "0-1": [20.0, 1954.9], "0-2": [20.0, 1954.9], "0-3": [20.0, 1954.9],
@@ -294,6 +297,7 @@ cuts:
       GL: [0.40, 0.40, 0.40, 0.40, 0.40]
     lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 1], [1, 2], [1, 3],
                         [2, 2], [2, 3], [3, 2], [3, 3], [4, 3]]
+    lens_crosses: [[0, 1], [1, 2], [2, 3], [3, 4]]
   per_bin_lsx:
     shear:
       {"0-0": [20.0, 1954.9], "0-1": [20.0, 1954.9], "0-2": [20.0, 1954.9], "0-3": [20.0, 1954.9],
