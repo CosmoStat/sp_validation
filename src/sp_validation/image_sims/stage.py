@@ -220,13 +220,12 @@ def tile_centre(tile_id: str) -> list[float]:
 
 
 def _trim_ccd_array(arr: np.ndarray) -> np.ndarray:
-    """Trim MegaCam overscan columns to ``(4612, 2048)``."""
+    """Trim MegaCam overscan (`DATASEC=[33:2080, 1:4612]`) to ``(4612, 2048)``."""
     ny, nx = arr.shape
     if nx == CCD_NX and ny == CCD_NY:
         return arr
     x0 = OVERSCAN_X if nx >= OVERSCAN_X + CCD_NX else max(0, (nx - CCD_NX) // 2)
-    y0 = max(0, (ny - CCD_NY) // 2)
-    return arr[y0 : y0 + CCD_NY, x0 : x0 + CCD_NX]
+    return arr[:CCD_NY, x0 : x0 + CCD_NX]
 
 
 def _trim_ccd_header(header: fits.Header) -> fits.Header:

@@ -41,7 +41,6 @@ import yaml
 from astropy.wcs import WCS
 
 from .. import response
-from ..nz import inputs as nz_inputs
 from ..sample import pipeline
 from .truth import apply_star_mask, match_truth
 
@@ -268,6 +267,8 @@ def read_tile_catalogue(path: str | Path) -> dict[str, np.ndarray]:
 
 def cut_on_r(rows: dict[str, np.ndarray], path: str | Path, limit: float) -> None:
     """Flag, on each metacal image, the rows whose r magnitude there is not below ``limit``."""
+    from ..nz import inputs as nz_inputs
+
     if not nz_inputs.of_each_image(rows):
         beside = Path(path).name.replace("final_cat", "aperture_phot")
         nz_inputs.add_photometry_beside(rows, Path(path).with_name(beside).with_suffix(".parquet"))
@@ -361,6 +362,7 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
         star_mask,
         scan_cuts,
         r_limit,
+        matched_only,
     ) = job
     rows = read_tile_catalogue(cat_path)
     truth = np.load(set_dir / f"truth/{block}.npz")
@@ -375,16 +377,22 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
             np.stack([truth[x], truth[y]], 1).astype(float) / 3600.0, 0
         ).T
     centre = cfg["tile_centres"][cfg["tiles"].index(tile)]
-    keep = (
-        kept[-1]
-        & in_tile(derived["RA"], derived["Dec"], centre)
-        & apply_star_mask(
+    has_stars = len(truth["star_X"]) > 0
+    star_keep = (
+        apply_star_mask(
             derived["RA"],
             derived["Dec"],
             *radec("star_X", "star_Y"),
             truth["star_MAG"],
             star_mask=star_mask,
         )
+        if has_stars
+        else np.ones(len(derived["RA"]), dtype=bool)
+    )
+    keep = (
+        kept[-1]
+        & in_tile(derived["RA"], derived["Dec"], centre)
+        & star_keep
         & ((rows["MASK_NATIVE"] & 2) == 0)
     )
 
@@ -407,9 +415,10 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
     wanted = samples_for(by, split, z_bin_edges=z_bin_edges)
     per_image = "NGMIX_SLOT" in rows
     match_key = f"z_{z_match}"
-    value: dict[str, dict[str, np.ndarray]] = {
-        q: {} for q in {c[0] for _, conds in wanted for c in conds}
-    }
+    needed_q = {c[0] for _, conds in wanted for c in conds}
+    if matched_only:
+        needed_q.add("magnitude")
+    value: dict[str, dict[str, np.ndarray]] = {q: {} for q in needed_q}
     for b, s in response.SUFFIX.items():
         at = (
             (rows[f"NGMIX_RA_{s}"], rows[f"NGMIX_DEC_{s}"])
@@ -432,7 +441,7 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
     for sample, conds in wanted:
         cut = dict(rows)
         for b, s in response.SUFFIX.items():
-            inside = np.ones(len(keep), bool)
+            inside = np.isfinite(value["magnitude"][b]) if matched_only else np.ones(len(keep), bool)
             for q, lo, hi in conds:
                 inside &= (value[q][b] >= lo) & (value[q][b] < hi)
             cut[f"NGMIX_FLAGS_{s}"] = np.where(inside, rows[f"NGMIX_FLAGS_{s}"], 1)
@@ -724,6 +733,7 @@ def _load_run(
     shears: Sequence[str],
     scan_cuts: bool = False,
     r_limit: float | None = None,
+    matched_only: bool = False,
 ):
     jobs = []
     for task in discover_tasks(set_dir, run_dir, pairs=pairs, shears=shears):
@@ -749,6 +759,7 @@ def _load_run(
                         star_mask,
                         scan_cuts,
                         r_limit,
+                        matched_only,
                     )
                 )
     done = list(pool.map(_accumulate_one, jobs)) if pool is not None else [_accumulate_one(j) for j in jobs]
@@ -886,6 +897,7 @@ def score_runs(
     include_plain: bool = True,
     star_mask: str = "mask4",
     r_limit: float | None = None,
+    matched_only: bool = False,
     workers: int = 1,
     json_out: str | Path | None = None,
     yaml_out: str | Path | None = None,
@@ -1012,6 +1024,7 @@ def score_runs(
                 shears=shears,
                 scan_cuts=scan_cuts,
                 r_limit=r_limit,
+                matched_only=matched_only,
             )
             for r in run_dirs
         ]
@@ -1185,6 +1198,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--shear-amplitude", type=float, default=G_DEFAULT)
     p.add_argument("--star-mask", default="mask4")
     p.add_argument("--r-limit", type=float, default=None, help="Score galaxies brighter than this r magnitude")
+    p.add_argument(
+        "--matched-only",
+        action="store_true",
+        help="Score only detections matched to injected truth galaxies (real-sky Balrog)",
+    )
     p.add_argument("-j", "--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 1)))
     p.add_argument("--json", type=Path, default=None, help="Output score.json path")
     p.add_argument("--yaml", "-o", type=Path, default=None, help="Output m_bias_results.yaml path")
@@ -1207,6 +1225,7 @@ def main(argv: list[str] | None = None) -> int:
         z_match=args.z_match,
         star_mask=args.star_mask,
         r_limit=args.r_limit,
+        matched_only=args.matched_only,
         workers=args.workers,
         json_out=args.json,
         yaml_out=args.yaml,

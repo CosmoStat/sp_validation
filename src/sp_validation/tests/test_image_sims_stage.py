@@ -95,6 +95,13 @@ def test_normalize_pairs_and_tile_centre():
     ra, dec = stage.tile_centre("204.240")
     assert dec == pytest.approx(30.0)
     assert ra == pytest.approx(102.0 / np.cos(np.radians(30.0)))
+    # MegaCam DATASEC=[33:2080, 1:4612] trims y from 0 (not center-cropped) and x from 32.
+    raw = np.zeros((4644, 2112), dtype=np.int16)
+    raw[0, 32] = 7
+    raw[4611, 2079] = 9
+    trimmed = stage._trim_ccd_array(raw)
+    assert trimmed.shape == (4612, 2048)
+    assert trimmed[0, 0] == 7 and trimmed[4611, 2047] == 9
 
 
 def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):

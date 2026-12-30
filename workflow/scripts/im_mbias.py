@@ -40,6 +40,11 @@ def parse_args(argv=None):
     parser.add_argument("--shear-amplitude", type=float, default=im_score.G_DEFAULT)
     parser.add_argument("--star-mask", default="mask4")
     parser.add_argument(
+        "--matched-only",
+        action="store_true",
+        help="Score only detections matched to injected truth galaxies (real-sky Balrog)",
+    )
+    parser.add_argument(
         "-j",
         "--workers",
         type=int,
@@ -65,6 +70,7 @@ def main(argv=None):
         z_bin_edges=args.z_bin_edges,
         z_match=args.z_match,
         star_mask=args.star_mask,
+        matched_only=args.matched_only,
         workers=args.workers,
         json_out=args.json,
         yaml_out=args.output,

@@ -30,6 +30,7 @@ for _cli_key in (
     "run_dir",
     "against_run_dir",
     "pairs",
+    "bg",
     "stage",
     "generate",
     "measure",
@@ -98,6 +99,9 @@ RUN_DIR = str(IMSIM["run_dir"]).rstrip("/") if IMSIM["run_dir"] else OUTPUT_DIR
 AGAINST_RUN_DIR = (
     str(IMSIM["against_run_dir"]).rstrip("/") if IMSIM["against_run_dir"] else None
 )
+BG = str(IMSIM["bg"])
+if BG not in ("synthetic", "real"):
+    raise ValueError(f"image_sims.bg must be 'synthetic' or 'real', got {BG!r}")
 STAGE = IMSIM["stage"]
 GENERATE = IMSIM["generate"]
 GENERATE_THREADS = int(IMSIM["generate_threads"])
@@ -285,7 +289,7 @@ def _build_shapepipe_config(pair, shear, first_tile):
     }
     if SP_CONTAINER:
         sp_cfg["container"] = SP_CONTAINER
-    if BANDS:
+    if BANDS and not (BG == "real" and BANDS == "r"):
         photometry = {
             "bands": BANDS,
             "band_dirs": [bands_dir],
@@ -294,6 +298,13 @@ def _build_shapepipe_config(pair, shear, first_tile):
         if PHOTOZ_WEIGHTS is not None:
             photometry["photoz_weights"] = PHOTOZ_WEIGHTS
         sp_cfg["photometry"] = photometry
+    else:
+        sp_cfg["photometry"] = {
+            "bands": "",
+            "band_dirs": [],
+            "dust_map": dust_map,
+            "photoz_weights": "",
+        }
     sp_cfg["hsc_z_dir"] = bands_dir if FIT_Z else ""
     if FIT_G:
         sp_cfg["hsc_g_dir"] = bands_dir
@@ -356,6 +367,9 @@ if MEASURE:
 
 # --- self-staging from public & CADC archive sources ----------------------
 _STAGE_CFG = dict(STAGE or {}, set_dir=SET_DIR)
+if BG == "real":
+    _STAGE_CFG.setdefault("keep_real_exposures", True)
+    _STAGE_CFG.setdefault("bright_stars", True)
 _STAGE_YAML = yaml.safe_dump(_STAGE_CFG, sort_keys=True)
 
 
@@ -388,19 +402,23 @@ rule im_stage:
 
 # --- five-band forward modeling (`narcissus.images.five_band`) ------------
 if GENERATE is not None:
-    _gen_cfg = dict(GENERATE, set_dir=SET_DIR)
+    _gen_cfg = dict(GENERATE, set_dir=SET_DIR, bg=BG)
     _gen_cfg.setdefault("arms", SHEARS)
+    _gen_cfg.setdefault("shear_amplitude", SHEAR_AMPLITUDE)
     if STAGE is not None:
         _gen_cfg.setdefault("kit_dir", f"{SET_DIR}/kit")
         _gen_cfg.setdefault("residual_prior", f"{SET_DIR}/kit/residual_prior.npz")
         _gen_cfg.setdefault("delivered", f"{SET_DIR}/kit/cosmic_rays.npz")
         _gen_cfg.setdefault("val_stars_path", f"{SET_DIR}/kit/trial/val.npz")
-        if bool(_gen_cfg.get("bright_stars", False)):
+        if BG == "real":
+            _gen_cfg.setdefault("real_dir", f"{SET_DIR}/real")
+            _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
+        elif bool(_gen_cfg.get("bright_stars", False)):
             _gen_cfg.setdefault("gaia_cat", f"{SET_DIR}/aux/gaia_dr3_colours_unions.h5")
     _GEN_YAML = yaml.safe_dump(_gen_cfg, sort_keys=True)
     _BRIGHT_STARS_OUT = (
         [f"{SET_DIR}/bright_stars/{{pair}}.npz"]
-        if bool(_gen_cfg.get("bright_stars", True))
+        if BG == "synthetic" and bool(_gen_cfg.get("bright_stars", True))
         else []
     )
     _STAGE_DEP = [f"{SET_DIR}/staged.json"] if STAGE is not None else []
@@ -529,8 +547,10 @@ def _mbias_cli_args():
         f"--by {shlex.quote(SCORE_BY)}",
         f"--shear-amplitude {SHEAR_AMPLITUDE}",
         f"--z-match {shlex.quote(Z_MATCH)}",
-        f"--star-mask {shlex.quote(STAR_MASK)}",
+        f"--star-mask {shlex.quote('none' if BG == 'real' else STAR_MASK)}",
     ]
+    if BG == "real":
+        parts.append("--matched-only")
     if AGAINST_RUN_DIR:
         parts.append(f"--against {shlex.quote(AGAINST_RUN_DIR)}")
     if IMSIM["pairs"] is not None:

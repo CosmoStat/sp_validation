@@ -29,6 +29,7 @@ image_sims:
   pairs: null                          # list of pair IDs (e.g. ["00"]) or null -> all blocks/*.json in set_dir
   shears: ["1p2z", "1m2z", "1z2p", "1z2m"]
   shear_amplitude: 0.025
+  bg: synthetic                        # 'synthetic' (SKiLLS sky) or 'real' (real-sky Balrog injection)
 
   # --- self-staging from public & CADC archive sources (`im_stage`) -----
   # Set `stage:` to a mapping (`tiles:` or `pairs:`, optional `remote_only`,
