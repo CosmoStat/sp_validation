@@ -2,10 +2,11 @@
 # with optional paired `--against` differences.
 
 image_sims:
-  set_dir: /n08data/cdaley/fixed-tiles-v2/set
-  output_dir: /scratch/myuser/imsim/score-survey1
+  set_dir: /n08data/cdaley/fixed-tiles-v3/set
+  output_dir: /scratch/myuser/imsim/score-survey2
   measure: false
-  run_dir: /n08data/cdaley/fixed-tiles-v2/set/runs/survey-1-r-and-z
-  against_run_dir: /n08data/cdaley/fixed-tiles-v2/set/runs/survey-1-r-alone
-  score_by: magnitude
+  run_dir: /n08data/cdaley/fixed-tiles-v3/set/runs/edge-52a2c9219-r-g-z
+  against_run_dir: /n08data/cdaley/fixed-tiles-v3/set/runs/edge-45abe80a0-r-alone
+  score_by: photoz
+  r_limit: 24.5
   score_threads: 8

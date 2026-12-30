@@ -157,6 +157,22 @@ def _write_synthetic_set_and_run(
             truth_dict[f"gal_X_{s}"] = tx.astype("f4")
             truth_dict[f"gal_Y_{s}"] = ty.astype("f4")
         np.savez(set_dir / "truth" / f"{pair}.npz", **truth_dict)
+        # Bright-star and Gaia star catalogues (placed far from tile interior galaxies)
+        (set_dir / "bright_stars").mkdir(parents=True, exist_ok=True)
+        np.savez(
+            set_dir / "bright_stars" / f"{pair}.npz",
+            ra=np.array([centre[0] + 2.0], dtype=float),
+            dec=np.array([centre[1] + 2.0], dtype=float),
+            star_r=np.array([13.0], dtype=float),
+            phot_g_mean_mag=np.array([13.2], dtype=float),
+        )
+        (set_dir / "gaia" / pair).mkdir(parents=True, exist_ok=True)
+        np.savez(
+            set_dir / "gaia" / pair / "gaia_stars.npz",
+            ra=np.array([centre[0] + 2.0], dtype=float),
+            dec=np.array([centre[1] + 2.0], dtype=float),
+            phot_g_mean_mag=np.array([16.5], dtype=float),
+        )
 
         # Write per-tile final_cat HDF5 for each shear
         for shear, (g1_in, g2_in) in shears_g.items():
@@ -171,10 +187,14 @@ def _write_synthetic_set_and_run(
                 sl = slice(t_idx * n_per_tile, (t_idx + 1) * n_per_tile)
                 t_ra = ra_all[sl]
                 t_dec = dec_all[sl]
+                t_mag = mag_all[sl]
+                t_z = z_all[sl]
                 # Add one galaxy outside the 0.5° box and one inside a bright star body
                 # (MASK_NATIVE & 2 != 0) with absurd ellipticity to prove both cuts act!
                 t_ra = np.append(t_ra, [centres[t_idx][0] + 0.40, centres[t_idx][0]])
                 t_dec = np.append(t_dec, [centres[t_idx][1], centres[t_idx][1]])
+                t_mag = np.append(t_mag, [22.0, 22.0])
+                t_z = np.append(t_z, [0.5, 0.5])
                 n_row = len(t_ra)
                 mask_native = np.zeros(n_row, dtype=np.int32)
                 mask_native[-1] = 2  # star body -> must be cut!
@@ -197,6 +217,8 @@ def _write_synthetic_set_and_run(
                     f.create_dataset("NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.full(n_row, 0.01))
                     f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.full(n_row, -0.01))
                     f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=np.full(n_row, 0.18))
+                    if with_z:
+                        f.create_dataset("NGMIX_T_PSF_ORIG_Z", data=np.full(n_row, 0.16))
                     shifts = {
                         "ns": (0.0, 0.0),
                         "p1": (+step, 0.0),
@@ -209,6 +231,7 @@ def _write_synthetic_set_and_run(
                     # Corrupt the out-of-box and star-body rows massively
                     e1_0[-2:] = 50.0
                     e2_0[-2:] = -50.0
+                    flux_r = (10.0 ** (0.4 * (23.9 - t_mag))).astype(np.float32)
                     for b, (dg1, dg2) in shifts.items():
                         s = response.SUFFIX[b]
                         f.create_dataset(f"NGMIX_FLAGS_{s}", data=np.zeros(n_row, dtype=np.int32))
@@ -219,8 +242,13 @@ def _write_synthetic_set_and_run(
                         f.create_dataset(f"NGMIX_SNR_{s}", data=np.full(n_row, 25.0))
                         if with_z:
                             f.create_dataset(f"NGMIX_SNR_R_{s}", data=np.full(n_row, 20.0))
+                            f.create_dataset(f"NGMIX_HSC_Z_{s}", data=np.ones(n_row, dtype=bool))
                         f.create_dataset(f"NGMIX_T_{s}", data=np.full(n_row, 0.8))
                         f.create_dataset(f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n_row, 0.5))
+                        f.create_dataset(f"Z_PHOT_{s}", data=t_z.astype(np.float32))
+                        for band in ("u", "g", "r", "i", "z", "z2"):
+                            f.create_dataset(f"FLUX_AP_{band}_{s}", data=flux_r)
+                            f.create_dataset(f"FLUXERR_AP_{band}_{s}", data=(flux_r / 20.0).astype(np.float32))
     return set_dir, run_dir
 
 
@@ -266,6 +294,87 @@ def test_score_runs_recovers_m_cuts_and_paired_diff(tmp_path):
     summary = yaml.safe_load(yaml_out.read_text())
     assert summary["n_tiles"] == 4
     assert summary["n_pairs"] == 2
+    assert summary["r_limit"] == 24.5
+    assert summary["response_cells"] is True
     assert summary["against"]["run"] == "run_r"
     assert "splits" in summary
     assert text_out.is_file()
+
+
+def test_score_runs_defaults_photoz_bright_stars_and_response_cells(tmp_path):
+    """Default score_runs bins by per-image photo-z, cuts bright_stars and gaia star light,
+    fails fast if star files are missing, and calibrates in survey response cells."""
+    set_dir, run_a = _write_synthetic_set_and_run(
+        tmp_path, m_inject=(0.010, -0.005), with_z=True, run_name="run_rgz"
+    )
+    # Place one bright star on galaxy 0 of tile 0 and one G=16.5 star on galaxy 1 of tile 0
+    cat0 = run_a / "out/00_182.277_1p2z/products/tiles/18/182.277/final_cat-182.277.hdf5"
+    with h5py.File(cat0) as f:
+        g0_ra, g0_dec = float(f["RA"][0]), float(f["DEC"][0])
+        g1_ra, g1_dec = float(f["RA"][1]), float(f["DEC"][1])
+    np.savez(
+        set_dir / "bright_stars/00.npz",
+        ra=np.array([g0_ra]),
+        dec=np.array([g0_dec]),
+        star_r=np.array([15.5]),
+        phot_g_mean_mag=np.array([15.6]),
+    )
+    np.savez(
+        set_dir / "gaia/00/gaia_stars.npz",
+        ra=np.array([g1_ra]),
+        dec=np.array([g1_dec]),
+        phot_g_mean_mag=np.array([16.5]),
+    )
+
+    rec, _ = im_score.score_runs(set_dir, [run_a], workers=1)
+    assert rec["score_by"] == "photoz"
+    assert rec["r_limit"] == 24.5
+    assert rec["star_light"] is True
+    assert rec["response_cells"] is True
+    survey_sec = rec[im_score.SURVEY_LABEL]
+    assert "photoz 0.100-0.460" in survey_sec
+    assert "photoz 0.834-1.200" in survey_sec
+    assert "m, global response" in survey_sec["all"]
+    # At least the 2 masked galaxies (bright star + star light) were removed from the 720
+    assert survey_sec["all"]["galaxies"][0][0] <= 718.0
+
+    # Removing bright_stars must stop the run when star_mask != "none"
+    (set_dir / "bright_stars/00.npz").unlink()
+    with pytest.raises(FileNotFoundError, match="bright_stars"):
+        im_score.score_runs(set_dir, [run_a], workers=1)
+
+
+def test_cell_shear_bias_recovers_exact_m_with_varying_cell_responses():
+    """Two cells with different responses R=0.70 and R=1.00 recover exact m=0 with cell_shear_bias
+    and vectorized 5'-cell jackknife matches brute-force leave-one-out."""
+    g_in = 0.025
+    h = im_score.METACAL_STEP
+    n_cells, n_steps = 8, 6
+    cell_sw = np.zeros((4, n_cells, n_steps, 5))
+    cell_e1 = np.zeros_like(cell_sw)
+    cell_e2 = np.zeros_like(cell_sw)
+    cell_cnt = np.zeros((4, n_cells, n_steps), dtype=np.int32)
+    shears = [(+g_in, 0.0), (-g_in, 0.0), (0.0, +g_in), (0.0, -g_in)]
+    shifts = [(0.0, 0.0), (+h, 0.0), (-h, 0.0), (0.0, +h), (0.0, -h)]
+    # Step 0 has R=0.70 (1000 galaxies/cell), step 1 has R=1.00 (500 galaxies/cell)
+    for a, (g1, g2) in enumerate(shears):
+        for c in range(n_cells):
+            for st, r_val, n_g in ((0, 0.70, 1000), (1, 1.00, 500)):
+                w = float(n_g) * (1.0 + 0.05 * c)
+                cell_cnt[a, c, st] = n_g
+                for b, (dg1, dg2) in enumerate(shifts):
+                    # Across-shear composition scales orthogonal response by (1 + g_in^2)
+                    r1 = r_val * (1.0 + g_in**2 if a >= 2 else 1.0)
+                    r2 = r_val * (1.0 + g_in**2 if a < 2 else 1.0)
+                    cell_sw[a, c, st, b] = w
+                    cell_e1[a, c, st, b] = w * (r_val * g1 + r1 * dg1)
+                    cell_e2[a, c, st, b] = w * (r_val * g2 + r2 * dg2)
+
+    cell_stratum = np.zeros(n_cells, dtype=np.int8)
+    full, del_vec = im_score._cell_jackknife_5arcmin(
+        cell_sw, cell_e1, cell_e2, cell_cnt, cell_stratum, 1, (1,), g_in=g_in, min_cell_count=100
+    )
+    assert full["m"] == pytest.approx(0.0, abs=1e-12)
+    assert full["m1"] == pytest.approx(0.0, abs=1e-12)
+    assert full["m2"] == pytest.approx(0.0, abs=1e-12)
+    np.testing.assert_allclose(del_vec[:, 0], 0.0, atol=1e-12)

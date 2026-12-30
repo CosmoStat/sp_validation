@@ -42,6 +42,12 @@ STAR_MASK_PRESETS = {
     ),
 }
 
+# Mirrors workflow/scripts/star_light_map.py (MASK_STAR_LIGHT on real data):
+# 4.5 arcsec circles around Gaia stars with 14 < G < 19.5.
+STAR_LIGHT_G_MIN = 14.0
+STAR_LIGHT_G_MAX = 19.5
+STAR_LIGHT_RADIUS_ARCSEC = 4.5
+
 
 def _unit_xyz(ra_deg, dec_deg):
     ra = np.radians(np.asarray(ra_deg, dtype=float))
@@ -295,6 +301,31 @@ def apply_star_mask(
         dist, _ = tree.query(det_xyz, k=1)
         keep &= dist > chord
     return keep
+
+
+def apply_star_light_mask(
+    det_ra,
+    det_dec,
+    gaia_ra,
+    gaia_dec,
+    gaia_g,
+    *,
+    g_min=STAR_LIGHT_G_MIN,
+    g_max=STAR_LIGHT_G_MAX,
+    radius_arcsec=STAR_LIGHT_RADIUS_ARCSEC,
+):
+    """Return a boolean keep mask matching ``MASK_STAR_LIGHT`` (4.5" around 14 < G < 19.5)."""
+    n = len(det_ra)
+    if n == 0:
+        return np.ones(0, dtype=bool)
+    g = np.asarray(gaia_g, dtype=float)
+    sel = np.isfinite(g) & (g > float(g_min)) & (g < float(g_max))
+    if not np.any(sel):
+        return np.ones(n, dtype=bool)
+    tree = cKDTree(_unit_xyz(np.asarray(gaia_ra)[sel], np.asarray(gaia_dec)[sel]))
+    chord = 2.0 * np.sin(0.5 * np.radians(float(radius_arcsec) / 3600.0))
+    dist, _ = tree.query(_unit_xyz(det_ra, det_dec), k=1)
+    return dist > chord
 
 
 def accumulate_simulation(
