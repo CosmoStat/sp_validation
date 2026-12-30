@@ -85,7 +85,10 @@ def run(galaxies, weight_hist, sed_dir, filter_files, seeds, flux_offset=0.0):
     t = galaxies
     r, field = t.r.to_numpy(), t.field.to_numpy()
     z_spec, z_ref = t.z_spec.to_numpy(), t.z_ref.to_numpy()
-    beyond = (t[[f"n{i}" for i in range(10)]].to_numpy() > 1.5).mean(1)
+    if "p_beyond" in t:
+        beyond = t.p_beyond.to_numpy()
+    else:
+        beyond = (t[[f"n{i}" for i in range(10)]].to_numpy() > 1.5).mean(1)
     flux0 = t[[f"f_{b}" for b in tp.BANDS]].to_numpy()
     grid, types = tp.flux_grid(sed_dir, filter_files)
     bright = (z_spec >= 0.02) & (z_spec <= 1.2) & (r < 23.5)

@@ -27,3 +27,12 @@ differ from each other within a draw, because all fields share the calibration.
 `galaxies.parquet` has one row per deep-field galaxy: `r`, `field` (0 to 3), total fluxes `f_u` to `f_z` in uJy with COSMOS
 colors, `z_ref` and `z_spec` (COSMOS only, else NaN), and `n0` to `n9`, the redshifts of its ten nearest COSMOS galaxies.
 `weights.json` is as in `cosmos_depth`, with the gold sources' histogram in `gold`.
+
+### Which COSMOS redshifts?
+
+All fields and draws borrow the same COSMOS redshifts, so an error there never shows in the scatter. `reference_redshifts.py`
+gives each deep-field galaxy its probability of lying beyond z = 1.5 under five choices: two photo-z codes, both
+calibrated with spectra, and each corrected by nearby spectra. Pass one as the column `p_beyond`, with the same seeds, and
+compare the factors.
+
+    python -m nz_sim.deep_field_colors.reference_redshifts reference.parquet neighbors.npy p_beyond.parquet
