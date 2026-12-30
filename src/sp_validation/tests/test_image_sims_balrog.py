@@ -20,23 +20,47 @@ from sp_validation.tests.test_image_sims_generate import _write_synthetic_set_an
 
 def test_inject_ccd_arrays_strict_noise_ordering():
     rng = np.random.default_rng(1)
-    real_img = rng.normal(500.0, 10.0, size=(32, 32)).astype(np.float32)
+    # Real MegaCam int16 exposure with overscan (x < 4), dead (<= 0), and saturated (32760).
+    real_img = rng.integers(450, 550, size=(32, 32), dtype=np.int16)
+    real_img[14, 14] = 0      # dead pixel
+    real_img[16, 16] = 32760  # already saturated
     real_wgt = np.full((32, 32), 0.01, dtype=np.float32)
     light = np.zeros((32, 32), dtype=np.float32)
-    light[12:20, 12:20] = 200.0
+    light[12:20, 2:20] = 200.0
     light[15, 15] = 1e6  # saturates
     unit = rng.standard_normal((32, 32)).astype(np.float32)
 
-    out_img, out_wgt = balrog.inject_ccd_arrays(real_img, real_wgt, light, unit)
-    # Uninjected pixels are bit-identical to the real exposure.
+    out_img, out_wgt = balrog.inject_ccd_arrays(
+        real_img, real_wgt, light, unit, datasec=(4, 30, 0, 30)
+    )
+    assert out_img.dtype == np.int16
+    assert balrog.CEILING == 32760.0
+    # Uninjected pixels, overscan (x < 4), dead (0), and already saturated (32760) stay bit-identical.
     bg_mask = light <= 0
     np.testing.assert_array_equal(out_img[bg_mask], real_img[bg_mask])
+    np.testing.assert_array_equal(out_img[:, :4], real_img[:, :4])
+    assert out_img[14, 14] == 0
+    assert out_img[16, 16] == 32760
     np.testing.assert_array_equal(out_wgt[bg_mask], real_wgt[bg_mask])
-    # Saturation clipped on bright injected pixel.
-    assert out_img[15, 15] == pytest.approx(balrog.CEILING)
+    # Newly saturated pixel clips at 32760 (MegaCam int16 saturation ceiling).
+    assert out_img[15, 15] == 32760
     # Inverse-variance weight decreased by injected source shot variance.
     expected_w = 1.0 / (1.0 / 0.01 + 200.0 / balrog.GAIN)
     assert out_wgt[13, 13] == pytest.approx(expected_w, rel=1e-5)
+
+
+def test_stable_tile_seed_and_wing_fft_sizing():
+    # Deterministic across calls and independent of PYTHONHASHSEED.
+    s1 = balrog._stable_tile_seed("207.257")
+    s2 = balrog._stable_tile_seed("207.257")
+    s3 = balrog._stable_tile_seed("182.277")
+    assert s1 == s2 and s1 != s3
+    assert 0 <= s1 < 2**31
+    # Full 101-px PSF wing forces stamp >= 101 and FFT >= 256 (no wraparound).
+    side, fft = balrog._stamp_and_fft_for_psf(65, 128, balrog.WING_SIZE)
+    assert side >= 101 and side % 2 == 1
+    assert fft >= side + balrog.WING_SIZE
+    assert fft >= 256
 
 
 def test_inject_coadd_arrays_hsc_and_weight_modes():
@@ -287,6 +311,15 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
 
     monkeypatch.setattr(balrog, "_render_stamps_on_canvas", _fake_render)
 
+    monkeypatch.setattr(
+        balrog,
+        "_evaluate_hsc_coadd_psfs",
+        lambda _p, ra, dec, **_kw: (
+            np.eye(51, dtype=np.float32)[None].repeat(len(ra), axis=0) / 51.0,
+            np.ones(len(ra), dtype=bool),
+        ),
+    )
+
     out_dir = tmp_path / "out"
     gaia_p = tmp_path / "gaia.npz"
     np.savez(
@@ -297,7 +330,8 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     )
     tile, band, n_act = balrog._inject_one_coadd_band((
         "182.277", "g", {"seed": 42}, str(truth_path),
-        str(g_path), "", str(out_dir), ["1p2z"], str(gaia_p), True, True, None,
+        str(g_path), "", str(out_dir), ["1p2z"], str(gaia_p), True, True,
+        None, None, 0.0, False,
     ))
     assert (tile, band, n_act) == ("182.277", "g", 1)
     out_g = out_dir / "1p2z" / "bands" / "calexp-CFIS_182_277.fits"
@@ -315,18 +349,19 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
         assert h[1].data[32, 32] > 1.0
         assert h[3].data[32, 32] > 0.04
 
-    # 2. u-band coadd writes both image and .weight.fits with untouched background.
+    # 2. u-band coadd writes both image and .weight.fits with untouched background (as_data -> tiles/).
     u_path = tmp_path / "CFIS.182.277.u.fits"
     uw_path = tmp_path / "CFIS.182.277.u.weight.fits"
     fits.PrimaryHDU(base_img, header=hdr).writeto(u_path, overwrite=True)
     fits.PrimaryHDU(np.full((64, 64), 25.0, dtype=np.float32), header=hdr).writeto(uw_path, overwrite=True)
     tile_u, band_u, n_act_u = balrog._inject_one_coadd_band((
         "182.277", "u", {"seed": 42}, str(truth_path),
-        str(u_path), str(uw_path), str(out_dir), ["1p2z"], str(gaia_p), True, True, None,
+        str(u_path), str(uw_path), str(out_dir), ["1p2z"], str(gaia_p), True, True,
+        None, None, 0.0, True,
     ))
     assert (tile_u, band_u, n_act_u) == ("182.277", "u", 1)
-    out_u = out_dir / "1p2z" / "bands" / "CFIS.182.277.u.fits"
-    out_uw = out_dir / "1p2z" / "bands" / "CFIS.182.277.u.weight.fits"
+    out_u = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.fits"
+    out_uw = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.weight.fits"
     assert out_u.is_file() and out_uw.is_file()
     with fits.open(out_u) as hu, fits.open(out_uw) as huw:
         assert hu[0].data[0, 0] == pytest.approx(0.1)

@@ -40,6 +40,12 @@ def parse_args(argv=None):
     parser.add_argument("--shear-amplitude", type=float, default=im_score.G_DEFAULT)
     parser.add_argument("--star-mask", default="mask4")
     parser.add_argument(
+        "--r-limit",
+        type=float,
+        default=None,
+        help="Optional per-branch r-band magnitude limit (e.g. 24.5 to match 3x2pt)",
+    )
+    parser.add_argument(
         "--matched-only",
         action="store_true",
         help="Score only detections matched to injected truth galaxies (real-sky Balrog)",
@@ -70,6 +76,7 @@ def main(argv=None):
         z_bin_edges=args.z_bin_edges,
         z_match=args.z_match,
         star_mask=args.star_mask,
+        r_limit=args.r_limit,
         matched_only=args.matched_only,
         workers=args.workers,
         json_out=args.json,

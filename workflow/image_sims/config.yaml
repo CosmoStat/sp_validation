@@ -63,7 +63,11 @@ image_sims:
   bands: "u,g,r,i,z"                   # photometry bands passed to ShapePipe `photometry.bands`
   photoz_weights: null                 # frostz weights bundle for `photometry.photoz_weights` ("" disables photo-z)
   fit_z: true                          # pass `hsc_z_dir` for joint r+z shape fits
-  fit_g: false                         # pass `hsc_g_dir` for joint r+g(+z) shape fits
+  fit_g: true                          # pass `hsc_g_dir` for joint g+r+z shape fits (matches survey3)
+  real_as_data: true                   # run bg: real through ShapePipe input_type: data (all real-survey steps)
+  real_flats: null                     # CFHT master flats directory for bg: real input_type: data
+  real_masks: null                     # UNIONS HealSparse sky-mask directory for bg: real input_type: data
+  real_aux: null                       # UNIONS aux dir (gaia_dr3/dr4, sfd_ebv, frostz) for bg: real input_type: data
   gaia_star_cat: null                  # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_stars.npz
   gaia_colour_cat: null                # path (supports {pair}); null -> gaia_star_cat
   gaia_binary_cat: null                # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_binaries.npz
@@ -78,3 +82,4 @@ image_sims:
   z_bin_edges: null                    # optional custom true-redshift bin edges (for score_by: redshift)
   z_match: brightest                   # 'brightest', 'nearest', or 'flux_weighted'
   star_mask: mask4                     # bright-star mask preset ('mask4', 'mask124', or 'none')
+  r_limit: null                        # optional per-branch r-band magnitude cut (e.g. 24.5)

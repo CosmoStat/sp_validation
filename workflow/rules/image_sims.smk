@@ -119,9 +119,14 @@ if PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("fetch_photoz", Tr
     PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
+REAL_AS_DATA = bool(IMSIM.get("real_as_data", True)) and BG == "real"
+REAL_FLATS = IMSIM.get("real_flats")
+REAL_MASKS = IMSIM.get("real_masks")
+REAL_AUX = IMSIM.get("real_aux")
 MASK_CONFIG = IMSIM["mask_config"]
 SCORE_BY = IMSIM["score_by"]
 SCORE_THREADS = int(IMSIM["score_threads"])
+R_LIMIT = IMSIM.get("r_limit")
 if IMSIM["tiles"] is not None:
     TILES_FILTER = list(IMSIM["tiles"])
     _bad_tiles = [t for t in TILES_FILTER if not isinstance(t, str)]
@@ -252,6 +257,50 @@ def _resolve_pair_path(template, default_path, pair, shear=""):
 
 def _build_shapepipe_config(pair, shear, first_tile):
     out_dir = f"{RUN_DIR}/out/{pair}_{first_tile}_{shear}"
+    if REAL_AS_DATA:
+        arm_root = f"{SET_DIR}/images/{pair}/{shear}"
+        tiles_dir = f"{arm_root}/tiles"
+        exps_dir = f"{arm_root}/exposures"
+        sp_cfg = {
+            "run": f"{pair}_{first_tile}_{shear}",
+            "input_type": "data",
+            "machine": SP_PROFILE,
+            "psf_model": PSF_MODEL,
+            "exposure_masking": EXPOSURE_MASKING,
+            "tile_list": f"{out_dir}/tiles.txt",
+            "inputs": {
+                "tiles": tiles_dir,
+                "exposures": exps_dir,
+                **({"flats": REAL_FLATS} if REAL_FLATS else {}),
+                **({"masks": REAL_MASKS} if REAL_MASKS else {}),
+                **({"aux": REAL_AUX} if REAL_AUX else {}),
+            },
+            "outputs": {
+                "products_dir": out_dir,
+            },
+        }
+        if SP_CONTAINER:
+            sp_cfg["container"] = SP_CONTAINER
+        if BANDS and BANDS.strip() != "r":
+            photometry = {
+                "bands": BANDS,
+                "band_dirs": [tiles_dir],
+            }
+            if PHOTOZ_WEIGHTS is not None:
+                photometry["photoz_weights"] = PHOTOZ_WEIGHTS
+            sp_cfg["photometry"] = photometry
+        sp_cfg["hsc_z_dir"] = tiles_dir if FIT_Z else ""
+        sp_cfg["hsc_g_dir"] = tiles_dir if FIT_G else ""
+        if FIT_G and PHOTOZ_WEIGHTS:
+            sp_cfg["hsc_g_colour"] = True
+        for k, v in _SP_EXTRA.items():
+            if isinstance(v, str):
+                sp_cfg[k] = v.replace("{pair}", pair).replace("{shear}", shear)
+            else:
+                sp_cfg[k] = v
+        _validate_shapepipe_keys(sp_cfg, source="image_sims (merged ShapePipe config)")
+        return sp_cfg
+
     rays = "-rays" if EXPOSURE_MASKING == "weightmask" else ""
     img_root = f"{SET_DIR}/images/{pair}/{shear}{rays}/images"
     bands_dir = f"{SET_DIR}/images/{pair}/{shear}/bands"
@@ -308,7 +357,7 @@ def _build_shapepipe_config(pair, shear, first_tile):
     sp_cfg["hsc_z_dir"] = bands_dir if FIT_Z else ""
     if FIT_G:
         sp_cfg["hsc_g_dir"] = bands_dir
-        if PHOTOZ_WEIGHTS and BG in ("real", "twin"):
+        if PHOTOZ_WEIGHTS:
             sp_cfg["hsc_g_colour"] = True
     for k, v in _SP_EXTRA.items():
         if isinstance(v, str):
@@ -561,6 +610,8 @@ def _mbias_cli_args():
     ]
     if BG in ("real", "twin"):
         parts.append("--matched-only")
+    if R_LIMIT is not None:
+        parts.append(f"--r-limit {float(R_LIMIT)}")
     if AGAINST_RUN_DIR:
         parts.append(f"--against {shlex.quote(AGAINST_RUN_DIR)}")
     if IMSIM["pairs"] is not None:
