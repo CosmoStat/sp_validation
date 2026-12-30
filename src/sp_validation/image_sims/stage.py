@@ -869,6 +869,10 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     if coadd_bands_wanted:
         real_tiles_dir = real_dir / "tiles"
         real_tiles_dir.mkdir(parents=True, exist_ok=True)
+        for tile, exps in tile_exps.items():  # what ShapePipe stacks r from
+            (real_tiles_dir / f"CFIS.{tile}.r.exposures.txt").write_text(
+                "".join(f"{e}p\n" for e in exps)
+            )
         local_tiles_search = [
             p for p in (
                 (Path(cfg["local_tiles_dir"]) if cfg.get("local_tiles_dir") else None),
