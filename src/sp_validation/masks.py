@@ -8,6 +8,7 @@ correlation/confusion matrices) used when building catalogues.
 """
 
 import os
+import pwd
 import subprocess
 from pathlib import Path
 
@@ -84,12 +85,20 @@ def map_path(source):
     source = str(source)
     if not source.startswith(REMOTE_SCHEMES):
         return source
-    cache = Path(
-        os.environ.get(
-            "SP_VALIDATION_MASK_CACHE", Path.home() / ".cache/sp_validation/masks"
-        )
-    )
-    local = cache / source.split(":", 1)[1].lstrip("/")
+    rel = source.split(":", 1)[1].lstrip("/")
+    env_cache = os.environ.get("SP_VALIDATION_MASK_CACHE")
+    cache = Path(env_cache) if env_cache else (Path.home() / ".cache/sp_validation/masks")
+    local = cache / rel
+    if not local.exists() and not env_cache:
+        # Snakemake passes ``--home <workdir>`` to apptainer, hiding ``~/.cache``.
+        try:
+            pw = pwd.getpwuid(os.getuid())
+            for base in (Path(pw.pw_dir), Path("/home") / pw.pw_name):
+                cand = base / ".cache/sp_validation/masks" / rel
+                if cand.exists():
+                    return str(cand)
+        except KeyError:
+            pass
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
         part = local.with_name(f"{local.name}.part{os.getpid()}")
