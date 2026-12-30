@@ -720,8 +720,9 @@ def white_templates(
 ) -> np.ndarray:
     """Constant spectra of a harmonic data vector, ``(n_data, n_modes)``.
 
-    ``"GG"`` gives one constant per lens bin in its own clustering spectrum: shot
-    noise that is not Poisson, and the white part of nonlinear bias. ``"GL"`` gives
+    ``"GG"`` gives one constant per kept galaxy clustering spectrum (autos and
+    cross-bin pairs): non-Poisson shot noise, 1-halo cross-power, and the white
+    part of nonlinear bias. ``"GL"`` gives
     one per lens bin in its lensing spectra, scaled between source bins as a mass at
     the lens (:func:`point_mass_geometric_weights`): the harmonic form of the point
     mass in ``gamma_t``. ``"LL"`` gives one per source bin in its own shear spectrum:
@@ -735,6 +736,19 @@ def white_templates(
     bands = vector.operators.shape[1]
     columns = []
     for family in families:
+        if family == "GG":
+            for p, (a, b) in enumerate(pairs):
+                if a[0] + b[0] != "GG":
+                    continue
+                full = np.zeros(vector.operators.shape[:2])
+                full[p] = vector.operators[p].sum(-1)
+                kept = np.zeros(len(vector.labels))
+                kept[: len(vector.indices)] = full.reshape(-1, bands).ravel()[
+                    vector.indices
+                ]
+                if np.any(kept):
+                    columns.append(kept / np.abs(kept).max())
+            continue
         for i in vector.wl_bins if family == "LL" else vector.gc_bins:
             full = np.zeros(vector.operators.shape[:2])
             for p, (a, b) in enumerate(pairs):

@@ -326,6 +326,36 @@ def test_white_spectra_leave_the_likelihood_blind_to_constants():
     assert shift @ shear.icov @ shift < 1e-6 * (shift @ shear.icov_raw @ shift)
 
 
+def test_white_spectra_cover_lens_cross_spectra():
+    """When GG cross-bin pairs are kept, white_spectra=('GG', 'GL') marginalizes one
+    constant per kept clustering pair (autos and crosses), leaving shear untouched."""
+    ell = np.arange(301.0)
+    spin2 = np.sqrt(np.clip((ell + 2) * (ell + 1) * ell * (ell - 1), 0, None))
+    spin2 /= (ell + 0.5) ** 2
+    ops = np.eye(301)[10:300:30]
+    pairs = [("G0", "G0"), ("G0", "G1"), ("G1", "G1"), ("G1", "L0"), ("L0", "L0")]
+    block = Block("cl", pairs, np.broadcast_to(ops, (len(pairs), *ops.shape)).copy())
+    cov = np.eye(len(pairs) * ops.shape[0])
+    vector = DataVector(
+        [block],
+        NZ,
+        data=np.zeros(len(cov)),
+        cov=cov,
+        magnification=True,
+        white_spectra=("GG", "GL"),
+    )
+    assert vector.white_templates.shape == (50, 4)  # 2 GG autos, 1 GG cross, 1 GL
+    for pair, shape in enumerate((ops.sum(1), ops.sum(1), ops.sum(1), ops @ spin2)):
+        shift = np.zeros((5, 10))
+        shift[pair] = shape
+        shift = shift.ravel()
+        assert shift @ vector.icov @ shift < 1e-6 * (shift @ vector.icov_raw @ shift)
+    shift = np.zeros((5, 10))
+    shift[4] = 1.0
+    shift = shift.ravel()
+    npt.assert_allclose(shift @ vector.icov @ shift, shift @ vector.icov_raw @ shift)
+
+
 def test_w_constant_leaves_the_likelihood_blind_to_a_constant_per_lens_bin():
     """In w(theta) of each lens bin as a SACC file holds it; lensing keeps its own."""
     from sp_validation import sacc_io
