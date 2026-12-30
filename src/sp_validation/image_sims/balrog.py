@@ -1607,44 +1607,45 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
     n_active = int(np.count_nonzero(flux > 0))
 
     if is_hsc:
-        with fits.open(base_img_p, memmap=False) as hdul:
-            prim_hdu = hdul[0].copy()
-            extra_hdus = [h.copy() for h in hdul[4:]]
-
-        for arm in arms:
-            light = np.zeros(base_img.shape, dtype=np.float32)
-            if n_active > 0:
-                sersic = _galaxy_sersic_for_arm(
-                    truth, idx, arm, truth_band, single_component=single_component
+        # Keep the base HSC FITS open while writing each arm so variable-length
+        # array (VLA) columns in the LSST PSF/SkyWcs archive HDUs (4+) keep
+        # their heap backing intact.
+        with fits.open(base_img_p) as base_hdul:
+            extra_hdus = list(base_hdul[4:])
+            for arm in arms:
+                light = np.zeros(base_img.shape, dtype=np.float32)
+                if n_active > 0:
+                    sersic = _galaxy_sersic_for_arm(
+                        truth, idx, arm, truth_band, single_component=single_component
+                    )
+                    _render_stamps_on_canvas(
+                        light, qx, qy, flux, s_idx, psf_stamps, jac, sersic,
+                        one_based=False, growth=growth,
+                    )
+                out_i, out_v, out_m = inject_coadd_arrays(
+                    base_img,
+                    base_var,
+                    light,
+                    unit_corr,
+                    per_count=per_count,
+                    saturation=SATURATION[band],
+                    is_variance=True,
+                    base_mask=base_mask,
+                    sat_bit=sat_bit,
                 )
-                _render_stamps_on_canvas(
-                    light, qx, qy, flux, s_idx, psf_stamps, jac, sersic,
-                    one_based=False, growth=growth,
-                )
-            out_i, out_v, out_m = inject_coadd_arrays(
-                base_img,
-                base_var,
-                light,
-                unit_corr,
-                per_count=per_count,
-                saturation=SATURATION[band],
-                is_variance=True,
-                base_mask=base_mask,
-                sat_bit=sat_bit,
-            )
-            dst_dir = out / arm / sub_dir
-            dst_dir.mkdir(parents=True, exist_ok=True)
-            dst = dst_dir / out_name
-            tmp = dst.with_suffix(".tmp")
-            out_hdul = fits.HDUList([
-                prim_hdu.copy(),
-                fits.ImageHDU(out_i, header=img_hdr),
-                fits.ImageHDU(out_m, header=mask_hdr),
-                fits.ImageHDU(out_v, header=var_hdr),
-                *(h.copy() for h in extra_hdus),
-            ])
-            out_hdul.writeto(tmp, overwrite=True)
-            os.replace(tmp, dst)
+                dst_dir = out / arm / sub_dir
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                dst = dst_dir / out_name
+                tmp = dst.with_suffix(".tmp")
+                out_hdul = fits.HDUList([
+                    base_hdul[0],
+                    fits.ImageHDU(out_i, header=img_hdr),
+                    fits.ImageHDU(out_m, header=mask_hdr),
+                    fits.ImageHDU(out_v, header=var_hdr),
+                    *extra_hdus,
+                ])
+                out_hdul.writeto(tmp, overwrite=True)
+                os.replace(tmp, dst)
     else:
         for arm in arms:
             light = np.zeros(base_img.shape, dtype=np.float32)

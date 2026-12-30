@@ -282,8 +282,12 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     base_var = np.full((64, 64), 0.04, dtype=np.float32)
     prim_hdr = fits.Header([("AR_HDU", 5), ("PSF_ID", 42), ("FILTER", "HSC-G")])
     ar_col = fits.Column(name="DATA", format="J", array=np.array([10, 20, 30], dtype=np.int32))
+    vla_rows = np.empty(2, dtype=object)
+    vla_rows[0] = np.frombuffer(b"SkyWcs-row-0", dtype=np.uint8)
+    vla_rows[1] = np.frombuffer(b"SkyWcs-row-1-longer", dtype=np.uint8)
+    vla_col = fits.Column(name="wcs", format="QB()", array=vla_rows)
     ar_hdu1 = fits.BinTableHDU.from_columns([ar_col], header=fits.Header([("AR_NAME", "CoaddPsf")]))
-    ar_hdu2 = fits.BinTableHDU.from_columns([ar_col], header=fits.Header([("AR_NAME", "SkyWcs")]))
+    ar_hdu2 = fits.BinTableHDU.from_columns([vla_col], header=fits.Header([("AR_NAME", "SkyWcs")]))
 
     g_path = tmp_path / "calexp-CFIS_182_277.fits"
     fits.HDUList([
@@ -397,6 +401,8 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
         assert h[4].header["AR_NAME"] == "CoaddPsf"
         assert h[5].header["AR_NAME"] == "SkyWcs"
         np.testing.assert_array_equal(h[4].data["DATA"], np.array([10, 20, 30], dtype=np.int32))
+        assert bytes(h[5].data["wcs"][0]) == b"SkyWcs-row-0"
+        assert bytes(h[5].data["wcs"][1]) == b"SkyWcs-row-1-longer"
         # Corner pixel untouched, centre pixels increased.
         assert h[1].data[0, 0] == pytest.approx(0.1)
         assert h[3].data[0, 0] == pytest.approx(0.04)
