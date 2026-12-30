@@ -770,8 +770,14 @@ decisions:
       shape noise and cutting f_mask >= 0.35 (>= 0.50) shifts global <gamma> by
       (-0.022, -0.025)e-4 ((+0.014, -0.008)e-4); PSF residuals stay within
       limits (clean rho1(0) = 1.13e-4, dT/T = +0.84e-3 vs 1.19e-4 / +0.85e-3
-      at >= 0.35 and 1.57e-4 / +1.58e-3 at >= 0.50). Per-object sky masks and
-      N_EPOCH >= 2 already remove masked areas cleanly without dropping tiles.
+      at >= 0.35 and 1.57e-4 / +1.58e-3 at >= 0.50). The limits test the 992
+      tiles below 0.35: there a straight line in f_mask gives, per 0.1 of
+      masked fraction, density -2.2 +/- 2.1%, response +1.1 +/- 0.5%, mean
+      shear (+2.1 +/- 1.9, +3.5 +/- 1.8)e-4 and dT/T (+0.10 +/- 0.11)e-3.
+      Above 0.35 three tiles are too few to judge: the error of their density
+      is 36 to 46%, against a limit of 15%. They stay because they hold 0.14%
+      of the galaxies and move no mean. The survey's 22,302 tiles hold some 70
+      of them, enough to repeat the measurement.
       Values: none.
     options:
       no_cut:

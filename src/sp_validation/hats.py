@@ -273,11 +273,11 @@ def export_hats_to_fits(
                 held = [rest] if len(rest) else []
                 n_held = len(rest)
 
-    if workers > 1 and len(pixels) > 1:
-        with ThreadPoolExecutor(workers) as pool:
-            consume(pool.map(fetch, pixels))
-    else:
-        consume(fetch(pixel) for pixel in pixels)
+    # One batch of pixels at a time, so that memory holds at most ``2 * workers``
+    # pixels beside the rows waiting for the next file.
+    with ThreadPoolExecutor(workers) as pool:
+        for start in range(0, len(pixels), 2 * workers):
+            consume(pool.map(fetch, pixels[start : start + 2 * workers]))
     if n_held:
         write(pd.concat(held, ignore_index=True), final=True)
 
