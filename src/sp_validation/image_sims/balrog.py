@@ -612,18 +612,19 @@ def inject_coadd_arrays(
     pos_light = np.maximum(light, np.float32(0.0))
     pc = np.float32(max(float(per_count), 0.0))
     shot = np.sqrt(pos_light * pc) * unit_noise.astype(np.float32)
-    added = base_img.astype(np.float32) + light + shot
+    base_f = base_img.astype(np.float32)
     sat_f = np.float32(saturation)
-    out_img = np.where(pos, np.minimum(added, sat_f), base_img.astype(np.float32)).astype(
-        np.float32
-    )
+    # Leave already-saturated real pixels untouched so bright stars are never clipped downward.
+    active = pos & np.isfinite(base_f) & (base_f < sat_f)
+    added = base_f + light + shot
+    out_img = np.where(active, np.minimum(added, sat_f), base_f).astype(np.float32)
     out_vw = base_var_or_wgt.astype(np.float32, copy=True)
     if is_variance:
-        valid = pos & np.isfinite(out_vw) & (out_vw > 0.0)
+        valid = active & np.isfinite(out_vw) & (out_vw > 0.0)
         if np.any(valid):
             out_vw[valid] = (out_vw[valid] + pos_light[valid] * pc).astype(np.float32)
     else:
-        valid = pos & np.isfinite(out_vw) & (out_vw > 0.0)
+        valid = active & np.isfinite(out_vw) & (out_vw > 0.0)
         if np.any(valid):
             out_vw[valid] = (
                 1.0 / (1.0 / out_vw[valid].astype(np.float64) + pos_light[valid] * float(pc))
@@ -631,7 +632,7 @@ def inject_coadd_arrays(
     out_mask = None
     if base_mask is not None:
         out_mask = base_mask.copy()
-        newly_sat = pos & (added >= sat_f)
+        newly_sat = active & (added >= sat_f)
         if np.any(newly_sat):
             out_mask[newly_sat] |= np.asarray(1 << int(sat_bit), dtype=out_mask.dtype)
     return out_img, out_vw, out_mask
@@ -1332,7 +1333,13 @@ class Uninjected:
         return self.root / "kept" / f"headers-{exp}.npy"
 
     def zero_points(self, tile: str) -> dict[str, float]:
-        """Each band's zero point less its shift on Gaia's stars (``gaia_zp``) [mag]."""
+        """Magnitude of one count of drawn light, such that ShapePipe reads it back.
+
+        ShapePipe multiplies its fluxes by the tie to Gaia's stars (``gaia_zp``) and by the
+        light that the stars have beyond its PSF stamp (``psf_wing_corr``). The stacked PSF
+        that ``u``, ``i`` and ``z2`` are drawn with ends at that stamp, so its zero point
+        leaves out both. The Subaru PSF is drawn with that light in it.
+        """
         import pyarrow.parquet as pq
 
         rel = Path("tiles") / tile[:2] / tile / f"tractor_phot-{tile}.parquet"
@@ -1341,12 +1348,18 @@ class Uninjected:
             self.root / "products" / rel,
         )
         metadata = pq.read_schema(path).metadata
-        shifts = next(
-            found
+        found = next(
+            record
             for value in metadata.values()
-            if value.startswith(b"{") and (found := json.loads(value).get("gaia_zp")) is not None
+            if value.startswith(b"{") and "gaia_zp" in (record := json.loads(value))
         )
-        return {b: zp - float(shifts.get(b, {}).get("d_mag", 0.0)) for b, zp in _band_zp().items()}
+        zero_points = {}
+        for b, zp in _band_zp().items():
+            zp -= float(found["gaia_zp"].get(b, {}).get("d_mag", 0.0))
+            if b != "r" and b not in HSC_BANDS and b in found["band_info"]:
+                zp -= 2.5 * np.log10(found["band_info"][b]["psf_wing_corr"])
+            zero_points[b] = float(zp)
+        return zero_points
 
     def subaru(self, tile: str, band: str) -> tuple[tuple[float, float], np.ndarray]:
         """The coadd's offset from ``r`` [arcsec] and the light that its PSF misses."""
@@ -1418,8 +1431,14 @@ def _evaluate_hsc_coadd_psfs(
     *,
     missing_light_curve: np.ndarray | None = None,
     wing_size: int = WING_SIZE,
+    whole_of_unit_sum: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Evaluate ShapePipe's visit-gated ``HscCoadd`` PSF (+ ``missing_light`` wings)."""
+    """Evaluate ShapePipe's visit-gated ``HscCoadd`` PSF (+ ``missing_light`` wings).
+
+    On a real coadd the whole PSF has unit sum, because ShapePipe ties to Gaia the fluxes
+    that it fits with the wings in its PSF. On a simulated one the core has unit sum and the
+    wings come on top, as Narcissus draws the stars that ShapePipe ties to there.
+    """
     from shapepipe.utilities.hsc import HscCoadd, with_missing_light
 
     coadd = HscCoadd(coadd_path)
@@ -1435,10 +1454,11 @@ def _evaluate_hsc_coadd_psfs(
         if not (np.isfinite(s) and s > 0):
             valid[i] = False
             continue
-        # The coadd's zero point holds for its PSF without the light that it misses.
         psf = psf / s
         if use_ml:
             psf = with_missing_light(psf, missing_light_curve, out_side)
+            if whole_of_unit_sum:
+                psf = psf / psf.sum()
         out[i] = psf.astype(np.float32)
     return out, valid
 
@@ -1562,6 +1582,7 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
                 sky_radec[idx, 1],
                 missing_light_curve=missing_light_curve,
                 wing_size=WING_SIZE,
+                whole_of_unit_sum=as_data,
             )
             flux = np.where(psf_valid, flux, np.float32(0.0)).astype(np.float32)
             mom_key = f"gal_B_LN_HSC_{band.upper()}"
@@ -1602,7 +1623,18 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
                     & (gmag >= 17.0) & (gmag <= 21.5)
                 )
                 sx, sy = sx[ok_s], sy[ok_s]
-            s_psf = StackedPsf(base_img, np.where(bad, 0.0, base_wgt), sx, sy)
+            # Subtract coadd sky pedestal before stacking empirical PSF stars
+            # (matches narcissus.images.five_band.draw_coadd.read_donor).
+            from shapepipe.modules.tractor_package import tile as _survey_tile
+
+            img_cal, ivar_cal, _ = _survey_tile.calibrate_band(
+                base_img.copy(),
+                np.where(bad, 0.0, base_wgt).astype(np.float32),
+                ~bad,
+                cell=min(200, ny, nx),
+                inplace=True,
+            )
+            s_psf = StackedPsf(img_cal, ivar_cal, sx, sy)
             psf_stamps = np.stack(
                 [
                     s_psf.evaluate(

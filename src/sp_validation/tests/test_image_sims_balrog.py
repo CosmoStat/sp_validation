@@ -124,6 +124,7 @@ def test_inject_coadd_arrays_hsc_and_weight_modes():
     base_var = np.full((32, 32), 0.04, dtype=np.float32)
     base_mask = np.zeros((32, 32), dtype=np.int32)
     base_mask[0, 0] = 1  # BAD bit
+    base_img[11, 11] = 2500.0  # already above HSC g/z saturation -> must stay untouched!
     light = np.zeros((32, 32), dtype=np.float32)
     light[10:18, 10:18] = 50.0
     light[14, 14] = 5000.0  # saturates HSC g/z (1500.0)
@@ -144,6 +145,8 @@ def test_inject_coadd_arrays_hsc_and_weight_modes():
     np.testing.assert_array_equal(out_i[bg], base_img[bg])
     np.testing.assert_array_equal(out_v[bg], base_var[bg])
     np.testing.assert_array_equal(out_m[bg], base_mask[bg])
+    assert out_i[11, 11] == pytest.approx(2500.0)
+    assert out_v[11, 11] == pytest.approx(0.04)
     assert out_i[14, 14] == pytest.approx(balrog.SATURATION["g"])
     assert (out_m[14, 14] & (1 << 1)) != 0
     assert (out_m[12, 12] & (1 << 1)) == 0
@@ -180,6 +183,30 @@ def test_correlated_coadd_noise_and_per_count():
     bad = np.zeros_like(img, dtype=bool)
     pc = balrog._measure_coadd_per_count(img, var, bad, "g", {})
     assert pc == pytest.approx(0.05, rel=0.05)
+
+
+def test_zero_points_undo_what_shapepipe_multiplies_its_fluxes_by(tmp_path):
+    """Drawn light of magnitude m is m again after ``gaia_zp`` and ``psf_wing_corr``."""
+    import json
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    record = {
+        "gaia_zp": {"u": {"d_mag": 0.026}, "i": {"d_mag": 0.025}, "g": {"d_mag": -0.02}, "r": {"d_mag": 0.0}},
+        "band_info": {b: {"psf_wing_corr": w} for b, w in {"u": 1.011, "i": 1.028, "g": 1.012, "r": 1.0}.items()},
+    }
+    path = tmp_path / "products/tiles/20/207.257/tractor_phot-207.257.parquet"
+    path.parent.mkdir(parents=True)
+    schema = pa.schema([("a", pa.int8())], metadata={"shapepipe_tractor": json.dumps(record)})
+    pq.write_table(schema.empty_table(), path)
+    zp = balrog.Uninjected(tmp_path).zero_points("207.257")
+    for band, nominal in {"u": 30.0, "i": 30.0}.items():
+        counts = 10 ** (-0.4 * (22.0 - zp[band]))
+        flux = counts * record["band_info"][band]["psf_wing_corr"] * 10 ** (0.4 * record["gaia_zp"][band]["d_mag"])
+        assert nominal - 2.5 * np.log10(flux) == pytest.approx(22.0)
+    assert zp["g"] == pytest.approx(27.02)  # the Subaru PSF is drawn with its wings
+    assert zp["r"] == 30.0
 
 
 def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
@@ -349,6 +376,17 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     fake_chrom.chip_psf_moments = lambda p, pixel_scale=0.187: (0.0, 0.0, 0.5)
     fake_chrom.subaru_growth = lambda b, bln, area: np.zeros_like(bln)
 
+    cal_called = {}
+
+    def _fake_calibrate_band(img, ivar, good, cell=200, inplace=False):
+        cal_called["shape"] = img.shape
+        cal_called["cell"] = cell
+        med = float(np.median(img[good])) if np.any(good) else 0.0
+        return (img - med).astype(np.float32), ivar, {"bkg_med": med}
+
+    fake_tile = types.ModuleType("shapepipe.modules.tractor_package.tile")
+    fake_tile.calibrate_band = _fake_calibrate_band
+
     for name, mod in [
         ("narcissus", types.ModuleType("narcissus")),
         ("narcissus.images", types.ModuleType("narcissus.images")),
@@ -357,6 +395,10 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
         ("narcissus.images.chip", fake_chip),
         ("narcissus.images.five_band.draw_coadd", fake_coadd),
         ("narcissus.images.psf.chromatic", fake_chrom),
+        ("shapepipe", types.ModuleType("shapepipe")),
+        ("shapepipe.modules", types.ModuleType("shapepipe.modules")),
+        ("shapepipe.modules.tractor_package", types.ModuleType("shapepipe.modules.tractor_package")),
+        ("shapepipe.modules.tractor_package.tile", fake_tile),
     ]:
         monkeypatch.setitem(sys.modules, name, mod)
 
@@ -428,6 +470,7 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     out_u = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.fits"
     out_uw = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.weight.fits"
     assert out_u.is_file() and out_uw.is_file()
+    assert cal_called == {"shape": (64, 64), "cell": 64}
     with fits.open(out_u) as hu, fits.open(out_uw) as huw:
         assert hu[0].data[0, 0] == pytest.approx(0.1)
         assert huw[0].data[0, 0] == pytest.approx(25.0)
@@ -561,7 +604,8 @@ def test_draw_twin_unsheared_r_exposure_unmocked(tmp_path):
     """End-to-end unmocked test of ``_draw_twin_unsheared_r_exposure`` with real Narcissus."""
     pytest.importorskip("narcissus.images.bright_stars")
     pytest.importorskip("narcissus.images.chip")
-    from narcissus.images.delivered import CEILING as DELIV_CEIL, sky_level
+    from narcissus.images.delivered import CEILING as DELIV_CEIL
+    from narcissus.images.delivered import sky_level
     from narcissus.images.five_band.draw_r import DEAD_PIXEL, FAINT_LIGHT
 
     exp = "9999999"
@@ -596,7 +640,7 @@ def test_draw_twin_unsheared_r_exposure_unmocked(tmp_path):
         ("POLZERO2", 2306.5), ("POLSCAL2", 2306.0), ("PSF_SAMP", 1.0),
     ])
     psf_col = fits.Column(
-        name="PSF_MASK", format=f"{psf.size}E", dim=f"(51,51,1)", array=psf.reshape(1, 1, 51, 51)
+        name="PSF_MASK", format=f"{psf.size}E", dim="(51,51,1)", array=psf.reshape(1, 1, 51, 51)
     )
     psf_hdul = fits.HDUList([
         fits.PrimaryHDU(),
