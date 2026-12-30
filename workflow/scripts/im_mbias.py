@@ -31,7 +31,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--against", default=None, help="Optional second run for paired differences"
     )
-    parser.add_argument("--by", choices=[*im_score.BINS, "depth"], default="magnitude")
+    parser.add_argument("--by", choices=[*im_score.BINS, "depth"], default="photoz")
     parser.add_argument("--pairs", nargs="+", default=None)
     parser.add_argument("--tiles", nargs="+", default=None)
     parser.add_argument("--mask", required=True, help="Selection mask YAML")
@@ -39,6 +39,34 @@ def parse_args(argv=None):
     parser.add_argument("--z-match", default="brightest")
     parser.add_argument("--shear-amplitude", type=float, default=im_score.G_DEFAULT)
     parser.add_argument("--star-mask", default="mask4")
+    parser.add_argument(
+        "--no-star-light",
+        dest="star_light",
+        action="store_const",
+        const=False,
+        default=None,
+        help='Disable 4.5" MASK_STAR_LIGHT cut around simulated 14 < G < 19.5 Gaia stars',
+    )
+    parser.add_argument(
+        "--r-limit",
+        type=im_score._parse_r_limit,
+        default=im_score.R_LIMIT_DEFAULT,
+        help=f"Per-branch r-band magnitude limit (default: {im_score.R_LIMIT_DEFAULT}; 'none' for all)",
+    )
+    parser.add_argument(
+        "--no-r-limit",
+        dest="r_limit",
+        action="store_const",
+        const=None,
+        help="Score all magnitudes without the survey r < 24.5 cut",
+    )
+    parser.add_argument(
+        "--no-response-cells",
+        dest="response_cells",
+        action="store_false",
+        default=True,
+        help="Use one global response instead of the survey seeing/PSF-ratio/band cells",
+    )
     parser.add_argument(
         "--matched-only",
         action="store_true",
@@ -70,6 +98,9 @@ def main(argv=None):
         z_bin_edges=args.z_bin_edges,
         z_match=args.z_match,
         star_mask=args.star_mask,
+        star_light=args.star_light,
+        r_limit=args.r_limit,
+        response_cells=args.response_cells,
         matched_only=args.matched_only,
         workers=args.workers,
         json_out=args.json,

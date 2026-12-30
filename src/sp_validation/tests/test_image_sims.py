@@ -351,8 +351,9 @@ def test_im_sim_mask_matches_data_cuts(name):
     expected_dat = [c for c in data_cfg["dat"] if c["col_name"] not in data_only_cols]
     assert sim_cfg["dat"] == expected_dat
 
-    data_cfg["metacal"].pop("seeing_edges", None)
-    data_cfg["metacal"].pop("psf_ratio_edges", None)
+    if name == "mask_v2.0":
+        data_cfg["metacal"].pop("seeing_edges", None)
+        data_cfg["metacal"].pop("psf_ratio_edges", None)
     assert sim_cfg["metacal"] == data_cfg["metacal"]
 
 
@@ -498,6 +499,21 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
     assert np.isclose(epb, epa, rtol=1e-12)
     assert np.isclose(ecb, eca, rtol=1e-12)
 
+
+
+def test_apply_star_light_mask():
+    """MASK_STAR_LIGHT cuts within 4.5 arcsec of 14 < G < 19.5 Gaia stars only."""
+    from sp_validation.image_sims.truth import apply_star_light_mask
+
+    gaia_ra = np.array([150.0, 150.05, 150.10])
+    gaia_dec = np.array([20.0, 20.0, 20.0])
+    gaia_g = np.array([16.0, 13.0, 20.0])  # only first is inside (14, 19.5)
+    det_ra = np.array([150.0, 150.0, 150.05, 150.10])
+    det_dec = np.array(
+        [20.0 + 3.0 / 3600.0, 20.0 + 6.0 / 3600.0, 20.0 + 1.0 / 3600.0, 20.0 + 1.0 / 3600.0]
+    )
+    keep = apply_star_light_mask(det_ra, det_dec, gaia_ra, gaia_dec, gaia_g)
+    assert list(keep) == [False, True, True, True]
 
 
 def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
