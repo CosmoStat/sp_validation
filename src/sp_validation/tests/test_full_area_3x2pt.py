@@ -438,6 +438,12 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
         per_image = res[-1][-1].sum(0).tolist()
         assert per_image == ([300] * 5 if limit is None else [200, 210, 190, 200, 200])
     assert counts == {None: 300, 24.5: 200}
+    # Default r_limit matches the 3x2pt source cut (r < 24.5).
+    out_def = tmp_path / "default"
+    _, rec_def = fa.build_sources_fiveband([str(path.parent)], str(tiles), out_def, workers=1)
+    assert rec_def["r_limit"] == 24.5
+    assert len(np.load(out_def / "sources_all.npz")["ra"]) == 200
+    assert yaml.safe_load((fa.ROOT / "config/calibration/nz/shapepipe_photometry.yaml").read_text())["z2_offset"] == -0.085
 
 
 def test_effective_psf_area_and_seeing_step():
