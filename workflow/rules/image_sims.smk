@@ -678,7 +678,7 @@ if MEASURE:
                     out.writelines(f"{t}\n" for t in json.load(fh)["tiles"])
                 with open(f"{params.out}/run.yaml", "w") as fh:
                     fh.write(params.sp_yaml)
-                shell("workflow/scripts/uninjected.sh {params.sp_bin} {params.out} {params.sp_args}")
+                shell(f"{SPV_REPO}/workflow/scripts/uninjected.sh" " {params.sp_bin} {params.out} {params.sp_args}")
 
 
 # --- scoring (`sp_validation.image_sims.score`) ---------------------------
