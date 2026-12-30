@@ -40,3 +40,5 @@ image_sims:
 
   score_by: magnitude
   score_threads: 4
+  mask_config: config/calibration/mask_per_image_detection.yaml
+  r_limit: 24.5

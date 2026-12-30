@@ -403,7 +403,7 @@ if MEASURE:
 
 # --- self-staging from public & CADC archive sources ----------------------
 _STAGE_CFG = dict(STAGE or {}, set_dir=SET_DIR)
-_EXTRA_STAGE_BANDS = [b.strip() for b in str(BANDS or "").split(",") if b.strip() and b.strip() != "r"]
+_EXTRA_STAGE_BANDS = [b.strip() for b in re.split("[,/]", str(BANDS or "")) if b.strip() and b.strip() != "r"]
 if BG in ("real", "twin"):
     _STAGE_CFG.setdefault("keep_real_exposures", BG == "real")
     _STAGE_CFG.setdefault("keep_real_coadds", BG == "twin")

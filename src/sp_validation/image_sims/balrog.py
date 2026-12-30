@@ -89,6 +89,15 @@ def _stable_seed(name: str) -> int:
     return int(hashlib.blake2b(name.encode("utf-8"), digest_size=4).hexdigest(), 16) & 0x7FFFFFFF
 
 
+def _pin_if_worker() -> None:
+    """Pin to one CPU core inside a ProcessPoolExecutor worker (no-op in MainProcess)."""
+    from multiprocessing import current_process
+    from narcissus.images.chip import pin_worker
+
+    if current_process()._identity:
+        pin_worker()
+
+
 def _parse_datasec(header: fits.Header, shape: tuple[int, int]) -> tuple[int, int, int, int]:
     """Return 0-based ``(x0, x1, y0, y1)`` science bounds for a CCD array."""
     ny, nx = shape
@@ -967,11 +976,11 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
         stack5_x_shift,
         refined_headers,
     ) = task
-    from narcissus.images.chip import ChipDrawer, pin_worker, stamp_index
+    from narcissus.images.chip import ChipDrawer, stamp_index
     from narcissus.images.five_band.draw_r import chip_header
     from narcissus.survey.surveys.unions_conditions import PsfExModel, usable_chips
 
-    pin_worker()
+    _pin_if_worker()
     real_dir = Path(real_dir_s)
     kit_root = Path(kit_root_s)
     out = Path(out_s)
@@ -1307,7 +1316,11 @@ class Uninjected:
         """Each band's zero point less its shift on Gaia's stars (``gaia_zp``) [mag]."""
         import pyarrow.parquet as pq
 
-        path = self.root / "tiles" / tile[:2] / tile / f"tractor_phot-{tile}.parquet"
+        rel = Path("tiles") / tile[:2] / tile / f"tractor_phot-{tile}.parquet"
+        path = next(
+            (p for p in (self.root / "products" / rel, self.root / rel) if p.is_file()),
+            self.root / "products" / rel,
+        )
         metadata = pq.read_schema(path).metadata
         shifts = next(
             found
@@ -1443,11 +1456,11 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
         zp,
         as_data,
     ) = task
-    from narcissus.images.chip import pin_worker, stamp_index
+    from narcissus.images.chip import stamp_index
     from narcissus.images.five_band.draw_coadd import StackedPsf
     from narcissus.images.psf.chromatic import chip_psf_moments, subaru_growth
 
-    pin_worker()
+    _pin_if_worker()
     base_img_p = Path(base_img_s)
     base_wgt_p = Path(base_wgt_s) if base_wgt_s else None
     out = Path(out_s)
@@ -1682,18 +1695,17 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
         stack5_x_shift,
     ) = task
     from narcissus.images.bright_stars import add_stars, bleed
-    from narcissus.images.chip import ChipDrawer, pin_worker, stamp_index
+    from narcissus.images.chip import ChipDrawer, stamp_index
     from narcissus.images.delivered import CEILING as DELIV_CEIL
     from narcissus.images.delivered import cosmic_rays, sky_level, sky_photon_noise
     from narcissus.images.five_band.draw_r import (
         DEAD_PIXEL,
         FAINT_LIGHT,
         chip_header,
-        on_chip,
     )
     from narcissus.survey.surveys.unions_conditions import PsfExModel, usable_chips
 
-    pin_worker()
+    _pin_if_worker()
     kit_root = Path(kit_root_s)
     bg_out = Path(bg_out_s)
     truth = dict(np.load(bg_truth_path))
@@ -1704,21 +1716,32 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
     kit = np.load(kit_root / "kit" / "exp" / f"{exp}.npz")
     prim_hdr = fits.Header.fromstring(str(kit["heads"][0]))
     heads = [chip_header(str(t)) for t in kit["heads"][1:]]
+    n_ccds = min(40, len(heads))
+    heads = heads[:n_ccds]
     wcs_list = [WCS(h) for h in heads]
-    centres = np.array([w.all_pix2world([[CCD_NX / 2, CCD_NY / 2]], 1)[0] for w in wcs_list])
+    centres = np.array(
+        [
+            w.all_pix2world(
+                [[float(h.get("NAXIS1", CCD_NX)) / 2, float(h.get("NAXIS2", CCD_NY)) / 2]], 1
+            )[0]
+            for w, h in zip(wcs_list, heads)
+        ]
+    )
     fp_plane = _tangent_plane(*centres.mean(0))
     at = fp_plane.all_world2pix(centres, 0)
-    rms_list = [float(r) / FAINT_LIGHT for r in cfg["rms"][exp]]
-    level = sky_level(float(np.median(rms_list))) if rays_table is not None else 0.0
+    rms_list = [float(r) / FAINT_LIGHT for r in cfg["rms"][exp][:n_ccds]]
+    # Output is int16 clipped at [0, DELIV_CEIL], so always add the physical sky
+    # pedestal matching rms (otherwise negative sky noise clips to 0).
+    level = sky_level(float(np.median(rms_list)))
 
     # Always load PSFEx models so bright_stars.add_stars has a valid ChipDrawer.
     psfex_models = {
         c: PsfExModel.from_hdul(fits.HDUList.fromstring(kit[f"psf{c}"].tobytes()))
-        for c in range(40)
+        for c in range(n_ccds)
         if f"psf{c}" in kit.files and kit[f"psf{c}"].size
     }
     good_psfex = usable_chips(psfex_models)
-    psfex_source = [good_psfex[int(np.argmin(np.hypot(*(at[good_psfex] - at[c]).T)))] for c in range(40)]
+    psfex_source = [good_psfex[int(np.argmin(np.hypot(*(at[good_psfex] - at[c]).T)))] for c in range(n_ccds)]
 
     stack5_src = _locate_stack5_psf_source(Path(psf_dir_s), exp) if psf_dir_s else None
     psf_mode = "stack5" if stack5_src is not None else "psfex"
@@ -1747,14 +1770,15 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
             if len(matches):
                 bright_exp_idx = int(matches[0])
 
-        for ccd in range(40):
+        for ccd in range(n_ccds):
             hdr = heads[ccd]
             wcs = wcs_list[ccd]
             zp = float(hdr["PHOTZP"])
             gain_ccd = float(hdr.get("GAIN", GAIN) or GAIN)
             rms = rms_list[ccd]
             flag = np.asarray(kit["flag"][ccd], dtype=np.int16)
-            light = np.zeros((CCD_NY, CCD_NX), dtype=np.float32)
+            ny_c, nx_c = flag.shape
+            light = np.zeros((ny_c, nx_c), dtype=np.float32)
 
             m_psf = psfex_models[psfex_source[ccd]]
             drawer = ChipDrawer(hdr, m_psf.basis.astype(np.float32), m_psf.frame)
@@ -1768,7 +1792,7 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
                 psf_path = stack5_files[use_ccd]
 
             # 1. Background stars (unsheared).
-            si, spx, spy = on_chip(wcs, plane, truth["star_X"], truth["star_Y"])
+            si, spx, spy = _on_chip_bounds(wcs, plane, truth["star_X"], truth["star_Y"], nx_c, ny_c)
             if len(si):
                 smag = truth["star_MAG"][si]
                 sflux = (10.0 ** (-0.4 * (smag.astype(np.float64) - zp))).astype(np.float32)
@@ -1798,7 +1822,7 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
                     np.column_stack([bright["ra"], bright["dec"]]), 1
                 ).T
                 near_b = (
-                    (bx > -3000) & (bx < CCD_NX + 3000) & (by > -3000) & (by < CCD_NY + 3000)
+                    (bx > -3000) & (bx < nx_c + 3000) & (by > -3000) & (by < ny_c + 3000)
                 )
                 if np.any(near_b):
                     bflux = (10.0 ** (-0.4 * (bright["star_r"][near_b] - zp))).astype(np.float32)
@@ -1819,7 +1843,7 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
                     )
 
             # 3. Unsheared background galaxies (all SKiLLS+COSMOS2020 r < 27).
-            gi, gpx, gpy = on_chip(wcs, plane, truth["gal_X0"], truth["gal_Y0"])
+            gi, gpx, gpy = _on_chip_bounds(wcs, plane, truth["gal_X0"], truth["gal_Y0"], nx_c, ny_c)
             if len(gi):
                 gmag = truth["gal_MAG"][gi]
                 gflux = (10.0 ** (-0.4 * (gmag.astype(np.float64) - zp))).astype(np.float32)
@@ -1863,8 +1887,7 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
                     drawer.add(light, gpx, gpy, gflux, gsz, sersic)
 
             if bright is not None:
-                sky_b = level if rays_table is not None else sky_level(rms)
-                light = bleed(light + sky_b) - sky_b
+                light = bleed(light + level) - level
 
             rng = np.random.default_rng([int(cfg.get("seed", 2000)), int(exp), ccd, 0])
             sky_noise = sky_photon_noise(rms, rng, light.shape)
@@ -1874,12 +1897,14 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
             base = light + np.float32(level) + sky_noise + src_noise
             if rays_table is not None:
                 rays = rms * cosmic_rays(
-                    rays_table, np.random.default_rng([int(cfg.get("seed", 2000)), int(exp), ccd, 1])
+                    rays_table,
+                    np.random.default_rng([int(cfg.get("seed", 2000)), int(exp), ccd, 1]),
+                    shape=light.shape,
                 )
                 img = np.clip(np.rint(base + rays), 0, DELIV_CEIL).astype(np.int16)
-                img[(flag & DEAD_PIXEL) != 0] = 0
             else:
                 img = np.clip(np.rint(base), 0, DELIV_CEIL).astype(np.int16)
+            img[(flag & DEAD_PIXEL) != 0] = 0
             wgt = np.where(flag == 0, np.float32(1.0), np.float32(0.0))
             imgs.append(img)
             wgts.append(wgt)
@@ -1912,6 +1937,7 @@ def _inject_into_base_sky(
     psf_dir: str | Path | None = None,
     gaia_stars_path: Path,
     donor_catalogue: str | Path | None = None,
+    donor_hsc_paths: dict[str, str] | None = None,
     uninjected: Uninjected | None = None,
     swarp: str = "",
     workers: int = 1,
@@ -1994,7 +2020,19 @@ def _inject_into_base_sky(
             if band in HSC_BANDS and as_data:
                 offset_as, ml_curve = uninjected.subaru(tile, band)
             elif band in HSC_BANDS:
-                ml_curve = _measure_hsc_offset_and_missing_light(b_img, donor_cat_p)[1]
+                # For twin mode, reuse the baseline's prepared missing_light if
+                # available, else measure on the real donor coadd (never the
+                # simulated coadd, whose stars do not match donor_catalogue).
+                kept_pkl = (Path(psf_dir_s) / "kept" / tile / f"hsc_{band}.pkl") if psf_dir_s else None
+                if kept_pkl is not None and kept_pkl.is_file():
+                    ml_curve = Uninjected(psf_dir_s).subaru(tile, band)[1]
+                else:
+                    ml_src = (
+                        Path(donor_hsc_paths[band])
+                        if (donor_hsc_paths and band in donor_hsc_paths)
+                        else b_img
+                    )
+                    ml_curve = _measure_hsc_offset_and_missing_light(ml_src, donor_cat_p)[1]
             band_tasks.append((
                 tile,
                 band,
@@ -2251,7 +2289,8 @@ def draw_twin_sky_block(
         for t in bg_exp_tasks:
             _draw_twin_unsheared_r_exposure(t)
 
-    extra_bands = [b for b in bands if b != "r"]
+    donor_paths: dict[str, str] = {}
+    extra_bands = [b for b in bands if b not in ("r", "z2")]
     if extra_bands:
         real_tiles_dir = (real_root / "tiles") if (real_root / "tiles").is_dir() else real_root
         if not donor_catalogue:
@@ -2305,6 +2344,7 @@ def draw_twin_sky_block(
         psf_dir=psf_dir,
         gaia_stars_path=star_cat,
         donor_catalogue=donor_catalogue,
+        donor_hsc_paths=donor_paths,
         swarp=swarp,
         workers=n_workers,
         link_rays=link_rays,
