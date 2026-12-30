@@ -10,6 +10,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from astropy.io import fits
 
 from sp_validation.image_sims import balrog
 from sp_validation.image_sims import generate as gen
@@ -170,6 +171,168 @@ def test_generate_run_pair_dispatches_bg_twin(tmp_path, monkeypatch):
     assert captured["kwargs"]["truth_source"] == "/real/truth/00.npz"
     assert captured["kwargs"]["psf_dir"] == "/psfs"
     assert captured["kwargs"]["bands"] == ["g", "z"]
+
+
+def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_path, monkeypatch):
+    """Verify _inject_one_coadd_band keeps HSC HDUs 4+ verbatim, updates IMAGE/MASK/VARIANCE
+    only on injected pixels, and writes both image and weight FITS for u/i coadds."""
+    import sys
+    import types
+
+    # Build a realistic minimal WCS header for a 64x64 cutout.
+    hdr = fits.Header()
+    hdr["CTYPE1"] = "RA---TAN"
+    hdr["CTYPE2"] = "DEC--TAN"
+    hdr["CRVAL1"] = 182.277
+    hdr["CRVAL2"] = 48.85
+    hdr["CRPIX1"] = 32.5
+    hdr["CRPIX2"] = 32.5
+    hdr["CD1_1"] = -5.16e-5
+    hdr["CD1_2"] = 0.0
+    hdr["CD2_1"] = 0.0
+    hdr["CD2_2"] = 5.16e-5
+
+    # 1. Mock real HSC g coadd with HDU 0 + IMAGE/MASK/VARIANCE + 2 PSF archive HDUs (HDUs 4, 5).
+    base_img = np.full((64, 64), 0.1, dtype=np.float32)
+    base_mask = np.zeros((64, 64), dtype=np.int32)
+    base_mask[2, 2] = 1
+    mask_hdr = hdr.copy()
+    mask_hdr["MP_BAD"] = 0
+    mask_hdr["MP_SAT"] = 1
+    mask_hdr["MP_NO_DATA"] = 8
+    base_var = np.full((64, 64), 0.04, dtype=np.float32)
+    prim_hdr = fits.Header([("AR_HDU", 5), ("PSF_ID", 42), ("FILTER", "HSC-G")])
+    ar_col = fits.Column(name="DATA", format="J", array=np.array([10, 20, 30], dtype=np.int32))
+    ar_hdu1 = fits.BinTableHDU.from_columns([ar_col], header=fits.Header([("AR_NAME", "CoaddPsf")]))
+    ar_hdu2 = fits.BinTableHDU.from_columns([ar_col], header=fits.Header([("AR_NAME", "SkyWcs")]))
+
+    g_path = tmp_path / "calexp-CFIS_182_277.fits"
+    fits.HDUList([
+        fits.PrimaryHDU(header=prim_hdr),
+        fits.ImageHDU(base_img, header=hdr),
+        fits.ImageHDU(base_mask, header=mask_hdr),
+        fits.ImageHDU(base_var, header=hdr),
+        ar_hdu1,
+        ar_hdu2,
+    ]).writeto(g_path, overwrite=True)
+
+    truth_path = tmp_path / "truth.npz"
+    np.savez(
+        truth_path,
+        centre=np.array([182.277, 48.85]),
+        gal_X0=np.array([0.0], dtype=np.float32),
+        gal_Y0=np.array([0.0], dtype=np.float32),
+        gal_MAG=np.array([22.0], dtype=np.float32),
+        gal_MAG_g=np.array([22.5], dtype=np.float32),
+        gal_MAG_u=np.array([23.0], dtype=np.float32),
+        gal_HLR=np.array([0.3], dtype=np.float32),
+        gal_N=np.array([1.0], dtype=np.float32),
+        gal_G1_1p2z=np.array([0.05], dtype=np.float32),
+        gal_G2_1p2z=np.array([0.0], dtype=np.float32),
+    )
+
+    # Stub narcissus helpers cleanly so the test runs without JAX/galsim overhead.
+    fake_chip = types.ModuleType("narcissus.images.chip")
+    fake_chip.pin_worker = lambda: None
+    fake_chip.stamp_index = lambda m, h: np.zeros(len(m), dtype=int)
+
+    class _FakeHscPsf:
+        def __init__(self, _p):
+            pass
+
+        def evaluate_batch(self, qx, qy, sz=51):
+            p = np.zeros((len(qx), sz, sz), dtype=np.float32)
+            p[:, sz // 2, sz // 2] = 1.0
+            return p, np.ones(len(qx), dtype=bool)
+
+    class _FakeStackedPsf:
+        def __init__(self, *a, **kw):
+            pass
+
+        def evaluate(self, _x, _y):
+            p = np.zeros((51, 51), dtype=np.float32)
+            p[25, 25] = 1.0
+            return p
+
+    fake_coadd = types.ModuleType("narcissus.images.five_band.draw_coadd")
+    fake_coadd.HscPsf = _FakeHscPsf
+    fake_coadd.StackedPsf = _FakeStackedPsf
+
+    fake_chrom = types.ModuleType("narcissus.images.psf.chromatic")
+    fake_chrom.chip_psf_moments = lambda p, pixel_scale=0.187: (0.0, 0.0, 0.5)
+    fake_chrom.subaru_growth = lambda b, bln, area: np.zeros_like(bln)
+
+    for name, mod in [
+        ("narcissus", types.ModuleType("narcissus")),
+        ("narcissus.images", types.ModuleType("narcissus.images")),
+        ("narcissus.images.five_band", types.ModuleType("narcissus.images.five_band")),
+        ("narcissus.images.psf", types.ModuleType("narcissus.images.psf")),
+        ("narcissus.images.chip", fake_chip),
+        ("narcissus.images.five_band.draw_coadd", fake_coadd),
+        ("narcissus.images.psf.chromatic", fake_chrom),
+    ]:
+        monkeypatch.setitem(sys.modules, name, mod)
+
+    monkeypatch.setattr(
+        balrog,
+        "_wcs_jacobians",
+        lambda _h, x1, y1: np.broadcast_to(
+            np.array([[-0.186, 0.0], [0.0, 0.186]], dtype=np.float32), (len(x1), 2, 2)
+        ).copy(),
+    )
+
+    def _fake_render(canvas, x, y, flux, *_a, **_kw):
+        for a, b, f in zip(x, y, flux):
+            canvas[int(round(b)) - 2 : int(round(b)) + 3, int(round(a)) - 2 : int(round(a)) + 3] += f / 25.0
+
+    monkeypatch.setattr(balrog, "_render_stamps_on_canvas", _fake_render)
+
+    out_dir = tmp_path / "out"
+    gaia_p = tmp_path / "gaia.npz"
+    np.savez(
+        gaia_p,
+        ra=np.array([182.277]),
+        dec=np.array([48.85]),
+        phot_g_mean_mag=np.array([19.0]),
+    )
+    tile, band, n_act = balrog._inject_one_coadd_band((
+        "182.277", "g", {"seed": 42}, str(truth_path),
+        str(g_path), "", str(out_dir), ["1p2z"], str(gaia_p), True, True, None,
+    ))
+    assert (tile, band, n_act) == ("182.277", "g", 1)
+    out_g = out_dir / "1p2z" / "bands" / "calexp-CFIS_182_277.fits"
+    assert out_g.is_file()
+    with fits.open(out_g) as h:
+        assert len(h) == 6
+        assert h[0].header["PSF_ID"] == 42
+        assert h[4].header["AR_NAME"] == "CoaddPsf"
+        assert h[5].header["AR_NAME"] == "SkyWcs"
+        np.testing.assert_array_equal(h[4].data["DATA"], np.array([10, 20, 30], dtype=np.int32))
+        # Corner pixel untouched, centre pixels increased.
+        assert h[1].data[0, 0] == pytest.approx(0.1)
+        assert h[3].data[0, 0] == pytest.approx(0.04)
+        assert h[2].data[2, 2] == 1
+        assert h[1].data[32, 32] > 1.0
+        assert h[3].data[32, 32] > 0.04
+
+    # 2. u-band coadd writes both image and .weight.fits with untouched background.
+    u_path = tmp_path / "CFIS.182.277.u.fits"
+    uw_path = tmp_path / "CFIS.182.277.u.weight.fits"
+    fits.PrimaryHDU(base_img, header=hdr).writeto(u_path, overwrite=True)
+    fits.PrimaryHDU(np.full((64, 64), 25.0, dtype=np.float32), header=hdr).writeto(uw_path, overwrite=True)
+    tile_u, band_u, n_act_u = balrog._inject_one_coadd_band((
+        "182.277", "u", {"seed": 42}, str(truth_path),
+        str(u_path), str(uw_path), str(out_dir), ["1p2z"], str(gaia_p), True, True, None,
+    ))
+    assert (tile_u, band_u, n_act_u) == ("182.277", "u", 1)
+    out_u = out_dir / "1p2z" / "bands" / "CFIS.182.277.u.fits"
+    out_uw = out_dir / "1p2z" / "bands" / "CFIS.182.277.u.weight.fits"
+    assert out_u.is_file() and out_uw.is_file()
+    with fits.open(out_u) as hu, fits.open(out_uw) as huw:
+        assert hu[0].data[0, 0] == pytest.approx(0.1)
+        assert huw[0].data[0, 0] == pytest.approx(25.0)
+        assert hu[0].data[32, 32] > 1.0
+        assert huw[0].data[32, 32] < 25.0
 
 
 def test_score_matched_only_rejects_unsheared_real_sky_galaxies(tmp_path):
