@@ -774,17 +774,17 @@ class CosmologyValidation(
     def colors(self):
         return [self.cc[ver]["colour"] for ver in self.versions]
 
-    def summarize_bmodes(self, fiducial_scale_cut=(12, 83), versions=None):
+    def summarize_bmodes(self, fiducial_scale_cut=(1, 250), versions=None):
         """Print and return B-mode PTE summary across all statistics.
 
         Collects the PTEs of the non-tomographic ``("all", "all")`` pair from
-        pure E/B, COSEBIs, and pseudo-Cl at the specified fiducial scale cut.
+        pure E/B, COSEBIs, and pseudo-Cl at the specified angular scale cut.
         Statistics that haven't been computed show '--'.
 
         Parameters
         ----------
         fiducial_scale_cut : tuple, optional
-            (min_theta, max_theta) for extracting PTEs (default: (12, 83)).
+            (min_theta, max_theta) for extracting PTEs (default: (1, 250)).
         versions : list, optional
             Versions to summarize. Uses self.versions if None.
 

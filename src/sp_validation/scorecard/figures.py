@@ -46,8 +46,8 @@ def leakage(sc, path, labels):
                 color=c,
                 label=labels[side],
             )
-        r = [_get(lk, s, "bands", "12_83", "mean_ratio") for s in SAMPLES]
-        e = [_get(lk, s, "bands", "12_83", "sigma") for s in SAMPLES]
+        r = [_get(lk, s, "bands", "1_250", "mean_ratio") for s in SAMPLES]
+        e = [_get(lk, s, "bands", "1_250", "sigma") for s in SAMPLES]
         ok = [j for j in range(len(r)) if r[j] is not None]
         ax[2].errorbar(
             x[ok] + off,
@@ -57,7 +57,7 @@ def leakage(sc, path, labels):
             color=c,
         )
     for a, t in zip(
-        ax, ("α (PSF leakage)", "β (PSF model error)", "ξ_sys/ξ₊ over 12–83′ (%)")
+        ax, ("α (PSF leakage)", "β (PSF model error)", "ξ_sys/ξ₊ over 1–250′ (%)")
     ):
         a.set_xticks(x, SAMPLES)
         a.axhline(0, color="k", lw=0.5)
@@ -249,8 +249,8 @@ def fmt(v, e=None, scale=1, nd=3):
 TWIN_PTES = (
     ("alpha_1pt", "empirical_pte_two_sided", "α 1-pt"),
     ("tau_fit_chi2", "empirical_pte", "τ χ²"),
-    ("cosebis_12_83", None, "COSEBIs 12–83′"),
-    ("cosebis_1_250", None, "1–250′"),
+    ("cosebis_1_250", None, "COSEBIs 1–250′"),
+    ("cosebis_1_12", None, "1–12′"),
     ("pure_eb", None, "pure ξ_B"),
     ("pseudo_cl_bb", None, "Cℓ^BB"),
 )
@@ -280,8 +280,8 @@ def twin_rows(twins, row):
 
 PAIRED_TWIN_LEAVES = (
     ("Δα", "delta_alpha"),
-    ("ΔCOSEBIs 12–83′ χ²", "bmodes/cosebis/12_83/chi2_B"),
-    ("1–250′ χ²", "bmodes/cosebis/1_250/chi2_B"),
+    ("ΔCOSEBIs 1–250′ χ²", "bmodes/cosebis/1_250/chi2_B"),
+    ("1–12′ χ²", "bmodes/cosebis/1_12/chi2_B"),
     ("pure ξ_B χ²", "bmodes/pure_eb/chi2_B"),
     ("shear ratio", "bmodes/shear_ratio/value"),
 )
@@ -402,16 +402,16 @@ def headline(sc, labels, twins=None):
                 f"{ln['beta']:+.2f} ± {ln['sigma_beta']:.2f}, {ln['eta']:+.1f} ± {ln['sigma_eta']:.1f}",
             )
             row(
-                f"{s}: ξ_sys/ξ₊ 12–83′ (%)",
+                f"{s}: ξ_sys/ξ₊ 1–250′ (%)",
                 fmt(
-                    lo["bands"]["12_83"]["mean_ratio"],
-                    lo["bands"]["12_83"]["sigma"],
+                    lo["bands"]["1_250"]["mean_ratio"],
+                    lo["bands"]["1_250"]["sigma"],
                     100,
                     2,
                 ),
                 fmt(
-                    ln["bands"]["12_83"]["mean_ratio"],
-                    ln["bands"]["12_83"]["sigma"],
+                    ln["bands"]["1_250"]["mean_ratio"],
+                    ln["bands"]["1_250"]["sigma"],
                     100,
                     2,
                 ),
@@ -587,7 +587,7 @@ def headline(sc, labels, twins=None):
             )
         rows.append("")
         rows.append(
-            "| sample | n matched | Δα (on old PSF) | Δα corrected | shape slope new on old | shear ratio ξ₊(n×o)/ξ₊(o×o) 5–100′ | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB analytic PTE: COSEBIs 12–83′ / 1–250′ |"
+            "| sample | n matched | Δα (on old PSF) | Δα corrected | shape slope new on old | shear ratio ξ₊(n×o)/ξ₊(o×o) 5–100′ | R ratio | rms Δe | Δc₁, Δc₂ ×10⁴ | ΔB analytic PTE: COSEBIs 1–250′ / 1–12′ |"
         )
         rows.append("|---|---|---|---|---|---|---|---|---|---|")
         for s_, v in pr["samples"].items():
@@ -601,10 +601,10 @@ def headline(sc, labels, twins=None):
             sr = _get(v, "bmodes", "shear_ratio")
             dbs = (
                 " / ".join(
-                    f"{x:.2f}"
+                    f"{x:.2f}" if x is not None else "–"
                     for x in (
-                        db["cosebis"]["12_83"]["pte_B"],
-                        db["cosebis"]["1_250"]["pte_B"],
+                        _get(db, "cosebis", "1_250", "pte_B"),
+                        _get(db, "cosebis", "1_12", "pte_B"),
                     )
                 )
                 if db

@@ -41,7 +41,7 @@ DEFAULT_SEEING_EDGES = tuple(_DEFAULT_METACAL["seeing_edges"])
 DEFAULT_PSF_RATIO_EDGES = tuple(_DEFAULT_METACAL.get("psf_ratio_edges", ()))
 NSIDE_FOOTPRINT = 4096
 METACAL_STEP = 0.01
-COSEBIS_SCALE_CUTS = ((12.0, 83.0), (2.0, 250.0), (2.0, 83.0), (12.0, 250.0))
+COSEBIS_SCALE_CUTS = ((1.0, 250.0), (1.0, 12.0), (2.0, 250.0), (83.0, 250.0), (12.0, 83.0))
 
 
 def _xyz(ra_deg, dec_deg):

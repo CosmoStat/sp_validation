@@ -53,8 +53,8 @@ cosmo_val:
   path_onecovariance: "/home/guerrini/OneCovariance/"
   rho_tau_method: lsq
 
-  # Fiducial scale cut (arcmin) for B-mode PTE extraction. Paper II: [12, 83].
-  fiducial_scale_cut: [12, 83]
+  # Scale cut (arcmin) for B-mode PTE extraction.
+  fiducial_scale_cut: [1, 250]
 
   # Whether the harmonic-space pseudo-Cl BB enters the B-mode summary. On by
   # default — it is no more expensive than the other diagnostics, and the
@@ -90,8 +90,8 @@ fiducial:
   nbins_int: 1000
   nmodes: 20
   mock_version: SP_v1.4.6.3
-  fiducial_min_scale: 12
-  fiducial_max_scale: 83
+  fiducial_min_scale: 1
+  fiducial_max_scale: 250
 
 var_method: jackknife
 
