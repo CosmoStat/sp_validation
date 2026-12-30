@@ -66,14 +66,17 @@ outputs:
     format: yaml
     description: >-
       m₁, c₁, m₂, c₂ with delete-one-pair and delete-one-5'-cell jackknife
-      uncertainties (globally and split by magnitude, redshift, S/N, or depth),
-      built end-to-end by workflow/image_sims/Snakefile
-      (narcissus.images.five_band -> ShapePipe edge sp run -> im_mbias /
-      sp_validation.image_sims.score): each shear branch is clipped to its
-      0.5° x 0.5° tile cell, masked around simulated stars and bright-star
-      bodies (MASK_NATIVE & 2 == 0), selected and weighted with
-      config/calibration/mask_per_image_detection_im_sim.yaml, and calibrated
-      with R_across / (1 + g²).
+      uncertainties (globally and split by per-image five-band photo-z bins,
+      magnitude, true redshift, S/N, or depth), built end-to-end by
+      workflow/image_sims/Snakefile (narcissus.images.five_band -> ShapePipe
+      edge sp run with fitted chromatic PSF, joint g+r+z fits, and Subaru g
+      color law -> im_mbias / sp_validation.image_sims.score): each shear
+      branch is clipped to its 0.5° x 0.5° tile cell, cut at r < 24.5 per
+      metacal image, masked around bright and faint simulated stars (mask4 +
+      4.5" MASK_STAR_LIGHT for 14 < G < 19.5 + MASK_NATIVE & 2 == 0), selected
+      and weighted with config/calibration/mask_per_image_detection_im_sim.yaml,
+      and calibrated in the survey's seeing x PSF-ratio x band-set response
+      cells with R_across / (1 + g²).
     inputs: [options, twin_field, catalogue.star_catalogue, skills, catalogue.weight_table]
     decisions:
       [field, galaxy_layout, background, magnitude_range, psf_model,
@@ -88,7 +91,6 @@ outputs:
         --directory ../../../../.. --cores 48 im_mbias
         --config
         set_dir="$run/set" output_dir="$run/output" generate=true measure=true
-        response_estimator={decisions.catalogue.response_estimator}
         && cp "$run/output/results/m_bias_results.yaml" {output}
       resources: { cpus: 48, memory: 160GB }
 
@@ -240,28 +242,28 @@ decisions:
         description: Independent of the simulation it weights.
 
   simulation_shear_bias:
-    label: m from full populations, each with its own response
+    label: m from full populations, calibrated with the orthogonal-shear response R_across / (1 + g²)
     rationale: >-
       For each component, the +g and −g simulations are each calibrated on
-      their full selected population with their own response and weights,
-      giving ĝ⁺ and ĝ⁻; this is the weighted mean applied to data, so m tests
-      the calibration the catalogue receives. Matching objects between the
-      ±g simulations with a symmetric pair weight cancels the change of the
-      weight that the response keeps and drops objects selected in only one:
-      on the SKiLLS grids it gives m = (−4, 0) × 10⁻³ where the full
-      populations give (−19.3 ± 4.0, −14.3 ± 4.7) × 10⁻³ with the same table.
-      Pair matching was dropped by agreement with Martin Kilbinger on
-      26 October 2026.
+      their full selected population (no ±g pair matching, dropped by agreement
+      with Martin Kilbinger on 26 October 2026) using the mean response of the
+      orthogonal-shear simulations divided by (1 + g_in²) (``across=True`` in
+      ``sp_validation.response.shear_bias`` and ``image_sims.score``), in the
+      survey's seeing x PSF-ratio x band-set response cells. At |g_in| = 0.025
+      with ellipticity-dependent score weights, the mean shape bends with
+      |g|², so each simulation's own along-shear response reads m too high by
+      ~5.3 × 10⁻³; orthogonal-shear calibration removes this O(g_in²) artifact
+      (verified by redrawing pairs 001–010 at |g_in| = 0.01).
       Values: none.
     options:
       full_populations:
-        label: Each simulation on its full selection, own response
+        label: Full populations calibrated with R_across / (1 + g²) in survey response cells
       matched_pairs:
         label: Matched ±g objects weighted ½(w₊ + w₋)
         description: Cancels the weight response the data calibration keeps.
       pair_mean_response:
-        label: Both simulations calibrated with the mean of their responses
-        description: Gives the same m to ≤ 1.4 × 10⁻³, within 1.2σ.
+        label: Both simulations calibrated with the 4-simulation mean response
+        description: Retains ~2.5 × 10⁻³ O(g_in²) bias at |g_in| = 0.025 with score weights.
 
   multiplicative_bias_correction:
     label: m measured, not applied

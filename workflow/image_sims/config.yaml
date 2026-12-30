@@ -60,10 +60,11 @@ image_sims:
   sp_container: null                   # optional override for ShapePipe's `container:` key (null -> ShapePipe default)
   psf_model: fitted                    # ShapePipe `edge` PSF model ('fitted' or 'fake')
   exposure_masking: weightmask         # 'weightmask' (uses <shear>-rays) or 'survey' (uses <shear>)
-  bands: "u,g,r,i,z"                   # photometry bands passed to ShapePipe `photometry.bands`
-  photoz_weights: null                 # frostz weights bundle for `photometry.photoz_weights` ("" disables photo-z)
+  bands: "u,g,r,i,z/z2"                # photometry bands passed to ShapePipe `photometry.bands` (matches survey)
+  photoz_weights: null                 # frostz weights bundle for `photometry.photoz_weights` (required for multi-band measure; "" opts out explicitly)
   fit_z: true                          # pass `hsc_z_dir` for joint r+z shape fits
-  fit_g: true                          # pass `hsc_g_dir` for joint g+r+z shape fits (matches survey3)
+  fit_g: true                          # pass `hsc_g_dir` for joint g+r+z shape fits (matches survey)
+  hsc_g_colour: true                   # apply Subaru g chromatic PSF color law (matches survey; false opts out)
   real_flats: null                     # CFHT master flats directory for bg: real (null -> ShapePipe's default)
   real_masks: null                     # UNIONS HealSparse sky-mask directory for bg: real (null -> ShapePipe's default)
   real_aux: null                       # UNIONS aux dir (gaia_dr3/dr4, sfd_ebv, frostz) for bg: real (null -> ShapePipe's default)
@@ -75,10 +76,12 @@ image_sims:
 
   # --- scoring (`sp_validation.image_sims.score` / `im_mbias`) ----------
   mask_config: config/calibration/mask_per_image_detection_im_sim.yaml
-  score_by: magnitude                  # 'magnitude', 'redshift', 'snr', or 'depth'
+  score_by: photoz                     # 'photoz' (survey per-image 5-band bins), 'magnitude', 'redshift', 'snr', or 'depth'
   score_threads: 8
   tiles: null                          # optional subset of tile IDs to score
-  z_bin_edges: null                    # optional custom true-redshift bin edges (for score_by: redshift)
+  z_bin_edges: null                    # optional custom photo-z / true-z bin edges (default: survey 0.10, 0.460, 0.590, 0.834, 1.20)
   z_match: brightest                   # 'brightest', 'nearest', or 'flux_weighted'
-  star_mask: mask4                     # bright-star mask preset ('mask4', 'mask124', or 'none')
-  r_limit: 24.5                        # per-branch r-band magnitude cut matching the survey catalog (null disables)
+  star_mask: mask4                     # bright+faint star-body mask preset ('mask4', 'mask124', or 'none')
+  star_light: true                     # 4.5" mask around simulated 14 < G < 19.5 Gaia stars (matches MASK_STAR_LIGHT)
+  r_limit: 24.5                        # per-branch r-band magnitude limit matching 3x2pt sources (null -> all magnitudes)
+  response_cells: true                 # calibrate in survey seeing x PSF-ratio x band-set cells (false -> one global R)

@@ -3,7 +3,7 @@
 
 image_sims:
   set_dir: /scratch/myuser/imsim/set
-  output_dir: /scratch/myuser/imsim/run-edge-r-and-z
+  output_dir: /scratch/myuser/imsim/run-edge-rgz
   pairs: ["00"]
   generate:
     kit_dir: /n17data/cdaley/scratch/psf-leakage-sims
@@ -22,15 +22,16 @@ image_sims:
   sp_threads: 4
   psf_model: fitted
   exposure_masking: weightmask
-  bands: "u,g,r,i,z"
+  bands: "u,g,r,i,z/z2"
   photoz_weights: /n23data1/cdaley/unions-pipeline/inputs/aux/frostz_bundle-v3-own.npz
   fit_z: true
   fit_g: true
+  hsc_g_colour: true
   sp_extra:
     apptainer_args: "--bind /n08data,/n17data,/n23data1 --env JAX_PLATFORMS=cpu --env XLA_FLAGS=--xla_cpu_multi_thread_eigen=false --env OPENBLAS_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMBA_NUM_THREADS=1"
     shards:
       publish_exp: true
 
-  score_by: magnitude
-  score_threads: 8
+  score_by: photoz
   r_limit: 24.5
+  score_threads: 8

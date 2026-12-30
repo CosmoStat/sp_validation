@@ -136,6 +136,7 @@ def test_dag_prebuilt_set_skips_generate(tmp_path):
         "output_dir": str(tmp_path / "out"),
         "shapepipe_repo": str(tmp_path / "shapepipe"),
         "measure": True,
+        "photoz_weights": "/tmp/frostz_bundle-v3-own.npz",
         "fit_z": True,
     }
     proc = _dry_run(tmp_path, cfg)
@@ -145,6 +146,8 @@ def test_dag_prebuilt_set_skips_generate(tmp_path):
     assert rules.count("im_shapepipe_config") == 4
     assert rules.count("im_shapepipe") == 4
     assert "im_mbias" in rules
+    assert "--by photoz" in proc.stdout
+    assert "--r-limit 24.5" in proc.stdout
 
 
 def test_dag_score_only_with_against(tmp_path):
@@ -226,6 +229,7 @@ def test_im_shapepipe_config_emits_edge_keys_only(tmp_path):
     }
     assert sp_cfg["hsc_z_dir"] == f"{set_dir}/images/00/1p2z/bands"
     assert sp_cfg["hsc_g_dir"] == f"{set_dir}/images/00/1p2z/bands"
+    assert sp_cfg["hsc_g_colour"] is True
     for dropped in ("tractor", "frostz", "aperture_photometry", "hsc_z_fit"):
         assert dropped not in sp_cfg
 
@@ -285,6 +289,7 @@ def test_dag_splits_four_tile_block_into_two_tile_chunks(tmp_path):
         "set_dir": str(set_dir),
         "output_dir": str(out),
         "shapepipe_repo": str(tmp_path / "shapepipe"),
+        "photoz_weights": "/tmp/frostz_bundle-v3-own.npz",
         "measure": True,
     }
     proc = _dry_run(tmp_path, cfg)
@@ -298,7 +303,7 @@ def test_dag_splits_four_tile_block_into_two_tile_chunks(tmp_path):
 
 @pytest.mark.parametrize(
     "example_name",
-    ["five_band_candide.yaml", "score_existing_runs.yaml"],
+    ["five_band_candide.yaml", "score_existing_runs.yaml", "self_staging.yaml"],
 )
 def test_example_configs_parse_cleanly(tmp_path, example_name):
     """Every committed starter config parses and builds a valid DAG."""
@@ -366,3 +371,9 @@ def test_dag_schema_rejects_unknown_missing_and_dropped_keys(tmp_path):
     proc = _dry_run(tmp_path, bad_tiles)
     assert proc.returncode != 0
     assert "quoted strings" in (proc.stdout + proc.stderr)
+
+    # Missing photoz_weights with multi-band measure fails fast instead of downgrading PSF
+    bad_pz = {**base, "shapepipe_repo": str(tmp_path / "shapepipe"), "measure": True}
+    proc = _dry_run(tmp_path, bad_pz)
+    assert proc.returncode != 0
+    assert "photoz_weights" in (proc.stdout + proc.stderr)

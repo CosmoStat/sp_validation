@@ -120,6 +120,7 @@ if BG != "real" and PHOTOZ_WEIGHTS is None and STAGE is not None and STAGE.get("
     PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
+HSC_G_COLOUR = bool(IMSIM["hsc_g_colour"])
 REAL_FLATS = IMSIM.get("real_flats")
 REAL_MASKS = IMSIM.get("real_masks")
 REAL_AUX = IMSIM.get("real_aux")
@@ -131,7 +132,9 @@ MASK_CONFIG = (
 )
 SCORE_BY = IMSIM["score_by"]
 SCORE_THREADS = int(IMSIM["score_threads"])
-R_LIMIT = IMSIM.get("r_limit")
+R_LIMIT = IMSIM["r_limit"]
+STAR_LIGHT = bool(IMSIM["star_light"])
+RESPONSE_CELLS = bool(IMSIM["response_cells"])
 if IMSIM["tiles"] is not None:
     TILES_FILTER = list(IMSIM["tiles"])
     _bad_tiles = [t for t in TILES_FILTER if not isinstance(t, str)]
@@ -180,6 +183,17 @@ if MEASURE and not SHAPEPIPE_REPO:
     raise ValueError(
         "image_sims: set 'shapepipe_repo' (or export SHAPEPIPE_REPO / put 'sp' on PATH) "
         "when measure=true, or set measure=false to score an existing run_dir"
+    )
+if MEASURE and BANDS and BANDS.strip() != "r" and PHOTOZ_WEIGHTS is None:
+    raise ValueError(
+        "image_sims.photoz_weights must be set when measuring multi-band simulations "
+        "(leaving it null silently downgrades ShapePipe's chromatic PSF and Subaru g color law); "
+        "set photoz_weights: '' explicitly to opt out"
+    )
+if MEASURE and FIT_G and HSC_G_COLOUR and not PHOTOZ_WEIGHTS:
+    raise ValueError(
+        "image_sims.hsc_g_colour is true with fit_g=true, which requires photoz_weights; "
+        "set hsc_g_colour: false explicitly to opt out"
     )
 
 
@@ -346,8 +360,7 @@ def _build_shapepipe_config(pair, shear, first_tile):
     sp_cfg["hsc_z_dir"] = bands_dir if FIT_Z else ""
     if FIT_G:
         sp_cfg["hsc_g_dir"] = bands_dir
-        if PHOTOZ_WEIGHTS:
-            sp_cfg["hsc_g_colour"] = True
+        sp_cfg["hsc_g_colour"] = HSC_G_COLOUR
     for k, v in _SP_EXTRA.items():
         if isinstance(v, str):
             sp_cfg[k] = v.replace("{pair}", pair).replace("{shear}", shear)
@@ -371,6 +384,7 @@ def _run_metadata_payloads():
         "bands": BANDS,
         "hsc_z_dir": "bands" if FIT_Z else "",
         "hsc_g_dir": "bands" if FIT_G else "",
+        "hsc_g_colour": HSC_G_COLOUR if FIT_G else False,
     }
     if PHOTOZ_WEIGHTS is not None:
         cfg_summary["photoz_weights"] = PHOTOZ_WEIGHTS
@@ -652,12 +666,18 @@ def _mbias_cli_args():
         f"--z-match {shlex.quote(Z_MATCH)}",
         f"--star-mask {shlex.quote('none' if BG in ('real', 'twin') else STAR_MASK)}",
     ]
+    if BG == "real" or not STAR_LIGHT:
+        parts.append("--no-star-light")
+    if R_LIMIT is not None:
+        parts.append(f"--r-limit {float(R_LIMIT)}")
+    else:
+        parts.append("--no-r-limit")
+    if not RESPONSE_CELLS:
+        parts.append("--no-response-cells")
     if BG in ("real", "twin"):
         parts.append("--matched-only")
     if BG == "real" and MEASURE:
         parts.append(f"--uninjected-dir {shlex.quote(f'{SET_DIR}/uninjected')}")
-    if R_LIMIT is not None:
-        parts.append(f"--r-limit {float(R_LIMIT)}")
     if AGAINST_RUN_DIR:
         parts.append(f"--against {shlex.quote(AGAINST_RUN_DIR)}")
     if IMSIM["pairs"] is not None:

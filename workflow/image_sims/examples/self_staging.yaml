@@ -1,6 +1,13 @@
 # Self-staging UNIONS image-simulation config: zero cluster-specific paths.
 # Fetches SKiLLS, kit priors, real CFIS tile headers/exposures, PSFEx models,
 # and photo-z weights from CADC VOSpace and public releases into `set_dir`.
+#
+# Explicit opt-outs from the full survey configuration:
+# - `bands: ""`, `fit_z: false`, `fit_g: false`, `hsc_g_colour: false`, `r_limit: null`:
+#   r-only public smoke test because multi-band donor catalogues are not staged publicly;
+#   supply `stage.bands: ["u", "g", "i", "z"]` and donor catalogues for full 5-band runs.
+# - `bright_stars: false`, `star_mask: none`, `star_light: false`:
+#   skips the 2 GB Gaia DR3 colour catalogue download in this minimal smoke test.
 
 image_sims:
   set_dir: imsim-self-staged/set
@@ -26,6 +33,10 @@ image_sims:
   bands: ""
   fit_z: false
   fit_g: false
+  hsc_g_colour: false
 
   score_by: magnitude
+  r_limit: null
+  star_mask: none
+  star_light: false
   score_threads: 4
