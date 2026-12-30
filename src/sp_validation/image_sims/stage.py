@@ -84,7 +84,7 @@ PUBLIC_AUX: dict[str, tuple[str, str | None]] = {
         "37b0464c01a692a86f1714564f011432",
     ),
     "gaia_dr3_colours_unions.h5": (
-        f"{AUX_VAULT}/gaia_dr3_colours_unions.h5",
+        f"{AUX_VAULT}/gaia_dr3_unions.h5",
         "282642630bfe4a2dc6984d32fa0c84ec",
     ),
 }
