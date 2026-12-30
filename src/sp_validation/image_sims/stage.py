@@ -250,18 +250,103 @@ def _trim_ccd_header(header: fits.Header) -> fits.Header:
     return h
 
 
-def _ccd_sky_rms(image: np.ndarray, flag: np.ndarray) -> float:
-    """Robust per-CCD sky noise estimate (clipped MAD of unflagged pixels)."""
+def _ccd_sky_rms_and_slope(image: np.ndarray, flag: np.ndarray) -> tuple[float, tuple[float, float]]:
+    """Robust per-CCD sky noise [ADU] and fractional 2D planar sky slope ``(sx, sy)`` across the chip."""
     good = (flag == 0) & np.isfinite(image) & (image > 0)
     vals = image[good]
     if vals.size < 100:
-        return 15.0
-    # Subsample for speed on 9.4M-pixel chips.
+        return 15.0, (0.0, 0.0)
     sample = vals[:: max(1, vals.size // 50_000)].astype(np.float64)
     med = float(np.median(sample))
     mad = float(np.median(np.abs(sample - med)))
     rms = 1.4826 * mad
-    return round(rms, 4) if np.isfinite(rms) and rms > 0 else 15.0
+    rms_out = round(rms, 4) if np.isfinite(rms) and rms > 0 else 15.0
+    if not np.isfinite(med) or med <= 0.0:
+        return rms_out, (0.0, 0.0)
+    # Fit a 2D sky plane a + b*u + c*v on 4x4 coarse block medians (u, v in [-0.5, 0.5]).
+    ny, nx = image.shape
+    by, bx = ny // 4, nx // 4
+    us, vs, ms = [], [], []
+    for iy in range(4):
+        for ix in range(4):
+            sub_g = good[iy * by : (iy + 1) * by, ix * bx : (ix + 1) * bx]
+            if sub_g.sum() < 50:
+                continue
+            sub_v = image[iy * by : (iy + 1) * by, ix * bx : (ix + 1) * bx][sub_g]
+            m_b = float(np.median(sub_v[:: max(1, sub_v.size // 2000)]))
+            if np.isfinite(m_b) and m_b > 0:
+                us.append((ix + 0.5) / 4.0 - 0.5)
+                vs.append((iy + 0.5) / 4.0 - 0.5)
+                ms.append(m_b)
+    if len(ms) >= 6:
+        design = np.column_stack([np.ones(len(ms)), us, vs])
+        coef, *_ = np.linalg.lstsq(design, np.asarray(ms, dtype=np.float64), rcond=None)
+        if np.isfinite(coef).all() and coef[0] > 0:
+            sx = float(np.clip(coef[1] / coef[0], -0.25, 0.25))
+            sy = float(np.clip(coef[2] / coef[0], -0.25, 0.25))
+            return rms_out, (round(sx, 5), round(sy, 5))
+    return rms_out, (0.0, 0.0)
+
+
+def _ccd_sky_rms(image: np.ndarray, flag: np.ndarray) -> float:
+    """Robust per-CCD sky noise estimate (clipped MAD of unflagged pixels)."""
+    return _ccd_sky_rms_and_slope(image, flag)[0]
+
+
+def _extract_val_stars_from_tar(tf: tarfile.TarFile) -> dict[str, np.ndarray]:
+    """Read held-out PSF validation stars from ShapePipe ``validation_psf-<exp>-<ccd>.fits`` members."""
+    val_re = re.compile(r"validation_psf-\d+-(\d+)\.fits$")
+    xs, ys, ccds, snrs, ds = [], [], [], [], []
+    for member in tf.getmembers():
+        if not member.isfile():
+            continue
+        m = val_re.search(member.name)
+        if not m:
+            continue
+        ccd = int(m.group(1))
+        extracted = tf.extractfile(member)
+        if extracted is None:
+            continue
+        import io
+
+        with fits.open(io.BytesIO(extracted.read())) as hdul:
+            if len(hdul) < 3 or hdul[2].data is None or len(hdul[2].data) == 0:
+                continue
+            tab = hdul[2].data
+            names = set(tab.columns.names)
+            need = {"HSM_G1_STAR", "HSM_G2_STAR", "HSM_T_STAR", "HSM_G1_PSF", "HSM_G2_PSF", "HSM_T_PSF", "X", "Y", "SNR"}
+            if not need <= names:
+                continue
+            d = np.column_stack([
+                np.asarray(tab["HSM_G1_STAR"], float) - np.asarray(tab["HSM_G1_PSF"], float),
+                np.asarray(tab["HSM_G2_STAR"], float) - np.asarray(tab["HSM_G2_PSF"], float),
+                np.asarray(tab["HSM_T_STAR"], float) / np.maximum(np.asarray(tab["HSM_T_PSF"], float), 1e-6) - 1.0,
+            ])
+            ok = np.isfinite(d).all(axis=1) & (np.abs(d[:, :2]) < 0.05).all(axis=1) & (np.abs(d[:, 2]) < 0.15)
+            if "HSM_FLAG_STAR" in names:
+                ok &= np.asarray(tab["HSM_FLAG_STAR"]) == 0
+            if "HSM_FLAG_PSF" in names:
+                ok &= np.asarray(tab["HSM_FLAG_PSF"]) == 0
+            if not np.any(ok):
+                continue
+            x1 = np.asarray(tab["X"], float)[ok]
+            # Untrimmed MegaCam X coordinates exceed 2048+32 -> trim overscan if max > CCD_NX.
+            if x1.size and float(np.median(x1)) > 32.0 and float(x1.max()) > CCD_NX:
+                x1 = x1 - OVERSCAN_X
+            xs.append(x1)
+            ys.append(np.asarray(tab["Y"], float)[ok])
+            ccds.append(np.full(int(ok.sum()), ccd, dtype=np.int32))
+            snrs.append(np.asarray(tab["SNR"], float)[ok])
+            ds.append(d[ok])
+    if not xs:
+        return {}
+    return {
+        "val_x1": np.concatenate(xs).astype(np.float64),
+        "val_y1": np.concatenate(ys).astype(np.float64),
+        "val_ccd": np.concatenate(ccds).astype(np.int32),
+        "val_snr": np.concatenate(snrs).astype(np.float64),
+        "val_d": np.concatenate(ds).astype(np.float64),
+    }
 
 
 def build_exposure_kit(
@@ -271,12 +356,15 @@ def build_exposure_kit(
     psf_tar_path: Path,
     out_npz: Path,
 ) -> tuple[list[float], list[list[float]]]:
-    """Assemble ``kit/exp/<exp>.npz`` from real CFIS exposure files and PSFEx tar.
+    """Assemble ``kit/exp/<exp>.npz`` from real CFIS exposure files and PSF tar (``publish_exp`` or PSFEx).
 
+    Stores headers, delivered flags, per-CCD 2D sky slopes, per-CCD PSF files, and any held-out
+    ``validation_psf`` star residuals embedded in the PSF tar.
     Returns ``(rms_per_ccd, corners_ra_dec)`` for ``blocks/<pair>.json``.
     """
     heads: list[str] = []
     flags = np.zeros((40, CCD_NY, CCD_NX), dtype=np.uint8)
+    sky_slopes = np.zeros((40, 2), dtype=np.float32)
     rms_list: list[float] = []
     corners: list[list[float]] = []
 
@@ -289,7 +377,9 @@ def build_exposure_kit(
             img = _trim_ccd_array(np.asarray(img_hdul[ccd + 1].data))
             flg = _trim_ccd_array(np.asarray(flg_hdul[ccd + 1].data)).astype(np.uint8)
             flags[ccd, : flg.shape[0], : flg.shape[1]] = flg
-            rms_list.append(_ccd_sky_rms(img, flg))
+            rms_c, slope_c = _ccd_sky_rms_and_slope(img, flg)
+            rms_list.append(rms_c)
+            sky_slopes[ccd] = slope_c
             w = WCS(_trim_ccd_header(hdr))
             pts = w.all_pix2world(
                 [[1, 1], [CCD_NX, 1], [1, CCD_NY], [CCD_NX, CCD_NY]], 1
@@ -299,6 +389,7 @@ def build_exposure_kit(
     payload: dict[str, Any] = {
         "heads": np.asarray(heads),
         "flag": flags,
+        "sky_slope": sky_slopes,
     }
     with tarfile.open(psf_tar_path, "r:*") as tf:
         for member in tf.getmembers():
@@ -311,6 +402,7 @@ def build_exposure_kit(
             extracted = tf.extractfile(member)
             if extracted is not None:
                 payload[f"psf{ccd}"] = np.frombuffer(extracted.read(), dtype=np.uint8)
+        payload.update(_extract_val_stars_from_tar(tf))
 
     out_npz.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -566,10 +658,19 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             sources[key] = src
 
     # 2. SKiLLS galaxy feathers (CADC VOSpace or local unions_imsim).
+    def _local_skills_path(*parts: str) -> Path | None:
+        if not local_root:
+            return None
+        for base in (local_root / "skills", local_root / "kit" / "skills"):
+            cand = base.joinpath(*parts)
+            if cand.is_file():
+                return cand
+        return None
+
     def _stage_skills(part: str) -> tuple[str, str]:
         dest = kit_dir / "skills" / part
         url = f"{IMSIM_VAULT}/skills/{part}"
-        local_src = (local_root / "skills" / part) if local_root else None
+        local_src = _local_skills_path(part)
         _, src = _symlink_or_download(
             local_src, url, dest, remote_only=remote_only, cert=cert
         )
@@ -583,7 +684,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         def _stage_trilegal(fname: str) -> tuple[str, str]:
             dest = kit_dir / "skills" / "stars" / fname
             url = f"{IMSIM_VAULT}/skills/stars/{fname}"
-            local_src = (local_root / "skills" / "stars" / fname) if local_root else None
+            local_src = _local_skills_path("stars", fname)
             _, src = _symlink_or_download(
                 local_src, url, dest, remote_only=remote_only, cert=cert
             )
@@ -594,6 +695,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
                 sources[key] = src
 
     # 3. Public / vault auxiliary files.
+    local_aux_dir = Path(cfg["local_aux_dir"]) if cfg.get("local_aux_dir") else None
     aux_wanted: list[str] = []
     if fetch_photoz and "frostz_bundle-v3-own.npz" in PUBLIC_AUX:
         aux_wanted.append("frostz_bundle-v3-own.npz")
@@ -603,28 +705,41 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         aux_wanted.append("gaia_dr3_colours_unions.h5")
     for name in aux_wanted:
         url, md5 = PUBLIC_AUX[name]
-        download_file(url, aux_dir / name, cert=cert, expected_md5=md5)
-        sources[f"aux/{name}"] = url
+        local_aux = (local_aux_dir / name) if (local_aux_dir and not remote_only) else None
+        if local_aux is not None and not local_aux.is_file() and name == "gaia_dr3_colours_unions.h5":
+            alt = local_aux_dir / "gaia_dr3_unions.h5"
+            if alt.is_file():
+                local_aux = alt
+        _, src = _symlink_or_download(
+            local_aux, url, aux_dir / name, remote_only=remote_only, cert=cert, expected_md5=md5
+        )
+        sources[f"aux/{name}"] = src
 
     # 4. Tile r-band headers -> discover exposures per tile.
     all_tiles = sorted({t for ts in pairs_map.values() for t in ts})
     tile_exps: dict[str, list[str]] = {}
     tile_centres_map: dict[str, list[float]] = {}
+    local_tiles_dir = Path(cfg["local_tiles_dir"]) if cfg.get("local_tiles_dir") else None
     for tile in all_tiles:
         x, y = (int(v) for v in tile.split("."))
         hdr_dest = kit_dir / "dark" / "inputs" / "tiles" / f"CFIS.{tile}.r.fits"
         url = f"{VAULT}/" + BAND_FILES["r"][0].format(x=x, y=y)
         local_tile = None
-        if local_root is not None:
+        if not remote_only and local_tiles_dir is not None:
+            cand = local_tiles_dir / f"CFIS.{tile}.r.fits"
+            if cand.is_file():
+                local_tile = cand
+        if local_tile is None and local_root is not None:
             for cand in local_root.glob(f"fields/*/tiles/CFIS.{tile}.r.fits"):
                 local_tile = cand
                 break
         if not remote_only and local_tile is not None and not hdr_dest.exists():
             # Save only the primary header block to match Narcissus's tile_header().
             with fits.open(local_tile) as hdul:
+                h_src = hdul[1].header if (hdul[0].header.get("NAXIS", 0) == 0 and len(hdul) > 1) else hdul[0].header
                 hdr_dest.parent.mkdir(parents=True, exist_ok=True)
                 hdr_dest.write_bytes(
-                    hdul[0].header.tostring(sep="", endcard=True, padding=True).encode("latin1")
+                    h_src.tostring(sep="", endcard=True, padding=True).encode("latin1")
                 )
             sources[f"tile_header/{tile}"] = str(local_tile)
         else:
@@ -662,14 +777,42 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
 
         psf_tar = kit_dir / "exp_psf" / f"{exp}.tar"
         psf_url = f"{IMSIM_VAULT}/exp_psf/{exp}.tar"
-        local_psf = (local_root / "exp_psf" / f"{exp}.tar") if local_root else None
+        local_psf = None
+        if not remote_only:
+            # Prefer ShapePipe's published PixelPsfField tar (`publish_exp`) over legacy PSFEx.
+            exp_prefix = exp[:2]
+            for root_p in cfg.get("published_exp_dirs") or ():
+                base_p = Path(root_p)
+                for pat in (
+                    f"exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                    f"shard_*/products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                    f"products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                    f"{exp}.tar",
+                ):
+                    hits = sorted(base_p.glob(pat))
+                    if hits:
+                        local_psf = hits[0]
+                        break
+                if local_psf is not None:
+                    break
+            if local_psf is None and local_root is not None:
+                cand_p = local_root / "exp_psf" / f"{exp}.tar"
+                if cand_p.is_file():
+                    local_psf = cand_p
         _symlink_or_download(
             local_psf, psf_url, psf_tar, remote_only=remote_only, cert=cert
         )
 
         # Locate local exposure or download from CADC pitcairn/weights/flags.
         local_img = local_flg = local_wgt = None
-        if local_root is not None and not remote_only:
+        if not remote_only and cfg.get("local_exposures_dir"):
+            exp_base = Path(cfg["local_exposures_dir"])
+            cand = exp_base / f"{exp}p.fits.fz"
+            if cand.is_file():
+                local_img = cand
+                local_flg = exp_base / f"{exp}p.flag.fits.fz"
+                local_wgt = exp_base / f"{exp}p.weight.fits.fz"
+        if local_img is None and local_root is not None and not remote_only:
             for cand in local_root.glob(f"fields/*/exposures/{exp}p.fits.fz"):
                 local_img = cand
                 local_flg = cand.with_name(f"{exp}p.flag.fits.fz")
@@ -831,7 +974,36 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     skills_glob = str(kit_dir / "skills" / "skills_v07Ds_input_part*.feather")
     stars_r = str(kit_dir / "trial" / "stars_r.npz")
     base_seed = int(cfg.get("seed", 2000))
-    star_density = float(cfg.get("star_density", 8000.0))
+    default_star_density = float(cfg.get("star_density", 8000.0))
+    gaia_h5 = aux_dir / "gaia_dr3_colours_unions.h5"
+    if not gaia_h5.is_file() and cfg.get("gaia_cat"):
+        gaia_h5 = Path(cfg["gaia_cat"])
+
+    def _tile_star_density(ra_deg: float, dec_deg: float) -> float:
+        if "star_density" in cfg:
+            return default_star_density
+        if gaia_h5.is_file() and gaia_h5.suffix in (".h5", ".hdf5"):
+            try:
+                from narcissus.survey.surveys.stars import read_gaia_hdf5
+
+                half_d = 0.5
+                half_r = half_d / max(float(np.cos(np.radians(dec_deg))), 0.1)
+                g = read_gaia_hdf5(
+                    gaia_h5,
+                    ra_deg - half_r,
+                    ra_deg + half_r,
+                    dec_deg - half_d,
+                    dec_deg + half_d,
+                    g_max=20.0,
+                )
+                area = (2.0 * half_d) * (2.0 * half_r) * float(np.cos(np.radians(dec_deg)))
+                if area > 0 and len(g["ra"]) > 20:
+                    # G < 20 Gaia density x 4.0 matches TRILEGAL 17.5 <= r < 26 density across UNIONS.
+                    return round(float(len(g["ra"]) / area * 4.0), 1)
+            except Exception:
+                pass
+        return default_star_density
+
     ebv = float(cfg.get("ebv", 0.025))
     sp_commit = str(cfg.get("shapepipe") or os.environ.get("SHAPEPIPE_COMMIT") or "")
     written_blocks: dict[str, str] = {}
@@ -839,17 +1011,20 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         p_exps = sorted({e for t in tiles for e in tile_exps[t]})
         donor = tiles[0]
         donor_extra = [b for b in tile_bands[donor] if b != "r"]
+        centres = [tile_centres_map[t] for t in tiles]
+        mean_ra = float(np.mean([c[0] for c in centres]))
+        mean_dec = float(np.mean([c[1] for c in centres]))
         block: dict[str, Any] = {
             "tiles": tiles,
             "donor": donor,
             "bands": donor_extra,
             "shapepipe": sp_commit,
-            "tile_centres": [tile_centres_map[t] for t in tiles],
+            "tile_centres": centres,
             "tile_exposures": {t: tile_exps[t] for t in tiles},
             "tile_bands": {t: tile_bands[t] for t in tiles},
             "exposure_corners": {e: exp_corners[e] for e in p_exps},
             "rms": {e: exp_rms[e] for e in p_exps},
-            "star_density": star_density,
+            "star_density": _tile_star_density(mean_ra, mean_dec),
             "seed": base_seed + p_idx,
             "patch_centre": list(cfg.get("patch_centre", [215.3, -2.95])),
             "skills": skills_glob,
