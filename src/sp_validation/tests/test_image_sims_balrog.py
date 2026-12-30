@@ -420,7 +420,7 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
         assert h[1].data[32, 32] > 1.0
         assert h[3].data[32, 32] > 0.04
 
-    # 2. u-band coadd writes both image and .weight.fits with untouched background (as_data -> tiles/).
+    # 2. u-band coadd writes both image and .weight.fits with untouched background.
     u_path = tmp_path / "CFIS.182.277.u.fits"
     uw_path = tmp_path / "CFIS.182.277.u.weight.fits"
     fits.PrimaryHDU(base_img, header=hdr).writeto(u_path, overwrite=True)
@@ -428,7 +428,7 @@ def test_inject_one_coadd_band_preserves_hsc_psf_hdus_and_writes_u_weight(tmp_pa
     tile_u, band_u, n_act_u = balrog._inject_one_coadd_band((
         "182.277", "u", {"seed": 42}, str(truth_path),
         str(u_path), str(uw_path), str(out_dir), ["1p2z"], str(gaia_p), True, True,
-        None, None, 30.0, True,
+        None, None, 30.0,
     ))
     assert (tile_u, band_u, n_act_u) == ("182.277", "u", 1)
     out_u = out_dir / "1p2z" / "tiles" / "CFIS.182.277.u.fits"
