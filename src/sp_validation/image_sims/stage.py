@@ -658,10 +658,19 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             sources[key] = src
 
     # 2. SKiLLS galaxy feathers (CADC VOSpace or local unions_imsim).
+    def _local_skills_path(*parts: str) -> Path | None:
+        if not local_root:
+            return None
+        for base in (local_root / "skills", local_root / "kit" / "skills"):
+            cand = base.joinpath(*parts)
+            if cand.is_file():
+                return cand
+        return None
+
     def _stage_skills(part: str) -> tuple[str, str]:
         dest = kit_dir / "skills" / part
         url = f"{IMSIM_VAULT}/skills/{part}"
-        local_src = (local_root / "skills" / part) if local_root else None
+        local_src = _local_skills_path(part)
         _, src = _symlink_or_download(
             local_src, url, dest, remote_only=remote_only, cert=cert
         )
@@ -675,7 +684,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         def _stage_trilegal(fname: str) -> tuple[str, str]:
             dest = kit_dir / "skills" / "stars" / fname
             url = f"{IMSIM_VAULT}/skills/stars/{fname}"
-            local_src = (local_root / "skills" / "stars" / fname) if local_root else None
+            local_src = _local_skills_path("stars", fname)
             _, src = _symlink_or_download(
                 local_src, url, dest, remote_only=remote_only, cert=cert
             )
