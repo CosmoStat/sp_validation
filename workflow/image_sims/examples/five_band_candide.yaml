@@ -23,9 +23,9 @@ image_sims:
   psf_model: fitted
   exposure_masking: weightmask
   bands: "u,g,r,i,z"
-  photoz_weights: /n23data1/cdaley/unions-pipeline/aux/frostz_bundle-v2-own.npz
+  photoz_weights: /n23data1/cdaley/unions-pipeline/inputs/aux/frostz_bundle-v3-own.npz
   fit_z: true
-  fit_g: false
+  fit_g: true
   sp_extra:
     apptainer_args: "--bind /n08data,/n17data,/n23data1 --env JAX_PLATFORMS=cpu --env XLA_FLAGS=--xla_cpu_multi_thread_eigen=false --env OPENBLAS_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env NUMBA_NUM_THREADS=1"
     shards:
@@ -33,3 +33,4 @@ image_sims:
 
   score_by: magnitude
   score_threads: 8
+  r_limit: 24.5

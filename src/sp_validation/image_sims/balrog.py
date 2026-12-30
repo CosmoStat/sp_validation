@@ -317,6 +317,7 @@ def build_balrog_truth(
     cfg: dict[str, Any],
     out_path: Path,
     *,
+    dust_map: str | Path,
     arms: Sequence[str] = DEFAULT_SHEARS,
     shear_amplitude: float = 0.025,
     spacing_arcsec: float = 18.0,
@@ -328,11 +329,17 @@ def build_balrog_truth(
 ) -> dict[str, np.ndarray]:
     """Generate a sparse jittered-lattice five-band Balrog truth ``.npz``."""
     from narcissus.images.five_band.truth import (
+        dust_changes,
         like_deep_colors,
-        milky_way_dust,
         read_skills,
     )
     from narcissus.images.morphology import bulge_disk_parameters
+    from shapepipe.modules.tractor_package.tile import lookup_ebv
+
+    if not dust_map or not Path(dust_map).is_file():
+        raise FileNotFoundError(
+            f"build_balrog_truth requires the survey SFD dust map, got {dust_map!r}"
+        )
 
     seed = int(cfg.get("seed", 2000)) + 777
     rng = np.random.default_rng(seed)
@@ -409,13 +416,16 @@ def build_balrog_truth(
                 mag, z, sersic_n, color_table, np.random.default_rng([seed, 4]), hlr
             )
 
-    ebv = float(cfg.get("ebv", 0.0))
-    if ebv > 0:
-        extinction, moments = milky_way_dust(ebv)
-        shift = {"MAG": extinction["r"]} | moments | {f"MAG_{b}": extinction[b] for b in "ugiz"}
-        for k, v in shift.items():
-            if k in gal:
-                gal[k] = (gal[k].astype(np.float64) + v).astype(np.float32)
+    sky_radec = plane.all_pix2world(np.column_stack([x, y]) / 3600.0, 0)
+    ebv_arr = lookup_ebv(sky_radec[:, 0], sky_radec[:, 1], dust_map).astype(np.float64)
+    if not np.isfinite(ebv_arr).all():
+        raise ValueError(f"Dust map {dust_map} has non-finite E(B-V) at injected positions")
+    gal["EBV"] = ebv_arr.astype(np.float32)
+    shift = dust_changes(ebv_arr)
+    for k, v in shift.items():
+        if k in gal:
+            gal[k] = (gal[k].astype(np.float64) + v).astype(np.float32)
+    ebv = float(np.median(ebv_arr))
 
     layers: dict[str, Any] = {}
     arms_spec: dict[str, Any] = {}
@@ -992,6 +1002,11 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
     kit = np.load(kit_path) if kit_path.is_file() else None
 
     stack5_src = _locate_stack5_psf_source(Path(psf_dir_s), exp) if psf_dir_s else None
+    if (as_data or psf_dir_s) and stack5_src is None:
+        raise FileNotFoundError(
+            f"Missing fitted stack5 PSF for exposure {exp} under {psf_dir_s!r} "
+            "(refusing to fall back to PSFEx)"
+        )
     psf_mode = "stack5" if stack5_src is not None else "psfex"
 
     if as_data:
@@ -1040,7 +1055,10 @@ def _inject_one_exposure(task: tuple) -> tuple[str, int, str]:
                 if _evaluate_stack5_chip_psfs(p, probe[:, 0], probe[:, 1], add_wing=False) is not None:
                     valid_stack5_ccds.append(ccd)
             if not valid_stack5_ccds:
-                psf_mode = "psfex"
+                raise RuntimeError(
+                    f"No usable fitted stack5 PSF CCDs for exposure {exp} in {stack5_src} "
+                    "(refusing to fall back to PSFEx)"
+                )
 
         psfex_models: dict[int, Any] = {}
         psfex_source: list[int] = []
@@ -1372,28 +1390,23 @@ def _measure_hsc_offset_and_missing_light(
     star = bright & (cat["SNR_WIN"] > 500) & (np.abs(radius / locus - 1.0) < 0.1)
 
     coadd = HscCoadd(coadd_path)
-    offset_as: tuple[float, float] | None = None
-    try:
-        off = galaxy_astrometric_offset(coadd, cat["XWIN_WORLD"][ref], cat["YWIN_WORLD"][ref])
-        offset_as = (float(off.dra_arcsec), float(off.ddec_arcsec))
-    except Exception:
-        offset_as = None
-
-    ml_curve: np.ndarray | None = None
-    if np.count_nonzero(star) >= 5:
-        try:
-            ml_curve = np.asarray(
-                missing_light(
-                    coadd,
-                    cat["XWIN_WORLD"][star],
-                    cat["YWIN_WORLD"][star],
-                    cat["XWIN_WORLD"],
-                    cat["YWIN_WORLD"],
-                ),
-                dtype=np.float64,
-            )
-        except Exception:
-            ml_curve = None
+    off = galaxy_astrometric_offset(coadd, cat["XWIN_WORLD"][ref], cat["YWIN_WORLD"][ref])
+    offset_as = (float(off.dra_arcsec), float(off.ddec_arcsec))
+    if np.count_nonzero(star) < 5:
+        raise RuntimeError(
+            f"Too few clean stars ({int(np.count_nonzero(star))}) in {donor_catalogue} "
+            f"to measure HSC missing_light on {coadd_path}"
+        )
+    ml_curve = np.asarray(
+        missing_light(
+            coadd,
+            cat["XWIN_WORLD"][star],
+            cat["YWIN_WORLD"][star],
+            cat["XWIN_WORLD"],
+            cat["YWIN_WORLD"],
+        ),
+        dtype=np.float64,
+    )
     return offset_as, ml_curve
 
 
@@ -1526,6 +1539,9 @@ def _inject_one_coadd_band(task: tuple) -> tuple[str, str, int]:
     qy = qy_all[idx].astype(np.float64)
 
     mag_b = truth[mag_key][idx].astype(np.float64)
+    if band == "z2" and "gal_MAG_i" in truth:
+        # Pan-STARRS z2 - HSC z color term (Narcissus draw_coadd.Z2_COLOR[0] = 0.15).
+        mag_b = mag_b + 0.15 * (truth["gal_MAG_i"][idx].astype(np.float64) - mag_b)
     mag_r = truth["gal_MAG"][idx].astype(np.float64)
     if (not single_component) and ("gal_DISK_HLR" in truth):
         hlr_s = np.maximum(truth["gal_DISK_HLR"][idx], truth["gal_BULGE_HLR"][idx])
@@ -1745,6 +1761,11 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
     psfex_source = [good_psfex[int(np.argmin(np.hypot(*(at[good_psfex] - at[c]).T)))] for c in range(n_ccds)]
 
     stack5_src = _locate_stack5_psf_source(Path(psf_dir_s), exp) if psf_dir_s else None
+    if psf_dir_s and stack5_src is None:
+        raise FileNotFoundError(
+            f"Missing fitted stack5 PSF for exposure {exp} under {psf_dir_s!r} "
+            "(refusing to fall back to PSFEx)"
+        )
     psf_mode = "stack5" if stack5_src is not None else "psfex"
 
     imgs: list[np.ndarray] = []
@@ -1761,7 +1782,10 @@ def _draw_twin_unsheared_r_exposure(task: tuple) -> str:
                 if _evaluate_stack5_chip_psfs(p, probe[:, 0], probe[:, 1], add_wing=False) is not None:
                     valid_ccds.append(ccd)
             if not valid_ccds:
-                psf_mode = "psfex"
+                raise RuntimeError(
+                    f"No usable fitted stack5 PSF CCDs for exposure {exp} in {stack5_src} "
+                    "(refusing to fall back to PSFEx)"
+                )
 
         has_g_chrom = (not achromatic) and ("gal_B_LN" in truth) and ("gal_V_DCR" in truth)
         has_s_chrom = (not achromatic) and ("star_B_LN" in truth) and ("star_V_DCR" in truth)
@@ -2083,6 +2107,7 @@ def draw_real_sky_block(
     *,
     real_dir: str | Path,
     uninjected: str | Path,
+    dust_map: str | Path,
     kit_dir: str | Path | None = None,
     arms: Sequence[str] | None = None,
     bands: Sequence[str] = ("u", "g", "i", "z", "z2"),
@@ -2101,7 +2126,8 @@ def draw_real_sky_block(
     """Run multi-band real-sky Balrog injection for one block pair into ``set_dir``.
 
     ``uninjected`` is a ShapePipe run of the same tiles without injected galaxies
-    (:class:`Uninjected`), ``gaia_cat`` Gaia's stars (HDF5).
+    (:class:`Uninjected`), ``dust_map`` the survey's SFD E(B-V) HEALPix map,
+    and ``gaia_cat`` Gaia's stars (HDF5).
     """
     set_root = Path(set_dir).resolve()
     cfg = json.loads(Path(block_path).read_text())
@@ -2114,6 +2140,7 @@ def draw_real_sky_block(
         build_balrog_truth(
             cfg,
             truth_path,
+            dust_map=dust_map,
             arms=arm_list,
             shear_amplitude=shear_amplitude,
             spacing_arcsec=spacing_arcsec,
@@ -2160,12 +2187,13 @@ def draw_twin_sky_block(
     pair: str,
     *,
     real_dir: str | Path,
+    dust_map: str | Path,
     donor_catalogue: str | Path | None = None,
     truth_source: str | Path | None = None,
     kit_dir: str | Path | None = None,
     delivered: str | Path = "",
     arms: Sequence[str] | None = None,
-    bands: Sequence[str] = ("u", "g", "i", "z"),
+    bands: Sequence[str] = ("u", "g", "i", "z", "z2"),
     psf_dir: str | Path | None = None,
     stack5_from_data: bool = True,
     shear_amplitude: float = 0.025,
@@ -2185,14 +2213,15 @@ def draw_twin_sky_block(
     """Draw the matched simulated twin of a real-sky Balrog block (``bg: twin``).
 
     Draws an unsheared five-band simulated sky for the exact same tile (using
-    the same ``stack5`` PSF on ``r`` and the real tile as donor for ``g, z, u, i``
-    with its exact embedded HSC PSF archives) and injects the exact same Balrog
-    truth galaxies, positions, shears, PSFs, and deterministic shot-noise seeds.
+    the same ``stack5`` PSF on ``r`` and the real tile as donor for ``g, z, u, i, z2``
+    with its exact embedded HSC PSF archives and real SFD dust map) and injects
+    the exact same Balrog truth galaxies, positions, shears, PSFs, and
+    deterministic shot-noise seeds.
     """
     from narcissus.images.five_band.bright_stars import build_bright_stars
     from narcissus.images.five_band.draw_coadd import draw_coadd_bands
     from narcissus.images.five_band.hsc_psf import attach_hsc_psf_in_place
-    from narcissus.images.five_band.pipeline import write_constant_dust_map
+    from narcissus.images.five_band.pipeline import dust_of_donor
     from narcissus.images.five_band.truth import build_truth, resolve_counts_path
     from narcissus.survey.surveys.stars import write_gaia_from_truth
 
@@ -2202,9 +2231,15 @@ def draw_twin_sky_block(
     real_root = Path(real_dir).resolve()
     arm_list = list(arms or DEFAULT_SHEARS)
     n_workers = max(1, int(workers or 1))
+    donor_tile = str(cfg.get("donor") or cfg["tiles"][0])
     # Twin exposures are trimmed (2048x4612), so shift +OVERSCAN_X when evaluating
     # stack5 PSFs fitted on untrimmed real-data (2112x4644) exposures.
     stack5_x_shift = float(OVERSCAN_X) if stack5_from_data else 0.0
+
+    # 0. Real SFD dust map of this tile (for both background truth and ShapePipe).
+    dust_path = set_root / "dust" / f"{pair}.fits"
+    if overwrite or not dust_path.is_file():
+        dust_of_donor(dust_map, donor_tile, np.mean(cfg["tile_centres"], 0), dust_path)
 
     # 1. Exact same Balrog truth as the real-sky run (reuse truth_source if provided).
     truth_path = set_root / "truth" / f"{pair}.npz"
@@ -2216,6 +2251,7 @@ def draw_twin_sky_block(
         build_balrog_truth(
             cfg,
             truth_path,
+            dust_map=dust_path,
             arms=arm_list,
             shear_amplitude=shear_amplitude,
             spacing_arcsec=spacing_arcsec,
@@ -2238,6 +2274,7 @@ def draw_twin_sky_block(
         build_truth(
             cfg,
             bg_truth_path,
+            dust_map=dust_path,
             make_arms=_unsheared_arm,
             counts=counts_path,
             bulge_disk=bulge_disk,
@@ -2291,7 +2328,7 @@ def draw_twin_sky_block(
             _draw_twin_unsheared_r_exposure(t)
 
     donor_paths: dict[str, str] = {}
-    extra_bands = [b for b in bands if b not in ("r", "z2")]
+    extra_bands = [b for b in bands if b != "r"]
     if extra_bands:
         real_tiles_dir = (real_root / "tiles") if (real_root / "tiles").is_dir() else real_root
         if not donor_catalogue:
@@ -2299,7 +2336,6 @@ def draw_twin_sky_block(
                 "bg='twin' with extra bands requires donor_catalogue (real tile final_cat) "
                 "so draw_coadd_bands can read the tile's depth, noise correlation, and PSF wings."
             )
-        donor_tile = cfg["tiles"][0]
         donor_paths = draw_coadd_bands(
             cfg,
             bg_truth_path,
@@ -2355,10 +2391,6 @@ def draw_twin_sky_block(
     )
 
     shutil.rmtree(bg_root, ignore_errors=True)
-
-    dust_path = set_root / "dust" / f"{pair}.fits"
-    if overwrite or not dust_path.is_file():
-        write_constant_dust_map(dust_path, float(cfg.get("ebv", 0.0)))
 
     return {
         "pair": pair,

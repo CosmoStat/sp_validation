@@ -43,6 +43,7 @@ from astropy.wcs import WCS
 from .. import response
 from ..sample import pipeline
 from .truth import apply_star_mask, match_truth
+from scipy.spatial import cKDTree
 
 SHEARS = ("1p2z", "1m2z", "1z2p", "1z2m")
 G_DEFAULT = 0.025
@@ -343,6 +344,23 @@ def run_fits_z(
     return False
 
 
+def _locate_uninjected_catalogue(uninjected_dir: Path, block: str, tile: str) -> Path:
+    """Locate the uninjected ``final_cat-<tile>.hdf5`` for ``(block, tile)``."""
+    rel = Path("tiles") / tile[:2] / tile / f"final_cat-{tile}.hdf5"
+    candidates = [
+        uninjected_dir / block / "products" / rel,
+        uninjected_dir / block / rel,
+        uninjected_dir / "products" / rel,
+        uninjected_dir / rel,
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(
+        f"Uninjected catalogue for tile {tile} (block {block}) not found under {uninjected_dir}"
+    )
+
+
 def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
     """Accumulate cell-grouped response sums and PSF/SNR moments for one tile and shear."""
     (
@@ -363,6 +381,8 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
         scan_cuts,
         r_limit,
         matched_only,
+        uninjected_dir,
+        exclude_radius_arcsec,
     ) = job
     rows = read_tile_catalogue(cat_path)
     truth = np.load(set_dir / f"truth/{block}.npz")
@@ -402,6 +422,20 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
     i, j = np.clip((xy + 0.25) * 2 * CELLS, 0, CELLS - 1).astype(int).T
     cell = tiles.index(tile) * CELLS**2 + i * CELLS + j
 
+    tile_plane = tangent_plane(*centre)
+    uninjected_tree: cKDTree | None = None
+    if uninjected_dir is not None and exclude_radius_arcsec > 0.0:
+        u_path = _locate_uninjected_catalogue(Path(uninjected_dir), block, tile)
+        with h5py.File(u_path, "r") as uf:
+            u_ra = uf["RA"][:] if "RA" in uf else uf["XWIN_WORLD"][:]
+            u_dec = uf["DEC"][:] if "DEC" in uf else uf["YWIN_WORLD"][:]
+        ok_u = np.isfinite(u_ra) & np.isfinite(u_dec)
+        if np.any(ok_u):
+            u_xy = tile_plane.all_world2pix(
+                np.column_stack([u_ra[ok_u], u_dec[ok_u]]), 0
+            ) * 3600.0
+            uninjected_tree = cKDTree(u_xy)
+
     def galaxies(q: str) -> np.ndarray:
         g = np.array(
             [
@@ -410,7 +444,12 @@ def _accumulate_one(job: tuple) -> tuple[str, str, dict[tuple[str, str], Any]]:
                 10.0 ** (-0.4 * (truth["gal_MAG"] - 30.0)),
             ]
         )
-        return g[:, (np.abs(tangent_plane(*centre).all_world2pix(g[:2].T, 0)) < 0.3).all(1)]
+        g = g[:, (np.abs(tile_plane.all_world2pix(g[:2].T, 0)) < 0.3).all(1)]
+        if uninjected_tree is not None and g.shape[1] > 0:
+            g_xy = tile_plane.all_world2pix(g[:2].T, 0) * 3600.0
+            dist_as, _ = uninjected_tree.query(g_xy)
+            g = g[:, dist_as > exclude_radius_arcsec]
+        return g
 
     wanted = samples_for(by, split, z_bin_edges=z_bin_edges)
     per_image = "NGMIX_SLOT" in rows
@@ -734,6 +773,8 @@ def _load_run(
     scan_cuts: bool = False,
     r_limit: float | None = None,
     matched_only: bool = False,
+    uninjected_dir: Path | None = None,
+    exclude_radius_arcsec: float = 1.5,
 ):
     jobs = []
     for task in discover_tasks(set_dir, run_dir, pairs=pairs, shears=shears):
@@ -760,6 +801,8 @@ def _load_run(
                         scan_cuts,
                         r_limit,
                         matched_only,
+                        uninjected_dir,
+                        exclude_radius_arcsec,
                     )
                 )
     done = list(pool.map(_accumulate_one, jobs)) if pool is not None else [_accumulate_one(j) for j in jobs]
@@ -898,6 +941,8 @@ def score_runs(
     star_mask: str = "mask4",
     r_limit: float | None = None,
     matched_only: bool = False,
+    uninjected_dir: str | Path | None = None,
+    exclude_radius_arcsec: float = 1.5,
     workers: int = 1,
     json_out: str | Path | None = None,
     yaml_out: str | Path | None = None,
@@ -906,6 +951,13 @@ def score_runs(
     """Score one run or two paired runs on a Narcissus five-band simulation set."""
     set_root = Path(set_dir).resolve()
     run_dirs = [_resolve_run_dir(set_root, r) for r in runs]
+    resolved_uninjected: Path | None = None
+    if uninjected_dir is not None:
+        resolved_uninjected = Path(uninjected_dir).resolve()
+        if not resolved_uninjected.is_dir():
+            raise FileNotFoundError(f"Uninjected directory not found: {resolved_uninjected}")
+    elif matched_only and (set_root / "uninjected").is_dir():
+        resolved_uninjected = (set_root / "uninjected").resolve()
     selection = load_selection(mask_config)
     selection_label = str(mask_config or DEFAULT_MASK_CONFIG)
 
@@ -967,6 +1019,11 @@ def score_runs(
     )
     if r_limit is not None:
         emit(f"Only galaxies with r < {r_limit:g} on each metacal image.")
+    if resolved_uninjected is not None and exclude_radius_arcsec > 0.0:
+        emit(
+            f"Excluded injected positions within {exclude_radius_arcsec:g}\" of an uninjected detection "
+            f"({resolved_uninjected})."
+        )
     with_z = any(
         run_fits_z(set_root, r, scored_tiles, pairs=pairs, shears=shears) for r in run_dirs
     )
@@ -1025,6 +1082,8 @@ def score_runs(
                 scan_cuts=scan_cuts,
                 r_limit=r_limit,
                 matched_only=matched_only,
+                uninjected_dir=resolved_uninjected,
+                exclude_radius_arcsec=exclude_radius_arcsec,
             )
             for r in run_dirs
         ]

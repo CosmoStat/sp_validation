@@ -91,7 +91,7 @@ def run_pair(
         if mode_bg == "real":
             from .balrog import draw_real_sky_block
 
-            for key in ("real_dir", "uninjected", "gaia_cat"):
+            for key in ("real_dir", "uninjected", "gaia_cat", "dust_map"):
                 if not cfg.get(key):
                     raise ValueError(f"bg='real' requires {key}")
             result = draw_real_sky_block(
@@ -100,6 +100,7 @@ def run_pair(
                 pair,
                 real_dir=cfg["real_dir"],
                 uninjected=str(cfg["uninjected"]).replace("{pair}", pair),
+                dust_map=cfg["dust_map"],
                 kit_dir=cfg.get("kit_dir"),
                 arms=cfg.get("arms"),
                 bands=list(cfg.get("bands", ("u", "g", "i", "z", "z2"))),
@@ -118,19 +119,21 @@ def run_pair(
         elif mode_bg == "twin":
             from .balrog import draw_twin_sky_block
 
-            if not cfg.get("real_dir"):
-                raise ValueError("bg='twin' requires real_dir pointing at real tile coadds")
+            for key in ("real_dir", "dust_map"):
+                if not cfg.get(key):
+                    raise ValueError(f"bg='twin' requires {key}")
             result = draw_twin_sky_block(
                 block_path,
                 set_dir,
                 pair,
                 real_dir=cfg["real_dir"],
+                dust_map=cfg["dust_map"],
                 donor_catalogue=cfg.get("donor_catalogue"),
                 truth_source=cfg.get("truth_source"),
                 kit_dir=cfg.get("kit_dir"),
                 delivered=cfg.get("delivered", ""),
                 arms=cfg.get("arms"),
-                bands=list(cfg.get("bands", ("u", "g", "i", "z"))),
+                bands=list(cfg.get("bands", ("u", "g", "i", "z", "z2"))),
                 psf_dir=cfg.get("psf_dir"),
                 stack5_from_data=bool(cfg.get("stack5_from_data", True)),
                 shear_amplitude=float(cfg.get("shear_amplitude", 0.025)),
@@ -157,10 +160,7 @@ def run_pair(
             donor = cfg.get("donor") or donor_row.get("donor")
             donor_cat = cfg.get("donor_catalogue") or donor_row.get("cat_path")
 
-            result = draw_five_band_block(
-                block_path,
-                set_dir,
-                pair,
+            draw_kwargs: dict[str, Any] = dict(
                 prior_path=cfg["residual_prior"],
                 kit_dir=cfg.get("kit_dir"),
                 counts=cfg.get("counts"),
@@ -184,6 +184,14 @@ def run_pair(
                 work_dir=work_dir,
                 val_stars_path=cfg.get("val_stars_path"),
                 overwrite=not bool(cfg.get("reuse_truth", False)),
+            )
+            if cfg.get("dust_map"):
+                draw_kwargs["dust_map"] = cfg["dust_map"]
+            result = draw_five_band_block(
+                block_path,
+                set_dir,
+                pair,
+                **draw_kwargs,
             )
         if work_dir is not None:
             dest_dir = set_dir / "images" / pair

@@ -124,7 +124,11 @@ REAL_FLATS = IMSIM.get("real_flats")
 REAL_MASKS = IMSIM.get("real_masks")
 REAL_AUX = IMSIM.get("real_aux")
 REAL_DIR = str((GENERATE or {}).get("real_dir", f"{SET_DIR}/real"))
-MASK_CONFIG = IMSIM["mask_config"]
+MASK_CONFIG = (
+    "config/calibration/mask_per_image_detection.yaml"
+    if BG == "real" and IMSIM["mask_config"] == "config/calibration/mask_per_image_detection_im_sim.yaml"
+    else IMSIM["mask_config"]
+)
 SCORE_BY = IMSIM["score_by"]
 SCORE_THREADS = int(IMSIM["score_threads"])
 R_LIMIT = IMSIM.get("r_limit")
@@ -464,6 +468,14 @@ if GENERATE is not None:
         _gen_cfg.setdefault("bands", [b for b in re.split("[,/]", BANDS) if b != "r"])
         if REAL_AUX:
             _gen_cfg.setdefault("gaia_cat", f"{REAL_AUX}/gaia_dr3_unions.h5")
+            _gen_cfg.setdefault("dust_map", f"{REAL_AUX}/sfd_ebv.fits")
+        elif IMSIM.get("dust_map"):
+            _gen_cfg.setdefault("dust_map", IMSIM["dust_map"])
+    elif BG == "twin":
+        if REAL_AUX:
+            _gen_cfg.setdefault("dust_map", f"{REAL_AUX}/sfd_ebv.fits")
+        elif IMSIM.get("dust_map"):
+            _gen_cfg.setdefault("dust_map", IMSIM["dust_map"])
     _GEN_YAML = yaml.safe_dump(_gen_cfg, sort_keys=True)
     _BRIGHT_STARS_OUT = (
         [f"{SET_DIR}/bright_stars/{{pair}}.npz"]
@@ -642,6 +654,8 @@ def _mbias_cli_args():
     ]
     if BG in ("real", "twin"):
         parts.append("--matched-only")
+    if BG == "real" and MEASURE:
+        parts.append(f"--uninjected-dir {shlex.quote(f'{SET_DIR}/uninjected')}")
     if R_LIMIT is not None:
         parts.append(f"--r-limit {float(R_LIMIT)}")
     if AGAINST_RUN_DIR:

@@ -203,6 +203,7 @@ def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
             "real_dir": "/real/exps",
             "kit_dir": "/kit",
             "gaia_cat": "/aux/gaia.h5",
+            "dust_map": "/aux/sfd_ebv.fits",
             "bands": ["g", "z"],
             "uninjected": "/uninjected",
         },
@@ -213,6 +214,7 @@ def test_generate_run_pair_dispatches_bg_real(tmp_path, monkeypatch):
     assert res["bg"] == "real"
     assert captured["pair"] == "00"
     assert captured["kwargs"]["real_dir"] == "/real/exps"
+    assert captured["kwargs"]["dust_map"] == "/aux/sfd_ebv.fits"
     assert captured["kwargs"]["bands"] == ["g", "z"]
     assert captured["kwargs"]["uninjected"] == "/uninjected"
     assert captured["kwargs"]["workers"] == 4
@@ -235,6 +237,7 @@ def test_generate_run_pair_dispatches_bg_twin(tmp_path, monkeypatch):
         {
             "set_dir": str(set_dir),
             "real_dir": "/real",
+            "dust_map": "/aux/sfd_ebv.fits",
             "donor_catalogue": "/real/cat.fits",
             "truth_source": "/real/truth/00.npz",
             "psf_dir": "/psfs",
@@ -246,6 +249,7 @@ def test_generate_run_pair_dispatches_bg_twin(tmp_path, monkeypatch):
     )
     assert res["bg"] == "twin"
     assert captured["pair"] == "00"
+    assert captured["kwargs"]["dust_map"] == "/aux/sfd_ebv.fits"
     assert captured["kwargs"]["donor_catalogue"] == "/real/cat.fits"
     assert captured["kwargs"]["truth_source"] == "/real/truth/00.npz"
     assert captured["kwargs"]["psf_dir"] == "/psfs"
@@ -498,6 +502,59 @@ def test_score_matched_only_rejects_unsheared_real_sky_galaxies(tmp_path):
     assert plain["m1"][0][0] == pytest.approx(0.015, abs=0.006)
     assert plain["m2"][0][0] == pytest.approx(-0.010, abs=0.006)
     assert plain["galaxies"][0][0] == pytest.approx(720.0)
+
+    # Now place unsheared real galaxies WITHIN 0.4" of the first 25% of truth positions
+    # (replacing those injected galaxies with unsheared real detections) and write an
+    # uninjected catalog recording those real galaxies. Without uninjected exclusion,
+    # m drops ~-0.25; with uninjected_dir, those positions are excluded and m recovers!
+    uninj_dir = tmp_path / "uninjected"
+    for cat_path in sorted(run_dir.rglob("final_cat-*.hdf5")):
+        tile = cat_path.stem.replace("final_cat-", "")
+        block = cat_path.parents[4].name.split("_")[0]
+        with h5py.File(cat_path, "r") as f:
+            cols = {k: f[k][:] for k in f.keys()}
+        n_inj = len(cols["RA"]) - 400
+        n_contam = n_inj // 4
+        # Make the first n_contam injected rows unsheared real detections.
+        for k in list(cols):
+            if k.startswith("NGMIX_G1_") or k.startswith("NGMIX_G2_"):
+                if "PSF" not in k:
+                    step_g = 0.0
+                    if k.endswith("_1P") and "G1" in k:
+                        step_g = 0.85 * 0.01
+                    elif k.endswith("_1M") and "G1" in k:
+                        step_g = -0.85 * 0.01
+                    elif k.endswith("_2P") and "G2" in k:
+                        step_g = 0.85 * 0.01
+                    elif k.endswith("_2M") and "G2" in k:
+                        step_g = -0.85 * 0.01
+                    arr = cols[k].copy()
+                    arr[:n_contam] = step_g
+                    cols[k] = arr
+        with h5py.File(cat_path, "w") as f:
+            for k, v in cols.items():
+                f.create_dataset(k, data=v)
+        # Write the uninjected catalog holding those n_contam real positions (+0.3" offset).
+        u_out = uninj_dir / block / "products" / "tiles" / tile[:2] / tile / f"final_cat-{tile}.hdf5"
+        u_out.parent.mkdir(parents=True, exist_ok=True)
+        if not u_out.exists():
+            with h5py.File(u_out, "w") as uf:
+                uf.create_dataset("RA", data=cols["RA"][:n_contam] + 0.3 / 3600.0)
+                uf.create_dataset("DEC", data=cols["DEC"][:n_contam])
+
+    rec_contam, _ = im_score.score_runs(
+        set_dir, [run_dir], by="magnitude", star_mask="none", matched_only=True, workers=1
+    )
+    assert rec_contam[im_score.PLAIN_LABEL]["all"]["m"][0][0] < -0.20
+
+    rec_clean, _ = im_score.score_runs(
+        set_dir, [run_dir], by="magnitude", star_mask="none", matched_only=True,
+        uninjected_dir=uninj_dir, exclude_radius_arcsec=1.5, workers=1,
+    )
+    clean_plain = rec_clean[im_score.PLAIN_LABEL]["all"]
+    assert clean_plain["m1"][0][0] == pytest.approx(0.015, abs=0.008)
+    assert clean_plain["m2"][0][0] == pytest.approx(-0.010, abs=0.008)
+    assert clean_plain["galaxies"][0][0] == pytest.approx(540.0)
 
 
 def test_draw_twin_unsheared_r_exposure_unmocked(tmp_path):

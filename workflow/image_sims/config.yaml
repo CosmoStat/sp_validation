@@ -81,4 +81,4 @@ image_sims:
   z_bin_edges: null                    # optional custom true-redshift bin edges (for score_by: redshift)
   z_match: brightest                   # 'brightest', 'nearest', or 'flux_weighted'
   star_mask: mask4                     # bright-star mask preset ('mask4', 'mask124', or 'none')
-  r_limit: null                        # optional per-branch r-band magnitude cut (e.g. 24.5)
+  r_limit: 24.5                        # per-branch r-band magnitude cut matching the survey catalog (null disables)

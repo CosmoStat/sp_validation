@@ -51,6 +51,17 @@ def parse_args(argv=None):
         help="Score only detections matched to injected truth galaxies (real-sky Balrog)",
     )
     parser.add_argument(
+        "--uninjected-dir",
+        default=None,
+        help="Uninjected baseline run directory; excludes injected positions within --exclude-radius of existing detections",
+    )
+    parser.add_argument(
+        "--exclude-radius",
+        type=float,
+        default=1.5,
+        help="Exclusion radius [arcsec] around uninjected detections when --uninjected-dir is used (default: 1.5)",
+    )
+    parser.add_argument(
         "-j",
         "--workers",
         type=int,
@@ -78,6 +89,8 @@ def main(argv=None):
         star_mask=args.star_mask,
         r_limit=args.r_limit,
         matched_only=args.matched_only,
+        uninjected_dir=args.uninjected_dir,
+        exclude_radius_arcsec=args.exclude_radius,
         workers=args.workers,
         json_out=args.json,
         yaml_out=args.output,
