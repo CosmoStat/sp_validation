@@ -1,4 +1,4 @@
-"""Tests for HATS-to-FITS export in :mod:`sp_validation.hats`."""
+"""Tests for :mod:`sp_validation.hats_to_fits`."""
 
 import lsdb
 import numpy as np
@@ -7,7 +7,7 @@ import pytest
 from astropy.io import fits
 from astropy.table import Table
 
-from sp_validation import hats
+from sp_validation import hats, hats_to_fits
 
 
 def _make_hats(tmp_path):
@@ -42,7 +42,7 @@ def _make_hats(tmp_path):
 def test_export_all_columns_matches_hats(tmp_path):
     cat_dir, _ = _make_hats(tmp_path)
     out = tmp_path / "all.fits"
-    result = hats.export_hats_to_fits(cat_dir, out, workers=1, progress=False)
+    result = hats_to_fits.export_hats_to_fits(cat_dir, out, workers=1, progress=False)
     assert result["files"] == [out]
 
     expected = lsdb.open_catalog(cat_dir).compute().reset_index(drop=True)
@@ -52,7 +52,9 @@ def test_export_all_columns_matches_hats(tmp_path):
 
     np.testing.assert_allclose(got["RA"], expected["RA"].to_numpy(), rtol=0, atol=0)
     np.testing.assert_allclose(
-        got["e1"], expected["e1"].to_numpy(dtype=np.float32, na_value=np.nan), equal_nan=True
+        got["e1"],
+        expected["e1"].to_numpy(dtype=np.float32, na_value=np.nan),
+        equal_nan=True,
     )
     np.testing.assert_array_equal(got["N_EPOCH"], expected["N_EPOCH"].to_numpy())
     # Signed int8 widened to int16 (big-endian in FITS) with null preserved as masked value.
@@ -72,7 +74,7 @@ def test_export_region_columns_where_and_chunking(tmp_path):
 
     # Box search with a column subset that omits RA/Dec.
     box_out = tmp_path / "box.fits"
-    res = hats.export_hats_to_fits(
+    res = hats_to_fits.export_hats_to_fits(
         cat_dir,
         box_out,
         columns=["e1", "N_EPOCH"],
@@ -89,7 +91,7 @@ def test_export_region_columns_where_and_chunking(tmp_path):
 
     # Cone search via CLI.
     cone_out = tmp_path / "cone.fits"
-    hats.main(
+    hats_to_fits.main(
         [
             str(cat_dir),
             str(cone_out),
@@ -109,7 +111,7 @@ def test_export_region_columns_where_and_chunking(tmp_path):
 
     # Directory output split across files by --rows-per-file.
     chunk_dir = tmp_path / "chunks"
-    chunk_res = hats.export_hats_to_fits(
+    chunk_res = hats_to_fits.export_hats_to_fits(
         cat_dir,
         chunk_dir,
         columns=["RA", "Dec"],
@@ -124,11 +126,11 @@ def test_export_region_columns_where_and_chunking(tmp_path):
 
 def test_list_columns_and_unknown_column(tmp_path, capsys):
     cat_dir, _ = _make_hats(tmp_path)
-    hats.main([str(cat_dir), "--list-columns"])
+    hats_to_fits.main([str(cat_dir), "--list-columns"])
     listed = capsys.readouterr().out.strip().splitlines()
     assert "RA" in listed and "e1" in listed
 
     with pytest.raises(ValueError, match="NO_SUCH_COL"):
-        hats.export_hats_to_fits(
+        hats_to_fits.export_hats_to_fits(
             cat_dir, tmp_path / "bad.fits", columns=["NO_SUCH_COL"], progress=False
         )

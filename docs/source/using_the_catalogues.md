@@ -332,10 +332,11 @@ catalogues.
 
 ### Exporting HATS catalogues to FITS
 
-`hats-to-fits` (`python -m sp_validation.hats`, also available as
-`scripts/hats_to_fits.py`) writes a whole HATS catalogue, a sky region, or a
-subset of columns as FITS, reading pixel by pixel from a local directory or
-straight from VOSpace (with a CADC proxy certificate from `cadc-get-cert`).
+`hats-to-fits` writes a whole HATS catalogue, a sky region, or a subset of
+columns as FITS, reading pixel by pixel from a local directory or straight from
+VOSpace (with a CADC proxy certificate from `cadc-get-cert`).
+Without sp_validation, copy the one file `src/sp_validation/hats_to_fits.py` and
+write `uv run hats_to_fits.py` for `hats-to-fits`; uv installs what it needs.
 
 ```bash
 # List every column in a released catalogue

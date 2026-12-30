@@ -32,5 +32,5 @@ See `scripts/calibration/README.md` and [Response calibration](response_calibrat
 for commands and definitions.
 
 To export any released HATS catalogue (whole survey, a sky box/cone, or a
-subset of columns) as FITS, run `hats-to-fits` (`python -m sp_validation.hats`;
-see [Using the weak-lensing catalogues](using_the_catalogues.md#exporting-hats-catalogues-to-fits)).
+subset of columns) as FITS, run `hats-to-fits`
+(see [Using the weak-lensing catalogues](using_the_catalogues.md#exporting-hats-catalogues-to-fits)).

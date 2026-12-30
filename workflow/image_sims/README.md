@@ -37,7 +37,7 @@ image simulations from forward modeling through measurement to shear bias:
 
 Copy a starter config from `workflow/image_sims/examples/`:
 - `self_staging.yaml` — zero cluster-specific paths; stages every input from CADC/public sources into an empty directory.
-- `real_sky_balrog.yaml` — injects sheared SKiLLS galaxies into real CFIS exposures (`bg: real`), coadds them, runs ShapePipe, and scores matched injected galaxies.
+- `real_sky_balrog.yaml` — injects sheared SKiLLS galaxies into real CFIS exposures (`bg: real`), coadds them, runs ShapePipe, and scores matched injected galaxies. Only the injected galaxies are sheared. Real neighbors blended with them are not, and dilute their shear, so *m* lies below that of a sky sheared as a whole: compare it with the same injection into simulated images, not with zero.
 - `five_band_candide.yaml` — end-to-end draw → ShapePipe `edge` → `m` on Candide.
 - `score_existing_runs.yaml` — score already-measured runs (with optional paired
   `against_run_dir`) without redrawing or re-running ShapePipe.
