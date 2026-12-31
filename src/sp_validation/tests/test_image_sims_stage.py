@@ -147,7 +147,7 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
         kit_spec[rel] = (rname, hashlib.md5(content).hexdigest())
     (skills_remote / "skills_v07Ds_input_part0.feather").write_bytes(b"FEATHER0")
     frostz_bytes = b"FROSTZ"
-    (aux_remote / "frostz_bundle-v3-own.npz").write_bytes(frostz_bytes)
+    (aux_remote / "frostz_bundle-v4-own.npz").write_bytes(frostz_bytes)
     dust_bytes = b"SFD_EBV"
     (aux_remote / "sfd_ebv.fits").write_bytes(dust_bytes)
     (imsim / "donors" / "final_cat-204.240.hdf5").write_bytes(b"DONOR_HDF5")
@@ -182,8 +182,8 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
             stage,
             "PUBLIC_AUX",
             {
-                "frostz_bundle-v3-own.npz": (
-                    f"{base}/public/frostz_bundle-v3-own.npz",
+                "frostz_bundle-v4-own.npz": (
+                    f"{base}/public/frostz_bundle-v4-own.npz",
                     hashlib.md5(frostz_bytes).hexdigest(),
                 ),
                 "sfd_ebv.fits": (
@@ -232,7 +232,7 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     assert (set_dir / "real" / "tiles" / "calexp-CFIS_204_240.fits").is_file()
     assert (set_dir / "real" / "tiles" / "WISHES.204.240.z.fits").is_file()
     assert (set_dir / "real" / "tiles" / "PSS.DR4gold.204.240.z.fits").is_file()
-    assert (set_dir / "aux" / "frostz_bundle-v3-own.npz").is_file()
+    assert (set_dir / "aux" / "frostz_bundle-v4-own.npz").is_file()
     assert (set_dir / "aux" / "sfd_ebv.fits").is_file()
     assert (set_dir / "donors" / "final_cat-204.240.hdf5").is_file()
     assert "00,204.240," in (set_dir / "donors.csv").read_text()

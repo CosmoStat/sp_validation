@@ -136,7 +136,7 @@ def test_dag_prebuilt_set_skips_generate(tmp_path):
         "output_dir": str(tmp_path / "out"),
         "shapepipe_repo": str(tmp_path / "shapepipe"),
         "measure": True,
-        "photoz_weights": "/tmp/frostz_bundle-v3-own.npz",
+        "photoz_weights": "/tmp/frostz_bundle-v4-own.npz",
         "fit_z": True,
     }
     proc = _dry_run(tmp_path, cfg)
@@ -289,7 +289,7 @@ def test_dag_splits_four_tile_block_into_two_tile_chunks(tmp_path):
         "set_dir": str(set_dir),
         "output_dir": str(out),
         "shapepipe_repo": str(tmp_path / "shapepipe"),
-        "photoz_weights": "/tmp/frostz_bundle-v3-own.npz",
+        "photoz_weights": "/tmp/frostz_bundle-v4-own.npz",
         "measure": True,
     }
     proc = _dry_run(tmp_path, cfg)

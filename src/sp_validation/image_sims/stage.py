@@ -75,10 +75,10 @@ DEFAULT_CERT = _default_cert()
 
 # Shared public / archive files (same sources as ShapePipe's stage_cadc.py).
 PUBLIC_AUX: dict[str, tuple[str, str | None]] = {
-    "frostz_bundle-v3-own.npz": (
+    "frostz_bundle-v4-own.npz": (
         "https://github.com/CosmoStat/shapepipe/releases/download/"
-        "frostz-weights-v3/frostz_bundle-v3-own.npz",
-        "73ee445ae567f24525f7b299c36962fe",
+        "frostz-weights-v4/frostz_bundle-v4-own.npz",
+        "635541816311b5fa947ceb47dccdae29",
     ),
     "sfd_ebv.fits": (
         "https://zenodo.org/api/records/8207175/files/sfd_ebv.fits/content",
@@ -851,8 +851,8 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     # 3. Public / vault auxiliary files.
     local_aux_dir = Path(cfg["local_aux_dir"]) if cfg.get("local_aux_dir") else None
     aux_wanted: list[str] = []
-    if fetch_photoz and "frostz_bundle-v3-own.npz" in PUBLIC_AUX:
-        aux_wanted.append("frostz_bundle-v3-own.npz")
+    if fetch_photoz and "frostz_bundle-v4-own.npz" in PUBLIC_AUX:
+        aux_wanted.append("frostz_bundle-v4-own.npz")
     if fetch_dust and "sfd_ebv.fits" in PUBLIC_AUX:
         aux_wanted.append("sfd_ebv.fits")
     if bright_stars and "gaia_dr3_colours_unions.h5" in PUBLIC_AUX:

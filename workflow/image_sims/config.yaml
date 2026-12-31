@@ -68,9 +68,9 @@ image_sims:
   real_flats: null                     # CFHT master flats directory for bg: real (null -> ShapePipe's default)
   real_masks: null                     # UNIONS HealSparse sky-mask directory for bg: real (null -> ShapePipe's default)
   real_aux: null                       # UNIONS aux dir (gaia_dr3/dr4, sfd_ebv, frostz) for bg: real (null -> ShapePipe's default)
-  gaia_star_cat: null                  # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_stars.npz
+  gaia_star_cat: null                  # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_dr4.h5 (or gaia_stars.npz)
   gaia_colour_cat: null                # path (supports {pair}); null -> gaia_star_cat
-  gaia_binary_cat: null                # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_binaries.npz
+  gaia_binary_cat: null                # path (supports {pair}); null -> {set_dir}/gaia/{pair}/gaia_dr4.h5 (or gaia_binaries.npz)
   dust_map: null                       # path (supports {pair}); null -> {set_dir}/dust/{pair}.fits
   sp_extra: {}                         # extra ShapePipe edge run.yaml keys (e.g. apptainer_args, shards)
 

@@ -23,7 +23,7 @@ image_sims:
   psf_model: fitted
   exposure_masking: weightmask
   bands: "u,g,r,i,z/z2"
-  photoz_weights: /n23data1/cdaley/unions-pipeline/inputs/aux/frostz_bundle-v3-own.npz
+  photoz_weights: /n23data1/cdaley/unions-pipeline/inputs/aux/frostz_bundle-v4-own.npz
   fit_z: true
   fit_g: true
   hsc_g_colour: true

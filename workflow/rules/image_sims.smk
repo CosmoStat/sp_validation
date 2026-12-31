@@ -120,9 +120,9 @@ BANDS = IMSIM["bands"]
 PHOTOZ_WEIGHTS = IMSIM["photoz_weights"]
 if PHOTOZ_WEIGHTS is None:
     if STAGE is not None and STAGE.get("fetch_photoz", True):
-        PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v3-own.npz"
+        PHOTOZ_WEIGHTS = f"{SET_DIR}/aux/frostz_bundle-v4-own.npz"
     elif BG == "real" and REAL_AUX:
-        PHOTOZ_WEIGHTS = f"{REAL_AUX}/frostz_bundle-v3-own.npz"
+        PHOTOZ_WEIGHTS = f"{REAL_AUX}/frostz_bundle-v4-own.npz"
 FIT_Z = bool(IMSIM["fit_z"])
 FIT_G = bool(IMSIM["fit_g"])
 HSC_G_COLOUR = bool(IMSIM["hsc_g_colour"])

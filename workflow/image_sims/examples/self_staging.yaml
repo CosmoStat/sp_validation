@@ -9,7 +9,7 @@
 # - CADC VOSpace (`cfis/`): CFIS `r`/`u`, Subaru HSC `g`/`z`, and Pan-STARRS `i`/`z2`
 #   donor coadds and `r` exposures.
 # - Zenodo: SFD Galactic dust map (`sfd_ebv.fits`).
-# - GitHub Releases: Frostz photo-z weights (`frostz_bundle-v3-own.npz`).
+# - GitHub Releases: Frostz photo-z weights (`frostz_bundle-v4-own.npz`).
 
 image_sims:
   set_dir: imsim-self-staged/set
