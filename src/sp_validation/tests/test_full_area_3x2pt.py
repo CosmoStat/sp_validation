@@ -141,6 +141,8 @@ def _make_fake_fiveband_final_cat(
             "NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64)
         )
         f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
+        for band in ("u", "g", "r", "i", "z", "z2"):
+            f.create_dataset(f"EXTINCTION_{band}", data=np.zeros(n, np.float32))
         if has_z:
             tz = np.where(np.arange(n) < n // 2, 0.12, 0.25)
             f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=tz)
@@ -158,6 +160,7 @@ def _make_fake_fiveband_final_cat(
             f.create_dataset(f"NGMIX_G1_{s}", data=(g1_0 + d1).astype(np.float32))
             f.create_dataset(f"NGMIX_G2_{s}", data=(g2_0 + d2).astype(np.float32))
             f.create_dataset(f"NGMIX_T_{s}", data=np.full(n, 0.30, dtype=np.float32))
+            f.create_dataset(f"NGMIX_T_ERR_{s}", data=np.full(n, 0.02, np.float32))
             f.create_dataset(
                 f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32)
             )

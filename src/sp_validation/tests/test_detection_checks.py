@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from sp_validation import detection_checks as checks
-from sp_validation import response
+from sp_validation import response, star_probability
 
 A, B = "254.289", "255.289"  # neighbors along RA
 TWINS, MISSING, LOST, ONLY_R, TRAIL = 60, 9, 30, 7, 40
@@ -48,15 +48,17 @@ def write_tile(path, tile, p, psf, g, drop=(), in_g=()):
     ra, dec = checks.to_sky(tile, p)
     one, zero = np.ones(n), np.zeros(n)
     cat = dict(
-        NUMBER=np.arange(n), NGMIX_SLOT=zero.astype(int), TILE_ID=np.full(n, float(tile)),
+        NUMBER=np.arange(n), OBJECT_ID=np.arange(n), NGMIX_SLOT=zero.astype(int), TILE_ID=np.full(n, float(tile)),
         XWIN_WORLD=ra, YWIN_WORLD=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
         N_EPOCH=3 * one, NGMIX_N_EPOCH=3 * one, MASK_4_Stars=zero.astype(bool),
     )  # fmt: skip
+    cat |= {f"EXTINCTION_{b}": zero for b in star_probability.BANDS}
     for branch, shear in zip(response.BRANCHES, SHEARS):
         s, seen = response.SUFFIX[branch], g + RESPONSE * np.array(shear)
         cat |= {
             f"NGMIX_RA_{s}": ra, f"NGMIX_DEC_{s}": dec, f"NGMIX_DETECTED_{s}": one.astype(int),
             f"NGMIX_FLAGS_{s}": zero.astype(int), f"NGMIX_SNR_{s}": 20 * one, f"NGMIX_T_{s}": one,
+            f"NGMIX_T_ERR_{s}": 0.05 * one,
             f"NGMIX_T_PSF_RECONV_{s}": one, f"NGMIX_G1_{s}": seen[:, 0], f"NGMIX_G2_{s}": seen[:, 1],
             f"NGMIX_G1_PSF_ORIG_{s}": psf[:, 0], f"NGMIX_G2_PSF_ORIG_{s}": psf[:, 1],
             f"NGMIX_T_PSF_ORIG_{s}": one, f"NGMIX_FLUX_{s}": 1000 * one,
@@ -70,8 +72,11 @@ def write_tile(path, tile, p, psf, g, drop=(), in_g=()):
 
 def photometry(only_r):
     one = np.ones(len(only_r))
-    t = {f"FLUX_AP_{b}_NOSHEAR": one if b == "r" else 1.0 - only_r for b in "gri"}
-    t |= {f"FLUXERR_AP_{b}_NOSHEAR": 0.1 * one for b in "gri"}
+    t = {"Z_PHOT_NOSHEAR": 0.5 * one}
+    for s in response.SUFFIX.values():
+        for b in star_probability.BANDS:
+            t[f"FLUX_AP_{b}_{s}"] = one if b == "r" else 1.0 - only_r
+            t[f"FLUXERR_AP_{b}_{s}"] = 0.1 * one
     return t
 
 
@@ -103,7 +108,11 @@ def run(tmp_path_factory):
     only_r[inner[-ONLY_R:]] = True
     twice_r = np.concatenate([only_r, only_r[inner[:TWINS]]])[in_a]
     # A has its photometry beside the catalogue, B in it
-    write_parquet(d / f"aperture_phot-{A}.parquet", photometry(twice_r))
+    ids = np.arange(len(twice_r))
+    write_parquet(
+        d / f"aperture_phot-{A}.parquet",
+        dict(OBJECT_ID=ids, NGMIX_SLOT=0 * ids, **photometry(twice_r)),
+    )
     in_middle = np.flatnonzero((np.abs(pa) < 700).all(1))
     write_tile(
         d / f"final_cat-{A}.hdf5",

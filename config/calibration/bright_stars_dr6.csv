@@ -38,13 +38,18 @@
 # three circles along the major axis cover it. Holmberg I, DDO 78 and NGC 3741 are the
 # others found on the 1,186 tiles measured by December 2026.
 #
+# M31's giant stellar stream, whose red giants pass for galaxies in size and color, so
+# that no cut on objects removes them: on the 17 tiles centered inside this circle the
+# shear sample responds 7.2 +- 0.4% less than on tiles of the same depth and seeing, and
+# 1.1 +- 0.4% less on the 15 within half a degree around it.
+#
 # Columns:
 #   ra, dec         ICRS degrees (epoch 2020.0 for stars)
 #   radius_arcmin   circular mask radius in arcmin
 #   g_mag           Gaia G magnitude (or V, B-V -> G for Hipparcos/BSC-only stars;
-#                   integrated V for NGC 2419; empty for nearby galaxies)
+#                   integrated V for NGC 2419; empty for nearby galaxies and the stream)
 #   reason          bright_star (G < 6.5), bright_star_unmasked_dr6 (6.5 <= G < 8.0),
-#                   globular_cluster_halo, or nearby_galaxy
+#                   globular_cluster_halo, nearby_galaxy, or stellar_stream
 #   name            Bayer/Flamsteed, Hipparcos, Gaia DR3, NGC, or RC3 identifier
 ra,dec,radius_arcmin,g_mag,reason,name
 165.930351,61.750837,30.00,1.57,bright_star,50Alp UMa
@@ -1492,3 +1497,4 @@ ra,dec,radius_arcmin,g_mag,reason,name
 156.614200,67.657800,3.00,,nearby_galaxy,DDO 78
 174.025800,45.285000,2.00,,nearby_galaxy,NGC 3741
 216.181000,44.526000,3.00,,nearby_galaxy,DDO 190
+12.300000,37.900000,111.00,,stellar_stream,M31 giant stellar stream

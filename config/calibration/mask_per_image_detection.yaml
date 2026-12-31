@@ -54,8 +54,8 @@ maps:
   MASK_STAR_LIGHT: vos:cfis/weak_lensing/ShapePipe/masks/star_light_g14-19.5_nside131072.hsp
 
 # Sky circles whose interior is masked (sp_validation.circles): bright stars
-# left out of DR6 MASK_4_Stars, the unmasked outer halo of NGC 2419 and nearby
-# galaxies left out of MASK_8_Manual. Paths are relative to the repository root, or absolute.
+# left out of DR6 MASK_4_Stars, the unmasked outer halo of NGC 2419, nearby
+# galaxies left out of MASK_8_Manual, and M31's stellar stream. Paths are relative to the repository root, or absolute.
 circles:
   MASK_BRIGHT_STARS: config/calibration/bright_stars_dr6.csv
 
@@ -198,6 +198,12 @@ metacal:
   # detections lie on a star or on no galaxy; just above 0.2, 2 to 3%.
   gal_rel_size_min: 0.2
   gal_rel_size_max: 9
+
+  # Leave out what is a star with this probability or more, by its size, magnitude
+  # and colors on each image (sp_validation.star_probability). By Euclid it takes
+  # the stars from 0.35 to 0.19% of the shear weight at latitude 30 degrees, for
+  # 0.5% of the shear information. A detection fainter than r = 24.5 has none and stays.
+  gal_star_prob_max: 0.05
 
   # Correct relative size for ellipticity?
   gal_size_corr_ell: False

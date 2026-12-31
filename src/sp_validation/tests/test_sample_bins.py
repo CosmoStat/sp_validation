@@ -654,13 +654,14 @@ def per_image_shapes(rng):
 def with_photometry_of_each_image(data, rng):
     """``data`` with every row's own photometry on each metacal image: that of
     its object with noise of its own in the fluxes and the redshift."""
-    columns = {}
+    columns = {f"EXTINCTION_{band}": np.zeros(len(data)) for band in inputs.BANDS}
     for suffix in response.SUFFIX.values():
         noise = rng.normal(1, 0.1, (len(inputs.BANDS), len(data)))
         for band, factor in zip(inputs.BANDS, noise):
             flux = np.where(data[f"OK_{band}"], data[f"FLUX_SW_{band}"], np.nan)
             columns[f"FLUX_AP_{band}_{suffix}"] = flux * factor
             columns[f"FLUXERR_AP_{band}_{suffix}"] = data[f"FLUXERR_SW_{band}"]
+        columns[f"NGMIX_T_ERR_{suffix}"] = 0.05 * data[f"NGMIX_T_{suffix}"]
         columns[f"Z_PHOT_{suffix}"] = data["Z_PHOT"] + rng.normal(0, 0.05, len(data))
     return append_fields(data, [*columns], [*columns.values()], usemask=False)
 
@@ -668,9 +669,15 @@ def with_photometry_of_each_image(data, rng):
 @pytest.fixture(scope="module")
 def per_image(tmp_path_factory):
     """A per-image catalogue through the sample, bins in photometric redshift
-    without calibrators, and the bins' responses."""
+    without calibrators, and the bins' responses. It has the tile's photometry
+    alone, so its selection has no cut on the star probability."""
     data = per_image_shapes(np.random.default_rng(11))
-    return binned_per_image(tmp_path_factory.mktemp("per_image"), data)
+    root = tmp_path_factory.mktemp("per_image")
+    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    del selection["metacal"]["gal_star_prob_max"]
+    path = root / "selection.yaml"
+    path.write_text(yaml.safe_dump(selection))
+    return binned_per_image(root, data, dict(selection=str(path)))
 
 
 @pytest.fixture(scope="module")
@@ -678,11 +685,11 @@ def each_image(tmp_path_factory):
     """The same with photometry of each metacal image."""
     rng = np.random.default_rng(11)
     data = with_photometry_of_each_image(per_image_shapes(rng), rng)
-    return binned_per_image(tmp_path_factory.mktemp("each_image"), data)
+    return binned_per_image(tmp_path_factory.mktemp("each_image"), data, PER_IMAGE)
 
 
-def binned_per_image(root, data):
-    built = build(root, data, PER_IMAGE)
+def binned_per_image(root, data, inputs):
+    built = build(root, data, inputs)
     recipe = root / "nz.yaml"
     config = {k: NZ_CONFIG[k] for k in ("name", "limitation", "z2_offset", "bins")}
     recipe.write_text(yaml.safe_dump(dict(config, inputs=dict(sources={}))))
@@ -694,8 +701,8 @@ def binned_per_image(root, data):
     )
     out = root / "binned"
     bins.assemble(out, root / "release", root / "nz_run")
-    entry = bins.run(built["recipe"], out, workers=2, inputs=PER_IMAGE)
-    return dict(built, out=out, nz=root / "nz_run", summary=summary, entry=entry)
+    entry = bins.run(built["recipe"], out, workers=2, inputs=inputs)
+    return dict(built, **inputs, out=out, nz=root / "nz_run", summary=summary, entry=entry)
 
 
 def test_galaxies_of_one_object_share_its_photoz_bin(per_image):
@@ -718,7 +725,7 @@ def test_galaxies_of_one_object_share_its_photoz_bin(per_image):
 
 def test_per_image_bins_responses_are_the_estimator_on_their_rows(per_image):
     data, target = per_image["data"], per_image["out"] / "catalogs/calibrated"
-    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    selection = yaml.safe_load((pipeline.ROOT / per_image["selection"]).read_text())
     keep = pipeline.preselect(data, selection, TILES)[1][-1]
     beside_a_star = np.isin(data["XWIN_WORLD"], shapes()["XWIN_WORLD"][:50])
     assert beside_a_star.sum() > 30 and keep.any()
@@ -818,7 +825,7 @@ def test_sources_weigh_by_the_response_of_their_color_cell(per_image):
     colors = bins.color_map(table["mag"], OFFSET)
     cell = bins.color_cells(inputs.row_photometry(data)[0], colors, OFFSET)
     of_sources = bins.color_cells(table["mag"], colors, OFFSET)
-    selection = yaml.safe_load((pipeline.ROOT / PER_IMAGE["selection"]).read_text())
+    selection = yaml.safe_load((pipeline.ROOT / per_image["selection"]).read_text())
     keep = pipeline.preselect(data, selection, TILES)[1][-1]
     weights = response.read_table(release / "catalogs/calibrated")
     weighting = response.Weighting.from_config(selection["metacal"])

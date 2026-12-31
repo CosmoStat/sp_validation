@@ -14,6 +14,7 @@ surveys.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
@@ -84,6 +85,23 @@ def add_photometry_beside(data, path):
         if column not in (OBJECT_ID, SLOT):
             values = table[column].to_numpy().astype(np.float32)
             data[column] = np.where(matched, values[at], np.float32(np.nan))
+
+
+def ensure_photometry_of_each_image(data, path):
+    """Add to ``data``, columns of the ``final_cat`` at ``path``, the photometry of
+    each metacal image from the ``aperture_phot`` table beside it, unless ``data``
+    holds it."""
+    if of_each_image(data):
+        return
+    path = Path(path)
+    beside = path.with_name(path.name.replace("final_cat", "aperture_phot"))
+    beside = beside.with_suffix(".parquet")
+    if not beside.is_file():
+        raise FileNotFoundError(
+            f"{path} lacks per-image photometry (Z_PHOT_NOSHEAR) and sibling "
+            f"{beside} does not exist"
+        )
+    add_photometry_beside(data, beside)
 
 
 def row_photometry(data, branch="ns"):

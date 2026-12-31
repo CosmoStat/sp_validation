@@ -1599,20 +1599,15 @@ def tile_chip_means(
                         + [f"EXP_ID_{k}" for k in range(1, 13)]
                     )
                     in_hdf5 = nz_inputs.of_each_image(avail)
-                    if r_limit is not None:
-                        want += (
-                            nz_inputs.photometry_columns(avail)
-                            if in_hdf5
-                            else ["OBJECT_ID", "NGMIX_SLOT"]
-                        )
+                    want += (
+                        nz_inputs.photometry_columns(avail)
+                        if in_hdf5
+                        else ["OBJECT_ID", "NGMIX_SLOT"]
+                    )
                     want = [c for c in dict.fromkeys(want) if c in avail]
                     data = {c: f[c][()] for c in want}
+                nz_inputs.ensure_photometry_of_each_image(data, fc)
                 if r_limit is not None:
-                    if not in_hdf5:
-                        beside = Path(fc).name.replace("final_cat", "aperture_phot")
-                        nz_inputs.add_photometry_beside(
-                            data, Path(fc).with_name(beside).with_suffix(".parquet")
-                        )
                     nz_inputs.cut_on_r(data, r_limit, branches=("ns",))
                 derived, kept = sample_pipeline.preselect(data, sel_cfg, survey_tiles)
                 pick = np.flatnonzero(kept[-1])

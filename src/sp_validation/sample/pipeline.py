@@ -41,6 +41,7 @@ from .. import (
     masks,
     response,
     seen_only_in_r,
+    star_probability,
 )
 from ..assembly.object_id import OBJECT_ID, SLOT, object_ids
 from ..data_roots import load_yaml
@@ -128,7 +129,7 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
     ``available`` names the catalogue's columns; ``PRIMARY`` and ``OBJECT_ID``
     are read when they are among them. A cut on a CCD list
     (``selection["ccds"]``) reads each object's epochs, and a cut on
-    ``SEEN_ONLY_IN_R`` its photometry. A cut on a mask that ``available`` lacks and
+    ``SEEN_ONLY_IN_R`` or on the star probability its photometry. A cut on a mask that ``available`` lacks and
     ``selection["maps"]`` holds reads the sky map.
     """
     cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
@@ -171,7 +172,15 @@ def source_columns(selection, available=(), *, metacal_only_noshear=False):
         *SUBARU_FITTED,
         *band_snr,
     } & set(available)
-    snr = _SNR_QUANTITIES[response.Cuts.from_config(selection["metacal"]).snr]
+    metacal_cuts = response.Cuts.from_config(selection["metacal"])
+    if metacal_cuts.star_prob_max is not None:
+        photometry = {
+            name
+            for b in branches
+            for name in star_probability.photometry_columns(response.SUFFIX[b])
+        } | {f"NGMIX_SNR_{response.SUFFIX[b]}" for b in branches}
+        names += photometry & set(available) if available else photometry
+    snr = _SNR_QUANTITIES[metacal_cuts.snr]
     metacal = [
         f"NGMIX_{q}_{response.SUFFIX[b]}"
         for b in branches
