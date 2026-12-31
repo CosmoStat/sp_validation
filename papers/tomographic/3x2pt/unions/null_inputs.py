@@ -408,7 +408,19 @@ def properties(release, sources, directory, out):
     rows["r_depth"] = depth[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
     z_map = sky_z_depth(rows) if "z_depth" in rows else None
     if z_map is not None:
-        rows["z_depth"] = z_map[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
+        mapped_z = z_map[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
+        # Only include z_depth when both Subaru-z (1) and Pan-STARRS-z (0) regions are present
+        src_z = mapped_z[index]
+        has_both = all(
+            np.any(src_z[sources["bin"] == b] < 0.5)
+            and np.any(src_z[sources["bin"] == b] > 0.5)
+            for b in np.unique(sources["bin"])
+        )
+        if has_both:
+            rows["z_depth"] = mapped_z
+        else:
+            rows.pop("z_depth", None)
+            z_map = None
     record = json.loads((release / "catalogs/response.json").read_text())
     n_bin = int(sources["bin"].max()) + 1
     applied = np.array(

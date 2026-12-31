@@ -156,3 +156,9 @@ def test_sky_z_depth_classifies_regions_without_magnitude_leakage(monkeypatch):
     assert interior.mean() > 0.6
     np.testing.assert_array_equal(classified[interior], true_sub[interior].astype(np.float32))
     assert abs(np.corrcoef(classified[interior], mag[interior])[0, 1]) < 0.03
+
+    # Single-z-band sky (e.g. 100% Subaru z rehearsal) returns a constant map without NaN blowup
+    all_sub = sky_z_depth(dict(ra=ra, dec=dec, z_depth=np.ones(n, np.float32)))
+    vals = all_sub[hp.ang2pix(512, ra, dec, lonlat=True)]
+    finite = vals[np.isfinite(vals)]
+    assert len(finite) > 0 and np.all(finite == 1.0)
