@@ -136,7 +136,9 @@ class Survey:
         if "nz" in lens:
             table = np.loadtxt(lens["nz"])
             for i in range(self.n_lens):
-                out[f"g{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+                out[f"g{i}"] = np.interp(
+                    z, table[:, 0], table[:, i + 1], left=0.0, right=0.0
+                )
         else:
             edges = lens["edges"]
             width = lens["sigma_z"] * (1 + z) * np.sqrt(2)
@@ -145,7 +147,9 @@ class Survey:
                 out[f"g{i}"] = self.dndz(z) * 0.5 * top
         table = np.loadtxt(self["sources"]["nz"])
         for i in range(self.n_source):
-            out[f"l{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+            out[f"l{i}"] = np.interp(
+                z, table[:, 0], table[:, i + 1], left=0.0, right=0.0
+            )
         return {
             k: np.maximum(v, 0) / np.trapezoid(np.maximum(v, 0), z)
             for k, v in out.items()
