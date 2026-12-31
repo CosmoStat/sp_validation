@@ -383,6 +383,17 @@ def _build_shapepipe_config(pair, shear, first_tile):
     return sp_cfg
 
 
+def _tile_list(block, tiles, wanted):
+    """ShapePipe's tile list: each tile and the bands it was drawn in (those of the
+    pair's donor; a real image has its own), of those in ``wanted``."""
+    lines = []
+    for tile in tiles:
+        has = (block.get("tile_bands") or {}).get(tile) if BG == "real" else block.get("bands")
+        bands = [b for b in ("u", "g", "r", "i", "z", "z2") if b in wanted and b in ("r", *(has or ()))]
+        lines.append(f"{tile} {','.join(bands)}\n" if has is not None else f"{tile}\n")
+    return "".join(lines)
+
+
 def _run_metadata_payloads():
     """Provenance payloads written to ``{RUN_DIR}/run.json`` and ``config.yaml``."""
     meta = {
@@ -614,14 +625,15 @@ if MEASURE:
                 _build_shapepipe_config(wc.pair, wc.shear, wc.first_tile),
                 sort_keys=False,
             ),
-            tiles_text=lambda wc: "".join(
-                f"{t}\n" for t in TASK_TILES[(wc.pair, wc.first_tile)]
-            ),
+            tiles=lambda wc: TASK_TILES[(wc.pair, wc.first_tile)],
+            bands=[b.strip() for b in re.split("[,/]", BANDS or "r")],
         run:
             out_dir = os.path.dirname(output.sp_config)
             os.makedirs(out_dir, exist_ok=True)
+            with open(input.block) as fh:
+                tile_list = _tile_list(json.load(fh), params.tiles, params.bands)
             with open(output.tile_list, "w") as fh:
-                fh.write(params.tiles_text)
+                fh.write(tile_list)
             with open(output.sp_config, "w") as fh:
                 fh.write(params.sp_yaml)
 
