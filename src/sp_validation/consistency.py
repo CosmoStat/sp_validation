@@ -117,16 +117,22 @@ def ppd(
     }
 
 
-def splits(families, tracers, scales=None, *, lens="G", source="L"):
+def splits(families, tracers, scales=None, *, lens="G", source="L", space="real"):
     """The points of each consistency test, as masks: every probe, lens bin and
     source bin, and (with ``scales``, the points' theta or ell) the small-scale
     half of each probe.
+
+    ``space`` is ``"real"`` (default, ``scales`` is angular separation theta, so
+    small scales are ``scales < median``) or ``"harmonic"`` (``scales`` is
+    multipole ell, so small scales are ``scales > median``).
 
     ``families`` and ``tracers`` name each point's probe (``LL``, ``GL``, ``GG``)
     and tracer pair (``("G1", "L3")``). A lens bin's points are its gamma_t with
     every source and its clustering; a source bin's, its shear pairs and the
     gamma_t onto it. A test whose complement is empty is left out.
     """
+    if space not in ("real", "harmonic"):
+        raise ValueError(f"space must be 'real' or 'harmonic', got {space!r}")
     families = np.asarray(families)
     pairs = [tuple(p) for p in tracers]
     out = {f"probe {f}": families == f for f in dict.fromkeys(families.tolist())}
@@ -142,7 +148,9 @@ def splits(families, tracers, scales=None, *, lens="G", source="L"):
             for p in set(pairs):
                 own = here & np.array([q == p for q in pairs])
                 if own.any():
-                    small |= own & (scales < np.median(scales[own]))
+                    med = np.median(scales[own])
+                    pick = (scales > med) if space == "harmonic" else (scales < med)
+                    small |= own & pick
             out[f"small scales {f}"] = small
     return {k: m for k, m in out.items() if m.any() and not m.all()}
 

@@ -209,6 +209,35 @@ def test_splits_and_pulls():
     assert not r["ok"]["fires"] and r["piled"]["fires"]
 
 
+def test_splits_small_scales_harmonic_picks_high_ell():
+    fam = ["LL"] * 4 + ["GL"] * 3 + ["GG"] * 4
+    tr = [("L0", "L0")] * 4 + [("G0", "L0")] * 3 + [("G0", "G0")] * 4
+    ell = np.array([30, 80, 160, 320, 50, 120, 250, 40, 90, 180, 360], float)
+
+    s_harm = splits(fam, tr, ell, space="harmonic")
+    npt.assert_array_equal(
+        s_harm["small scales LL"], [0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    )
+    npt.assert_array_equal(
+        s_harm["small scales GL"], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
+    )
+    npt.assert_array_equal(
+        s_harm["small scales GG"], [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]
+    )
+    # Harmonic space must match real-space split on 1 / ell identically
+    s_inv = splits(fam, tr, 1.0 / ell, space="real")
+    for k in ("small scales LL", "small scales GL", "small scales GG"):
+        npt.assert_array_equal(s_harm[k], s_inv[k])
+
+    # Default space="real" still selects small theta (lower half)
+    s_real = splits(fam, tr, ell)
+    npt.assert_array_equal(
+        s_real["small scales LL"], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    )
+    with pytest.raises(ValueError, match="space"):
+        splits(fam, tr, ell, space="fourier")
+
+
 def test_shifts_and_choice():
     model, cov, _ = toy()
     full, half = (LinearPosterior(model, cov, r) for r in (None, np.arange(60) < 30))
