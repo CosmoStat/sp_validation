@@ -33,6 +33,7 @@ _EXPORTS = {
     "LSX_BARYON_PRIOR": ".priors",
     "NonlinearBiasEngine": ".nlbias",
     "TATTEngine": ".tatt",
+    "ClusteringSlope": ".systematics",
     "PsfLeakage": ".systematics",
     "CloeTheory": ".theory",
     "in_emulator_box": ".theory",

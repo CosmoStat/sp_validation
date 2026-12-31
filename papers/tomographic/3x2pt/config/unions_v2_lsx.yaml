@@ -232,6 +232,20 @@ models:
       lenses:
         <<: *data_lens_priors
         db2_{i}: {dist: norm, loc: 0.45, scale: 0.5}
+  # Physical lens-mismatch nuisances (X_lens = 1): per-bin low-ell clustering slope
+  # (ell^-1.5, prior +-0.10) and lens n(z) width stretch (+-0.05, bounded [0.5, 1.5])
+  # from /mnt/calum/work/model_lens_mismatch/ (pando
+  # ocarina/coordinator-lensing/model-why-lensing-and-clustering-disagree).
+  data_lens_mismatch:
+    extends: data
+    probe:
+      clustering_slope: true
+      clustering_slope_power: 1.5
+      keep_stretch: true
+    priors:
+      lenses:
+        A_tilt_{i}: {dist: norm, loc: 0.0, scale: 0.10}
+        stretch_G_{i}: {dist: truncnorm, a: -10.0, b: 10.0, loc: 1.0, scale: 0.05}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
 # lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +

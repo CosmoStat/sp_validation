@@ -166,6 +166,7 @@ PROBE_KEYS = frozenset(
     ia_model ia_z_pivot magnification nonlinear_bias nlbias_coevolution
     exact exact_ell_max rsd n_massive_nu galaxies_trace nbody_power
     point_mass point_mass_sigma white_spectra w_constant scaled_bias
+    clustering_slope clustering_slope_power keep_stretch
     shear_ratio""".split()
 )
 
@@ -290,6 +291,9 @@ def build_model(
         nz_modes=nz_modes,
         white_spectra=white if vector_statistic == "cl" else (),
         w_constant=vector_statistic == "xi" and probe.get("w_constant", False),
+        clustering_slope=vector_statistic == "cl"
+        and bool(probe.get("clustering_slope", False)),
+        clustering_slope_power=float(probe.get("clustering_slope_power", 1.5)),
         galaxies_trace=probe.get("galaxies_trace", "matter"),
         nbody_power=probe.get("nbody_power", False),
     )
