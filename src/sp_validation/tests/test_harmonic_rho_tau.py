@@ -300,11 +300,49 @@ def test_end_to_end_rho_tau_and_cli(tmp_path: Path):
         E2_PSF_HSM=p2_s,
         SIGMA_STAR_HSM=np.ones_like(ra_s) * 1.01,
         SIGMA_PSF_HSM=np.ones_like(ra_s),
+        STAR_ID=np.arange(len(ra_s)),
     )
     np.savez(gp, RA=ra_g, Dec=dec_g, e1=g1, e2=g2, w=np.ones_like(ra_g))
-    rc = main(["--stars", str(sp), "--galaxies", str(gp), "--output", str(outp), "--lmin", "20", "--lmax", "128", "--n-bins", "3"])
+    rc = main(["--stars", str(sp), "--galaxies", str(gp), "--output", str(outp), "--star-id", "STAR_ID", "--lmin", "20", "--lmax", "128", "--n-bins", "3"])
     assert rc == 0
     payload = json.loads(outp.read_text())
     assert set(payload["rho"].keys()) == set(RHO_PAIRS.keys())
     assert set(payload["tau"].keys()) == set(TAU_PAIRS.keys())
     assert "gg" not in payload
+
+
+def test_cli_reads_sizes_as_labelled_and_refuses_to_guess(tmp_path: Path):
+    """Widths and areas of the same stars give one answer; missing inputs stop the run."""
+    rng = np.random.default_rng(5)
+    n = 4000
+    ra, dec = _random_cap_positions(n, seed=6)
+    sig_s, sig_p = rng.uniform(0.9, 1.1, n), rng.uniform(0.9, 1.1, n)
+    e = rng.normal(0.0, 0.05, (4, n))
+    cols = dict(RA=ra, DEC=dec, E1_STAR_HSM=e[0], E2_STAR_HSM=e[1], E1_PSF_HSM=e[2], E2_PSF_HSM=e[3])
+    cols |= dict(SIGMA_STAR_HSM=sig_s, SIGMA_PSF_HSM=sig_p, T_STAR=2 * sig_s**2, T_PSF=2 * sig_p**2)
+    cols |= dict(size_a=sig_s, size_b=sig_p, ID=np.arange(n))
+    stars, out = tmp_path / "s.npz", tmp_path / "o.json"
+    np.savez(stars, **cols)
+    base = ["--stars", str(stars), "--output", str(out), "--lmin", "20", "--lmax", "64", "--n-bins", "2"]
+
+    def rho3(*extra):
+        main([*base, "--star-id", "ID", *extra])
+        return np.array(json.loads(out.read_text())["rho"]["rho_3"]["cl"])
+
+    widths = rho3()
+    np.testing.assert_allclose(rho3("--star-size", "T_STAR", "--psf-size", "T_PSF"), widths, rtol=1e-6)
+    unnamed = ("--star-size", "size_a", "--psf-size", "size_b")
+    np.testing.assert_allclose(rho3(*unnamed, "--size-kind", "sigma"), widths, rtol=1e-6)
+    with pytest.raises(SystemExit):
+        rho3(*unnamed)
+    with pytest.raises(SystemExit):
+        main(base)
+
+    gals = tmp_path / "g.npz"
+    np.savez(gals, RA=ra, Dec=dec, e1=e[0], e2=e[1])
+    with pytest.raises(KeyError):
+        rho3("--galaxies", str(gals))
+    cols["E1_PSF_HSM"] = np.where(np.arange(n) == 3, np.nan, e[2])
+    np.savez(stars, **cols)
+    with pytest.raises(ValueError, match="non-finite"):
+        rho3()

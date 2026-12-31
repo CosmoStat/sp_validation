@@ -1092,6 +1092,22 @@ def _to_jsonable(res: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _size_kind(column: str, given: str | None) -> str | None:
+    """Return "sigma" or "T" for a size column, from the option or else its name."""
+    if given is not None:
+        return given
+    name = column.upper()
+    if name.startswith(("SIGMA", "FWHM")):
+        return "sigma"
+    return "T" if name.startswith("T_") else None
+
+
+def _require_finite(label: str, *columns: np.ndarray) -> None:
+    bad = ~np.all([np.isfinite(c) for c in columns], axis=0)
+    if bad.any():
+        raise ValueError(f"{bad.sum()} of {bad.size} {label} have non-finite values; select the sample first")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -1110,7 +1126,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=("catalog", "star_half_split", "exposure_half_split"),
         default="star_half_split",
     )
-    parser.add_argument("--backend", choices=("auto", "namaster", "ducc0"), default="auto")
+    # ducc0 is the backend validated on mocks; run namaster as a cross-check.
+    parser.add_argument("--backend", choices=("auto", "namaster", "ducc0"), default="ducc0")
     parser.add_argument("--pol-factor", type=int, default=-1)
     parser.add_argument("--nthreads", type=int, default=1)
     parser.add_argument("--galaxy-auto", action="store_true", help=argparse.SUPPRESS)
@@ -1123,7 +1140,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--psf-e2", default="E2_PSF_HSM")
     parser.add_argument("--star-size", default="SIGMA_STAR_HSM")
     parser.add_argument("--psf-size", default="SIGMA_PSF_HSM")
-    parser.add_argument("--size-is-linear", action="store_true", help="Set if size columns are sigma/FWHM rather than T=sigma^2")
+    parser.add_argument(
+        "--size-kind",
+        choices=("sigma", "T"),
+        default=None,
+        help="Whether the size columns hold a width (sigma, FWHM) or an area T. "
+        "Needed unless the column name starts with SIGMA, FWHM or T_.",
+    )
     parser.add_argument("--star-weight", default=None)
     parser.add_argument("--star-id", default=None)
     parser.add_argument("--exposure-id", default=None)
@@ -1131,11 +1154,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gal-dec", default="Dec")
     parser.add_argument("--gal-e1", default="e1")
     parser.add_argument("--gal-e2", default="e2")
-    parser.add_argument("--gal-weight", default="w")
+    parser.add_argument("--gal-weight", default="w", help="Weight column, or 'none' for equal weights")
 
     args = parser.parse_args(argv)
     if args.galaxy_auto:
         _assert_not_galaxy_auto("g", "g")
+
+    if args.mode == "star_half_split" and args.star_id is None:
+        parser.error(
+            "star_half_split needs --star-id: splitting by row leaves repeated stars in both halves "
+            "and biases the spectra high"
+        )
+    if args.mode == "exposure_half_split" and args.exposure_id is None:
+        parser.error("exposure_half_split needs --exposure-id")
+
+    kinds = {_size_kind(c, args.size_kind) for c in (args.star_size, args.psf_size)}
+    if kinds not in ({"sigma"}, {"T"}):
+        parser.error("cannot tell whether the size columns are widths or areas; pass --size-kind sigma or T")
 
     st = _read_table(args.stars)
     stars = StarCatalog(
@@ -1150,8 +1185,9 @@ def main(argv: list[str] | None = None) -> int:
         weight=st[args.star_weight] if args.star_weight else None,
         star_id=st[args.star_id] if args.star_id else None,
         exposure_id=st[args.exposure_id] if args.exposure_id else None,
-        size_is_squared=not args.size_is_linear,
+        size_is_squared=kinds == {"T"},
     )
+    _require_finite("stars", stars.ra, stars.dec, *(c for f in stars.fields().values() for c in f), stars.weight)
 
     galaxies = None
     if args.galaxies is not None:
@@ -1161,7 +1197,10 @@ def main(argv: list[str] | None = None) -> int:
             dec=gt[args.gal_dec],
             g1=gt[args.gal_e1],
             g2=gt[args.gal_e2],
-            weight=gt[args.gal_weight] if args.gal_weight in gt else None,
+            weight=None if args.gal_weight == "none" else gt[args.gal_weight],
+        )
+        _require_finite(
+            "galaxies", galaxies.ra, galaxies.dec, galaxies.g1, galaxies.g2, galaxies.weight
         )
 
     res = compute_harmonic_rho_tau(
