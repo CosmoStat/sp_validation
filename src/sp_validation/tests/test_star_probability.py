@@ -57,6 +57,20 @@ def test_a_missing_band_is_nan_whether_zero_or_absent():
     npt.assert_array_equal(probability(zero), probability(absent))
 
 
+def test_a_noisy_color_does_not_make_a_faint_galaxy_a_star():
+    """At the border of the i and z images their errors are above the flux of a
+    galaxy of r = 24, and its color is anything."""
+    n = 41
+    faint = rows(np.tile(np.array(GALAXY) + 2.6, (n, 1)), 0.8, size_err=0.25, snr=12.0)
+    for q, seed in (("i", 1), ("z2", 2)):
+        noise = np.random.default_rng(seed).normal(0, 1.3, n)
+        faint[f"FLUX_AP_{q}_NOSHEAR"] = faint[f"FLUX_AP_{q}_NOSHEAR"] + noise
+        faint[f"FLUXERR_AP_{q}_NOSHEAR"] = np.full(n, 1.3)
+    for q in ("g", "z"):
+        faint[f"FLUX_AP_{q}_NOSHEAR"] = np.zeros(n)
+    assert (probability(faint) < 0.05).mean() > 0.9
+
+
 def test_the_cut_drops_stars_and_keeps_what_has_no_probability():
     faint = np.array(STAR) + 5
     data = rows([STAR, GALAXY, faint], [0.25, 1.5, 0.25])

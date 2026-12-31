@@ -29,6 +29,7 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 `gal_star_prob_max` in the `metacal` block leaves out every detection whose probability of being a star is not below it.
 {mod}`sp_validation.star_probability` computes that probability with boosted trees trained on Euclid's stars and galaxies. They read T/T_PSF_FIT and its error, S/N, *r* magnitude, and colors and S/N in *u*, *g*, *i* and *z* from `FLUX_AP_<band>_<TYPE>`, `FLUXERR_AP_<band>_<TYPE>`, `EXTINCTION_<band>` and `NGMIX_T_ERR_<TYPE>`.
+Euclid's fields have deeper *g*, *i* and *z* than most of the survey, so the training also holds two copies of every object with noise added: *u*, *g*, *i* and *z* each have a random depth, down to that of the survey's borders, or are missing.
 Each metacal image has its own probability from its own measurements, so the cut's selection response is part of R_joint and R_sel.
 The function is the same everywhere on the sky and knows nothing of how many stars a field holds.
 A detection fainter than *r* = 24.5 has no probability and stays in the sample.
@@ -38,10 +39,12 @@ A detection fainter than *r* = 24.5 has no probability and stays in the sample.
 | cut | stars in the shear weight, latitude 30° | shear information | stars in the shear weight, latitude 60° | shear information |
 | --- | --- | --- | --- | --- |
 | size > 0.2 | 0.350 ± 0.014% | 1 | 0.208 ± 0.018% | 1 |
-| size > 0.2, probability < 0.05 | 0.191 ± 0.009% | 0.995 ± 0.001 | 0.141 ± 0.013% | 0.998 ± 0.002 |
+| size > 0.2, probability < 0.05, bands as deep as in Euclid's fields | 0.193 ± 0.008% | 0.996 ± 0.001 | 0.139 ± 0.013% | 1.002 ± 0.004 |
+| the same, at the survey's usual depth with Pan-STARRS *z* | 0.211 ± 0.009% | 0.995 ± 0.001 | 0.160 ± 0.014% | 0.994 ± 0.002 |
+| the same, *u* and *r* alone | 0.296 ± 0.013% | 0.997 ± 0.001 | 0.168 ± 0.017% | 1.000 ± 0.002 |
 | size > 0.5, S/N > 10 (DES Y6) | 0.237 ± 0.011% | 0.856 ± 0.004 | 0.126 ± 0.015% | 0.872 ± 0.008 |
 
-On 100 pairs of simulated tiles the cut changes m by (+0.19 ± 0.15) × 10⁻³.
+On 100 pairs of simulated tiles the cut changes m by (+0.25 ± 0.18) × 10⁻³.
 What it removes acts on m through close pairs of stars: metacalibration stretches a blended pair like a galaxy, and lensing does not.
 
 ### Two signal-to-noise ratios

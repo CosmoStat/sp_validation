@@ -202,8 +202,8 @@ metacal:
 
   # Leave out what is a star with this probability or more, by its size, magnitude
   # and colors on each image (sp_validation.star_probability). By Euclid it takes
-  # the stars from 0.35 to 0.19% of the shear weight at latitude 30 degrees, for
-  # 0.5% of the shear information. A detection fainter than r = 24.5 has none and stays.
+  # the stars from 0.35 to 0.21% of the shear weight at latitude 30 degrees at the
+  # survey's usual depth, for 0.5% of the shear information. A detection fainter than r = 24.5 has none and stays.
   gal_star_prob_max: 0.05
 
   # Correct relative size for ellipticity?
