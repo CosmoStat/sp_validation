@@ -41,6 +41,7 @@ every kernel of a tracer, magnification and alignments among them.
 
 import itertools
 import os
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import ducc0
@@ -273,7 +274,16 @@ def _legs(survey, masks, cl, geometry, noise_bias, randoms=None):
             legs[a, a].append((window, parts, True))
         if randoms and (a, c) in randoms:
             white = np.full(n, randoms[a, c])
-            legs[a, c].append(((mk[a],), {"band": white}, True))
+            if mk[a] == mk[c] or np.array_equal(masks[mk[a]], masks[mk[c]]):
+                win = (mk[a],)
+            else:
+                key = f"_overlap_{mk[a]}_{mk[c]}"
+                if key not in geometry.masks:
+                    geometry.masks[key] = np.sqrt(
+                        np.maximum(masks[mk[a]] * masks[mk[c]], 0.0)
+                    )
+                win = (key,)
+            legs[a, c].append((win, {"band": white}, True))
     return legs
 
 
@@ -376,16 +386,52 @@ def gaussian(survey, masks, cl, geometry, noise_bias=None, norm=None):
     return _wick(geometry, legs, blocks, {"band": survey.binning}, norms)
 
 
+def _resolve_lens_masks(survey, lens_mask):
+    """Return ``None`` when ``lens_mask`` is a single array, or ``{field: mask}``
+    for every lens field of ``survey`` when ``lens_mask`` is a mapping (falling
+    back to ``"g"`` if present, else raising ``KeyError``). If per-bin masks
+    have different HEALPix ``nside``, coarser maps are upgraded to the finest
+    ``nside`` so mask alms share one ``lmax_mask``."""
+    if not isinstance(lens_mask, Mapping):
+        return None
+    out = {}
+    for f in survey.fields:
+        if f[0] != "g":
+            continue
+        if f in lens_mask:
+            out[f] = np.asarray(lens_mask[f], dtype=float)
+        elif "g" in lens_mask:
+            out[f] = np.asarray(lens_mask["g"], dtype=float)
+        else:
+            raise KeyError(
+                f"lens_mask mapping is missing {f!r} (and has no 'g' fallback)"
+            )
+    lengths = {len(m) for m in out.values()}
+    if len(lengths) > 1:
+        import healpy as hp
+
+        nside_hi = hp.npix2nside(max(lengths))
+        out = {
+            f: hp.ud_grade(m, nside_hi) if len(m) < max(lengths) else m
+            for f, m in out.items()
+        }
+    return out
+
+
 def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     """The masks, noise and normalisation of the catalogue estimator
     (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
     default): ``(masks, noise, norm, spectra)`` for :class:`Geometry` and
     :func:`gaussian`.
 
-    ``masks``: ``g`` the lens coverage; ``l<i>`` source bin i's weighted
-    density, the source footprint's coverage times its galaxies' sum of w per
-    nside-``coarse`` pixel over the covered area there; ``vl<i>`` its
-    noise-variance map, sum w^2 (e1^2 + e2^2) / 2 per area. The maps serve in
+    ``lens_mask`` is either one HEALPix coverage map shared by every lens bin
+    (stored under ``"g"``) or a ``{field: mask}`` mapping giving each lens bin
+    (``"g0"``, ``"g1"``, …) its own footprint.
+
+    ``masks``: ``g`` (or per-bin ``g<i>``) the lens coverage; ``l<i>`` source
+    bin i's weighted density, the source footprint's coverage times its galaxies'
+    sum of w per nside-``coarse`` pixel over the covered area there; ``vl<i>``
+    its noise-variance map, sum w^2 (e1^2 + e2^2) / 2 per area. The maps serve in
     products, where the galaxies' shot noise would not average out.
     ``spectra``: the cross-spectra of every two of these masks from the
     positions themselves, less the power of each galaxy with itself. They hold
@@ -409,10 +455,21 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     )
     area = np.bincount(parent, footprint, minlength=12 * coarse**2)
     area = area * hp.nside2pixarea(nside)
-    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
-    lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
-    fields = {f: lens for f in survey.fields if f[0] == "g"}
-    points = {"g": lens}
+    per_bin = _resolve_lens_masks(survey, lens_mask)
+    if per_bin is None:
+        lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+        lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
+        fields = {f: lens for f in survey.fields if f[0] == "g"}
+        points = {"g": lens}
+    else:
+        masks.pop("g", None)
+        lmax_mask = max(3 * hp.npix2nside(len(m)) - 1 for m in per_bin.values())
+        fields, points = {}, {}
+        for f, m in per_bin.items():
+            masks[f] = hp.ud_grade(m, nside) if len(m) != len(footprint) else m
+            lens_f = nmt.NmtField(m, None, spin=0, lmax=survey["lmax"])
+            fields[f] = lens_f
+            points[f] = lens_f
     for i in range(survey.n_source):
         rows = sources["bin"] == i
         ra, dec = sources["ra"][rows], sources["dec"][rows]
@@ -480,15 +537,14 @@ def pair_noise(survey, masks, geometry, noise_bias=None):
 def random_power(survey, randoms, lens_mask):
     """{(lens bin, lens bin): white power} of the random points the real-space
     estimator subtracts (:func:`measure_3x2pt.prepare_real_randoms`): those inside
-    ``lens_mask``, each bin's own where they have a ``bin`` column, else one set
+    ``lens_mask`` (either a single HEALPix map or a ``{field: mask}`` mapping per
+    lens bin), each bin's own where they have a ``bin`` column, else one set
     whose noise all the bins share."""
     from sp_validation.measure_3x2pt import inside
 
-    keep = inside(lens_mask, randoms["ra"], randoms["dec"])
-    w = np.asarray(randoms.get("w", np.ones(len(keep))), float)
-    area = 4 * np.pi * np.mean(lens_mask)
+    w = np.asarray(randoms.get("w", np.ones(len(randoms["ra"]))), float)
 
-    def power(rows, label="randoms"):
+    def power(rows, area, label="randoms"):
         if not np.any(rows):
             raise ValueError(f"no randoms fall inside lens mask for {label}")
         sw = float(np.sum(w[rows]))
@@ -497,13 +553,48 @@ def random_power(survey, randoms, lens_mask):
         return float(area * np.sum(w[rows] ** 2) / sw**2)
 
     bins = [f for f in survey.fields if f[0] == "g"]
+    per_bin = _resolve_lens_masks(survey, lens_mask)
+    if per_bin is None:
+        keep = inside(lens_mask, randoms["ra"], randoms["dec"])
+        area = 4 * np.pi * np.mean(lens_mask)
+        if "bin" in randoms:
+            return {
+                (f, f): power(keep & (randoms["bin"] == int(f[1:])), area, label=f)
+                for f in bins
+            }
+        pairs = itertools.combinations_with_replacement(bins, 2)
+        return dict.fromkeys(pairs, power(keep, area))
+
+    keeps = {f: inside(per_bin[f], randoms["ra"], randoms["dec"]) for f in bins}
+    areas = {f: 4 * np.pi * float(np.mean(per_bin[f])) for f in bins}
     if "bin" in randoms:
         return {
-            (f, f): power(keep & (randoms["bin"] == int(f[1:])), label=f)
+            (f, f): power(keeps[f] & (randoms["bin"] == int(f[1:])), areas[f], label=f)
             for f in bins
         }
-    pairs = itertools.combinations_with_replacement(bins, 2)
-    return dict.fromkeys(pairs, power(keep))
+
+    out = {}
+    sums = {}
+    for f in bins:
+        out[f, f] = power(keeps[f], areas[f], label=f)
+        sums[f] = float(np.sum(w[keeps[f]]))
+    for a, c in itertools.combinations(bins, 2):
+        keep_ac = keeps[a] & keeps[c]
+        ma, mc = per_bin[a], per_bin[c]
+        # Degree-1 geometric-mean overlap mask sqrt(W_a W_c): reduces identically
+        # to W when W_a == W_c (even for fractional masks) and to W_a * W_c for
+        # binary masks, keeping random_pair_noise symmetric and PSD.
+        overlap = ma if np.array_equal(ma, mc) else np.sqrt(np.maximum(ma * mc, 0.0))
+        area_ac = 4 * np.pi * float(np.mean(overlap))
+        if not np.any(keep_ac) or area_ac <= 0:
+            out[a, c] = 0.0
+        else:
+            out[a, c] = float(
+                (areas[a] * areas[c] / area_ac)
+                * np.sum(w[keep_ac] ** 2)
+                / (sums[a] * sums[c])
+            )
+    return out
 
 
 def random_pair_noise(survey, masks, geometry, noise_bias, randoms):
@@ -514,27 +605,49 @@ def random_pair_noise(survey, masks, geometry, noise_bias, randoms):
     area = 4 * np.pi * 2 * np.pi * -np.diff(np.cos(edges))
     blocks, n = survey.real_blocks, len(edges) - 1
     out = np.zeros((len(blocks), n, len(blocks), n))
-    for i, (_, st, a, b) in enumerate(blocks):
-        for j, (_, st2, c, d) in enumerate(blocks):
-            if st != st2 or st not in ("gammat", "w") or (st == "gammat" and b != d):
-                continue
-            power = randoms.get((min(a, c), max(a, c)), 0.0)
-            g = _key(masks, a)
-            lens = noise_bias[a] * np.mean(masks[g] ** 2) / np.mean(masks[g])
-            lens = lens if a == c else 0.0
-            if st == "w":
-                partner, power = (g,), 2 * ((lens + power) ** 2 - lens**2)
-            else:
-                k = _key(masks, b)
-                source = noise_bias[b] * np.mean(masks[k] ** 2) / np.mean(masks[k])
-                own = "v" + b in masks
-                partner = ("v" + b,) if own else (k,)
-                power = (1.0 if own else source) * power
-            noisy = power * geometry.annuli((g,), partner, edges)
-            for x, y in ((a, b), (c, d)):
-                keys = (_key(masks, x),), (_key(masks, y),)
-                noisy = noisy / geometry.annuli(*keys, edges)
-            out[i, :, j, :] = np.diag(noisy / area)
+    temp_keys = []
+    try:
+        for i, (_, st, a, b) in enumerate(blocks):
+            for j, (_, st2, c, d) in enumerate(blocks):
+                if st != st2 or st not in ("gammat", "w") or (st == "gammat" and b != d):
+                    continue
+                power = randoms.get((min(a, c), max(a, c)), 0.0)
+                if power == 0.0:
+                    continue
+                ga, gc = _key(masks, a), _key(masks, c)
+                if ga == gc or np.array_equal(masks[ga], masks[gc]):
+                    g_leg = (ga,)
+                else:
+                    k_ov = f"_overlap_{min(ga, gc)}_{max(ga, gc)}"
+                    if k_ov not in geometry.masks:
+                        geometry.masks[k_ov] = np.sqrt(
+                            np.maximum(masks[ga] * masks[gc], 0.0)
+                        )
+                        temp_keys.append(k_ov)
+                    g_leg = (k_ov,)
+                lens = noise_bias[a] * np.mean(masks[ga] ** 2) / np.mean(masks[ga])
+                lens = lens if a == c else 0.0
+                if st == "w":
+                    partner, power = g_leg, 2 * ((lens + power) ** 2 - lens**2)
+                else:
+                    k = _key(masks, b)
+                    source = noise_bias[b] * np.mean(masks[k] ** 2) / np.mean(masks[k])
+                    own = "v" + b in masks
+                    partner = ("v" + b,) if own else (k,)
+                    power = (1.0 if own else source) * power
+                noisy = power * geometry.annuli(g_leg, partner, edges)
+                for x, y in ((a, b), (c, d)):
+                    keys = (_key(masks, x),), (_key(masks, y),)
+                    noisy = noisy / geometry.annuli(*keys, edges)
+                out[i, :, j, :] = np.diag(noisy / area)
+    finally:
+        for k_ov in temp_keys:
+            geometry.masks.pop(k_ov, None)
+            if hasattr(geometry, "_alm"):
+                geometry._alm.pop((k_ov,), None)
+            if hasattr(geometry, "_xi"):
+                for xk in [k for k in geometry._xi if (k_ov,) in k]:
+                    geometry._xi.pop(xk, None)
     return out.reshape(len(blocks) * n, -1)
 
 
