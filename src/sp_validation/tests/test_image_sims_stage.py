@@ -104,6 +104,16 @@ def test_normalize_pairs_and_tile_centre():
     assert trimmed[0, 0] == 7 and trimmed[4611, 2047] == 9
 
 
+def test_each_pair_takes_its_own_galaxies_inside_skills():
+    half = list(np.linspace(1.2, 2.0, 100))
+    patches = np.array(stage.skills_patches(half))
+    assert len(np.unique(patches, axis=0)) == 100
+    ra, dec = patches.T
+    assert (np.abs(dec) + half <= 4.5 + 1e-3).all()
+    w_ra = half / np.cos(np.radians(np.abs(dec) + half))
+    assert (ra - w_ra >= 211.5 - 1e-3).all() and (ra + w_ra <= 223.5 + 1e-3).all()
+
+
 def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     """End-to-end self-staging from an empty directory using only HTTP sources."""
     srv_root = tmp_path / "remote"

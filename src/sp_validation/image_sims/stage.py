@@ -38,7 +38,8 @@ import tarfile
 import tempfile
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +136,7 @@ DEFAULT_STAGE_BANDS = ("u", "g", "i", "z", "z2")
 _HISTORY_EXP_RE = re.compile(r"\b(\d{7})p\.fits\b")
 _PSF_CCD_RE = re.compile(r"-(\d+)\.psf$")
 CCD_NX, CCD_NY, OVERSCAN_X = 2048, 4612, 32
+SKILLS_RA, SKILLS_DEC = (211.5, 223.5), (-4.5, 4.5)
 
 
 def _ssl_context(url: str, cert: Path | None) -> ssl.SSLContext:
@@ -436,6 +438,33 @@ def build_exposure_kit(
     return rms_list, corners
 
 
+def skills_patches(half_widths: list[float]) -> list[list[float]]:
+    """Center ``[ra, dec]`` of the patch of SKiLLS whose galaxies each pair takes.
+
+    The patches lie on a square grid over SKiLLS's 108 square degrees, one place per pair, so that a
+    galaxy is measured in about one pair of a hundred. ``half_widths`` [deg] is half the side of the sky
+    that each pair's exposures reach; a patch keeps that far inside SKiLLS. One pair takes the middle.
+    """
+    side = int(np.ceil(np.sqrt(len(half_widths))))
+    at = np.linspace(0.0, 1.0, side) if side > 1 else np.array([0.5])
+    patches = []
+    for n, w in enumerate(half_widths):
+        j, i = divmod(n, side)
+        dec = SKILLS_DEC[0] + w + (SKILLS_DEC[1] - SKILLS_DEC[0] - 2 * w) * at[j]
+        w_ra = w / np.cos(np.radians(abs(dec) + w))
+        ra = SKILLS_RA[0] + w_ra + (SKILLS_RA[1] - SKILLS_RA[0] - 2 * w_ra) * at[i]
+        patches.append([round(float(ra), 3), round(float(dec), 3)])
+    return patches
+
+
+def reach(centre: list[float], corners: list[list[float]]) -> float:
+    """Half the side [deg] of the square around ``centre`` that holds the CCD ``corners``, as Narcissus's truth reads it."""
+    plane = WCS(naxis=2)
+    plane.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    plane.wcs.crval, plane.wcs.crpix = centre, [1, 1]
+    return float(np.abs(plane.all_world2pix(np.asarray(corners), 0)).max()) + 0.05
+
+
 def normalize_pairs(stage_cfg: dict[str, Any]) -> dict[str, list[str]]:
     """Return ``{pair_id: [tile, ...]}`` from ``stage.pairs`` or ``stage.tiles``."""
     if pairs := stage_cfg.get("pairs"):
@@ -630,6 +659,112 @@ def build_donor_catalogue_from_r_coadd(r_coadd: Path, out_path: Path) -> Path:
     return out_path
 
 
+def _stage_exposure(
+    exp: str,
+    *,
+    kit_dir: Path,
+    real_dir: Path,
+    cached_meta: dict[str, Any],
+    keep_real: bool,
+    remote_only: bool,
+    published_exp_dirs: list[str],
+    local_exposures_dir: str | None,
+    local_root: Path | None,
+    cert: Path | None,
+) -> tuple[str, list[float], list[list[float]], str]:
+    """Build one exposure's kit file: its name, noise [ADU] and corners per CCD, and where it came from.
+
+    Its PSF models are those that ShapePipe published under ``published_exp_dirs``, which must then hold
+    every exposure; without such directories they are the archive's PSFEx models.
+    """
+    out_npz = kit_dir / "exp" / f"{exp}.npz"
+    real_exp_dir = real_dir / "exposures"
+    img_target = real_exp_dir / f"{exp}p.fits.fz"
+    wgt_target = real_exp_dir / f"{exp}p.weight.fits.fz"
+    flg_target = real_exp_dir / f"{exp}p.flag.fits.fz"
+    if (
+        out_npz.is_file()
+        and exp in cached_meta
+        and (not keep_real or (img_target.is_file() and wgt_target.is_file() and flg_target.is_file()))
+    ):
+        m = cached_meta[exp]
+        return exp, m["rms"], m["corners"], "cached"
+
+    psf_tar = kit_dir / "exp_psf" / f"{exp}.tar"
+    psf_url = f"{IMSIM_VAULT}/exp_psf/{exp}.tar"
+    local_psf = None
+    if not remote_only:
+        exp_prefix = exp[:2]
+        for root_p in published_exp_dirs:
+            base_p = Path(root_p)
+            for pat in (
+                f"exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                f"shard_*/products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                f"products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
+                f"{exp}.tar",
+            ):
+                hits = sorted(base_p.glob(pat))
+                if hits:
+                    local_psf = hits[0]
+                    break
+            if local_psf is not None:
+                break
+        if published_exp_dirs and local_psf is None:
+            raise FileNotFoundError(f"No published PSF models of exposure {exp} under {published_exp_dirs}")
+        if local_psf is None and local_root is not None:
+            cand_p = local_root / "exp_psf" / f"{exp}.tar"
+            if cand_p.is_file():
+                local_psf = cand_p
+    _symlink_or_download(
+        local_psf, psf_url, psf_tar, remote_only=remote_only, cert=cert
+    )
+
+    # Locate local exposure or download from CADC pitcairn/weights/flags.
+    local_img = local_flg = local_wgt = None
+    if not remote_only and local_exposures_dir:
+        exp_base = Path(local_exposures_dir)
+        cand = exp_base / f"{exp}p.fits.fz"
+        if cand.is_file():
+            local_img = cand
+            local_flg = exp_base / f"{exp}p.flag.fits.fz"
+            local_wgt = exp_base / f"{exp}p.weight.fits.fz"
+    if local_img is None and local_root is not None and not remote_only:
+        for cand in local_root.glob(f"fields/*/exposures/{exp}p.fits.fz"):
+            local_img = cand
+            local_flg = cand.with_name(f"{exp}p.flag.fits.fz")
+            local_wgt = cand.with_name(f"{exp}p.weight.fits.fz")
+            break
+
+    with tempfile.TemporaryDirectory(prefix=f"stage-{exp}-") as td:
+        work = real_exp_dir if keep_real else Path(td)
+        img_p = work / f"{exp}p.fits.fz"
+        flg_p = work / f"{exp}p.flag.fits.fz"
+        _symlink_or_download(
+            local_img,
+            f"{VAULT}/pitcairn/{exp}p.fits.fz",
+            img_p,
+            remote_only=remote_only,
+            cert=cert,
+        )
+        _symlink_or_download(
+            local_flg,
+            f"{VAULT}/flags/{exp}p.flag.fits.fz",
+            flg_p,
+            remote_only=remote_only,
+            cert=cert,
+        )
+        if keep_real:
+            _symlink_or_download(
+                local_wgt,
+                f"{VAULT}/weights/{exp}p.weight.fits.fz",
+                work / f"{exp}p.weight.fits.fz",
+                remote_only=remote_only,
+                cert=cert,
+            )
+        rms, corners = build_exposure_kit(exp, img_p, flg_p, psf_tar, out_npz)
+    return exp, rms, corners, f"{VAULT}/pitcairn/{exp}p.fits.fz"
+
+
 def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
     """Fetch or build all inputs required for a self-staging image-simulation run."""
     set_dir = Path(cfg["set_dir"]).resolve()
@@ -780,98 +915,23 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         json.loads(exp_meta_cache.read_text()) if exp_meta_cache.is_file() else {}
     )
 
-    def _stage_one_exp(exp: str) -> tuple[str, list[float], list[list[float]], str]:
-        out_npz = kit_dir / "exp" / f"{exp}.npz"
-        real_exp_dir = real_dir / "exposures"
-        img_target = real_exp_dir / f"{exp}p.fits.fz"
-        wgt_target = real_exp_dir / f"{exp}p.weight.fits.fz"
-        flg_target = real_exp_dir / f"{exp}p.flag.fits.fz"
-        if (
-            out_npz.is_file()
-            and exp in cached_meta
-            and (not keep_real or (img_target.is_file() and wgt_target.is_file() and flg_target.is_file()))
-        ):
-            m = cached_meta[exp]
-            return exp, m["rms"], m["corners"], "cached"
-
-        psf_tar = kit_dir / "exp_psf" / f"{exp}.tar"
-        psf_url = f"{IMSIM_VAULT}/exp_psf/{exp}.tar"
-        local_psf = None
-        if not remote_only:
-            # Prefer ShapePipe's published PixelPsfField tar (`publish_exp`) over legacy PSFEx.
-            exp_prefix = exp[:2]
-            for root_p in cfg.get("published_exp_dirs") or ():
-                base_p = Path(root_p)
-                for pat in (
-                    f"exp/{exp_prefix}/{exp}/psf/{exp}.tar",
-                    f"shard_*/products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
-                    f"products/exp/{exp_prefix}/{exp}/psf/{exp}.tar",
-                    f"{exp}.tar",
-                ):
-                    hits = sorted(base_p.glob(pat))
-                    if hits:
-                        local_psf = hits[0]
-                        break
-                if local_psf is not None:
-                    break
-            if local_psf is None and local_root is not None:
-                cand_p = local_root / "exp_psf" / f"{exp}.tar"
-                if cand_p.is_file():
-                    local_psf = cand_p
-        _symlink_or_download(
-            local_psf, psf_url, psf_tar, remote_only=remote_only, cert=cert
-        )
-
-        # Locate local exposure or download from CADC pitcairn/weights/flags.
-        local_img = local_flg = local_wgt = None
-        if not remote_only and cfg.get("local_exposures_dir"):
-            exp_base = Path(cfg["local_exposures_dir"])
-            cand = exp_base / f"{exp}p.fits.fz"
-            if cand.is_file():
-                local_img = cand
-                local_flg = exp_base / f"{exp}p.flag.fits.fz"
-                local_wgt = exp_base / f"{exp}p.weight.fits.fz"
-        if local_img is None and local_root is not None and not remote_only:
-            for cand in local_root.glob(f"fields/*/exposures/{exp}p.fits.fz"):
-                local_img = cand
-                local_flg = cand.with_name(f"{exp}p.flag.fits.fz")
-                local_wgt = cand.with_name(f"{exp}p.weight.fits.fz")
-                break
-
-        with tempfile.TemporaryDirectory(prefix=f"stage-{exp}-") as td:
-            work = real_exp_dir if keep_real else Path(td)
-            img_p = work / f"{exp}p.fits.fz"
-            flg_p = work / f"{exp}p.flag.fits.fz"
-            _symlink_or_download(
-                local_img,
-                f"{VAULT}/pitcairn/{exp}p.fits.fz",
-                img_p,
-                remote_only=remote_only,
-                cert=cert,
-            )
-            _symlink_or_download(
-                local_flg,
-                f"{VAULT}/flags/{exp}p.flag.fits.fz",
-                flg_p,
-                remote_only=remote_only,
-                cert=cert,
-            )
-            if keep_real:
-                _symlink_or_download(
-                    local_wgt,
-                    f"{VAULT}/weights/{exp}p.weight.fits.fz",
-                    work / f"{exp}p.weight.fits.fz",
-                    remote_only=remote_only,
-                    cert=cert,
-                )
-            rms, corners = build_exposure_kit(exp, img_p, flg_p, psf_tar, out_npz)
-        return exp, rms, corners, f"{VAULT}/pitcairn/{exp}p.fits.fz"
-
+    stage_exposure = partial(
+        _stage_exposure,
+        kit_dir=kit_dir,
+        real_dir=real_dir,
+        cached_meta=cached_meta,
+        keep_real=keep_real,
+        remote_only=remote_only,
+        published_exp_dirs=list(cfg.get("published_exp_dirs") or ()),
+        local_exposures_dir=cfg.get("local_exposures_dir"),
+        local_root=local_root,
+        cert=cert,
+    )
     if workers > 1 and len(all_exps) > 1:
-        with ThreadPoolExecutor(workers) as pool:
-            staged_exps = list(pool.map(_stage_one_exp, all_exps))
+        with ProcessPoolExecutor(workers) as pool:  # unpacking 40 CCDs holds the interpreter's lock
+            staged_exps = list(pool.map(stage_exposure, all_exps))
     else:
-        staged_exps = [_stage_one_exp(exp) for exp in all_exps]
+        staged_exps = [stage_exposure(exp) for exp in all_exps]
     for e, rms, corners, src in staged_exps:
         exp_rms[e] = rms
         exp_corners[e] = corners
@@ -1029,6 +1089,16 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
 
     ebv = float(cfg.get("ebv", 0.025))
     sp_commit = str(cfg.get("shapepipe") or os.environ.get("SHAPEPIPE_COMMIT") or "")
+    if cfg.get("patch_centre"):
+        patches = [list(cfg["patch_centre"])] * len(pairs_map)
+    else:
+        patches = skills_patches([
+            reach(
+                np.mean([tile_centres_map[t] for t in tiles], axis=0).tolist(),
+                [c for t in tiles for e in tile_exps[t] for c in exp_corners[e]],
+            )
+            for tiles in pairs_map.values()
+        ])
     written_blocks: dict[str, str] = {}
     for p_idx, (pair, tiles) in enumerate(pairs_map.items()):
         p_exps = sorted({e for t in tiles for e in tile_exps[t]})
@@ -1049,7 +1119,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             "rms": {e: exp_rms[e] for e in p_exps},
             "star_density": _tile_star_density(mean_ra, mean_dec),
             "seed": base_seed + p_idx,
-            "patch_centre": list(cfg.get("patch_centre", [215.3, -2.95])),
+            "patch_centre": patches[p_idx],
             "skills": skills_glob,
             "star_magnitudes": stars_r,
             "ebv": ebv,
