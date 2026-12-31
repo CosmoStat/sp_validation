@@ -118,9 +118,10 @@ releases:
   # No 3x2pt products yet: only the shear bias is known.
   v2.1.0-rc.2:
     shear_bias: {mean: [-0.013, -0.014, -0.0175, -0.025], scale: 0.009, correlation: 0.7}
-  # ShapePipe edge with galaxies detected on every sheared image.
+  # ShapePipe edge with galaxies detected on every sheared image
+  # (unions/shapes/shear-calibration/what-is-left-of-the-shear-bias).
   edge_per_image:
-    shear_bias: {mean: 0.0, scale: 0.009, correlation: 0.7}
+    shear_bias: {mean: 0.0, scale: 0.008, correlation: 0.7}
 
 # What the real sky has and the mocks do not (Survey.model("data")). Each is priced on this
 # survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with
