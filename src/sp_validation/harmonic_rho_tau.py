@@ -411,12 +411,16 @@ def _estimate_fsky_and_norm(
     w_cl: np.ndarray,
     M_pp: np.ndarray,
 ) -> tuple[float, np.ndarray]:
-    """Estimate effective sky fraction f_sky_eff and per-band normalization from W_ell and M_pp."""
-    ells = np.arange(len(w_cl), dtype=np.float64)
+    """Estimate effective sky fraction f_sky_eff and per-band normalization from W_ell and M_pp.
+
+    Caps the W_ell variance sum at l <= min(lmax, 512) so high-ell Poisson
+    fluctuations in sparse catalogs do not bias f_sky_eff or band normalizations.
+    """
+    l_cap = min(len(w_cl) - 1, 512)
+    ells = np.arange(l_cap + 1, dtype=np.float64)
     # w_cl[0] = (sum w_i)^2 / (4pi) = 4pi * n_0^2 * f_sky^2
-    # sum_l (2l+1) w_cl[l] = int n_w^2 dOmega = 4pi * n_0^2 * f_sky
-    # => f_sky_eff = w_cl[0] / sum_l (2l+1) w_cl[l]
-    norm_full = float(np.sum((2.0 * ells + 1.0) * w_cl))
+    # sum_{l<=l_cap} (2l+1) w_cl[l] ~= int n_w^2 dOmega = 4pi * n_0^2 * f_sky
+    norm_full = float(np.sum((2.0 * ells + 1.0) * w_cl[: l_cap + 1]))
     f_sky_eff = float(w_cl[0] / max(norm_full, 1e-30))
     f_sky_eff = float(np.clip(f_sky_eff, 1e-6, 1.0))
     # Row sum of M_pp gives the exact coupled-to-decoupled normalization per band (~n_0^2 * f_sky)
@@ -762,19 +766,24 @@ def compute_harmonic_rho_tau(
         shot_g_coupled = _same_object_shot_4comp(
             g1, g2, g1, g2, galaxies.weight, galaxies.weight, pol_factor=pol_factor
         )[0]
-        # Scale galaxy weight norm safely using weight-only auto (no shear!)
+        # Scale galaxy weight norm safely using weight-only auto (no shear!), capped at l<=512
         shot_wg = float(np.sum(galaxies.weight**2) / (4.0 * np.pi))
         w_cl_gg = _alm_to_cl(alm_wg, alm_wg, lmax_use) - shot_wg
-        norm_g = float(np.sum((2.0 * np.arange(lmax_use + 1) + 1.0) * w_cl_gg) / (4.0 * np.pi))
+        l_cap_g = min(lmax_use, 512)
+        norm_g = float(
+            np.sum((2.0 * np.arange(l_cap_g + 1) + 1.0) * w_cl_gg[: l_cap_g + 1]) / (4.0 * np.pi)
+        )
         n_dec_g = np.full(nb, shot_g_coupled / max(norm_g, 1e-30), dtype=np.float64)
 
         cl_gg_fid = np.zeros((4, nb), dtype=np.float64)
         if fiducial_cl_ee is not None:
             cl_gg_fid[0] = np.asarray(fiducial_cl_ee, dtype=np.float64)
 
-        # Star-field full-catalog noise for tau errors
+        # Star-field full-catalog noise for tau errors (capped at l<=512)
         w_cl_ss_full = _alm_to_cl(alm_w, alm_w, lmax_use) - float(np.sum(stars.weight**2) / (4.0 * np.pi))
-        norm_s = float(np.sum((2.0 * np.arange(lmax_use + 1) + 1.0) * w_cl_ss_full) / (4.0 * np.pi))
+        norm_s = float(
+            np.sum((2.0 * np.arange(l_cap_g + 1) + 1.0) * w_cl_ss_full[: l_cap_g + 1]) / (4.0 * np.pi)
+        )
         auto_map = {"p": "rho_0", "q": "rho_1", "w": "rho_3"}
 
         tau_out: dict[str, dict[str, np.ndarray]] = {}
@@ -826,12 +835,21 @@ def _compute_via_namaster(
     fiducial_cl_ee: np.ndarray | None,
     seed: int,
 ) -> dict[str, Any]:
-    """NaMaster NmtFieldCatalog backend (identical math to ducc0 backend)."""
+    """NaMaster NmtFieldCatalog backend (identical math, padding, and Knox errors to ducc0)."""
     import pymaster as nmt
 
+    ell_edges = np.asarray(ell_edges, dtype=int)
     lmax_use = int(ell_edges[-1])
-    b = nmt.NmtBin.from_edges(ell_edges[:-1], ell_edges[1:])
-    ell_eff = b.get_effective_ells()
+    has_pad = int(ell_edges[0]) > 2
+    mcm_edges = np.concatenate([[2], ell_edges]) if has_pad else ell_edges
+    pad_slice = slice(1, None) if has_pad else slice(None)
+
+    # NmtBin.from_edges uses half-open [ini, end); bump final upper edge by +1 to include lmax_use
+    nmt_ini = mcm_edges[:-1].copy()
+    nmt_end = mcm_edges[1:].copy()
+    nmt_end[-1] = lmax_use + 1
+    b = nmt.NmtBin.from_edges(nmt_ini, nmt_end)
+    ell_eff = b.get_effective_ells()[pad_slice]
     nb = len(ell_eff)
 
     def _make_field(ra, dec, f1, f2, w):
@@ -845,6 +863,22 @@ def _compute_via_namaster(
             lonlat=True,
         )
 
+    def _fsky_and_norm_from_wsp(wsp_obj, w_a, w_b):
+        # Extract band normalization from EE<-EE coupling matrix row sums
+        cm = wsp_obj.get_coupling_matrix().reshape(lmax_use + 1, 4, lmax_use + 1, 4)
+        # Approximate per-band norm from mean diagonal row sum of EE<-EE block
+        row_sums = np.sum(cm[:, 0, :, 0], axis=1)
+        band_norm = np.array(
+            [np.mean(row_sums[int(ell_edges[i]) : int(ell_edges[i + 1]) + (1 if i == nb - 1 else 0)]) for i in range(nb)],
+            dtype=np.float64,
+        )
+        # Effective sky fraction: (sum w_a)(sum w_b) / (4pi * int n_a n_b dOmega)
+        # int n_a n_b dOmega / (4pi) ~= median(band_norm)
+        norm_med = float(np.median(band_norm))
+        w0 = float(np.sum(w_a) * np.sum(w_b) / (4.0 * np.pi))
+        f_sky = float(np.clip(w0 / max(4.0 * np.pi * norm_med, 1e-30), 1e-6, 1.0))
+        return f_sky, band_norm
+
     star_fields_full = stars.fields(subtract_mean=subtract_mean)
 
     if mode == "catalog":
@@ -853,7 +887,10 @@ def _compute_via_namaster(
             for k, (f1, f2) in star_fields_full.items()
         }
         wsp_ss = nmt.NmtWorkspace.from_fields(fields_s["p"], fields_s["p"], b)
-        rho_out: dict[str, dict[str, np.ndarray]] = {}
+        f_sky_star, band_norm_star = _fsky_and_norm_from_wsp(wsp_ss, stars.weight, stars.weight)
+
+        rho_cl: dict[str, np.ndarray] = {}
+        rho_shot: dict[str, np.ndarray] = {}
         for name, (ka, kb) in RHO_PAIRS.items():
             _assert_not_galaxy_auto(ka, kb)
             fa1, fa2 = star_fields_full[ka]
@@ -866,8 +903,28 @@ def _compute_via_namaster(
             # for distinct fields on the same stars (rho_2, rho_4, rho_5), subtract exact cross-shot.
             if ka != kb:
                 cl_c = cl_c - shot4[:, None]
-            cl_d = wsp_ss.decouple_cell(cl_c)
-            rho_out[name] = {"cl": cl_d, "err": np.full((4, nb), np.nan), "shot_coupled": shot4}
+            rho_cl[name] = wsp_ss.decouple_cell(cl_c)[:, pad_slice]
+            rho_shot[name] = shot4
+
+        auto_map = {"p": "rho_0", "q": "rho_1", "w": "rho_3"}
+        rho_out: dict[str, dict[str, np.ndarray]] = {}
+        for name, (ka, kb) in RHO_PAIRS.items():
+            na = rho_shot[auto_map[ka]][0] / band_norm_star
+            nb_shot = rho_shot[auto_map[kb]][0] / band_norm_star
+            nab_shot = rho_shot[name][:, None] / band_norm_star[None, :]
+            err = _knox_errors(
+                rho_cl[auto_map[ka]],
+                rho_cl[auto_map[kb]],
+                rho_cl[name],
+                na,
+                nb_shot,
+                nab_shot,
+                ell_edges,
+                ell_eff,
+                f_sky_star,
+                is_auto=(ka == kb),
+            )
+            rho_out[name] = {"cl": rho_cl[name], "err": err, "shot_coupled": rho_shot[name]}
     else:
         if mode == "star_half_split":
             groups = stars.star_id if stars.star_id is not None else np.arange(len(stars.ra))
@@ -882,22 +939,46 @@ def _compute_via_namaster(
         fields_a = {k: _make_field(sa.ra, sa.dec, *v, sa.weight) for k, v in fa_dict.items()}
         fields_b = {k: _make_field(sb.ra, sb.dec, *v, sb.weight) for k, v in fb_dict.items()}
         wsp_ab = nmt.NmtWorkspace.from_fields(fields_a["p"], fields_b["p"], b)
-        rho_out = {}
+        f_sky_star, band_norm_star = _fsky_and_norm_from_wsp(wsp_ab, sa.weight, sb.weight)
+
+        rho_cl = {}
         for name, (ka, kb) in RHO_PAIRS.items():
             _assert_not_galaxy_auto(ka, kb)
-            cl_ab = wsp_ab.decouple_cell(nmt.compute_coupled_cell(fields_a[ka], fields_b[kb]))
+            cl_ab = wsp_ab.decouple_cell(nmt.compute_coupled_cell(fields_a[ka], fields_b[kb]))[:, pad_slice]
             if ka != kb:
-                cl_ba = wsp_ab.decouple_cell(nmt.compute_coupled_cell(fields_b[ka], fields_a[kb]))
+                cl_ba = wsp_ab.decouple_cell(nmt.compute_coupled_cell(fields_b[ka], fields_a[kb]))[:, pad_slice]
                 cl_d = 0.5 * (cl_ab + cl_ba)
             else:
                 cl_d = cl_ab.copy()
                 eb_sym = 0.5 * (cl_ab[1] + cl_ab[2])
                 cl_d[1] = cl_d[2] = eb_sym
-            rho_out[name] = {
-                "cl": cl_d,
-                "err": np.full((4, nb), np.nan),
-                "shot_coupled": np.zeros(4),
-            }
+            rho_cl[name] = cl_d
+
+        half_shot = {}
+        for k in ("p", "q", "w"):
+            s_a = _same_object_shot_4comp(*fa_dict[k], *fa_dict[k], sa.weight, sa.weight, pol_factor)[0]
+            s_b = _same_object_shot_4comp(*fb_dict[k], *fb_dict[k], sb.weight, sb.weight, pol_factor)[0]
+            half_shot[k] = 0.5 * (s_a + s_b) / band_norm_star
+
+        auto_map = {"p": "rho_0", "q": "rho_1", "w": "rho_3"}
+        rho_out = {}
+        for name, (ka, kb) in RHO_PAIRS.items():
+            err = _knox_errors(
+                rho_cl[auto_map[ka]],
+                rho_cl[auto_map[kb]],
+                rho_cl[name],
+                half_shot[ka],
+                half_shot[kb],
+                np.zeros((4, nb)),
+                ell_edges,
+                ell_eff,
+                f_sky_star,
+                is_auto=False,
+            )
+            if ka != kb:
+                err = err / np.sqrt(2.0)
+            rho_out[name] = {"cl": rho_cl[name], "err": err, "shot_coupled": np.zeros(4)}
+
         fields_s = {
             k: _make_field(stars.ra, stars.dec, f1, f2, stars.weight)
             for k, (f1, f2) in star_fields_full.items()
@@ -909,6 +990,7 @@ def _compute_via_namaster(
         "mode": mode,
         "backend": "namaster",
         "pol_factor": pol_factor,
+        "f_sky_star": f_sky_star,
         "rho": rho_out,
     }
 
@@ -916,11 +998,46 @@ def _compute_via_namaster(
         g1, g2 = galaxies.shear(subtract_mean=subtract_mean)
         field_g = _make_field(galaxies.ra, galaxies.dec, g1, g2, galaxies.weight)
         wsp_gs = nmt.NmtWorkspace.from_fields(field_g, fields_s["p"], b)
+        f_sky_gs, band_norm_gs = _fsky_and_norm_from_wsp(wsp_gs, galaxies.weight, stars.weight)
+
+        # Blind-safe galaxy noise power (NEVER compute galaxy x galaxy spectrum!)
+        shot_g_coupled = _same_object_shot_4comp(
+            g1, g2, g1, g2, galaxies.weight, galaxies.weight, pol_factor=pol_factor
+        )[0]
+        # Scale norm_g from f_sky_gs and total galaxy weight: int n_g^2 dOmega/(4pi) ~= (sum w_g)^2 / ((4pi)^2 f_sky)
+        norm_g = float(np.sum(galaxies.weight) ** 2 / ((4.0 * np.pi) ** 2 * f_sky_gs))
+        n_dec_g = np.full(nb, shot_g_coupled / max(norm_g, 1e-30), dtype=np.float64)
+        norm_s = float(np.sum(stars.weight) ** 2 / ((4.0 * np.pi) ** 2 * f_sky_star))
+
+        cl_gg_fid = np.zeros((4, nb), dtype=np.float64)
+        if fiducial_cl_ee is not None:
+            cl_gg_fid[0] = np.asarray(fiducial_cl_ee, dtype=np.float64)
+
+        auto_map = {"p": "rho_0", "q": "rho_1", "w": "rho_3"}
         tau_out: dict[str, dict[str, np.ndarray]] = {}
         for name, (ka, kb) in TAU_PAIRS.items():
             _assert_not_galaxy_auto(ka, kb)
-            cl_d = wsp_gs.decouple_cell(nmt.compute_coupled_cell(field_g, fields_s[kb]))
-            tau_out[name] = {"cl": cl_d, "err": np.full((4, nb), np.nan)}
+            cl_d = wsp_gs.decouple_cell(nmt.compute_coupled_cell(field_g, fields_s[kb]))[:, pad_slice]
+            fs1, fs2 = star_fields_full[kb]
+            n_dec_s = np.full(
+                nb,
+                _same_object_shot_4comp(fs1, fs2, fs1, fs2, stars.weight, stars.weight, pol_factor)[0]
+                / max(norm_s, 1e-30),
+            )
+            err = _knox_errors(
+                cl_gg_fid,
+                rho_out[auto_map[kb]]["cl"],
+                cl_d,
+                n_dec_g,
+                n_dec_s,
+                np.zeros((4, nb)),
+                ell_edges,
+                ell_eff,
+                f_sky_gs,
+                is_auto=False,
+            )
+            tau_out[name] = {"cl": cl_d, "err": err}
+        result["f_sky_gal_star"] = f_sky_gs
         result["tau"] = tau_out
 
     return result
