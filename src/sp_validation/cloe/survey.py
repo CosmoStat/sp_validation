@@ -567,9 +567,11 @@ class Survey:
                     }
         for t in self.correlated:
             out.update({u: dict(dist="norm", loc=0.0, scale=1.0) for u in t.latent})
+        keep_stretch = bool(self["probe"].get("keep_stretch", False))
         for tracer in self._mode_tracers:
-            for name in ("delta_z", "stretch"):
-                out.pop(f"{name}_{tracer[0]}_{tracer[1:]}", None)
+            out.pop(f"delta_z_{tracer[0]}_{tracer[1:]}", None)
+            if not keep_stretch:
+                out.pop(f"stretch_{tracer[0]}_{tracer[1:]}", None)
         return out
 
     @cached_property
@@ -655,7 +657,8 @@ class Survey:
 
         Looks up ``preset`` in ``recipe["baryon_priors"]`` first, falling back to
         :data:`sp_validation.cloe.priors.BARYON_PRIOR_PRESETS` (``"uninformative"``
-        or ``"lsx_ggl_ksz_tsz"``, i.e. ``log10(T_AGN/K) = 7.70 +/- 0.12``).
+        flat ``[7.3, 8.5]``, ``"wide_gas"`` ``7.85 +/- 0.25``, or legacy/outdated
+        ``"lsx_ggl_ksz_tsz"`` / ``"lsx_ggl_ksz_tsz_legacy"`` ``7.70 +/- 0.12``).
         """
         from .priors import BARYON_PRIOR_PRESETS
 

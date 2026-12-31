@@ -391,6 +391,76 @@ class PsfLeakage:
         return vec
 
 
+@dataclass
+class ClusteringSlope:
+    """Per-lens-bin low-ell clustering systematic slope for harmonic GG auto-spectra.
+
+    Adds an additive power-law tilt calibrated at each lens bin's median kept
+    multipole ``ell_med_i``::
+
+        Delta C_ell^{gg, i} = A_tilt_i * C_{ell_med_i}^{gg, i} * (ell / ell_med_i)^(-power)
+
+    where ``C_{ell_med_i}^{gg, i}`` is linearly interpolated from the predicted
+    auto-spectrum of bin ``i`` at ``ell_med_i``, so ``A_tilt_i = 0.10`` means
+    ``+10%`` of that bin's clustering power at its median kept multipole. At
+    ``A_tilt_i = 0`` it adds identically zero.
+    """
+
+    bin_indices: tuple[tuple[int, np.ndarray, np.ndarray, float], ...]
+    power: float = 1.5
+
+    @property
+    def extra_labels(self) -> list:
+        return []
+
+    def parameter_names(self, wl_bins: list[int], gc_bins: list[int]) -> set[str]:
+        return {f"A_tilt_{b}" for b, *_ in self.bin_indices}
+
+    @classmethod
+    def from_vector(cls, vector, *, power: float = 1.5) -> ClusteringSlope:
+        """Extract kept GG auto-spectrum band positions and effective multipoles."""
+        ell = np.asarray(vector.ells, float)
+        nband = vector.operators.shape[1]
+        w_sum = vector.operators.sum(axis=-1)
+        ell_eff = np.where(
+            w_sum > 0.0,
+            (vector.operators @ ell) / np.where(w_sum > 0.0, w_sum, 1.0),
+            0.0,
+        )
+        by_bin: dict[int, tuple[list[int], list[float]]] = {}
+        for pos, flat_idx in enumerate(vector.indices):
+            p, k = divmod(int(flat_idx), nband)
+            a, b = vector.pairs[p]
+            if a == b and a.startswith("G"):
+                gi = int(a[1:])
+                by_bin.setdefault(gi, ([], []))
+                by_bin[gi][0].append(pos)
+                by_bin[gi][1].append(float(ell_eff[p, k]))
+        entries = []
+        for gi in sorted(by_bin):
+            idx_arr = np.asarray(by_bin[gi][0], dtype=int)
+            ell_arr = np.asarray(by_bin[gi][1], dtype=float)
+            order = np.argsort(ell_arr)
+            idx_arr = idx_arr[order]
+            ell_arr = ell_arr[order]
+            med_ell = float(np.median(ell_arr))
+            entries.append((gi, idx_arr, ell_arr, med_ell))
+        return cls(tuple(entries), power=float(power))
+
+    def apply(self, vec, get_param, wl_bins: list[int]):
+        """Add ``A_tilt_i * C(ell_med_i) * (ell / ell_med_i)^(-power)`` to each GG auto."""
+        import jax.numpy as jnp
+
+        for gi, idx_arr, ell_arr, med_ell in self.bin_indices:
+            amp = get_param(f"A_tilt_{gi}", 0.0)
+            idx = jnp.asarray(idx_arr, dtype=int)
+            ells = jnp.asarray(ell_arr, dtype=float)
+            cl_med = jnp.interp(med_ell, ells, vec[idx])
+            shape = (ells / med_ell) ** (-self.power)
+            vec = vec.at[idx].add(amp * cl_med * shape)
+        return vec
+
+
 # --------------------------------------------------------------------------- #
 # Redshift distribution shift/stretch + Akima regrid onto Limber grid
 # --------------------------------------------------------------------------- #

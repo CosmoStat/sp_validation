@@ -50,6 +50,12 @@ models:
   full_area_data:
     extends: data
     sources: {release: full_area}
+  full_area_lens_mismatch:
+    extends: data_lens_mismatch
+    sources: {release: full_area}
+  full_area_alignment_per_bin_flat_free_bta:
+    extends: data_alignment_per_bin_flat_free_bta
+    sources: {release: full_area}
 
 # DES-style per-bin scale cuts for the 18,894-tile five-band survey (~4,650 deg2
 # occupied, 4,151 deg2 clear; ~3,122 deg2 Subaru z and ~1,496 deg2 Pan-STARRS z;

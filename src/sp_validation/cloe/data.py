@@ -26,6 +26,7 @@ from .systematics import (
     PSF_RHO_TYPES_2P,
     PSF_TAU_TYPES,
     PSF_TAU_TYPES_2P,
+    ClusteringSlope,
     NzModes,
     PsfLeakage,
     _filter_grid,
@@ -886,6 +887,8 @@ class DataVector:
         nz_modes: NzModes | None = None,
         white_spectra: tuple[str, ...] = (),
         w_constant: bool = False,
+        clustering_slope: bool = False,
+        clustering_slope_power: float = 1.5,
         galaxies_trace: str = "matter",
         nbody_power: bool = False,
     ):
@@ -1007,6 +1010,14 @@ class DataVector:
         if w_constant:
             self.white_templates = w_constants(self)
             self.icov = point_mass_icov(self.icov, self.white_templates)
+        self.clustering_slope = bool(clustering_slope)
+        self.clustering_slope_power = float(clustering_slope_power)
+        if self.clustering_slope:
+            if any(b.name in XI_STAT for b in blocks):
+                raise ValueError("clustering_slope applies to harmonic spectra")
+            self.systematics = self.systematics + (
+                ClusteringSlope.from_vector(self, power=self.clustering_slope_power),
+            )
 
     @property
     def psf(self) -> PsfLeakage | None:

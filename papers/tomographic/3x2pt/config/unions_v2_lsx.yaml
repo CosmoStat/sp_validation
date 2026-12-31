@@ -222,6 +222,15 @@ models:
     priors:
       <<: *data_alignment_per_bin_priors
       cosmology: {<<: *data_alignment_per_bin_cosmology, b_TA: {dist: flat, min: -2.0, max: 2.0}}
+  # Uninformative per-bin alignment preset: one amplitude per source bin flat in [-3, 3],
+  # free TATT density weighting b_TA in [-2, 2], and free tidal-torquing A2_IA in [-3, 3]
+  # (pando ocarina/coordinator-lensing/alignments-that-follow-only-the-tide-direction and
+  # one-reference-forecast).
+  data_alignment_per_bin_flat_free_bta:
+    extends: data_alignment_per_bin_free_bta
+    priors:
+      sources:
+        A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
   # For comparison: `data` with one-loop bias, b2 near where galaxies lie. With b2 free,
   # b1 priors flat in b1 sigma8 pull S8 less (-0.3 against -0.55 sigma).
   data_one_loop:
@@ -232,13 +241,33 @@ models:
       lenses:
         <<: *data_lens_priors
         db2_{i}: {dist: norm, loc: 0.45, scale: 0.5}
+  # Physical lens-mismatch nuisances (X_lens = 1): per-bin low-ell clustering slope
+  # (ell^-1.5, prior +-0.10) and lens n(z) width stretch (+-0.05, bounded [0.5, 1.5])
+  # from /mnt/calum/work/model_lens_mismatch/ (pando
+  # ocarina/coordinator-lensing/model-why-lensing-and-clustering-disagree).
+  data_lens_mismatch:
+    extends: data
+    probe:
+      clustering_slope: true
+      clustering_slope_power: 1.5
+      keep_stretch: true
+    priors:
+      lenses:
+        A_tilt_{i}: {dist: norm, loc: 0.0, scale: 0.10}
+        stretch_G_{i}: {dist: truncnorm, a: -10.0, b: 10.0, loc: 1.0, scale: 0.05}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
-# lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +
-# CIB-deprojected tSZ on identical LSx halos; zero cosmic-shear/S_8 circularity).
+# - uninformative: flat [7.3, 8.5] (default)
+# - wide_gas: 7.85 +- 0.25 dex (recommended gas variant, pando
+#   ocarina/coordinator-lensing/unions-3x2pt-gas-prior-choice)
+# - lsx_ggl_ksz_tsz (alias lsx_ggl_ksz_tsz_legacy): OUTDATED narrow 7.70 +- 0.12 dex
+#   prior from initial LSx GGL+kSZ+tSZ; superseded by wide_gas, kept loadable for
+#   historical comparisons.
 baryon_priors:
   uninformative: {dist: flat, min: 7.3, max: 8.5}
+  wide_gas: {dist: truncnorm, a: -2.2, b: 2.6, loc: 7.85, scale: 0.25}
   lsx_ggl_ksz_tsz: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
+  lsx_ggl_ksz_tsz_legacy: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
 
 # Selectable TATT density-weighting (b_TA) prior presets.
 b_ta_priors:

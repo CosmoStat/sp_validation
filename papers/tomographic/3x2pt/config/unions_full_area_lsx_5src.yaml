@@ -1,0 +1,94 @@
+# Five-band UNIONS 5-source-bin (4 bright r < 24.5 + 5th faint bin r > 24.5) x
+# LSx v0.92 lenses, 3x2pt configuration without data (second result / extension).
+#
+# Extends unions_full_area_lsx.yaml; zero data files are required to load or inspect
+# this recipe. Paths under ${unions_products}/3x2pt-full-area/full_5src/ are
+# placeholders until the 5-bin five-band catalogues and n(z) tables are produced.
+# See pando ocarina/coordinator-lensing/where-the-3x2pt-choices-stand and
+# /mnt/calum/work/fifth_bin_full_fits/.
+
+base: unions_full_area_lsx.yaml
+
+releases:
+  full_area_5src:
+    nz: ${unions_products}/3x2pt-full-area/full_5src/nz_sources_5bin.txt
+    survey: ${unions_products}/3x2pt-full-area/full_5src/survey_tomo_5bin.json
+    footprint: ${unions_products}/3x2pt-full-area/full_5src/footprint-tomo-nside4096-ring.fits
+    # 0 +- 0.008 (corr 0.7) on bright bins 0..3; independent 0 +- 0.020 on faint bin 4.
+    shear_bias:
+      mean: [0.0, 0.0, 0.0, 0.0, 0.0]
+      covariance:
+        - [0.0000640, 0.0000448, 0.0000448, 0.0000448, 0.0]
+        - [0.0000448, 0.0000640, 0.0000448, 0.0000448, 0.0]
+        - [0.0000448, 0.0000448, 0.0000640, 0.0000448, 0.0]
+        - [0.0000448, 0.0000448, 0.0000448, 0.0000640, 0.0]
+        - [0.0,       0.0,       0.0,       0.0,       0.0004000]
+
+models:
+  full_area_5src:
+    extends: full_area_alignment_per_bin_flat_free_bta
+    sources: {release: full_area_5src}
+    real_cuts: {first: null}
+    probe:
+      nz_modes: null   # 5-bin ELAIS-N1 modes pending data; use explicit per-bin dz + stretch
+    input:
+      A_IA_0: 0.69
+      A_IA_1: 0.73
+      A_IA_2: 0.29
+      A_IA_3: 0.01
+      A_IA_4: -0.35
+      b_TA: 0.0
+    priors:
+      sources:
+        A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
+        delta_z_L_{i}: {dist: norm, loc: 0.0, scale: [0.011, 0.005, 0.006, 0.012, 0.050]}
+        stretch_L_{i}: {dist: truncnorm, a: [-12.0, -12.0, -12.0, -12.0, -2.0], b: [20.0, 20.0, 20.0, 20.0, 3.3333333333333335], loc: 1.0, scale: [0.05, 0.05, 0.05, 0.05, 0.30]}
+
+lens_cuts_5src: &lens_5src
+  lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4],
+                      [1, 1], [1, 2], [1, 3], [1, 4],
+                      [2, 2], [2, 3], [2, 4],
+                      [3, 2], [3, 3], [3, 4],
+                      [4, 3], [4, 4]]
+
+cuts:
+  first: null
+  mid: null
+  wide: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
+  per_bin:
+    <<: *lens_5src
+    shear:
+      {"0-4": [20.0, 278.4], "1-4": [20.0, 244.6], "2-4": [20.0, 213.4],
+       "3-4": [20.0, 244.6], "4-4": [20.0, 244.6]}
+  per_bin_lsx:
+    <<: *lens_5src
+    shear:
+      {"0-4": [20.0, 849.4], "1-4": [20.0, 478.6], "2-4": [20.0, 391.6],
+       "3-4": [20.0, 434.1], "4-4": [20.0, 434.1]}
+
+real_cuts:
+  first: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
+  per_bin:
+    <<: *lens_5src
+    xi_plus:
+      {"0-4": [9.103, 250.0], "1-4": [9.103, 250.0], "2-4": [9.103, 250.0],
+       "3-4": [6.907, 250.0], "4-4": [6.907, 250.0]}
+    xi_minus:
+      {"0-4": [62.872, 250.0], "1-4": [82.861, 250.0], "2-4": [82.861, 250.0],
+       "3-4": [82.861, 250.0], "4-4": [82.861, 250.0]}
+  per_bin_lsx:
+    <<: *lens_5src
+    xi_plus:
+      {"0-4": [3.017, 250.0], "1-4": [5.241, 250.0], "2-4": [6.907, 250.0],
+       "3-4": [5.241, 250.0], "4-4": [5.241, 250.0]}
+    xi_minus:
+      {"0-4": [20.839, 250.0], "1-4": [36.196, 250.0], "2-4": [47.704, 250.0],
+       "3-4": [47.704, 250.0], "4-4": [47.704, 250.0]}

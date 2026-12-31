@@ -1618,7 +1618,7 @@ def _is_conditional_parameter(name: str) -> bool:
         return True
     return bool(
         re.fullmatch(
-            r"(bias|d?b2|bs2|b3nl|bk2|mag_slope|m|A_IA|A1d_IA|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
+            r"(bias|d?b2|bs2|b3nl|bk2|mag_slope|m|A_IA|A1d_IA|A_tilt|delta_z_[GL]|stretch_[GL]|psf_alpha|psf_beta|psf_eta)_(\d+)",
             name,
         )
     )

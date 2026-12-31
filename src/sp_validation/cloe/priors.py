@@ -16,9 +16,11 @@ from scipy.linalg import solve_triangular
 
 _DICT_KEYS = frozenset({"parameters", "mean", "cov", "latent"})
 
-#: 100% shear-independent LSx GGL + ACT/Planck kSZ + CIB-deprojected tSZ prior on
-#: HMCode-2020 ``log10(T_AGN / K)`` (zero cosmic-shear / S_8 circularity), truncated
-#: strictly to the CosmoPower-JAX HMCode-2020 emulator box ``[7.3, 8.5]``.
+#: LEGACY / OUTDATED narrow LSx GGL + ACT/Planck kSZ + CIB-deprojected tSZ prior on
+#: HMCode-2020 ``log10(T_AGN / K)`` (``7.70 +/- 0.12`` dex, truncated to ``[7.3, 8.5]``).
+#: Superseded by :data:`WIDE_GAS_BARYON_PRIOR` (``7.85 +/- 0.25`` dex) after public
+#: gas-probe comparisons showed larger inter-probe spread; kept loadable for
+#: reproducibility and historical comparisons.
 LSX_BARYON_PRIOR: dict[str, object] = {
     "dist": "truncnorm",
     "a": (7.3 - 7.70) / 0.12,
@@ -27,10 +29,25 @@ LSX_BARYON_PRIOR: dict[str, object] = {
     "scale": 0.12,
 }
 
+#: Recommended wide gas-feedback variant on HMCode-2020 ``log10(T_AGN / K)``
+#: (``7.85 +/- 0.25`` dex, truncated strictly to the CosmoPower-JAX emulator box
+#: ``[7.3, 8.5]``), bracketing public kSZ, tSZ, X-ray, and DES Y6 / LSx gas
+#: measurements (pando ``ocarina/coordinator-lensing/unions-3x2pt-gas-prior-choice``).
+WIDE_GAS_BARYON_PRIOR: dict[str, object] = {
+    "dist": "truncnorm",
+    "a": (7.3 - 7.85) / 0.25,
+    "b": (8.5 - 7.85) / 0.25,
+    "loc": 7.85,
+    "scale": 0.25,
+}
+
 #: Pre-registered selectable HMCode-2020 baryon-feedback prior presets.
 BARYON_PRIOR_PRESETS: dict[str, dict[str, object]] = {
     "uninformative": {"dist": "flat", "min": 7.3, "max": 8.5},
+    "wide_gas": dict(WIDE_GAS_BARYON_PRIOR),
+    # Legacy / outdated narrow prior (7.70 +/- 0.12); kept loadable beside wide_gas.
     "lsx_ggl_ksz_tsz": dict(LSX_BARYON_PRIOR),
+    "lsx_ggl_ksz_tsz_legacy": dict(LSX_BARYON_PRIOR),
 }
 
 
