@@ -36,6 +36,11 @@ NOT_COLUMNS = {
     "OPENBLAS_NUM_THREADS",
     "SHAPEPIPE_COMMIT",
     "XLA_FLAGS",
+    # parameters of the reference forecast and its two Jacobians
+    "A2_IA",
+    "A_IA_{}",
+    "J1",
+    "J2",
     # cloe tracer and probe-pair families (galaxy, lensing; GG, GL, LL)
     "G",
     "GG",
