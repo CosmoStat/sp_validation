@@ -134,7 +134,8 @@ def _ensure_healpy_and_pymaster(monkeypatch):
                 self.lmax = lmax
                 self.lmax_mask = lmax_mask or lmax
                 self.Nw = float(np.sum(self.w**2)) / (4.0 * np.pi)
-                self._alm = np.zeros(self.lmax_mask + 1, dtype=float)
+                # length and type as this healpy's own, real or stand-in
+                self._alm = np.zeros_like(hp.map2alm(np.zeros(hp.nside2npix(1)), lmax=self.lmax_mask))
                 self._alm[0] = float(np.sum(self.w)) / np.sqrt(4.0 * np.pi)
 
             def get_mask_alms(self):
@@ -167,8 +168,8 @@ def _ensure_healpy_and_pymaster(monkeypatch):
             def get_coupling_matrix(self):
                 lmax = self.fa.lmax
                 n = lmax + 1
-                wa = float(self.fa.get_mask_alms()[0])
-                wb = float(self.fb.get_mask_alms()[0])
+                wa = float(self.fa.get_mask_alms()[0].real)
+                wb = float(self.fb.get_mask_alms()[0].real)
                 scale = wa * wb / (4.0 * np.pi)
                 if isinstance(self.fa, _NmtFieldCatalog) and isinstance(
                     self.fb, _NmtFieldCatalog
