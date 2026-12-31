@@ -657,7 +657,8 @@ class Survey:
 
         Looks up ``preset`` in ``recipe["baryon_priors"]`` first, falling back to
         :data:`sp_validation.cloe.priors.BARYON_PRIOR_PRESETS` (``"uninformative"``
-        or ``"lsx_ggl_ksz_tsz"``, i.e. ``log10(T_AGN/K) = 7.70 +/- 0.12``).
+        flat ``[7.3, 8.5]``, ``"wide_gas"`` ``7.85 +/- 0.25``, or legacy/outdated
+        ``"lsx_ggl_ksz_tsz"`` / ``"lsx_ggl_ksz_tsz_legacy"`` ``7.70 +/- 0.12``).
         """
         from .priors import BARYON_PRIOR_PRESETS
 

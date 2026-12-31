@@ -257,11 +257,17 @@ models:
         stretch_G_{i}: {dist: truncnorm, a: -10.0, b: 10.0, loc: 1.0, scale: 0.05}
 
 # Pre-registered selectable HMCode-2020 baryon-feedback priors.
-# lsx_ggl_ksz_tsz is 100% shear-independent (DES Y6 GGL + ACT/Planck kSZ +
-# CIB-deprojected tSZ on identical LSx halos; zero cosmic-shear/S_8 circularity).
+# - uninformative: flat [7.3, 8.5] (default)
+# - wide_gas: 7.85 +- 0.25 dex (recommended gas variant, pando
+#   ocarina/coordinator-lensing/unions-3x2pt-gas-prior-choice)
+# - lsx_ggl_ksz_tsz (alias lsx_ggl_ksz_tsz_legacy): OUTDATED narrow 7.70 +- 0.12 dex
+#   prior from initial LSx GGL+kSZ+tSZ; superseded by wide_gas, kept loadable for
+#   historical comparisons.
 baryon_priors:
   uninformative: {dist: flat, min: 7.3, max: 8.5}
+  wide_gas: {dist: truncnorm, a: -2.2, b: 2.6, loc: 7.85, scale: 0.25}
   lsx_ggl_ksz_tsz: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
+  lsx_ggl_ksz_tsz_legacy: {dist: truncnorm, a: -3.3333333333333335, b: 6.666666666666667, loc: 7.70, scale: 0.12}
 
 # Selectable TATT density-weighting (b_TA) prior presets.
 b_ta_priors:

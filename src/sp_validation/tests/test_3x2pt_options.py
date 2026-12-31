@@ -302,3 +302,45 @@ def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkey
     )
     npt.assert_allclose(v_pb, v_shared, rtol=1e-13, atol=0.0)
 
+
+def test_baryon_prior_wide_gas_and_legacy_label(monkeypatch):
+    """wide_gas (7.85 +- 0.25) is selectable beside flat uninformative [7.3, 8.5],
+    while legacy lsx_ggl_ksz_tsz (7.70 +- 0.12) stays loadable and default is unchanged."""
+    from cloerun._core.priors import _distribution
+    from sp_validation.cloe.priors import (
+        BARYON_PRIOR_PRESETS,
+        LSX_BARYON_PRIOR,
+        WIDE_GAS_BARYON_PRIOR,
+        prior_box,
+        prior_gaussian,
+    )
+
+    monkeypatch.setattr(Survey, "n_source", 4)
+    sv = _load_offline_survey(V2_RECIPE, model="data")
+
+    # Default remains flat [7.3, 8.5]
+    assert sv.priors["HMCode_logT_AGN"] == {"dist": "flat", "min": 7.3, "max": 8.5}
+    assert sv.priors_with_baryon("uninformative")["HMCode_logT_AGN"] == {
+        "dist": "flat",
+        "min": 7.3,
+        "max": 8.5,
+    }
+
+    # New wide_gas preset: 7.85 +- 0.25 truncated strictly to [7.3, 8.5]
+    assert cloe.WIDE_GAS_BARYON_PRIOR == WIDE_GAS_BARYON_PRIOR
+    assert BARYON_PRIOR_PRESETS["wide_gas"] == WIDE_GAS_BARYON_PRIOR
+    assert prior_gaussian(WIDE_GAS_BARYON_PRIOR) == (7.85, 0.25)
+    npt.assert_allclose(prior_box(WIDE_GAS_BARYON_PRIOR), (7.3, 8.5), rtol=1e-12)
+    npt.assert_allclose(_distribution(WIDE_GAS_BARYON_PRIOR).support(), (7.3, 8.5), rtol=1e-12)
+    p_wide = sv.priors_with_baryon("wide_gas")
+    npt.assert_allclose(prior_box(p_wide["HMCode_logT_AGN"]), (7.3, 8.5), rtol=1e-12)
+    assert prior_gaussian(p_wide["HMCode_logT_AGN"]) == (7.85, 0.25)
+
+    # Legacy 7.70 +- 0.12 remains loadable under both its original and explicit legacy name
+    for legacy_key in ("lsx_ggl_ksz_tsz", "lsx_ggl_ksz_tsz_legacy"):
+        p_leg = sv.priors_with_baryon(legacy_key)["HMCode_logT_AGN"]
+        assert p_leg["loc"] == LSX_BARYON_PRIOR["loc"] == 7.70
+        assert p_leg["scale"] == LSX_BARYON_PRIOR["scale"] == 0.12
+        npt.assert_allclose(prior_box(p_leg), (7.3, 8.5), rtol=1e-12)
+
+

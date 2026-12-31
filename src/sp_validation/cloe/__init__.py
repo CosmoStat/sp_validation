@@ -31,6 +31,7 @@ _EXPORTS = {
     "BARYON_PRIOR_PRESETS": ".priors",
     "GaussianTransform": ".priors",
     "LSX_BARYON_PRIOR": ".priors",
+    "WIDE_GAS_BARYON_PRIOR": ".priors",
     "NonlinearBiasEngine": ".nlbias",
     "TATTEngine": ".tatt",
     "ClusteringSlope": ".systematics",
