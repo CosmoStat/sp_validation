@@ -138,8 +138,9 @@ class Survey:
             if not np.all(np.isfinite(table[:, [0, col]])):
                 raise ValueError(f"n(z) table for {label} contains non-finite values")
             z_tab, n_tab = table[:, 0], table[:, col]
-            if (z[0] < z_tab[0] - 1e-6 and n_tab[0] > 0) or (
-                z[-1] > z_tab[-1] + 1e-6 and n_tab[-1] > 0
+            tol = 1e-6 * float(np.max(np.abs(n_tab)))
+            if (z[0] < z_tab[0] - 1e-6 and n_tab[0] > tol) or (
+                z[-1] > z_tab[-1] + 1e-6 and n_tab[-1] > tol
             ):
                 raise ValueError(
                     f"n(z) table for {label} covers [{z_tab[0]}, {z_tab[-1]}] with "
