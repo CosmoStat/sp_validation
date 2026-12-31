@@ -344,3 +344,44 @@ def test_baryon_prior_wide_gas_and_legacy_label(monkeypatch):
         npt.assert_allclose(prior_box(p_leg), (7.3, 8.5), rtol=1e-12)
 
 
+def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch):
+    """5-source-bin and 7-lens-bin (LSx + frostz M3-M4) recipes load cleanly offline
+    with zero data files and consistent bin counts, pairs, cuts, and priors."""
+    cfg_5src = CFG_DIR / "unions_full_area_lsx_5src.yaml"
+    cfg_m34 = CFG_DIR / "unions_full_area_lsx_m34.yaml"
+
+    # 5-source-bin config
+    monkeypatch.setattr(Survey, "n_source", 5)
+    sv5 = _load_offline_survey(cfg_5src, model="full_area_5src")
+    assert sv5.n_lens == 5 and sv5.n_source == 5
+    assert sv5["sources"]["release"] == "full_area_5src"
+    assert len(sv5["cuts"]["per_bin"]["shear"]) == 15
+    assert len(sv5["cuts"]["per_bin_lsx"]["shear"]) == 15
+    assert len(sv5["cuts"]["per_bin"]["lens_source_pairs"]) == 17
+    assert len(sv5["real_cuts"]["per_bin"]["xi_plus"]) == 15
+    assert "A_IA_4" in sv5.priors and sv5.priors["A_IA_4"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+    assert sv5.priors["delta_z_L_4"] == {"dist": "norm", "loc": 0.0, "scale": 0.050}
+    assert sv5.priors["stretch_L_4"]["scale"] == 0.30
+    assert "b_TA" in sv5.priors and "b_TA" not in sv5.fixed
+    assert len(sv5.correlated[0].parameters) == 5  # m_0 .. m_4
+
+    # 7-lens-bin (LSx L1-L5 + frostz M3-M4) config
+    monkeypatch.setattr(Survey, "n_source", 4)
+    sv7 = _load_offline_survey(cfg_m34, model="full_area_m34")
+    assert sv7.n_lens == 7 and sv7.n_source == 4
+    assert len(sv7["lenses"]["bias"]) == 7
+    assert len(sv7["lenses"]["fractions"]) == 7
+    assert len(sv7["lenses"]["mag_slope"]) == 7
+    assert len(sv7["covariance"]["lens_noise"]) == 7
+    assert len(sv7["cuts"]["per_bin"]["lens_k_max"]["GG"]) == 7
+    assert len(sv7["cuts"]["per_bin"]["lens_k_max"]["GL"]) == 7
+    assert len(sv7["cuts"]["per_bin"]["lens_source_pairs"]) == 14
+    assert len(sv7["cuts"]["per_bin"]["lens_crosses"]) == 6
+    assert len(sv7["real_cuts"]["per_bin"]["lens_r_min"]["GG"]) == 7
+    assert sv7.priors["mag_slope_5"]["loc"] == 0.892
+    assert sv7.priors["mag_slope_6"]["loc"] == 0.937
+    assert sv7.priors["delta_z_G_5"]["scale"] == 0.010
+    assert sv7.priors["delta_z_G_6"]["scale"] == 0.0052
+
+
+
