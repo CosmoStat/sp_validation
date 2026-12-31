@@ -1792,6 +1792,12 @@ def predict_cl(
         raise ValueError(
             "cosmology is outside the CosmoPower-JAX emulator training box"
         )
+    residual = float(status["residual"])
+    if not (residual < 1e-9):
+        raise ValueError(
+            f"n(z) shift/mode model did not converge or exceeded negative limit "
+            f"(residual={residual})"
+        )
     cl = np.asarray(nodes) @ operators.interpolation_matrix(vec.ells, int(lmax)).T
     return cl, derived
 
@@ -1881,6 +1887,12 @@ def predict(
     if enforce_box and not bool(status["in_box"]):
         raise ValueError(
             "cosmology is outside the CosmoPower-JAX emulator training box"
+        )
+    residual = float(status["residual"])
+    if not (residual < 1e-9):
+        raise ValueError(
+            f"n(z) shift/mode model did not converge or exceeded negative limit "
+            f"(residual={residual})"
         )
     interp = operators.interpolation_matrix(vec.ells, int(lmax))
     cl = np.asarray(cls_nodes, dtype=float) @ interp.T

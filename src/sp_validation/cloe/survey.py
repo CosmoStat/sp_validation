@@ -48,6 +48,7 @@ upper triangle of that order (:attr:`Survey.pairs`).
 
 import copy
 import json
+import warnings
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -133,10 +134,23 @@ class Survey:
 
         z, lens = self.z, self["lenses"]
         out = {}
+        def _interp_nz(table, col, label):
+            if not np.all(np.isfinite(table[:, [0, col]])):
+                raise ValueError(f"n(z) table for {label} contains non-finite values")
+            z_tab, n_tab = table[:, 0], table[:, col]
+            if (z[0] < z_tab[0] - 1e-6 and n_tab[0] > 0) or (
+                z[-1] > z_tab[-1] + 1e-6 and n_tab[-1] > 0
+            ):
+                raise ValueError(
+                    f"n(z) table for {label} covers [{z_tab[0]}, {z_tab[-1]}] with "
+                    f"nonzero boundary value outside z_grid [{z[0]}, {z[-1]}]"
+                )
+            return np.interp(z, z_tab, n_tab)
+
         if "nz" in lens:
             table = np.loadtxt(lens["nz"])
             for i in range(self.n_lens):
-                out[f"g{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+                out[f"g{i}"] = _interp_nz(table, i + 1, f"g{i}")
         else:
             edges = lens["edges"]
             width = lens["sigma_z"] * (1 + z) * np.sqrt(2)
@@ -145,11 +159,17 @@ class Survey:
                 out[f"g{i}"] = self.dndz(z) * 0.5 * top
         table = np.loadtxt(self["sources"]["nz"])
         for i in range(self.n_source):
-            out[f"l{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
-        return {
-            k: np.maximum(v, 0) / np.trapezoid(np.maximum(v, 0), z)
-            for k, v in out.items()
-        }
+            out[f"l{i}"] = _interp_nz(table, i + 1, f"l{i}")
+        normalised = {}
+        for k, v in out.items():
+            pos = np.maximum(v, 0)
+            norm = float(np.trapezoid(pos, z))
+            if not (norm > 0 and np.isfinite(norm)):
+                raise ValueError(
+                    f"n(z) for {k} has non-positive or non-finite integral ({norm})"
+                )
+            normalised[k] = pos / norm
+        return normalised
 
     def dndz(self, z):
         """The lenses' redshift distribution before binning, unnormalised."""
@@ -218,6 +238,8 @@ class Survey:
             r = np.load(lens["randoms"])
             ra, dec = r["ra"], r["dec"]
             here = source[hp.ang2pix(nside, ra, dec, lonlat=True)]
+            if not np.any(here):
+                raise ValueError("no lens randoms fall inside the source footprint")
             ra, dec = ra[here], dec[here]
             nest = hp.ring2nest(nside, inside)
 
@@ -237,6 +259,19 @@ class Survey:
             )
             out[inside[covered]] = counts(j)[coarse] / (r["density"] * area[coarse])
             return out
+        suspicious = sorted(
+            {"lens_footprint", "mask", "lens_mask", "random"} & set(lens)
+        )
+        if suspicious:
+            raise ValueError(
+                f"lenses has neither 'footprint' nor 'randoms', found {suspicious}"
+            )
+        warnings.warn(
+            "lenses has neither 'footprint' nor 'randoms'; falling back to "
+            "synthetic galactic-latitude cut",
+            UserWarning,
+            stacklevel=2,
+        )
         theta, phi = hp.pix2ang(nside, inside)
         theta_g, _ = hp.Rotator(coord=["C", "G"])(theta, phi)
         b = np.abs(90 - np.degrees(theta_g))
@@ -292,7 +327,10 @@ class Survey:
         out = np.zeros((len(e) - 1, len(ell)))
         for i in range(len(e) - 1):
             s = slice(e[i], e[i + 1])
-            out[i, s] = (2 * ell[s] + 1) / np.sum(2 * ell[s] + 1)
+            denom = np.sum(2 * ell[s] + 1)
+            if denom <= 0:
+                raise ValueError(f"empty multipole band {i}: [{e[i]}, {e[i + 1]})")
+            out[i, s] = (2 * ell[s] + 1) / denom
         return out
 
     @property
@@ -337,7 +375,13 @@ class Survey:
     def terms(self):
         """The non-Gaussian terms of the covariance: ``covariance.terms``, or the
         super-sample (``ssc``) and connected (``cng``) ones."""
-        return tuple(self.recipe.get("covariance", {}).get("terms", ("ssc", "cng")))
+        terms = tuple(self.recipe.get("covariance", {}).get("terms", ("ssc", "cng")))
+        unknown = sorted(set(terms) - {"ssc", "cng"})
+        if unknown:
+            raise ValueError(
+                f"unknown covariance.terms {unknown}; choose from ('ssc', 'cng')"
+            )
+        return terms
 
     @cached_property
     def covariance_point(self):
@@ -561,6 +605,15 @@ class Survey:
         out = dict(p["cosmology"])
         for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
             for name, prior in p[group].items():
+                if n > 1 and "{i}" not in name:
+                    raise ValueError(
+                        f"priors.{group}.{name!r} is missing '{{i}}' placeholder for {n} bins"
+                    )
+                for k, v in prior.items():
+                    if isinstance(v, list) and len(v) != n:
+                        raise ValueError(
+                            f"priors.{group}.{name}.{k} has {len(v)} entries, expected {n}"
+                        )
                 for i in range(n):
                     out[name.format(i=i)] = {
                         k: v[i] if isinstance(v, list) else v for k, v in prior.items()

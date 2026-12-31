@@ -117,8 +117,16 @@ def _accumulate_one_tile(args):
     with np.load(path) as d:
         sel = np.asarray(d["sel"], dtype=bool)
         w = np.asarray(d["w"], dtype=np.float64)
-        e1 = np.nan_to_num(np.asarray(d["e1"], dtype=np.float64))
-        e2 = np.nan_to_num(np.asarray(d["e2"], dtype=np.float64))
+        e1_raw = np.asarray(d["e1"], dtype=np.float64)
+        e2_raw = np.asarray(d["e2"], dtype=np.float64)
+        if not (
+            np.all(np.isfinite(e1_raw[sel]))
+            and np.all(np.isfinite(e2_raw[sel]))
+            and np.all(np.isfinite(w[sel]))
+        ):
+            raise ValueError(f"tile {tile}: non-finite e1, e2, or w in selected galaxies")
+        e1 = np.nan_to_num(e1_raw)
+        e2 = np.nan_to_num(e2_raw)
         t_psf = np.asarray(d["ngmix_t_psf_orig_noshear"], dtype=np.float64)
         ra = np.asarray(d["ra"], dtype=np.float64)
         dec = np.asarray(d["dec"], dtype=np.float64)
@@ -561,8 +569,18 @@ def _accumulate_one_fiveband_tile(args):
         w_br = np.where(
             s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0
         ).astype(np.float64)
-        e1_br = np.nan_to_num(np.asarray(b_data["g1"], dtype=np.float64))
-        e2_br = np.nan_to_num(np.asarray(b_data["g2"], dtype=np.float64))
+        e1_raw_br = np.asarray(b_data["g1"], dtype=np.float64)
+        e2_raw_br = np.asarray(b_data["g2"], dtype=np.float64)
+        if not (
+            np.all(np.isfinite(e1_raw_br[s_br]))
+            and np.all(np.isfinite(e2_raw_br[s_br]))
+            and np.all(np.isfinite(w_br[s_br]))
+        ):
+            raise ValueError(
+                f"tile {tile} ({br}): non-finite g1, g2, or w in selected galaxies"
+            )
+        e1_br = np.nan_to_num(e1_raw_br)
+        e2_br = np.nan_to_num(e2_raw_br)
         we1_br = w_br * e1_br
         we2_br = w_br * e2_br
 
@@ -965,6 +983,10 @@ def cut_lenses(lsx_dir, source_footprint, out_dir, recipe_path=None, nside_out=1
         w = d["w"].astype(np.float32)
         shell = d["shell"].astype(np.int8)
     inside = overlap_mask[hp.ang2pix(nside_l, ra, dec, lonlat=True)] > 0
+    if not np.any(inside):
+        raise ValueError(
+            "cut_lenses: 0 lenses fall inside the overlap of lens mask and source footprint"
+        )
     lenses = dict(
         ra=ra[inside],
         dec=dec[inside],
@@ -981,6 +1003,10 @@ def cut_lenses(lsx_dir, source_footprint, out_dir, recipe_path=None, nside_out=1
             else np.ones(len(r_ra), np.float32)
         )
     r_in = overlap_mask[hp.ang2pix(nside_l, r_ra, r_dec, lonlat=True)] > 0
+    if not np.any(r_in):
+        raise ValueError(
+            "cut_lenses: 0 randoms fall inside the overlap of lens mask and source footprint"
+        )
     np.savez(
         out / "randoms.npz",
         ra=r_ra[r_in],

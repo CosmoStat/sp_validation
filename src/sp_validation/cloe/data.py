@@ -34,6 +34,8 @@ from .systematics import (
 
 #: SACC harmonic data type -> spectrum family.
 FAMILY = {sacc_io.CL_GG: "GG", sacc_io.CL_GE: "GL", sacc_io.CL_EE: "LL"}
+#: Valid spectrum families.
+VALID_FAMILIES = frozenset({"GG", "GL", "LL"})
 #: SACC real-space data type -> operator statistic key.
 XI_STAT = {
     sacc_io.XI_PLUS: "xip",
@@ -140,6 +142,31 @@ def _lens_chi_bar(s, reference, quantile=None) -> dict[str, float]:
     return chi
 
 
+def _validate_families(families) -> None:
+    unknown = sorted(set(families) - VALID_FAMILIES)
+    if unknown:
+        raise ValueError(
+            f"unknown families {unknown}; choose from {sorted(VALID_FAMILIES)}"
+        )
+
+
+def _validate_pair_bounds(limits, name: str, *, ordered: bool = True) -> None:
+    """Reject reversed ('1-0') or malformed pair keys in a per-pair bounds dict."""
+    if not isinstance(limits, dict):
+        return
+    for key in limits:
+        parts = str(key).split("-")
+        if len(parts) != 2 or not all(p.isdigit() for p in parts):
+            raise ValueError(
+                f"{name} pair key {key!r} must have form 'i-j' with integer bin indices"
+            )
+        i, j = int(parts[0]), int(parts[1])
+        if ordered and i > j:
+            raise ValueError(
+                f"{name} pair key {key!r} is reversed; use '{j}-{i}' (i <= j)"
+            )
+
+
 def _bounds(limits, a, b):
     """The range of the pair ``a``, ``b`` (tracer labels): ``limits`` itself, or its
     entry ``"i-j"`` when it gives one range per pair. None when it has none."""
@@ -185,6 +212,22 @@ def _select_cl(
     lens_distance_quantile=None,
     reference=None,
 ):
+    _validate_families(families)
+    _validate_pair_bounds(shear, "shear")
+    if lens_k_max:
+        invalid = set(lens_k_max) - {"GG", "GL"}
+        if invalid:
+            raise ValueError(
+                f"lens_k_max only applies to GG/GL families, got {sorted(invalid)}"
+            )
+    for pair in lens_crosses:
+        if len(pair) != 2:
+            raise ValueError(f"lens_crosses entry {pair!r} must have length 2")
+        pa, pb = int(pair[0]), int(pair[1])
+        if pa >= pb:
+            raise ValueError(
+                f"lens_crosses entry {pair!r} must have i < j (got {pa} >= {pb})"
+            )
     chi = _lens_chi_bar(s, reference, lens_distance_quantile) if lens_k_max else {}
     pairs = {tuple(p) for p in lens_source_pairs or ()}
     keep = []
@@ -294,6 +337,15 @@ def _select_xi(
     psf_use_eta=True,
     psf_include_tau=True,
 ):
+    _validate_families(families)
+    for _name, _lim, _ord in (
+        ("theta", theta, False),
+        ("xi_plus", xi_plus, True),
+        ("xi_minus", xi_minus, True),
+        ("gammat", gammat, False),
+        ("w", w, True),
+    ):
+        _validate_pair_bounds(_lim, _name, ordered=_ord)
     bounds = {
         sacc_io.XI_PLUS: xi_plus if xi_plus is not None else theta,
         sacc_io.XI_MINUS: xi_minus if xi_minus is not None else theta,
@@ -922,6 +974,8 @@ class DataVector:
             self.labels = self.labels + list(sys.extra_labels)
         n = len(self.labels)
         self.data = np.zeros(n) if data is None else np.asarray(data, float)
+        if not np.all(np.isfinite(self.data)):
+            raise ValueError("data must be finite")
         self.cov = np.eye(n) if cov is None else np.asarray(cov, float)
         if self.cov.shape != (n, n):
             raise ValueError(f"cov must have shape ({n}, {n}); got {self.cov.shape}")
