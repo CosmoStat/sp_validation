@@ -147,7 +147,7 @@ docs = [
 # optional: the core library and its import guard resolve without narcissus
 # (the production container ships it via the ``narcissus`` extra).
 narcissus = [
-    "narcissus @ git+https://github.com/cailmdaley/narcissus@17e9d1564ee8c5fb91ad7f629c85b80abd9a7053",
+    "narcissus @ git+https://github.com/cailmdaley/narcissus@253d3af061863715e05b931e6ce0efbcc6eb69fa",
     # fitsio: make_glass_sim.py writes the mock catalogue as FITS.
     "fitsio",
 ]
