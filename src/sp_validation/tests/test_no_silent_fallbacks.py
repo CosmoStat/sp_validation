@@ -242,6 +242,23 @@ def test_pipeline_rejects_missing_bandpowers_and_bad_flags_and_warns_no_ssc(
             ]
         )
 
+    # covariance-real with --lens-mask but no --randoms must fail
+    with pytest.raises(SystemExit):
+        pipeline_3x2pt.main(
+            [
+                "covariance-real",
+                str(recipe_p),
+                "--masks",
+                str(m_out),
+                "--spectra",
+                str(spec_p),
+                "--lens-mask",
+                sv["lenses"]["footprint"],
+                "--out",
+                str(cov_p),
+            ]
+        )
+
     # Bad --families must fail
     with pytest.raises(SystemExit):
         pipeline_3x2pt.main(

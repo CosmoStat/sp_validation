@@ -220,6 +220,8 @@ def _select_cl(
                 f"lens_k_max only applies to GG/GL families, got {sorted(invalid)}"
             )
     for pair in lens_crosses:
+        if len(pair) != 2:
+            raise ValueError(f"lens_crosses entry {pair!r} must have length 2")
         pa, pb = int(pair[0]), int(pair[1])
         if pa >= pb:
             raise ValueError(

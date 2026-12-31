@@ -516,6 +516,11 @@ def main(argv=None):
     elif a.step == "covariance-real":
         from sp_validation.cloe import covariance as cv
 
+        if bool(a.randoms) != bool(a.lens_mask):
+            ap.error(
+                "covariance-real requires both --randoms and --lens-mask together, "
+                "or neither"
+            )
         masks, noise_bias, _, mask_spectra = _read_masks(survey, a.masks)
         cl = covariance_spectra(survey, a.spectra)
         lmax_cov = int(survey.real_lmax if a.lmax is None else a.lmax)

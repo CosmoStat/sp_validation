@@ -519,6 +519,13 @@ def write_vector(
     sources = raw(sources, blind.name)
     cov = None
     if covariance:
+        if not ssc and survey.terms:
+            warnings.warn(
+                f"write_vector: --ssc not given; covariance is Gaussian only "
+                f"(omitting {list(survey.terms)})",
+                UserWarning,
+                stacklevel=2,
+            )
         cov = total(covariance, ssc)
     meta = dict(origin=origin, estimator="sp_validation.measure_3x2pt")
     lens = survey["lenses"]
