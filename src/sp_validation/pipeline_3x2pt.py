@@ -63,6 +63,7 @@ import os
 import shutil
 import tempfile
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -384,6 +385,12 @@ def _read_masks(survey, path):
 
     masks = dict(np.load(path))
     if "noise" not in masks:
+        warnings.warn(
+            f"{path} holds uniform coverage maps without catalogue noise-variance "
+            "maps; falling back to uniform survey noise",
+            UserWarning,
+            stacklevel=2,
+        )
         return masks, cv.noise(survey, masks), None, {}
     noise = dict(zip(survey.fields, masks.pop("noise")))
     norm = dict(zip(survey.pairs, masks.pop("norm")))
@@ -438,6 +445,23 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.step in ("chain", "weights-difference") and a.blind is None:
         ap.error(f"{a.step} needs --blind")
+    _step_only = (
+        ("sources", ("masks",)),
+        ("lens_mask", ("masks", "covariance-real")),
+        ("bandpowers", ("covariance",)),
+        ("pair_variances", ("covariance-real",)),
+        ("randoms", ("covariance-real",)),
+        ("windows", ("sacc",)),
+        ("at", ("covariance", "covariance-real", "ssc", "ssc-real", "new-covariance")),
+        ("mocks", ("chain",)),
+        ("baryon_prior", ("fisher", "chain")),
+    )
+    for attr, allowed_steps in _step_only:
+        if getattr(a, attr) is not None and a.step not in allowed_steps:
+            ap.error(
+                f"--{attr.replace('_', '-')} is not used by step {a.step!r} "
+                f"(valid for {', '.join(allowed_steps)})"
+            )
     if a.step == "constraints":
         table = {}
         for item in [a.recipe, *a.files]:
@@ -454,9 +478,19 @@ def main(argv=None):
     if a.at:
         at = survey.recipe.setdefault("covariance", {}).setdefault("at", {})
         at.update(json.loads(Path(a.at).read_text()))
-    families = a.families.split(",")
+    families = [f for f in a.families.split(",") if f]
+    bad_families = sorted(set(families) - set(FAMILIES))
+    if not families or bad_families:
+        ap.error(
+            f"unknown --families {bad_families or a.families!r}; choose from {FAMILIES}"
+        )
 
     if a.step == "masks":
+        if bool(a.sources) != bool(a.lens_mask):
+            ap.error(
+                "masks requires both --sources and --lens-mask together, "
+                "or neither for uniform coverage maps"
+            )
         if a.sources:
             import healpy as hp
 
@@ -468,6 +502,12 @@ def main(argv=None):
             )
             save_masks(survey, a.out, *masks)
         else:
+            warnings.warn(
+                "masks: --sources not given; writing uniform coverage maps "
+                "(errors 3-5% too small on varying-depth skies)",
+                UserWarning,
+                stacklevel=2,
+            )
             np.savez(a.out, **survey.masks())
     elif a.step == "spectra":
         cl, derived = spectra(survey, lmax=a.lmax)
@@ -528,6 +568,13 @@ def main(argv=None):
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
         lmax_cov = int(g["lmax_cov"]) if "lmax_cov" in g else (cl.shape[1] - 1)
+        if not a.ssc and survey.terms:
+            warnings.warn(
+                f"sacc-real: --ssc not given; covariance is Gaussian only "
+                f"(omitting {list(survey.terms)})",
+                UserWarning,
+                stacklevel=2,
+            )
         cov = total(a.covariance, a.ssc)
         meta = dict(
             origin="noiseless real-space forecast",
@@ -571,6 +618,8 @@ def main(argv=None):
     elif a.step == "covariance":
         from sp_validation.cloe import covariance as cv
 
+        if a.bandpowers is None:
+            ap.error("covariance needs --bandpowers coupled|decoupled")
         masks, noise, norm, mask_spectra = _read_masks(survey, a.masks)
         geometry = cv.Geometry(masks, survey["lmax"], mask_spectra)
         op = cv.operators(survey, masks, geometry, norm)
@@ -623,10 +672,17 @@ def main(argv=None):
         if a.windows:
             op = measured_windows(survey, sacc_io.load(a.windows, blind="none"))
         bands = np.einsum("pbl,pl->pb", op, cl)
+        if not a.ssc and survey.terms:
+            warnings.warn(
+                f"sacc: --ssc not given; covariance is Gaussian only "
+                f"(omitting {list(survey.terms)})",
+                UserWarning,
+                stacklevel=2,
+            )
         cov = total(a.covariance, a.ssc)
         meta = dict(
             origin="noiseless forecast",
-            covariance=" + ".join(["gauss", *survey.terms]),
+            covariance=" + ".join(["gauss", *survey.terms] if a.ssc else ["gauss"]),
             bandpowers=str(g["bandpowers"]),
         )
         s = survey.sacc(bands, op, cov, meta)

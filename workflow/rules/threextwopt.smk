@@ -86,7 +86,16 @@ X3_CHAIN_OPTIONS = dict(
     n_live="n-live",
 )
 
+X3_RUN_KEYS = frozenset(
+    {"survey", "blind", "model", "catalogues", "chains", "chain", "covariance_biases", "nulls"}
+)
+
 for _name, _run in X3_RUNS.items():
+    if _unknown_run := sorted(set(_run) - X3_RUN_KEYS):
+        raise WorkflowError(
+            f"3x2pt run {_name} has unknown keys {_unknown_run}; "
+            f"a run takes {sorted(X3_RUN_KEYS)}"
+        )
     for _chain, _options in {**_run["chains"], "chain": _run.get("chain", {})}.items():
         if _unknown := sorted(set(_options) - set(X3_CHAIN_OPTIONS)):
             raise WorkflowError(

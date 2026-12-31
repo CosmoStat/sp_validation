@@ -49,6 +49,9 @@ from threadpoolctl import threadpool_limits
 
 from . import operators as ops
 
+#: Supported non-Gaussian covariance terms in :func:`non_gaussian`.
+NON_GAUSSIAN_TERMS = ("ssc", "cng")
+
 
 def _spin(field):
     return 2 if field[0] == "l" else 0
@@ -485,12 +488,20 @@ def random_power(survey, randoms, lens_mask):
     w = np.asarray(randoms.get("w", np.ones(len(keep))), float)
     area = 4 * np.pi * np.mean(lens_mask)
 
-    def power(rows):
-        return float(area * np.sum(w[rows] ** 2) / np.sum(w[rows]) ** 2)
+    def power(rows, label="randoms"):
+        if not np.any(rows):
+            raise ValueError(f"no randoms fall inside lens mask for {label}")
+        sw = float(np.sum(w[rows]))
+        if not (sw > 0 and np.isfinite(sw)):
+            raise ValueError(f"random weights for {label} must be finite with positive sum")
+        return float(area * np.sum(w[rows] ** 2) / sw**2)
 
     bins = [f for f in survey.fields if f[0] == "g"]
     if "bin" in randoms:
-        return {(f, f): power(keep & (randoms["bin"] == int(f[1:]))) for f in bins}
+        return {
+            (f, f): power(keep & (randoms["bin"] == int(f[1:])), label=f)
+            for f in bins
+        }
     pairs = itertools.combinations_with_replacement(bins, 2)
     return dict.fromkeys(pairs, power(keep))
 
@@ -560,7 +571,11 @@ def real_space_gaussian(
     legs = _legs(survey, masks, cl, geometry, noise_bias, randoms)
     cov = _wick(geometry, legs, blocks, real_ops, pairs, noise_noise=False)
     measured = pair_variances is not None
-    if not measured:
+    if measured:
+        pair_variances = np.asarray(pair_variances, float)
+        if not np.all(np.isfinite(pair_variances)):
+            raise ValueError("pair_variances must be finite")
+    else:
         pair_variances = pair_noise(survey, masks, geometry, noise_bias)
         rows = {pair: k for k, pair in enumerate(survey.pairs)}
         for i, (st, a, b) in enumerate(blocks):
@@ -729,6 +744,12 @@ def non_gaussian(survey, masks, blocks, rows, terms=("ssc", "cng")):
     the background across the mask of each pair; ``cng`` the connected term of
     the halo-model matter trispectrum (one to four haloes), with linear lens
     bias."""
+    unknown = sorted(set(terms) - set(NON_GAUSSIAN_TERMS))
+    if unknown:
+        raise ValueError(
+            f"unknown non-Gaussian covariance terms {unknown}; "
+            f"choose from {NON_GAUSSIAN_TERMS}"
+        )
     import healpy as hp
     import pyccl as ccl
 

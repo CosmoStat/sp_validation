@@ -57,6 +57,7 @@ measured again and saved without its shift, once that shift is seen to give back
 """
 
 import argparse
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -114,7 +115,14 @@ def source_bin(survey, sources, i):
     weighted mean over the bin (the additive bias, which has no cosmological
     signal over a wide survey) unless ``subtract_mean_shear`` is off."""
     rows = sources["bin"] == i
+    if not np.any(rows):
+        raise ValueError(
+            f"source bin {i} is empty (expected 0-based bin indices 0..{survey.n_source - 1})"
+        )
     ra, dec, w, e1, e2 = (sources[k][rows] for k in ("ra", "dec", "w", "e1", "e2"))
+    for col_name, arr in (("ra", ra), ("dec", dec), ("w", w), ("e1", e1), ("e2", e2)):
+        if not np.all(np.isfinite(arr)):
+            raise ValueError(f"source bin {i} contains non-finite values in {col_name!r}")
     if settings(survey)["subtract_mean_shear"]:
         w = np.asarray(w, np.float64)
         e1, e2 = (e - np.average(e, weights=w) for e in (e1, e2))
@@ -138,9 +146,22 @@ def lens_bin(survey, lenses, i, lens_mask, covered=None):
     if covered is None:
         covered = inside(lens_mask, lenses["ra"], lenses["dec"])
     rows = (lenses["bin"] == i) & covered
+    if not np.any(rows):
+        raise ValueError(
+            f"lens bin {i} has 0 galaxies inside the lens mask "
+            f"(expected 0-based bin indices 0..{survey.n_lens - 1})"
+        )
     ra, dec, w = lenses["ra"][rows], lenses["dec"][rows], lenses["w"][rows]
-    if survey["lenses"].get("region_weights") and lens_mask is not None:
-        w = w * region_weights(survey, ra, dec, w, lens_mask)
+    if survey["lenses"].get("region_weights"):
+        if lens_mask is None:
+            warnings.warn(
+                "lens_bin: region_weights is enabled but lens_mask is None; "
+                "skipping region weights",
+                UserWarning,
+                stacklevel=2,
+            )
+        else:
+            w = w * region_weights(survey, ra, dec, w, lens_mask)
     return ra, dec, w
 
 
@@ -503,11 +524,19 @@ def write_vector(
     lens = survey["lenses"]
     if space == "real":
         m = measure_real(survey, sources, lenses, lens_mask=lens_mask, **real)
-        if spectra and settings(survey)["integral_constraint"]:
-            lost = integral_constraint(survey, lens_mask, load(spectra)["cl"])
-            for k, (_, stat, a, _) in enumerate(survey.real_blocks):
-                if stat == "w":
-                    m["values"][k] += lost[int(a[1:])]
+        if settings(survey)["integral_constraint"]:
+            if spectra:
+                lost = integral_constraint(survey, lens_mask, load(spectra)["cl"])
+                for k, (_, stat, a, _) in enumerate(survey.real_blocks):
+                    if stat == "w":
+                        m["values"][k] += lost[int(a[1:])]
+            else:
+                warnings.warn(
+                    "write_vector: integral_constraint is enabled but --spectra "
+                    "was not given; skipping integral constraint",
+                    UserWarning,
+                    stacklevel=2,
+                )
         if "w_correction" in lens:
             for k, (_, stat, a, _) in enumerate(survey.real_blocks):
                 if stat == "w":

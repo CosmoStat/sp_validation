@@ -18,6 +18,8 @@ template extraction stay JAX-free at import time.
 
 from __future__ import annotations
 
+import re
+import warnings
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -213,6 +215,12 @@ class PsfLeakage:
             available = set(s.get_data_types())
             for dtype, ka, kb, ke in cls._tau_specs(use_eta):
                 if dtype not in available:
+                    warnings.warn(
+                        f"PsfLeakage: SACC is missing {dtype} "
+                        f"(include_tau=True, use_eta={use_eta})",
+                        UserWarning,
+                        stacklevel=2,
+                    )
                     continue
                 for b in wl_bins:
                     pair = (sacc_io.source_name(b), sacc_io.PSF_TRACER)
@@ -472,9 +480,16 @@ class NzModes:
         """
         with np.load(path) as f:
             names = tuple(str(n) for n in f["param_names"])
+            tracers = tuple(str(b).upper() for b in f["bins"])
+            bad_tracers = [t for t in tracers if not re.fullmatch(r"[GL]\d+", t)]
+            if bad_tracers:
+                raise ValueError(
+                    f"{path}: invalid n(z) mode bin labels {bad_tracers}; "
+                    "expected 'g<i>' or 'l<i>'"
+                )
             modes = cls(
                 names[: len(f["directions"])],
-                tuple(str(b).upper() for b in f["bins"]),
+                tracers,
                 f["z"],
                 f["directions"],
                 f["gauss_grid"] if "gauss_grid" in f else None,
