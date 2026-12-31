@@ -86,7 +86,7 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
     # and 5.0', Draco at 11' and 13', theta Pegasi (tile 661.192) at 13' and 15',
     # M31's stream (tile 020.255) and the tile four rows south of it
     ra = [193.508178, 192.544127, 114.535417, 114.535417, 260.0522, 260.0522]
-    ra += [332.55114, 332.55114, 12.6, 12.3]
+    ra += [332.55114, 332.55114, 12.6, 12.3, 19.1242, 19.1242, 149.8602, 149.8602]
     dec = [
         55.959785,
         37.517063,
@@ -98,8 +98,14 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
         6.197967 + 15 / 60.0,
         37.5,
         35.5,
+        33.4192 + 9.0 / 60.0,
+        33.4192 + 11.0 / 60.0,
+        30.7464 + 3.0 / 60.0,
+        30.7464 + 4.0 / 60.0,
     ]
-    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0, 1, 0, 1, 0])
+    npt.assert_array_equal(
+        circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]
+    )
 
 
 def test_detection_checks_masked_respects_circle_lists(tmp_path):
