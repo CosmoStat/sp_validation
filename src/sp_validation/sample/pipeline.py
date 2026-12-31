@@ -54,7 +54,12 @@ SUBARU_FITTED = tuple(f"NGMIX_HSC_{band}_NOSHEAR" for band in response.SUBARU)
 
 def columns(scheme, available=()):
     """The calibrated catalogue's columns; its weights are ``w_<scheme>``.
-    ``NGMIX_SLOT`` is included when the catalogue was detected per metacal image."""
+    ``NGMIX_SLOT`` is included when the catalogue was detected per metacal image.
+
+    @sc [decision:catalogue.recalibration_columns] calibrated-keeps-base-columns
+    Five-branch metacalibration columns stay in the comprehensive HATS
+    catalogue rather than being copied into ``catalogs/calibrated/``.
+    """
     return (
         "RA",
         "Dec",
