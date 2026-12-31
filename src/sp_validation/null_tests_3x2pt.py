@@ -183,12 +183,23 @@ def star_tests(survey, sources, lenses, lens_mask, stars, num_threads=None):
 
 
 def medians(prop, w, bins):
-    """{bin: weighted median of ``prop``}: the upper half lies strictly above it."""
+    """{bin: threshold of ``prop``}: the upper half lies strictly above it.
+
+    For continuous properties this is the weighted median. When a bin is
+    top-heavy or binary (e.g. a 67/33 sky flag such as ``z_depth`` where the
+    weighted median equals the maximum value), the threshold is placed halfway
+    between the maximum and the next smaller value so neither side is empty."""
     out = {}
     for i in np.unique(bins):
         rows = np.flatnonzero((bins == i) & np.isfinite(prop))
         if len(rows):
-            out[int(i)] = _parts(prop[rows], w[rows], 2)[0]
+            vals = prop[rows]
+            edge = _parts(vals, w[rows], 2)[0]
+            lo, hi = float(np.min(vals)), float(np.max(vals))
+            if edge >= hi and lo < hi:
+                below = vals[vals < hi]
+                edge = 0.5 * (float(np.max(below)) + hi)
+            out[int(i)] = edge
     return out
 
 

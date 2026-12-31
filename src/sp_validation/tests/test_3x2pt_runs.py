@@ -134,3 +134,31 @@ def test_the_depth_split_sorts_the_sky_and_not_the_galaxies(monkeypatch):
     assert known.mean() > 0.6
     np.testing.assert_allclose(depth[known], sky[known], atol=0.1)
     assert abs(np.corrcoef(depth[known], mag[known])[0, 1]) < 0.03
+
+
+def test_sky_z_depth_classifies_regions_without_magnitude_leakage(monkeypatch):
+    """Sky-pixel Subaru-z classification keeps faint z dropouts on Subaru tiles in the
+    Subaru-z region so galaxy brightness never leaks into the Pan-STARRS-z side."""
+    hp = pytest.importorskip("healpy")
+    monkeypatch.syspath_prepend(str(PAPER / "unions"))
+    from null_inputs import sky_z_depth
+
+    rng = np.random.default_rng(17)
+    n = 40_000
+    ra, dec = rng.uniform(10, 13, n), rng.uniform(30, 32, n)
+    mag = rng.uniform(20, 24.5, n)
+    # 2/3 Subaru z (ra >= 11), 1/3 Pan-STARRS z (ra < 11); 10% faint dropouts on Subaru tiles
+    true_sub = ra >= 11.0
+    z_fit = (true_sub & ~((mag > 24.0) & (rng.random(n) < 0.4))).astype(np.float32)
+    z_map = sky_z_depth(dict(ra=ra, dec=dec, z_depth=z_fit))
+    classified = z_map[hp.ang2pix(512, ra, dec, lonlat=True)]
+    interior = np.isfinite(classified) & (abs(ra - 11.0) > 0.2)
+    assert interior.mean() > 0.6
+    np.testing.assert_array_equal(classified[interior], true_sub[interior].astype(np.float32))
+    assert abs(np.corrcoef(classified[interior], mag[interior])[0, 1]) < 0.03
+
+    # Single-z-band sky (e.g. 100% Subaru z rehearsal) returns a constant map without NaN blowup
+    all_sub = sky_z_depth(dict(ra=ra, dec=dec, z_depth=np.ones(n, np.float32)))
+    vals = all_sub[hp.ang2pix(512, ra, dec, lonlat=True)]
+    finite = vals[np.isfinite(vals)]
+    assert len(finite) > 0 and np.all(finite == 1.0)
