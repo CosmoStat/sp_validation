@@ -240,3 +240,65 @@ def test_data_lens_mismatch_recipe_preserves_data_default(monkeypatch):
     assert fa["sources"]["release"] == "full_area"
     assert fa["probe"]["clustering_slope"] is True
     assert "stretch_G_0" in fa.priors and "A_tilt_0" in fa.priors
+
+
+def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkeypatch):
+    """data_alignment_per_bin_flat_free_bta sets flat A_IA_i in [-3, 3], free b_TA in
+    [-2, 2], and free A2_IA in [-3, 3] without altering `data` or Gaussian per-bin models."""
+    monkeypatch.setattr(Survey, "n_source", 4)
+    base = _load_offline_survey(V2_RECIPE)
+    data = base.model("data")
+    gauss_pb = base.model("data_alignment_per_bin_free_bta")
+    flat_pb = base.model("data_alignment_per_bin_flat_free_bta")
+
+    # Baseline `data` and Gaussian per-bin preset are untouched
+    assert data.fixed["b_TA"] == 1.0
+    assert "A_IA" in data.priors and "eta_IA" in data.priors
+    assert gauss_pb.priors["A_IA_0"] == {"dist": "norm", "loc": 0.69, "scale": 0.5}
+
+    # New flat per-bin preset: A_IA_0..3 flat [-3, 3], b_TA flat [-2, 2], A2_IA flat [-3, 3]
+    assert "A_IA" not in flat_pb.priors and "eta_IA" not in flat_pb.priors
+    assert "b_TA" not in flat_pb.fixed
+    assert flat_pb["probe"]["ia_model"] == "TATT"
+    assert flat_pb.priors["b_TA"] == {"dist": "flat", "min": -2.0, "max": 2.0}
+    assert flat_pb.priors["A2_IA"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+    assert flat_pb.priors["eta2_IA"] == {"dist": "norm", "loc": 0.0, "scale": 3.0}
+    for i in range(4):
+        assert flat_pb.priors[f"A_IA_{i}"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+    assert [flat_pb.truth[f"A_IA_{i}"] for i in range(4)] == [0.69, 0.73, 0.29, 0.01]
+    assert flat_pb.truth["b_TA"] == 0.0
+
+    # full_area variant inherits cleanly
+    fa = _load_offline_survey(FULL_RECIPE, model="full_area_alignment_per_bin_flat_free_bta")
+    assert fa["sources"]["release"] == "full_area"
+    assert fa.priors["A_IA_2"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+    assert fa.priors["b_TA"] == {"dist": "flat", "min": -2.0, "max": 2.0}
+    assert fa.priors["A2_IA"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+
+    # TATT likelihood reduction: setting A_IA_i = A_IA, b_TA = 1.0 matches shared TATT bit-for-bit
+    s, _ = _synthetic_harmonic_sacc()
+    dv = cloe.DataVector.from_sacc(s, statistic="cl", ia_model="TATT", magnification=True)
+    fixed_shared = {
+        **_COSMO_FIXED,
+        "A2_IA": 0.25,
+        "eta2_IA": 0.5,
+        "b_TA": 1.0,
+    }
+    fixed_shared.pop("logA")
+    like_shared = cloe.Likelihood(dv, ["logA"], fixed=fixed_shared)
+    fixed_pb = {k: v for k, v in fixed_shared.items() if k not in ("A_IA", "eta_IA", "b_TA", "A2_IA")}
+    like_pb = cloe.Likelihood(
+        dv,
+        ["logA", "A_IA_0", "A_IA_1", "b_TA", "A2_IA"],
+        fixed=fixed_pb,
+    )
+    v_shared = np.asarray(like_shared.model(like_shared.params({"logA": 3.044})))
+    v_pb = np.asarray(
+        like_pb.model(
+            like_pb.params(
+                {"logA": 3.044, "A_IA_0": 0.5, "A_IA_1": 0.5, "b_TA": 1.0, "A2_IA": 0.25}
+            )
+        )
+    )
+    npt.assert_allclose(v_pb, v_shared, rtol=1e-13, atol=0.0)
+

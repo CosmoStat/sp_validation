@@ -222,6 +222,15 @@ models:
     priors:
       <<: *data_alignment_per_bin_priors
       cosmology: {<<: *data_alignment_per_bin_cosmology, b_TA: {dist: flat, min: -2.0, max: 2.0}}
+  # Uninformative per-bin alignment preset: one amplitude per source bin flat in [-3, 3],
+  # free TATT density weighting b_TA in [-2, 2], and free tidal-torquing A2_IA in [-3, 3]
+  # (pando ocarina/coordinator-lensing/alignments-that-follow-only-the-tide-direction and
+  # one-reference-forecast).
+  data_alignment_per_bin_flat_free_bta:
+    extends: data_alignment_per_bin_free_bta
+    priors:
+      sources:
+        A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
   # For comparison: `data` with one-loop bias, b2 near where galaxies lie. With b2 free,
   # b1 priors flat in b1 sigma8 pull S8 less (-0.3 against -0.55 sigma).
   data_one_loop:
