@@ -145,7 +145,7 @@ class Survey:
                     f"n(z) table for {label} covers [{z_tab[0]}, {z_tab[-1]}] with "
                     f"nonzero boundary value outside z_grid [{z[0]}, {z[-1]}]"
                 )
-            return np.interp(z, z_tab, n_tab)
+            return np.interp(z, z_tab, n_tab, left=0.0, right=0.0)
 
         if "nz" in lens:
             table = np.loadtxt(lens["nz"])
