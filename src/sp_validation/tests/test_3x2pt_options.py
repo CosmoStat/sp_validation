@@ -362,6 +362,12 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     assert "A_IA_4" in sv5.priors and sv5.priors["A_IA_4"] == {"dist": "flat", "min": -3.0, "max": 3.0}
     assert sv5.priors["delta_z_L_4"] == {"dist": "norm", "loc": 0.0, "scale": 0.050}
     assert sv5.priors["stretch_L_4"]["scale"] == 0.30
+    from sp_validation.cloe.priors import prior_box
+
+    for i in range(5):
+        npt.assert_allclose(prior_box(sv5.priors[f"stretch_L_{i}"]), (0.4, 2.0), rtol=1e-12)
+    assert set(sv5["cuts"]) == {"per_bin", "per_bin_lsx"}
+    assert set(sv5["real_cuts"]) == {"per_bin", "per_bin_lsx"}
     assert "b_TA" in sv5.priors and "b_TA" not in sv5.fixed
     assert len(sv5.correlated[0].parameters) == 5  # m_0 .. m_4
 
@@ -369,6 +375,8 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     monkeypatch.setattr(Survey, "n_source", 4)
     sv7 = _load_offline_survey(cfg_m34, model="full_area_m34")
     assert sv7.n_lens == 7 and sv7.n_source == 4
+    assert set(sv7["cuts"]) == {"per_bin", "per_bin_lsx"}
+    assert set(sv7["real_cuts"]) == {"per_bin", "per_bin_lsx"}
     assert len(sv7["lenses"]["bias"]) == 7
     assert len(sv7["lenses"]["fractions"]) == 7
     assert len(sv7["lenses"]["mag_slope"]) == 7

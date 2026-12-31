@@ -20,6 +20,7 @@ lenses:
 models:
   full_area_m34:
     extends: full_area_data
+    real_cuts: {first: null}
     probe:
       nz_modes: null   # 7-lens-bin modes pending data; use explicit per-bin lens dz
     covariance:
@@ -51,6 +52,13 @@ lens_cuts_m34: &lens_m34
   lens_crosses: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]]
 
 cuts:
+  first: null
+  mid: null
+  wide: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
   per_bin:
     <<: *lens_m34
     lens_k_max:
@@ -63,6 +71,11 @@ cuts:
       GL: [0.40, 0.40, 0.40, 0.40, 0.40, 0.10, 0.10]
 
 real_cuts:
+  first: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
   per_bin:
     lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3],
                         [1, 1], [1, 2], [1, 3],

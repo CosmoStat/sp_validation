@@ -28,6 +28,7 @@ models:
   full_area_5src:
     extends: full_area_alignment_per_bin_flat_free_bta
     sources: {release: full_area_5src}
+    real_cuts: {first: null}
     probe:
       nz_modes: null   # 5-bin ELAIS-N1 modes pending data; use explicit per-bin dz + stretch
     input:
@@ -41,7 +42,7 @@ models:
       sources:
         A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
         delta_z_L_{i}: {dist: norm, loc: 0.0, scale: [0.011, 0.005, 0.006, 0.012, 0.050]}
-        stretch_L_{i}: {dist: truncnorm, a: -2.0, b: 3.3333333333333335, loc: 1.0, scale: [0.05, 0.05, 0.05, 0.05, 0.30]}
+        stretch_L_{i}: {dist: truncnorm, a: [-12.0, -12.0, -12.0, -12.0, -2.0], b: [20.0, 20.0, 20.0, 20.0, 3.3333333333333335], loc: 1.0, scale: [0.05, 0.05, 0.05, 0.05, 0.30]}
 
 lens_cuts_5src: &lens_5src
   lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4],
@@ -51,6 +52,13 @@ lens_cuts_5src: &lens_5src
                       [4, 3], [4, 4]]
 
 cuts:
+  first: null
+  mid: null
+  wide: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
   per_bin:
     <<: *lens_5src
     shear:
@@ -63,6 +71,11 @@ cuts:
        "3-4": [20.0, 434.1], "4-4": [20.0, 434.1]}
 
 real_cuts:
+  first: null
+  conservative: null
+  aggressive: null
+  per_bin_marginal: null
+  per_bin_dmo: null
   per_bin:
     <<: *lens_5src
     xi_plus:
