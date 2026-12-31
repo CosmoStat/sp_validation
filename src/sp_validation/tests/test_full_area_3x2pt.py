@@ -453,7 +453,7 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
     _, rec_def = fa.build_sources_fiveband([str(path.parent)], str(tiles), out_def, workers=1)
     assert rec_def["r_limit"] == 24.5
     assert len(np.load(out_def / "sources_all.npz")["ra"]) == 200
-    assert yaml.safe_load((fa.ROOT / "config/calibration/nz/shapepipe_photometry.yaml").read_text())["z2_offset"] == -0.085
+    assert yaml.safe_load((fa.ROOT / "config/calibration/nz/shapepipe_photometry.yaml").read_text())["z2_offset"] == -0.024
 
 
 def test_joint_psf_and_response_cell_in_3x2pt():
