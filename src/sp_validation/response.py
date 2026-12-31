@@ -36,6 +36,8 @@ import numpy as np
 from astropy.io import fits
 from numpy.lib.stride_tricks import sliding_window_view
 
+from . import star_probability
+
 ROOT = Path(__file__).resolve().parents[2]
 BRANCHES = ("ns", "p1", "m1", "p2", "m2")
 SUFFIX = dict(ns="NOSHEAR", p1="1P", m1="1M", p2="2P", m2="2M")
@@ -164,8 +166,10 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     ``size = T / psf_area`` (with ``psf_area`` from :func:`joint_psf`),
     ``psf_area``, ``g_share``, ``z_fitted``, ``snr_cut`` (the S/N of the r
     epochs alone when ``snr`` is ``NGMIX_SNR`` and the rows carry
-    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and the measured ellipticity
-    errors ``g1_err``, ``g2_err`` when the rows carry them.
+    ``NGMIX_SNR_R``, else ``snr``), ``flag``, and where the rows carry them the
+    measured ellipticity errors ``g1_err``, ``g2_err`` and what the star
+    probability reads, ``star_features`` (n, 14)
+    (:func:`sp_validation.star_probability.features`).
     """
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
@@ -193,7 +197,39 @@ def branch_columns(rows, branch, *, selection=None, snr=SNR_COLUMNS[0]):
     for i in (1, 2):
         if f"NGMIX_G{i}_ERR_{suffix}" in names:
             columns[f"g{i}_err"] = column(f"G{i}_ERR")
+    features = _star_features(rows, names, suffix, selection, columns)
+    if features is not None:
+        columns["star_features"] = features
     return columns
+
+
+def _star_features(rows, names, suffix, selection, columns):
+    """:func:`sp_validation.star_probability.features` of one metacal image, or
+    None where ``rows`` lack its photometry. A band they lack is missing."""
+    needed = (f"NGMIX_T_ERR_{suffix}", f"NGMIX_SNR_{suffix}", f"FLUX_AP_r_{suffix}")
+    if not {*needed, "EXTINCTION_r"} <= set(names):
+        return None
+
+    def get(name):
+        if name not in names:
+            return np.full(len(columns["size"]), np.nan)
+        return np.asarray(rows[name] if selection is None else rows[name][selection])
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        size_err = get(f"NGMIX_T_ERR_{suffix}") / columns["psf_area"]
+    return star_probability.features(
+        columns["size"],
+        size_err,
+        get(f"NGMIX_SNR_{suffix}"),
+        *(
+            np.array([get(name.format(q)) for q in star_probability.BANDS], dtype=float)
+            for name in (
+                f"FLUX_AP_{{}}_{suffix}",
+                f"FLUXERR_AP_{{}}_{suffix}",
+                "EXTINCTION_{}",
+            )
+        ),
+    )
 
 
 class Cuts(NamedTuple):
@@ -205,7 +241,9 @@ class Cuts(NamedTuple):
     second band was fitted (``NGMIX_SNR_R_<TYPE>`` is present with
     ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone and
     ``snr_min_band`` (:data:`SNR_MIN_BANDS`) chooses whether the lower cut reads
-    ``"r"`` (default) or ``"both"`` bands.
+    ``"r"`` (default) or ``"both"`` bands. A detection whose probability of being
+    a star (:mod:`sp_validation.star_probability`) is not below ``star_prob_max``
+    is left out; one too faint to have a probability stays.
     """
 
     snr_min: float
@@ -215,6 +253,7 @@ class Cuts(NamedTuple):
     size_corr_ell: bool
     snr: str = SNR_COLUMNS[0]
     snr_min_band: str = SNR_MIN_BANDS[0]
+    star_prob_max: float | None = None
 
     @classmethod
     def from_config(cls, metacal):
@@ -235,6 +274,7 @@ class Cuts(NamedTuple):
             metacal["gal_size_corr_ell"],
             snr,
             snr_min_band,
+            metacal.get("gal_star_prob_max"),
         )
 
 
@@ -244,7 +284,8 @@ def select(columns, cuts):
     A selected row also has finite table coordinates. With ``NGMIX_SNR`` on a
     joint r+z fit, ``snr_max`` always applies to the r epochs (``snr_cut``),
     while ``snr_min`` applies to ``snr_cut`` when ``cuts.snr_min_band == "r"``
-    and to the joint ``snr`` when ``cuts.snr_min_band == "both"``.
+    and to the joint ``snr`` when ``cuts.snr_min_band == "both"``. The star
+    probability is computed for the rows that pass every other cut.
     """
     size = columns["size"]
     if cuts.size_corr_ell:
@@ -253,7 +294,7 @@ def select(columns, cuts):
     snr_hi = columns["snr_cut"]
     snr_lo = columns["snr"] if cuts.snr_min_band == "both" else snr_hi
     with np.errstate(invalid="ignore"):
-        return (
+        chosen = (
             (columns["flag"] == 0)
             & (snr_lo > cuts.snr_min)
             & (snr_hi < cuts.snr_max)
@@ -263,6 +304,18 @@ def select(columns, cuts):
             & np.isfinite(snr_hi)
             & np.isfinite(columns["size"])
         )
+    if cuts.star_prob_max is not None:
+        if "star_features" not in columns:
+            raise ValueError(
+                "The selection cuts on the star probability (gal_star_prob_max), and "
+                "the rows lack its columns: "
+                f"{star_probability.photometry_columns('<TYPE>')} and NGMIX_SNR_<TYPE>."
+            )
+        chosen = np.asarray(chosen)
+        index = np.flatnonzero(chosen)
+        p = star_probability.probability(columns["star_features"][index])
+        chosen[index[p >= cuts.star_prob_max]] = False
+    return chosen
 
 
 def inverse_variance(columns, sigma_e):

@@ -47,6 +47,7 @@ from ..full_area_3x2pt import (
     METACAL_STEP,
     _assign_bins_fiveband_branch,
 )
+from ..nz import inputs as nz_inputs
 from ..sample import pipeline
 from .truth import apply_star_light_mask, apply_star_mask, match_truth
 
@@ -280,26 +281,9 @@ def read_tile_catalogue(path: str | Path) -> dict[str, np.ndarray]:
     return rows
 
 
-def _ensure_per_image_photometry(rows: dict[str, np.ndarray], path: str | Path) -> None:
-    """Attach sibling ``aperture_phot-<tile>.parquet`` if ``rows`` lacks per-image photometry."""
-    from ..nz import inputs as nz_inputs
-
-    if not nz_inputs.of_each_image(rows):
-        beside = Path(path).name.replace("final_cat", "aperture_phot")
-        ap_path = Path(path).with_name(beside).with_suffix(".parquet")
-        if not ap_path.is_file():
-            raise FileNotFoundError(
-                f"{path} lacks per-image photometry (Z_PHOT_NOSHEAR) and sibling "
-                f"{ap_path} does not exist"
-            )
-        nz_inputs.add_photometry_beside(rows, ap_path)
-
-
 def cut_on_r(rows: dict[str, np.ndarray], path: str | Path, limit: float) -> None:
     """Flag, on each metacal image, the rows whose r magnitude there is not below ``limit``."""
-    from ..nz import inputs as nz_inputs
-
-    _ensure_per_image_photometry(rows, path)
+    nz_inputs.ensure_photometry_of_each_image(rows, path)
     nz_inputs.cut_on_r(rows, limit)
 
 
@@ -499,8 +483,9 @@ def _accumulate_one(job: tuple) -> tuple[str, str, str, dict[tuple[str, str], An
     truth = np.load(set_dir / f"truth/{block}.npz")
     cfg = json.loads((set_dir / f"blocks/{block}.json").read_text())
     derived, kept = pipeline.preselect(rows, selection, tiles)
-    if r_limit is not None or by == "photoz":
-        _ensure_per_image_photometry(rows, cat_path)
+    star_cut = selection["metacal"].get("gal_star_prob_max") is not None
+    if r_limit is not None or by == "photoz" or star_cut:
+        nz_inputs.ensure_photometry_of_each_image(rows, cat_path)
     if r_limit is not None:
         cut_on_r(rows, cat_path, r_limit)
 

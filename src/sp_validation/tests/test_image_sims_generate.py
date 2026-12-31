@@ -220,6 +220,8 @@ def _write_synthetic_set_and_run(
                     f.create_dataset("NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.full(n_row, 0.01))
                     f.create_dataset("NGMIX_G2_PSF_ORIG_NOSHEAR", data=np.full(n_row, -0.01))
                     f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=np.full(n_row, 0.18))
+                    for band in ("u", "g", "r", "i", "z", "z2"):
+                        f.create_dataset(f"EXTINCTION_{band}", data=np.zeros(n_row))
                     if with_z:
                         f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=np.full(n_row, 0.35))
                     shifts = {
@@ -248,6 +250,7 @@ def _write_synthetic_set_and_run(
                             f.create_dataset(f"NGMIX_SNR_Z_{s}", data=np.full(n_row, 15.0))
                             f.create_dataset(f"NGMIX_HSC_Z_{s}", data=np.ones(n_row, dtype=bool))
                         f.create_dataset(f"NGMIX_T_{s}", data=np.full(n_row, 0.8))
+                        f.create_dataset(f"NGMIX_T_ERR_{s}", data=np.full(n_row, 0.03))
                         f.create_dataset(f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n_row, 0.5))
                         f.create_dataset(f"Z_PHOT_{s}", data=t_z.astype(np.float32))
                         for band in ("u", "g", "r", "i", "z", "z2"):

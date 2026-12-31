@@ -79,14 +79,14 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
     table = pd.read_csv(circles.ROOT / circles.BRIGHT_STARS_DR6, comment="#")
     sky = circles.read(circles.BRIGHT_STARS_DR6)
     assert len(sky) == len(table) > 1000
-    assert (table["radius_arcmin"] >= 1.5).all() and (
-        table["radius_arcmin"] <= 30
-    ).all()
+    stream = table["reason"] == "stellar_stream"
+    assert table["radius_arcmin"][~stream].between(1.5, 30).all()
     assert table["reason"].notna().all()
     # Alioth (tile 216.292), HIP62641 (tile 306.255), and NGC 2419 outer halo at 3.5'
-    # and 5.0', Draco at 11' and 13', theta Pegasi (tile 661.192) at 13' and 15'
+    # and 5.0', Draco at 11' and 13', theta Pegasi (tile 661.192) at 13' and 15',
+    # M31's stream (tile 020.255) and the tile four rows south of it
     ra = [193.508178, 192.544127, 114.535417, 114.535417, 260.0522, 260.0522]
-    ra += [332.55114, 332.55114]
+    ra += [332.55114, 332.55114, 12.6, 12.3]
     dec = [
         55.959785,
         37.517063,
@@ -96,8 +96,10 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
         57.9153 + 13 / 60.0,
         6.197967 + 13 / 60.0,
         6.197967 + 15 / 60.0,
+        37.5,
+        35.5,
     ]
-    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0, 1, 0])
+    npt.assert_array_equal(circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0, 1, 0, 1, 0])
 
 
 def test_detection_checks_masked_respects_circle_lists(tmp_path):

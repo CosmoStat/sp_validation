@@ -67,6 +67,7 @@ dat:
     value: True
 
   # ShapePipe masks (boolean, True = masked)
+  # @sc [decision:catalogue.tile_mask_fraction_cut]
   - col_name: MASK_4_Stars
     label: "star bodies"
     kind: equal

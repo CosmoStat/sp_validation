@@ -61,6 +61,7 @@ from scipy.spatial import cKDTree
 from . import circles, galaxy, masks, response, seen_only_in_r
 from .data_roots import load_yaml
 from .hats import ROOT
+from .nz import inputs as nz_inputs
 from .sample import pipeline
 
 ARCSEC = 206264.806
@@ -175,7 +176,10 @@ def read_rows(path, selection):
         }
         names |= {"NGMIX_SLOT", "NGMIX_T_PSF_ORIG_NOSHEAR"}
         names |= {f"{c}_NOSHEAR" for c in FITTED.values()} & set(f)
-        return {name: f[name][()] for name in names}
+        names |= {"OBJECT_ID", "Z_PHOT_NOSHEAR"} & set(f)
+        data = {name: f[name][()] for name in names}
+    nz_inputs.ensure_photometry_of_each_image(data, path)
+    return data
 
 
 def passes(data, selection, tiles, maps):

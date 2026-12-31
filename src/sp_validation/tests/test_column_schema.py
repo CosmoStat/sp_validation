@@ -34,6 +34,7 @@ NOT_COLUMNS = {
     # environment variables
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
+    "SHAPEPIPE_COMMIT",
     "XLA_FLAGS",
     # cloe tracer and probe-pair families (galaxy, lensing; GG, GL, LL)
     "G",
@@ -101,11 +102,27 @@ NOT_COLUMNS = {
     "WEIGHT",
     "Z",
     # FITS header keywords
+    "CRPIX1",
     "EXTNAME",
+    "NAXIS1",
+    "NAXIS2",
+    "PHOTZP",
     # Image-simulation truth and SKiLLS keys (outside the ShapePipe schema)
+    "BG1_{}",
+    "BG2_{}",
     "CCD",
+    "DISK_G1_{}",
+    "DISK_G2_{}",
+    "EBV",
     "EXPOSURE",
+    "G1_{}",
+    "G2_{}",
+    "N",
+    "Q",
+    "RE",
     "SKILLS_INDEX",
+    "X_{}",
+    "Y_{}",
     # Gaia magnitude-bin keys of the position-shear product
     "G{}",
     # pseudo-Cl, COSEBIs and SACC products
