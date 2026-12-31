@@ -238,8 +238,8 @@ class LinearPosterior:
         lo, hi = self.model.lo, self.model.hi
         boxed = np.isfinite(lo) & np.isfinite(hi) & np.isinf(self.model.prior_sd)
         weight, centre = np.zeros(len(lo)), np.zeros(len(lo))
-        weight[boxed] = 0.1 / (hi - lo)[boxed] ** 2
-        centre[boxed] = 0.5 * (lo + hi)[boxed]
+        weight[boxed] = 0.1 / (hi[boxed] - lo[boxed]) ** 2
+        centre[boxed] = 0.5 * (lo[boxed] + hi[boxed])
         fisher = self.fisher + np.diag(weight)
         scale = np.sqrt(np.diag(fisher))
         cov = np.linalg.inv(fisher / np.outer(scale, scale)) / np.outer(scale, scale)
