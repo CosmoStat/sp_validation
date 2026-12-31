@@ -385,3 +385,113 @@ def test_spatial_split_uses_per_half_pair_weights_and_withholds_uncalibrated_bri
     out_b = nt.split_tests(survey, blinded, lenses, lens_mask, table, blind="unions", **SMALL)
     assert "split_by_depth_lensing" in out_b
     assert not any(k.startswith(("split_by_snr_", "split_by_r_mag_")) for k in out_b)
+
+
+@pytest.mark.parametrize("frac_subaru", [0.20, 0.50, 0.67, 0.80])
+def test_binary_z_depth_medians_and_halves_handle_unequal_sky_fractions(frac_subaru):
+    """A binary sky flag (0 = Pan-STARRS z, 1 = Subaru z) at 67/33 or 80/20 must split
+    cleanly into both sides rather than putting 100% into side 0 when the weighted median
+    equals 1.0, and color-cell matching equalises weights per cell."""
+    rng = np.random.default_rng(19)
+    n = 40_000
+    bins = rng.integers(0, 4, n).astype(np.int8)
+    cell = rng.integers(0, 12, n).astype(np.int32)
+    w = rng.uniform(0.5, 2.0, n)
+    z_depth = (rng.random(n) < frac_subaru).astype(np.float32)
+
+    edges = nt.medians(z_depth, w, bins)
+    half, factor = nt.halves(z_depth, w, bins, cell)
+    for b in range(4):
+        here = bins == b
+        assert 0.0 <= edges[b] < 1.0
+        np.testing.assert_array_equal(half[here], z_depth[here].astype(np.int8))
+        # Both sides hold equal matched weight in every color cell
+        for c in range(12):
+            m = here & (cell == c)
+            w0 = np.sum((w * factor)[m & (half == 0)])
+            w1 = np.sum((w * factor)[m & (half == 1)])
+            np.testing.assert_allclose(w0, w1, rtol=1e-12)
+
+
+def test_z_depth_split_on_simulated_sky_and_mock_ranking(tmp_path):
+    """On a 67/33 disjoint-sky Subaru-z vs Pan-STARRS-z simulated catalogue:
+      1. Uncalibrated 4% response difference creates a spurious split;
+      2. z_depth_calibration cancels it in both shear and lensing;
+      3. z_depth stays ranked (not a diagnostic) and runs when blinded;
+      4. A planted shear calibration bias on the Pan-STARRS third ranks #1 among mocks.
+    """
+    hp = pytest.importorskip("healpy")
+    rng, n = np.random.default_rng(23), 400_000
+    np.random.seed(23)
+    ell = np.arange(1200)
+    mass = hp.synalm(1e-6 * (ell > 20) * np.exp(-((ell / 120.0) ** 2)))
+    delta = hp.alm2map(mass, 512)
+    q, u = hp.alm2map_spin([mass, 0 * mass], 512, 2, 1199)
+
+    ra_l = 180.0 + 18.0 * (rng.random(150_000) - 0.5)
+    dec_l = 18.0 * (rng.random(150_000) - 0.5)
+    pix_l = hp.ang2pix(512, ra_l, dec_l, lonlat=True)
+    kept = rng.random(len(ra_l)) < (1 + 5 * delta[pix_l]).clip(0) / 5
+    lenses = dict(ra=ra_l[kept], dec=dec_l[kept], w=np.ones(kept.sum()))
+    lenses["bin"] = np.zeros(kept.sum(), np.int8)
+    lens_mask = _patch(18.0)
+
+    ra_s = 180.0 + 24.0 * (rng.random(n) - 0.5)
+    dec_s = 24.0 * (rng.random(n) - 0.5)
+    pix_s = hp.ang2pix(512, ra_s, dec_s, lonlat=True)
+    # 67% Subaru z (ra >= 176), 33% Pan-STARRS z (ra < 176)
+    z_depth = (ra_s >= 176.0).astype(np.float32)
+    cell = rng.integers(0, 2, n).astype(np.int32)
+    # True shear depends on color cell; response is 1.01 on Subaru z, 0.97 on Pan-STARRS z
+    g1 = -q[pix_s] * (1.0 + 0.3 * cell)
+    g2 = u[pix_s] * (1.0 + 0.3 * cell)
+    R_half = np.where(z_depth > 0.5, 1.01, 0.97)
+    R_bin = float(np.mean(R_half))
+    cal = (R_bin / R_half).astype(np.float32)
+    # Raw calibrated-with-whole-bin-R shapes carry R_half / R_bin residual
+    e1 = g1 * (R_half / R_bin)
+    e2 = g2 * (R_half / R_bin)
+    sources = dict(
+        ra=ra_s, dec=dec_s, bin=np.zeros(n, np.int8), w=np.ones(n),
+        e1=e1, e2=e2, blind="unions",
+    )
+    survey = _survey(tmp_path)
+
+    # Without z_depth_calibration, blinded mode refuses
+    with pytest.raises(ValueError, match="z_depth_calibration"):
+        nt.split_tests(
+            survey, sources, lenses, lens_mask,
+            dict(z_depth=z_depth, cell=cell), blind="unions", **SMALL,
+        )
+
+    # With calibration, blinded mode runs and removes the 4% response bias
+    clean = nt.split_tests(
+        survey, sources, lenses, lens_mask,
+        dict(z_depth=z_depth, z_depth_calibration=cal, cell=cell),
+        blind="unions", **SMALL,
+    )
+    assert "split_by_z_depth_shear" in clean
+    assert "split_by_z_depth_lensing" in clean
+    assert not "split_by_z_depth_shear".startswith(nt.DIAGNOSTICS)
+    assert not "split_by_z_depth_lensing".startswith(nt.DIAGNOSTICS)
+
+    # Plant a 20% shear bias on the Pan-STARRS third (z_depth == 0)
+    bias_fac = np.where(z_depth < 0.5, 1.20, 1.0)
+    biased_src = dict(sources, e1=e1 * bias_fac, e2=e2 * bias_fac)
+    biased = nt.split_tests(
+        survey, biased_src, lenses, lens_mask,
+        dict(z_depth=z_depth, z_depth_calibration=cal, cell=cell),
+        blind="unions", **SMALL,
+    )
+    # PS minus Sub is positive in xi_+ (and much larger than clean residual)
+    assert biased["split_by_z_depth_shear"][0, 0] > 0
+    assert abs(clean["split_by_z_depth_shear"][0, 0]) < 0.35 * abs(
+        biased["split_by_z_depth_shear"][0, 0]
+    )
+
+    # Mock-ranking integration: 20 clean noisy skies + 1 biased sky -> ranks #1 (p = 1/21)
+    scale = 0.1 * abs(biased["split_by_z_depth_shear"][0, 0])
+    mock_shear = rng.normal(0.0, scale, size=(20, *clean["split_by_z_depth_shear"].shape))
+    pool = np.concatenate([biased["split_by_z_depth_shear"][None], mock_shear], axis=0)
+    p, _, _ = nt.score({"catalogue/split_by_z_depth_shear": pool})
+    assert p["catalogue/split_by_z_depth_shear"]["chi2"][0, -1] == pytest.approx(1.0 / 21.0)

@@ -171,16 +171,18 @@ def _pixel(job):
 
     pixel, out = job
     names = _state["catalogue"].whole.dtype.names
-    data = _state["catalogue"].chunks[pixel].to_structured(
-        sorted(
-            {
-                *pipeline.source_columns(_state["selection"], names),
-                *photometry_columns(names),
-                "NGMIX_T_PSF_ORIG_NOSHEAR",
-                "MAG_LIM_r",
-            }
-        )
+    has_subaru_z = (
+        "NGMIX_T_PSF_RECONV_Z" in names and "NGMIX_SNR_Z_NOSHEAR" in names
     )
+    want_cols = {
+        *pipeline.source_columns(_state["selection"], names),
+        *photometry_columns(names),
+        "NGMIX_T_PSF_ORIG_NOSHEAR",
+        "MAG_LIM_r",
+    }
+    if has_subaru_z:
+        want_cols.update({"NGMIX_T_PSF_RECONV_Z", "NGMIX_SNR_Z_NOSHEAR"})
+    data = _state["catalogue"].chunks[pixel].to_structured(sorted(want_cols))
     keep = pipeline.preselect(data, _state["selection"], _state["tiles"])[1][-1]
     mag, photoz = row_photometry(data)
     prelim, cell, _ = nz.source_groups(
@@ -213,6 +215,10 @@ def _pixel(job):
             ],
             np.float32,
         )
+        extra = {}
+        if has_subaru_z:
+            _, _, z_fit = response.joint_psf(data, "ns", selection=rows)
+            extra["z_depth"] = z_fit.astype(np.float32)
         return c | dict(
             ra=data["XWIN_WORLD"][rows],
             dec=data["YWIN_WORLD"][rows],
@@ -224,6 +230,7 @@ def _pixel(job):
             psf_e2=data["NGMIX_G2_PSF_ORIG_NOSHEAR"][rows].astype(np.float32),
             n_epoch=data["N_EPOCH"][rows].astype(np.float32),
             r_depth=data["MAG_LIM_r"][rows].astype(np.float32),
+            **extra,
         )
 
     rows = np.flatnonzero((tom > 0) & chosen.any(0))
@@ -291,6 +298,7 @@ PROPERTIES = dict(
     n_epoch="n_epoch",
     r_mag="mag",
     r_depth="r_depth",
+    z_depth="z_depth",
 )
 
 
@@ -321,6 +329,21 @@ def sky_depth(rows):
     median = groups.median()[groups.size() >= 20]
     out = np.full(hp.nside2npix(512), np.nan, np.float32)
     out[median.index] = median
+    return out
+
+
+def sky_z_depth(rows):
+    """Binary sky map at nside 512 (7 arcmin) of Subaru z coverage: 1.0 where at least
+    half of the pixel's galaxies have Subaru z fitted (r+g+z), 0.0 where Pan-STARRS z
+    alone (r+g), NaN where fewer than 20 galaxies lie in the pixel. Classifying by sky
+    pixel rather than per-galaxy z S/N prevents HSC chip gaps or faint z dropouts from
+    coupling the split to galaxy brightness."""
+    known = np.isfinite(rows["z_depth"])
+    pix = hp.ang2pix(512, rows["ra"][known], rows["dec"][known], lonlat=True)
+    groups = pd.Series((rows["z_depth"][known] > 0.5).astype(np.float32)).groupby(pix)
+    frac = groups.mean()[groups.size() >= 20]
+    out = np.full(hp.nside2npix(512), np.nan, np.float32)
+    out[frac.index] = (frac >= 0.5).astype(np.float32)
     return out
 
 
@@ -383,6 +406,9 @@ def properties(release, sources, directory, out):
     print(f"{len(index)} sources among {len(rows['bin'])} galaxies", flush=True)
     depth = sky_depth(rows)
     rows["r_depth"] = depth[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
+    z_map = sky_z_depth(rows) if "z_depth" in rows else None
+    if z_map is not None:
+        rows["z_depth"] = z_map[hp.ang2pix(512, rows["ra"], rows["dec"], lonlat=True)]
     record = json.loads((release / "catalogs/response.json").read_text())
     n_bin = int(sources["bin"].max()) + 1
     applied = np.array(
@@ -407,6 +433,8 @@ def properties(release, sources, directory, out):
     parts = [np.load(f) for f in sorted(directory.glob("spectra-*.npz"))]
     spectra = {k: np.concatenate([p[k] for p in parts], axis=-1) for k in parts[0].files}
     spectra["r_depth"] = depth[hp.ang2pix(512, spectra["ra"], spectra["dec"], lonlat=True)]
+    if z_map is not None and "z_depth" in spectra:
+        spectra["z_depth"] = z_map[hp.ang2pix(512, spectra["ra"], spectra["dec"], lonlat=True)]
     order = np.argsort(calibrators["object_id"])
     at = order[np.searchsorted(calibrators["object_id"], spectra["object_id"], sorter=order)]
     z = calibrators["z"][at]
@@ -431,7 +459,8 @@ def properties(release, sources, directory, out):
     table = dict(cell=sample["cell"].astype(np.int32))
     report = {}
     fading = json.loads(FADING.read_text())
-    for name in PROPERTIES:
+    active_props = [name for name, col in PROPERTIES.items() if col in rows]
+    for name in active_props:
         column = of(rows, name, index).astype(np.float32)
         half, factor = nt.halves(column, sample["w"].astype(float), sample["bin"], sample["cell"])
         edges = nt.medians(column, sample["w"].astype(float), sample["bin"])
