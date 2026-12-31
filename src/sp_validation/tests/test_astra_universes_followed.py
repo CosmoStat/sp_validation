@@ -25,6 +25,16 @@ RECORDED_ONLY = {
     "selection_cuts": "v2.1.0-rc.2's 0.4 < T/T_PSF < 9 selection lands via the "
     "v2.1.0 mask config overlay; v2.0.x recipes pin mask_v2.0.yaml",
 }
+#: Output-specific decisions whose differing options that output's recipe
+#: does not follow (while other outputs still must), and why.
+RECORDED_ONLY_OUTPUTS = {
+    (
+        "catalog.shear_calibration.shear_bias",
+        "catalog.catalogue.response_estimator",
+    ): "the unified five-band image-simulation scorer (sp_validation.image_sims.score) "
+    "calibrates with the joint response (R_joint) throughout; v2.0.0 applied no "
+    "image-simulation m",
+}
 
 
 def specs():
@@ -82,5 +92,6 @@ def test_every_recipe_follows_the_decisions_its_universes_set_differently():
         (output, decision, options)
         for output, decision, options in unfollowed()
         if decision.rpartition(".")[2] not in RECORDED_ONLY
+        and (output, decision) not in RECORDED_ONLY_OUTPUTS
     ]
     assert not left, "\n".join(f"{o}: {d} {opts}" for o, d, opts in left)
