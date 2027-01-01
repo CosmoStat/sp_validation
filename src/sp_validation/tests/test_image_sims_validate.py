@@ -137,7 +137,7 @@ def test_all_figures_and_mismatch_ranking(tmp_path: Path):
         "histograms": img_hists,
         "pixels": {
             "n_pairs": 6,
-            "scalars": {k: scalar_one for k in ("white_rms", "cr_per_ccd_150s", "trail_ccd_rate", "dead_frac", "sat_frac", "sky_slope_pct")},
+            "scalars": {k: scalar_one for k in ("white_rms", "cr_per_ccd_150s", "trail_ccd_rate", "dead_frac", "sat_frac", "spike_excess", "sky_slope_pct")},
             "acorr": {k: {"sim": 0.005, "sim_err": 0.001, "real": 0.006, "real_err": 0.001, "cmp": -0.001, "cmp_err": 0.001} for k in ("dx1", "dx2", "dy1", "dy2", "diag")},
             "cti_trail": {"lag_px": list(range(2, 9)), **_dummy_entry(7, 2.0, 0.1, mode="diff")},
             "bright_star_profile": {"radius_arcsec_edges": np.geomspace(2.0, 70.0, 15).tolist(), **_dummy_entry(14, 1e-6, 1.05)},

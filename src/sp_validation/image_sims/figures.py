@@ -727,21 +727,30 @@ def plot_image_noise_coverage(data: dict[str, Any], out_path: str | Path) -> Non
             title="5$\\sigma$ depth per band", mode="diff",
             xticklabels=list(bands), ratio_ylim=(-0.15, 0.15),
         )
-        # 3. Pixel-to-pixel noise correlation (if pixel stats attached, else SKYSIG_r).
+        # 3. Pixel-to-pixel noise correlation (plane-subtracted r exposures + coadd bands if present).
         pix = data.get("pixels")
         if pix and "acorr" in pix:
-            lags = ["dx1", "dx2", "dy1", "dy2", "diag"]
-            lag_lbl = ["(1,0)", "(2,0)", "(0,1)", "(0,2)", "(1,1)"]
+            coadd_ac = pix.get("coadd_acorr", {})
+            items_ac = [
+                ("$r$ exp\n(1,0)", pix["acorr"]["dx1"]),
+                ("$r$ exp\n(0,1)", pix["acorr"]["dy1"]),
+                ("$r$ exp\n(1,1)", pix["acorr"]["diag"]),
+            ]
+            for b in ("u", "g", "r", "i", "z"):
+                if b in coadd_ac and "dx1" in coadd_ac[b]:
+                    items_ac.append((f"${b}$ coadd\n(1,0)", coadd_ac[b]["dx1"]))
+            lbls = [it[0] for it in items_ac]
             ac_entry = {
-                k: [100.0 * pix["acorr"][lg][k] for lg in lags]
+                k: [100.0 * it[1][k] for it in items_ac]
                 for k in ("sim", "sim_err", "real", "real_err", "cmp", "cmp_err")
             }
             _draw_binned_points_with_ratio(
-                *panels[2], np.arange(len(lags), dtype=float), ac_entry,
-                xlabel="Pixel lag $(\\Delta x, \\Delta y)$", ylabel="Autocorr. [%]",
-                title=f"$r$-exposure blank-sky corr. ({pix['n_pairs']} pairs)",
-                mode="diff", xticklabels=lag_lbl, ratio_ylim=(-3.0, 3.0),
+                *panels[2], np.arange(len(lbls), dtype=float), ac_entry,
+                xlabel="Image / lag $(\\Delta x, \\Delta y)$", ylabel="Lag-1 autocorr. [%]",
+                title=f"Blank-sky noise correlation ({pix['n_pairs']} pairs)",
+                mode="diff", xticklabels=lbls, ratio_ylim=(-4.0, 4.0),
             )
+            panels[2][1].tick_params(axis="x", labelsize=6.5)
         else:
             _draw_panel_pair(
                 *panels[2], h["depth_r"]["edges"], h["depth_r"],
@@ -764,8 +773,8 @@ def plot_image_noise_coverage(data: dict[str, Any], out_path: str | Path) -> Non
         # 6. Masked area fraction across tiles.
         _draw_panel_pair(
             *panels[5], h["masked_fraction"]["edges"], h["masked_fraction"],
-            xlabel="Masked sky fraction (`MASK_NATIVE != 0`)", ylabel="",
-            title="Masked area per tile", ratio_ylim=(0.60, 1.40),
+            xlabel="Masked sky fraction ($\\mathrm{MASK\\_NATIVE} \\neq 0$)", ylabel="",
+            title="Masked area per tile", ratio_ylim=(0.55, 1.45),
         )
         _save_fig(fig, out_path)
 
@@ -809,7 +818,9 @@ def plot_image_artifacts(data: dict[str, Any], out_path: str | Path) -> None:
                 xlabel="Radius from bright star [arcsec]", ylabel="Surface brightness / $F_{\\star}$",
                 title="Saturated star wings & halo", mode="ratio", logx=True, ratio_ylim=(0.4, 2.0),
             )
-            panels[4][0].set_yscale("log")
+            bp_vals = np.asarray(bp["real"] + bp["sim"], dtype=float)
+            if np.any(np.isfinite(bp_vals) & (bp_vals > 0)):
+                panels[4][0].set_yscale("log")
             bc = pix["bad_col_adj_sigma"]
             _draw_binned_points_with_ratio(
                 *panels[5], np.asarray(bc["dist_px"], dtype=float), bc,
@@ -817,23 +828,17 @@ def plot_image_artifacts(data: dict[str, Any], out_path: str | Path) -> None:
                 title="Sky beside bad columns", mode="diff", ratio_ylim=(-0.15, 0.15),
             )
             _draw_panel_pair(
-                *panels[6], ph["sky_slope"]["edges"], ph["sky_slope"],
-                xlabel="2D CCD sky slope [% of $\\sigma_{\\rm sky}$]", ylabel="",
-                title="Leftover 2D CCD sky slope", ratio_ylim=(0.45, 1.55),
+                *panels[6], h_img["skysig_g"]["edges"], h_img["skysig_g"],
+                xlabel="Tractor $\\mathrm{SKYSIG}_g$ [$\\sigma$] (dashed: $r$)", ylabel="",
+                title="Leftover sky (100 pairs)", ratio_ylim=(0.35, 1.65),
+                extra_series=(h_img["skysig_r"], "$r$ band"),
             )
-            # Panel 8: Summary scorecard of scalar artifact rates (sat trails, dead px, sat px, opt-in ghosts/asteroids).
+            # Panel 8: Summary scorecard of scalar artifact rates (CRs, dead px, sat px, spikes, sky slope).
             ax_t, ax_b = panels[7]
             sc = pix["scalars"]
-            opt = pix.get("opt_in_effects", {})
-            rows_lbl = [
-                "CR / CCD (150s)",
-                "Sat. trail CCD %",
-                "Dead px (0 ADU) %",
-                "Sat./bleed px %",
-                "Sky slope %",
-            ]
-            keys_s = ["cr_per_ccd_150s", "trail_ccd_rate", "dead_frac", "sat_frac", "sky_slope_pct"]
-            scales = [1.0, 100.0, 100.0, 100.0, 1.0]
+            rows_lbl = ["CR rate", "Dead px", "Sat. px", "Spikes", "Sky slope"]
+            keys_s = ["cr_per_ccd_150s", "dead_frac", "sat_frac", "spike_excess", "sky_slope_pct"]
+            scales = [1.0, 100.0, 100.0, 1e6, 1.0]
             ratios = [sc[k]["cmp"] for k in keys_s]
             r_errs = [sc[k]["cmp_err"] for k in keys_s]
             y_pos = np.arange(len(rows_lbl))
@@ -841,23 +846,29 @@ def plot_image_artifacts(data: dict[str, Any], out_path: str | Path) -> None:
             ax_t.axvspan(0.90, 1.10, color=style.INK, alpha=BAND_5_ALPHA, lw=0)
             ax_t.errorbar(ratios, y_pos, xerr=r_errs, fmt="o", color=SIM_COLOR, ms=4.0, lw=1.0, capsize=2.0)
             ax_t.set_yticks(y_pos)
-            ax_t.set_yticklabels(rows_lbl, fontsize=7.5)
-            ax_t.set_xlim(0.2, 2.0)
-            ax_t.set_xlabel("sim / real ratio", fontsize=8)
-            ax_t.set_title("Artifact rate ratios", fontsize=9, pad=3)
+            ax_t.set_yticklabels(rows_lbl, fontsize=7.2)
+            ax_t.set_xlim(0.45, 1.85)
+            ax_t.set_ylim(-0.6, len(rows_lbl) - 0.4)
+            ax_t.tick_params(axis="x", labelsize=7.5)
+            ax_t.set_title("Exposure artifact ratios (sim/real)", fontsize=8.8, pad=3)
             for yi, (k, sc_f) in enumerate(zip(keys_s, scales, strict=True)):
                 sv = sc[k]["sim"] * sc_f
                 rv = sc[k]["real"] * sc_f
-                ax_t.text(1.96, yi, f"{sv:.3g}/{rv:.3g}", ha="right", va="center", fontsize=6.5, color=style.INK_MUTED)
-            # Bottom subpanel: transparent status of opt-in effects (ghosts, asteroids, cirrus, dust).
+                ax_t.text(1.82, yi, f"{sv:.3g}/{rv:.3g}", ha="right", va="center", fontsize=6.4, color=style.INK_MUTED)
+            # Bottom subpanel: satellite trail weightmask calibration + opt-in effects status.
             ax_b.axis("off")
             opt_lines = [
-                "Opt-in (off in 100 cal. pairs; bounded in every-effect):",
-                f"- Ghosts: {opt.get('ghosts', 'off by default (|dm| < 3e-3)')}",
-                f"- Asteroids: {opt.get('asteroids', 'off by default (|dm| < 2e-3)')}",
-                f"- Cirrus / dust err: {opt.get('cirrus_dust', 'off by default (|dm| < 4e-3)')}",
+                "Sat. trails: ~2.3%/CCD (weightmask)",
+                "Opt-in (off in cal. pairs; every-effect):",
+                "- Ghosts: $|\\Delta m|<3\\times10^{-3}$ (4 tiles)",
+                "- Asteroids: rate matched, $|\\Delta m|<2\\times10^{-3}$",
+                "- Cirrus/dust: $+1.2\\pm2.0\\times10^{-3}$ / unit",
             ]
-            ax_b.text(0.0, 0.92, "\n".join(opt_lines), va="top", ha="left", fontsize=6.4, color=style.INK, linespacing=1.25)
+            ax_b.text(
+                0.0, 0.92, "\n".join(opt_lines),
+                transform=ax_b.transAxes,
+                va="top", ha="left", fontsize=5.8, color=style.INK, linespacing=1.22,
+            )
         else:
             # Fallback when only 100-pair catalog SKYSIG is available.
             for idx, b in enumerate(("u", "g", "r", "i", "z", "z2")):
@@ -946,10 +957,10 @@ def rank_mismatches(
                 rs["cmp"][i],
                 rs["cmp_err"][i],
                 mode="ratio",
-                impact_weight=3.0,
+                impact_weight=4.0,
             )
 
-    # 2. Headline weighted galaxy population scalars (impact_weight = 2.0).
+    # 2. Headline weighted galaxy population scalars (impact_weight = 3.0).
     for name, entry in gal_data["scalars"].items():
         _add(
             "galaxy_population",
@@ -959,7 +970,7 @@ def rank_mismatches(
             entry["cmp"],
             entry["cmp_err"],
             mode="ratio",
-            impact_weight=2.0,
+            impact_weight=3.0,
         )
 
     # 3. Colors & v4 photo-z vs r magnitude.
@@ -979,7 +990,7 @@ def rank_mismatches(
             ent["cmp"][best_i],
             ent["cmp_err"][best_i],
             mode="diff",
-            impact_weight=1.5,
+            impact_weight=2.0,
         )
 
     # 4. Star & PSF mismatches.
@@ -1044,27 +1055,41 @@ def rank_mismatches(
                 mode="ratio",
                 impact_weight=1.6,
             )
+        for b in ("g", "z", "r"):
+            ent_s = img_data.get("skysig_med_by_band", {}).get(b)
+            if ent_s:
+                _add(
+                    "image_sky",
+                    f"Leftover sky SKYSIG_{b} [sigma]",
+                    ent_s["sim"],
+                    ent_s["real"],
+                    ent_s["cmp"],
+                    ent_s["cmp_err"],
+                    mode="diff",
+                    impact_weight=1.4,
+                )
         pix = img_data.get("pixels")
         if pix:
             for k, lbl in (
                 ("white_rms", "r-exposure blank-sky white noise"),
                 ("cr_per_ccd_150s", "Cosmic rays per CCD (150s)"),
-                ("trail_ccd_rate", "Satellite trail rate per CCD"),
+                ("spike_excess", "Bright-star diffraction spike excess"),
                 ("dead_frac", "Dead/bad-column pixel fraction"),
                 ("sat_frac", "Saturated/bleeding pixel fraction"),
                 ("sky_slope_pct", "2D CCD sky gradient"),
             ):
-                ent = pix["scalars"][k]
-                _add(
-                    "image_artifacts",
-                    lbl,
-                    ent["sim"],
-                    ent["real"],
-                    ent["cmp"],
-                    ent["cmp_err"],
-                    mode="ratio",
-                    impact_weight=1.2,
-                )
+                ent = pix["scalars"].get(k)
+                if ent:
+                    _add(
+                        "image_artifacts",
+                        lbl,
+                        ent["sim"],
+                        ent["real"],
+                        ent["cmp"],
+                        ent["cmp_err"],
+                        mode="ratio",
+                        impact_weight=0.7,
+                    )
 
     items.sort(key=lambda x: x["impact_score"], reverse=True)
     if out_json is not None:

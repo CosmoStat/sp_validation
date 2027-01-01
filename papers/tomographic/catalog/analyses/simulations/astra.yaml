@@ -67,7 +67,7 @@ outputs:
       command: >-
         python -m sp_validation.fetch
         '${{unions_imsim}}/final-100/sim_val_work/out/pixel_exposure.json'
-        --version survey4-6pairs --out {output}
+        --version survey4-4pairs --out {output}
       resources: { cpus: 1, memory: 2GB }
 
   galaxy_populations:
@@ -339,10 +339,9 @@ decisions:
     label: Redrawn pairs used for pixel-level exposure and artifact comparisons
     rationale: >-
       Full simulated exposure FITS images (~14 TB across 100 pairs) are removed
-      after shape measurement. Six pairs drawn on demand (039, 022, 002, 006,
-      011, 010) span sharp to poor seeing (0.57 to 1.01 arcsec), low to high
-      Galactic dust (E(B-V) 0.008 to 0.219), low to high star density, and both
-      Subaru z and Pan-STARRS z2.
+      after shape measurement. Four pairs drawn on demand (039, 002, 006, 010;
+      31 exposures) span sharp to poor seeing (0.57 to 1.01 arcsec), low to
+      high Galactic dust (E(B-V) 0.008 to 0.219), and u, g, r, i, z coadds.
     options:
-      six_representative_pairs:
-        label: Six representative pairs (039, 022, 002, 006, 011, 010)
+      four_representative_pairs:
+        label: Four representative pairs (039, 002, 006, 010)

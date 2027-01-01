@@ -146,10 +146,10 @@ DUST_EGR_EDGES = np.array([0.0, 0.015, 0.025, 0.040, 0.065, 0.14])
 
 IMAGE_HISTS: dict[str, np.ndarray] = {
     **{f"skysig_{b}": np.linspace(-3.0, 3.0, 31) for b in ALL_BANDS},
-    "n_epoch": np.arange(0.5, 14.6, 1.0),
+    "n_epoch": np.arange(0.5, 8.6, 1.0),
     "n_visits_g": np.arange(-0.5, 12.6, 1.0),
     "n_visits_z": np.arange(-0.5, 12.6, 1.0),
-    "masked_fraction": np.linspace(0.0, 0.50, 26),
+    "masked_fraction": np.linspace(0.0, 0.45, 16),
     "depth_r": np.linspace(22.5, 25.5, 25),
     "depth_g": np.linspace(23.5, 27.0, 25),
     "depth_z": np.linspace(22.0, 25.5, 25),
@@ -1707,25 +1707,6 @@ def _blank_sky_stats(img: np.ndarray, bad: np.ndarray | None = None) -> dict[str
     std_b = float(np.std(bvals))
     skew = float(np.mean((bvals / std_b) ** 3)) if std_b > 0 else np.nan
 
-    # Pixel-to-pixel autocorrelation at lags (1,0), (2,0), (0,1), (0,2), (1,1).
-    z = a - med
-    var = float(np.mean(bvals**2))
-    acorr = {}
-    for name, (dy, dx) in (
-        ("dx1", (0, 1)),
-        ("dx2", (0, 2)),
-        ("dy1", (1, 0)),
-        ("dy2", (2, 0)),
-        ("diag", (1, 1)),
-    ):
-        s0 = (slice(0, ny - dy), slice(0, nx - dx))
-        s1 = (slice(dy, ny), slice(dx, nx))
-        ok = blank[s0] & blank[s1]
-        if ok.sum() > 1000 and var > 0:
-            acorr[name] = float(np.mean(z[s0][ok] * z[s1][ok]) / var)
-        else:
-            acorr[name] = np.nan
-
     # 2D linear sky slope over 4x8 coarse blocks (fraction of white noise across CCD).
     gy, gx = 8, 4
     by_s, bx_s = ny // gy, nx // gx
@@ -1738,12 +1719,37 @@ def _blank_sky_stats(img: np.ndarray, bad: np.ndarray | None = None) -> dict[str
                 xs.append((ix + 0.5) / gx - 0.5)
                 ys.append((iy + 0.5) / gy - 0.5)
                 zs.append(float(np.median(sub[sb]) - med))
+    z = a - med
     if len(zs) >= 6 and np.isfinite(white_rms) and white_rms > 0:
         X = np.c_[np.ones(len(zs)), xs, ys]
         coef, *_ = np.linalg.lstsq(X, zs, rcond=None)
         slope_pct = float(100.0 * np.hypot(coef[1], coef[2]) / white_rms)
+        # Subtract 2D linear sky plane so pixel autocorrelation measures noise correlation, not sky slope.
+        xx_n = (np.arange(nx, dtype=np.float64) + 0.5) / nx - 0.5
+        yy_n = (np.arange(ny, dtype=np.float64) + 0.5) / ny - 0.5
+        plane = coef[0] + coef[1] * xx_n[None, :] + coef[2] * yy_n[:, None]
+        z_flat = z - plane
     else:
         slope_pct = np.nan
+        z_flat = z
+
+    # Pixel-to-pixel autocorrelation on plane-subtracted blank sky at lags (1,0), (2,0), (0,1), (0,2), (1,1).
+    var = float(np.mean(z_flat[blank] ** 2))
+    acorr = {}
+    for name, (dy, dx) in (
+        ("dx1", (0, 1)),
+        ("dx2", (0, 2)),
+        ("dy1", (1, 0)),
+        ("dy2", (2, 0)),
+        ("diag", (1, 1)),
+    ):
+        s0 = (slice(0, ny - dy), slice(0, nx - dx))
+        s1 = (slice(dy, ny), slice(dx, nx))
+        ok = blank[s0] & blank[s1]
+        if ok.sum() > 1000 and var > 0:
+            acorr[name] = float(np.mean(z_flat[s0][ok] * z_flat[s1][ok]) / var)
+        else:
+            acorr[name] = np.nan
 
     # Dead pixels (exact 0 ADU inside science area) & adjacent sky profile 1..8 px.
     sci = np.ones((ny, nx), dtype=bool)
@@ -1852,7 +1858,7 @@ def _detect_cr_and_trails_ccd(
     n_cr_150s = float(len(areas) * (150.0 / max(exptime, 1.0)))
     cti_trail = np.where(cti_den > 0, 1e4 * cti_num / cti_den, np.nan)
 
-    # Satellite trail check: long connected ridge (> 250 px span, aspect ratio > 12) at > 2.5 sigma.
+    # Satellite trail check: long non-vertical linear ridge (>300 px, dx > 25 px so vertical star bleeds are excluded).
     ridge = (z > 2.5 * white_rms) & (z < 5000.0) & (sub != 0.0)
     rlbl, rn = label(ridge)
     has_trail = 0.0
@@ -1865,11 +1871,14 @@ def _detect_cr_and_trails_ccd(
             dy = sl[0].stop - sl[0].start
             dx = sl[1].stop - sl[1].start
             span = float(np.hypot(dy, dx))
-            if span < 250.0:
+            if span < 300.0 or dx < 25 or dy < 25:
                 continue
             comp = rlbl[sl] == rid
             npix = int(comp.sum())
-            if npix >= 150 and (span * span / max(npix, 1)) > 10.0:
+            # Exclude bright star bleeding cores inside the bounding box.
+            if np.max(sub[sl]) > 25000.0:
+                continue
+            if npix >= 200 and (span * span / max(npix, 1)) > 12.0:
                 has_trail = 1.0
                 break
 
@@ -1901,25 +1910,39 @@ def _bright_star_radial_profile(
     if gaia_h5_path is None or not Path(gaia_h5_path).is_file():
         return np.full(len(rad_edges_arcsec) - 1, np.nan), np.nan
 
-    # Read bright Gaia stars from the pair's gaia_dr4.h5.
+    # Read bright Gaia stars from gaia_dr4.h5, gaia_dr3_colours_unions.h5, or bright_stars/*.npz.
     ra_s, dec_s, g_s = [], [], []
-    with h5py.File(gaia_h5_path, "r") as gf:
-        for k in gf.keys():
-            obj = gf[k]
-            if isinstance(obj, h5py.Group) and "RA" in obj and "PHOT_G_MEAN_MAG" in obj:
-                g = obj["PHOT_G_MEAN_MAG"][:]
+    gp = Path(gaia_h5_path)
+    if gp.suffix == ".npz":
+        z = np.load(gp)
+        g = z["phot_g_mean_mag"]
+        m = (g >= 8.5) & (g <= 12.8)
+        if np.any(m):
+            ra_s.append(z["ra"][m])
+            dec_s.append(z["dec"][m])
+            g_s.append(g[m])
+    else:
+        with h5py.File(gp, "r") as gf:
+            keys_low = {k.lower(): k for k in gf.keys()}
+            if {"ra", "dec", "phot_g_mean_mag"} <= set(keys_low):
+                g = gf[keys_low["phot_g_mean_mag"]][:]
                 m = (g >= 8.5) & (g <= 12.8)
                 if np.any(m):
-                    ra_s.append(obj["RA"][:][m])
-                    dec_s.append(obj["DEC"][:][m])
+                    ra_s.append(gf[keys_low["ra"]][:][m])
+                    dec_s.append(gf[keys_low["dec"]][:][m])
                     g_s.append(g[m])
-            elif isinstance(obj, h5py.Dataset) and obj.dtype.names and "PHOT_G_MEAN_MAG" in obj.dtype.names:
-                g = obj["PHOT_G_MEAN_MAG"][:]
-                m = (g >= 8.5) & (g <= 12.8)
-                if np.any(m):
-                    ra_s.append(obj["RA"][:][m])
-                    dec_s.append(obj["DEC"][:][m])
-                    g_s.append(g[m])
+            else:
+                for k in gf.keys():
+                    obj = gf[k]
+                    if isinstance(obj, h5py.Group):
+                        gk = {c.lower(): c for c in obj.keys()}
+                        if {"ra", "dec", "phot_g_mean_mag"} <= set(gk):
+                            g = obj[gk["phot_g_mean_mag"]][:]
+                            m = (g >= 8.5) & (g <= 12.8)
+                            if np.any(m):
+                                ra_s.append(obj[gk["ra"]][:][m])
+                                dec_s.append(obj[gk["dec"]][:][m])
+                                g_s.append(g[m])
     if not ra_s:
         return np.full(len(rad_edges_arcsec) - 1, np.nan), np.nan
     s_ra = np.concatenate(ra_s)
