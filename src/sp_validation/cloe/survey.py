@@ -726,6 +726,184 @@ class Survey:
         out["HMCode_logT_AGN"] = dict(presets[preset])
         return out
 
+    def with_choices(
+        self,
+        *,
+        baryon_prior: str | None = None,
+        alignment_prior: str | None = None,
+        a2_prior: str | None = None,
+        b_ta_prior: str | None = None,
+        neutrino_prior: str | None = None,
+        cosmology_priors: str | None = None,
+    ) -> "Survey":
+        """Return a new :class:`Survey` with composable 3x2pt analysis choices applied.
+
+        Every argument is optional; passing all ``None`` returns ``self`` unchanged.
+        Presets are read from the recipe (``baryon_priors``, ``alignment_priors``,
+        ``a2_priors``, ``b_ta_priors``, ``neutrino_priors``, ``cosmology_prior_sets``)
+        so changing any preliminary analysis choice requires no code edit.
+        """
+        if all(
+            v is None
+            for v in (
+                baryon_prior,
+                alignment_prior,
+                a2_prior,
+                b_ta_prior,
+                neutrino_prior,
+                cosmology_priors,
+            )
+        ):
+            return self
+
+        import copy
+        from .priors import BARYON_PRIOR_PRESETS
+
+        recipe = copy.deepcopy(self.recipe)
+        priors_cfg = recipe.setdefault("priors", {})
+        cosmo_p = priors_cfg.setdefault("cosmology", {})
+        src_p = priors_cfg.setdefault("sources", {})
+        fixed_cfg = recipe.setdefault("fixed", {})
+        input_cfg = recipe.setdefault("input", {})
+        probe_cfg = recipe.setdefault("probe", {})
+        choices_cfg = dict(recipe.get("choices") or {})
+
+        def _merge_drop(dst: dict, src: dict) -> None:
+            for k, v in src.items():
+                if v is None:
+                    dst.pop(k, None)
+                else:
+                    dst[k] = copy.deepcopy(v)
+
+        if baryon_prior is not None:
+            presets = dict(BARYON_PRIOR_PRESETS)
+            presets.update(recipe.get("baryon_priors", {}))
+            if baryon_prior not in presets:
+                raise ValueError(
+                    f"unknown baryon_prior {baryon_prior!r}; choose from {sorted(presets)}"
+                )
+            cosmo_p["HMCode_logT_AGN"] = copy.deepcopy(presets[baryon_prior])
+            choices_cfg["baryon_prior"] = baryon_prior
+
+        if alignment_prior is not None:
+            presets = recipe.get("alignment_priors") or {}
+            if alignment_prior not in presets:
+                raise ValueError(
+                    f"unknown alignment_prior {alignment_prior!r}; choose from {sorted(presets)}"
+                )
+            spec = presets[alignment_prior]
+            _merge_drop(cosmo_p, spec.get("cosmology", {}))
+            _merge_drop(src_p, spec.get("sources", {}))
+            if "A_IA_{i}" in src_p:
+                input_cfg.pop("A_IA", None)
+                input_cfg.pop("eta_IA", None)
+                fixed_cfg.pop("A_IA", None)
+                fixed_cfg.pop("eta_IA", None)
+            else:
+                for k in list(input_cfg):
+                    if k.startswith("A_IA_"):
+                        input_cfg.pop(k, None)
+            for k, v in (spec.get("input") or {}).items():
+                input_cfg[k] = float(v)
+            choices_cfg["alignment_prior"] = alignment_prior
+
+        if a2_prior is not None:
+            presets = recipe.get("a2_priors") or {}
+            if a2_prior not in presets:
+                raise ValueError(
+                    f"unknown a2_prior {a2_prior!r}; choose from {sorted(presets)}"
+                )
+            spec = presets[a2_prior]
+            _merge_drop(fixed_cfg, spec.get("fixed", {}))
+            _merge_drop(cosmo_p, spec.get("cosmology", {}))
+            for k, v in (spec.get("input") or {}).items():
+                input_cfg[k] = float(v)
+            choices_cfg["a2_prior"] = a2_prior
+
+        if b_ta_prior is not None:
+            presets = recipe.get("b_ta_priors") or {}
+            if b_ta_prior not in presets:
+                raise ValueError(
+                    f"unknown b_ta_prior {b_ta_prior!r}; choose from {sorted(presets)}"
+                )
+            spec = presets[b_ta_prior]
+            if isinstance(spec, dict):
+                fixed_cfg.pop("b_TA", None)
+                cosmo_p["b_TA"] = copy.deepcopy(spec)
+                input_cfg["b_TA"] = 0.0
+            else:
+                cosmo_p.pop("b_TA", None)
+                fixed_cfg["b_TA"] = float(spec)
+                input_cfg["b_TA"] = float(spec)
+            choices_cfg["b_ta_prior"] = b_ta_prior
+
+        if neutrino_prior is not None:
+            presets = recipe.get("neutrino_priors") or {}
+            if neutrino_prior not in presets:
+                raise ValueError(
+                    f"unknown neutrino_prior {neutrino_prior!r}; choose from {sorted(presets)}"
+                )
+            spec = presets[neutrino_prior]
+            _merge_drop(probe_cfg, spec.get("probe", {}))
+            _merge_drop(fixed_cfg, spec.get("fixed", {}))
+            _merge_drop(cosmo_p, spec.get("cosmology", {}))
+            choices_cfg["neutrino_prior"] = neutrino_prior
+
+        if cosmology_priors is not None:
+            presets = recipe.get("cosmology_prior_sets") or {}
+            if cosmology_priors not in presets:
+                raise ValueError(
+                    f"unknown cosmology_priors {cosmology_priors!r}; choose from {sorted(presets)}"
+                )
+            spec = presets[cosmology_priors]
+            _merge_drop(cosmo_p, spec.get("cosmology", {}))
+            choices_cfg["cosmology_priors"] = cosmology_priors
+
+        recipe["choices"] = choices_cfg
+        return Survey(recipe)
+
+    def choice_record(
+        self, *, cut: str | None = None, space: str | None = None
+    ) -> dict:
+        """Return a JSON-serializable record of every active 3x2pt analysis choice.
+
+        Intended to be stamped into run metadata so any choice changed after seeing
+        blinded results is explicitly visible in the output record.
+        """
+        priors = self.priors
+        fixed = self.fixed
+        probe = self["probe"]
+        rec: dict = {
+            "n_lens": self.n_lens,
+            "n_source": self.n_source,
+            "cut": cut,
+            "space": space,
+            "baryon_prior": priors.get("HMCode_logT_AGN"),
+            "alignment_mode": (
+                "per_bin" if "A_IA_0" in priors else "one_amp"
+            ),
+            "a2_mode": (
+                "fixed_0"
+                if fixed.get("A2_IA") == 0.0 and "A2_IA" not in priors
+                else ("normal" if "A2_IA" in priors and "eta2_IA" not in priors else "free")
+            ),
+            "b_ta": priors["b_TA"] if "b_TA" in priors else fixed.get("b_TA"),
+            "m_nu": priors["m_nu"] if "m_nu" in priors else fixed.get("m_nu"),
+            "n_massive_nu": int(probe.get("n_massive_nu", 1)),
+            "nbody_power": bool(probe.get("nbody_power", False)),
+            "nonlinear_bias": bool(probe.get("nonlinear_bias", False)),
+            "clustering_slope": bool(probe.get("clustering_slope", False)),
+            "keep_stretch": bool(probe.get("keep_stretch", False)),
+            "choices": dict(self.recipe.get("choices") or {}),
+        }
+        if cut is not None:
+            cuts_block = self["real_cuts" if space == "real" else "cuts"]
+            if cut in cuts_block and cuts_block[cut] is not None:
+                pairs = cuts_block[cut].get("lens_source_pairs")
+                if pairs is not None:
+                    rec["n_lens_source_pairs"] = len(pairs)
+        return rec
+
     def probe(self, **kw):
         """The probe section of a cloerun run (:mod:`.probe`)."""
         out = dict(

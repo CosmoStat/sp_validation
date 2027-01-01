@@ -375,8 +375,8 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     monkeypatch.setattr(Survey, "n_source", 4)
     sv7 = _load_offline_survey(cfg_m34, model="full_area_m34")
     assert sv7.n_lens == 7 and sv7.n_source == 4
-    assert set(sv7["cuts"]) == {"per_bin", "per_bin_lsx"}
-    assert set(sv7["real_cuts"]) == {"per_bin", "per_bin_lsx"}
+    assert set(sv7["cuts"]) == {"per_bin", "per_bin_lsx", "per_bin_16pairs", "per_bin_lsx_16pairs"}
+    assert set(sv7["real_cuts"]) == {"per_bin", "per_bin_lsx", "per_bin_16pairs", "per_bin_lsx_16pairs"}
     assert len(sv7["lenses"]["bias"]) == 7
     assert len(sv7["lenses"]["fractions"]) == 7
     assert len(sv7["lenses"]["mag_slope"]) == 7
