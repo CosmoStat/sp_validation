@@ -70,10 +70,13 @@ metacal:
   # NGMIX_SNR_<TYPE>. FLUX/FLUX_ERR is 0.7 times it in a fit of r alone.
   # Where Subaru z or g was fitted too, the weights and the lower cut use the S/N
   # of all fitted bands, because ShapePipe searches the bands it fits. A catalogue
-  # searched in r alone needs gal_snr_min_band: r. The upper cut reads r.
+  # searched in r alone needs gal_snr_min_band: r. The upper cut reads r, and
+  # gal_snr_r_min requires at least that S/N in r on each metacal image to leave
+  # out asteroids that appear in a Subaru g coadd and not in r.
   gal_snr: NGMIX_SNR
   gal_snr_min_band: both
   gal_snr_min: 7
+  gal_snr_r_min: 2
   gal_snr_max: 500
 
   # Moment ratio T_gal / T_PSF. Between 0.1 and 0.2, 4 to 13% of simulated

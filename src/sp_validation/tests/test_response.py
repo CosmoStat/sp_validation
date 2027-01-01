@@ -1088,6 +1088,93 @@ def test_gal_snr_min_band_splits_lower_and_upper_snr_cuts():
         Cuts.from_config({**base, "gal_snr_min_band": "z"})
 
 
+def test_gal_snr_r_min_cuts_each_metacal_branch():
+    """``gal_snr_r_min`` enforces ``NGMIX_SNR_R_<TYPE> >= value`` on each metacal
+    branch independently while keeping joint S/N for ``gal_snr_min_band: both``."""
+    # Six rows on noshear:
+    # 0: r=-0.5, joint=15 (g-only asteroid) -> dropped
+    # 1: r=1.99, joint=15                   -> dropped
+    # 2: r=2.0,  joint=15 (boundary)        -> kept (>= 2)
+    # 3: r=5.0,  joint=15                   -> kept
+    # 4: r=NaN,  joint=15                   -> dropped
+    # 5: r=2.5,  joint=6.5 (below snr_min)  -> dropped
+    snr_r_ns = np.array([-0.5, 1.99, 2.0, 5.0, np.nan, 2.5])
+    snr_joint = np.array([15.0, 15.0, 15.0, 15.0, 15.0, 6.5])
+    n = len(snr_r_ns)
+    e = np.array(
+        [[0.2, -0.1, 0.05, 0.12, -0.05, 0.0], [-0.1, 0.15, -0.08, 0.04, 0.1, 0.0]]
+    )
+    g = {b: e + 0.8 * np.array(SHIFT[b])[:, None] for b in BRANCHES}
+    extra = {}
+    for b in BRANCHES:
+        s = SUFFIX[b]
+        extra[f"NGMIX_SNR_{s}"] = snr_joint.copy()
+        r_b = snr_r_ns.copy()
+        # Row 1 crosses the threshold on 1P only; row 2 drops below on 1M only.
+        if b == "p1":
+            r_b[1] = 2.1
+        elif b == "m1":
+            r_b[2] = 1.9
+        extra[f"NGMIX_SNR_R_{s}"] = r_b
+    rows = rows_from(
+        g,
+        {b: snr_joint for b in BRANCHES},
+        {b: np.ones(n) for b in BRANCHES},
+        extra=extra,
+    )
+
+    metacal = dict(
+        weight_scheme="des",
+        gal_snr="NGMIX_SNR",
+        gal_snr_min_band="both",
+        gal_snr_min=7.0,
+        gal_snr_r_min=2.0,
+        gal_snr_max=500.0,
+        gal_rel_size_min=0.2,
+        gal_rel_size_max=9.0,
+        gal_size_corr_ell=False,
+        des_num_bins=4,
+        des_min_count=1,
+    )
+    cuts = Cuts.from_config(metacal)
+    assert cuts.snr_r_min == 2.0
+    assert (
+        Cuts.from_config(
+            {k: v for k, v in metacal.items() if k != "gal_snr_r_min"}
+        ).snr_r_min
+        is None
+    )
+
+    for branch, expected in [
+        ("ns", [False, False, True, True, False, False]),
+        ("p1", [False, True, True, True, False, False]),
+        ("m1", [False, False, False, True, False, False]),
+        ("p2", [False, False, True, True, False, False]),
+        ("m2", [False, False, True, True, False, False]),
+    ]:
+        cols = response.branch_columns(rows, branch, snr=cuts.snr)
+        np.testing.assert_array_equal(response.select(cols, cuts), expected)
+
+    cal = response.calibrate_catalogue(rows, metacal)
+    np.testing.assert_array_equal(cal["index"], [2, 3])
+    assert cal["result"]["counts"] == dict(ns=2, p1=3, m1=1, p2=2, m2=2)
+
+    # Without NGMIX_SNR_R (r-only catalogue), snr_r_min falls back to NGMIX_SNR.
+    r_only = {k: v for k, v in rows.items() if not k.startswith("NGMIX_SNR_R_")}
+    cols_ro = response.branch_columns(r_only, "ns", snr=cuts.snr)
+    np.testing.assert_array_equal(
+        response.select(cols_ro, cuts), [True, True, True, True, True, False]
+    )
+
+    # Shipped per-image config sets gal_snr_r_min: 2.
+    import yaml
+
+    shipped = yaml.safe_load(
+        (response.ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
+    )["metacal"]
+    assert Cuts.from_config(shipped).snr_r_min == 2
+
+
 def test_joint_psf_and_response_cell():
     """Joint-fit PSF area is the S/N^2-weighted inverse-area mean over fitted bands,
     equals NGMIX_T_PSF_RECONV exactly when r-only, and feeds branch_columns and 32 cells."""
@@ -1167,6 +1254,9 @@ def test_joint_psf_and_response_cell():
     assert not z_zz[2] and a_zz[2] == t_r[2]
 
     # NGMIX_HSC_Z set without its PSF/SNR columns raises instead of silently falling back to r.
-    missing_z = {**r_only, "NGMIX_HSC_Z_NOSHEAR": np.array([False, True, False, False, False, False])}
+    missing_z = {
+        **r_only,
+        "NGMIX_HSC_Z_NOSHEAR": np.array([False, True, False, False, False, False]),
+    }
     with pytest.raises(ValueError, match="NGMIX_HSC_Z_NOSHEAR"):
         response.joint_psf(missing_z, "ns")

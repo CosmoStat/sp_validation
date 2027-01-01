@@ -50,8 +50,9 @@ RESPONSE_ESTIMATORS = ("joint", "total")
 # The S/N of the cuts and of the table: the fitted flux over its error, or the
 # fit's matched-filter S/N (columns NGMIX_SNR_<TYPE>). In a catalogue fitted in
 # r and z together, the upper cut always reads the S/N of r alone
-# (NGMIX_SNR_R_<TYPE>), and gal_snr_min_band chooses which S/N the lower cut
-# reads: r (default) or both bands (NGMIX_SNR_<TYPE>).
+# (NGMIX_SNR_R_<TYPE>), gal_snr_min_band chooses which S/N the lower cut
+# reads: r (default) or both bands (NGMIX_SNR_<TYPE>), and optional
+# gal_snr_r_min requires NGMIX_SNR_R_<TYPE> >= gal_snr_r_min on each branch.
 SNR_COLUMNS = ("FLUX/FLUX_ERR", "NGMIX_SNR")
 SNR_MIN_BANDS = ("r", "both")
 
@@ -233,17 +234,21 @@ def _star_features(rows, names, suffix, selection, columns):
 
 
 class Cuts(NamedTuple):
-    """The metacal selection of one branch; every inequality is strict.
+    """The metacal selection of one branch; every inequality is strict except
+    ``snr_r_min``, which requires ``NGMIX_SNR_R >= snr_r_min``.
 
     With ``size_corr_ell`` the size cut applies to
     ``size * (1 - |e|^2) / (1 + |e|^2)``; the table coordinate stays ``size``.
     ``snr`` names the S/N of the table and cuts (:data:`SNR_COLUMNS`). Where a
     second band was fitted (``NGMIX_SNR_R_<TYPE>`` is present with
-    ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone and
+    ``NGMIX_SNR``), the upper S/N cut always reads ``r`` alone,
     ``snr_min_band`` (:data:`SNR_MIN_BANDS`) chooses whether the lower cut reads
-    ``"r"`` (default) or ``"both"`` bands. A detection whose probability of being
-    a star (:mod:`sp_validation.star_probability`) is not below ``star_prob_max``
-    is left out; one too faint to have a probability stays.
+    ``"r"`` (default) or ``"both"`` bands, and an optional ``snr_r_min``
+    requires at least that matched-filter S/N in ``r`` alone on each branch
+    (falling back to ``NGMIX_SNR_<TYPE>`` on r-only catalogues). A detection
+    whose probability of being a star (:mod:`sp_validation.star_probability`) is
+    not below ``star_prob_max`` is left out; one too faint to have a probability
+    stays.
     """
 
     snr_min: float
@@ -254,6 +259,7 @@ class Cuts(NamedTuple):
     snr: str = SNR_COLUMNS[0]
     snr_min_band: str = SNR_MIN_BANDS[0]
     star_prob_max: float | None = None
+    snr_r_min: float | None = None
 
     @classmethod
     def from_config(cls, metacal):
@@ -275,6 +281,7 @@ class Cuts(NamedTuple):
             snr,
             snr_min_band,
             metacal.get("gal_star_prob_max"),
+            metacal.get("gal_snr_r_min"),
         )
 
 
@@ -282,10 +289,11 @@ def select(columns, cuts):
     """Boolean selection of :func:`branch_columns` under ``cuts``.
 
     A selected row also has finite table coordinates. With ``NGMIX_SNR`` on a
-    joint r+z fit, ``snr_max`` always applies to the r epochs (``snr_cut``),
-    while ``snr_min`` applies to ``snr_cut`` when ``cuts.snr_min_band == "r"``
-    and to the joint ``snr`` when ``cuts.snr_min_band == "both"``. The star
-    probability is computed for the rows that pass every other cut.
+    joint fit, ``snr_max`` always applies to the r epochs (``snr_cut``),
+    ``snr_min`` applies to ``snr_cut`` when ``cuts.snr_min_band == "r"`` and to
+    the joint ``snr`` when ``cuts.snr_min_band == "both"``, and ``snr_r_min``
+    (when set) requires ``snr_cut >= snr_r_min``. The star probability is
+    computed for the rows that pass every other cut.
     """
     size = columns["size"]
     if cuts.size_corr_ell:
@@ -304,6 +312,8 @@ def select(columns, cuts):
             & np.isfinite(snr_hi)
             & np.isfinite(columns["size"])
         )
+        if cuts.snr_r_min is not None:
+            chosen &= snr_hi >= cuts.snr_r_min
     if cuts.star_prob_max is not None:
         if "star_features" not in columns:
             raise ValueError(

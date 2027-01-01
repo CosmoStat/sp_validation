@@ -80,10 +80,14 @@ def _make_fake_fiveband_final_cat(
         f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
         for band in ("u", "g", "r", "i", "z", "z2"):
             f.create_dataset(f"EXTINCTION_{band}", data=np.zeros(n, np.float32))
-        tz = np.where(np.arange(n) < n // 2, 0.12, 0.25) if has_z else np.full(n, np.nan)
+        tz = (
+            np.where(np.arange(n) < n // 2, 0.12, 0.25) if has_z else np.full(n, np.nan)
+        )
         f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=tz)
         f.create_dataset("NGMIX_HSC_Z_NOSHEAR", data=np.full(n, has_z, dtype=bool))
-        tg = np.where(np.arange(n) < n // 2, 0.11, 0.26) if has_g else np.full(n, np.nan)
+        tg = (
+            np.where(np.arange(n) < n // 2, 0.11, 0.26) if has_g else np.full(n, np.nan)
+        )
         f.create_dataset("NGMIX_T_PSF_RECONV_G", data=tg)
         f.create_dataset("NGMIX_HSC_G_NOSHEAR", data=np.full(n, has_g, dtype=bool))
 
@@ -95,7 +99,9 @@ def _make_fake_fiveband_final_cat(
             f.create_dataset(f"NGMIX_G1_{s}", data=(g1_0 + d1).astype(np.float32))
             f.create_dataset(f"NGMIX_G2_{s}", data=(g2_0 + d2).astype(np.float32))
             f.create_dataset(f"NGMIX_T_{s}", data=np.full(n, 0.30, dtype=np.float32))
-            f.create_dataset(f"NGMIX_T_ERR_{s}", data=np.full(n, 0.02, dtype=np.float32))
+            f.create_dataset(
+                f"NGMIX_T_ERR_{s}", data=np.full(n, 0.02, dtype=np.float32)
+            )
             f.create_dataset(
                 f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32)
             )
@@ -404,9 +410,25 @@ def test_released_shear_sample_matches_3x2pt_sources_all_to_rounding(tmp_path):
     ]:
         p = prod / f"final_cat-{tile_id}.hdf5"
         _make_fake_fiveband_final_cat(
-            p, rng, tile_id=tile_id, ra0=ra0, dec0=50.0,
-            has_g=has_g, has_z=has_z, r_true=r_true, n=250,
+            p,
+            rng,
+            tile_id=tile_id,
+            ra0=ra0,
+            dec0=50.0,
+            has_g=has_g,
+            has_z=has_z,
+            r_true=r_true,
+            n=250,
         )
+        if tile_id == "201.280":
+            # Turn 5 rows of tile 201.280 (r+g) into Subaru-g-only asteroids
+            # (S/N_r < 2, joint S/N > 7) on noshear and 1M, while 2 pass on 1P
+            # to exercise per-branch selection response.
+            with h5py.File(p, "a") as f:
+                for s in response.SUFFIX.values():
+                    f[f"NGMIX_SNR_R_{s}"][:5] = 0.5
+                    f[f"NGMIX_SNR_{s}"][:5] = 18.0
+                f["NGMIX_SNR_R_1P"][:2] = 2.5
         with h5py.File(p, "r") as f:
             frames.append(pd.DataFrame({k: f[k][()] for k in f.keys()}))
     tiles = tmp_path / "tiles.txt"
@@ -454,19 +476,35 @@ def test_released_shear_sample_matches_3x2pt_sources_all_to_rounding(tmp_path):
     with io.Catalogue(tmp_path / "release/catalogs/calibrated") as cat:
         cols = set(cat.whole.dtype.names)
         # Required magnitude, photo-z, and uncut-join columns
-        assert {"MAG_r", "Z_PHOT_NOSHEAR", "FLUX_AP_r_NOSHEAR", "OBJECT_ID", "NGMIX_SLOT"} <= cols
+        assert {
+            "MAG_r",
+            "Z_PHOT_NOSHEAR",
+            "FLUX_AP_r_NOSHEAR",
+            "OBJECT_ID",
+            "NGMIX_SLOT",
+        } <= cols
         # No redshift bins and no sheared columns
         assert "TOM_BIN_ID" not in cols
         assert not any(c.endswith(("_1P", "_1M", "_2P", "_2M")) for c in cols)
         cal = cat.read(["RA", "Dec", "e1", "e2", "w_score", "MAG_r", "Z_PHOT_NOSHEAR"])
+        bc = cat.record["branch_counts"]
 
-    assert len(cal) == len(src_all["ra"]) == 750
+    assert len(cal) == len(src_all["ra"]) == 745
+    assert bc == dict(ns=745, p1=747, m1=745, p2=745, m2=745)
     order_cal = np.lexsort((cal["Dec"], cal["RA"]))
     order_3x2 = np.lexsort((src_all["dec"], src_all["ra"]))
-    np.testing.assert_allclose(cal["RA"][order_cal], src_all["ra"][order_3x2], atol=1e-12)
-    np.testing.assert_allclose(cal["w_score"][order_cal], src_all["w"][order_3x2], rtol=1e-6)
-    np.testing.assert_allclose(cal["e1"][order_cal], src_all["e1"][order_3x2], atol=1e-6)
-    np.testing.assert_allclose(cal["e2"][order_cal], src_all["e2"][order_3x2], atol=1e-6)
+    np.testing.assert_allclose(
+        cal["RA"][order_cal], src_all["ra"][order_3x2], atol=1e-12
+    )
+    np.testing.assert_allclose(
+        cal["w_score"][order_cal], src_all["w"][order_3x2], rtol=1e-6
+    )
+    np.testing.assert_allclose(
+        cal["e1"][order_cal], src_all["e1"][order_3x2], atol=1e-6
+    )
+    np.testing.assert_allclose(
+        cal["e2"][order_cal], src_all["e2"][order_3x2], atol=1e-6
+    )
 
 
 def test_joint_psf_and_response_cell_in_3x2pt():

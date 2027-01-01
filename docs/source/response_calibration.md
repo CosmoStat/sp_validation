@@ -12,7 +12,7 @@ The metacal step h defaults to 0.01; it is distinct from the shear injected into
 
 | Quantity | Definition |
 | --- | --- |
-| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` on branch b, strict, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
+| Selection S_b | `flag == 0`, `snr_min < S/N < snr_max`, `size_min < size < size_max` (and optional `NGMIX_SNR_R >= snr_r_min`) on branch b, finite coordinates; with `gal_size_corr_ell` the size cut uses size·(1−\|e\|²)/(1+\|e\|²) |
 | Per-object R_g | (e_i^{j+} − e_i^{j−})/(2h), all four elements, on S_ns |
 | DES table W | (Σ r)² / (n Σ \|e\|²/2) per (S/N, size) cell, unweighted, with r = (R_g,11 + R_g,22)/2, trained on S_ns |
 | DES weights | W evaluated at each branch's own S/N and size = T/T_PSF_FIT |
@@ -60,6 +60,7 @@ Catalogues of ShapePipe up to its tag `survey-2` quote errors 2.1 times too smal
 In a catalogue fitted in r and HSC z together, `NGMIX_SNR_<TYPE>` counts both bands, while `NGMIX_SNR_R_<TYPE>` holds the r epochs alone.
 The upper cut (`gal_snr_max`) always reads r alone, so adding z does not push bright galaxies over the upper limit, and the weights always read both bands.
 `gal_snr_min_band` chooses which S/N the lower cut (`gal_snr_min`) reads: `r` (the default, `NGMIX_SNR_R_<TYPE>`) or `both` (`NGMIX_SNR_<TYPE>`).
+Optional `gal_snr_r_min` requires `NGMIX_SNR_R_<TYPE> >= gal_snr_r_min` on every metacal image even when `gal_snr_min_band` is `both`; `mask_per_image_detection.yaml` sets `2` so asteroids appearing in a Subaru *g* coadd without an *r* counterpart leave the full-depth sample while the cut's selection response stays in `R_joint`.
 Where `NGMIX_SNR_R_<TYPE>` is absent (an r-only catalogue), both settings read `NGMIX_SNR_<TYPE>`, so one configuration and one weight table serve catalogues with and without z.
 The lower cut has to read the bands in which the catalogue was searched.
 ShapePipe searches every band it fits, and `mask_per_image_detection.yaml` sets `both`: on 20 simulated tiles m of r + z minus m of r alone is then +0.0044 ± 0.0034.
@@ -192,7 +193,8 @@ A table independent of the catalogue (the data's table, applied to simulations) 
 metacal:
   weight_scheme: des        # or iv, score; required
   gal_snr: FLUX/FLUX_ERR    # S/N of the cuts and table; or NGMIX_SNR
-  gal_snr_min_band: r       # lower S/N cut on joint r+z fits: r (default) or both; upper cut always reads r
+  gal_snr_min_band: r       # lower S/N cut on joint fits: r (default) or both; upper cut always reads r
+  gal_snr_r_min: 2          # optional: minimum NGMIX_SNR_R on each metacal image (>=)
   gal_star_prob_max: 0.05   # optional: leave out likely stars; needs aperture photometry
   des_num_bins: 20
   des_min_count: 3
