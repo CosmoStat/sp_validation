@@ -18,13 +18,12 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 from plotting_utils import (
     FIG_WIDTH_SINGLE,
     PAPER_MPLSTYLE,
-    compute_chi2_pte,
+    compute_pte_matrix,
     ell_bin_index,
     format_pte_colorbar,
     make_pte_colormap,
     make_pte_norm,
 )
-from pseudo_cl_io import load_pseudo_cl_data
 
 plt.style.use(PAPER_MPLSTYLE)
 
@@ -37,7 +36,7 @@ def _pseudo_cl_cov(results_dir, ver, nbins=32):
     return f"{results_dir}/pseudo_cl_cov_{ver}_powspace_nbins={nbins}.fits"
 
 
-def compute_pte_matrix(
+def compute_cl_pte_matrix(
     pseudo_cl_path, pseudo_cl_cov_path, fiducial_ell_min=None, fiducial_ell_max=None
 ):
     """Compute PTE matrix for all ell-bin cut combinations.
@@ -62,6 +61,8 @@ def compute_pte_matrix(
     stats : dict
         Summary statistics.
     """
+    from pseudo_cl_io import load_pseudo_cl_data
+
     # Load pseudo-Cl data
     data = load_pseudo_cl_data(pseudo_cl_path)
     ell = data["ELL"]
@@ -73,20 +74,7 @@ def compute_pte_matrix(
     cov_bb = hdu_cov["COVAR_BB_BB"].data
     hdu_cov.close()
 
-    # Compute PTE matrix
-    pte_matrix = np.full((n_ell, n_ell), np.nan)
-
-    for i_min in range(n_ell):
-        for i_max in range(i_min + 1, n_ell):
-            idx_slice = slice(i_min, i_max + 1)
-            bb_slice = cl_bb[idx_slice]
-            cov_slice = cov_bb[idx_slice, idx_slice]
-
-            try:
-                chi2, pte, dof = compute_chi2_pte(bb_slice, cov_slice)
-                pte_matrix[i_min, i_max] = pte
-            except np.linalg.LinAlgError:
-                pass
+    pte_matrix = compute_pte_matrix(cl_bb, cov_bb)
 
     # Compute statistics
     valid_ptes = pte_matrix[~np.isnan(pte_matrix)]
@@ -240,7 +228,9 @@ def create_single_panel(pte_matrix, ell, fid_i_min=None, fid_i_max=None):
     return fig
 
 
-def create_npanel_composite(matrices, ells, panel_labels, fid_indices=None):
+def create_npanel_composite(
+    matrices, ells, panel_labels, fid_indices=None, ncols=None, fig_width=7.0
+):
     """Create N-panel composite for appendix versions.
 
     Parameters
@@ -251,6 +241,12 @@ def create_npanel_composite(matrices, ells, panel_labels, fid_indices=None):
         Ell arrays for each version.
     panel_labels : list of str
         Labels for each panel.
+    fid_indices : list of tuple, optional
+        (i_min, i_max) of the scale cut that a square marks in each panel.
+    ncols : int, optional
+        Panels in a row. Default: all of them.
+    fig_width : float
+        Width of the figure in inches.
 
     Returns
     -------
@@ -258,40 +254,49 @@ def create_npanel_composite(matrices, ells, panel_labels, fid_indices=None):
         The composite figure.
     """
     n_panels = len(matrices)
-    gs_left, gs_right = 0.08, 0.94
-    gs_bottom, gs_top = 0.28, 0.92
+    ncols = ncols or n_panels
+    nrows = -(-n_panels // ncols)
+    left, right = 0.56, 0.42  # margins in inches
     wspace_val = 0.08
     cbar_ratio = 0.04
-    fig_width = 7.0
 
     # Compute fig_height so panels are exactly square — no vertical whitespace
-    total_width_units = n_panels + cbar_ratio + n_panels * wspace_val
-    panel_frac = (gs_right - gs_left) / total_width_units
-    panel_in = panel_frac * fig_width
-    fig_height = panel_in / (gs_top - gs_bottom)
+    total_width_units = ncols + cbar_ratio + ncols * wspace_val
+    panel_in = (fig_width - left - right) / total_width_units
+    bottom, top = 0.4375 * panel_in, 0.125 * panel_in
+    fig_height = bottom + top + panel_in * (nrows + (nrows - 1) * wspace_val)
+    gs_left, gs_right = left / fig_width, 1 - right / fig_width
+    gs_bottom, gs_top = bottom / fig_height, 1 - top / fig_height
 
     fig = plt.figure(figsize=(fig_width, fig_height))
-    width_ratios = [1] * n_panels + [cbar_ratio]
     gs = fig.add_gridspec(
-        1,
-        n_panels + 1,
-        width_ratios=width_ratios,
+        nrows,
+        ncols + 1,
+        width_ratios=[1] * ncols + [cbar_ratio],
         wspace=wspace_val,
+        hspace=wspace_val,
         left=gs_left,
         right=gs_right,
         bottom=gs_bottom,
         top=gs_top,
     )
 
-    axes = [fig.add_subplot(gs[i]) for i in range(n_panels)]
-    cax_placeholder = fig.add_subplot(gs[n_panels])  # position reference
+    axes = [fig.add_subplot(gs[i // ncols, i % ncols]) for i in range(n_panels)]
+    cax_placeholder = fig.add_subplot(gs[:, ncols])  # position reference
 
     for i, (ax, matrix, ell, label) in enumerate(
         zip(axes, matrices, ells, panel_labels)
     ):
         fi = fid_indices[i] if fid_indices else (None, None)
         im = plot_cl_pte_panel(
-            ax, matrix, ell, "", show_ylabel=(i == 0), fid_i_min=fi[0], fid_i_max=fi[1]
+            ax,
+            matrix,
+            ell,
+            "",
+            show_xlabel=(i + ncols >= n_panels),
+            show_ylabel=(i % ncols == 0),
+            fid_i_min=fi[0],
+            fid_i_max=fi[1],
         )
         # Version label inside panel (bottom-right)
         ax.text(
@@ -307,12 +312,13 @@ def create_npanel_composite(matrices, ells, panel_labels, fid_indices=None):
 
     # Draw first to get actual panel positions after aspect="equal" constraint
     fig.canvas.draw()
-    ax0_pos = axes[0].get_position()
+    y_top = axes[0].get_position().y1
+    y_bot = axes[-1].get_position().y0
     cax_pos = cax_placeholder.get_position()
     fig.delaxes(cax_placeholder)
 
-    # Colorbar at exact rendered panel height
-    cax = fig.add_axes([cax_pos.x0, ax0_pos.y0, cax_pos.width, ax0_pos.height])
+    # Colorbar at exact rendered height of the panels
+    cax = fig.add_axes([cax_pos.x0, y_bot, cax_pos.width, y_top - y_bot])
     cbar = fig.colorbar(im, cax=cax, spacing="proportional")
     format_pte_colorbar(cbar)
     # Drop "1" tick to avoid overlap with 0.95
@@ -399,7 +405,7 @@ def main(
             print(f"  WARNING: No covariance file found for {version}, skipping")
             continue
 
-        pte_matrix, ell, stats = compute_pte_matrix(
+        pte_matrix, ell, stats = compute_cl_pte_matrix(
             version_to_cl[version],
             version_to_cov[version],
             fiducial_ell_min=fiducial_ell_min,

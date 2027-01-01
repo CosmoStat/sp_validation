@@ -122,6 +122,23 @@ def compute_chi2_pte(data, covariance, n_samples=None):
     return chi2, pte, dof
 
 
+def compute_pte_matrix(data, covariance, n_samples=None):
+    """PTE of every contiguous range of at least two bins.
+
+    Element ``[i, j]`` covers bins ``i`` to ``j`` inclusive and is NaN for
+    ``j <= i``. ``n_samples`` is passed to :func:`compute_chi2_pte`.
+    """
+    n_bins = len(data)
+    pte_matrix = np.full((n_bins, n_bins), np.nan)
+    for i_min in range(n_bins):
+        for i_max in range(i_min + 1, n_bins):
+            cut = slice(i_min, i_max + 1)
+            _, pte_matrix[i_min, i_max], _ = compute_chi2_pte(
+                data[cut], covariance[cut, cut], n_samples
+            )
+    return pte_matrix
+
+
 def get_powspace_bin_edges(ell_eff, lmin=8, lmax=2048, power=0.5):
     """Reconstruct NaMaster powspace bin edges from effective ells.
 

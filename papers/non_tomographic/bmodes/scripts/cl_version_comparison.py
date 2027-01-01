@@ -29,7 +29,6 @@ from plotting_utils import (
     get_version_alpha,
     version_label,
 )
-from pseudo_cl_io import load_pseudo_cl_data
 
 plt.style.use(PAPER_MPLSTYLE)
 
@@ -69,6 +68,158 @@ def _resolve_pseudo_cl_paths(
     )
 
 
+def create_cl_version_figure(
+    datasets,
+    fiducial_idx,
+    scale_cut=None,
+    jitter_fraction=0.15,
+    box_style=None,
+    legend_ncol=4,
+):
+    """Draw C_ell^BB / sigma (top) and C_ell^EB / sigma (bottom) of every version.
+
+    Each dataset holds ``ell``, ``cl_bb_normalized``, ``cl_eb_normalized``,
+    ``label``, ``color``, ``alpha``, ``marker`` and ``fillstyle``.
+
+    Parameters
+    ----------
+    datasets : list of dict
+        The versions, on the same multipole bins.
+    fiducial_idx : int
+        Index of the version whose value the boxes mark.
+    scale_cut : tuple, optional
+        (ell_min, ell_max) outside which the panels are shaded.
+    jitter_fraction : float
+        Distance between neighboring versions in units of the bin width.
+    box_style : dict, optional
+        Styling for version boxes.
+    legend_ncol : int
+        Number of columns of the legend.
+    """
+    fig, (ax_bb, ax_eb) = plt.subplots(
+        2, 1, figsize=(FIG_WIDTH_FULL, FIG_WIDTH_FULL * 0.45), sharex=True
+    )
+
+    ell_ref = datasets[0]["ell"]
+    ell_widths = np.diff(ell_ref)
+    ell_widths = np.append(ell_widths, ell_widths[-1])
+
+    # Draw version spread boxes (before data points)
+    draw_normalized_boxes_ell_scale(
+        ax_bb,
+        ell_ref,
+        ell_widths,
+        datasets,
+        y_norm_key="cl_bb_normalized",
+        fiducial_idx=fiducial_idx,
+        jitter_fraction=jitter_fraction,
+        n_versions=len(datasets),
+        box_style=box_style,
+    )
+    draw_normalized_boxes_ell_scale(
+        ax_eb,
+        ell_ref,
+        ell_widths,
+        datasets,
+        y_norm_key="cl_eb_normalized",
+        fiducial_idx=fiducial_idx,
+        jitter_fraction=jitter_fraction,
+        n_versions=len(datasets),
+        box_style=box_style,
+    )
+
+    legend_handles = []
+    legend_labels = []
+
+    for i, data in enumerate(datasets):
+        ell = data["ell"]
+        jitter_offset = (i - (len(datasets) - 1) / 2) * jitter_fraction
+        ell_jittered = ell + jitter_offset * ell_widths
+        color = data["color"]
+        label = data["label"]
+        alpha = data["alpha"]
+        marker = data["marker"]
+        fillstyle = data["fillstyle"]
+        mfc = color if fillstyle == "full" else "none"
+
+        cl_bb_normalized = data["cl_bb_normalized"]
+        cl_eb_normalized = data["cl_eb_normalized"]
+
+        line_bb = ax_bb.errorbar(
+            ell_jittered,
+            cl_bb_normalized,
+            yerr=np.ones_like(cl_bb_normalized),
+            fmt=marker,
+            color=color,
+            alpha=alpha,
+            markerfacecolor=mfc,
+            markeredgecolor=color,
+            **ERRORBAR_DEFAULTS,
+            zorder=2,
+        )
+
+        ax_eb.errorbar(
+            ell_jittered,
+            cl_eb_normalized,
+            yerr=np.ones_like(cl_eb_normalized),
+            fmt=marker,
+            color=color,
+            alpha=alpha,
+            markerfacecolor=mfc,
+            markeredgecolor=color,
+            **ERRORBAR_DEFAULTS,
+            zorder=2,
+        )
+
+        # Collect legend handles from BB panel only
+        legend_handles.append(line_bb)
+        legend_labels.append(label)
+
+    all_ell = np.concatenate([d["ell"] for d in datasets])
+    ell_min, ell_max = all_ell.min() * 0.9, all_ell.max() * 1.05
+
+    # Major ticks at squares of multiples of ten, evenly spaced on this axis
+    major_ticks = [(10 * i) ** 2 for i in range(1, int(ell_max**0.5 // 10) + 1)]
+    minor_ticks = [i * 10 for i in range(1, 10)] + [
+        i * 100 for i in range(1, int(ell_max // 100) + 1)
+    ]
+
+    for ax, ylabel in [
+        (ax_bb, r"$C_\ell^{BB} / \sigma$"),
+        (ax_eb, r"$C_\ell^{EB} / \sigma$"),
+    ]:
+        ax.axhline(0, color="black", linewidth=0.8, alpha=0.6)
+        ax.set_xscale("squareroot")
+        ax.set_xlim(ell_min, ell_max)
+
+        # Shade excluded regions (matching cl_data_vector)
+        if scale_cut is not None:
+            ax.axvspan(ell_min, scale_cut[0], alpha=0.1, color="gray", zorder=0)
+            ax.axvspan(scale_cut[1], ell_max, alpha=0.1, color="gray", zorder=0)
+            ax.set_xlim(ell_min, ell_max)  # Restore limits after shading
+
+        ax.set_xticks(major_ticks)
+        ax.set_xticks(minor_ticks, minor=True)
+        ax.minorticks_on()
+        ax.tick_params(axis="x", which="minor", length=2, width=0.8)
+        ax.set_ylabel(ylabel)
+
+    # Legend only on upper panel, at bottom
+    ax_bb.legend(
+        legend_handles,
+        legend_labels,
+        loc="lower center",
+        ncol=legend_ncol,
+        frameon=True,
+        framealpha=0.9,
+    )
+
+    ax_eb.set_xlabel(r"$\ell$")
+    plt.tight_layout()
+    plt.subplots_adjust(hspace=0.08)
+    return fig
+
+
 def main(
     config,
     results_dir,
@@ -77,6 +228,8 @@ def main(
     fiducial_pseudo_cl_path=None,
     fiducial_pseudo_cl_cov_path=None,
 ):
+    from pseudo_cl_io import load_pseudo_cl_data
+
     # Scale cuts (Guerrini et al. fiducial ell range)
     ell_min_cut = int(config["cl"]["fiducial_ell_min"])
     ell_max_cut = int(config["cl"]["fiducial_ell_max"])
@@ -185,133 +338,17 @@ def main(
             }
         )
 
-    # Two-panel figure: BB (top) and EB (bottom)
-    fig, (ax_bb, ax_eb) = plt.subplots(
-        2, 1, figsize=(FIG_WIDTH_FULL, FIG_WIDTH_FULL * 0.45), sharex=True
-    )
-
-    ell_ref = datasets[0]["ell"]
-    ell_widths = np.diff(ell_ref)
-    ell_widths = np.append(ell_widths, ell_widths[-1])
-    jitter_fraction = 0.15
-
-    fiducial_idx = find_fiducial_index(datasets, fiducial_for_comparison)
-
-    # Pre-compute normalized values for box drawing
+    # Normalized values that the figure shows
     for data in datasets:
         data["cl_bb_normalized"] = data["cl_bb"] / data["sigma_bb"]
         data["cl_eb_normalized"] = data["cl_eb"] / data["sigma_eb"]
 
-    # Draw version spread boxes (before data points)
-    draw_normalized_boxes_ell_scale(
-        ax_bb,
-        ell_ref,
-        ell_widths,
+    fig = create_cl_version_figure(
         datasets,
-        y_norm_key="cl_bb_normalized",
-        fiducial_idx=fiducial_idx,
-        jitter_fraction=jitter_fraction,
-        n_versions=len(datasets),
+        find_fiducial_index(datasets, fiducial_for_comparison),
+        scale_cut=(ell_min_cut, ell_max_cut),
         box_style=box_style,
     )
-    draw_normalized_boxes_ell_scale(
-        ax_eb,
-        ell_ref,
-        ell_widths,
-        datasets,
-        y_norm_key="cl_eb_normalized",
-        fiducial_idx=fiducial_idx,
-        jitter_fraction=jitter_fraction,
-        n_versions=len(datasets),
-        box_style=box_style,
-    )
-
-    legend_handles = []
-    legend_labels = []
-
-    for i, data in enumerate(datasets):
-        ell = data["ell"]
-        jitter_offset = (i - (len(datasets) - 1) / 2) * jitter_fraction
-        ell_jittered = ell + jitter_offset * ell_widths
-        color = data["color"]
-        label = data["label"]
-        alpha = data["alpha"]
-        marker = data["marker"]
-        fillstyle = data["fillstyle"]
-        mfc = color if fillstyle == "full" else "none"
-
-        cl_bb_normalized = data["cl_bb_normalized"]
-        cl_eb_normalized = data["cl_eb_normalized"]
-
-        line_bb = ax_bb.errorbar(
-            ell_jittered,
-            cl_bb_normalized,
-            yerr=np.ones_like(cl_bb_normalized),
-            fmt=marker,
-            color=color,
-            alpha=alpha,
-            markerfacecolor=mfc,
-            markeredgecolor=color,
-            **ERRORBAR_DEFAULTS,
-            zorder=2,
-        )
-
-        ax_eb.errorbar(
-            ell_jittered,
-            cl_eb_normalized,
-            yerr=np.ones_like(cl_eb_normalized),
-            fmt=marker,
-            color=color,
-            alpha=alpha,
-            markerfacecolor=mfc,
-            markeredgecolor=color,
-            **ERRORBAR_DEFAULTS,
-            zorder=2,
-        )
-
-        # Collect legend handles from BB panel only
-        legend_handles.append(line_bb)
-        legend_labels.append(label)
-
-    all_ell = np.concatenate([d["ell"] for d in datasets])
-    ell_min, ell_max = all_ell.min() * 0.9, all_ell.max() * 1.05
-
-    major_ticks = np.array([100, 400, 900, 1600])
-    minor_ticks = [i * 10 for i in range(1, 10)] + [i * 100 for i in range(1, 21)]
-
-    for ax, ylabel in [
-        (ax_bb, r"$C_\ell^{BB} / \sigma$"),
-        (ax_eb, r"$C_\ell^{EB} / \sigma$"),
-    ]:
-        ax.axhline(0, color="black", linewidth=0.8, alpha=0.6)
-        ax.set_xscale("squareroot")
-        ax.set_xlim(ell_min, ell_max)
-
-        # Shade excluded regions (matching cl_data_vector)
-        xlim = ax.get_xlim()
-        ax.axvspan(xlim[0], ell_min_cut, alpha=0.1, color="gray", zorder=0)
-        ax.axvspan(ell_max_cut, xlim[1], alpha=0.1, color="gray", zorder=0)
-        ax.set_xlim(xlim)  # Restore limits after shading
-
-        ax.set_xticks(major_ticks)
-        ax.set_xticks(minor_ticks, minor=True)
-        ax.minorticks_on()
-        ax.tick_params(axis="x", which="minor", length=2, width=0.8)
-        ax.set_ylabel(ylabel)
-
-    # Legend only on upper panel, single row with four columns, at bottom
-    ax_bb.legend(
-        legend_handles,
-        legend_labels,
-        loc="lower center",
-        ncol=4,
-        frameon=True,
-        framealpha=0.9,
-    )
-
-    ax_eb.set_xlabel(r"$\ell$")
-    plt.tight_layout()
-    plt.subplots_adjust(hspace=0.08)
 
     # Save outputs into the lc output directory
     out_dir = Path(out_dir)

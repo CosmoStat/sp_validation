@@ -30,7 +30,6 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import yaml
 from matplotlib.patches import Rectangle
 from plotting_utils import (
     PAPER_MPLSTYLE,
@@ -38,8 +37,6 @@ from plotting_utils import (
     make_pte_colormap,
     make_pte_norm,
 )
-
-from sp_validation.b_modes import bins_from_scale_cut
 
 plt.style.use(PAPER_MPLSTYLE)
 
@@ -50,6 +47,8 @@ def resolve_fiducial_bin_window(edges, theta_min, theta_max):
     The cut snaps to the nearest reporting edges, as everywhere pure-E/B PTEs
     are read (``sp_validation.b_modes.bins_from_scale_cut``).
     """
+    from sp_validation.b_modes import bins_from_scale_cut
+
     start, stop = bins_from_scale_cut(edges[:-1], edges[1:], (theta_min, theta_max))
     return start, stop - 1
 
@@ -281,8 +280,8 @@ def plot_pte_panel(
         PTE matrix to plot.
     theta_grid : ndarray
         Angular scale grid for tick labels.
-    fid_start, fid_stop : int
-        Fiducial scale cut indices for marker.
+    fid_start, fid_stop : int or None
+        Indices of the scale cut that a square marks; None draws no square.
     title : str
         Panel title.
     show_xticklabels, show_yticklabels : bool
@@ -310,16 +309,17 @@ def plot_pte_panel(
     )
 
     # Fiducial scale cut marker (black square, no hatching for cleaner look)
-    ax.add_patch(
-        Rectangle(
-            (fid_start, fid_stop),
-            1,
-            1,
-            fill=False,
-            edgecolor="black",
-            linewidth=1.5,
+    if fid_start is not None:
+        ax.add_patch(
+            Rectangle(
+                (fid_start, fid_stop),
+                1,
+                1,
+                fill=False,
+                edgecolor="black",
+                linewidth=1.5,
+            )
         )
-    )
 
     # Title inside plot (bottom-right of empty upper triangle)
     if title:
@@ -614,6 +614,61 @@ def create_3panel_composite(
     return fig, stats, full_range_ptes
 
 
+def draw_pte_composite(rows, figsize, left=0.10, right=0.85, bottom=0.08, top=0.94):
+    """Draw a grid of PTE heatmaps with shared axes and a single colorbar.
+
+    Parameters
+    ----------
+    rows : list of list of tuple
+        One list per row of (pte_matrix, theta_grid, title, (fid_start,
+        fid_stop)), the arguments of :func:`plot_pte_panel`.
+    figsize : tuple
+        Width and height of the figure in inches.
+    left, right, bottom, top : float
+        Edges of the grid of panels, as fractions of the figure.
+    """
+    fig = plt.figure(figsize=figsize)
+    gs = fig.add_gridspec(
+        len(rows),
+        len(rows[0]),
+        wspace=0.03,
+        hspace=0.04,
+        left=left,
+        right=right,
+        bottom=bottom,
+        top=top,
+    )
+    for i, row in enumerate(rows):
+        for j, (pte_matrix, theta_grid, title, fid) in enumerate(row):
+            # Tick labels on the bottom row and the leftmost column only
+            im = plot_pte_panel(
+                fig.add_subplot(gs[i, j]),
+                pte_matrix,
+                theta_grid,
+                *fid,
+                title,
+                show_xticklabels=(i == len(rows) - 1),
+                show_yticklabels=(j == 0),
+            )
+
+    # Colorbar: use actual rendered positions after aspect="equal" constraint
+    fig.canvas.draw()
+    y_top = fig.axes[0].get_position().y1
+    y_bot = fig.axes[-1].get_position().y0
+    cbar_height = (y_top - y_bot) * 1.005
+    cbar_y0 = y_bot - (y_top - y_bot) * 0.0025
+    cax = fig.add_axes([right + 0.02, cbar_y0, 0.0225, cbar_height])
+    cbar = fig.colorbar(im, cax=cax, spacing="proportional")
+    format_pte_colorbar(cbar)
+    cbar.set_label("PTE", fontsize=9)
+    cbar.ax.tick_params(labelsize=7)
+
+    # Common axis labels
+    fig.text(0.50, 0.02, r"$\theta_{\min}$ [arcmin]", ha="center")
+    fig.text(0.02, 0.51, r"$\theta_{\max}$ [arcmin]", va="center", rotation="vertical")
+    return fig
+
+
 def create_9panel_composite(
     versions,
     pure_eb_pte_files,
@@ -653,28 +708,11 @@ def create_9panel_composite(
     all_full_range_ptes : dict
         Full-range PTEs keyed by version.
     """
-    n_versions = len(versions)
-    fig_width = 6.5
-    fig_height = 2.2 * n_versions * 0.90
-
-    fig = plt.figure(figsize=(fig_width, fig_height))
-    gs = fig.add_gridspec(
-        n_versions,
-        3,
-        width_ratios=[1, 1, 1],
-        wspace=0.03,
-        hspace=0.04,
-        left=0.10,
-        right=0.85,
-        bottom=0.08,
-        top=0.94,
-    )
-
     all_stats = {}
     all_full_range_ptes = {}
-    cosebis_axes = []
+    rows = []
 
-    for row_idx, version in enumerate(versions):
+    for version in versions:
         # Load all PTE data for this version
         matrices = _load_version_pte_data(
             pure_eb_pte_files, cosebis_pte_files, version, config, fiducial_overrides
@@ -695,56 +733,30 @@ def create_9panel_composite(
         xip_start, xip_stop = resolve_fiducial_bin_window(edges_pure_eb, *xip_fid)
         xim_start, xim_stop = resolve_fiducial_bin_window(edges_pure_eb, *xim_fid)
 
-        # Create subplot axes for this row
-        ax_xip = fig.add_subplot(gs[row_idx, 0])
-        ax_xim = fig.add_subplot(gs[row_idx, 1])
-        ax_cosebis = fig.add_subplot(gs[row_idx, 2])
-
-        # Y-axis labels on each row (leftmost column only)
-        # X-axis labels only on bottom row
-        show_yticklabels = True
-        show_xticklabels = row_idx == n_versions - 1
-
-        # Plot titles: version label + stat name on every row's panels
+        # Version label + stat name on every panel
         version_label = version_labels.get(version, version)
-        xip_title = rf"{version_label}: $\xi_+^{{\mathrm{{B}}}}$"
-        xim_title = rf"{version_label}: $\xi_-^{{\mathrm{{B}}}}$"
-        cosebis_title = rf"{version_label}: $B_n$"
-
-        # Plot panels
-        plot_pte_panel(
-            ax_xip,
-            pte_xip_B,
-            theta_pure_eb,
-            xip_start,
-            xip_stop,
-            xip_title,
-            show_xticklabels=show_xticklabels,
-            show_yticklabels=show_yticklabels,
+        rows.append(
+            [
+                (
+                    pte_xip_B,
+                    theta_pure_eb,
+                    rf"{version_label}: $\xi_+^{{\mathrm{{B}}}}$",
+                    (xip_start, xip_stop),
+                ),
+                (
+                    pte_xim_B,
+                    theta_pure_eb,
+                    rf"{version_label}: $\xi_-^{{\mathrm{{B}}}}$",
+                    (xim_start, xim_stop),
+                ),
+                (
+                    pte_cosebis,
+                    theta_cosebis,
+                    rf"{version_label}: $B_n$",
+                    (cosebis_fid_start, cosebis_fid_stop),
+                ),
+            ]
         )
-
-        plot_pte_panel(
-            ax_xim,
-            pte_xim_B,
-            theta_pure_eb,
-            xim_start,
-            xim_stop,
-            xim_title,
-            show_xticklabels=show_xticklabels,
-            show_yticklabels=False,
-        )
-
-        im_cosebis = plot_pte_panel(
-            ax_cosebis,
-            pte_cosebis,
-            theta_cosebis,
-            cosebis_fid_start,
-            cosebis_fid_stop,
-            cosebis_title,
-            show_xticklabels=show_xticklabels,
-            show_yticklabels=False,
-        )
-        cosebis_axes.append(ax_cosebis)
 
         # Compute statistics
         stats = {
@@ -766,24 +778,7 @@ def create_9panel_composite(
         )
         all_full_range_ptes[version] = full_range_ptes
 
-    # Colorbar: use actual rendered positions after aspect="equal" constraint
-    fig.canvas.draw()
-    first_ax = fig.axes[0]
-    last_ax = fig.axes[(n_versions - 1) * 3]
-    y_top = first_ax.get_position().y1
-    y_bot = last_ax.get_position().y0
-    cbar_height = (y_top - y_bot) * 1.005
-    cbar_y0 = y_bot - (y_top - y_bot) * 0.0025
-    cax = fig.add_axes([0.87, cbar_y0, 0.0225, cbar_height])
-    cbar = fig.colorbar(im_cosebis, cax=cax, spacing="proportional")
-    format_pte_colorbar(cbar)
-    cbar.set_label("PTE", fontsize=9)
-    cbar.ax.tick_params(labelsize=7)
-
-    # Common axis labels
-    fig.text(0.50, 0.02, r"$\theta_{\min}$ [arcmin]", ha="center")
-    fig.text(0.02, 0.51, r"$\theta_{\max}$ [arcmin]", va="center", rotation="vertical")
-
+    fig = draw_pte_composite(rows, figsize=(6.5, 2.2 * len(versions) * 0.90))
     return fig, all_stats, all_full_range_ptes
 
 
@@ -1037,6 +1032,8 @@ def _from_snakemake(smk):
 
 
 def _from_cli(argv=None):
+    import yaml
+
     ap = argparse.ArgumentParser(
         description="Configuration-space PTE matrix composites for the B-modes paper."
     )

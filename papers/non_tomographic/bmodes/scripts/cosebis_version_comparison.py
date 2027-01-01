@@ -25,9 +25,6 @@ from plotting_utils import (
     version_label,
 )
 
-from sp_validation import sacc_io
-from sp_validation.b_modes import calculate_cosebis
-
 plt.style.use(PAPER_MPLSTYLE)
 
 
@@ -40,6 +37,9 @@ def _create_stacked_bmode_figure(
     y_limits=None,
     x_offsets=None,
     box_style=None,
+    scale_labels=None,
+    legend_loc="upper center",
+    legend_ncol=4,
 ):
     """Create a vertically stacked B-mode COSEBIS comparison figure.
 
@@ -54,6 +54,10 @@ def _create_stacked_bmode_figure(
         Additive offsets for each version. Default: [-0.12, -0.04, 0.04, 0.12]
     box_style : dict, optional
         Styling for version boxes.
+    scale_labels : dict, optional
+        Names of the two panels. Default: {"fiducial": "Fiducial", "full": "Full"}
+    legend_loc, legend_ncol : str, int
+        Place and number of columns of the legend in the top panel.
     """
     if x_offsets is None:
         x_offsets = np.array([-0.20, -0.07, 0.07, 0.20])
@@ -64,7 +68,7 @@ def _create_stacked_bmode_figure(
     )
 
     modes = np.arange(1, nmodes + 1)
-    scale_labels = {"fiducial": "Fiducial", "full": "Full"}
+    scale_labels = scale_labels or {"fiducial": "Fiducial", "full": "Full"}
 
     panels = [
         ("full", full_datasets, axes[0], scale_cuts["full"]),
@@ -134,8 +138,8 @@ def _create_stacked_bmode_figure(
     axes[0].legend(
         legend_handles,
         legend_labels,
-        loc="upper center",
-        ncol=4,
+        loc=legend_loc,
+        ncol=legend_ncol,
         frameon=True,
         framealpha=0.9,
         handletextpad=0.3,
@@ -165,6 +169,9 @@ def main(
     fiducial_xi_path=None,
     fiducial_cov_path=None,
 ):
+    from sp_validation import sacc_io
+    from sp_validation.b_modes import calculate_cosebis
+
     # Leak-corrected versions (matches VERSIONS_LEAK_CORR in figures.smk)
     versions = [v for v in config["versions"] if "_leak_corr" in v and "_ecut" not in v]
     nmodes = config["fiducial"]["nmodes"]

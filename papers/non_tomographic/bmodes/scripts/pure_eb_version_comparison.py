@@ -27,12 +27,95 @@ from plotting_utils import (
 
 plt.style.use(PAPER_MPLSTYLE)
 
+# Error bars of the pure E/B figures (matching data vector style)
+PURE_EB_ERRORBAR = {
+    "markersize": 2.5,
+    "capsize": 1.5,
+    "capthick": 0.3,
+    "elinewidth": 0.4,
+    "markeredgewidth": 0.4,
+}
+
 
 def _extract_sigma(covariance, block_index, block_size):
     """Extract standard deviations from diagonal of covariance block."""
     block_slice = slice(block_index * block_size, (block_index + 1) * block_size)
     block = covariance[block_slice, block_slice]
     return np.sqrt(np.clip(np.diag(block), 0, None))
+
+
+def draw_pure_b_row(axes, datasets, fiducial_idx, x_offset_factors, box_style=None):
+    """Draw xi_B+ / sigma (left) and xi_B- / sigma (right) of every version.
+
+    Each dataset holds ``theta``, ``xip_B_normalized``, ``xim_B_normalized``,
+    ``label``, ``color``, ``alpha``, ``marker`` and ``fillstyle``. Returns the
+    left panel's error-bar handles, in the order of the datasets.
+    """
+    theta = datasets[0]["theta"]
+    handles = []
+    for ax, mode_key in zip(axes, ("xip_B", "xim_B")):
+        # Draw version spread boxes (before data points)
+        draw_normalized_boxes_log_scale(
+            ax,
+            theta,
+            datasets,
+            y_norm_key=f"{mode_key}_normalized",
+            fiducial_idx=fiducial_idx,
+            x_offset_range=(min(x_offset_factors), max(x_offset_factors)),
+            box_style=box_style,
+        )
+
+        for data, offset in zip(datasets, x_offset_factors):
+            # Error bars are 1 by construction
+            line = ax.errorbar(
+                data["theta"] * offset,
+                data[f"{mode_key}_normalized"],
+                yerr=np.ones(len(data["theta"])),
+                fmt=data["marker"],
+                color=data["color"],
+                alpha=data["alpha"],
+                markerfacecolor=data["color"]
+                if data["fillstyle"] == "full"
+                else "none",
+                markeredgecolor=data["color"],
+                **PURE_EB_ERRORBAR,
+                zorder=2,
+            )
+            if ax is axes[0]:
+                handles.append(line)
+
+        ax.axhline(0, color="k", linestyle="--", alpha=0.6, linewidth=0.8)
+        ax.set_xscale("log")
+        ax.set_xlim(1, 250)
+        ax.set_xlabel(r"$\theta$ [arcmin]")
+    axes[0].set_ylabel(r"$\xi^B / \sigma$")
+    return handles
+
+
+def create_pure_b_figure(
+    datasets, fiducial_idx, x_offset_factors, box_style=None, legend_ncol=3
+):
+    """The B-mode row by itself, with the legend above the two panels.
+
+    Takes the datasets of :func:`draw_pure_b_row`.
+    """
+    fig, axes = plt.subplots(
+        1, 2, figsize=(FIG_WIDTH_FULL, FIG_WIDTH_FULL * 0.34), sharey=True
+    )
+    handles = draw_pure_b_row(axes, datasets, fiducial_idx, x_offset_factors, box_style)
+    axes[0].set_title(r"$\xi_+^{\mathrm{B}}$")
+    axes[1].set_title(r"$\xi_-^{\mathrm{B}}$")
+    plt.tight_layout()
+    fig.legend(
+        handles,
+        [data["label"] for data in datasets],
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.95),
+        ncol=legend_ncol,
+        frameon=True,
+        framealpha=0.9,
+    )
+    return fig
 
 
 def _create_version_comparison_figure(
@@ -79,13 +162,6 @@ def _create_version_comparison_figure(
     fiducial_idx = find_fiducial_index(datasets, fiducial_version)
     theta = datasets[0]["theta"]
     x_offset_range = (min(x_offset_factors), max(x_offset_factors))
-
-    # Plotting parameters (matching data vector style)
-    ms = 2.5
-    capsize = 1.5
-    capthick = 0.3
-    elinewidth = 0.4
-    mew = 0.4
 
     legend_handles = []
     legend_labels = []
@@ -137,11 +213,7 @@ def _create_version_comparison_figure(
                 alpha=data["alpha"],
                 markerfacecolor=mfc,
                 markeredgecolor=data["color"],
-                markeredgewidth=mew,
-                markersize=ms,
-                capsize=capsize,
-                capthick=capthick,
-                elinewidth=elinewidth,
+                **PURE_EB_ERRORBAR,
                 zorder=2,
             )
 
@@ -158,61 +230,7 @@ def _create_version_comparison_figure(
             ax.set_ylabel(r"$\theta \xi \times 10^4$")
 
     # Bottom row: xi_B +/- normalized
-    for col, (mode_key, title) in enumerate(
-        [
-            ("xip_B", r"$\xi_+^{\mathrm{B}} / \sigma$"),
-            ("xim_B", r"$\xi_-^{\mathrm{B}} / \sigma$"),
-        ]
-    ):
-        ax = axes[1, col]
-
-        # Draw version spread boxes (before data points)
-        draw_normalized_boxes_log_scale(
-            ax,
-            theta,
-            datasets,
-            y_norm_key=f"{mode_key}_normalized",
-            fiducial_idx=fiducial_idx,
-            x_offset_range=x_offset_range,
-            box_style=box_style,
-        )
-
-        for i, data in enumerate(datasets):
-            theta_i = data["theta"]
-            offset = x_offset_factors[i] if i < len(x_offset_factors) else 1.0
-            marker = data.get(
-                "marker", MARKER_STYLES[i] if i < len(MARKER_STYLES) else "o"
-            )
-            fillstyle = data.get("fillstyle", "full")
-            mfc = data["color"] if fillstyle == "full" else "none"
-
-            y_norm = data[f"{mode_key}_normalized"]
-
-            # Plot all points (full color, error bars = 1 by construction)
-            ax.errorbar(
-                theta_i * offset,
-                y_norm,
-                yerr=np.ones(len(theta_i)),
-                fmt=marker,
-                color=data["color"],
-                alpha=data["alpha"],
-                markerfacecolor=mfc,
-                markeredgecolor=data["color"],
-                markeredgewidth=mew,
-                markersize=ms,
-                capsize=capsize,
-                capthick=capthick,
-                elinewidth=elinewidth,
-                zorder=2,
-            )
-
-        ax.axhline(0, color="k", linestyle="--", alpha=0.6, linewidth=0.8)
-        ax.set_xscale("log")
-        ax.set_xlim(1, 250)
-        ax.set_xlabel(r"$\theta$ [arcmin]")
-
-        if col == 0:
-            ax.set_ylabel(r"$\xi^B / \sigma$")
+    draw_pure_b_row(axes[1], datasets, fiducial_idx, x_offset_factors, box_style)
 
     # Legend in top-left of upper-right panel
     axes[0, 1].legend(
