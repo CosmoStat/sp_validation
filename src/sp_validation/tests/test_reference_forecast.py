@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 
 from sp_validation.reference_forecast import (
+    DEFAULT_RECIPE,
     REAL_SKY_FIVEBAND,
+    _load_offline_survey,
     merged_source_sample,
     project_desi_clustering_z,
     reference_forecast,
@@ -90,3 +92,16 @@ def test_reference_forecast_twopart_matches_onepart_close():
     assert r2.n_data == 2 * r1.n_data
     assert r2.n_params == r1.n_params + 13  # 4 extra m_u + 9 extra u_k n(z) modes
     assert 0.99 * r1.sigma_s8 < r2.sigma_s8 < 1.05 * r1.sigma_s8
+
+
+def test_offline_survey_keeps_lens_density_with_seven_bins():
+    """Lens counts follow the area for any number of bins, so densities stay the recipe's."""
+    n_eff, sigma_e = merged_source_sample()
+    sv = _load_offline_survey(
+        n_eff, sigma_e, area_lens=4049.9, area_src=4649.6,
+        recipe_path=DEFAULT_RECIPE.with_name("unions_full_area_lsx_m34.yaml"),
+        model="full_area_m34",
+    )
+    want = np.asarray(sv["lenses"]["fractions"], float) / 4099.28 / 3600
+    assert sv.n_lens == 7
+    assert np.allclose(sv.lens_density, want, rtol=1e-6)

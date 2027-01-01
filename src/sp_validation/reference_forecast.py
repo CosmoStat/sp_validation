@@ -174,15 +174,17 @@ def _load_offline_survey(
     recipe_path: Path = DEFAULT_RECIPE,
     cosmology: str = "recipe",
     cosmology_json: Path = DEFAULT_COSMOLOGY_JSON,
+    model: str = "full_area_data",
 ) -> Survey:
     recipe = recipe_3x2pt.load_recipe(
         recipe_path,
-        "full_area_data",
+        model,
         load_yaml=lambda p: yaml.safe_load(Path(p).read_text()),
         localise=None,
     )
-    recipe["lenses"]["area_deg2"] = float(area_lens)
-    recipe["lenses"]["count"] = int(round(8534860 * float(area_lens) / 4099.28))
+    lenses = recipe["lenses"]
+    lenses["count"] = int(round(lenses["count"] * float(area_lens) / lenses["area_deg2"]))
+    lenses["area_deg2"] = float(area_lens)
     if cosmology == "analysis":
         ac = json.loads(cosmology_json.read_text())["cosmology"]
         h = float(ac["h"])
@@ -230,17 +232,8 @@ def _build_harmonic_sacc(
             C_bp[i, j] = v
             C_bp[j, i] = v
 
-    deg2_sr = (np.pi / 180.0) ** 2
-    arcmin2_sr = (np.pi / (180.0 * 60.0)) ** 2
-    lens_counts_v200 = np.array([1182991, 2292362, 2343694, 1796419, 919394], float)
-    lens_noise = np.asarray(sv["covariance"].get("lens_noise", [1.0] * 5), float)
-    n_l_sr = lens_counts_v200 / (4099.28 * deg2_sr)
-    for i in range(sv.n_lens):
-        C_bp[i, i] += lens_noise[i] / n_l_sr[i]
-    for s in range(sv.n_source):
-        ne = sv.source_survey[s]["n_eff"]
-        se = sv.source_survey[s]["sigma_e_per_component"]
-        C_bp[sv.n_lens + s, sv.n_lens + s] += (se**2) / (ne / arcmin2_sr)
+    for i, f in enumerate(sv.fields):
+        C_bp[i, i] += sv.variance(f) / sv.density(f)
 
     full_sky = 41252.96125
     f_l = area_lens_deg2 / full_sky
@@ -268,15 +261,15 @@ def _build_harmonic_sacc(
                 cov[r, col] = diag_b[kb]
                 cov[col, r] = diag_b[kb]
 
+    op = np.broadcast_to(B[None, :, :], (n_p, n_b, lmax + 1))
     if include_ng_cov:
         from .cloe import covariance as cv
 
         n_pix = 12 * 64**2
         cap = np.arange(n_pix) / n_pix
         masks = {"g": (cap < f_l).astype(float), "l": (cap < f_s).astype(float)}
-        cov = cov + cv.non_gaussian(sv, masks, terms=("ssc", "cng"))
+        cov = cov + sum(cv.bandpower_non_gaussian(sv, masks, op).values())
 
-    op = np.broadcast_to(B[None, :, :], (n_p, n_b, lmax + 1))
     return sv.sacc(bp, op, cov=cov)
 
 
