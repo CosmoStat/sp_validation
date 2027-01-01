@@ -4,7 +4,7 @@
 
 ## Working here
 
-- **`develop` is the integration branch.** Redesign what you touch into the cleanest shape rather than stapling onto an old design. Open a PR when a human should review the change (a new interface, a change in a scientific quantity, or anything collaborators run by hand).
+- **Fast into `edge`, slow into `develop`:** `edge` is the leading development branch — fold verified work straight into `edge` once tests pass, with no PR or human review. `develop` is the Cail-reviewed stable branch; open a PR against `develop` when a feature is settled and ready for human review. Redesign what you touch into the cleanest shape rather than stapling onto an old design.
 - **The repository holds the library and its workflows, not a PR's evidence.** One-off comparisons, reference outputs, validation figures, and ad-hoc analysis scripts belong in PR descriptions (figures in a public gist), not committed as scripts or test data. Tests are self-contained known-answer checks; data is committed only as part of an official workflow.
 - **Every B-mode figure of a catalogue or sample is one of the B-modes paper's five**, drawn by `papers/non_tomographic/bmodes/scripts/compare_b_modes.py` from measured data with error bars; don't design others.
 
