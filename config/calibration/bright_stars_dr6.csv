@@ -24,9 +24,9 @@
 # by 8 points at 7.5' to 10' and 1.5 beyond 12.5', at G = 4.46 by 3 to 10' and 1 beyond.
 #
 # Globular cluster: NGC 2419 (Harris 1997; MASK_8_Manual stops at 2.3', blended
-# cluster stars extend to 4.5' across four tiles).
+# cluster stars lower the response of the shear sample out to 7.5', across four tiles).
 #
-# Nearby galaxies: the RC3 galaxies with D25 > 4' within 0.30 deg of a tile center whose centers
+# Nearby galaxies: the RC3 galaxies with D25 > 3.9' within 0.30 deg of a tile center whose centers
 # MASK_8_Manual leaves out. Radius D25 / 2, except for the Milky Way's satellites
 # Draco and Ursa Minor, whose stars enter the shear sample: 12' and 15', where the
 # density of selected objects is back within 10% of the field's (tiles 276.296,
@@ -37,7 +37,8 @@
 # in rings. M33 reaches 1.33 times its 25th-magnitude ellipse (47' by 28', covered by three
 # circles along the major axis). Four have no such tiles yet: Andromeda VI, Andromeda XXIX
 # and UGC 4879 take about three half-light radii, where the others end, and Canes Venatici I
-# the 6' within which v2.0.1 loses galaxies to crowding, and 2' more.
+# the 6' within which v2.0.1 loses galaxies to crowding, and 2' more. UGC 6446, whose arms
+# the search takes apart, was found by its dense and deaf cell of 3'.
 #
 # M31's giant stellar stream, whose red giants pass for galaxies in size and color, so
 # that no cut on objects removes them: on the 17 tiles centered inside this circle the
@@ -1479,7 +1480,7 @@ ra,dec,radius_arcmin,g_mag,reason,name
 166.335307,43.531991,2.04,7.91,bright_star_unmasked_dr6,DR3_778947814402602752
 271.332756,81.485762,2.04,7.91,bright_star_unmasked_dr6,DR3_2296115767281716224
 234.558543,36.247410,2.01,7.96,bright_star_unmasked_dr6,HIP76566
-114.535417,38.881944,4.50,10.39,globular_cluster_halo,NGC 2419
+114.535417,38.881944,7.50,10.39,globular_cluster_halo,NGC 2419
 134.752300,39.209500,2.05,,nearby_galaxy,UGC 4704
 149.860200,30.746400,6.00,,nearby_galaxy,Leo A
 160.685300,34.458400,2.35,,nearby_galaxy,A 1039+34
@@ -1511,4 +1512,8 @@ ra,dec,radius_arcmin,g_mag,reason,name
 27.384600,32.592500,3.00,,nearby_galaxy,UGC 1281
 29.727900,30.313900,2.00,,nearby_galaxy,dw0158+3018
 33.228700,32.815000,1.50,,nearby_galaxy,UGC 1703
+162.343000,51.051000,3.00,,nearby_galaxy,Willman 1
+171.668000,53.746000,2.00,,nearby_galaxy,UGC 6446
+123.450178,52.633366,2.20,,nearby_galaxy,UGC 4277
+157.575166,70.050076,2.24,,nearby_galaxy,A 1026+70A
 12.300000,37.900000,111.00,,stellar_stream,M31 giant stellar stream
