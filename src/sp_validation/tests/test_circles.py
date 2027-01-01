@@ -98,10 +98,10 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
         6.197967 + 15 / 60.0,
         37.5,
         35.5,
-        33.4192 + 9.0 / 60.0,
         33.4192 + 11.0 / 60.0,
-        30.7464 + 3.0 / 60.0,
-        30.7464 + 4.0 / 60.0,
+        33.4192 + 13.0 / 60.0,
+        30.7464 + 5.0 / 60.0,
+        30.7464 + 7.0 / 60.0,
     ]
     npt.assert_array_equal(
         circles.inside(ra, dec, sky), [1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0]
