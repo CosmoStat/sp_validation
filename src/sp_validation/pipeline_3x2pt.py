@@ -209,6 +209,11 @@ def fisher(
     xi_lmax=None,
     point_mass=False,
     baryon_prior=None,
+    alignment_prior=None,
+    a2_prior=None,
+    b_ta_prior=None,
+    neutrino_prior=None,
+    cosmology_priors=None,
 ):
     """Fisher widths of sigma8, S8 and Omega_m from SACC ``s`` under the recipe's
     cut ``cut``, with the priors' widths (flat: (max - min) / sqrt 12) added."""
@@ -219,11 +224,15 @@ def fisher(
     from sp_validation.cloe.probe import build_model as build
     from sp_validation.linear_posterior import model_jacobian
 
-    priors = (
-        survey.priors_with_baryon(baryon_prior)
-        if baryon_prior is not None
-        else survey.priors
+    survey = survey.with_choices(
+        baryon_prior=baryon_prior,
+        alignment_prior=alignment_prior,
+        a2_prior=a2_prior,
+        b_ta_prior=b_ta_prior,
+        neutrino_prior=neutrino_prior,
+        cosmology_priors=cosmology_priors,
     )
+    priors = survey.priors
     model = build(
         _probe_config(
             survey,
@@ -244,7 +253,11 @@ def fisher(
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.asarray(jax.jacobian(model.derived)(theta))
     sd = np.sqrt(np.diag(d @ cov @ d.T))
-    return dict(zip(model.DERIVED, sd.tolist()), bands=len(model.data))
+    return dict(
+        zip(model.DERIVED, sd.tolist()),
+        bands=len(model.data),
+        choices=survey.choice_record(cut=cut, space=space),
+    )
 
 
 def chain(
@@ -258,6 +271,11 @@ def chain(
     xi_lmax=None,
     point_mass=False,
     baryon_prior=None,
+    alignment_prior=None,
+    a2_prior=None,
+    b_ta_prior=None,
+    neutrino_prior=None,
+    cosmology_priors=None,
     n_eff=4000,
     n_live=2000,
     seed=1,
@@ -273,11 +291,15 @@ def chain(
     from cloerun.chain import run_chain
 
     tmp = Path(sacc_path).parent
-    priors = (
-        survey.priors_with_baryon(baryon_prior)
-        if baryon_prior is not None
-        else survey.priors
+    survey = survey.with_choices(
+        baryon_prior=baryon_prior,
+        alignment_prior=alignment_prior,
+        a2_prior=a2_prior,
+        b_ta_prior=b_ta_prior,
+        neutrino_prior=neutrino_prior,
+        cosmology_priors=cosmology_priors,
     )
+    priors = survey.priors
     cfg = dict(
         probe=_probe_config(
             survey,
@@ -340,6 +362,7 @@ def chain(
         wall=wall,
         blind=blind,
         summary=json.dumps(summary),
+        choices=json.dumps(survey.choice_record(cut=cut, space=space)),
     )
 
 
@@ -430,6 +453,11 @@ def main(argv=None):
         default="none",
     )
     ap.add_argument("--baryon-prior", default=None)
+    ap.add_argument("--alignment-prior", default=None)
+    ap.add_argument("--a2-prior", default=None)
+    ap.add_argument("--b-ta-prior", default=None)
+    ap.add_argument("--neutrino-prior", default=None)
+    ap.add_argument("--cosmology-priors", default=None)
     ap.add_argument("--lmax", type=int, default=None)
     ap.add_argument("--bandpowers", choices=("coupled", "decoupled"))
     ap.add_argument("--families", default=",".join(FAMILIES))
@@ -455,6 +483,11 @@ def main(argv=None):
         ("at", ("covariance", "covariance-real", "ssc", "ssc-real", "new-covariance")),
         ("mocks", ("chain",)),
         ("baryon_prior", ("fisher", "chain")),
+        ("alignment_prior", ("fisher", "chain")),
+        ("a2_prior", ("fisher", "chain")),
+        ("b_ta_prior", ("fisher", "chain")),
+        ("neutrino_prior", ("fisher", "chain")),
+        ("cosmology_priors", ("fisher", "chain")),
     )
     for attr, allowed_steps in _step_only:
         if getattr(a, attr) is not None and a.step not in allowed_steps:
@@ -704,6 +737,11 @@ def main(argv=None):
             xi_lmax=a.lmax,
             point_mass=False if a.point_mass == "none" else a.point_mass,
             baryon_prior=a.baryon_prior,
+            alignment_prior=a.alignment_prior,
+            a2_prior=a.a2_prior,
+            b_ta_prior=a.b_ta_prior,
+            neutrino_prior=a.neutrino_prior,
+            cosmology_priors=a.cosmology_priors,
         )
         a.out.write_text(json.dumps(result))
         print(result)
@@ -741,6 +779,11 @@ def main(argv=None):
                 xi_lmax=a.lmax,
                 point_mass=False if a.point_mass == "none" else a.point_mass,
                 baryon_prior=a.baryon_prior,
+                alignment_prior=a.alignment_prior,
+                a2_prior=a.a2_prior,
+                b_ta_prior=a.b_ta_prior,
+                neutrino_prior=a.neutrino_prior,
+                cosmology_priors=a.cosmology_priors,
                 n_eff=a.n_eff,
                 n_live=a.n_live,
                 cores=a.cores,

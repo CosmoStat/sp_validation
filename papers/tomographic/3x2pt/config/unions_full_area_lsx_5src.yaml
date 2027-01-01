@@ -44,6 +44,12 @@ models:
         delta_z_L_{i}: {dist: norm, loc: 0.0, scale: [0.011, 0.005, 0.006, 0.012, 0.050]}
         stretch_L_{i}: {dist: truncnorm, a: [-12.0, -12.0, -12.0, -12.0, -2.0], b: [20.0, 20.0, 20.0, 20.0, 3.3333333333333335], loc: 1.0, scale: [0.05, 0.05, 0.05, 0.05, 0.30]}
 
+# 4-bin list IA presets are invalid on a 5-source-bin survey; prune them so
+# Survey.with_choices() fails fast rather than lazily on .priors.
+alignment_priors:
+  per_bin_measured: null
+  per_bin_murray26: null
+
 lens_cuts_5src: &lens_5src
   lens_source_pairs: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4],
                       [1, 1], [1, 2], [1, 3], [1, 4],
@@ -59,6 +65,8 @@ cuts:
   aggressive: null
   per_bin_marginal: null
   per_bin_dmo: null
+  per_bin_14pairs: null
+  per_bin_lsx_14pairs: null
   per_bin:
     <<: *lens_5src
     shear:
@@ -76,6 +84,8 @@ real_cuts:
   aggressive: null
   per_bin_marginal: null
   per_bin_dmo: null
+  per_bin_14pairs: null
+  per_bin_lsx_14pairs: null
   per_bin:
     <<: *lens_5src
     xi_plus:
