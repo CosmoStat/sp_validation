@@ -26,11 +26,14 @@
 # Globular cluster: NGC 2419 (Harris 1997; MASK_8_Manual stops at 2.3', blended
 # cluster stars lower the response of the shear sample out to 7.5', across four tiles).
 #
-# Nearby galaxies: the RC3 galaxies with D25 > 3.9' within 0.30 deg of a tile center whose centers
-# MASK_8_Manual leaves out. Radius D25 / 2, except for the Milky Way's satellites
-# Draco and Ursa Minor, whose stars enter the shear sample: 12' and 15', where the
-# density of selected objects is back within 10% of the field's (tiles 276.296,
-# 178.314).
+# Nearby galaxies: those of the Siena Galaxy Atlas (Moustakas et al. 2023) with a
+# diameter D26 above 1' of whose ellipse MASK_8_Manual, a list of bright galaxies, and
+# the circles here leave more than a tenth open; where the atlas has no sky, those of
+# the RC3 with D25 above 1'. Radius: half the diameter. On survey-4 the objects inside
+# it, pieces of the galaxy among them, respond to shear at 0.63 +- 0.08 of the field's
+# rate, and those just outside at the field's. Draco and Ursa Minor, satellites of the
+# Milky Way whose stars enter the shear sample, have 12' and 15', where the density of
+# selected objects is back within 10% of the field's (tiles 276.296, 178.314).
 # Nearby galaxies whose resolved stars or outer knots enter the shear sample past
 # MASK_8_Manual, out to where density and response return to the field's. Every dwarf of
 # the Local Volume Database (Pace 2025, v1.1.3) on survey-3's and survey-4's tiles was read

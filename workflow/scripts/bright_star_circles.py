@@ -2,26 +2,32 @@
 config/calibration/bright_stars_dr6.csv the stars and nearby galaxies that its header calls for
 on the tiles listed and that it lacks. Rows that exist stay as they are.
 
-CATALOGUES is a directory with four tables:
+CATALOGUES is a directory with five tables:
 
   gaia_dr3.csv  ESA's archive: SELECT source_id, ra, dec, pmra, pmdec, phot_g_mean_mag
                 FROM gaiadr3.gaia_source WHERE phot_g_mean_mag < 8.05 AND dec > -9
   hip.tsv       VizieR I/239/hip_main: HIP,Vmag,B-V,RAICRS,DEICRS,pmRA,pmDE
   bsc.tsv       VizieR V/50/catalog: HR,Name,Vmag,B-V,_RAJ2000,_DEJ2000,pmRA,pmDE
+  SGA-2020.fits Siena Galaxy Atlas (Moustakas et al. 2023), from
+                portal.nersc.gov/project/cosmo/data/sga/2020
   rc3.tsv       VizieR VII/155/rc3: name,altname,D25,_RAJ2000,_DEJ2000
 """
 
 import sys
 from pathlib import Path
 
+import hpgeom
 import numpy as np
 import pandas as pd
+from astropy.io import fits
 from scipy.spatial import cKDTree
 
 from sp_validation import circles, masks
 
 EPOCH = 2020.0
 SAME = 30 / 3600  # degrees within which stars of two tables, alike to 3 mag, are one
+DIAMETER = 1.0  # arcmin, from which on a galaxy is masked
+OPEN = 0.1  # share of its ellipse that the masks may leave
 
 
 def radius(g):
@@ -118,6 +124,54 @@ def bare(table, mask):
     return ~covered | ~masks.on_map(mask, ra.ravel(), dec.ravel())
 
 
+def galaxies(folder):
+    """Galaxies above ``DIAMETER``: the Siena Galaxy Atlas with their ellipses at
+    26 mag/arcsec2 in r, and the RC3 with circles of D25 on sky that the atlas lacks."""
+    with fits.open(folder / "SGA-2020.fits") as f:
+        t = next(h.data for h in f[1:] if "D26" in h.columns.names)
+        size = np.where(t["D26"] > 0, t["D26"], t["D25_LEDA"])
+        numbers = (t["RA"], t["DEC"], size, t["BA"], t["PA"])
+        columns = zip(("ra", "dec", "diameter", "ba", "pa"), numbers)
+        atlas = pd.DataFrame({k: np.array(v, float) for k, v in columns})
+        atlas["name"] = np.char.strip(t["GALAXY"].astype(str))
+    rc3 = vizier(folder / "rc3.tsv")
+    more = pd.DataFrame(
+        dict(
+            ra=rc3._RAJ2000,
+            dec=rc3._DEJ2000,
+            diameter=10**rc3.D25 / 10,
+            ba=1.0,
+            pa=0.0,
+            name=rc3.name.where(rc3.name != "", rc3.altname),
+        )
+    )
+    more = more[[not j for j in neighbors(more, atlas, 1.0)]]
+    out = pd.concat([atlas, more], ignore_index=True)
+    return out[out.diameter >= DIAMETER]
+
+
+def open_share(table, mask, listed, points=100):
+    """Share of each galaxy's ellipse that neither the mask nor a listed circle covers."""
+    i = np.arange(points)
+    r, turn = np.sqrt((i + 0.5) / points), i * np.pi * (3 - 5**0.5)
+    share = np.zeros(len(table))
+    order = np.argsort(hpgeom.angle_to_pixel(128, table.ra, table.dec))
+    for part in np.array_split(order, len(order) // 100 + 1):
+        t = table.iloc[part]
+        ra, dec, half, ba, pa = (
+            t[k].to_numpy()[:, None] for k in ("ra", "dec", "diameter", "ba", "pa")
+        )
+        half, pa = half / 120, np.radians(pa)
+        along, across = half * r * np.cos(turn), half * ba * r * np.sin(turn)
+        east = along * np.sin(pa) - across * np.cos(pa)
+        north = along * np.cos(pa) + across * np.sin(pa)
+        ra = ((ra + east / np.cos(np.radians(dec))) % 360).ravel()
+        dec = (dec + north).ravel()
+        covered = masks.on_map(mask, ra, dec) | circles.inside(ra, dec, listed)
+        share[part] = 1 - covered.reshape(-1, points).mean(1)
+    return share
+
+
 if __name__ == "__main__":
     tiles, folder, mask_4, mask_8 = sys.argv[1:]
     tiles, folder = tile_centers(tiles), Path(folder)
@@ -133,24 +187,14 @@ if __name__ == "__main__":
     new["reason"] = np.where(new.g_mag < 6.5, "bright_star", "bright_star_unmasked_dr6")
     new = new[(new.g_mag < 6.5) | bare(new, mask_4)]
 
-    rc3 = vizier(folder / "rc3.tsv")
-    galaxies = pd.DataFrame(
-        dict(
-            ra=rc3._RAJ2000,
-            dec=rc3._DEJ2000,
-            radius_arcmin=10**rc3.D25 / 20,
-            reason="nearby_galaxy",
-            name=rc3.name.where(rc3.name != "", rc3.altname),
-        )
-    )
-    galaxies = galaxies[galaxies.radius_arcmin > 2]
-    near = neighbors(galaxies, tiles, 0.30)
-    galaxies = galaxies[[len(j) > 0 for j in near]]
-    galaxies = galaxies[~masks.on_map(mask_8, galaxies.ra, galaxies.dec)]
-    near = neighbors(galaxies, numbers, 1 / 60)
-    galaxies = galaxies[[len(j) == 0 for j in near]]
+    large = galaxies(folder)
+    large = large.assign(radius_arcmin=large.diameter / 2, reason="nearby_galaxy")
+    large = large[large.radius_arcmin < 30]
+    large = large[reaches(large, tiles)]
+    listed_circles = circles.read(circles.BRIGHT_STARS_DR6)
+    large = large[open_share(large, mask_8, listed_circles) > OPEN]
 
-    new = pd.concat([new, galaxies])
+    new = pd.concat([new, large])
     print(new.groupby("reason").size().to_string())
     text = new[["reason", "name"]].copy()
     for column, form in (("ra", "%.6f"), ("dec", "%.6f"), ("radius_arcmin", "%.2f")):

@@ -1,5 +1,7 @@
 """Sky circle lists: which positions fall inside listed bright-star or cluster masks."""
 
+import importlib.util
+
 import numpy as np
 import numpy.testing as npt
 import pandas as pd
@@ -80,7 +82,9 @@ def test_the_dr6_list_is_valid_and_covers_alioth_ngc2419_draco_and_theta_pegasi(
     sky = circles.read(circles.BRIGHT_STARS_DR6)
     assert len(sky) == len(table) > 1000
     stream = table["reason"] == "stellar_stream"
-    assert table["radius_arcmin"][~stream].between(1.5, 30).all()
+    galaxy = table["reason"] == "nearby_galaxy"
+    assert table["radius_arcmin"][~stream & ~galaxy].between(1.5, 30).all()
+    assert table["radius_arcmin"][galaxy].between(0.5, 30).all()
     assert table["reason"].notna().all()
     # Alioth (tile 216.292), HIP62641 (tile 306.255), and NGC 2419 outer halo at 6.5'
     # and 8.5', Draco at 11' and 13', theta Pegasi (tile 661.192) at 13' and 15',
@@ -115,3 +119,24 @@ def test_detection_checks_masked_respects_circle_lists(tmp_path):
     ra = np.array([193.508178, 120.0])
     dec = np.array([55.959785, 45.0])
     npt.assert_array_equal(dc.masked({}, ra, dec, {"MASK_BRIGHT_STARS": path}), [1, 0])
+
+
+def test_open_share_of_a_galaxy_follows_its_position_angle(tmp_path, monkeypatch):
+    script = circles.ROOT / "workflow/scripts/bright_star_circles.py"
+    spec = importlib.util.spec_from_file_location("bright_star_circles", script)
+    make = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make)
+    monkeypatch.setattr(masks, "on_map", lambda mask, ra, dec: np.zeros(len(ra), bool))
+    # A thin galaxy 10' long that points north-east (position angle 45 degrees), and
+    # circles 3' from its center to the north-east and to the north-west.
+    galaxy = pd.DataFrame(dict(ra=[180.0], dec=[40.0], diameter=10.0, ba=0.2, pa=45.0))
+    off = 3 / 2**0.5 / 60
+    shares = []
+    for side in (1, -1):
+        path = tmp_path / f"{side}.csv"
+        ra = 180 + side * off / np.cos(np.radians(40))
+        path.write_text(f"ra,dec,radius_arcmin\n{ra},{40 + off},1.5\n")
+        shares.append(make.open_share(galaxy, None, circles.read(path))[0])
+    # a 3' by 2' piece of an ellipse of 15.7 arcmin2, and nothing
+    assert shares[0] == pytest.approx(1 - 5 / 15.7, abs=0.05)
+    assert shares[1] == 1
