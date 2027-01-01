@@ -6,6 +6,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import numpy.testing as npt
+from scipy.stats import chi2
 
 SCRIPTS = Path(__file__).parents[3] / "papers/non_tomographic/bmodes/scripts"
 
@@ -74,3 +75,22 @@ def test_points_and_error_bars_are_the_measurements_in_sigma(
                 ends = np.array([segment[:, 1] for segment in bars.get_segments()])
                 npt.assert_allclose(ends, values[key][:, None] + [-1, 1])
     plt.close("all")
+
+
+def test_an_analytic_covariance_has_no_correction_for_the_number_of_skies(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import compare_b_modes
+
+    entry, expected = _entry(np.random.default_rng(2))
+    entry["xip_B"]["skies"] = None
+    corrections = {
+        "xip_B": 1,
+        "xim_B": (50 - 3 - 2) / (50 - 1),
+        "bb": (50 - 4 - 2) / (50 - 1),
+    }
+    for key, correction in corrections.items():
+        n = len(expected[key])
+        whole_range = compare_b_modes.pte_matrix(entry, key)[0, -1]
+        npt.assert_allclose(
+            whole_range, chi2.sf(correction * np.sum(expected[key] ** 2), n)
+        )

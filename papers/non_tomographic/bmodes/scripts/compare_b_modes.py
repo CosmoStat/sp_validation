@@ -32,8 +32,11 @@ The JSON file of an entry holds
 - ``cosebis``: B_n under ``1_250`` and ``1_12``, the ranges in arcmin
 
 where each statistic is a dict of ``value`` (the data), ``skies_mean``, ``error``
-(standard deviation of the skies) and ``cov`` (their covariance). An entry may
-lack any of the statistics.
+(standard deviation of the skies) and ``cov`` (their covariance). A statistic whose
+covariance doesn't come from the entry's ``skies`` has its own ``skies``: another
+number, or null for an analytic covariance, such as that of the shape noise. Its
+PTEs then have no correction for a finite number of skies. An entry may lack any of
+the statistics.
 
 ``export`` makes it from a folder with ``prep.npz`` (``ell``, ``ell_edges``,
 ``theta``), ``real.npz`` (the data) and one ``sky_*.npz`` per simulated sky. Those
@@ -130,6 +133,16 @@ def in_sigma(statistic):
     return residual(statistic) / np.array(statistic["error"])
 
 
+def pte_matrix(entry, key):
+    """PTE of a statistic for every contiguous range of bins."""
+    statistic = entry[key]
+    return compute_pte_matrix(
+        residual(statistic),
+        np.array(statistic["cov"]),
+        statistic.get("skies", entry["skies"]),
+    )
+
+
 def offsets(n, step, limit):
     """Offsets of ``n`` entries, ``step`` apart and at most ``limit`` from zero."""
     half = min(step * (n - 1) / 2, limit)
@@ -221,9 +234,7 @@ def draw_pure_b_ptes(entries, fiducial_idx):
     rows = [
         [
             (
-                compute_pte_matrix(
-                    residual(entry[key]), np.array(entry[key]["cov"]), entry["skies"]
-                ),
+                pte_matrix(entry, key),
                 entry["theta"],
                 rf"{entry['label']}: $\xi_{sign}^{{\mathrm{{B}}}}$",
                 (None, None),
@@ -247,12 +258,7 @@ def draw_cl_ptes(entries, fiducial_idx):
     n = len(entries)
     ncols = n if n <= 4 else 3
     return create_npanel_composite(
-        [
-            compute_pte_matrix(
-                residual(entry["bb"]), np.array(entry["bb"]["cov"]), entry["skies"]
-            )
-            for entry in entries
-        ],
+        [pte_matrix(entry, "bb") for entry in entries],
         [entry["ell"] for entry in entries],
         [entry["label"] for entry in entries],
         ncols=ncols,
