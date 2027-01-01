@@ -179,10 +179,16 @@ def masked(maps, ra, dec, circle_lists=None):
 # One tile
 
 
+def whole(path):
+    """The HDF5 file at `path`, read into memory at once: a catalogue's 480 columns
+    lie in thousands of small chunks, which a busy network disk serves one by one."""
+    return h5py.File(path, "r", driver="core", backing_store=False)
+
+
 def read_rows(path, selection):
     """Columns of one ``final_cat``: those the selection reads and those used here."""
     images = [response.SUFFIX[b] for b in response.BRANCHES]
-    with h5py.File(path) as f:
+    with whole(path) as f:
         names = set(pipeline.source_columns(selection, set(f))) & set(f)
         names |= {
             f"NGMIX_{c}_{i}" for c in ("RA", "DEC", "DETECTED", "FLUX") for i in images
@@ -224,7 +230,7 @@ def only_in_r(path):
     names = [
         f"FLUX{x}_AP_{b}_NOSHEAR" for b in seen_only_in_r.BANDS for x in ("", "ERR")
     ]
-    with h5py.File(path) as f:
+    with whole(path) as f:
         if names[0] in f:
             d = {n: f[n][()] for n in names}
         else:
