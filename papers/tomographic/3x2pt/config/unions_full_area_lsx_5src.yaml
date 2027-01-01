@@ -59,6 +59,8 @@ cuts:
   aggressive: null
   per_bin_marginal: null
   per_bin_dmo: null
+  per_bin_14pairs: null
+  per_bin_lsx_14pairs: null
   per_bin:
     <<: *lens_5src
     shear:

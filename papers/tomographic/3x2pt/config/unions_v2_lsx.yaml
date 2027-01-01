@@ -276,6 +276,86 @@ b_ta_priors:
   fixed_0: 0.0
   free: {dist: flat, min: -2.0, max: 2.0}
 
+# Selectable linear intrinsic-alignment amplitude presets (Survey.with_choices).
+alignment_priors:
+  one_amp:
+    cosmology:
+      A_IA: {dist: norm, loc: 0.83, scale: 0.78}
+      eta_IA: {dist: flat, min: -5.0, max: 5.0}
+    sources:
+      A_IA_{i}: null
+    input: {A_IA: 0.83, eta_IA: 0.0}
+  per_bin_measured:
+    cosmology: {A_IA: null, eta_IA: null}
+    sources:
+      A_IA_{i}: {dist: norm, loc: [0.69, 0.73, 0.29, 0.01], scale: 0.5}
+    input: {A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
+  per_bin_murray26:
+    cosmology: {A_IA: null, eta_IA: null}
+    sources:
+      A_IA_{i}: {dist: norm, loc: [0.80, 0.45, 0.00, -0.35], scale: 0.75}
+    input: {A_IA_0: 0.80, A_IA_1: 0.45, A_IA_2: 0.00, A_IA_3: -0.35}
+  per_bin_normal:
+    cosmology: {A_IA: null, eta_IA: null}
+    sources:
+      A_IA_{i}: {dist: norm, loc: 0.0, scale: 1.0}
+    input: {A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
+  per_bin_flat:
+    cosmology: {A_IA: null, eta_IA: null}
+    sources:
+      A_IA_{i}: {dist: flat, min: -3.0, max: 3.0}
+    input: {A_IA_0: 0.69, A_IA_1: 0.73, A_IA_2: 0.29, A_IA_3: 0.01}
+
+# Selectable quadratic tidal-torquing (A2_IA, eta2_IA) presets.
+a2_priors:
+  fixed_0:
+    fixed: {A2_IA: 0.0, eta2_IA: 0.0}
+    cosmology: {A2_IA: null, eta2_IA: null}
+    input: {A2_IA: 0.0, eta2_IA: 0.0}
+  normal_0p75:
+    fixed: {A2_IA: null, eta2_IA: 0.0}
+    cosmology:
+      A2_IA: {dist: norm, loc: 0.0, scale: 0.75}
+      eta2_IA: null
+    input: {A2_IA: 0.0, eta2_IA: 0.0}
+  free:
+    fixed: {A2_IA: null, eta2_IA: null}
+    cosmology:
+      A2_IA: {dist: flat, min: -3.0, max: 3.0}
+      eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
+    input: {A2_IA: 0.0, eta2_IA: 0.0}
+
+# Selectable neutrino-mass presets.
+neutrino_priors:
+  fixed_0p06:
+    probe: {n_massive_nu: 1}
+    fixed: {m_nu: 0.06}
+    cosmology: {m_nu: null}
+  free_desy6:
+    probe: {n_massive_nu: 3}
+    fixed: {m_nu: null}
+    cosmology:
+      m_nu: {dist: flat, min: 0.06, max: 0.6}
+
+# Selectable background-cosmology prior sets (legacy Flagship-2 vs published BBN/Planck/DES/KiDS).
+cosmology_prior_sets:
+  legacy_flagship2:
+    cosmology:
+      ombh2: {dist: norm, loc: 0.0219961, scale: 0.00055}
+      h: {dist: flat, min: 0.4, max: 0.91}
+      n_s: {dist: norm, loc: 0.96, scale: 0.042}
+      omch2: {dist: flat, min: 0.051, max: 0.2}
+  published:
+    cosmology:
+      # BBN (Schoneberg 2024, arXiv:2401.15054; DESI DR2, arXiv:2503.14744)
+      ombh2: {dist: norm, loc: 0.02218, scale: 0.00055}
+      # DES Y6 3x2pt (arXiv:2601.14559, Table 3)
+      h: {dist: flat, min: 0.58, max: 0.80}
+      # 10x Planck 2018 (arXiv:1807.06209; DESI DR2 n_{s,10})
+      n_s: {dist: norm, loc: 0.9649, scale: 0.042}
+      # KiDS-Legacy upper edge (arXiv:2503.19441, Table 3)
+      omch2: {dist: flat, min: 0.051, max: 0.255}
+
 # @sc [decision:scale_cut]
 # Scale cuts (sp_validation.cloe.cut). Lenses: 20 < ell < k_max h chi(<z>),
 # galaxy autos and neighboring cross-bin pairs, and the lens-source pairs with the lens in front of the source.
