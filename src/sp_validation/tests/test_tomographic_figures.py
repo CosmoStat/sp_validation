@@ -75,7 +75,7 @@ def test_an_offset_shared_by_one_group_shows_in_its_amplitude(data_vector):
     for i in rows:
         s.data[i].value = 0.8e-6
     table = bmode_ptes.amplitudes(s, (300, 1600), mocks)
-    assert set(table) == {"all", "low"}  # two bins: no high pair
+    assert set(table) == {"all", "auto", "low"}  # two bins: no high pair
     found = table["low"]["cl_bb"]
     used = 4 * 3  # bandpowers with 300 < ℓ < 1600, in three pairs
     assert found["value"] == pytest.approx(0.8e-6)

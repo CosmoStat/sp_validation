@@ -40,6 +40,7 @@ TESTS = {
 # Group of tomographic bin pairs -> the pairs in it, by one-based bins.
 GROUPS = {
     "all": lambda i, j: True,
+    "auto": lambda i, j: i == j,
     "low": lambda i, j: max(i, j) <= 2,
     "low_high": lambda i, j: min(i, j) <= 2 < max(i, j),
     "high": lambda i, j: min(i, j) > 2,

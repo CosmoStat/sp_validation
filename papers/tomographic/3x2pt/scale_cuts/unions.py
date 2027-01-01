@@ -799,8 +799,7 @@ def judge(model, like, data, scales):
     # in which one expansion about the input serves every vector
     lin = LinearModel.from_likelihood(like, model.priors, best)
     *probes, scale = points(model, like, scales)
-    # splits() calls the lower half small scales
-    tests = splits(*probes, 1 / scale if model.space == "harmonic" else scale)
+    tests = splits(*probes, scale, space=model.space)
     scores = linear_tests(lin, like.cov, data, tests, **scoring(like))
     return found, lin, tests, scores
 

@@ -58,6 +58,7 @@ measured again and saved without its shift, once that shift is seen to give back
 
 import argparse
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -208,28 +209,66 @@ def expect_sealed(s, sealed, blind, tolerance=1e-3):
         )
 
 
+def _resolve_lens_masks(survey, lens_mask):
+    """Return ``None`` when ``lens_mask`` is a single array, or ``{field: mask}``
+    for every lens field of ``survey`` when ``lens_mask`` is a mapping (falling
+    back to ``"g"`` if present, else raising ``KeyError``). Coarser masks are
+    upgraded to the finest ``nside`` so every field's mask alms match."""
+    if not isinstance(lens_mask, Mapping):
+        return None
+    out = {}
+    for f in survey.fields:
+        if f[0] != "g":
+            continue
+        if f in lens_mask:
+            out[f] = np.asarray(lens_mask[f], dtype=float)
+        elif "g" in lens_mask:
+            out[f] = np.asarray(lens_mask["g"], dtype=float)
+        else:
+            raise KeyError(
+                f"lens_mask mapping is missing {f!r} (and has no 'g' fallback)"
+            )
+    lengths = {len(m) for m in out.values()}
+    if len(lengths) > 1:
+        import healpy as hp
+
+        nside_hi = hp.npix2nside(max(lengths))
+        out = {
+            f: hp.ud_grade(m, nside_hi) if len(m) < max(lengths) else m
+            for f, m in out.items()
+        }
+    return out
+
+
 def fields(survey, sources, lenses, lens_mask):
     """{field: NaMaster catalogue field} of every tracer of ``survey``, from
-    sources declared ``none``."""
+    sources declared ``none``. ``lens_mask`` may be one HEALPix map shared by
+    every lens bin or a ``{field: mask}`` mapping per lens bin."""
     expect_blind(sources, "none")
     import healpy as hp
     import pymaster as nmt
 
     lmax = survey["lmax"]
-    lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
-    covered = inside(lens_mask, lenses["ra"], lenses["dec"])
+    per_bin = _resolve_lens_masks(survey, lens_mask)
+    if per_bin is None:
+        lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
+        covered = inside(lens_mask, lenses["ra"], lenses["dec"])
+    else:
+        lmax_mask = max(3 * hp.npix2nside(len(m)) - 1 for m in per_bin.values())
+        covered = None
     out = {}
     for f in survey.fields:
         i = int(f[1:])
         if f[0] == "g":
-            ra, dec, w = lens_bin(survey, lenses, i, lens_mask, covered)
+            mask_f = lens_mask if per_bin is None else per_bin[f]
+            ra, dec, w = lens_bin(survey, lenses, i, mask_f, covered)
             out[f] = nmt.NmtFieldCatalogClustering(
                 [ra, dec],
                 w,
                 None,
                 None,
                 lmax,
-                mask=lens_mask,
+                mask=mask_f,
                 lonlat=True,
             )
         else:
@@ -347,6 +386,27 @@ def norms(survey, nmt_fields):
     return out
 
 
+def _lens_mask_groups(survey, nmt_fields):
+    """Map each field to a cache key for :func:`windows`: lens fields with
+    identical mask alms share one key so their coupling matrices are computed
+    once, while lens bins with distinct masks get separate keys."""
+    lens_keys = {}
+    seen = []
+    for f in survey.fields:
+        if f[0] != "g":
+            continue
+        alm = nmt_fields[f].get_mask_alms()
+        for key, ref in seen:
+            if alm.shape == ref.shape and np.array_equal(alm, ref):
+                lens_keys[f] = key
+                break
+        else:
+            key = f"g#{len(seen)}"
+            seen.append((key, alm))
+            lens_keys[f] = key
+    return lens_keys
+
+
 def windows(survey, nmt_fields):
     """``(op, norm, leak)``: op (n_pair, n_band, lmax + 1) the bandpower window
     of each spectrum, norm (n_pair,) its mask normalisation, and leak (n_pair,
@@ -359,13 +419,13 @@ def windows(survey, nmt_fields):
     lmax, B = survey["lmax"], survey.binning
     bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
     norm = norms(survey, nmt_fields)
+    lens_keys = _lens_mask_groups(survey, nmt_fields)
     done = {}
     op, leak = [], []
     shape = (np.arange(lmax + 1) + 30.0) ** -1.2
     shape[:2] = 0
     for a, b in survey.pairs:
-        # lens bins share one mask: their couplings with a given field are equal
-        key = (_mask_key(survey, a), _mask_key(survey, b), a == b)
+        key = (lens_keys.get(a, a), lens_keys.get(b, b), a == b)
         if key not in done:
             w = nmt.NmtWorkspace.from_fields(nmt_fields[a], nmt_fields[b], bins)
             m = w.get_coupling_matrix()

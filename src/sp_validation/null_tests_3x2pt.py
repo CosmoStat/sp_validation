@@ -517,6 +517,125 @@ def shear_ratios(s, rows):
     return np.array(out)
 
 
+# ---- auto-spectra B-mode statistic ------------------------------------------- #
+def auto_bmode_statistic(
+    bb,
+    cov,
+    *,
+    pairs=None,
+    ell=None,
+    gamma=0.8,
+    ell_pivot=1000.0,
+    mocks=None,
+):
+    """1-dof matched-filter B-mode amplitude on the tomographic auto-spectra
+    alone (statistic only, no pass rule).
+
+    ``bb`` has shape ``(n_row, n_band)``: either every shear pair when ``pairs``
+    (sequence of ``(a, b)`` labels; rows with ``a == b`` are kept) is given, or
+    already the auto-spectra alone when ``pairs is None``. ``cov`` is either the
+    full ``(n_row * n_band, n_row * n_band)`` covariance or the per-point
+    variance array of shape ``bb.shape`` (or flattened). When ``ell`` is given
+    and ``gamma != 0``, the template is ``(ell / ell_pivot) ** (-gamma)``;
+    otherwise it is flat across bands.
+
+    Returns ``{"value", "sigma", "z", "pte", "n_auto", "n_band"}`` and, when
+    ``mocks`` of shape ``(n_mock, n_row, n_band)`` is given, ``"mocks"`` with
+    the ensemble distribution under the same weights.
+    """
+    from scipy import stats
+
+    bb = np.asarray(bb, dtype=float)
+    if bb.ndim != 2:
+        raise ValueError(f"bb must be 2D (n_row, n_band), got shape {bb.shape}")
+    n_row, n_band = bb.shape
+    if pairs is not None:
+        if len(pairs) != n_row:
+            raise ValueError(
+                f"len(pairs)={len(pairs)} does not match bb.shape[0]={n_row}"
+            )
+        keep = [k for k, (a, b) in enumerate(pairs) if a == b]
+        if not keep:
+            raise ValueError("pairs contains no auto-spectra (a == b)")
+    else:
+        keep = list(range(n_row))
+    n_auto = len(keep)
+    data = bb[keep].ravel()
+
+    cov_arr = np.asarray(cov, dtype=float)
+    n_all = n_row * n_band
+    n_sel = n_auto * n_band
+    idx = np.concatenate([np.arange(k * n_band, (k + 1) * n_band) for k in keep])
+    if cov_arr.shape == (n_all, n_all):
+        cov_sel = cov_arr[np.ix_(idx, idx)]
+        var = None
+    elif cov_arr.shape == bb.shape and cov_arr.shape == (n_sel, n_sel):
+        raise ValueError(
+            f"ambiguous cov shape {cov_arr.shape} matches both bb.shape and "
+            "(n_sel, n_sel); pass 1D variances or the full (n_all, n_all) covariance"
+        )
+    elif cov_arr.shape == bb.shape:
+        var = cov_arr[keep].ravel()
+        cov_sel = None
+    elif cov_arr.shape == (n_all,):
+        var = cov_arr[idx]
+        cov_sel = None
+    elif cov_arr.shape == (n_sel, n_sel):
+        cov_sel = cov_arr
+        var = None
+    else:
+        raise ValueError(
+            f"cov shape {cov_arr.shape} is incompatible with bb shape {bb.shape}"
+        )
+
+    if ell is not None and gamma:
+        ell_arr = np.asarray(ell, dtype=float)
+        if ell_arr.shape != (n_band,):
+            raise ValueError(
+                f"ell shape {ell_arr.shape} does not match n_band={n_band}"
+            )
+        band_t = (ell_arr / float(ell_pivot)) ** (-float(gamma))
+    else:
+        band_t = np.ones(n_band, dtype=float)
+    template = np.tile(band_t, n_auto)
+
+    if cov_sel is None:
+        if not np.all((var > 0) & np.isfinite(var)):
+            raise ValueError("variances for auto-spectra must be finite and positive")
+        w = template / var
+    else:
+        w = np.linalg.solve(cov_sel, template)
+    norm = float(template @ w)
+    if not (norm > 0 and np.isfinite(norm)):
+        raise ValueError("auto-spectra Fisher weight must be positive and finite")
+    sigma = norm**-0.5
+    weights = w / norm
+    value = float(weights @ data)
+    z = value / sigma
+    out = {
+        "value": value,
+        "sigma": float(sigma),
+        "z": float(z),
+        "pte": float(2 * stats.norm.sf(abs(z))),
+        "n_auto": n_auto,
+        "n_band": n_band,
+    }
+    if mocks is not None:
+        m = np.asarray(mocks, dtype=float)
+        if m.ndim != 3 or m.shape[1:] != bb.shape:
+            raise ValueError(
+                f"mocks must have shape (n_mock, {n_row}, {n_band}), got {m.shape}"
+            )
+        drawn = m[:, keep, :].reshape(len(m), n_sel) @ weights
+        out["mocks"] = {
+            "n": len(drawn),
+            "mean": float(drawn.mean()),
+            "scatter": float(drawn.std(ddof=1)),
+            "at_or_above": int((drawn >= value).sum()),
+        }
+    return out
+
+
 # ---- ranks among mocks ------------------------------------------------------- #
 def statistics(x):
     """``(chi2, mean)``, each (n_sky, n_row + 1), of the skies ``x`` (n_sky,
