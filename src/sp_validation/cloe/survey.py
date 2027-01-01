@@ -757,6 +757,7 @@ class Survey:
             return self
 
         import copy
+
         from .priors import BARYON_PRIOR_PRESETS
 
         recipe = copy.deepcopy(self.recipe)

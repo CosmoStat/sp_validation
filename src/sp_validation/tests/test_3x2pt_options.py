@@ -307,6 +307,7 @@ def test_baryon_prior_wide_gas_and_legacy_label(monkeypatch):
     """wide_gas (7.85 +- 0.25) is selectable beside flat uninformative [7.3, 8.5],
     while legacy lsx_ggl_ksz_tsz (7.70 +- 0.12) stays loadable and default is unchanged."""
     from cloerun._core.priors import _distribution
+
     from sp_validation.cloe.priors import (
         BARYON_PRIOR_PRESETS,
         LSX_BARYON_PRIOR,
