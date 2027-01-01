@@ -383,6 +383,18 @@ def test_bins_are_calibrated_in_joint_psf_g_share_and_z_cells(tmp_path):
                     table,
                 )["R"]
                 if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
+                    cell_grps = response.cell_band_group(
+                        np.arange(12), psf_edges, g_edges
+                    )
+                    grp_cells = np.flatnonzero(cell_grps == cell_grps[s])
+                    grp_rows = keep & (tom == 2) & np.isin(step, grp_cells)
+                    fb = response.estimate(
+                        response.accumulate(
+                            data, cuts, table[:2], preselection=grp_rows
+                        ),
+                        table,
+                    )["R"]
+                if not (np.all(np.isfinite(fb)) and np.trace(fb) > 0.2):
                     fb = entry["records"]["2"]["R"]
                 npt.assert_allclose(R, fb, rtol=1e-10)
     assert direct >= 8

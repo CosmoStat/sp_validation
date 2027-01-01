@@ -42,14 +42,12 @@ from astropy.wcs import WCS
 from scipy.spatial import cKDTree
 
 from .. import response
-from ..full_area_3x2pt import (
-    DEFAULT_FIVEBAND_BIN_EDGES,
-    METACAL_STEP,
-    _assign_bins_fiveband_branch,
-)
+from ..full_area_3x2pt import DEFAULT_FIVEBAND_BIN_EDGES
 from ..nz import inputs as nz_inputs
 from ..sample import pipeline
 from .truth import apply_star_light_mask, apply_star_mask, match_truth
+
+METACAL_STEP = 0.01
 
 SHEARS = ("1p2z", "1m2z", "1z2p", "1z2m")
 G_DEFAULT = 0.025
@@ -584,7 +582,7 @@ def _accumulate_one(job: tuple) -> tuple[str, str, str, dict[tuple[str, str], An
             elif q == "depth":
                 v[b] = tile_depth(at[0], at[1], cfg, tile)
             elif q == "photoz":
-                v[b] = _assign_bins_fiveband_branch(rows, b, photoz_edges)
+                v[b] = pipeline.assign_fiveband_bins(rows, b, photoz_edges)
             elif per_image or not v:
                 v[b] = np.full(len(keep), np.nan)
                 v[b][seen] = match_truth(at[0][seen], at[1][seen], *galaxies(q))[match_key]

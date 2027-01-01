@@ -1,78 +1,13 @@
-"""Tests for sp_validation.full_area_3x2pt."""
-
-import json
+"""Tests for sp_validation.full_area_3x2pt and unified calibration parity."""
 
 import numpy as np
 import pytest
 import yaml
 
 from sp_validation import full_area_3x2pt as fa
-
-
-def _make_fake_tile(path, rng, n=400, ra0=200.0, dec0=50.0, r_true=(0.8, 1.0)):
-    """Create a synthetic rows.py tile .npz with known linear response in 2 seeing steps."""
-    ra = ra0 + rng.uniform(-0.2, 0.2, n)
-    dec = dec0 + rng.uniform(-0.2, 0.2, n)
-    # Half sharp (FWHM=0.60 -> T_PSF = (0.60/2)^2 / ln(2)), half blurry (FWHM=0.90)
-    fwhm = np.where(np.arange(n) < n // 2, 0.60, 0.90)
-    t_psf = (fwhm / 2.0) ** 2 / np.log(2.0)
-    r_gal = np.where(np.arange(n) < n // 2, r_true[0], r_true[1])
-
-    sel = np.ones((5, n), dtype=bool)
-    w = np.full((5, n), 2.0, dtype=np.float32)
-    e1_0 = rng.normal(0.0, 0.2, n)
-    e2_0 = rng.normal(0.0, 0.2, n)
-    h = 0.01
-    e1 = np.array(
-        [e1_0, e1_0 + r_gal * h, e1_0 - r_gal * h, e1_0, e1_0], dtype=np.float32
-    )
-    e2 = np.array(
-        [e2_0, e2_0, e2_0, e2_0 + r_gal * h, e2_0 - r_gal * h], dtype=np.float32
-    )
-    zb = np.linspace(0.15, 1.15, n)
-    seen = np.ones(n, dtype=bool)
-    np.savez(
-        path,
-        sel=sel,
-        w=w,
-        e1=e1,
-        e2=e2,
-        ra=ra,
-        dec=dec,
-        ngmix_t_psf_orig_noshear=t_psf,
-        zb=zb,
-        seen=seen,
-    )
-
-
-def test_build_sources_seeing_calibration_and_duplicates(tmp_path):
-    rng = np.random.default_rng(42)
-    rows_dir = tmp_path / "rows"
-    rows_dir.mkdir()
-    _make_fake_tile(rows_dir / "200.280.npz", rng, n=400, ra0=200.0, dec0=50.0)
-    _make_fake_tile(rows_dir / "201.280.npz", rng, n=400, ra0=201.0, dec0=50.0)
-
-    out_dir = tmp_path / "out"
-    survey_tomo, rec = fa.build_sources(
-        [str(rows_dir)],
-        out_dir,
-        psf_size_edges=(0.75,),
-        min_tiles_for_seeing=2,
-        min_step_count=50,
-        workers=1,
-    )
-    assert rec["cells_applied"] is True
-    assert rec["cross_tile_pairs_lt_0p5arcsec"] == 0
-    r_all = np.array(rec["records"]["all"]["cells"]["R"])
-    assert np.allclose(r_all[0], np.diag([0.8, 0.8]), atol=1e-3)
-    assert np.allclose(r_all[1], np.diag([1.0, 1.0]), atol=1e-3)
-
-    src = np.load(out_dir / "sources.npz")
-    assert str(src["blind"]) == "unions"
-    assert set(src.files) == {"ra", "dec", "e1", "e2", "w", "bin", "blind"}
-    assert len(src["ra"]) == 800
-    assert survey_tomo["tiles"]["all"] == 2
-    assert json.loads((out_dir / "survey_tomo.json").read_text())["area_deg2"] > 0
+from sp_validation import io, response
+from sp_validation.hats import write_hats
+from sp_validation.sample import pipeline as sample_pipeline
 
 
 def test_cross_tile_duplicate_guard_triggers():
@@ -98,8 +33,6 @@ def _make_fake_fiveband_final_cat(
     """Create a synthetic five-band final_cat HDF5 with per-image photometry."""
     import h5py
 
-    from sp_validation import response
-
     ra = ra0 + rng.uniform(-0.15, 0.15, n)
     dec = dec0 + rng.uniform(-0.15, 0.15, n)
     t_psf = np.full(n, (0.70 / 2.0) ** 2 / np.log(2.0), dtype=np.float64)
@@ -113,6 +46,9 @@ def _make_fake_fiveband_final_cat(
         "p2": (0, r_true * h),
         "m2": (0, -r_true * h),
     }
+    tile_int = int(round(float(tile_id) * 1000))
+    numbers = np.arange(1, n + 1, dtype=np.int32)
+    obj_ids = 10**12 + np.int64(tile_int) * 10**6 + numbers.astype(np.int64)
 
     with h5py.File(path, "w") as f:
         f.create_dataset("RA", data=ra)
@@ -132,7 +68,8 @@ def _make_fake_fiveband_final_cat(
         f.create_dataset("N_EPOCH", data=np.full(n, 4, dtype=np.int16))
         f.create_dataset("NGMIX_N_EPOCH", data=np.full(n, 4, dtype=np.int16))
         f.create_dataset("TILE_ID", data=np.full(n, float(tile_id), dtype=np.float64))
-        f.create_dataset("NUMBER", data=np.arange(1, n + 1, dtype=np.int32))
+        f.create_dataset("NUMBER", data=numbers)
+        f.create_dataset("OBJECT_ID", data=obj_ids)
         f.create_dataset("NGMIX_SLOT", data=np.zeros(n, dtype=np.int16))
         f.create_dataset(
             "NGMIX_G1_PSF_ORIG_NOSHEAR", data=np.zeros(n, dtype=np.float64)
@@ -143,14 +80,12 @@ def _make_fake_fiveband_final_cat(
         f.create_dataset("NGMIX_T_PSF_ORIG_NOSHEAR", data=t_psf)
         for band in ("u", "g", "r", "i", "z", "z2"):
             f.create_dataset(f"EXTINCTION_{band}", data=np.zeros(n, np.float32))
-        if has_z:
-            tz = np.where(np.arange(n) < n // 2, 0.12, 0.25)
-            f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=tz)
-            f.create_dataset("NGMIX_HSC_Z_NOSHEAR", data=np.ones(n, dtype=bool))
-        if has_g:
-            tg = np.where(np.arange(n) < n // 2, 0.11, 0.26)
-            f.create_dataset("NGMIX_T_PSF_RECONV_G", data=tg)
-            f.create_dataset("NGMIX_HSC_G_NOSHEAR", data=np.ones(n, dtype=bool))
+        tz = np.where(np.arange(n) < n // 2, 0.12, 0.25) if has_z else np.full(n, np.nan)
+        f.create_dataset("NGMIX_T_PSF_RECONV_Z", data=tz)
+        f.create_dataset("NGMIX_HSC_Z_NOSHEAR", data=np.full(n, has_z, dtype=bool))
+        tg = np.where(np.arange(n) < n // 2, 0.11, 0.26) if has_g else np.full(n, np.nan)
+        f.create_dataset("NGMIX_T_PSF_RECONV_G", data=tg)
+        f.create_dataset("NGMIX_HSC_G_NOSHEAR", data=np.full(n, has_g, dtype=bool))
 
         z_base = np.linspace(0.20, 1.10, n)
         for br in response.BRANCHES:
@@ -160,7 +95,7 @@ def _make_fake_fiveband_final_cat(
             f.create_dataset(f"NGMIX_G1_{s}", data=(g1_0 + d1).astype(np.float32))
             f.create_dataset(f"NGMIX_G2_{s}", data=(g2_0 + d2).astype(np.float32))
             f.create_dataset(f"NGMIX_T_{s}", data=np.full(n, 0.30, dtype=np.float32))
-            f.create_dataset(f"NGMIX_T_ERR_{s}", data=np.full(n, 0.02, np.float32))
+            f.create_dataset(f"NGMIX_T_ERR_{s}", data=np.full(n, 0.02, dtype=np.float32))
             f.create_dataset(
                 f"NGMIX_T_PSF_RECONV_{s}", data=np.full(n, 0.20, dtype=np.float32)
             )
@@ -168,18 +103,17 @@ def _make_fake_fiveband_final_cat(
                 f"NGMIX_SNR_{s}",
                 data=np.full(n, 25.0 if has_z else 20.0, dtype=np.float32),
             )
-            if has_z or has_g:
-                f.create_dataset(
-                    f"NGMIX_SNR_R_{s}", data=np.full(n, 20.0, dtype=np.float32)
-                )
-            if has_z:
-                f.create_dataset(
-                    f"NGMIX_SNR_Z_{s}", data=np.full(n, 15.0, dtype=np.float32)
-                )
-            if has_g:
-                f.create_dataset(
-                    f"NGMIX_SNR_G_{s}", data=np.full(n, 18.0, dtype=np.float32)
-                )
+            f.create_dataset(
+                f"NGMIX_SNR_R_{s}", data=np.full(n, 20.0, dtype=np.float32)
+            )
+            f.create_dataset(
+                f"NGMIX_SNR_Z_{s}",
+                data=np.full(n, 15.0 if has_z else np.nan, dtype=np.float32),
+            )
+            f.create_dataset(
+                f"NGMIX_SNR_G_{s}",
+                data=np.full(n, 18.0 if has_g else np.nan, dtype=np.float32),
+            )
             f.create_dataset(f"Z_PHOT_{s}", data=z_base.astype(np.float32))
             for band in ("u", "g", "r", "i", "z", "z2"):
                 f.create_dataset(
@@ -191,7 +125,7 @@ def _make_fake_fiveband_final_cat(
 
 
 @pytest.mark.usefixtures("star_light")
-def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
+def test_build_sources_fiveband_separates_galaxies_by_fitted_bands(tmp_path):
     rng = np.random.default_rng(123)
     prod = tmp_path / "prod"
     prod.mkdir()
@@ -231,20 +165,20 @@ def test_build_sources_fiveband_separates_tiles_by_fitted_bands(tmp_path):
         [str(prod)], str(tiles_txt), out, min_tiles_for_seeing=100, workers=1
     )
     assert rec["photometry"] == "own_fiveband_per_image"
-    assert survey_tomo["tiles"]["strata"] == {"r": 1, "rgz": 1, "rz": 1}
-    r_rz = np.array(rec["strata"]["rz"]["records"]["all"]["R"])
-    r_ro = np.array(rec["strata"]["r"]["records"]["all"]["R"])
-    # Separate strata get distinct response matrices (score weights depend on r+z S/N)
-    assert np.all(np.isfinite(r_rz)) and np.all(np.isfinite(r_ro))
-    assert abs(r_rz[0, 0] - r_ro[0, 0]) > 0.1
+    assert survey_tomo["band_groups"] == {"r": 300, "rz": 300, "rgz": 300}
+    cells = rec["records"]["all"]["cells"]
+    assert "g_share_edges" in cells
+    assert set(cells["c_g_by_band"]) == {"r", "rz", "rgz"}
+    r_cells = np.array(cells["R"])
+    # Distinct band groups (cell 0 = r, cell 4 = rz, cell 20 = rgz) keep distinct R
+    # even when min_tiles_for_seeing disables per-PSF-step splits.
+    assert abs(r_cells[0, 0, 0] - r_cells[4, 0, 0]) > 0.1
     src = np.load(out / "sources.npz")
     assert set(survey_tomo["samples"].keys()) == {"bin1", "bin2", "bin3", "bin4"}
     assert "all" in survey_tomo
     assert len(src["ra"]) == 900
     assert str(src["blind"]) == "unions"
     assert abs(np.average(src["e1"], weights=src["w"])) < 1e-5
-    assert "g_share_edges" in rec["strata"]["rz"]["records"]["all"]["cells"]
-    assert "g_share_edges" in rec["strata"]["r"]["records"]["all"]["cells"]
 
 
 @pytest.mark.usefixtures("star_light")
@@ -283,7 +217,7 @@ def test_galaxies_that_miss_a_band_of_their_tile_have_their_own_response(tmp_pat
         min_tiles_for_seeing=1,
         workers=1,
     )
-    cells = rec["strata"]["rgz"]["records"]["all"]["cells"]
+    cells = rec["records"]["all"]["cells"]
     used = np.flatnonzero(cells["counts"])
     assert np.array(cells["counts"])[used].tolist() == [75] * 4
     R = np.array(cells["R"])[used].trace(axis1=1, axis2=2) / 2
@@ -329,7 +263,7 @@ def test_a_step_with_few_galaxies_takes_the_mean_of_its_psf_row(tmp_path):
         min_step_share=0.3,
         workers=1,
     )
-    cells = rec["strata"]["rgz"]["records"]["all"]["cells"]
+    cells = rec["records"]["all"]["cells"]
     used = np.flatnonzero(cells["counts"])
     assert max(cells["counts"]) == 75 and set(used) <= set(cells["fallback_steps"])
     R = np.array(cells["R"])[used].trace(axis1=1, axis2=2) / 2
@@ -342,7 +276,7 @@ def test_a_packed_build_measures_as_its_sources(tmp_path):
     """The command line builds the same sample from a run's folder and from the fetch
     manifest of its tiles, and the cosmic-shear suite, which reads the release layout,
     gets the shear that the 3x2pt estimators read in ``sources.npz``."""
-    from sp_validation import bundle, fetch, response
+    from sp_validation import bundle, fetch
     from sp_validation.io import Catalogue
 
     run = tmp_path / "run"
@@ -421,9 +355,6 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
             f[f"FLUXERR_AP_r_{s}"][:k] = 0.01
     tiles = tmp_path / "tiles.txt"
     tiles.write_text("200.280\n")
-    selection = yaml.safe_load(
-        (fa.ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
-    )
     counts = {}
     for limit in (None, 24.5):
         out = tmp_path / str(limit)
@@ -432,33 +363,113 @@ def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
         )
         assert rec["r_limit"] == limit
         counts[limit] = len(np.load(out / "sources_all.npz")["ra"])
-        res = fa._accumulate_one_fiveband_tile(
-            (
-                0,
-                "200.280",
-                str(path),
-                selection,
-                ["200.280"],
-                fa.DEFAULT_FIVEBAND_BIN_EDGES,
-                fa.DEFAULT_PSF_SIZE_EDGES,
-                fa.DEFAULT_G_SHARE_EDGES,
-                limit,
-            )
-        )
-        per_image = res[-1][-1].sum(0).tolist()
+        bc = rec["records"]["all"]["branch_counts"]
+        per_image = [bc[b] for b in response.BRANCHES]
         assert per_image == ([300] * 5 if limit is None else [200, 210, 190, 200, 200])
     assert counts == {None: 300, 24.5: 200}
     # Default r_limit matches the 3x2pt source cut (r < 24.5).
     out_def = tmp_path / "default"
-    _, rec_def = fa.build_sources_fiveband([str(path.parent)], str(tiles), out_def, workers=1)
+    _, rec_def = fa.build_sources_fiveband(
+        [str(path.parent)], str(tiles), out_def, workers=1
+    )
     assert rec_def["r_limit"] == 24.5
     assert len(np.load(out_def / "sources_all.npz")["ra"]) == 200
-    assert yaml.safe_load((fa.ROOT / "config/calibration/nz/shapepipe_photometry.yaml").read_text())["z2_offset"] == -0.024
+    assert (
+        yaml.safe_load(
+            (fa.ROOT / "config/calibration/nz/shapepipe_photometry.yaml").read_text()
+        )["z2_offset"]
+        == -0.024
+    )
+
+
+@pytest.mark.usefixtures("star_light")
+def test_released_shear_sample_matches_3x2pt_sources_all_to_rounding(tmp_path):
+    """The released shear sample (sample.pipeline.run on HATS) and 3x2pt's
+    sources_all (build_sources_fiveband with r_limit=None on the same tiles)
+    select the exact same galaxies with identical weights and shears to float32
+    rounding, and the shear sample carries noshear magnitude/photo-z and join
+    keys with no redshift bins or sheared columns."""
+    import h5py
+    import lsdb
+    import pandas as pd
+
+    rng = np.random.default_rng(19)
+    prod = tmp_path / "prod"
+    prod.mkdir()
+    frames = []
+    for tile_id, ra0, has_g, has_z, r_true in [
+        ("200.280", 200.0, False, False, 0.95),
+        ("201.280", 201.0, True, False, 0.88),
+        ("202.280", 202.0, True, True, 0.82),
+    ]:
+        p = prod / f"final_cat-{tile_id}.hdf5"
+        _make_fake_fiveband_final_cat(
+            p, rng, tile_id=tile_id, ra0=ra0, dec0=50.0,
+            has_g=has_g, has_z=has_z, r_true=r_true, n=250,
+        )
+        with h5py.File(p, "r") as f:
+            frames.append(pd.DataFrame({k: f[k][()] for k in f.keys()}))
+    tiles = tmp_path / "tiles.txt"
+    tiles.write_text("200.280\n201.280\n202.280\n")
+
+    hats_dir = tmp_path / "uncut_hats"
+    write_hats(
+        lsdb.from_dataframe(
+            pd.concat(frames, ignore_index=True),
+            ra_column="RA",
+            dec_column="DEC",
+            partition_rows=400,
+        ),
+        hats_dir,
+    )
+
+    # 1. Build 3x2pt sources_all from the tile HDF5s (r_limit=None)
+    out_3x2 = tmp_path / "out_3x2"
+    fa.build_sources_fiveband(
+        [str(prod)],
+        str(tiles),
+        out_3x2,
+        r_limit=None,
+        min_tiles_for_seeing=1,
+        workers=1,
+    )
+    src_all = np.load(out_3x2 / "sources_all.npz")
+
+    # 2. Build released shear sample from the uncut HATS catalogue
+    recipe = tmp_path / "recipe.yaml"
+    recipe.write_text(
+        yaml.safe_dump(
+            dict(
+                name="test_patch",
+                catalogue=str(hats_dir),
+                selection="config/calibration/mask_per_image_detection.yaml",
+                footprint_nside=4096,
+                min_tiles_for_cells=1,
+                output=str(tmp_path / "release"),
+            )
+        )
+    )
+    sample_pipeline.run(recipe, workers=1)
+
+    with io.Catalogue(tmp_path / "release/catalogs/calibrated") as cat:
+        cols = set(cat.whole.dtype.names)
+        # Required magnitude, photo-z, and uncut-join columns
+        assert {"MAG_r", "Z_PHOT_NOSHEAR", "FLUX_AP_r_NOSHEAR", "OBJECT_ID", "NGMIX_SLOT"} <= cols
+        # No redshift bins and no sheared columns
+        assert "TOM_BIN_ID" not in cols
+        assert not any(c.endswith(("_1P", "_1M", "_2P", "_2M")) for c in cols)
+        cal = cat.read(["RA", "Dec", "e1", "e2", "w_score", "MAG_r", "Z_PHOT_NOSHEAR"])
+
+    assert len(cal) == len(src_all["ra"]) == 750
+    order_cal = np.lexsort((cal["Dec"], cal["RA"]))
+    order_3x2 = np.lexsort((src_all["dec"], src_all["ra"]))
+    np.testing.assert_allclose(cal["RA"][order_cal], src_all["ra"][order_3x2], atol=1e-12)
+    np.testing.assert_allclose(cal["w_score"][order_cal], src_all["w"][order_3x2], rtol=1e-6)
+    np.testing.assert_allclose(cal["e1"][order_cal], src_all["e1"][order_3x2], atol=1e-6)
+    np.testing.assert_allclose(cal["e2"][order_cal], src_all["e2"][order_3x2], atol=1e-6)
 
 
 def test_joint_psf_and_response_cell_in_3x2pt():
-    from sp_validation import response
-
     data = {
         "NGMIX_T_PSF_RECONV_NOSHEAR": np.array([0.20, 0.20, 0.25, 0.25]),
         "NGMIX_SNR_R_NOSHEAR": np.array([15.0, 15.0, 15.0, 15.0]),

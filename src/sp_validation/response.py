@@ -1070,13 +1070,214 @@ def calibrate(g, result, additive=True):
     """
     g = np.asarray(g)
     if additive:
-        g = g - result["c_e"][:, None]
-    return np.linalg.solve(result["R"], g)
+        g = g - np.asarray(result["c_e"], dtype=float)[:, None]
+    return np.linalg.solve(np.asarray(result["R"], dtype=float), g)
 
 
 #: The Subaru bands a shape can be fitted in beside r.
 SUBARU = ("G", "Z")
+#: Fitted-band groups of a galaxy: (has_g, has_z) -> index 0..3.
+BAND_GROUPS = ("r", "rz", "rg", "rgz")
 _FWHM_SCALE = 2.0 * np.sqrt(np.log(2.0))
+
+
+def band_group(g_share, z_fitted):
+    """Fitted-band group index of each galaxy: 0=r, 1=rz, 2=rg, 3=rgz."""
+    g = np.asarray(g_share, dtype=float)
+    has_g = np.isfinite(g) & (g >= 1e-6)
+    has_z = np.asarray(z_fitted, dtype=bool)
+    return (has_g.astype(np.int8) * 2 + has_z.astype(np.int8)).astype(np.int8)
+
+
+def cell_band_group(cell, psf_size_edges, g_share_edges=None):
+    """Map response-cell index ``cell`` to its :data:`BAND_GROUPS` index (0..3)."""
+    if not g_share_edges:
+        return np.zeros_like(np.asarray(cell, dtype=np.int8), dtype=np.int8)
+    n_s = len(psf_size_edges) + 1
+    c = np.asarray(cell, dtype=np.int64)
+    z_bin = (c // n_s) % 2
+    g_bin = c // (2 * n_s)
+    return ((g_bin > 0).astype(np.int8) * 2 + z_bin.astype(np.int8)).astype(np.int8)
+
+
+def cell_responses(
+    sums,
+    table,
+    psf_size_edges,
+    estimator="joint",
+    *,
+    g_share_edges=None,
+    min_share=0.002,
+    apply_cells=True,
+):
+    """Measure per-cell 2 x 2 responses and exact per-band-group calibrated additive
+    bias from ``sums`` grouped by response cell (``0 .. n_cells - 1``).
+
+    Fallback hierarchy when ``apply_cells`` is true:
+    1. cell itself (if all five branches are populated, no-shear count is at
+       least ``min_share`` of the sample, and ``trace(R) > 0.2``);
+    2. its PSF-size row (all PSF-size bins at the same ``g_share`` and ``z_fitted``);
+    3. its fitted-band group (``r``, ``rz``, ``rg``, ``rgz``);
+    4. the whole sample's mean response.
+
+    When ``apply_cells`` is false, each cell takes its band group's response
+    (when ``g_share_edges`` is given and the group is populated), else the
+    sample mean. Per-band-group additive bias ``c_g_by_band`` is computed
+    algebraically as ``sum_{k in group} R_k^-1 (sum_{i in k} w_i e_i) / sum w_i``,
+    so calibrated shapes ``R_k^-1 e - c_g_by_band[group]`` have exact zero
+    weighted mean in every band group and overall.
+    """
+    n_cells = n_response_cells(psf_size_edges, g_share_edges)
+    w_vec = _table(sums, table).w.ravel()
+
+    def _subset_estimate(indices):
+        arrays = {k: v[..., indices, :] for k, v in sums.arrays.items()}
+        return estimate(replace(sums, arrays=arrays), table, estimator=estimator)
+
+    def _valid_r(indices):
+        try:
+            r_mat = np.asarray(_subset_estimate(indices)["R"], dtype=float)
+        except (ValueError, ZeroDivisionError):
+            return None
+        if (
+            not np.all(np.isfinite(r_mat))
+            or np.trace(r_mat) <= 0.2
+            or abs(float(np.linalg.det(r_mat))) <= 1e-6
+        ):
+            return None
+        return r_mat
+
+    counts = sums.arrays["count"].sum(axis=-1)  # (5, n_cells)
+    reached = counts.all(axis=0)
+    ns_counts = counts[0]
+    ns_weights = sums.arrays["weight"][0] @ w_vec  # (n_cells,)
+    ns_we = np.einsum("icw,w->ci", sums.arrays["ns_e"][0], w_vec)
+
+    mean_r = np.asarray(_subset_estimate(slice(None))["R"], dtype=float)
+    min_count = max(float(min_share) * float(ns_counts.sum()), 1.0)
+    n_s = len(psf_size_edges) + 1
+
+    r_cells = np.empty((n_cells, 2, 2), dtype=float)
+    fallback_steps = []
+
+    if not g_share_edges:
+        for s in range(n_cells):
+            r_s = (
+                _valid_r([s])
+                if (apply_cells and reached[s] and float(ns_counts[s]) >= min_count)
+                else None
+            )
+            if r_s is not None:
+                r_cells[s] = r_s
+            else:
+                r_cells[s] = mean_r
+                fallback_steps.append(s)
+    else:
+        cell_groups = cell_band_group(np.arange(n_cells), psf_size_edges, g_share_edges)
+        group_r = {}
+        for g_idx in range(len(BAND_GROUPS)):
+            idx = np.flatnonzero(cell_groups == g_idx)
+            if (
+                len(idx)
+                and counts[:, idx].sum(axis=-1).all()
+                and float(ns_counts[idx].sum()) >= 1.0
+            ):
+                group_r[g_idx] = _valid_r(idx)
+            else:
+                group_r[g_idx] = None
+
+        n_rows = (len(g_share_edges) + 2) * 2
+        for r_idx in range(n_rows):
+            lo, hi = r_idx * n_s, (r_idx + 1) * n_s
+            g_idx = int(cell_groups[lo])
+            grp_fallback = group_r[g_idx] if group_r[g_idx] is not None else mean_r
+            if not apply_cells:
+                for s in range(lo, hi):
+                    r_cells[s] = grp_fallback
+                    fallback_steps.append(s)
+                continue
+            row_ok = (
+                counts[:, lo:hi].sum(axis=-1).all()
+                and float(ns_counts[lo:hi].sum()) >= min_count
+            )
+            row_r = _valid_r(slice(lo, hi)) if row_ok else None
+            fallback = row_r if row_r is not None else grp_fallback
+            for s in range(lo, hi):
+                r_s = (
+                    _valid_r([s])
+                    if (reached[s] and float(ns_counts[s]) >= min_count)
+                    else None
+                )
+                if r_s is not None:
+                    r_cells[s] = r_s
+                else:
+                    r_cells[s] = fallback
+                    fallback_steps.append(s)
+
+    # Exact weighted mean of R_cell^-1 e per band group and overall
+    wg_cell = np.zeros((n_cells, 2), dtype=float)
+    for s in range(n_cells):
+        if ns_weights[s] > 0:
+            wg_cell[s] = np.linalg.solve(r_cells[s], ns_we[s])
+    total_w = float(ns_weights.sum())
+    c_g_all = (wg_cell.sum(axis=0) / total_w) if total_w > 0 else np.zeros(2)
+
+    out = dict(
+        applied=bool(apply_cells),
+        psf_size_edges=list(psf_size_edges),
+        R=r_cells.tolist(),
+        c_g=c_g_all.tolist(),
+        fallback_steps=fallback_steps,
+        counts=ns_counts.astype(int).tolist(),
+        weight=ns_weights.tolist(),
+    )
+    if g_share_edges:
+        out["g_share_edges"] = list(g_share_edges)
+        cell_groups = cell_band_group(np.arange(n_cells), psf_size_edges, g_share_edges)
+        c_by_band = {}
+        for g_idx, g_name in enumerate(BAND_GROUPS):
+            idx = np.flatnonzero(cell_groups == g_idx)
+            sw_g = float(ns_weights[idx].sum())
+            if sw_g > 0:
+                c_by_band[g_name] = (wg_cell[idx].sum(axis=0) / sw_g).tolist()
+        out["c_g_by_band"] = c_by_band
+    return out
+
+
+def calibrate_sample(
+    g, record, *, psf_area=None, g_share=None, z_fitted=None, additive=True
+):
+    """Calibrate raw shapes ``g`` (2, n) using ``record``.
+
+    When ``record`` carries response cells (``record["cells"]``) and
+    ``psf_area`` is given, applies each galaxy's cell response ``R_cell^-1 g``
+    and subtracts the per-band-group additive bias ``c_g_by_band`` (when
+    recorded) or ``cells["c_g"]``. Otherwise applies the whole-sample
+    :func:`calibrate`.
+    """
+    cells = record.get("cells")
+    if cells is None or psf_area is None:
+        return calibrate(g, record, additive=additive)
+    g_share_edges = cells.get("g_share_edges")
+    cell = response_cell(
+        psf_area,
+        cells["psf_size_edges"],
+        g_share,
+        g_share_edges,
+        z_fitted,
+    )
+    cal = recalibrate(g, np.asarray(cells["R"], dtype=float)[cell])
+    if not additive:
+        return cal
+    c_by_band = cells.get("c_g_by_band")
+    if c_by_band and g_share is not None and z_fitted is not None:
+        grp = band_group(g_share, z_fitted)
+        c_default = np.asarray(cells["c_g"], dtype=float)
+        c_lut = np.array(
+            [c_by_band.get(name, c_default) for name in BAND_GROUPS], dtype=float
+        )
+        return cal - c_lut[grp].T
+    return cal - np.asarray(cells["c_g"], dtype=float)[:, None]
 
 
 def n_response_cells(psf_size_edges, g_share_edges=None):
@@ -1137,6 +1338,23 @@ def sample_response(
     (``docs/source/response_calibration.md``).
     """
     if column is None:
+        if "cells" in record and psf_area is not None:
+            cells = record["cells"]
+            g_share_edges = cells.get("g_share_edges")
+            if g_share_edges is not None and (g_share is None or z_fitted is None):
+                raise ValueError(
+                    "The whole sample is calibrated in joint-PSF, g-share and "
+                    "z-band cells: give each galaxy's G_SHARE and Z_FITTED."
+                )
+            return np.array(cells["R"])[
+                response_cell(
+                    psf_area,
+                    cells["psf_size_edges"],
+                    g_share,
+                    g_share_edges,
+                    z_fitted,
+                )
+            ]
         return np.array(record["R"])
     bins = record.get("bins", {})
     if bins.get("column") != column or str(value) not in bins.get("records", {}):
@@ -1184,7 +1402,8 @@ def recalibrate(e, response, applied=None):
     correction."""
     g = np.asarray(e, dtype=float)
     if applied is not None:
-        g = np.asarray(applied) @ g
+        a = np.asarray(applied, dtype=float)
+        g = np.einsum("nij,jn->in", a, g) if a.ndim == 3 else a @ g
     if np.ndim(response) == 3:
         return np.linalg.solve(response, g.T[..., None])[..., 0].T
     return np.linalg.solve(response, g)
