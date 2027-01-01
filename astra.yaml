@@ -196,6 +196,9 @@ universes:
       catalog.shear_calibration.simulation_weight_table: data_table
       catalog.shear_calibration.simulation_shear_bias: full_populations
       catalog.shear_calibration.multiplicative_bias_correction: not_applied
+      catalog.simulations.simulation_set: survey4_100_pairs
+      catalog.simulations.comparison_tiles: first_tiles_only
+      catalog.simulations.pixel_sample: six_representative_pairs
       catalog.redshifts.source_photometry_join: object_id
       catalog.redshifts.tomographic_bins: equal_weight_quartiles
       catalog.redshifts.calibrator_set: deep2_deep3_egs

@@ -1,0 +1,348 @@
+# Image-simulation validation against real UNIONS tiles: every galaxy, star/PSF,
+# and image/exposure quantity that Narcissus matches to the survey, compared on
+# the same tiles under identical cuts and weights with delete-one-pair jackknife
+# uncertainties.
+#
+# Recipes call `python -m sp_validation.image_sims.validate` (measurement strata)
+# and `python -m sp_validation.image_sims.figures` (plotting strata), so a new
+# version of ShapePipe or Narcissus redraws every figure in one `lc materialize`.
+
+spec_version: "0.1.0"
+label: Image-simulation validation against real tiles
+description: >-
+  Real-versus-simulated validation of Narcissus's five-band UNIONS image
+  simulations against their own real donor tiles, measured through the same
+  ShapePipe pipeline, cuts, and score weights. Covers every matched galaxy
+  population quantity (five-band magnitudes, colors, v4 photo-z, sizes, full
+  ellipticity distributions, Sersic index, S/N, band shares, shear weights,
+  blending/neighbors, and weighted shear response R), star and PSF quantities
+  (star counts/colors, per-band and focal-plane PSF, held-out star PSF model
+  errors, chromatic PSF), and image/exposure quantities (per-band sky noise
+  and depth, pixel noise correlation, exposures and masked area, cosmic rays,
+  serial CTI, satellite trails, bad columns, saturated star halos/spikes,
+  leftover sky, and opt-in ghosts/asteroids/cirrus).
+
+analyses:
+  paper:
+    path: ../..
+  shear_calibration:
+    path: ../shear_calibration
+
+inputs:
+  options:
+    path: options.yaml
+    description: Mapping from validation decisions to simulation-set paths and sample pairs.
+
+outputs:
+  calibration_set:
+    label: Calibration-pair simulation and real-donor catalog set
+    type: data
+    format: json
+    description: >-
+      Manifest of the 100 calibration pairs (400 simulated + 100 real first-tile
+      ShapePipe final_cat and full_starcat products, plus v4 real photo-z).
+    inputs: [options]
+    decisions: [simulation_set]
+    recipe:
+      command: >-
+        python -m sp_validation.fetch '${{unions_imsim}}/final-100'
+        --options {inputs.options}
+        --select simulation_set={decisions.simulation_set}
+        --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  pixel_exposures:
+    label: Pixel-level exposure and artifact statistics on redrawn pairs
+    type: data
+    format: json
+    description: >-
+      Blank-sky noise, pixel-to-pixel noise autocorrelation (exposures and
+      coadds), cosmic-ray count/length/brightness and serial CTI trails,
+      satellite trails, bad-column dead pixels and adjacent sky, saturated star
+      wing/halo radial profiles, 2D CCD sky gradients, and opt-in artifact
+      bounds measured on six redrawn pairs spanning seeing, dust, and bands.
+    inputs: [calibration_set]
+    decisions: [simulation_set, pixel_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.fetch
+        '${{unions_imsim}}/final-100/sim_val_work/out/pixel_exposure.json'
+        --version survey4-6pairs --out {output}
+      resources: { cpus: 1, memory: 2GB }
+
+  galaxy_populations:
+    label: Matched 100-pair galaxy populations and shear response tables
+    type: data
+    format: json
+    description: >-
+      Per-pair delete-one jackknife distributions and paired sim/real ratios
+      for five-band galaxy magnitudes, dust-corrected colors, like-with-like v4
+      photo-z, sizes, full ellipticity distributions, Sersic index, S/N, band
+      shares, weights, nearest neighbors, blends, and weighted shear response R
+      across every slice on all 100 first-tile pairs.
+    inputs: [calibration_set]
+    decisions: [simulation_set, comparison_tiles]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.validate galaxies
+        --set-dir {inputs.calibration_set}
+        --mask-config ../../../../../config/calibration/mask_per_image_detection_im_sim.yaml
+        --cores 80 --out {output}
+      resources: { cpus: 80, memory: 128GB }
+
+  star_psf:
+    label: Matched 100-pair star counts, PSF field, and held-out star residuals
+    type: data
+    format: json
+    description: >-
+      Per-pair jackknife star counts by magnitude, star colors, red-dwarf
+      dust-reddening slope, shear-weighted PSF FWHM and ellipticity per band,
+      MegaCam focal-plane radial and per-CCD PSF profiles, held-out star PSF
+      model errors (dT/T, de1, de2), and chromatic star size residuals versus
+      g - r across all 100 pairs.
+    inputs: [calibration_set]
+    decisions: [simulation_set, comparison_tiles]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.validate stars
+        --set-dir {inputs.calibration_set}
+        --mask-config ../../../../../config/calibration/mask_per_image_detection_im_sim.yaml
+        --cores 64 --out {output}
+      resources: { cpus: 64, memory: 128GB }
+
+  image_exposure:
+    label: Matched image noise, depth, coverage, and exposure-artifact tables
+    type: data
+    format: json
+    description: >-
+      100-pair per-band sky noise, 5-sigma depth, leftover sky (SKYSIG),
+      exposures/visits per tile, and masked area fraction merged with the
+      pixel-level exposure and artifact statistics from the redrawn pairs.
+    inputs: [calibration_set, pixel_exposures]
+    decisions: [simulation_set, comparison_tiles, pixel_sample]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.validate images
+        --set-dir {inputs.calibration_set}
+        --pixel-stats {inputs.pixel_exposures}
+        --cores 48 --out {output}
+      resources: { cpus: 48, memory: 64GB }
+
+  galaxy_magnitudes_figure:
+    label: Real vs simulated galaxy counts by magnitude in u, g, r, i, z, z2
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Shear-weighted (r < 24.5) and all-detected galaxy counts per unmasked
+      square degree in u, g, r, i, z, and z2 with delete-one-pair jackknife
+      ratios beneath each panel.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures galaxy-magnitudes
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  galaxy_colors_photoz_figure:
+    label: Real vs simulated galaxy colors and v4 photo-z
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Shear-weighted dust-corrected five-band colors (u-g, g-r, r-i, i-z, i-z2)
+      and like-with-like v4 photo-z distributions with tomographic bin edges
+      and paired jackknife ratios.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures galaxy-colors-photoz
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  galaxy_morphology_figure:
+    label: Real vs simulated sizes, full ellipticity p(|g|), and Sersic index
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Shear-weighted T/T_PSF, galaxy T, full ellipticity distribution p(|g|)
+      (overall, resolved T/T_PSF >= 1.5, compact T/T_PSF < 1.5), and Tractor
+      Sersic index n (overall and bright r < 21) with paired jackknife ratios.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures galaxy-morphology
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  galaxy_snr_weights_figure:
+    label: Real vs simulated S/N, band share in shape fit, and weights
+    type: figure
+    format: png
+    description: >-
+      Combined S/N, Subaru g/r and z/r S/N ratios, g-band share of S/N^2 in the
+      shape fit, survey cell shear weight W(S/N, T/T_PSF), and radial score
+      factor W(|g|) with paired jackknife ratios.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures galaxy-snr-weights
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  galaxy_blending_figure:
+    label: Real vs simulated nearest-neighbor distances and blend multiplicity
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Shear-weighted distance to nearest detection d_nn, Tractor blend
+      multiplicity N_blend, and neighbor flux fraction FRACFLUX_r with paired
+      jackknife ratios.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures galaxy-blending
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  response_by_property_figure:
+    label: Real vs simulated weighted shear response R across galaxy properties
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Score-weighted shear response R_score (and raw R_raw) binned by r
+      magnitude, T/T_PSF, S/N, |g| (matched R_shear), Sersic index n, v4
+      photo-z bin, nearest-neighbor distance d_nn, and g-band share, with
+      paired jackknife ratios.
+    inputs: [galaxy_populations]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures response-by-property
+        {inputs.galaxy_populations} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  stars_psf_field_figure:
+    label: Real vs simulated star counts, per-band PSF, and focal-plane PSF
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Star counts by r magnitude, star g - r color, shear-weighted PSF FWHM in
+      r, g, and z, MegaCam r PSF |e|, and radial PSF FWHM and |e| over the
+      MegaCam focal plane with paired jackknife ratios.
+    inputs: [star_psf]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures stars-psf-field
+        {inputs.star_psf} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  psf_residuals_figure:
+    label: Real vs simulated PSF model errors at held-out stars
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Held-out star PSF model residuals (dT/T, de1, de2), size error RMS versus
+      magnitude, ellipticity error RMS over focal-plane radius, and chromatic
+      star T/T_PSF versus g - r with paired jackknife ratios.
+    inputs: [star_psf]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures psf-residuals
+        {inputs.star_psf} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  image_noise_coverage_figure:
+    label: Real vs simulated sky noise, depth, pixel correlation, and coverage
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Per-band faint-galaxy flux error and 5-sigma depth, blank-sky pixel-to-
+      pixel noise autocorrelation on r exposures, exposures per tile (N_epoch),
+      Subaru g/z visits, and masked sky fraction across tiles.
+    inputs: [image_exposure]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures image-noise-coverage
+        {inputs.image_exposure} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  image_artifacts_figure:
+    label: Real vs simulated cosmic rays, trails, bad columns, halos, and sky
+    type: figure
+    format: png
+    tags: [overview]
+    description: >-
+      Exposure-level cosmic-ray rate, length, brightness, and serial CTI trail,
+      saturated star radial wing/halo profile, sky beside bad columns, 2D CCD
+      sky slopes, artifact rate ratios (including satellite trails), and status
+      of opt-in ghosts, asteroids, and cirrus/dust-error effects.
+    inputs: [image_exposure]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures image-artifacts
+        {inputs.image_exposure} --out {output}
+      resources: { cpus: 1, memory: 4GB }
+
+  ranked_mismatches:
+    label: Ranked real-vs-simulated mismatches by population impact
+    type: data
+    format: json
+    description: >-
+      Machine-readable ranked list of every measured real-vs-simulated mismatch
+      ordered by weighted impact on the shear population, used to steer
+      Narcissus iterations.
+    inputs: [galaxy_populations, star_psf, image_exposure]
+    recipe:
+      command: >-
+        python -m sp_validation.image_sims.figures mismatches
+        --galaxies {inputs.galaxy_populations}
+        --stars {inputs.star_psf}
+        --images {inputs.image_exposure}
+        --out-json {output}
+      resources: { cpus: 1, memory: 4GB }
+
+decisions:
+  simulation_set:
+    label: Calibration-pair simulation set compared with real tiles
+    rationale: >-
+      Narcissus's 100 calibration pairs sample the full UNIONS footprint in
+      declination, seeing, Galactic extinction, star density, and band mix,
+      and each pair is measured with the survey's ShapePipe tag alongside its
+      own real donor tiles.
+    options:
+      survey4_100_pairs:
+        label: 100 survey-4 calibration pairs (Narcissus 89d098c, ShapePipe survey-4)
+
+  comparison_tiles:
+    label: Which tiles of each simulated pair are compared with their real tiles
+    rationale: >-
+      Each simulated pair draws both tiles from the first tile's u, g, i, and z
+      coadds, so only the first tile shares its own real tile's depth and
+      seeing in every band. Comparing first tiles only keeps every real-vs-
+      simulated distribution strictly paired.
+    options:
+      first_tiles_only:
+        label: First tile of each pair against its own real donor tile (100 matched pairs)
+      all_tiles:
+        label: Both tiles of each pair against their real tiles
+        excluded: >-
+          Tile 2 inherits tile 1's coadds, introducing spurious depth and S/N
+          differences against real tile 2.
+
+  pixel_sample:
+    label: Redrawn pairs used for pixel-level exposure and artifact comparisons
+    rationale: >-
+      Full simulated exposure FITS images (~14 TB across 100 pairs) are removed
+      after shape measurement. Six pairs drawn on demand (039, 022, 002, 006,
+      011, 010) span sharp to poor seeing (0.57 to 1.01 arcsec), low to high
+      Galactic dust (E(B-V) 0.008 to 0.219), low to high star density, and both
+      Subaru z and Pan-STARRS z2.
+    options:
+      six_representative_pairs:
+        label: Six representative pairs (039, 022, 002, 006, 011, 010)

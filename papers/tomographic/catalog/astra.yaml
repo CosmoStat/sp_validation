@@ -46,6 +46,8 @@ analyses:
     path: analyses/catalogue
   shear_calibration:
     path: analyses/shear_calibration
+  simulations:
+    path: analyses/simulations
   redshifts:
     path: analyses/redshifts
   footprint:

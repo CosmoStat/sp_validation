@@ -37,6 +37,51 @@ astra_universe: universes.v2_0_0
 :::{astra} catalog.shear_calibration.decisions
 :::
 
+# Simulation validation against real tiles
+
+:::{astra} catalog.simulations.outputs.galaxy_magnitudes_figure
+:label: fig-sim-galaxy-magnitudes
+:::
+
+:::{astra} catalog.simulations.outputs.galaxy_colors_photoz_figure
+:label: fig-sim-galaxy-colors-photoz
+:::
+
+:::{astra} catalog.simulations.outputs.galaxy_morphology_figure
+:label: fig-sim-galaxy-morphology
+:::
+
+:::{astra} catalog.simulations.outputs.galaxy_snr_weights_figure
+:label: fig-sim-galaxy-snr-weights
+:::
+
+:::{astra} catalog.simulations.outputs.galaxy_blending_figure
+:label: fig-sim-galaxy-blending
+:::
+
+:::{astra} catalog.simulations.outputs.response_by_property_figure
+:label: fig-sim-response-by-property
+:::
+
+:::{astra} catalog.simulations.outputs.stars_psf_field_figure
+:label: fig-sim-stars-psf-field
+:::
+
+:::{astra} catalog.simulations.outputs.psf_residuals_figure
+:label: fig-sim-psf-residuals
+:::
+
+:::{astra} catalog.simulations.outputs.image_noise_coverage_figure
+:label: fig-sim-image-noise-coverage
+:::
+
+:::{astra} catalog.simulations.outputs.image_artifacts_figure
+:label: fig-sim-image-artifacts
+:::
+
+:::{astra} catalog.simulations.decisions
+:::
+
 # Tomographic bins and redshift distributions
 
 :::{astra} catalog.redshifts.findings.bin_means

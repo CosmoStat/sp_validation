@@ -1,0 +1,13 @@
+# Mapping from simulation-validation ASTRA decisions to paths resolved through
+# sp_validation.data_roots / sp_validation.fetch.
+
+simulation_set:
+  survey4_100_pairs:
+    root: "${unions_imsim}/final-100"
+    run_name: survey-4
+    version: survey4-final-100
+
+pixel_sample:
+  six_representative_pairs:
+    pairs: ["039", "022", "002", "006", "011", "010"]
+    version: survey4-6pairs
