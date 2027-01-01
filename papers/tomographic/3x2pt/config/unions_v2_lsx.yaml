@@ -121,7 +121,7 @@ releases:
   # ShapePipe edge with galaxies detected on every sheared image
   # (unions/shapes/shear-calibration/what-is-left-of-the-shear-bias).
   edge_per_image:
-    shear_bias: {mean: 0.0, scale: 0.008, correlation: 0.7}
+    shear_bias: {mean: 0.0026, scale: 0.008, correlation: 0.7}
 
 # What the real sky has and the mocks do not (Survey.model("data")). Each is priced on this
 # survey in the 3x2pt theory notes: distortions 0.4-0.5 sigma in Omega_m, alignments with

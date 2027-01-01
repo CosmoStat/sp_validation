@@ -14,9 +14,9 @@ releases:
     nz: ${unions_products}/3x2pt-full-area/full_5src/nz_sources_5bin.txt
     survey: ${unions_products}/3x2pt-full-area/full_5src/survey_tomo_5bin.json
     footprint: ${unions_products}/3x2pt-full-area/full_5src/footprint-tomo-nside4096-ring.fits
-    # 0 +- 0.008 (corr 0.7) on bright bins 0..3; independent 0 +- 0.020 on faint bin 4.
+    # 0.0026 +- 0.008 (corr 0.7) on bright bins 0..3; independent 0 +- 0.020 on faint bin 4.
     shear_bias:
-      mean: [0.0, 0.0, 0.0, 0.0, 0.0]
+      mean: [0.0026, 0.0026, 0.0026, 0.0026, 0.0]
       covariance:
         - [0.0000640, 0.0000448, 0.0000448, 0.0000448, 0.0]
         - [0.0000448, 0.0000640, 0.0000448, 0.0000448, 0.0]
