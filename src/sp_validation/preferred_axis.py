@@ -202,7 +202,8 @@ def table(result):
 
 
 def figure(result, path):
-    """D and X of all galaxies, and D of each pair of redshift bins, over separation."""
+    """Separation times D and X of all galaxies, and D of each pair of redshift bins
+    over its error."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -210,46 +211,46 @@ def figure(result, path):
 
     edges = np.asarray(result["edges"], float)
     theta = np.sqrt(edges[1:] * edges[:-1])
-
-    def draw(ax, p, c, **style):
-        error = 1e6 * np.sqrt(np.diag(p[f"covariance_{c}"]))
-        ax.errorbar(theta * style.pop("shift", 1), 1e6 * np.array(p[c]), error, **style)
-        ax.axhline(0, color="0.5", lw=0.8)
-        ax.set_xscale("log")
-
-    pairs = [p for p in result["pairs"] if p["bins"] is not None]
+    everyone, *pairs = result["pairs"]
     bins = sorted({b for p in pairs for b in p["bins"]})
     n = max(len(bins), 1)
-    fig = plt.figure(figsize=(7 + (2.2 * n if pairs else 0), 4.6), layout="constrained")
-    left, *right = fig.subfigures(1, 2, width_ratios=(7, 2.2 * n)) if pairs else (fig,)
+    fig = plt.figure(figsize=(7 + (2 * n if pairs else 0), 4.6), layout="constrained")
+    left, *right = fig.subfigures(1, 2, width_ratios=(7, 2 * n)) if pairs else (fig,)
     ax = left.subplots()
-    dots = dict(fmt="o", ms=5, lw=1.4)
-    draw(ax, result["pairs"][0], "D", color="C0", label="⟨e₁e₁⟩ − ⟨e₂e₂⟩", **dots)
-    draw(
-        ax,
-        result["pairs"][0],
-        "X",
-        color="C1",
-        mfc="w",
-        shift=1.07,
-        label="2⟨e₁e₂⟩",
-        **dots,
-    )
-    ax.set(xlabel="separation [arcmin]", ylabel="$10^{-6}$; zero for lensing")
-    ax.set_title("All galaxies")
-    ax.legend(frameon=False)
+    for c, shift, style in (
+        ("D", 1, dict(color="C0", label="⟨e₁e₁⟩ − ⟨e₂e₂⟩")),
+        ("X", 1.07, dict(color="C1", mfc="w", label="2⟨e₁e₂⟩")),
+    ):
+        error = np.sqrt(np.diag(everyone[f"covariance_{c}"]))
+        ax.errorbar(
+            theta * shift,
+            1e6 * theta * np.array(everyone[c]),
+            1e6 * theta * error,
+            fmt="o",
+            ms=5,
+            lw=1.4,
+            **style,
+        )
+    ax.axhline(0, color="0.5", lw=0.8)
+    ax.set(xscale="log", xlabel="separation [arcmin]", title="All galaxies")
+    ax.set_ylabel("separation × correlation [$10^{-6}$ arcmin]; zero for lensing")
+    ax.legend(frameon=False, loc="upper left")
     if right:
         axes = right[0].subplots(n, n, sharex=True, sharey=True, squeeze=False)
         for p in pairs:
             i, j = (bins.index(b) for b in p["bins"])
-            draw(axes[i, j], p, "D", fmt="o", ms=3, lw=1, color="C0")
-            axes[i, j].set_title("bins {} and {}".format(*p["bins"]), fontsize=8)
+            ax = axes[i, j]
+            ax.plot(theta, p["D"] / np.sqrt(np.diag(p["covariance_D"])), "o", ms=3.5)
+            ax.axhline(0, color="0.5", lw=0.8)
+            ax.axhspan(-2, 2, color="0.9", zorder=0)
+            ax.set(xscale="log", ylim=(-5, 5))
+            ax.set_title("bins {} and {}".format(*p["bins"]), fontsize=8)
         for i in range(n):
+            axes[i, i].set_ylabel("σ", fontsize=8)
+            axes[i, i].tick_params(labelleft=True, labelbottom=True)
             for j in range(i):
                 axes[i, j].set_axis_off()
-        beyond = np.concatenate([np.array(p["D"])[theta > 5] for p in pairs])
-        axes[0, 0].set_ylim(*(np.array([-1.5, 1.5]) * 1e6 * np.nanmax(np.abs(beyond))))
-        right[0].suptitle("⟨e₁e₁⟩ − ⟨e₂e₂⟩ of each pair of redshift bins")
+        right[0].suptitle("⟨e₁e₁⟩ − ⟨e₂e₂⟩ of pairs of redshift bins, over its error")
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
