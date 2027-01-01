@@ -59,7 +59,6 @@ def _ensure_healpy_and_pymaster(monkeypatch):
         def ang2pix(nside, ra, dec, lonlat=True):
             ra = np.asarray(ra, dtype=float) % 360.0
             dec = np.clip(np.asarray(dec, dtype=float), -90.0, 90.0)
-            npix = nside2npix(nside)
             # Deterministic 1-to-1 bucketing into [0, npix)
             ix = np.floor(ra / 360.0 * (4 * nside)).astype(int) % (4 * nside)
             iy = np.floor((dec + 90.0) / 180.0 * (3 * nside)).astype(int)
