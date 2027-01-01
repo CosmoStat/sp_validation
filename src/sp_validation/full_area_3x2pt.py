@@ -25,14 +25,13 @@ import yaml
 from scipy import stats
 from scipy.spatial import cKDTree
 
-from sp_validation import astra_options, b_modes, bundle, fetch, response
+from sp_validation import astra_options, b_modes, bundle, fetch, io, response
 from sp_validation import measure_3x2pt as m3
 from sp_validation.cloe.survey import Survey
 from sp_validation.hats import ROOT
 from sp_validation.nz import inputs as nz_inputs
 from sp_validation.sample import pipeline as sample_pipeline
 
-DEFAULT_BIN_EDGES = (0.10, 0.38, 0.55, 0.75, 1.20)
 DEFAULT_FIVEBAND_BIN_EDGES = (0.10, 0.460, 0.590, 0.834, 1.20)
 DEFAULT_R_LIMIT = 24.5
 _DEFAULT_METACAL = yaml.safe_load(
@@ -41,7 +40,6 @@ _DEFAULT_METACAL = yaml.safe_load(
 DEFAULT_PSF_SIZE_EDGES = tuple(_DEFAULT_METACAL["psf_size_edges"])
 DEFAULT_G_SHARE_EDGES = tuple(_DEFAULT_METACAL.get("g_share_edges", ()))
 NSIDE_FOOTPRINT = 4096
-METACAL_STEP = 0.01
 COSEBIS_SCALE_CUTS = ((1.0, 250.0), (1.0, 12.0), (2.0, 250.0), (83.0, 250.0), (12.0, 83.0))
 
 
@@ -59,121 +57,6 @@ def _tile_centers(tiles):
     dec = yyy * 0.5 - 90.0
     ra = (xxx * 0.5 / np.cos(np.radians(dec))) % 360.0
     return ra, dec
-
-
-def _assign_bins_release(data, bin_edges):
-    """Assign 0-based tomographic bin (-1 if unbinned) from release photometry."""
-    n = len(data["ra"])
-    bins = np.full(n, -1, dtype=np.int8)
-    seen = np.asarray(data["seen"], dtype=bool)
-    zb = np.asarray(data["zb"], dtype=np.float64)
-    ok = seen & np.isfinite(zb)
-    if not np.any(ok):
-        return bins
-    idx = np.digitize(zb[ok], bin_edges) - 1
-    n_bins = len(bin_edges) - 1
-    in_range = (idx >= 0) & (idx < n_bins)
-    out = np.full(idx.shape, -1, dtype=np.int8)
-    out[in_range] = idx[in_range]
-    bins[ok] = out
-    return bins
-
-
-def _r_joint_from_sums(sw, swe1, swe2, step=METACAL_STEP):
-    """2x2 joint metacalibration response matrix from branch sums (5,)."""
-    if np.any(sw[1:] <= 0):
-        return np.full((2, 2), np.nan, dtype=np.float64)
-    m1 = swe1 / sw
-    m2 = swe2 / sw
-    r11 = (m1[1] - m1[2]) / (2.0 * step)
-    r12 = (m1[3] - m1[4]) / (2.0 * step)
-    r21 = (m2[1] - m2[2]) / (2.0 * step)
-    r22 = (m2[3] - m2[4]) / (2.0 * step)
-    return np.array([[r11, r12], [r21, r22]], dtype=np.float64)
-
-
-def _read_row_files(rows_dirs, tile_list=None):
-    """Return sorted list of unique (tile_id, path) pairs from one or more rows dirs."""
-    wanted = set(tile_list) if tile_list is not None else None
-    found = {}
-    for d in rows_dirs:
-        for p in sorted(glob.glob(os.path.join(d, "*.npz"))):
-            tile = Path(p).stem
-            if wanted is not None and tile not in wanted:
-                continue
-            if tile in found:
-                raise ValueError(
-                    f"duplicate tile {tile} across rows dirs: {found[tile]} and {p}"
-                )
-            found[tile] = p
-    return sorted(found.items())
-
-
-def _accumulate_one_tile(args):
-    """Read one rows.py .npz file and return noshear arrays + branch sums."""
-    tile_idx, tile, path, bin_edges, psf_size_edges = args
-    n_bins = len(bin_edges) - 1
-    n_steps = len(psf_size_edges) + 1
-    with np.load(path) as d:
-        sel = np.asarray(d["sel"], dtype=bool)
-        w = np.asarray(d["w"], dtype=np.float64)
-        e1_raw = np.asarray(d["e1"], dtype=np.float64)
-        e2_raw = np.asarray(d["e2"], dtype=np.float64)
-        if not (
-            np.all(np.isfinite(e1_raw[sel]))
-            and np.all(np.isfinite(e2_raw[sel]))
-            and np.all(np.isfinite(w[sel]))
-        ):
-            raise ValueError(f"tile {tile}: non-finite e1, e2, or w in selected galaxies")
-        e1 = np.nan_to_num(e1_raw)
-        e2 = np.nan_to_num(e2_raw)
-        t_psf = np.asarray(d["ngmix_t_psf_orig_noshear"], dtype=np.float64)
-        ra = np.asarray(d["ra"], dtype=np.float64)
-        dec = np.asarray(d["dec"], dtype=np.float64)
-        bins = _assign_bins_release(d, bin_edges)
-
-    step = response.response_cell(t_psf, psf_size_edges)
-
-    # Branch sums: shape (n_bins + 1, n_steps, 5) where last bin index is "all"
-    sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
-    swe1 = np.zeros_like(sw)
-    swe2 = np.zeros_like(sw)
-    cnt = np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64)
-
-    for br in range(5):
-        wb = np.where(sel[br], w[br], 0.0)
-        we1b = wb * e1[br]
-        we2b = wb * e2[br]
-        # all galaxies
-        sw[n_bins, :, br] = np.bincount(step, weights=wb, minlength=n_steps)
-        swe1[n_bins, :, br] = np.bincount(step, weights=we1b, minlength=n_steps)
-        swe2[n_bins, :, br] = np.bincount(step, weights=we2b, minlength=n_steps)
-        cnt[n_bins, :, br] = np.bincount(
-            step, weights=sel[br].astype(np.int64), minlength=n_steps
-        )
-        # per tomographic bin
-        for b in range(n_bins):
-            m = (bins == b) & sel[br]
-            if np.any(m):
-                st = step[m]
-                sw[b, :, br] = np.bincount(st, weights=wb[m], minlength=n_steps)
-                swe1[b, :, br] = np.bincount(st, weights=we1b[m], minlength=n_steps)
-                swe2[b, :, br] = np.bincount(st, weights=we2b[m], minlength=n_steps)
-                cnt[b, :, br] = np.bincount(st, minlength=n_steps)
-
-    ns = sel[0]
-    ns_out = dict(
-        ra=ra[ns],
-        dec=dec[ns],
-        e1=e1[0, ns].astype(np.float32),
-        e2=e2[0, ns].astype(np.float32),
-        w=w[0, ns].astype(np.float32),
-        bin=bins[ns],
-        step=step[ns].astype(np.int8),
-        tile_idx=np.full(int(ns.sum()), tile_idx, dtype=np.int32),
-        has_binned=bool(np.any(bins[ns] >= 0)),
-    )
-    return tile, ns_out, sw, swe1, swe2, cnt
 
 
 def check_cross_tile_duplicates(ra, dec, tile_idx, arcsec=0.5, max_fraction=1e-3):
@@ -218,235 +101,6 @@ def _survey_stats(e1, e2, w, area_deg2):
     )
 
 
-def build_sources(
-    rows_dirs,
-    out_dir,
-    *,
-    tile_list=None,
-    bin_edges=DEFAULT_BIN_EDGES,
-    psf_size_edges=DEFAULT_PSF_SIZE_EDGES,
-    blind="unions",
-    min_tiles_for_seeing=100,
-    min_step_count=1000,
-    workers=8,
-):
-    """Build calibrated ``sources.npz``, ``sources_all.npz``, footprints, and JSON records
-    from legacy ``rows.py`` tile files in 1D PSF-size cells."""
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    items = _read_row_files(rows_dirs, tile_list=tile_list)
-    if not items:
-        raise FileNotFoundError(f"no tile .npz files found in {rows_dirs}")
-
-    n_bins = len(bin_edges) - 1
-    n_steps = len(psf_size_edges) + 1
-    jobs = [(i, t, p, bin_edges, psf_size_edges) for i, (t, p) in enumerate(items)]
-
-    sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
-    swe1 = np.zeros_like(sw)
-    swe2 = np.zeros_like(sw)
-    cnt = np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64)
-    chunks = []
-    tiles_used = []
-    tomo_tiles = 0
-
-    if workers > 1 and len(jobs) > 1:
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
-            results = list(pool.map(_accumulate_one_tile, jobs))
-    else:
-        results = [_accumulate_one_tile(j) for j in jobs]
-
-    for tile, ns_out, sw_t, swe1_t, swe2_t, cnt_t in results:
-        tiles_used.append(tile)
-        if ns_out["has_binned"]:
-            tomo_tiles += 1
-        chunks.append(ns_out)
-        sw += sw_t
-        swe1 += swe1_t
-        swe2 += swe2_t
-        cnt += cnt_t
-
-    ra = np.concatenate([c["ra"] for c in chunks])
-    dec = np.concatenate([c["dec"] for c in chunks])
-    e1_raw = np.concatenate([c["e1"] for c in chunks]).astype(np.float64)
-    e2_raw = np.concatenate([c["e2"] for c in chunks]).astype(np.float64)
-    w = np.concatenate([c["w"] for c in chunks]).astype(np.float64)
-    bins = np.concatenate([c["bin"] for c in chunks])
-    step = np.concatenate([c["step"] for c in chunks])
-    tile_idx = np.concatenate([c["tile_idx"] for c in chunks])
-
-    cross_dup, same_dup = check_cross_tile_duplicates(ra, dec, tile_idx)
-
-    use_seeing = len(tiles_used) >= min_tiles_for_seeing
-    records = {}
-    labels = [f"bin{b + 1}" for b in range(n_bins)] + ["all"]
-    for idx_b, label in enumerate(labels):
-        r_bin = _r_joint_from_sums(
-            sw[idx_b].sum(0), swe1[idx_b].sum(0), swe2[idx_b].sum(0)
-        )
-        c_e = np.array([swe1[idx_b, :, 0].sum(), swe2[idx_b, :, 0].sum()]) / max(
-            sw[idx_b, :, 0].sum(), 1e-30
-        )
-        r_steps = np.empty((n_steps, 2, 2), dtype=np.float64)
-        fallback_steps = []
-        for s in range(n_steps):
-            if use_seeing and cnt[idx_b, s, 0] >= min_step_count:
-                r_s = _r_joint_from_sums(sw[idx_b, s], swe1[idx_b, s], swe2[idx_b, s])
-                if np.all(np.isfinite(r_s)):
-                    r_steps[s] = r_s
-                    continue
-            r_steps[s] = r_bin
-            fallback_steps.append(s)
-        records[label] = dict(
-            R=r_bin.tolist(),
-            c_e=c_e.tolist(),
-            c_g=np.linalg.solve(r_bin, c_e).tolist(),
-            cells=dict(
-                applied=bool(use_seeing),
-                psf_size_edges=list(psf_size_edges),
-                R=r_steps.tolist(),
-                fallback_steps=fallback_steps,
-                counts=cnt[idx_b, :, 0].tolist(),
-                weight=sw[idx_b, :, 0].tolist(),
-            ),
-            count=int(cnt[idx_b, :, 0].sum()),
-            weight=float(sw[idx_b, :, 0].sum()),
-        )
-
-    # Calibrate all galaxies together
-    r_all_steps = np.array(records["all"]["cells"]["R"], dtype=np.float64)
-    g_all = response.calibrated_shear(np.array([e1_raw, e2_raw]), w, r_all_steps[step])
-    np.savez(
-        out / "sources_all.npz",
-        ra=ra,
-        dec=dec,
-        e1=g_all[0].astype(np.float32),
-        e2=g_all[1].astype(np.float32),
-        w=w.astype(np.float32),
-        bin=np.zeros(len(ra), dtype=np.int8),
-        blind=np.array(blind),
-    )
-
-    # Calibrate tomographic bins
-    in_tomo = bins >= 0
-    ra_t = ra[in_tomo]
-    dec_t = dec[in_tomo]
-    w_t = w[in_tomo]
-    bin_t = bins[in_tomo]
-    step_t = step[in_tomo]
-    e1_t = np.empty(len(ra_t), dtype=np.float64)
-    e2_t = np.empty(len(ra_t), dtype=np.float64)
-    e1_raw_t = e1_raw[in_tomo]
-    e2_raw_t = e2_raw[in_tomo]
-
-    for b in range(n_bins):
-        m = bin_t == b
-        r_steps = np.array(records[f"bin{b + 1}"]["cells"]["R"], dtype=np.float64)
-        g_b = response.calibrated_shear(
-            np.array([e1_raw_t[m], e2_raw_t[m]]), w_t[m], r_steps[step_t[m]]
-        )
-        e1_t[m], e2_t[m] = g_b[0], g_b[1]
-
-    np.savez(
-        out / "sources.npz",
-        ra=ra_t,
-        dec=dec_t,
-        e1=e1_t.astype(np.float32),
-        e2=e2_t.astype(np.float32),
-        w=w_t.astype(np.float32),
-        bin=bin_t.astype(np.int8),
-        blind=np.array(blind),
-    )
-
-    # Footprints at nside=4096 (exact sp_validation.sample.footprint convention)
-    pix_all = hp.ang2pix(NSIDE_FOOTPRINT, ra, dec, lonlat=True)
-    fp_full = np.zeros(hp.nside2npix(NSIDE_FOOTPRINT), dtype=np.uint8)
-    fp_full[pix_all] = 1
-    hp.write_map(
-        out / "footprint-full-nside4096-ring.fits",
-        fp_full,
-        dtype=np.uint8,
-        overwrite=True,
-        nest=False,
-    )
-    pix_area_deg2 = hp.nside2pixarea(NSIDE_FOOTPRINT, degrees=True)
-    full_area_deg2 = float(fp_full.sum() * pix_area_deg2)
-
-    binned_tile_ids = np.unique(tile_idx[in_tomo])
-    in_tomo_tile = np.isin(tile_idx, binned_tile_ids)
-    fp_tomo = np.zeros(hp.nside2npix(NSIDE_FOOTPRINT), dtype=np.uint8)
-    fp_tomo[pix_all[in_tomo_tile]] = 1
-    hp.write_map(
-        out / "footprint-tomo-nside4096-ring.fits",
-        fp_tomo,
-        dtype=np.uint8,
-        overwrite=True,
-        nest=False,
-    )
-    tomo_area_deg2 = float(fp_tomo.sum() * pix_area_deg2)
-
-    samples = {}
-    for b in range(n_bins):
-        m = bin_t == b
-        samples[f"bin{b + 1}"] = _survey_stats(e1_t[m], e2_t[m], w_t[m], tomo_area_deg2)
-    all_stats = _survey_stats(g_all[0], g_all[1], w, full_area_deg2)
-
-    survey_tomo = dict(
-        nside=NSIDE_FOOTPRINT,
-        area_deg2=tomo_area_deg2,
-        full_area_deg2=full_area_deg2,
-        tiles=dict(all=len(tiles_used), tomographic=tomo_tiles),
-        binned_weight_in_footprint=1.0,
-        samples=samples,
-        all=all_stats,
-    )
-    (out / "survey_tomo.json").write_text(json.dumps(survey_tomo, indent=1) + "\n")
-
-    resp_record = dict(
-        blind=blind,
-        n_tiles=len(tiles_used),
-        bin_edges=list(bin_edges),
-        psf_size_edges=list(psf_size_edges),
-        cells_applied=bool(use_seeing),
-        cross_tile_pairs_lt_0p5arcsec=cross_dup,
-        same_tile_pairs_lt_0p5arcsec=same_dup,
-        records=records,
-        tiles=tiles_used,
-    )
-    (out / "response.json").write_text(json.dumps(resp_record, indent=1) + "\n")
-    print(
-        f"Built sources in {out}: {len(tiles_used)} tiles, "
-        f"{len(ra):,} all / {len(ra_t):,} binned galaxies, "
-        f"area={tomo_area_deg2:.1f} deg2, cross_dup={cross_dup}"
-    )
-    return survey_tomo, resp_record
-
-
-def _assign_bins_fiveband_branch(data, branch, bin_edges):
-    """Assign 0-based tomographic bin (-1 if unbinned) from our own per-image
-    five-band photometry (``Z_PHOT_<TYPE>`` and ``FLUX_AP_<band>_<TYPE>``)."""
-    mags, photoz = nz_inputs.row_photometry(data, branch=branch)
-    seen = (
-        np.isfinite(mags[:, 0])
-        & np.isfinite(mags[:, 1])
-        & np.isfinite(mags[:, 2])
-        & np.isfinite(mags[:, 3])
-        & (np.isfinite(mags[:, 4]) | np.isfinite(mags[:, 5]))
-        & np.isfinite(photoz)
-    )
-    n = len(photoz)
-    bins = np.full(n, -1, dtype=np.int8)
-    if not np.any(seen):
-        return bins
-    idx = np.digitize(photoz[seen], bin_edges) - 1
-    n_bins = len(bin_edges) - 1
-    in_range = (idx >= 0) & (idx < n_bins)
-    out = np.full(idx.shape, -1, dtype=np.int8)
-    out[in_range] = idx[in_range]
-    bins[seen] = out
-    return bins
-
-
 def _find_fiveband_final_cats(roots, tile_list=None):
     """Locate ``final_cat-<tile>.hdf5``: the files a fetch manifest (``.json``) among
     ``roots`` records, or those under a root's completed shards (``COMPLETE.json``),
@@ -480,26 +134,37 @@ def _find_fiveband_final_cats(roots, tile_list=None):
     return sorted(found.items())
 
 
-def _accumulate_one_fiveband_tile(args):
-    """Read one five-band ``final_cat-<tile>.hdf5`` directly with ``sp_validation``
-    cuts, score weights, per-image five-band bins, and its stratum: the bands
-    its shapes are fitted in."""
-    (
-        tile_idx,
-        tile,
-        path,
+def _select_chunk_fiveband(data, sel_cfg, survey_tiles, bin_edges, r_limit):
+    """Run the shared ``sample.pipeline.select`` on one tile or HATS partition."""
+    res = sample_pipeline.select(
+        data,
         sel_cfg,
         survey_tiles,
-        bin_edges,
-        psf_size_edges,
-        g_share_edges,
-        r_limit,
-    ) = args
-    wt = response.Weighting.from_config(sel_cfg["metacal"])
-    table = wt.fixed
-    n_bins = len(bin_edges) - 1
-    n_steps = response.n_response_cells(psf_size_edges, g_share_edges)
+        r_limit=r_limit,
+        bin_edges=bin_edges,
+        tile_sums=False,
+    )
+    rows = res["rows"]
+    keep_keys = (
+        "RA",
+        "Dec",
+        "g1",
+        "g2",
+        "SNR",
+        "SIZE_RATIO",
+        "T_PSF_FIT",
+        "G_SHARE",
+        "Z_FITTED",
+        "TILE_ID",
+        "bin",
+    )
+    slim = {k: rows[k] for k in keep_keys if k in rows} if len(rows["RA"]) else None
+    return slim, res["cell_sums"]
 
+
+def _accumulate_one_fiveband_tile(args):
+    """Read one five-band ``final_cat-<tile>.hdf5`` and reduce via ``sample.pipeline``."""
+    tile, path, sel_cfg, survey_tiles, bin_edges, r_limit = args
     with h5py.File(path, "r") as f:
         avail = set(f.keys())
         in_hdf5 = nz_inputs.of_each_image(avail)
@@ -509,128 +174,42 @@ def _accumulate_one_fiveband_tile(args):
                 f"{path} lacks per-image five-band photometry (Z_PHOT_NOSHEAR) "
                 f"and sibling {ap_path} does not exist; PhotoPipe photometry is disallowed"
             )
-        want = list(sample_pipeline.source_columns(sel_cfg, avail))
-        if in_hdf5:
-            for br in response.BRANCHES:
-                want.extend(nz_inputs.photometry_columns(avail, branch=br))
-        else:
+        want = list(
+            sample_pipeline.source_columns(
+                sel_cfg, avail, need_branch_photometry=True
+            )
+        )
+        if not in_hdf5:
             want.extend(["OBJECT_ID", "NGMIX_SLOT"])
         want = [c for c in dict.fromkeys(want) if c in avail]
         data = {c: f[c][()] for c in want}
 
     if not in_hdf5:
         nz_inputs.add_photometry_beside(data, ap_path)
-    if r_limit is not None:
-        nz_inputs.cut_on_r(data, r_limit)
-
-    # The bands of the tile's shapes: r, and Subaru g and z where any row has them
-    stratum = "r" + "".join(
-        b.lower() for b in "GZ" if np.any(data.get(f"NGMIX_HSC_{b}_NOSHEAR", False))
+    slim, cell_sums = _select_chunk_fiveband(
+        data, sel_cfg, survey_tiles, bin_edges, r_limit
     )
+    return [tile], slim, cell_sums
 
-    derived, kept = sample_pipeline.preselect(data, sel_cfg, survey_tiles)
-    pick = np.flatnonzero(kept[-1])
-    if len(pick) == 0:
-        empty = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
-        return (
-            tile,
-            stratum,
-            None,
-            empty,
-            empty,
-            empty,
-            np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64),
-        )
 
-    data_pick = {k: v[pick] for k, v in data.items()}
-    branches = [wt.branch(data, br, selection=pick) for br in response.BRANCHES]
-    sel = np.array([response.select(b, wt.cuts) for b in branches], dtype=bool)
-
-    sw = np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64)
-    swe1 = np.zeros_like(sw)
-    swe2 = np.zeros_like(sw)
-    cnt = np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64)
-
-    bins_ns = None
-    e1_ns = None
-    e2_ns = None
-    w_ns = None
-    step_ns = None
-    for br_idx, br in enumerate(response.BRANCHES):
-        b_data = branches[br_idx]
-        step_br = response.response_cell(
-            b_data["psf_area"],
-            psf_size_edges,
-            b_data["g_share"],
-            g_share_edges or None,
-            b_data["z_fitted"],
-        )
-        s_br = sel[br_idx]
-        w_br = np.where(
-            s_br, table.evaluate(b_data["snr"], b_data["size"]), 0.0
-        ).astype(np.float64)
-        e1_raw_br = np.asarray(b_data["g1"], dtype=np.float64)
-        e2_raw_br = np.asarray(b_data["g2"], dtype=np.float64)
-        if not (
-            np.all(np.isfinite(e1_raw_br[s_br]))
-            and np.all(np.isfinite(e2_raw_br[s_br]))
-            and np.all(np.isfinite(w_br[s_br]))
-        ):
-            raise ValueError(
-                f"tile {tile} ({br}): non-finite g1, g2, or w in selected galaxies"
-            )
-        e1_br = np.nan_to_num(e1_raw_br)
-        e2_br = np.nan_to_num(e2_raw_br)
-        we1_br = w_br * e1_br
-        we2_br = w_br * e2_br
-
-        sw[n_bins, :, br_idx] = np.bincount(step_br, weights=w_br, minlength=n_steps)
-        swe1[n_bins, :, br_idx] = np.bincount(
-            step_br, weights=we1_br, minlength=n_steps
-        )
-        swe2[n_bins, :, br_idx] = np.bincount(
-            step_br, weights=we2_br, minlength=n_steps
-        )
-        cnt[n_bins, :, br_idx] = np.bincount(
-            step_br, weights=s_br.astype(np.int64), minlength=n_steps
-        )
-
-        # Per-image five-band bin assignment on THIS metacal branch
-        bins_br = _assign_bins_fiveband_branch(data_pick, br, bin_edges)
-        for b in range(n_bins):
-            m = (bins_br == b) & s_br
-            if np.any(m):
-                st = step_br[m]
-                sw[b, :, br_idx] = np.bincount(st, weights=w_br[m], minlength=n_steps)
-                swe1[b, :, br_idx] = np.bincount(
-                    st, weights=we1_br[m], minlength=n_steps
-                )
-                swe2[b, :, br_idx] = np.bincount(
-                    st, weights=we2_br[m], minlength=n_steps
-                )
-                cnt[b, :, br_idx] = np.bincount(st, minlength=n_steps)
-
-        if br_idx == 0:
-            bins_ns = bins_br
-            e1_ns = e1_br
-            e2_ns = e2_br
-            w_ns = w_br
-            step_ns = step_br
-
-    ns = sel[0]
-    ns_out = dict(
-        ra=np.asarray(derived["RA"][pick][ns], dtype=np.float64),
-        dec=np.asarray(derived["Dec"][pick][ns], dtype=np.float64),
-        e1=e1_ns[ns].astype(np.float32),
-        e2=e2_ns[ns].astype(np.float32),
-        w=w_ns[ns].astype(np.float32),
-        bin=bins_ns[ns],
-        step=step_ns[ns].astype(np.int8),
-        tile_idx=np.full(int(ns.sum()), tile_idx, dtype=np.int32),
-        stratum=stratum,
-        has_binned=bool(np.any(bins_ns[ns] >= 0)),
+def _accumulate_one_hats_partition(args):
+    """Read one HATS partition and reduce via ``sample.pipeline``."""
+    hats_path, chunk_key, columns, sel_cfg, survey_tiles, bin_edges, r_limit, wanted = (
+        args
     )
-    return tile, stratum, ns_out, sw, swe1, swe2, cnt
+    with io.Catalogue(hats_path) as cat:
+        data = cat.chunks[chunk_key].read(columns)
+    if wanted is not None:
+        keys = sample_pipeline.tile_key(data["TILE_ID"])
+        keep_t = np.isin(keys, wanted)
+        if not np.any(keep_t):
+            return [], None, None
+        data = {k: v[keep_t] for k, v in data.items()}
+    tiles_here = [f"{float(t):07.3f}" for t in np.unique(data["TILE_ID"])]
+    slim, cell_sums = _select_chunk_fiveband(
+        data, sel_cfg, survey_tiles, bin_edges, r_limit
+    )
+    return tiles_here, slim, cell_sums
 
 
 def write_release(out, sources, survey_tomo):
@@ -672,188 +251,133 @@ def build_sources_fiveband(
     star_light=None,
     workers=8,
 ):
-    """Build calibrated source tables from five-band ``final_cat-*.hdf5`` tiles,
-    with per-image five-band redshift bins (no PhotoPipe) and separate calibration
-    for tiles whose shapes are fitted in different bands (``r``, ``rz``, ``rgz``),
-    each in 32 cells of joint-fit PSF FWHM, g-band S/N^2 share, and whether z is
-    fitted. A cell with less than ``min_step_share`` of a bin's galaxies takes its
-    row over PSF size, then the bin's mean. ``r_limit`` keeps the galaxies
-    brighter than that r magnitude, measured on each metacal image. ``star_light`` is
-    the map of the light of faint stars, instead of the selection config's own copy."""
+    """Build calibrated 3x2pt source tables from a HATS catalogue or five-band
+    ``final_cat-*.hdf5`` tiles, calling the shared calibration engine in
+    :mod:`sp_validation.sample.pipeline` and :mod:`sp_validation.response`."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    items = _find_fiveband_final_cats(products_roots, tile_list=tile_list)
-    if not items:
-        raise FileNotFoundError(
-            f"no final_cat-*.hdf5 files found under {products_roots}"
-        )
 
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
     )
+    sel_cfg["metacal"]["psf_size_edges"] = list(psf_size_edges)
+    if g_share_edges:
+        sel_cfg["metacal"]["g_share_edges"] = list(g_share_edges)
+    else:
+        sel_cfg["metacal"].pop("g_share_edges", None)
     if star_light:
         sel_cfg["maps"]["MASK_STAR_LIGHT"] = str(star_light)
-    survey_tiles = Path(survey_tiles_path).read_text().split()
+
+    survey_tiles = (
+        sorted(Path(survey_tiles_path).read_text().split())
+        if survey_tiles_path
+        else None
+    )
     n_bins = len(bin_edges) - 1
-    n_s = len(psf_size_edges) + 1
-    n_steps = response.n_response_cells(psf_size_edges, g_share_edges)
-    jobs = [
-        (
-            i,
-            t,
-            p,
-            sel_cfg,
-            survey_tiles,
-            bin_edges,
-            psf_size_edges,
-            g_share_edges,
-            r_limit,
+    n_cells = response.n_response_cells(psf_size_edges, g_share_edges or None)
+
+    is_hats_input = len(products_roots) == 1 and io.is_hats(products_roots[0])
+    if is_hats_input:
+        hats_path = str(products_roots[0])
+        with io.Catalogue(hats_path) as cat:
+            avail = cat.whole.dtype.names
+            if not nz_inputs.of_each_image(avail):
+                raise ValueError(
+                    f"{hats_path} lacks per-image five-band photometry "
+                    "(Z_PHOT_NOSHEAR); PhotoPipe photometry is disallowed"
+                )
+            cols = sample_pipeline.source_columns(
+                sel_cfg, avail, need_branch_photometry=True
+            )
+            chunk_keys = list(cat.chunks)
+        wanted_keys = (
+            sample_pipeline.tile_key(tile_list) if tile_list is not None else None
         )
-        for i, (t, p) in enumerate(items)
-    ]
+        jobs = [
+            (
+                hats_path,
+                ck,
+                cols,
+                sel_cfg,
+                survey_tiles,
+                bin_edges,
+                r_limit,
+                wanted_keys,
+            )
+            for ck in chunk_keys
+        ]
+        worker_fn = _accumulate_one_hats_partition
+    else:
+        items = _find_fiveband_final_cats(products_roots, tile_list=tile_list)
+        if not items:
+            raise FileNotFoundError(
+                f"no final_cat-*.hdf5 files found under {products_roots}"
+            )
+        jobs = [
+            (t, p, sel_cfg, survey_tiles, bin_edges, r_limit) for t, p in items
+        ]
+        worker_fn = _accumulate_one_fiveband_tile
 
     if workers > 1 and len(jobs) > 1:
         with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
-            results = list(pool.map(_accumulate_one_fiveband_tile, jobs))
+            results = list(pool.map(worker_fn, jobs))
     else:
-        results = [_accumulate_one_fiveband_tile(j) for j in jobs]
+        results = [worker_fn(j) for j in jobs]
 
-    strata_names = sorted({res[1] for res in results})
-    sw = {s: np.zeros((n_bins + 1, n_steps, 5), dtype=np.float64) for s in strata_names}
-    swe1 = {s: np.zeros_like(sw[s]) for s in strata_names}
-    swe2 = {s: np.zeros_like(sw[s]) for s in strata_names}
-    cnt = {s: np.zeros((n_bins + 1, n_steps, 5), dtype=np.int64) for s in strata_names}
-    tiles_by_stratum = {s: [] for s in strata_names}
+    tiles_set = set()
     chunks = []
-    tiles_used = []
-    tomo_tiles = 0
+    cell_parts = []
+    for tiles_here, slim, c_sums in results:
+        tiles_set.update(tiles_here)
+        if slim is not None:
+            chunks.append(slim)
+        if c_sums is not None:
+            cell_parts.append(c_sums)
 
-    for tile, stratum, ns_out, sw_t, swe1_t, swe2_t, cnt_t in results:
-        tiles_used.append(tile)
-        tiles_by_stratum[stratum].append(tile)
-        sw[stratum] += sw_t
-        swe1[stratum] += swe1_t
-        swe2[stratum] += swe2_t
-        cnt[stratum] += cnt_t
-        if ns_out is not None:
-            if ns_out["has_binned"]:
-                tomo_tiles += 1
-            chunks.append(ns_out)
+    tiles_used = sorted(tiles_set)
+    n_slots = (n_bins + 1) * n_cells
+    gathered_cells = response.Sums.gather(cell_parts, np.arange(n_slots))
 
-    ra = np.concatenate([c["ra"] for c in chunks])
-    dec = np.concatenate([c["dec"] for c in chunks])
-    e1_raw = np.concatenate([c["e1"] for c in chunks]).astype(np.float64)
-    e2_raw = np.concatenate([c["e2"] for c in chunks]).astype(np.float64)
-    w = np.concatenate([c["w"] for c in chunks]).astype(np.float64)
-    bins = np.concatenate([c["bin"] for c in chunks])
-    step = np.concatenate([c["step"] for c in chunks])
-    tile_idx = np.concatenate([c["tile_idx"] for c in chunks])
-    stratum_arr = np.concatenate(
-        [
-            np.full(len(c["ra"]), strata_names.index(c["stratum"]), dtype=np.int8)
-            for c in chunks
-        ]
+    table, _, rec_all, bin_records = sample_pipeline.fit_calibration(
+        None,
+        sel_cfg,
+        cell_sums=gathered_cells,
+        n_tiles=len(tiles_used),
+        min_tiles_for_cells=min_tiles_for_seeing,
+        min_step_share=min_step_share,
+        bin_edges=bin_edges,
+        compute_jackknife=False,
     )
+    rec_all["count"] = int(rec_all["branch_counts"]["ns"])
+    rec_all["weight"] = float(rec_all["branch_weight_sums"]["ns"])
+    records = {**bin_records, "all": rec_all}
+
+    if not chunks:
+        raise ValueError("No galaxies survived selection across all input chunks")
+    rows = {k: np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
+    ra = np.asarray(rows["RA"], dtype=np.float64)
+    dec = np.asarray(rows["Dec"], dtype=np.float64)
+    bins = np.asarray(rows["bin"], dtype=np.int8)
+    tile_keys = sample_pipeline.tile_key(rows["TILE_ID"])
+    uniq_tiles, tile_idx = np.unique(tile_keys, return_inverse=True)
+    tile_idx = tile_idx.astype(np.int32)
 
     cross_dup, same_dup = check_cross_tile_duplicates(ra, dec, tile_idx)
 
-    # Compute response records separately for each set of fitted bands
-    labels = [f"bin{b + 1}" for b in range(n_bins)] + ["all"]
-    strata_records = {}
-    for s_name in strata_names:
-        n_t = len(tiles_by_stratum[s_name])
-        if n_t == 0:
-            continue
-        use_seeing = n_t >= min_tiles_for_seeing
-        rec_s = {}
-        for idx_b, label in enumerate(labels):
-            r_bin = _r_joint_from_sums(
-                sw[s_name][idx_b].sum(0),
-                swe1[s_name][idx_b].sum(0),
-                swe2[s_name][idx_b].sum(0),
-            )
-            c_e = np.array(
-                [swe1[s_name][idx_b, :, 0].sum(), swe2[s_name][idx_b, :, 0].sum()]
-            ) / max(sw[s_name][idx_b, :, 0].sum(), 1e-30)
-            r_steps = np.empty((n_steps, 2, 2), dtype=np.float64)
-            fallback_steps = []
-            # A cell's own galaxies, then its row over PSF size, then the sample mean.
-            widths = [1, n_s] if g_share_edges else [1]
-            counts = cnt[s_name][idx_b, :, 0]
-            for st in range(n_steps):
-                r_steps[st], own = r_bin, False
-                for width in widths if use_seeing else []:
-                    group = slice(st // width * width, (st // width + 1) * width)
-                    if counts[group].sum() < max(min_step_share * counts.sum(), 1):
-                        continue
-                    r_group = _r_joint_from_sums(
-                        *(a[s_name][idx_b, group].sum(0) for a in (sw, swe1, swe2))
-                    )
-                    if np.all(np.isfinite(r_group)):
-                        r_steps[st], own = r_group, width == 1
-                        break
-                if not own:
-                    fallback_steps.append(st)
-            cells_entry = dict(
-                applied=bool(use_seeing),
-                psf_size_edges=list(psf_size_edges),
-                R=r_steps.tolist(),
-                fallback_steps=fallback_steps,
-                counts=cnt[s_name][idx_b, :, 0].tolist(),
-                weight=sw[s_name][idx_b, :, 0].tolist(),
-            )
-            if g_share_edges:
-                cells_entry["g_share_edges"] = list(g_share_edges)
-            rec_s[label] = dict(
-                R=r_bin.tolist(),
-                c_e=c_e.tolist(),
-                c_g=np.linalg.solve(r_bin, c_e).tolist()
-                if np.all(np.isfinite(r_bin))
-                else [np.nan, np.nan],
-                cells=cells_entry,
-                count=int(cnt[s_name][idx_b, :, 0].sum()),
-                weight=float(sw[s_name][idx_b, :, 0].sum()),
-            )
-        strata_records[s_name] = dict(
-            n_tiles=n_t,
-            cells_applied=bool(use_seeing),
-            records=rec_s,
-            tiles=tiles_by_stratum[s_name],
-        )
-
-    # Calibrate each galaxy using its own stratum and response cell,
-    # subtracting additive bias c per stratum so no step appears at the HSC boundary.
-    def _calibrate_stratum_sample(mask, label):
-        idx = np.flatnonzero(mask)
-        g = np.empty((2, len(idx)), dtype=np.float64)
-        for s_code, s_name in enumerate(strata_names):
-            sm = stratum_arr[idx] == s_code
-            if not np.any(sm):
-                continue
-            r_steps = np.array(
-                strata_records[s_name]["records"][label]["cells"]["R"],
-                dtype=np.float64,
-            )
-            sub = idx[sm]
-            g_s = response.recalibrate(
-                np.array([e1_raw[sub], e2_raw[sub]]), r_steps[step[sub]]
-            )
-            c_s = response.additive_bias(g_s, w[sub])["c"]
-            g[:, sm] = g_s - c_s[:, None]
-        return g
-
-    g_all = _calibrate_stratum_sample(np.ones(len(ra), dtype=bool), "all")
+    # Calibrate all galaxies as one sample using the shared calibration function
+    e1_all, e2_all, w = sample_pipeline.calibrate_rows(rows, table, rec_all)
     np.savez(
         out / "sources_all.npz",
         ra=ra,
         dec=dec,
-        e1=g_all[0].astype(np.float32),
-        e2=g_all[1].astype(np.float32),
+        e1=e1_all.astype(np.float32),
+        e2=e2_all.astype(np.float32),
         w=w.astype(np.float32),
         bin=np.zeros(len(ra), dtype=np.int8),
         blind=np.array(blind),
     )
 
+    # Calibrate each tomographic bin using the same shared calibration function
     in_tomo = bins >= 0
     ra_t, dec_t, w_t, bin_t = ra[in_tomo], dec[in_tomo], w[in_tomo], bins[in_tomo]
     e1_t = np.empty(len(ra_t), dtype=np.float64)
@@ -862,9 +386,12 @@ def build_sources_fiveband(
         m_full = bins == b
         if not np.any(m_full):
             continue
-        g_b = _calibrate_stratum_sample(m_full, f"bin{b + 1}")
+        sub_rows = {k: v[m_full] for k, v in rows.items()}
+        e1_b, e2_b, _ = sample_pipeline.calibrate_rows(
+            sub_rows, table, records[f"bin{b + 1}"]
+        )
         m_t = bin_t == b
-        e1_t[m_t], e2_t[m_t] = g_b[0], g_b[1]
+        e1_t[m_t], e2_t[m_t] = e1_b, e2_b
 
     sources = dict(
         ra=ra_t,
@@ -907,17 +434,26 @@ def build_sources_fiveband(
     for b in range(n_bins):
         m = bin_t == b
         samples[f"bin{b + 1}"] = _survey_stats(e1_t[m], e2_t[m], w_t[m], tomo_area_deg2)
-    all_stats = _survey_stats(g_all[0], g_all[1], w, full_area_deg2)
+    all_stats = _survey_stats(e1_all, e2_all, w, full_area_deg2)
 
+    grp_counts = np.bincount(
+        response.band_group(rows["G_SHARE"], rows["Z_FITTED"]),
+        minlength=len(response.BAND_GROUPS),
+    )
+    band_groups = {
+        name: int(cnt)
+        for name, cnt in zip(response.BAND_GROUPS, grp_counts, strict=True)
+        if cnt > 0
+    }
     survey_tomo = dict(
         nside=NSIDE_FOOTPRINT,
         area_deg2=tomo_area_deg2,
         full_area_deg2=full_area_deg2,
         tiles=dict(
             all=len(tiles_used),
-            tomographic=tomo_tiles,
-            strata={s: len(t) for s, t in tiles_by_stratum.items()},
+            tomographic=int(len(binned_tile_ids)),
         ),
+        band_groups=band_groups,
         binned_weight_in_footprint=1.0,
         samples=samples,
         all=all_stats,
@@ -925,8 +461,6 @@ def build_sources_fiveband(
     (out / "survey_tomo.json").write_text(json.dumps(survey_tomo, indent=1) + "\n")
     write_release(out, sources, survey_tomo)
 
-    # Provide top-level `records` from the dominant stratum for tile_chip_means compatibility
-    dom = max(strata_names, key=lambda s: len(tiles_by_stratum[s]))
     resp_record = dict(
         blind=blind,
         photometry="own_fiveband_per_image",
@@ -937,14 +471,13 @@ def build_sources_fiveband(
         g_share_edges=list(g_share_edges),
         cross_tile_pairs_lt_0p5arcsec=cross_dup,
         same_tile_pairs_lt_0p5arcsec=same_dup,
-        strata=strata_records,
-        records=strata_records[dom]["records"],
+        records=records,
         tiles=tiles_used,
     )
     (out / "response.json").write_text(json.dumps(resp_record, indent=1) + "\n")
     print(
         f"Built five-band sources in {out}: {len(tiles_used)} tiles "
-        f"({', '.join(f'{s}={len(t)}' for s, t in tiles_by_stratum.items())}), "
+        f"({', '.join(f'{k}={v:,}' for k, v in band_groups.items())}), "
         f"{len(ra):,} all / {len(ra_t):,} binned galaxies, "
         f"area={tomo_area_deg2:.1f} deg2, cross_dup={cross_dup}"
     )
@@ -1463,11 +996,11 @@ def _fit_chip_wcs(starcat_path):
 
 def tile_chip_means(
     products_root,
-    rows_dirs,
     response_json,
     out_path,
     *,
     survey_tiles_path=None,
+    star_light=None,
     tile_grid=24,
     chip_nx=8,
     chip_ny=16,
@@ -1478,35 +1011,35 @@ def tile_chip_means(
     """Weighted mean calibrated (e1, e2) vs position in the tile (24x24) and on
     the MegaCam chip (40 CCDs and 8x16 chip grid), with shape-noise chi2/dof.
 
-    Reads shapes from ``rows_dirs`` when given, else directly from
-    ``final_cat-*.hdf5`` using ``mask_per_image_detection.yaml`` and ``survey_tiles_path``.
+    Reads ``response_json`` (a ``response.json`` file or calibrated HATS
+    catalogue) and selects/calibrates each tile's galaxies via the shared
+    :mod:`sp_validation.sample.pipeline` functions.
     """
-    rec = json.loads(Path(response_json).read_text())
-    psf_size_edges = rec["psf_size_edges"]
+    if io.is_hats(response_json):
+        rec = io.read_record(response_json)
+        cal_rec = rec
+    else:
+        rec = json.loads(Path(response_json).read_text())
+        cal_rec = rec["records"]["all"] if "records" in rec else rec
+
     r_limit = rec.get("r_limit")
     allowed_tiles = set(rec.get("tiles", [])) or None
-    tile_to_r_steps = {}
-    tile_to_g_edges = {}
-    if "strata" in rec:
-        for s_info in rec["strata"].values():
-            s_cells = s_info["records"]["all"]["cells"]
-            r_s = np.array(s_cells["R"], dtype=np.float64)
-            ge_s = s_cells.get("g_share_edges")
-            for t_id in s_info.get("tiles", []):
-                tile_to_r_steps[t_id] = r_s
-                tile_to_g_edges[t_id] = ge_s
-    default_cells = rec["records"]["all"]["cells"]
-    default_r_steps = np.array(default_cells["R"], dtype=np.float64)
-    default_g_edges = default_cells.get("g_share_edges")
-    row_files = dict(_read_row_files(rows_dirs)) if rows_dirs else None
     survey_tiles = (
-        Path(survey_tiles_path).read_text().split() if survey_tiles_path else None
+        sorted(Path(survey_tiles_path).read_text().split())
+        if survey_tiles_path
+        else None
     )
     sel_cfg = yaml.safe_load(
         (ROOT / "config/calibration/mask_per_image_detection.yaml").read_text()
     )
+    if star_light:
+        sel_cfg["maps"]["MASK_STAR_LIGHT"] = str(star_light)
     wt = response.Weighting.from_config(sel_cfg["metacal"])
-    table = wt.fixed
+    table = (
+        response.table_from_dict(rec["weight_table"])
+        if "weight_table" in rec
+        else wt.fixed
+    )
 
     # Locate completed shards under products_root
     shards = sorted(
@@ -1536,134 +1069,38 @@ def tile_chip_means(
             tile = Path(fc).stem.replace("final_cat-", "")
             if allowed_tiles is not None and tile not in allowed_tiles:
                 continue
-            r_all_steps = tile_to_r_steps.get(tile, default_r_steps)
-            g_share_edges = tile_to_g_edges.get(tile, default_g_edges)
-            if row_files is not None:
-                if tile not in row_files:
-                    continue
-                with np.load(row_files[tile]) as r:
-                    ns = np.asarray(r["sel"][0], dtype=bool)
-                    if not np.any(ns):
-                        continue
-                    number = np.asarray(r["number"][ns], dtype=np.int64)
-                    slot = np.asarray(r["ngmix_slot"][ns], dtype=np.int64)
-                    w = np.asarray(r["w"][0, ns], dtype=np.float64)
-                    e1_raw = np.nan_to_num(np.asarray(r["e1"][0, ns], dtype=np.float64))
-                    e2_raw = np.nan_to_num(np.asarray(r["e2"][0, ns], dtype=np.float64))
-                    t_psf = np.asarray(
-                        r["ngmix_t_psf_orig_noshear"][ns], dtype=np.float64
+            with h5py.File(fc, "r") as f:
+                avail = set(f.keys())
+                want = list(
+                    sample_pipeline.source_columns(
+                        sel_cfg, avail, metacal_only_noshear=True
                     )
-                    ra = np.asarray(r["ra"][ns], dtype=np.float64)
-                    dec = np.asarray(r["dec"][ns], dtype=np.float64)
-                with h5py.File(fc, "r") as f:
-                    f_key = f["NUMBER"][()].astype(np.int64) * 10000 + f["NGMIX_SLOT"][
-                        ()
-                    ].astype(np.int64)
-                    r_key = number * 10000 + slot
-                    order = np.argsort(f_key)
-                    idx_s = np.clip(
-                        np.searchsorted(f_key[order], r_key), 0, len(order) - 1
-                    )
-                    pos = order[idx_s]
-                    ok = f_key[pos] == r_key
-                    pos = pos[ok]
-                    w, e1_raw, e2_raw, t_psf, ra, dec = (
-                        w[ok],
-                        e1_raw[ok],
-                        e2_raw[ok],
-                        t_psf[ok],
-                        ra[ok],
-                        dec[ok],
-                    )
-                    if g_share_edges:
-                        avail_f = set(f.keys())
-                        psf_cols = [
-                            c
-                            for c in (
-                                "NGMIX_T_PSF_RECONV_NOSHEAR",
-                                "NGMIX_T_PSF_RECONV_G",
-                                "NGMIX_T_PSF_RECONV_Z",
-                                "NGMIX_SNR_NOSHEAR",
-                                "NGMIX_SNR_R_NOSHEAR",
-                                "NGMIX_SNR_G_NOSHEAR",
-                                "NGMIX_SNR_Z_NOSHEAR",
-                            )
-                            if c in avail_f
-                        ]
-                        psf_data = {c: f[c][()][pos] for c in psf_cols}
-                        area, g_share, z_fit = response.joint_psf(psf_data)
-                        st = response.response_cell(
-                            area, psf_size_edges, g_share, g_share_edges, z_fit
-                        )
-                    else:
-                        st = response.response_cell(t_psf, psf_size_edges)
-                    g = response.recalibrate(
-                        np.array([e1_raw, e2_raw]), r_all_steps[st]
-                    )
-                    e1, e2 = g[0], g[1]
-                    xt = f["XWIN_IMAGE"][()][pos]
-                    yt = f["YWIN_IMAGE"][()][pos]
-                    ccds = np.stack(
-                        [f[f"CCD_{k}"][()][pos] for k in range(1, 13)], axis=1
-                    )
-                    exps = np.stack(
-                        [f[f"EXP_ID_{k}"][()][pos] for k in range(1, 13)], axis=1
-                    )
-            else:
-                if survey_tiles is None:
-                    raise ValueError("give either --rows-dir or --survey-tiles")
-                with h5py.File(fc, "r") as f:
-                    avail = set(f.keys())
-                    want = list(
-                        sample_pipeline.source_columns(
-                            sel_cfg, avail, metacal_only_noshear=True
-                        )
-                    )
-                    want += (
-                        ["XWIN_IMAGE", "YWIN_IMAGE"]
-                        + [f"CCD_{k}" for k in range(1, 13)]
-                        + [f"EXP_ID_{k}" for k in range(1, 13)]
-                    )
-                    in_hdf5 = nz_inputs.of_each_image(avail)
-                    want += (
-                        nz_inputs.photometry_columns(avail)
-                        if in_hdf5
-                        else ["OBJECT_ID", "NGMIX_SLOT"]
-                    )
-                    want = [c for c in dict.fromkeys(want) if c in avail]
-                    data = {c: f[c][()] for c in want}
-                nz_inputs.ensure_photometry_of_each_image(data, fc)
-                if r_limit is not None:
-                    nz_inputs.cut_on_r(data, r_limit, branches=("ns",))
-                derived, kept = sample_pipeline.preselect(data, sel_cfg, survey_tiles)
-                pick = np.flatnonzero(kept[-1])
-                if len(pick) == 0:
-                    continue
-                b_ns = wt.branch(data, "ns", selection=pick)
-                ns = response.select(b_ns, wt.cuts)
-                if not np.any(ns):
-                    continue
-                pos = pick[ns]
-                w = table.evaluate(b_ns["snr"][ns], b_ns["size"][ns]).astype(np.float64)
-                e1_raw = np.nan_to_num(np.asarray(b_ns["g1"][ns], dtype=np.float64))
-                e2_raw = np.nan_to_num(np.asarray(b_ns["g2"][ns], dtype=np.float64))
-                ra = np.asarray(derived["RA"][pos], dtype=np.float64)
-                dec = np.asarray(derived["Dec"][pos], dtype=np.float64)
-                st = response.response_cell(
-                    b_ns["psf_area"][ns],
-                    psf_size_edges,
-                    b_ns["g_share"][ns],
-                    g_share_edges,
-                    b_ns["z_fitted"][ns],
                 )
-                g = response.recalibrate(np.array([e1_raw, e2_raw]), r_all_steps[st])
-                e1, e2 = g[0], g[1]
-                xt = data["XWIN_IMAGE"][pos]
-                yt = data["YWIN_IMAGE"][pos]
-                ccds = np.stack([data[f"CCD_{k}"][pos] for k in range(1, 13)], axis=1)
-                exps = np.stack(
-                    [data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1
+                want += (
+                    ["XWIN_IMAGE", "YWIN_IMAGE"]
+                    + [f"CCD_{k}" for k in range(1, 13)]
+                    + [f"EXP_ID_{k}" for k in range(1, 13)]
                 )
+                in_hdf5 = nz_inputs.of_each_image(avail)
+                if not in_hdf5:
+                    want += ["OBJECT_ID", "NGMIX_SLOT"]
+                want = [c for c in dict.fromkeys(want) if c in avail]
+                data = {c: f[c][()] for c in want}
+            nz_inputs.ensure_photometry_of_each_image(data, fc)
+            pos, rows = sample_pipeline.select_noshear(
+                data, sel_cfg, survey_tiles, r_limit=r_limit
+            )
+            if rows is None:
+                continue
+            e1, e2, w = sample_pipeline.calibrate_rows(rows, table, cal_rec)
+            ra = np.asarray(rows["RA"], dtype=np.float64)
+            dec = np.asarray(rows["Dec"], dtype=np.float64)
+            xt = data["XWIN_IMAGE"][pos]
+            yt = data["YWIN_IMAGE"][pos]
+            ccds = np.stack([data[f"CCD_{k}"][pos] for k in range(1, 13)], axis=1)
+            exps = np.stack(
+                [data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1
+            )
 
             n_tiles_done += 1
             n_gals += len(w)
@@ -1819,28 +1256,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_src = sub.add_parser(
-        "build-sources", help="Build calibrated source tables from rows.py"
-    )
-    p_src.add_argument("--rows-dir", action="append", required=True)
-    p_src.add_argument("--out-dir", required=True)
-    p_src.add_argument("--tile-list", default=None)
-    p_src.add_argument("--bin-edges", default="0.10,0.38,0.55,0.75,1.20")
-    p_src.add_argument("--blind", default="unions")
-    p_src.add_argument("--min-tiles-for-seeing", type=int, default=100)
-    p_src.add_argument("--workers", type=int, default=8)
-
     p_fb = sub.add_parser(
         "build-sources-fiveband",
-        help="Build calibrated source tables from five-band final_cat HDF5s (own per-image bins, r+z separate)",
+        help="Build calibrated 3x2pt source tables from a HATS catalogue or five-band final_cat HDF5s",
     )
     p_fb.add_argument(
         "--products-root",
         action="append",
         required=True,
-        help="a ShapePipe run's folder, or the fetch manifest of its tiles",
+        help="a HATS catalogue directory, a ShapePipe run's folder, or the fetch manifest of its tiles",
     )
-    p_fb.add_argument("--survey-tiles", required=True)
+    p_fb.add_argument("--survey-tiles", default=None)
     p_fb.add_argument("--out-dir", required=True, help="a folder, or a .tar of one")
     p_fb.add_argument("--tile-list", default=None)
     p_fb.add_argument("--bin-edges", default="0.10,0.460,0.590,0.834,1.20")
@@ -1898,25 +1324,13 @@ def main(argv=None):
         "tile-chip-means", help="Mean shear vs tile and chip position"
     )
     p_tc.add_argument("--products-root", required=True)
-    p_tc.add_argument("--rows-dir", action="append", default=None)
     p_tc.add_argument("--survey-tiles", default=None)
     p_tc.add_argument("--response-json", required=True)
+    p_tc.add_argument("--star-light", default=None)
     p_tc.add_argument("--out", required=True)
 
     args = parser.parse_args(argv)
-    if args.cmd == "build-sources":
-        tlist = Path(args.tile_list).read_text().split() if args.tile_list else None
-        edges = tuple(float(x) for x in args.bin_edges.split(","))
-        build_sources(
-            args.rows_dir,
-            args.out_dir,
-            tile_list=tlist,
-            bin_edges=edges,
-            blind=args.blind,
-            min_tiles_for_seeing=args.min_tiles_for_seeing,
-            workers=args.workers,
-        )
-    elif args.cmd == "build-sources-fiveband":
+    if args.cmd == "build-sources-fiveband":
         tlist = Path(args.tile_list).read_text().split() if args.tile_list else None
         edges = tuple(float(x) for x in args.bin_edges.split(","))
         if args.options:
@@ -1958,12 +1372,15 @@ def main(argv=None):
             nmodes=args.nmodes,
         )
     elif args.cmd == "tile-chip-means":
+        star_light = args.star_light and fetch.product(args.star_light)
+        if star_light and Path(star_light).is_dir():
+            (star_light,) = Path(star_light).glob("*.hsp")
         tile_chip_means(
             args.products_root,
-            args.rows_dir,
             args.response_json,
             args.out,
             survey_tiles_path=args.survey_tiles,
+            star_light=star_light,
         )
 
 

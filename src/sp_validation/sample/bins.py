@@ -31,8 +31,9 @@ Each bin's response, additive bias and delete-one-tile jackknife covariance
 property under ``bins``, ``{"column": "TOM_BIN_ID", "records": {"1": ...,
 "2": ...}}``, and ``TOM_BIN_ID`` is attached to each row of the catalogue
 through LSDB (:func:`sp_validation.hats.write_hats`). The catalogue's ``e1``,
-``e2`` on disk stay calibrated with the whole sample's ``R`` and ``c_e``, and
-``cosmo_val`` applies each bin's ``R`` and ``c`` at measurement.
+``e2`` on disk stay calibrated with the whole sample's response (per-cell
+``cells["R"]`` when configured, else ``R``), and ``cosmo_val`` applies each
+bin's ``R`` and ``c`` at measurement.
 
 Where the selection's ``metacal`` block names ``psf_size_edges`` (and optionally
 ``g_share_edges``), each bin's record also holds the bin's response in each
@@ -223,55 +224,13 @@ def measure(pixel):
 def cell_responses(
     sums, table, psf_size_edges, estimator, *, g_share_edges=None
 ):
-    """One bin's response in each response cell, from its ``sums`` grouped by
-    cell: ``{psf_size_edges, [g_share_edges,] R}``, for a response record. A
-    cell under 0.2% of the bin's galaxies takes its row over PSF size when
-    populated, then the bin's mean response."""
-
-    def measured(steps):
-        arrays = {k: v[..., steps, :] for k, v in sums.arrays.items()}
-        return response.estimate(
-            replace(sums, arrays=arrays), table, estimator=estimator
-        )["R"].tolist()
-
-    def valid_response(steps):
-        try:
-            r_mat = np.asarray(measured(steps), dtype=float)
-        except (ValueError, ZeroDivisionError):
-            return None
-        if not np.all(np.isfinite(r_mat)) or np.trace(r_mat) <= 0.2:
-            return None
-        return r_mat.tolist()
-
-    counts = sums.arrays["count"].sum(axis=-1)
-    reached = counts.all(axis=0)
-    mean = measured(slice(None))
-    if not g_share_edges:
-        R = [measured([s]) if ok else mean for s, ok in enumerate(reached)]
-        return dict(psf_size_edges=list(psf_size_edges), R=R)
-    ns_counts = counts[0]
-    min_count = 0.002 * float(ns_counts.sum())
-    n_s = len(psf_size_edges) + 1
-    n_rows = (len(g_share_edges) + 2) * 2
-    R = []
-    for r_idx in range(n_rows):
-        lo, hi = r_idx * n_s, (r_idx + 1) * n_s
-        row_ok = (
-            counts[:, lo:hi].sum(axis=-1).all()
-            and float(ns_counts[lo:hi].sum()) >= min_count
-        )
-        fallback = (valid_response(slice(lo, hi)) if row_ok else None) or mean
-        for s in range(lo, hi):
-            cell = (
-                valid_response([s])
-                if (reached[s] and float(ns_counts[s]) >= min_count)
-                else None
-            )
-            R.append(cell if cell is not None else fallback)
-    return dict(
-        psf_size_edges=list(psf_size_edges),
-        g_share_edges=list(g_share_edges),
-        R=R,
+    """One bin's response in each response cell (:func:`sp_validation.response.cell_responses`)."""
+    return response.cell_responses(
+        sums,
+        table,
+        psf_size_edges,
+        estimator,
+        g_share_edges=g_share_edges,
     )
 
 

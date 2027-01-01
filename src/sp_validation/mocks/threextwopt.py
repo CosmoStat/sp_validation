@@ -424,7 +424,7 @@ def source_galaxies(path, n_source):
 
     weight = io.weight_column(path)
     record = io.read_record(path)
-    cells_rec = record["bins"]["records"]["1"].get("cells")
+    cells_rec = record["bins"]["records"]["1"].get("cells") or record.get("cells")
     by_cells = cells_rec is not None
     by_shares = by_cells and "g_share_edges" in cells_rec
     columns = ["RA", "Dec", "e1", "e2", weight, "TOM_BIN_ID"]
@@ -447,7 +447,12 @@ def source_galaxies(path, n_source):
         rb = response.sample_response(
             record, "TOM_BIN_ID", b, psf_area, g_share, z_fitted
         )
-        e[:, m] = response.calibrated_shear(e[:, m], w[m], rb, np.array(record["R"]))
+        applied = (
+            response.sample_response(record, None, None, psf_area, g_share, z_fitted)
+            if "cells" in record
+            else np.array(record["R"])
+        )
+        e[:, m] = response.calibrated_shear(e[:, m], w[m], rb, applied)
     return dict(
         ra=np.asarray(rows["RA"], float),
         dec=np.asarray(rows["Dec"], float),
