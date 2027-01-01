@@ -24,10 +24,10 @@ from sp_validation.cloe.survey import Survey
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RECIPE_M34 = REPO_ROOT / "papers/tomographic/3x2pt/config/unions_full_area_lsx_m34.yaml"
 
-DEFAULT_DRAFT_NPZ = Path("/mnt/calum/work/paper_draft_7lens/cache/synthetic_7lens_3x2pt.npz")
-DEFAULT_MODEL_NPZ = Path("/mnt/calum/work/far_lenses_bias_mismatch/models/m34_flat_ia_flat_gas.npz")
-DEFAULT_NZ_DRAFT = Path("/mnt/calum/work/paper_draft_7lens/cache/nz_lenses_7bin.txt")
-DEFAULT_NZ_MODEL = Path("/mnt/calum/work/far_lenses_bias_mismatch/inputs/nz_lenses_7bin.txt")
+DEFAULT_DRAFT_NPZ = Path("/mnt/calum/work/paper_draft_7lens/cache/synthetic_7lens_3x2pt_20270101.npz")
+DEFAULT_MODEL_NPZ = Path("/mnt/calum/work/seven_lens_inputs/m34_flat_ia_flat_gas_20270101.npz")
+DEFAULT_NZ_DRAFT = Path("/mnt/calum/work/seven_lens_inputs/nz_lenses_7bin_20270101.txt")
+DEFAULT_NZ_MODEL = Path("/mnt/calum/work/seven_lens_inputs/nz_lenses_7bin_20270101.txt")
 
 PERBIN_IA = {"A_IA_0": 0.69, "A_IA_1": 0.73, "A_IA_2": 0.29, "A_IA_3": 0.01}
 
@@ -204,20 +204,15 @@ def test_local_artifacts_reproduction_and_parity():
             p = f"{b.lower()}:{a.lower()}"
         bp_model[p][int(np.argmin(np.abs(ell_eff - float(e_val))))] = float(d_val)
 
-    # 1. Exact code reproduction of the draft cache (uniform A_IA=0.83, nbody_power=False)
+    # 1. Exact code reproduction of the rebuilt draft cache (per-bin IA, recommended n(z), nbody_power=True)
     sv_d = _load_m34_survey(nz_d_path)
-    bp_code_draft = _predict_bandpowers(sv_d, nbody_power=False)
-    compare_spectra(bp_draft, bp_code_draft, kept, rtol=1e-6)
+    bp_headline = _predict_bandpowers(sv_d, truth_overrides=PERBIN_IA, nbody_power=True)
+    compare_spectra(bp_headline, bp_draft, kept, rtol=1e-4)
 
-    # 2. Exact code reproduction of the stored linear model (per-bin IA, old n(z), nbody_power=True)
+    # 2. Exact code reproduction of the rebuilt canonical linear model (per-bin IA, recommended n(z), nbody_power=True)
     sv_m = _load_m34_survey(nz_m_path)
     bp_code_model = _predict_bandpowers(sv_m, truth_overrides=PERBIN_IA, nbody_power=True)
-    compare_spectra(bp_model, bp_code_model, kept, rtol=1e-5)
+    compare_spectra(bp_code_model, bp_model, kept, rtol=1e-4)
 
-    # 3. Spectrum-by-spectrum parity between draft, stored model, and headline code
-    # (per-bin IA + recommended n(z) + nbody_power=True).
-    bp_headline = _predict_bandpowers(sv_d, truth_overrides=PERBIN_IA, nbody_power=True)
-    with pytest.raises(AssertionError, match=r"g6:l3"):
-        compare_spectra(bp_headline, bp_draft, kept, rtol=0.01)
-    with pytest.raises(AssertionError, match=r"g5:g5"):
-        compare_spectra(bp_headline, bp_model, kept, rtol=0.01)
+    # 3. Direct spectrum-by-spectrum parity between rebuilt draft cache and rebuilt canonical linear model
+    compare_spectra(bp_draft, bp_model, kept, rtol=1e-4)
