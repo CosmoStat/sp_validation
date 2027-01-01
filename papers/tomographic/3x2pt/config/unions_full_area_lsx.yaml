@@ -5,9 +5,10 @@
 # Per unions/project-management/decisions/no-other-unions-catalogues (24 Dec 2026):
 # no external UNIONS catalogues (PhotoPipe) enter the shape catalogue or the 3x2pt
 # bins; bins come from our own five-band per-image photometry and live only here.
-# Shear bias prior of full_area (survey-4): 2.6 +- 8e-3 in every bin (corr 0.7). The
-# center is one value fitted to the four bins of the final 100 Narcissus pairs; the width
-# is mostly the real sky against the simulated one and neighbors at other redshifts
+# Shear bias prior of full_area (survey-4): 3.3 +- 8e-3 in every bin (corr 0.7). The
+# center is one value fitted to the four bins of the final 100 Narcissus pairs, with 32
+# response cells in each; the width is mostly the real sky against the simulated one and
+# neighbors at other redshifts
 # (unions/shapes/shear-calibration/what-is-left-of-the-shear-bias). The two rehearsals ran
 # on other code and keep 0 +- 8e-3.
 # n(z): placeholder from v2.0.1 ELAIS-N1 for code/rehearsal runs (no cosmology read);
@@ -38,7 +39,7 @@ releases:
     survey: ${unions_products}/3x2pt-full-area/full/survey_tomo.json
     footprint: ${unions_products}/3x2pt-full-area/full/footprint-tomo-nside4096-ring.fits
     shear_bias:
-      mean: 0.0026
+      mean: 0.0033
       scale: 0.008
       correlation: 0.7
 
