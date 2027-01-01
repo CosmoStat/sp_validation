@@ -253,7 +253,11 @@ def fisher(
     cov = np.linalg.inv(jac.T @ model.icov @ jac + prior)
     d = np.asarray(jax.jacobian(model.derived)(theta))
     sd = np.sqrt(np.diag(d @ cov @ d.T))
-    return dict(zip(model.DERIVED, sd.tolist()), bands=len(model.data))
+    return dict(
+        zip(model.DERIVED, sd.tolist()),
+        bands=len(model.data),
+        choices=survey.choice_record(cut=cut, space=space),
+    )
 
 
 def chain(
@@ -358,6 +362,7 @@ def chain(
         wall=wall,
         blind=blind,
         summary=json.dumps(summary),
+        choices=json.dumps(survey.choice_record(cut=cut, space=space)),
     )
 
 

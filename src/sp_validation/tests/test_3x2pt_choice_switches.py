@@ -150,17 +150,23 @@ def test_16pair_and_14pair_cut_presets(monkeypatch):
         assert added == [[2, 1], [4, 2]], f"{space}: unexpected added pairs {added}"
 
     sv5 = _load_survey(FULL_RECIPE, "full_area_data")
-    p12 = sv5["cuts"]["per_bin"]["lens_source_pairs"]
-    p14 = sv5["cuts"]["per_bin_14pairs"]["lens_source_pairs"]
-    assert len(p12) == 12
-    assert len(p14) == 14
-    assert [pair for pair in p14 if pair not in p12] == [[2, 1], [4, 2]]
+    for key in ("cuts", "real_cuts"):
+        p12 = sv5[key]["per_bin"]["lens_source_pairs"]
+        p14 = sv5[key]["per_bin_14pairs"]["lens_source_pairs"]
+        assert len(p12) == 12
+        assert len(p14) == 14
+        assert [pair for pair in p14 if pair not in p12] == [[2, 1], [4, 2]]
 
-    # 5-source recipe still loads cleanly and prunes unextended 14pairs cuts.
+    # 5-source recipe still loads cleanly, prunes unextended 14pairs cuts, and
+    # fails fast on 4-bin list IA presets.
     monkeypatch.setattr(Survey, "n_source", 5)
     sv5src = _load_survey(SRC5_RECIPE, "full_area_5src")
     assert sv5src.n_source == 5
     assert "per_bin_14pairs" not in sv5src["cuts"]
+    assert "per_bin_14pairs" not in sv5src["real_cuts"]
+    for bad_ia in ("per_bin_measured", "per_bin_murray26"):
+        with pytest.raises(ValueError, match="unknown alignment_prior"):
+            sv5src.with_choices(alignment_prior=bad_ia)
     # Scalar per_bin_normal works for 5 source bins too.
     sv5src_n = sv5src.with_choices(alignment_prior="per_bin_normal", a2_prior="fixed_0")
     assert "A_IA_4" in sv5src_n.priors
