@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from . import cloe, linear_posterior, pipeline_3x2pt, recipe_3x2pt
+from . import linear_posterior, pipeline_3x2pt, recipe_3x2pt
 from .cloe.probe import build_model
 from .cloe.survey import Survey
 
@@ -214,23 +214,7 @@ def _build_harmonic_sacc(
     include_ng_cov: bool = False,
 ):
     lmax = int(sv["lmax"])
-    labels = [tuple(map(sv.label, p)) for p in sv.pairs]
-    nz = {sv.label(f): (sv.z, n) for f, n in sv.nz.items()}
-    cl, _ = cloe.predict_cl(
-        sv.truth,
-        labels,
-        nz,
-        lmax,
-        ia_z_pivot=sv["probe"]["ia_z_pivot"],
-        ia_model=sv["probe"].get("ia_model", "TATT"),
-        magnification=sv["probe"].get("magnification", True),
-        nonlinear_bias=sv["probe"].get("nonlinear_bias", False),
-        nlbias_coevolution=sv["probe"].get("nlbias_coevolution", False),
-        exact=sv["probe"].get("exact", []),
-        rsd=sv["probe"].get("rsd", False),
-        galaxies_trace=sv["probe"].get("galaxies_trace", "m"),
-        engine=sv["probe"]["engine"],
-    )
+    cl, _ = pipeline_3x2pt.spectra(sv, lmax=lmax)
     B = np.asarray(sv.binning, float)
     n_b = B.shape[0]
     w_ell = 2 * np.arange(lmax + 1) + 1

@@ -41,7 +41,6 @@ every kernel of a tracer, magnification and alignments among them.
 
 import itertools
 import os
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import ducc0
@@ -386,38 +385,6 @@ def gaussian(survey, masks, cl, geometry, noise_bias=None, norm=None):
     return _wick(geometry, legs, blocks, {"band": survey.binning}, norms)
 
 
-def _resolve_lens_masks(survey, lens_mask):
-    """Return ``None`` when ``lens_mask`` is a single array, or ``{field: mask}``
-    for every lens field of ``survey`` when ``lens_mask`` is a mapping (falling
-    back to ``"g"`` if present, else raising ``KeyError``). If per-bin masks
-    have different HEALPix ``nside``, coarser maps are upgraded to the finest
-    ``nside`` so mask alms share one ``lmax_mask``."""
-    if not isinstance(lens_mask, Mapping):
-        return None
-    out = {}
-    for f in survey.fields:
-        if f[0] != "g":
-            continue
-        if f in lens_mask:
-            out[f] = np.asarray(lens_mask[f], dtype=float)
-        elif "g" in lens_mask:
-            out[f] = np.asarray(lens_mask["g"], dtype=float)
-        else:
-            raise KeyError(
-                f"lens_mask mapping is missing {f!r} (and has no 'g' fallback)"
-            )
-    lengths = {len(m) for m in out.values()}
-    if len(lengths) > 1:
-        import healpy as hp
-
-        nside_hi = hp.npix2nside(max(lengths))
-        out = {
-            f: hp.ud_grade(m, nside_hi) if len(m) < max(lengths) else m
-            for f, m in out.items()
-        }
-    return out
-
-
 def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     """The masks, noise and normalisation of the catalogue estimator
     (:mod:`sp_validation.measure_3x2pt`) at ``nside`` (the recipe's by
@@ -455,7 +422,7 @@ def catalogue_masks(survey, sources, lens_mask, nside=None, coarse=256):
     )
     area = np.bincount(parent, footprint, minlength=12 * coarse**2)
     area = area * hp.nside2pixarea(nside)
-    per_bin = _resolve_lens_masks(survey, lens_mask)
+    per_bin = measure_3x2pt.resolve_lens_masks(survey, lens_mask)
     if per_bin is None:
         lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
         lens = nmt.NmtField(lens_mask, None, spin=0, lmax=survey["lmax"])
@@ -540,7 +507,7 @@ def random_power(survey, randoms, lens_mask):
     ``lens_mask`` (either a single HEALPix map or a ``{field: mask}`` mapping per
     lens bin), each bin's own where they have a ``bin`` column, else one set
     whose noise all the bins share."""
-    from sp_validation.measure_3x2pt import inside
+    from sp_validation.measure_3x2pt import inside, resolve_lens_masks
 
     w = np.asarray(randoms.get("w", np.ones(len(randoms["ra"]))), float)
 
@@ -553,7 +520,7 @@ def random_power(survey, randoms, lens_mask):
         return float(area * np.sum(w[rows] ** 2) / sw**2)
 
     bins = [f for f in survey.fields if f[0] == "g"]
-    per_bin = _resolve_lens_masks(survey, lens_mask)
+    per_bin = resolve_lens_masks(survey, lens_mask)
     if per_bin is None:
         keep = inside(lens_mask, randoms["ra"], randoms["dec"])
         area = 4 * np.pi * np.mean(lens_mask)

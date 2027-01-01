@@ -41,6 +41,19 @@ LSX_BIN_EDGES = np.array([0.05, 0.15, 0.25, 0.35, 0.45, 0.55], dtype=np.float64)
 # papers/tomographic/3x2pt/magnification/unions_size_response.json (all.w.all.c)
 UNIONS_SRC_MAG_C = np.array([-1.3304, -0.8144, -0.7701, -0.6658], dtype=np.float64)
 
+LRG_Z_EDGES = np.round(
+    np.r_[np.arange(0.40, 0.65, 0.025), np.arange(0.65, 1.1001, 0.05)], 4
+)
+LRG_SPLIT_Z_EDGES = np.round(np.arange(0.40, 1.1001, 0.05), 4)
+
+
+def lrg_mag_c(z_edges):
+    """Count-magnification response of DESI LRGs in each slice of ``z_edges``: 2.75
+    (s ~ 0.95), and 4.1 from z = 1, where the fiber-magnitude limit cuts the sample
+    (real LRGs dimmed and selected again: 2.5 to 2.7 at z 0.4 to 1.0, 4.1 above)."""
+    return np.where(np.asarray(z_edges)[:-1] >= 0.999, 4.1, 2.75)
+
+
 # DESI DR1 LSS v1.5 tracer redshift slices & literature magnification responses c = 5s - 2
 # Incorporates LRG extension to z = 1.10 (avoiding ELG-only bias on 0.80-1.10) with explicit
 # LRG vs ELG overlap check on [0.80, 1.10].
@@ -51,11 +64,9 @@ DESI_TRACER_SPECS: dict[str, dict[str, Any]] = {
         mag_c=1.00,  # s ~ 0.60 -> c = 5s - 2 ~ +1.0
     ),
     "LRG": dict(
-        z_edges=np.round(
-            np.r_[np.arange(0.40, 0.65, 0.025), np.arange(0.65, 1.1001, 0.05)], 4
-        ),
+        z_edges=LRG_Z_EDGES,
         nominal_range=(0.40, 1.10),
-        mag_c=2.75,  # s ~ 0.95 -> c = 5s - 2 ~ +2.75
+        mag_c=lrg_mag_c(LRG_Z_EDGES),
     ),
     "ELG_LOPnotqso": dict(
         z_edges=np.round(np.arange(0.80, 1.6001, 0.05), 4),
@@ -82,9 +93,9 @@ SPLIT_TRACER_SPECS: dict[str, dict[str, Any]] = {
         mag_c=1.00,
     ),
     "LRG": dict(
-        z_edges=np.round(np.arange(0.40, 1.1001, 0.05), 4),
+        z_edges=LRG_SPLIT_Z_EDGES,
         nominal_range=(0.40, 1.10),
-        mag_c=2.75,
+        mag_c=lrg_mag_c(LRG_SPLIT_Z_EDGES),
     ),
     "ELG_LOPnotqso": dict(
         z_edges=np.round(np.arange(1.10, 1.6001, 0.10), 4),
@@ -614,9 +625,9 @@ def cmd_measure_tracer(args: argparse.Namespace) -> None:
                 ran_dec=d["ran_dec"][mr],
                 ran_z=d["ran_z"][mr],
                 ran_w=np.ones(int(np.count_nonzero(mr))) if unw else d["ran_w"][mr],
-                z_edges=np.round(np.arange(0.40, 1.1001, 0.05), 4),
+                z_edges=LRG_SPLIT_Z_EDGES,
                 nominal_range=(0.40, 1.10),
-                mag_c=spec["mag_c"],
+                mag_c=lrg_mag_c(LRG_SPLIT_Z_EDGES),
             )
             raw_c = nz.correlate_tracer(ref_c, unknowns, centers, cfg, cosmo=cosmo)
             raw_c.save(res_dir / f"raw_pairs_LRG_{tag}.npz")

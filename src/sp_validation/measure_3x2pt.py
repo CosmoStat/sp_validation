@@ -209,7 +209,7 @@ def expect_sealed(s, sealed, blind, tolerance=1e-3):
         )
 
 
-def _resolve_lens_masks(survey, lens_mask):
+def resolve_lens_masks(survey, lens_mask):
     """Return ``None`` when ``lens_mask`` is a single array, or ``{field: mask}``
     for every lens field of ``survey`` when ``lens_mask`` is a mapping (falling
     back to ``"g"`` if present, else raising ``KeyError``). Coarser masks are
@@ -249,7 +249,7 @@ def fields(survey, sources, lenses, lens_mask):
     import pymaster as nmt
 
     lmax = survey["lmax"]
-    per_bin = _resolve_lens_masks(survey, lens_mask)
+    per_bin = resolve_lens_masks(survey, lens_mask)
     if per_bin is None:
         lmax_mask = 3 * hp.npix2nside(len(lens_mask)) - 1
         covered = inside(lens_mask, lenses["ra"], lenses["dec"])
