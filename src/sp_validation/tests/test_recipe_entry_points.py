@@ -17,9 +17,6 @@ SOURCES = {
 }
 #: Modules a recipe already runs that have no program yet, and why.
 NOT_YET = {
-    "sp_validation/psf_fit_noise.py": "psf_systematics.psf_fit_noise_template "
-    "runs it; the library has the template's parts but no driver from the star "
-    "and galaxy catalogues",
     "sp_validation/score_weight.py": "catalogue.score_weight_columns runs it; the "
     "library fits and evaluates the table but has no catalogue driver",
 }

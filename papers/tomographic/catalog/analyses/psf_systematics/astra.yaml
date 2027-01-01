@@ -126,37 +126,6 @@ outputs:
         --method {decisions.leakage_fit_method} --out {output}
       resources: { cpus: 1, memory: 4GB }
 
-  psf_fit_noise_template:
-    label: Analytic PSF-fit-noise shear-power template per tomographic bin pair
-    type: data
-    format: json
-    description: >-
-      First-principles prediction of the spurious equal E- and B-mode shear
-      power injected by finite-star PSF-fit noise shared by galaxies on the
-      same exposure CCD, with zero parameters fitted to galaxies
-      (sp_validation.psf_fit_noise, CosmoStat/sp_validation#560). Computed from
-      training-star positions and S/N, PSF model weights, and simulated galaxy
-      responses (psf_fit_noise_kernel.npz). Verified on 40 patches of v2.1.0
-      (1,845 deg^2) above median S/N: predicted 0.41 / 0.31 / 0.20 x 10^-11
-      at ell 300-1000 / 1000-2048 / 2048-2700 against measured E
-      (0.49 +/- 0.06, 0.29 +/- 0.04, 0.20 +/- 0.03) and B
-      (0.49 +/- 0.06, 0.28 +/- 0.04, 0.18 +/- 0.03); subtracting it raises
-      the full-sample single-exposure B-mode null PTE from 0.003 to 0.16.
-      106.1 deg^2 star-split (e_A x e_B) confirms GAL_all / #560 template =
-      0.93 +/- 0.03x while exposing +44.1% spin-2 fourth-moment dM4_PSF
-      transfer.
-    inputs:
-      - catalogue.star_catalogue
-      - redshifts.tomographic_sample
-    decisions: [psf_fit_noise_handling]
-    recipe:
-      command: >-
-        python -m sp_validation.psf_fit_noise
-        --stars {inputs.catalogue.star_catalogue}
-        --catalogue {inputs.redshifts.tomographic_sample}
-        --mode {decisions.psf_fit_noise_handling} --out {output}
-      resources: { cpus: 16, memory: 64GB }
-
   psf_focalplane_data:
     label: Mean PSF residuals across the MegaCam focal plane
     type: data
@@ -503,37 +472,6 @@ decisions:
           sp_validation).
       emcee:
         label: MCMC (emcee) on the fixed-template likelihood
-
-  psf_fit_noise_handling:
-    label: Mitigation of finite-star PSF-fit-noise additive E/B shear power
-    rationale: >-
-      Finite PSF training stars per CCD inject zero-mean PSF-fit noise shared
-      by all galaxies on that exposure CCD, creating equal spurious E- and
-      B-mode power (Delta E == Delta B). Three regimes exist: leaving it
-      unsubtracted (v2.0.0 / v2.0.1), subtracting the zero-free-parameter
-      analytic template predicted from star positions, S/N, and PSF model
-      weights (sp_validation.psf_fit_noise, CosmoStat/sp_validation#560), or
-      cancelling it identically by hardware/estimator design via 50/50 KD-tree
-      star-split cross-correlations e_A x e_B (ShapePipe feat/star-split-psf,
-      18.2 sigma B-mode removal across 106.1 deg^2 at 0.0843% variance cost).
-    options:
-      unsubtracted:
-        label: No PSF-fit-noise subtraction (v2.0.0 / v2.0.1)
-      analytic_template:
-        label: Subtract zero-free-parameter analytic PSF-fit-noise template (#560)
-        description: >-
-          sp_validation.psf_fit_noise (#560): predicts E and B power per
-          tomographic bin pair from training stars and simulated galaxy
-          responses, matching 40-patch (1,845 deg^2) high-S/N data across ell
-          300-2700 and bringing full-sample single-exposure B-mode PTE from
-          0.003 to 0.16.
-      star_split_cross_ab:
-        label: 50/50 KD-tree star-split cross-correlation e_A x e_B (stack-5)
-        description: >-
-          Cross-correlates independent galaxy shape passes from disjoint 50/50
-          star halves (ShapePipe feat/star-split-psf 251e07c7), cancelling
-          both 2nd-moment and +44.1% spin-2 4th-moment dM4_PSF fit noise
-          identically without any template model assumption.
 
 prior_insights:
   tau_leakage:

@@ -31,7 +31,7 @@ description: >-
   measures multiplicative shear bias on narcissus twin and real-sky Balrog
   image simulations, bins the sample in redshift and calibrates the
   tomographic n(z), builds the footprints and survey statistics, measures
-  PSF systematics, PSF-fit-noise templates, DECADE-style catalogue diagnostics
+  PSF systematics, DECADE-style catalogue diagnostics
   and patch diagnostics, and measures the cosmic-shear data vectors with their
   covariances and grouped B-mode null tests. Other tomographic papers read the
   release products from here.
