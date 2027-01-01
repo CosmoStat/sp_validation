@@ -23,8 +23,6 @@ INPUTS.yaml names, with ``{tile}`` standing for a tile's ID:
 
 ``selection``
     the mask config of the sample, relative to the repository root;
-``tiles``
-    a list of every tile of the survey, which decides the sky a tile owns;
 ``masks``
     the sky map (True = masked) of each ``MASK_`` column of the catalogue that
     the selection cuts on. A cut on a mask that the catalogue lacks reads the
@@ -38,6 +36,9 @@ INPUTS.yaml names, with ``{tile}`` standing for a tile's ID:
 
 A row's sky, masks and photometry are read at the row's own position. Slices
 are in the r magnitude that the fit gives the row on the image in question.
+
+A tile owns the same fixed cell of the sky for its rows, its area and its stars
+(:func:`sp_validation.sample.pipeline.primary_mask`), whichever tiles exist.
 
 Positions are in arcsec from the tile's center on the tangent plane, ``u`` to
 the west and ``v`` to the north, the frame of ngmix's ``g1`` and ``g2``.
@@ -58,7 +59,7 @@ import yaml
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import circles, galaxy, masks, response, seen_only_in_r
+from . import circles, masks, response, seen_only_in_r
 from .data_roots import load_yaml
 from .hats import ROOT
 from .nz import inputs as nz_inputs
@@ -92,6 +93,9 @@ ELONGATED = 0.6  # |g| of a trail, a bleeding column or a cosmic ray
 STAR_MAG = np.array([0.0, 11.0, 14.0, 16.0, 18.0])
 STAR_RADII = np.array([2.0, 4.0, 7.0, 12.0, 20.0, 40.0, 80.0, 160.0])
 BESIDE = 6.0  # half width (arcsec) of the strips along the chip columns and rows
+ONE_BAND = 0.9  # above this share of the fit's squared S/N, one band makes the shape
+ASTEROIDS = ("g", "z")  # the bands that hold an object elsewhere than r does
+ECLIPTIC = 20.0  # degrees from the ecliptic, within which asteroids are common
 NEVER_FITTED = (
     "NGMIX_N_EPOCH",
     "NGMIX_G1_PSF_ORIG_NOSHEAR",
@@ -132,13 +136,23 @@ def to_sky(tile, p):
     return np.degrees(ra) % 360, np.degrees(dec)
 
 
-def ecliptic_latitude(tile):
-    """Degrees. Asteroids, and what is lost with them, follow it."""
-    ra, dec = np.radians(center(tile))
-    tilt = np.radians(23.4393)
-    return np.degrees(
+def ecliptic(ra, dec):
+    """Ecliptic latitude in degrees, and cos and sin of twice the direction along
+    the ecliptic, in the frame of ngmix's ``g1`` and ``g2``."""
+    ra, dec, tilt = np.radians(ra), np.radians(dec), np.radians(23.4393)
+    latitude = np.degrees(
         np.arcsin(np.sin(dec) * np.cos(tilt) - np.cos(dec) * np.sin(tilt) * np.sin(ra))
     )
+    # west and north toward the pole of the ecliptic, at right ascension 270 deg
+    west = np.sin(tilt) * np.cos(ra)
+    north = np.cos(tilt) * np.cos(dec) + np.sin(tilt) * np.sin(dec) * np.sin(ra)
+    c, s = spin2(np.column_stack([west, north]))
+    return latitude, -c, -s
+
+
+def ecliptic_latitude(tile):
+    """Degrees. Asteroids, and what is lost with them, follow it."""
+    return ecliptic(*np.transpose([center(tile)]))[0][0]
 
 
 def spin2(d):
@@ -147,10 +161,9 @@ def spin2(d):
     return (d[:, 0] ** 2 - d[:, 1] ** 2) / r2, 2 * d[:, 0] * d[:, 1] / r2
 
 
-def owned(tile, ra, dec, tiles):
-    """Whether positions lie on the sky ``tile`` owns among ``tiles``."""
-    rows = dict(TILE_ID=np.full(len(ra), float(tile)), RA=ra, Dec=dec)
-    return galaxy.classification_galaxy_overlap_ra_dec(rows, "RA", "Dec", tiles=tiles)
+def owned(tile, ra, dec):
+    """Whether positions lie on the sky ``tile`` owns."""
+    return pipeline.primary_mask(np.full(len(ra), float(tile)), ra, dec)
 
 
 def masked(maps, ra, dec, circle_lists=None):
@@ -182,7 +195,7 @@ def read_rows(path, selection):
     return data
 
 
-def passes(data, selection, tiles, maps):
+def passes(data, selection, maps):
     """For each row ``(own, pre, fit, clear)``: on the sky the tile owns;
     passing every cut but that one; passing those that don't ask for a fit;
     and outside the masks.
@@ -191,7 +204,7 @@ def passes(data, selection, tiles, maps):
     """
     data = {k: v for k, v in data.items() if k not in maps}
     selection = dict(selection, maps=maps)
-    columns = pipeline.with_derived(data, tiles)
+    columns = pipeline.with_derived(data, ())
     pre, fit = np.ones((2, len(data["NUMBER"])), bool)
     for cut in masks.catalogue_cuts(selection):
         if cut["col_name"] == "overlap" or cut["col_name"] in maps:
@@ -239,6 +252,34 @@ def by_one_band(data):
     snr = np.array([data.get(f"{c}_NOSHEAR", absent) for c in FITTED.values()])
     seen = snr >= UNSEEN
     return seen & (seen.sum(0) == 1) & (np.isfinite(snr).sum(0) > 1)
+
+
+def asteroid_sums(data, columns, chosen, cut, table, own):
+    """``(band, with or without the cut, quantity)`` for each of
+    :data:`ASTEROIDS`: number, weight, and weighted shape along the ecliptic and
+    at 45 degrees to it, of the rows near the ecliptic whose shape that band
+    alone makes; then the same four of the whole sample there.
+
+    An asteroid is in the coadd of one band and not in r, so its trail has a
+    shape from that band alone, along the ecliptic. ``chosen`` is the sample
+    without the cut on the S/N in r that takes them out, ``cut`` what passes it.
+    """
+    k = np.flatnonzero(chosen & own)
+    latitude, c, s = ecliptic(data["NGMIX_RA_NOSHEAR"][k], data["NGMIX_DEC_NOSHEAR"][k])
+    near = np.abs(latitude) < ECLIPTIC
+    k, c, s = k[near], c[near], s[near]
+    w = response.weights(table, {n: v[k] for n, v in columns.items()})
+    e1, e2 = columns["g1"][k], columns["g2"][k]
+    values = np.array([np.ones(len(k)), w, w * (e1 * c + e2 * s), w * (e2 * c - e1 * s)])
+    total = np.nan_to_num(columns["snr"][k]) ** 2
+    kinds = [np.ones(len(k), bool)]
+    for band in ASTEROIDS:
+        snr = data.get(f"{FITTED[band]}_NOSHEAR")
+        alone = np.zeros(len(k)) if snr is None else np.nan_to_num(snr[k]) ** 2
+        kinds.append(alone > ONE_BAND * total)
+    return np.array(
+        [[values[:, q].sum(1) for q in (kind & cut[k], kind)] for kind in kinds]
+    )
 
 
 def slices(flux):
@@ -341,7 +382,7 @@ def grid():
     return np.stack(np.meshgrid(x, x, indexing="ij"), -1)
 
 
-def reduce_tile(path, tile, inputs, tiles):
+def reduce_tile(path, tile, inputs):
     """The sums and short lists of one tile that :func:`page` adds up."""
     selection = load_yaml(ROOT / inputs["selection"])
     weighting = response.Weighting.from_config(selection["metacal"])
@@ -349,9 +390,9 @@ def reduce_tile(path, tile, inputs, tiles):
     cuts = {c["col_name"] for c in masks.catalogue_cuts(selection)}
     extra = {k: v for k, v in (selection.get("maps") or {}).items() if k in cuts}
     maps = extra | inputs["masks"]
-    own, pre, fit, clear_row = passes(data, selection, tiles, maps)
+    own, pre, fit, clear_row = passes(data, selection, maps)
     named = lambda key: inputs[key].format(tile=tile)  # noqa: E731
-    position = [pipeline.with_derived(data, tiles)[c] for c in ("RA", "Dec")]
+    position = [pipeline.with_derived(data, ())[c] for c in ("RA", "Dec")]
     ra, dec = data["NGMIX_RA_NOSHEAR"], data["NGMIX_DEC_NOSHEAR"]
     found = (data["NGMIX_DETECTED_NOSHEAR"] == 1) & np.isfinite(ra)
     out, odd = {}, []
@@ -365,6 +406,7 @@ def reduce_tile(path, tile, inputs, tiles):
     # The sample on each image
     only_r = only_in_r(path)
     count, twice, border = np.zeros((len(GROUPS), 5, 5)), np.zeros(5), np.zeros(5)
+    without_r = weighting.cuts._replace(snr_r_min=None)
     pairs = np.zeros((5, len(PAIR_EDGES) - 1, 8))
     for b, branch in enumerate(response.BRANCHES):
         c = weighting.branch(data, branch)
@@ -381,6 +423,10 @@ def reduce_tile(path, tile, inputs, tiles):
         group = slices(data[f"NGMIX_FLUX_{suffix}"][k])
         if b == 0:
             ns = dict(sel=sel, k=k, w=w, e=e, p=p, group=group)
+            any_r = pre & there & response.select(c, without_r)
+            out["asteroids"] = asteroid_sums(
+                data, c, any_r, sel, weighting.fixed, own
+            )
             psf = np.column_stack(
                 [data[f"NGMIX_G{i}_PSF_ORIG_NOSHEAR"][k] for i in (1, 2)]
             )
@@ -429,7 +475,7 @@ def reduce_tile(path, tile, inputs, tiles):
     points = grid()
     flat = points.reshape(-1, 2)
     pra, pdec = to_sky(tile, flat)
-    clear = owned(tile, pra, pdec, tiles)
+    clear = owned(tile, pra, pdec)
     clear[clear] = ~masked(maps, pra[clear], pdec[clear], circle_lists)
     everything = to_plane(tile, ra[found], dec[found])
     clear_sky_row = (
@@ -471,7 +517,7 @@ def reduce_tile(path, tile, inputs, tiles):
     # Galaxies of the earlier catalogue
     old = np.load(named("previous"))
     q = to_plane(tile, old["ra"], old["dec"])
-    use = owned(tile, old["ra"], old["dec"], tiles) & (
+    use = owned(tile, old["ra"], old["dec"]) & (
         np.abs(q).max(1) < TILE_HALF - EDGE
     )
     use[use] = ~masked(maps, old["ra"][use], old["dec"][use], circle_lists)
@@ -516,8 +562,8 @@ def reduce_tile(path, tile, inputs, tiles):
 
 
 def _job(args):
-    path, tile, inputs, tiles, out = args
-    result = reduce_tile(path, tile, inputs, tiles)
+    path, tile, inputs, out = args
+    result = reduce_tile(path, tile, inputs)
     part = out / f".{tile}.npz"
     np.savez_compressed(part, **result)
     part.rename(out / f"{tile}.npz")
@@ -527,14 +573,13 @@ def _job(args):
 def reduce_all(out, inputs, roots):
     """Reduce every tile below ``roots`` that ``out`` doesn't hold yet."""
     out.mkdir(parents=True, exist_ok=True)
-    tiles = Path(inputs["tiles"]).read_text().split()
     paths = {
         p.stem.split("-")[1]: p
         for r in roots
         for p in Path(r).rglob("final_cat-???.???.hdf5")
     }
     jobs = [
-        (p, t, inputs, tiles, out)
+        (p, t, inputs, out)
         for t, p in sorted(paths.items())
         if not (out / f"{t}.npz").exists()
     ]
@@ -658,6 +703,7 @@ def measure(out):
         "pairs",
         "strange",
         "elongated",
+        "asteroids",
         "area",
         "density",
         "objects",
@@ -739,6 +785,13 @@ def measure(out):
     long = d["elongated"][:, 1:].sum(0)
     q[f"{name}: elongated, along u, along v"] = long, np.sqrt(long)
 
+    # tile, sample or band, with or without the cut, quantity
+    s = d["asteroids"]
+    q["asteroids: rows"] = s[:, 1:, :, 0].sum(0), np.sqrt(s[:, 1:, :, 0].sum(0))
+    q["asteroids: share"] = jackknife(lambda a: ratio(a[1:, :, 1], a[0, :, 1]), s)
+    q["asteroids: shape"] = jackknife(lambda a: ratio(a[1:, :, 2:], a[1:, :, 1:2]), s)
+    q["asteroids: adds"] = jackknife(lambda a: ratio(a[1:, :, 2:], a[0, :, 1:2]), s)
+
     clear = d["area"][:, 0] * 3600 / GRID**2
     expected = d["star_area"][:, 0] * ratio(n[:, 0], clear)[:, None, None]
     q["star excess"] = jackknife(
@@ -791,6 +844,7 @@ LIMITS = {
     "shape difference between tiles": 3e-4,
     "adds to g": np.array([3e-4, 1e-4, 1e-4, 1e-4, 1e-4]),  # whole sample, slices
     "one band adds to g": 1e-4,
+    "asteroids add": 1e-4,
     "earlier galaxies lost": 1.5e-3,
 }
 """What passes. ``adds to g``, a share of rows that may be no galaxies, holds
@@ -982,6 +1036,35 @@ def verdicts(q, ref=None):
             None,
         ]
     )
+    # band, with or without the cut, along the ecliptic or at 45 degrees
+    (v, e), (shape, error), (share, _) = (
+        [np.nan_to_num(x) for x in q[f"asteroids: {name}"]]
+        for name in ("adds", "shape", "share")
+    )
+    most = np.maximum(LIMITS["asteroids add"], 3 * e[:, 0, 0])
+    rows.append(
+        [
+            f"Asteroids: what rows whose shape {' or '.join(ASTEROIDS)} alone makes, within {ECLIPTIC:g}° of the ecliptic, add to the mean shape along it (10⁻⁴), with and without the cut on S/N in r",
+            "; ".join(
+                f"{b}: {1e4 * v[i, 0, 0]:.2f} ± {1e4 * e[i, 0, 0]:.2f}, {1e4 * v[i, 1, 0]:.2f} ± {1e4 * e[i, 1, 0]:.2f}"
+                for i, b in enumerate(ASTEROIDS)
+            ),
+            "with the cut within 1 or three errors",
+            bool((np.abs(v[:, 0, 0]) < most).all()),
+        ]
+    )
+    for j, name in enumerate(("with the cut", "without it")):
+        rows.append(
+            [
+                f"Their own mean shape along the ecliptic and at 45° (10⁻⁴), and weight (10⁻⁴), {name}",
+                "; ".join(
+                    f"{b}: {1e4 * shape[i, j, 0]:.0f} ± {1e4 * error[i, j, 0]:.0f}, {1e4 * shape[i, j, 1]:.0f} ± {1e4 * error[i, j, 1]:.0f}, {1e4 * share[i, j]:.1f}"
+                    for i, b in enumerate(ASTEROIDS)
+                ),
+                "for comparison",
+                None,
+            ]
+        )
     if ref:
         far = star_difference(q, ref)
         worst = [

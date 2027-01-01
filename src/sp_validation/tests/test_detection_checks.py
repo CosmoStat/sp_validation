@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
+from astropy.coordinates import SkyCoord
 
 from sp_validation import detection_checks as checks
 from sp_validation import response, star_probability
@@ -49,7 +50,7 @@ def write_tile(path, tile, p, psf, g, drop=(), in_g=()):
     one, zero = np.ones(n), np.zeros(n)
     cat = dict(
         NUMBER=np.arange(n), OBJECT_ID=np.arange(n), NGMIX_SLOT=zero.astype(int), TILE_ID=np.full(n, float(tile)),
-        XWIN_WORLD=ra, YWIN_WORLD=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
+        RA=ra, DEC=dec, FLAGS=zero.astype(int), MAG_AUTO=23 * one,
         N_EPOCH=3 * one, NGMIX_N_EPOCH=3 * one, MASK_4_Stars=zero.astype(bool),
     )  # fmt: skip
     cat |= {f"EXTINCTION_{b}": zero for b in star_probability.BANDS}
@@ -147,7 +148,6 @@ def run(tmp_path_factory):
         np.savez(d / f"old-{t}.npz", ra=r, dec=q, w=np.ones(len(r)))
         r, q = checks.to_sky(A, np.array([[0.0, 0.0], [-1900.0, -300.0]]))
         np.savez(d / f"stars-{t}.npz", ra=r, dec=q, mag=np.array([13.0, 13.0]))
-    (d / "tiles.txt").write_text(f"{A}\n{B}\n")
     metacal = dict(
         gal_snr="NGMIX_SNR", gal_snr_min_band="both", gal_snr_min=7, gal_snr_max=500, gal_rel_size_min=0.2,
         gal_rel_size_max=9, gal_size_corr_ell=False, weight_scheme="iv", sigma_eps_prior=0.3,
@@ -164,7 +164,7 @@ def run(tmp_path_factory):
         yaml.safe_dump(dict(dat=cut, metacal=metacal, maps=maps))
     )
     inputs = dict(
-        selection=str(d / "selection.yaml"), tiles=str(d / "tiles.txt"),
+        selection=str(d / "selection.yaml"),
         masks=dict(MASK_4_Stars=str(d / "mask.hsp")), stars=str(d / "stars-{tile}.npz"),
         previous=str(d / "old-{tile}.npz"),
     )  # fmt: skip
@@ -221,6 +221,40 @@ def test_page_says_what_failed(run):
     text = (run / "page" / "checks.md").read_text()
     assert text.count("arcmin²\n") == 2  # the heading and the one hole
     assert (run / "page" / "checks.png").exists()
+
+
+def test_the_ecliptic_lies_where_astropy_puts_it():
+    ra, dec = np.array([10.0, 130.0, 210.0, 355.0]), np.array([5.0, 32.0, 60.0, -3.0])
+    latitude, *along = checks.ecliptic(ra, dec)
+    here = SkyCoord(ra, dec, unit="deg").barycentricmeanecliptic
+    npt.assert_allclose(latitude, here.lat.deg, atol=0.01)
+    next_to = SkyCoord(
+        here.lon.deg + 0.01, here.lat.deg, unit="deg", frame=here.frame
+    ).icrs
+    west = ((ra - next_to.ra.deg + 180) % 360 - 180) * np.cos(np.radians(dec))
+    d = np.column_stack([west, next_to.dec.deg - dec])
+    npt.assert_allclose(along, checks.spin2(d), atol=0.01)
+
+
+def test_asteroids_are_told_by_their_one_band_and_their_direction():
+    """Ten trails that the cut on S/N in r takes out, five that it leaves, and
+    galaxies, half of them far from the ecliptic."""
+    n, out, left = 200, slice(0, 10), slice(10, 15)
+    ra, dec = np.full(n, 20.0), np.where(np.arange(n) < 100, 5.0, 60.0)
+    _, c, s = checks.ecliptic(ra, dec)
+    snr_r, snr_g, g = np.full(n, 12.0), np.full(n, 12.0), np.zeros((2, n))
+    snr_r[out], snr_r[left] = 1, 3
+    for trails in (out, left):
+        g[:, trails] = 0.5 * np.array([c, s])[:, trails]
+    data = dict(NGMIX_RA_NOSHEAR=ra, NGMIX_DEC_NOSHEAR=dec, NGMIX_SNR_G_NOSHEAR=snr_g)
+    columns = dict(g1=g[0], g2=g[1], snr=np.hypot(snr_r, snr_g), size=np.ones(n))
+    table = response.unit_table((np.array([7.0, 500.0]), np.array([0.2, 9.0])))
+    every = np.ones(n, bool)
+    sums = checks.asteroid_sums(data, columns, every, snr_r >= 2, table, every)
+    sample, in_g, in_z = sums
+    npt.assert_allclose(sample[:, 0], [90, 100])
+    npt.assert_allclose(in_g, [[5, 5, 2.5, 0], [15, 15, 7.5, 0]], atol=1e-12)
+    assert not in_z.any()
 
 
 def test_excess_around_stars_is_over_the_reference_and_over_chance():
