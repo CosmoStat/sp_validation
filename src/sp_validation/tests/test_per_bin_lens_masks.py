@@ -394,8 +394,13 @@ def test_measure_3x2pt_fields_and_windows_per_bin_lens_masks(tmp_path, monkeypat
     f_per = m3.fields(sv, sources, lenses, {"g0": mask_full, "g1": mask_sub})
     np.testing.assert_array_equal(f_per["g0"].mask, mask_full)
     np.testing.assert_array_equal(f_per["g1"].mask, mask_sub)
-    assert len(f_per["g1"].w) < len(f_single["g1"].w)
-    assert len(f_per["g0"].w) == len(f_single["g0"].w)
+    count = {
+        k: len(m3.lens_bin(sv, lenses, 1, m)[0])
+        for k, m in (("full", mask_full), ("sub", mask_sub))
+    }
+    assert 0 < count["sub"] < count["full"]
+    assert f_per["g0"].Nf == f_single["g0"].Nf
+    assert f_per["g1"].Nf != f_single["g1"].Nf
 
     # windows() must NOT conflate g1's mask with g0's mask
     op_per, norm_per, _ = m3.windows(sv, f_per)
