@@ -100,6 +100,7 @@ NOT_COLUMNS = {
     "Z_SPEC_SURVEY",
     # photometry in each band, ShapePipe's own and PhotoPipe's (seen_only_in_r.py)
     "EXTINCTION_{}",
+    "FLUX_{}",
     "FLAG_GAAP_{}",
     "FLUX_SW_{}",
     "OK_{}",
@@ -149,6 +150,14 @@ NOT_COLUMNS = {
     "COVMAT",
     "XI_MINUS",
     "XI_PLUS",
+    # the results of preferred_axis.py
+    "D",
+    # ShapePipe's per-exposure table of the PSF fit's stars (psfex_stars)
+    "DG1_LOO",
+    "DG2_LOO",
+    "DT_LOO",
+    "SINGLE",
+    "Y_T",
     # in-memory tables sp_validation builds itself
     "G_SHARE",
     "SIZE_RATIO",

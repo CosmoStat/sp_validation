@@ -80,6 +80,14 @@ galaxy:
     MASK_NATIVE: Bitmask of native ShapePipe tile/star-body masks (bit 2 = bright-star body).
     NGMIX_N_EPOCH: Number of epochs ngmix fit; 0 = never fit.
     NGMIX_SLOT: Row of the tile object, counted from 0, where each metacal image has its own detections and an object can have several.
+    NGMIX_N_VISITS_G: Subaru visits in the coadd cell of the g shape.
+    NGMIX_N_VISITS_Z: Subaru visits in the coadd cell of the z shape.
+    Z_PHOT: Photometric redshift (frostz), the posterior median; NaN with fewer than two bands.
+    N_BLEND: Number of objects in the group of touching detections that Tractor fits together.
+    TRACTOR_N: Sersic index of Tractor's fit.
+    TRACTOR_RE: Half-light radius of Tractor's fit [arcsec].
+    STAR_FLAG: Clean, unsaturated point source on the local stellar locus.
+    GAIA_STAR: Gaia DR4 has a source here that is not a galaxy candidate.
     NGMIX_MCAL_FLAGS: ngmix metacal fit flags.
     NGMIX_MCAL_TYPES_FAIL: Number of metacal types whose fit failed.
     NGMIX_G1_PSF_ORIG_NOSHEAR: g1 of the original PSF; -10 = no PSF fit.

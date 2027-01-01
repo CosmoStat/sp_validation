@@ -95,6 +95,7 @@ RC = {
     "ytick.right": True,
     "lines.linewidth": 1.2,
     "figure.constrained_layout.use": True,
+    "figure.autolayout": False,  # wins over the constrained layout where it is on
     "savefig.pad_inches": 0.04,
 }
 

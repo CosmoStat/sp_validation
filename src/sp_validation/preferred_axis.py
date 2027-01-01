@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -161,7 +162,9 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
         sums, left = [], []
         for pixel, side, rings in grids:
             work = [(s, pixel, rings) for s in squares(ra, dec, side)]
-            with ProcessPoolExecutor(workers or len(os.sched_getaffinity(0))) as pool:
+            with ProcessPoolExecutor(
+                workers or len(os.sched_getaffinity(0)), mp_context=get_context("fork")
+            ) as pool:
                 s = np.array([v for v in pool.map(_square, work) if v is not None])
             part = np.arange(len(s)) * parts // len(s)
             sums.append(s.sum(0))
