@@ -10,6 +10,7 @@ without a z band with the present method (Legacy z scaled by r / Legacy r). Fiel
     python calibrate.py                     # aperture to total, real errors
     python photoz.py 0                      # about 2 min per draw of 16,000 galaxies
     python score.py
+    python r_filter_test.py mega 0          # same test with MegaCam r in place of HSC r; about 2 min per draw
 
-Extra config entries: `deep_fits` (CLAUDS + HSC catalogue) and `matched` (output of `../match.py`). DR9 north coadds go in
+Extra config entries: `deep_fits` (CLAUDS + HSC catalogue), `filters.megacam_r` (CFHT MegaCam r curve) and `matched` (output of `../match.py`). DR9 north coadds go in
 `coadd/`: image, invvar and psfsize in z and r, and maskbits. Use bricks fully inside the deep field.
