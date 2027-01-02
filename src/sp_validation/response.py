@@ -697,6 +697,66 @@ def _add(target, index, values=None):
     ).astype(target.dtype, copy=False)
 
 
+def _resolve_groups(groups, labels, n_branches, n):
+    """Normalize a group specification into ``(labels, group_idx (5, n))``."""
+    if groups is None:
+        return None, np.broadcast_to(np.zeros(n, dtype=np.int64), (n_branches, n))
+    groups = np.asarray(groups)
+    labels = np.unique(groups) if labels is None else np.asarray(labels)
+    group = np.searchsorted(labels, groups)
+    if len(groups.ravel()) and (
+        len(labels) == 0 or np.any(labels[np.minimum(group, len(labels) - 1)] != groups)
+    ):
+        raise ValueError("groups hold a label that labels lacks")
+    return labels, np.broadcast_to(group, (n_branches, n))
+
+
+def _accumulate_branch_into(
+    arrays,
+    k,
+    b,
+    group_k,
+    rows_b,
+    w_cell,
+    cells,
+    e_ns,
+    own_shapes,
+    u,
+    rg_vals,
+    train_valid_mask,
+    train_r,
+    train_e2,
+):
+    """Accumulate one branch's precomputed selected-row quantities into ``arrays``."""
+    index = group_k[rows_b] * cells + w_cell
+    _add(arrays["count"][k], index)
+    if u is None:
+        arrays["weight"][k] = arrays["count"][k].astype(np.float64)
+    else:
+        _add(arrays["weight"][k], index, u)
+    for i in range(2):
+        e_i = e_ns[i]
+        _add(arrays["ns_e"][k, i], index, e_i if u is None else u * e_i)
+        if b == "ns":
+            arrays["own_e"][k, i] = arrays["ns_e"][k, i]
+        else:
+            own_i = own_shapes[i]
+            _add(arrays["own_e"][k, i], index, own_i if u is None else u * own_i)
+    if b == "ns":
+        for i in range(2):
+            for j in range(2):
+                rg_ij = rg_vals[i][j]
+                _add(
+                    arrays["rg"][i, j],
+                    index,
+                    rg_ij if u is None else u * rg_ij,
+                )
+        idx_v = index[train_valid_mask]
+        _add(arrays["train_count"], idx_v)
+        _add(arrays["train"][0], idx_v, train_r)
+        _add(arrays["train"][1], idx_v, train_e2)
+
+
 def accumulate(
     rows,
     cuts,
@@ -761,74 +821,63 @@ def accumulate(
         ns_g2 = ns_g2[pick]
         groups = None if groups is None else np.asarray(groups)[..., pick]
     n = len(ns_g1)
-    if groups is None:
-        labels, group = None, np.zeros(n, dtype=np.int64)
-    else:
-        groups = np.asarray(groups)
-        labels = np.unique(groups) if labels is None else np.asarray(labels)
-        group = np.searchsorted(labels, groups)
-        if np.any(labels[np.minimum(group, len(labels) - 1)] != groups):
-            raise ValueError("groups hold a label that labels lacks")
-    group = np.broadcast_to(group, (len(BRANCHES), n))
+    labels, group = _resolve_groups(groups, labels, len(BRANCHES), n)
     n_size = len(edges[1]) - 1
     cells = (len(edges[0]) - 1) * n_size
     arrays = _empty(1 if labels is None else len(labels), cells)
-    e_ns = (ns_g1, ns_g2)
+    e_ns_all = (ns_g1, ns_g2)
     inv_2h = 1.0 / (2.0 * step)
     for k, b in enumerate(BRANCHES):
         c = branch_columns(rows, b, selection=pick, snr=cuts.snr)
         rows_b = np.flatnonzero(select(c, cuts))
         if not len(rows_b):
             continue
-        index = group[k, rows_b] * cells + (
-            cell_index(c["snr"][rows_b], edges[0]) * n_size
-            + cell_index(c["size"][rows_b], edges[1])
+        w_cell = cell_index(c["snr"][rows_b], edges[0]) * n_size + cell_index(
+            c["size"][rows_b], edges[1]
         )
-        _add(arrays["count"][k], index)
-        if sigma_e is None:
-            arrays["weight"][k] = arrays["count"][k].astype(np.float64)
-            u = None
-        else:
-            u = 1.0 / (
-                2.0 * sigma_e**2 + c["g1_err"][rows_b] ** 2 + c["g2_err"][rows_b] ** 2
-            )
-            _add(arrays["weight"][k], index, u)
-        for i in range(2):
-            e_i = e_ns[i][rows_b]
-            _add(arrays["ns_e"][k, i], index, e_i if u is None else u * e_i)
-            if b == "ns":
-                arrays["own_e"][k, i] = arrays["ns_e"][k, i]
-            else:
-                own_i = c[f"g{i + 1}"][rows_b]
-                _add(arrays["own_e"][k, i], index, own_i if u is None else u * own_i)
+        u = (
+            None
+            if sigma_e is None
+            else 1.0
+            / (2.0 * sigma_e**2 + c["g1_err"][rows_b] ** 2 + c["g2_err"][rows_b] ** 2)
+        )
+        e_ns = (e_ns_all[0][rows_b], e_ns_all[1][rows_b])
+        own_shapes = e_ns if b == "ns" else (c["g1"][rows_b], c["g2"][rows_b])
+        rg_vals = train_valid = train_r = train_e2 = None
         if b == "ns":
             ns_raw = rows_b if pick is None else pick[rows_b]
-            rg_diag = []
-            for i in range(2):
-                for j, (p, m) in enumerate(PAIRS):
-                    rg_ij = (
+            rg_vals = [
+                [
+                    (
                         rows[f"NGMIX_G{i + 1}_{SUFFIX[p]}"][ns_raw]
                         - rows[f"NGMIX_G{i + 1}_{SUFFIX[m]}"][ns_raw]
-                    ) * inv_2h
-                    _add(
-                        arrays["rg"][i, j],
-                        index,
-                        rg_ij if u is None else u * rg_ij,
                     )
-                    if i == j:
-                        rg_diag.append(rg_ij)
-            r = 0.5 * (rg_diag[0] + rg_diag[1])
-            e0 = e_ns[0][rows_b]
-            e1 = e_ns[1][rows_b]
-            valid = np.isfinite(r) & np.isfinite(e0) & np.isfinite(e1)
-            idx_v = index[valid]
-            _add(arrays["train_count"], idx_v)
-            _add(arrays["train"][0], idx_v, r[valid])
-            _add(
-                arrays["train"][1],
-                idx_v,
-                0.5 * (e0[valid] ** 2 + e1[valid] ** 2),
-            )
+                    * inv_2h
+                    for p, m in PAIRS
+                ]
+                for i in range(2)
+            ]
+            r = 0.5 * (rg_vals[0][0] + rg_vals[1][1])
+            e0, e1 = e_ns
+            train_valid = np.isfinite(r) & np.isfinite(e0) & np.isfinite(e1)
+            train_r = r[train_valid]
+            train_e2 = 0.5 * (e0[train_valid] ** 2 + e1[train_valid] ** 2)
+        _accumulate_branch_into(
+            arrays,
+            k,
+            b,
+            group[k],
+            rows_b,
+            w_cell,
+            cells,
+            e_ns,
+            own_shapes,
+            u,
+            rg_vals,
+            train_valid,
+            train_r,
+            train_e2,
+        )
     return Sums(arrays, tuple(edges), labels, step, sigma_e)
 
 
@@ -926,6 +975,64 @@ def jackknife(sums, table, *, estimator="joint"):
     _check_estimator(estimator)
     if sums.labels is None or len(sums.labels) < 2:
         raise ValueError("A jackknife needs at least two groups")
+    if isinstance(table, Table):
+        w = _table(sums, table).w.ravel()
+        a = sums.arrays
+        g_weight = a["weight"] @ w  # (5, G)
+        g_ns_e = a["ns_e"] @ w  # (5, 2, G)
+        g_own_e = a["own_e"] @ w  # (5, 2, G)
+        g_rg = a["rg"] @ w  # (2, 2, G)
+
+        den = g_weight.sum(axis=-1, keepdims=True) - g_weight  # (5, G)
+        if not np.all(np.isfinite(den) & (den > 0)):
+            bad = np.flatnonzero(~np.all(np.isfinite(den) & (den > 0), axis=0))[0]
+            raise ValueError(f"Empty or invalid weighted population: {den[:, bad]}")
+        inv_2h = 1.0 / (2.0 * sums.step)
+        ns_e = (g_ns_e.sum(axis=-1, keepdims=True) - g_ns_e) / den[:, None, :]
+        own_e = (g_own_e.sum(axis=-1, keepdims=True) - g_own_e) / den[:, None, :]
+        shear = np.moveaxis(
+            (g_rg.sum(axis=-1, keepdims=True) - g_rg) / den[0], -1, 0
+        )  # (G, 2, 2)
+        n_grp = len(sums.labels)
+        selection = np.empty((n_grp, 2, 2), dtype=float)
+        joint = np.empty((n_grp, 2, 2), dtype=float)
+        for j, (p, m) in enumerate(PAIRS):
+            pi, mi = BRANCHES.index(p), BRANCHES.index(m)
+            selection[:, :, j] = ((ns_e[pi] - ns_e[mi]) * inv_2h).T
+            joint[:, :, j] = ((own_e[pi] - own_e[mi]) * inv_2h).T
+        total = shear + selection
+        applied = joint if estimator == "joint" else total
+        c_e = ns_e[0].T  # (G, 2)
+        if not (np.isfinite(applied).all() and np.isfinite(c_e).all()):
+            raise ValueError(
+                "The response or c_e is not finite: a selected row has a nonfinite "
+                "shape on a branch the estimator reads. The split response reads a "
+                "row's shapes on other branches than the one that selected it: "
+                "preselect NGMIX_MCAL_TYPES_FAIL == 0, or use the joint response."
+            )
+        # Analytic 2x2 solve for all G deletions at once
+        a00, a01 = applied[:, 0, 0], applied[:, 0, 1]
+        a10, a11 = applied[:, 1, 0], applied[:, 1, 1]
+        det = a00 * a11 - a01 * a10
+        c_g = np.column_stack(
+            [
+                (a11 * c_e[:, 0] - a01 * c_e[:, 1]) / det,
+                (-a10 * c_e[:, 0] + a00 * c_e[:, 1]) / det,
+            ]
+        )
+        deleted = dict(
+            shear=shear,
+            selection=selection,
+            total=total,
+            joint=joint,
+            c_e=c_e,
+            c_g=c_g,
+        )
+        vectors = np.concatenate(
+            [deleted[key].reshape(n_grp, -1) for key in ESTIMATES], axis=1
+        )
+        return sums.labels, deleted, _covariance(vectors)
+
     samples = [
         estimate(retained, table, estimator=estimator) for retained in sums.deletions()
     ]
@@ -1276,7 +1383,11 @@ def calibrate_sample(
         g_share_edges,
         z_fitted,
     )
-    cal = recalibrate(g, np.asarray(cells["R"], dtype=float)[cell])
+    r_inv = np.linalg.inv(np.asarray(cells["R"], dtype=float))
+    g_arr = np.asarray(g, dtype=float)
+    cal = np.empty_like(g_arr)
+    cal[0] = r_inv[cell, 0, 0] * g_arr[0] + r_inv[cell, 0, 1] * g_arr[1]
+    cal[1] = r_inv[cell, 1, 0] * g_arr[0] + r_inv[cell, 1, 1] * g_arr[1]
     if not additive:
         return cal
     c_by_band = cells.get("c_g_by_band")
@@ -1545,24 +1656,199 @@ class Weighting:
             )
         return columns
 
+    def accumulate_multi(
+        self,
+        rows,
+        group_specs,
+        *,
+        preselection=None,
+        return_ns=False,
+    ):
+        """Accumulate one or more group partitions in a single pass over the five branches.
+
+        Evaluates each metacal image (``branch_columns``, optional score shapes,
+        and ``select`` including star probability) exactly once. Each entry of
+        ``group_specs`` is ``(groups, labels)``, where ``groups`` is either
+        ``None``, a 1D/2D array over ``rows``, or a callable
+        ``fn(branch_name, branch_cols) -> 1D array`` evaluated on preselected rows.
+        """
+        names = rows.dtype.names if hasattr(rows, "dtype") else rows
+        if self.sigma_e is not None:
+            missing = [
+                f"NGMIX_G{i}_ERR_{SUFFIX[b]}"
+                for b in BRANCHES
+                for i in (1, 2)
+                if f"NGMIX_G{i}_ERR_{SUFFIX[b]}" not in names
+            ]
+            if missing:
+                raise ValueError(
+                    "Inverse-variance weights need every metacal branch's own shape "
+                    f"errors; the rows lack {missing}."
+                )
+
+        pick = None if preselection is None else np.flatnonzero(preselection)
+        n_total = len(rows["NGMIX_G1_NOSHEAR"])
+        n = n_total if pick is None else len(pick)
+        n_size = len(self.edges[1]) - 1
+        cells = (len(self.edges[0]) - 1) * n_size
+        inv_2h = 1.0 / (2.0 * self.step)
+
+        # Evaluate each of the 5 branches ONCE on preselected rows.
+        # For score weights, all 5 branches' score shapes are needed for R_g on ns.
+        branches_cache = (
+            {b: self.branch(rows, b, selection=pick) for b in BRANCHES}
+            if self.score is not None
+            else {}
+        )
+
+        # Resolve static group specs upfront; callable specs are evaluated per branch.
+        n_specs = len(group_specs)
+        spec_labels = [None] * n_specs
+        spec_groups = [None] * n_specs
+        spec_dynamic = [False] * n_specs
+        for s_idx, (grp, lbl) in enumerate(group_specs):
+            if callable(grp):
+                spec_dynamic[s_idx] = True
+                spec_labels[s_idx] = lbl
+                spec_groups[s_idx] = [None] * len(BRANCHES)
+            else:
+                g_sub = (
+                    None
+                    if grp is None
+                    else (
+                        np.asarray(grp) if pick is None else np.asarray(grp)[..., pick]
+                    )
+                )
+                spec_labels[s_idx], spec_groups[s_idx] = _resolve_groups(
+                    g_sub, lbl, len(BRANCHES), n
+                )
+
+        # If any group spec is callable, collect all 5 branches first so labels
+        # match np.unique across all 5 branches when labels is None.
+        if any(spec_dynamic):
+            for b in BRANCHES:
+                if b not in branches_cache:
+                    branches_cache[b] = self.branch(rows, b, selection=pick)
+            for s_idx, (grp_fn, lbl) in enumerate(group_specs):
+                if not spec_dynamic[s_idx]:
+                    continue
+                per_b = np.asarray([grp_fn(b, branches_cache[b]) for b in BRANCHES])
+                spec_labels[s_idx], spec_groups[s_idx] = _resolve_groups(
+                    per_b, lbl, len(BRANCHES), n
+                )
+
+        arrays_list = [
+            _empty(1 if lbl is None else len(lbl), cells) for lbl in spec_labels
+        ]
+
+        if "ns" in branches_cache:
+            ns_g1 = branches_cache["ns"]["g1"]
+            ns_g2 = branches_cache["ns"]["g2"]
+        else:
+            ns_g1 = rows["NGMIX_G1_NOSHEAR"]
+            ns_g2 = rows["NGMIX_G2_NOSHEAR"]
+            if pick is not None:
+                ns_g1 = ns_g1[pick]
+                ns_g2 = ns_g2[pick]
+        e_ns_all = (ns_g1, ns_g2)
+
+        ns_cols = None
+        ns_sel = None
+        for k, b in enumerate(BRANCHES):
+            c = branches_cache.get(b)
+            if c is None:
+                c = self.branch(rows, b, selection=pick)
+            sel_b = select(c, self.cuts)
+            if b == "ns":
+                ns_cols = c
+                ns_sel = sel_b
+            rows_b = np.flatnonzero(sel_b)
+            if not len(rows_b):
+                continue
+            w_cell = cell_index(c["snr"][rows_b], self.edges[0]) * n_size + cell_index(
+                c["size"][rows_b], self.edges[1]
+            )
+            u = (
+                None
+                if self.sigma_e is None
+                else 1.0
+                / (
+                    2.0 * self.sigma_e**2
+                    + c["g1_err"][rows_b] ** 2
+                    + c["g2_err"][rows_b] ** 2
+                )
+            )
+            e_ns = (e_ns_all[0][rows_b], e_ns_all[1][rows_b])
+            own_shapes = e_ns if b == "ns" else (c["g1"][rows_b], c["g2"][rows_b])
+            rg_vals = train_valid = train_r = train_e2 = None
+            if b == "ns":
+                if self.score is not None:
+                    rg_vals = [
+                        [
+                            (
+                                branches_cache[p][f"g{i + 1}"][rows_b]
+                                - branches_cache[m][f"g{i + 1}"][rows_b]
+                            )
+                            * inv_2h
+                            for p, m in PAIRS
+                        ]
+                        for i in range(2)
+                    ]
+                else:
+                    ns_raw = rows_b if pick is None else pick[rows_b]
+                    rg_vals = [
+                        [
+                            (
+                                rows[f"NGMIX_G{i + 1}_{SUFFIX[p]}"][ns_raw]
+                                - rows[f"NGMIX_G{i + 1}_{SUFFIX[m]}"][ns_raw]
+                            )
+                            * inv_2h
+                            for p, m in PAIRS
+                        ]
+                        for i in range(2)
+                    ]
+                r = 0.5 * (rg_vals[0][0] + rg_vals[1][1])
+                e0, e1 = e_ns
+                train_valid = np.isfinite(r) & np.isfinite(e0) & np.isfinite(e1)
+                train_r = r[train_valid]
+                train_e2 = 0.5 * (e0[train_valid] ** 2 + e1[train_valid] ** 2)
+
+            for s_idx in range(n_specs):
+                _accumulate_branch_into(
+                    arrays_list[s_idx],
+                    k,
+                    b,
+                    spec_groups[s_idx][k],
+                    rows_b,
+                    w_cell,
+                    cells,
+                    e_ns,
+                    own_shapes,
+                    u,
+                    rg_vals,
+                    train_valid,
+                    train_r,
+                    train_e2,
+                )
+
+        sums_out = [
+            Sums(arrs, tuple(self.edges), lbl, self.step, self.sigma_e)
+            for arrs, lbl in zip(arrays_list, spec_labels, strict=True)
+        ]
+        if return_ns:
+            return sums_out, ns_cols, ns_sel
+        return sums_out
+
     def accumulate(self, rows, **kwargs):
         """:func:`accumulate` of ``rows`` under these cuts and weights;
         ``preselection``, ``groups`` and ``labels`` are its arguments."""
-        if self.score is not None:
-            names = rows.dtype.names if hasattr(rows, "dtype") else rows
-            rows = {name: rows[name] for name in names}
-            shapes = {b: self.branch(rows, b) for b in BRANCHES}
-            for b, c in shapes.items():
-                rows[f"NGMIX_G1_{SUFFIX[b]}"] = c["g1"]
-                rows[f"NGMIX_G2_{SUFFIX[b]}"] = c["g2"]
-        return accumulate(
-            rows,
-            self.cuts,
-            self.edges,
-            sigma_e=self.sigma_e,
-            step=self.step,
-            **kwargs,
+        preselection = kwargs.get("preselection")
+        groups = kwargs.get("groups")
+        labels = kwargs.get("labels")
+        (sums,) = self.accumulate_multi(
+            rows, [(groups, labels)], preselection=preselection
         )
+        return sums
 
 
 # A catalogue held in memory

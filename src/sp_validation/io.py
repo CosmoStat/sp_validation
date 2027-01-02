@@ -149,6 +149,11 @@ def read_binned_quantity(filename):
 N_UNITS_ATTRS = {"n_tiles": "tile", "n_exposures": "exposure"}
 
 
+#: Maximum HDF5 file size (bytes) opened with h5py's in-memory ``driver='core'``
+#: by default, eliminating NFS metadata/dataset round-trips on single tiles and shards.
+CORE_HDF5_MAX_BYTES = 256 * 1024**2
+
+
 class Catalogue:
     """An open catalogue, presented as row chunks in the v2 grammar.
 
@@ -193,14 +198,24 @@ class Catalogue:
         ``{"NGMIX_*": "MYFIT_*"}`` allowed). Default is ``None``
     """
 
-    def __init__(self, path, hdu=None, column_map=None):
+    def __init__(self, path, hdu=None, column_map=None, *, in_memory=None):
         self.path = os.fspath(path)
         self.hdu = None
         self._file = None
         if is_hats(self.path):
             parts, self.chunked = _hats_parts(self.path), True
         elif h5py.is_hdf5(self.path):
-            self._file = h5py.File(self.path, "r")
+            use_core = (
+                bool(in_memory)
+                if in_memory is not None
+                else os.path.getsize(self.path) <= CORE_HDF5_MAX_BYTES
+            )
+            if use_core:
+                self._file = h5py.File(
+                    self.path, "r", driver="core", backing_store=False
+                )
+            else:
+                self._file = h5py.File(self.path, "r")
             parts, self.chunked = _hdf5_parts(self._file, self.path)
         else:
             self.hdu, parts = _fits_parts(self.path, hdu)
@@ -464,10 +479,40 @@ def is_hats(path):
 
 
 def _fits_parts(path, hdu):
-    """Return (HDU, {HDU: (its table,)}) of a FITS file, memory-mapped."""
+    """Return (HDU, {HDU: (its table,)}) of a FITS file, memory-mapped.
+
+    For uncompressed binary tables, attaches direct-stream metadata so bulk
+    column reads stream sequentially in bounded chunks without faulting the
+    whole memory-mapped file into process RSS.
+    """
+    from sp_validation.tables import ArrayTable
+
     with fits.open(path, memmap=True) as hdus:
         hdu = _first_table_hdu(hdus, path) if hdu is None else hdu
-        return hdu, {str(hdu): (hdus[hdu].data,)}
+        hdu_obj = hdus[hdu]
+        data = hdu_obj.data
+        fits_source = None
+        if (
+            isinstance(hdu_obj, fits.BinTableHDU)
+            and os.path.isfile(path)
+            and not getattr(hdus._file, "compression", None)
+        ):
+            info = hdu_obj.fileinfo()
+            raw_dtype = data.dtype
+            if (
+                info is not None
+                and info.get("datSpan", 0) >= len(data) * raw_dtype.itemsize
+            ):
+                direct_cols = frozenset(
+                    col.name
+                    for col in hdu_obj.columns
+                    if col.bscale is None
+                    and col.bzero is None
+                    and col.format.strip()[-1:] in "BIJKED"
+                )
+                if direct_cols:
+                    fits_source = (path, int(info["datLoc"]), raw_dtype, direct_cols)
+        return hdu, {str(hdu): (ArrayTable(data, fits_source=fits_source),)}
 
 
 def _hats_parts(path):
@@ -617,16 +662,18 @@ class _ColumnarTable:
     row_major = False
     concurrent = False
 
-    def __init__(self, group):
+    def __init__(self, group, datasets=None):
         self.group = group
-        lengths = {len(column) for column in group.values()}
+        items = list(group.items()) if datasets is None else list(datasets)
+        self._datasets = dict(items)
+        lengths = {len(column) for _, column in items}
         if len(lengths) != 1:
             raise ValueError(f"Column lengths differ in HDF5 group {group.name}")
         self._length = lengths.pop()
         self.dtype = np.dtype(
             [
                 (name, np.dtype((column.dtype, column.shape[1:])))
-                for name, column in group.items()
+                for name, column in items
             ]
         )
 
@@ -644,7 +691,7 @@ class _ColumnarTable:
             pick = rows - span[0]
         columns = {}
         for name in names:
-            column = self.group[name][span[0] : span[1]]
+            column = self._datasets[name][span[0] : span[1]]
             columns[name] = column if pick is None else column[pick]
         return _deliver(columns, out)
 
@@ -656,13 +703,15 @@ def _hdf5_parts(hdf5_file, path):
         parts = (data,) + ((hdf5_file["data_ext"],) if "data_ext" in hdf5_file else ())
         return {"data": parts}, False
     group = find_dataset_group(hdf5_file)
-    if group and all(
-        column.dtype.names is None and column.ndim >= 1 for column in group.values()
+    items = [(key, group[key]) for key in group]
+    if items and all(
+        column.dtype.names is None and column.ndim >= 1 for _, column in items
     ):
-        return {"columns": (_ColumnarTable(group),)}, False
+        return {"columns": (_ColumnarTable(group, datasets=items),)}, False
     check_n_units(hdf5_file, group, path)
-    chunked = group.name != "/" or len(group) > 1
-    return {key: (group[key],) for key in sorted(group)}, chunked
+    chunked = group.name != "/" or len(items) > 1
+    by_name = dict(items)
+    return {key: (by_name[key],) for key in sorted(by_name)}, chunked
 
 
 def _chunk_numbers(keys, key_column, dtype, path):
@@ -731,7 +780,7 @@ def find_dataset_group(hdf5_file):
             raise ValueError(
                 f"No data found under {node.name!r} in {hdf5_file.file.filename}"
             )
-        if all(isinstance(node[key], h5py.Dataset) for key in keys):
+        if all(node.get(key, getclass=True) is h5py.Dataset for key in keys):
             return node
         if set(keys) == {"exposures", "psfex_stars"}:
             keys = ["exposures"]

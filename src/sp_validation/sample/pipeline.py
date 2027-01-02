@@ -28,14 +28,8 @@ import math
 from datetime import datetime, timezone
 from pathlib import Path
 
-import healpy as hp
-import lsdb
 import numpy as np
-import pandas as pd
-import pyarrow as pa
 import yaml
-from cs_util.cat import mask_area_deg2
-from hats.pixel_math.spatial_index import SPATIAL_INDEX_COLUMN, compute_spatial_index
 
 from .. import (
     astra_options,
@@ -54,6 +48,8 @@ from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
 from ..nz import inputs as nz_inputs
 from . import snapshot
+
+SPATIAL_INDEX_COLUMN = "_healpix_29"
 
 SUBARU_PSF_RECONV = tuple(f"NGMIX_T_PSF_RECONV_{band}" for band in response.SUBARU)
 SUBARU_FITTED = tuple(f"NGMIX_HSC_{band}_NOSHEAR" for band in response.SUBARU)
@@ -151,6 +147,19 @@ def per_image_detection(available):
     return SLOT in available
 
 
+_PRIMARY_Y_MAX = 345
+_PRIMARY_DEC0 = np.arange(_PRIMARY_Y_MAX, dtype=np.float64) * 0.5 - 90.0
+_PRIMARY_COS = np.array([math.cos(math.radians(d)) for d in _PRIMARY_DEC0])
+_PRIMARY_XMAX = np.array(
+    [math.ceil(720.0 * c) - 1 for c in _PRIMARY_COS], dtype=np.int64
+)
+_PRIMARY_SEAM = np.where(
+    _PRIMARY_XMAX > 0,
+    (_PRIMARY_XMAX / (2.0 * _PRIMARY_COS) + 360.0) * 0.5,
+    0.0,
+)
+
+
 def primary_mask(tile_id, ra, dec):
     """Fixed-grid primary cell of each row's CFIS/UNIONS tile, identical to
     ShapePipe's ``tile_universe.primary_mask``.
@@ -160,30 +169,44 @@ def primary_mask(tile_id, ra, dec):
     regardless of which neighbour tiles were processed.
     """
     keys = tile_key(tile_id)
+    if not len(keys):
+        return np.zeros(0, dtype=bool)
+    x = keys // 1000
+    y = keys % 1000
+    bad_y = (x < 0) | (y < 0) | (y >= _PRIMARY_Y_MAX)
+    if np.any(bad_y):
+        i = int(np.flatnonzero(bad_y)[0])
+        raise ValueError(
+            f"Tile {int(x[i]):03d}.{int(y[i]):03d} is outside the UNIONS tile universe"
+        )
+    x_max = _PRIMARY_XMAX[y]
+    bad_x = x > x_max
+    if np.any(bad_x):
+        i = int(np.flatnonzero(bad_x)[0])
+        raise ValueError(
+            f"Tile {int(x[i]):03d}.{int(y[i]):03d} is outside the UNIONS tile universe"
+        )
+
     ra_mod = np.asarray(ra, dtype=np.float64) % 360.0
     dec_arr = np.asarray(dec, dtype=np.float64)
-    keep = np.zeros(len(keys), dtype=bool)
-    for k in np.unique(keys):
-        x, y = int(k // 1000), int(k % 1000)
-        m = keys == k
-        dec0 = y / 2.0 - 90.0
-        cos_dec = math.cos(math.radians(dec0))
-        x_max = math.ceil(720.0 * cos_dec) - 1
-        if x < 0 or y < 0 or y >= 345 or x > x_max:
-            raise ValueError(f"Tile {x:03d}.{y:03d} is outside the UNIONS tile universe")
-        in_dec = (dec_arr[m] >= dec0 - 0.25) & (dec_arr[m] < dec0 + 0.25)
-        if x_max <= 0:
-            keep[m] = in_dec & np.isfinite(ra_mod[m])
-            continue
-        ra_seam = (x_max / (2.0 * cos_dec) + 360.0) / 2.0
-        ra_hi = ra_seam if x == x_max else (x + 0.5) / (2.0 * cos_dec)
-        if x == 0:
-            in_ra = (ra_mod[m] >= ra_seam) | (ra_mod[m] < ra_hi)
-        else:
-            ra_lo = (x - 0.5) / (2.0 * cos_dec)
-            in_ra = (ra_mod[m] >= ra_lo) & (ra_mod[m] < ra_hi)
-        keep[m] = in_dec & in_ra
-    return keep
+    dec0 = _PRIMARY_DEC0[y]
+    in_dec = (dec_arr >= dec0 - 0.25) & (dec_arr < dec0 + 0.25)
+
+    inv_2cos = 0.5 / _PRIMARY_COS[y]
+    ra_seam = _PRIMARY_SEAM[y]
+    ra_hi = np.where(x == x_max, ra_seam, (x + 0.5) * inv_2cos)
+    ra_lo = (x - 0.5) * inv_2cos
+
+    in_ra = np.where(
+        x_max <= 0,
+        np.isfinite(ra_mod),
+        np.where(
+            x == 0,
+            (ra_mod >= ra_seam) | (ra_mod < ra_hi),
+            (ra_mod >= ra_lo) & (ra_mod < ra_hi),
+        ),
+    )
+    return in_dec & in_ra
 
 
 def source_columns(
@@ -281,7 +304,9 @@ def with_derived(data, tiles):
         columns["overlap"] = np.asarray(data[PRIMARY], dtype=bool)
     elif per_image_detection(names) and "DEC" in names:
         # Raw per-image tile catalogues use the same fixed-cell rule as HATS PRIMARY.
-        columns["overlap"] = primary_mask(data["TILE_ID"], columns["RA"], columns["Dec"])
+        columns["overlap"] = primary_mask(
+            data["TILE_ID"], columns["RA"], columns["Dec"]
+        )
     else:
         columns["overlap"] = classification_galaxy_overlap_ra_dec(
             data, source["RA"], source["Dec"], tiles=tiles
@@ -466,30 +491,74 @@ def select(
 
     metacal = selection["metacal"]
     weighting = response.Weighting.from_config(metacal)
-    sums = weighting.accumulate(data, preselection=keep, groups=key) if tile_sums else None
-
     psf_size_edges = metacal.get("psf_size_edges")
     g_share_edges = metacal.get("g_share_edges")
-    cell_sums = None
+    want_cells = psf_size_edges is not None or bin_edges is not None
+
+    group_specs = []
+    tile_spec_idx = None
+    cell_spec_idx = None
+    if tile_sums:
+        tile_spec_idx = len(group_specs)
+        group_specs.append((key, None))
+
     bins_ns = None
-    if psf_size_edges is not None or bin_edges is not None:
+    if want_cells:
+        cell_spec_idx = len(group_specs)
         if len(pick):
-            # Pass pre-sliced data so branch selection only touches kept rows.
-            names = data.dtype.names if hasattr(data, "dtype") else tuple(data.keys())
-            data_sub = {name: data[name][pick] for name in names}
-            groups_c, bins_ns = _cell_groups(
-                data_sub, slice(None), psf_size_edges, g_share_edges, bin_edges
+            n_cells = (
+                response.n_response_cells(psf_size_edges, g_share_edges)
+                if psf_size_edges is not None
+                else 1
             )
-            cell_sums = weighting.accumulate(data_sub, groups=groups_c)
+            data_phot = None
+            if bin_edges is not None:
+                phot_cols = sorted(
+                    {
+                        c
+                        for b in response.BRANCHES
+                        for c in nz_inputs.photometry_columns(data, b)
+                    }
+                )
+                data_phot = {c: data[c][pick] for c in phot_cols}
+
+            def _branch_cell_group(br, c_cols):
+                nonlocal bins_ns
+                if psf_size_edges is not None:
+                    cell = response.response_cell(
+                        c_cols["psf_area"],
+                        psf_size_edges,
+                        c_cols["g_share"],
+                        g_share_edges,
+                        c_cols["z_fitted"],
+                    ).astype(np.int64)
+                else:
+                    cell = np.zeros(len(pick), dtype=np.int64)
+                if bin_edges is not None:
+                    b_arr = assign_fiveband_bins(data_phot, br, bin_edges)
+                    if br == "ns":
+                        bins_ns = b_arr
+                    return (b_arr.astype(np.int64) + 1) * n_cells + cell
+                return cell
+
+            group_specs.append((_branch_cell_group, None))
         else:
             if bin_edges is not None:
                 bins_ns = np.empty(0, dtype=np.int8)
-            cell_sums = weighting.accumulate(
-                data, preselection=keep, groups=np.zeros((5, len(keep)), dtype=np.int64)
-            )
+            group_specs.append((np.zeros((5, len(keep)), dtype=np.int64), None))
 
-    ns = weighting.branch(data, "ns", selection=pick)
-    sel_ns = response.select(ns, weighting.cuts)
+    if group_specs:
+        sums_list, ns, sel_ns = weighting.accumulate_multi(
+            data, group_specs, preselection=keep, return_ns=True
+        )
+        sums = sums_list[tile_spec_idx] if tile_spec_idx is not None else None
+        cell_sums = sums_list[cell_spec_idx] if cell_spec_idx is not None else None
+    else:
+        sums = None
+        cell_sums = None
+        ns = weighting.branch(data, "ns", selection=pick)
+        sel_ns = response.select(ns, weighting.cuts)
+
     keep_idx = pick[sel_ns]
     if keys is not None:
         flow.append(np.bincount(tile[keep_idx], minlength=len(keys)))
@@ -509,9 +578,7 @@ def _split_cell_sums(cell_sums, n_cells, n_bins):
     from dataclasses import replace
 
     all_arrays = {
-        k: sum(
-            v[..., b * n_cells : (b + 1) * n_cells, :] for b in range(n_bins + 1)
-        )
+        k: sum(v[..., b * n_cells : (b + 1) * n_cells, :] for b in range(n_bins + 1))
         for k, v in cell_sums.arrays.items()
     }
     all_sums = replace(cell_sums, arrays=all_arrays, labels=np.arange(n_cells))
@@ -604,10 +671,12 @@ def fit_calibration(
                     weights=weighting.scheme,
                     response_estimator=weighting.estimator,
                     branch_counts={
-                        b: int(c) for b, c in zip(response.BRANCHES, b_counts, strict=True)
+                        b: int(c)
+                        for b, c in zip(response.BRANCHES, b_counts, strict=True)
                     },
                     branch_weight_sums={
-                        b: float(v) for b, v in zip(response.BRANCHES, b_den, strict=True)
+                        b: float(v)
+                        for b, v in zip(response.BRANCHES, b_den, strict=True)
                     },
                     count=int(b_counts[0]),
                     weight=float(b_den[0]),
@@ -708,6 +777,9 @@ def calibrate(rows, table, estimate):
     cell with per-band-group additive bias when ``cells`` is recorded), and
     ``w_<scheme>`` is the sample's table at the galaxy's own S/N and size.
     """
+    import pyarrow as pa
+    from hats.pixel_math.spatial_index import compute_spatial_index
+
     e1, e2, w = calibrate_rows(rows, table, estimate)
     healpix = compute_spatial_index(rows["RA"], rows["Dec"])
     out = dict(
@@ -731,6 +803,7 @@ def calibrate(rows, table, estimate):
 
 def _frame_to_columns(frame):
     """The numpy columns of ``frame``; a null is NaN, -1 or False by its type."""
+    import pandas as pd
 
     def null(dtype):
         if pd.api.types.is_float_dtype(dtype):
@@ -746,6 +819,8 @@ def _frame_to_columns(frame):
 
 
 def _empty_frame(scheme, available):
+    import pandas as pd
+
     cols = {
         c: pd.Series([], dtype=f"{_COL_DTYPES.get(c, 'double')}[pyarrow]")
         for c in columns(scheme, available)[:-1]
@@ -756,6 +831,9 @@ def _empty_frame(scheme, available):
 
 
 def _measure_partition(frame, selection, tiles, edges, nside, r_limit=None):
+    import healpy as hp
+    import pandas as pd
+
     if not len(frame):
         return pd.DataFrame({"res": pd.Series([], dtype=object)})
     data = _frame_to_columns(frame)
@@ -798,6 +876,8 @@ def _measure_partition(frame, selection, tiles, edges, nside, r_limit=None):
 
 
 def _calibrate_partition(frame, selection, tiles, table, record, r_limit=None):
+    import pandas as pd
+
     empty = _empty_frame(table.scheme, frame)
     if not len(frame):
         return empty
@@ -814,6 +894,9 @@ def _calibrate_partition(frame, selection, tiles, table, record, r_limit=None):
 
 def _survey_from_moments(moments, occupied, table, cal_record, nside, footprint):
     """Write the occupied-pixel footprint and return exact survey statistics."""
+    import healpy as hp
+    from cs_util.cat import mask_area_deg2
+
     mask = np.zeros(hp.nside2npix(nside), dtype=np.uint8)
     mask[occupied] = 1
     area = mask_area_deg2(mask)
@@ -881,9 +964,7 @@ def _survey_from_moments(moments, occupied, table, cal_record, nside, footprint)
         sum_w=sum_w,
         sum_w2=sum_w2,
     )
-    return dict(
-        rows=total_rows, area_deg2=area, nside=nside, samples={"all": stats}
-    )
+    return dict(rows=total_rows, area_deg2=area, nside=nside, samples={"all": stats})
 
 
 def accounting(flow, stages, tiles):
@@ -974,9 +1055,7 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             )
             != snap["manifest_sha256"]
         ):
-            raise ValueError(
-                f"{source} was not built from the manifest of {snap_dir}"
-            )
+            raise ValueError(f"{source} was not built from the manifest of {snap_dir}")
     else:
         snap = None
         tiles = None
@@ -986,6 +1065,8 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
     read_cols = source_columns(
         selection, available, need_branch_photometry=(r_limit is not None)
     )
+    import pandas as pd
+
     with dask_client(workers):
         results = (
             open_shapes(config["catalogue"], read_cols, available)
@@ -1067,7 +1148,10 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
             snap_record = snapshot.record(snap)
             result["snapshot"] = snap_record
             properties.update(
-                {snapshot.PROPERTIES[name]: value for name, value in snap_record.items()}
+                {
+                    snapshot.PROPERTIES[name]: value
+                    for name, value in snap_record.items()
+                }
             )
             properties[io.CALIBRATION_PROPERTY] = calibration_property(result)
 
@@ -1102,6 +1186,8 @@ def open_shapes(path, columns, available):
     """Open the shape catalogue at ``path`` through LSDB with ``columns``: those
     of ``available`` from the shapes, the others from the collection's
     PhotoPipe extension, null where it has no row."""
+    import lsdb
+
     joined = sorted(set(columns) - set(available))
     if not joined:
         return lsdb.open_catalog(io.hats_catalogue_dir(path), columns=columns)

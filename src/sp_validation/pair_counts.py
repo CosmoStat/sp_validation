@@ -44,6 +44,7 @@ def measure(
     w_col=None,
     tomo_bin_col=None,
     num_threads=None,
+    bin_slop=None,
 ):
     """Count the pairs of ``catalogue`` in ``nbins`` logarithmic bins of
     ``min_sep``–``max_sep`` arcmin and write them to ``out`` as JSON.
@@ -61,7 +62,7 @@ def measure(
     labels = [tomo_bin_col] if tomo_bin_col else []
     with Catalogue(catalogue) as cat:
         w_col = w_col or f"w_{cat.record['weights']}"
-        data = cat.read([ra_col, dec_col, w_col, *labels])
+        data = cat.read_columns([ra_col, dec_col, w_col, *labels])
     if tomo_bin_col:
         bin_col = data[tomo_bin_col]
         ids = np.unique(bin_col)
@@ -70,11 +71,11 @@ def measure(
         masks = [slice(None)]
     cats = []
     for mask in masks:
-        w = np.asarray(data[w_col][mask], dtype=float)
+        w = np.asarray(data[w_col][mask], dtype=np.float64)
         cats.append(
             treecorr.Catalog(
-                ra=data[ra_col][mask],
-                dec=data[dec_col][mask],
+                ra=np.asarray(data[ra_col][mask], dtype=np.float64),
+                dec=np.asarray(data[dec_col][mask], dtype=np.float64),
                 w=w,
                 k=w,
                 ra_units="deg",
@@ -84,6 +85,17 @@ def measure(
     del data
 
     threads = num_threads or len(os.sched_getaffinity(0))
+    kk_kw = dict(
+        min_sep=min_sep,
+        max_sep=max_sep,
+        nbins=nbins,
+        sep_units="arcmin",
+        min_top=6,
+        num_threads=threads,
+    )
+    if bin_slop is not None:
+        kk_kw["bin_slop"] = bin_slop
+
     pairs = []
     rnom = None
     for i in range(len(cats)):
@@ -91,14 +103,7 @@ def measure(
             # A single KKCorrelation with k=w and w=w yields both
             # W = sum(w_i w_j) in kk.weight and Q = sum((w_i w_j)^2) in
             # kk.xi * kk.weight from one tree traversal.
-            kk = treecorr.KKCorrelation(
-                min_sep=min_sep,
-                max_sep=max_sep,
-                nbins=nbins,
-                sep_units="arcmin",
-                min_top=6,
-                num_threads=threads,
-            )
+            kk = treecorr.KKCorrelation(**kk_kw)
             kk.process(cats[i], None if i == j else cats[j])
             W = kk.weight
             Q = kk.xi * W
@@ -113,6 +118,7 @@ def measure(
                 }
             )
             print(f"Counted the pairs of bins {i + 1} and {j + 1}", flush=True)
+        cats[i] = None  # release TreeCorr spatial field once bin i is done
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"theta": rnom.tolist(), "pairs": pairs}))
