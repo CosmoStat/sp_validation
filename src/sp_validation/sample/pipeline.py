@@ -59,6 +59,13 @@ MIN_TILES_FOR_CELLS = 100
 MIN_STEP_SHARE = 0.002
 
 
+def classification_galaxy_overlap_ra_dec(*args, **kwargs):
+    """Lazy wrapper around :func:`sp_validation.galaxy.classification_galaxy_overlap_ra_dec`."""
+    from ..galaxy import classification_galaxy_overlap_ra_dec as _fn
+
+    return _fn(*args, **kwargs)
+
+
 def columns(scheme, available=()):
     """The calibrated catalogue's columns; its weights are ``w_<scheme>``.
 
@@ -308,8 +315,6 @@ def with_derived(data, tiles):
             data["TILE_ID"], columns["RA"], columns["Dec"]
         )
     else:
-        from ..galaxy import classification_galaxy_overlap_ra_dec
-
         columns["overlap"] = classification_galaxy_overlap_ra_dec(
             data, source["RA"], source["Dec"], tiles=tiles
         )
