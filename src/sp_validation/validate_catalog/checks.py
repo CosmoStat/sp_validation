@@ -1386,14 +1386,20 @@ def check_bmodes_harmonic(
         cl_ee = cl_dec[0] - csub
 
         # Analytic NaMaster catalog iNKA covariance (noise and mixed terms are
-        # constructed directly from retained weighted ellipticities).
-        inp_cl = np.zeros((4, b.lmax + 1), dtype=float)
+        # constructed directly from retained weighted ellipticities; fiducial
+        # signal-only C_ell^EE is passed through get_iNKA_cell so low-ell
+        # E->B mask-leakage variance matches Paper II's decoupled iNKA path).
+        cl_guess = np.zeros((4, b.lmax + 1), dtype=float)
         if cfg.nz_path and Path(cfg.nz_path).is_file():
             nz_arr = np.loadtxt(cfg.nz_path)
             if nz_arr.ndim == 2 and nz_arr.shape[1] >= 2:
-                inp_cl[0, 1:] = pseudo_cl.compute_fiducial_cl(
+                cl_guess[0, 1:] = pseudo_cl.compute_fiducial_cl(
                     nz_arr[:, 0], nz_arr[:, 1], b.lmax
                 )
+        if not np.any(cl_guess[0]):
+            ell_g = np.arange(b.lmax + 1, dtype=float)
+            cl_guess[0, 2:] = 3.5e-7 * (ell_g[2:] + 30.0) ** -1.2
+        inp_cl = nmt.get_iNKA_cell(fa, fa, cl_guess=cl_guess, w=wsp)
         cov4 = pseudo_cl.get_pseudo_cl_iNKA_covariance(
             inp_cl, inp_cl, inp_cl, inp_cl, fa, fa, fa, fa, wsp, wsp, b
         )
