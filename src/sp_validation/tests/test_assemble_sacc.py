@@ -73,13 +73,7 @@ def _write_parts(tmp_path, *, with_pseudo_cl=True, cov_less=("xi_reporting",)):
     theta = _theta()
     ell = np.array([30.0, 60.0, 90.0])
 
-    class _Wsp:
-        def get_bandpower_windows(self):
-            w = np.zeros((4, 3, 4, 20))
-            for out in range(4):
-                for b in range(3):
-                    w[out, b, out, b * 6 : b * 6 + 6] = 1.0
-            return w
+    window = (np.arange(20.0), np.repeat(np.eye(3), 7, axis=0)[:20])
 
     xi = sw.xi_to_sacc(
         nz, META, theta, np.arange(6) * 1e-5, np.arange(6) * 2e-5, grid="reporting"
@@ -93,7 +87,7 @@ def _write_parts(tmp_path, *, with_pseudo_cl=True, cov_less=("xi_reporting",)):
     cl = sw.pseudo_cl_to_sacc(
         nz,
         META,
-        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "wsp": _Wsp()})],
+        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "window": window})],
         covariance=None if "pseudo_cl" in cov_less else _spd(9, 2),
     )
 

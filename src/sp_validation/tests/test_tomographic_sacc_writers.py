@@ -11,15 +11,9 @@ def test_pair_native_writers_and_tau_covariance():
     pairs = [(i, j) for i in range(3) for j in range(i, 3)]
     theta = np.array([1.0, 2.0])
 
-    class Workspace:
-        def get_bandpower_windows(self):
-            w = np.zeros((4, 2, 4, 2))
-            for i in range(4):
-                w[i, :, i, :] = np.eye(2)
-            return w
-
+    window = (np.arange(2.0), np.eye(2))
     cl = [
-        ((i, j), {"ell_eff": theta, "cl_all": np.ones((4, 2)) * k, "wsp": Workspace()})
+        ((i, j), {"ell_eff": theta, "cl_all": np.ones((4, 2)) * k, "window": window})
         for k, (i, j) in enumerate(pairs)
     ]
     co = [(p, {"En": np.ones(2) * k, "Bn": np.zeros(2)}) for k, p in enumerate(pairs)]

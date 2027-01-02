@@ -93,25 +93,16 @@ def test_pseudo_cl_to_sacc_window_and_rows(tmp_path):
         ]
     )
 
-    class _Wsp:
-        """Stand-in workspace: (n_cl_out, nbp, n_cl_in, nell) window array."""
-
-        def __init__(self, nbp, nell):
-            w = np.zeros((4, nbp, 4, nell))
-            col = np.zeros((nbp, nell))
-            for b in range(nbp):
-                col[b, b * 3 : b * 3 + 3] = 1.0
-            for out in range(4):
-                w[out, :, out, :] = col
-            self._w = w
-
-        def get_bandpower_windows(self):
-            return self._w
-
+    weights = np.random.default_rng(3).normal(size=(24, nbp))
     s = sw.pseudo_cl_to_sacc(
         {0: _nz()},
         META,
-        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "wsp": _Wsp(nbp, 24)})],
+        [
+            (
+                (0, 0),
+                {"ell_eff": ell, "cl_all": cl_all, "window": (np.arange(24), weights)},
+            )
+        ],
     )
     s2 = _roundtrip(s, tmp_path, "cl")
     ell_r, ee, bb, eb, window = sio.get_pseudo_cl(s2, (0, 0))
@@ -119,7 +110,8 @@ def test_pseudo_cl_to_sacc_window_and_rows(tmp_path):
     assert np.array_equal(ee, cl_all[0])  # EE row
     assert np.array_equal(bb, cl_all[3])  # BB row (index 3, not 2=BE)
     assert np.array_equal(eb, cl_all[1])  # EB row
-    assert window.weight.shape == (24, nbp)
+    assert np.array_equal(window.values, np.arange(24))
+    assert np.array_equal(window.weight, weights)
 
 
 def _paper_pseudo_cl_reader():
@@ -141,18 +133,11 @@ def test_paper_pseudo_cl_reader(tmp_path):
         [np.arange(3) * 1e-9, np.arange(3) * 2e-9, np.zeros(3), np.arange(3) * 3e-9]
     )
 
-    class _Workspace:
-        def get_bandpower_windows(self):
-            window = np.zeros((4, 3, 4, 12))
-            for component in range(4):
-                for band in range(3):
-                    window[component, band, component, band * 4 : (band + 1) * 4] = 1.0
-            return window
-
+    window = (np.arange(12.0), np.repeat(np.eye(3), 4, axis=0))
     part = sw.pseudo_cl_to_sacc(
         {0: _nz()},
         META,
-        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "wsp": _Workspace()})],
+        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "window": window})],
     )
     path = tmp_path / "pseudo_cl.sacc"
     sio.save(part, str(path), blind=NONE)
@@ -169,7 +154,10 @@ def test_pseudo_cl_to_sacc_real_namaster_pixel_window(tmp_path):
     pytest.importorskip("pymaster")
     import healpy as hp
 
-    from sp_validation.pseudo_cl import get_pseudo_cls_map
+    from sp_validation.pseudo_cl import (
+        bandpower_window_from_workspace,
+        get_pseudo_cls_map,
+    )
 
     nside = 32
     mask = np.ones(12 * nside**2)
@@ -178,9 +166,9 @@ def test_pseudo_cl_to_sacc_real_namaster_pixel_window(tmp_path):
         rng.normal(size=12 * nside**2) + 1j * rng.normal(size=12 * nside**2)
     ) * 1e-2
     ell_eff, cl_all, wsp = get_pseudo_cls_map(shear, mask, nside, "linear", ell_step=8)
-    s = sw.pseudo_cl_to_sacc(
-        {0: _nz()}, META, [((0, 0), {"ell_eff": ell_eff, "cl_all": cl_all, "wsp": wsp})]
-    )
+    payload = {"ell_eff": ell_eff, "cl_all": cl_all}
+    plain = bandpower_window_from_workspace(wsp)
+    s = sw.pseudo_cl_to_sacc({0: _nz()}, META, [((0, 0), payload | {"window": plain})])
     s2 = _roundtrip(s, tmp_path, "clreal")
     ell_r, ee, bb, eb, window = sio.get_pseudo_cl(s2, (0, 0))
     assert np.array_equal(ell_r, ell_eff)
@@ -188,16 +176,11 @@ def test_pseudo_cl_to_sacc_real_namaster_pixel_window(tmp_path):
     # With nside unset, the workspace window carries no pixel window.
     assert window.weight.shape[1] == len(ell_eff)
 
-    mapped = sw.pseudo_cl_to_sacc(
-        {0: _nz()},
-        META,
-        [((0, 0), {"ell_eff": ell_eff, "cl_all": cl_all, "wsp": wsp, "nside": nside})],
-    )
-    mapped_window = mapped.get_bandpower_windows(mapped.indices(sio.CL_EE))
+    _, mapped_weight = bandpower_window_from_workspace(wsp, nside)
     pw2 = hp.pixwin(nside, lmax=window.weight.shape[0] - 1) ** 2
     nonzero = np.abs(window.weight) > 1e-20
     np.testing.assert_allclose(
-        mapped_window.weight[nonzero] / window.weight[nonzero],
+        mapped_weight[nonzero] / window.weight[nonzero],
         np.broadcast_to(pw2[:, None], window.weight.shape)[nonzero],
         rtol=1e-12,
     )
@@ -306,13 +289,7 @@ def _make_parts(nz):
     theta = _theta()
     ell = np.array([30.0, 60.0, 90.0])
 
-    class _Wsp:
-        def get_bandpower_windows(self):
-            w = np.zeros((4, 3, 4, 20))
-            for out in range(4):
-                for b in range(3):
-                    w[out, b, out, b * 6 : b * 6 + 6] = 1.0
-            return w
+    window = (np.arange(20.0), np.repeat(np.eye(3), 7, axis=0)[:20])
 
     xi = sw.xi_to_sacc(
         nz, META, theta, np.arange(6) * 1e-5, np.arange(6) * 2e-5, grid="reporting"
@@ -324,7 +301,7 @@ def _make_parts(nz):
     cl = sw.pseudo_cl_to_sacc(
         nz,
         META,
-        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "wsp": _Wsp()})],
+        [((0, 0), {"ell_eff": ell, "cl_all": cl_all, "window": window})],
         covariance=_spd(9, 2),
     )
     co = sw.cosebis_to_sacc(
