@@ -7,9 +7,6 @@ spectrum solving/regularization, and streaming Gauss-Legendre / HEALPix
 lightcone synthesis via ``cailmdaley/narcissus`` (CPU ``ducc0`` or NVRTC CUDA
 GPU).
 
-This module also holds the reusable two-point, mask, and PSF-leakage helpers
-shared by mock post-processing runners in ``scripts/glass_mock/``.
-
 ``narcissus``, ``jax``, and ``ducc0`` are imported lazily inside the functions
 that use them so that config and CAMB characterization paths resolve in any
 CAMB-only environment.
@@ -60,17 +57,10 @@ __all__ = [
     "downgrade_mask",
     "growth_factor",
     "ia_convergence",
-    "create_mask_from_catalogue",
     "shape_noise",
     "number_density",
     "validate_shape_noise",
     "validate_number_density",
-    "compute_two_point_xi",
-    "compute_two_point_cl",
-    "compute_two_point_cl_map",
-    "get_n_gal_map",
-    "compute_leakage_harmony",
-    "TREECORR_CONFIG",
 ]
 
 
@@ -981,28 +971,6 @@ def ia_convergence(delta, shell, config):
     return prefactor / growth_factor(z_eff, Om0) * delta
 
 
-def create_mask_from_catalogue(nside, path, output, ra_col="RA", dec_col="DEC"):
-    """Write a HEALPix footprint mask from the populated pixels of a catalogue."""
-    import healpy as hp
-
-    from sp_validation.io import read_catalogue
-
-    cat_gal = read_catalogue(path, columns=[ra_col, dec_col])
-    ra = cat_gal[ra_col]
-    dec = cat_gal[dec_col]
-
-    theta = (90.0 - dec) * np.pi / 180.0
-    phi = ra * np.pi / 180.0
-    pix = hp.ang2pix(nside, theta, phi)
-
-    _unique_pix, _idx, idx_rep = np.unique(pix, return_index=True, return_inverse=True)
-    n_gal = np.zeros(hp.nside2npix(nside))
-    n_gal[np.unique(pix)] = np.bincount(idx_rep)
-    mask = n_gal != 0
-
-    hp.write_map(output, mask, dtype=np.float32, overwrite=True)
-
-
 # --- shape noise and number density on mock catalogues ----------------------
 
 
@@ -1046,183 +1014,3 @@ def validate_number_density(cat, mask, tomo=True, w_col="w"):
             w_bin = w[cat["TOM_BIN_ID"] == b]
             n_gal_bin = number_density(w_bin, area)
             print(f"Tomographic number density (bin {b}): {n_gal_bin}")
-
-
-# --- two-point statistics on mock catalogues --------------------------------
-
-TREECORR_CONFIG = {
-    "ra_units": "degrees",
-    "dec_units": "degrees",
-    "min_sep": 1.0,
-    "max_sep": 250.0,
-    "nbins": 20,
-    "sep_units": "arcmin",
-    "num_threads": 4,
-}
-
-
-def _mock_powspace_bin(nside, lmin, n_bins):
-    """Powspace NaMaster binning for mock harmonic statistics."""
-    from sp_validation.pseudo_cl import make_namaster_bin, pseudo_cl_geometry
-
-    _lmin, lmax, b_lmax = pseudo_cl_geometry(nside)
-    b = make_namaster_bin(lmin, lmax, b_lmax, "powspace", n_ell_bins=n_bins, power=0.5)
-    return b, b.get_effective_ells(), lmax, b_lmax
-
-
-def compute_two_point_xi(cat, config=None):
-    """Configuration-space shear 2PCF (treecorr ``GGCorrelation``) for a mock."""
-    import treecorr
-
-    treecorr_config = TREECORR_CONFIG if config is None else config
-    treecorr_cat = treecorr.Catalog(
-        ra=cat["ra"],
-        dec=cat["dec"],
-        g1=cat["e1"],
-        g2=cat["e2"],
-        ra_units="degrees",
-        dec_units="degrees",
-    )
-    gg = treecorr.GGCorrelation(treecorr_config)
-    gg.process(treecorr_cat)
-    return gg
-
-
-def get_n_gal_map(nside, ra, dec, unique_pix=None, idx=None, idx_rep=None):
-    """Galaxy-count HEALPix map, shape ``(npix,)``."""
-    from sp_validation.pseudo_cl import get_n_gal_map as _get_n_gal_map
-
-    return _get_n_gal_map(
-        nside, ra, dec, unique_pix=unique_pix, idx=idx, idx_rep=idx_rep
-    )
-
-
-def compute_two_point_cl(cat, nside=1024, lmin=8, n_bins=32):
-    """Catalogue-based NaMaster pseudo-Cl for an unweighted mock shear field."""
-    import pymaster as nmt
-
-    e1 = cat["e1"]
-    e2 = cat["e2"]
-    ra = cat["ra"]
-    dec = cat["dec"]
-    del cat
-
-    ra[ra < 0] += 360
-
-    b, ell_eff, lmax, b_lmax = _mock_powspace_bin(nside, lmin, n_bins)
-
-    factor = -1
-    f_all = nmt.NmtFieldCatalog(
-        positions=[ra, dec],
-        weights=np.ones_like(e1),
-        field=[e1, factor * e2],
-        lmax=b_lmax,
-        lmax_mask=b_lmax,
-        spin=2,
-        lonlat=True,
-    )
-
-    wsp = nmt.NmtWorkspace.from_fields(f_all, f_all, b)
-    cl_coupled = nmt.compute_coupled_cell(f_all, f_all)
-    cl_all = wsp.decouple_cell(cl_coupled)
-
-    cl_coupled = np.concatenate([np.arange(lmax)[np.newaxis, :], cl_coupled])
-    cl_all = np.concatenate([ell_eff[np.newaxis, ...], cl_all])
-    return cl_coupled, cl_all
-
-
-def compute_two_point_cl_map(cat, nside=1024, lmin=8, n_bins=32):
-    """Map-based NaMaster pseudo-Cl for an unweighted mock shear field."""
-    import healpy as hp
-    import pymaster as nmt
-
-    from sp_validation.pseudo_cl import get_pixels
-
-    e1 = cat["e1"]
-    e2 = cat["e2"]
-    ra = cat["ra"]
-    dec = cat["dec"]
-    del cat
-
-    ra[ra < 0] += 360
-
-    b, ell_eff, lmax, b_lmax = _mock_powspace_bin(nside, lmin, n_bins)
-
-    factor = -1
-    unique_pix, idx, idx_rep = get_pixels(ra, dec, nside)
-    n_gal_map = get_n_gal_map(
-        nside, ra, dec, unique_pix=unique_pix, idx=idx, idx_rep=idx_rep
-    )
-    mask = n_gal_map > 0
-
-    shear_map_e1 = np.zeros(hp.nside2npix(nside))
-    shear_map_e2 = np.zeros(hp.nside2npix(nside))
-    shear_map_e1[unique_pix] += np.bincount(idx_rep, weights=e1)
-    shear_map_e2[unique_pix] += np.bincount(idx_rep, weights=e2)
-    shear_map_e1[mask] /= n_gal_map[mask]
-    shear_map_e2[mask] /= n_gal_map[mask]
-
-    f_all = nmt.NmtField(
-        mask=n_gal_map,
-        maps=[shear_map_e1, factor * shear_map_e2],
-        lmax=b_lmax,
-    )
-
-    wsp = nmt.NmtWorkspace.from_fields(f_all, f_all, b)
-    cl_coupled = nmt.compute_coupled_cell(f_all, f_all)
-    cl_all = wsp.decouple_cell(cl_coupled)
-
-    cl_coupled = np.concatenate([np.arange(lmax)[np.newaxis, :], cl_coupled])
-    cl_all = np.concatenate([ell_eff[np.newaxis, ...], cl_all])
-    return cl_coupled, cl_all
-
-
-def compute_leakage_harmony(cat, cat_star, nside=1024, lmin=8, n_bins=32):
-    """Harmonic-space PSF-leakage rho_0 / tau_0 from galaxy + star catalogues."""
-    import pymaster as nmt
-
-    e1 = cat["e1"]
-    e2 = cat["e2"]
-    e1_psf = cat_star["HSM_G1_PSF"]
-    e2_psf = cat_star["HSM_G2_PSF"]
-
-    ra = cat["ra"]
-    dec = cat["dec"]
-    ra_star = cat_star["RA"]
-    dec_star = cat_star["DEC"]
-    del cat
-
-    ra[ra < 0] += 360
-    ra_star[ra_star < 0] += 360
-
-    b, ell_eff, _lmax, b_lmax = _mock_powspace_bin(nside, lmin, n_bins)
-
-    factor = -1
-    f_psf = nmt.NmtFieldCatalog(
-        positions=[ra_star, dec_star],
-        weights=np.ones_like(ra_star),
-        field=[e1_psf, factor * e2_psf],
-        lmax=b_lmax,
-        lmax_mask=b_lmax,
-        spin=2,
-        lonlat=True,
-    )
-    f_gal = nmt.NmtFieldCatalog(
-        positions=[ra, dec],
-        weights=np.ones_like(ra),
-        field=[e1, factor * e2],
-        lmax=b_lmax,
-        lmax_mask=b_lmax,
-        spin=2,
-        lonlat=True,
-    )
-
-    wsp = nmt.NmtWorkspace.from_fields(f_psf, f_psf, b)
-    rho_cl = wsp.decouple_cell(nmt.compute_coupled_cell(f_psf, f_psf))
-    rho_cl = np.concatenate([ell_eff[np.newaxis, ...], rho_cl])
-
-    wsp = nmt.NmtWorkspace.from_fields(f_gal, f_psf, b)
-    tau_cl = wsp.decouple_cell(nmt.compute_coupled_cell(f_gal, f_psf))
-    tau_cl = np.concatenate([ell_eff[np.newaxis, ...], tau_cl])
-
-    return rho_cl, tau_cl

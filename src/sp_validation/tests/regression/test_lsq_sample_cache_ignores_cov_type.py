@@ -1,13 +1,11 @@
 """Least-squares PSF-leakage samples must follow the requested tau covariance."""
 
-import inspect
-
 import numpy as np
 import pytest
 from astropy.table import Table
 from shear_psf_leakage.rho_tau_stat import PSFErrorFit, RhoStat, TauStat
 
-from sp_validation.rho_tau import get_samples_lsq
+from sp_validation.rho_tau import get_samples
 
 CFG = dict(min_sep=1.0, max_sep=30.0, nbins=1, sep_units="arcmin")
 SIGMA_TH = 1e-3
@@ -32,10 +30,9 @@ def _write_fixture(out):
 
 def _run(fitter, cov_type):
     np.random.seed(23)
-    if "base_tau" in inspect.signature(get_samples_lsq).parameters:
-        # Tomography branch takes separate rho/tau basenames and a draw count.
-        return get_samples_lsq(fitter, "fit", "fit", cov_type=cov_type, nsamples=256)
-    return get_samples_lsq(fitter, "test", "fit", cov_type=cov_type)
+    return get_samples(
+        fitter, "fit", "fit", cov_type=cov_type, sampler="lsq", nsamples=256
+    )
 
 
 @pytest.fixture

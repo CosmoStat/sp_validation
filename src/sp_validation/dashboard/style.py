@@ -204,11 +204,6 @@ def colorbar(fig, mappable, ax, label, **kwargs):
     return cbar
 
 
-def frame_only(ax):
-    """Frame without mirrored ticks, for images (heatmaps, maps, matrices)."""
-    ax.tick_params(which="both", top=False, right=False)
-
-
 def theta_ticks(ax):
     ax.set_xticks([1, 10, 100])
     ax.set_xticklabels(["$1$", "$10$", "$100$"])

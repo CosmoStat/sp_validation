@@ -67,7 +67,9 @@ def load(runs, tiles, object_ids):
             parts.append(
                 pd.DataFrame(
                     dict(
-                        OBJECT_ID=np.asarray(object_id(np.full(len(d), float(t)), d["id"])),
+                        OBJECT_ID=np.asarray(
+                            object_id(np.full(len(d), float(t)), d["id"])
+                        ),
                         EXPOSURE=d["exp"].astype(np.int64),
                         CCD=d["ccd"].astype(np.int16),
                         X=d["x"].astype(float),
@@ -134,7 +136,9 @@ def _drop_pairs(idx, x, y, within, labels):
     return pa[:, 0], pa[:, 1]
 
 
-def _units(exp, ccd, x, y, w, kind, cols, min_rows=10, drop_within=None, drop_labels=None):
+def _units(
+    exp, ccd, x, y, w, kind, cols, min_rows=10, drop_within=None, drop_labels=None
+):
     """Per-(exposure, CCD) mode projectors of the distinct-pair estimator,
     for units of at least ``min_rows`` rows, and the pairs each leaves out
     (:func:`_drop_pairs`)."""
@@ -190,17 +194,35 @@ def _T(pre, e1, e2):
 
 def _jackknife(t, u_exp, u_F, scale):
     exps = np.unique(u_exp)
-    jk = np.array(
-        [
-            (t.sum() - t[u_exp == e].sum()) / (u_F.sum() - u_F[u_exp == e].sum())
-            for e in exps
-        ]
-    ) * scale
+    jk = (
+        np.array(
+            [
+                (t.sum() - t[u_exp == e].sum()) / (u_F.sum() - u_F[u_exp == e].sum())
+                for e in exps
+            ]
+        )
+        * scale
+    )
     return float(math.sqrt((len(exps) - 1) / len(exps) * np.sum((jk - jk.mean()) ** 2)))
 
 
-def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref=None,
-              min_rows=10, drop_within=None, drop_labels=None):
+def amplitude(
+    exp,
+    ccd,
+    x,
+    y,
+    w,
+    r1,
+    r2,
+    kind,
+    cols=None,
+    nrot=60,
+    seed=401,
+    ref=None,
+    min_rows=10,
+    drop_within=None,
+    drop_labels=None,
+):
     """Distinct-pair intra-CCD mode power ``A`` of residuals ``r`` (units of
     ``SIG_CONST²`` per epoch), its exposure-jackknife and rotation-null
     errors. Given ``ref = (s1, s2)`` on the same rows, also ``A − A_ref``
@@ -208,7 +230,9 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref
     ``drop_within`` (pixels) and ``drop_labels`` leave pairs out
     (:func:`_drop_pairs`); the normalisation keeps them, which matters only
     if they are a sizeable share of a CCD's pairs."""
-    pre, u_exp, u_F, scale = _units(exp, ccd, x, y, w, kind, cols, min_rows, drop_within, drop_labels)
+    pre, u_exp, u_F, scale = _units(
+        exp, ccd, x, y, w, kind, cols, min_rows, drop_within, drop_labels
+    )
     if len(pre) < 5:
         return dict(n_units=len(pre))
     t = _T(pre, r1, r2)
@@ -218,7 +242,9 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref
     for _ in range(nrot):
         ang = rng.uniform(0, 2 * np.pi, len(r1))
         c, s = np.cos(ang), np.sin(ang)
-        nulls.append(_T(pre, c * r1 - s * r2, s * r1 + c * r2).sum() / u_F.sum() * scale)
+        nulls.append(
+            _T(pre, c * r1 - s * r2, s * r1 + c * r2).sum() / u_F.sum() * scale
+        )
     se_rot = float(np.std(nulls, ddof=1))
     out = dict(
         n_units=len(pre),
@@ -235,67 +261,6 @@ def amplitude(exp, ccd, x, y, w, r1, r2, kind, cols=None, nrot=60, seed=401, ref
         out["delta_A"] = float(d.sum() / u_F.sum()) * scale
         out["se_delta"] = _jackknife(d, u_exp, u_F, scale)
     return out
-
-
-def cross_amplitude(gal, star, kind, cols=None, min_gal=10, min_star=3):
-    """Intra-CCD mode power shared by two sets on the same CCD-exposures:
-    galaxy residuals ``gal`` and star residuals ``star``, each a dict of
-    EXPOSURE, CCD, X, Y, w, r1, r2. Per unit, ``u_g P u_s`` over the
-    galaxies' mode basis (stars projected on it), normalised as
-    :func:`amplitude` is, so that two sets carrying the same pattern give
-    the auto ``A`` of either; no pair is shared, so noise gives no bias.
-    Exposure-jackknife error."""
-    sig = SIG_POLY if kind == "poly" else SIG_CONST
-    gk = gal["EXPOSURE"].astype(np.int64) * 100 + gal["CCD"].astype(np.int64)
-    sk = star["EXPOSURE"].astype(np.int64) * 100 + star["CCD"].astype(np.int64)
-    og, ag, bg = _groups(gk)
-    os_, as_, bs = _groups(sk)
-    skeys = {int(sk[os_[i0]]): os_[i0:i1] for i0, i1 in zip(as_, bs)}
-    t, F, u_exp = [], [], []
-    for i0, i1 in zip(ag, bg):
-        if i1 - i0 < min_gal:
-            continue
-        ig = og[i0:i1]
-        js = skeys.get(int(gk[ig[0]]))
-        if js is None or len(js) < min_star:
-            continue
-        x, y = gal["X"][ig], gal["Y"][ig]
-        xs, ys = star["X"][js], star["Y"][js]
-        if kind == "const":
-            Bg, Bs = np.ones((len(ig), 1)), np.ones((len(js), 1))
-        else:
-            mx, my = x.mean(), y.mean()
-            sx, sy = max(x.std(), 0.5), max(y.std(), 0.5)
-            def basis(a, b):
-                a, b = (a - mx) / sx, (b - my) / sy
-                return np.stack([a, b, a * a, a * b, b * b], axis=1)
-            Bg, Bs = basis(x, y), basis(xs, ys)
-            mean = Bg.mean(axis=0)
-            Bg[:, 2:] -= mean[2:]
-            Bs[:, 2:] -= mean[2:]
-            if cols is not None:
-                Bg, Bs = Bg[:, cols], Bs[:, cols]
-        tr = float(np.trace(Bg.T @ Bg) / len(ig))
-        P = sig**2 * np.eye(Bg.shape[1]) / tr
-        Bwg, Bws = Bg * gal["w"][ig, None], Bs * star["w"][js, None]
-        Cg, Cs = Bg.T @ Bwg, Bs.T @ Bws
-        f = 2.0 * float(np.trace(Cg @ P @ Cs @ P))
-        if f <= 0:
-            continue
-        ug1, ug2 = Bwg.T @ gal["r1"][ig], Bwg.T @ gal["r2"][ig]
-        us1, us2 = Bws.T @ star["r1"][js], Bws.T @ star["r2"][js]
-        t.append(ug1 @ P @ us1 + ug2 @ P @ us2)
-        F.append(f)
-        u_exp.append(int(gal["EXPOSURE"][ig[0]]))
-    t, F, u_exp = np.array(t), np.array(F), np.array(u_exp)
-    if len(t) < 5:
-        return dict(n_units=len(t))
-    scale = (sig / SIG_CONST) ** 2
-    return dict(
-        n_units=int(len(t)),
-        A=float(t.sum() / F.sum()) * scale,
-        se_jk=_jackknife(t, u_exp, F, scale),
-    )
 
 
 def residuals(ep):
@@ -339,7 +304,13 @@ def residuals(ep):
 
     _, gi = np.unique(key, return_inverse=True)
     multi = np.bincount(gi)[gi] >= 2
-    ep, g1, g2, var, R = ep[multi].reset_index(drop=True), g1[multi], g2[multi], var[multi], R[multi]
+    ep, g1, g2, var, R = (
+        ep[multi].reset_index(drop=True),
+        g1[multi],
+        g2[multi],
+        var[multi],
+        R[multi],
+    )
     _, gi = np.unique(ep["OBJECT_ID"].to_numpy(), return_inverse=True)
     w = 1 / var
     Wo = np.bincount(gi, w)[gi] - w
@@ -412,8 +383,12 @@ def _unit_means(key, w, cols):
         ww = w[idx]
         W = ww.sum()
         m = [float(ww @ c[idx] / W) for c in cols]
-        v = [float(np.sum(ww**2 * (c[idx] - mc) ** 2) / W**2) * len(idx) / max(len(idx) - 1, 1)
-             for c, mc in zip(cols[:2], m[:2])]
+        v = [
+            float(np.sum(ww**2 * (c[idx] - mc) ** 2) / W**2)
+            * len(idx)
+            / max(len(idx) - 1, 1)
+            for c, mc in zip(cols[:2], m[:2])
+        ]
         rows.append((int(key[idx[0]]), len(idx), *m, *v))
     return rows
 
@@ -454,8 +429,10 @@ def listed_alpha(ep, r1, r2, w, listed_keys, min_epochs=10, neighbours=3):
 
     d1, d2, q1, q2 = demean(r1), demean(r2), demean(po1), demean(po2)
     b = -float(np.sum(w * (d1 * q1 + d2 * q2)) / np.sum(w * (q1**2 + q2**2)))
-    se_b = float(np.sqrt(np.sum(w**2 * (d1**2 + d2**2) * (q1**2 + q2**2)) / 2)
-                 / np.sum(w * (q1**2 + q2**2)))
+    se_b = float(
+        np.sqrt(np.sum(w**2 * (d1**2 + d2**2) * (q1**2 + q2**2)) / 2)
+        / np.sum(w * (q1**2 + q2**2))
+    )
     s1, s2 = r1 + b * po1, r2 + b * po2
 
     t = pd.DataFrame(
@@ -508,8 +485,20 @@ def listed_alpha(ep, r1, r2, w, listed_keys, min_epochs=10, neighbours=3):
             median_abs_p=float(np.median(np.sqrt(u["p1"] ** 2 + u["p2"] ** 2))),
         )
 
-    cols = ["exp", "ccd", "n", "p1", "p2", "s1", "s2", "alpha", "se_alpha",
-            "perp", "se_perp", "chi2_offset"]
+    cols = [
+        "exp",
+        "ccd",
+        "n",
+        "p1",
+        "p2",
+        "s1",
+        "s2",
+        "alpha",
+        "se_alpha",
+        "perp",
+        "se_perp",
+        "chi2_offset",
+    ]
     ref = stack(other)
     # The other CCD-exposures scatter beyond their errors (their per-CCD
     # offsets are the intra-CCD constant mode); that excess scales every
@@ -525,7 +514,9 @@ def listed_alpha(ep, r1, r2, w, listed_keys, min_epochs=10, neighbours=3):
         neighbour_exposures=stack(neighbour, scale),
         other=stack(other, scale),
         listed_units=t.loc[is_listed, cols].to_dict("records"),
-        listed_without_epochs=sorted(int(k) for k in on_patch if k not in set(t["key"])),
+        listed_without_epochs=sorted(
+            int(k) for k in on_patch if k not in set(t["key"])
+        ),
     )
 
 
@@ -569,7 +560,12 @@ def star_modes(stars, seeing=None):
             continue
         out["modes"][sname] = {
             name: amplitude(
-                *(c[m] for c in cols), np.ones(m.sum()), d1[m], d2[m], kind, sl,
+                *(c[m] for c in cols),
+                np.ones(m.sum()),
+                d1[m],
+                d2[m],
+                kind,
+                sl,
                 min_rows=4 if kind == "const" or sl == [0, 1] else 6,
             )
             for name, (kind, sl) in MODES.items()
@@ -611,9 +607,7 @@ def intra_ccd(ep, seeing=None):
         if m.sum() < 1000:
             continue
         out["r_loo"][sname] = {
-            name: amplitude(
-                *(c[m] for c in cols), w[m], r1[m], r2[m], kind, sl
-            )
+            name: amplitude(*(c[m] for c in cols), w[m], r1[m], r2[m], kind, sl)
             for name, (kind, sl) in MODES.items()
         }
     return out
