@@ -45,7 +45,12 @@ from .. import response
 from ..full_area_3x2pt import DEFAULT_FIVEBAND_BIN_EDGES
 from ..nz import inputs as nz_inputs
 from ..sample import pipeline
-from .truth import apply_star_light_mask, apply_star_mask, match_truth
+from .truth import (
+    apply_cirrus_mask,
+    apply_star_light_mask,
+    apply_star_mask,
+    match_truth,
+)
 
 METACAL_STEP = 0.01
 
@@ -518,6 +523,10 @@ def _accumulate_one(job: tuple) -> tuple[str, str, str, dict[tuple[str, str], An
         & star_keep
         & native_keep
     )
+    if "cirrus_L" in truth:
+        keep &= apply_cirrus_mask(
+            derived["RA"], derived["Dec"], truth["cirrus_L"], truth["cirrus_L_wcs"]
+        )
 
     xy = tangent_plane(*centre).all_world2pix(
         np.stack([derived["RA"], derived["Dec"]], 1), 0

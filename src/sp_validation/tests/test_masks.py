@@ -349,3 +349,13 @@ def test_remote_map_is_fetched_once_into_the_cache(tmp_path, monkeypatch):
     assert local.read_text() == "map"
     assert len(calls) == 1 and calls[0][:2] == ["vcp", url]
     assert map_path("/a/local/map.hsp") == "/a/local/map.hsp"
+
+
+def test_the_cirrus_map_masks_bright_filaments_and_not_dust_free_sky():
+    """The map in the repository, through the selection's own entry: a filament at
+    E(B-V) = 0.2, and the sky of a tile with E(B-V) = 0.015."""
+    config = masks.ROOT / "config/calibration/mask_per_image_detection.yaml"
+    source = yaml.safe_load(config.read_text())["maps"]["MASK_BRIGHT_CIRRUS"]
+    assert map_path(source) == str(masks.ROOT / source)
+    ra, dec = np.array([137.19367, 176.5]), np.array([66.14199, 46.0])
+    assert list(masks.on_map(source, ra, dec)) == [True, False]

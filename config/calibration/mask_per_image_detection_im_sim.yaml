@@ -3,11 +3,13 @@
 #
 # The cuts, weights, and response cells of
 # config/calibration/mask_per_image_detection.yaml, which gives their reasons,
-# without the six real-sky maps that simulated catalogues do not carry
-# (MASK_4_Stars, MASK_BRIGHT_STARS, MASK_STAR_LIGHT, MASK_8_Manual,
-# MASK_1024_Maximask, MASK_64_r). Star bodies (bright_stars + truth, mask4) and
-# faint-star light (gaia_stars, 4.5" for 14 < G < 19.5) are applied directly on
-# simulated stars by sp_validation.image_sims.score by default.
+# without the real-sky masks that simulated catalogues do not carry
+# (MASK_4_Stars, MASK_BRIGHT_STARS, MASK_MISPLACED_SUBARU, MASK_STAR_LIGHT,
+# MASK_BRIGHT_CIRRUS, MASK_8_Manual, MASK_1024_Maximask, MASK_64_r). Star
+# bodies (bright_stars + truth, mask4) and faint-star light (gaia_stars, 4.5" for
+# 14 < G < 19.5) are applied directly on simulated stars by
+# sp_validation.image_sims.score by default, and the cut on bright cirrus on the
+# cirrus drawn into the tile, where there is any.
 # A test keeps the two files in step.
 
 params:

@@ -13,6 +13,8 @@ import glob
 import numpy as np
 import pyarrow.feather as feather
 from astropy.io import fits
+from astropy.wcs import WCS
+from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
 
 from ..sample import pipeline
@@ -47,6 +49,10 @@ STAR_MASK_PRESETS = {
 STAR_LIGHT_G_MIN = 14.0
 STAR_LIGHT_G_MAX = 19.5
 STAR_LIGHT_RADIUS_ARCSEC = 4.5
+
+# The cut of workflow/scripts/bright_cirrus_map.py (MASK_BRIGHT_CIRRUS on real
+# data): light between 12 arcsec and 6.1 arcmin [nJy/arcsec^2].
+CIRRUS_CUT = 50.0
 
 
 def _unit_xyz(ra_deg, dec_deg):
@@ -326,6 +332,19 @@ def apply_star_light_mask(
     chord = 2.0 * np.sin(0.5 * np.radians(float(radius_arcsec) / 3600.0))
     dist, _ = tree.query(_unit_xyz(det_ra, det_dec), k=1)
     return dist > chord
+
+
+def apply_cirrus_mask(det_ra, det_dec, light, header, *, cut=CIRRUS_CUT):
+    """Return a boolean keep mask matching ``MASK_BRIGHT_CIRRUS``: False where the
+    cirrus drawn into the images is brighter than ``cut``.
+
+    ``light`` is the brightness of the drawn cirrus in the band of the cut
+    (``cirrus_L`` in Narcissus's truth file) and ``header`` its WCS
+    (``cirrus_L_wcs``).
+    """
+    wcs = WCS(fits.Header.fromstring(str(header)))
+    x, y = wcs.all_world2pix(np.asarray(det_ra), np.asarray(det_dec), 0)
+    return map_coordinates(np.asarray(light, dtype=float), [y, x], order=1) <= cut
 
 
 def accumulate_simulation(

@@ -344,6 +344,7 @@ def test_im_sim_mask_matches_data_cuts(name):
         "MASK_BRIGHT_STARS",
         "MASK_MISPLACED_SUBARU",
         "MASK_STAR_LIGHT",
+        "MASK_BRIGHT_CIRRUS",
         "MASK_8_Manual",
         "MASK_1024_Maximask",
         "MASK_64_r",
@@ -527,6 +528,22 @@ def test_apply_star_light_mask():
     )
     keep = apply_star_light_mask(det_ra, det_dec, gaia_ra, gaia_dec, gaia_g)
     assert list(keep) == [False, True, True, True]
+
+
+def test_apply_cirrus_mask():
+    """Detections behind drawn cirrus above 50 nJy/arcsec^2 go; off the map none do."""
+    from astropy.wcs import WCS
+
+    from sp_validation.image_sims.truth import apply_cirrus_mask
+
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval, wcs.wcs.crpix, wcs.wcs.cdelt = [150, 20], [51, 51], [-1e-3, 1e-3]
+    light = np.full((101, 101), 10.0, dtype=np.float32)
+    light[60:70, 20:30] = 90.0
+    det_ra, det_dec = wcs.all_pix2world([25, 25, 300], [65, 40, 300], 0)
+    header = wcs.to_header().tostring()
+    assert list(apply_cirrus_mask(det_ra, det_dec, light, header)) == [0, 1, 1]
 
 
 def test_r_limit_cuts_each_metacal_image_on_its_own_magnitude(tmp_path):
