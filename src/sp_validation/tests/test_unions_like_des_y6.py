@@ -86,3 +86,11 @@ def test_lens_scales_are_des_rules(ours):
     chi = camb_background(Survey(ours).reference).comoving_distance(0.31)
     angle = 9.0 / 0.69 / float(chi) / ARCMIN
     np.testing.assert_allclose(angle, des["w"]["0-0"][0], rtol=0.05)
+
+
+def test_shear_cuts_cover_every_pair(ours):
+    pairs = {f"{i}-{j}" for i in range(4) for j in range(i, 4)}
+    for cut in ours["real_cuts"].values():
+        for stat in ("xi_plus", "xi_minus"):
+            assert set(cut[stat]) == pairs
+            assert all(2.5 <= lo < hi == 250.0 for lo, hi in cut[stat].values())
