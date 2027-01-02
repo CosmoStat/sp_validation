@@ -7,7 +7,6 @@ from pathlib import Path
 
 import colorama
 import numpy as np
-import yaml
 from shear_psf_leakage import leakage, run_object, run_scale
 
 from sp_validation.data_roots import REPO_CAT_CONFIG, load_yaml, localise
@@ -159,14 +158,6 @@ class CosmologyValidation(
         Number of spatial patches for jackknife variance estimation.
     quantile : float, default 0.1587
         Quantile for uncertainty bands in plots (default: 1-sigma ≈ 0.159).
-    theta_min_plot : float, default 0.08
-        Minimum angular scale for plotting (may differ from analysis cut).
-    theta_max_plot : float, default 250
-        Maximum angular scale for plotting.
-    ylim_alpha : list of float, default [-0.005, 0.05]
-        Y-axis limits for alpha systematic parameter plots.
-    ylim_xi_sys_ratio : list of float, default [-0.02, 0.5]
-        Y-axis limits for xi systematics ratio plots.
     nside : int, default 1024
         HEALPix resolution for pseudo-C_ell analysis and area computation.
     binning : {'powspace', 'linspace', 'logspace'}, default 'powspace'
@@ -301,10 +292,6 @@ class CosmologyValidation(
         var_method="jackknife",
         npatch=20,
         quantile=0.1587,
-        theta_min_plot=0.08,
-        theta_max_plot=250,
-        ylim_alpha=[-0.005, 0.05],
-        ylim_xi_sys_ratio=[-0.02, 0.5],
         nside=1024,
         nside_mask=2048,
         binning="powspace",
@@ -317,7 +304,6 @@ class CosmologyValidation(
         fiducial_input_inka="coupled",
         nrandom_cell=10,
         cell_seed=8192,
-        path_onecovariance=None,
         cosmo_params=None,
         compute_tomography=False,
         force_run=False,
@@ -334,10 +320,6 @@ class CosmologyValidation(
         self.npatch = npatch
         self.nbins = nbins
         self.quantile = quantile
-        self.theta_min_plot = theta_min_plot
-        self.theta_max_plot = theta_max_plot
-        self.ylim_alpha = ylim_alpha
-        self.ylim_xi_sys_ratio = ylim_xi_sys_ratio
         # For pseudo-Cls
         self.nside = nside
         self.binning = binning
@@ -356,7 +338,6 @@ class CosmologyValidation(
         self.noise_bias_method = noise_bias_method
         self.fiducial_input_inka = fiducial_input_inka
         self.nside_mask = nside_mask
-        self.path_onecovariance = path_onecovariance
         self.compute_tomography = compute_tomography
         self.force_run = force_run
 
@@ -565,10 +546,6 @@ class CosmologyValidation(
             n(z) probability density
         """
         return self.read_redshift_distribution(version, is_tomography=False)
-
-    def _write_catalog_config(self):
-        with self.catalog_config_path.open("w") as file:
-            yaml.dump(self.cc, file, sort_keys=False)
 
     def color_reset(self):
         print(colorama.Fore.BLACK, end="")

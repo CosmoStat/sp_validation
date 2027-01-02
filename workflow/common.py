@@ -562,10 +562,6 @@ CV_INIT_KEYS = (
     "var_method",
     "npatch",
     "quantile",
-    "theta_min_plot",
-    "theta_max_plot",
-    "ylim_alpha",
-    "ylim_xi_sys_ratio",
     "nside",
     "nside_mask",
     "binning",
@@ -577,7 +573,6 @@ CV_INIT_KEYS = (
     "fiducial_input_inka",
     "nrandom_cell",
     "cell_seed",
-    "path_onecovariance",
 )
 
 

@@ -76,13 +76,10 @@ def test_fractional_mask_with_unseen_sums_covered_fractions(tmp_path):
     assert stub.area["v"] == pytest.approx(mask_area_deg2(path), rel=1e-12)
 
 
-def test_occupancy_area_matches_binned_mask_and_cs_util():
+def test_occupancy_area_matches_cs_util():
     rng = np.random.default_rng(1)
     ra = rng.uniform(150.0, 152.0, 5000)
     dec = rng.uniform(30.0, 32.0, 5000)
     stub = _Stub({"v": {}}, nside_mask=256, ra=ra, dec=dec)
     stub.calculate_area()
-    binned = stub._get_binned_catalog_mask("v")
-    assert binned.size == hp.nside2npix(256)
-    assert stub.area["v"] == pytest.approx(mask_area_deg2(binned), rel=1e-12)
     assert stub.area["v"] == occupied_area_deg2(ra, dec, nside=256)

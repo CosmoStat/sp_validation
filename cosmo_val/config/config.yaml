@@ -26,9 +26,6 @@ cosmo_val:
   nbins: 20
   # Applies to published means; patched covariance uses TreeCorr's default bin_slop.
   b_target: 0.01
-  theta_min_plot: 0.8
-  theta_max_plot: 260.0
-  ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
   nside_mask: 2048
   cov_estimate_method: th
@@ -38,7 +35,6 @@ cosmo_val:
   n_sim_cov: 300
   var_method: jackknife
   quantile: 0.1587
-  ylim_xi_sys_ratio: [-0.02, 0.5]
   fiducial_input_inka: coupled
   # Pseudo-Cl map resolution, ell binning and noise/randoms settings
   nside: 1024
@@ -50,7 +46,6 @@ cosmo_val:
   pol_factor: -1
   noise_bias_method: analytic
   cell_seed: 8192
-  path_onecovariance: "/home/guerrini/OneCovariance/"
   rho_tau_method: lsq
 
   # Scale cut (arcmin) for B-mode PTE extraction.

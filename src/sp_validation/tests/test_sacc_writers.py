@@ -45,10 +45,29 @@ META = {"catalogue_version": "vSYNTH", "npatch": 1}
 # --------------------------------------------------------------------------- #
 # Per-writer parts
 # --------------------------------------------------------------------------- #
-def test_xi_to_sacc_reporting(tmp_path):
+def _xi_single(nz, metadata, theta, xip, xim, **kwargs):
+    return sw.xi_pairs_to_sacc(
+        nz,
+        metadata,
+        [
+            (
+                (0, 0),
+                {
+                    "theta": theta,
+                    "xip": xip,
+                    "xim": xim,
+                    "theta_nom": kwargs.pop("theta_nom", None),
+                },
+            )
+        ],
+        **kwargs,
+    )
+
+
+def test_xi_pairs_to_sacc_reporting(tmp_path):
     theta = _theta()
     xip, xim = np.arange(6) * 1e-5, np.arange(6) * 2e-5
-    s = sw.xi_to_sacc(
+    s = _xi_single(
         {0: _nz()}, META, theta, xip, xim, grid="reporting", theta_nom=theta * 1.01
     )
     s2 = _roundtrip(s, tmp_path, "xic")
@@ -58,11 +77,11 @@ def test_xi_to_sacc_reporting(tmp_path):
     assert s2.covariance is None  # reporting part has no cov until assembly
 
 
-def test_xi_to_sacc_integration_diagonal(tmp_path):
+def test_xi_pairs_to_sacc_integration_diagonal(tmp_path):
     theta = np.geomspace(0.5, 300.0, 30)
     xip, xim = np.arange(30) * 1e-5, np.arange(30) * 2e-5
     varxip, varxim = np.arange(1, 31) * 1e-12, np.arange(1, 31) * 2e-12
-    s = sw.xi_to_sacc(
+    s = _xi_single(
         {0: _nz()},
         META,
         theta,
@@ -291,7 +310,7 @@ def _make_parts(nz):
 
     window = (np.arange(20.0), np.repeat(np.eye(3), 7, axis=0)[:20])
 
-    xi = sw.xi_to_sacc(
+    xi = _xi_single(
         nz, META, theta, np.arange(6) * 1e-5, np.arange(6) * 2e-5, grid="reporting"
     )
     xi.add_covariance(_spd(len(xi.mean), 1))
@@ -347,7 +366,7 @@ def test_assemble_analysis_sacc_requires_covariance():
     nz = {0: _nz()}
     parts = _make_parts(nz)
     parts.append(
-        sw.xi_to_sacc(
+        _xi_single(
             nz,
             META,
             _theta(),
@@ -377,7 +396,7 @@ def test_xi_part_carries_a_dense_covariance(tmp_path):
     """A grid measured with patches puts its jackknife block in the part."""
     theta = _theta()
     cov = _spd(2 * len(theta), 41)
-    s = sw.xi_to_sacc(
+    s = _xi_single(
         {0: _nz()},
         META,
         theta,
@@ -394,7 +413,7 @@ def test_xi_part_rejects_two_covariances():
     """Dense block and variances are alternatives, not a merge."""
     theta = _theta()
     with pytest.raises(ValueError, match="not both"):
-        sw.xi_to_sacc(
+        _xi_single(
             {0: _nz()},
             META,
             theta,
@@ -458,7 +477,7 @@ def test_onecov_xi_covariance_reorders_type_major_to_pair_major():
 def test_onecov_xi_covariance_is_the_identity_for_one_bin():
     """For the single (0, 0) pair OneCovariance's order already is the part's."""
     theta = _theta()
-    s = sw.xi_to_sacc({0: _nz()}, META, theta, theta * 0, theta * 0, grid="reporting")
+    s = _xi_single({0: _nz()}, META, theta, theta * 0, theta * 0, grid="reporting")
     cov = _spd(2 * len(theta), seed=3)
     np.testing.assert_array_equal(sw.onecov_xi_covariance(s, cov), cov)
 

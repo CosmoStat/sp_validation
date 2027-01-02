@@ -1,14 +1,11 @@
 """Pseudo-Cl / harmonic-space diagnostic for cosmology validation.
 
 This mixin holds the pseudo-Cl (harmonic-space) machinery: NaMaster
-field/workspace construction, the analytic (iNKA) Gaussian covariance, the
-OneCovariance Gaussian + non-Gaussian covariance, map- and catalog-based
-pseudo-Cl estimation, random-rotation noise debiasing, and plotting. It depends
-on pymaster (NaMaster), healpy, and OneCovariance.
+field/workspace construction, the analytic (iNKA) Gaussian covariance, map- and
+catalog-based pseudo-Cl estimation, random-rotation noise debiasing, and
+standalone spectrum plotting.
 """
 
-import colorsys
-import configparser
 import itertools
 import os
 
@@ -16,14 +13,12 @@ import healpy as hp
 import matplotlib.pyplot as plt
 import numpy as np
 from astropy.io import fits
-from matplotlib.colors import to_rgb
 
 import sp_validation.pseudo_cl as spv_pseudo_cl
 
-from .. import sacc_io, theory
+from .. import sacc_io
 from ..io import open_entry
 from ..rho_tau import get_params_rho_tau
-from ..statistics import cov_from_one_covariance
 from .sacc_writers import pseudo_cl_to_sacc
 
 
@@ -275,7 +270,7 @@ def plot_pseudo_cl_grid(
             minor=True,
         )
         ax.tick_params(axis="both", which="both", direction="in")
-        if tomo_bin_b == 6 or tomo_bin_b == "all":
+        if tomo_bin_b == n_tomo_bins_plot or tomo_bin_b == "all":
             ax.set_xlabel(r"$\ell$")
         if tomo_bin_a == 1 or tomo_bin_a == "all":
             text_offset = ax.yaxis.get_offset_text().get_text()
@@ -342,29 +337,6 @@ class PseudoClMixin:
         if cache is not None:
             cache[key] = out
         return out
-
-    # ---------------- Pseudo-Cl properties ---------------- #
-    @property
-    def pseudo_cls(self):
-        if not hasattr(self, "_pseudo_cls"):
-            self.calculate_pseudo_cl(compute_tomography=False)
-            self.calculate_pseudo_cl_inka_cov(
-                compute_tomography=False, load_all_block=True
-            )
-            if self.compute_tomography:
-                self.calculate_pseudo_cl(compute_tomography=True)
-                self.calculate_pseudo_cl_inka_cov(
-                    compute_tomography=True, load_all_block=True
-                )
-        return self._pseudo_cls
-
-    @property
-    def pseudo_cls_onecov(self):
-        if not hasattr(self, "_pseudo_cls_onecov"):
-            self.calculate_pseudo_cl_onecovariance(tomography=False)
-            if self.compute_tomography:
-                self.calculate_pseudo_cl_onecovariance(tomography=True)
-        return self._pseudo_cls_onecov
 
     # ---------------- Pseudo-Cl calculation methods ---------------- #
     def calculate_pseudo_cl(self, compute_tomography=True, out_path=None):
@@ -967,149 +939,6 @@ class PseudoClMixin:
             self.print_done(f"Done Pseudo-Cl covariance calculation for {ver}")
         self.print_done("Done Pseudo-Cl covariance")
 
-    def calculate_pseudo_cl_onecovariance(self, tomography=False):
-        """
-        Compute the pseudo-Cl covariance using OneCovariance.
-        """
-        self.print_start("Computing Pseudo-Cl covariance with OneCovariance")
-
-        if self.path_onecovariance is None:
-            raise ValueError("path_onecovariance must be provided to use OneCovariance")
-
-        if not os.path.exists(self.path_onecovariance):
-            raise ValueError(
-                f"OneCovariance path {self.path_onecovariance} does not exist"
-            )
-
-        template_config = os.path.join(
-            self.path_onecovariance, "config_files", "config_3x2pt_pure_Cell_UNIONS.ini"
-        )
-        if not os.path.exists(template_config):
-            raise ValueError(f"Template config file {template_config} does not exist")
-
-        if not hasattr(self, "_pseudo_cls_onecov"):
-            self._pseudo_cls_onecov = {}
-        for ver in self.versions:
-            self.print_magenta(ver)
-            self._pseudo_cls_onecov.setdefault(ver, {})
-            out_dir = self._output_path(
-                "pseudo_cl/", f"pseudo_cl_cov_onecov_{ver}_tomography_{tomography}"
-            )
-            os.makedirs(out_dir, exist_ok=True)
-
-            if (
-                os.path.exists(
-                    os.path.join(out_dir, "covariance_list_3x2pt_pure_Cell.dat")
-                )
-                and not self.force_run
-            ):
-                self.print_done(f"Skipping OneCovariance calculation, {out_dir} exists")
-                self._load_onecovariance_cov(out_dir, ver, tomography)
-            else:
-                mask_path = (
-                    self.tomographic_footprint(ver)
-                    if tomography
-                    else self.cc[ver]["mask"]
-                )
-                if not os.path.exists(mask_path):
-                    if mask_path != self.cc[ver]["mask"]:
-                        raise FileNotFoundError(
-                            f"{ver}: tomographic footprint {mask_path} not found"
-                        )
-                    print("Mask file does not exist")
-                    print("Computing the mask from the binned catalog and saving...")
-                    mask = self._get_binned_catalog_mask(ver)
-                    hp.write_map(mask_path, mask, overwrite=True)
-
-                redshift_distr_path = os.path.join(
-                    self.cc[ver]["shear"]["redshift_path"]
-                )
-
-                config_path = os.path.join(
-                    out_dir, f"config_onecov_{ver}_tomography_{tomography}.ini"
-                )
-
-                self.print_cyan(
-                    f"Modifying OneCovariance config file and saving it to {config_path}"
-                )
-                self._modify_onecov_config(
-                    template_config,
-                    config_path,
-                    out_dir,
-                    mask_path,
-                    redshift_distr_path,
-                    ver,
-                    tomography,
-                )
-
-                self.print_cyan("Running OneCovariance...")
-                cmd = f"python {os.path.join(self.path_onecovariance, 'covariance.py')} {config_path}"
-                self.print_cyan(f"Command: {cmd}")
-                ret = os.system(cmd)
-                if ret != 0:
-                    raise RuntimeError(
-                        f"OneCovariance command failed with return code {ret}"
-                    )
-                self.print_cyan("OneCovariance completed successfully.")
-                self._load_onecovariance_cov(out_dir, ver, tomography)
-
-        self.print_done("Done Pseudo-Cl covariance with OneCovariance")
-
-    def calculate_pseudo_cl_g_ng_cov(self, tomography=False, gaussian_part="iNKA"):
-        assert gaussian_part in ["iNKA", "OneCovariance"], (
-            "gaussian_part must be 'iNKA' or 'OneCovariance'"
-        )
-        self.print_start(
-            f"Gaussian and Non-Gaussian covariance of the Pseudo-Cl's using {gaussian_part} for the Gaussian part"
-        )
-
-        if not hasattr(self, "_pseudo_cls_cov_g_ng"):
-            self._pseudo_cls_cov_g_ng = {}
-
-        for ver in self.versions:
-            self.print_magenta(ver)
-            self._pseudo_cls_cov_g_ng.setdefault(ver, {})
-            key_to_use = "tomo" if tomography else "non_tomo"
-            out_file = self._output_path(
-                "pseudo_cl",
-                f"pseudo_cl_cov_g_ng_{gaussian_part}_{ver}_tomography_{tomography}.fits",
-            )
-            if os.path.exists(out_file) and not self.force_run:
-                self.print_done(
-                    f"Skipping Gaussian and Non-Gaussian covariance calculation, {out_file} exists"
-                )
-                cov_hdu = fits.open(out_file)
-                self._pseudo_cls_cov_g_ng[ver][key_to_use] = cov_hdu
-                continue
-            if gaussian_part == "iNKA":
-                gaussian_cov = self.pseudo_cls[ver][f"cov_iNKA_{key_to_use}"][
-                    "COVAR_EE_EE"
-                ].data
-                non_gaussian_cov = (
-                    self.pseudo_cls_onecov[ver][key_to_use]["all_cov"]
-                    - self.pseudo_cls_onecov[ver][key_to_use]["gaussian_cov"]
-                )
-                full_cov = gaussian_cov + non_gaussian_cov
-            elif gaussian_part == "OneCovariance":
-                gaussian_cov = self.pseudo_cls_onecov[ver][key_to_use]["gaussian_cov"]
-                non_gaussian_cov = (
-                    self.pseudo_cls_onecov[ver][key_to_use]["all_cov"]
-                    - self.pseudo_cls_onecov[ver][key_to_use]["gaussian_cov"]
-                )
-                full_cov = self.pseudo_cls_onecov[ver][key_to_use]["all_cov"]
-            else:
-                raise ValueError(f"Unknown gaussian_part: {gaussian_part}")
-            self.print_cyan("Saving Gaussian and Non-Gaussian covariance...")
-            hdu = fits.HDUList()
-            hdu.append(fits.ImageHDU(gaussian_cov, name="COVAR_GAUSSIAN"))
-            hdu.append(fits.ImageHDU(non_gaussian_cov, name="COVAR_NON_GAUSSIAN"))
-            hdu.append(fits.ImageHDU(full_cov, name="COVAR_FULL"))
-            hdu.writeto(out_file, overwrite=True)
-            self._pseudo_cls_cov_g_ng[ver][key_to_use] = hdu
-        self.print_done(
-            f"Done Gaussian and Non-Gaussian covariance of the Pseudo-Cl's using {gaussian_part} for the Gaussian part"
-        )
-
     # ---------------- Utility functions for pseudo-Cl calculations ---------------- #
     def get_namaster_bin(self, lmin, lmax, b_lmax):
         """Build NaMaster binning object (thin wrapper, state -> primitive)."""
@@ -1167,34 +996,6 @@ class PseudoClMixin:
             n_gal_map=n_gal_map,
         )
 
-    def get_noise_realisation(
-        self,
-        params,
-        nside,
-        cat_gal,
-        n_gal=None,
-        unique_pix=None,
-        idx=None,
-        idx_rep=None,
-        rng=None,
-    ):
-        """
-        Get a single Gaussian noise realization (thin wrapper -> primitive).
-        """
-        return spv_pseudo_cl.get_noise_realisation(
-            cat_gal[params["ra_col"]],
-            cat_gal[params["dec_col"]],
-            cat_gal[params["e1_col"]],
-            cat_gal[params["e2_col"]],
-            cat_gal[params["w_col"]],
-            nside,
-            n_gal_map=n_gal,
-            unique_pix=unique_pix,
-            idx=idx,
-            idx_rep=idx_rep,
-            rng=rng,
-        )
-
     def get_noise_bias_from_gaussian_real(
         self,
         params,
@@ -1225,23 +1026,6 @@ class PseudoClMixin:
             n_gal_map=n_gal_map,
             wsp=wsp,
             seed=self.cell_seed,
-        )
-
-    def get_noise_bias_analytical(
-        self, params, nside, cat_gal, unique_pix=None, idx=None, idx_rep=None
-    ):
-        """Noise-bias from analytical prescription (thin wrapper, state -> primitive)"""
-        return spv_pseudo_cl.get_noise_bias_analytical(
-            cat_gal[params["ra_col"]],
-            cat_gal[params["dec_col"]],
-            cat_gal[params["e1_col"]],
-            cat_gal[params["e2_col"]],
-            cat_gal[params["w_col"]],
-            lmax=2 * nside,
-            nside=nside,
-            unique_pix=unique_pix,
-            idx=idx,
-            idx_rep=idx_rep,
         )
 
     def get_noise_bias(self, params, nside, cat_gal):
@@ -1323,122 +1107,6 @@ class PseudoClMixin:
             fiducial_cl = {"WallxWall": fiducial_cl["W1xW1"]}
 
         return fiducial_cl
-
-    def _modify_onecov_config(
-        self,
-        template_config,
-        config_path,
-        out_dir,
-        mask_path,
-        redshift_distr_path,
-        ver,
-        tomography,
-    ):
-        """
-        Modify OneCovariance configuration file with correct mask, redshift distribution,
-        and ellipticity dispersion parameters.
-
-        Parameters
-        ----------
-        template_config : str
-            Path to the template configuration file
-        config_path : str
-            Path where the modified configuration will be saved
-        mask_path : str
-            Path to the mask file
-        redshift_distr_path : str
-            Path to the redshift distribution file
-        ver : str
-            Version identifier for the current analysis
-        tomography : bool
-            Whether to compute tomography or not
-        """
-        config = configparser.ConfigParser()
-        # Load the template configuration
-        config.read(template_config)
-
-        # Update mask path
-        mask_base = os.path.basename(os.path.abspath(mask_path))
-        mask_folder = os.path.dirname(os.path.abspath(mask_path))
-        config["survey specs"]["mask_directory"] = mask_folder
-        config["survey specs"]["mask_file_lensing"] = mask_base
-        area = self.tomographic_area(ver) if tomography else self.area[ver]
-        config["survey specs"]["survey_area_lensing_in_deg2"] = str(area)
-
-        # Update ellipticity dispersion and effective number density
-        # Account for tomography if needed
-        if tomography:
-            tomo_bin_ids, _ = self._get_tomo_bins(ver)
-        else:
-            tomo_bin_ids = ["all"]
-        input_ellipticity_distribution = ", ".join(
-            str(self.ellipticity_dispersion[ver][f"tomo_bin_{bin_id}"])
-            for bin_id in tomo_bin_ids
-        )
-        input_n_eff_gal = ", ".join(
-            str(self.n_eff_gal[ver][f"tomo_bin_{bin_id}"]) for bin_id in tomo_bin_ids
-        )
-        config["survey specs"]["ellipticity_dispersion"] = (
-            input_ellipticity_distribution
-        )
-        config["survey specs"]["n_eff_lensing"] = input_n_eff_gal
-
-        # Handle the case where the redshift distribution file is tomographic
-        # Converts it to a non-tomographic distribution if needed
-        if not tomography:
-            # Load the redshift distribution
-            z, dndz = self.read_redshift_distribution(ver, is_tomography=True)
-            # Sum over tomographic bins to get the non-tomographic distribution
-            dndz_non_tomo = np.sum(dndz, axis=1)
-            # Save the non-tomographic distribution to a new file
-            non_tomo_redshift_distr_path = os.path.join(
-                out_dir, f"redshift_distribution_{ver}_non_tomo.txt"
-            )
-            np.savetxt(
-                non_tomo_redshift_distr_path,
-                np.column_stack((z, dndz_non_tomo)),
-                header="z dN/dz",
-            )
-            redshift_distr_path = non_tomo_redshift_distr_path
-
-        # Update redshift distribution path
-        redshift_distr_base = os.path.basename(os.path.abspath(redshift_distr_path))
-        redshift_distr_folder = os.path.dirname(os.path.abspath(redshift_distr_path))
-        config["redshift"]["z_directory"] = redshift_distr_folder
-        config["redshift"]["zlens_file"] = redshift_distr_base
-
-        self._update_onecov_cosmo_params(config, self.cosmo_params)
-
-        # Update output directory
-        config["output settings"]["directory"] = out_dir
-
-        # Save the modified configuration
-        with open(config_path, "w") as f:
-            config.write(f)
-
-    def _update_onecov_cosmo_params(self, config, params):
-        """Write the analysis cosmology ``params`` into a OneCovariance config."""
-        for section, values in theory.onecovariance(params).items():
-            for key, value in values.items():
-                config[section][key] = str(value)
-
-    def _load_onecovariance_cov(self, out_dir, ver, tomography):
-        self.print_cyan(f"Loading OneCovariance results from {out_dir}")
-        cov_one_cov = np.genfromtxt(
-            os.path.join(out_dir, "covariance_list_3x2pt_pure_Cell.dat")
-        )
-        gaussian_one_cov = cov_from_one_covariance(cov_one_cov, gaussian=True)
-        all_one_cov = cov_from_one_covariance(cov_one_cov, gaussian=False)
-
-        key_to_update = "tomo" if tomography else "non_tomo"
-        self._pseudo_cls_onecov.setdefault(ver, {}).update(
-            {
-                key_to_update: {
-                    "gaussian_cov": gaussian_one_cov,
-                    "all_cov": all_one_cov,
-                }
-            }
-        )
 
     def _get_tomographic_bin(self, params, cat_gal, tomo_bin):
         """Extract tomographic bin from a given catalogue"""
@@ -1554,263 +1222,3 @@ class PseudoClMixin:
         covar.writeto(out_path, overwrite=True)
 
         return covar
-
-    # ---------------- Plotting functions for pseudo-Cl's ---------------- #
-    def plot_pseudo_cl(
-        self,
-        pol_list,
-        versions=None,
-        ell_factor="ell",
-        cov_type="iNKA",
-        offset=0.15,
-        tomography=True,
-        savefig=None,
-        show=True,
-    ):
-        """
-        Plot the pseudo-Cl for EE power spectrum.
-
-        Parameters
-        ----------
-        pol_list : list
-            List of polarization types to plot (e.g., ["EE", "BB"]).
-        ell_factor : {"None", "ell", "ell(ell+1)"}
-            Factor to multiply the ell values by.
-        cov_type : {"iNKA"}
-            Type of covariance to use.
-        tomography : bool, optional
-            Whether to plot tomographic power spectra.
-        savefig : str, optional
-            Path to save the figure.
-        show : bool, optional
-            Whether to show the figure.
-
-        Returns
-        -------
-        fig, ax : matplotlib.figure.Figure, matplotlib.axes.Axes
-            Figure and axes objects for the plot.
-        """
-        if versions is None:
-            versions = self.versions
-        else:
-            for ver in versions:
-                if ver not in self.versions:
-                    raise ValueError(
-                        f"Version {ver} is not available. Available versions: {self.versions}"
-                    )
-        # Check that the method for the covariance is valid
-        if cov_type not in ["iNKA"]:
-            raise ValueError(
-                f"Invalid covariance type: {cov_type}. Valid options are: ['iNKA']"
-            )
-
-        # Check that the ell_factor is valid
-        if ell_factor not in ["None", "ell", "ell(ell+1)"]:
-            raise ValueError(
-                f"Invalid ell_factor: {ell_factor}. Valid options are: ['None', 'ell', 'ell(ell+1)']"
-            )
-
-        # Check that all items in the list are valid polarisation
-        valid_pols = ["EE", "BB", "EB", "BE"]
-        for pol in pol_list:
-            if pol not in valid_pols:
-                raise ValueError(
-                    f"Invalid polarization type: {pol}. Valid options are: {valid_pols}"
-                )
-
-        tomo_bins = self._get_tomo_bins_for_versions(versions, tomography=tomography)
-        spectra = {}
-        for ver in versions:
-            spectra[ver] = {}
-            for tomo_bin_a, tomo_bin_b in tomo_bins[ver]["pairs"]:
-                ver_tomo_info = self._pseudo_cls[ver][
-                    f"tomo_bin_{tomo_bin_a}_tomo_bin_{tomo_bin_b}"
-                ]
-                pseudo_cls = ver_tomo_info["pseudo_cl"]
-                cov = ver_tomo_info["cov"]
-                spectra[ver][(tomo_bin_a, tomo_bin_b)] = {
-                    "ell": pseudo_cls["ELL"],
-                    **{
-                        pol: (
-                            pseudo_cls[pol],
-                            np.sqrt(np.diag(cov[f"COVAR_{pol}_{pol}"].data)),
-                        )
-                        for pol in pol_list
-                    },
-                }
-        styles = {
-            ver: (
-                self.cc[ver]["label"] if "label" in self.cc[ver] else ver,
-                self.cc[ver]["colour"] if "colour" in self.cc[ver] else "black",
-            )
-            for ver in versions
-        }
-        return plot_pseudo_cl_grid(
-            spectra,
-            tomo_bins,
-            versions,
-            styles,
-            pol_list,
-            self.get_pol_color,
-            lambda fig, fmt_dict: self._add_grouped_legend(
-                fig, versions, self.cc, pol_list, fmt_dict
-            ),
-            ell_factor=ell_factor,
-            offset=offset,
-            tomography=tomography,
-            savefig=savefig,
-            show=show,
-        )
-
-    def _add_grouped_legend(
-        self,
-        fig,
-        versions,
-        cc,
-        pol_list,
-        fmt_dict,
-        row_height=0.35,
-        label_width=2,
-        col_width=0.9,
-        gap_below=0.10,
-        capsize=2,
-        fontsize=10,
-    ):
-        """
-        Add a custom legend below the figure with one row per version:
-            <version label>   <marker> <pol>   <marker> <pol>  ...
-
-        The box size (in inches) scales with the number of versions (rows)
-        and polarizations (columns), then gets converted to figure-fraction
-        coordinates so it works for any figsize.
-
-        Parameters
-        ----------
-        row_height : float
-            Height per row (per version), in inches.
-        label_width : float
-            Width reserved for the version label column, in inches.
-        col_width : float
-            Width per polarization column (marker + pol label), in inches.
-        gap_below : float
-            Vertical gap between the bottom of the subplot grid and the
-            top of the legend box, in inches.
-        """
-        n_rows = len(versions)
-        n_pol = len(pol_list)
-
-        # Desired box size in inches
-        box_width_in = label_width + n_pol * col_width
-        box_height_in = n_rows * row_height
-
-        fig_w_in, fig_h_in = fig.get_size_inches()
-
-        # Convert to figure-fraction
-        width_frac = box_width_in / fig_w_in
-        height_frac = box_height_in / fig_h_in
-        gap_frac = gap_below / fig_h_in
-
-        left = 0.5 - width_frac / 2  # centered horizontally
-        bottom = -gap_frac - height_frac  # just below the subplot grid (y=0)
-
-        legend_ax = fig.add_axes([left, bottom, width_frac, height_frac])
-        legend_ax.axis("off")
-        legend_ax.set_xlim(0, 1)
-        legend_ax.set_ylim(0, 1)
-
-        # Fractions *within* legend_ax's own 0-1 coordinate system, derived
-        # from the same inch-based proportions so columns stay consistent
-        label_frac = label_width / box_width_in
-        col_frac = col_width / box_width_in
-
-        dummy_yerr = 0.15 / n_rows
-
-        for i, ver in enumerate(versions):
-            y = 1.0 - (i + 0.5) / n_rows
-
-            ver_label = cc[ver]["label"] if "label" in cc[ver] else ver
-            ver_color = cc[ver]["colour"] if "colour" in cc[ver] else "black"
-
-            legend_ax.text(
-                0.02 * label_frac,
-                y,
-                ver_label,
-                ha="left",
-                va="center",
-                fontweight="bold",
-                fontsize=fontsize,
-            )
-
-            for k, pol in enumerate(pol_list):
-                pol_color = self.get_pol_color(ver_color, pol, pol_list)
-                x_marker = label_frac + k * col_frac + 0.15 * col_frac
-                x_text = x_marker + 0.15 * col_frac
-
-                legend_ax.errorbar(
-                    [x_marker],
-                    [y],
-                    yerr=dummy_yerr,
-                    fmt=fmt_dict[pol],
-                    color=pol_color,
-                    markersize=6,
-                    capsize=capsize,
-                    clip_on=False,
-                )
-                legend_ax.text(
-                    x_text,
-                    y,
-                    pol,
-                    ha="left",
-                    va="center",
-                    fontsize=fontsize - 1,
-                )
-
-        return legend_ax
-
-    def get_pol_color(self, base_color, pol, pol_list, lightness_range=(-0.25, 0.25)):
-        """
-        Given a base version color, return a shade variant for a given
-        polarization, by adjusting lightness in HLS space while keeping
-        hue and saturation fixed.
-
-        Parameters
-        ----------
-        base_color : str or tuple
-            Any matplotlib-recognized color (hex, name, RGB tuple, etc.)
-        pol : str
-            The polarization this color is for (e.g. "EE").
-        pol_list : list
-            Full list of polarizations being plotted, used to compute
-            this pol's relative position in the lightness range.
-        lightness_range : tuple of float
-            (min_offset, max_offset) added to the base lightness, spread
-            evenly across pol_list. Negative = darker, positive = lighter.
-            Values are in HLS lightness units (0-1 scale), so keep these
-            modest (e.g. +/-0.25) to avoid washing out to white or black.
-
-        Returns
-        -------
-        tuple
-            RGB color tuple in [0, 1] range, usable directly in matplotlib.
-        """
-        r, g, b = to_rgb(base_color)
-        h, lightness, s = colorsys.rgb_to_hls(r, g, b)
-
-        n_pol = len(pol_list)
-        idx = pol_list.index(pol)
-
-        if n_pol == 1:
-            l_offset = 0.0
-        else:
-            # spread idx evenly across [lightness_range[0], lightness_range[1]]
-            frac = idx / (n_pol - 1)  # 0 to 1
-            l_offset = lightness_range[0] + frac * (
-                lightness_range[1] - lightness_range[0]
-            )
-
-        lightness_new = min(
-            max(lightness + l_offset, 0.05), 0.95
-        )  # clamp to avoid pure black/white
-
-        r_new, g_new, b_new = colorsys.hls_to_rgb(h, lightness_new, s)
-        return (r_new, g_new, b_new)

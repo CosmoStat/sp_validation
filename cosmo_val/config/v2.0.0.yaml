@@ -25,9 +25,6 @@ astra:
 # ---------------------------------------------------------------------------
 cosmo_val:
   b_target: 0.01
-  theta_min_plot: 0.8
-  theta_max_plot: 260.0
-  ylim_alpha: [-0.01, 0.05]
   nrandom_cell: 100
   nside_mask: 2048
   cov_estimate_method: th
@@ -36,14 +33,12 @@ cosmo_val:
   n_sim_cov: 300
   var_method: jackknife
   quantile: 0.1587
-  ylim_xi_sys_ratio: [-0.02, 0.5]
   fiducial_input_inka: coupled
   nside: 1024
   ell_step: 10
   pol_factor: -1
   noise_bias_method: analytic
   cell_seed: 8192
-  path_onecovariance: /opt/OneCovariance
   rho_tau_method: lsq
   include_pseudo_cl: true
 

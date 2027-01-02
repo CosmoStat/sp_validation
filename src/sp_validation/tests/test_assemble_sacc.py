@@ -75,8 +75,20 @@ def _write_parts(tmp_path, *, with_pseudo_cl=True, cov_less=("xi_reporting",)):
 
     window = (np.arange(20.0), np.repeat(np.eye(3), 7, axis=0)[:20])
 
-    xi = sw.xi_to_sacc(
-        nz, META, theta, np.arange(6) * 1e-5, np.arange(6) * 2e-5, grid="reporting"
+    xi = sw.xi_pairs_to_sacc(
+        nz,
+        META,
+        [
+            (
+                (0, 0),
+                {
+                    "theta": theta,
+                    "xip": np.arange(6) * 1e-5,
+                    "xim": np.arange(6) * 2e-5,
+                },
+            )
+        ],
+        grid="reporting",
     )
     if "xi_reporting" not in cov_less:
         xi.add_covariance(_spd(len(xi.mean), 1))

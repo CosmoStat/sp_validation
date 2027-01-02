@@ -1031,41 +1031,6 @@ class TestCosmologyValidation:
         ).calculate_2pcf_version(version)
         assert treecorr.get_omp_threads() == len(os.sched_getaffinity(0))
 
-    def test_calculate_scale_dependent_leakage_runs_on_synthetic_catalog(
-        self, tmp_path
-    ):
-        """calculate_scale_dependent_leakage wires shear x PSF into treecorr.
-
-        Smoke-integration: assert the galaxy-PSF and PSF-PSF correlations and
-        the assembled alpha leakage / xi_sys are computed on the configured
-        angular grid and are finite. No numerical values asserted (could be
-        tightened to allclose vs. a committed reference later).
-        """
-        pytest.importorskip("treecorr")
-        params, version = self._write_synthetic_catalogs(tmp_path)
-
-        nbins = 8
-        cv = CosmologyValidation(
-            versions=[version],
-            npatch=1,
-            theta_min=5.0,
-            theta_max=100.0,
-            nbins=nbins,
-            **params,
-        )
-
-        cv.calculate_scale_dependent_leakage()
-
-        res = cv.results[version]
-        # shear x PSF and PSF x PSF correlations on the configured grid
-        assert res.r_corr_gp.xip.shape == (nbins,)
-        assert res.r_corr_pp.xip.shape == (nbins,)
-        assert np.all(np.isfinite(res.r_corr_gp.xip))
-        # alpha leakage and the systematic xi_sys assembled from them
-        assert np.shape(res.alpha_leak) == (nbins,)
-        assert np.all(np.isfinite(res.alpha_leak))
-        assert hasattr(res, "C_sys_p") and hasattr(res, "C_sys_m")
-
     def test_calculate_pure_eb_runs_on_synthetic_catalog(self, tmp_path, pure_eb_xi):
         """calculate_pure_eb measures the fine ξ± and pushes it through the operator.
 
@@ -1135,56 +1100,6 @@ class TestCosmologyValidation:
         np.testing.assert_allclose(
             cov, operator @ cov_xi @ operator.T, rtol=0, atol=1e-10 * np.abs(cov).max()
         )
-
-    def test_plot_2pcf_writes_the_non_tomographic_figures(self, tmp_path):
-        """plot_2pcf draws the ("all", "all") ξ± through plot_2pcf_tomography."""
-        params, version = self._write_synthetic_catalogs(tmp_path)
-        cv = CosmologyValidation(
-            versions=[version],
-            npatch=1,
-            theta_min=5.0,
-            theta_max=100.0,
-            nbins=6,
-            **params,
-        )
-        cv.plot_2pcf(show=False)
-
-        out = Path(params["output_dir"])
-        for name in ("xi_pm_tomography_False", "xi_pm_theta_tomography_False"):
-            assert (out / f"{name}.png").is_file(), name
-
-    def test_plot_ratio_xi_sys_xi_writes_the_declared_figure(self, tmp_path):
-        """plot_ratio_xi_sys_xi divides the pair's ξ^{PSF, sys}± by its ξ±.
-
-        ξ^{PSF, sys} is set on the instance, so the test needs no ρ/τ fit; the
-        figure lands where the cv_ratio_xi_sys_xi rule declares it.
-        """
-        params, version = self._write_synthetic_catalogs(tmp_path)
-        nbins = 6
-        cv = CosmologyValidation(
-            versions=[version],
-            npatch=1,
-            theta_min=5.0,
-            theta_max=100.0,
-            nbins=nbins,
-            **params,
-        )
-        sys = np.full(nbins, 1e-6)
-        cv._xi_psf_sys = {
-            version: {
-                "tomo_bin_all_tomo_bin_all": {
-                    "mean_plus": sys,
-                    "var_plus": sys**2,
-                    "mean_minus": sys,
-                    "var_minus": sys**2,
-                }
-            }
-        }
-        cv.plot_ratio_xi_sys_xi(show=False)
-
-        assert (Path(params["output_dir"]) / "ratio_xi_sys_xi.png").is_file()
-        with pytest.raises(ValueError, match="compute_tomography"):
-            cv.plot_ratio_xi_sys_xi(tomography=True, show=False)
 
     def test_summarize_bmodes_reads_the_all_pair(self, tmp_path):
         """Each statistic's ("all", "all") result reaches the summary.

@@ -3,10 +3,12 @@
 import numpy as np
 from cv_runner import make_cv, prepare_cached_psf, verify_outputs
 
+from sp_validation.rho_tau import get_params_rho_tau
+
 cv = make_cv(snakemake)
 prepare_cached_psf(cv)
 for ver, path in zip(cv.versions, snakemake.output.products, strict=True):
-    params = cv.set_params_rho_tau(ver, cv.results[ver]._params, cv.cc[ver]["psf"])
+    params = get_params_rho_tau(cv.cc[ver])
     flat_samples = cv.get_samples(ver, params, "all")
     plus, minus = cv.get_xi_psf_sys_samples(ver, params, "all", "all")
     data = dict(
