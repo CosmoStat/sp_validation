@@ -658,7 +658,8 @@ def chain(which, inputs, out, nonlinear=False, live=500, n_eff=3000, seed=1):
     points, log_w, log_l, blobs = sampler.posterior(return_blobs=True)
     w = np.exp(log_w - log_w.max())
     w /= w.sum()
-    derived = {n: np.asarray(blobs[n], float) for n in m.derived_names}
+    quoted = {"S8", "Omega_m", "sigma8"}
+    derived = {n: np.asarray(blobs[n], float) for n in quoted}
     np.savez(
         out / f"chain_{tag}.npz",
         names=names[free],
@@ -669,6 +670,8 @@ def chain(which, inputs, out, nonlinear=False, live=500, n_eff=3000, seed=1):
     )
     result = dict(points=len(rows), evaluations=calls[0], n_eff=float(1 / (w @ w)))
     for n, x0 in zip(m.derived_names, m.derived0):
+        if n not in quoted:
+            continue
         mean = float(w @ derived[n])
         sd = float(np.sqrt(w @ (derived[n] - mean) ** 2))
         result[n] = dict(input=float(x0), mean=mean, sd=sd, offset=(mean - x0) / sd)
