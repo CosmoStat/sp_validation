@@ -53,7 +53,8 @@ maps:
   # 4.5" around Gaia's stars of 14 < G < 19.5 (workflow/scripts/star_light_map.py).
   # It covers the PSF stars themselves, so a star sample must not be cut on it.
   MASK_STAR_LIGHT: vos:cfis/weak_lensing/ShapePipe/masks/star_light_g14-19.5_nside131072.hsp
-  # Galactic cirrus brighter than 50 nJy/arcsec^2 (workflow/scripts/bright_cirrus_map.py).
+  # Galactic cirrus brighter than 50 nJy/arcsec^2 (workflow/scripts/bright_cirrus_map.py),
+  # on the 738 tiles with the most dust: 10 of the 25 deg^2 that the survey has.
   MASK_BRIGHT_CIRRUS: config/calibration/bright_cirrus.hsp
 
 # Sky circles whose interior is masked (sp_validation.circles): bright stars
