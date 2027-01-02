@@ -203,13 +203,23 @@ def set_sacc_nz(s, nz):
 
 
 def _source_tracers(s):
-    names = sorted(
-        (n for n, t in s.tracers.items() if getattr(t, "nz", None) is not None),
-        key=lambda n: int(n.rsplit("_", 1)[-1]),
-    )
-    if not names:
+    with_nz = {n for n, t in s.tracers.items() if getattr(t, "nz", None) is not None}
+    if not with_nz:
         raise ValueError("SACC has no n(z) tracers")
-    return names
+    shear_types = set(SHEAR_TYPES["xi"]) | set(SHEAR_TYPES["cl"])
+    referenced_shear = {
+        t
+        for dp in s.data
+        if dp.data_type in shear_types
+        for t in dp.tracers
+        if t in with_nz
+    }
+    if referenced_shear:
+        candidates = referenced_shear
+    else:
+        non_lens = {n for n in with_nz if not n.lower().startswith("lens")}
+        candidates = non_lens or with_nz
+    return sorted(candidates, key=lambda n: int(n.rsplit("_", 1)[-1]))
 
 
 def shift_stretch(z, nz, shift, stretch):

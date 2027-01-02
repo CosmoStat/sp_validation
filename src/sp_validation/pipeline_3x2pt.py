@@ -602,10 +602,20 @@ def main(argv=None):
         np.savez(a.out, **terms, lmax_cov=lmax_cov)
     elif a.step == "sacc-real":
         from sp_validation.cloe.covariance import real_space_operators, total
+        from sp_validation.cloe.operators import DEFAULT_REALSPACE_LMAX
 
         g = np.load(a.covariance)
         cl = np.load(a.spectra)["cl"]
         lmax_cov = int(g["lmax_cov"]) if "lmax_cov" in g else (cl.shape[1] - 1)
+        xi_lmax = int(a.lmax or lmax_cov)
+        if a.lmax is None and lmax_cov < DEFAULT_REALSPACE_LMAX:
+            warnings.warn(
+                f"sacc-real: --lmax not given; truncating real-space theory at "
+                f"lmax_cov={lmax_cov} (< {DEFAULT_REALSPACE_LMAX}). Pass "
+                f"--lmax {DEFAULT_REALSPACE_LMAX} for full-resolution data chains.",
+                UserWarning,
+                stacklevel=2,
+            )
         if not a.ssc and survey.terms:
             warnings.warn(
                 f"sacc-real: --ssc not given; covariance is Gaussian only "
@@ -619,6 +629,7 @@ def main(argv=None):
             covariance=" + ".join(["gauss", *survey.terms] if a.ssc else ["gauss"]),
             space="real",
             lmax_cov=lmax_cov,
+            xi_lmax=xi_lmax,
         )
         p_cfg = survey["probe"]
         if (
@@ -636,7 +647,7 @@ def main(argv=None):
                 **model_options(survey),
                 correction_reference=survey.reference,
                 xi_operator="angular",
-                xi_lmax=a.lmax or lmax_cov,
+                xi_lmax=xi_lmax,
             ).reshape(n_blk, n_th)
         else:
             real_ops = {

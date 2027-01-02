@@ -211,7 +211,10 @@ def _xi_points_cached(
         if rnom_arcmin is None or len(rnom_arcmin) < 2:
             return points(stat, theta * ARCMIN, lmax)
         rnom = np.asarray(rnom_arcmin, float)
-        step = np.min(np.diff(np.log(rnom)))
+        rnom_sorted = np.unique(rnom)
+        if len(rnom_sorted) < 2:
+            return points(stat, theta * ARCMIN, lmax)
+        step = float(np.min(np.diff(np.log(rnom_sorted))))
         half = 0.5 * step
         return _angular_annuli(
             stat,

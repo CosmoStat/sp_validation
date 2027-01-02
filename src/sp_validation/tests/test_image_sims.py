@@ -25,8 +25,8 @@ from sp_validation.image_sims import (
     load_stars,
     load_truth,
     match_truth,
+    score,
 )
-from sp_validation.image_sims import score
 from sp_validation.nz import inputs as nz_inputs
 from sp_validation.sample import pipeline
 
@@ -455,13 +455,17 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
     assert (sim_score.SURVEY_LABEL, 1.0) not in wts
     assert (sim_score.PLAIN_LABEL, 1.0) not in wts
     base_min = sel["metacal"]["gal_snr_min"]
-    assert np.isclose(wts[(sim_score.SURVEY_LABEL, 0.94)][0].cuts.snr_min, base_min * 0.94)
+    assert np.isclose(
+        wts[(sim_score.SURVEY_LABEL, 0.94)][0].cuts.snr_min, base_min * 0.94
+    )
     assert np.isclose(wts[(sim_score.R_LABEL, 1.06)][0].cuts.snr_min, base_min * 1.06)
     plain_w, plain_t = wts[(sim_score.PLAIN_LABEL, 0.94)]
     assert np.isclose(plain_w.cuts.snr_min, 9.4)
     assert np.all(plain_t.w == 1.0)
     assert plain_t.snr == plain_w.cuts.snr
-    assert len(sim_score.snr_cut_weightings(sel, with_z=True, include_plain=False)) == 24
+    assert (
+        len(sim_score.snr_cut_weightings(sel, with_z=True, include_plain=False)) == 24
+    )
 
     n_pairs, n_cells = 5, 10
     rng = np.random.default_rng(7)
@@ -494,11 +498,14 @@ def test_score_snr_cut_weightings_and_average_m_cuts():
     assert np.isclose(vd, +2e-3, atol=1e-12)
     assert np.isclose(epd, 0.0, atol=1e-12)
     assert np.isclose(ecd, 0.0, atol=1e-12)
-    assert np.isclose(epa, sim_score._jackknife_error_1d(base_dp, np.ones(n_pairs, bool)), rtol=1e-12)
-    assert np.isclose(eca, sim_score._jackknife_error_1d(base_dc, np.ones(n_cells, bool)), rtol=1e-12)
+    assert np.isclose(
+        epa, sim_score._jackknife_error_1d(base_dp, np.ones(n_pairs, bool)), rtol=1e-12
+    )
+    assert np.isclose(
+        eca, sim_score._jackknife_error_1d(base_dc, np.ones(n_cells, bool)), rtol=1e-12
+    )
     assert np.isclose(epb, epa, rtol=1e-12)
     assert np.isclose(ecb, eca, rtol=1e-12)
-
 
 
 def test_apply_star_light_mask():
@@ -510,7 +517,12 @@ def test_apply_star_light_mask():
     gaia_g = np.array([16.0, 13.0, 20.0])  # only first is inside (14, 19.5)
     det_ra = np.array([150.0, 150.0, 150.05, 150.10])
     det_dec = np.array(
-        [20.0 + 3.0 / 3600.0, 20.0 + 6.0 / 3600.0, 20.0 + 1.0 / 3600.0, 20.0 + 1.0 / 3600.0]
+        [
+            20.0 + 3.0 / 3600.0,
+            20.0 + 6.0 / 3600.0,
+            20.0 + 1.0 / 3600.0,
+            20.0 + 1.0 / 3600.0,
+        ]
     )
     keep = apply_star_light_mask(det_ra, det_dec, gaia_ra, gaia_dec, gaia_g)
     assert list(keep) == [False, True, True, True]

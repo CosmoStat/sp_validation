@@ -124,11 +124,21 @@ def measure_sample_inputs(
     ``n_gal^2`` sky pair density.
     """
     col = CovTauTh.PARAMS if params is None else params
-    ra_units = treecorr_config.get("ra_units", col.get("ra_units", "deg"))
-    dec_units = treecorr_config.get("dec_units", col.get("dec_units", "deg"))
+    _unit_map = {
+        "deg": "deg",
+        "degree": "deg",
+        "degrees": "deg",
+        "rad": "rad",
+        "radian": "rad",
+        "radians": "rad",
+    }
+    raw_ra_units = treecorr_config.get("ra_units", col.get("ra_units", "deg"))
+    raw_dec_units = treecorr_config.get("dec_units", col.get("dec_units", "deg"))
+    ra_units = _unit_map.get(str(raw_ra_units).strip().lower(), raw_ra_units)
+    dec_units = _unit_map.get(str(raw_dec_units).strip().lower(), raw_dec_units)
     if ra_units != dec_units:
         raise ValueError(
-            f"ra_units ({ra_units!r}) and dec_units ({dec_units!r}) must match."
+            f"ra_units ({raw_ra_units!r}) and dec_units ({raw_dec_units!r}) must match."
         )
     tc_cfg = {
         k: v for k, v in treecorr_config.items() if k not in ("ra_units", "dec_units")

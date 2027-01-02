@@ -374,7 +374,10 @@ def jackknife_precision(rows):
 
 def amplitude(y, precision, model):
     """Generalized least-squares amplitude for y = A model."""
-    return (model @ precision @ y) / (model @ precision @ model)
+    denom = float(model @ precision @ model)
+    if denom <= 0.0:
+        return 0.0
+    return float(model @ precision @ y) / denom
 
 
 def amplitude_fit(y, precision, model):
@@ -403,12 +406,15 @@ def profiled_shift_fit(y, precision, model_at, z):
     Boundary flags identify an interval limited by the search box.
     """
     tilt = (1 + z)[None, :] ** ALPHAS[:, None]
+    ypy = float(y @ precision @ y)
     chi2 = []
     for s in SHIFTS:
         models = model_at(s)[None, :] * tilt
         my = models @ precision @ y
         mm = np.einsum("ai,ij,aj->a", models, precision, models)
-        chi2.append(y @ precision @ y - my**2 / mm)
+        safe_mm = np.where(mm > 0.0, mm, 1.0)
+        reduction = np.where(mm > 0.0, my**2 / safe_mm, 0.0)
+        chi2.append(ypy - reduction)
     chi2 = np.array(chi2)
     prof = chi2.min(axis=1)
     i = int(prof.argmin())

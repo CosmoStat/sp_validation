@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import glob
 import json
-import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -40,7 +39,13 @@ _DEFAULT_METACAL = yaml.safe_load(
 DEFAULT_PSF_SIZE_EDGES = tuple(_DEFAULT_METACAL["psf_size_edges"])
 DEFAULT_G_SHARE_EDGES = tuple(_DEFAULT_METACAL.get("g_share_edges", ()))
 NSIDE_FOOTPRINT = 4096
-COSEBIS_SCALE_CUTS = ((1.0, 250.0), (1.0, 12.0), (2.0, 250.0), (83.0, 250.0), (12.0, 83.0))
+COSEBIS_SCALE_CUTS = (
+    (1.0, 250.0),
+    (1.0, 12.0),
+    (2.0, 250.0),
+    (83.0, 250.0),
+    (12.0, 83.0),
+)
 
 
 def _xyz(ra_deg, dec_deg):
@@ -175,9 +180,7 @@ def _accumulate_one_fiveband_tile(args):
                 f"and sibling {ap_path} does not exist; PhotoPipe photometry is disallowed"
             )
         want = list(
-            sample_pipeline.source_columns(
-                sel_cfg, avail, need_branch_photometry=True
-            )
+            sample_pipeline.source_columns(sel_cfg, avail, need_branch_photometry=True)
         )
         if not in_hdf5:
             want.extend(["OBJECT_ID", "NGMIX_SLOT"])
@@ -313,9 +316,7 @@ def build_sources_fiveband(
             raise FileNotFoundError(
                 f"no final_cat-*.hdf5 files found under {products_roots}"
             )
-        jobs = [
-            (t, p, sel_cfg, survey_tiles, bin_edges, r_limit) for t, p in items
-        ]
+        jobs = [(t, p, sel_cfg, survey_tiles, bin_edges, r_limit) for t, p in items]
         worker_fn = _accumulate_one_fiveband_tile
 
     if workers > 1 and len(jobs) > 1:
@@ -640,16 +641,18 @@ def _shear_survey(recipe_path, n_source):
     return survey
 
 
-def _harmonic_workspaces(survey, sources, bins, lmax_mask, *, compute_leak=True):
+def _harmonic_workspaces(
+    survey, sources, bins, lmax_mask, *, compute_leak=True, cl_ee=None
+):
     """Precompute mask norms and (when ``compute_leak``) E->B leakage factors."""
     import pymaster as nmt
+
+    from sp_validation.pseudo_cl import harmonic_eb_leakage
 
     lmax = survey["lmax"]
     lmax_mask = max(int(lmax_mask), lmax)
     B = survey.binning
     nmt_bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
-    shape = (np.arange(lmax + 1) + 30.0) ** -1.2
-    shape[:2] = 0
 
     fields = {i: m3.source_field(survey, sources, i, lmax_mask) for i in bins}
     alms = {i: f.get_mask_alms() for i, f in fields.items()}
@@ -665,10 +668,8 @@ def _harmonic_workspaces(survey, sources, bins, lmax_mask, *, compute_leak=True)
         if compute_leak:
             ws = nmt.NmtWorkspace.from_fields(fields[a], fields[b], nmt_bins)
             m = ws.get_coupling_matrix()
-            n_comp = m.shape[0] // (lmax + 1)
-            kept = B @ m[0::n_comp, 0::n_comp]
-            leaked = B @ m[3::n_comp, 0::n_comp] @ shape
-            leak = leaked / (kept @ shape)
+            pair_cl = cl_ee.get((a, b)) if isinstance(cl_ee, dict) else cl_ee
+            leak = harmonic_eb_leakage(m, B, cl_ee=pair_cl)
         else:
             leak = np.zeros(len(B), dtype=np.float64)
         meta[(a, b)] = (norm, leak)
@@ -682,6 +683,7 @@ def measure_harmonic_bmodes(
     lmax_mask=3 * 1024 - 1,
     workspace_cache=None,
     subtract_close_pairs=True,
+    cl_ee=None,
 ):
     """Measure coupled BB (less E->B mask leakage and close pairs) and EB/BE
     for every source pair in ``sources``.
@@ -690,12 +692,16 @@ def measure_harmonic_bmodes(
     """
     import pymaster as nmt
 
+    from sp_validation.pseudo_cl import close_pair_white_noise
+
     bins = sorted(int(x) for x in np.unique(sources["bin"]) if x >= 0)
     lmax = survey["lmax"]
     B = survey.binning
 
     if workspace_cache is None:
-        fields, pair_list, meta = _harmonic_workspaces(survey, sources, bins, lmax_mask)
+        fields, pair_list, meta = _harmonic_workspaces(
+            survey, sources, bins, lmax_mask, cl_ee=cl_ee
+        )
     else:
         pair_list, meta = workspace_cache
         fields = {i: m3.source_field(survey, sources, i, lmax_mask) for i in bins}
@@ -705,23 +711,11 @@ def measure_harmonic_bmodes(
     radius = m3.settings(survey)["close_pair_arcsec"] if subtract_close_pairs else 0
     if radius:
         sub_bins = [m3.source_bin(survey, sources, i) for i in bins]
-        ra, dec, w, e1, e2 = (np.concatenate(c) for c in zip(*sub_bins))
-        of = np.repeat(np.arange(len(bins)), [len(b[0]) for b in sub_bins])
-        tree = cKDTree(_xyz(ra, dec), balanced_tree=False, compact_nodes=False)
-        reach = 2.0 * np.sin(np.radians(radius / 3600.0) / 2.0)
-        pairs = tree.query_pairs(reach, output_type="ndarray")
-        if len(pairs):
-            ii, jj = pairs.T
-            prod = w[ii] * w[jj] * (e1[ii] * e1[jj] + e2[ii] * e2[jj])
-            nb = len(bins)
-            tot = np.bincount(of[ii] * nb + of[jj], prod, minlength=nb * nb).reshape(
-                nb, nb
-            )
-            pwr = (tot + tot.T) / (8.0 * np.pi)
-            for a_idx, a in enumerate(bins):
-                for b_idx, b in enumerate(bins):
-                    if a <= b:
-                        close[(a, b)] = float(pwr[a_idx, b_idx])
+        pwr = close_pair_white_noise(sub_bins, radius_arcsec=radius)
+        for a_idx, a in enumerate(bins):
+            for b_idx, b in enumerate(bins):
+                if a <= b:
+                    close[(a, b)] = float(pwr[a_idx, b_idx])
 
     bb_rows, eb_rows, eb_labels = [], [], []
     for a, b in pair_list:
@@ -745,8 +739,28 @@ def measure_harmonic_bmodes(
     )
 
 
-def _cosebis_b_operators(scale_cuts, nmodes, min_sep=2.0, max_sep=250.0, nbins=200):
+def _resolve_cosebis_sep_bounds(scale_cuts, min_sep=None, max_sep=None):
+    """Resolve TreeCorr separation bounds covering every requested COSEBIs cut."""
+    cut_min = min(float(c[0]) for c in scale_cuts)
+    cut_max = max(float(c[1]) for c in scale_cuts)
+    lo = cut_min if min_sep is None else float(min_sep)
+    hi = cut_max if max_sep is None else float(max_sep)
+    if lo > cut_min:
+        raise ValueError(
+            f"min_sep={lo} exceeds minimum scale cut {cut_min}; "
+            f"bins below min_sep would be missing."
+        )
+    if hi < cut_max:
+        raise ValueError(
+            f"max_sep={hi} is below maximum scale cut {cut_max}; "
+            f"bins above max_sep would be missing."
+        )
+    return lo, hi
+
+
+def _cosebis_b_operators(scale_cuts, nmodes, min_sep=None, max_sep=None, nbins=200):
     """Precompute the B-mode rows of ``b_modes.cosebis_operator`` once per scale cut."""
+    min_sep, max_sep = _resolve_cosebis_sep_bounds(scale_cuts, min_sep, max_sep)
     left_edges, right_edges = b_modes.log_bin_edges(min_sep, max_sep, nbins)
     nom_theta = np.sqrt(left_edges * right_edges)
     ops_b = {}
@@ -762,8 +776,8 @@ def measure_cosebis_bmodes(
     *,
     scale_cuts=COSEBIS_SCALE_CUTS,
     nmodes=10,
-    min_sep=2.0,
-    max_sep=250.0,
+    min_sep=None,
+    max_sep=None,
     nbins=200,
     bin_slop=1.0,
     num_threads=8,
@@ -776,6 +790,7 @@ def measure_cosebis_bmodes(
     """
     import treecorr
 
+    min_sep, max_sep = _resolve_cosebis_sep_bounds(scale_cuts, min_sep, max_sep)
     bins = sorted(int(x) for x in np.unique(sources["bin"]) if x >= 0)
     cats = {}
     for i in bins:
@@ -1098,9 +1113,7 @@ def tile_chip_means(
             xt = data["XWIN_IMAGE"][pos]
             yt = data["YWIN_IMAGE"][pos]
             ccds = np.stack([data[f"CCD_{k}"][pos] for k in range(1, 13)], axis=1)
-            exps = np.stack(
-                [data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1
-            )
+            exps = np.stack([data[f"EXP_ID_{k}"][pos] for k in range(1, 13)], axis=1)
 
             n_tiles_done += 1
             n_gals += len(w)

@@ -22,8 +22,10 @@ small shifts, it says that a wrong model would show in the goodness of fit.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
-from scipy.stats import norm
+from scipy.special import ndtri_exp
 
 from .linear_posterior import precision
 
@@ -31,7 +33,10 @@ from .linear_posterior import precision
 def contour_sigma(distance):
     """The 2D Gaussian contour at Mahalanobis ``distance``, as the ``n`` for which
     +-n sigma holds the same probability in 1D: a distance of 1.52 is 1 sigma."""
-    return float(norm.ppf(0.5 * (1 - np.expm1(-0.5 * float(distance) ** 2))))
+    d = float(distance)
+    if d == 0.0:
+        return 0.0
+    return float(-ndtri_exp(-math.log(2.0) - 0.5 * d * d))
 
 
 def _distance(step, cov):

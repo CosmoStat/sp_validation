@@ -239,30 +239,31 @@ class Likelihood:
         return self.sigma8_power * jnp.log(self.derived(theta)[0])
 
     def _loglike_with_box(self, theta):
-        def _chi2_only(t):
+        def _ll_only(t):
             chi2, valid, in_box = self._chi2_with_status(t)
-            return chi2, (valid, in_box)
+            ll = -0.5 * chi2
+            if self.sigma8_power:
+                ll = ll + self.log_volume(t)
+                valid = valid & jnp.isfinite(ll)
+            return ll, (valid, in_box)
 
         @jax.custom_vjp
         def _eval(t):
-            chi2, (valid, in_box) = _chi2_only(t)
-            return jnp.where(valid, -0.5 * chi2, -1e300), in_box
+            ll, (valid, in_box) = _ll_only(t)
+            return jnp.where(valid, ll, -1e300), in_box
 
         def _fwd(t):
-            chi2, vjp_fn, (valid, in_box) = jax.vjp(_chi2_only, t, has_aux=True)
-            return (jnp.where(valid, -0.5 * chi2, -1e300), in_box), (valid, vjp_fn)
+            ll, vjp_fn, (valid, in_box) = jax.vjp(_ll_only, t, has_aux=True)
+            return (jnp.where(valid, ll, -1e300), in_box), (valid, vjp_fn)
 
         def _bwd(res, g):
             valid, vjp_fn = res
             g_ll, _ = g
-            (g_t,) = vjp_fn(-0.5 * jnp.where(valid, g_ll, 0.0))
+            (g_t,) = vjp_fn(jnp.where(valid, g_ll, 0.0))
             return (jnp.where(valid, g_t, 0.0),)
 
         _eval.defvjp(_fwd, _bwd)
-        value, in_box = _eval(theta)
-        if self.sigma8_power:
-            value = jnp.where(value > -1e299, value + self.log_volume(theta), value)
-        return value, in_box
+        return _eval(theta)
 
     def loglike(self, theta):
         return self._loglike_with_box(theta)[0]

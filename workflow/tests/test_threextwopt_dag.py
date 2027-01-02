@@ -1,7 +1,18 @@
 """A 3x2pt run is one chain of steps, whatever its catalogues are."""
 
+from pathlib import Path
+
 import yaml
 from conftest import REPO, parse_jobs
+
+
+def _plain(path):
+    """Canonical path without a leading ``/automnt`` prefix, matching ``workflow/common.py``."""
+    resolved = Path(path).resolve()
+    if len(resolved.parts) > 2 and resolved.parts[1] == "automnt":
+        return Path("/", *resolved.parts[2:])
+    return resolved
+
 
 STEPS = {
     "x3_spectra",
@@ -76,7 +87,7 @@ def test_mocks_and_catalogues_share_every_step(toy, tmp_path):
     assert data.returncode == 0, data.stdout
     jobs = parse_jobs(data.stdout)
     assert {j.rule for j in jobs} == STEPS | {"threextwopt"}
-    nz = str(tmp_path / "nz_sources.txt")  # an edited table remakes both
+    nz = str(_plain(tmp_path / "nz_sources.txt"))  # an edited table remakes both
     for job in jobs:
         if job.rule == "x3_measure":
             assert {nz, *files.values()} <= set(job.input)
@@ -236,7 +247,7 @@ def test_a_run_can_rebuild_its_covariance_at_its_lens_biases(toy, tmp_path):
         "x3_new_covariance",
         "threextwopt",
     }
-    masks = str(tmp_path / "out/toy/masks.npz")
+    masks = str(_plain(tmp_path / "out/toy/masks.npz"))
     for job in jobs:
         if job.rule == "x3_chain":
             assert any(str(p).endswith("vector_new_covariance.sacc") for p in job.input)
@@ -283,7 +294,7 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
         "-n",
         "-s",
         str(toy.root / "workflow/threextwopt/Snakefile"),
-        str(out / "data/nulls.json"),
+        str(_plain(out / "data/nulls.json")),
         "--configfile",
         str(config),
     )
@@ -293,7 +304,7 @@ def test_null_tests_rank_a_run_among_the_skies_of_its_reference(toy, tmp_path):
     assert rules.count("x3_catalogue_nulls") == 4 and rules.count("x3_measure") == 8
     assert "x3_chain" not in rules
     (test,) = (j for j in jobs if j.rule == "x3_null_tests")
-    assert str(out / "mocks/3/real/nulls.npz") in test.input
+    assert str(_plain(out / "mocks/3/real/nulls.npz")) in test.input
 
 
 def test_the_unions_run_is_ranked_among_skies_with_its_tests(toy, tmp_path):
@@ -337,7 +348,7 @@ def test_the_unions_run_is_ranked_among_skies_with_its_tests(toy, tmp_path):
     (test,) = of("x3_null_tests")
     for space in ("harmonic", "real", "catalogue"):
         for sky in ("unions_skies/2", "unions/data-unions"):
-            assert f"{tmp_path}/out/{sky}/{space}/nulls.npz" in test.input
+            assert str(_plain(tmp_path / f"out/{sky}/{space}/nulls.npz")) in test.input
     for job in of("x3_catalogue_nulls"):
         assert str(catalogues / "properties.npz") in job.input
     for job in of("x3_sky"):
@@ -414,7 +425,7 @@ def test_recipe_dependencies_follow_base_extends_releases_and_null(toy, tmp_path
     jobs = parse_jobs(result.stdout)
     (measure,) = (j for j in jobs if j.rule == "x3_measure")
     (chain,) = (j for j in jobs if j.rule == "x3_chain")
-    assert str(tmp_path / "src_child.txt") in measure.input
-    assert str(sub / "lens_base.txt") not in measure.input
-    assert str(tmp_path / "modes.npz") in chain.input
-    assert str(tmp_path / "modes.npz") not in measure.input
+    assert str(_plain(tmp_path / "src_child.txt")) in measure.input
+    assert str(_plain(sub / "lens_base.txt")) not in measure.input
+    assert str(_plain(tmp_path / "modes.npz")) in chain.input
+    assert str(_plain(tmp_path / "modes.npz")) not in measure.input

@@ -251,7 +251,10 @@ def _select_cl(
             lo, hi = bounds
         elif family == "GG" and (
             (a != b and [int(a[1:]), int(b[1:])] not in list(map(list, lens_crosses)))
-            or (lens_bins is not None and int(a[1:]) not in lens_bins)
+            or (
+                lens_bins is not None
+                and (int(a[1:]) not in lens_bins or int(b[1:]) not in lens_bins)
+            )
         ):
             continue
         elif family == "GL" and (int(a[1:]), int(b[1:])) not in pairs:

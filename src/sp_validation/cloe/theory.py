@@ -87,6 +87,7 @@ def default_correction_reference() -> dict[str, float]:
         "h": float(ref.h),
         "n_s": float(ref.n_s),
         "A_s": float(1e-10 * math.exp(log_a)),
+        "m_nu": float(ref.m_nu),
     }
 
 
@@ -237,9 +238,13 @@ def in_emulator_box(
         "logT_AGN": cosmo["logT"],
         "mnu": cosmo["m_nu"],
         "lnAs": cosmo["logA"],
-        "w0": cosmo["w0"],
-        "wa": cosmo["wa"],
     }
+    dark_energy = cosmo["dark_energy"]
+    if dark_energy == "wcdm":
+        values["w"] = cosmo["w0"]
+    elif dark_energy == "w0wa":
+        values["w0"] = cosmo["w0"]
+        values["wa"] = cosmo["wa"]
     return all(
         CP_EMULATOR_BOUNDS[k][0] <= float(v) <= CP_EMULATOR_BOUNDS[k][1]
         for k, v in values.items()
@@ -948,7 +953,7 @@ class CloeTheory:
             u_cls, tatt_bb_ll = self._limber_tatt_chunked(
                 get_param,
                 pert,
-                nz,
+                nz_norm,
                 h_z,
                 chi,
                 measure,
@@ -966,7 +971,7 @@ class CloeTheory:
             )
             if self.exact:
                 u_cls = u_cls + self._exact_delta(
-                    pert, nz, h_z, chi, weights, b1, w_m, w_l, d_z
+                    pert, nz_norm, h_z, chi, weights, b1, w_m, w_l, d_z
                 )
             cls = u_cls[self._slot_to_unique]
             if tatt_bb_ll is not None:
@@ -1054,7 +1059,7 @@ class CloeTheory:
 
         if self.exact:
             u_cls = u_cls + self._exact_delta(
-                pert, nz, h_z, chi, weights, b1, w_m, w_l, d_z
+                pert, nz_norm, h_z, chi, weights, b1, w_m, w_l, d_z
             )
 
         tatt_bb_ll = None
@@ -1063,7 +1068,7 @@ class CloeTheory:
             u_tatt_ee, tatt_bb_ll = self._tatt_delta(
                 get_param,
                 pert,
-                nz,
+                nz_norm,
                 h_z,
                 measure,
                 lnk_lz,
@@ -1089,7 +1094,7 @@ class CloeTheory:
             cls = cls + self._nlbias_delta(
                 get_param,
                 pert,
-                nz,
+                nz_norm,
                 h_z,
                 measure,
                 k_lz,

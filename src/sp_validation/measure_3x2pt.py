@@ -123,7 +123,9 @@ def source_bin(survey, sources, i):
     ra, dec, w, e1, e2 = (sources[k][rows] for k in ("ra", "dec", "w", "e1", "e2"))
     for col_name, arr in (("ra", ra), ("dec", dec), ("w", w), ("e1", e1), ("e2", e2)):
         if not np.all(np.isfinite(arr)):
-            raise ValueError(f"source bin {i} contains non-finite values in {col_name!r}")
+            raise ValueError(
+                f"source bin {i} contains non-finite values in {col_name!r}"
+            )
     if settings(survey)["subtract_mean_shear"]:
         w = np.asarray(w, np.float64)
         e1, e2 = (e - np.average(e, weights=w) for e in (e1, e2))
@@ -407,14 +409,20 @@ def _lens_mask_groups(survey, nmt_fields):
     return lens_keys
 
 
-def windows(survey, nmt_fields):
+def windows(survey, nmt_fields, *, cl_ee=None):
     """``(op, norm, leak)``: op (n_pair, n_band, lmax + 1) the bandpower window
     of each spectrum, norm (n_pair,) its mask normalisation, and leak (n_pair,
     n_band) the BB that the masks make of E over the EE they leave, zero for
-    pairs with lenses. ``leak`` takes one spectrum, ``(ell + 30)^-1.2``, for
-    every pair: with the lensing spectra of UNIONS in its place the leakage
-    changes by less than a tenth."""
+    pairs with lenses.
+
+    When ``cl_ee`` is given (a ``(n_pair, >=lmax+1)`` array aligned with
+    ``survey.pairs`` or a ``{(a, b): 1d_array}`` mapping), each shear pair uses
+    its own E-mode spectrum for the E->B leakage ratio; otherwise falls back to
+    ``(ell + 30)^-1.2``.
+    """
     import pymaster as nmt
+
+    from sp_validation.pseudo_cl import _eb_leakage_shape
 
     lmax, B = survey["lmax"], survey.binning
     bins = nmt.NmtBin.from_lmax_linear(lmax, lmax // 4)
@@ -422,8 +430,15 @@ def windows(survey, nmt_fields):
     lens_keys = _lens_mask_groups(survey, nmt_fields)
     done = {}
     op, leak = [], []
-    shape = (np.arange(lmax + 1) + 30.0) ** -1.2
-    shape[:2] = 0
+    cl_by_pair = (
+        dict(cl_ee)
+        if isinstance(cl_ee, dict)
+        else (
+            {p: cl_ee[k] for k, p in enumerate(survey.pairs)}
+            if cl_ee is not None
+            else {}
+        )
+    )
     for a, b in survey.pairs:
         key = (lens_keys.get(a, a), lens_keys.get(b, b), a == b)
         if key not in done:
@@ -431,11 +446,15 @@ def windows(survey, nmt_fields):
             m = w.get_coupling_matrix()
             n = m.shape[0] // (lmax + 1)
             kept = B @ m[0::n, 0::n]
-            shear = a[0] == b[0] == "l"
-            leaked = B @ m[3::n, 0::n] @ shape if shear else np.zeros(len(B))
-            done[key] = kept, leaked / (kept @ shape)
-        op.append(done[key][0] / norm[a, b])
-        leak.append(done[key][1])
+            leaked_mat = B @ m[3::n, 0::n] if a[0] == b[0] == "l" else None
+            done[key] = kept, leaked_mat
+        kept, leaked_mat = done[key]
+        op.append(kept / norm[a, b])
+        if leaked_mat is None:
+            leak.append(np.zeros(len(B), dtype=np.float64))
+        else:
+            shape = _eb_leakage_shape(lmax, cl_by_pair.get((a, b)))
+            leak.append((leaked_mat @ shape) / (kept @ shape))
     return np.array(op), np.array([norm[p] for p in survey.pairs]), np.array(leak)
 
 
@@ -448,28 +467,17 @@ def close_pairs(survey, sources):
     over lensing is 0.19 to 0.26% of the noise bias in the autos within 5 arcsec and
     grows by at most 0.07% beyond; the lensing signal taken out with it is 0.02% or
     less, so the theory needs no matching term."""
-    from scipy.spatial import cKDTree
+    from sp_validation.pseudo_cl import close_pair_white_noise
 
     radius = settings(survey)["close_pair_arcsec"]
     if not radius:
         return {}
     fields = [f for f in survey.fields if f[0] == "l"]
     bins = [source_bin(survey, sources, int(f[1:])) for f in fields]
-    ra, dec, w, e1, e2 = (np.concatenate(c) for c in zip(*bins))
-    of = np.repeat(np.arange(len(bins)), [len(b[0]) for b in bins])
-    ra, dec = np.radians(ra), np.radians(dec)
-    xyz = np.c_[np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)]
-    tree = cKDTree(xyz, balanced_tree=False, compact_nodes=False)
-    reach = 2 * np.sin(np.radians(radius / 3600) / 2)
-    i, j = tree.query_pairs(reach, output_type="ndarray").T
-    product = w[i] * w[j] * (e1[i] * e1[j] + e2[i] * e2[j])
-    n = len(bins)
-    total = np.bincount(of[i] * n + of[j], product, minlength=n * n).reshape(n, n)
-    # both orders of a pair enter its spectrum
-    power = (total + total.T) / (8 * np.pi)
+    power = close_pair_white_noise(bins, radius_arcsec=radius)
     index = {f: k for k, f in enumerate(fields)}
     return {
-        (a, b): power[index[a], index[b]]
+        (a, b): float(power[index[a], index[b]])
         for a, b in survey.pairs
         if a in index and b in index
     }
@@ -626,7 +634,8 @@ def write_vector(
                 empty["shear_ratios"] = shear_ratios(s, rows)
     else:
         f = fields(survey, sources, lenses, lens_mask)
-        op, norm, leak = windows(survey, f)
+        cl_ee = load(spectra)["cl"] if spectra else None
+        op, norm, leak = windows(survey, f, cl_ee=cl_ee)
         close = close_pairs(survey, sources)
         x = bands(survey, f, norm, close)
         if "cl_correction" in lens:
@@ -713,7 +722,9 @@ def prepare_real_randoms(
     return {i: c for i, (c, _) in made.items()}, {i: r for i, (_, r) in made.items()}
 
 
-def _real_slops(survey, *, bin_slop_gg=None, bin_slop_ng=None, bin_slop_nn=None, bin_slop_rg=None):
+def _real_slops(
+    survey, *, bin_slop_gg=None, bin_slop_ng=None, bin_slop_nn=None, bin_slop_rg=None
+):
     """Resolved TreeCorr tolerances ``(cfg, gg, ng, rg, nn)`` for :func:`measure_real`.
 
     ``NG`` and ``RG`` use their relaxed defaults unless the recipe or caller
@@ -736,7 +747,11 @@ def _real_slops(survey, *, bin_slop_gg=None, bin_slop_ng=None, bin_slop_nn=None,
         float(cfg["bin_slop_rg"])
         if (
             bin_slop_rg is not None
-            or ("bin_slop_rg" in recipe_m and bin_slop_gg is None and bin_slop_ng is None)
+            or (
+                "bin_slop_rg" in recipe_m
+                and bin_slop_gg is None
+                and bin_slop_ng is None
+            )
         )
         else max(slop_ng, float(cfg["bin_slop_rg"]))
     )
@@ -835,7 +850,9 @@ def measure_real(
     patches = None
     if jackknife:
         one = sources if len(sources["ra"]) else lenses
-        thin = np.linspace(0, len(one["ra"]) - 1, min(len(one["ra"]), 200_000), dtype=int)
+        thin = np.linspace(
+            0, len(one["ra"]) - 1, min(len(one["ra"]), 200_000), dtype=int
+        )
         patches = _positions(
             one["ra"][thin], one["dec"][thin], npatch=int(jackknife),
             rng=np.random.default_rng(0),
