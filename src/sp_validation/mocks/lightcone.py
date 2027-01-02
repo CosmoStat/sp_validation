@@ -482,7 +482,6 @@ def ensure_positive_definite(
         method=method,
         rtol=rtol,
         nthreads=max(1, int(workers)),
-        device=device,
     )
     return np.asarray(gls_pd, dtype=np.float64), np.asarray(factor, dtype=np.float64)
 
