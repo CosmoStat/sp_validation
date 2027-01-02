@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import json
 import os
 import shutil
@@ -171,48 +172,16 @@ def run_pair(
             if not os.environ.get("SHAPEPIPE_COMMIT"):
                 os.environ["SHAPEPIPE_COMMIT"] = _resolve_shapepipe_commit()
 
-            draw_kwargs: dict[str, Any] = dict(
+            # Every option of the drawer can be set in the config; what isn't set keeps Narcissus's default.
+            options = inspect.signature(draw_five_band_block).parameters
+            draw_kwargs: dict[str, Any] = {k: cfg[k] for k in options if k in cfg and k != "set_dir"}
+            draw_kwargs |= dict(
                 prior_path=cfg["residual_prior"],
-                dust_map=cfg["dust_map"],
-                real_dir=cfg["real_dir"],
                 donor_catalogue=donor_cat,
-                kit_dir=cfg.get("kit_dir"),
-                counts=cfg.get("counts"),
-                no_counts=bool(cfg.get("no_counts", False)),
-                colors=cfg.get("colors"),
-                bulge_disk=bool(cfg.get("bulge_disk", True)),
-                mode=str(cfg.get("mode", "shears")),
-                arms=cfg.get("arms"),
-                delivered=cfg.get("delivered", ""),
-                smooth_wings=bool(cfg.get("smooth_wings", True)),
-                gaia_cat=cfg.get("gaia_cat"),
-                bright_stars=bool(cfg.get("bright_stars", True)),
-                achromatic=bool(cfg.get("achromatic", False)),
-                single_component=bool(cfg.get("single_component", False)),
-                swarp=str(cfg.get("swarp", "")),
                 workers=workers,
                 work_dir=work_dir,
-                val_stars_path=cfg.get("val_stars_path"),
                 overwrite=not bool(cfg.get("reuse_truth", False)),
             )
-            for opt in (
-                "lanczos",
-                "brighter_fatter_slope",
-                "sky_slope",
-                "satellite_trail_rate",
-                "serial_cti",
-                "untrimmed",
-                "gaia_bprp_noise",
-                "position_errors",
-                "color_law_shift",
-                "psf_errors",
-                "zp_scatter",
-                "star_light",
-                "binaries",
-                "match_real_morphology",
-            ):
-                if opt in cfg:
-                    draw_kwargs[opt] = cfg[opt]
             if mode_bg == "twin":
                 draw_kwargs |= _twin_truth(cfg, block_path, set_dir, pair)
             result = draw_five_band_block(

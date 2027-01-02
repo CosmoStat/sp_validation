@@ -23,6 +23,8 @@ image simulations from forward modeling through measurement to shear bias:
    models and coadd them with SWarp), or real-sky twin injection (`bg: twin`,
    injecting the same sheared galaxies into matched synthetic exposures for
    paired comparisons).
+   The YAML can set any option of `draw_five_band_block`; what it leaves out keeps
+   Narcissus's default, which is every modeled effect of the real sky switched on.
 3. **Measurement (`im_shapepipe`, optional):** invokes ShapePipe `edge`
    (`sp run`) per `(pair, shear)` with current keys (`psf_model: fitted`,
    `exposure_masking: weightmask`, `photometry: {bands, band_dirs, dust_map, photoz_weights}`,

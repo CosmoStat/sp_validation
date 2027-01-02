@@ -36,10 +36,29 @@ def test_generate_run_pair_delegates_to_narcissus(tmp_path, monkeypatch):
 
     captured = {}
 
-    def fake_draw(block_path, s_dir, pair, **kwargs):
-        captured["block_path"] = Path(block_path)
-        captured["set_dir"] = Path(s_dir)
-        captured["pair"] = pair
+    def fake_draw(
+        block_path,
+        set_dir,
+        pair,
+        *,
+        prior_path,
+        dust_map,
+        real_dir,
+        donor_catalogue=None,
+        kit_dir=None,
+        delivered="",
+        gaia_cat=None,
+        bulge_disk=True,
+        asteroids=True,
+        cirrus_glow=1.0,
+        workers=None,
+        work_dir=None,
+        overwrite=False,
+    ):
+        kwargs = dict(locals())
+        captured["block_path"] = Path(kwargs.pop("block_path"))
+        captured["set_dir"] = Path(kwargs.pop("set_dir"))
+        captured["pair"] = kwargs.pop("pair")
         captured["kwargs"] = kwargs
         return {"pair": pair, "arms": ["1p2z", "1m2z", "1z2p", "1z2m"]}
 
@@ -56,7 +75,9 @@ def test_generate_run_pair_delegates_to_narcissus(tmp_path, monkeypatch):
         "gaia_cat": "/aux/gaia.h5",
         "dust_map": "/aux/sfd_ebv.fits",
         "real_dir": "/real",
-        "bulge_disk": True,
+        "bulge_disk": False,
+        "asteroids": False,
+        "bands": ["u", "g"],
     }
     res = gen.run_pair(cfg, "00", workers=8)
     assert res["pair"] == "00"
@@ -65,10 +86,13 @@ def test_generate_run_pair_delegates_to_narcissus(tmp_path, monkeypatch):
     assert captured["kwargs"]["dust_map"] == "/aux/sfd_ebv.fits"
     assert captured["kwargs"]["real_dir"] == "/real"
     assert captured["kwargs"]["donor_catalogue"] == "/data/final_cat-296.287.hdf5"
-    assert "bands" not in captured["kwargs"]
-    assert "donor" not in captured["kwargs"]
+    assert captured["kwargs"]["prior_path"] == "/kit/prior.npz"
     assert captured["kwargs"]["workers"] == 8
-    assert captured["kwargs"]["bulge_disk"] is True
+    assert captured["kwargs"]["overwrite"] is True
+    # what the config sets reaches the drawer, and the rest keeps the drawer's default
+    assert captured["kwargs"]["bulge_disk"] is False
+    assert captured["kwargs"]["asteroids"] is False
+    assert captured["kwargs"]["cirrus_glow"] == 1.0
 
 
 def _write_synthetic_set_and_run(
