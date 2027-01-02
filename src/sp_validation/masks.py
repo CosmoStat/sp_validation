@@ -21,6 +21,7 @@ from . import ccds, circles, polygons, seen_only_in_r
 _KIND_ALIASES = {"smaller_equal": "less_equal"}
 
 REMOTE_SCHEMES = ("arc:", "vos:")
+ROOT = Path(__file__).resolve().parents[2]
 
 _KIND_OPS = {
     "equal": lambda a, v: a == v,
@@ -75,14 +76,15 @@ def apply_condition(array, kind, value, ignore_bits=0):
 def map_path(source):
     """Return a local path to the sky map ``source`` names.
 
-    ``source`` is a path, or an ``arc:``/``vos:`` URL on CANFAR. A URL is
+    ``source`` is a path (relative to the repository root, or absolute), or an
+    ``arc:``/``vos:`` URL on CANFAR. A URL is
     fetched once with ``vcp`` into the mask cache, ``$SP_VALIDATION_MASK_CACHE``
     or ``~/.cache/sp_validation/masks``, mirroring its remote path, and read
     from there afterwards.
     """
     source = str(source)
     if not source.startswith(REMOTE_SCHEMES):
-        return source
+        return str(ROOT / source)
     rel = source.split(":", 1)[1].lstrip("/")
     env_cache = os.environ.get("SP_VALIDATION_MASK_CACHE")
     cache = (
