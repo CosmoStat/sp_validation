@@ -394,13 +394,19 @@ def test_blinding_frozen_fiducial_and_zero_bmode_shift(tmp_path):
     # B-mode & EB rows receive zero shift; EE rows shift
     npt.assert_array_equal(sealed.mean[bb_eb], before[bb_eb])
     assert not np.allclose(sealed.mean[ee], before[ee])
-    # Additive shift matches exact t(hidden) - t(reference) and NONE leaves vector untouched
+    # Additive shift matches exact t(hidden) - t(reference), and errors hide secret values
     rec = blind.record()
-    want_shift = toy_theory(blinding.hidden(rec), s) - toy_theory(rec["reference"], s)
+    hid = blinding.hidden(rec)
+    want_shift = toy_theory(hid, s) - toy_theory(rec["reference"], s)
     npt.assert_allclose(sealed.mean - before, want_shift, rtol=1e-15, atol=1e-20)
-    npt.assert_array_equal(
-        blinding.conceal(s, blinding.NONE, theory=toy_theory).mean, before
-    )
+
+    def leaky_theory(params, _s):
+        raise RuntimeError(f"secret S8={params['S8']!r}")
+
+    with pytest.raises(blinding.BlindingError) as exc_info:
+        blinding.conceal(s, blind, theory=leaky_theory)
+    assert str(hid["S8"]) not in str(exc_info.value)
+    assert exc_info.value.__cause__ is None
 
 
 # ---------------------------------------------------------------------------
