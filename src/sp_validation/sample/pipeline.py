@@ -213,6 +213,7 @@ def source_columns(
         )
     lists = selection.get("ccds") or {}
     circle_lists = selection.get("circles") or {}
+    polygon_lists = selection.get("polygons") or {}
     sky_maps = selection.get("maps") or {}
     names = [
         name
@@ -221,6 +222,7 @@ def source_columns(
         and name not in _SOURCE
         and name not in lists
         and name not in circle_lists
+        and name not in polygon_lists
         and not (available and name not in available and name in sky_maps)
     ]
     if seen_only_in_r.COLUMN in cuts:

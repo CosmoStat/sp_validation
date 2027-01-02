@@ -59,6 +59,12 @@ maps:
 circles:
   MASK_BRIGHT_STARS: config/calibration/bright_stars_dr6.csv
 
+# Sky polygons whose interior is masked (sp_validation.polygons): Subaru g and z
+# chips whose coadd astrometric solution lies more than 0.2" from the camera
+# model within 48' of the field center.
+polygons:
+  MASK_MISPLACED_SUBARU: config/calibration/misplaced_subaru_chips.csv
+
 # Masks
 ## Cuts on catalogue columns, in the v2 grammar (sp_validation.grammar)
 dat:
@@ -88,6 +94,10 @@ dat:
     value: False
   - col_name: MASK_BRIGHT_STARS
     label: "bright stars and nearby galaxies (DR6 gaps)"
+    kind: equal
+    value: False
+  - col_name: MASK_MISPLACED_SUBARU
+    label: "misplaced Subaru g or z chip"
     kind: equal
     value: False
   # A search in Subaru g or z takes the light of these stars beyond the coadd's PSF

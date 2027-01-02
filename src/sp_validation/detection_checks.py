@@ -59,7 +59,7 @@ import yaml
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import circles, masks, response, seen_only_in_r
+from . import circles, masks, polygons, response, seen_only_in_r
 from .data_roots import load_yaml
 from .hats import ROOT
 from .nz import inputs as nz_inputs
@@ -166,13 +166,15 @@ def owned(tile, ra, dec):
     return pipeline.primary_mask(np.full(len(ra), float(tile)), ra, dec)
 
 
-def masked(maps, ra, dec, circle_lists=None):
-    """Whether any of the maps or circle lists masks each position."""
+def masked(maps, ra, dec, circle_lists=None, polygon_lists=None):
+    """Whether any of the maps, circle lists, or polygon lists masks each position."""
     out = np.zeros(len(ra), bool)
     for source in maps.values():
         out |= masks.on_map(source, ra, dec)
     for path in (circle_lists or {}).values():
         out |= circles.inside(ra, dec, circles.read(path))
+    for path in (polygon_lists or {}).values():
+        out |= polygons.inside(ra, dec, polygons.read(path))
     return out
 
 
@@ -478,14 +480,17 @@ def reduce_tile(path, tile, inputs):
 
     # The clear sky the tile owns, and holes in it
     circle_lists = selection.get("circles")
+    polygon_lists = selection.get("polygons")
     points = grid()
     flat = points.reshape(-1, 2)
     pra, pdec = to_sky(tile, flat)
     clear = owned(tile, pra, pdec)
-    clear[clear] = ~masked(maps, pra[clear], pdec[clear], circle_lists)
+    clear[clear] = ~masked(maps, pra[clear], pdec[clear], circle_lists, polygon_lists)
     everything = to_plane(tile, ra[found], dec[found])
     clear_sky_row = (
-        clear_row & ~masked({}, *position, circle_lists) if circle_lists else clear_row
+        clear_row & ~masked({}, *position, circle_lists, polygon_lists)
+        if (circle_lists or polygon_lists)
+        else clear_row
     )
     number = (found & own & clear_sky_row).sum()
     radius = np.sqrt(EXPECTED / np.pi * clear.sum() * GRID**2 / max(number, 1))
