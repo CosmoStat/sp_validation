@@ -13,5 +13,6 @@ table = ptes(
     sacc_io.load(snakemake.input.sacc),  # noqa: F821
     p["reporting"],
     p["scale_cut"],
+    p["ell_range"],
 )
 Path(snakemake.output.ptes).write_text(json.dumps(table, indent=1) + "\n")  # noqa: F821
