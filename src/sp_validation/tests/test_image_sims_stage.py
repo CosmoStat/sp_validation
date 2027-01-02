@@ -274,3 +274,77 @@ def test_build_donor_catalogue_from_r_coadd(tmp_path):
         assert np.all(hf["FLUX_RADIUS"][:] > 1.5) and np.all(hf["FLUX_RADIUS"][:] < 3.5)
         assert np.all(hf["SNR_WIN"][:] > 50.0)
         assert np.all(hf["FLAGS"][:] == 0)
+
+
+def test_kit_cosmic_rays_pin_and_stale_cache_replacement(tmp_path):
+    """Versioned cosmic_rays pin keeps legacy name intact and replaces stale cached copies on MD5 mismatch."""
+    remote_name, expected_md5 = stage.KIT_FILES["cosmic_rays.npz"]
+    assert remote_name != "cosmic_rays.npz"
+    assert len(expected_md5) == 32
+
+    srv_root = tmp_path / "srv"
+    srv_root.mkdir()
+    old_bytes = b"OLD_COSMIC_RAY_LIBRARY"
+    new_bytes = b"NEW_UNCAPPED_COSMIC_RAY_LIBRARY"
+    new_md5 = hashlib.md5(new_bytes).hexdigest()
+    (srv_root / remote_name).write_bytes(new_bytes)
+
+    def handler(*a, **kw):
+        return _RangeHandler(*a, directory=str(srv_root), **kw)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{port}/{remote_name}"
+        # 1. Remote download replaces stale regular file when MD5 mismatches.
+        dest_file = tmp_path / "run_http" / "kit" / "cosmic_rays.npz"
+        dest_file.parent.mkdir(parents=True)
+        dest_file.write_bytes(old_bytes)
+        stage.download_file(url, dest_file, cert=None, expected_md5=new_md5)
+        assert dest_file.read_bytes() == new_bytes
+
+        # 2. Remote download replaces stale symlink without modifying the old symlink target.
+        legacy_target = tmp_path / "legacy_cosmic_rays.npz"
+        legacy_target.write_bytes(old_bytes)
+        dest_link = tmp_path / "run_link" / "kit" / "cosmic_rays.npz"
+        dest_link.parent.mkdir(parents=True)
+        dest_link.symlink_to(legacy_target)
+        stage.download_file(url, dest_link, cert=None, expected_md5=new_md5)
+        assert not dest_link.is_symlink()
+        assert dest_link.read_bytes() == new_bytes
+        assert legacy_target.read_bytes() == old_bytes
+
+        # 3. Local mirror symlink replaces stale file/symlink/dangling symlink when MD5 matches.
+        local_new = tmp_path / "mirror" / "kit" / remote_name
+        local_new.parent.mkdir(parents=True)
+        local_new.write_bytes(new_bytes)
+
+        for label, setup in (
+            ("file", lambda p: p.write_bytes(old_bytes)),
+            ("stale_link", lambda p: p.symlink_to(legacy_target)),
+            ("dangling_link", lambda p: p.symlink_to(tmp_path / "missing.npz")),
+        ):
+            dest = tmp_path / f"local_{label}" / "kit" / "cosmic_rays.npz"
+            dest.parent.mkdir(parents=True)
+            setup(dest)
+            out, src = stage._symlink_or_download(
+                local_new, url, dest, remote_only=False, cert=None, expected_md5=new_md5
+            )
+            assert out == dest and dest.is_symlink() and dest.resolve() == local_new.resolve()
+            assert src == str(local_new.resolve())
+            assert dest.read_bytes() == new_bytes
+
+        # 4. Local mirror with mismatched MD5 falls back to verified HTTP download.
+        bad_local = tmp_path / "bad_mirror" / remote_name
+        bad_local.parent.mkdir(parents=True)
+        bad_local.write_bytes(old_bytes)
+        dest_fb = tmp_path / "fallback" / "kit" / "cosmic_rays.npz"
+        _, src = stage._symlink_or_download(
+            bad_local, url, dest_fb, remote_only=False, cert=None, expected_md5=new_md5
+        )
+        assert src == url and dest_fb.read_bytes() == new_bytes
+    finally:
+        server.shutdown()
+        server.server_close()
