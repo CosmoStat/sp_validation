@@ -376,17 +376,22 @@ def build_exposure_kit(
     flag_path: Path,
     psf_tar_path: Path,
     out_npz: Path,
-) -> tuple[list[float], list[list[float]]]:
+) -> dict[str, list]:
     """Assemble ``kit/exp/<exp>.npz`` from real CFIS exposure files and PSF tar (``publish_exp`` or PSFEx).
 
     Stores headers, delivered flags, per-CCD 2D sky slopes, per-CCD PSF files, and any held-out
     ``validation_psf`` star residuals embedded in the PSF tar.
-    Returns ``(rms_per_ccd, corners_ra_dec)`` for ``blocks/<pair>.json``.
+    Returns what ``blocks/<pair>.json`` holds of each CCD: ``rms``, 1.4826 times the median absolute deviation
+    of its pixels, which moves in steps of 1.4826 ADU and counts faint sources; ``white_rms``, the noise of
+    blank sky, which the drawn exposures take; and ``corners`` (RA, Dec).
     """
+    from narcissus.survey.surveys.unions_conditions import sky_stats
+
     heads: list[str] = []
     flags = np.zeros((40, CCD_NY, CCD_NX), dtype=np.uint8)
     sky_slopes = np.zeros((40, 2), dtype=np.float32)
     rms_list: list[float] = []
+    white_rms: list[float] = []
     corners: list[list[float]] = []
 
     with fits.open(image_path) as img_hdul, fits.open(flag_path) as flg_hdul:
@@ -400,6 +405,7 @@ def build_exposure_kit(
             flags[ccd, : flg.shape[0], : flg.shape[1]] = flg
             rms_c, slope_c = _ccd_sky_rms_and_slope(img, flg)
             rms_list.append(rms_c)
+            white_rms.append(round(sky_stats(img, (flg == 0) & (img > 0))[1], 4))
             sky_slopes[ccd] = slope_c
             w = WCS(_trim_ccd_header(hdr))
             pts = w.all_pix2world(
@@ -435,7 +441,7 @@ def build_exposure_kit(
         os.replace(tmp_path, out_npz)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return rms_list, corners
+    return {"rms": rms_list, "white_rms": white_rms, "corners": corners}
 
 
 def skills_patches(half_widths: list[float]) -> list[list[float]]:
@@ -671,8 +677,8 @@ def _stage_exposure(
     local_exposures_dir: str | None,
     local_root: Path | None,
     cert: Path | None,
-) -> tuple[str, list[float], list[list[float]], str]:
-    """Build one exposure's kit file: its name, noise [ADU] and corners per CCD, and where it came from.
+) -> tuple[str, dict[str, list], str]:
+    """Build one exposure's kit file: its name, what `build_exposure_kit` measured per CCD, and where it came from.
 
     Its PSF models are those that ShapePipe published under ``published_exp_dirs``, which must then hold
     every exposure; without such directories they are the archive's PSFEx models.
@@ -684,11 +690,10 @@ def _stage_exposure(
     flg_target = real_exp_dir / f"{exp}p.flag.fits.fz"
     if (
         out_npz.is_file()
-        and exp in cached_meta
+        and "white_rms" in cached_meta.get(exp, {})
         and (not keep_real or (img_target.is_file() and wgt_target.is_file() and flg_target.is_file()))
     ):
-        m = cached_meta[exp]
-        return exp, m["rms"], m["corners"], "cached"
+        return exp, cached_meta[exp], "cached"
 
     psf_tar = kit_dir / "exp_psf" / f"{exp}.tar"
     psf_url = f"{IMSIM_VAULT}/exp_psf/{exp}.tar"
@@ -761,8 +766,8 @@ def _stage_exposure(
                 remote_only=remote_only,
                 cert=cert,
             )
-        rms, corners = build_exposure_kit(exp, img_p, flg_p, psf_tar, out_npz)
-    return exp, rms, corners, f"{VAULT}/pitcairn/{exp}p.fits.fz"
+        meta = build_exposure_kit(exp, img_p, flg_p, psf_tar, out_npz)
+    return exp, meta, f"{VAULT}/pitcairn/{exp}p.fits.fz"
 
 
 def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -908,8 +913,6 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # 5. Per-exposure kit/exp/<exp>.npz (+ optional real exposures for Balrog).
     all_exps = sorted({e for exps in tile_exps.values() for e in exps})
-    exp_rms: dict[str, list[float]] = {}
-    exp_corners: dict[str, list[list[float]]] = {}
     exp_meta_cache = kit_dir / "exp" / "meta.json"
     cached_meta = (
         json.loads(exp_meta_cache.read_text()) if exp_meta_cache.is_file() else {}
@@ -932,10 +935,8 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             staged_exps = list(pool.map(stage_exposure, all_exps))
     else:
         staged_exps = [stage_exposure(exp) for exp in all_exps]
-    for e, rms, corners, src in staged_exps:
-        exp_rms[e] = rms
-        exp_corners[e] = corners
-        cached_meta[e] = {"rms": rms, "corners": corners}
+    for e, meta, src in staged_exps:
+        cached_meta[e] = meta
         sources[f"exp/{e}"] = src
     exp_meta_cache.parent.mkdir(parents=True, exist_ok=True)
     exp_meta_cache.write_text(json.dumps(cached_meta, indent=2, sort_keys=True) + "\n")
@@ -1095,7 +1096,7 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
         patches = skills_patches([
             reach(
                 np.mean([tile_centres_map[t] for t in tiles], axis=0).tolist(),
-                [c for t in tiles for e in tile_exps[t] for c in exp_corners[e]],
+                [c for t in tiles for e in tile_exps[t] for c in cached_meta[e]["corners"]],
             )
             for tiles in pairs_map.values()
         ])
@@ -1115,8 +1116,9 @@ def stage_inputs(cfg: dict[str, Any]) -> dict[str, Any]:
             "tile_centres": centres,
             "tile_exposures": {t: tile_exps[t] for t in tiles},
             "tile_bands": {t: tile_bands[t] for t in tiles},
-            "exposure_corners": {e: exp_corners[e] for e in p_exps},
-            "rms": {e: exp_rms[e] for e in p_exps},
+            "exposure_corners": {e: cached_meta[e]["corners"] for e in p_exps},
+            "rms": {e: cached_meta[e]["rms"] for e in p_exps},
+            "white_rms": {e: cached_meta[e]["white_rms"] for e in p_exps},
             "star_density": _tile_star_density(mean_ra, mean_dec),
             "seed": base_seed + p_idx,
             "patch_centre": patches[p_idx],

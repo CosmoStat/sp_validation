@@ -222,6 +222,7 @@ def test_stage_inputs_from_empty_dir_over_http(tmp_path, monkeypatch):
     assert block["tile_bands"] == {"204.240": ["r", "g", "z", "z2"]}
     assert len(block["rms"]["2332724"]) == 2
     assert block["rms"]["2332724"][0] == pytest.approx(12.5, abs=2.5)
+    assert block["white_rms"]["2332724"] == pytest.approx([12.5, 12.5], rel=0.05)
     assert len(block["exposure_corners"]["2332724"]) == 8
 
     kit_exp = np.load(set_dir / "kit" / "exp" / "2332724.npz")
