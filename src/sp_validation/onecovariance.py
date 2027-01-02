@@ -486,25 +486,38 @@ def read_list_covariance(list_path, row_map, *, n_rows=None, probe_map=None):
 
     th1, th2 = num[:, 0], num[:, 1]
     bins = np.rint(num[:, 4:8]).astype(int)
-    grid = np.unique(np.concatenate([th1, th2]))
-    a1 = np.searchsorted(grid, th1)
-    a2 = np.searchsorted(grid, th2)
 
-    n = (max(row_map.values()) + 1) if n_rows is None else int(n_rows)
-    row_i = np.full(len(obs), -1, dtype=int)
-    row_j = np.full(len(obs), -1, dtype=int)
     pat = re.compile("|".join(sorted(pmap, key=len, reverse=True)))
+    obs_probes = {}
+    probe_thetas: dict[str, list[np.ndarray]] = {}
     for o in np.unique(obs):
         found = pat.findall(o)
         if len(found) != 2:
             raise ValueError(f"cannot parse probe pair from observable label {o!r}")
         pa, pb = pmap[found[0]], pmap[found[1]]
-        for k in np.flatnonzero(obs == o):
+        obs_probes[o] = (pa, pb)
+        idx = np.flatnonzero(obs == o)
+        probe_thetas.setdefault(pa, []).append(th1[idx])
+        probe_thetas.setdefault(pb, []).append(th2[idx])
+
+    probe_grids = {
+        probe: np.unique(np.concatenate(chunks))
+        for probe, chunks in probe_thetas.items()
+    }
+
+    n = (max(row_map.values()) + 1) if n_rows is None else int(n_rows)
+    row_i = np.full(len(obs), -1, dtype=int)
+    row_j = np.full(len(obs), -1, dtype=int)
+    for o, (pa, pb) in obs_probes.items():
+        idx = np.flatnonzero(obs == o)
+        a1 = np.searchsorted(probe_grids[pa], th1[idx])
+        a2 = np.searchsorted(probe_grids[pb], th2[idx])
+        for pos, k in enumerate(idx):
             row_i[k] = row_map.get(
-                (pa, int(bins[k, 0]), int(bins[k, 1]), int(a1[k])), -1
+                (pa, int(bins[k, 0]), int(bins[k, 1]), int(a1[pos])), -1
             )
             row_j[k] = row_map.get(
-                (pb, int(bins[k, 2]), int(bins[k, 3]), int(a2[k])), -1
+                (pb, int(bins[k, 2]), int(bins[k, 3]), int(a2[pos])), -1
             )
 
     ok = (row_i >= 0) & (row_j >= 0)

@@ -451,7 +451,15 @@ def test_cached_fields_and_corr_only_match_uncached_reference(tmp_path):
     r2 = m3.measure_real(
         sv, sources, lenses, rand_cat=rand_cat, rr_cache=rr_cache, num_threads=2
     )
-    for k in ("values", "theta", "npairs", "weight", "var_noise", "boost", "gammat_random"):
+    for k in (
+        "values",
+        "theta",
+        "npairs",
+        "weight",
+        "var_noise",
+        "boost",
+        "gammat_random",
+    ):
         np.testing.assert_allclose(r1[k], got[k], rtol=1e-12, atol=1e-12)
         np.testing.assert_allclose(r2[k], got[k], rtol=1e-12, atol=1e-12)
 
@@ -461,24 +469,37 @@ def test_cached_fields_and_corr_only_match_uncached_reference(tmp_path):
     rcat = m3._positions(randoms["ra"], randoms["dec"], randoms["w"])
     l0 = m3._positions(*m3.lens_bin(sv, lenses, 0, None))
     ra, dec, w, g1, g2 = m3.source_bin(sv, sources, 0)
-    s0 = treecorr.Catalog(ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg")
-    rr = treecorr.NNCorrelation(**kw_nn); rr.process(rcat, low_mem=True, corr_only=False)
-    dd = treecorr.NNCorrelation(**kw_nn); dd.process(l0, low_mem=True, corr_only=False)
-    dr = treecorr.NNCorrelation(**kw_nn); dr.process(l0, rcat, low_mem=True, corr_only=False)
+    s0 = treecorr.Catalog(
+        ra=ra, dec=dec, g1=g1, g2=g2, w=w, ra_units="deg", dec_units="deg"
+    )
+    rr = treecorr.NNCorrelation(**kw_nn)
+    rr.process(rcat, low_mem=True, corr_only=False)
+    dd = treecorr.NNCorrelation(**kw_nn)
+    dd.process(l0, low_mem=True, corr_only=False)
+    dr = treecorr.NNCorrelation(**kw_nn)
+    dr.process(l0, rcat, low_mem=True, corr_only=False)
     w_ref, var_w_ref = dd.calculateXi(rr=rr, dr=dr)
     w_row = next(k for k, b in enumerate(sv.real_blocks) if b[1:] == ("w", "g0", "g0"))
     np.testing.assert_allclose(got["values"][w_row], w_ref, rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(got["var_noise"][w_row], var_w_ref, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        got["var_noise"][w_row], var_w_ref, rtol=1e-12, atol=1e-12
+    )
 
-    ng = treecorr.NGCorrelation(**kw_ng); ng.process(l0, s0, low_mem=True, corr_only=False)
-    rg = treecorr.NGCorrelation(**kw_ng); rg.process(rcat, s0, low_mem=True, corr_only=False)
+    ng = treecorr.NGCorrelation(**kw_ng)
+    ng.process(l0, s0, low_mem=True, corr_only=False)
+    rg = treecorr.NGCorrelation(**kw_ng)
+    rg.process(rcat, s0, low_mem=True, corr_only=False)
     boost_ref = (ng.weight * (rcat.sumw / l0.sumw)) / rg.weight
     gt_ref = boost_ref * ng.xi - rg.xi
     lens_n = np.sum(l0.w**2) / l0.sumw
     rand_n = np.sum(rcat.w**2) / rcat.sumw
     var_gt_ref = boost_ref**2 * lens_n * ng.varxi + rand_n * rg.varxi
-    gt_row = next(k for k, b in enumerate(sv.real_blocks) if b[1:] == ("gammat", "g0", "l0"))
+    gt_row = next(
+        k for k, b in enumerate(sv.real_blocks) if b[1:] == ("gammat", "g0", "l0")
+    )
     np.testing.assert_allclose(got["values"][gt_row], gt_ref, rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(got["var_noise"][gt_row], var_gt_ref, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        got["var_noise"][gt_row], var_gt_ref, rtol=1e-12, atol=1e-12
+    )
     np.testing.assert_allclose(got["gammat_random"][0], rg.xi, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(got["boost"][0], boost_ref, rtol=1e-12, atol=1e-12)

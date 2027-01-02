@@ -177,10 +177,10 @@ models:
       nz: ../inputs/nz_v2.0.1_elais_n1/nz_lenses.txt
     priors: &data_priors
       cosmology: &data_cosmology
-        # Wide enough for every point the blind can hide: with the box above, a hidden S8
-        # of +0.075 and Omega_m of -0.1 lies outside it and the fit misses S8 by 0.08.
+        # Wide enough for every point the blind can hide across the h prior:
+        # at Omega_m = 0.41 and h = 0.80, omch2 = 0.240 (0.20 clipped above h = 0.74).
         logA: {dist: flat, min: 1.61, max: 5.0}
-        omch2: {dist: flat, min: 0.051, max: 0.2}
+        omch2: {dist: flat, min: 0.051, max: 0.255}
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
         nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators

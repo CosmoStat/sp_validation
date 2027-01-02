@@ -78,14 +78,38 @@ COSEBIS_CUTS = (
 )
 # Pseudo-Cℓ bandpower edges: square-root-like spacing whose unions are the
 # B-mode bands of v2.0.1's survey-wide budget (unions/v2-1-0-run/bmode-targets).
-CL_EDGES = (100, 200, 300, 450, 650, 1000, 1250, 1500, 1750, 2048, 2374, 2700, 3072, 3584, 4096)
+CL_EDGES = (
+    100,
+    200,
+    300,
+    450,
+    650,
+    1000,
+    1250,
+    1500,
+    1750,
+    2048,
+    2374,
+    2700,
+    3072,
+    3584,
+    4096,
+)
 #: Bandpower edges of the tomographic spectra, the range their amplitude averages, and the bin pairs.
 PAIR_EDGES = (100, 300, 450, 650, 1000, 1300, 1600, 2048)
 PAIR_RANGE = (300, 1600)
 BIN_PAIRS = tuple((a, b) for a in range(1, 5) for b in range(a, 5))
 # Galaxies that carry B in v2.0.1 whatever their tomographic bin.
 BRIGHT_SNR = 45
-CL_BANDS = ((300, 1000), (1000, 1500), (1500, 2048), (2048, 2700), (2700, 4096), (1000, 2048), (1000, 4096))
+CL_BANDS = (
+    (300, 1000),
+    (1000, 1500),
+    (1500, 2048),
+    (2048, 2700),
+    (2700, 4096),
+    (1000, 2048),
+    (1000, 4096),
+)
 # Neighbour radii (arcsec) of the close-pair BB floor; at ~11 galaxies per
 # arcmin² nearly every galaxy has a neighbour within 15″.
 CLOSE_PAIR_RADII = (2.0, 3.0, 5.0)
@@ -203,8 +227,12 @@ def alpha_by_size(e, p, w, tile, size):
         if m.sum() < 100:
             continue
         r = one_point_alpha(e[:, m], p[:, m], w[m], tile[m])
-        out[name] = dict(alpha=r["alpha"], sigma_alpha=r["sigma_alpha"],
-                         weight_fraction=float(w[m].sum() / w.sum()), n=int(m.sum()))
+        out[name] = dict(
+            alpha=r["alpha"],
+            sigma_alpha=r["sigma_alpha"],
+            weight_fraction=float(w[m].sum() / w.sum()),
+            n=int(m.sum()),
+        )
     return out
 
 
@@ -327,7 +355,11 @@ def star_residuals(st_all):
         fraction_of_selected=float(faint.mean()),
         all=purity(faint),
         by_fwhm=[
-            dict(lo=float(lo), hi=float(hi), **purity(faint & (fwhm_all >= lo) & (fwhm_all < hi)))
+            dict(
+                lo=float(lo),
+                hi=float(hi),
+                **purity(faint & (fwhm_all >= lo) & (fwhm_all < hi)),
+            )
             for lo, hi in zip(fwhm_edges[:-1], fwhm_edges[1:])
         ],
     )
@@ -380,12 +412,13 @@ def star_residuals(st_all):
         stars_per_ccd_mean=float(per_ccd.mean()),
         stars_per_ccd_p10=float(np.percentile(per_ccd, 10)),
         all=region(np.ones(len(st), bool)),
-        clean=dict(mag=list(STAR_MAG_CLEAN), **region((mag >= STAR_MAG_CLEAN[0]) & (mag < STAR_MAG_CLEAN[1]))),
+        clean=dict(
+            mag=list(STAR_MAG_CLEAN),
+            **region((mag >= STAR_MAG_CLEAN[0]) & (mag < STAR_MAG_CLEAN[1])),
+        ),
         edge_0_50px=region(edge < 50),
         interior_ge200px=region(edge >= 200),
-        de_vs_mag=binned(
-            mag_all[core_all], np.hypot(d1a, d2a)[core_all], MAG_EDGES
-        ),
+        de_vs_mag=binned(mag_all[core_all], np.hypot(d1a, d2a)[core_all], MAG_EDGES),
         dT_vs_mag=binned(mag_all[core_all], dTa[core_all], MAG_EDGES),
         dT_vs_edge_px=binned(edge, dT, np.array([0, 50, 100, 200, 500, 1100])),
         de1_vs_edge_px=binned(edge, d1, np.array([0, 50, 100, 200, 500, 1100])),
@@ -402,7 +435,14 @@ def star_residuals(st_all):
     on_all = ccds.listed(keys, exp_all, sel_all["CCD_NB"].to_numpy(np.int64)) & inr
     if on_all.any():
         out["listed_ccds"] = dict(
-            n_ccds=int(len(np.unique(exp_all[on_all] * 100 + sel_all["CCD_NB"].to_numpy(np.int64)[on_all]))),
+            n_ccds=int(
+                len(
+                    np.unique(
+                        exp_all[on_all] * 100
+                        + sel_all["CCD_NB"].to_numpy(np.int64)[on_all]
+                    )
+                )
+            ),
             n_stars=int(on_all.sum()),
             outlier_fraction=float(1 - core_all[on_all].mean()),
             **region(ccds.listed(keys, exp, ccd)),
@@ -802,34 +842,57 @@ def single_exposure_bmodes(gal, epochs, npatch, threads):
 SHEAR_RATIO_THETA = (5.0, 100.0)
 
 
-def shear_ratio(ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RATIO_THETA):
+def shear_ratio(
+    ra, dec, w, e_new, e_old, threads, patch_centers, theta=SHEAR_RATIO_THETA
+):
     """Shear calibration of new relative to old on matched galaxies:
     the pair-weighted mean of ξ₊(new × old) over that of ξ₊(old × old) at ``theta``,
     which is ``(1 + m_new) / (1 + m_old)``; shared shape noise largely
     cancels in the ratio. Jackknife error over ``patch_centers``. Only the
     ratio leaves, so no E-mode amplitude does."""
     cats = [
-        treecorr.Catalog(ra=ra, dec=dec, w=w, g1=e[0], g2=e[1], ra_units="deg",
-                         dec_units="deg", patch_centers=patch_centers)
+        treecorr.Catalog(
+            ra=ra,
+            dec=dec,
+            w=w,
+            g1=e[0],
+            g2=e[1],
+            ra_units="deg",
+            dec_units="deg",
+            patch_centers=patch_centers,
+        )
         for e in (e_new, e_old)
     ]
     gg = []
     for pair in ((cats[0], cats[1]), (cats[1],)):
-        g = treecorr.GGCorrelation(min_sep=theta[0], max_sep=theta[1], nbins=8,
-                                   sep_units="arcmin", var_method="jackknife",
-                                   cross_patch_weight="match", num_threads=threads)
+        g = treecorr.GGCorrelation(
+            min_sep=theta[0],
+            max_sep=theta[1],
+            nbins=8,
+            sep_units="arcmin",
+            var_method="jackknife",
+            cross_patch_weight="match",
+            num_threads=threads,
+        )
         g.process(*pair)
         gg.append(g)
 
     # Pair-weighted mean products: the cross-correlation counts each pair in
     # both orders, the auto-correlation once.
     def ratio(cs):
-        return np.array([(np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[0].weight))
-                         / (np.sum(cs[1].xip * cs[1].weight) / np.sum(cs[1].weight))])
+        return np.array(
+            [
+                (np.sum(cs[0].xip * cs[0].weight) / np.sum(cs[0].weight))
+                / (np.sum(cs[1].xip * cs[1].weight) / np.sum(cs[1].weight))
+            ]
+        )
 
     cov = treecorr.estimate_multi_cov(gg, "jackknife", func=ratio)
-    return dict(value=float(ratio(gg)[0]), sigma=float(math.sqrt(cov[0, 0])),
-                theta_arcmin=list(theta))
+    return dict(
+        value=float(ratio(gg)[0]),
+        sigma=float(math.sqrt(cov[0, 0])),
+        theta_arcmin=list(theta),
+    )
 
 
 def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6):
@@ -873,7 +936,9 @@ def config_bmodes(theta, xip, xim, weight, cov, npatch, *, blind=True, nmodes=6)
         signal_bins={
             f"{k}_{name}": dict(
                 value=float(eb[k][i]),
-                sigma=float(math.sqrt(cov_b[i + nr * (k == "xim_B"), i + nr * (k == "xim_B")])),
+                sigma=float(
+                    math.sqrt(cov_b[i + nr * (k == "xim_B"), i + nr * (k == "xim_B")])
+                ),
             )
             for k, i, name in XIB_SIGNAL
         },
@@ -912,7 +977,12 @@ def _cl_field(th, ph, w, e1, e2, lmax):
     import pymaster as nmt
 
     return nmt.NmtFieldCatalog(
-        positions=[th, ph], weights=w, field=[e1, -e2], lmax=lmax, lmax_mask=lmax, spin=2
+        positions=[th, ph],
+        weights=w,
+        field=[e1, -e2],
+        lmax=lmax,
+        lmax_mask=lmax,
+        spin=2,
     )
 
 
@@ -1131,7 +1201,9 @@ def removal_bb(ra, dec, w, e1, e2, cuts, lmax, nrot, workspace=None):
     return out
 
 
-def close_pair_bb(ra, dec, w, e1, e2, lmax, nrot, radii=CLOSE_PAIR_RADII, workspace=None):
+def close_pair_bb(
+    ra, dec, w, e1, e2, lmax, nrot, radii=CLOSE_PAIR_RADII, workspace=None
+):
     """The white BB floor close galaxy pairs make, blind: :func:`removal_bb`
     of the galaxies that have a neighbour within each radius (arcsec)."""
     cuts = {f"{r:g}": has_neighbour(ra, dec, r) for r in radii}
@@ -1173,7 +1245,12 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
         fs = _cl_field(th, ph, w, en[0] - s * eo[0], en[1] - s * eo[1], b.lmax)
         ws = _cl_workspace(fo, b, cache)
         bb = [cross(ws, f, f) for f in (fo, fn, fd, fs)]
-        return (bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]), (fo, fn, fd, fs)
+        return (bb[0], bb[1], bb[1] - bb[0], bb[2], bb[1] - s * s * bb[0], bb[3]), (
+            fo,
+            fn,
+            fd,
+            fs,
+        )
 
     def cross(ws, f, g):
         return ws.decouple_cell(nmt.compute_coupled_cell(f, g))[3]
@@ -1202,7 +1279,10 @@ def paired_pseudo_cl(ra, dec, w, old, new, lmax, nrot):
     )
     for j, (k, a) in enumerate((("delta", 1.0), ("delta_scaled", s))):
         u, d = dn + a * do, dn - a * do
-        dot = lambda x, y: np.sum(w**2 * (x * y).sum(0))
+
+        def dot(x, y):
+            return np.sum(w**2 * (x * y).sum(0))
+
         rho2 = float(dot(u, d) ** 2 / (dot(u, u) * dot(d, d)))
         x = out[k]
         null = np.array(x["sigma_noise_only"])
@@ -1256,7 +1336,9 @@ def diff_star_cross(ra, dec, w, d, stars, lmax, nrot):
         a = Wa.decouple_cell(nmt.compute_coupled_cell(fs, fs))
         xr, ar = [], []
         for c, s_ in _rotations(len(sw), nrot):
-            fr = _cl_field(sth, sph, sw, c * de[0] - s_ * de[1], s_ * de[0] + c * de[1], b.lmax)
+            fr = _cl_field(
+                sth, sph, sw, c * de[0] - s_ * de[1], s_ * de[0] + c * de[1], b.lmax
+            )
             xr.append(Wx.decouple_cell(nmt.compute_coupled_cell(fd, fr)))
             ar.append(Wa.decouple_cell(nmt.compute_coupled_cell(fr, fr)))
         xr, ar = np.array(xr), np.array(ar)
@@ -1276,11 +1358,15 @@ def diff_star_cross(ra, dec, w, d, stars, lmax, nrot):
         split = float(np.median(mag))
         out[side] = dict(
             n_exposures=int(s["EXPOSURE"].nunique()),
-            stars_per_ccd_median=float(s.groupby(["EXPOSURE", "CCD_NB"]).size().median()),
+            stars_per_ccd_median=float(
+                s.groupby(["EXPOSURE", "CCD_NB"]).size().median()
+            ),
             seeing_median=float(np.median(seeing)),
             stars_per_deg2=float(len(s) / area),
             **crosses(s),
-            bright=dict(mag_split=split, **crosses(s[mag <= split].reset_index(drop=True))),
+            bright=dict(
+                mag_split=split, **crosses(s[mag <= split].reset_index(drop=True))
+            ),
         )
     return out
 
@@ -1452,7 +1538,9 @@ def main(argv=None):
                 gal, pd.read_parquet(epochs), npatch, a.threads
             )
         if st is not None:
-            m.setdefault("single_epoch", {})["stars"] = single_epoch.star_modes(st, seeing)
+            m.setdefault("single_epoch", {})["stars"] = single_epoch.star_modes(
+                st, seeing
+            )
     inputs = {
         f"{s}__{f}": v
         for s, r in m.get("leakage", {}).items()

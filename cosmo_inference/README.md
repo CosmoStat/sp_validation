@@ -56,16 +56,15 @@ A covariance reference contributes only its covariance, never its means or n(z).
 Reference rows are matched by statistic, tracer pair, grid and nominal angle (or measured angle if no nominal bin is stored).
 This allows a corrected data covariance to be used on a clean mock with identical nominal bins.
 
-The direct `sacc_to_twopoint_fits` converter retains the historical mixed ξ/Cℓ file layout and single-bin bytes.
-CSL's legacy reader cannot associate two separate covariances with such a mixed file, so inference preparation writes only the requested likelihood statistic.
+The direct `sacc_to_twopoint_fits` converter writes a mixed ξ/Cℓ file layout.
+CSL's 2pt reader cannot associate two separate covariances with a mixed file, so inference preparation writes only the requested likelihood statistic.
 The default is `statistic: xi`.
 `statistic: cell` selects a CELL_EE-only likelihood product, but the SAMPLE representation does not propagate SACC bandpower windows: a harmonic inference run must validate its window treatment separately.
 
-For the legacy single-bin PSF-leakage pipeline, add `rho_stats` and `tau_stats` sidecar FITS paths and select `cosmosis_pipeline_A_psf.ini`.
+For the single-bin PSF-leakage pipeline, add `rho_stats` and `tau_stats` sidecar FITS paths and select `cosmosis_pipeline_A_psf.ini`.
 Both sidecars are required; RHO_STATS carries variances absent from the SACC.
 The τ covariance comes from the SACC, including τ0–τ2 correlations.
-Tomographic PSF sidecars are not supported by that legacy model.
-The old ξ-file preparation CLI `scripts/cosmosis_fitting.py` is retired; its FITS builders survive only as a frozen byte-compatibility test oracle.
+Tomographic PSF sidecars are not supported by that single-bin model.
 
 ## Runtime
 

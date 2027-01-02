@@ -44,6 +44,7 @@ def _entry(rng):
 def test_points_and_error_bars_are_the_measurements_in_sigma(
     tmp_path, monkeypatch, capsys
 ):
+    monkeypatch.setitem(plt.rcParams, "text.usetex", plt.rcParams["text.usetex"])
     monkeypatch.syspath_prepend(str(SCRIPTS))
     import compare_b_modes
 

@@ -60,7 +60,7 @@ DEFAULT_SANDBOX = CACHE_DIR / "sandbox"
 
 # Bind mounts for interactive `exec`. candide's disks; override wholesale with
 # ``SPV_APPTAINER_BINDS`` or per-call with ``--bind``.
-DEFAULT_BINDS = "/home,/scratch,/automnt,/n17data,/n23data1,/n09data"
+DEFAULT_BINDS = "/home,/scratch,/automnt,/n08data,/n17data,/n23data1,/n09data,/softs"
 
 
 def local_sif():

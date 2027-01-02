@@ -2,8 +2,8 @@
 
 Run ``python scripts/glass_mock/paint_catalogue.py {maps,paint} --help``.
 The sky is a convergence alm, evaluated at each galaxy by a non-uniform SHT.
-Maps use HEALPix components; catalogue e2 is ``--pol-factor`` times HEALPix
-gamma2 (``-1`` for UNIONS, as cosmo_val reads it).
+Maps use HEALPix components; painted shear is ``g = -(gamma1 + i * pol_factor * gamma2)``,
+so for ``--pol-factor -1`` (UNIONS) HEALPix ``(Q, U) = (-e1, e2)``.
 """
 
 import argparse
@@ -58,7 +58,7 @@ def main():
         type=int,
         choices=[1, -1],
         default=-1,
-        help="Catalogue e2 = pol_factor * HEALPix gamma2; -1 for UNIONS",
+        help="g = -(gamma1 + i * pol_factor * gamma2); -1 for UNIONS gives HEALPix (Q, U) = (-e1, e2)",
     )
     for key, default in (
         ("ra", "RA"),

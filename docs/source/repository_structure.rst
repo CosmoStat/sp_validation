@@ -6,10 +6,10 @@ papers, and so that several people can run it side by side without colliding.
 
 .. code-block:: text
 
-   src/sp_validation/    library code (incl. lightcone mock core)
-   cosmo_val/            validation: config + Snakefile
-   cosmo_inference/      inference: CosmoSIS templates + docs
-   workflow/             ALL analysis — modular Snakemake, multi-person → results/
+   src/sp_validation/    library code (incl. mocks core, validate_catalog CLI, and tests/)
+   cosmo_val/            validation: config + Snakefile (library in src/sp_validation/cosmo_val/)
+   cosmo_inference/      inference: CosmoSIS templates + docs (covariance via OneCovariance)
+   workflow/             ALL analysis — modular Snakemake, multi-person → results/ (incl. tests/)
    papers/               per-paper analyses and figure assembly, by series
    scripts/              reduction and runner scripts (assembly, calibration, dashboard, mocks)
    results/              analysis products + diagnostic plots (contents gitignored, dir kept)
@@ -39,9 +39,10 @@ Where each thing lives
 
 - ``src/sp_validation/`` — the importable library, including the glass-mock
   core. Reusable functions belong here, not copied into scripts or notebooks.
-- ``cosmo_val/`` and ``cosmo_inference/`` — the side-by-side code-and-config
-  homes for the two later stages: validation diagnostics (rho/tau statistics,
-  E-/B-mode decomposition, PSF-leakage tests) and CosmoSIS / CosmoCov inference.
+- ``cosmo_val/`` and ``cosmo_inference/`` — the config and workflow homes for
+  the two later stages: validation diagnostics (rho/tau statistics, E-/B-mode
+  decomposition, PSF-leakage tests; library code in ``src/sp_validation/cosmo_val/``)
+  and CosmoSIS / OneCovariance inference.
 - ``workflow/`` — the shared analysis: all of it, as Snakemake rules and their
   scripts.
 - ``papers/`` — final-figure assembly, one directory per paper, grouped by

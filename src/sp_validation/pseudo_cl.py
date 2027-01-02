@@ -16,11 +16,120 @@ triple so the binning and the fields stay in lockstep.
 import healpy as hp
 import numpy as np
 import pymaster as nmt
+from scipy.spatial import cKDTree
 
 from . import theory
 
 # Lowest multipole retained by the pseudo-Cl estimators.
 LMIN = 8
+
+
+def _eb_leakage_shape(lmax, cl_ee=None):
+    """Reference E-mode spectrum on ``ell = 0..lmax`` for E->B leakage weighting.
+
+    Uses the caller's per-sample ``cl_ee`` when provided, falling back to
+    ``(ell + 30)^-1.2`` only when ``cl_ee`` is omitted.
+    """
+    n_ell = int(lmax) + 1
+    if cl_ee is None:
+        shape = (np.arange(n_ell, dtype=np.float64) + 30.0) ** -1.2
+    else:
+        arr = np.asarray(cl_ee, dtype=np.float64)
+        if arr.ndim != 1 or len(arr) < n_ell:
+            raise ValueError(
+                f"cl_ee must be 1D with length >= {n_ell}, got shape {arr.shape}"
+            )
+        shape = arr[:n_ell].copy()
+    shape[:2] = 0.0
+    return shape
+
+
+def harmonic_eb_leakage(coupling_matrix, binning, cl_ee=None):
+    """Bandpower E->B mask-leakage ratio ``(B @ M_BE @ C_EE) / (B @ M_EE @ C_EE)``.
+
+    Parameters
+    ----------
+    coupling_matrix : np.ndarray
+        Full NaMaster spin-2×spin-2 mode-coupling matrix from
+        ``ws.get_coupling_matrix()``, shape ``(4 * (lmax + 1), 4 * (lmax + 1))``.
+    binning : np.ndarray
+        Bandpower binning matrix ``B``, shape ``(n_bands, lmax + 1)``.
+    cl_ee : array-like or None, optional
+        Sample's own E-mode theory spectrum ``C_ell^EE`` on ``0..lmax``. When
+        ``None``, falls back to ``(ell + 30)^-1.2``.
+
+    Returns
+    -------
+    leak : np.ndarray
+        Per-band E->B leakage fraction, shape ``(n_bands,)``.
+    """
+    B = np.asarray(binning, dtype=np.float64)
+    lmax = B.shape[1] - 1
+    m = np.asarray(coupling_matrix, dtype=np.float64)
+    n_comp = m.shape[0] // (lmax + 1)
+    if n_comp < 4:
+        raise ValueError(
+            f"spin-2 coupling matrix expected >= 4 components per ell, got {n_comp}"
+        )
+    shape = _eb_leakage_shape(lmax, cl_ee)
+    kept = B @ m[0::n_comp, 0::n_comp]
+    leaked = B @ m[3::n_comp, 0::n_comp] @ shape
+    return leaked / (kept @ shape)
+
+
+def close_pair_white_noise(catalogs, radius_arcsec=5.0):
+    """Coupled white-noise power from close galaxy pairs within ``radius_arcsec``.
+
+    A pair closer than ``radius_arcsec`` contributes ``w_i w_j (e1_i e1_j +
+    e2_i e2_j) / (8 pi)`` per ordered pair to both coupled ``EE`` and coupled
+    ``BB`` across all multipoles (matching NaMaster's catalog shot-noise
+    normalization, where each self-pair adds ``w_i^2 |e_i|^2 / (8 pi)``).
+
+    Parameters
+    ----------
+    catalogs : sequence of (ra, dec, w, e1, e2)
+        One 5-tuple per tomographic bin (positions in degrees). A single
+        5-tuple of 1D arrays is also accepted and treated as one bin.
+    radius_arcsec : float, default=5.0
+        Angular pair threshold in arcseconds. Non-positive values return zeros.
+
+    Returns
+    -------
+    power : np.ndarray
+        Symmetric ``(n_bins, n_bins)`` coupled white-noise power matrix.
+    """
+    if isinstance(catalogs, tuple) and len(catalogs) == 5 and np.ndim(catalogs[0]) == 1:
+        bins = [catalogs]
+    else:
+        bins = list(catalogs)
+    n_bins = len(bins)
+    if n_bins == 0 or not radius_arcsec or radius_arcsec <= 0:
+        return np.zeros((n_bins, n_bins), dtype=np.float64)
+
+    counts = [len(b[0]) for b in bins]
+    if sum(counts) < 2:
+        return np.zeros((n_bins, n_bins), dtype=np.float64)
+
+    ra, dec, w, e1, e2 = (
+        np.concatenate([np.asarray(b[k], dtype=np.float64) for b in bins])
+        for k in range(5)
+    )
+    bin_of = np.repeat(np.arange(n_bins, dtype=np.int64), counts)
+    ra_rad = np.radians(ra)
+    dec_rad = np.radians(dec)
+    cosd = np.cos(dec_rad)
+    xyz = np.c_[cosd * np.cos(ra_rad), cosd * np.sin(ra_rad), np.sin(dec_rad)]
+    tree = cKDTree(xyz, balanced_tree=False, compact_nodes=False)
+    reach = 2.0 * np.sin(np.radians(float(radius_arcsec) / 3600.0) / 2.0)
+    pairs = tree.query_pairs(reach, output_type="ndarray")
+    if len(pairs) == 0:
+        return np.zeros((n_bins, n_bins), dtype=np.float64)
+    ii, jj = pairs.T
+    prod = w[ii] * w[jj] * (e1[ii] * e1[jj] + e2[ii] * e2[jj])
+    total = np.bincount(
+        bin_of[ii] * n_bins + bin_of[jj], prod, minlength=n_bins * n_bins
+    ).reshape(n_bins, n_bins)
+    return (total + total.T) / (8.0 * np.pi)
 
 
 # ---------------------- Binning utility functions ----------------------
@@ -886,6 +995,7 @@ def get_pseudo_cls_catalog(
     ell_step=10,
     n_ell_bins=32,
     power=0.5,
+    close_pair_arcsec=None,
 ):
     """Catalog-based pseudo-Cl via NaMaster's ``NmtFieldCatalog``.
 
@@ -908,6 +1018,10 @@ def get_pseudo_cls_catalog(
         Reuse a coupling workspace; built from the field if ``None``.
     ell_step, n_ell_bins, power : optional
         Binning-scheme parameters forwarded to :func:`make_namaster_bin`.
+    close_pair_arcsec : float or None, optional
+        If positive, subtract the white-noise power of close galaxy pairs within
+        this angular separation (arcseconds) from coupled EE and BB before
+        decoupling (:func:`close_pair_white_noise`).
 
     Returns
     -------
@@ -986,9 +1100,35 @@ def get_pseudo_cls_catalog(
             same_bin=same_bin,
         )
 
-    cl_coupled, cl_decoupled = compute_cl_from_field_and_workspace(
-        field_a, field_b, wsp, b
-    )
+    cl_coupled = nmt.compute_coupled_cell(field_a, field_b)
+    if close_pair_arcsec is not None and close_pair_arcsec > 0:
+        cat_a = (
+            catalog_a[params["ra_col"]],
+            catalog_a[params["dec_col"]],
+            catalog_a[params["w_col"]],
+            catalog_a[params["e1_col"]],
+            catalog_a[params["e2_col"]],
+        )
+        if same_bin:
+            close_power = float(
+                close_pair_white_noise([cat_a], radius_arcsec=close_pair_arcsec)[0, 0]
+            )
+        else:
+            cat_b = (
+                catalog_b[params["ra_col"]],
+                catalog_b[params["dec_col"]],
+                catalog_b[params["w_col"]],
+                catalog_b[params["e1_col"]],
+                catalog_b[params["e2_col"]],
+            )
+            close_power = float(
+                close_pair_white_noise([cat_a, cat_b], radius_arcsec=close_pair_arcsec)[
+                    0, 1
+                ]
+            )
+        cl_coupled = cl_coupled.copy()
+        cl_coupled[[0, 3], 2:] -= close_power
+    cl_decoupled = wsp.decouple_cell(cl_coupled)
 
     return ell_eff, cl_decoupled, wsp
 

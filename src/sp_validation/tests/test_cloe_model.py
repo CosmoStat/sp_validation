@@ -1,6 +1,9 @@
 """Known-answer checks of the model options of sp_validation.cloe: projection
 without the Limber approximation, neutrinos and dark energy, n(z) modes."""
 
+import contextlib
+import urllib.error
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -92,6 +95,15 @@ def _likelihood(names, nz_modes=None, **model):
     return cloe.Likelihood(vector, names, fixed=fixed)
 
 
+@contextlib.contextmanager
+def _require_emulator_networks():
+    """Skip cleanly on offline compute nodes when optional emulator files are absent."""
+    try:
+        yield
+    except (urllib.error.URLError, TimeoutError) as exc:
+        pytest.skip(f"emulator network unavailable offline: {exc}")
+
+
 def test_exact_changes_only_its_spectra_and_multipoles():
     limber = _likelihood(["Omega_m"])
     exact = _likelihood(["Omega_m"], exact=("GG",), exact_ell_max=100, rsd=True)
@@ -109,17 +121,18 @@ def test_gradient_with_every_option_sampled():
     d = np.zeros((1, 1, len(Z)))
     d[0, 0] = np.gradient(NZ["G1"][1])
     modes = NzModes(("u_0",), ("G1",), Z, d)
-    model = _likelihood(names, modes, exact=("GG", "GL"), rsd=True, n_massive_nu=3)
-    truth = {**TRUTH, "w0": -0.95, "u_0": 0.2}
-    theta = jnp.array([truth[n] for n in names])
-    model.fill(theta)
-    model.icov = np.diag(1 / (0.01 * model.data) ** 2)
-    start = theta * 1.01
-    grad = np.asarray(jax.grad(model.loglike)(start))
-    for i in range(len(names)):
-        step = 1e-2 * float(theta[i])
-        up, down = (model.loglike(start.at[i].add(s)) for s in (step, -step))
-        npt.assert_allclose(grad[i], (up - down) / (2 * step), rtol=0.03)
+    with _require_emulator_networks():
+        model = _likelihood(names, modes, exact=("GG", "GL"), rsd=True, n_massive_nu=3)
+        truth = {**TRUTH, "w0": -0.95, "u_0": 0.2}
+        theta = jnp.array([truth[n] for n in names])
+        model.fill(theta)
+        model.icov = np.diag(1 / (0.01 * model.data) ** 2)
+        start = theta * 1.01
+        grad = np.asarray(jax.grad(model.loglike)(start))
+        for i in range(len(names)):
+            step = 1e-2 * float(theta[i])
+            up, down = (model.loglike(start.at[i].add(s)) for s in (step, -step))
+            npt.assert_allclose(grad[i], (up - down) / (2 * step), rtol=0.03)
 
 
 @pytest.mark.parametrize("n_nu, m_nu, w0, wa", [(1, 0.06, -1, 0), (3, 0.4, -0.8, -0.4)])
@@ -135,35 +148,38 @@ def test_background_and_growth_against_camb(n_nu, m_nu, w0, wa):
         n_nu=n_nu,
         nonlinear_model="mead2020_feedback",
     )
-    pert = Perturbations(
-        Background.from_cosmo(cosmo),
-        np.linspace(0, 3, 61),
-        cosmo["logT"],
-        dark_energy=basis.dark_energy,
-    )
-    p = camb.CAMBparams()
-    p.set_dark_energy(w=w0, wa=wa, dark_energy_model="ppf")
-    p.set_cosmology(
-        H0=67,
-        ombh2=0.049 * 0.67**2,
-        omch2=float(cosmo["omch2"]),
-        mnu=m_nu,
-        nnu=3.044,
-        num_massive_neutrinos=n_nu,
-    )
-    p.InitPower.set_params(As=2.1e-9, ns=0.96)
-    p.set_matter_power(redshifts=[1.0, 0.0], kmax=20.0)
-    r = camb.get_results(p)
-    assert abs(p.omegam - 0.31) < 1e-6
-    z = np.array([0.3, 1.0, 2.0])
-    npt.assert_allclose(
-        pert.background.comoving_distance(z), r.comoving_radial_distance(z), rtol=1e-7
-    )
-    s8 = r.get_sigma8()
-    npt.assert_allclose(float(pert.sigma8_0()), s8[1], rtol=2e-3)
-    npt.assert_allclose(
-        pert.growth_rate(np.array([1.0]))[0], r.get_fsigma8()[0] / s8[0], rtol=2e-3
-    )
+    with _require_emulator_networks():
+        pert = Perturbations(
+            Background.from_cosmo(cosmo),
+            np.linspace(0, 3, 61),
+            cosmo["logT"],
+            dark_energy=basis.dark_energy,
+        )
+        p = camb.CAMBparams()
+        p.set_dark_energy(w=w0, wa=wa, dark_energy_model="ppf")
+        p.set_cosmology(
+            H0=67,
+            ombh2=0.049 * 0.67**2,
+            omch2=float(cosmo["omch2"]),
+            mnu=m_nu,
+            nnu=3.044,
+            num_massive_neutrinos=n_nu,
+        )
+        p.InitPower.set_params(As=2.1e-9, ns=0.96)
+        p.set_matter_power(redshifts=[1.0, 0.0], kmax=20.0)
+        r = camb.get_results(p)
+        assert abs(p.omegam - 0.31) < 1e-6
+        z = np.array([0.3, 1.0, 2.0])
+        npt.assert_allclose(
+            pert.background.comoving_distance(z),
+            r.comoving_radial_distance(z),
+            rtol=1e-7,
+        )
+        s8 = r.get_sigma8()
+        npt.assert_allclose(float(pert.sigma8_0()), s8[1], rtol=2e-3)
+        npt.assert_allclose(
+            pert.growth_rate(np.array([1.0]))[0], r.get_fsigma8()[0] / s8[0], rtol=2e-3
+        )
 
 
 def test_nz_modes_load_and_move_their_bins(tmp_path):
@@ -552,51 +568,56 @@ def test_galaxies_trace_cold_matter():
         nonlinear_model="mead2020_feedback",
     )
     z_tab = np.linspace(0, 3, 61)
-    pert = Perturbations(Background.from_cosmo(cosmo), z_tab, cosmo["logT"])
-    p = camb.CAMBparams()
-    p.set_cosmology(
-        H0=67,
-        ombh2=0.049 * 0.67**2,
-        omch2=float(cosmo["omch2"]),
-        mnu=0.4,
-        nnu=3.044,
-        num_massive_neutrinos=3,
-    )
-    p.InitPower.set_params(As=2.1e-9, ns=0.96)
-    a_step = 0.02
-    z = [0.5, 0.5 - 1.5 * a_step, 0.0]
-    p.set_matter_power(redshifts=z, kmax=20.0)
-    p.NonLinear = camb.model.NonLinear_none
-    results = camb.get_results(p)
-    cold = results.get_matter_power_interpolator(
-        nonlinear=False,
-        hubble_units=False,
-        k_hunit=False,
-        var1="delta_nonu",
-        var2="delta_nonu",
-    )
-    k = np.array([0.01, 0.05, 0.3])
-    npt.assert_allclose(pert.linear_today(k, cold=True), cold.P(0, k), rtol=3e-3)
-    growth = np.sqrt(cold.P(z[1], 0.05) / cold.P(z[0], 0.05))
-    rate = np.log(growth) / np.log((1 + z[0]) / (1 + z[1]))
-    middle = np.array([np.sqrt((1 + z[0]) * (1 + z[1])) - 1])
-    npt.assert_allclose(pert.growth_rate(middle, cold=True)[0], rate, rtol=5e-3)
+    with _require_emulator_networks():
+        pert = Perturbations(Background.from_cosmo(cosmo), z_tab, cosmo["logT"])
+        p = camb.CAMBparams()
+        p.set_cosmology(
+            H0=67,
+            ombh2=0.049 * 0.67**2,
+            omch2=float(cosmo["omch2"]),
+            mnu=0.4,
+            nnu=3.044,
+            num_massive_neutrinos=3,
+        )
+        p.InitPower.set_params(As=2.1e-9, ns=0.96)
+        a_step = 0.02
+        z = [0.5, 0.5 - 1.5 * a_step, 0.0]
+        p.set_matter_power(redshifts=z, kmax=20.0)
+        p.NonLinear = camb.model.NonLinear_none
+        results = camb.get_results(p)
+        cold = results.get_matter_power_interpolator(
+            nonlinear=False,
+            hubble_units=False,
+            k_hunit=False,
+            var1="delta_nonu",
+            var2="delta_nonu",
+        )
+        k = np.array([0.01, 0.05, 0.3])
+        npt.assert_allclose(pert.linear_today(k, cold=True), cold.P(0, k), rtol=3e-3)
+        growth = np.sqrt(cold.P(z[1], 0.05) / cold.P(z[0], 0.05))
+        rate = np.log(growth) / np.log((1 + z[0]) / (1 + z[1]))
+        middle = np.array([np.sqrt((1 + z[0]) * (1 + z[1])) - 1])
+        npt.assert_allclose(pert.growth_rate(middle, cold=True)[0], rate, rtol=5e-3)
 
-    ratio = {}
-    for exact in ((), ("GG",)):
-        both = [
-            _likelihood(
-                ["m_nu"], n_massive_nu=3, exact=exact, rsd=bool(exact), galaxies_trace=t
-            )
-            for t in ("cb", "matter")
-        ]
-        cb, m = (np.asarray(f.model(jnp.array([0.4]))).reshape(4, -1) for f in both)
-        ratio[exact] = cb / m - 1
-        f_nu = 0.4 / 93.1 / 0.67**2 / 0.31
-        npt.assert_allclose(ratio[exact][1, -1], 2 * f_nu, rtol=0.15)
-        npt.assert_allclose(ratio[exact][2, -1], f_nu, rtol=0.15)
-        npt.assert_allclose(ratio[exact][3], 0.0, atol=1e-12)
-    npt.assert_allclose(ratio[()][0], ratio[("GG",)][0], atol=0.005)
+        ratio = {}
+        for exact in ((), ("GG",)):
+            both = [
+                _likelihood(
+                    ["m_nu"],
+                    n_massive_nu=3,
+                    exact=exact,
+                    rsd=bool(exact),
+                    galaxies_trace=t,
+                )
+                for t in ("cb", "matter")
+            ]
+            cb, m = (np.asarray(f.model(jnp.array([0.4]))).reshape(4, -1) for f in both)
+            ratio[exact] = cb / m - 1
+            f_nu = 0.4 / 93.1 / 0.67**2 / 0.31
+            npt.assert_allclose(ratio[exact][1, -1], 2 * f_nu, rtol=0.15)
+            npt.assert_allclose(ratio[exact][2, -1], f_nu, rtol=0.15)
+            npt.assert_allclose(ratio[exact][3], 0.0, atol=1e-12)
+        npt.assert_allclose(ratio[()][0], ratio[("GG",)][0], atol=0.005)
 
 
 def test_out_of_the_emulator_box_is_rejected_in_every_basis():

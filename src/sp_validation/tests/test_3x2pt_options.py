@@ -80,11 +80,11 @@ def _synthetic_harmonic_sacc():
         window_weights=win,
     )
     for g in range(2):
-        for l in range(2):
+        for s_idx in range(2):
             sacc_io.add_cl(
                 s,
                 sacc_io.CL_GE,
-                (sacc_io.source_name(l), sacc_io.lens_name(g)),
+                (sacc_io.source_name(s_idx), sacc_io.lens_name(g)),
                 leff,
                 np.ones(nband) * 1e-5,
                 window_ells=ell,
@@ -121,7 +121,11 @@ def test_clustering_slope_default_bit_for_bit_and_analytic_tilt():
     assert len(dv_tilt.systematics) == 1
     assert isinstance(dv_tilt.systematics[0], ClusteringSlope)
 
-    like_def = cloe.Likelihood(dv_default, ["logA"], fixed={k: v for k, v in _COSMO_FIXED.items() if k != "logA"})
+    like_def = cloe.Likelihood(
+        dv_default,
+        ["logA"],
+        fixed={k: v for k, v in _COSMO_FIXED.items() if k != "logA"},
+    )
     like_tilt = cloe.Likelihood(
         dv_tilt,
         ["logA", "A_tilt_0", "A_tilt_1"],
@@ -129,7 +133,9 @@ def test_clustering_slope_default_bit_for_bit_and_analytic_tilt():
     )
     v_def = np.asarray(like_def.model(like_def.params({"logA": 3.044})))
     v_tilt0 = np.asarray(
-        like_tilt.model(like_tilt.params({"logA": 3.044, "A_tilt_0": 0.0, "A_tilt_1": 0.0}))
+        like_tilt.model(
+            like_tilt.params({"logA": 3.044, "A_tilt_0": 0.0, "A_tilt_1": 0.0})
+        )
     )
     # Bit-for-bit identical at A_tilt = 0
     assert np.array_equal(v_def, v_tilt0)
@@ -138,7 +144,9 @@ def test_clustering_slope_default_bit_for_bit_and_analytic_tilt():
     # Exact ell^-1.5 additive tilt on GG autos only (GG cross, GL, LL untouched)
     a0, a1 = 0.12, -0.08
     v_tilted = np.asarray(
-        like_tilt.model(like_tilt.params({"logA": 3.044, "A_tilt_0": a0, "A_tilt_1": a1}))
+        like_tilt.model(
+            like_tilt.params({"logA": 3.044, "A_tilt_0": a0, "A_tilt_1": a1})
+        )
     )
     diff = v_tilted - v_def
     nb = len(leff)
@@ -149,7 +157,9 @@ def test_clustering_slope_default_bit_for_bit_and_analytic_tilt():
         expected_shape = (ell_arr / med) ** (-1.5)
         sl = slice(gi * nb, (gi + 1) * nb)
         cl_med = float(np.interp(med, ell_arr, v_def[sl]))
-        npt.assert_allclose(diff[sl], amp * cl_med * expected_shape, rtol=1e-12, atol=0.0)
+        npt.assert_allclose(
+            diff[sl], amp * cl_med * expected_shape, rtol=1e-12, atol=0.0
+        )
     # GG cross, GL, LL must be identically zero
     assert np.array_equal(diff[2 * nb :], np.zeros_like(diff[2 * nb :]))
 
@@ -161,7 +171,9 @@ def test_clustering_slope_default_bit_for_bit_and_analytic_tilt():
     )
     _, _, ell0, med0 = slope.bin_indices[0]
     cl_med0 = float(np.interp(med0, ell0, v_def[:nb]))
-    npt.assert_allclose(jac[:nb, 1], cl_med0 * (ell0 / med0) ** (-1.5), rtol=1e-12, atol=0.0)
+    npt.assert_allclose(
+        jac[:nb, 1], cl_med0 * (ell0 / med0) ** (-1.5), rtol=1e-12, atol=0.0
+    )
     npt.assert_allclose(jac[nb:, 1], 0.0, atol=1e-15)
 
 
@@ -218,7 +230,9 @@ def test_data_lens_mismatch_recipe_preserves_data_default(monkeypatch):
 
     # `data_lens_mismatch` adds exactly A_tilt_0..4 and stretch_G_0..4
     added = set(mm.priors) - set(data.priors)
-    assert added == {f"A_tilt_{i}" for i in range(5)} | {f"stretch_G_{i}" for i in range(5)}
+    assert added == {f"A_tilt_{i}" for i in range(5)} | {
+        f"stretch_G_{i}" for i in range(5)
+    }
     assert set(data.priors) - set(mm.priors) == set()
     for i in range(5):
         assert mm.priors[f"A_tilt_{i}"] == {"dist": "norm", "loc": 0.0, "scale": 0.10}
@@ -269,7 +283,9 @@ def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkey
     assert flat_pb.truth["b_TA"] == 0.0
 
     # full_area variant inherits cleanly
-    fa = _load_offline_survey(FULL_RECIPE, model="full_area_alignment_per_bin_flat_free_bta")
+    fa = _load_offline_survey(
+        FULL_RECIPE, model="full_area_alignment_per_bin_flat_free_bta"
+    )
     assert fa["sources"]["release"] == "full_area"
     assert fa.priors["A_IA_2"] == {"dist": "flat", "min": -3.0, "max": 3.0}
     assert fa.priors["b_TA"] == {"dist": "flat", "min": -2.0, "max": 2.0}
@@ -277,7 +293,9 @@ def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkey
 
     # TATT likelihood reduction: setting A_IA_i = A_IA, b_TA = 1.0 matches shared TATT bit-for-bit
     s, _ = _synthetic_harmonic_sacc()
-    dv = cloe.DataVector.from_sacc(s, statistic="cl", ia_model="TATT", magnification=True)
+    dv = cloe.DataVector.from_sacc(
+        s, statistic="cl", ia_model="TATT", magnification=True
+    )
     fixed_shared = {
         **_COSMO_FIXED,
         "A2_IA": 0.25,
@@ -286,7 +304,11 @@ def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkey
     }
     fixed_shared.pop("logA")
     like_shared = cloe.Likelihood(dv, ["logA"], fixed=fixed_shared)
-    fixed_pb = {k: v for k, v in fixed_shared.items() if k not in ("A_IA", "eta_IA", "b_TA", "A2_IA")}
+    fixed_pb = {
+        k: v
+        for k, v in fixed_shared.items()
+        if k not in ("A_IA", "eta_IA", "b_TA", "A2_IA")
+    }
     like_pb = cloe.Likelihood(
         dv,
         ["logA", "A_IA_0", "A_IA_1", "b_TA", "A2_IA"],
@@ -296,7 +318,13 @@ def test_alignment_per_bin_flat_free_bta_preset_and_bit_for_bit_reduction(monkey
     v_pb = np.asarray(
         like_pb.model(
             like_pb.params(
-                {"logA": 3.044, "A_IA_0": 0.5, "A_IA_1": 0.5, "b_TA": 1.0, "A2_IA": 0.25}
+                {
+                    "logA": 3.044,
+                    "A_IA_0": 0.5,
+                    "A_IA_1": 0.5,
+                    "b_TA": 1.0,
+                    "A2_IA": 0.25,
+                }
             )
         )
     )
@@ -332,7 +360,9 @@ def test_baryon_prior_wide_gas_and_legacy_label(monkeypatch):
     assert BARYON_PRIOR_PRESETS["wide_gas"] == WIDE_GAS_BARYON_PRIOR
     assert prior_gaussian(WIDE_GAS_BARYON_PRIOR) == (7.85, 0.25)
     npt.assert_allclose(prior_box(WIDE_GAS_BARYON_PRIOR), (7.3, 8.5), rtol=1e-12)
-    npt.assert_allclose(_distribution(WIDE_GAS_BARYON_PRIOR).support(), (7.3, 8.5), rtol=1e-12)
+    npt.assert_allclose(
+        _distribution(WIDE_GAS_BARYON_PRIOR).support(), (7.3, 8.5), rtol=1e-12
+    )
     p_wide = sv.priors_with_baryon("wide_gas")
     npt.assert_allclose(prior_box(p_wide["HMCode_logT_AGN"]), (7.3, 8.5), rtol=1e-12)
     assert prior_gaussian(p_wide["HMCode_logT_AGN"]) == (7.85, 0.25)
@@ -360,13 +390,19 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     assert len(sv5["cuts"]["per_bin_lsx"]["shear"]) == 15
     assert len(sv5["cuts"]["per_bin"]["lens_source_pairs"]) == 17
     assert len(sv5["real_cuts"]["per_bin"]["xi_plus"]) == 15
-    assert "A_IA_4" in sv5.priors and sv5.priors["A_IA_4"] == {"dist": "flat", "min": -3.0, "max": 3.0}
+    assert "A_IA_4" in sv5.priors and sv5.priors["A_IA_4"] == {
+        "dist": "flat",
+        "min": -3.0,
+        "max": 3.0,
+    }
     assert sv5.priors["delta_z_L_4"] == {"dist": "norm", "loc": 0.0, "scale": 0.050}
     assert sv5.priors["stretch_L_4"]["scale"] == 0.30
     from sp_validation.cloe.priors import prior_box
 
     for i in range(5):
-        npt.assert_allclose(prior_box(sv5.priors[f"stretch_L_{i}"]), (0.4, 2.0), rtol=1e-12)
+        npt.assert_allclose(
+            prior_box(sv5.priors[f"stretch_L_{i}"]), (0.4, 2.0), rtol=1e-12
+        )
     assert set(sv5["cuts"]) == {"per_bin", "per_bin_lsx"}
     assert set(sv5["real_cuts"]) == {"per_bin", "per_bin_lsx"}
     assert "b_TA" in sv5.priors and "b_TA" not in sv5.fixed
@@ -376,8 +412,18 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     monkeypatch.setattr(Survey, "n_source", 4)
     sv7 = _load_offline_survey(cfg_m34, model="full_area_m34")
     assert sv7.n_lens == 7 and sv7.n_source == 4
-    assert set(sv7["cuts"]) == {"per_bin", "per_bin_lsx", "per_bin_16pairs", "per_bin_lsx_16pairs"}
-    assert set(sv7["real_cuts"]) == {"per_bin", "per_bin_lsx", "per_bin_16pairs", "per_bin_lsx_16pairs"}
+    assert set(sv7["cuts"]) == {
+        "per_bin",
+        "per_bin_lsx",
+        "per_bin_16pairs",
+        "per_bin_lsx_16pairs",
+    }
+    assert set(sv7["real_cuts"]) == {
+        "per_bin",
+        "per_bin_lsx",
+        "per_bin_16pairs",
+        "per_bin_lsx_16pairs",
+    }
     assert len(sv7["lenses"]["bias"]) == 7
     assert len(sv7["lenses"]["fractions"]) == 7
     assert len(sv7["lenses"]["mag_slope"]) == 7
@@ -391,6 +437,3 @@ def test_fifth_source_bin_and_m34_lens_bin_configs_load_without_data(monkeypatch
     assert sv7.priors["mag_slope_6"]["loc"] == 0.937
     assert sv7.priors["delta_z_G_5"]["scale"] == 0.010
     assert sv7.priors["delta_z_G_6"]["scale"] == 0.0052
-
-
-

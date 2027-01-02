@@ -33,7 +33,7 @@ Four main tasks make up a run, usually in sequence:
    catalogue: rho- and tau-statistics, E-/B-mode decomposition, and comparison
    plots across catalogue versions.
 #. **Cosmology inference.** Measure the two-point shear correlation functions
-   and feed a CosmoSIS / CosmoCov pipeline to derive cosmological constraints.
+   and feed a CosmoSIS / OneCovariance pipeline to derive cosmological constraints.
 
 The flow chart below illustrates the path from ShapePipe output products to
 calibrated, well-selected galaxy catalogues.

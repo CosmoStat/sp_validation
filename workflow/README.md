@@ -93,9 +93,6 @@ itself — no rule writes its own `apptainer exec` call. The image name comes
 from the `container:` directive in `workflow/Snakefile` (or a rule's own
 override, e.g. the image-sims `SIF`).
 
-A few rules shell out to a host toolchain (OneCovariance, ImageMagick) and keep
-`container: None`; each says why in its own docstring.
-
 The slurm executor submits with `--export=ALL`, so every job starts with the
 launching shell's environment. `OMP_NUM_THREADS` is therefore not a profile
 setting: a rule that needs it pinned sets it itself. A path in that
@@ -118,13 +115,14 @@ snakemake --profile workflow/profiles/default -s workflow/Snakefile \
 ```
 
 Snakemake cannot compose profiles, so both files carry that block (marked
-`GENERIC` in each) — change one, change the other. `apptainer-args` is not part
-of it: expect to edit the default profile's `--bind` list for your machine.
+`# --- mirrored in workflow/profiles/... ---` in each) — change one, change the
+other. `apptainer-args` is not part of it: expect to edit the default profile's
+`--bind` list for your machine.
 
 ### GLASS mock suite
 
 Set `glass_mocks.data_dir` in the paper config to the suite's `results` directory.
-Both paper configs use `/n09data/guerrini/glass_mock_v1.4.6.3_v2/results`, the suite supplying Paper II's 350 mocks.
+Both `papers/non_tomographic/bmodes/config/config.yaml` and `cosmo_val/config/config.yaml` use `/n09data/guerrini/glass_mock_v1.4.6.3_v2/results`, the suite supplying Paper II's 350 mocks.
 Catalogue measurements and mock covariance read this key.
 Generated mock products carry the parent directory's suite name (`glass_mock_v1.4.6.3_v2`) in their output paths, so suites don't share products.
 `seed_range` selects the covariance seeds.
@@ -154,18 +152,18 @@ covariance:
 
 Check that the columns are identical, row by row, before declaring a reference.
 
-### Catalogue-painted GLASS mocks
+### Catalogue-painted narcissus mocks
 
 A painted mock is the real shear catalogue with its cosmological signal
-replaced by a GLASS sky. Positions, weights, PSF columns and each galaxy's |e|
-are kept; every ellipticity is rotated to a random angle and sheared by the
-sky. Each seed draws an independent sky and independent rotations, so only the
-geometry is fixed, as it is for the one real data vector: the scatter across
-seeds is the variance conditional on the survey we have. The sampled mocks
-above (`unions_glass_sim_*.fits`) draw synthetic galaxies with Gaussian shape
-noise instead; neither kind has source clustering correlated with the sky. The
-code is `sp_validation.mocks.painted`, built on the GLASS core in
-`sp_validation.mocks.lightcone`.
+replaced by a correlated lognormal `narcissus` sky. Positions, weights, PSF
+columns and each galaxy's |e| are kept; every ellipticity is rotated to a
+random angle and sheared by the sky. Each seed draws an independent sky and
+independent rotations, so only the geometry is fixed, as it is for the one real
+data vector: the scatter across seeds is the variance conditional on the survey
+we have. The sampled mocks above (`unions_glass_sim_*.fits`) draw synthetic
+galaxies with Gaussian shape noise instead; neither kind has source clustering
+correlated with the sky. The code is `sp_validation.mocks.painted`, built on
+the `narcissus` core in `sp_validation.mocks.lightcone`.
 
 Two rules, opt-in from a run config:
 
@@ -191,7 +189,7 @@ glass_paint:
       e1_col: e1
       e2_col: e2
       psf_cols: [e1_PSF, e2_PSF]
-      pol_factor: -1   # catalogue e2 = pol_factor * HEALPix gamma2
+      pol_factor: -1   # g = -(gamma1 + i * pol_factor * gamma2); for -1, HEALPix (Q, U) = (-e1, e2)
       shear: gamma     # pure E; `reduced` applies gamma/(1-kappa)
   injections:
     none: {}
@@ -245,10 +243,11 @@ COSMO_VAL=$PWD/cosmo_val snakemake --profile workflow/profiles/default -s workfl
   blind, not the data's, so a measured shape carried through (`e*_uncal`,
   say) would be measured outside the data blind. Only position, weight, PSF
   and explicit `keep` columns survive.
-- **Signs.** Maps follow HEALPix; catalogue e2 is `pol_factor` times HEALPix
-  gamma2, `-1` for UNIONS, matching cosmo_val's `pol_factor: -1`.
+- **Signs.** Maps follow HEALPix; painted shear is `g = -(gamma1 + i * pol_factor * gamma2)`,
+  so for `pol_factor = -1` (UNIONS) HEALPix `(Q, U) = (-e1, e2)`, matching
+  cosmo_val's `pol_factor: -1`.
 - **Spectra cache.** The lognormal solve is checked against its request to
-  1e-4 and cached by cosmology, shells, n(z), lmax and GLASS version.
+  1e-4 and cached by cosmology, shells, n(z), lmax, and `narcissus` engine/schema.
 
 ### Which `sp_validation` a rule imports: the launched checkout
 
@@ -311,9 +310,8 @@ snakemake --profile workflow/profiles/default -s workflow/Snakefile \
 
 Run this on an allocation, using the host's container/bind settings as usual.
 Without the rule restriction, requesting a missing data product can schedule its producer.
-A pre-split run needs one compute pass to create the new caches: old pure-E/B NPZs lack the comparison vectors and old COSEBIs NPZs contain only the fiducial cut.
-That pass derives cosmological products only from the already-sealed integration SACC; no unsealed vector is added for plotting.
-The objectwise rule now calls the spin-2 regression directly rather than the external all-in-one exploratory driver, so it produces the suite's leakage-coefficient comparison rather than unrelated 1D-fit/scatter side effects.
+Pure-E/B and COSEBIs plot caches are derived solely from the already-sealed integration SACC; no unsealed vector is added for plotting.
+The objectwise rule calls the spin-2 regression directly to produce the suite's leakage-coefficient comparison.
 
 To reproduce a run from the image alone, opt out:
 
@@ -340,10 +338,11 @@ checkout, `COSMO_VAL` and `COSMO_INFERENCE` in the plain form whatever spelling
 it is given (a symlink, a relative path, `/automnt`), and Snakemake matches a
 target by its path string, so name file targets in the plain form too; keep new
 paths the same. A job sees a plain path only on a disk the profile binds by
-name — `/home`, `/n17data`, `/n23data1`, `/n09data` (the `/automnt` bind does
-not serve it) — so the checkout and both output roots sit on one of those. To
-work on another disk, add it to both bind lists: the candide profile's
-`apptainer-args` and `container.DEFAULT_BINDS`.
+name — `/home`, `/n08data`, `/n09data`, `/n17data`, `/n23data1`, `/softs` (plus
+`/scratch` and `/automnt`; the `/automnt` bind does not serve plain paths) — so
+the checkout and both output roots sit on one of those. To work on another disk,
+add it to both bind lists: the candide profile's `apptainer-args` and
+`container.DEFAULT_BINDS`.
 
 ### Run Snakemake from the host, never from inside the container
 
@@ -415,11 +414,9 @@ workflow: your **sandbox** if you have built one (below), else your **`.sif`** i
 you have pulled one, else the **registry tag** — which Snakemake autopulls into
 `.snakemake/singularity` under the working directory. That works, but re-pulls
 once per run directory, so `spv-container pull` is the path to prefer. Snakemake
-accepts all three forms, a sandbox directory included. The tag itself is written
-down once, as
-`CONTAINER_URI` in `sp_validation/container.py`, which `workflow/common.py`
-re-exports; the image-sims `sif:` config key defaults to `null` and resolves the
-same way. Override any of it with `--config container=...` (below), or point
+accepts all three forms, a sandbox directory included. The tag itself is written down once, as
+`CONTAINER_URI` in `sp_validation/container.py`; the image-sims `sif:` config
+key defaults to `null` and resolves the same way. Override any of it with `--config container=...` (below), or point
 somewhere else entirely with `SPV_CONTAINER`.
 
 At launch the workflow prints one advisory line if your image was built from a
@@ -458,7 +455,7 @@ spv-container sandbox --force       # discard the sandbox, rebuild from it
 ```
 
 **Where the image comes from.** CI (`.github/workflows/deploy-image.yml`) builds
-it on every push, `FROM ghcr.io/cosmostat/shapepipe:im_sims` with `uv sync
+it on every push, `FROM ghcr.io/cosmostat/shapepipe:develop` with `uv sync
 --frozen` against `uv.lock`, and publishes to `ghcr.io/cosmostat/sp_validation`
 tagged by branch — so `:develop` tracks the tip of `develop`. The package is
 public; no credentials are needed. Your pulled file is a *snapshot*: CI
@@ -466,9 +463,7 @@ publishing a new image changes nothing until you pull again.
 
 `spv-container status` reads `org.opencontainers.image.revision` — the
 sp_validation commit the image was built from — and places it against your
-checkout's `HEAD`, naming which layer (sandbox or SIF) it read. The image-sims workflow records the same label in
-`m_bias_results.yaml` as `ghcr_revision`, so a result file says which image
-produced the number.
+checkout's `HEAD`, naming which layer (sandbox or SIF) it read.
 
 #### Running an image other than your own
 

@@ -3,8 +3,9 @@
 ## Science-ready catalogue production
 
 `sp_validation.sample` builds the science-ready calibrated shear sample directly
-from a ShapePipe v2 HATS collection (`workflow/rules/assemble.smk`) in one
-Snakemake rule (`workflow/rules/calibrate.smk`), driven by a recipe such as
+from a ShapePipe v2 HATS collection (`workflow/rules/assemble.smk`) in two
+Snakemake rules (`calibrated_sample` and `bin_responses` in
+`workflow/rules/calibrate.smk`), driven by a recipe such as
 `config/calibration/sample/v2.yaml` and a selection config such as
 `config/calibration/mask_v2.0.yaml`:
 
@@ -26,8 +27,9 @@ Snakemake rule (`workflow/rules/calibrate.smk`), driven by a recipe such as
    `TOM_BIN_ID` to `catalogs/calibrated/` without modifying whole-sample
    `e1`/`e2`, and writes the per-bin records into the catalogue's header.
 
-Image simulations run through the same calibration module
-(`sp_validation.sample.pipeline.accumulate_catalogue`, `workflow/rules/image_sims.smk`).
+Image simulations run through the same response estimator
+(`sp_validation.response` via `sp_validation.image_sims.score`,
+`workflow/rules/image_sims.smk`).
 See `scripts/calibration/README.md` and [Response calibration](response_calibration.md)
 for commands and definitions.
 

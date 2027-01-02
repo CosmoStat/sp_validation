@@ -30,13 +30,14 @@ tiles.txt ──► release cut to the patch ─┐
   call the same function.
 - **B modes** (`measure --parts bmodes`, into `bmodes.json` beside
   `measured.json`, so neither remeasures the other), at all scales:
-  COSEBIs B₁–₆ on 1–250′ and on 1–12, 1–20, 12–83 and 83–250′; pure-mode
+  COSEBIs B₁–₆ on 1–250′ and on 1–12, 1–20 and 83–250′; pure-mode
   ξ_B± in six 0.4-dex bins from 1′ (with v2.0.1's survey-wide signal bins,
   ξ_B+ 1–2.5′ and ξ_B− 6.3–15.8′, named under `signal_bins`) and in twelve
   finer bins with their covariance; pseudo-Cℓ BB and EB (NaMaster catalogue
   fields, shot noise subtracted, noise-only errors from 20 rotations) in
   bandpowers whose unions are the bands of v2.0.1's B-mode budget
-  (`measure.CL_BANDS`: 300–1000, 1000–1500, 1500–2048, 2048–2700, 2700–4096).
+  (`measure.CL_BANDS`: 300–1000, 1000–1500, 1500–2048, 2048–2700, 2700–4096,
+  plus composite bands 1000–2048 and 1000–4096).
 - **Score** (`scorecard.score`): both measurements, each catalogue's record,
   and the paired view of matched galaxies (Δα, its star-side correction, the
   amplitude of new shear on old, the response ratio, the B modes of

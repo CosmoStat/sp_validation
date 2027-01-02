@@ -30,16 +30,16 @@ tasks that can be performed by `sp_validation` are:
   e.g. rho- and tau-statistics, E-/B-mode decomposition. Several catalogues
   can be compared and useful plots are created.
 - Cosmology inference. This task uses the calibrated shear catalogue from
-  a shear validation run and performes cosmology inference using the two-point
+  a shear validation run and performs cosmology inference using the two-point
   correlation function.
 
 ## Repository layout
 
 ```
-src/sp_validation/    library code (incl. lightcone mock core)
-cosmo_val/            validation: config + Snakefile
-cosmo_inference/      inference: CosmoSIS templates + docs
-workflow/             ALL analysis — modular Snakemake, multi-person → results/
+src/sp_validation/    library code (incl. mocks core, validate_catalog CLI, and tests/)
+cosmo_val/            validation: config + Snakefile (library in src/sp_validation/cosmo_val/)
+cosmo_inference/      inference: CosmoSIS templates + docs (covariance via OneCovariance)
+workflow/             ALL analysis — modular Snakemake, multi-person → results/ (incl. tests/)
 papers/               per-paper analyses and figure assembly, by series
 scripts/              reduction and runner scripts (assembly, calibration, dashboard, mocks)
 results/              analysis products + diagnostic plots (contents gitignored, dir kept)
