@@ -16,7 +16,7 @@ import numpy as np
 import seaborn as sns
 from getdist import plots
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic")
 
 import chain_postprocessing as cp
 

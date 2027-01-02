@@ -13,7 +13,7 @@ import sys
 
 from tqdm import tqdm
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts/")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic/")
 
 import chain_postprocessing as cpp
 import matplotlib.pyplot as plt

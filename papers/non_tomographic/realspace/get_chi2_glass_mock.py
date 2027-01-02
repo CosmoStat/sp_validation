@@ -13,7 +13,7 @@ from getdist import plots
 from scipy.interpolate import interp1d
 from scipy.stats import chi2
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic")
 
 import chain_postprocessing
 

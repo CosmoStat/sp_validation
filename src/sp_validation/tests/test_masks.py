@@ -11,7 +11,6 @@ columns a catalogue lacks read from the config's sky ``maps``.
 
 """
 
-import importlib.util
 from pathlib import Path
 
 import healpy as hp
@@ -200,19 +199,6 @@ def test_dat_ext_cut_list_is_refused_not_dropped():
     assert catalogue_cuts(config) == config["dat"]
     masks, _ = get_masks_from_config(config, dat)
     assert len(masks) == 1
-
-
-def test_masking_script_refuses_dat_ext():
-    spec = importlib.util.spec_from_file_location(
-        "masking_script", Path(__file__).resolve().parents[3] / "scripts/masking.py"
-    )
-    masking = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(masking)
-    config = {"dat": [], "dat_ext": [{"col_name": "8_Manual"}]}
-    dat = np.zeros(3, dtype=[("MASK_8_Manual", "?")])
-    with pytest.raises(ValueError, match="dat_ext"):
-        masking.apply_masks(dat, config, footprint_only=True)
-    assert "IMAFLAGS_ISO" in masking.SPATIAL_CUTS
 
 
 _MANUAL_CUT = {

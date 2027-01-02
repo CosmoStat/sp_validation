@@ -58,6 +58,7 @@ MOVE_MAP: tuple[tuple[str, str], ...] = (
         for paper in ("bmodes", "catalog", "consistency", "harmonic", "realspace")
     ),
     ("papers/cosmo_val", "cosmo_val"),
+    ("cosmo_inference/scripts", "papers/non_tomographic"),
 )
 EXCLUDED_DIRS = {
     ".git",

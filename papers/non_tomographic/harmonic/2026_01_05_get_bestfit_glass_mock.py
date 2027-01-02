@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts/")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic/")
 
 from IPython import get_ipython
 

@@ -6,15 +6,14 @@ papers, and so that several people can run it side by side without colliding.
 
 .. code-block:: text
 
-   src/sp_validation/    library code (incl. glass_mock core)
-   cosmo_val/            validation: code + config        (promoted from notebooks/)
-   cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
+   src/sp_validation/    library code (incl. lightcone mock core)
+   cosmo_val/            validation: config + Snakefile
+   cosmo_inference/      inference: CosmoSIS templates + docs
    workflow/             ALL analysis — modular Snakemake, multi-person → results/
-   papers/               final-figure assembly only (PDF, colour, layout), by series
-   scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
-   scratch/              per-person — ad hoc work + personal workflows (tracked)
+   papers/               per-paper analyses and figure assembly, by series
+   scripts/              reduction and runner scripts (assembly, calibration, dashboard, mocks)
    results/              analysis products + diagnostic plots (contents gitignored, dir kept)
-   docs/  tests/  config/
+   docs/  config/
 
 The analysis runs in four stages, assemble, calibrate, validate and infer;
 :doc:`stages` maps them onto this tree.
@@ -48,11 +47,8 @@ Where each thing lives
 - ``papers/`` — final-figure assembly, one directory per paper, grouped by
   series: ``non_tomographic/`` for the v1.4 papers, ``tomographic/`` for the
   5000 deg² catalogue and the 3×2pt analysis.
-- ``scripts/`` — real reduction and runner scripts (catalogue builders, masking,
-  glass-mock runners) run from the command line rather than imported.
-- ``scratch/<person>/`` — personal, ad hoc work and custom workflows. Tracked on
-  purpose, because sharing scratch is useful; promote anything generic into
-  ``workflow/``.
+- ``scripts/`` — reduction and runner scripts (assembly, calibration, dashboard,
+  lightcone mock runners) run from the command line rather than imported.
 - ``results/`` — the single sink for analysis products and diagnostic plots. Its
   contents are gitignored and the directory is kept.
 

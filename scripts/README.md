@@ -16,4 +16,4 @@ What does *not* belong here:
 - **Reusable functions** belong in `src/sp_validation/`; a script here should
   import them, not redefine them.
 - **Orchestrated, modular analysis** belongs in `workflow/` as Snakemake rules.
-- **One-off experiments** belong in `scratch/<you>/`.
+- **Single-paper scripts** belong in `papers/<series>/<paper>/`.

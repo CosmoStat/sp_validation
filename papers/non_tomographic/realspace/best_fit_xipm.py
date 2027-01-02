@@ -1,7 +1,7 @@
 import os
 import sys
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic")
 
 import chain_postprocessing as cp
 import matplotlib.pyplot as plt

@@ -18,8 +18,6 @@ What does *not* belong here:
 
 - **Final-figure assembly** (PDF, colour, layout for one paper) lives in
   `papers/<series>/<paper>/`.
-- **One-off, exploratory work** lives in `scratch/<you>/`; promote it here only
-  once it is generic and worth sharing.
 
 Runs stay modular, not monolithic: a paper or run composes these rules with
 Snakemake's `module` directive under its own config and an output `prefix`, so

@@ -4,7 +4,7 @@ import sys
 import warnings
 
 # Append any useful folder in the path
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts/")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic/")
 sys.path.append(
     "/home/guerrini/sp_validation/cosmo_inference/notebooks/2D_cosmic_shear_unblinding/"
 )
