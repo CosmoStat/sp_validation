@@ -61,6 +61,9 @@ var_method: jackknife
 covariance:
   # Use masked covariance by default when true
   default_masked: true
+  # ξ± shape noise of galaxies uniform over the survey area, as published;
+  # the default is measured pair counts (docs/pair-count-noise.md)
+  shape_noise: analytic
   # Cosmology: imported from cs_util.cosmo.PLANCK18 (astropy Planck18)
   # Mask Cl paths: defined in covariance.smk (MASK_CLS_FILES)
 

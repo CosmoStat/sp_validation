@@ -151,6 +151,49 @@ rule generate_glass_mock_rhotau_samples:
         "../scripts/generate_glass_mock_rhotau_samples.py"
 
 
+def pair_counts(w):
+    """The measured pair counts a covariance takes its shape noise from: its own
+    version's, or those of the version ``covariance.pair_counts_reference``
+    names for it. None with ``covariance.shape_noise: analytic``."""
+    settings = config["covariance"]
+    mode = settings.get("shape_noise", "pair_counts")
+    if mode == "analytic":
+        return []
+    if mode != "pair_counts":
+        raise ValueError(f"covariance.shape_noise: {mode!r}")
+    version = settings.get("pair_counts_reference", {}).get(w.version, w.version)
+    return [str(COSMO_VAL / (
+        f"{version}_pairs_minsep={w.min_sep}_maxsep={w.max_sep}"
+        f"_nbins={w.nbins}{w.tomo_suffix}.json"
+    ))]
+
+
+rule covariance_pair_counts:
+    """Weighted pair counts of every bin pair on one ξ± grid, from positions,
+    weights and bin labels alone: no shapes, no blind."""
+    input:
+        catalog=get_shear_catalog,
+    output:
+        str(COSMO_VAL / (
+            "{version}_pairs_minsep={min_sep}_maxsep={max_sep}"
+            "_nbins={nbins}{tomo_suffix}.json"
+        )),
+    params:
+        columns=lambda w: {
+            key: catalogue_entry(w.version)["shear"][key]
+            for key in ("ra_col", "dec_col", "w_col")
+            + (("tomo_bin_col",) if w.tomo_suffix else ())
+            if key in catalogue_entry(w.version)["shear"]
+        },
+    threads: 48
+    resources:
+        mem_mb=160000,
+        disk_mb=20000,
+        runtime=720,
+    script:
+        "../scripts/measure_pair_counts.py"
+
+
 def onecov_run(w):
     """The arguments of ``onecovariance.prepare`` for one covariance job."""
     survey = get_onecov_cat_params(w.version, w.tomo_suffix)
@@ -170,6 +213,7 @@ def onecov_run(w):
             if w.mask_suffix == "_masked"
             else None
         ),
+        pair_counts=next(iter(pair_counts(w)), None),
         num_cores=ONECOV_THREADS,
     )
 
@@ -186,6 +230,7 @@ rule covariance_ini:
             [] if w.mask_suffix != "_masked"
             else [get_footprint_path(w.version, w.tomo_suffix)]
         ),
+        pair_counts=pair_counts,
     output:
         cov_output(".ini"),
     params:
