@@ -20,7 +20,7 @@ pt = t.isin(['PSF', 'DUP']).values
 mr = (22.5 - 2.5 * np.log10(np.maximum(L.flux_r, 1e-12))).values.astype('f4')
 gaia = L.gaia_phot_g_mean_mag.fillna(0).values
 star = pt & (((gaia > 15) & (gaia < 19.5)) | ((mr > 15.5) & (mr < 19.5)))
-g1, g2 = L.shape_e1.fillna(0).values.astype('f4'), L.shape_e2.fillna(0).values.astype('f4')
+g1, g2 = -L.shape_e1.fillna(0).values.astype('f4'), -L.shape_e2.fillna(0).values.astype('f4')  # sky angles to pixel axes: x runs west
 
 ims, ivs = [], []
 for b in B:
@@ -67,7 +67,7 @@ def fit(x, y, re, ns, pt, mr, g1, g2, targets, nreal):
     out = {}; m = len(x)
     for sc in scenes.build_scenes(img, ivar, x, y, order, S, targets=targets, margin=2., kmax=P.PS1_K_BUCKETS[-1]):
         act = sc['active'].copy(); act[:, 1:] &= sc['nbr'][:, 1:] < nreal
-        th, p = P.build_theta_from_seed(sc, re, ns, g1, g2, pt); S_, K = sc['S'], sc['K']; F = jaxfit.fft_size(S_); N = len(act); C = 32 if S_ > 40 or K > 8 else 128
+        ee = np.minimum(np.hypot(g1, g2), .85); th, p = P.build_theta_from_seed(sc, re * np.sqrt((1 - ee) / (1 + ee)), ns, g1, g2, pt)  # circularized radius; S_, K = sc['S'], sc['K']; F = jaxfit.fft_size(S_); N = len(act); C = 32 if S_ > 40 or K > 8 else 128
         if (S_, K) not in fns:
             kx, ky = jaxfit.kgrid(F); tb = jnp.asarray(ensure_hankel_table()['s_hat'], jnp.float32)
             fns[S_, K] = jax.jit(jax.vmap(lambda *a, kx=kx, ky=ky, tb=tb, S_=S_, F=F: one(*a, kx, ky, tb, S_, F)))
