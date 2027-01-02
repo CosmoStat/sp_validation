@@ -8,13 +8,13 @@ import math
 import resource
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import healpy as hp
 import numpy as np
 from cs_util.cat import mask_area_deg2, occupied_area_deg2
 from scipy import stats
-from scipy.spatial import cKDTree
 
 from .. import (
     b_modes,
@@ -1216,6 +1216,7 @@ def check_bmodes_config(
             nmodes=max_m,
             scale_cuts=cuts,
             npatch=cov_npatch,
+            verbose=not cat.is_blinded,
         )
     cosebis_out = {}
     for cut, cr in cos_raw.items():
@@ -1291,31 +1292,6 @@ def check_bmodes_config(
     )
 
 
-def _close_pair_white_power(
-    ra, dec, w, e1, e2, radius_arcsec: float
-) -> tuple[float, int]:
-    if radius_arcsec <= 0 or len(ra) < 2:
-        return 0.0, 0
-    r, d = np.radians(ra), np.radians(dec)
-    cd = np.cos(d)
-    pairs = cKDTree(
-        np.column_stack([cd * np.cos(r), cd * np.sin(r), np.sin(d)]),
-        balanced_tree=False,
-        compact_nodes=False,
-    ).query_pairs(
-        2.0 * math.sin(math.radians(radius_arcsec / 3600.0) / 2.0),
-        output_type="ndarray",
-    )
-    if not len(pairs):
-        return 0.0, 0
-    ii, jj = pairs[:, 0], pairs[:, 1]
-    return float(
-        2.0
-        * np.sum(w[ii] * w[jj] * (e1[ii] * e1[jj] + e2[ii] * e2[jj]))
-        / (8.0 * np.pi)
-    ), int(len(pairs))
-
-
 def check_bmodes_harmonic(
     cat: CatalogData, cfg: ValidationConfig, shared: SharedState
 ) -> TestResult:
@@ -1344,11 +1320,6 @@ def check_bmodes_harmonic(
         b.get_n_bands(),
         max(4, int(cfg.nrot)),
     )
-    rng, rot_bb, rot_eb = (
-        np.random.default_rng(20261213),
-        np.empty((nrot, n_bands)),
-        np.empty((nrot, n_bands)),
-    )
 
     if cfg.cl_mode == "map":
         nside = int(cfg.nside)
@@ -1364,53 +1335,87 @@ def check_bmodes_harmonic(
 
         fa, fb, wsp = _field(q_gal, u_gal, True)
         _, cl_dec = pseudo_cl.compute_cl_from_field_and_workspace(fa, fb, wsp, b)
-        close_p, n_close, csub = 0.0, 0, 0.0
+        del fa, fb
+        close_p = 0.0
+        rng = np.random.default_rng(20261213)
+        rot_bb = np.empty((nrot, n_bands))
+        rot_eb = np.empty((nrot, n_bands))
+        for i in range(nrot):
+            qr, ur = pseudo_cl.apply_random_rotation(q_gal, u_gal, rng=rng)
+            fr, _, _ = _field(qr, ur, False)
+            _, rd = pseudo_cl.compute_cl_from_field_and_workspace(fr, fr, wsp, b)
+            rot_bb[i], rot_eb[i] = rd[3], 0.5 * (rd[1] + rd[2])
+        rot_mean_bb = rot_bb.mean(0)
+        rot_mean_eb = rot_eb.mean(0)
+        cl_bb = cl_dec[3] - rot_mean_bb
+        cl_eb = 0.5 * (cl_dec[1] + cl_dec[2]) - rot_mean_eb
+        cl_ee = cl_dec[0] - rot_mean_bb
+        sig_bb, sig_eb = rot_bb.std(0, ddof=1), rot_eb.std(0, ddof=1)
+        full_cov = nrot > n_bands + 2
+        cov_bb, cov_eb = (
+            (np.cov(rot_bb.T), np.cov(rot_eb.T))
+            if full_cov
+            else (np.diag(sig_bb**2), np.diag(sig_eb**2))
+        )
+        h_n: int | None = nrot if full_cov else None
+        cov_method = "random_rotations"
     else:
-
-        def _field(q, u, rw=False):
-            return pseudo_cl.get_field_and_workspace_from_catalog(
-                b, cat.ra, cat.dec, q, u, cat.w, pol_factor=1.0, return_wsp=rw
-            )
-
-        fa, fb, wsp = _field(q_gal, u_gal, True)
+        fa, fb, wsp = pseudo_cl.get_field_and_workspace_from_catalog(
+            b,
+            cat.ra,
+            cat.dec,
+            q_gal,
+            u_gal,
+            cat.w,
+            pol_factor=1.0,
+            return_wsp=True,
+            retain_catalog=True,
+        )
         _, cl_dec = pseudo_cl.compute_cl_from_field_and_workspace(fa, fb, wsp, b)
         cl_m = hp.alm2cl(fa.get_mask_alms()) - fa.Nw
         mn = float(np.sum((2 * np.arange(len(cl_m)) + 1) * cl_m) / (4.0 * np.pi))
-        close_p, n_close = _close_pair_white_power(
-            cat.ra, cat.dec, cat.w, e1c, e2c, cfg.close_pair_arcsec
+        close_p = float(
+            pseudo_cl.close_pair_white_noise(
+                (cat.ra, cat.dec, cat.w, e1c, e2c),
+                radius_arcsec=cfg.close_pair_arcsec,
+            )[0, 0]
         )
         csub = (close_p / mn) if (close_p != 0.0 and mn > 0) else 0.0
-    del fa, fb
+        cl_bb = cl_dec[3] - csub
+        cl_eb = 0.5 * (cl_dec[1] + cl_dec[2])
+        cl_ee = cl_dec[0] - csub
 
-    for i in range(nrot):
-        qr, ur = pseudo_cl.apply_random_rotation(q_gal, u_gal, rng=rng)
-        fr, _, _ = _field(qr, ur, False)
-        _, rd = pseudo_cl.compute_cl_from_field_and_workspace(fr, fr, wsp, b)
-        rot_bb[i], rot_eb[i] = rd[3], 0.5 * (rd[1] + rd[2])
-    cl_bb = cl_dec[3] - (rot_bb.mean(0) if cfg.cl_mode == "map" else csub)
-    cl_eb = 0.5 * (cl_dec[1] + cl_dec[2]) - (
-        rot_eb.mean(0) if cfg.cl_mode == "map" else 0.0
-    )
-    cl_ee = cl_dec[0] - (rot_bb.mean(0) if cfg.cl_mode == "map" else csub)
+        # Analytic NaMaster catalog iNKA covariance (noise and mixed terms are
+        # constructed directly from retained weighted ellipticities).
+        inp_cl = np.zeros((4, b.lmax + 1), dtype=float)
+        if cfg.nz_path and Path(cfg.nz_path).is_file():
+            nz_arr = np.loadtxt(cfg.nz_path)
+            if nz_arr.ndim == 2 and nz_arr.shape[1] >= 2:
+                inp_cl[0, 1:] = pseudo_cl.compute_fiducial_cl(
+                    nz_arr[:, 0], nz_arr[:, 1], b.lmax
+                )
+        cov4 = pseudo_cl.get_pseudo_cl_iNKA_covariance(
+            inp_cl, inp_cl, inp_cl, inp_cl, fa, fa, fa, fa, wsp, wsp, b
+        )
+        del fa, fb
+        cov_bb = np.asarray(cov4[:, 3, :, 3], float)
+        cov_eb = 0.25 * (
+            np.asarray(cov4[:, 1, :, 1], float)
+            + np.asarray(cov4[:, 1, :, 2], float)
+            + np.asarray(cov4[:, 2, :, 1], float)
+            + np.asarray(cov4[:, 2, :, 2], float)
+        )
+        sig_bb = np.sqrt(np.maximum(np.diag(cov_bb), 0.0))
+        sig_eb = np.sqrt(np.maximum(np.diag(cov_eb), 0.0))
+        rot_mean_bb = np.zeros(n_bands, dtype=float)
+        rot_mean_eb = np.zeros(n_bands, dtype=float)
+        h_n = None
+        cov_method = "analytic_inka_catalog"
 
-    sig_bb, sig_eb, full_cov = (
-        rot_bb.std(0, ddof=1),
-        rot_eb.std(0, ddof=1),
-        (nrot > n_bands + 2),
-    )
-    cov_bb, cov_eb = (
-        (np.cov(rot_bb.T), np.cov(rot_eb.T))
-        if full_cov
-        else (np.diag(sig_bb**2), np.diag(sig_eb**2))
-    )
-    h_n = nrot if full_cov else None
     s_bb, s_eb = _safe_chi2_pte(cl_bb, cov_bb, h_n), _safe_chi2_pte(cl_eb, cov_eb, h_n)
     if np.any(inf := (ell_eff >= 300.0) & (ell_eff <= 1600.0)):
-        s_fid = _safe_chi2_pte(
-            cl_bb[inf],
-            cov_bb[np.ix_(inf, inf)],
-            nrot if (full_cov and nrot > int(inf.sum()) + 2) else None,
-        )
+        h_n_fid = h_n if (h_n is not None and h_n > int(inf.sum()) + 2) else None
+        s_fid = _safe_chi2_pte(cl_bb[inf], cov_bb[np.ix_(inf, inf)], h_n_fid)
         iv = 1.0 / np.maximum(sig_bb[inf] ** 2, 1e-60)
         amp_fid = {
             "value": float(np.sum(cl_bb[inf] * iv) / iv.sum()),
@@ -1429,23 +1434,23 @@ def check_bmodes_harmonic(
         }
     metrics: dict[str, Any] = {
         "mode": cfg.cl_mode,
+        "cov_method": cov_method,
         "lmax": int(b.lmax),
-        "nrot": nrot,
+        "nrot": nrot if cfg.cl_mode == "map" else 0,
         "cov_skies": h_n,
         "blinded": cat.is_blinded,
         "close_pair_arcsec": float(cfg.close_pair_arcsec),
-        "n_close_pairs": n_close,
         "close_pair_power": close_p,
         "ell": ell_eff.tolist(),
         "ell_edges": edges.tolist(),
         "cl_bb": cl_bb.tolist(),
         "sigma_bb": sig_bb.tolist(),
         "cov_bb": cov_bb.tolist(),
-        "rotation_mean_bb": rot_bb.mean(0).tolist(),
+        "rotation_mean_bb": rot_mean_bb.tolist(),
         "cl_eb": cl_eb.tolist(),
         "sigma_eb": sig_eb.tolist(),
         "cov_eb": cov_eb.tolist(),
-        "rotation_mean_eb": rot_eb.mean(0).tolist(),
+        "rotation_mean_eb": rot_mean_eb.tolist(),
         "bb_full": s_bb,
         "eb_full": s_eb,
         "bb_300_1600": s_fid,
@@ -1460,7 +1465,7 @@ def check_bmodes_harmonic(
     return TestResult(
         "bmodes_harmonic",
         status,
-        f'Cl^BB PTE={s_bb["pte"]:.3f} ([300-1600] {s_fid["pte"]:.3f})  Cl^EB PTE={s_eb["pte"]:.3f}  nrot={nrot}  close<{cfg.close_pair_arcsec:g}"={n_close}',
+        f'Cl^BB PTE={s_bb["pte"]:.3f} ([300-1600] {s_fid["pte"]:.3f})  Cl^EB PTE={s_eb["pte"]:.3f}  cov={cov_method}  close<{cfg.close_pair_arcsec:g}"',
         metrics,
         time.perf_counter() - t0,
         peak_rss_mb(),

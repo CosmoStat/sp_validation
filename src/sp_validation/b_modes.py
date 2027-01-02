@@ -1030,6 +1030,7 @@ def cosebis_scan_from_xi(
     nmodes=10,
     scale_cuts=None,
     npatch=None,
+    verbose=True,
 ):
     """COSEBIs over a set of scale cuts, from ξ± arrays and their covariance.
 
@@ -1125,11 +1126,12 @@ def cosebis_scan_from_xi(
             "bin_indices": np.array([start_bin, stop_bin]),
         }
 
-        print(f"COSEBIs results [{min_theta:.1f}-{max_theta:.1f} arcmin]:")
-        print(
-            f"  chi2(E) = {chi2_E:.2f}, chi2(B) = {chi2_B:.2f}, "
-            f"PTE(B) = {results['pte_B']:.4f}"
-        )
+        if verbose:
+            print(f"COSEBIs results [{min_theta:.1f}-{max_theta:.1f} arcmin]:")
+            print(
+                f"  chi2(E) = {chi2_E:.2f}, chi2(B) = {chi2_B:.2f}, "
+                f"PTE(B) = {results['pte_B']:.4f}"
+            )
 
         all_results[scale_cut] = results
 

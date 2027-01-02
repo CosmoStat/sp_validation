@@ -853,3 +853,34 @@ def test_tiles_and_page_roundtrip(tmp_path):
     rec2 = json.loads((out_page2 / "summary.json").read_text())
     assert rec2["selection_key"] == st3["selection_fingerprint"]
     assert rec2["catalog"]["n_gal"] < rec["catalog"]["n_gal"]
+
+
+def test_bmodes_harmonic_catalog_analytic_inka_covariance(tmp_path):
+    """Catalog-mode bmodes_harmonic uses analytic NaMaster catalog iNKA cov_bb/cov_eb."""
+    cat_path = _make_synthetic_npz(tmp_path / "blind_cat.npz", n=2500, seed=41)
+    out_dir = tmp_path / "out_inka"
+    cfg = ValidationConfig(
+        catalog=str(cat_path),
+        out_dir=out_dir,
+        only=("bmodes_harmonic",),
+        cl_mode="catalog",
+        lmax=64,
+        no_figure=True,
+    )
+    rec = run_validation(cfg, print_summary=False)
+    assert rec["blinding"]["is_blinded"] is True
+    bh = rec["tests"]["bmodes_harmonic"]["metrics"]
+    assert bh["cov_method"] == "analytic_inka_catalog"
+    assert bh["cov_skies"] is None
+    assert bh["nrot"] == 0
+    assert "cl_ee" not in bh
+    cov_bb = np.asarray(bh["cov_bb"], float)
+    cov_eb = np.asarray(bh["cov_eb"], float)
+    n_b = len(bh["ell"])
+    assert cov_bb.shape == (n_b, n_b)
+    assert cov_eb.shape == (n_b, n_b)
+    assert np.all(np.diag(cov_bb) > 0)
+    assert np.all(np.diag(cov_eb) > 0)
+    assert np.allclose(cov_bb, cov_bb.T, rtol=1e-10)
+    assert np.allclose(cov_eb, cov_eb.T, rtol=1e-10)
+    assert_blind_safe_payload(rec, path="summary.json")

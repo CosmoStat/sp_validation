@@ -32,7 +32,6 @@ import h5py
 import healpy as hp
 import numpy as np
 import yaml
-from scipy import fft as sp_fft
 
 from .. import preferred_axis, response, star_probability
 from ..nz import inputs as nz_inputs
@@ -478,65 +477,6 @@ def measure_slices(
     return rows
 
 
-def _mcal_grid_squares_fallback(ra, dec, mcal, pixel, side, g_edges) -> np.ndarray:
-    nb, reach, sq_vals = len(g_edges) - 1, g_edges[-1] / 60.0 * 1.02, []
-    for ra0, half, lo, hi in preferred_axis.squares(ra, dec, side):
-        near = np.arange(*np.searchsorted(dec, [lo - reach, hi + reach]))
-        if not len(near):
-            continue
-        dra = (ra[near] - ra0 + 180.0) % 360.0 - 180.0
-        keep = np.abs(dra) < half + reach / math.cos(
-            math.radians(min(max(abs(lo), abs(hi)) + reach, 89.0))
-        )
-        near, dra = near[keep], dra[keep]
-        d_n = dec[near]
-        core = (d_n >= lo) & (d_n < hi) & (dra >= -half) & (dra < half)
-        if not np.any(core):
-            continue
-        x, y = preferred_axis.tangent_plane(dra, d_n, 0.5 * (lo + hi))
-        x0, y0 = (
-            x[core].min() - g_edges[-1] - 2.0 * pixel,
-            y[core].min() - g_edges[-1] - 2.0 * pixel,
-        )
-        n = sp_fft.next_fast_len(
-            int(
-                math.ceil(
-                    (max(np.ptp(x[core]), np.ptp(y[core])) + 2.0 * g_edges[-1]) / pixel
-                )
-            )
-            + 5
-        )
-        ix, iy = (
-            np.floor((x - x0) / pixel).astype(np.int64),
-            np.floor((y - y0) / pixel).astype(np.int64),
-        )
-        on = (ix >= 0) & (ix < n) & (iy >= 0) & (iy < n)
-        cell, c_on, mc = ix[on] * n + iy[on], core[on], mcal[near[on]]
-        off = sp_fft.fftfreq(n, 1.0 / n) * pixel
-        r_g = np.hypot(off[:, None], off).ravel()
-        at = np.flatnonzero((r_g >= g_edges[0]) & (r_g < g_edges[-1]))
-        ring, row = np.digitize(r_g[at], g_edges) - 1, np.empty((3, nb), float)
-        for col in range(3):
-            f0i = sp_fft.rfft2(
-                np.bincount(cell[c_on], mc[c_on, 0, col], minlength=n * n).reshape(n, n)
-            )
-            f1a = sp_fft.rfft2(
-                np.bincount(cell, mc[:, 1, col], minlength=n * n).reshape(n, n)
-            )
-            f1i = sp_fft.rfft2(
-                np.bincount(cell[c_on], mc[c_on, 1, col], minlength=n * n).reshape(n, n)
-            )
-            f0a = sp_fft.rfft2(
-                np.bincount(cell, mc[:, 0, col], minlength=n * n).reshape(n, n)
-            )
-            spec = np.conj(f0i) * f1a + np.conj(f1i) * f0a
-            row[col] = np.bincount(
-                ring, sp_fft.irfft2(spec, (n, n)).ravel()[at], minlength=nb
-            )
-        sq_vals.append(row)
-    return np.array(sq_vals, float) if sq_vals else np.zeros((1, 3, nb), float)
-
-
 def measure_mcal_fft(
     upix: np.ndarray,
     mcal: np.ndarray,
@@ -553,19 +493,11 @@ def measure_mcal_fft(
     mid = len(edges) // 2
     grids = ((0.25, 1.5, edges[: mid + 1]), (1.0, 4.0, edges[mid:]))
 
-    if (sky_fn := getattr(preferred_axis, "sky_ring_sums", None)) is not None:
-        fields = [mcal[:, h, c] for c in range(3) for h in range(2)]
-        pairs = tuple(
-            ((2 * c, 2 * c + 1, 1.0), (2 * c + 1, 2 * c, 1.0)) for c in range(3)
-        )
-        per_grid = sky_fn(
-            ra, dec, fields, pairs, grids, dtype=np.float64, per_square=True
-        )
-    else:
-        per_grid = [
-            _mcal_grid_squares_fallback(ra, dec, mcal, px, sd, ge)
-            for px, sd, ge in grids
-        ]
+    fields = [mcal[:, h, c] for c in range(3) for h in range(2)]
+    pairs = tuple(((2 * c, 2 * c + 1, 1.0), (2 * c + 1, 2 * c, 1.0)) for c in range(3))
+    per_grid = preferred_axis.sky_ring_sums(
+        ra, dec, fields, pairs, grids, dtype=np.float64, per_square=True
+    )
 
     eff_p = min(int(parts), *(max(len(s), 1) for s in per_grid))
     tot = np.concatenate([s.sum(0) for s in per_grid], -1)
