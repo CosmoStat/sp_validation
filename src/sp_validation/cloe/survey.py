@@ -1,0 +1,467 @@
+"""A harmonic 3x2pt survey: tracers, n(z), densities, noise, footprints, bands,
+input cosmology, priors and scale cuts, read from one recipe YAML.
+
+The recipe (``papers/tomographic/3x2pt/config/unions_v2_lsx.yaml`` is UNIONS v2
+sources with LSx lenses) names each input with its source, its paths through
+:mod:`sp_validation.data_roots`. Sources are read from a release: n(z) on its
+nodes (linear between them), ``n_eff`` and ``sigma_e`` per component from
+``survey_tomo.json``, and the binary footprint, averaged onto ``nside`` as a
+coverage fraction. Lenses are given by their total count, area, linear biases
+and relative counts per bin. Their n(z) is the table ``nz`` (redshift, then one
+column per bin, as the sources' table) or, without one, a top hat in estimated
+redshift between ``edges`` times ``dN/dz ∝ z^2 exp[-(z/z0)^1.5]``, smoothed by
+a Gaussian scatter ``sigma_z (1 + z)``. Their footprint is a coverage of the
+source footprint built from the sample's ``randoms`` (:meth:`Survey.lens_footprint`)
+or, without them, the source footprint above the galactic latitude that leaves
+``area_deg2``. With randoms, ``regions`` gives each bin's density in each
+imaging region of the randoms' ``region`` column (:attr:`Survey.lens_regions`)
+over its mean, a step the mock lenses carry, and ``region_weights: true`` has
+the estimator take it out (:func:`sp_validation.measure_3x2pt.region_weights`).
+``mock`` configures the catalogue mocks
+(:mod:`sp_validation.mocks.glass_3x2pt`).
+
+The input point is ``cosmology`` with the lenses' ``bias`` and ``mag_slope``
+(one, or one per bin) and, zero where the recipe has none, ``delta_z`` of
+lenses and sources and ``m`` of the sources, per bin. :meth:`Survey.at` is the
+same survey at another input, :attr:`Survey.truth` the input by the
+likelihood's parameter names; the mocks carry all of it.
+
+Fields are ordered lenses then sources, ``g0..g4, l0..l3``, and spectra are the
+upper triangle of that order (:attr:`Survey.pairs`).
+"""
+
+import copy
+import json
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+
+from .. import sacc_io
+from ..data_roots import load_yaml, localise
+
+ARCMIN2_PER_SR = (180 * 60 / np.pi) ** 2
+SR_TO_DEG2 = (180 / np.pi) ** 2
+
+
+@dataclass
+class Survey:
+    recipe: dict
+
+    @classmethod
+    def load(cls, path, **sources):
+        """The recipe at ``path``; ``sources`` (``nz``, ``survey``,
+        ``footprint``) name those files in place of the recipe's paths."""
+        recipe = localise(load_yaml(path))
+        recipe["sources"].update({k: v for k, v in sources.items() if v})
+        return cls(recipe)
+
+    def __getitem__(self, key):
+        return self.recipe[key]
+
+    # ---- tracers ---------------------------------------------------------- #
+    @property
+    def n_lens(self):
+        return len(self["lenses"]["bias"])
+
+    @cached_property
+    def n_source(self):
+        return len(self.source_survey)
+
+    @property
+    def fields(self):
+        """``g<i>`` (lens bins) then ``l<i>`` (source bins)."""
+        return [f"g{i}" for i in range(self.n_lens)] + [
+            f"l{i}" for i in range(self.n_source)
+        ]
+
+    @property
+    def pairs(self):
+        """Every pair of :attr:`fields`, upper triangle in field order."""
+        f = self.fields
+        return [(f[i], f[j]) for i in range(len(f)) for j in range(i, len(f))]
+
+    @staticmethod
+    def label(field):
+        """The theory's tracer label: ``g2 -> G2``, ``l0 -> L0``."""
+        return {"g": "G", "l": "L"}[field[0]] + field[1:]
+
+    @staticmethod
+    def sacc_name(field):
+        """The SACC tracer name: ``g2 -> lens_2``, ``l0 -> source_0``."""
+        i = int(field[1:])
+        return sacc_io.lens_name(i) if field[0] == "g" else sacc_io.source_name(i)
+
+    # ---- n(z) ------------------------------------------------------------- #
+    @cached_property
+    def z(self):
+        lo, hi, step = self["z_grid"]
+        return np.arange(lo, hi + step / 2, step)
+
+    @cached_property
+    def nz(self):
+        """{field: n(z) on :attr:`z`}, each normalised (trapezoid)."""
+        from scipy.special import erf
+
+        z, lens = self.z, self["lenses"]
+        out = {}
+        if "nz" in lens:
+            table = np.loadtxt(lens["nz"])
+            for i in range(self.n_lens):
+                out[f"g{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+        else:
+            edges = lens["edges"]
+            width = lens["sigma_z"] * (1 + z) * np.sqrt(2)
+            for i in range(self.n_lens):
+                top = erf((edges[i + 1] - z) / width) - erf((edges[i] - z) / width)
+                out[f"g{i}"] = self.dndz(z) * 0.5 * top
+        table = np.loadtxt(self["sources"]["nz"])
+        for i in range(self.n_source):
+            out[f"l{i}"] = np.interp(z, table[:, 0], table[:, i + 1])
+        return {
+            k: np.maximum(v, 0) / np.trapezoid(np.maximum(v, 0), z)
+            for k, v in out.items()
+        }
+
+    def dndz(self, z):
+        """The lenses' redshift distribution before binning, unnormalised."""
+        return z**2 * np.exp(-((z / self["lenses"]["dndz_z0"]) ** 1.5))
+
+    # ---- densities and noise ---------------------------------------------- #
+    @cached_property
+    def source_survey(self):
+        samples = json.loads(Path(self["sources"]["survey"]).read_text())["samples"]
+        return [samples[f"bin{i + 1}"] for i in range(len(samples))]
+
+    @property
+    def n_eff(self):
+        """Source effective densities, arcmin^-2."""
+        return np.array([b["n_eff"] for b in self.source_survey])
+
+    @property
+    def sigma_e(self):
+        """Source shape noise per component."""
+        return np.array([b["sigma_e_per_component"] for b in self.source_survey])
+
+    @property
+    def lens_density(self):
+        """Lens densities per bin, arcmin^-2."""
+        lens = self["lenses"]
+        frac = np.asarray(lens["fractions"], float)
+        return lens["count"] * frac / frac.sum() / lens["area_deg2"] / 3600
+
+    def density(self, field):
+        """Density of ``field`` per steradian."""
+        i = int(field[1:])
+        n = self.lens_density[i] if field[0] == "g" else self.n_eff[i]
+        return n * ARCMIN2_PER_SR
+
+    def variance(self, field):
+        """Per-object variance: 1 for counts, sigma_e^2 per shear component."""
+        return 1.0 if field[0] == "g" else self.sigma_e[int(field[1:])] ** 2
+
+    # ---- footprints ------------------------------------------------------- #
+    def lens_footprint(self):
+        """The lenses' coverage at the source footprint's resolution.
+
+        With ``randoms`` (an npz of ``ra``, ``dec`` and ``density`` per deg²)
+        and ``coverage: [k, j]``, a source-footprint pixel is covered where its
+        nside-k pixel holds a random, by the randoms' density over the
+        expected in the covered part of its nside-j pixel: the sample's
+        exclusions down to nside k, and the share lost to holes smaller than
+        that, averaged at nside j where the randoms' shot noise is small. The
+        map sums to the randoms' area. Without randoms it is the binary source
+        footprint above the galactic latitude that leaves ``area_deg2``."""
+        import healpy as hp
+
+        source = hp.read_map(self["sources"]["footprint"], dtype=np.float32) > 0
+        nside = hp.npix2nside(len(source))
+        inside = np.flatnonzero(source)
+        out = np.zeros(len(source), dtype=np.float32)
+        lens = self["lenses"]
+        if "randoms" in lens:
+            r = np.load(lens["randoms"])
+            nest = hp.ring2nest(nside, inside)
+
+            def parent(k):
+                return hp.nest2ring(k, nest // (nside // k) ** 2)
+
+            def counts(k):
+                pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
+                return np.bincount(pix, minlength=12 * k**2)
+
+            k, j = lens["coverage"]
+            covered = counts(k)[parent(k)] > 0
+            coarse = parent(j)[covered]
+            area = np.bincount(coarse, minlength=12 * j**2) * hp.nside2pixarea(
+                nside, degrees=True
+            )
+            out[inside[covered]] = counts(j)[coarse] / (r["density"] * area[coarse])
+            return out
+        theta, phi = hp.pix2ang(nside, inside)
+        theta_g, _ = hp.Rotator(coord=["C", "G"])(theta, phi)
+        b = np.abs(90 - np.degrees(theta_g))
+        pixel = hp.nside2pixarea(nside, degrees=True)
+        cut = next(
+            c
+            for c in np.arange(10, 60, 0.25)
+            if np.sum(b > c) * pixel <= self["lenses"]["area_deg2"]
+        )
+        out[inside[b > cut]] = 1
+        return out
+
+    @cached_property
+    def lens_regions(self):
+        """The imaging region of each nside-k pixel (k the first ``coverage``
+        nside, RING): the ``region`` most of the sample's randoms there carry,
+        -1 where there are none. Every pixel of :meth:`lens_footprint` has
+        one."""
+        import healpy as hp
+
+        r = np.load(self["lenses"]["randoms"])
+        k = self["lenses"]["coverage"][0]
+        n = int(r["region"].max()) + 1
+        pix = hp.ang2pix(k, r["ra"], r["dec"], lonlat=True)
+        counts = np.bincount(pix * n + r["region"], minlength=12 * k**2 * n)
+        counts = counts.reshape(-1, n)
+        return np.where(counts.sum(1) > 0, counts.argmax(1), -1)
+
+    def masks(self, nside=None):
+        """{"g": lens, "l": source} coverage-fraction maps at ``nside`` (the
+        recipe's by default)."""
+        import healpy as hp
+
+        nside = nside or self["nside"]
+        source = hp.read_map(self["sources"]["footprint"], dtype=np.float32)
+        return {
+            "g": hp.ud_grade(self.lens_footprint(), nside).astype(float),
+            "l": hp.ud_grade(source, nside).astype(float),
+        }
+
+    # ---- bands ------------------------------------------------------------ #
+    @cached_property
+    def edges(self):
+        """Band edges: ``n`` bands uniform in sqrt(ell), ``ell_min..ell_max``."""
+        b = self["bands"]
+        root = np.linspace(np.sqrt(b["ell_min"]), np.sqrt(b["ell_max"]), b["n"] + 1)
+        return np.round(root**2).astype(int)
+
+    @cached_property
+    def binning(self):
+        """(n_band, lmax + 1): band i averages ell in [edge_i, edge_i+1) over 2l+1."""
+        e, ell = self.edges, np.arange(self["lmax"] + 1)
+        out = np.zeros((len(e) - 1, len(ell)))
+        for i in range(len(e) - 1):
+            s = slice(e[i], e[i + 1])
+            out[i, s] = (2 * ell[s] + 1) / np.sum(2 * ell[s] + 1)
+        return out
+
+    # ---- real-space angular binning --------------------------------------- #
+    @cached_property
+    def theta_edges(self):
+        """Log-spaced angular bin edges (arcmin) for real-space 3x2pt."""
+        th = self.recipe.get(
+            "theta", {"min_arcmin": 1.0, "max_arcmin": 250.0, "nbins": 20}
+        )
+        return np.geomspace(
+            float(th["min_arcmin"]), float(th["max_arcmin"]), int(th["nbins"]) + 1
+        )
+
+    @cached_property
+    def theta_nom(self):
+        """Nominal geometric bin centres (arcmin) of :attr:`theta_edges`."""
+        e = self.theta_edges
+        return np.sqrt(e[:-1] * e[1:])
+
+    @property
+    def real_blocks(self):
+        """Ordered ``(sacc_dtype, stat_key, field_a, field_b)`` blocks for real-space 3x2pt:
+        shear ``xi_+, xi_-`` (pair-major), then ``gamma_t`` (lens x source), then lens-auto ``w``."""
+        out = []
+        for i in range(self.n_source):
+            for j in range(i, self.n_source):
+                out.append((sacc_io.XI_PLUS, "xip", f"l{i}", f"l{j}"))
+                out.append((sacc_io.XI_MINUS, "xim", f"l{i}", f"l{j}"))
+        for i in range(self.n_lens):
+            for j in range(self.n_source):
+                out.append((sacc_io.GAMMA_T, "gammat", f"g{i}", f"l{j}"))
+        for i in range(self.n_lens):
+            out.append((sacc_io.W_THETA, "w", f"g{i}", f"g{i}"))
+        return out
+
+    # ---- data vector ------------------------------------------------------ #
+    def sacc(self, bands, op, cov=None, metadata=None):
+        """A SACC of ``bands`` (n_pair, n_band) in :attr:`pairs` order, with
+        windows ``op`` (n_pair, n_band, lmax + 1), covariance ``cov`` if given,
+        and the survey's n(z) as its lens and source tracers."""
+        lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
+        source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
+        s = sacc_io.new_sacc(source, metadata, lens)
+        ell = np.arange(self["lmax"] + 1.0)
+        leff = self.binning @ ell
+        for (a, b), x, w in zip(self.pairs, bands, op):
+            kinds = a[0] + b[0]
+            dtype = {"gg": sacc_io.CL_GG, "gl": sacc_io.CL_GE, "ll": sacc_io.CL_EE}
+            tracers = (self.sacc_name(b), self.sacc_name(a))
+            if kinds != "gl":
+                tracers = tracers[::-1]
+            sacc_io.add_cl(
+                s, dtype[kinds], tracers, leff, x, window_ells=ell, window_weights=w.T
+            )
+        if cov is not None:
+            s.add_covariance(cov)
+        return s
+
+    def sacc_real(
+        self,
+        values,
+        theta=None,
+        cov=None,
+        metadata=None,
+        *,
+        theta_nom=None,
+        npairs=None,
+        weight=None,
+        grid="reporting",
+    ):
+        """A real-space 3x2pt SACC of ``values`` ``(n_block, n_theta)`` in
+        :attr:`real_blocks` order, with angular separations ``theta`` (either
+        ``(n_theta,)`` or ``(n_block, n_theta)``), nominal centres ``theta_nom``,
+        optional TreeCorr ``npairs``/``weight``, and covariance ``cov``."""
+        lens = [(self.z, self.nz[f"g{i}"]) for i in range(self.n_lens)]
+        source = [(self.z, self.nz[f"l{i}"]) for i in range(self.n_source)]
+        s = sacc_io.new_sacc(source, metadata, lens)
+        values = np.asarray(values, float)
+        rnom = self.theta_nom if theta_nom is None else np.asarray(theta_nom, float)
+        if theta is None:
+            th_arr = np.broadcast_to(rnom, values.shape)
+        else:
+            th_arr = np.broadcast_to(np.asarray(theta, float), values.shape)
+
+        def _row(arr, idx):
+            return None if arr is None else np.asarray(arr, float)[idx]
+
+        blocks = self.real_blocks
+        k = 0
+        while k < len(blocks):
+            dtype, _, a, b = blocks[k]
+            if dtype == sacc_io.XI_PLUS:
+                i, j = int(a[1:]), int(b[1:])
+                sacc_io.add_xi(
+                    s,
+                    (i, j),
+                    th_arr[k],
+                    values[k],
+                    values[k + 1],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 2
+            elif dtype == sacc_io.GAMMA_T:
+                sacc_io.add_gammat(
+                    s,
+                    int(a[1:]),
+                    int(b[1:]),
+                    th_arr[k],
+                    values[k],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 1
+            elif dtype == sacc_io.W_THETA:
+                sacc_io.add_w(
+                    s,
+                    (int(a[1:]), int(b[1:])),
+                    th_arr[k],
+                    values[k],
+                    grid=grid,
+                    theta_nom=rnom,
+                    npairs=_row(npairs, k),
+                    weight=_row(weight, k),
+                )
+                k += 1
+            else:
+                raise ValueError(f"unsupported real-space block dtype {dtype!r}")
+        if cov is not None:
+            s.add_covariance(cov)
+        return s
+
+    # ---- parameters ------------------------------------------------------- #
+    @property
+    def truth(self):
+        """The input point: cosmology, lens biases and slopes, shifts and m."""
+
+        def per_bin(sample, key, n):
+            return np.broadcast_to(self[sample].get(key, 0.0), n).tolist()
+
+        out = dict(self["cosmology"])
+        for name, sample, key, n in self._nuisances:
+            values = per_bin(sample, key, n)
+            out.update({f"{name}_{i}": v for i, v in enumerate(values)})
+        return out
+
+    @property
+    def _nuisances(self):
+        """(parameter, recipe section, its key, number of bins)."""
+        return (
+            ("bias", "lenses", "bias", self.n_lens),
+            ("mag_slope", "lenses", "mag_slope", self.n_lens),
+            ("delta_z_G", "lenses", "delta_z", self.n_lens),
+            ("m", "sources", "m", self.n_source),
+            ("delta_z_L", "sources", "delta_z", self.n_source),
+        )
+
+    def at(self, values):
+        """This survey with the input point ``values`` ({parameter: value} by
+        :attr:`truth`'s names; the rest as they are)."""
+        point = dict(self.truth, **values)
+        unknown = sorted(set(values) - set(self.truth))
+        if unknown:
+            raise ValueError(f"not input parameters: {unknown}")
+        recipe = copy.deepcopy(self.recipe)
+        recipe["cosmology"] = {k: float(point[k]) for k in self["cosmology"]}
+        for name, sample, key, n in self._nuisances:
+            recipe[sample][key] = [float(point[f"{name}_{i}"]) for i in range(n)]
+        return Survey(recipe)
+
+    @property
+    def reference(self):
+        """The input cosmology in the physical basis of the probe's ``reference``."""
+        c = self["cosmology"]
+        h = c["h"]
+        return dict(
+            Omega_c=c["omch2"] / h**2,
+            Omega_b=c["ombh2"] / h**2,
+            h=h,
+            n_s=c["n_s"],
+            A_s=1e-10 * np.exp(c["logA"]),
+            m_nu=c["m_nu"],
+        )
+
+    @property
+    def priors(self):
+        """cloerun priors: ``priors.cosmology`` as given, then each entry of
+        ``priors.lenses`` and ``priors.sources`` once per bin (``bias_{i}``)."""
+        p = self["priors"]
+        out = dict(p["cosmology"])
+        for group, n in (("lenses", self.n_lens), ("sources", self.n_source)):
+            for name, prior in p[group].items():
+                out.update({name.format(i=i): prior for i in range(n)})
+        return out
+
+    def probe(self, **kw):
+        """The probe section of a cloerun run (:mod:`.probe`)."""
+        out = dict(
+            kind="sp_validation.cloe.probe",
+            reference=self.reference,
+            threads=1,
+            chunk=1,
+            **self["probe"],
+        )
+        out.update(kw)
+        return out
