@@ -1,14 +1,14 @@
-# UNIONS analysed like DES Year 6: five-band UNIONS sources and seven lens bins (LSx
-# L1-L5, frostz M3-M4) with the model, priors, scale-cut rules and angular bins of DES's
-# 3x2pt (results arXiv:2601.14559, methods arXiv:2601.14859; the chains' headers through
-# des_y6.yaml). A comparison of surveys, not our best analysis: our own improvements (the
-# N-body power, constants in w(theta), free feedback, an alignment amplitude per source bin)
-# stay out. Every choice with its place in the papers: pando
+# UNIONS analysed like DES Year 6: five-band UNIONS sources and four MagLim lens bins
+# with the model, priors, scale-cut rules and angular bins of DES's 3x2pt (results
+# arXiv:2601.14559, methods arXiv:2601.14859; the chains' headers through des_y6.yaml).
+# A comparison of surveys, not our best analysis: our own improvements (the N-body power,
+# constants in w(theta), free feedback, an alignment amplitude per source bin) stay out.
+# Every choice with its place in the papers: pando
 # ocarina/coordinator-lensing/unions-analysed-like-des-y6.
 #
 # No `base`, so that a change to our own recipes cannot enter here unseen.
-# tests/test_unions_like_des_y6.py holds the blocks marked DES to des_y6.yaml, and those
-# marked UNIONS to unions_full_area_lsx_m34.yaml.
+# tests/test_unions_like_des_y6.py holds the blocks marked DES to des_y6.yaml, and the
+# UNIONS sources to unions_full_area_lsx_m34.yaml.
 
 nside: 1024
 lmax: 2600
@@ -26,20 +26,20 @@ releases:
     footprint: ${unions_products}/3x2pt-full-area/full/footprint-tomo-nside4096-ring.fits
     shear_bias: {mean: 0.0033, scale: 0.008, correlation: 0.7}
 
-# A placeholder until pando lenses-for-the-des-like-analysis recommends a sample.
+# MagLim as DES selects it, on the stellar-locus photometry: M1-M4 of DES's six bins
+# (M5 and M6 wait for their redshift and density checks). inputs/maglim_slr/README.md.
+# No footprint or randoms are in the recipe yet: a measurement needs them, a forecast
+# takes the usable area. The biases are assumed, DES's own MagLim.
 lenses:
-  count: 11410489
-  area_deg2: 4099.28
-  randoms: ${unions_products}/lsx/v0.92/randoms.npz
-  coverage: [512, 64]
-  region_weights: true
-  nz: ../inputs/lsx_frostz_m34/nz_lenses_7bin.txt
-  bias: [1.04, 1.18, 1.29, 1.34, 1.47, 2.08, 2.10]
-  fractions: [1182991, 2292362, 2343694, 1796419, 919394, 1328167, 1547462]
-  mag_slope: [0.293, 0.302, 0.397, 0.570, 0.779, 0.892, 0.937]
+  count: 6509256
+  area_deg2: 4083.0
+  nz: ../inputs/maglim_slr/nz_lenses_m1_m4.txt
+  bias: [1.553, 1.815, 2.078, 2.1]
+  fractions: [1986694, 1308021, 1484700, 1729841]
+  mag_slope: [0.57, 0.864, 0.892, 0.937]
 
 covariance:
-  lens_noise: [1.0684, 1.0436, 1.0185, 1.0071, 1.0023, 1.05, 1.05]
+  lens_noise: [1.05, 1.05, 1.05, 1.05]
 
 measurement: {bin_slop: 0.005, angle_slop: 0.01}
 
@@ -71,9 +71,8 @@ probe:
   point_mass: geometric
   white_spectra: [GG, GL]
   chunk: 8
-  # UNIONS: modes shared by the sources and L1-L5, as DES's; M3 and M4 have none yet and
-  # keep a shift and a stretch.
-  nz_modes: ../inputs/nz_v2.0.1_elais_n1/nz_modes.npz
+  # UNIONS: our sources' modes; the lenses have none and keep a shift and a stretch.
+  nz_modes: ../inputs/maglim_slr/nz_modes_sources.npz
 
 fixed: {HMCode_logT_AGN: 7.7, b_TA: 1.0}
 
@@ -91,10 +90,10 @@ priors:
     eta2_IA: {dist: truncnorm, a: -1.6666666666666667, b: 1.6666666666666667, loc: 0.0, scale: 3.0}
   lenses:
     bias_{i}: {dist: flat, min: 0.8, max: 3.0}
-    # UNIONS: DES's form, a Gaussian about each measured slope, with our widths
-    mag_slope_{i}: {dist: norm, loc: [0.293, 0.302, 0.397, 0.570, 0.779, 0.892, 0.937], scale: [0.2, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1]}
-    delta_z_G_{i}: {dist: norm, loc: 0.0, scale: [0.008, 0.008, 0.008, 0.008, 0.008, 0.010, 0.0052]}
-    stretch_G_{i}: {dist: truncnorm, a: -10.0, b: 10.0, loc: 1.0, scale: 0.05}
+    # UNIONS: DES's form, a Gaussian about each measured slope, with our width
+    mag_slope_{i}: {dist: norm, loc: [0.57, 0.864, 0.892, 0.937], scale: 0.1}
+    delta_z_G_{i}: {dist: norm, loc: 0.0, scale: [0.018, 0.0109, 0.01, 0.0052]}
+    stretch_G_{i}: {dist: truncnorm, a: -5.0, b: 5.0, loc: 1.0, scale: [0.0841, 0.0638, 0.061, 0.0348]}
   sources: {}
 
 models:

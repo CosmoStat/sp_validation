@@ -41,14 +41,24 @@ def test_des_choices(ours):
 
 def test_unions_samples(ours):
     m34 = load("unions_full_area_lsx_m34.yaml", "full_area_m34")
-    lens = {k: v for k, v in m34["lenses"].items() if k != "delta_z"}
-    assert ours["lenses"] == lens
-    assert ours["covariance"] == m34["covariance"]
     release = m34["sources"]["release"]
     assert ours["releases"][release] == m34["releases"][release]
-    for name, prior in ours["priors"]["lenses"].items():
-        if name != "bias_{i}":
-            assert prior == m34["priors"]["lenses"][name]
+    # M3 and M4 are the same galaxies in both recipes
+    assert ours["lenses"]["mag_slope"][2:] == m34["lenses"]["mag_slope"][5:]
+    assert ours["lenses"]["bias"][2:] == pytest.approx(
+        m34["lenses"]["bias"][5:], abs=0.01
+    )
+
+
+def test_lens_sample(ours, monkeypatch):
+    monkeypatch.setattr(Survey, "n_source", 4)
+    survey = Survey(ours)
+    assert survey.n_lens == 4
+    # DES's MagLim has 0.63 per arcmin^2 in six bins
+    assert survey.lens_density.sum() == pytest.approx(0.443, abs=0.001)
+    z = survey.z
+    mean = [np.trapezoid(z * survey.nz[f"g{i}"], z) for i in range(4)]
+    np.testing.assert_allclose(mean, [0.2556, 0.4587, 0.6418, 0.8025], atol=0.001)
 
 
 def test_input_is_the_des_methods_paper(ours, monkeypatch):
@@ -63,11 +73,11 @@ def test_sampled_parameters(ours, monkeypatch):
     monkeypatch.setattr(Survey, "n_source", 4)
     names = set(Survey(ours).priors)
     assert not {n for n in names if n.startswith(("HMCode", "b_TA", "nbody", "A_IA_"))}
-    # redshift modes move the sources and L1-L5; M3 and M4 keep a shift and a stretch
+    # redshift modes move the sources; the lenses keep a shift and a stretch
     shifted = {n for n in names if n.startswith(("delta_z", "stretch"))}
-    assert shifted == {"delta_z_G_5", "delta_z_G_6", "stretch_G_5", "stretch_G_6"}
+    assert shifted == {f"{x}_G_{i}" for x in ("delta_z", "stretch") for i in range(4)}
     extra = set(Survey(ours).model("nonlinear").priors) - names
-    assert extra == {f"b2_{i}" for i in range(7)}
+    assert extra == {f"b2_{i}" for i in range(4)}
 
 
 def test_lens_scales_are_des_rules(ours):

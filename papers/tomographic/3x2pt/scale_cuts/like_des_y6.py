@@ -6,6 +6,8 @@ through the same code, on noiseless vectors at DES's own input point
     python like_des_y6.py build {unions,des} --inputs INPUTS.yaml --out DIR [--nonlinear]
     python like_des_y6.py cuts --out DIR      # DES's shear rule on DES, then on UNIONS
     python like_des_y6.py offsets --out DIR   # projection offsets, and DES's gates
+    python like_des_y6.py departures --out DIR  # what UNIONS can't copy, one at a time
+    python like_des_y6.py chain {unions,des} --inputs INPUTS.yaml --out DIR [--nonlinear]
 
 ``build`` writes the model on every point, its derivatives, the covariance and what
 each of DES's contaminants adds. No measured vector enters: of DES's public file only
@@ -15,6 +17,7 @@ numbers that the recipes leave to the data roots (:func:`load`).
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -523,9 +526,161 @@ def offsets(out, reading):
     (out / "offsets.json").write_text(json.dumps(result, indent=1))
 
 
+# ---- departures -----------------------------------------------------------------------
+def departures(out):
+    """Offsets and errors, linearized, with one departure from DES undone or made at a
+    time: on UNIONS the calibration is swapped for DES's prior widths, on DES the lens
+    bins UNIONS lacks are taken out."""
+    known = json.loads((out / "cuts.json").read_text())
+    result = {}
+
+    def run(name, built, first, widths=None, drop=()):
+        first = {tuple(k.split(":")): i for k, i in first.items()}
+        rows = built.rows(first, RMIN["linear"], drop=drop)
+        model = built.model
+        if widths:
+            sd = model.prior_sd.copy()
+            for k, n in enumerate(model.names):
+                for start, value in widths.items():
+                    if n.startswith(start):
+                        scale = np.atleast_1d(value)
+                        sd[k] = scale[int(n.split("_")[-1]) % len(scale)]
+            model = replace(model, prior_sd=sd)
+        post = LinearPosterior(model, built.cov, rows, built.templates)
+        b = shifts(post, {})["baseline"]
+        result[name] = dict(points=len(rows), sigma=b["sigma"], offset=b["projection"])
+        print(
+            f"{name:44s} {len(rows):4d} points; sigma S8 {b['sigma']['S8']:.4f} Om"
+            f" {b['sigma']['Omega_m']:.4f}; offset S8 {b['projection']['S8']:+.2f} Om"
+            f" {b['projection']['Omega_m']:+.2f}",
+            flush=True,
+        )
+
+    des, unions = (Built(out / f"model_{k}.npz") for k in ("des", "unions"))
+    cut, ours = known["published"], known["5 shared"]["unions"]
+    # DES's magnification widths (des_y6.yaml)
+    slope = {"mag_slope": [0.016, 0.044, 0.032, 0.032]}
+    tight = {"delta_z_G": 1e-4, "stretch_G": 1e-4}
+    run("DES, six lens bins", des, cut)
+    run("DES without lens bins 5 and 6", des, cut, drop=(4, 5))
+    run("DES without lens bin 2 (as published)", des, cut, drop=(1,))
+    run("UNIONS", unions, ours)
+    run("UNIONS, DES's magnification widths", unions, ours, slope)
+    run("UNIONS, lens redshifts known", unions, ours, tight)
+    run("UNIONS, lens redshift errors doubled", unions, ours, twice(unions))
+    (out / "departures.json").write_text(json.dumps(result, indent=1))
+
+
+def twice(built):
+    """Twice the widths of the lens redshift priors."""
+    m = built.model
+    return {
+        n: 2 * sd
+        for n, sd in zip(m.names, m.prior_sd)
+        if n.startswith(("delta_z_G", "stretch_G"))
+    }
+
+
+# ---- the chain ------------------------------------------------------------------------
+def chain(which, inputs, out, nonlinear=False, live=500, n_eff=3000, seed=1):
+    """The posterior of the noiseless vector with the full model, where ``offsets`` has
+    its linear approximation. Parameters with Gaussian priors that the vector is close to
+    linear in (shear and redshift calibration, magnification) go into the covariance."""
+    import jax
+    import jax.numpy as jnp
+    from nautilus import Prior, Sampler
+    from scipy.stats import truncnorm
+
+    from sp_validation.cloe.probe import build_model
+    from sp_validation.linear_posterior import precision
+
+    tag = f"{which}{'_nonlinear' if nonlinear else ''}"
+    built = Built(out / f"model_{tag}.npz")
+    m = built.model
+    names = np.array(m.names)
+    fold = np.isfinite(m.prior_sd) & ~np.char.startswith(names, "eta")
+    free = np.flatnonzero(~fold)
+    known = json.loads((out / "cuts.json").read_text())
+    first = known["published"] if which == "des" else known["5 shared"]["unions"]
+    first = {tuple(k.split(":")): i for k, i in first.items()}
+    rows = built.rows(first, RMIN["nonlinear" if nonlinear else "linear"])
+    width = m.jacobian[np.ix_(rows, np.flatnonzero(fold))] * m.prior_sd[fold]
+    icov = jnp.asarray(
+        precision(
+            built.cov[np.ix_(rows, rows)] + width @ width.T, built.templates[rows]
+        )
+    )
+
+    survey = load(which, inputs, nonlinear)
+    sacc = survey.sacc_real(np.zeros((len(survey.real_blocks), 20)), cov=built.cov)
+    probe = survey.probe(statistic="xi", xi_operator="angular")
+    like = build_model(probe, EVERY, sacc, list(survey.priors), survey.fixed)
+    assert tuple(like.names) == m.names
+    data, start = jnp.asarray(m.model0[rows]), jnp.asarray(m.theta0)
+
+    def one(x):
+        theta = start.at[free].set(x)
+        r = like.model(theta)[rows] - data
+        return jnp.append(-0.5 * r @ icov @ r, like.derived(theta))
+
+    batch = jax.jit(jax.vmap(one))
+    calls = [0]
+
+    def loglike(points):
+        pad = -len(points) % 8
+        x = np.concatenate([points, np.repeat(points[-1:], pad, axis=0)])
+        y = np.concatenate([np.asarray(batch(c)) for c in x.reshape(-1, 8, len(free))])
+        calls[0] += len(points)
+        if calls[0] % 2000 < len(points):
+            print(calls[0], "evaluations", flush=True)
+        y = y[: len(points)]
+        return np.where(np.isfinite(y[:, 0]), y[:, 0], -1e30), *y[:, 1:].T
+
+    at_input = loglike(np.asarray(m.theta0)[None, free])[0][0]
+    assert abs(at_input) < 1e-2, at_input
+    prior = Prior()
+    for k in free:
+        lo, hi, mu, sd = (v[k] for v in (m.lo, m.hi, m.prior_mean, m.prior_sd))
+        flat = np.isinf(sd)
+        box = (lo, hi) if flat else truncnorm((lo - mu) / sd, (hi - mu) / sd, mu, sd)
+        prior.add_parameter(m.names[k], dist=box)
+    sampler = Sampler(
+        prior,
+        loglike,
+        n_live=live,
+        n_batch=64,
+        vectorized=True,
+        pass_dict=False,
+        seed=seed,
+        blobs_dtype=[(n, float) for n in m.derived_names],
+    )
+    sampler.run(n_eff=n_eff, discard_exploration=True, verbose=False)
+    points, log_w, log_l, blobs = sampler.posterior(return_blobs=True)
+    w = np.exp(log_w - log_w.max())
+    w /= w.sum()
+    derived = {n: np.asarray(blobs[n], float) for n in m.derived_names}
+    np.savez(
+        out / f"chain_{tag}.npz",
+        names=names[free],
+        points=points,
+        weights=w,
+        log_l=log_l,
+        **derived,
+    )
+    result = dict(points=len(rows), evaluations=calls[0], n_eff=float(1 / (w @ w)))
+    for n, x0 in zip(m.derived_names, m.derived0):
+        mean = float(w @ derived[n])
+        sd = float(np.sqrt(w @ (derived[n] - mean) ** 2))
+        result[n] = dict(input=float(x0), mean=mean, sd=sd, offset=(mean - x0) / sd)
+    (out / f"chain_{tag}.json").write_text(json.dumps(result, indent=1))
+    print(json.dumps(result, indent=1), flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("step", choices=("tables", "build", "cuts", "offsets"))
+    p.add_argument(
+        "step", choices=("tables", "build", "cuts", "offsets", "departures", "chain")
+    )
     p.add_argument("which", nargs="?", choices=("unions", "des"))
     p.add_argument("--inputs", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -536,11 +691,14 @@ def main():
         return cuts(a.out)
     if a.step == "offsets":
         return offsets(a.out, a.reading)
+    if a.step == "departures":
+        return departures(a.out)
     inputs = yaml.safe_load(a.inputs.read_text())
     if a.step == "tables":
         des_tables(Path(inputs["des"]["public"]), Path(inputs["des"]["tables"]))
     else:
-        build(a.which, inputs, a.out, a.nonlinear)
+        step = dict(build=build, chain=chain)[a.step]
+        step(a.which, inputs, a.out, a.nonlinear)
 
 
 if __name__ == "__main__":
