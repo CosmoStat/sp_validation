@@ -15,8 +15,6 @@ from pathlib import Path
 import healsparse as hsp
 import hpgeom
 import numpy as np
-from astropy.io import fits
-from scipy import stats
 
 from . import ccds, circles, seen_only_in_r
 
@@ -87,7 +85,9 @@ def map_path(source):
         return source
     rel = source.split(":", 1)[1].lstrip("/")
     env_cache = os.environ.get("SP_VALIDATION_MASK_CACHE")
-    cache = Path(env_cache) if env_cache else (Path.home() / ".cache/sp_validation/masks")
+    cache = (
+        Path(env_cache) if env_cache else (Path.home() / ".cache/sp_validation/masks")
+    )
     local = cache / rel
     if not local.exists() and not env_cache:
         # Snakemake passes ``--home <workdir>`` to apptainer, hiding ``~/.cache``.
@@ -220,54 +220,6 @@ class OnlyInRColumn:
         return self._cat[col]
 
 
-def correlation_matrix(masks, confidence_level=0.9):
-    n_key = len(masks)
-    print(n_key)
-
-    cm = np.empty((n_key, n_key))
-    r_val = np.zeros_like(cm)
-    r_cl = np.empty((n_key, n_key, 2))
-
-    for idx, mask_idx in enumerate(masks):
-        for jdx, mask_jdx in enumerate(masks):
-            res = stats.pearsonr(mask_idx._mask, mask_jdx._mask)
-            r_val[idx][jdx] = res.statistic
-            r_cl[idx][jdx] = res.confidence_interval(confidence_level=confidence_level)
-
-    return r_val, r_cl
-
-
-def confusion_matrix(prediction, observation):
-    result = {}
-
-    result["true_pos"] = sum(prediction & observation)
-    result["true_neg"] = sum(np.logical_not(prediction) & np.logical_not(observation))
-    result["false_neg"] = sum(prediction & np.logical_not(observation))
-    result["false_pos"] = sum(np.logical_not(prediction) & observation)
-    result["false_pos_rate"] = result["false_pos"] / (
-        result["false_pos"] + result["true_neg"]
-    )
-    result["false_neg_rate"] = result["false_neg"] / (
-        result["false_neg"] + result["true_pos"]
-    )
-    result["sensitivity"] = result["true_pos"] / (
-        result["true_pos"] + result["false_neg"]
-    )
-    result["specificity"] = result["true_neg"] / (
-        result["true_neg"] + result["false_pos"]
-    )
-
-    cm = np.zeros((2, 2))
-    cm[0][0] = result["true_pos"]
-    cm[1][1] = result["true_neg"]
-    cm[0][1] = result["false_neg"]
-    cm[1][0] = result["false_pos"]
-    cmn = cm.astype("float") / cm.sum(axis=1)[:, np.newaxis]
-    result["cmn"] = cmn
-
-    return result
-
-
 class Mask:
     """Mask.
 
@@ -385,147 +337,6 @@ class Mask:
                 dat[self._col_name], self._kind, self._value, self._ignore_bits
             )
 
-    def to_bool(self, hsp_mask):
-        if self._verbose:
-            print("to_bool: get valid pixels")
-        valid_pixels = hsp_mask.valid_pixels
-
-        # Abuse of col_name
-        self._col_name = valid_pixels
-
-        if self._verbose:
-            print("to_bool: apply mask")
-        self.apply(hsp_mask)
-        mask_bool = hsp.HealSparseMap.make_empty(
-            hsp_mask.nside_coverage,
-            hsp_mask.nside_sparse,
-            dtype="bool",
-        )
-        mask_bool[valid_pixels] = self._mask
-        return mask_bool
-
-    @classmethod
-    def print_strings(cls, coln, lab, num, fnum, f_out=None):
-        msg = f"{coln:30s} {lab:30s} {num:10s} {fnum:10s}"
-        print(msg)
-        if f_out:
-            print(msg, file=f_out)
-
-    def print_stats(self, num_obj, f_out=None):
-        if self._num_ok is None:
-            self._num_ok = sum(self._mask)
-
-        si = f"{self._num_ok:10d}"
-        sf = f"{self._num_ok / num_obj:10.2%}"
-        self.print_strings(self._col_name, self._label, si, sf, f_out=f_out)
-
-    def get_sign(self, latex=False):
-        sign = None
-        if self._kind == "equal":
-            sign = "$=$" if latex else "="
-        elif self._kind == "not_equal":
-            sign = r"$\ne$" if latex else "!="
-        elif self._kind == "greater_equal":
-            sign = r"$\geq$" if latex else ">="
-        elif self._kind in ("smaller_equal", "less_equal", "range"):
-            sign = r"$\leq$" if latex else "<="
-        elif self._kind == "greater":
-            sign = ">"
-        elif self._kind == "less":
-            sign = "<"
-        return sign
-
-    def print_condition(self, f_out, latex=False):
-        if self._value is None:
-            return ""
-
-        sign = self.get_sign(latex=latex)
-
-        name = self._label if latex else self._col_name
-        if self._ignore_bits:
-            name = f"({name} & ~{self._ignore_bits})"
-
-        if sign is not None and self._kind != "range":
-            print(f"{name} {sign} {self._value}", file=f_out)
-
-        if self._kind == "not_equal_2bands":
-            print(
-                f"{name} != {self._value} or {self._col_name2} != {self._value}",
-                file=f_out,
-            )
-
-        if self._kind == "covered_2bands":
-            print(
-                f"({self._mag_col} != {self._value} and {name} = False)"
-                f" or ({self._mag_col2} != {self._value}"
-                f" and {self._col_name2} = False)",
-                file=f_out,
-            )
-
-        if self._kind == "range":
-            print(f"{self._value[0]} {sign} {name} {sign} {self._value[1]}", file=f_out)
-
-    def print_summary(self, f_out):
-        print(f"[{self._label}]\t\t\t", file=f_out, end="")
-        self.print_condition(f_out)
-
-    def create_descr(self):
-        """Create Descr.
-
-        Create description of mask for later use in output file header.
-
-        Returns
-        -------
-        str
-            description
-
-        """
-        sign = self.get_sign()
-        descr = f"{sign}{self._value}" if sign is not None else str(self._kind)
-        if self._ignore_bits and sign is not None:
-            descr = f"({self._col_name} & ~{self._ignore_bits}) {sign} {self._value}"
-        if self._kind == "range":
-            name = self._col_name
-            if self._ignore_bits:
-                name = f"({name} & ~{self._ignore_bits})"
-            descr = f"{self._value[0]}<={name}<={self._value[1]}"
-        if self._kind == "not_equal_2bands":
-            descr = f"!={self._value} in {self._col_name} or {self._col_name2}"
-        if self._kind == "covered_2bands":
-            descr = (
-                f"{self._mag_col}!={self._value} and {self._col_name}=False, or "
-                f"{self._mag_col2}!={self._value} and {self._col_name2}=False"
-            )
-        self._descr = descr
-
-        # Create description for FITS header
-
-    def add_summary_to_FITS_header(self, header):
-        header_new = fits.Header()
-
-        self.create_descr()
-
-        header_new[self._col_name] = (self._descr, self._label)
-
-        header.update(header_new)
-
-
-def print_mask_stats(num_obj, masks, mask_combined):
-    """Print Mask Stats.
-
-    Print mask statistics.
-
-    Parameters
-    ----------
-    num_obj
-
-    """
-    Mask.print_strings("flag", "label", f"{'num_ok':>10}", f"{'num_ok[%]':>10}")
-    for my_mask in masks:
-        my_mask.print_stats(num_obj)
-
-    mask_combined.print_stats(num_obj)
-
 
 def catalogue_cuts(config):
     """Return the catalogue cuts of a mask config: its ``dat`` list.
@@ -556,9 +367,7 @@ def without_cut(config, column):
     out = dict(config, dat=[c for c in config["dat"] if c["col_name"] != column])
     out["ccds"] = {k: v for k, v in (config.get("ccds") or {}).items() if k != column}
     if config.get("circles"):
-        out["circles"] = {
-            k: v for k, v in config["circles"].items() if k != column
-        }
+        out["circles"] = {k: v for k, v in config["circles"].items() if k != column}
     return out
 
 

@@ -78,8 +78,6 @@ def test_ignore_bits_and_config_mask(dtype):
     }
     masks, _ = get_masks_from_config(config, {"FLAGS": flags})
     npt.assert_array_equal(masks[0]._mask, expected)
-    masks[0].create_descr()
-    assert masks[0]._descr == "(FLAGS & ~16) <= 2"
 
 
 def test_ignore_bits_rejects_float():
@@ -160,10 +158,6 @@ def test_covered_2bands_pairs_each_bit_with_its_own_band():
     # row 3: neither band covered                        -> drop
     # row 4: both covered but neither measured           -> drop
     npt.assert_array_equal(my_mask._mask, [True, False, True, False, False])
-    my_mask.create_descr()
-    assert my_mask._descr == (
-        "mag_z!=-99 and MASK_256_z=False, or mag_z2!=-99 and MASK_2048_z2=False"
-    )
 
 
 def test_covered_2bands_requires_its_columns():
@@ -175,15 +169,6 @@ def test_covered_2bands_requires_its_columns():
             value=-99,
             col_name2="MASK_2048_z2",
         )
-
-
-def test_not_equal_2bands_descr_names_both_columns():
-    my_mask = Mask(
-        "mag_z", "zband", kind="not_equal_2bands", value=-99, col_name2="mag_z2"
-    )
-    my_mask.create_descr()
-
-    assert my_mask._descr == "!=-99 in mag_z or mag_z2"
 
 
 def test_dat_ext_cut_list_is_refused_not_dropped():

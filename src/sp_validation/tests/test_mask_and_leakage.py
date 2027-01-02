@@ -1,4 +1,4 @@
-"""Invariants of mask degrading, NEST mask saving and the PSF-leakage fit.
+"""Invariants of mask degrading and NEST mask saving.
 
 Each test draws its inputs from a seeded random stream and checks the defining
 property of the quantity, so it holds for any valid input, not one example.
@@ -11,8 +11,6 @@ import healpy as hp
 import healsparse as hsp
 import numpy as np
 import pytest
-
-from sp_validation import calibration, catalog_builders
 
 REPO = Path(__file__).resolve().parents[3]
 SEEDS = range(5)
@@ -98,129 +96,3 @@ def test_saved_mask_reads_back_in_place(tmp_path, seed):
     assert _centroid_offset_deg(ring, lon, lat) < 0.5
     # A NEST array read as RING scatters the cap; the centroid check sees it.
     assert _centroid_offset_deg(degraded, lon, lat) > 0.5
-
-
-def _trend_problem(rng, n_bins=16):
-    snr = rng.uniform(8, 300, n_bins)
-    size_ratio = rng.uniform(0.2, 0.8, n_bins)
-    alpha_err = 10 ** rng.uniform(-3, -1, n_bins)
-    beta = rng.normal(0, [0.02, 50, 500, 0.1, 50])
-    alpha = (
-        calibration.leakage_trend_basis(snr, size_ratio) @ beta
-        + 0.05 * size_ratio**2
-        + rng.normal(0, alpha_err)
-    )
-    return snr, size_ratio, alpha, alpha_err
-
-
-def _weighted_residual_cosines(snr, size_ratio, alpha, alpha_err, coeffs):
-    """Cosine between the residual and each basis column, both scaled by 1/err."""
-    basis = calibration.leakage_trend_basis(snr, size_ratio) / alpha_err[:, None]
-    resid = alpha / alpha_err - basis @ coeffs
-    return (basis.T @ resid) / (np.linalg.norm(basis, axis=0) * np.linalg.norm(resid))
-
-
-@pytest.mark.parametrize("seed", range(20))
-def test_leakage_trend_is_inverse_variance_least_squares(seed):
-    """The trend fit solves the 1/err² normal equations, and only those.
-
-    Its 1/err-scaled residual is orthogonal to every scaled basis column; the
-    fit is unchanged by rescaling all errors; 1/err⁴ weights fail the test.
-    """
-    snr, size_ratio, alpha, alpha_err = _trend_problem(np.random.default_rng(seed))
-    coeffs = calibration.fit_leakage_trend(snr, size_ratio, alpha, alpha_err)
-
-    cosines = _weighted_residual_cosines(snr, size_ratio, alpha, alpha_err, coeffs)
-    assert np.max(np.abs(cosines)) < 1e-8
-
-    rescaled = calibration.fit_leakage_trend(snr, size_ratio, alpha, 7.3 * alpha_err)
-    basis = calibration.leakage_trend_basis(snr, size_ratio)
-    np.testing.assert_allclose(basis @ rescaled, basis @ coeffs, rtol=1e-9)
-
-    over_weighted = calibration.fit_leakage_trend(snr, size_ratio, alpha, alpha_err**2)
-    cosines = _weighted_residual_cosines(
-        snr, size_ratio, alpha, alpha_err, over_weighted
-    )
-    assert np.max(np.abs(cosines)) > 1e-4
-
-
-def _leaky_catalogue(rng, alpha_1, alpha_2, n=4800):
-    e_psf = rng.normal(0, 0.03, (2, n))
-    cat_gal = {
-        "w_des": rng.uniform(0.5, 1.5, n),
-        "snr": rng.uniform(10, 100, n),
-        "NGMIX_T_NOSHEAR": rng.uniform(0.1, 2.0, n),
-        "NGMIX_T_PSF_RECONV_NOSHEAR": np.full(n, 0.3),
-    }
-    e = (
-        alpha_1 * e_psf[0] + rng.normal(0, 5e-4, n),
-        alpha_2 * e_psf[1] + rng.normal(0, 5e-4, n),
-    )
-    return cat_gal, e, {"e1_PSF": e_psf[0], "e2_PSF": e_psf[1]}
-
-
-@pytest.mark.parametrize("seed", range(3))
-def test_compute_psf_leakage_recovers_injected_alpha(seed):
-    """A constant leakage injected into the shapes comes back on average.
-
-    Single objects scatter more, most at the low-SNR edge of the lowest bin,
-    where the SNR⁻² and SNR⁻³ trend terms extrapolate.
-    """
-    rng = np.random.default_rng(seed)
-    alpha_true = rng.uniform(-0.05, 0.05, 2)
-    cat_gal, e, dat = _leaky_catalogue(rng, *alpha_true)
-
-    alphas = catalog_builders.compute_PSF_leakage(
-        cat_gal, e, dat, np.arange(len(e[0])), num_bins=4
-    )
-
-    for alpha, truth in zip(alphas, alpha_true):
-        assert np.all(np.isfinite(alpha))
-        assert abs(np.mean(alpha) - truth) < 1e-3
-        assert np.median(np.abs(alpha - truth)) < 2e-3
-
-
-@pytest.mark.parametrize("tied", ["snr", "NGMIX_T_NOSHEAR"])
-def test_compute_psf_leakage_raises_on_unbinnable_catalogue(tied):
-    """A catalogue that cannot be binned raises instead of returning a sentinel."""
-    cat_gal, e, dat = _leaky_catalogue(np.random.default_rng(0), 0.01, 0.01, n=400)
-    cat_gal[tied] = np.full(400, cat_gal[tied][0])
-
-    with pytest.raises(ValueError, match="Bin edges must be unique"):
-        catalog_builders.compute_PSF_leakage(cat_gal, e, dat, np.arange(400))
-
-
-def test_binned_wls_slope_matches_statsmodels_exactly():
-    """Vectorized closed-form WLS matches statsmodels.WLS in slope and std err."""
-    import statsmodels.api as sm
-
-    rng = np.random.default_rng(7)
-    n = 6000
-    n_groups = 12
-    codes = rng.integers(0, n_groups, size=n)
-    x = rng.normal(0.0, 0.04, size=n)
-    w = rng.uniform(0.5, 5.0, size=n)
-    true_slopes = rng.uniform(-0.1, 0.1, size=n_groups)
-    y = rng.normal(0.0, 0.01, size=n) + true_slopes[codes] * x + 0.005 * codes
-
-    n_bin = np.bincount(codes, minlength=n_groups)
-    w_sum = np.bincount(codes, weights=w, minlength=n_groups)
-    slopes, errs = calibration._binned_wls_slope(codes, n_groups, x, y, w, w_sum, n_bin)
-
-    for g in range(n_groups):
-        m = codes == g
-        res = sm.WLS(y[m], sm.add_constant(x[m]), weights=w[m]).fit()
-        np.testing.assert_allclose(slopes[g], res.params[1], rtol=1e-12, atol=1e-14)
-        np.testing.assert_allclose(
-            errs[g], np.sqrt(res.cov_params()[1, 1]), rtol=1e-12, atol=1e-14
-        )
-
-
-def test_get_alpha_leakage_rejects_nonfinite_inputs():
-    """Non-finite SNR or size_ratio raises instead of silently returning NaN."""
-    cat_gal, e, dat = _leaky_catalogue(np.random.default_rng(1), 0.02, -0.01, n=800)
-    cat = {**cat_gal, "e1": e[0], "e2": e[1], **dat}
-    cat["snr"] = cat["snr"].copy()
-    cat["snr"][5] = np.nan
-    with pytest.raises(ValueError, match="Non-finite"):
-        calibration.get_alpha_leakage_per_object(cat, num_bins=4)
