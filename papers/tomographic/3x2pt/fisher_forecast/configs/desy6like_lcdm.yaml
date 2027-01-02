@@ -1,0 +1,44 @@
+# DES-Y6-LIKE 3x2pt forecast run with OUR pipeline: DES-Y6-like sources (native
+# n(z), per-bin n_eff/sigma_e from arXiv:2601.14559 Table II, union n_eff=8.29)
+# + MagLim++-like lenses (Table II bins 1,3,4,5,6; fiducial excludes bin 2 per
+# Section IV H), 4300 deg^2 (the 3x2pt footprint quoted as "roughly 4,300 deg^2";
+# Y6 Gold is 4,923 deg^2 before the common lens/source mask), full systematics,
+# no external Planck prior, LCDM. Approximate reproduction for comparison against
+# the published DES-Y6 3x2pt constraint (NOT the official analysis).
+#
+# FULL-COSMOLOGY MARGINALIZATION: DES-Y6 samples the background/shape parameters
+# h, n_s, Omega_b and the neutrino mass m_nu over flat priors (Table III of
+# arXiv:2601.14559), and the 3x2pt data leaves h, n_s, m_nu unconstrained (dashes
+# in Table IV). A faithful reproduction must float them too -- fixing them
+# collapses sigma(Omega_m), which Omega_m is degenerate with through geometry and
+# the P(k) shape. The fiducial m_nu is set to the prior floor 0.06 eV (minimal
+# normal hierarchy) so the central-difference derivative stays in-range.
+name: desy6like_lcdm
+
+area_deg2: 4300.0
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_desy6_maglim_5bin.json}
+
+priors:
+  external: none
+  # DES-Y6 Table III flat priors (arXiv:2601.14559): applied as Gaussian Fisher
+  # terms sigma=(max-min)/sqrt(12). Omega_m's own range is so wide vs the data
+  # constraint that its prior is non-binding; the others bound the unconstrained
+  # background directions so marginalizing them opens (not singularizes) Omega_m.
+  flat_priors:
+    Omega_m: [0.1, 0.6]
+    h:       [0.58, 0.8]
+    n_s:     [0.93, 1.00]
+    Omega_b: [0.03, 0.07]
+    m_nu:    [0.06, 0.6]
+
+fisher:
+  parameters: [S8, Omega_m, h, n_s, Omega_b, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

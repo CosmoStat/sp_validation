@@ -1,0 +1,20 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior. Modified-gravity run: marginalize the mu-Sigma parameters (growth mu,
+# lensing Sigma) jointly with S8/Omega_m, LCDM background (w0,wa fixed). This is
+# the cosmology axis 3x2pt is built for -- clustering+GGL feel mu, shear+GGL feel
+# Sigma, so the three blocks together break the mu-Sigma degeneracy that cosmic
+# shear alone cannot. Compare against unions_musigma_shearonly_lcdm.
+name: unions_musigma_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, mu0, sigma0]
+
+covariance:
+  model: gaussian_ssc_cng

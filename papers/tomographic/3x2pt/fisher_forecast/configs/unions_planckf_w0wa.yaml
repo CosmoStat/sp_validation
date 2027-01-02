@@ -1,0 +1,23 @@
+# UNIONS 3x2pt + FULL Planck CMB Fisher prior, marginalized in w0waCDM. The
+# key config: identical to unions_planck_w0wa EXCEPT the prior is the off-diagonal
+# CMB Fisher from data/external/planck_fisher.json. Unlike the diagonal prior
+# (which by construction puts ZERO prior on w0,wa), the w0wa Fisher block carries
+# the genuine CMB content on {S8,Omega_m,w0,wa} -- including the geometric w0-wa
+# degeneracy that balloons CMB-alone sigma(Omega_m) from 0.007 (LCDM) to ~0.51
+# (w0wa free). So this config TESTS, rather than assumes, the claim that SPHEREx's
+# FoM(w0,wa) gain survives a CMB prior because the CMB cannot pin the equation of
+# state. Pairs with fiducial_no_prior and the shear-only full-Fisher companions.
+name: unions_planckf_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: planck_fisher
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

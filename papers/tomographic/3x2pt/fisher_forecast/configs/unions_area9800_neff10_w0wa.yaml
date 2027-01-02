@@ -1,0 +1,28 @@
+# UNIONS joint area x depth corner, DARK-ENERGY companion — survey-design exploration.
+# w0waCDM analog of unions_area9800_neff10_lcdm: identical setup (4 SPHEREx lens
+# bins, full 26-param systematics, full Gaussian+SSC+cNG covariance, NO external
+# prior) but with BOTH the footprint (9800 deg^2, 2x fiducial) AND the source
+# density (n_eff=10, ~2x the fiducial 4.96) pushed at once, marginalized in
+# w0waCDM. Fourth corner of the dark-energy area x depth grid with
+# fiducial_no_prior (4900, 4.96), unions_area9800_w0wa (9800, 4.96) and
+# unions_neff10_w0wa (4900, 10): comparing the joint FoM(w0,wa) gain to the
+# product of the single-lever gains shows whether the area/depth separability
+# found for sigma(S8) carries over to the dark-energy figure of merit.
+name: unions_area9800_neff10_w0wa
+
+area_deg2: 9800.0
+
+samples:
+  source:
+    nz_file: data/nz/source_unions_desy6_4bin.json
+    n_eff_total_arcmin2: 10.0
+  lens: {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

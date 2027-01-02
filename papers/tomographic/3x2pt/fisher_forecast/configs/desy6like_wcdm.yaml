@@ -1,0 +1,44 @@
+# DES-Y6-LIKE 3x2pt forecast, wCDM (CONSTANT w) — the dark-energy companion to
+# desy6like_lcdm. DES-Y6's published dark-energy extension is SINGLE-w wCDM, not
+# w0waCDM: the abstract of arXiv:2601.14559 quotes the Y6 3x2pt wCDM result as
+# S8 = 0.782 +0.021/-0.020, Omega_m = 0.325 +0.032/-0.035, w = -1.12 +0.26/-0.20.
+# So a faithful reproduction floats w (w0) with wa FIXED at -> 0 (LCDM background
+# evolution in a), NOT the two-parameter w0-wa CPL extension. (The earlier
+# desy6like_w0wa config floated both and was mislabeled.)
+#
+# Same survey + systematics + covariance as desy6like_lcdm, and the SAME
+# full-cosmology background marginalization (h, n_s, Omega_b, m_nu over Table III
+# flat priors) so sigma(Omega_m) is not artificially collapsed. The dark-energy
+# direction adds w with DES-Y6's flat prior w in [-2, -1/3] (Table III), applied
+# as a Gaussian Fisher term sigma=(max-min)/sqrt(12) ~ 0.48 — wider than the data
+# constraint (~0.23), hence non-binding, as in the published analysis.
+name: desy6like_wcdm
+
+area_deg2: 4300.0
+
+cosmology:
+  m_nu: 0.06
+  # w0 fiducial -1.0 (the derivative centre); wa fixed at 0 (not varied).
+
+samples:
+  source: {nz_file: data/nz/source_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_desy6_maglim_5bin.json}
+
+priors:
+  external: none
+  # DES-Y6 Table III flat priors (arXiv:2601.14559): Gaussian Fisher terms
+  # sigma=(max-min)/sqrt(12). The background (h, n_s, Omega_b, m_nu) bounds the
+  # data-unconstrained directions; w's own [-2,-1/3] range is non-binding.
+  flat_priors:
+    Omega_m: [0.1, 0.6]
+    h:       [0.58, 0.8]
+    n_s:     [0.93, 1.00]
+    Omega_b: [0.03, 0.07]
+    m_nu:    [0.06, 0.6]
+    w0:      [-2.0, -0.3333333333333333]
+
+fisher:
+  parameters: [S8, Omega_m, w0, h, n_s, Omega_b, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

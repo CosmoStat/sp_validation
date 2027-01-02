@@ -1,0 +1,21 @@
+# LSx v0.92 lens shells against DESI DR1 on the UNIONS v2.0.0 tomographic footprint.
+reference: /project/6001537/cdaley/nz-romain/clusterz/port/data
+scratch: /scratch/cdaley/3x2pt-first/lens
+# shell k holds 0.05 (k + 1) <= z_est < 0.05 (k + 2)
+shells: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+shell_width: 0.05
+# candidate lens bins (unions of shells), analysed alongside every single shell
+bins:
+  L1: [0, 1]
+  L2: [2, 3]
+  L3: [4, 5]
+  L4: [6, 7]
+  L5: [8, 9]
+slices:
+  BGS_BRIGHT: [0.02, 0.40, 0.02]
+  LRG: [0.40, 1.00, 0.02]
+  ELG_LOPnotqso: [1.00, 1.60, 0.10]
+annulus: [1.5, 5.0]
+annulus_linear: [5.0, 23.0]
+# the bins recommended for the first 3x2pt chain
+recommended: [L1, L2, L3, L4, L5]

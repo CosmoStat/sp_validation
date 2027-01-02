@@ -1,0 +1,23 @@
+# UNIONS survey-area sweep — survey-design exploration.
+# Identical to lcdm_no_prior (4 SPHEREx lens bins, full 26-param systematics,
+# full Gaussian+SSC+cNG covariance, NO external prior, LCDM) EXCEPT the survey
+# footprint is overridden to 7350 deg^2 (1.5x the fiducial 4900). This isolates
+# how sigma(S8) scales with footprint. In the Gaussian-covariance limit the
+# error scales as 1/sqrt(area); the SSC term carries its own area dependence, so
+# the realized gain from growing the footprint is sub-sqrt(area).
+name: unions_area7350_lcdm
+
+area_deg2: 7350.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

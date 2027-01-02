@@ -1,0 +1,18 @@
+# UNIONS 3x2pt source tomographic-BINNING sweep: 4 equal-n_eff source bins
+# (total n_eff/sigma_e fixed), 4 SPHEREx lens bins, full systematics, no prior,
+# LCDM. Source-side analogue of the lens 1/4/6 sweep; the n=4 member is the
+# in-family reference (sharp equal-area cuts of the stacked source n(z)).
+name: unions_src4bin_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin4.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

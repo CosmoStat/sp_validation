@@ -1,0 +1,28 @@
+# UNIONS cosmic-shear ONLY neutrino-mass control. Identical to unions_mnu_lcdm
+# in every respect (cosmology incl. m_nu=0.06, m_nu marginalization, systematics,
+# scale cuts, full Gaussian+SSC+cNG covariance, no prior) EXCEPT the probe set:
+# shear only, no clustering or GGL. The 3x2pt / shear-only gap on sigma(m_nu) is
+# what SPHEREx's lens redshifts buy for the neutrino-mass measurement -- lens
+# clustering+GGL add growth information at the scales where free-streaming bites.
+name: unions_mnu_shearonly_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false        # lens x lens  (needs SPHEREx lens redshifts)
+  ggl: false               # lens x source (needs SPHEREx lens redshifts)
+  cosmic_shear: true       # source x source (UNIONS shear alone)
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

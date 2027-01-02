@@ -1,0 +1,31 @@
+# Shear-only control for the fully cosmology-agnostic Stage-IV forecast
+# (unions_agnostic_lcdm). Identical in every respect -- cosmology (m_nu=0.06),
+# full 26-param systematics, scale cuts, full Gaussian+SSC+cNG covariance, no
+# external prior, the same 7 agnostic parameters [S8, Omega_m, w0, wa, mu0,
+# sigma0, m_nu] -- EXCEPT the probe set: cosmic shear only, no clustering or GGL.
+# The gap to the 3x2pt run is purely the SPHEREx-enabled lens-clustering+GGL
+# information, measured in the hardest case: when all three beyond-LCDM extensions
+# are open at once. This is the agnostic-cosmology member of the probe-decomposition
+# / science-reach family.
+name: unions_agnostic_shearonly_lcdm
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false        # lens x lens  (needs SPHEREx lens redshifts)
+  ggl: false               # lens x source (needs SPHEREx lens redshifts)
+  cosmic_shear: true       # source x source (UNIONS shear alone)
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa, mu0, sigma0, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -1,0 +1,57 @@
+# UNIONS x SPHEREx 4,900 deg^2 3x2pt forecast — fiducial configuration.
+#
+# One config == one forecast. Everything the forecaster needs is here: the
+# cosmology, the source and lens tomographic n(z) (committed under data/nz/),
+# which 2pt blocks to use, the scale cuts, which systematics are marginalized,
+# the external prior, and the Fisher settings.
+name: fiducial
+
+area_deg2: 4900.0
+
+cosmology:                 # flat w0waCDM, Planck 2018 base-LCDM fiducial
+  Omega_m: 0.315
+  Omega_b: 0.0493
+  h: 0.674
+  n_s: 0.965
+  sigma8: 0.811
+  w0: -1.0
+  wa: 0.0
+
+samples:
+  source:                  # UNIONS weak-lensing sources, DES-Y6-shaped 4 bins
+    nz_file: data/nz/source_unions_desy6_4bin.json
+    # n_eff_total_arcmin2 / sigma_e_total default to the values in the nz file
+  lens:                    # SPHEREx-calibrated UNIONS r<20.5 lenses, 4 bins
+    nz_file: data/nz/lens_spherex_unions_r205_4bin.json
+
+probes:                    # 3x2pt = all three blocks
+  clustering: true         # lens x lens
+  ggl: true                # lens x source
+  cosmic_shear: true       # source x source
+
+scale_cuts:
+  model: des_y6_like       # per-pair physical Rmin in a 30 <= ell <= 3000 envelope
+  ell_min: 30.0
+  ell_max: 3000.0
+  rmin_pp_mpc_h: 9.0       # clustering (linear bias regime)
+  rmin_ps_mpc_h: 6.0       # galaxy-galaxy lensing
+  rmin_ss_mpc_h: 2.8       # cosmic shear
+
+systematics:               # set enabled: false to fix a parameter (no marginalization)
+  intrinsic_alignment: {enabled: true, amplitude: 0.0, prior_sigma: 1.0}
+  magnification:       {enabled: true, prior_sigma: 0.2}
+  baryons:             {enabled: true, prior_sigma: 1.0}
+  shear_calibration:   {enabled: true, prior_sigma: 0.006}
+  source_photoz_shift: {enabled: true}   # per-bin prior_sigma from the nz file
+  lens_photoz_shift:   {enabled: true}   # per-bin prior_sigma from the nz file
+  lens_galaxy_bias:    {enabled: true, prior_sigma: 0.5}
+  lens_nonlinear_bias: {enabled: true, prior_sigma: 0.5}
+
+priors:
+  external: planck_base_lcdm    # none | planck_base_lcdm
+  planck_sigmas: {S8: 0.013, Omega_m: 0.007}
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+  n_ell_bins: 18
+  z_samples: 500

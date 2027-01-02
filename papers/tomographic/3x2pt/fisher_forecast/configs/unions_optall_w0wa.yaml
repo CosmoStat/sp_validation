@@ -1,0 +1,26 @@
+# Survey-design synthesis (w0waCDM) — the DESIGN-OPTIMIZED UNIONS x SPHEREx 3x2pt
+# DARK-ENERGY forecast. Pulls the three separable design levers together off the
+# sharp-cut source family baseline (unions_src4bin_w0wa): footprint 9800 deg^2
+# (area), 6 sharp equal-n_eff source bins (source tomography), 6 SPHEREx lens
+# bins (lens tomography). Source density held fiducial. Full 26-param systematics,
+# full Gaussian+SSC+cNG cov, no external prior, w0waCDM. Its FoM(w0,wa) is the
+# best-case the affordable design knobs reach for dark energy; compared against the
+# product of the single-lever factors to test whether the three knobs stack
+# multiplicatively at the design-optimized corner (the w0wa counterpart of the
+# LCDM design-optimized capstone).
+name: unions_optall_w0wa
+
+area_deg2: 9800.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

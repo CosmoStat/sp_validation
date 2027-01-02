@@ -1,0 +1,26 @@
+# UNIONS cosmic-shear ONLY (no clustering, no GGL), LCDM [S8, Omega_m], NO
+# external prior, full Gaussian+SSC+cNG covariance. Identical in every other
+# respect to lcdm_no_prior (same cosmology, systematics, scale cuts, covariance)
+# — the ONLY difference is the probe set. So lcdm_no_prior / this pair isolates
+# exactly what the SPHEREx-lens-redshift-enabled clustering (w) + GGL (gamma_t)
+# probes add on top of UNIONS shear alone: the project's headline "what does
+# SPHEREx buy" decomposition, at matched cosmology and covariance.
+name: unions_shearonly_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false        # lens x lens  (needs SPHEREx lens redshifts)
+  ggl: false               # lens x source (needs SPHEREx lens redshifts)
+  cosmic_shear: true       # source x source (UNIONS shear alone)
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

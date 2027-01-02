@@ -1,0 +1,5 @@
+# Inputs
+
+- `lens_lsx_v092/`: the real LSx v0.92 lens metadata for the five UNIONS lens bins (L1–L5, z_est 0.05–0.55), copied 6 Dec 2026 from Cail's nibi analysis `/project/6001537/cdaley/3x2pt-first/lens/` (`RESULT.md` explains everything). Binary `products/nz_lens_L<k>.npz` tables stay on Nibi and are not committed to git; `n_photoz_fit_fine` (0.002 grid) is the fiducial lens $n(z)$. `lens_bins.json` holds counts, weighted densities, three bias estimates and γt geometry. The lens mask `lens_mask_nside512.fits` is on Cail's scratch; `mask.py` rebuilds it from the randoms.
+  Against the estimates in the slide-22 recipe (dN/dz ∝ z² exp(-(z/0.165)^1.5), σ_z = 0.012(1+z)): bin means agree to 0.006 and widths to 0.009 (L3 real 0.041 vs 0.032); the share outside the edges is 9–19 % against 10–16 %. L1's density is 0.081 arcmin⁻² against the recipe's 0.092; the other bins agree within 4 %.
+- `nz_mean_errors.json`: the source mean-z errors and correlations from the v2.0.0 2,000 realisations (the #474 floor), from pando `unions/3x2pt/unions-3x2pt-forecast/export-the-unions-v2`.

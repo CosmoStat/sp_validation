@@ -1,0 +1,28 @@
+# UNIONS cosmic-shear ONLY + Planck prior, marginalized in w0waCDM. The
+# shear-only leg of the dark-energy +Planck decomposition: identical to
+# unions_shearonly_w0wa (shear-only probe set, full systematics, full
+# Gaussian+SSC+cNG cov) EXCEPT the Planck 2018 base-LCDM diagonal prior on
+# {S8,Omega_m}. With the four w0wa configs (3x2pt / shear-only) x
+# (no prior / +Planck) we test whether SPHEREx's clustering+GGL still buys
+# its dark-energy FoM(w0,wa) once a CMB prior is in hand — the prediction
+# being yes (Planck does not pin w0-wa, the directions SPHEREx's geometry helps).
+name: unions_planck_shearonly_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false
+  ggl: false
+  cosmic_shear: true
+
+priors:
+  external: planck_base_lcdm
+  planck_sigmas: {S8: 0.013, Omega_m: 0.007}
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

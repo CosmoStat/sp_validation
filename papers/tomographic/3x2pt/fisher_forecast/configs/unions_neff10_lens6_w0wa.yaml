@@ -1,0 +1,25 @@
+# UNIONS area x depth x LENS-BINNING cube, DARK-ENERGY corner — survey-design exploration.
+# 6-SPHEREx-lens-bin analog of unions_neff10_w0wa: fiducial 4900 deg^2, source
+# density pushed to n_eff=10 (~2x the fiducial 4.96), full 26-param systematics,
+# full Gaussian+SSC+cNG covariance, NO external prior, marginalized in w0waCDM.
+# Part of the 6-lens-bin face of the {4900,9800} deg^2 x {4.96,10} arcmin^-2 x
+# {4,6 lens bins} cube. With w0wa_lens6_no_prior (4900,4.96,6),
+# unions_area9800_lens6_w0wa (9800,4.96,6) and unions_area9800_neff10_lens6_w0wa
+# (9800,10,6) it extends the area x depth separability test to a third lever
+# (lens tomographic depth).
+name: unions_neff10_lens6_w0wa
+
+samples:
+  source:
+    nz_file: data/nz/source_unions_desy6_4bin.json
+    n_eff_total_arcmin2: 10.0
+  lens: {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

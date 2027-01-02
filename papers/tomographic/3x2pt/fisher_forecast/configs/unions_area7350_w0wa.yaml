@@ -1,0 +1,22 @@
+# UNIONS survey-area sweep, DARK-ENERGY companion — survey-design exploration.
+# w0waCDM analog of unions_area7350_lcdm: identical setup (4 SPHEREx lens bins,
+# full 26-param systematics, full Gaussian+SSC+cNG covariance, NO external
+# prior) at 7350 deg^2 (1.5x the fiducial 4900), but marginalized in w0waCDM so
+# the reported FoM(w0,wa) isolates how the dark-energy figure of merit scales
+# with footprint. Baseline (4900) is fiducial_no_prior; 2450/9800 are companions.
+name: unions_area7350_w0wa
+
+area_deg2: 7350.0
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

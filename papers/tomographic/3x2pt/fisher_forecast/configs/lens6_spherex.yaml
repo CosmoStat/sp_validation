@@ -1,0 +1,8 @@
+# Fiducial setup but with the 6-bin SPHEREx-calibrated lens n(z) instead of
+# 4-bin — isolates the effect of finer lens tomography. Other blocks inherit
+# the code defaults (= fiducial).
+name: lens6_spherex
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}

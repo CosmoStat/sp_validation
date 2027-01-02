@@ -1,0 +1,26 @@
+# UNIONS cosmic-shear ONLY modified-gravity control. Identical to
+# unions_musigma_lcdm in every respect (cosmology, mu-Sigma marginalization,
+# systematics, scale cuts, full Gaussian+SSC+cNG covariance, no prior) EXCEPT
+# the probe set: shear only, no clustering or GGL. Shear feels only the lensing
+# combination (mu+Sigma)/... so it cannot separate mu from Sigma; the 3x2pt /
+# shear-only gap on FoM(mu0,sigma0) is exactly what SPHEREx's lens redshifts buy
+# for testing gravity.
+name: unions_musigma_shearonly_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+probes:
+  clustering: false        # lens x lens  (needs SPHEREx lens redshifts)
+  ggl: false               # lens x source (needs SPHEREx lens redshifts)
+  cosmic_shear: true       # source x source (UNIONS shear alone)
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, mu0, sigma0]
+
+covariance:
+  model: gaussian_ssc_cng

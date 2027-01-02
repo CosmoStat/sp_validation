@@ -1,0 +1,22 @@
+# UNIONS source-density sweep — survey-design exploration.
+# Identical to lcdm_no_prior (4 SPHEREx lens bins, full 26-param systematics,
+# full Gaussian+SSC+cNG covariance, NO external prior, LCDM) EXCEPT the source
+# effective number density is overridden to 10.0 arcmin^-2 (fiducial UNIONS-3500
+# is 4.96). Shape noise sigma_e held at the nz-table value (0.27). This isolates
+# how much UNIONS cosmic-shear S/N — and hence sigma(S8) — depends on imaging depth.
+name: unions_neff10_lcdm
+
+samples:
+  source:
+    nz_file: data/nz/source_unions_desy6_4bin.json
+    n_eff_total_arcmin2: 10.0
+  lens: {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -1,0 +1,17 @@
+# UNIONS 3x2pt with a SINGLE stacked lens bin (the 4-bin SPHEREx lens collapsed
+# to one bin), full 26-param systematics, no external prior, LCDM. Isolates the
+# value of lens tomography against the 4- and 6-bin runs.
+name: unions1bin_lcdm
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_unions_1bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

@@ -1,0 +1,21 @@
+# UNIONS 3x2pt lens-redshift-precision sweep (w0waCDM): degrade the SPHEREx lens
+# photo-z SHIFT prior from the fiducial 0.005 to 0.05 to quantify what SPHEREx's
+# precise lens redshifts buy for the dark-energy FoM. Base = fiducial_no_prior
+# marginalized in w0waCDM (4900 deg2, 4 SPHEREx lens bins, no prior, full cov).
+name: unions_lensz05_w0wa
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+systematics:
+  lens_photoz_shift: {enabled: true, prior_sigma: 0.05}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, w0, wa]
+
+covariance:
+  model: gaussian_ssc_cng

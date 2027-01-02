@@ -1,0 +1,59 @@
+# KiDS-Legacy-LIKE cosmic-shear forecast run with OUR pipeline: KiDS-Legacy-like
+# sources (6 bins, n_eff=8.79), 967 deg^2, cosmic shear only, no external prior,
+# LCDM. Approximate reproduction for comparison against the published KiDS-Legacy
+# cosmic-shear constraint (NOT the official analysis). The lens nz_file is
+# required by the schema but unused (clustering/GGL and lens systematics off).
+#
+# FULL-COSMOLOGY MARGINALIZATION (apples-to-apples with the paper): KiDS-Legacy
+# (arXiv:2503.19441, Table 3) samples FIVE cosmological parameters over flat
+# priors -- S8[0.5,1.0], Omega_c h^2[0.051,0.255], Omega_b h^2[0.019,0.026],
+# n_s[0.84,1.10], h[0.64,0.82] -- and FIXES Omega_K=0, w0=-1, wa=0, and the
+# neutrino mass Sum m_nu=0.06 eV. So a faithful reproduction floats the
+# background h, n_s, Omega_b but -- unlike DES-Y6 -- does NOT float m_nu (KiDS
+# holds it fixed). The omega_c/omega_b flat priors are translated into our
+# (Omega_m, Omega_b) parameterization at the fiducial h=0.674 (h^2=0.4543):
+# Omega_b in [0.0418,0.0572], Omega_m in [0.16,0.61] (the latter, like S8 and
+# DES-Y6's Omega_m, is wide vs the data constraint and non-binding). m_nu is
+# pinned at the KiDS value 0.06 eV in the cosmology block (fixed, not floated).
+name: kidslike_lcdm
+
+area_deg2: 967.0
+
+cosmology:
+  m_nu: 0.06   # KiDS-Legacy fixes Sum m_nu = 0.06 eV (Table 3), not floated
+
+samples:
+  source: {nz_file: data/nz/source_kids_legacy_6bin.json}
+  lens:   {nz_file: data/nz/lens_unions_1bin.json}   # unused (shear-only)
+
+probes:
+  clustering: false
+  ggl: false
+  cosmic_shear: true
+
+systematics:
+  intrinsic_alignment: {enabled: true, amplitude: 0.0, prior_sigma: 1.0}
+  magnification:       {enabled: false}
+  baryons:             {enabled: true, prior_sigma: 1.0}
+  shear_calibration:   {enabled: true, prior_sigma: 0.006}
+  source_photoz_shift: {enabled: true}
+  lens_photoz_shift:   {enabled: false}
+  lens_galaxy_bias:    {enabled: false}
+  lens_nonlinear_bias: {enabled: false}
+
+priors:
+  external: none
+  # KiDS-Legacy Table 3 flat priors (arXiv:2503.19441), translated to our
+  # parameterization at fiducial h=0.674 and applied as Gaussian Fisher terms
+  # sigma=(max-min)/sqrt(12). m_nu is NOT here -- KiDS fixes it (see header).
+  flat_priors:
+    Omega_m: [0.16, 0.61]      # from Omega_c h^2[0.051,0.255] (non-binding)
+    h:       [0.64, 0.82]
+    n_s:     [0.84, 1.10]
+    Omega_b: [0.0418, 0.0572]  # from Omega_b h^2[0.019,0.026]
+
+fisher:
+  parameters: [S8, Omega_m, h, n_s, Omega_b]
+
+covariance:
+  model: gaussian_ssc_cng

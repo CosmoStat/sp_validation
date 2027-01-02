@@ -1,0 +1,18 @@
+# UNIONS 3x2pt, 4 SPHEREx lens bins, full 26-param systematics, NO external
+# prior, marginalized in LCDM (w0,wa fixed). The S8/Omega_m errors here are
+# directly comparable to the published LCDM constraints (DES-Y6 3x2pt,
+# KiDS-Legacy cosmic shear). All unset blocks inherit the fiducial defaults.
+name: lcdm_no_prior
+
+samples:
+  source: {nz_file: data/nz/source_unions_desy6_4bin.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_4bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m]
+
+covariance:
+  model: gaussian_ssc_cng

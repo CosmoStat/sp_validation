@@ -1,0 +1,28 @@
+# Design-optimized UNIONS x SPHEREx 3x2pt, NEUTRINO-MASS axis. Same
+# design-optimized corner as unions_optall_lcdm (9800 deg^2, 6 sharp
+# equal-n_eff source bins, 6 SPHEREx lens bins, density fiducial) but marginalizes
+# the total neutrino mass m_nu jointly with S8/Omega_m. Measures whether the
+# affordable survey-design knobs lift the neutrino-mass reach -- the small-scale
+# growth-suppression target -- the way they lift S8 and the dark-energy FoM.
+# Compared against the fiducial-survey unions_mnu_lcdm. Fiducial m_nu=0.06 eV
+# (three degenerate species). Full 26-param systematics, full Gaussian+SSC+cNG
+# cov, no external prior, LCDM background.
+name: unions_optall_mnu_lcdm
+
+area_deg2: 9800.0
+
+cosmology:
+  m_nu: 0.06
+
+samples:
+  source: {nz_file: data/nz/source_unions_nbin6.json}
+  lens:   {nz_file: data/nz/lens_spherex_unions_r205_6bin.json}
+
+priors:
+  external: none
+
+fisher:
+  parameters: [S8, Omega_m, m_nu]
+
+covariance:
+  model: gaussian_ssc_cng
