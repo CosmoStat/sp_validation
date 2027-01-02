@@ -4,8 +4,6 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
-from dask.distributed import Client
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -13,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def dask_client(workers=1):
     """Yield a local Dask client for ``workers > 1``, or ``None`` in-process."""
     if workers > 1:
+        from dask.distributed import Client
+
         with Client(
             n_workers=workers, threads_per_worker=1, memory_limit=None
         ) as client:

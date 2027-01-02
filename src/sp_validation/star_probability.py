@@ -10,7 +10,6 @@ is the same for every row of the survey.
 from functools import lru_cache
 from pathlib import Path
 
-import numba
 import numpy as np
 
 MODEL = Path(__file__).resolve().parents[2] / "config/calibration/star_trees.npz"
@@ -21,12 +20,92 @@ MAG_MAX = 24.5
 MICROJANSKY = 23.9
 N_FEATURES = 14
 
+_LOG10_COLOR_FAC = -2.5 / np.log(10.0)
+
 
 @lru_cache(maxsize=2)
 def read_model(path=MODEL):
     """The trees, one row a tree, padded: ``value`` of the leaves is in log odds."""
     with np.load(path) as f:
         return {name: f[name] for name in f.files}
+
+
+@lru_cache(maxsize=2)
+def _packed_model(path=MODEL):
+    """Pack the tree ensemble into compact contiguous sibling-adjacent 1D arrays.
+
+    Every internal node's two children sit at ``(c, c + 1)`` so each tree step
+    is a single branchless ``u = c + (row[feat[u]] <= thr[u])``. Nodes with
+    ``nan_left=True`` test ``(-v) <= -nextafter(thr, +inf)`` on negated feature
+    slot ``feat + N_FEATURES``, which is bit-for-bit identical to ``v > thr``
+    for every IEEE-754 float32 value (including NaN and inf). Leaf nodes carry
+    ``child[u] = -1`` so traversal stops immediately at each row's true leaf.
+    """
+    m = read_model(path)
+    feat_m = m["feature"]
+    thr_m = m["threshold"]
+    left_m = m["left"]
+    right_m = m["right"]
+    nan_left_m = m["nan_left"]
+    val_m = m["value"]
+    n_trees = len(feat_m)
+
+    roots = np.empty(n_trees, dtype=np.int32)
+    feat_list: list[int] = []
+    thr_list: list[np.float32] = []
+    child_list: list[int] = []
+    val_list: list[np.float32] = []
+    nan_f32 = np.float32(np.nan)
+    zero_f32 = np.float32(0.0)
+    pos_inf = np.float32(np.inf)
+
+    for t in range(n_trees):
+        root_idx = len(feat_list)
+        roots[t] = root_idx
+        feat_list.append(0)
+        thr_list.append(nan_f32)
+        child_list.append(-1)
+        val_list.append(zero_f32)
+
+        stack = [(0, root_idx)]
+        while stack:
+            u, idx = stack.pop()
+            l_u = int(left_m[t, u])
+            if l_u == u:
+                feat_list[idx] = 0
+                thr_list[idx] = nan_f32
+                child_list[idx] = -1
+                val_list[idx] = np.float32(val_m[t, u])
+            else:
+                r_u = int(right_m[t, u])
+                c = len(feat_list)
+                feat_list.extend((0, 0))
+                thr_list.extend((nan_f32, nan_f32))
+                child_list.extend((-1, -1))
+                val_list.extend((zero_f32, zero_f32))
+
+                f_u = int(feat_m[t, u])
+                t_u = np.float32(thr_m[t, u])
+                child_list[idx] = c
+                if bool(nan_left_m[t, u]):
+                    feat_list[idx] = f_u + N_FEATURES
+                    thr_list[idx] = -np.nextafter(t_u, pos_inf)
+                    stack.append((l_u, c))
+                    stack.append((r_u, c + 1))
+                else:
+                    feat_list[idx] = f_u
+                    thr_list[idx] = t_u
+                    stack.append((r_u, c))
+                    stack.append((l_u, c + 1))
+
+    return (
+        float(m["baseline"]),
+        roots,
+        np.asarray(feat_list, dtype=np.int8),
+        np.asarray(thr_list, dtype=np.float32),
+        np.asarray(child_list, dtype=np.int32),
+        np.asarray(val_list, dtype=np.float32),
+    )
 
 
 def photometry_columns(suffix):
@@ -45,52 +124,55 @@ def features(size, size_err, snr, flux, flux_err, extinction):
     [microjansky] and ``extinction`` [mag] have one row for each of :data:`BANDS`.
     A flux of 0 or NaN is a missing band.
     """
+    size_arr = np.asarray(size)
+    n = len(size_arr)
+    x = np.full((n, N_FEATURES), np.nan, dtype=np.float32)
+    if not n:
+        return x
     with np.errstate(all="ignore"):
-        missing = (flux == 0) | ~np.isfinite(flux) | ~(flux_err > 0) | np.isinf(flux_err)
-        dust = 10 ** (0.4 * extinction)
-        f = np.where(missing, np.nan, flux * dust)
-        sn = np.where(missing, np.nan, flux / flux_err)
+        bright = MICROJANSKY - 2.5 * np.log10(flux[2]) < MAG_MAX
+        idx = np.flatnonzero(bright)
+        if not len(idx):
+            return x
+        fl = flux[:, idx]
+        fe = flux_err[:, idx]
+        ex = extinction[:, idx]
+        missing = (fl == 0) | ~np.isfinite(fl) | ~(fe > 0) | np.isinf(fe)
+        dust = 10.0 ** (0.4 * ex)
+        f = np.where(missing, np.nan, fl * dust)
+        sn = np.where(missing, np.nan, fl / fe)
         r = f[2]
-        color = -2.5 / np.log(10) * np.arcsinh(f / (0.1 * np.abs(r)))
+        denom = 0.1 * np.abs(r)
         subaru = np.isfinite(f[4])
-        x = np.stack(
-            [
-                size,
-                size_err,
-                size / size_err,
-                snr,
-                MICROJANSKY - 2.5 * np.log10(np.maximum(r, 1e-3)),
-                color[0],
-                color[1],
-                color[3],
-                np.where(subaru, color[4], color[5]),
-                *sn[:4],
-                np.where(subaru, sn[4], sn[5]),
-            ],
-            axis=1,
-        ).astype(np.float32)
-        x[~(MICROJANSKY - 2.5 * np.log10(flux[2]) < MAG_MAX)] = np.nan
+        s_b = size_arr[idx]
+        se_b = np.asarray(size_err)[idx]
+        x[idx, 0] = s_b
+        x[idx, 1] = se_b
+        x[idx, 2] = s_b / se_b
+        x[idx, 3] = np.asarray(snr)[idx]
+        x[idx, 4] = MICROJANSKY - 2.5 * np.log10(np.maximum(r, 1e-3))
+        x[idx, 5] = _LOG10_COLOR_FAC * np.arcsinh(f[0] / denom)
+        x[idx, 6] = _LOG10_COLOR_FAC * np.arcsinh(f[1] / denom)
+        x[idx, 7] = _LOG10_COLOR_FAC * np.arcsinh(f[3] / denom)
+        x[idx, 8] = _LOG10_COLOR_FAC * np.arcsinh(np.where(subaru, f[4], f[5]) / denom)
+        x[idx, 9] = sn[0]
+        x[idx, 10] = sn[1]
+        x[idx, 11] = sn[2]
+        x[idx, 12] = sn[3]
+        x[idx, 13] = np.where(subaru, sn[4], sn[5])
     return x
-
-
-@numba.njit
-def _log_odds(x, baseline, feature, threshold, left, right, nan_left, value):
-    out = np.full(len(x), baseline)
-    for i in range(len(x)):
-        for t in range(len(feature)):
-            node = 0
-            while left[t, node] != node:  # a leaf is its own child
-                v = x[i, feature[t, node]]
-                go = nan_left[t, node] if np.isnan(v) else v <= threshold[t, node]
-                node = left[t, node] if go else right[t, node]
-            out[i] += value[t, node]
-    return out
 
 
 def probability(x):
     """Probability of a star for each row of :func:`features`, NaN beyond
     :data:`MAG_MAX`."""
+    arr = np.asarray(x)
+    if not len(arr):
+        return np.empty(0, dtype=np.float64)
+    from . import _star_prob_kernels as _kernels
+
+    if arr.dtype == np.float32:
+        return _kernels.eval_packed_f32(np.ascontiguousarray(arr), *_packed_model())
     m = read_model()
     names = ("feature", "threshold", "left", "right", "nan_left", "value")
-    odds = _log_odds(np.asarray(x), float(m["baseline"]), *(m[k] for k in names))
-    return np.where(np.isnan(x[:, 4]), np.nan, 1 / (1 + np.exp(-odds)))
+    return _kernels.eval_generic(arr, float(m["baseline"]), *(m[k] for k in names))

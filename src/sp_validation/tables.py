@@ -84,18 +84,26 @@ def _contiguous(rows, n):
     return None
 
 
+#: Bytes per sequential chunk when streaming columns from a binary FITS table.
+FITS_STREAM_BYTES = 64 * 1024**2
+
+
 class ArrayTable:
     """A numpy structured array or FITS_rec, in memory or memory-mapped.
 
     Reading every row of a column returns the array's own column, so a
-    memory-mapped FITS table is read only where it is indexed.
+    memory-mapped FITS table is read only where it is indexed. When backed by
+    an uncompressed binary FITS file (``fits_source``), contiguous bulk column
+    reads stream sequentially in bounded chunks directly into preallocated
+    outputs without faulting the whole memory-mapped file into RSS.
     """
 
     row_major = False
     concurrent = False
 
-    def __init__(self, array):
+    def __init__(self, array, *, fits_source=None):
         self.array = array
+        self._fits_source = fits_source
         # A FITS_rec column can read as another dtype than it is stored in
         # (logical columns read as bool), so ask a zero-row slice.
         empty = array[:0]
@@ -109,13 +117,57 @@ class ArrayTable:
     def __len__(self):
         return len(self.array)
 
+    def _stream_fits(self, names, start, stop, out):
+        path, data_offset, raw_dtype, _ = self._fits_source
+        n = stop - start
+        out = _outputs(self.dtype, names, n, out)
+        if n <= 0:
+            return out
+        row_size = raw_dtype.itemsize
+        block_rows = max(1, min(n, FITS_STREAM_BYTES // max(row_size, 1)))
+        buf = bytearray(block_rows * row_size)
+        mv = memoryview(buf)
+        with open(path, "rb") as fh:
+            fh.seek(data_offset + start * row_size)
+            pos = 0
+            while pos < n:
+                take = min(block_rows, n - pos)
+                nbytes = take * row_size
+                got = 0
+                while got < nbytes:
+                    r = fh.readinto(mv[got:nbytes])
+                    if not r:
+                        raise EOFError(f"Unexpected EOF reading {path}")
+                    got += r
+                chunk = np.frombuffer(mv[:nbytes], dtype=raw_dtype, count=take)
+                for name in names:
+                    out[name][pos : pos + take] = chunk[name]
+                pos += take
+        return out
+
     def read(self, names, rows=None, out=None):
+        names = list(names)
+        if self._fits_source is not None:
+            span = _contiguous(rows, len(self))
+            if span is not None and set(names) <= self._fits_source[3]:
+                return self._stream_fits(names, span[0], span[1], out)
         if rows is None:
             key = slice(None)
         elif isinstance(rows, range):
             key = slice(rows.start, rows.stop if rows.stop >= 0 else None, rows.step)
         else:
             key = rows
+        if out:
+            columns = {}
+            for name in names:
+                col = self.array[name][key]
+                if name in out:
+                    if col is not out[name]:
+                        out[name][...] = col
+                    columns[name] = out[name]
+                else:
+                    columns[name] = col
+            return columns
         return _deliver({name: self.array[name][key] for name in names}, out)
 
 

@@ -18,12 +18,7 @@ object, so the ID can repeat there.
 
 from pathlib import Path
 
-import lsdb
 import numpy as np
-import pandas as pd
-import pyarrow as pa
-
-from sp_validation.hats import dask_client, write_hats
 
 NAME = "shapes"
 OBJECT_ID = "OBJECT_ID"
@@ -38,6 +33,8 @@ def object_id(tile_id, number):
     The tile is ``TILE_ID`` times 1000 rounded to the nearest integer, so a
     tile such as 24.237, stored as 24.236999..., gives 24237.
     """
+    import pyarrow as pa
+
     tile = np.rint(np.asarray(tile_id, np.float64) * 1000).astype(np.int64)
     number = np.asarray(number, np.int64)
     if number.size and number.max() >= NUMBER_LIMIT:
@@ -51,6 +48,8 @@ def object_ids(data):
     """Return the ``OBJECT_ID`` array of the rows of ``data`` (a structured
     array or a dict of columns): its own column where it has one, else packed
     from ``TILE_ID`` and ``NUMBER``; null where ``NUMBER`` < 0."""
+    import pyarrow as pa
+
     if OBJECT_ID not in (data.dtype.names if hasattr(data, "dtype") else data):
         return object_id(data["TILE_ID"], data["NUMBER"])
     missing = np.asarray(data["NUMBER"]) < 0
@@ -70,6 +69,9 @@ def row_ids(ids, data):
 def _add_object_id(frame):
     """Insert ``OBJECT_ID`` after ``NUMBER`` in one partition DataFrame that
     lacks it."""
+    import pandas as pd
+    import pyarrow as pa
+
     if OBJECT_ID in frame:
         return frame
     ids = object_id(frame["TILE_ID"].to_numpy(), frame["NUMBER"].to_numpy())
@@ -90,6 +92,10 @@ def write_shapes(source, collection, workers=1):
     with ``OBJECT_ID`` among the default columns, which ``lsdb``'s
     ``id_search`` needs.
     """
+    import lsdb
+
+    from sp_validation.hats import dask_client, write_hats
+
     source, output = Path(source), Path(collection) / NAME
     catalog = lsdb.open_catalog(source, columns="all")
     defaults = catalog.hc_structure.catalog_info.default_columns or []

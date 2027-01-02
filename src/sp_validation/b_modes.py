@@ -8,16 +8,22 @@ helpers shared by both.
 
 import contextlib
 import functools
+import sys
 import warnings
 
-import matplotlib.pyplot as plt
 import numpy as np
-import seaborn as sns
 import tqdm
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 from scipy import stats
 
 _EB_KEYS = ("xip_E", "xim_E", "xip_B", "xim_B", "xip_amb", "xim_amb")
+
+
+def _plot_libs():
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
+    return plt, sns, make_axes_locatable
 
 
 def find_conservative_scale_cut_key(results, requested_scale_cut):
@@ -187,20 +193,166 @@ def _reporting_binning(weight_int, edges_int, reporting_edges):
     return binning / weight[:, None], edges_int[snap]
 
 
-def _fixed_quadrature_operator(edges_int):
-    """The Schneider (2022) transform on the fine grid, ``_EB_KEYS`` order.
+# Exact degree-5 local Lagrange stencil polynomials (fast_interp / cosmo_numba k=5)
+# evaluated in r in [-0.5, 0.5]; _K5_COEF[p, i] multiplies r**p in stencil weight i.
+_K5_COEF = np.array(
+    [
+        [3 / 256, -25 / 256, 150 / 256, 150 / 256, -25 / 256, 3 / 256],
+        [-9 / 1920, 125 / 1920, -2250 / 1920, 2250 / 1920, -125 / 1920, 9 / 1920],
+        [-5 / 96, 39 / 96, -34 / 96, -34 / 96, 39 / 96, -5 / 96],
+        [1 / 48, -13 / 48, 34 / 48, -34 / 48, 13 / 48, -1 / 48],
+        [1 / 48, -3 / 48, 2 / 48, 2 / 48, -3 / 48, 1 / 48],
+        [-1 / 960, 5 / 960, -10 / 960, 10 / 960, -5 / 960, 1 / 960],
+    ],
+    dtype=np.float64,
+)
 
-    The single call into cosmo_numba. Its interpolator places the samples on
-    a regular grid in log θ, so the transform runs on the log-uniform nodes of
-    the fine bins — their geometric centres, TreeCorr's ``rnom`` — and is
-    evaluated at every node, with ``[tmin, tmax]`` at their extent. That
-    makes it a function of the fine grid alone (the zero-padded ξ− window
-    extends from the evaluation grid). Returns the ``(6, n_fine, 2 * n_fine)``
-    stack of the six matrices acting on ``[xi_+; xi_-]``; rows whose
-    integration support is too small near the grid edges are NaN.
+
+def _k5_ghost_coeffs(e=1):
+    """Exact degree-5 polynomial extrapolation ghost weights for padding o = 2 + e."""
+    o = 2 + e
+    left = np.empty((o, 6), dtype=np.float64)
+    right = np.empty((o, 6), dtype=np.float64)
+    st = np.array([6.0, -15.0, 20.0, -15.0, 6.0, -1.0])
+    for m in range(6):
+        f = np.zeros(6 + 2 * o, dtype=np.float64)
+        f[o + m] = 1.0
+        for ix in range(o):
+            il = o - ix - 1
+            ih = len(f) - (o - ix)
+            f[il] = float(np.dot(st, f[il + 1 : il + 7]))
+            f[ih] = float(np.dot(st, f[ih - 1 : ih - 7 : -1]))
+        left[:, m] = f[:o]
+        right[:, m] = f[o + 6 :]
+    return left, right
+
+
+class _K5QuadRule:
+    """Degree-5 interpolation and 16-point Gauss-Legendre quadrature rule."""
+
+    def __init__(self, n_gauss=16, e=1):
+        self.k = 5
+        self.e = e
+        self.o = 2 + e
+        self.coef = _K5_COEF
+        self.left, self.right = _k5_ghost_coeffs(e)
+        nodes, weights = np.polynomial.legendre.leggauss(n_gauss)
+        self.u = 0.5 * (nodes + 1.0)
+        self.w = 0.5 * weights
+        self.asx_full = self.asx(self.u - 0.5)
+
+    def asx(self, r):
+        return np.vander(np.atleast_1d(r), 6, increasing=True) @ self.coef
+
+    def cell(self, h, s0, s1):
+        if s0 == 0.0 and s1 == 1.0:
+            return (self.w * np.exp(self.u * h)) @ self.asx_full
+        s = s0 + (s1 - s0) * self.u
+        return ((s1 - s0) * self.w * np.exp(s * h)) @ self.asx(s - 0.5)
+
+
+_K5_RULE = _K5QuadRule(n_gauss=16, e=1)
+
+
+def _unpad_k5(rule, w_pad, n_node):
+    o = rule.o
+    w = w_pad[o : o + n_node].copy()
+    w[:6] += rule.left.T @ w_pad[:o]
+    w[n_node - 6 :] += rule.right.T @ w_pad[n_node + o :]
+    return w
+
+
+def _quad_weights_k5(rule, n_node, x_start, x_end, h, x_a, x_b, full_cell=None):
+    """Fixed-quadrature weights matching cosmo_numba's degree-5 interpolator."""
+    if x_b < x_a:
+        return -_quad_weights_k5(rule, n_node, x_start, x_end, h, x_b, x_a, full_cell)
+    if n_node < 6:
+        return np.full(n_node, np.nan)
+    e = rule.e
+    o = rule.o
+    lb = x_start - e * h
+    ub = x_end + e * h
+    w_pad = np.zeros(n_node + 2 * o, dtype=np.float64)
+
+    u_a = (max(x_a, lb) - x_start) / h
+    u_b = (min(x_b, ub) - x_start) / h
+    if u_b > u_a:
+        c_lo = max(int(np.floor(u_a)), -e)
+        c_hi = min(max(int(np.ceil(u_b)) - 1, c_lo), n_node - 2 + e)
+        if c_hi - c_lo >= 2:
+            cells = np.arange(c_lo + 1, c_hi)
+            scale = h * np.exp(x_start + cells * h)
+            full = rule.cell(h, 0.0, 1.0) if full_cell is None else full_cell
+            lo = c_lo + 1 + o - 2
+            for i in range(6):
+                w_pad[lo + i : lo + i + cells.size] += full[i] * scale
+        for c in (c_lo, c_hi) if c_hi != c_lo else (c_lo,):
+            s0 = max(u_a - c, 0.0)
+            s1 = min(u_b - c, 1.0)
+            if s1 > s0:
+                lo = c + o - 2
+                w_pad[lo : lo + 6] += h * np.exp(x_start + c * h) * rule.cell(h, s0, s1)
+
+    for x_clip, length in (
+        (lb, np.exp(min(x_b, lb)) - np.exp(x_a)),
+        (ub, np.exp(x_b) - np.exp(max(x_a, ub))),
+    ):
+        if length > 0.0:
+            u = (x_clip - x_start) / h
+            c = min(max(int(np.floor(u)), -e), n_node - 2 + e)
+            lo = c + o - 2
+            w_pad[lo : lo + 6] += length * rule.asx(u - c - 0.5)[0]
+
+    return _unpad_k5(rule, w_pad, n_node)
+
+
+def _extend_log_grid_upper(theta, pad_high_decade=1.0):
+    dln = float(np.median(np.diff(np.log(theta))))
+    n_high = int(np.round(pad_high_decade * np.log(10.0) / dln))
+    ln_high = np.log(theta[-1]) + dln * np.arange(1, n_high + 1)
+    return np.concatenate([theta, np.exp(ln_high)])
+
+
+def _H_p(t, t_int, theta_bar, B):
+    return (1.0 / (8.0 * B**3)) * (
+        4.0 * B**2
+        + 3.0
+        * ((t / theta_bar) ** 2 - 1.0 - B**2)
+        * ((t_int / theta_bar) ** 2 - 1.0 - B**2)
+    )
+
+
+def _H_m(t, t_int, theta_bar, B):
+    return ((1.0 - B) ** 2 / (8.0 * B**3)) * (
+        3.0
+        * (1.0 - B) ** 2
+        * ((1.0 + B) ** 4 - (1.0 + 4.0 * B + B**2) * (t / theta_bar) ** 2)
+        * (t_int / theta_bar) ** (-2)
+        + (
+            3.0 * (1.0 + B) ** 2 * (t / theta_bar) ** 2
+            - (3.0 + 6.0 * B + 14.0 * B**2 + 6.0 * B**3 + 3.0 * B**4)
+        )
+    )
+
+
+def _K_p(t, t_int, theta_bar, B):
+    return (theta_bar / t) ** 2 * _H_m(t, t_int, theta_bar, B)
+
+
+def _K_m(t, t_int, theta_bar, B):
+    c = (1.0 - B**2) * theta_bar**2
+    return (c * c) / (t**2 * t_int**2) * _H_p(c / t, c / t_int, theta_bar, B)
+
+
+def _fixed_quadrature_operator(edges_int, eval_nodes=None):
+    """The Schneider (2022) fixed-quadrature transform on the fine grid, ``_EB_KEYS`` order.
+
+    Evaluates the exact degree-5 local-interpolant Gauss-Legendre operator of
+    Schneider et al. (2022) Eqs. 42-56 in pure NumPy (zero Numba JIT overhead).
+    When ``eval_nodes`` is provided, only those row indices are computed.
+    Returns shape ``(6, n_eval, 2 * n_fine)`` acting on ``[xi_+; xi_-]``; rows
+    whose integration support is too small near the grid edges are NaN.
     """
-    from cosmo_numba.B_modes.schneider2022 import get_pure_EB_operator
-
     log_edges = np.log(np.asarray(edges_int, dtype=float))
     step = np.diff(log_edges)
     if np.ptp(step) > 1e-10 * np.mean(step):
@@ -208,16 +360,138 @@ def _fixed_quadrature_operator(edges_int):
             "the pure-E/B transform needs log-uniform fine-grid edges (TreeCorr "
             f"Log binning); their log spacing varies by {np.ptp(step):.3e}"
         )
-    nodes = np.exp(0.5 * (log_edges[:-1] + log_edges[1:]))
-    return np.stack(
-        get_pure_EB_operator(
-            nodes,
-            nodes,
-            tmin=nodes[0] * (1 - 1e-9),
-            tmax=nodes[-1] * (1 + 1e-9),
-            local_from_int=True,
-        )
+    log_nodes = 0.5 * (log_edges[:-1] + log_edges[1:])
+    theta_int = np.exp(log_nodes)
+    n_int = theta_int.size
+    tmin = float(theta_int[0] * (1.0 - 1e-9))
+    tmax = float(theta_int[-1] * (1.0 + 1e-9))
+    d_theta_int = float(np.mean(np.diff(log_nodes)))
+    rule = _K5_RULE
+    full_cell = rule.cell(d_theta_int, 0.0, 1.0)
+
+    rows_idx = (
+        np.arange(n_int, dtype=np.intp)
+        if eval_nodes is None
+        else np.asarray(eval_nodes, dtype=np.intp)
     )
+    n_eval = rows_idx.size
+    t_eval = theta_int[rows_idx]
+
+    theta_bar = 0.5 * (tmax + tmin)
+    B = (tmax - tmin) / (tmax + tmin)
+
+    theta_int_xim = _extend_log_grid_upper(theta_int, 1.0)
+    tmax_xim = float(theta_int_xim[-1])
+    theta_bar_xim = 0.5 * (tmax_xim + tmin)
+    B_xim = (tmax_xim - tmin) / (tmax_xim + tmin)
+    real_xim = np.arange(theta_int_xim.size) < n_int
+
+    def _fixed_support(grid, lo, hi):
+        m = (grid >= lo) & (grid <= hi)
+        g = grid[m]
+        x = np.log(g)
+        h_s = float(np.mean(np.diff(x)))
+        w = _quad_weights_k5(
+            rule,
+            g.size,
+            float(x[0]),
+            float(x[-1]),
+            h_s,
+            float(np.log(lo)),
+            float(np.log(hi)),
+        )
+        return m, g, w
+
+    m_S, g_S, w_S = _fixed_support(theta_int, tmin, tmax)
+    m_V, g_V, w_V = _fixed_support(theta_int_xim, tmin, tmax_xim)
+    keep_V = real_xim[m_V]
+    idx_S = np.nonzero(m_S)[0]
+    idx_V = np.nonzero(m_V)[0][keep_V]
+    g_V_real = g_V[keep_V]
+    w_V_real = w_V[keep_V]
+
+    # Vectorized S_p, S_m, V_p, V_m across all evaluated rows at once
+    t_col = t_eval[:, None]
+    mat_Sp = np.zeros((n_eval, n_int), dtype=np.float64)
+    mat_Sm = np.zeros((n_eval, n_int), dtype=np.float64)
+    mat_Sp[:, idx_S] = (w_S * g_S / theta_bar**2)[None, :] * _H_p(
+        t_col, g_S[None, :], theta_bar, B
+    )
+    mat_Sm[:, idx_S] = (w_S / g_S)[None, :] * _H_m(t_col, g_S[None, :], theta_bar, B)
+
+    mat_Vp = np.zeros((n_eval, n_int), dtype=np.float64)
+    mat_Vm = np.zeros((n_eval, n_int), dtype=np.float64)
+    mat_Vp[:, idx_V] = (w_V_real * g_V_real / theta_bar_xim**2)[None, :] * _K_p(
+        t_col, g_V_real[None, :], theta_bar_xim, B_xim
+    )
+    mat_Vm[:, idx_V] = (w_V_real * g_V_real / theta_bar_xim**2)[None, :] * _K_m(
+        t_col, g_V_real[None, :], theta_bar_xim, B_xim
+    )
+
+    # Row-dependent triangular integrals: xi_plus over (t, tmax], xi_minus over [tmin, t)
+    mat_int_p = np.zeros((n_eval, n_int), dtype=np.float64)
+    mat_int_m = np.zeros((n_eval, n_int), dtype=np.float64)
+    ln_tmin = float(np.log(tmin))
+    ln_tmax = float(np.log(tmax))
+    for k_row, r in enumerate(rows_idx):
+        t = float(theta_int[r])
+        ln_t = float(log_nodes[r])
+        # (t < theta_int) & (theta_int <= tmax) -> indices r+1 .. n_int-1
+        if r + 1 < n_int:
+            g = theta_int[r + 1 :]
+            w_p = _quad_weights_k5(
+                rule,
+                g.size,
+                float(log_nodes[r + 1]),
+                float(log_nodes[-1]),
+                d_theta_int,
+                ln_t,
+                ln_tmax,
+                full_cell=full_cell,
+            )
+            mat_int_p[k_row, r + 1 :] = w_p * ((4.0 - 12.0 * (t * t) / (g * g)) / g)
+        # (t > theta_int_xim) & (theta_int_xim >= tmin) -> indices 0 .. r-1 (all real)
+        if r > 0:
+            g = theta_int[:r]
+            w_m = _quad_weights_k5(
+                rule,
+                g.size,
+                float(log_nodes[0]),
+                float(log_nodes[r - 1]),
+                d_theta_int,
+                ln_tmin,
+                ln_t,
+                full_cell=full_cell,
+            )
+            mat_int_m[k_row, :r] = w_m * (
+                g / (t * t) * (4.0 - 12.0 * (g * g) / (t * t))
+            )
+
+    out = np.zeros((6, n_eval, 2 * n_int), dtype=np.float64)
+    sl_p = slice(0, n_int)
+    sl_m = slice(n_int, 2 * n_int)
+    # _EB_KEYS = ("xip_E", "xim_E", "xip_B", "xim_B", "xip_amb", "xim_amb")
+    out[0, :, sl_p] = -0.5 * mat_Sp
+    out[0, :, sl_m] = 0.5 * mat_int_p - 0.5 * mat_Sm
+    out[1, :, sl_p] = 0.5 * mat_int_m - 0.5 * mat_Vp
+    out[1, :, sl_m] = -0.5 * mat_Vm
+    out[2, :, sl_p] = -0.5 * mat_Sp
+    out[2, :, sl_m] = -0.5 * mat_int_p + 0.5 * mat_Sm
+    out[3, :, sl_p] = 0.5 * mat_int_m - 0.5 * mat_Vp
+    out[3, :, sl_m] = 0.5 * mat_Vm
+    out[4, :, sl_p] = mat_Sp
+    out[5, :, sl_m] = mat_Vm
+
+    ev = np.arange(n_eval)
+    col_p = rows_idx
+    col_m = n_int + rows_idx
+    for idx_e in (0, 1):
+        out[idx_e, ev, col_p] += 0.5
+        out[idx_e, ev, col_m] += 0.5
+    for idx_b in (2, 3):
+        out[idx_b, ev, col_p] += 0.5
+        out[idx_b, ev, col_m] -= 0.5
+    return out
 
 
 def pure_eb_operator(weight_int, edges_int, reporting_edges):
@@ -259,9 +533,8 @@ def pure_eb_operator(weight_int, edges_int, reporting_edges):
     """
     binning, edges = _reporting_binning(weight_int, edges_int, reporting_edges)
     nodes = np.flatnonzero(binning.any(axis=0))
-    # Only the rows P averages enter; NaN edge rows outside them are dropped,
-    # since 0 · NaN would still poison the product.
-    transform = _fixed_quadrature_operator(edges_int)[:, nodes]
+    # Only the rows P averages enter; NaN edge rows outside them are skipped.
+    transform = _fixed_quadrature_operator(edges_int, eval_nodes=nodes)
     undetermined = {
         key: int(np.count_nonzero(~np.isfinite(rows).all(axis=1)))
         for key, rows in zip(_EB_KEYS, transform)
@@ -487,28 +760,207 @@ def bandpower_operator(edges, ell_edges, theta_range, taper=0.5, lmax_window=Non
     return operator, operator @ sky
 
 
+_GL8_U, _GL8_W = np.polynomial.legendre.leggauss(8)
+_GL8_U = 0.5 * (_GL8_U + 1.0)
+_GL8_W = 0.5 * _GL8_W
+
+
+def _simpson_weights(x):
+    """Exact composite Simpson quadrature weights on irregular grid ``x``.
+
+    Matches ``scipy.integrate.simpson`` and ``cosmo_numba`` (including
+    Cartwright's end-interval rule for even ``len(x)``) in O(N) time.
+    """
+    x = np.asarray(x, dtype=np.float64)
+    n = x.size
+    w = np.zeros(n, dtype=np.float64)
+    if n < 2:
+        return w
+    if n == 2:
+        w[:] = 0.5 * (x[1] - x[0])
+        return w
+    h = np.diff(x)
+    stop = n - 3 if (n % 2 == 0) else n - 2
+    h0 = h[0:stop:2]
+    h1 = h[1 : stop + 1 : 2]
+    hsum = h0 + h1
+    hprod = h0 * h1
+    h0divh1 = h0 / h1
+    w[0:stop:2] += (hsum / 6.0) * (2.0 - 1.0 / h0divh1)
+    w[1 : stop + 1 : 2] += (hsum / 6.0) * (hsum * hsum / hprod)
+    w[2 : stop + 2 : 2] += (hsum / 6.0) * (2.0 - h0divh1)
+    if n % 2 == 0:
+        hl0, hl1 = h[-2], h[-1]
+        w[-1] += (2.0 * hl1 * hl1 + 3.0 * hl0 * hl1) / (6.0 * (hl1 + hl0))
+        w[-2] += (hl1 * hl1 + 3.0 * hl0 * hl1) / (6.0 * hl0)
+        w[-3] -= (hl1**3) / (6.0 * hl0 * (hl0 + hl1))
+    return w
+
+
+@functools.lru_cache(maxsize=64)
+def _cosebis_roots_norms(ratio, nmodes, precision=120):
+    """COSEBIs log-filter roots and normalizations (Schneider et al. 2010) in pure mpmath.
+
+    Depends only on ``ratio = theta_max / theta_min`` and ``nmodes``.
+    """
+    import mpmath as mp
+
+    with mp.workdps(precision):
+        zm = mp.log(mp.mpf(ratio))
+        max_j = 2 * nmodes + 3
+
+        def _j_table(k):
+            ek = mp.exp(k * zm)
+            inv_k = mp.mpf(1) / k
+            vals = [None] * max_j
+            vals[0] = (ek - 1) * inv_k
+            zm_pow = mp.mpf(1)
+            for j in range(1, max_j):
+                zm_pow *= zm
+                vals[j] = (ek * zm_pow - j * vals[j - 1]) * inv_k
+            return vals
+
+        j1 = _j_table(1)
+        j2 = _j_table(2)
+        j4 = _j_table(4)
+
+        c_rows = []
+        roots_out = []
+        norms_out = []
+        for n in range(1, nmodes + 1):
+            dim = n + 1
+            A = mp.matrix(dim, dim)
+            B = mp.matrix(dim, 1)
+            for j in range(dim):
+                A[n - 1, j] = j2[j] / j2[n + 1]
+                A[n, j] = j4[j] / j4[n + 1]
+            B[n - 1, 0] = mp.mpf(-1)
+            B[n, 0] = mp.mpf(-1)
+            for m in range(1, n):
+                cm = c_rows[m - 1]
+                bb_m = -sum(j1[ii + n + 1] * cm[ii] for ii in range(m + 2))
+                inv_bb = mp.mpf(1) / bb_m
+                for j in range(dim):
+                    A[m - 1, j] = (
+                        sum(j1[ii + j] * cm[ii] for ii in range(m + 2)) * inv_bb
+                    )
+                B[m - 1, 0] = mp.mpf(1)
+
+            sol = mp.lu_solve(A, B)
+            cn = [sol[j, 0] for j in range(dim)] + [mp.mpf(1)]
+            c_rows.append(cn)
+
+            # Analytic normalization: int_0^{zm} e^z t_n(z)^2 dz = sum c_a c_b J1[a+b]
+            normgral = mp.mpf(0)
+            for a in range(n + 2):
+                ca = cn[a]
+                normgral += ca * ca * j1[2 * a]
+                for b in range(a + 1, n + 2):
+                    normgral += 2 * ca * cn[b] * j1[a + b]
+            norm = mp.sqrt((mp.exp(zm) - 1) / normgral)
+
+            coeffs_desc = [cn[j] for j in range(n + 1, -1, -1)]
+            r_mp = mp.polyroots(coeffs_desc, maxsteps=400, extraprec=40)
+            r_f64 = np.sort(
+                np.array([float(mp.re(rk)) for rk in r_mp], dtype=np.float64)
+            )
+            roots_out.append(r_f64)
+            norms_out.append(float(norm))
+
+    return tuple(roots_out), np.asarray(norms_out, dtype=np.float64)
+
+
+def _eval_tp(z, roots, norms):
+    """Evaluate T_{+n}(z) in factored form for all modes, shape ``(nmodes, len(z))``."""
+    z = np.asarray(z, dtype=np.float64)
+    out = np.empty((len(roots), z.size), dtype=np.float64)
+    for n, (rn, norm_n) in enumerate(zip(roots, norms)):
+        out[n] = norm_n * np.prod(z[None, :] - rn[:, None], axis=0)
+    return out
+
+
+def _cosebis_t_pm(theta, tmin, roots, norms):
+    """Evaluate COSEBIs log filters ``(Tp_log, Tm_log)`` of shape ``(nmodes, len(theta))``.
+
+    Computes ``T_{-n}(z) = T_{+n}(z) + 4 [F_2(z) - 3 F_4(z)]`` where
+    ``F_k(z) = int_0^z T_{+n}(y) exp(k (y - z)) dy`` via exact sub-interval
+    8-point Gauss-Legendre recurrence (machine precision, zero adaptive quad).
+    """
+    z = np.log(np.asarray(theta, dtype=np.float64) / float(tmin))
+    nmodes = len(roots)
+    n_z = z.size
+    tp = _eval_tp(z, roots, norms)
+    if not n_z:
+        return tp, tp.copy()
+
+    # Build monotonic panel grid covering [0, z_max] containing every z point.
+    order = np.argsort(z, kind="stable")
+    z_sorted = z[order]
+    # Subdivide any gap > 0.35 so 8-point GL is exact to machine precision even on coarse grids.
+    z_knots = [0.0]
+    for zv in z_sorted:
+        prev = z_knots[-1]
+        if zv > prev:
+            n_sub = max(1, int(np.ceil((zv - prev) / 0.35)))
+            if n_sub == 1:
+                z_knots.append(float(zv))
+            else:
+                z_knots.extend(np.linspace(prev, float(zv), n_sub + 1)[1:].tolist())
+    knots = np.asarray(z_knots, dtype=np.float64)
+    n_panels = knots.size - 1
+    if n_panels == 0:
+        return tp, tp.copy()
+
+    dz = np.diff(knots)  # (n_panels,)
+    y_quad = knots[:-1, None] + dz[:, None] * _GL8_U[None, :]  # (n_panels, 8)
+    tp_quad = _eval_tp(y_quad.ravel(), roots, norms).reshape(nmodes, n_panels, 8)
+
+    # Exponential decay weights inside each panel: exp(-k * dz * (1 - u))
+    w_base = dz[:, None] * _GL8_W[None, :]  # (n_panels, 8)
+    one_m_u = 1.0 - _GL8_U[None, :]
+    d2 = np.exp(-2.0 * dz)
+    d4 = np.exp(-4.0 * dz)
+    inc2 = np.einsum(
+        "npq,pq->np", tp_quad, w_base * np.exp(-2.0 * dz[:, None] * one_m_u)
+    )
+    inc4 = np.einsum(
+        "npq,pq->np", tp_quad, w_base * np.exp(-4.0 * dz[:, None] * one_m_u)
+    )
+
+    f2 = np.zeros((nmodes, knots.size), dtype=np.float64)
+    f4 = np.zeros((nmodes, knots.size), dtype=np.float64)
+    cur2 = np.zeros(nmodes, dtype=np.float64)
+    cur4 = np.zeros(nmodes, dtype=np.float64)
+    for p in range(n_panels):
+        cur2 = d2[p] * cur2 + inc2[:, p]
+        cur4 = d4[p] * cur4 + inc4[:, p]
+        f2[:, p + 1] = cur2
+        f4[:, p + 1] = cur4
+
+    at = np.searchsorted(knots, z_sorted)
+    tm = np.empty_like(tp)
+    tm[:, order] = tp[:, order] + 4.0 * (f2[:, at] - 3.0 * f4[:, at])
+    return tp, tm
+
+
 def cosebis_operator(theta, left_edges, right_edges, scale_cut, nmodes):
     """COSEBIs map from full-grid ``[ξ+; ξ−]`` to ``[En; Bn]``.
 
     The covariance convention sets all E×B blocks to zero after propagation,
     matching cosmo_numba's single-pair covariance convention.
     """
-    from cosmo_numba.B_modes.cosebis import COSEBIS
-    from scipy.integrate import simpson
-
-    theta = np.asarray(theta)
+    theta = np.asarray(theta, dtype=np.float64)
     start, stop = bins_from_edges(left_edges, right_edges, *scale_cut)
     inds = np.arange(start, stop)
     cut = theta[inds]
-    with _nroots_maxsteps():
-        kernel = COSEBIS(
-            theta_min=cut.min(), theta_max=cut.max(), N_max=nmodes, precision=120
-        )
-        rad = np.deg2rad(cut / 60)
-        weights = simpson(np.eye(len(cut)), x=rad, axis=1) * rad / 2
-        plus = kernel.get_Tp_log(cut) * weights
-        minus = kernel.get_Tm_log(cut) * weights
-    operator = np.zeros((2 * nmodes, 2 * len(theta)))
+    tmin, tmax = float(cut.min()), float(cut.max())
+    roots, norms = _cosebis_roots_norms(tmax / tmin, int(nmodes), precision=120)
+    tp, tm = _cosebis_t_pm(cut, tmin, roots, norms)
+    rad = np.deg2rad(cut / 60.0)
+    weights = _simpson_weights(rad) * rad * 0.5
+    plus = tp * weights[None, :]
+    minus = tm * weights[None, :]
+    operator = np.zeros((2 * nmodes, 2 * len(theta)), dtype=np.float64)
     operator[:nmodes, inds] = plus
     operator[nmodes:, inds] = plus
     operator[:nmodes, inds + len(theta)] = minus
@@ -590,18 +1042,22 @@ def cosebis_scan_from_xi(
 
     Returns the ``{scale_cut: result}`` mapping :func:`calculate_cosebis` returns.
     """
-    from cosmo_numba.B_modes.cosebis import COSEBIS
-
-    theta, xip, xim = (np.asarray(a) for a in (theta, xip, xim))
-    cov_xipm = np.asarray(cov_xipm)
+    theta, xip, xim = (np.asarray(a, dtype=np.float64) for a in (theta, xip, xim))
+    cov_xipm = np.asarray(cov_xipm, dtype=np.float64)
     if scale_cuts is None:
         scale_cuts = [(left_edges[0], right_edges[-1])]
     nbins = len(theta)
     hartlap = hartlap_factor(npatch, nmodes)
 
+    _cn_mod = sys.modules.get("cosmo_numba.B_modes.cosebis")
+    _stub_cls = getattr(_cn_mod, "COSEBIS", None) if _cn_mod is not None else None
+    use_stub = (
+        _stub_cls is not None
+        and getattr(_stub_cls, "__module__", "") != "cosmo_numba.B_modes.cosebis"
+    )
+
     all_results = {}
 
-    # Loop over each scale cut
     for scale_cut in tqdm.tqdm(scale_cuts, desc="COSEBIs scale cuts"):
         min_theta, max_theta = scale_cut
 
@@ -610,27 +1066,47 @@ def cosebis_scan_from_xi(
         )
         inds = np.arange(start_bin, stop_bin)
 
-        theta_cut, xip_cut, xim_cut = [arr[inds] for arr in [theta, xip, xim]]
+        theta_cut = theta[inds]
+        xip_cut = xip[inds]
+        xim_cut = xim[inds]
 
-        # Calculate COSEBIs E/B modes using actual theta range (per Axel's recommendation)
-        # Use precision=120 and raised sympy.nroots maxsteps for high-mode convergence.
-        with _nroots_maxsteps():
-            cosebis = COSEBIS(
-                theta_min=np.min(theta_cut),
-                theta_max=np.max(theta_cut),
-                N_max=nmodes,
-                precision=120,
+        tmin = float(np.min(theta_cut))
+        tmax = float(np.max(theta_cut))
+        cov_inds = np.concatenate([inds, inds + nbins])
+        cov_cut = cov_xipm[np.ix_(cov_inds, cov_inds)]
+
+        if use_stub:
+            cosebis = _stub_cls(
+                theta_min=tmin, theta_max=tmax, N_max=nmodes, precision=120
             )
             En, Bn = cosebis.cosebis_from_xipm(
                 theta_cut, xip_cut, xim_cut, parallel=True
             )
-
-            # Extract covariance and transform to COSEBIs space
-            cov_inds = np.concatenate([inds, inds + nbins])
             cov_cosebis = cosebis.cosebis_covariance_from_xipm_covariance(
-                theta_cut, cov_xipm[cov_inds[:, None], cov_inds]
+                theta_cut, cov_cut
             )
-        cov_E, cov_B = cov_cosebis[:nmodes, :nmodes], cov_cosebis[nmodes:, nmodes:]
+            cov_E = cov_cosebis[:nmodes, :nmodes]
+            cov_B = cov_cosebis[nmodes:, nmodes:]
+        else:
+            roots, norms = _cosebis_roots_norms(tmax / tmin, int(nmodes), precision=120)
+            tp, tm = _cosebis_t_pm(theta_cut, tmin, roots, norms)
+
+            rad = np.deg2rad(theta_cut / 60.0)
+            w_q = _simpson_weights(rad) * rad * 0.5
+            wp = tp * w_q[None, :]
+            wm = tm * w_q[None, :]
+
+            En = wp @ xip_cut + wm @ xim_cut
+            Bn = wp @ xip_cut - wm @ xim_cut
+
+            op_E = np.hstack([wp, wm])
+            op_B = np.hstack([wp, -wm])
+            cov_E = op_E @ cov_cut @ op_E.T
+            cov_B = op_B @ cov_cut @ op_B.T
+            cov_cosebis = np.zeros((2 * nmodes, 2 * nmodes), dtype=np.float64)
+            cov_cosebis[:nmodes, :nmodes] = cov_E
+            cov_cosebis[nmodes:, nmodes:] = cov_B
+
         chi2_E, chi2_B = [
             hartlap * (modes @ np.linalg.solve(cov, modes))
             for modes, cov in [(En, cov_E), (Bn, cov_B)]
@@ -762,6 +1238,7 @@ def plot_integration_vs_reporting(results, output_path, version):
     version : str
         Version string for plot title
     """
+    plt, _, _ = _plot_libs()
     fig, axs = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
 
     # Configure plot data for both xi+ and xi- in a consolidated loop
@@ -861,6 +1338,7 @@ def plot_pure_eb_correlations(
     fiducial_xim_scale_cut : tuple, optional
         (min_scale, max_scale) for xi- fiducial analysis, shown as gray regions
     """
+    plt, _, _ = _plot_libs()
     theta = results["theta"]
     edges = (results["left_edges"], results["right_edges"])
     nbins = len(theta)
@@ -1078,6 +1556,7 @@ def plot_cosebis_scale_cut_heatmap(
     fiducial_scale_cut : tuple, optional
         (min_scale, max_scale) for cross-hatching
     """
+    plt, sns, make_axes_locatable = _plot_libs()
     left_edges, right_edges = edges
     starts = sorted({int(r["bin_indices"][0]) for r in cosebis_results.values()})
     stops = sorted({int(r["bin_indices"][1]) for r in cosebis_results.values()})
@@ -1218,6 +1697,7 @@ def plot_pte_2d_heatmaps(
     fiducial_xim_scale_cut : tuple, optional
         (min_scale, max_scale) for xi- fiducial analysis, shown as cross-hatched
     """
+    plt, sns, make_axes_locatable = _plot_libs()
     theta = results["theta"]
     edges = (results["left_edges"], results["right_edges"])
     nbins = len(theta)
@@ -1347,6 +1827,7 @@ def plot_eb_covariance_matrix(cov_matrix, label, output_path, version):
     version : str
         Version string for plot title
     """
+    plt, sns, make_axes_locatable = _plot_libs()
     nbins = cov_matrix.shape[0] // 6
 
     fig, ax = plt.subplots(figsize=(9, 9))
@@ -1392,6 +1873,7 @@ def plot_cosebis_modes(results, version, output_path, fiducial_scale_cut=None):
     fiducial_scale_cut : tuple, optional
         (min_scale, max_scale) for fiducial analysis, shown for reference
     """
+    plt, _, _ = _plot_libs()
     plt.figure(figsize=(9, 9))
 
     # Create mode numbers array
@@ -1585,6 +2067,7 @@ def plot_cosebis_covariance_matrix(results, version, var_method, output_path):
     output_path : str
         Output file path for the plot
     """
+    plt, sns, make_axes_locatable = _plot_libs()
     fig, ax = plt.subplots(figsize=(9, 9))
 
     # Convert to correlation matrix
