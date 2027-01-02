@@ -1,0 +1,10 @@
+# The concrete settings of each option of the decisions in astra.yaml, keyed
+# decision -> option, as an overlay on the sample recipe
+# (config/calibration/sample/). sp_validation.sample.pipeline merges the options
+# a universe selects (--options, --select). An option astra.yaml lists and this
+# file does not is not implemented.
+
+psf_ccd_cut:
+  none:
+    without_cuts: [MASK_PSF_CCD]
+  any_used_epoch: {}

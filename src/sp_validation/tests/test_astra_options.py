@@ -31,6 +31,19 @@ def test_v2_0_0_grids_come_from_the_papers_options():
     assert cv["integration"] == {"min_sep": 0.08, "max_sep": 300.0, "nbins": 1000}
 
 
+def test_a_derived_universe_inherits_its_parents_decisions():
+    universes = {
+        "a": {"decisions": {"grid": "fine", "cut": "none"}},
+        "b": {"derived_from": "a", "decisions": {"cut": "ccds"}},
+    }
+    assert astra_options.decisions(universes, "b") == {"grid": "fine", "cut": "ccds"}
+    v2_0_0, v2_0_1 = (
+        astra_options.resolve_section("catalog.data_vectors", DATA_VECTORS, universe=u)
+        for u in ("v2_0_0", "v2_0_1")
+    )
+    assert v2_0_1 == v2_0_0
+
+
 def test_an_unlisted_option_is_refused(tmp_path):
     options = tmp_path / "options.yaml"
     options.write_text(yaml.safe_dump({"grid": {"a": {"n": 1}}}))
@@ -39,13 +52,14 @@ def test_an_unlisted_option_is_refused(tmp_path):
         astra_options.settings(options, {"grid": "b"})
 
 
-def test_the_workflow_overlays_the_universe_on_its_config():
+@pytest.mark.parametrize("version", ["v2.0.0", "v2.0.1"])
+def test_the_workflow_overlays_the_universe_on_its_config(version):
     spec = importlib.util.spec_from_file_location(
         "workflow_common", REPO / "workflow" / "common.py"
     )
     common = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(common)
-    config = yaml.safe_load((REPO / "cosmo_val/config/v2.0.0.yaml").read_text())
+    config = yaml.safe_load((REPO / f"cosmo_val/config/{version}.yaml").read_text())
     common.apply_astra(config)
     assert config["cosmo_val"]["npatch"] == 100
     assert config["cosmo_val"]["b_target"] == 0.01

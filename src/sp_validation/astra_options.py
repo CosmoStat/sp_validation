@@ -23,6 +23,15 @@ def deep_merge(base, override):
     return merged
 
 
+def decisions(universes, name):
+    """The decisions of universe ``name``: its own over those of the universe
+    its ``derived_from`` names."""
+    universe = universes[name]
+    parent = universe.get("derived_from")
+    inherited = decisions(universes, parent) if parent else {}
+    return {**inherited, **universe.get("decisions", {})}
+
+
 def resolve_section(
     section_prefix,
     options_path,
@@ -32,7 +41,7 @@ def resolve_section(
 ):
     """Return ``(resolved_settings, selected_options)`` for an ASTRA section.
 
-    Reads ``universes[universe]["decisions"]`` from ``astra_path``, takes every
+    Reads the ``decisions`` of ``universe`` from ``astra_path``, takes every
     decision starting with ``f"{section_prefix}."``, applies ``overrides``
     (``{decision: option}``), validates every selected decision/option against
     ``options_path``, and deep-merges the option blocks in ``options.yaml``
@@ -49,7 +58,7 @@ def resolve_section(
     prefix = f"{section_prefix}."
     selected = {
         key[len(prefix) :]: choice
-        for key, choice in universes[universe].get("decisions", {}).items()
+        for key, choice in decisions(universes, universe).items()
         if key.startswith(prefix)
     }
 

@@ -1371,6 +1371,60 @@ SP_v2.0.0:
     dec_col: Dec
     e1_col: e1
     e2_col: e2
+SP_v2.0.1:
+  blind: ${unions_v2}/v2.0.1/blind/unions.blind.json
+  subdir: ${unions_v2}/v2.0.1/catalogs
+  pipeline: SP
+  # v2.0.0 without the run-1 CCDs whose PSF model is not used
+  # (config/calibration/psf_ccds_run1.csv); its catalogues are built by the
+  # calibrate stage and scripts/assembly/build_stars.py --ccd-list.
+  colour: purple
+  getdist_colour: 0.0, 0.5, 1.0
+  ls: solid
+  marker: '*'
+  patch_number: 100
+  # Area, n_eff and sigma_e are read from the release tree's calibration header
+  # or catalogs/survey*.json (sp_validation.survey_record); response and weight
+  # column come from the header or catalogs/response.json.
+  cov_th:
+    tomo:
+      mask: ${unions_v2}/v2.0.1/masks/footprint-tomo-nside4096-ring.fits
+  mask: ${unions_v2}/v2.0.1/masks/footprint-nside4096-ring.fits
+  shear:
+    path: calibrated
+    snapshot:
+      name: run1-snap3
+      tiles: 22901
+      manifest_sha256: 44884ea3e8ecff0786ab5b911c911d685efb55932b84f9540bc9c443283f90c7
+    ra_col: RA
+    dec_col: Dec
+    e1_col: e1
+    e2_col: e2
+    e1_PSF_col: e1_PSF
+    e2_PSF_col: e2_PSF
+    redshift_path: ${unions_v2}/v2.0.1/nz/nz_tomo.txt
+    tomo_bin_col: TOM_BIN_ID
+  psf:
+    path: stars
+    ra_col: RA
+    dec_col: DEC
+    e1_PSF_col: HSM_G1_PSF
+    e2_PSF_col: HSM_G2_PSF
+    e1_star_col: HSM_G1_STAR
+    e2_star_col: HSM_G2_STAR
+    PSF_size: HSM_T_PSF
+    star_size: HSM_T_STAR
+    PSF_flag: HSM_FLAG_PSF
+    star_flag: HSM_FLAG_STAR
+    mask_config: ../config/calibration/mask_v2.0.yaml
+    mask_cuts:
+    - MASK_8_Manual
+  star:
+    path: psf
+    ra_col: RA
+    dec_col: Dec
+    e1_col: e1
+    e2_col: e2
 # A GLASS sky painted on SP_v2.0.0's calibrated sample (sp_validation.mocks.painted),
 # one per seed: ask for SP_v2.0.0_glass_painted_seed<N>. The workflow's
 # glass_paint rules write it into the run directory (catalogue `calibrated`,

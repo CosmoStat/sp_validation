@@ -2,8 +2,9 @@
 
 The sample's response (:mod:`.pipeline`) is that of all its galaxies, carried
 by the catalogue's ``e1``, ``e2`` on disk. Each tomographic bin has its own:
-the same estimator on the bin's rows, with the sample's cuts, cells and weight
-table held fixed (``docs/source/response_calibration.md``). The bins are the
+the same estimator on the bin's rows, with the sample's cuts (those its record
+lists, which a universe may have built without some of the selection config's),
+cells and weight table held fixed (``docs/source/response_calibration.md``). The bins are the
 n(z) stage's (:mod:`sp_validation.nz`), which gives ``TOM_BIN_ID`` to the
 galaxies the sample selects. The selection response also needs the galaxies a
 sheared metacal branch selects and the no-shear branch does not, which have no
@@ -45,7 +46,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from .. import bundle, io, response
+from .. import bundle, io, masks, response
 from ..assembly.object_id import OBJECT_ID, object_id
 from ..data_roots import load_yaml
 from ..hats import dask_client, write_hats
@@ -135,6 +136,21 @@ def measure(pixel):
     selected = keep & response.select(response.branch_columns(data, "ns"), cuts)
     ids = object_id(data["TILE_ID"][selected], data["NUMBER"][selected])
     return sums, np.asarray(ids.fill_null(-1)), tom[selected]
+
+
+def sample_cuts(selection, record):
+    """``selection`` without the cuts the sample's calibration ``record`` does
+    not list: the cuts the sample was built with.
+
+    @sc [decision:catalogue.psf_ccd_cut]
+    Universe v2_0_0 builds its sample without the MASK_PSF_CCD cut, and its
+    bins follow that sample.
+    """
+    applied = {cut["col_name"] for cut in record["selection"]["dat"]}
+    for cut in masks.catalogue_cuts(selection):
+        if cut["col_name"] not in applied:
+            selection = masks.without_cut(selection, cut["col_name"])
+    return selection
 
 
 def check_bins(ids, bins, release, width):
@@ -293,7 +309,9 @@ def run(recipe, output=None, *, workers=1, inputs=None):
         raise ValueError(
             f"{target} carries no calibration record with weight_table in its header"
         )
-    selection = yaml.safe_load((pipeline.ROOT / config["selection"]).read_text())
+    selection = sample_cuts(
+        yaml.safe_load((pipeline.ROOT / config["selection"]).read_text()), record
+    )
     tiles = sorted(snapshot.read(config["snapshot"])["objects"])
     # The collection, so the shapes' rows come with their PhotoPipe extension.
     source = config["catalogue"]

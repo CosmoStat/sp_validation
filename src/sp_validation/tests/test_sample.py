@@ -21,7 +21,7 @@ from cs_util import cfis
 from hats.io.validation import is_valid_catalog
 from numpy.lib.recfunctions import append_fields
 
-from sp_validation import io, masks, response
+from sp_validation import ccds, io, masks, response
 from sp_validation.assembly.object_id import OBJECT_ID, object_id
 from sp_validation.galaxy import classification_galaxy_overlap_ra_dec
 from sp_validation.hats import write_hats
@@ -42,6 +42,7 @@ def shapes(seed=3):
     names = pipeline.source_columns(SELECTION)
     integer = {"FLAGS": "i2", "NUMBER": "i4", "N_EPOCH": "i2", "NGMIX_N_EPOCH": "i2"}
     integer["NGMIX_MCAL_TYPES_FAIL"] = "i2"
+    integer.update({name: "i4" for name in ccds.EPOCH_COLUMNS})
     dtype = [
         (name, "?" if name.startswith("MASK_") else integer.get(name, "f8"))
         for name in names
@@ -63,6 +64,16 @@ def shapes(seed=3):
         if name.startswith("MASK_"):
             d[name] = rng.uniform(size=N) < 0.03
     d["N_EPOCH"] = rng.integers(1, 5, N)
+    # Epochs on the selection's listed CCDs and on others; one in ten unused.
+    listed = pd.read_csv(
+        ccds.ROOT / SELECTION["ccds"]["MASK_PSF_CCD"], comment="#"
+    ).query("ccd >= 0")
+    for k in ccds.EPOCHS:
+        on_list = rng.uniform(size=N) < 0.03
+        row = rng.integers(0, len(listed), N)
+        d[f"EXP_ID_{k}"] = np.where(on_list, listed["exp"].to_numpy()[row], 1)
+        d[f"CCD_{k}"] = np.where(on_list, listed["ccd"].to_numpy()[row], 0)
+        d[f"HSM_FLAG_PSF_{k}"] = (k > d["N_EPOCH"]) | (rng.uniform(size=N) < 0.1)
     d["NGMIX_N_EPOCH"] = rng.integers(0, 4, N)
     d["NGMIX_MCAL_TYPES_FAIL"] = rng.uniform(size=N) < 0.02
     d["MAG_AUTO"] = rng.uniform(14, 31, N)
@@ -91,8 +102,8 @@ def shapes(seed=3):
     return d
 
 
-def in_memory(data):
-    """The definition: the selection and ``response.calibrate_catalogue`` on all
+def in_memory(data, selection=SELECTION):
+    """The definition: ``selection`` and ``response.calibrate_catalogue`` on all
     rows, with ``overlap`` from ``PRIMARY`` where ``data`` carries it."""
     overlap = (
         data["PRIMARY"]
@@ -102,8 +113,8 @@ def in_memory(data):
     comprehensive = append_fields(
         data, ["overlap", "mag"], [overlap, data["MAG_AUTO"]], usemask=False
     )
-    keep = masks.catalogue_selection(SELECTION, comprehensive)
-    cal = response.calibrate_catalogue(data, SELECTION["metacal"], preselection=keep)
+    keep = masks.catalogue_selection(selection, comprehensive)
+    cal = response.calibrate_catalogue(data, selection["metacal"], preselection=keep)
     index = cal["index"]
     ids = object_id(data["TILE_ID"][index], data["NUMBER"][index]).to_numpy()
     order = np.argsort(ids)
@@ -127,6 +138,10 @@ def test_chunked_build_equals_the_in_memory_calibration():
     data = shapes()
     cal, expected = in_memory(data)
     assert 500 < len(expected["id"]) < 0.5 * N
+    on_list = ccds.on_list(data, ccds.read(SELECTION["ccds"]["MASK_PSF_CCD"]))
+    assert 0.02 < on_list.mean() < 0.2  # the CCD cut is exercised
+    cut = object_id(data["TILE_ID"][on_list], data["NUMBER"][on_list]).to_numpy()
+    assert not np.isin(expected["id"], cut).any()
     counts = cal["result"]["counts"]
     assert len(set(counts.values())) > 1  # branches select differently
     rows, table, estimate = chunked(data, 7, np.random.default_rng(1))
@@ -211,9 +226,10 @@ def built(tmp_path_factory):
     return build(tmp_path_factory.mktemp("sample"), shapes())
 
 
-def build(root, data):
+def build(root, data, settings=None):
     """Write a snapshot of ``data``, its shapes as HATS (``root/shapes``) and a
-    recipe under ``root``, and build the sample into ``root/release``."""
+    recipe under ``root``, and build the sample into ``root/release`` (with
+    ``settings`` laid over the recipe)."""
     snap = root / "snap"
     snap.mkdir()
     counts = {t: int((data["TILE_ID"] == float(t)).sum()) for t in TILES}
@@ -242,7 +258,7 @@ def build(root, data):
             )
         )
     )
-    result = pipeline.run(recipe, workers=2)
+    result = pipeline.run(recipe, workers=2, settings=settings)
     return dict(root=root, data=data, recipe=recipe, result=result, sha=sha)
 
 
@@ -359,6 +375,25 @@ def test_run_refuses_a_stale_catalogue_or_an_existing_sample(built):
     config = config | dict(catalogue=str(shapes_copy))
     with pytest.raises(ValueError, match="2 tiles hold other rows"):
         rerun("moved", moved)
+
+
+def test_universe_without_the_psf_ccd_cut_keeps_galaxies_on_listed_ccds(
+    built, tmp_path
+):
+    """Option ``none`` of ``catalogue.psf_ccd_cut`` (universe v2_0_0), passed
+    as the Lightcone recipe passes it, builds the sample without the cut."""
+    options = pipeline.ROOT / "papers/tomographic/catalog/analyses/catalogue"
+    pipeline.main(
+        [str(built["recipe"]), "--output", str(tmp_path), "--workers", "2"]
+        + ["--options", str(options / "options.yaml"), "--select", "psf_ccd_cut=none"]
+    )
+    target = tmp_path / "catalogs/calibrated"
+    ids = np.sort(io.read_catalogue(target)[OBJECT_ID])
+    _, uncut = in_memory(built["data"], masks.without_cut(SELECTION, "MASK_PSF_CCD"))
+    npt.assert_array_equal(ids, uncut["id"])
+    assert len(ids) > built["result"]["selected_rows"]
+    cuts = io.open_catalogue(target).record["selection"]["dat"]
+    assert "MASK_PSF_CCD" not in [cut["col_name"] for cut in cuts]
 
 
 def test_compare_pairs_rows_and_finds_a_changed_shape(built, tmp_path):
