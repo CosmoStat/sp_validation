@@ -110,20 +110,26 @@ def joint_psf(rows, branch="ns", *, selection=None, weighting="snr2"):
             )
         if "NGMIX_IVAR_R" in names:
             iv_r = np.asarray(get("NGMIX_IVAR_R"), dtype=float)
-            w_r = np.where(np.isfinite(iv_r) & (iv_r > 0) & np.isfinite(t_r) & (t_r > 0), iv_r, 0.0)
+            w_r = np.where(
+                np.isfinite(iv_r) & (iv_r > 0) & np.isfinite(t_r) & (t_r > 0), iv_r, 0.0
+            )
         else:
             w_r = np.zeros(len(t_r), dtype=float)
         if has_g:
             t_g = np.asarray(get("NGMIX_T_PSF_RECONV_G"), dtype=float)
             iv_g = np.asarray(get("NGMIX_IVAR_G"), dtype=float)
-            w_g = np.where(np.isfinite(iv_g) & (iv_g > 0) & np.isfinite(t_g) & (t_g > 0), iv_g, 0.0)
+            w_g = np.where(
+                np.isfinite(iv_g) & (iv_g > 0) & np.isfinite(t_g) & (t_g > 0), iv_g, 0.0
+            )
         else:
             t_g = np.ones_like(t_r)
             w_g = np.zeros(len(t_r), dtype=float)
         if has_z:
             t_z = np.asarray(get("NGMIX_T_PSF_RECONV_Z"), dtype=float)
             iv_z = np.asarray(get("NGMIX_IVAR_Z"), dtype=float)
-            w_z = np.where(np.isfinite(iv_z) & (iv_z > 0) & np.isfinite(t_z) & (t_z > 0), iv_z, 0.0)
+            w_z = np.where(
+                np.isfinite(iv_z) & (iv_z > 0) & np.isfinite(t_z) & (t_z > 0), iv_z, 0.0
+            )
         else:
             t_z = np.ones_like(t_r)
             w_z = np.zeros(len(t_r), dtype=float)

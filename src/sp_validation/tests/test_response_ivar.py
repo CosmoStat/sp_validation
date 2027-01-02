@@ -2,13 +2,11 @@
 
 import numpy as np
 import pytest
-
 from sp_validation import response as R
 
 
 def test_joint_psf_ivar_shear_invariant():
     """NGMIX_IVAR-weighted joint_psf is invariant to sheared-branch SNR shifts."""
-    n = 4
     rows = {
         "NGMIX_T_PSF_RECONV_NOSHEAR": np.array([0.20, 0.25, 0.20, 0.30]),
         "NGMIX_T_PSF_RECONV_1P": np.array([0.20, 0.25, 0.20, 0.30]),
