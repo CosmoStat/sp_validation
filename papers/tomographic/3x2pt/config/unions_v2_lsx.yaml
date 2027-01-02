@@ -177,10 +177,14 @@ models:
       nz: ../inputs/nz_v2.0.1_elais_n1/nz_lenses.txt
     priors: &data_priors
       cosmology: &data_cosmology
-        # Wide enough for every point the blind can hide across the h prior:
-        # at Omega_m = 0.41 and h = 0.80, omch2 = 0.240 (0.20 clipped above h = 0.74).
+        # Published external priors (BBN ombh2, DES Y6 h, 10x Planck 2018 n_s,
+        # KiDS-Legacy omch2 upper edge) wide enough for every point the blind can
+        # hide across h up to 0.80.
         logA: {dist: flat, min: 1.61, max: 5.0}
         omch2: {dist: flat, min: 0.051, max: 0.255}
+        ombh2: {dist: norm, loc: 0.02218, scale: 0.00055}
+        h: {dist: flat, min: 0.58, max: 0.80}
+        n_s: {dist: norm, loc: 0.9649, scale: 0.042}
         A2_IA: {dist: flat, min: -3.0, max: 3.0}
         eta2_IA: {dist: norm, loc: 0.0, scale: 3.0}
         nbody_spread: {dist: norm, loc: 0.0, scale: 1.0}   # +-1: the two emulators
@@ -337,7 +341,7 @@ neutrino_priors:
     cosmology:
       m_nu: {dist: flat, min: 0.06, max: 0.6}
 
-# Selectable background-cosmology prior sets (legacy Flagship-2 vs published BBN/Planck/DES/KiDS).
+# Selectable background-cosmology prior sets (Flagship-2 vs published BBN/Planck/DES/KiDS).
 cosmology_prior_sets:
   legacy_flagship2:
     cosmology:

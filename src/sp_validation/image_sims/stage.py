@@ -93,7 +93,10 @@ PUBLIC_AUX: dict[str, tuple[str, str | None]] = {
 # Five-band Narcissus kit files on CADC VOSpace: relpath under kit/ -> (vault name, md5).
 KIT_FILES: dict[str, tuple[str, str]] = {
     "residual_prior.npz": ("residual_prior.npz", "c90cc85038e082506ccfff69d9bee521"),
-    "cosmic_rays.npz": ("cosmic_rays.npz", "3f739f9a34a5713663f36010e2bcb8c8"),
+    "cosmic_rays.npz": (
+        "cosmic_rays_uncapped_202701.npz",
+        "81001f159cfd69c55a29b30cf2266eb6",
+    ),
     "cosmos2020_candels_colors.npz": (
         "cosmos2020_candels_colors.npz",
         "e69cbc1cf8062340c28fe5e411e0c400",
@@ -502,10 +505,19 @@ def _symlink_or_download(
         and local_candidate is not None
         and local_candidate.is_file()
     ):
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.exists():
-            os.symlink(local_candidate.resolve(), dest)
-        return dest, str(local_candidate.resolve())
+        target = local_candidate.resolve()
+        if not expected_md5 or _md5_file(target) == expected_md5:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists():
+                if dest.is_symlink() and dest.resolve() == target:
+                    return dest, str(target)
+                if not expected_md5 or (dest.is_file() and _md5_file(dest) == expected_md5):
+                    return dest, str(dest)
+            tmp_link = dest.with_name(dest.name + ".link.tmp")
+            tmp_link.unlink(missing_ok=True)
+            os.symlink(target, tmp_link)
+            os.replace(tmp_link, dest)
+            return dest, str(target)
     return download_file(url, dest, cert=cert, expected_md5=expected_md5), url
 
 

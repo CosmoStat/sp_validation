@@ -37,6 +37,9 @@ models:
       nz: ../inputs/nbody/nz_lens.txt
       mag_slope: 0.4
     priors:
+      cosmology:
+        ombh2: {dist: norm, loc: 0.02254, scale: 0.00055}
+        n_s: {dist: norm, loc: 0.97, scale: 0.042}
       lenses:
         mag_slope_{i}: {dist: norm, loc: 0.4, scale: 0.2}
   data_one_loop: *sky

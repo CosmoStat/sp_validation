@@ -551,7 +551,7 @@ def reference_forecast(
         if dd.shape != d0.shape:
             raise ValueError(f"delta_d must have shape {d0.shape}, got {dd.shape}")
         d_pert = d0 + dd
-        dtheta = lp.mean(d_pert) - lm.theta0
+        dtheta = lp.mean(d_pert) - lp.mean(d0)
         ds8 = float(g_s8 @ dtheta)
         dom = float(g_om @ dtheta)
         chi2_raw = float(dd @ lp.icov @ dd)
