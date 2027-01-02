@@ -357,6 +357,17 @@ def test_bmodes_pure_eb_and_cosebis_match_cosmo_numba():
     npt.assert_allclose(res["Bn"], bn_ref, rtol=1e-11, atol=1e-16)
     npt.assert_allclose(res["cov"], cov_ref, rtol=1e-11, atol=1e-24)
 
+    # High-order nmodes=20 convergence across narrow and wide scale cuts
+    for ratio in (20.0, 83.0 / 12.0, 250.0):
+        roots20, norms20 = b_modes._cosebis_roots_norms(ratio, 20, precision=120)
+        assert len(roots20) == 20 and len(norms20) == 20
+        assert np.all(np.isfinite(norms20)) and np.all(norms20 > 0)
+        zm = math.log(ratio)
+        for n, r_arr in enumerate(roots20, start=1):
+            assert len(r_arr) == n + 1
+            assert np.all((r_arr > 0.0) & (r_arr < zm))
+            assert np.all(np.diff(r_arr) > 0.0)
+
 
 def test_pipeline_select_evaluates_each_metacal_branch_once(monkeypatch):
     """sample.pipeline.select evaluates each of the five metacal images once."""

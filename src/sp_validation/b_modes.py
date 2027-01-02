@@ -805,7 +805,8 @@ def _cosebis_roots_norms(ratio, nmodes, precision=120):
     """
     import mpmath as mp
 
-    with mp.workdps(precision):
+    work_dps = max(int(precision), 6 * int(nmodes) + 40)
+    with mp.workdps(work_dps):
         zm = mp.log(mp.mpf(ratio))
         max_j = 2 * nmodes + 3
 
@@ -827,6 +828,7 @@ def _cosebis_roots_norms(ratio, nmodes, precision=120):
         c_rows = []
         roots_out = []
         norms_out = []
+        prev_roots_mp = []
         for n in range(1, nmodes + 1):
             dim = n + 1
             A = mp.matrix(dim, dim)
@@ -860,10 +862,21 @@ def _cosebis_roots_norms(ratio, nmodes, precision=120):
             norm = mp.sqrt((mp.exp(zm) - 1) / normgral)
 
             coeffs_desc = [cn[j] for j in range(n + 1, -1, -1)]
-            r_mp = mp.polyroots(coeffs_desc, maxsteps=400, extraprec=40)
-            r_f64 = np.sort(
-                np.array([float(mp.re(rk)) for rk in r_mp], dtype=np.float64)
+            if len(prev_roots_mp) == n:
+                bounds = [mp.mpf(0), *prev_roots_mp, zm]
+                init = [
+                    mp.mpf("0.5") * (bounds[k] + bounds[k + 1]) for k in range(n + 1)
+                ]
+            else:
+                init = [zm * mp.mpf(k + 1) / (n + 2) for k in range(n + 1)]
+            r_mp = mp.polyroots(
+                coeffs_desc,
+                maxsteps=2000,
+                extraprec=max(60, work_dps),
+                roots_init=init,
             )
+            prev_roots_mp = sorted(mp.re(rk) for rk in r_mp)
+            r_f64 = np.array([float(rk) for rk in prev_roots_mp], dtype=np.float64)
             roots_out.append(r_f64)
             norms_out.append(float(norm))
 
