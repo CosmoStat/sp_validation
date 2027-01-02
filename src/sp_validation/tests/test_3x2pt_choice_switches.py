@@ -1,8 +1,9 @@
-"""Tests for composable 3x2pt analysis-choice switches (branch calum/3x2pt-choice-switches).
+"""Tests for composable 3x2pt analysis-choice switches and working defaults.
 
-Verifies that every preliminary 3x2pt choice can be switched purely via recipe
-settings and Survey.with_choices() / pipeline_3x2pt CLI flags with zero code edits,
-while keeping all defaults bit-for-bit identical.
+Verifies that every 3x2pt analysis choice can be switched via recipe settings
+and Survey.with_choices() / pipeline_3x2pt CLI flags, that data models default
+to the published cosmology priors with Flagship-2 selectable, and that
+full_area_m34 resolves its staged 7-bin lens n(z) and priors on disk.
 """
 
 from __future__ import annotations
@@ -206,3 +207,127 @@ def test_pipeline_cli_rejects_choice_flags_on_non_inference_step(tmp_path):
                     str(tmp_path / "m.npz"),
                 ]
             )
+
+
+def test_published_cosmology_priors_are_default_and_flagship2_restores(monkeypatch):
+    monkeypatch.setattr(Survey, "n_source", 4)
+    published_expected = {
+        "ombh2": {"dist": "norm", "loc": 0.02218, "scale": 0.00055},
+        "h": {"dist": "flat", "min": 0.58, "max": 0.80},
+        "n_s": {"dist": "norm", "loc": 0.9649, "scale": 0.042},
+        "omch2": {"dist": "flat", "min": 0.051, "max": 0.255},
+    }
+    flagship2_expected = {
+        "ombh2": {"dist": "norm", "loc": 0.0219961, "scale": 0.00055},
+        "h": {"dist": "flat", "min": 0.4, "max": 0.91},
+        "n_s": {"dist": "norm", "loc": 0.96, "scale": 0.042},
+        "omch2": {"dist": "flat", "min": 0.051, "max": 0.2},
+    }
+
+    for path, model in (
+        (V2_RECIPE, "data"),
+        (FULL_RECIPE, "full_area_data"),
+        (M34_RECIPE, "full_area_m34"),
+    ):
+        sv = _load_survey(path, model)
+        for k, want in published_expected.items():
+            assert sv.priors[k] == want, f"{model}.{k}"
+
+        sv_f2 = sv.with_choices(cosmology_priors="legacy_flagship2")
+        for k, want in flagship2_expected.items():
+            assert sv_f2.priors[k] == want, f"{model}.legacy_flagship2.{k}"
+        # Original survey stays unchanged.
+        assert sv.priors["omch2"] == published_expected["omch2"]
+
+    # N-body skies retain their WMAP9 ombh2 and n_s prior centers.
+    sv_nb = _load_survey(CFG_DIR / "nbody.yaml", "data")
+    assert sv_nb.priors["ombh2"] == {"dist": "norm", "loc": 0.02254, "scale": 0.00055}
+    assert sv_nb.priors["n_s"] == {"dist": "norm", "loc": 0.97, "scale": 0.042}
+
+
+def test_published_priors_contain_blinding_box_corners_up_to_h_0p80(monkeypatch):
+    import itertools
+
+    import jax.numpy as jnp
+
+    from sp_validation import blinding
+    from sp_validation.cloe.cosmology import Basis
+    from sp_validation.cloe.theory import normalize_cosmology
+
+    monkeypatch.setattr(Survey, "n_source", 4)
+    priors = _load_survey(V2_RECIPE, "data").priors
+    fid = blinding.fiducial()
+    max_omch2_at_h080 = 0.0
+
+    for h_val in (fid["h"], 0.74, 0.80):
+        for ds8, dom in itertools.product((-0.075, 0.075), (-0.10, 0.10)):
+            point = dict(fid)
+            point["h"] = h_val
+            point["S8"] += ds8
+            point["Omega_m"] += dom
+            names = normalize_cosmology(point)
+            at = Basis.from_names(names).resolve(
+                lambda name, default: jnp.asarray(names.get(name, default), float),
+                log_t=jnp.asarray(names["HMCode_logT_AGN"], float),
+                n_nu=1,
+                nonlinear_model="mead2020_feedback",
+            )
+            omch2 = float(at["omch2"])
+            logA = float(at["logA"])
+            assert priors["omch2"]["min"] < omch2 < priors["omch2"]["max"]
+            assert priors["logA"]["min"] < logA < priors["logA"]["max"]
+            if h_val == 0.80:
+                max_omch2_at_h080 = max(max_omch2_at_h080, omch2)
+
+    # Confirms why omch2 <= 0.20 clipped high-h corners while 0.255 contains them.
+    assert 0.20 < max_omch2_at_h080 < priors["omch2"]["max"]
+
+
+def test_full_area_m34_resolves_staged_7bin_lens_nz_and_priors(monkeypatch):
+    import numpy as np
+
+    monkeypatch.setattr("sp_validation.cloe.survey.localise", lambda recipe: recipe)
+    monkeypatch.setattr(Survey, "n_source", 4)
+
+    sv = Survey.load(M34_RECIPE).model("full_area_m34")
+    nz_path = sv["lenses"]["nz"]
+    assert "${" not in nz_path
+    assert Path(nz_path).is_file()
+    assert Path(nz_path) == (
+        REPO_ROOT / "papers/tomographic/3x2pt/inputs/lsx_frostz_m34/nz_lenses_7bin.txt"
+    ).resolve()
+
+    assert sv.n_lens == 7
+    means = [
+        float(np.trapezoid(sv.z * sv.nz[f"g{i}"], sv.z) / np.trapezoid(sv.nz[f"g{i}"], sv.z))
+        for i in range(7)
+    ]
+    assert np.allclose(
+        means,
+        [0.1133, 0.2028, 0.2998, 0.3949, 0.4920, 0.6221, 0.7882],
+        atol=1e-4,
+    )
+
+    mag_locs = [0.293, 0.302, 0.397, 0.570, 0.779, 0.892, 0.937]
+    mag_scales = [0.2, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1]
+    dz_scales = [0.008, 0.008, 0.008, 0.008, 0.008, 0.010, 0.0052]
+    assert sv["lenses"]["mag_slope"] == mag_locs
+    for i in range(7):
+        assert sv.priors[f"mag_slope_{i}"] == {
+            "dist": "norm",
+            "loc": mag_locs[i],
+            "scale": mag_scales[i],
+        }
+        assert sv.priors[f"delta_z_G_{i}"] == {
+            "dist": "norm",
+            "loc": 0.0,
+            "scale": dz_scales[i],
+        }
+        assert sv.priors[f"stretch_G_{i}"] == {
+            "dist": "truncnorm",
+            "a": -10.0,
+            "b": 10.0,
+            "loc": 1.0,
+            "scale": 0.05,
+        }
+        assert sv.truth[f"stretch_G_{i}"] == 1.0
