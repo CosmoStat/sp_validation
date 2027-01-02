@@ -70,8 +70,9 @@ while its HATS header (`calibration` property, exposed on `cat.record` by
 stores the whole-sample response `R`, the weight scheme (`weights`; weight
 column `w_<weights>`), the 20 × 20 weight table, and each tomographic bin's
 response under `bins.records["k"]`. Recalibrate each tomographic bin at
-measurement with `sp_validation.response.recalibrate` (as `cosmo_val` does;
-see [Response per sample](response_calibration.md#response-per-sample)).
+measurement with `sp_validation.response.calibrated_shear` (which calls
+`response.recalibrate` and subtracts the bin's weighted mean, as `cosmo_val`
+does; see [Response per sample](response_calibration.md#response-per-sample)).
 
 ### Open the file and inspect it
 
@@ -247,8 +248,8 @@ Subtract the additive term and multiply by the inverse total response:
 ```python
 e_uncal_minus_c = np.array(
     [
-        data_ext["e1_uncal"] - c[0],
-        data_ext["e2_uncal"] - c[1],
+        data_ext_sub["e1_uncal"] - c[0],
+        data_ext_sub["e2_uncal"] - c[1],
     ]
 )
 e_cal = np.linalg.inv(R).dot(e_uncal_minus_c)

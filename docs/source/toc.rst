@@ -17,11 +17,11 @@
   :caption: User Guide
 
   using_the_catalogues
+  response_calibration
   run_validation
   lightcone
   catalogue_columns
   post_processing
-  Leakage_object_Tutorial
 
 .. toctree::
   :hidden:

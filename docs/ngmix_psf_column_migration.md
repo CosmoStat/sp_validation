@@ -20,12 +20,11 @@ Mask columns follow a separate rule family, applied whatever the generation.
 The UNIONS healsparse mask product is one bitmask, and bit `b` is the boolean
 column `MASK_{b}_{label}`: the bit value for its identity, the label for its
 meaning (`grammar.mask_column`, labels from `grammar.MASK_LABELS`). ShapePipe v2
-and `catalog_builders.ApplyHspMasks` write these names, and every mask
-configuration cuts on them, so one configuration serves both generations. The
-adapter presents two other spellings of the same bit under the canonical name:
-`{b}_{label}`, the `data_ext` dataset of every released v1 comprehensive HDF5,
-and `MASK_n{b}`, written by pre-release ShapePipe v2 runs. No spelling marks a
-generation.
+writes these names, and every mask configuration cuts on them, so one
+configuration serves both generations. The adapter presents two other spellings
+of the same bit under the canonical name: `{b}_{label}`, the `data_ext` dataset
+of released v1 comprehensive HDF5 catalogues, and `MASK_n{b}`, written by early
+ShapePipe v2 runs. No spelling marks a generation.
 
 | bit | column | v1 `data_ext` name | meaning |
 |---|---|---|---|
@@ -52,15 +51,13 @@ components. The galaxy is the implicit default object and carries **no token**
 (`NGMIX_G1_NOSHEAR`, never `..._GAL_...`). This document is the authoritative
 old→new map for the sp_validation consumer side.
 
-## What is *not* a value change (safe renames)
+## Units and shear convention
 
-Both shape estimators now store native **`g`** (reduced shear). HSM always stored
-galsim's `observed_shape.g1/.g2` under the `E*` names — name and value disagreed;
-#761 renamed the columns to match the value (`HSM_G1/G2_*`), moving **zero
-numbers**. So there is **no e→g conversion anywhere in this migration** — the ρ/τ
-leakage code (`shear_psf_leakage`) reads `g` straight into treecorr, which is what
-it was always implicitly validated against. `cs_util.shape` exists for whichever
-repo needs a genuine e↔g conversion; sp_validation does not.
+Both shape estimators store native **`g`** (reduced shear). HSM stores galsim's
+`observed_shape.g1/.g2` under `HSM_G1/G2_*`, so there is **no e→g conversion**
+at the read boundary — the ρ/τ leakage code (`shear_psf_leakage`) reads `g`
+straight into TreeCorr. `cs_util.shape` provides explicit e↔g conversion when
+needed elsewhere; `sp_validation` does not convert.
 
 ## Column map
 
@@ -78,15 +75,10 @@ repo needs a genuine e↔g conversion; sp_validation does not.
 | `NGMIX_MCAL_FLAGS`, `NGMIX_N_EPOCH` | unchanged | OBJECT/SHEAR-less metadata |
 | `NGMIX_MOM_FAIL` | `NGMIX_MCAL_TYPES_FAIL` | **renamed + semantics change** (see below) |
 
-`NGMIX_MOM_FAIL` → `NGMIX_MCAL_TYPES_FAIL` is more than a rename: in ngmix v1 the
-column counted moments-initial-guess failures from `get_guess`, which no longer
-exists in v2, so the producer reused the slot for a *failed-metacal-types* count.
-sp_validation only ever cuts on it as `== 0` (keep objects with no failure), and
-that cut stays correct — but the underlying failure mode changed, so if the
-post-cut galaxy count looks off against a regenerated v2 catalogue, this is the
-first line to check. The cut lives in `galaxy.classification_galaxy_ngmix`; the
-column is also carried through `params.add_cols_pre_cal` and every
-`config/calibration/mask_v1.X.*.yaml`.
+`NGMIX_MOM_FAIL` → `NGMIX_MCAL_TYPES_FAIL` maps the v1 moments-initial-guess
+failure count onto the v2 failed-metacal-types count. `sp_validation` cuts on it
+as `== 0` (keep objects with no failure) in `galaxy.classification_galaxy_ngmix`
+and in `config/calibration/mask_v1.X.*.yaml`.
 
 ### ngmix — reconvolved PSF (metacal kernel; value-safe rename)
 
@@ -109,14 +101,11 @@ release's selection and per-object columns but not those two bit for bit.
 ShapePipe v2 reuses one reconvolved PSF across metacal types and needs no
 correction.
 
-### ngmix — original PSF (value change — shapepipe#749 fix — *not a code blocker*)
+### ngmix — original PSF
 
-`*_PSF_ORIG` now carries a *true* fit to the original image PSF, no longer the
-reconvolved-kernel alias the old `ELL_PSFo`/`T_PSFo` columns silently held. The
-rename is a straight column rename in sp_validation and is correct as-is — the
-code does not care that the numbers moved. The only thing a regenerated catalogue
-buys is a *look-at-the-numbers* check that the α-leakage / size-ratio cuts still
-behave; that is analysis, not code, and it gates nothing in the code.
+`*_PSF_ORIG` stores the fit to the original image PSF in ShapePipe v2 (whereas
+v1 `*_PSFo` stored the reconvolved-kernel alias). `grammar.adapt` maps v1
+`*_PSFo` columns by name onto `*_PSF_ORIG`:
 
 | Old | New |
 |---|---|
@@ -126,105 +115,49 @@ behave; that is analysis, not code, and it gates nothing in the code.
 
 ### HSM — star / PSF validation catalogue
 
-`SIGMA_*_HSM` → `HSM_T_*` is a **units change**: the new column stores the area
-`T = 2σ²` directly (the producer applied `sigma_to_T`). Downstream must stop
-squaring — the stored value is already `T`.
+`SIGMA_*_HSM` → `HSM_T_*` converts the stored size to the area `T = 2σ²`
+(via `cs_util.size.sigma_to_T`). Downstream code reads `HSM_T_*` directly as
+an area without squaring.
 
-| Old | New | Note |
+| v1 | v2 | Note |
 |---|---|---|
-| `E1_PSF_HSM` / `E2_PSF_HSM` | `HSM_G1_PSF` / `HSM_G2_PSF` | native `g`, pure rename |
-| `E1_STAR_HSM` / `E2_STAR_HSM` | `HSM_G1_STAR` / `HSM_G2_STAR` | native `g`, pure rename |
-| `SIGMA_PSF_HSM` | `HSM_T_PSF` | **units:** now `T = 2σ²`, an area |
-| `SIGMA_STAR_HSM` | `HSM_T_STAR` | **units:** now `T = 2σ²`, an area |
+| `E1_PSF_HSM` / `E2_PSF_HSM` | `HSM_G1_PSF` / `HSM_G2_PSF` | native `g`, rename |
+| `E1_STAR_HSM` / `E2_STAR_HSM` | `HSM_G1_STAR` / `HSM_G2_STAR` | native `g`, rename |
+| `SIGMA_PSF_HSM` | `HSM_T_PSF` | area `T = 2σ²` |
+| `SIGMA_STAR_HSM` | `HSM_T_STAR` | area `T = 2σ²` |
 | `FLAG_PSF_HSM` | `HSM_FLAG_PSF` | singular `FLAG` for HSM |
 | `FLAG_STAR_HSM` | `HSM_FLAG_STAR` | singular `FLAG` for HSM |
 
-The `piff_T` / DES block in `cat_config.yaml` uses Piff columns, **not** this
-grammar — left untouched.
+The `piff_T` / DES block in `cat_config.yaml` uses Piff columns rather than this
+grammar.
 
-### `spread_model` — removed
+### Star/galaxy classification and size arithmetic
 
-shapepipe no longer writes `SPREAD_MODEL` / `SPREADERR_MODEL` / `SPREAD_CLASS`
-(Axel's review: these must never be cut on). The `do_spread_model` branch,
-`classification_galaxy_base`'s parameter, and `catalog.match_spread_class` are
-removed; star/galaxy classification uses the size-based path.
-
-## Size arithmetic routes through `cs_util.size`
-
-`T = 2σ²` is the only stored size. Anything needing σ / FWHM / r50 calls
-`cs_util.size` (`T_to_fwhm`, `T_to_r50`, …) — never inline `SIGMA ** 2` or
-`sqrt(T)`. The pre-migration `papers/non_tomographic/catalog/2025_12_*` hand-rolled
-`T = SIGMA_*_HSM ** 2` (a factor-of-2 error even then, since `SIGMA_*_HSM` never
-truly held σ) now reads `HSM_T_*` directly.
-
-## `square_size` is retired
-
-The σ→T change makes the old squaring dead: `HSM_T_*` (and DES's `piff_T`) already
-hold `T`, so nothing squares. The per-dataset `square_size:` flags in
-`cat_config.yaml` are dropped, the `not_square_size` list in `rho_tau.py` is
-removed, and the `square_size` key is gone from the param builder
-(`rho_tau.get_params_rho_tau`). The parameter
-is also removed from `shear_psf_leakage`'s `build_cat_to_compute_{rho,tau}` and
-`CovTauTh` ([PR #27](https://github.com/CosmoStat/shear_psf_leakage/pull/27)), so
-sp_validation no longer *passes* it — the two migrations are coordinated. (Passing
-`square_size=False` into the post-#27 leakage handlers would raise `TypeError`;
-dropping the argument here is what keeps the container green once #27 lands.)
+Star/galaxy classification uses the size-based path (`SPREAD_MODEL` columns are
+absent in ShapePipe v2). `T = 2σ²` is the sole stored size everywhere; anything
+needing σ, FWHM, or r50 converts through `cs_util.size` (`T_to_fwhm`,
+`T_to_r50`, …) rather than inline `SIGMA ** 2` or `sqrt(T)`. Because `HSM_T_*`
+and DES's `piff_T` already hold `T`, neither `sp_validation` nor
+`shear_psf_leakage` takes a `square_size` flag.
 
 ## Consumer sites in sp_validation
 
-- **Core** — `src/sp_validation/{galaxy.py, calibration.py, catalog.py}`.
-- **Configs** — `cosmo_val/cat_config.yaml` (HSM blocks; DES/piff spared);
-  `config/calibration/mask_v1.X.*.yaml` ×10 (`NGMIX_ELL_PSFo_NOSHEAR_0/_1`).
+- **Core** — `src/sp_validation/{grammar.py, galaxy.py, response.py, io.py}`.
+- **Configs** — `cosmo_val/cat_config.yaml` (HSM blocks; DES/piff separate);
+  `config/calibration/mask_v1.X.*.yaml` (3 files: `mask_v1.X.6.yaml`,
+  `mask_v1.X.9.yaml`, `mask_v1.X.9_im_sim.yaml`) and `mask_v2.0.yaml` /
+  `mask_per_image_detection.yaml`.
 - **rho/τ + covariance** — `src/sp_validation/rho_tau.py`,
-  `src/sp_validation/cosmo_val/psf_systematics.py`,
-  `src/sp_validation/mocks/lightcone.py`.
-- **Scripts** — `scripts/calibration/{extract_info,params,calibrate_comprehensive_cat}.py`,
-  `scripts/apply_alpha_snr_size_bin.py`, `scripts/examples/demo_*.py`.
-- **Papers** — `papers/non_tomographic/catalog/2025_12_*`, `papers/non_tomographic/catalog/2025_09_19_alpha_leakage_correction.py`,
+  `src/sp_validation/leakage_fit.py`,
+  `src/sp_validation/cosmo_val/psf_systematics.py`.
+- **Papers** — `papers/non_tomographic/catalog/2025_12_*`,
+  `papers/non_tomographic/catalog/2025_09_19_alpha_leakage_correction.py`,
   `papers/non_tomographic/harmonic/2025_09_11_psf_leakage_cell.py`.
-- **Notebooks** — `cosmo_inference/notebooks/cfis_analysis.ipynb`
-  (`E1/E2_PSF_HSM` → `HSM_G1/G2_PSF`); a sweep of all tracked notebooks found no
-  other old tokens.
-- **Tests** — `src/sp_validation/tests/{test_response,test_cosmo_val}.py`
-  (synthetic catalogues + configs updated in lock-step; this is the migration's
-  internal-consistency check).
+- **Tests** — `src/sp_validation/tests/{test_grammar,test_response,test_cosmo_val}.py`.
 
-## galsim estimator path — removed as dead code
+## Supported estimator
 
-**ShapePipe cannot produce galsim shapes.** There is no galsim shape-measurement
-runner in the pipeline — `ngmix_runner` measures shapes and writes `NGMIX_*`, but
-no galsim analogue exists. The only trace of galsim-as-shapes is a dormant
-serialization hook in `make_cat` (`SHAPE_MEASUREMENT_TYPE=galsim` reads shapes from
-an optional 5th input catalogue that nothing upstream fills), and every production
-config sets `SHAPE_MEASUREMENT_TYPE=ngmix` with galsim commented out. shapepipe#761
-did rename the `GALSIM_*` family onto the grammar (`GALSIM_GAL_ELL_*` /
-`GALSIM_*_SIGMA_*` → scalar `GALSIM_G1/G2_*`, `GALSIM_T*`), but that is cheap
-serialization symmetry, not a live capability.
-
-On the consumer side sp_validation reads no galsim columns: the metacal response
-(`sp_validation.response`) reads the `NGMIX_*` branch columns only, and
-`extract_info.py` raises for any shape method other than ngmix. Absent by design:
-
-- a galsim reader or galsim ellipticity-sign convention in the response;
-- `galaxy.classification_galaxy_galsim`;
-- the `galsim` mentions in `params.py` / `extract_info.py`.
-
-ngmix is the sole estimator sp_validation supports.
-To revive galsim shapes, the capability must return **end-to-end**: a galsim
-shape-measurement runner in ShapePipe (so the columns are producible at all), then
-a migrated-and-tested consumer here — restore commit `e0eaa9f`, rename onto the
-grammar, and add coverage — not the dead stub that was removed.
-
-## Coordinated repos
-
-- **`shear_psf_leakage`** ([PR #27](https://github.com/CosmoStat/shear_psf_leakage/pull/27),
-  "Adopt ShapePipe-v2 HSM column grammar, retire square_size") is the sibling
-  consumer migration. It lands on the same HSM grammar
-  (`HSM_G1/G2_{PSF,STAR}`, `HSM_T_*`, `HSM_FLAG_*`) and removed the `square_size`
-  parameter from `build_cat_to_compute_{rho,tau}` and `CovTauTh`; sp_validation
-  passes no such argument (see "`square_size` is retired").
-- **shapepipe#761** (producer) still renames the `GALSIM_*` family onto the grammar
-  for columns nothing can create. If the goal is to simplify the grammar,
-  retiring that serialization is a producer-side follow-up worth raising there.
-
-— Claude on behalf of Cail
+`ngmix` is the sole shape estimator supported by `sp_validation`: metacal
+calibration (`sp_validation.response`) reads the five `NGMIX_*` branch columns
+(`NOSHEAR`, `1P`, `1M`, `2P`, `2M`). `shear_psf_leakage` consumes the matching
+HSM star/PSF grammar (`HSM_G1/G2_{PSF,STAR}`, `HSM_T_*`, `HSM_FLAG_*`).

@@ -27,7 +27,7 @@ lc build    # the image of the system packages; needs docker or podman
 - **The image** can't be built on a cluster. Build it elsewhere, then copy the clone there with its annex (`rsync -a`), before it holds any result.
 - **`LC_READ_ROOTS`** names the folders outside the clone that recipes read: the data roots of `config/data_roots.yaml` and the folder of the blinds, joined by colons.
 - **Nodes without internet** can't install the Python environment. Run any recipe once where there is internet, with `UV_CACHE_DIR` on a shared disk, and set `UV_OFFLINE=1` in the job.
-- **The emulator networks** of the 3×2pt theory are read from `${unions_products}/cloe-networks`, where the machine has them.
+- **The emulator networks** of the 3×2pt theory are read from the versioned subdirectory under `${unions_products}/cloe-networks/` (`sp_validation.cloe.networks.PRODUCT`), where the machine has them.
 
 ## Making results
 

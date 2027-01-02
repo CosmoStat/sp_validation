@@ -15,7 +15,7 @@ Validation proceeds in four stages (see :doc:`stages`).
    See :doc:`post_processing` and :doc:`response_calibration`.
 #. **Validate.** Measure two-point statistics, PSF systematics, B-mode nulls,
    and covariances via ``workflow/Snakefile`` and ``cosmo_val/cat_config.yaml``.
-#. **Infer.** Run the CosmoSIS / CosmoCov pipeline in ``cosmo_inference/`` to
+#. **Infer.** Run the CosmoSIS / OneCovariance pipeline in ``cosmo_inference/`` to
    derive cosmological constraints.
 
 The **User Guide** in the sidebar expands each stage, and the **API Reference** documents

@@ -138,7 +138,7 @@ Every branch mean is therefore a table contracted with per-cell, u-weighted sums
 
 {class}`~sp_validation.response.Sums` holds those sums per spatial group (tile) and cell: for each branch Σu, the row count, Σu e_ns and Σu e_b over that branch's own selection in the cells of its own coordinates; Σu R_g on S_ns; and the table's unweighted training moments n, Σr and Σ|e|²/2 over S_ns rows whose shapes and response are finite.
 Sums of disjoint rows add (`+`), so a catalogue read in chunks reduces to the same object as one held in memory; `accumulate` builds them from rows, and `save`/`load` keep them on disk.
-`estimate(sums, table, estimator="joint")` returns the applied response `R` (and `estimator`), `R_shear`, `R_sel`, `R_total`, `R_joint`, `c_e`, `c_g` and each branch's row count and weight sum.
+`estimate(sums, table, estimator="joint")` returns a dict with the applied response `R` (and `estimator`), `shear`, `selection`, `total`, `joint`, `c_e`, `c_g`, `counts`, and `weight_sums`.
 
 ## The table
 
@@ -179,7 +179,7 @@ Stars do not limit the size cut at 0.2: 2 to 3% of the simulated detections of s
 
 ## Spatial uncertainties
 
-`jackknife(sums, table)` deletes each group from every branch and re-estimates, returning the deleted estimates and their covariance (K−1)/K Σ δδᵀ in the order R_shear, R_sel, R_total, R_joint (row-major), c_e, c_g (20 elements).
+`jackknife(sums, table)` deletes each group from every branch and re-estimates, returning a 3-tuple `(labels, deleted, covariance)` where `deleted` is keyed by `("shear", "selection", "total", "joint", "c_e", "c_g")` and `covariance` is `(K−1)/K Σ δδᵀ` over those 20 elements in row-major order.
 A table passed as a {class}`~sp_validation.response.Table` stays fixed; the rule `refit(min_count)` refits the table on each deletion's retained training moments, so the error includes the table's own noise.
 A table independent of the catalogue (the data's table, applied to simulations) stays fixed: its training noise is not part of the simulations' error.
 
@@ -252,7 +252,7 @@ It does not cancel for a coherent shear g_t around clusters or at small separati
 
 The simulations take the data's selection and the data's weight table, held fixed: `calibrate_catalogue` refuses a `weight_table` whose cells are not those of the selection's cuts and `des_num_bins`, since an object outside the table's range would otherwise enter every mean with an edge cell's weight.
 A table fitted on the simulations' own shapes correlates the weights with the measured shapes and suppresses the shear: for N objects per cell, a self-fitted table gives m = −1/N where an independent one gives zero.
-The image-sims workflow's `im_mbias` rule (`workflow/scripts/im_mbias.py` -> `sp_validation.image_sims.score.score_runs`) scores ShapePipe `edge` tile catalogues directly with `0.5° × 0.5°` tile clipping, star-body masking (`MASK_NATIVE & 2 == 0`), simulated-star masking, `NGMIX_SNR_R` where Subaru `z` is fitted, `R_across / (1 + g²)`, and delete-one-pair plus delete-one-5'-cell jackknife errors (globally and split by magnitude, redshift, S/N, or depth, with optional `--against` paired differences), writing `m_bias_results.yaml`, `score.json`, and `score.txt`.
+The image-sims workflow's `im_mbias` rule (`workflow/scripts/im_mbias.py` -> `sp_validation.image_sims.score.score_runs`) scores ShapePipe `edge` tile catalogues directly with `0.5° × 0.5°` tile clipping, star-body masking (`MASK_NATIVE & 2 == 0`), simulated-star masking, `NGMIX_SNR_R` where Subaru `z` is fitted, `R_across / (1 + g²)`, and delete-one-pair plus delete-one-5'-cell jackknife errors (globally and split by `photoz` [default], `magnitude`, `redshift`, `snr`, or `depth`, with optional `--against` paired differences), writing `m_bias_results.yaml`, `score.json`, and `score.txt`.
 It selects catalogues with `mask_per_image_detection_im_sim.yaml` (the data's cuts and score weights without the survey-only masks) alongside an unweighted `S/N > 10` control.
 Residual m is a result, not a correction applied to catalogue shapes.
 
@@ -306,7 +306,7 @@ A shear statistic of a sample is calibrated with that sample's own response R an
 The v2.0.0 tomographic bins have responses 0.855, 0.859, 0.832 and 0.776 against 0.787 for the whole sample, so the whole sample's R applied to bins 1–3 overestimates their shear by 6–9%.
 
 The calibrated catalogue stores whole-sample calibrated `e1`, `e2` on disk (`e = R⁻¹ (g − c_e)`), and stores each tomographic bin's response record in its `calibration` header property under `bins` (`{"column": "TOM_BIN_ID", "records": {"1": {...}, "2": {...}, ...}}`, each in the layout of {func}`~sp_validation.response.record`).
-At measurement, `cosmo_val` reads `cat.record` directly from the catalogue and recalibrates each tomographic bin k with `response.recalibrate`:
+At measurement, `cosmo_val` reads `cat.record` directly from the catalogue and recalibrates each tomographic bin k with `response.calibrated_shear` (which calls `response.recalibrate` and subtracts the bin's weighted mean `c_k`):
 
     g_k = R_k⁻¹ R_all e − c_k,
 
@@ -334,8 +334,8 @@ A galaxy's size ratio is `T / T_PSF_FIT`, where the joint fit's PSF area on each
 with `s_b = NGMIX_SNR_{R,G,Z}_<TYPE>` (non-finite S/N or non-positive PSF area counts as not fitted). Where only `r` is fitted or multi-band columns are absent, `T_PSF_FIT` equals `NGMIX_T_PSF_RECONV_<TYPE>` identically.
 
 `metacal: psf_size_edges` lists edges in the Gaussian FWHM (arcsec) of `T_PSF_FIT` (`[0.65, 0.72, 0.80]`), and `metacal: g_share_edges` lists edges in `g`'s share of the fit's squared S/N (`[0.25, 0.45]`, after a first bin for galaxies without `g`), crossed with whether `z` is fitted ({func}`~sp_validation.response.response_cell`), giving 32 cells on each metacal image.
-`sp_validation.sample.bins` measures each bin's response in each cell and writes `cells: {psf_size_edges, [g_share_edges,] R}` into the bin's record, and {func}`~sp_validation.response.sample_response` returns each galaxy its cell's response given the catalogue's `T_PSF_FIT` (plus `G_SHARE` and `Z_FITTED` when `g_share_edges` is recorded).
-A cell holding fewer than 0.2% of its sample's galaxies falls back to its row over PSF size, then to the whole sample; the edges suit catalogues of 100 tiles or more.
+`sp_validation.sample.pipeline` (whole sample) and `sp_validation.sample.bins` (per bin) measure the response in each cell and write `cells: {applied, psf_size_edges, [g_share_edges,] R, c_g, [c_g_by_band,] fallback_steps, counts, weight}` into the record, and {func}`~sp_validation.response.sample_response` returns each galaxy its cell's response given the catalogue's `T_PSF_FIT` (plus `G_SHARE` and `Z_FITTED` when `g_share_edges` is recorded).
+A cell holding fewer than 0.2% of its sample's galaxies falls back in four steps: cell → PSF-size row → fitted-band group (`r`, `rz`, `rg`, `rgz`) → whole sample; the edges suit catalogues of 100 tiles or more.
 
 Other causes stay: at equal PSF size and band shares, sky with more of a bin's galaxies has a slightly higher response (0.04 ± 0.01 per unit of density contrast).
 An entry without a calibration record is calibrated as one sample when it is read: `(e − c)/R` with its scalar `shear.R` (or DES's mean `R11`, `R22`) and its weighted mean shape `c`.

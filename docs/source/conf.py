@@ -11,7 +11,7 @@ from importlib_metadata import metadata
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
 # documentation root, use os.path.abspath to make it absolute, like shown here.
-sys.path.insert(0, os.path.abspath("../.."))
+sys.path.insert(0, os.path.abspath("../../src"))
 sys.path.insert(0, os.path.abspath("../../scripts"))
 sys.path.insert(0, os.path.abspath("_ext"))
 
@@ -22,7 +22,7 @@ project = "sp_validation"
 
 mdata = metadata(project)
 # PEP 621 stores contributors in 'Author-email' ("Name <email>, ...") rather
-# than the legacy 'Author' field; strip the addresses for a clean author list.
+# than the single-string 'Author' field; strip the addresses for a clean author list.
 author = mdata.get("Author") or re.sub(
     r"\s*<[^>]*>", "", mdata.get("Author-email", "CosmoStat")
 )

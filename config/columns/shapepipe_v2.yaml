@@ -186,8 +186,7 @@ galaxy:
 comprehensive:
   about: >-
     Columns a comprehensive catalogue carries beyond the galaxy columns, as
-    post-processing writes them. Read when calibrating it
-    (`calibrate_comprehensive_cat.py`, `catalog_builders`).
+    post-processing writes them.
   columns:
     Dec: Declination [deg].
     mag: Magnitude.

@@ -55,9 +55,8 @@ params:
     "NGMIX_*": "MYFIT_*"
 ```
 
-The calibration scripts take `galaxy_column_map` and `star_column_map` in
-`params.py`. The `*_col` keys keep naming columns as the reader presents them,
-that is after the map.
+The `*_col` keys keep naming columns as the reader presents them, that is after
+the map.
 
 The container is detected from the file contents: FITS (one table HDU, the
 first unless `hdu` says otherwise), or HDF5 holding one dataset, a

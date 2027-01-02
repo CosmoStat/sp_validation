@@ -8,7 +8,7 @@ does not yet match.
 | Stage | Does | Code | Hands on |
 |---|---|---|---|
 | **Assemble** | Joins ShapePipe outputs, star catalogues, and PhotoPipe photometry into the v2 HATS collection | `scripts/assembly/`, `sp_validation.assembly`, `config/assembly/`, `workflow/rules/assemble.smk` | v2 HATS collection (shapes, PhotoPipe and spec-z extensions and `OBJECT_ID` index), star catalogue |
-| **Calibrate** | Selection, metacal response and weights, multiplicative bias from image sims, and the redshift distribution | `workflow/rules/calibrate.smk`, `sample/` (`pipeline.py`, `bins.py`, `compare.py`, `snapshot.py`), `config/calibration/sample/`, `scripts/calibration/{calibrate_sample,bin_responses,calibrate_nz,clustering_nz,compare_samples}.py`, `response.py`, `nz/{inputs,calibration,pipeline,ensemble,clustering}.py`, `config/calibration/` (`mask_*.yaml`, `nz/*.yaml`), `workflow/rules/image_sims.smk` | a `cosmo_val/cat_config.yaml` entry: self-contained HATS shear catalogue with header calibration record, PSF and star catalogues, footprint mask, n(z) file and bin column, blind |
+| **Calibrate** | Selection, metacal response and weights, multiplicative bias from image sims, and the redshift distribution | `workflow/rules/calibrate.smk`, `sample/` (`pipeline.py`, `bins.py`, `compare.py`, `snapshot.py`, `export.py`, `footprint.py`), `config/calibration/sample/`, `scripts/calibration/{calibrate_sample,bin_responses,calibrate_nz,clustering_nz,compare_samples}.py`, `response.py`, `nz/{inputs,calibration,pipeline,ensemble,clustering,modes}.py`, `config/calibration/` (`mask_*.yaml`, `nz/*.yaml`), `workflow/rules/image_sims.smk` | a `cosmo_val/cat_config.yaml` entry: self-contained HATS shear catalogue with header calibration record, PSF and star catalogues, footprint mask, n(z) file and bin column, blind |
 | **Validate** | Two-point statistics, PSF systematics, B-mode and other nulls, covariance, all blinded | `src/sp_validation/cosmo_val/`, `cosmo_val/`, `workflow/rules/{cosmo_val,twopoint,covariance,masks}.smk`, `blinding.py`, `sacc_io.py` | `{version}.sacc`: concealed data vector, covariance and n(z) tracers; null-test verdicts |
 | **Infer** | Likelihood, priors, sampler | `cosmo_inference/`, `workflow/rules/inference.smk` | chains |
 
@@ -18,8 +18,9 @@ and validation reads only what is named there. A calibration that changes
 (a new n(z), a new weight) changes the file the entry points to, or adds an
 entry; it never changes validation code.
 
-**Mocks run beside the stages.** GLASS mocks (`glass_mock.py`,
-`scripts/glass_mock/`, `workflow/rules/glass_mock.smk`) are registered as
+**Mocks run beside the stages.** Lognormal mocks (`sp_validation.mocks`,
+`mocks/lightcone.py`, `mocks/painted.py`, `scripts/glass_mock/`,
+`workflow/rules/glass_mock.smk`) are registered as
 catalogue entries and go through validate exactly as data do. Image
 simulations feed calibrate's multiplicative bias.
 
@@ -37,7 +38,7 @@ The n(z) is calibrated, not validated:
    PhotoPipe matched to the same objects, and writes the n(z) file, its
    realisations and each row's `TOM_BIN_ID`.
 3. **Validate** reads the file through `shear.redshift_path` and the bins
-   through `tomo_bin_col`.
+   through `shear.tomo_bin_col`.
 
 ## Paths across machines
 

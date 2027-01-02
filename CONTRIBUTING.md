@@ -116,9 +116,9 @@ way locally; the gate below is where it's enforced.
   other judgement calls), the check stays **red** and the comment lists **only
   the residual** — the mechanical stuff is already handled. So you rarely touch
   ruff by hand; when you do, it's the real judgement calls.
-- **On a PR from a fork** (where CI can't push to your branch) → it posts (and
-  keeps updating) a **comment on the PR** with the full violation list. Push a
-  fix and the comment turns green.
+- **On a PR from a fork** (where CI can't push to your branch) → the check fails
+  red and reports violations as inline diff annotations and in the CI log (no PR
+  comment is posted). Push a fix and the check turns green.
 - **On a direct push to `develop`** (no PR) → it opens (or updates) a single
   **lint-debt issue assigned to you**, which auto-closes when CI is green.
 
@@ -139,7 +139,7 @@ pre-commit install
 
 ## Proposing changes
 
-1. Branch off `develop` (the integration branch — `master` is no longer used):
+1. Branch off `develop` (the integration branch):
    `git checkout -b feature/my-change develop`.
 2. Make your change with focused, clearly-described commits.
 3. Add or update tests when you change behaviour, and run `pytest` + `ruff check`.
