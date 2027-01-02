@@ -97,12 +97,14 @@ def tangent_plane(dra, dec, dec0):
     return scale * cos_d * sin_a, scale * north
 
 
-def _ring_kernels(nx, ny, pixel, edges_tuple, dtype_name):
-    """Cached real Fourier-space ring kernels of shape ``(nx, ny // 2 + 1, n_rings)``.
+def _ring_kernels_half(nx, ny, pixel, edges_tuple, dtype_name, *, pool=None):
+    """Cached half-plane Fourier ring kernels of shape ``(nx // 2 + 1, n_rings, ny // 2 + 1)``.
 
-    Weighted by the ``rfft2`` half-plane multiplicity divided by ``nx * ny``, so
-    ``sum_k K[k, m] * Re(conj(F_a[k]) * F_b[k])`` equals the exact spatial sum
-    of ``irfft2(conj(F_a) * F_b)`` over all pixels in separation ring ``m``.
+    Because the ring mask is even in both ``x`` and ``y``, its real 2D FFT is
+    real and satisfies ``K[nx - ix, r, iy] == K[ix, r, iy]``. Storing only the
+    ``ix <= nx // 2`` half-plane halves kernel memory and bandwidth, while the
+    ``(half_x, n_rings, n_ky)`` layout keeps inner-loop ring contractions
+    contiguous in L1 cache.
     """
     key = (nx, ny, pixel, edges_tuple, dtype_name)
     with _RING_KERNEL_LOCK:
@@ -117,15 +119,30 @@ def _ring_kernels(nx, ny, pixel, edges_tuple, dtype_name):
     r = np.hypot(ox[:, None], oy[None, :])
     n_rings = len(edges) - 1
     n_ky = ny // 2 + 1
+    half_x = nx // 2 + 1
+    work_dtype = np.dtype(dtype_name)
     mult = np.full(n_ky, 2.0 / (nx * ny), dtype=np.float64)
     mult[0] = 1.0 / (nx * ny)
     if ny % 2 == 0:
         mult[-1] = 1.0 / (nx * ny)
-    kernels = np.empty((nx, n_ky, n_rings), dtype=np.float64)
-    for m in range(n_rings):
-        mask = ((r >= edges[m]) & (r < edges[m + 1])).astype(np.float64)
-        kernels[:, :, m] = fft.rfft2(mask, workers=1).real * mult[None, :]
-    result = np.ascontiguousarray(kernels.astype(dtype_name, copy=False))
+    mult_w = mult.astype(work_dtype, copy=False)
+
+    def _one_ring(m):
+        mask = ((r >= edges[m]) & (r < edges[m + 1])).astype(work_dtype)
+        return (
+            fft.rfft2(mask, workers=1, overwrite_x=True)[:half_x, :].real
+            * mult_w[None, :]
+        )
+
+    if pool is not None and n_rings > 1:
+        ring_planes = list(pool.map(_one_ring, range(n_rings)))
+    else:
+        ring_planes = [_one_ring(m) for m in range(n_rings)]
+
+    kh = np.empty((half_x, n_rings, n_ky), dtype=work_dtype)
+    for m, plane in enumerate(ring_planes):
+        kh[:, m, :] = plane
+    result = np.ascontiguousarray(kh)
 
     with _RING_KERNEL_LOCK:
         _RING_KERNEL_CACHE[key] = result
@@ -151,36 +168,21 @@ def _normalize_pairs(pairs):
     return norm
 
 
-def _ring_cross_matrix(f_core, f_all, kernels):
-    """Contract ``(n_c, nx, n_ky)`` against ``(n_a, nx, n_ky)`` over ring kernels.
+def _chunk_bounds(n, n_workers):
+    n_chunks = max(1, min(int(n_workers), int(n)))
+    return [(i * n // n_chunks, (i + 1) * n // n_chunks) for i in range(n_chunks)]
 
-    Returns float64 ``(n_c, n_a, n_rings)`` via cache-striped interleaved BLAS
-    GEMM so complex real/imag components contract in one GIL-free matmul per
-    ring without splitting copies.
+
+def _rfft2_list(grids, *, pool=None):
+    """Run independent 2D ``rfft2(..., workers=1)`` across ``pool`` threads.
+
+    Dispatching one 2D transform per thread avoids ``scipy.fft`` batched-worker
+    cache contention and large temporary ``mmap`` allocations (~3x faster per
+    transform on multi-core nodes).
     """
-    n_c, nx, n_ky = f_core.shape
-    n_a = f_all.shape[0]
-    n_rings = kernels.shape[2]
-    out = np.zeros((n_c, n_a, n_rings), dtype=np.float64)
-    if not (n_c and n_a and n_rings):
-        return out
-
-    work_dtype = kernels.dtype
-    strip = max(1, min(64, nx))
-    tmp = np.empty((n_c, 2 * strip * n_ky), dtype=work_dtype)
-    for r0 in range(0, nx, strip):
-        r1 = min(r0 + strip, nx)
-        m = (r1 - r0) * n_ky
-        fc_f = f_core[:, r0:r1, :].reshape(n_c, m).view(work_dtype)
-        fa_f = f_all[:, r0:r1, :].reshape(n_a, m).view(work_dtype)
-        fc3 = fc_f.reshape(n_c, m, 2)
-        tv = tmp[:, : 2 * m]
-        tv3 = tv.reshape(n_c, m, 2)
-        k_strip = kernels[r0:r1].reshape(m, n_rings)
-        for ring in range(n_rings):
-            np.multiply(fc3, k_strip[:, ring][None, :, None], out=tv3)
-            out[:, :, ring] += tv @ fa_f.T
-    return out
+    if pool is None or len(grids) <= 1:
+        return [fft.rfft2(g, workers=1) for g in grids]
+    return list(pool.map(lambda g: fft.rfft2(g, workers=1), grids))
 
 
 def ring_cross_correlations(
@@ -191,12 +193,15 @@ def ring_cross_correlations(
     edges,
     *,
     dtype=np.float64,
+    workers=1,
+    _pool=None,
+    _k_half=None,
 ):
     """Sum gridded 2D pair cross-correlations in concentric separation rings.
 
     Computes real-to-complex 2D FFTs (``scipy.fft.rfft2``) of each field once
-    and projects onto cached Fourier-space ring kernels via Parseval's theorem
-    (no inverse 2D FFT per pair).
+    and projects onto cached half-plane Fourier ring kernels via Parseval's
+    theorem (no inverse 2D FFT per pair).
 
     Parameters
     ----------
@@ -216,12 +221,16 @@ def ring_cross_correlations(
     dtype : numpy dtype, optional
         Working floating precision for FFTs (``np.float64`` default; pass
         ``np.float32`` when single precision suffices). Output is always float64.
+    workers : int, optional
+        Thread count when no external thread pool is provided.
 
     Returns
     -------
     numpy.ndarray, shape ``(len(pairs), len(edges) - 1)``, dtype float64
         Ring-summed pair cross-correlations for each requested pair/combination.
     """
+    from . import _preferred_axis_kernels as _kern
+
     work_dtype = np.dtype(dtype)
     core_list = [np.asarray(f, dtype=work_dtype) for f in core_fields]
     all_list = [np.asarray(f, dtype=work_dtype) for f in all_fields]
@@ -234,43 +243,95 @@ def ring_cross_correlations(
     used_core = sorted({ci for terms in norm_pairs for ci, _, _ in terms})
     used_all = sorted({ai for terms in norm_pairs for _, ai, _ in terms})
 
-    complex_dtype = np.complex64 if work_dtype == np.float32 else np.complex128
-    core_pos: dict[int, int] = {}
-    core_ffts = []
-    for ci in used_core:
-        if np.any(core_list[ci]):
-            core_pos[ci] = len(core_ffts)
-            core_ffts.append(fft.rfft2(core_list[ci], workers=1))
-    all_pos: dict[int, int] = {}
-    all_ffts = []
-    for ai in used_all:
-        if np.any(all_list[ai]):
-            all_pos[ai] = len(all_ffts)
-            all_ffts.append(fft.rfft2(all_list[ai], workers=1))
-
-    if not core_ffts or not all_ffts:
+    active_core = [ci for ci in used_core if np.any(core_list[ci])]
+    active_all = [ai for ai in used_all if np.any(all_list[ai])]
+    if not active_core or not active_all:
         return np.zeros((len(pairs), n_rings), dtype=np.float64)
 
-    f_core_arr = np.empty((len(core_ffts), nx, n_ky), dtype=complex_dtype)
-    for k, arr in enumerate(core_ffts):
-        f_core_arr[k] = arr
-    del core_ffts
-    f_all_arr = np.empty((len(all_ffts), nx, n_ky), dtype=complex_dtype)
-    for k, arr in enumerate(all_ffts):
-        f_all_arr[k] = arr
-    del all_ffts
+    core_pos = {ci: idx for idx, ci in enumerate(active_core)}
+    all_pos = {ai: idx for idx, ai in enumerate(active_all)}
 
-    edges_tuple = tuple(float(e) for e in edges)
-    kernels = _ring_kernels(nx, ny, float(pixel), edges_tuple, work_dtype.name)
-    cross = _ring_cross_matrix(f_core_arr, f_all_arr, kernels)
-    out = np.zeros((len(norm_pairs), n_rings), dtype=np.float64)
-    for p, terms in enumerate(norm_pairs):
-        for ci, ai, w in terms:
-            c_idx = core_pos.get(ci)
-            a_idx = all_pos.get(ai)
-            if c_idx is not None and a_idx is not None:
-                out[p] += w * cross[c_idx, a_idx]
-    return out
+    n_workers = max(1, int(workers or 1))
+    own_pool = _pool is None and n_workers > 1
+    pool = ThreadPoolExecutor(max_workers=n_workers) if own_pool else _pool
+    try:
+        grids_to_fft = [core_list[ci] for ci in active_core] + [
+            all_list[ai] for ai in active_all
+        ]
+        ffts = _rfft2_list(grids_to_fft, pool=pool)
+        n_c = len(active_core)
+        n_a = len(active_all)
+        complex_dtype = np.complex64 if work_dtype == np.float32 else np.complex128
+        f_core_arr = np.empty((n_c, nx, n_ky), dtype=complex_dtype)
+        for k in range(n_c):
+            f_core_arr[k] = ffts[k]
+        f_all_arr = np.empty((n_a, nx, n_ky), dtype=complex_dtype)
+        for k in range(n_a):
+            f_all_arr[k] = ffts[n_c + k]
+        del ffts
+
+        if _k_half is None:
+            edges_tuple = tuple(float(e) for e in edges)
+            k_half = _ring_kernels_half(
+                nx, ny, float(pixel), edges_tuple, work_dtype.name, pool=pool
+            )
+        else:
+            k_half = _k_half
+
+        offsets = [0]
+        term_c: list[int] = []
+        term_a: list[int] = []
+        term_w: list[float] = []
+        for terms in norm_pairs:
+            for ci, ai, w in terms:
+                c_idx = core_pos.get(ci)
+                a_idx = all_pos.get(ai)
+                if c_idx is not None and a_idx is not None:
+                    term_c.append(c_idx)
+                    term_a.append(a_idx)
+                    term_w.append(w)
+            offsets.append(len(term_c))
+
+        if not term_c:
+            return np.zeros((len(norm_pairs), n_rings), dtype=np.float64)
+
+        off_arr = np.asarray(offsets, dtype=np.int32)
+        tc_arr = np.asarray(term_c, dtype=np.int32)
+        ta_arr = np.asarray(term_a, dtype=np.int32)
+        tw_arr = np.asarray(term_w, dtype=np.float64)
+        half_x = nx // 2 + 1
+        if pool is None:
+            return _kern.contract_general_chunk(
+                0,
+                half_x,
+                f_core_arr,
+                f_all_arr,
+                k_half,
+                off_arr,
+                tc_arr,
+                ta_arr,
+                tw_arr,
+            )
+        bounds = _chunk_bounds(half_x, getattr(pool, "_max_workers", n_workers))
+        futs = [
+            pool.submit(
+                _kern.contract_general_chunk,
+                i0,
+                i1,
+                f_core_arr,
+                f_all_arr,
+                k_half,
+                off_arr,
+                tc_arr,
+                ta_arr,
+                tw_arr,
+            )
+            for i0, i1 in bounds
+        ]
+        return sum(f.result() for f in futs)
+    finally:
+        if own_pool and pool is not None:
+            pool.shutdown(wait=True)
 
 
 def _fast_grid_len(span, pixel):
@@ -281,7 +342,27 @@ def _fast_grid_len(span, pixel):
     return fft.next_fast_len(((raw + 255) // 256) * 256)
 
 
-def _project_square(ra, dec, sq, pixel, r_max):
+def _scan_square_shapes(ra, dec, sqs, pixel, r_max):
+    """Determine ``(orig_idx, sq, nx, ny)`` for every non-empty square without halo I/O."""
+    info = []
+    for sq in sqs:
+        ra0, half, lo, hi = sq
+        i0, i1 = np.searchsorted(dec, [lo, hi])
+        if i0 == i1:
+            continue
+        dec_sl = dec[i0:i1]
+        dra = (ra[i0:i1] - ra0 + 180.0) % 360.0 - 180.0
+        core = (dec_sl >= lo) & (dec_sl < hi) & (dra >= -half) & (dra < half)
+        if not core.any():
+            continue
+        xc, yc = tangent_plane(dra[core], dec_sl[core], 0.5 * (lo + hi))
+        nx = _fast_grid_len(float(xc.max() - xc.min()) + 2.0 * r_max, pixel)
+        ny = _fast_grid_len(float(yc.max() - yc.min()) + 2.0 * r_max, pixel)
+        info.append((len(info), sq, nx, ny))
+    return info
+
+
+def _project_square(ra, dec, sq, pixel, r_max, nx=None, ny=None):
     """Select core + halo rows of one square and project onto its tangent plane."""
     ra0, half, lo, hi = sq
     reach = r_max / 60.0 * 1.02
@@ -307,8 +388,10 @@ def _project_square(ra, dec, sq, pixel, r_max):
     y_min = float(yc.min())
     x0 = x_min - r_max - 2.0 * pixel
     y0 = y_min - r_max - 2.0 * pixel
-    nx = _fast_grid_len(float(xc.max()) - x_min + 2.0 * r_max, pixel)
-    ny = _fast_grid_len(float(yc.max()) - y_min + 2.0 * r_max, pixel)
+    if nx is None:
+        nx = _fast_grid_len(float(xc.max()) - x_min + 2.0 * r_max, pixel)
+    if ny is None:
+        ny = _fast_grid_len(float(yc.max()) - y_min + 2.0 * r_max, pixel)
     ix = np.floor((x - x0) / pixel).astype(np.int64)
     iy = np.floor((y - y0) / pixel).astype(np.int64)
     on = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
@@ -332,7 +415,8 @@ def sky_ring_sums(
     Projects ``(ra, dec)`` (degrees) onto tangent-plane grids for each
     ``(pixel, side, edges)`` in ``grids``, grids ``fields`` (shape
     ``(n_fields, n_obj)`` or sequence of 1D arrays) for core and halo objects,
-    and evaluates :func:`ring_cross_correlations` across parallel threads.
+    and evaluates :func:`ring_cross_correlations` grouped by grid shape so
+    Fourier ring kernels are computed once per unique ``(nx, ny)``.
 
     Returns shape ``(len(pairs), total_rings)`` if ``per_square=False``, or a
     list (one per grid) of arrays of shape ``(n_squares, len(pairs), n_rings)``
@@ -345,50 +429,59 @@ def sky_ring_sums(
     field_arrs = [np.asarray(f, dtype=np.float64)[order] for f in fields]
     norm_pairs = _normalize_pairs(pairs)
     work_dtype = np.dtype(dtype)
-    n_workers = workers or len(os.sched_getaffinity(0))
+    n_workers = max(1, int(workers or len(os.sched_getaffinity(0))))
 
     per_grid = []
     with ThreadPoolExecutor(max_workers=n_workers) as pool:
         for pixel, side, edges in grids:
             edges_tuple = tuple(float(e) for e in edges)
+            n_rings = len(edges_tuple) - 1
             r_max = edges_tuple[-1]
             sqs = squares(ra, dec, side)
+            sq_info = _scan_square_shapes(ra, dec, sqs, float(pixel), r_max)
+            arr_s = np.zeros((len(sq_info), len(norm_pairs), n_rings), dtype=np.float64)
+            by_shape: dict[tuple[int, int], list[tuple[int, tuple]]] = {}
+            for orig_idx, sq, nx, ny in sq_info:
+                by_shape.setdefault((nx, ny), []).append((orig_idx, sq))
 
-            def _run_sq(sq, px=float(pixel), ed=edges_tuple, rm=r_max):
-                proj = _project_square(ra, dec, sq, px, rm)
-                if proj is None:
-                    return None
-                near, core, cell, nx, ny = proj
-                ncells = nx * ny
-                cell_core = cell[core]
-                c_grids = []
-                a_grids = []
-                for arr in field_arrs:
-                    vals = arr[near]
-                    a_grids.append(
-                        np.bincount(cell, vals, ncells)
-                        .reshape(nx, ny)
-                        .astype(work_dtype, copy=False)
-                    )
-                    c_grids.append(
-                        np.bincount(cell_core, vals[core], ncells)
-                        .reshape(nx, ny)
-                        .astype(work_dtype, copy=False)
-                    )
-                return ring_cross_correlations(
-                    c_grids, a_grids, norm_pairs, px, ed, dtype=work_dtype
+            for (nx, ny), items in by_shape.items():
+                k_half = _ring_kernels_half(
+                    nx, ny, float(pixel), edges_tuple, work_dtype.name, pool=pool
                 )
-
-            if n_workers <= 1 or len(sqs) <= 1:
-                s = [v for v in (_run_sq(sq) for sq in sqs) if v is not None]
-            else:
-                s = [v for v in pool.map(_run_sq, sqs) if v is not None]
-            n_rings = len(edges_tuple) - 1
-            arr_s = (
-                np.asarray(s, dtype=np.float64)
-                if s
-                else np.zeros((0, len(norm_pairs), n_rings), dtype=np.float64)
-            )
+                ncells = nx * ny
+                for orig_idx, sq in items:
+                    proj = _project_square(
+                        ra, dec, sq, float(pixel), r_max, nx=nx, ny=ny
+                    )
+                    if proj is None:
+                        continue
+                    near, core, cell, _, _ = proj
+                    cell_core = cell[core]
+                    c_grids = []
+                    a_grids = []
+                    for arr in field_arrs:
+                        vals = arr[near]
+                        a_grids.append(
+                            np.bincount(cell, vals, ncells)
+                            .reshape(nx, ny)
+                            .astype(work_dtype, copy=False)
+                        )
+                        c_grids.append(
+                            np.bincount(cell_core, vals[core], ncells)
+                            .reshape(nx, ny)
+                            .astype(work_dtype, copy=False)
+                        )
+                    arr_s[orig_idx] = ring_cross_correlations(
+                        c_grids,
+                        a_grids,
+                        norm_pairs,
+                        float(pixel),
+                        edges_tuple,
+                        dtype=work_dtype,
+                        workers=n_workers,
+                        _pool=pool,
+                        _k_half=k_half,
+                    )
             per_grid.append(arr_s)
 
     if per_square:
@@ -404,6 +497,8 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
     ``pairs``, one entry for all galaxies (``bins`` None) and one per pair of redshift
     bins: ``weight``, ``D``, ``X``, ``covariance_D`` and ``covariance_X``.
     """
+    from . import _preferred_axis_kernels as _kern
+
     order = np.argsort(sources["dec"], kind="stable")
     ra, dec, w, e1, e2 = (
         np.asarray(sources[k], float)[order] for k in ("ra", "dec", "w", "e1", "e2")
@@ -420,7 +515,6 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
         [(i, j) for i in range(n_bins) for j in range(i, n_bins)] if has_bins else []
     )
 
-    # Weighted mean subtraction: global for "all", per-bin for tomographic pairs.
     w_tot = max(float(w.sum()), 1e-300)
     mean_all_1 = float(np.dot(w, e1)) / w_tot
     mean_all_2 = float(np.dot(w, e2)) / w_tot
@@ -430,71 +524,38 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
         for idx_b, b_val in enumerate(bins):
             bin_map[b_val] = idx_b
         b_idx = np.where(label >= 0, bin_map[np.maximum(label, 0)], -1)
+        has_unbinned = bool(np.any(b_idx < 0))
         w_bin = np.maximum(np.bincount(b_idx + 1, w, minlength=n_bins + 1), 1e-300)
         mean_b_1 = np.bincount(b_idx + 1, w * e1, minlength=n_bins + 1)[1:] / w_bin[1:]
         mean_b_2 = np.bincount(b_idx + 1, w * e2, minlength=n_bins + 1)[1:] / w_bin[1:]
-        we1_all = w * (e1 - mean_all_1)
-        we2_all = w * (e2 - mean_all_2)
+        dm1 = (mean_b_1 - mean_all_1).astype(np.float32)
+        dm2 = (mean_b_2 - mean_all_2).astype(np.float32)
         we1_bin = w * (e1 - mean_b_1[np.maximum(b_idx, 0)])
         we2_bin = w * (e2 - mean_b_2[np.maximum(b_idx, 0)])
+        we1_all = w * (e1 - mean_all_1) if has_unbinned else None
+        we2_all = w * (e2 - mean_all_2) if has_unbinned else None
+        pair_a = np.array([-1] + [i for i, _ in bin_pairs], dtype=np.int32)
+        pair_b = np.array([-1] + [j for _, j in bin_pairs], dtype=np.int32)
     else:
-        b_idx = np.full(len(ra), -1, dtype=np.int32)
+        b_idx = None
+        has_unbinned = False
         we1_all = w * (e1 - mean_all_1)
         we2_all = w * (e2 - mean_all_2)
-        we1_bin = we1_all
-        we2_bin = we2_all
+        dm1 = dm2 = we1_bin = we2_bin = pair_a = pair_b = None
 
-    work_dtype = np.dtype(np.float32)
-    n_groups = 1 + n_bins
     n_out_pairs = 1 + len(bin_pairs)
-    all_pair_indices = [(0, 0)] + [(i + 1, j + 1) for i, j in bin_pairs]
-    n_workers = workers or len(os.sched_getaffinity(0))
-
+    n_workers = max(1, int(workers or len(os.sched_getaffinity(0))))
     edges = np.unique(np.concatenate([g[2] for g in grids])).tolist()
     sums_list, left_list = [], []
 
-    def _fill_side_ffts(
-        cell,
-        bn,
-        vals_all,
-        vals_bin,
-        nx,
-        ny,
-        n_ky,
-        *,
-        is_weight=False,
-    ):
-        ncells = nx * ny
-        arr = np.zeros((n_groups, nx, n_ky), dtype=np.complex64)
-        if not has_bins:
-            g = np.bincount(cell, vals_all, ncells).reshape(nx, ny).astype(work_dtype)
-            arr[0] = fft.rfft2(g, workers=1, overwrite_x=True)
-            return arr
-
-        for b in range(n_bins):
-            mb = bn == b
-            if mb.any():
-                g = (
-                    np.bincount(cell[mb], vals_bin[mb], ncells)
-                    .reshape(nx, ny)
-                    .astype(work_dtype)
-                )
-                arr[b + 1] = fft.rfft2(g, workers=1, overwrite_x=True)
-
-        if is_weight:
-            arr[0] = arr[1:].sum(axis=0)
-            mu = bn < 0
-            if mu.any():
-                g = (
-                    np.bincount(cell[mu], vals_all[mu], ncells)
-                    .reshape(nx, ny)
-                    .astype(work_dtype)
-                )
-                arr[0] += fft.rfft2(g, workers=1, overwrite_x=True)
-        else:
-            g = np.bincount(cell, vals_all, ncells).reshape(nx, ny).astype(work_dtype)
-            arr[0] = fft.rfft2(g, workers=1, overwrite_x=True)
-        return arr
+    def _zero_3d(arr, pool):
+        if pool is None or arr.shape[0] <= 1:
+            arr.fill(0.0)
+            return
+        bounds = _chunk_bounds(arr.shape[0], n_workers)
+        futs = [pool.submit(_kern.zero_3d_chunk, arr, i0, i1) for i0, i1 in bounds]
+        for f in futs:
+            f.result()
 
     with ThreadPoolExecutor(max_workers=n_workers) as pool:
         for pixel, side, rings in grids:
@@ -502,71 +563,290 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
             n_rings = len(edges_tuple) - 1
             r_max = edges_tuple[-1]
             sqs = squares(ra, dec, side)
+            sq_info = _scan_square_shapes(ra, dec, sqs, float(pixel), r_max)
+            by_shape: dict[tuple[int, int], list[tuple[int, tuple]]] = {}
+            for orig_idx, sq, nx, ny in sq_info:
+                by_shape.setdefault((nx, ny), []).append((orig_idx, sq))
 
-            def _run_square(sq, px=float(pixel), ed=edges_tuple, rm=r_max, nr=n_rings):
-                proj = _project_square(ra, dec, sq, px, rm)
-                if proj is None:
-                    return None
-                near, core, cell, nx, ny = proj
+            s = np.zeros((len(sq_info), n_out_pairs, 3, n_rings), dtype=np.float64)
+
+            for (nx, ny), items in by_shape.items():
+                k_half = _ring_kernels_half(
+                    nx, ny, float(pixel), edges_tuple, "float32", pool=pool
+                )
                 n_ky = ny // 2 + 1
-                cell_c = cell[core]
-                bn = b_idx[near] if has_bins else None
-                bn_c = bn[core] if has_bins else None
-                kernels = _ring_kernels(nx, ny, px, ed, work_dtype.name)
+                half_x = nx // 2 + 1
+                x_bounds = _chunk_bounds(half_x, n_workers)
 
-                # Pass 1: weights (free immediately before shear FFTs to cap RSS)
-                wn = w[near]
-                wn_c = wn[core]
-                fa_w = _fill_side_ffts(cell, bn, wn, wn, nx, ny, n_ky, is_weight=True)
-                fc_w = _fill_side_ffts(
-                    cell_c, bn_c, wn_c, wn_c, nx, ny, n_ky, is_weight=True
-                )
-                cw = _ring_cross_matrix(fc_w, fa_w, kernels)
-                del fc_w, fa_w
+                if not has_bins:
+                    g_six = np.empty((6, nx, ny), dtype=np.float32)
+                    for orig_idx, sq in items:
+                        proj = _project_square(
+                            ra, dec, sq, float(pixel), r_max, nx=nx, ny=ny
+                        )
+                        if proj is None:
+                            continue
+                        near, core, cell, _, _ = proj
+                        _zero_3d(g_six, pool)
+                        _kern.scatter_single_f32(
+                            cell, core, w[near], g_six[0], g_six[1], nx, ny
+                        )
+                        _kern.scatter_single_f32(
+                            cell, core, we1_all[near], g_six[2], g_six[3], nx, ny
+                        )
+                        _kern.scatter_single_f32(
+                            cell, core, we2_all[near], g_six[4], g_six[5], nx, ny
+                        )
+                        faw, fcw, fa1, fc1, fa2, fc2 = _rfft2_list(
+                            [g_six[k] for k in range(6)], pool=pool
+                        )
+                        if n_workers <= 1:
+                            s[orig_idx, 0] = _kern.contract_single_wdx_chunk(
+                                0, half_x, fcw, faw, fc1, fa1, fc2, fa2, k_half
+                            )
+                        else:
+                            futs = [
+                                pool.submit(
+                                    _kern.contract_single_wdx_chunk,
+                                    i0,
+                                    i1,
+                                    fcw,
+                                    faw,
+                                    fc1,
+                                    fa1,
+                                    fc2,
+                                    fa2,
+                                    k_half,
+                                )
+                                for i0, i1 in x_bounds
+                            ]
+                            s[orig_idx, 0] = sum(f.result() for f in futs)
+                    del g_six
+                    continue
 
-                # Pass 2: e1 and e2 staged to hold at most 3 group-FFT blocks per thread
-                e1a, e1b = we1_all[near], we1_bin[near]
-                fa_e1 = _fill_side_ffts(cell, bn, e1a, e1b, nx, ny, n_ky)
-                fc_e1 = _fill_side_ffts(
-                    cell_c, bn_c, e1a[core], e1b[core], nx, ny, n_ky
-                )
-                c11 = _ring_cross_matrix(fc_e1, fa_e1, kernels)
+                # Tomographic path: FFT only the n_bins bin grids; group 0 ("all")
+                # is reconstructed on the fly via Fourier linearity inside Numba.
+                n_slots = 2 * n_bins + (2 if has_unbinned else 0)
+                g_work = np.empty((n_slots, nx, ny), dtype=np.float32)
+                fa_w = np.empty((n_bins, nx, n_ky), dtype=np.complex64)
+                fc_w = np.empty((n_bins, nx, n_ky), dtype=np.complex64)
+                # Reuse Pass-1 weight FFT buffers for Pass-2 e1 FFTs to cut peak RSS
+                fa1, fc1 = fa_w, fc_w
+                fa2 = np.empty((n_bins, nx, n_ky), dtype=np.complex64)
+                fc2 = np.empty((n_bins, nx, n_ky), dtype=np.complex64)
+                shift_c1 = np.empty((nx, n_ky), dtype=np.complex64)
+                shift_a1 = np.empty((nx, n_ky), dtype=np.complex64)
+                shift_c2 = np.empty((nx, n_ky), dtype=np.complex64)
+                shift_a2 = np.empty((nx, n_ky), dtype=np.complex64)
+                dummy_u = np.empty((1, 1), dtype=np.complex64)
 
-                e2a, e2b = we2_all[near], we2_bin[near]
-                fa_e2 = _fill_side_ffts(cell, bn, e2a, e2b, nx, ny, n_ky)
-                c12 = _ring_cross_matrix(fc_e1, fa_e2, kernels)
-                del fc_e1
+                def _fft_bins(dst_a, dst_c, g_arr, extra_unbin):
+                    def _do_one(slot):
+                        f = fft.rfft2(g_arr[slot], workers=1)
+                        if slot < n_bins:
+                            dst_a[slot] = f
+                            return None
+                        if slot < 2 * n_bins:
+                            dst_c[slot - n_bins] = f
+                            return None
+                        return f
 
-                fc_e2 = _fill_side_ffts(
-                    cell_c, bn_c, e2a[core], e2b[core], nx, ny, n_ky
-                )
-                c21 = _ring_cross_matrix(fc_e2, fa_e1, kernels)
-                del fa_e1
-                c22 = _ring_cross_matrix(fc_e2, fa_e2, kernels)
-                del fc_e2, fa_e2
-
-                out_sq = np.empty((n_out_pairs, 3, nr), dtype=np.float64)
-                for p, (a, b) in enumerate(all_pair_indices):
-                    if a == b:
-                        out_sq[p, 0] = cw[a, a]
-                        out_sq[p, 1] = c11[a, a] - c22[a, a]
-                        out_sq[p, 2] = c12[a, a] + c21[a, a]
+                    slots = range(2 * n_bins + (2 if extra_unbin else 0))
+                    if n_workers <= 1:
+                        res = [_do_one(sl) for sl in slots]
                     else:
-                        out_sq[p, 0] = cw[a, b] + cw[b, a]
-                        out_sq[p, 1] = (c11[a, b] - c22[a, b]) + (c11[b, a] - c22[b, a])
-                        out_sq[p, 2] = (c12[a, b] + c21[a, b]) + (c12[b, a] + c21[b, a])
-                return out_sq
+                        res = list(pool.map(_do_one, slots))
+                    if extra_unbin:
+                        return res[-2], res[-1]
+                    return dummy_u, dummy_u
 
-            if n_workers <= 1 or len(sqs) <= 1:
-                s = np.array(
-                    [v for v in (_run_square(sq) for sq in sqs) if v is not None]
-                )
-            else:
-                s = np.array([v for v in pool.map(_run_square, sqs) if v is not None])
+                for orig_idx, sq in items:
+                    proj = _project_square(
+                        ra, dec, sq, float(pixel), r_max, nx=nx, ny=ny
+                    )
+                    if proj is None:
+                        continue
+                    near, core, cell, _, _ = proj
+                    bn = b_idx[near]
+                    sq_unbin = has_unbinned and bool(np.any(bn < 0))
+
+                    # Pass 1: weights + mean-shift spectra for group 0
+                    _zero_3d(g_work, pool)
+                    wn = w[near]
+                    _kern.scatter_bins_f32(
+                        cell,
+                        core,
+                        bn,
+                        wn,
+                        g_work[:n_bins],
+                        g_work[n_bins : 2 * n_bins],
+                        n_bins,
+                        nx,
+                        ny,
+                    )
+                    if sq_unbin:
+                        _kern.scatter_unbinned_f32(
+                            cell,
+                            core,
+                            bn,
+                            wn,
+                            g_work[2 * n_bins],
+                            g_work[2 * n_bins + 1],
+                            nx,
+                            ny,
+                        )
+                    fa_u, fc_u = _fft_bins(fa_w, fc_w, g_work, sq_unbin)
+
+                    if n_workers <= 1:
+                        s[orig_idx, :, 0, :] = _kern.contract_weights_and_shifts_chunk(
+                            0,
+                            half_x,
+                            fc_w,
+                            fa_w,
+                            sq_unbin,
+                            fc_u,
+                            fa_u,
+                            k_half,
+                            pair_a,
+                            pair_b,
+                            dm1,
+                            dm2,
+                            shift_c1,
+                            shift_a1,
+                            shift_c2,
+                            shift_a2,
+                        )
+                    else:
+                        futs = [
+                            pool.submit(
+                                _kern.contract_weights_and_shifts_chunk,
+                                i0,
+                                i1,
+                                fc_w,
+                                fa_w,
+                                sq_unbin,
+                                fc_u,
+                                fa_u,
+                                k_half,
+                                pair_a,
+                                pair_b,
+                                dm1,
+                                dm2,
+                                shift_c1,
+                                shift_a1,
+                                shift_c2,
+                                shift_a2,
+                            )
+                            for i0, i1 in x_bounds
+                        ]
+                        s[orig_idx, :, 0, :] = sum(f.result() for f in futs)
+
+                    # Pass 2: e1
+                    _zero_3d(g_work, pool)
+                    _kern.scatter_bins_f32(
+                        cell,
+                        core,
+                        bn,
+                        we1_bin[near],
+                        g_work[:n_bins],
+                        g_work[n_bins : 2 * n_bins],
+                        n_bins,
+                        nx,
+                        ny,
+                    )
+                    if sq_unbin:
+                        _kern.scatter_unbinned_f32(
+                            cell,
+                            core,
+                            bn,
+                            we1_all[near],
+                            g_work[2 * n_bins],
+                            g_work[2 * n_bins + 1],
+                            nx,
+                            ny,
+                        )
+                    fa1_u, fc1_u = _fft_bins(fa1, fc1, g_work, sq_unbin)
+                    if sq_unbin:
+                        shift_a1 += fa1_u
+                        shift_c1 += fc1_u
+
+                    # Pass 3: e2
+                    _zero_3d(g_work, pool)
+                    _kern.scatter_bins_f32(
+                        cell,
+                        core,
+                        bn,
+                        we2_bin[near],
+                        g_work[:n_bins],
+                        g_work[n_bins : 2 * n_bins],
+                        n_bins,
+                        nx,
+                        ny,
+                    )
+                    if sq_unbin:
+                        _kern.scatter_unbinned_f32(
+                            cell,
+                            core,
+                            bn,
+                            we2_all[near],
+                            g_work[2 * n_bins],
+                            g_work[2 * n_bins + 1],
+                            nx,
+                            ny,
+                        )
+                    fa2_u, fc2_u = _fft_bins(fa2, fc2, g_work, sq_unbin)
+                    if sq_unbin:
+                        shift_a2 += fa2_u
+                        shift_c2 += fc2_u
+
+                    if n_workers <= 1:
+                        rd, rx = _kern.contract_dx_bins_chunk(
+                            0,
+                            half_x,
+                            fc1,
+                            fa1,
+                            fc2,
+                            fa2,
+                            shift_c1,
+                            shift_a1,
+                            shift_c2,
+                            shift_a2,
+                            k_half,
+                            pair_a,
+                            pair_b,
+                        )
+                        s[orig_idx, :, 1, :] = rd
+                        s[orig_idx, :, 2, :] = rx
+                    else:
+                        futs = [
+                            pool.submit(
+                                _kern.contract_dx_bins_chunk,
+                                i0,
+                                i1,
+                                fc1,
+                                fa1,
+                                fc2,
+                                fa2,
+                                shift_c1,
+                                shift_a1,
+                                shift_c2,
+                                shift_a2,
+                                k_half,
+                                pair_a,
+                                pair_b,
+                            )
+                            for i0, i1 in x_bounds
+                        ]
+                        parts_dx = [f.result() for f in futs]
+                        s[orig_idx, :, 1, :] = sum(p[0] for p in parts_dx)
+                        s[orig_idx, :, 2, :] = sum(p[1] for p in parts_dx)
+
+                del g_work, fa_w, fc_w, fa1, fc1, fa2, fc2
+                del shift_c1, shift_a1, shift_c2, shift_a2
+
             part = np.arange(len(s)) * parts // len(s)
             total_g = s.sum(0)
             sums_list.append(total_g)
-            # Vectorized delete-one-part sums: total - sum(part == p)
             part_sums = np.zeros((parts, *total_g.shape), dtype=np.float64)
             np.add.at(part_sums, part, s)
             left_list.append(total_g[None] - part_sums)
@@ -578,8 +858,7 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
     away = each - each.mean(0)
     cov = (parts - 1) / parts * np.einsum("pkci,pkcj->kcij", away, away)
 
-    out = []
-    out.append(
+    out = [
         {
             "bins": None,
             "weight": sums[0, 0].tolist(),
@@ -588,7 +867,7 @@ def measure(sources, *, by_bin=True, grids=GRIDS, parts=PARTS, workers=None):
             "covariance_D": cov[0, 0].tolist(),
             "covariance_X": cov[0, 1].tolist(),
         }
-    )
+    ]
     for k, (i, j) in enumerate(bin_pairs, start=1):
         out.append(
             {

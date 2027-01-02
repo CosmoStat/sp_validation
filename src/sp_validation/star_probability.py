@@ -21,7 +21,6 @@ MICROJANSKY = 23.9
 N_FEATURES = 14
 
 _LOG10_COLOR_FAC = -2.5 / np.log(10.0)
-_KERNEL_CACHE = {}
 
 
 @lru_cache(maxsize=2)
@@ -164,89 +163,16 @@ def features(size, size_err, snr, flux, flux_err, extinction):
     return x
 
 
-def _get_kernels():
-    """Compile numba tree-evaluation kernels lazily on first use."""
-    if _KERNEL_CACHE:
-        return _KERNEL_CACHE["packed_f32"], _KERNEL_CACHE["generic"]
-
-    import numba
-
-    @numba.njit(cache=True)
-    def _eval_packed_f32(x, baseline, roots, feat, thr, child, val):
-        n = len(x)
-        out = np.empty(n, dtype=np.float64)
-        n_trees = len(roots)
-        block = 256
-        xb = np.empty((block, 2 * N_FEATURES), dtype=np.float32)
-        acc = np.empty(block, dtype=np.float64)
-        valid_pos = np.empty(block, dtype=np.intp)
-
-        i = 0
-        while i < n:
-            b_len = 0
-            while i < n and b_len < block:
-                if np.isnan(x[i, 4]):
-                    out[i] = np.nan
-                else:
-                    valid_pos[b_len] = i
-                    for k in range(N_FEATURES):
-                        v = x[i, k]
-                        xb[b_len, k] = v
-                        xb[b_len, k + N_FEATURES] = -v
-                    acc[b_len] = baseline
-                    b_len += 1
-                i += 1
-            if b_len == 0:
-                continue
-
-            for t in range(n_trees):
-                root = roots[t]
-                for r in range(b_len):
-                    u = root
-                    c = child[u]
-                    while c >= 0:
-                        u = c + (1 if xb[r, feat[u]] <= thr[u] else 0)
-                        c = child[u]
-                    acc[r] += val[u]
-
-            for r in range(b_len):
-                out[valid_pos[r]] = 1.0 / (1.0 + np.exp(-acc[r]))
-        return out
-
-    @numba.njit(cache=True)
-    def _eval_generic(x, baseline, feature, threshold, left, right, nan_left, value):
-        n = len(x)
-        out = np.empty(n, dtype=np.float64)
-        n_trees = len(feature)
-        for i in range(n):
-            if np.isnan(x[i, 4]):
-                out[i] = np.nan
-                continue
-            acc = baseline
-            for t in range(n_trees):
-                node = 0
-                while left[t, node] != node:
-                    v = x[i, feature[t, node]]
-                    go = nan_left[t, node] if np.isnan(v) else v <= threshold[t, node]
-                    node = left[t, node] if go else right[t, node]
-                acc += value[t, node]
-            out[i] = 1.0 / (1.0 + np.exp(-acc))
-        return out
-
-    _KERNEL_CACHE["packed_f32"] = _eval_packed_f32
-    _KERNEL_CACHE["generic"] = _eval_generic
-    return _eval_packed_f32, _eval_generic
-
-
 def probability(x):
     """Probability of a star for each row of :func:`features`, NaN beyond
     :data:`MAG_MAX`."""
     arr = np.asarray(x)
     if not len(arr):
         return np.empty(0, dtype=np.float64)
-    eval_f32, eval_generic = _get_kernels()
+    from . import _star_prob_kernels as _kernels
+
     if arr.dtype == np.float32:
-        return eval_f32(np.ascontiguousarray(arr), *_packed_model())
+        return _kernels.eval_packed_f32(np.ascontiguousarray(arr), *_packed_model())
     m = read_model()
     names = ("feature", "threshold", "left", "right", "nan_left", "value")
-    return eval_generic(arr, float(m["baseline"]), *(m[k] for k in names))
+    return _kernels.eval_generic(arr, float(m["baseline"]), *(m[k] for k in names))
