@@ -36,11 +36,11 @@ def _packed_model(path=MODEL):
     """Pack the tree ensemble into compact contiguous sibling-adjacent 1D arrays.
 
     Every internal node's two children sit at ``(c, c + 1)`` so each tree step
-    is a single branchless ``u = child[u] + (row[feat[u]] <= thr[u])``. Nodes
-    with ``nan_left=True`` test ``(-v) <= -nextafter(thr, +inf)`` on negated
-    feature slot ``feat + N_FEATURES``, which is bit-for-bit identical to
-    ``v > thr`` for every IEEE-754 float32 value (including NaN and inf). Leaf
-    nodes self-loop with ``thr = NaN`` (so ``v <= NaN`` is always False).
+    is a single branchless ``u = c + (row[feat[u]] <= thr[u])``. Nodes with
+    ``nan_left=True`` test ``(-v) <= -nextafter(thr, +inf)`` on negated feature
+    slot ``feat + N_FEATURES``, which is bit-for-bit identical to ``v > thr``
+    for every IEEE-754 float32 value (including NaN and inf). Leaf nodes carry
+    ``child[u] = -1`` so traversal stops immediately at each row's true leaf.
     """
     m = read_model(path)
     feat_m = m["feature"]
@@ -52,7 +52,6 @@ def _packed_model(path=MODEL):
     n_trees = len(feat_m)
 
     roots = np.empty(n_trees, dtype=np.int32)
-    depths = np.empty(n_trees, dtype=np.int32)
     feat_list: list[int] = []
     thr_list: list[np.float32] = []
     child_list: list[int] = []
@@ -66,27 +65,24 @@ def _packed_model(path=MODEL):
         roots[t] = root_idx
         feat_list.append(0)
         thr_list.append(nan_f32)
-        child_list.append(root_idx)
+        child_list.append(-1)
         val_list.append(zero_f32)
 
-        stack = [(0, root_idx, 0)]
-        max_d = 0
+        stack = [(0, root_idx)]
         while stack:
-            u, idx, d = stack.pop()
-            if d > max_d:
-                max_d = d
+            u, idx = stack.pop()
             l_u = int(left_m[t, u])
             if l_u == u:
                 feat_list[idx] = 0
                 thr_list[idx] = nan_f32
-                child_list[idx] = idx
+                child_list[idx] = -1
                 val_list[idx] = np.float32(val_m[t, u])
             else:
                 r_u = int(right_m[t, u])
                 c = len(feat_list)
                 feat_list.extend((0, 0))
                 thr_list.extend((nan_f32, nan_f32))
-                child_list.extend((c, c + 1))
+                child_list.extend((-1, -1))
                 val_list.extend((zero_f32, zero_f32))
 
                 f_u = int(feat_m[t, u])
@@ -95,19 +91,17 @@ def _packed_model(path=MODEL):
                 if bool(nan_left_m[t, u]):
                     feat_list[idx] = f_u + N_FEATURES
                     thr_list[idx] = -np.nextafter(t_u, pos_inf)
-                    stack.append((l_u, c, d + 1))
-                    stack.append((r_u, c + 1, d + 1))
+                    stack.append((l_u, c))
+                    stack.append((r_u, c + 1))
                 else:
                     feat_list[idx] = f_u
                     thr_list[idx] = t_u
-                    stack.append((r_u, c, d + 1))
-                    stack.append((l_u, c + 1, d + 1))
-        depths[t] = max_d
+                    stack.append((r_u, c))
+                    stack.append((l_u, c + 1))
 
     return (
         float(m["baseline"]),
         roots,
-        depths,
         np.asarray(feat_list, dtype=np.int8),
         np.asarray(thr_list, dtype=np.float32),
         np.asarray(child_list, dtype=np.int32),
@@ -178,13 +172,12 @@ def _get_kernels():
     import numba
 
     @numba.njit(cache=True)
-    def _eval_packed_f32(x, baseline, roots, depths, feat, thr, child, val):
+    def _eval_packed_f32(x, baseline, roots, feat, thr, child, val):
         n = len(x)
         out = np.empty(n, dtype=np.float64)
         n_trees = len(roots)
         block = 256
         xb = np.empty((block, 2 * N_FEATURES), dtype=np.float32)
-        nodes = np.empty(block, dtype=np.int32)
         acc = np.empty(block, dtype=np.float64)
         valid_pos = np.empty(block, dtype=np.intp)
 
@@ -208,15 +201,13 @@ def _get_kernels():
 
             for t in range(n_trees):
                 root = roots[t]
-                depth = depths[t]
                 for r in range(b_len):
-                    nodes[r] = root
-                for _ in range(depth):
-                    for r in range(b_len):
-                        u = nodes[r]
-                        nodes[r] = child[u] + (1 if xb[r, feat[u]] <= thr[u] else 0)
-                for r in range(b_len):
-                    acc[r] += val[nodes[r]]
+                    u = root
+                    c = child[u]
+                    while c >= 0:
+                        u = c + (1 if xb[r, feat[u]] <= thr[u] else 0)
+                        c = child[u]
+                    acc[r] += val[u]
 
             for r in range(b_len):
                 out[valid_pos[r]] = 1.0 / (1.0 + np.exp(-acc[r]))

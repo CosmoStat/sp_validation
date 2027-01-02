@@ -32,22 +32,15 @@ import numpy as np
 import yaml
 
 from .. import (
-    astra_options,
-    bundle,
-    ccds,
-    fetch,
     io,
-    masks,
     response,
     seen_only_in_r,
     star_probability,
 )
 from ..assembly.object_id import OBJECT_ID, SLOT, object_ids
 from ..data_roots import load_yaml
-from ..galaxy import classification_galaxy_overlap_ra_dec
 from ..hats import ROOT, code_commit, dask_client, write_hats
 from ..nz import inputs as nz_inputs
-from . import snapshot
 
 SPATIAL_INDEX_COLUMN = "_healpix_29"
 
@@ -225,7 +218,12 @@ def source_columns(
     When per-image aperture photometry is present, its unsheared columns are
     read (and all five branches' when ``need_branch_photometry`` is true).
     """
-    cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
+    if "dat_ext" in selection:
+        from .. import masks
+
+        cuts = [cut["col_name"] for cut in masks.catalogue_cuts(selection)]
+    else:
+        cuts = [cut["col_name"] for cut in (selection.get("dat") or [])]
     matched = {"NGMIX_MCAL_TYPES_FAIL", "NGMIX_MCAL_FLAGS"} & set(cuts)
     if matched and per_image_detection(available):
         raise ValueError(
@@ -249,6 +247,8 @@ def source_columns(
     if seen_only_in_r.COLUMN in cuts:
         names += seen_only_in_r.columns(available)
     if any(name in lists for name in cuts):
+        from .. import ccds
+
         names += ccds.EPOCH_COLUMNS
     if "overlap" in cuts and PRIMARY in available:
         names.append(PRIMARY)
@@ -308,6 +308,8 @@ def with_derived(data, tiles):
             data["TILE_ID"], columns["RA"], columns["Dec"]
         )
     else:
+        from ..galaxy import classification_galaxy_overlap_ra_dec
+
         columns["overlap"] = classification_galaxy_overlap_ra_dec(
             data, source["RA"], source["Dec"], tiles=tiles
         )
@@ -316,6 +318,8 @@ def with_derived(data, tiles):
 
 def preselect(data, selection, tiles):
     """Return derived columns and cumulative boolean masks after each selection cut."""
+    from .. import masks
+
     columns = with_derived(data, tiles)
     n_rows = len(data) if hasattr(data, "dtype") else len(next(iter(columns.values())))
     kept = [np.ones(n_rows, dtype=bool)]
@@ -989,6 +993,8 @@ def _plain(x):
 
 def _selection_summary(selection):
     """Selection cuts without plot labels (whose LaTeX backslashes HATS properties unescape)."""
+    from .. import masks
+
     return {
         "dat": [
             {k: v for k, v in cut.items() if k != "label"}
@@ -1020,6 +1026,9 @@ def run(recipe, output=None, *, workers=1, inputs=None, settings=None):
     the manifest's SHA-256 as its source, and holds exactly the manifest's object
     count of every tile. The sample then records that snapshot.
     """
+    from .. import masks
+    from . import snapshot
+
     config = {**load_yaml(recipe), **(settings or {}), **(inputs or {})}
     output = Path(output or config["output"])
     target = output / "catalogs" / "calibrated"
@@ -1209,6 +1218,8 @@ def input_arguments(parser):
 
 def given_inputs(args):
     """The recipe entries ``args`` replaces, as local paths."""
+    from .. import fetch
+
     out = {
         name: fetch.product(getattr(args, name))
         for name in ("snapshot", "catalogue")
@@ -1263,6 +1274,8 @@ def main(argv=None):
     )
     input_arguments(parser)
     args = parser.parse_args(argv)
+    from .. import astra_options, bundle
+
     selected = dict(item.split("=", 1) for item in args.select)
     settings = astra_options.settings(args.options, selected) if args.options else {}
     if args.r_limit is not _UNSET:
