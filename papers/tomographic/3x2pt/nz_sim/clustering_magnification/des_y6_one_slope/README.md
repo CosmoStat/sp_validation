@@ -11,6 +11,9 @@ released source n(z) samples (`desy6_source_redshift.h5`, 390 MB, y6a2 data rele
     python modes.py        # reweighting on the real points; see the warning
     python dump.py && python figure.py
 
+`elg_slices.py` is a second test: DESI emission-line galaxies cause the low offset of the clustering-alone estimator on
+DES. It also needs DES_WZ, the folder with our DES x DESI pair counts.
+
 `core.py` of the parent folder is imported, so HSC_DESI_REPO must be set as explained there.
 
 **Warning on `modes.py`:** the released samples include the clustering selection and the blending correction, and this
