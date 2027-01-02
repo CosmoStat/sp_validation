@@ -46,11 +46,11 @@ def degrade_mask(
     if verbose:
         print(f"Degrading mask to nside={target_nside}")
 
-    # Degrade the mask
-    degraded_mask = mask.degrade(target_nside, reduction="mean")
+    # Compute the covered fraction per target pixel so missing children count as 0.
+    degraded_mask = mask.fracdet_map(target_nside)
 
-    # Convert to full HEALPix array
-    healpix_mask = np.zeros(hp.nside2npix(target_nside))
+    # Convert to full HEALPix array (NEST ordering, matching valid_pixels)
+    healpix_mask = np.zeros(hp.nside2npix(target_nside), dtype=np.float64)
     valid_pixels = degraded_mask.valid_pixels
     healpix_mask[valid_pixels] = degraded_mask[valid_pixels]
 
@@ -81,7 +81,7 @@ def save_healpix_mask(
     healpix_mask: np.ndarray,
     output_path: str,
     nside: int,
-    nest: bool = False,
+    nest: bool = True,
     verbose: bool = True,
 ):
     """Save HEALPix mask to FITS file."""

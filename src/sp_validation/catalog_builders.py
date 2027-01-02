@@ -17,7 +17,7 @@ import yaml
 from cs_util import args as cs_args
 from cs_util import logging
 
-# Spatial-masking primitives now live in ``masks``; re-exported here so external
+# Spatial-masking primitives live in ``masks``; re-exported here so external
 # code using ``from sp_validation import catalog_builders as sp_joint`` keeps
 # resolving ``sp_joint.Mask``, ``sp_joint.get_masks_from_config``, etc.
 from sp_validation.masks import (
@@ -179,12 +179,9 @@ def compute_PSF_leakage(cat_gal, e, dat, index, num_bins=20, weight_type="des"):
 
     Adds ``e1``, ``e2``, ``e1_PSF`` and ``e2_PSF`` to ``cat_gal``, which holds
     the selected galaxies' ``w_<weight_type>``, ``snr`` and NGMIX sizes, and
-    returns ``(alpha_1, alpha_2)``, or ``(-99, -99)`` when the fit fails.
+    returns ``(alpha_1, alpha_2)``.
     """
     cat_gal["e1"], cat_gal["e2"] = e
     for key in ("e1_PSF", "e2_PSF"):
         cat_gal[key] = np.asarray(dat[key])[index]
-    try:
-        return calibration.get_alpha_leakage_per_object(cat_gal, num_bins, weight_type)
-    except Exception:
-        return -99, -99
+    return calibration.get_alpha_leakage_per_object(cat_gal, num_bins, weight_type)
